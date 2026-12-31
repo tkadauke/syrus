@@ -192,7 +192,7 @@ RSpec.describe "desktop web-container window" do
     expect(existing_gate).to include("replacePrompt(")
     expect(existing_gate).to include("installDecisionForResponse(")
     expect(existing_gate).not_to include("installBundle(")
-    expect(when_ready.scan("replacePrompt(").length).to eq(1)
+    expect(when_ready.sub(existing_gate, "")).not_to include("replacePrompt(")
     expect(when_ready.index("replacePrompt(")).to be < when_ready.index("installBundle(")
 
     # Declining really does prevent the copy: the decline branch quits and
@@ -207,8 +207,8 @@ RSpec.describe "desktop web-container window" do
     # race against this dying instance.
     releases = when_ready.enum_for(:scan, /app\.releaseSingleInstanceLock\(\)/).map { Regexp.last_match.begin(0) }
     launches = when_ready.enum_for(:scan, /await launchInstalledCopy\(/).map { Regexp.last_match.begin(0) }
-    expect(releases.length).to eq(2)
-    expect(launches.length).to eq(2)
+    expect(decline_branch).to include("await launchInstalledCopy(target.path)")
+    expect(when_ready.split("await installBundle(").last).to include("await launchInstalledCopy(installedTo)")
     launches.each_with_index do |launch, i|
       own_release = releases.select { |release| release < launch && (i.zero? || release > launches[i - 1]) }
       expect(own_release).not_to be_empty
@@ -229,7 +229,9 @@ RSpec.describe "desktop web-container window" do
     inner_catch = when_ready[/\n {10}\} catch \(error\) \{[\s\S]*?\n {10}\}/]
     expect(inner_catch).to include("launchFailedPrompt(")
     expect(inner_catch).to include("console.warn(")
-    expect(when_ready.scan("app.focus({ steal: true })").length).to be >= 3
+    [ existing_gate, inner_catch, outer_catch ].each do |dialog|
+      expect(dialog.index("app.focus({ steal: true })")).to be < dialog.index("showMessageBox")
+    end
     expect(when_ready).not_to include("Keep running from the current location")
     expect(when_ready).not_to include("launchInstalledCopy(target.path).catch")
 

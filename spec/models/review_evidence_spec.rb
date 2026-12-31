@@ -19,7 +19,7 @@ RSpec.describe ReviewEvidence do
     evidence.reviewed_head_sha = "e" * 40
 
     expect(evidence).not_to be_valid
-    expect(evidence.errors[:base]).to include(/provenance is immutable/)
+    expect(evidence.errors.where(:base, :review_evidence_provenance_immutable)).to be_present
     expect { described_class.create!(evidence_attributes) }.to raise_error(ActiveRecord::RecordInvalid)
   end
 
@@ -30,7 +30,7 @@ RSpec.describe ReviewEvidence do
     evidence.state = "pending"
 
     expect(evidence).not_to be_valid
-    expect(evidence.errors[:state]).to include("cannot leave stale")
+    expect(evidence.errors.where(:state, :review_evidence_stale_monotonic)).to be_present
   end
 
   it "allows rereview only through a fresh Run and fresh evidence" do

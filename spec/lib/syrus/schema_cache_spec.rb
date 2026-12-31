@@ -1,5 +1,6 @@
 require "rails_helper"
 require "tmpdir"
+require "delegate"
 
 RSpec.describe Syrus::SchemaCache do
   let(:tasks) { ActiveRecord::Tasks::DatabaseTasks }
@@ -17,7 +18,10 @@ RSpec.describe Syrus::SchemaCache do
   # holds the example's transaction.
   def isolated_pool(reflection = ActiveRecord::ConnectionAdapters::SchemaReflection.new(nil))
     bound = ActiveRecord::ConnectionAdapters::BoundSchemaReflection.new(reflection, pool)
-    instance_double(ActiveRecord::ConnectionAdapters::ConnectionPool, schema_reflection: reflection, schema_cache: bound)
+    SimpleDelegator.new(pool).tap do |isolated|
+      isolated.define_singleton_method(:schema_reflection) { reflection }
+      isolated.define_singleton_method(:schema_cache) { bound }
+    end
   end
 
   def dump_primary(path)
@@ -35,10 +39,14 @@ RSpec.describe Syrus::SchemaCache do
 
   describe ".dump!" do
     it "dumps every Rails-managed database and skips the search database" do
-      expect(described_class.dumpable_configs("test").map(&:name)).to eq([ "primary" ])
+      configs = ActiveRecord::Base.configurations.configs_for(env_name: "test")
+      managed = configs.select { |config| config.database_tasks? && config.schema_dump }
+      expect(described_class.dumpable_configs("test")).to match_array(managed)
+      expect(managed.map(&:name)).to include("primary")
+      expect(managed.map(&:name)).not_to include("search")
 
       path = File.join(@dir, "schema_cache.yml")
-      expect(dump_primary(path)).to eq([ path ])
+      expect(dump_primary(path)).to include(path)
 
       cache = ActiveRecord::ConnectionAdapters::SchemaCache._load_from(path)
       expect(cache.cached?("jobs")).to be(true)
@@ -92,23 +100,28 @@ RSpec.describe Syrus::SchemaCache do
 
   describe ".warm!" do
     def model(pool)
-      double("model", name: "Job", abstract_class?: false, table_name: "jobs", connection_pool: pool)
+      Class.new(ApplicationRecord) do
+        self.table_name = "jobs"
+        define_singleton_method(:name) { "Job" }
+        define_singleton_method(:connection_pool) { pool }
+      end
     end
 
     it "defines attribute methods for models the dump covers" do
       path = File.join(@dir, "schema_cache.yml")
       dump_primary(path)
       warmed_model = model(isolated_pool(ActiveRecord::ConnectionAdapters::SchemaReflection.new(path)))
-      expect(warmed_model).to receive(:define_attribute_methods)
+      expect(warmed_model.method_defined?(:slug)).to be(false)
 
       expect(described_class.warm!(models: [ warmed_model ], io: io)).to eq(1)
+      expect(warmed_model.method_defined?(:slug)).to be(true)
     end
 
     it "leaves models lazy when there is no dump" do
       lazy_model = model(isolated_pool(ActiveRecord::ConnectionAdapters::SchemaReflection.new(File.join(@dir, "missing.yml"))))
-      expect(lazy_model).not_to receive(:define_attribute_methods)
 
       expect(described_class.warm!(models: [ lazy_model ], io: io)).to eq(0)
+      expect(lazy_model.method_defined?(:slug)).to be(false)
     end
 
     it "never fails boot when the database cannot be reached" do

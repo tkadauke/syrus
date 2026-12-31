@@ -1,4 +1,10 @@
 {
+  "new_action": "+ Novum",
+  "create": "Crea",
+  "list_view": "Index",
+  "kanban_view": "Kanban",
+  "job_details": "Singula de {{slug}}",
+  "clear_selection": "Selectionem dele",
   "progress": {
     "done": "{{completed}}/{{total}} facta",
     "remaining": "{{completed}} perfecta · {{remaining}} restant cum gradu praesenti",
@@ -87,6 +93,7 @@
     "bundle_members": "Sodales fasciculi:",
     "waiting_backlog": "Ordo exspectans",
     "no_waiting": "Nulla opera approbata exspectant.",
+    "elapsed": "{{minutes}} min praeterita",
     "best_case": "~{{minutes}} min optimo casu",
     "progress": "Progressus impositionis: {{context}}",
     "repair_round": "circuitus reparationis {{round}}",

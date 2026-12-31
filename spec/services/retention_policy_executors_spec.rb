@@ -50,16 +50,19 @@ RSpec.describe "retention policy executors" do
       occurred_at: 7.hours.ago, level: "info", role: "worker", hostname: "host-a",
       source: "spec", message: "expired event", context: {}
     )
-    index = Class.new do
-      def self.prune_before(*) = nil
+    # The search index is external to the test database.
+    pruned = []
+    index = Class.new
+    index.define_singleton_method(:prune_before) do |cutoff|
+      pruned << [ cutoff, OperationalLogging.suppressed? ]
     end
     stub_const("OperationalLogIndex", index)
     allow(OperationalLogging).to receive(:configured_for_instance?).and_return(true)
-    expect(OperationalLogging).to receive(:suppress).and_call_original
-    expect(index).to receive(:prune_before).with(be_within(2.seconds).of(6.hours.ago))
 
-    RetentionPolicyPruneJob.perform_now("operational_log_event")
-
+    freeze_time do
+      RetentionPolicyPruneJob.perform_now("operational_log_event")
+      expect(pruned).to include([ 6.hours.ago, true ])
+    end
     expect(OperationalLogEvent.exists?(event.id)).to be(false)
   end
 

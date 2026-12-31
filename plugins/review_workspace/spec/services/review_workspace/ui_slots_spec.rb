@@ -17,7 +17,7 @@ RSpec.describe ReviewWorkspacePlugin::UiSlots do
       id: "review_workspace.ready_jobs",
       component: "review_workspace/ReviewDashboardNotice",
       cacheable: false,
-      props: { count: 1 }
+      props: { count: 1, supports_compact: true }
     )
   end
 

@@ -8,10 +8,6 @@ RSpec.describe "security review workflow loop" do
       source: ".syrus.yml", note: nil
     )
 
-    allow(RepoAdversarialReviewPlan).to receive(:from_syrus_yml).and_return(
-      RepoAdversarialReviewPlan::Result.new(rounds: 0, source: "none", note: "disabled", criteria: [])
-    )
-    allow(Coworkers::ReviewPlan).to receive(:from_syrus_yml).and_return(double(enabled?: false))
     stub_no_workflow_judges
 
     loop_node = Workflows::Initial.review_gate_loops(job, agent_step: :implement, syrus_yml: loaded)

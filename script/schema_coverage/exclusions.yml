@@ -219,6 +219,7 @@ associations:
   - Repository.chat_pending_actions has_many {}
   - Repository.chat_sessions has_many {"through":"chat_attachments"}
   - Repository.cognitive_engagement_events has_many {}
+  - Repository.config_issues has_many {"class_name":"RepositoryConfigIssue"}
   - Repository.epics has_many {}
   - Repository.final_approvers has_many {"source":"user","through":"repository_final_approvers"}
   - Repository.fork_repositories has_many {"class_name":"Repository","foreign_key":"upstream_repository_id"}
@@ -562,7 +563,7 @@ optional_attributes:
   - app_settings coworker_environment_policy(json) discord_bot_token(TEXT) github_app_installation_sync_duration_ms(INTEGER) github_app_installation_sync_error_class(varchar) github_app_installation_sync_error_message(TEXT) github_app_installation_sync_records_seen(INTEGER) github_app_installation_sync_started_at(datetime(6)) github_app_installation_sync_succeeded_at(datetime(6)) github_app_private_key_pem(TEXT) github_app_registered_at(datetime(6)) github_app_slug(varchar) macos_worker_desired_release(json) plugin_manifest_signing_key(TEXT) telegram_bot_handle(varchar) telegram_bot_token(TEXT) telegram_update_offset(INTEGER) workflow_admission_control_changed_at(datetime(6))
   - approval_provider_delegations revoked_at(datetime(6))
   - authorized_invocations claimed_at(datetime(6)) executed_at(datetime(6)) invalidated_at(datetime(6)) invalidation_reason(TEXT)
-  - auto_retry_attempts failed_worker_health_level(varchar) failed_worker_health_reasons(json) failed_worker_hostname(varchar) failed_worker_retry_context(json) failed_worker_retry_deferred_until(datetime(6)) failed_worker_sample_observed_at(datetime(6)) performed_at(datetime(6)) skipped_reason(varchar) skipped_reason_code(varchar)
+  - auto_retry_attempts failed_worker_health_level(varchar) failed_worker_health_reasons(json) failed_worker_hostname(varchar) failed_worker_retry_context(json) failed_worker_retry_deferred_until(datetime(6)) failed_worker_sample_observed_at(datetime(6)) performed_at(datetime(6)) probe_wait(varchar(40)) probe_wait_started_at(datetime(6)) skipped_reason(varchar) skipped_reason_code(varchar)
   - backend_exception_events action(varchar) app_revision(varchar) backtrace(TEXT) controller(varchar) executions(INTEGER) hostname(varchar) job_class(varchar) method(varchar) path(TEXT) pid(INTEGER) queue_name(varchar) role(varchar) status(INTEGER)
   - browser_error_auto_reports error_message(TEXT) issue_url(TEXT)
   - browser_error_events app_revision(varchar) component_stack(TEXT) component_stack_unavailable_reason(varchar) name(varchar) path(varchar) stack(TEXT) url(TEXT) user_agent(TEXT)
@@ -625,7 +626,7 @@ optional_attributes:
   - incident_decision_events reason(TEXT)
   - incident_decision_requests audience_preview(json)
   - incident_participation_events previous_lead(varchar) reason(TEXT) target(varchar)
-  - incidents impact(TEXT) intake(json) objective(TEXT)
+  - incidents impact(TEXT) intake(json) navigation_title(TEXT) objective(TEXT)
   - input_sources credentials(TEXT)
   - installations cached_token(TEXT) cached_token_expires_at(datetime(6)) gh_api_blocked_at(datetime(6)) gh_api_blocked_reason(TEXT) gh_rate_limit_limit(INTEGER) gh_rate_limit_observed_at(datetime(6)) gh_rate_limit_remaining(INTEGER) gh_rate_limit_reset_at(datetime(6)) gh_rate_limit_resource(varchar(32)) removed_at(datetime(6)) selected_repository_ids(json)
   - instance_versions capabilities(json) capability_diagnostics(json) data_root_available_bytes(bigint) data_root_path(varchar) data_root_total_bytes(bigint) data_root_used_percent(INTEGER) desired_version(json) finished_at(datetime(6)) last_heartbeat_at(datetime(6)) macos_updater_status(json) outcome(varchar) plugin_set_details(json) plugin_set_digest(varchar) plugin_set_revision(INTEGER)
@@ -712,7 +713,9 @@ optional_attributes:
   - provider_sessions normalized_messages(json) transcript_jsonl(text(67108864))
   - recovery_interventions actor_display(varchar) failure_classification(varchar) failure_evidence(json) guidance(TEXT) reason(TEXT) resulting_revision(varchar) source_revision(varchar)
   - ref_movement_actions blocked_reason(varchar) grade_phases(json) mode(varchar(32)) source_kind(varchar(32)) source_ref(varchar) target_kind(varchar(32)) target_ref(varchar)
+  - repair_ladder_cursors canonical_code(varchar)
   - repositories approval_propagates_to_github(boolean) archived_at(datetime(6)) github_issues_full_synced_at(datetime(6)) github_issues_synced_at(datetime(6)) known_flaky_failure_min_score(float) last_full_poll_at(datetime(6)) last_poll_error(TEXT) last_poll_started_at(datetime(6)) last_poll_status(varchar) new_test_flakiness_gate_repeats(INTEGER) plugin_signals(json) plugin_signals_observed_at(datetime(6)) poll_external_pr_errors(json) poll_issue_errors(json) question_answer_timeout_seconds(INTEGER) untagged_open_issues_checked_at(datetime(6)) upstream_default_branch(varchar) upstream_name(varchar) upstream_owner(varchar) worker_environment_requirements(json)
+  - repository_config_issues cleared_at(datetime(6)) detected_at(datetime(6)) evidence(json) last_probe_code(varchar(60)) last_probed_at(datetime(6))
   - repository_execution_probes completed_at(datetime(6)) revision(varchar) started_at(datetime(6))
   - repository_memberships github_permission_mismatch_checked_at(datetime(6)) github_permission_mismatch_reason(varchar)
   - retention_policy_settings archive_before_delete(boolean) retention_seconds(bigint)

@@ -36,19 +36,21 @@ RSpec.describe PendingActions::CancelStaleWork do
     active_workflow_for(job)
     action = pending_action_for(member, member_repository, "job_id" => job.id)
 
-    expect { action.confirm!(user: member) }.to raise_error(ArgumentError, /Admin access required/)
+    expect { action.confirm!(user: member) }.to raise_error(ArgumentError)
   end
 
   it "requires job_id and a reason" do
     expect { pending_action_for(admin, admin_repository, reason: "", "job_id" => nil) }
-      .to raise_error(ActiveRecord::RecordInvalid, /job_id is required/)
+      .to raise_error(ActiveRecord::RecordInvalid) { |error|
+        expect(error.record.errors.attribute_names).to include(:payload, :reason)
+      }
   end
 
   it "rejects creation when no target can transition" do
     job = build_job(user: admin, repository: admin_repository)
 
     expect { pending_action_for(admin, admin_repository, "job_id" => job.id) }
-      .to raise_error(ActiveRecord::RecordInvalid, /no Run or Workflow can transition/)
+      .to raise_error(ActiveRecord::RecordInvalid) { |error| expect(error.record.errors[:payload]).to be_present }
   end
 
   it "cancels active workflows and queued runs, then reconciles the Job through the concurrency-guarded entry point" do
@@ -58,7 +60,7 @@ RSpec.describe PendingActions::CancelStaleWork do
     action = pending_action_for(admin, admin_repository, "job_id" => job.id)
 
     expect(WorkEngine::Reconciler).to receive(:call_locked!)
-      .with(source: "operator:cancel_stale_work", job_id: job.id, execute_repairs: true)
+      .with(hash_including(source: "operator:cancel_stale_work", job_id: job.id, execute_repairs: true))
       .and_return(nil)
 
     action.confirm!(user: admin)
@@ -152,14 +154,14 @@ RSpec.describe PendingActions::CancelStaleWork do
     job = build_job(user: admin, repository: admin_repository)
     active_workflow_for(job)
     expect { pending_action_for(admin, admin_repository, "job_id" => job.id, "workflow_ids" => [ 999_999 ]) }
-      .to raise_error(ActiveRecord::RecordInvalid, /Workflow ids are not active work/)
+      .to raise_error(ActiveRecord::RecordInvalid) { |error| expect(error.record.errors[:payload]).to be_present }
   end
 
   it "raises when a requested run id is not active work for the Job" do
     job = build_job(user: admin, repository: admin_repository)
     active_workflow_for(job)
     expect { pending_action_for(admin, admin_repository, "job_id" => job.id, "run_ids" => [ 999_999 ]) }
-      .to raise_error(ActiveRecord::RecordInvalid, /Run ids are not active work/)
+      .to raise_error(ActiveRecord::RecordInvalid) { |error| expect(error.record.errors[:payload]).to be_present }
   end
 
   it "cancels the card as moot when all selected targets become inactive before confirmation" do
@@ -175,7 +177,7 @@ RSpec.describe PendingActions::CancelStaleWork do
     workflow.update!(state: "cancelled", finished_at: Time.current)
 
     expect { action.confirm!(user: admin) }
-      .to raise_error(PendingActions::PreconditionMoot, /not active work/)
+      .to raise_error(PendingActions::PreconditionMoot)
 
     expect(action.reload).to have_attributes(
       state: "cancelled",

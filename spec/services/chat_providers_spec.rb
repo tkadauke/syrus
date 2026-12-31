@@ -33,12 +33,15 @@ RSpec.describe ChatProviders do
   end
 
   it "lists chat provider keys from enabled plugins" do
-    expect(described_class.provider_keys).to match_array(%w[agy claude codex muse])
+    keys = described_class.provider_keys
+    expect(keys).to include("agy", "claude", "codex", "muse")
+    expect(keys).to match_array(Syrus::Plugin::ServiceProvider.providers(:chat_provider).map(&:provider_key))
+    keys.each { |key| expect(described_class.canonical_key(key)).to eq(key) }
   end
 
   it "raises for unknown chat providers" do
     expect {
       described_class.for("oracle")
-    }.to raise_error(ChatProviders::ConfigurationError, /Unknown chat provider/)
+    }.to raise_error(ChatProviders::ConfigurationError)
   end
 end

@@ -1,30 +1,14 @@
-import { render, screen } from "@testing-library/react"
+import { act, render, screen, waitFor } from "@testing-library/react"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { MemoryRouter } from "react-router-dom"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { jsonResponse } from "../testSupport"
 import type { DashboardPayload } from "../api/dashboard"
 import { DashboardTable } from "./Dashboard"
+import { registerPluginContribution } from "../pluginContributionRegistry"
 
-vi.mock("../pluginUiSlots", () => ({
-  PluginUiSlotCarousel: ({
-    labels,
-    panels
-  }: {
-    labels: { region: string; position: (index: number, count: number) => string; previous: string; next: string }
-    panels?: Array<{ id: string; order: number }>
-  }) => {
-    const visiblePanels = (panels || []).sort((left, right) => left.order - right.order)
-    const activePanel = visiblePanels[0]
-    if (!activePanel) return null
-
-    return (
-      <section aria-label={labels.region}>
-        {visiblePanels.length > 1 ? <span role="status">{labels.position(1, visiblePanels.length)}</span> : null}
-        <div role="status">plugin notice {activePanel.id}</div>
-      </section>
-    )
-  }
+registerPluginContribution("ui_slot", "test_dashboard", "Notice", async () => ({
+  default: () => <div role="status">Test dashboard notice</div>
 }))
 
 // Simulates the stale-chrome / fresh-rows race that corrupts the landing queue
@@ -107,6 +91,14 @@ function buildPayload(overrides: Partial<DashboardPayload> = {}): DashboardPaylo
   }
 }
 
+function preferenceUpdates(calls: Parameters<typeof fetch>[]) {
+  return calls.flatMap(([input, init]) => {
+    const url = new URL(input instanceof Request ? input.url : String(input), window.location.origin)
+    if (url.pathname !== "/api/v1/app/dashboard/preferences" || init?.method !== "PATCH") return []
+    return [JSON.parse(String(init.body))]
+  })
+}
+
 function renderTable(payload: DashboardPayload) {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   return render(
@@ -137,17 +129,11 @@ describe("DashboardTable landing queue sort race condition", () => {
       active_smart_folder_id: LQ_FOLDER_ID
     })
 
-    renderTable(payload)
-
-    // Allow any pending effects/mutations to flush
-    await new Promise((resolve) => setTimeout(resolve, 50))
-
-    const prefCalls = fetchSpy.mock.calls.filter(([input]) => {
-      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : (input as Request).url
-      return url.includes("/api/v1/app/dashboard/preferences")
+    await act(async () => {
+      renderTable(payload)
     })
 
-    expect(prefCalls).toHaveLength(0)
+    expect(preferenceUpdates(fetchSpy.mock.calls)).toEqual([])
   })
 
   it("does reset the sort preference when we are genuinely outside the landing queue folder", async () => {
@@ -178,14 +164,9 @@ describe("DashboardTable landing queue sort race condition", () => {
 
     renderTable(payload)
 
-    await new Promise((resolve) => setTimeout(resolve, 50))
-
-    const prefCalls = fetchSpy.mock.calls.filter(([input]) => {
-      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : (input as Request).url
-      return url.includes("/api/v1/app/dashboard/preferences")
+    await waitFor(() => {
+      expect(preferenceUpdates(fetchSpy.mock.calls)).toMatchObject([{ active_smart_folder_id: 99, sort_column: "created_at", sort_direction: "desc" }])
     })
-
-    expect(prefCalls).toHaveLength(1)
   })
 
   it("shows loading instead of an empty result while rows are still from the previous folder", () => {
@@ -202,32 +183,32 @@ describe("DashboardTable landing queue sort race condition", () => {
     expect(screen.queryByText("No Jobs match this view.")).not.toBeInTheDocument()
   })
 
-  it("shows job notice panels when the job dashboard is otherwise empty", () => {
+  it("shows job notice panels when the job dashboard is otherwise empty", async () => {
     renderTable(
       buildPayload({
-        ui_panels: [{ id: "github_source.untagged_issues", component: "github_source/UntaggedIssuesBanner", order: 10 }],
+        ui_panels: [{ id: "test_dashboard.notice", component: "test_dashboard/Notice", order: 10 }],
         total: 0,
         counts: { jobs: 0, epics: 0, workflows: 0 },
         items: []
       })
     )
 
-    expect(screen.getByRole("region", { name: "Dashboard notices" })).toBeInTheDocument()
-    expect(screen.getByText("plugin notice github_source.untagged_issues")).toBeInTheDocument()
+    expect(await screen.findByRole("region", { name: "Dashboard notices" })).toBeInTheDocument()
+    expect(await screen.findByText("Test dashboard notice")).toBeInTheDocument()
   })
 
-  it("shows job notice panels when filters leave no matching job rows", () => {
+  it("shows job notice panels when filters leave no matching job rows", async () => {
     renderTable(
       buildPayload({
-        ui_panels: [{ id: "github_source.untagged_issues", component: "github_source/UntaggedIssuesBanner", order: 10 }],
+        ui_panels: [{ id: "test_dashboard.notice", component: "test_dashboard/Notice", order: 10 }],
         total: 3,
         counts: { jobs: 3, epics: 0, workflows: 0 },
         items: []
       })
     )
 
-    expect(screen.getByRole("region", { name: "Dashboard notices" })).toBeInTheDocument()
-    expect(screen.getByText("plugin notice github_source.untagged_issues")).toBeInTheDocument()
+    expect(await screen.findByRole("region", { name: "Dashboard notices" })).toBeInTheDocument()
+    expect(await screen.findByText("Test dashboard notice")).toBeInTheDocument()
     expect(screen.getByText("No jobs match this view.")).toBeInTheDocument()
   })
 })

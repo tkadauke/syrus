@@ -1,7 +1,10 @@
 module Incidents
   extend Syrus::Host::PluginApi
 
+  INVARIANT_PACK_ROOT = File.expand_path("../config/invariant_packs", __dir__).freeze
+
   syrus_plugin "incidents" do
+    provides "data_invariants:rule_pack" => "Incidents"
     experimental false
     requires_syrus nil
     display_name "Incidents"
@@ -14,6 +17,7 @@ module Incidents
     default_enabled false
     disableable true
     provides sidebar_pages: "Incidents::SidebarPages", repo_page_tabs: "Incidents::RepoPageTabs"
+    provides navigation_provider: "Incidents::NavigationProvider"
     slug_type prefix: "INC", display_label: "Incident", preview_available: true,
               client_path: "/incidents/INC-:id", resolver: "Incidents::SlugType"
     toolkit chat_tools: "Incidents::ChatToolSet", workflow_tools: "Incidents::WorkflowToolSet", permissions: "Incidents::PermissionProvider"

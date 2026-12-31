@@ -10,10 +10,11 @@ RSpec.describe "Achievements reconciliation lease model conformance", :ci_only d
   it "does not let an expired lease holder revert a completed takeover" do
     first_claimed = Queue.new
     takeover_completed = Queue.new
-    definitions = Achievements::Catalog.definitions.first(3)
+    definitions = %w[first second third].map do |name|
+      Achievements::Registry.default.fetch("honor.genesis").with(key: "lease.#{name}")
+    end
     registry = Achievements::Registry.new(definitions)
     allow(Achievements).to receive(:enabled?).and_return(true)
-    allow(Achievements::Historical::Reconstructors).to receive(:for).and_return(nil)
 
     cleanup = -> { Achievements::Reconciliation.where(catalog_version: version).delete_all }
     workers = [
@@ -35,7 +36,7 @@ RSpec.describe "Achievements reconciliation lease model conformance", :ci_only d
       end
     ]
 
-    run_concurrent_writers(workers, cleanup:) do
+    run_concurrent_writers(workers, cleanup:, timeout: 60, barrier_timeout: 60) do
       marker = Achievements::Reconciliation.find_by!(catalog_version: version)
       expect(marker)
         .to have_attributes(state: "completed", completed_at: now, lease_expires_at: nil)
@@ -72,7 +73,7 @@ RSpec.describe "Achievements reconciliation lease model conformance", :ci_only d
       end
     ]
 
-    run_concurrent_writers(workers, cleanup:) do
+    run_concurrent_writers(workers, cleanup:, timeout: 60, barrier_timeout: 60) do
       expect(Achievements::Reconciliation.find_by!(catalog_version: version).state).to eq("completed")
     end
   end

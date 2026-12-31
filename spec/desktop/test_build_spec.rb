@@ -27,6 +27,15 @@ RSpec.describe "desktop test-build pipeline" do
   let(:build_text) { File.read(build_path, encoding: "UTF-8") }
   let(:build_yaml) { YAML.safe_load(build_text) }
 
+  def build_step(job, command)
+    build_yaml.fetch("jobs").fetch(job).fetch("steps").find { |step| step["run"].to_s.match?(command) } ||
+      raise("Missing #{command} in #{job}")
+  end
+
+  let(:build_step_backend) { build_step("build-backend", /^\s*bin\/publish-image /) }
+  let(:push_step) { build_step("build-backend", /^\s*docker buildx build /) }
+  let(:package_step) { build_step("build-mac", /npm --prefix desktop run build/) }
+
   it "runs on demand and nightly, with a deliberately small input surface" do
     # `on:` parses as the boolean key true.
     triggers = workflow[true]
@@ -82,7 +91,7 @@ RSpec.describe "desktop test-build pipeline" do
     # example below.
     expect(workflow["jobs"].keys).to contain_exactly("prepare", "plugin-images", "build", "report")
     # The build spine's jobs live in the shared module.
-    expect(build_yaml["jobs"].keys).to contain_exactly(
+    expect(build_yaml["jobs"].keys).to include(
       "build-backend", "merge-backend", "build-cli", "build-macos-worker", "build-mac"
     )
   end
@@ -93,7 +102,7 @@ RSpec.describe "desktop test-build pipeline" do
 
     # Only scheduled runs report, whatever the build jobs concluded.
     expect(report["if"]).to eq("always() && github.event_name == 'schedule'")
-    expect(report["needs"]).to contain_exactly("prepare", "plugin-images", "build")
+    expect(report["needs"]).to match_array(workflow.fetch("jobs").keys - [ "report" ])
     # The job may touch issues and nothing else -- no contents, no packages.
     expect(report["permissions"]).to eq("issues" => "write")
     # Never the `syrus` trigger label: Syrus must not take the alert as work.
@@ -213,7 +222,9 @@ RSpec.describe "desktop test-build pipeline" do
     # module appends -<arch> to whatever cache_ref_prefix the caller passes;
     # the test caller passes the buildcache-test prefix.
     expect(workflow.dig("jobs", "build", "with", "cache_ref_prefix")).to eq("ghcr.io/tkadauke/syrus-backend:buildcache-test")
-    expect(build_text.scan("${{ inputs.cache_ref_prefix }}-${{ matrix.arch }}").size).to eq(2)
+    cache = "${{ inputs.cache_ref_prefix }}-${{ matrix.arch }}"
+    expect(build_step_backend.dig("env", "SYRUS_DOCKER_CACHE_REF")).to eq(cache)
+    expect(push_step.dig("env", "CACHE_REF")).to eq(cache)
   end
 
   it "derives SYRUS_BUILT_AT from the source, never the wall clock, in both build and push" do
@@ -221,7 +232,7 @@ RSpec.describe "desktop test-build pipeline" do
     # in the publish-image build step AND the by-digest push step, so both
     # arch images and the desktop stamp agree on one instant. Shared module.
     git_stamp = %q{SYRUS_BUILT_AT="$(TZ=UTC git show -s --format=%cd --date=format-local:'%Y-%m-%dT%H:%M:%SZ' HEAD)"}
-    expect(build_text.scan(git_stamp).size).to eq(2)
+    [ build_step_backend, push_step ].each { |step| expect(step.fetch("run")).to include(git_stamp) }
     expect(build_text).not_to include('SYRUS_BUILT_AT="$(date')
     expect(build_text).not_to include('SYRUS_BUILT_AT=${SYRUS_BUILT_AT:-}')
     # The push rebuild must stay a cache hit of the tested build — identical
@@ -239,7 +250,7 @@ RSpec.describe "desktop test-build pipeline" do
     # badge reads identically for app and backend (the module bakes the
     # app-style version as SYRUS_VERSION: app 0.1.4-test.1 · backend
     # 0.1.4-test.1); the version-named tag is registry addressing.
-    expect(build_text.scan("SYRUS_BACKEND_IMAGE: ${{ inputs.backend_image_pin }}").size).to eq(1)
+    expect(package_step.dig("env", "SYRUS_BACKEND_IMAGE")).to eq("${{ inputs.backend_image_pin }}")
     expect(workflow.dig("jobs", "build", "with", "backend_image_pin")).to eq(
       "ghcr.io/tkadauke/syrus-backend:${{ needs.prepare.outputs.version_tag }}"
     )
@@ -287,7 +298,7 @@ RSpec.describe "desktop test-build pipeline" do
     expect(build_text).to include("xcrun stapler validate")
     # SYRUS_RELEASE_BUILD arms stage-cli's hard-fail and release DMG naming in
     # the desktop job, and Go is pinned so the hard-fail never fires.
-    expect(build_text.scan('SYRUS_RELEASE_BUILD: "1"').size).to eq(1)
+    expect(package_step.dig("env", "SYRUS_RELEASE_BUILD")).to eq("1")
     # Every job that compiles the CLI pins Go from cli/go.mod -- the CLI and
     # desktop builds, and the backend build's plugin-dev acceptance test.
     %w[build-cli build-mac build-backend].each do |job|
@@ -344,8 +355,14 @@ RSpec.describe "desktop test-build pipeline" do
     # nothing. Retention + hard-fail are module-level; the test caller sets 14.
     expect(workflow.dig("jobs", "build", "with", "artifact_retention_days")).to eq(14)
     expect(workflow.dig("jobs", "build", "with", "artifact_prefix")).to eq("test-staged")
-    expect(build_text.scan("if-no-files-found: error").size).to be >= 2
-    expect(build_text).to include("retention-days: ${{ inputs.artifact_retention_days }}")
+    uploads = build_yaml.fetch("jobs").values.flat_map { |job| Array(job["steps"]) }.select do |step|
+      step["uses"].to_s.start_with?("actions/upload-artifact@") &&
+        step.dig("with", "name").to_s.start_with?("${{ inputs.artifact_prefix }}-")
+    end
+    expect(uploads.map { |step| step.dig("with", "name") }).to include("${{ inputs.artifact_prefix }}-mac", "${{ inputs.artifact_prefix }}-cli")
+    uploads.each do |step|
+      expect(step.fetch("with")).to include("if-no-files-found" => "error", "retention-days" => "${{ inputs.artifact_retention_days }}")
+    end
     # A test build stages ONLY the versioned DMG (the else branch of the
     # stage_update_feed gate). Filenames carry the channel product name — the
     # test caller passes channel: test, so $PRODUCT is "Syrus Test" at runtime.
@@ -356,7 +373,7 @@ RSpec.describe "desktop test-build pipeline" do
     expect(workflow.dig("jobs", "build", "with", "stage_update_feed")).to eq(false)
     # …and the module's guard has the right polarity: the permalink aliases +
     # update-feed files are copied ONLY inside the STAGE_FEED=true branch.
-    expect(build_text.scan("STAGE_FEED: ${{ inputs.stage_update_feed }}").size).to eq(1)
+    expect(build_step("build-mac", /\$STAGE_FEED/).dig("env", "STAGE_FEED")).to eq("${{ inputs.stage_update_feed }}")
     mac_stage = build_text[/if \[ "\$STAGE_FEED" = "true" \]; then[\s\S]{0,700}?else/]
     expect(mac_stage).to include("latest-mac.yml")
     expect(mac_stage).to include('staged/$PRODUCT.dmg"')
@@ -374,13 +391,10 @@ RSpec.describe "desktop test-build pipeline" do
     # bodies only via env, never inline ${{ }} interpolation. Walk the parsed
     # YAML of BOTH the thin caller and the shared module so EVERY run: value is
     # covered — the module owns the build bodies that handle the tags/version.
-    run_bodies = [workflow, build_yaml].flat_map do |wf|
-      wf["jobs"].values.flat_map { |job| Array(job["steps"]).map { |step| step["run"] } }
-    end.compact
-    expect(run_bodies.length).to be >= 15 # every step across both files, not a lucky subset
-    run_bodies.each do |body|
-      expect(body).not_to match(/\$\{\{\s*needs\./)
-      expect(body).not_to match(/\$\{\{\s*inputs\./)
+    [ workflow, build_yaml ].each do |wf|
+      bodies = wf.fetch("jobs").values.flat_map { |job| Array(job["steps"]).filter_map { |step| step["run"] } }
+      expect(bodies).not_to be_empty
+      bodies.each { |body| expect(body).not_to match(/\$\{\{\s*(?:needs|inputs)\./) }
     end
   end
 

@@ -3,9 +3,8 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import type { ReactElement } from "react"
 import { MemoryRouter } from "react-router-dom"
-import { describe, expect, it, vi, afterEach, beforeEach } from "vitest"
+import { describe, expect, it, vi, afterEach } from "vitest"
 import { AccountProfileRoute, AgentSettingsRoute, CredentialsRoute, PreferencesRoute } from "./AccountSettings"
-import * as useConfirmModule from "../hooks/useConfirm"
 import { MOTION_PERMISSION_STORAGE_KEY, persistMotionPermission } from "../lib/shakeToReportPermission"
 
 function credentialsPayload(overrides: Record<string, unknown> = {}) {
@@ -75,13 +74,6 @@ function renderRoute(payload = credentialsPayload(), route: ReactElement = <Cred
 }
 
 describe("AccountSettings ApiTokenPanel", () => {
-  let mockConfirm: ReturnType<typeof vi.fn>
-
-  beforeEach(() => {
-    mockConfirm = vi.fn().mockResolvedValue(true)
-    vi.spyOn(useConfirmModule, "useConfirm").mockReturnValue({ confirm: mockConfirm as any, dialog: <></> })
-  })
-
   afterEach(() => vi.restoreAllMocks())
 
   it("opens confirm dialog instead of window.confirm when rotating a token", async () => {
@@ -90,24 +82,23 @@ describe("AccountSettings ApiTokenPanel", () => {
     const rotateButton = await screen.findByRole("button", { name: "Rotate token" })
     fireEvent.click(rotateButton)
 
-    await waitFor(() => {
-      expect(mockConfirm).toHaveBeenCalled()
-    })
+    const dialog = await screen.findByRole("dialog", { name: /token/i })
+    expect(within(dialog).getByRole("button", { name: "Confirm" })).toBeEnabled()
   })
 
-  it("opens confirm dialog with destructive: true when revoking a token", async () => {
+  it("marks revoking a token as destructive in the confirmation dialog", async () => {
     renderRoute()
 
     const revokeButton = await screen.findByRole("button", { name: "Revoke" })
     fireEvent.click(revokeButton)
 
-    await waitFor(() => {
-      expect(mockConfirm).toHaveBeenCalledWith(expect.objectContaining({ destructive: true }))
-    })
+    const dialog = await screen.findByRole("dialog", { name: /token/i })
+    expect(within(dialog).getByRole("button", { name: "Confirm" })).toHaveClass("bg-danger")
   })
 
   it("calls the rotate API when the user confirms", async () => {
-    const fetchSpy = vi.spyOn(window, "fetch").mockImplementation((input, init) => {
+    const fetchSpy = renderRoute()
+    fetchSpy.mockImplementation((input, init) => {
       const url = String(input)
       if (url === "/api/v1/app/credentials/rotate_api_token" && init?.method === "POST") {
         return Promise.resolve(jsonResponse(credentialsPayload({ message: "Token rotated.", new_api_token: "new-tok-123" })))
@@ -115,18 +106,20 @@ describe("AccountSettings ApiTokenPanel", () => {
       return Promise.resolve(jsonResponse(credentialsPayload()))
     })
 
-    renderRoute()
-
     const rotateButton = await screen.findByRole("button", { name: "Rotate token" })
     fireEvent.click(rotateButton)
 
+    const dialog = await screen.findByRole("dialog", { name: /token/i })
+    expect(fetchSpy).not.toHaveBeenCalledWith("/api/v1/app/credentials/rotate_api_token", expect.anything())
+    fireEvent.click(within(dialog).getByRole("button", { name: "Confirm" }))
     await waitFor(() => {
       expect(fetchSpy).toHaveBeenCalledWith("/api/v1/app/credentials/rotate_api_token", expect.objectContaining({ method: "POST" }))
     })
   })
 
   it("calls the revoke API when the user confirms", async () => {
-    const fetchSpy = vi.spyOn(window, "fetch").mockImplementation((input, init) => {
+    const fetchSpy = renderRoute()
+    fetchSpy.mockImplementation((input, init) => {
       const url = String(input)
       if (url === "/api/v1/app/credentials/revoke_api_token" && init?.method === "DELETE") {
         return Promise.resolve(jsonResponse(credentialsPayload({ message: "Token revoked." })))
@@ -134,47 +127,32 @@ describe("AccountSettings ApiTokenPanel", () => {
       return Promise.resolve(jsonResponse(credentialsPayload()))
     })
 
-    renderRoute()
-
     const revokeButton = await screen.findByRole("button", { name: "Revoke" })
     fireEvent.click(revokeButton)
 
+    const dialog = await screen.findByRole("dialog", { name: /token/i })
+    expect(fetchSpy).not.toHaveBeenCalledWith("/api/v1/app/credentials/revoke_api_token", expect.anything())
+    fireEvent.click(within(dialog).getByRole("button", { name: "Confirm" }))
     await waitFor(() => {
       expect(fetchSpy).toHaveBeenCalledWith("/api/v1/app/credentials/revoke_api_token", expect.objectContaining({ method: "DELETE" }))
     })
   })
 
   it("does not call the rotate API when the user cancels", async () => {
-    mockConfirm.mockResolvedValue(false)
-    const fetchSpy = vi.spyOn(window, "fetch").mockResolvedValue(jsonResponse(credentialsPayload()))
-
-    renderRoute()
-
-    const rotateButton = await screen.findByRole("button", { name: "Rotate token" })
-    await act(async () => {
-      fireEvent.click(rotateButton)
-    })
-
-    await waitFor(() => {
-      expect(mockConfirm).toHaveBeenCalled()
-    })
+    const fetchSpy = renderRoute()
+    fireEvent.click(await screen.findByRole("button", { name: "Rotate token" }))
+    const dialog = await screen.findByRole("dialog", { name: /token/i })
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }))
+    await waitFor(() => expect(dialog).not.toBeInTheDocument())
     expect(fetchSpy).not.toHaveBeenCalledWith("/api/v1/app/credentials/rotate_api_token", expect.anything())
   })
 
   it("does not call the revoke API when the user cancels", async () => {
-    mockConfirm.mockResolvedValue(false)
-    const fetchSpy = vi.spyOn(window, "fetch").mockResolvedValue(jsonResponse(credentialsPayload()))
-
-    renderRoute()
-
-    const revokeButton = await screen.findByRole("button", { name: "Revoke" })
-    await act(async () => {
-      fireEvent.click(revokeButton)
-    })
-
-    await waitFor(() => {
-      expect(mockConfirm).toHaveBeenCalled()
-    })
+    const fetchSpy = renderRoute()
+    fireEvent.click(await screen.findByRole("button", { name: "Revoke" }))
+    const dialog = await screen.findByRole("dialog", { name: /token/i })
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }))
+    await waitFor(() => expect(dialog).not.toBeInTheDocument())
     expect(fetchSpy).not.toHaveBeenCalledWith("/api/v1/app/credentials/revoke_api_token", expect.anything())
   })
 })
@@ -193,7 +171,7 @@ describe("AccountSettings form primitives", () => {
     expect(displayName).toHaveAttribute("id")
     expect(displayNameLabel).toHaveAttribute("for", displayName.id)
 
-    const bio = screen.getByLabelText("Profile bio")
+    const bio = screen.getByRole("textbox", { name: "Profile bio" })
     expect(bio.tagName).toBe("TEXTAREA")
     expect(screen.getByText("Profile bio")).toHaveAttribute("for", bio.id)
   })
@@ -302,8 +280,7 @@ describe("AccountSettings form primitives", () => {
   it("associates preference labels with select controls", async () => {
     renderRoute(credentialsPayload(), <PreferencesRoute />)
 
-    const language = await screen.findByLabelText("Language")
-    expect(language.tagName).toBe("SELECT")
+    const language = await screen.findByRole("combobox", { name: "Language" })
     expect(screen.getByText("Language")).toHaveAttribute("for", language.id)
   })
 
@@ -323,7 +300,7 @@ describe("AccountSettings form primitives", () => {
       return Promise.resolve(jsonResponse(credentialsPayload()))
     })
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-    const invalidateSpy = vi.spyOn(client, "invalidateQueries")
+    client.setQueryData(["me"], { mobile_chat_auto_hide_header: false })
     render(
       <QueryClientProvider client={client}>
         <MemoryRouter>
@@ -349,7 +326,7 @@ describe("AccountSettings form primitives", () => {
         })
       )
     })
-    expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ["me"] })
+    await waitFor(() => expect(client.getQueryState(["me"])?.isInvalidated).toBe(true))
   })
 
   it("shows and resets the saved shake-to-report motion permission", async () => {

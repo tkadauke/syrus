@@ -7,12 +7,14 @@ const DESKTOP = { width: 1280, height: 800 }
 
 async function openSidebarAction(page: Page, directName: RegExp, menuName: string) {
   const directAction = page.getByRole("button", { name: directName }).first()
+  const overflow = page.getByRole("button", { name: /^More actions,/ })
+  await expect(directAction.or(overflow).first()).toBeVisible()
   if (await directAction.isVisible()) {
     await directAction.click()
     return
   }
 
-  await page.getByRole("button", { name: /^More actions,/ }).click()
+  await overflow.click()
   await page.getByRole("menuitem", { name: menuName }).click()
 }
 
@@ -101,10 +103,10 @@ test.describe("Activity shell", () => {
 
     await openSidebarAction(page, /^Notifications/, "Notifications")
     await expect(page.getByRole("button", { name: "Mark all read" })).toBeVisible()
-    await expect(page.getByTestId("activity-shell")).toHaveCount(0)
+    await expect(page.getByRole("dialog", { name: "Activity", includeHidden: true })).toHaveCount(0)
 
     await openSidebarAction(page, /^Open approval inbox/, "Approvals")
     await expect(page.getByRole("complementary", { name: "Needs your attention" })).toBeVisible()
-    await expect(page.getByTestId("activity-shell")).toHaveCount(0)
+    await expect(page.getByRole("dialog", { name: "Activity", includeHidden: true })).toHaveCount(0)
   })
 })

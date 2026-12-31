@@ -177,8 +177,8 @@ async function performJsonRead<T>(path: string, options: { signal?: AbortSignal;
   return { data, meta }
 }
 
-export async function postJson<T>(path: string, body?: unknown): Promise<T> {
-  return writeJson<T>(path, "POST", body)
+export async function postJson<T>(path: string, body?: unknown, signal?: AbortSignal): Promise<T> {
+  return writeJson<T>(path, "POST", body, signal)
 }
 
 export async function patchJson<T>(path: string, body?: unknown): Promise<T> {
@@ -234,7 +234,7 @@ export async function postForm<T>(path: string, body: FormData): Promise<T> {
   }
 }
 
-async function writeJson<T>(path: string, method: "POST" | "PATCH" | "DELETE", body?: unknown): Promise<T> {
+async function writeJson<T>(path: string, method: "POST" | "PATCH" | "DELETE", body?: unknown, signal?: AbortSignal): Promise<T> {
   invalidateInFlightJsonReadsAfterWrite()
   const startedAt = performanceNow()
   const headers: Record<string, string> = {
@@ -252,6 +252,7 @@ async function writeJson<T>(path: string, method: "POST" | "PATCH" | "DELETE", b
   try {
     const response = await fetch(path, {
       method,
+      signal,
       credentials: "same-origin",
       headers,
       body: body === undefined ? undefined : JSON.stringify(body)

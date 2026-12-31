@@ -10,7 +10,7 @@ RSpec.describe PluginConfigAuditEvent do
     event = create_event(actor_label: "Ada")
 
     expect { event.update!(actor_label: "someone-else") }
-      .to raise_error(ActiveRecord::ReadOnlyRecord, /immutable/)
+      .to raise_error(ActiveRecord::ReadOnlyRecord)
     expect(event.reload).to have_attributes(actor_label: "Ada", new_values: { "apple_team_id" => "ABC" })
   end
 

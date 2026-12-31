@@ -1,3 +1,4 @@
+import { expectCatalogExamples } from "../../../../../spec/support/toolCardAssertions"
 import { render, screen } from "@testing-library/react"
 import { describe, expect, it } from "vitest"
 import { toolCardContextForExample, type ToolCardContext } from "@app/pluginToolCards"
@@ -20,7 +21,7 @@ describe("complete_implement_step tool card", () => {
   })
 
   it("publishes visually reviewable pending, rejected, and error catalog fixtures", () => {
-    expect(examples.map((example) => example.id)).toEqual(["pending_with_branch", "rejected_active_checkout", "tool_error"])
+    expectCatalogExamples(examples, ["pending_with_branch", "rejected_active_checkout", "tool_error"])
 
     for (const example of examples) {
       const view = render(<>{completeImplementStepToolCard.renderExpanded(toolCardContextForExample(completeImplementStepToolCard.toolName, example))}</>)

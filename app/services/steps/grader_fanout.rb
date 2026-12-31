@@ -1203,6 +1203,9 @@ module Steps
         "grader_framework" => grader.metadata["grader_framework"],
         "grader_mode" => grader.metadata["grader_mode"],
         "technically_overridable" => grader.metadata["technically_overridable"] == true,
+        # The phases in which this grader's failure stops its round's other
+        # graders (GraderFailFast), from `fail_fast:` in .syrus.yml.
+        GraderFailFast::PHASES_KEY => grader.metadata[GraderFailFast::PHASES_KEY],
         "ci_checks" => ci_checks_for(grader),
         "project_path" => grader.metadata["project_path"],
         "coverage_outputs" => grader.metadata["coverage_outputs"],

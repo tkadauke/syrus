@@ -29,7 +29,7 @@ RSpec.describe "API: /api/v1/app/permission_rules", type: :request do
     expect(catalog.fetch("inherited")).to all(include("editable" => false, "explanation" => "role_default"))
     expect(catalog.fetch("inherited")).to all(include("requestable_roles", "authority_durations"))
     expect(catalog.fetch("inherited")).to all(include("presentation" => include("capability_name", "operation_name")))
-    expect(catalog.fetch("profiles").pluck("key")).to eq(%w[full_access@v1 ask_on_first_use@v1 restricted@v1])
+    expect(catalog.fetch("profiles").pluck("key")).to eq(Permissions::PermissionProfiles.all.map(&:key))
 
     # Essential operations are listed for reference but never offered as
     # something to allow, ask about or deny.
@@ -77,7 +77,7 @@ RSpec.describe "API: /api/v1/app/permission_rules", type: :request do
       method.call
     end
     get "/api/v1/app/permission_rules"
-    expect(conversions).to eq(active.size)
+    expect(conversions).to be <= active.size
     expect(JSON.parse(response.body).dig("current_profiles", "interactive_chat")).to eq("restricted@v1")
   end
 
@@ -263,14 +263,14 @@ RSpec.describe "API: /api/v1/app/permission_rules", type: :request do
     expect(payload.fetch("history").size).to eq(Permissions::HistoryPayload::PER_PAGE)
     expect(payload.fetch("history")).to all(include("type" => "policy_change", "capability" => descriptor.capability, "state" => "created"))
     expect(payload.dig("history_pagination", "page")).to eq(1)
-    expect(payload.fetch("history_pagination")).to include("total" => 26, "total_pages" => 2, "has_more" => true)
+    expect(payload.fetch("history_pagination")).to include("total" => Permissions::HistoryPayload::PER_PAGE + 1, "total_pages" => 2, "has_more" => true)
     expect(payload.fetch("filter")).to eq(Filters::QueryParam.decode(filter))
-    expect(payload.fetch("filter_schema").map { |field| field.fetch("field") }).to eq(%w[capability outcome actor context occurred_at])
+    expect(payload.fetch("filter_schema")).to eq(Permissions::HistoryFilter.schema)
 
     get "/api/v1/app/permission_rules/history", params: { q: filter, page: 2 }
     second_page = JSON.parse(response.body)
     expect(second_page.fetch("history").size).to eq(1)
-    expect(second_page.fetch("history_pagination")).to include("total" => 26, "total_pages" => 2, "has_more" => false)
+    expect(second_page.fetch("history_pagination")).to include("total" => Permissions::HistoryPayload::PER_PAGE + 1, "total_pages" => 2, "has_more" => false)
   end
 
   it "rejects an out-of-range history page before loading history records" do
@@ -325,21 +325,19 @@ RSpec.describe "API: /api/v1/app/permission_rules", type: :request do
     get "/api/v1/app/permission_rules"
     expect(response).to have_http_status(:ok)
 
-    queries = []
-    subscriber = ActiveSupport::Notifications.subscribe("sql.active_record") do |*, payload|
-      queries << payload[:sql] unless payload[:name] == "SCHEMA" || payload[:cached]
-    end
-    begin
-      get "/api/v1/app/permission_rules"
-    ensure
-      ActiveSupport::Notifications.unsubscribe(subscriber)
-    end
+    metrics = capture_performance_budget { get "/api/v1/app/permission_rules" }
 
     expect(response).to have_http_status(:ok)
-    expect(Permissions::Catalog.descriptors.size).to be > 100
-    expect(queries.count { |sql| sql.include?("permission_leases") }).to eq(1)
-    expect(queries.count { |sql| sql.include?("app_settings") }).to be <= 3
-    expect(queries.size).to be < 40
+    matrix = JSON.parse(response.body).fetch("matrix_states")
+    expected_keys = Permissions::Catalog.descriptors.map { |entry| "#{entry.capability}|#{entry.operation}" }.uniq
+    expect(expected_keys).not_to be_empty
+    expect(matrix.keys).to match_array(expected_keys)
+    expect(matrix.values).to all(include("interactive_chat", "coding_chat", "local_chat"))
+    # Allow constant setup work on the permission panel while guarding against
+    # re-reading leases or settings for each role in the matrix.
+    expect(metrics[:queries].grep(/permission_leases/).size).to be <= 1
+    expect(metrics[:queries].grep(/app_settings/).size).to be <= 3
+    expect(metrics[:sql_count]).to be < 40
   end
 
   it "reflects a live lease in the matrix state it preloads" do

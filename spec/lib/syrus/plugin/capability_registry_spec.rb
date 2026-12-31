@@ -80,11 +80,25 @@ RSpec.describe Syrus::PluginRegistry, :reset_plugin_registry do
 
   it "resolves plugin availability once when building the whole catalog" do
     described_class.register(default_enabled: true, disableable: true, experimental: false, requires_syrus: nil, name: "provider", version: "1", family_provides: [ declaration("LazyFamilySpec::Provider") ])
-    allow(described_class).to receive(:records_for).and_call_original
+    # Disable cross-request caching so repeated enablement reads are visible.
+    described_class.with_plugin_record_cache_ttl(0) do
+      reads = lambda do
+        queries = []
+        listener = ->(*, payload) { queries << payload[:sql] if payload[:sql].match?(/\bFROM [`"]?plugin_records\b/i) }
+        ActiveSupport::Notifications.subscribed(listener, "sql.active_record") { described_class.capability_catalog }
+        queries.size
+      end
 
-    described_class.capability_catalog
-
-    expect(described_class).to have_received(:records_for).once
+      baseline = reads.call
+      expect(baseline).to be_positive
+      5.times do |index|
+        Syrus::Plugin::Family.define(:"extra_#{index}") do
+          shape :facet
+          capability :items, composition: :collect, absent: [], tier: :provisional, context: Object
+        end
+      end
+      expect(reads.call).to eq(baseline)
+    end
   end
 
   it "selects keyed providers from conforming manifest declarations" do

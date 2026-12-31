@@ -9,10 +9,9 @@ RSpec.describe Skills::DeadCodeSweep do
       expect(definition).to be_a(Skills::Definition)
       expect(definition.name).to eq("dead-code-sweep")
       expect(definition.description).to match(/unused/i)
-      expect(definition.parameters.size).to eq(1)
+      expect(definition.parameters.map(&:key).tally.values).to all(eq(1))
 
-      apply_fixes = definition.parameters.first
-      expect(apply_fixes.key).to eq("apply_fixes")
+      apply_fixes = definition.parameters.index_by(&:key).fetch("apply_fixes")
       expect(apply_fixes.type).to eq("boolean")
       expect(apply_fixes.required).to eq(false)
       expect(apply_fixes.default).to eq(false)

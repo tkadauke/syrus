@@ -50,9 +50,28 @@ RSpec.describe "remaining runtime plugin invocation sites", :reset_plugin_regist
   def failing_surface_provider(capability, message) = failing_family_provider(:surface, capability, message)
 
   def expect_failure(extension_point, operation)
-    expect(health.failures.last).to have_attributes(
+    expect(health.failures).to include(have_attributes(
       extension_point: extension_point.to_s, operation: operation.to_s
-    )
+    ))
+  end
+
+  let(:chat) { ChatSession.create!(user: Factories.user(claude_oauth_token: "oat-test")) }
+  let(:message) { chat.messages.create!(role: "user", content: { "text" => "hello" }) }
+
+  def perform_turn
+    previous = ChatTurnJob.agent_runner
+    ChatTurnJob.agent_runner = lambda do |log_sink:, **|
+      log_sink.call("normal reply", kind: "assistant_text")
+      AgentInvocation::Result.new(turns: 1, exit_status: 0, timed_out: false, is_error: false,
+        outcome: "success", final_text: "normal reply", session_id: nil)
+    end
+    Dir.mktmpdir("plugin-turn") do |root|
+      allow(ChatWorkspace).to receive(:data_root).and_return(Pathname.new(root))
+      ChatTurnJob.perform_now(chat.id, message.id)
+    end
+    expect(chat.messages.where(role: "assistant").pluck(:content).flatten).to include(include("text" => "normal reply"))
+  ensure
+    ChatTurnJob.agent_runner = previous
   end
 
   it "keeps a chat turn alive when finalization fails" do
@@ -60,14 +79,8 @@ RSpec.describe "remaining runtime plugin invocation sites", :reset_plugin_regist
       def self.after_chat_turn(**) = raise("finalizer failed")
     end
     providers_for(:chat_turn_finalizer, [ provider ])
-    chat = ChatSession.create!(user: Factories.user)
-    message = chat.messages.create!(role: "user", content: { "text" => "hello" })
-    job = ChatTurnJob.new
-    job.instance_variable_set(:@chat, chat)
-    job.instance_variable_set(:@user_message, message)
-    job.instance_variable_set(:@turn_completed_successfully, true)
-
-    expect { job.send(:finalize_plugin_turns!) }.to change { chat.messages.count }.by(1)
+    perform_turn
+    expect(chat.messages.where(role: "system").pluck(:content)).to include(include("text" => a_string_including("finalizer failed")))
     expect_failure(:chat_turn_finalizer, :after_chat_turn)
   end
 
@@ -76,10 +89,7 @@ RSpec.describe "remaining runtime plugin invocation sites", :reset_plugin_regist
       def self.applies_to?(**) = raise("workspace failed")
     end
     providers_for(:chat_workspace_lifecycle, [ provider ])
-    job = ChatTurnJob.new
-    job.instance_variable_set(:@chat, instance_double(ChatSession))
-
-    expect(job.send(:plugin_workspace_lifecycle)).to be_nil
+    perform_turn
     expect_failure(:chat_workspace_lifecycle, :applies_to)
   end
 
@@ -88,11 +98,7 @@ RSpec.describe "remaining runtime plugin invocation sites", :reset_plugin_regist
       def self.chat_turn_orientation(**) = raise("orientation failed")
     end
     providers_for(:chat_turn_orientation, [ provider ])
-    job = ChatTurnJob.new
-    job.instance_variable_set(:@chat, instance_double(ChatSession))
-    job.instance_variable_set(:@user_message, instance_double(ChatMessage))
-
-    expect(job.send(:plugin_turn_orientation, user_note: "hello")).to be_nil
+    perform_turn
     expect_failure(:chat_turn_orientation, :chat_turn_orientation)
   end
 
@@ -102,7 +108,7 @@ RSpec.describe "remaining runtime plugin invocation sites", :reset_plugin_regist
     end
     providers_for(:chat_turn_lifecycle, [ provider ])
 
-    lifecycle = ChatTurnLifecycles.for(chat_session: double, user_message: double)
+    lifecycle = ChatTurnLifecycles.for(chat_session: chat, user_message: message)
 
     expect(lifecycle).to be_a(ChatTurnLifecycles::Default)
     expect_failure(:chat_turn_lifecycle, :applies_to)
@@ -114,7 +120,7 @@ RSpec.describe "remaining runtime plugin invocation sites", :reset_plugin_regist
     end
     providers_for(:chat_identity_provider, [ provider ])
 
-    expect(ChatIdentityContributions.identities(chat_session: double, user: double)).to eq([])
+    expect(ChatIdentityContributions.identities(chat_session: chat, user: chat.user)).to eq([])
     expect_failure(:chat_identity_provider, :chat_identities)
   end
 
@@ -183,9 +189,10 @@ RSpec.describe "remaining runtime plugin invocation sites", :reset_plugin_regist
   it "omits failing MCP run-context contributions" do
     failing_family_provider(:toolkit, :run_context, "context failed")
 
-    attributes = McpToolContext.send(:run_context_attributes, double, AgentRole::WORKFLOW_IMPLEMENT)
+    run = Factories.job_with_run.runs.sole
+    context = McpToolContext.from_run(run)
 
-    expect(attributes).to eq({})
+    expect(context).to have_attributes(run: run, role: AgentRole::WORKFLOW_IMPLEMENT, allowed_job_ids: [ run.job_id ])
     expect_failure(:toolkit, :run_context)
   end
 
@@ -227,11 +234,11 @@ RSpec.describe "remaining runtime plugin invocation sites", :reset_plugin_regist
     provider = Class.new do
       def self.chat_prompt_section(**) = raise("prompt failed")
     end
+    providers_for(:chat_prompt_injector, [])
+    baseline = Prompts::ChatSystem.new(repository: nil).to_s
     providers_for(:chat_prompt_injector, [ provider ])
 
-    prompt = Prompts::ChatSystem.new(repository: nil)
-
-    expect(prompt.send(:plugin_guidance)).to eq("")
+    expect(Prompts::ChatSystem.new(repository: nil).to_s).to eq(baseline)
     expect_failure(:chat_prompt_injector, :chat_prompt_section)
   end
 
@@ -269,7 +276,7 @@ RSpec.describe "remaining runtime plugin invocation sites", :reset_plugin_regist
   it "omits a failing repository page-tab provider" do
     failing_surface_provider(:repo_page_tabs, "repository tabs failed")
 
-    tabs = Repositories::PluginRepoTabsPayload.plugin_tabs_for(repository: double, user: double)
+    tabs = Repositories::PluginRepoTabsPayload.plugin_tabs_for(repository: Factories.repository(user: chat.user), user: chat.user)
 
     expect(tabs).to eq([])
     expect_failure(:surface, :repo_page_tabs)
@@ -278,7 +285,7 @@ RSpec.describe "remaining runtime plugin invocation sites", :reset_plugin_regist
   it "omits a failing workspace-tab provider" do
     failing_surface_provider(:workspace_tabs, "workspace tabs failed")
 
-    expect(WorkspaceTabsPayload.new(double).as_json).to eq([])
+    expect(WorkspaceTabsPayload.new(chat).as_json).to eq([])
     expect_failure(:surface, :workspace_tabs)
   end
 
@@ -287,27 +294,39 @@ RSpec.describe "remaining runtime plugin invocation sites", :reset_plugin_regist
       def self.payload(**) = raise("job status failed")
     end
     providers_for(:chat_job_status_extension, [ provider ])
-    relation = double
-    allow(relation).to receive(:includes).and_return(relation)
-    allow(relation).to receive(:to_a).and_return([])
-    allow(ChatAssociatedJobs).to receive(:scope).and_return(relation)
+    payload = ChatJobStatusQuery.call(chat)
 
-    payload = ChatJobStatusQuery.new(double, user: double).send(:extension_payload)
-
-    expect(payload).to eq({})
+    expect(payload).not_to have_key(:extensions)
+    expect(payload).to include(items: [], pending_proposals: [])
     expect_failure(:chat_job_status_extension, :payload)
   end
 
-  [
-    Api::V1::App::InputSourcesController,
-    Api::V1::App::RepositoriesController
-  ].each do |controller_class|
-    it "omits a failing input-source schema in #{controller_class.name}" do
-      provider = Class.new do
-        def config_schema = raise("schema failed")
-      end
+  describe "input source schemas", type: :request do
+    let(:user) { Factories.user }
+    let(:repository) { Factories.repository(user: user) }
 
-      expect(controller_class.new.send(:input_source_schema, provider)).to eq([])
+    before do
+      sign_in_as(user)
+      provider = stub_const("BrokenSchemaSource", Class.new(InputSource) do
+        def config_schema = raise("schema failed")
+      end)
+      providers_for(:input_source, [ provider ])
+      provider.create!(repository: repository, user: user, config: { "project" => "demo" })
+    end
+
+    it "returns the source without credential placeholders when its schema fails" do
+      get "/api/v1/app/repositories/#{repository.id}/input_sources/broken_schema_source"
+
+      expect(response).to have_http_status(:ok)
+      expect(response.parsed_body.dig("input_source", "values")).to eq("project" => "demo")
+      expect_failure(:input_source, :config_schema)
+    end
+
+    it "shows an empty schema on the repository form when its provider fails" do
+      get "/api/v1/app/repositories/#{repository.id}/edit"
+
+      expect(response).to have_http_status(:ok)
+      expect(response.parsed_body.fetch("input_source_types")).to include(include("type" => "BrokenSchemaSource", "schema" => []))
       expect_failure(:input_source, :config_schema)
     end
   end

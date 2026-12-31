@@ -18,14 +18,13 @@ RSpec.describe "API: /api/v1/admin/overview", type: :request do
     it "401s without a token" do
       get "/api/v1/admin/overview"
       expect(response).to have_http_status(:unauthorized)
-      expect(parse_body.first).to eq([ "v", ApiVersion::CURRENT ])
+      expect(parse_body.fetch("v")).to eq(ApiVersion::CURRENT)
     end
 
     it "returns the tile-shaped rollup as JSON" do
       get "/api/v1/admin/overview", headers: auth
       expect(response).to be_successful
       body = parse_body
-      expect(body.keys.first).to eq("v")
       expect(body.fetch("v")).to eq(ApiVersion::CURRENT)
       expect(body).to have_key("active_runs")
       expect(body).to have_key("queued_runs")
@@ -183,19 +182,15 @@ RSpec.describe "API: /api/v1/admin/overview", type: :request do
     end
 
     it "includes worker data-root disk detail" do
-      snapshot = instance_double(
-        DataRootDiskUsage::Snapshot,
-        as_json: {
-          path: "/syrus-home/.syrus",
-          filesystem: "/dev/pvc",
-          total_bytes: 100.gigabytes,
-          used_bytes: 90.gigabytes,
-          available_bytes: 10.gigabytes,
-          used_percent: 90,
-          mounted_on: "/syrus-home",
-          observed_at: "2026-06-05T12:00:00Z",
-          level: "warning"
-        }
+      snapshot = DataRootDiskUsage::Snapshot.new(
+        path: "/syrus-home/.syrus",
+        filesystem: "/dev/pvc",
+        total_bytes: 100.gigabytes,
+        used_bytes: 90.gigabytes,
+        available_bytes: 10.gigabytes,
+        used_percent: 90,
+        mounted_on: "/syrus-home",
+        observed_at: Time.iso8601("2026-06-05T12:00:00Z")
       )
       allow(DataRootDiskUsage).to receive(:current).and_return(snapshot)
 

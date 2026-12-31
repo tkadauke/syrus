@@ -163,16 +163,16 @@ RSpec.describe "merge train multisect workflow steps", :ci_only do
     it "sets up the immutable checkout before evaluating in it" do
       publish_train_snapshot!
       oracle = prepare_multisect!
-      calls = []
-      allow_any_instance_of(ImmutableSourceCheckout).to receive(:setup) { calls << :setup }
+      ready = false
+      allow_any_instance_of(ImmutableSourceCheckout).to receive(:setup) { ready = true }
       MergeTrainFailureHandler.multisect_evaluator = lambda do |**|
-        calls << :evaluate
+        expect(ready).to be(true), "the evaluator started before checkout setup"
         MergeTrainMultisect::Evaluation.reproduced
       end
 
       Steps::MergeTrainMultisectEvaluate.new(Run.create!(job: workflow.job, step: oracle, trigger_kind: "merge_train")).call
 
-      expect(calls).to eq([ :setup, :evaluate ])
+      expect(oracle.reload.details.fetch("multisect_result")).to include("reproduced" => true)
     end
 
     it "fails the evaluation as a retryable workspace problem instead of recording a clean result" do

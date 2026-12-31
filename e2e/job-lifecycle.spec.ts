@@ -61,7 +61,7 @@ test("approves an implemented job and reflects it in the dashboard", async ({ pa
   await expect(page.getByRole("button", { name: "Approve", exact: true })).toHaveCount(0)
 
   const row = await dashboardRowFor(page, title)
-  await expect(row).toContainText("approved")
+  await expect(row).toContainText("Approved")
 })
 
 test("retries a failed job from its failed step and reflects it in the dashboard", async ({ page }) => {
@@ -69,7 +69,9 @@ test("retries a failed job from its failed step and reflects it in the dashboard
 
   const title = "Repair seeded background workflow"
   await openJob(page, title)
-  await expect(page.getByText("failed", { exact: true }).first()).toBeVisible()
+  // States render through the shared work-status labels ("Failed", not the
+  // raw "failed" state name).
+  await expect(page.getByTestId("job-header-metadata").getByText("Failed", { exact: true })).toBeVisible()
 
   // A failed Job keeps "Retry failed step" as the header's one inline action
   // (JobHeader's primary-action list); only the rest fold into the overflow
@@ -88,7 +90,7 @@ test("retries a failed job from its failed step and reflects it in the dashboard
   await page.reload()
 
   const row = await dashboardRowFor(page, title)
-  await expect(row).toContainText("running")
+  await expect(row).toContainText("Running")
 })
 
 test("cancels a queued job and reflects it in the dashboard", async ({ page }) => {
@@ -96,7 +98,7 @@ test("cancels a queued job and reflects it in the dashboard", async ({ page }) =
 
   const title = "Coordinate scheduled task rollout"
   await openJob(page, title)
-  await expect(page.getByText("queued", { exact: true }).first()).toBeVisible()
+  await expect(page.getByTestId("job-header-metadata").getByText("Queued", { exact: true })).toBeVisible()
 
   await page.getByTestId("job-header-actions").getByRole("button", { name: "More actions", exact: true }).click()
   await page.getByRole("menuitem", { name: "Cancel" }).click()
@@ -109,5 +111,5 @@ test("cancels a queued job and reflects it in the dashboard", async ({ page }) =
   await expect(page.getByRole("button", { name: "Reopen" })).toBeVisible()
 
   const row = await dashboardRowFor(page, title)
-  await expect(row).toContainText("closed")
+  await expect(row).toContainText(/Cancelled|Closed/)
 })

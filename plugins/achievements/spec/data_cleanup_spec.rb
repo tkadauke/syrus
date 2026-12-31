@@ -27,8 +27,10 @@ RSpec.describe Achievements::DataCleanup do
     user = Factories.user
     personal, = Achievements::Unlock.record!("honor.initium", user_id: user.id, award_source: "historical")
     instance, = Achievements::Unlock.record!("honor.genesis", award_source: "historical")
-    Achievements::Replay.create!(unlock: personal, user_id: user.id)
-    Achievements::Replay.create!(unlock: instance, user_id: user.id)
+    reveals = Achievements::Reveals.new(user)
+    reveals.replay!(personal.id)
+    reveals.replay!(instance.id)
+    expect(reveals.pending).to contain_exactly(personal, instance)
 
     complete_memory_offboarding!(user)
 

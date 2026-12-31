@@ -146,6 +146,35 @@ grade:
 Use optional checks for early warning signals, not for correctness gates that
 must protect the branch.
 
+## Fail-Fast Graders
+
+Every grader of a grading round starts at once, and the round waits for all of
+them before it passes or goes to repair. Mark a quick required grader whose
+failure is common and decisive with `fail_fast`, and a genuine test failure in
+it ends the round at once: the round's other unfinished graders are stopped,
+and the repair starts minutes earlier instead of after the slowest grader.
+
+```yaml
+grade:
+  - type: rspec
+    name: rspec-consistency
+    fixed_full_path: true
+    paths: [spec/architecture/, spec/docs/]
+    fail_fast: [landing]
+  - type: rspec
+    exclude_paths: [spec/architecture/, spec/docs/]
+```
+
+`fail_fast: true` applies in every phase the grader runs in; a list names the
+phases. A fail-fast grader is started ahead of the others. Timeouts, lost
+workers, and failures the grader's own base-revision retry or known-flake
+record accepts stop nothing, and the stopped graders run again in the next
+round. A round that fails fast reports only this grader's failures, so another
+failure elsewhere shows up a round later: fail fast at `landing`, and let
+review and CI rounds wait for every grader. `exclude_paths` keeps the RSpec
+suite from running the same files a second time. See
+[Configuration](/docs/configuration) for the full `.syrus.yml` reference.
+
 ## Inherited Failures
 
 Some projects allow a Job to pass when a grader failure is already present on

@@ -31,6 +31,11 @@ RSpec.describe Ruby::RspecGraderType do
       File.write(File.join(bin_dir, "parallel_rspec"), <<~BASH)
         #!/usr/bin/env bash
         printf '%s\n' "$*" > parallel_rspec_args.txt
+        previous=""
+        for arg in "$@"; do
+          if [ "$previous" = "--runtime-log" ] && [ -f "$arg" ]; then cp "$arg" parallel_rspec_runtime_log.txt; fi
+          previous="$arg"
+        done
         exit "${FAKE_PARALLEL_RSPEC_STATUS:-0}"
       BASH
       File.write(File.join(bin_dir, "rspec"), <<~BASH)
@@ -52,7 +57,9 @@ RSpec.describe Ruby::RspecGraderType do
       yield dir if block_given?
       stdout, stderr, status = Open3.capture3(env, "bash", "-c", command, chdir: dir)
       parallel_args = File.exist?(File.join(dir, "parallel_rspec_args.txt")) ? File.read(File.join(dir, "parallel_rspec_args.txt")) : ""
-      [ stdout, stderr, status, parallel_args ]
+      # The per-process runtime log as parallel_rspec read it, when it was given one.
+      runtime_log = File.exist?(File.join(dir, "parallel_rspec_runtime_log.txt")) ? File.read(File.join(dir, "parallel_rspec_runtime_log.txt")) : nil
+      [ stdout, stderr, status, parallel_args, runtime_log ]
     end
   end
 
@@ -108,15 +115,16 @@ RSpec.describe Ruby::RspecGraderType do
   # on one worker while the rest of the fan-out had finished. Shards split it
   # into disjoint slices that run on different workers at once.
   describe "CI grader shards" do
-    def sharded_steps(shards: 3, serial_paths: [ "spec/migrations/" ], serial_shard: nil)
+    def sharded_steps(shards: 3, serial_paths: [ "spec/migrations/" ], serial_shard: nil, group_by: nil, exclude_paths: nil)
       described_class.grade_steps(
         config: {
           "tags" => { "ci" => { "include" => [ "ci_only" ] } },
+          "exclude_paths" => exclude_paths,
           "parallel_rspec" => {
             "enabled" => true, "rspec_modes" => [ "ci" ], "exec_args" => "bin/rspec-worker",
-            "serial_paths" => serial_paths, "shards" => shards, "serial_shard" => serial_shard
+            "serial_paths" => serial_paths, "shards" => shards, "serial_shard" => serial_shard, "group_by" => group_by
           }.compact
-        },
+        }.compact,
         default_failures: "strict"
       ).select { |step| step.name.start_with?("rspec-ci") }
     end
@@ -157,6 +165,24 @@ RSpec.describe Ruby::RspecGraderType do
       expect(slices.flatten).to match_array(spec_tree.keys.select { |path| path.end_with?("_spec.rb") } - [ "spec/migrations/serial_spec.rb" ])
       expect(slices.flatten.uniq.size).to eq(slices.flatten.size)
       expect(slices).to all(be_present)
+    end
+
+    # The consistency specs have a grader of their own, which runs them once
+    # per round and fails the round fast; the shards leave them to it.
+    it "runs no spec file under exclude_paths in any shard" do
+      owned = { "spec/architecture/layers_spec.rb" => 800, "spec/architecture/docs/audience_spec.rb" => 600,
+                "spec/lib/syrus/plugin_documentation_spec.rb" => 500 }
+      steps = sharded_steps(exclude_paths: [ "spec/architecture", "spec/lib/syrus/plugin_documentation_spec.rb" ])
+
+      slices = steps.map do |step|
+        _out, err, status, parallel_args = run_generated_rspec_command(step.run, parallel_status: 0) do |dir|
+          write_specs(dir, spec_tree.merge(owned))
+        end
+        expect(status).to be_success, err
+        parallel_args.split.select { |arg| arg.end_with?("_spec.rb") }
+      end
+
+      expect(slices.flatten).to match_array(spec_tree.keys.select { |path| path.end_with?("_spec.rb") } - [ "spec/migrations/serial_spec.rb" ])
     end
 
     it "balances shards by file size" do
@@ -203,12 +229,79 @@ RSpec.describe Ruby::RspecGraderType do
         expect(slices.map { |slice| (slice & %w[spec/jobs/e_spec.rb spec/jobs/f_spec.rb]).size }.max).to eq(1)
       end
 
-      it "weights a file missing from the profile by size at the profiled rate" do
+      it "still runs a file missing from the profile exactly once" do
         partial = runtimes.except("spec/requests/g_spec.rb")
         slices = sharded_steps.map { |step| files_run_with_profile(step, partial) }
 
         expect(slices.flatten).to include("spec/requests/g_spec.rb")
         expect(slices.flatten.uniq.size).to eq(slices.flatten.size)
+      end
+    end
+
+    # Regression: a long spec split into part files (so the shards could run
+    # it in parallel) gave the shard planner small files with no history.
+    # Weighed by size they were near-weightless, so the longest-first fill
+    # dealt every part to the same lightest shard, and inside it
+    # parallel_rspec gave each the same token runtime and piled them onto one
+    # process: the split file took as long as before.
+    describe "files without runtime history" do
+      let(:split_tree) do
+        {
+          "spec/formal/x_spec.rb" => 400, "spec/formal/y_spec.rb" => 400,
+          "spec/formal/z_conformance/part_1_spec.rb" => 10, "spec/formal/z_conformance/part_2_spec.rb" => 10,
+          "spec/formal/z_conformance/part_3_spec.rb" => 10, "spec/models/a_spec.rb" => 900, "spec/models/b_spec.rb" => 700,
+          "spec/jobs/e_spec.rb" => 280, "spec/jobs/f_spec.rb" => 120, "spec/migrations/serial_spec.rb" => 50
+        }
+      end
+      let(:profile) do
+        {
+          "spec/formal/x_spec.rb" => 300.0, "spec/formal/y_spec.rb" => 300.0, "spec/models/a_spec.rb" => 2.0,
+          "spec/models/b_spec.rb" => 2.0, "spec/jobs/e_spec.rb" => 40.0, "spec/jobs/f_spec.rb" => 45.0
+        }
+      end
+      let(:parts) { split_tree.keys.grep(%r{z_conformance/}) }
+
+      def write_logs(dir, step, process_log: nil)
+        write_specs(dir, split_tree)
+        shard_profile = File.join(dir, step.metadata.fetch("shard_runtime_profile_destination"))
+        FileUtils.mkdir_p(File.dirname(shard_profile))
+        File.write(shard_profile, profile.map { |file, seconds| "#{file}:#{seconds}" }.join("\n") + "\n")
+        return unless process_log
+
+        File.write(File.join(dir, step.metadata.fetch("runtime_profile_destination")), process_log.map { |file, seconds| "#{file}:#{seconds}" }.join("\n") + "\n")
+      end
+
+      it "estimates them from the profiled files in their directory, so a split spec's parts spread across shards" do
+        slices = sharded_steps.map do |step|
+          _out, err, status, parallel_args = run_generated_rspec_command(step.run, parallel_status: 0) { |dir| write_logs(dir, step) }
+          expect(status).to be_success, err
+          parallel_args.split.select { |arg| arg.end_with?("_spec.rb") }
+        end
+
+        expect(slices.map { |slice| (slice & parts).size }).to eq([ 1, 1, 1 ])
+        expect(slices.flatten).to match_array(split_tree.keys - [ "spec/migrations/serial_spec.rb" ])
+      end
+
+      it "records each shard's files that its per-process runtime log lacks, at the weights it split by" do
+        logged = profile.slice("spec/formal/x_spec.rb", "spec/formal/y_spec.rb", "spec/models/a_spec.rb")
+        shards = sharded_steps(group_by: "runtime").map do |step|
+          _out, err, status, parallel_args, runtime_log = run_generated_rspec_command(step.run, parallel_status: 0) do |dir|
+            write_logs(dir, step, process_log: logged)
+          end
+          expect(status).to be_success, err
+          [ parallel_args.split.select { |arg| arg.end_with?("_spec.rb") },
+            runtime_log.lines.to_h { |line| path, _, seconds = line.strip.rpartition(":"); [ path, seconds.to_f ] } ]
+        end
+
+        shards.each do |files, recorded|
+          expect(recorded.keys).to include(*files)
+          # What it already had is left as it was; a part is estimated at its
+          # directory's mean, a file new to this shard at its suite-wide runtime.
+          expect(recorded.slice(*logged.keys)).to eq(logged)
+          (files & parts).each { |part| expect(recorded.fetch(part)).to eq(300.0) }
+          (files & %w[spec/jobs/e_spec.rb spec/jobs/f_spec.rb]).each { |file| expect(recorded.fetch(file)).to eq(profile.fetch(file)) }
+        end
+        expect(shards.flat_map(&:first)).to include(*parts, "spec/jobs/e_spec.rb", "spec/jobs/f_spec.rb")
       end
     end
 
@@ -300,6 +393,103 @@ RSpec.describe Ruby::RspecGraderType do
 
     it "rejects shards on a CI shape that cannot be split" do
       expect { sharded_steps(serial_paths: []) }.to raise_error(ArgumentError, /parallel_rspec.shards/)
+    end
+  end
+
+  describe "exclude_paths" do
+    let(:owned) { [ "spec/architecture/", "spec/lib/syrus/plugin_documentation_spec.rb" ] }
+
+    def steps_with(config)
+      described_class.grade_steps(config: { "exclude_paths" => owned }.merge(config), default_failures: "strict")
+    end
+
+    # The pattern parallel_rspec was given; it keeps only the last one.
+    def parallel_exclusion(run)
+      _out, err, status, parallel_args = run_generated_rspec_command(run, parallel_status: 0)
+      expect(status).to be_success, err
+      Regexp.new(parallel_args.split.each_cons(2).select { |flag, _| flag == "--exclude-pattern" }.last.last)
+    end
+
+    it "leaves them out of an unsharded parallel run, beside the serial paths" do
+      run = steps_with(
+        "tags" => { "ci" => { "include" => [ "ci_only" ] } },
+        "parallel_rspec" => { "enabled" => true, "rspec_modes" => %w[full ci], "exec_args" => "bin/rspec-worker",
+                              "serial_paths" => [ "spec/migrations/" ] }
+      ).third.run
+      pattern = parallel_exclusion(run)
+
+      expect(pattern).to match("spec/architecture/layers_spec.rb")
+      expect(pattern).to match("./spec/architecture/docs/audience_spec.rb")
+      expect(pattern).to match("spec/lib/syrus/plugin_documentation_spec.rb")
+      expect(pattern).to match("spec/migrations/add_thing_spec.rb")
+      expect(pattern).not_to match("spec/architecture_rules_spec.rb")
+      expect(pattern).not_to match("spec/lib/syrus/plugin_documentation_spec.rb.orig")
+      expect(pattern).not_to match("spec/models/job_spec.rb")
+    end
+
+    it "leaves them out of a serial run" do
+      run = steps_with({}).first.run
+      exclusion = run[/--exclude-pattern "[^"]+"/]
+
+      Dir.mktmpdir("rspec-exclude-paths") do |dir|
+        %w[spec/architecture/layers_spec.rb spec/architecture/docs/audience_spec.rb spec/lib/syrus/plugin_documentation_spec.rb
+           spec/lib/syrus/plugin_manifest_spec.rb spec/models/job_spec.rb].each do |path|
+          FileUtils.mkdir_p(File.join(dir, File.dirname(path)))
+          File.write(File.join(dir, path), "RSpec.describe(#{path.inspect}) { it(\"runs\") {} }\n")
+        end
+        stdout, stderr, status = Open3.capture3({ "BUNDLE_GEMFILE" => Rails.root.join("Gemfile").to_s },
+          "bash", "-c", "bundle exec rspec --dry-run --format json #{exclusion} spec", chdir: dir)
+
+        expect(status).to be_success, stderr
+        expect(JSON.parse(stdout).fetch("examples").map { |example| example.fetch("file_path") })
+          .to contain_exactly("./spec/lib/syrus/plugin_manifest_spec.rb", "./spec/models/job_spec.rb")
+      end
+    end
+
+    it "rejects a path the suite still runs explicitly" do
+      expect {
+        steps_with("parallel_rspec" => { "enabled" => true, "rspec_modes" => [ "ci" ], "serial_paths" => [ "spec/architecture/formal/" ] })
+      }.to raise_error(ArgumentError, "exclude_paths overlaps parallel_rspec.serial_paths: spec/architecture/formal/")
+      expect { steps_with("focused_always_include" => [ "spec/architecture/" ]) }
+        .to raise_error(ArgumentError, "exclude_paths overlaps focused_always_include: spec/architecture/")
+      expect { steps_with("paths" => [ "spec/architecture/layers_spec.rb" ]) }
+        .to raise_error(ArgumentError, "exclude_paths covers the paths this grader runs: spec/architecture/layers_spec.rb")
+    end
+
+    it "rejects a pattern" do
+      expect { described_class.grade_steps(config: { "exclude_paths" => [ "spec/**/architecture" ] }, default_failures: "strict") }
+        .to raise_error(ArgumentError, /exclude_paths must name plain paths/)
+    end
+  end
+
+  # A fixed_full_path grader that runs files the CI suite leaves to it runs
+  # their CI-only examples, which the CI suite ran before.
+  describe "include_ci_tags" do
+    def fixed_step(config)
+      described_class.grade_steps(
+        config: { "name" => "rspec-consistency", "fixed_full_path" => true, "paths" => [ "spec/architecture/" ] }.merge(config),
+        default_failures: "strict"
+      ).sole
+    end
+
+    let(:ci_tags) { { "tags" => { "ci" => { "include" => [ "ci_only" ] } } } }
+
+    it "runs the CI-only examples with the rest" do
+      run = fixed_step(ci_tags.merge("include_ci_tags" => true)).run
+
+      expect(run).to include("RUN_CI_ONLY_SPECS=true bundle exec rspec")
+      expect(run).to include("--tag \\~syrus_no_such_tag spec/architecture/")
+      expect(run).not_to include("ci_only")
+    end
+
+    it "leaves the full-suite tag policy alone without it" do
+      expect(fixed_step(ci_tags).run).to include("--tag \\~ci_only")
+    end
+
+    it "requires fixed_full_path and a CI tag to include" do
+      expect { described_class.grade_steps(config: ci_tags.merge("include_ci_tags" => true), default_failures: "strict") }
+        .to raise_error(ArgumentError, "include_ci_tags requires fixed_full_path")
+      expect { fixed_step("include_ci_tags" => true) }.to raise_error(ArgumentError, "include_ci_tags requires tags.ci.include")
     end
   end
 
@@ -560,6 +750,22 @@ RSpec.describe Ruby::RspecGraderType do
         expect(status).to be_success, stderr
         expect(stdout.lines.map(&:strip)).to eq([ "spec/services/retry_spec.rb" ])
         expect(stderr).to include("not running 1 spec file(s) listed in focused_exclude", slow_spec)
+      end
+    end
+
+    it "drops spec files under exclude_paths from the selection" do
+      command = command_with("exclude_paths" => [ "spec/architecture/" ])
+
+      Dir.mktmpdir do |dir|
+        commit_change(dir, changed: {
+          "spec/architecture/layers_spec.rb" => "RSpec.describe(:layers) {}\n",
+          "spec/services/retry_spec.rb" => "RSpec.describe(:retry) {}\n"
+        })
+        stdout, stderr, status = Open3.capture3({ "SYRUS_BASE_REF" => "main" }, "ruby", "-e", focused_selector_from(command),
+          chdir: dir)
+
+        expect(status).to be_success, stderr
+        expect(stdout.lines.map(&:strip)).to eq([ "spec/services/retry_spec.rb" ])
       end
     end
 
@@ -1016,6 +1222,23 @@ RSpec.describe Ruby::RspecGraderType do
 
       expect(gate_trace).to include("RUN_CI_ONLY_SPECS=true")
       expect(gate_trace).not_to include("--tag ci_only")
+      expect(gate_trace).not_to include("--tag ~ci_only")
+    end
+
+    it "runs CI-only examples in the gate of a grader that includes them" do
+      command = described_class.grade_steps(
+        config: {
+          "fixed_full_path" => true, "paths" => [ "spec/architecture/" ], "include_ci_tags" => true,
+          "tags" => { "ci" => { "include" => [ "ci_only" ] } },
+          "parallel_rspec" => { "enabled" => true, "rspec_modes" => [ "full" ], "processes" => "2", "exec_args" => "bin/rspec-worker" }
+        },
+        default_failures: "strict"
+      ).sole.run
+
+      _exitstatus, trace = run_gate(command, previous_specs: "spec/architecture/layers_spec.rb")
+      gate_trace = trace.lines.find { |line| line.include?("previous-failures-gate.json") }
+
+      expect(gate_trace).to include("RUN_CI_ONLY_SPECS=true")
       expect(gate_trace).not_to include("--tag ~ci_only")
     end
 

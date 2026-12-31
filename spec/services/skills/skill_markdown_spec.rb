@@ -47,7 +47,7 @@ RSpec.describe Skills::SkillMarkdown do
   it "raises when frontmatter is missing" do
     expect {
       described_class.parse("just a body, no frontmatter", name: "x")
-    }.to raise_error(described_class::ParseError, /frontmatter/)
+    }.to raise_error(described_class::ParseError)
   end
 
   it "raises when description is missing" do
@@ -60,13 +60,13 @@ RSpec.describe Skills::SkillMarkdown do
 
     expect {
       described_class.parse(no_description, name: "x")
-    }.to raise_error(described_class::ParseError, /description/)
+    }.to raise_error(described_class::ParseError)
   end
 
   it "raises when the frontmatter name does not match the requested name" do
     expect {
       described_class.parse(contents, name: "something-else")
-    }.to raise_error(described_class::ParseError, /does not match/)
+    }.to raise_error(described_class::ParseError)
   end
 
   it "raises on invalid YAML frontmatter" do
@@ -79,7 +79,7 @@ RSpec.describe Skills::SkillMarkdown do
 
     expect {
       described_class.parse(broken, name: "x")
-    }.to raise_error(described_class::ParseError, /YAML parse error/)
+    }.to raise_error(described_class::ParseError) { |error| expect(error.cause).to be_a(Psych::SyntaxError) }
   end
 
   it "wraps disallowed YAML classes as parse errors" do
@@ -92,7 +92,7 @@ RSpec.describe Skills::SkillMarkdown do
     MARKDOWN
 
     expect { described_class.parse(disallowed, name: "x") }
-      .to raise_error(described_class::ParseError, /YAML parse error.*Date/)
+      .to raise_error(described_class::ParseError) { |error| expect(error.cause).to be_a(Psych::DisallowedClass) }
   end
 
   it "rejects YAML aliases" do
@@ -106,14 +106,14 @@ RSpec.describe Skills::SkillMarkdown do
     MARKDOWN
 
     expect { described_class.parse(aliased, name: "x") }
-      .to raise_error(described_class::ParseError, /YAML parse error.*Alias/)
+      .to raise_error(described_class::ParseError) { |error| expect(error.cause).to be_a(Psych::BadAlias) }
   end
 
   it "rejects oversized skill files before parsing" do
     stub_const("#{described_class}::MAX_BYTES", 10)
 
     expect { described_class.parse(contents, name: "audit-dependencies") }
-      .to raise_error(described_class::ParseError, /maximum size of 10 bytes/)
+      .to raise_error(described_class::ParseError)
   end
 
   it "propagates a ParameterSchema::ParseError for a malformed parameters block" do

@@ -4,7 +4,11 @@ RSpec.describe "RoleEscalation model conformance", type: :request do
   cases = FormalConformance.cases("role_escalation")
 
   it "exhausts changed roles, authority facts, and real mutation surfaces" do
-    expect(cases.size).to eq(144)
+    roles = %w[none read write admin]
+    expect_input_coverage(cases, flags: %w[repository_admin team_owner], before_role: roles, requested_role: roles,
+      surface: %w[direct_membership team_membership team_grant]) do |input|
+      input.fetch("before_role") != input.fetch("requested_role")
+    end
 
     cases.each_with_index do |example, index|
       owner = Factories.user(email_address: "role-owner-#{index}@example.com")

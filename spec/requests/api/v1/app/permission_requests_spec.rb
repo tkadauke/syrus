@@ -220,18 +220,10 @@ RSpec.describe "API: /api/v1/app/permission_requests", type: :request do
   it "rolls back every executable request when a later decision fails" do
     first = executable_authorization_request("batch-executable-first")
     second = executable_authorization_request("batch-executable-second")
-    calls = 0
-    allow(Permissions::AuthorizationDecision).to receive(:new) do |request:, item:, user:|
-      Struct.new(:request, :item, :user) do
-        define_method(:call) do |decision:|
-          calls += 1
-          raise ArgumentError, "stale executable request" if calls == 2
-
-          item.decide!(decision, principal: user, duration: "invocation")
-          request.update!(state: "confirmed")
-        end
-      end.new(request, item, user)
-    end
+    # The first approval can proceed. The second operation's tool has
+    # disappeared from the actor's surface since the request was recorded.
+    first.authorization_items.sole.update!(kind: "capability_possession")
+    second.update!(payload: second.payload.merge("tool_name" => "retired_permission_spec_tool"))
 
     post "/api/v1/app/permission_requests/batch_decide",
       params: { request_ids: [ first.id, second.id ], decision: "approved", duration: "invocation" }
@@ -240,6 +232,13 @@ RSpec.describe "API: /api/v1/app/permission_requests", type: :request do
     expect([ first.reload.state, second.reload.state ]).to eq(%w[pending pending])
     expect(first.authorization_items.sole.reload).to be_pending
     expect(second.authorization_items.sole.reload).to be_pending
+    expect(JSON.parse(response.body).dig("error", "code")).to eq("invalid_permission_decision")
+
+    post "/api/v1/app/permission_requests/batch_decide",
+      params: { request_ids: [ first.id ], decision: "approved", duration: "invocation" }
+    expect(response).to have_http_status(:ok)
+    expect(first.reload).to be_confirming
+    expect(first.authorization_items.sole).to be_approved
   end
 
   it "dismisses an obsolete non-actionable request without creating a denial" do

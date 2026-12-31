@@ -11,6 +11,8 @@ module OperatorBriefing
     validates :slug, uniqueness: { scope: :repository_id }
     normalizes :slug, with: ->(value) { value.to_s.parameterize.presence }
 
+    scope :visible_to, ->(user) { where(repository_id: Syrus::Host::Repositories.accessible_repository_ids_for(user)) }
+
     def latest_revision
       revisions.order(revision_number: :desc, id: :desc).first
     end

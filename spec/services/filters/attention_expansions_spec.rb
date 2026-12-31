@@ -103,10 +103,14 @@ RSpec.describe Filters::Chips::Jobs::Attention do
   describe ".expansions" do
     it "includes every defined expansion as parsed AST nodes" do
       expansions = described_class.expansions
-      expect(expansions.keys).to match_array(%w[
+      expect(expansions.keys).to include(*%w[
         pinned in_progress paused backlog queued inbox awaiting_approval just_failed
         stale blocked merged_this_week awaiting_epic needs_review investigations
       ])
+      expect(expansions.keys).to all(be_in(described_class::PRESETS))
+      described_class::PRESETS.each do |preset|
+        expect(expansions[preset]).to eq(described_class.expansion_for(preset)), preset
+      end
     end
   end
 

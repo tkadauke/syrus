@@ -90,7 +90,7 @@ RSpec.describe Permissions::LocalModeActions do
       expect(grant("run_command", { command: "rm -rf build" })).to be_nil
       expect(grant("write_file", { path: ".env", content: "A=1" })).to be_nil
       expect(authorize("run_command", { command: "rm -rf build" })).not_to be_allowed
-      expect(PermissionLease.count).to eq(0)
+      expect(PermissionLease.where(owner_user: user)).to be_empty
     end
 
     it "grants nothing when the confirmation was exact-invocation only" do

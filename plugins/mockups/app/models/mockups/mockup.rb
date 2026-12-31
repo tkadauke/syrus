@@ -18,6 +18,9 @@ module Mockups
 
     validates :title, presence: true, length: { maximum: 200 }
 
+    scope :accessible_to, ->(user) {
+      where(preview_panel_id: Syrus::Host::PreviewPanelRecord.accessible_to(user).select(:id))
+    }
     scope :for_user, ->(user) { where(user_id: user&.id) }
     scope :recent_first, -> { order(updated_at: :desc, id: :desc) }
 

@@ -1,13 +1,8 @@
-import { act, fireEvent, render, screen } from "@testing-library/react"
+import { fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { GeminiSetupSheet, looksLikeGeminiKey } from "./GeminiSetupSheet"
-import { testGeminiKey, updateCredentials } from "../api/credentials"
-
-vi.mock("../api/credentials", () => ({
-  testGeminiKey: vi.fn(),
-  updateCredentials: vi.fn()
-}))
+import { jsonResponse } from "../testSupport"
 
 const labels = {
   title: "Set up Gemini",
@@ -39,18 +34,6 @@ function submitKey(key: string) {
   fireEvent.click(screen.getByRole("button", { name: labels.validateAndSave }))
 }
 
-async function advanceValidationBy(ms: number) {
-  await act(async () => {
-    await vi.advanceTimersByTimeAsync(ms)
-  })
-}
-
-async function completeSuccessfulValidationTimers() {
-  await advanceValidationBy(350)
-  await advanceValidationBy(350)
-  await advanceValidationBy(600)
-}
-
 describe("looksLikeGeminiKey", () => {
   it("rejects short strings", () => {
     expect(looksLikeGeminiKey("AIza123")).toBe(false)
@@ -76,66 +59,62 @@ describe("looksLikeGeminiKey", () => {
 })
 
 describe("GeminiSetupSheet", () => {
+  let validations: unknown[]
+  let saves: unknown[]
+  let valid: boolean
   beforeEach(() => {
-    vi.useFakeTimers()
-    vi.mocked(testGeminiKey).mockReset()
-    vi.mocked(updateCredentials).mockReset()
+    validations = []
+    saves = []
+    valid = true
+    vi.spyOn(window, "fetch").mockImplementation(async (url, init) => {
+      if (url === "/api/v1/app/credentials/test_gemini_key" && init?.method === "POST") {
+        validations.push(JSON.parse(String(init.body)))
+        return jsonResponse({
+          credential_test: {
+            credential: "gemini_api_key",
+            ok: valid,
+            message: valid ? "Gemini key works." : "Google rejected this key.",
+            details: valid ? { model: "gemini-2.5-flash" } : {}
+          }
+        })
+      }
+      if (url === "/api/v1/app/credentials" && init?.method === "PATCH") saves.push(JSON.parse(String(init.body)).user)
+      return jsonResponse({})
+    })
   })
-
-  afterEach(() => {
-    vi.useRealTimers()
-  })
+  afterEach(() => vi.restoreAllMocks())
 
   it("validates a good key end-to-end: stages cascade to ok, saves, and fires onConfigured", async () => {
-    vi.mocked(testGeminiKey).mockResolvedValue({
-      credential_test: {
-        credential: "gemini_api_key",
-        ok: true,
-        message: "Gemini key works.",
-        details: { model: "gemini-2.5-flash" } as never
-      }
-    })
-    vi.mocked(updateCredentials).mockResolvedValue({} as never)
     const onConfigured = vi.fn()
     renderSheet({ onConfigured })
 
     expect(screen.getByTestId("gemini-stage-format")).toHaveAttribute("data-status", "pending")
     submitKey(VALID_KEY)
 
-    await advanceValidationBy(350)
+    await waitFor(() => expect(screen.getByTestId("gemini-stage-video")).toHaveAttribute("data-status", "running"))
     expect(screen.getByTestId("gemini-stage-format")).toHaveAttribute("data-status", "ok")
     expect(screen.getByTestId("gemini-stage-reach")).toHaveAttribute("data-status", "ok")
-    expect(screen.getByTestId("gemini-stage-video")).toHaveAttribute("data-status", "running")
 
-    await advanceValidationBy(350)
+    expect(await screen.findByRole("status")).toHaveTextContent(labels.saved)
     expect(screen.getByTestId("gemini-stage-video")).toHaveAttribute("data-status", "ok")
-    expect(testGeminiKey).toHaveBeenCalledWith(VALID_KEY)
-    expect(updateCredentials).toHaveBeenCalledWith({ gemini_api_key: VALID_KEY })
-    expect(screen.getByRole("status")).toHaveTextContent("Key saved.")
+    expect(validations).toContainEqual({ gemini_api_key: VALID_KEY })
+    expect(saves).toContainEqual({ gemini_api_key: VALID_KEY })
 
-    await advanceValidationBy(600)
-    expect(onConfigured).toHaveBeenCalledTimes(1)
+    await waitFor(() => expect(onConfigured).toHaveBeenCalledTimes(1))
   })
 
   it("marks the reach stage failed and skips the save when Google rejects the key", async () => {
-    vi.mocked(testGeminiKey).mockResolvedValue({
-      credential_test: {
-        credential: "gemini_api_key",
-        ok: false,
-        message: "Google rejected this key.",
-        details: {}
-      }
-    })
+    valid = false
     const onConfigured = vi.fn()
     renderSheet({ onConfigured })
 
     submitKey(VALID_KEY)
 
-    await advanceValidationBy(350)
+    await screen.findByRole("alert")
     expect(screen.getByTestId("gemini-stage-reach")).toHaveAttribute("data-status", "failed")
     expect(screen.getByRole("alert")).toHaveTextContent("Google rejected this key.")
     expect(screen.getByTestId("gemini-stage-video")).toHaveAttribute("data-status", "pending")
-    expect(updateCredentials).not.toHaveBeenCalled()
+    expect(saves).toEqual([])
     expect(onConfigured).not.toHaveBeenCalled()
   })
 
@@ -145,19 +124,15 @@ describe("GeminiSetupSheet", () => {
 
     submitKey("not a key")
 
-    await advanceValidationBy(350)
+    await screen.findByRole("alert")
     expect(screen.getByTestId("gemini-stage-format")).toHaveAttribute("data-status", "failed")
     expect(screen.getByRole("alert")).toHaveTextContent(labels.keyHelp)
-    expect(testGeminiKey).not.toHaveBeenCalled()
-    expect(updateCredentials).not.toHaveBeenCalled()
+    expect(validations).toEqual([])
+    expect(saves).toEqual([])
     expect(onConfigured).not.toHaveBeenCalled()
   })
 
   it("validates immediately on paste, mirroring the Claude connector (no button click)", async () => {
-    vi.mocked(testGeminiKey).mockResolvedValue({
-      credential_test: { credential: "gemini_api_key", ok: true, message: "Gemini key works.", details: { model: "gemini-3.5-flash" } as never }
-    })
-    vi.mocked(updateCredentials).mockResolvedValue({} as never)
     const onConfigured = vi.fn()
     renderSheet({ onConfigured })
 
@@ -165,10 +140,9 @@ describe("GeminiSetupSheet", () => {
     const input = screen.getByPlaceholderText(labels.keyPlaceholder)
     fireEvent.paste(input, { clipboardData: { getData: () => VALID_KEY } })
 
-    await advanceValidationBy(0)
-    await completeSuccessfulValidationTimers()
+    await screen.findByRole("status")
 
-    expect(testGeminiKey).toHaveBeenCalledWith(VALID_KEY)
-    expect(onConfigured).toHaveBeenCalledTimes(1)
+    expect(validations).toContainEqual({ gemini_api_key: VALID_KEY })
+    await waitFor(() => expect(onConfigured).toHaveBeenCalledTimes(1))
   })
 })

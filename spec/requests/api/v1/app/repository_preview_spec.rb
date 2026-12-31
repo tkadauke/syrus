@@ -95,7 +95,7 @@ RSpec.describe "App API repository preview", type: :request do
 
       expect(response).to have_http_status(:created)
       expect(parse_body["preview"]).to include("state" => "starting")
-      expect(parse_body["message"]).to eq("Preview environment starting.")
+      expect(parse_body["message"]).to eq(I18n.t("api.preview.starting"))
     end
 
     it "leaves job_id nil on the created environment" do
@@ -128,9 +128,12 @@ RSpec.describe "App API repository preview", type: :request do
 
     it "returns conflict when a concurrent preview insert wins the active-owner race" do
       repo
-      allow_any_instance_of(ActiveRecord::Associations::CollectionProxy)
-        .to receive(:create!)
-        .and_raise(ActiveRecord::RecordNotUnique.new("Duplicate entry"))
+      allow_any_instance_of(ActiveRecord::Associations::CollectionProxy).to receive(:create!).and_wrap_original do |create, *args, &block|
+        association = create.receiver.proxy_association
+        raise ActiveRecord::RecordNotUnique if association.owner == repo && association.reflection.name == :preview_environments
+
+        create.call(*args, &block)
+      end
 
       expect {
         post preview_path(repo), as: :json
@@ -138,7 +141,7 @@ RSpec.describe "App API repository preview", type: :request do
 
       expect(response).to have_http_status(:conflict)
       expect(parse_body.dig("error", "code")).to eq("conflict")
-      expect(parse_body.dig("error", "message")).to eq("A preview environment is already active for this repository.")
+      expect(parse_body.dig("error", "message")).to eq(I18n.t("api.repository_preview.already_active"))
     end
 
     it "allows creation after the previous preview has stopped" do
@@ -237,7 +240,7 @@ RSpec.describe "App API repository preview", type: :request do
 
       expect(response).to have_http_status(:ok)
       expect(parse_body["preview"]).to include("state" => "stopping")
-      expect(parse_body["message"]).to eq("Preview environment stopping.")
+      expect(parse_body["message"]).to eq(I18n.t("api.preview.stopping"))
       expect(env.reload.state).to eq("stopping")
     end
 

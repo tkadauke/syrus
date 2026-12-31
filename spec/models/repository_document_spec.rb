@@ -47,7 +47,7 @@ RSpec.describe Document, type: :model do
     )
 
     expect(document).not_to be_valid
-    expect(document.errors[:file]).to include("must be a supported text, PDF, Office, or image file")
+    expect(document.errors.where(:file, :unsupported_file_type)).to be_present
   end
 
   it "rejects files larger than 20 MB" do
@@ -59,6 +59,6 @@ RSpec.describe Document, type: :model do
     )
 
     expect(document).not_to be_valid
-    expect(document.errors[:file]).to include("must be 20 MB or smaller")
+    expect(document.errors.where(:file, :file_too_large)).to be_present
   end
 end

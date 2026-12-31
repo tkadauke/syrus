@@ -522,6 +522,7 @@ most once per workflow workspace.
 | `ci` | no | — | Legacy alternate command; expanded into a `<name>-ci` grader in the `ci` phase |
 | `description` | no | — | Human-readable label |
 | `required` | no | `true` | Non-required failures warn but don't block |
+| `fail_fast` | no | `false` | `true`, or a phase or list of phases. In those phases a genuine test failure of this required grader stops the rest of its grading round instead of waiting for it. See [fail_fast](#fail_fast) |
 | `technically_overridable` | no | `false` | Allows an authorized exact-evidence override of a reproducible test failure. Infrastructure failures remain non-overridable; the failed result and output remain recorded and never become reusable passing evidence. |
 | `timeout_minutes` | no | 15 | Clamped to 150 max. A grader that prints nothing is also stopped early: after half its timeout, capped at 20 minutes and never under 10 (see "Silent and stalled graders" below) |
 | `<mode>_timeout_minutes` / `timeouts` | no | `timeout_minutes` | Plugin-defined graders can override generated `full`, `focused`, or `ci` grader timeouts |
@@ -621,6 +622,56 @@ focused review run even when the changed files select them. Use it for a slow
 spec file that another review grader already runs with a budget sized for it:
 RSpec parallelism splits work by file, so a single file that takes longer than
 `focused_timeout_minutes` would time the focused grader out on every attempt.
+A path ending in `/` excludes everything under it. The grader log names each
+excluded file, and the full RSpec graders still run them before landing. When
+every selected spec is excluded, the focused run behaves as if no spec covered
+the change: it runs only `focused_always_include` paths, or skips.
+
+```yaml
+grade:
+  - type: rspec
+    focused_exclude:
+      - spec/services/simulation/scenario_runner_spec.rb
+```
+
+Set `exclude_paths` on a `type: rspec` grader to leave spec paths to another
+grader of the same rounds. Every mode skips them: the full, focused, and CI
+runs, each CI shard, and the serial passes. Pair it with a grader that sets
+`fixed_full_path: true` and lists the same paths under `paths:`, which runs
+exactly those paths once per round in each phase it runs in. Repository-wide
+consistency specs are the case for it: they can then [fail fast](#fail_fast)
+instead of waiting inside the suite. Each entry is a plain path, a directory
+(the trailing `/` is optional) or a spec file. An entry may not overlap
+`focused_always_include` or `parallel_rspec.serial_paths`, and may not contain
+a path the grader is configured to run by name, which RSpec would run anyway.
+
+A `fixed_full_path` grader uses the full suite's tag policy, which leaves out
+CI-tag examples. Set `include_ci_tags: true` on one that also sets
+`tags.ci.include` to run its paths' CI-tag examples too, the way the combined
+CI pass does: with `RUN_CI_ONLY_SPECS=true` and no tag filter. Without it,
+CI-tag examples under paths the suite leaves out would run nowhere.
+
+```yaml
+grade:
+  - type: rspec
+    name: rspec-consistency
+    fixed_full_path: true
+    paths:
+      - spec/architecture/
+      - spec/docs/
+    tags:
+      ci:
+        include: [ci_only]
+    include_ci_tags: true
+    fail_fast: [landing]
+  - type: rspec
+    tags:
+      ci:
+        include: [ci_only]
+    exclude_paths:
+      - spec/architecture/
+      - spec/docs/
+```
 
 ### Silent and stalled graders
 
@@ -644,18 +695,6 @@ whole grader to go silent: set `SYRUS_RSPEC_EXAMPLE_TIMEOUT_SECONDS` in the
 grader command's environment (for example `SYRUS_RSPEC_EXAMPLE_TIMEOUT_SECONDS=600 bin/rspec`).
 An example that runs longer fails with `SyrusStallDump::ExampleTimeout`, and
 its backtrace is the line it was stuck on.
-A path ending in `/` excludes everything under it. The grader log names each
-excluded file, and the full RSpec graders still run them before landing. When
-every selected spec is excluded, the focused run behaves as if no spec covered
-the change: it runs only `focused_always_include` paths, or skips.
-
-```yaml
-grade:
-  - type: rspec
-    focused_exclude:
-      - spec/services/simulation/scenario_runner_spec.rb
-```
-
 `parallel_rspec` is opt-in because repositories differ in database setup and
 result-shard merging. A repository can ask the Ruby plugin to use
 `parallel_rspec` for selected RSpec modes (`full`, `focused`, `ci`) and, when
@@ -713,9 +752,15 @@ running on one. Each shard still uses `parallel_rspec` across its own worker's
 CPUs. Syrus splits the files by their recorded runtimes so the shards finish
 at about the same time: every shard of one grading round reads the same
 runtime profile, captured once for that round from recent test results, and
-computes the same split from it. Files with no recorded runtime are weighted by
-size, and without any runtime history the split is by file size alone. The
-`serial_paths` pass runs once, in the last
+computes the same split from it. A file with no recorded runtime (new, or
+just split out of a longer one) is estimated at the average recorded runtime
+of the files in its directory, or the nearest parent directory that has any,
+and the shard gives `parallel_rspec` the same estimate, so such files spread
+across shards and processes like the rest. Without any runtime history the
+split is by file size alone. A spec file always runs in one process, so a file
+that takes longer than a shard's share of work per process sets that shard's
+duration however the rest is split: split such a file into several smaller
+ones. The `serial_paths` pass runs once, in the last
 shard. Each shard is a required grader in its own right; any one failing fails
 the CI suite, and each shard supersedes the plain RSpec grader in landing the
 same way the unsharded CI grader does.
@@ -825,6 +870,55 @@ for the normal Syrus grader loop but still important in GitHub Actions. They
 should run during `ci_failure` workflows so the agent can verify that a CI
 failure is actually fixed. Main-grader workflows also use the `ci` phase so
 main-branch health reflects the GitHub CI suite.
+
+### fail_fast
+
+Every grader of a grading round starts at once, and the round's verdict waits
+for all of them. A round that fails on a quick check in its first minutes still
+waits for its slowest grader before the repair can start. Set `fail_fast` on a
+required grader whose failure is common and decisive to end the round as soon
+as it fails:
+
+```yaml
+grade:
+  - type: rspec
+    name: rspec-consistency
+    fixed_full_path: true
+    paths: [spec/architecture/]
+    fail_fast: [landing]
+```
+
+`fail_fast: true` applies in every phase the grader runs in; a phase or a list
+of phases applies in those only. Naming a phase the grader does not run in is a
+configuration error. For a typed grader that expands into one grader per
+phase, only the generated graders that run in a listed phase fail fast.
+
+In a phase where it applies:
+
+- The grader is admitted ahead of the round's other graders, so it does not
+  queue behind them.
+- When it fails with a genuine test failure, the round's other unfinished
+  graders are stopped: queued ones never start, and running ones are cancelled
+  and their processes stopped within seconds. A genuine test failure means the
+  command exited non-zero with output, and neither the base-revision retry nor
+  the known-flaky record accepted it. Other `fail_fast` graders of the round
+  are left to finish.
+- The round then fails on this grader and goes to repair as usual. The stopped
+  graders run again in the next round; only a passing grader carries its result
+  forward.
+- A timeout, a lost worker, or a failure of an optional grader stops nothing.
+- If a round's failure is accepted after the grader stopped it, for example as
+  inherited from the base branch, the stopped graders made that round
+  inconclusive and it is graded again. The grader then stops no further rounds
+  of that workflow.
+
+The cost is the stopped graders' results: a round that fails fast reports only
+this grader's failures, so another failure elsewhere surfaces one round later.
+Fail fast in `landing`, where a waiting round holds the landing slot. Leave
+`review` and `ci` rounds, whose results feed the repair and main-branch health,
+to wait for every grader. A workflow that runs its graders one after another
+rather than all at once has nothing to stop, and `fail_fast` changes nothing
+there.
 
 ### ci (legacy)
 

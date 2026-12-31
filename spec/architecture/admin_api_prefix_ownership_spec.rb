@@ -203,6 +203,7 @@ RSpec.describe "admin API prefix ownership" do
     admin_mysql GET /api/v1/app/admin/mysql api/v1/app/admin/mysql#show
     admin_mysql POST /api/v1/app/admin/mysql/kill_query api/v1/app/admin/mysql#kill_query
     agent_activity GET /api/v1/app/admin/agent_activity/sessions api/v1/app/admin/agent_activity#sessions
+    agent_activity GET /api/v1/app/admin/agent_activity/sessions/:id api/v1/app/admin/agent_activity#show
     agent_activity GET /api/v1/app/admin/agent_activity/sessions/:run_id/artifacts api/v1/app/admin/agent_activity#artifacts
     agent_insights GET /api/v1/app/admin/insights api/v1/app/admin/insights#index
     agent_insights POST /api/v1/app/admin/insights/:id/promote_memory api/v1/app/admin/insights#promote_memory

@@ -82,17 +82,23 @@ RSpec.describe ChatFeedbackSubmission do
     expect(existing.work_unit.reload).to be_active
   end
 
-  it "dismisses the GitHub review and passes the captured review_id to the propagator" do
+  it "dismisses the captured GitHub review even after clearing approval evidence" do
+    user.update!(github_token: "ghp_test")
+    repository.update!(approval_propagates_to_github: true)
     job = Factories.job_record(
-      user: user, repository: repository,
+      user: user, repository: repository, pr_number: 7,
       state: "approved", approved_at: Time.current,
       approval_evidence: { "github_review_id" => 999 }
     )
 
-    # review_id must be 999 — proving it was read before unapprove! cleared approval_evidence
-    expect(Job::ApprovalPropagator).to receive(:dismiss).with(job, 999, user: user)
+    dismissal = stub_request(:put, "https://api.github.com/repos/#{repository.slug}/pulls/7/reviews/999/dismissals")
+      .to_return(body: "{}", headers: { "Content-Type" => "application/json" })
 
-    described_class.call(job: job, feedback: "Review this again.", allowed_states: %w[implemented approved])
+    result = described_class.call(job: job, feedback: "Review this again.", allowed_states: %w[implemented approved])
+
+    expect(result).to be_success
+    expect(job.reload.approval_evidence).to be_blank
+    expect(dismissal).to have_been_requested
   end
 
   it "unapproves before dispatching the workflow so may_unapprove? cannot silently no-op" do
@@ -113,9 +119,14 @@ RSpec.describe ChatFeedbackSubmission do
   it "does not call dismiss when the job is not approved" do
     job = Factories.job_record(user: user, repository: repository, state: "implemented")
 
-    expect(Job::ApprovalPropagator).not_to receive(:dismiss)
+    user.update!(github_token: "ghp_test")
+    repository.update!(approval_propagates_to_github: true)
+    job.update!(pr_number: 7, approval_evidence: { "github_review_id" => 999 })
 
-    described_class.call(job: job, feedback: "One more thing.", allowed_states: %w[implemented approved])
+    result = described_class.call(job: job, feedback: "One more thing.", allowed_states: %w[implemented approved])
+
+    expect(result).to be_success
+    expect(WebMock).not_to have_requested(:put, %r{/reviews/\d+/dismissals})
   end
 
   describe "media" do
@@ -161,17 +172,19 @@ RSpec.describe ChatFeedbackSubmission do
     it "does nothing when media is blank" do
       job = Factories.job_record(user: user, repository: repository, state: "implemented")
 
-      expect(ChatMediaAttacher).not_to receive(:new)
+      result = described_class.call(job: job, feedback: "One more thing.", allowed_states: %w[implemented approved], chat_session: chat_session, media: [])
 
-      described_class.call(job: job, feedback: "One more thing.", allowed_states: %w[implemented approved], chat_session: chat_session, media: [])
+      expect(result).to be_success
+      expect(job.job_attachments).to be_empty
     end
 
     it "does nothing when chat_session is not provided" do
       job = Factories.job_record(user: user, repository: repository, state: "implemented")
 
-      expect(ChatMediaAttacher).not_to receive(:new)
+      result = described_class.call(job: job, feedback: "One more thing.", allowed_states: %w[implemented approved], media: [ "snapshot:1" ])
 
-      described_class.call(job: job, feedback: "One more thing.", allowed_states: %w[implemented approved], media: [ "snapshot:1" ])
+      expect(result).to be_success
+      expect(job.job_attachments).to be_empty
     end
   end
 end

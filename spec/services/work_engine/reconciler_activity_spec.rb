@@ -73,6 +73,33 @@ RSpec.describe WorkEngine::ReconcilerActivity do
     )
   end
 
+  it "writes once per changed decision across buffered and persisted passes" do
+    job = Factories.job
+    result = reconciler_result(job:, workflow: job.latest_workflow, run: job.initial_run)
+    record = -> { described_class.record_result!(source: "spec", execute_repairs: true, result:) }
+    2.times { record.call }
+    Observability::EventSink.flush!(kinds: [ :work_engine_reconciler_activity ])
+    record.call
+    result = result.with(repair_executions: [ result.repair_executions.first.with(status: "failed") ])
+    record.call
+    Observability::EventSink.flush!(kinds: [ :work_engine_reconciler_activity ])
+    expect(WorkEngineReconcilerActivityEvent.where(event_type: "repair_executed").order(:id).pluck(:repair_status)).to eq(%w[applied failed])
+    expect(WorkEngineReconcilerActivityEvent.count).to eq(8)
+  end
+
+  it "records a skipped ladder plan for attention only at the first operator decision" do
+    job = Factories.job
+    result = reconciler_result(job:, workflow: job.latest_workflow, run: job.initial_run, execution_status: "skipped")
+    plan = result.repair_plans.first.with(preconditions: { operation: "retry_step" })
+    record = -> { described_class.record_result!(source: "spec", execute_repairs: true, result: result.with(repair_plans: [ plan ])) }
+    record.call
+    plan = plan.with(auto_executable: false, action: "operator_review_retry_budget_exhausted",
+      preconditions: { operation: "new_attempt", operator_rung: "new_attempt" })
+    2.times { record.call }
+    Observability::EventSink.flush!(kinds: [ :work_engine_reconciler_activity ])
+    expect(WorkEngineReconcilerActivityEvent.where(event_type: "repair_planned").pluck(:repair_action)).to eq([ plan.action ])
+  end
+
   it "records skipped auto-safe repairs as operator-visible attention events" do
     job = Factories.job
     result = reconciler_result(

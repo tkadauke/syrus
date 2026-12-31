@@ -32,7 +32,7 @@ RSpec.describe Job do
     it "rejects a skill_name on an issue Job" do
       job = Job.new(user: user, repository: repository, kind: "issue", issue_number: 1, skill_name: "investigate")
       expect(job).not_to be_valid
-      expect(job.errors[:skill_name]).to include("requires kind=direct or kind=cron")
+      expect(job.errors.where(:skill_name, :requires_direct_or_cron)).to be_present
     end
 
     it "allows a valid skill_name on a direct Job" do

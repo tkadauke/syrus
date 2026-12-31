@@ -48,9 +48,7 @@ RSpec.describe WorkerQueueTopology do
 
     it "swallows unexpected errors and reports no consumed queues rather than raising" do
       topology = described_class.new
-      broken_configuration = instance_double(SolidQueue::Configuration)
-      allow(topology).to receive(:configuration).and_return(broken_configuration)
-      allow(broken_configuration).to receive(:configured_processes).and_raise(StandardError, "boom")
+      allow_any_instance_of(SolidQueue::Configuration).to receive(:configured_processes).and_raise(StandardError, "boom")
 
       expect(topology.consumes?("polling")).to be false
     end

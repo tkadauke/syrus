@@ -6,6 +6,15 @@ RSpec.describe "LocalModeConfirmation Lean conformance" do
   let(:chat) { ChatSession.create!(user: owner, mode: "local", conversation_kind: "group") }
 
   it "matches every daemon, workspace, turn, and owner-author fixture" do
+    # Act as the daemon on the other side of the channel so execution can
+    # finish synchronously, and check which calls reached it.
+    allow(ActionCable.server).to receive(:broadcast).and_wrap_original do |original, stream, event, **options|
+      if event.is_a?(Hash) && event[:type] == "dispatch" && event[:tool_call_id]
+        call = LocalToolCall.find(event[:tool_call_id])
+        call.complete!(result: { "ok" => true }) if call.chat_session_id == chat.id
+      end
+      original.call(stream, event, **options)
+    end
     FormalConformance.cases("local_mode_confirmation").each do |example|
       confirmed_message = chat.messages.create!(role: "user", content: { "text" => "confirm" }, sender_user: owner)
       current_author = example.fetch("owner_started") ? owner : participant
@@ -32,15 +41,14 @@ RSpec.describe "LocalModeConfirmation Lean conformance" do
       owner_turn = Mcp::Tools::LocalToolDispatch.owner_started_turn?(
         chat, { current_message: confirmed_message }
       )
-      scope_matches = begin
-        command.send(:validate_execution_scope!)
-        true
-      rescue ArgumentError
-        false
+      if example.fetch("executes")
+        command.execute
+        expect(confirmed_session.tool_calls.sole).to have_attributes(state: "completed", tool_name: "run_command")
+      else
+        expect { command.execute }.to raise_error(ArgumentError), -> { "fixture mismatch: #{example.inspect}" }
+        expect(confirmed_session.tool_calls).to be_empty
       end
-      actual = owner_turn && scope_matches
-
-      expect(actual).to eq(example.fetch("executes")), -> { "fixture mismatch: #{example.inspect}" }
+      expect(owner_turn).to eq(example.fetch("owner_started"))
       action.destroy!
       confirmed_session.destroy!
       confirmed_message.destroy!

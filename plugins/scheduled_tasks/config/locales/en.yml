@@ -1,0 +1,10 @@
+---
+en:
+  scheduled_tasks:
+    navigation:
+      tasks:
+        parent: Schedules
+        type: Scheduled task
+      templates:
+        parent: Schedule templates
+        type: Cron template

@@ -139,7 +139,8 @@ RSpec.describe "API: /api/v1/app/admin/maintenance_tasks", type: :request do
 
     expect(response).to have_http_status(:conflict)
     expect(parse_body.dig("error", "code")).to eq("maintenance_task_conflict")
-    expect(parse_body.dig("error", "message")).to eq("maintenance task is not runnable from succeeded")
+    expect(task.reload.state).to eq("succeeded")
+    expect(parse_body.dig("error", "message")).to include(task.state)
   end
 
   it "does not append another event when an already-dismissed task is dismissed again" do
@@ -159,10 +160,11 @@ RSpec.describe "API: /api/v1/app/admin/maintenance_tasks", type: :request do
   it "does not disguise unrelated discovery argument errors as action conflicts" do
     admin = Factories.user(admin: true)
     sign_in_as(admin)
-    allow(MaintenanceTasks::Discovery).to receive(:call).and_raise(ArgumentError, "invalid discovery definition")
+    error = ArgumentError.new("invalid discovery definition")
+    allow(MaintenanceTasks::Discovery).to receive(:call).and_raise(error)
 
     expect {
       post "/api/v1/app/admin/maintenance_tasks/discover"
-    }.to raise_error(ArgumentError, "invalid discovery definition")
+    }.to raise_error(ArgumentError) { |raised| expect(raised).to equal(error) }
   end
 end

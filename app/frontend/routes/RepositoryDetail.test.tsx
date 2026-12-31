@@ -64,6 +64,7 @@ function repositoryDetailPayload() {
       agent_provider_label: "Claude",
       provider_circuit: { provider: "claude", open: false, reason: null, retry_after: null, failure_count: 0, job_count: 0, signature: null }
     },
+    config_issues: [],
     can_edit: true,
     can_release_triage_jobs: false,
     needs_triage_count: 0,
@@ -347,6 +348,34 @@ describe("RepositoryDetailRoute more menu", () => {
     expect(screen.queryByRole("menuitem", { name: /Retry .* failed/ })).not.toBeInTheDocument()
   })
 
+  it("shows a repository configuration issue that holds main-branch grading", async () => {
+    renderRoute({
+      config_issues: [
+        {
+          id: 1,
+          kind: "base_branch_missing",
+          state: "open",
+          evidence: { branch: "trunk" },
+          detected_at: "2026-12-24T12:00:00Z",
+          last_probed_at: null,
+          last_probe_code: null
+        },
+        {
+          id: 2,
+          kind: "invalid_configuration",
+          state: "open",
+          evidence: { note: "bad yaml" },
+          detected_at: "2026-12-24T12:00:00Z",
+          last_probed_at: null,
+          last_probe_code: null
+        }
+      ]
+    })
+
+    expect(await screen.findByText(/the base branch 'trunk' no longer exists on the remote/)).toBeInTheDocument()
+    expect(screen.getByText(/the repository configuration is invalid \(bad yaml\)/)).toBeInTheDocument()
+  })
+
   it("links to the skill launch picker from the more menu", async () => {
     renderRoute()
     await openMoreMenu()
@@ -424,7 +453,7 @@ describe("RepositoryDetailRoute jobs", () => {
     })
 
     expect(await screen.findByText("Inspect preview dashboard states")).toBeInTheDocument()
-    const disclosure = screen.getByRole("group").querySelector("summary")!
+    const disclosure = screen.getByLabelText("Show provider routing details for Failover: Codex")
     expect(disclosure).toHaveAccessibleName("Show provider routing details for Failover: Codex")
     expect(screen.getByText("Failover: Codex")).toBeInTheDocument()
     expect(screen.queryByText("Claude Code unavailable; running this workflow with Codex.")).not.toBeInTheDocument()
@@ -556,17 +585,20 @@ describe("RepositoryDetailRoute recent jobs configurable columns", () => {
       jobs: statuses.map((work_status, id) => ({ ...payload.jobs[0], id, state: work_status.state, work_status, priority: "high" }))
     })
     await screen.findByText("Merged")
-    const pills = Array.from(document.querySelectorAll("td [data-work-tone]"))
-    expect(pills.map((pill) => [pill.textContent, pill.getAttribute("data-work-tone")])).toEqual([
+    const outcomes = [
       ["Merged", "success"],
       ["Closed", "neutral"],
       ["Gave up", "danger"],
       ["Paused", "warning"],
       ["Repairing", "info"],
       ["Landing", "info"]
-    ])
-    expect(pills[5].querySelector('[data-work-motion="dock"]')).toBeInTheDocument()
-    expect(screen.getAllByText("high")).toHaveLength(6)
+    ]
+    for (const [label, tone] of outcomes) {
+      const pill = screen.getByText(label).closest("[data-work-tone]")!
+      expect(pill).toHaveAttribute("data-work-tone", tone)
+      expect(within(pill.closest("tr")!).getByText("high")).toBeInTheDocument()
+      if (label === "Landing") expect(pill.querySelector('[data-work-motion="dock"]')).toBeInTheDocument()
+    }
   })
 
   it("hides the optional Runs column through the column picker and persists it", async () => {
@@ -596,7 +628,7 @@ describe("RepositoryDetailRoute recommendations", () => {
   })
 
   it("renders one concise recommendation banner above repository tabs", async () => {
-    const view = renderRoute({ recommended_actions: [recommendation()] })
+    renderRoute({ recommended_actions: [recommendation()] })
 
     expect(await screen.findByRole("region", { name: "Recommended actions" })).toBeInTheDocument()
     expect(screen.getByText("Add visual review")).toBeInTheDocument()
@@ -610,9 +642,8 @@ describe("RepositoryDetailRoute recommendations", () => {
     const recommendationBanner = banner.firstElementChild
     expect(recommendationBanner).toHaveClass("border-info-border", "bg-info-surface", "text-info-text")
     expect(recommendationBanner?.className).not.toMatch(/\b(?:border|bg|text)-blue-/)
-    const tabs = view.container.querySelector("nav")
-    expect(tabs).toBeTruthy()
-    expect(Boolean(banner.compareDocumentPosition(tabs as Node) & Node.DOCUMENT_POSITION_FOLLOWING)).toBe(true)
+    const tabs = screen.getByRole("navigation", { name: "Repository tabs" })
+    expect(Boolean(banner.compareDocumentPosition(tabs) & Node.DOCUMENT_POSITION_FOLLOWING)).toBe(true)
   })
 
   it("supports dot navigation and horizontal swipe between tips", async () => {
@@ -627,7 +658,7 @@ describe("RepositoryDetailRoute recommendations", () => {
       ]
     })
     expect(await screen.findByText("Add visual review")).toBeInTheDocument()
-    const card = screen.getByTestId("recommendation-dots").parentElement as HTMLElement
+    const card = screen.getByRole("button", { name: "Go to tip 1" })
     fireEvent.touchStart(card, { touches: [{ clientX: 200, clientY: 10 }] })
     fireEvent.touchEnd(card, { changedTouches: [{ clientX: 80, clientY: 12 }] })
     expect(screen.getByText("Show PR cost")).toBeInTheDocument()

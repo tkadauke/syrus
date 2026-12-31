@@ -1,0 +1,178 @@
+import { afterEach, describe, expect, it, vi } from "vitest"
+import { postJson } from "../api/client"
+import { registerPluginContribution } from "../pluginContributionRegistry"
+import { keys, tabs } from "./catalog"
+import { NavigationClient } from "./client"
+import type { Context, Descriptor, Manifest, Provider, Target } from "./types"
+
+vi.mock("../api/client", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../api/client")>()),
+  postJson: vi.fn()
+}))
+
+const books: Descriptor = {
+  id: "library.books",
+  plugin: "library",
+  categories: ["navigation"],
+  minQueryLength: 2,
+  order: 1,
+  owns: ["entity:library.book"],
+  routes: ["/books/:id"],
+  local: true,
+  pattern: "^[a-z]"
+}
+const row: Target = {
+  id: keys.entity("library.book", 1),
+  owner: books.id,
+  title: "Book",
+  category: "navigation",
+  url: "/books/1"
+}
+const ctx: Context = { category: "all", limit: 10, signal: new AbortController().signal }
+const cleanup: Array<() => void> = []
+function setup(providers = [books]) {
+  const manifest: Manifest = { providers, tabs: [], scope: "user-a" }
+  const stale = vi.fn()
+  const client = new NavigationClient(() => manifest, stale)
+  cleanup.push(() => client.dispose())
+  return { client, manifest, stale }
+}
+
+function install(provider: Provider) {
+  const remove = registerPluginContribution("navigation_provider", "library", "books", { default: provider })!
+  cleanup.push(remove)
+  return remove
+}
+
+afterEach(() => {
+  cleanup
+    .splice(0)
+    .reverse()
+    .forEach((dispose) => dispose())
+  vi.resetAllMocks()
+  vi.useRealTimers()
+})
+
+describe("navigation", () => {
+  it("keeps identities independent of display names and scopes", () => {
+    expect(keys.folder("jobs", "blocked", "repo.2")).toBe("folder:jobs:repo.2:builtin:blocked")
+    expect(keys.personalFolder("jobs", 3)).toBe("folder:jobs:global:personal:3")
+    expect(keys.page("runs", "job.1")).toBe("page:runs:job.1")
+    expect(keys.slug("book", 1)).toBe("slug:BOOK:1")
+    expect(keys.repository(2)).toBe("repository:2")
+    expect(tabs(setup([]).manifest).map((tab) => tab.id)).toEqual(["all", "navigation", "epics", "jobs", "chats"])
+  })
+
+  it("supports repeated registration, stale teardown, local filters and resolution", async () => {
+    const { client } = setup()
+    const provider = { search: () => [row], resolve: () => [row] }
+    const unload = install(provider)
+    expect(await client.search("b", ctx)).toEqual([])
+    expect(await client.search("12", ctx)).toEqual([])
+    expect(await client.search("book", { ...ctx, category: "jobs" })).toEqual([])
+    expect(await client.search("book", ctx)).toEqual([row])
+    unload()
+    expect(await client.resolve([row.id], ctx)).toEqual([])
+    install(provider)
+    unload()
+    expect(await client.resolve(["unknown", row.id], ctx)).toEqual([row])
+  })
+
+  it("publishes independently while a server provider hangs, then bounds its lifetime", async () => {
+    vi.useFakeTimers()
+    const { client } = setup([{ ...books, local: false, id: "remote.index", owns: [] }, books])
+    vi.mocked(postJson).mockReturnValueOnce(new Promise(() => {}))
+    install({ search: () => [row], resolve: () => [] })
+    const publish = vi.fn()
+    const result = client.search("book", ctx, publish)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(publish).toHaveBeenCalledWith(expect.objectContaining({ targets: [row] }))
+    await vi.advanceTimersByTimeAsync(1600)
+    expect(await result).toEqual([row])
+    expect(publish).toHaveBeenCalledWith(expect.objectContaining({ source: "remote.index", failed: true }))
+  })
+
+  it("matches whole route segments with exact queries and ignores malformed templates", async () => {
+    const routes = ["/shelves/:id/books/:id?view=full", "/items/:id:id", "/items/pre:id", "/items/:id.json", "/find?q=:id"]
+    const { client } = setup([{ ...books, routes }])
+    const urls = [
+      "/shelves/2/books/a-1?view=full",
+      "/shelves/2/books/a-1?view=other",
+      "/shelves//books/1?view=full",
+      "/items/12",
+      "/items/pre1",
+      "/items/1.json",
+      "/find?q=1"
+    ]
+    install({ search: () => urls.map((url) => ({ ...row, url })), resolve: () => [] })
+    expect(await client.search("book", ctx)).toEqual([{ ...row, url: urls[0] }])
+  })
+
+  it("skips unsafe patterns before evaluating a query and keeps matching providers", async () => {
+    const unsafe = { ...books, id: "remote.bad", local: false, owns: [], pattern: "^(a+)+$" }
+    const { client } = setup([unsafe, { ...books, pattern: "^a[0-9]+$" }])
+    install({ search: () => [row], resolve: () => [] })
+    vi.mocked(postJson).mockResolvedValueOnce({ targets: [row], failed: false, scope: "user-a" })
+    expect(await client.search("aaaa", ctx)).toEqual([])
+    expect(await client.search("a12", ctx)).toEqual([row])
+  })
+
+  it("publishes a fast remote owner while another resolution is pending", async () => {
+    const slow = { ...books, id: "remote.slow", local: false, owns: ["entity:remote.slow"] }
+    const { client, manifest } = setup([slow, { ...books, local: false }])
+    let release!: () => void
+    const pending = new Promise((resolve) => {
+      release = () => resolve({ targets: [], scope: manifest.scope, failed: true })
+    })
+    vi.mocked(postJson)
+      .mockReturnValueOnce(pending)
+      .mockResolvedValueOnce({ targets: [row], scope: manifest.scope, failed: false })
+    const publish = vi.fn()
+    const result = client.resolve(["entity:remote.slow:1", row.id], ctx, publish)
+    await vi.waitFor(() => expect(publish).toHaveBeenCalledWith(expect.objectContaining({ targets: [row] })))
+    release()
+    expect(await result).toEqual([row])
+  })
+
+  it("does not accept a late server response across scope changes", async () => {
+    const { client, manifest } = setup([{ ...books, local: false }])
+    vi.mocked(postJson).mockResolvedValueOnce({ targets: [row], failed: false, scope: manifest.scope })
+    const publish = vi.fn()
+    const result = client.resolve([row.id], ctx, publish)
+    manifest.scope = "user-b"
+    expect(await result).toEqual([])
+    expect(publish).not.toHaveBeenCalled()
+  })
+
+  it("restores saved order across local and remote batches and rejects stale manifests", async () => {
+    const server = { ...books, id: "archive.items", local: false, owns: ["entity:archive.item"], anchorParam: "message_id" }
+    const { client, manifest, stale } = setup([books, server])
+    const item = { ...row, id: keys.entity("archive.item", 2), owner: server.id, deepLink: "/books/1?message_id=3" }
+    const second = { ...row, id: keys.entity("library.book", 2), url: "/books/2" }
+    install({ search: () => [row], resolve: () => [second, row] })
+    vi.mocked(postJson).mockResolvedValueOnce({ targets: [item], failed: false, scope: manifest.scope })
+    expect(await client.resolve([row.id, item.id, second.id], ctx)).toEqual([row, item, second])
+    vi.mocked(postJson).mockResolvedValueOnce({ targets: [item], failed: false, scope: "changed" })
+    expect(await client.resolve([item.id], ctx)).toEqual([])
+    expect(stale).toHaveBeenCalled()
+    expect(await client.resolve([row.id], ctx)).toEqual([])
+  })
+
+  it("rejects mismatched routes, forged owners, foreign anchors and cancelled work", async () => {
+    const { client } = setup()
+    install({
+      search: () => [
+        { ...row, owner: "other" },
+        { ...row, url: "/settings" },
+        { ...row, deepLink: "//elsewhere" },
+        { ...row, url: "/books/.." }
+      ],
+      resolve: () => []
+    })
+    expect(await client.search("book", ctx)).toEqual([])
+    const controller = new AbortController()
+    const result = client.search("book", { ...ctx, signal: controller.signal })
+    controller.abort()
+    expect(await result).toEqual([])
+  })
+})

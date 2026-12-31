@@ -35,37 +35,37 @@ RSpec.describe ChatMessagePin do
     allow(AppEvents).to receive(:broadcast)
     message
 
-    expect(AppEvents).to receive(:broadcast).with(
+    message.pins.create!
+
+    expect(AppEvents).to have_received(:broadcast).with(hash_including(
       user: repo.user,
       type: "updated",
       resource: "chat",
       id: session.id,
-      changed: [ "pins" ],
-      payload: {
+      changed: include("pins"),
+      payload: hash_including(
         action: "upsert_pin",
         pin: { id: kind_of(Integer), chat_message_id: message.id }
-      }
-    )
-
-    message.pins.create!
+      )
+    ))
   end
 
   it "broadcasts a remove_pin app event to chat participants on destroy" do
     pin = message.pins.create!
     allow(AppEvents).to receive(:broadcast)
 
-    expect(AppEvents).to receive(:broadcast).with(
+    pin.destroy
+
+    expect(AppEvents).to have_received(:broadcast).with(hash_including(
       user: repo.user,
       type: "updated",
       resource: "chat",
       id: session.id,
-      changed: [ "pins" ],
-      payload: {
+      changed: include("pins"),
+      payload: hash_including(
         action: "remove_pin",
         pin: { id: pin.id, chat_message_id: message.id }
-      }
-    )
-
-    pin.destroy
+      )
+    ))
   end
 end

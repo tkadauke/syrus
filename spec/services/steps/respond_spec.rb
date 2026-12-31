@@ -34,7 +34,7 @@ RSpec.describe Steps::Respond, :ci_only do
   end
 
   before do
-    fake_ws = instance_double(WorkflowWorkspace, setup: nil, path: @ws_path)
+    fake_ws = prepared_step_workspace(workflow, path: @ws_path)
     allow(handler).to receive(:workspace).and_return(fake_ws)
     allow(handler).to receive(:run_agent)
     allow(handler).to receive(:commit_agent_changes)
@@ -122,7 +122,7 @@ RSpec.describe Steps::Respond, :ci_only do
     chat_step = chat_workflow.steps.find_by(kind: "respond")
     chat_run = chat_step.runs.create!(job: job, trigger_kind: chat_workflow.trigger_kind, agent_provider: chat_workflow.agent_provider)
     chat_handler = described_class.new(chat_run)
-    fake_ws = instance_double(WorkflowWorkspace, setup: nil, path: @ws_path)
+    fake_ws = prepared_step_workspace(chat_workflow, path: @ws_path)
     allow(chat_handler).to receive(:workspace).and_return(fake_ws)
     allow(chat_handler).to receive(:run_agent)
     allow(chat_handler).to receive(:commit_agent_changes)
@@ -159,7 +159,7 @@ RSpec.describe Steps::Respond, :ci_only do
     chat_step = chat_workflow.steps.find_by(kind: "respond")
     chat_run = chat_step.runs.create!(job: job, trigger_kind: chat_workflow.trigger_kind, agent_provider: chat_workflow.agent_provider)
     chat_handler = described_class.new(chat_run)
-    fake_ws = instance_double(WorkflowWorkspace, setup: nil, path: @ws_path)
+    fake_ws = prepared_step_workspace(chat_workflow, path: @ws_path)
     allow(chat_handler).to receive(:workspace).and_return(fake_ws)
     allow(chat_handler).to receive(:run_agent)
     allow(chat_handler).to receive(:commit_agent_changes)
@@ -274,7 +274,7 @@ RSpec.describe Steps::Respond, :ci_only do
     new_step = new_wf.steps.find_by(kind: "respond")
     new_run = new_step.runs.create!(job: job, trigger_kind: new_wf.trigger_kind)
     new_handler = described_class.new(new_run)
-    fake_ws = instance_double(WorkflowWorkspace, setup: nil, path: @ws_path)
+    fake_ws = prepared_step_workspace(new_wf, path: @ws_path)
     allow(new_handler).to receive(:workspace).and_return(fake_ws)
     allow(new_handler).to receive(:run_agent)
     allow(new_handler).to receive(:commit_agent_changes)
@@ -302,7 +302,7 @@ RSpec.describe Steps::Respond, :ci_only do
     new_step = new_wf.steps.find_by(kind: "respond")
     new_run = new_step.runs.create!(job: job, step: new_step, trigger_kind: new_wf.trigger_kind)
     new_handler = described_class.new(new_run)
-    fake_ws = instance_double(WorkflowWorkspace, setup: nil, path: @ws_path)
+    fake_ws = prepared_step_workspace(new_wf, path: @ws_path)
     allow(new_handler).to receive(:workspace).and_return(fake_ws)
     allow(new_handler).to receive(:run_agent)
     allow(new_handler).to receive(:commit_agent_changes)
@@ -374,7 +374,7 @@ RSpec.describe Steps::Respond, :ci_only do
     chat_step = chat_workflow.steps.find_by(kind: "respond")
     chat_run = chat_step.runs.create!(job: job, trigger_kind: chat_workflow.trigger_kind, agent_provider: chat_workflow.agent_provider)
     chat_handler = described_class.new(chat_run)
-    fake_ws = instance_double(WorkflowWorkspace, setup: nil, path: @ws_path)
+    fake_ws = prepared_step_workspace(chat_workflow, path: @ws_path)
     allow(chat_handler).to receive(:workspace).and_return(fake_ws)
     allow(chat_handler).to receive(:commit_agent_changes)
     allow(chat_handler).to receive(:assert_branch_history_intact!)
@@ -390,14 +390,11 @@ RSpec.describe Steps::Respond, :ci_only do
       turns: 1, exit_status: 0, timed_out: false, is_error: false,
       outcome: "success", final_text: "done", session_id: nil
     )
-    fake_adapter = instance_double(AgentProviders::Base)
     received_prompt = nil
-    allow(chat_handler).to receive(:agent_adapter).and_return(fake_adapter)
-    allow(fake_adapter).to receive(:run) do |prompt:, **|
+    allow_any_instance_of(AgentProviders.for(chat_run.agent_provider)).to receive(:run) do |_, prompt:, **|
       received_prompt = prompt
       fake_result
     end
-    allow(fake_adapter).to receive(:record_result!).and_return(fake_result)
 
     chat_handler.call
 
@@ -410,7 +407,7 @@ RSpec.describe Steps::Respond, :ci_only do
     chat_step = chat_workflow.steps.find_by(kind: "respond")
     chat_run = chat_step.runs.create!(job: job, trigger_kind: chat_workflow.trigger_kind)
     chat_handler = described_class.new(chat_run)
-    fake_ws = instance_double(WorkflowWorkspace, setup: nil, path: @ws_path)
+    fake_ws = prepared_step_workspace(chat_workflow, path: @ws_path)
     allow(chat_handler).to receive(:workspace).and_return(fake_ws)
     allow(chat_handler).to receive(:run_agent)
     allow(chat_handler).to receive(:commit_agent_changes)
@@ -449,7 +446,7 @@ RSpec.describe Steps::Respond, :ci_only do
       chat_step = chat_workflow.steps.find_by(kind: "respond")
       chat_run = chat_step.runs.create!(job: job, trigger_kind: chat_workflow.trigger_kind)
       chat_handler = described_class.new(chat_run)
-      fake_ws = instance_double(WorkflowWorkspace, setup: nil, path: @ws_path)
+      fake_ws = prepared_step_workspace(chat_workflow, path: @ws_path)
       allow(chat_handler).to receive(:workspace).and_return(fake_ws)
       allow(chat_handler).to receive(:run_agent)
       allow(chat_handler).to receive(:commit_agent_changes)

@@ -3019,6 +3019,22 @@ Supported members:
 - `create!`
 - `record_listing!`
 
+### `Syrus::Host::Navigation`
+
+Since: `0.1.16`
+
+Builds canonical destination IDs for read-only navigation providers.
+
+Supported members:
+
+- `entity`
+- `folder`
+- `indexed_id`
+- `page`
+- `personal_folder`
+- `repository`
+- `slug`
+
 ### `Syrus::Host::NotificationService`
 
 Since: `0.1.16`
@@ -4048,6 +4064,16 @@ Supported members:
 
 - `path_for`
 
+### `Syrus::Host::RepositoryConfigIssue`
+
+Since: `0.1.16`
+
+Main-branch health plugin access to the repository configuration issues that hold its schedule; only the listed members are supported and everything else on it is internal. Only the listed members are supported.
+
+Supported members:
+
+- `hold_schedule?`
+
 ### `Syrus::Host::RepositoryConfiguration`
 
 Since: `0.1.16`
@@ -4994,12 +5020,13 @@ Core constant used by the main-branch health plugin; the value itself is the sup
 
 Since: `0.1.16`
 
-Uploads bytes to Active Storage before any row refers to them and returns the saved blob to attach, so a storage failure records nothing; the storage service is not promised. Only the listed members are supported.
+Uploads bytes before saving a blob. save_with_file validates a new record with a file attachment before upload, returns a falsey value on rejection and deletes uploaded bytes on rollback. The storage service is unspecified. Only the listed members are supported.
 
 Supported members:
 
 - `blob!`
 - `from_upload!`
+- `save_with_file`
 
 ### `Syrus::Host::SyrusVersion`
 

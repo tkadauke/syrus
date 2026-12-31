@@ -14,7 +14,7 @@
 # MySQL schema authority is the migration history; do not load this SQLite
 # snapshot into MySQL.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_30_194753) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_31_051449) do
 
   create_table "achievements_acknowledgments", force: :cascade do |t|
     t.bigint "unlock_id", null: false
@@ -406,6 +406,9 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_30_194753) do
     t.json "failed_worker_retry_context"
     t.string "retry_workflow_uniqueness_key"
     t.string "skipped_reason_code"
+    t.string "skip_disposition", limit: 16
+    t.string "probe_wait", limit: 40
+    t.datetime "probe_wait_started_at"
     t.index ["failed_worker_hostname", "failed_worker_retry_deferred_until"], name: "idx_auto_retry_attempts_failed_worker_retry"
     t.index ["job_id", "agent_provider", "failure_classification", "skipped_reason"], name: "idx_auto_retry_attempts_budget_skipped"
     t.index ["job_id", "agent_provider", "failure_classification"], name: "index_auto_retry_attempts_on_budget"
@@ -2380,6 +2383,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_30_194753) do
     t.bigint "lead_user_id"
     t.json "intake"
     t.bigint "lead_coworker_id"
+    t.text "navigation_title"
   end
 
   create_table "input_sources", force: :cascade do |t|
@@ -4487,6 +4491,18 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_30_194753) do
     t.index ["workflow_id"], name: "index_ref_movement_actions_on_workflow_id"
   end
 
+  create_table "repair_ladder_cursors", force: :cascade do |t|
+    t.integer "job_id", null: false
+    t.string "agent_provider", null: false
+    t.string "problem_code", null: false
+    t.integer "rung_index", default: 0, null: false
+    t.integer "waits_used", default: 0, null: false
+    t.string "canonical_code"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["job_id", "agent_provider", "problem_code"], name: "idx_repair_ladder_cursors_scope", unique: true
+  end
+
   create_table "repositories", force: :cascade do |t|
     t.boolean "approval_propagates_to_github", default: true
     t.datetime "archived_at"
@@ -4553,6 +4569,20 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_30_194753) do
     t.index ["upstream_repository_id"], name: "index_repositories_on_upstream_repository_id"
     t.index ["user_id"], name: "index_repositories_on_user_id"
     t.index ["vcs", "archived_at", "id"], name: "idx_repositories_vcs_active_scan"
+  end
+
+  create_table "repository_config_issues", force: :cascade do |t|
+    t.integer "repository_id", null: false
+    t.string "kind", limit: 40, null: false
+    t.string "state", limit: 16, default: "open", null: false
+    t.json "evidence"
+    t.datetime "detected_at"
+    t.datetime "last_probed_at"
+    t.datetime "cleared_at"
+    t.string "last_probe_code", limit: 60
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["repository_id", "kind"], name: "idx_repository_config_issues_kind", unique: true
   end
 
   create_table "repository_execution_probes", force: :cascade do |t|

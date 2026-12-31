@@ -66,12 +66,13 @@ describe("QuestionInboxDrawer", () => {
     fireEvent.click(repo, { ctrlKey: true })
     expect(nativeClick).toHaveReturnedWith(false)
     fireEvent.change(first.getByRole("textbox"), { target: { value: "Draft" } })
-    fireEvent.click(second.getAllByRole("checkbox")[0])
+    fireEvent.click(second.getByRole("checkbox", { name: "Toggle One" }))
     for (const slug of ["EPIC-7", "JOB-1"]) {
       fireEvent.click(first.getByRole("button", { name: `Copy ${slug} to clipboard` }))
       expect(writeText).toHaveBeenLastCalledWith(slug)
     }
-    expect(fetchSpy).toHaveBeenCalledTimes(1)
+    const jobReads = () => fetchSpy.mock.calls.map(([url]) => String(url)).filter((url) => url.startsWith("/api/v1/app/jobs/"))
+    expect(jobReads()).toEqual([])
     const show = "Show job description"
     const hide = "Hide job description"
     expect(first.getByRole("button", { name: show })).toHaveAttribute("aria-expanded", "false")
@@ -79,17 +80,17 @@ describe("QuestionInboxDrawer", () => {
     expect((await first.findByText("Details")).tagName).toBe("STRONG")
     fireEvent.click(first.getByRole("button", { name: hide }))
     fireEvent.click(first.getByRole("button", { name: show }))
-    expect(fetchSpy).toHaveBeenCalledTimes(2)
+    expect(jobReads()).toEqual(["/api/v1/app/jobs/1"])
     upsertEntity({ kind: "jobs", id: 2, fields: { issue_body: null }, completeness: "detail", source: "test" })
     fireEvent.click(second.getByRole("button", { name: show }))
     expect(second.getByText("No job description provided.")).toBeVisible()
-    expect(fetchSpy).toHaveBeenCalledTimes(2)
+    expect(jobReads()).toEqual(["/api/v1/app/jobs/1"])
     fireEvent.click(second.getByRole("button", { name: hide }))
     waiting = [makeQuestion(2), { ...makeQuestion(1), job_title: "Renamed" }]
     await client.refetchQueries({ queryKey: ["agent-questions"] })
     expect(await first.findByText("Renamed")).toBeVisible()
     expect(first.getByRole("textbox")).toHaveValue("Draft")
-    expect(second.getAllByRole("checkbox")[0]).toBeChecked()
+    expect(second.getByRole("checkbox", { name: "Toggle One" })).toBeChecked()
     expect(first.getByRole("button", { name: hide })).toHaveAttribute("aria-expanded", "true")
     expect(second.getByRole("button", { name: show })).toHaveAttribute("aria-expanded", "false")
     const epic = first.getByRole("button", { name: "Preview EPIC-7" })

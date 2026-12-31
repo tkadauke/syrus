@@ -40,20 +40,27 @@ RSpec.describe BrowserErrorAutoReportJob do
   it "files one bug report when enabled" do
     set_feature(true)
     event = browser_error
-    job = Factories.job_record(user: user)
-    router = instance_double(BugReports::Router, mode: :direct_job)
-    allow(BugReports::Router).to receive(:new).with(user: user).and_return(router)
-    allow(router).to receive(:call).and_return(BugReports::Router::Result.new(job: job, mode: :direct_job))
+    owner, name = AppSetting.report_issue_repo_slug.split("/")
+    repository = Factories.repository(user: user, owner: owner, name: name)
+    # The routing context contains structured diagnostics that the Markdown
+    # formatter does not preserve in the filed Job.
+    contexts = []
+    allow_any_instance_of(BugReports::Router).to receive(:call).and_wrap_original do |original, **attributes|
+      contexts << attributes.fetch(:context)
+      original.call(**attributes)
+    end
 
     described_class.perform_now(event.id)
 
     report = BrowserErrorAutoReport.sole
     expect(report).to be_reported
-    expect(report.job).to eq(job)
-    expect(router).to have_received(:call).with(
-      title: include("Fix browser error: undefined is not an object"),
-      description: include("Browser error event: ##{event.id}", "Full browser error payload:", "\"route_params\":"),
-      context: include(
+    expect(report.job).to have_attributes(
+      repository: repository, user: user,
+      issue_title: include("Fix browser error: undefined is not an object"),
+      issue_body: include("Browser error event: ##{event.id}", "Full browser error payload:", "\"route_params\":")
+    )
+    expect(contexts).to include(
+      include(
         source: "event_job_filer",
         event_type: "browser_error",
         event_id: event.id,
@@ -66,30 +73,28 @@ RSpec.describe BrowserErrorAutoReportJob do
     set_feature(true)
     first = browser_error
     second = browser_error
-    router = instance_double(BugReports::Router, mode: :direct_job)
-    allow(BugReports::Router).to receive(:new).and_return(router)
-    allow(router).to receive(:call).and_return(BugReports::Router::Result.new(issue_url: "https://github.example/issues/1", mode: :github_issue))
+    user.update!(github_token: "ghp_test")
+    issue_url = "https://github.example/issues/1"
+    request = stub_request(:post, "https://api.github.com/repos/#{AppSetting.report_issue_repo_slug}/issues")
+      .to_return(status: 201, headers: { "Content-Type" => "application/json" }, body: { html_url: issue_url }.to_json)
 
     described_class.perform_now(first.id)
     described_class.perform_now(second.id)
 
-    expect(BrowserErrorAutoReport.count).to eq(1)
-    expect(router).to have_received(:call).once
+    expect(BrowserErrorAutoReport.sole.issue_url).to eq(issue_url)
+    expect(request).to have_been_requested.once
   end
 
   it "records a failed report claim when routing fails" do
     set_feature(true)
     event = browser_error
-    router = instance_double(BugReports::Router, mode: :direct_job)
-    allow(BugReports::Router).to receive(:new).and_return(router)
-    allow(router).to receive(:call).and_return(
-      BugReports::Router::Result.new(error_code: "github_token_required", error_message: "GitHub token required", mode: :github_issue)
-    )
+    failure = BugReports::Router.new(user: user).call(title: event.name, description: event.message)
+    expect(failure.error_code).to eq("github_token_required")
 
     described_class.perform_now(event.id)
 
     report = BrowserErrorAutoReport.sole
     expect(report).to be_failed
-    expect(report.error_message).to eq("GitHub token required")
+    expect(report.error_message).to eq(failure.error_message)
   end
 end

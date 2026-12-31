@@ -133,8 +133,11 @@ describe("walkthrough upload gates", () => {
     expect(MAX_WALKTHROUGH_BYTES).toBe(524_288_000)
   })
 
-  it("allows exactly the recorder- and screen-capture-producible containers", () => {
-    expect(WALKTHROUGH_CONTENT_TYPES).toEqual(["video/webm", "video/mp4", "video/quicktime"])
+  it("accepts recorder and screen-capture containers", () => {
+    expect(new Set(WALKTHROUGH_CONTENT_TYPES)).toEqual(new Set(["video/webm", "video/mp4", "video/quicktime"]))
+    for (const type of WALKTHROUGH_CONTENT_TYPES) {
+      expect(isWalkthroughVideoFile(new File([""], "recording", { type })), type).toBe(true)
+    }
   })
 })
 

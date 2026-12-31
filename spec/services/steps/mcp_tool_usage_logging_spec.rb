@@ -1,22 +1,38 @@
 require "rails_helper"
 
 RSpec.describe Steps::Base do
+  let(:job) { Factories.job_with_run(step_attrs: { kind: "manual" }, run_attrs: { state: "running", prompt: "Inspect state" }) }
+  let(:run) { job.runs.sole }
+
+  def run_tool
+    handler = Steps::Manual.new(run)
+    allow(handler).to receive(:workspace).and_return(prepared_step_workspace(run.step.workflow))
+    allow(handler).to receive(:head_sha).and_return("base")
+    allow(handler).to receive(:diff_against_default).and_return("")
+    allow_any_instance_of(AgentProviders.for(run.agent_provider)).to receive(:run) do |_, log_sink:, **|
+      log_sink.call("tool started", kind: "tool_call",
+                    tool_name: "syrus-mcp-sidecar.read_live_state",
+                    tool_input: { "detail" => "compact" },
+                    tool_use_id: "call_1")
+      yield if block_given?
+      log_sink.call("tool finished", kind: "tool_result",
+                    tool_result_content: { "ok" => true },
+                    tool_result_error: false,
+                    tool_use_id: "call_1")
+      AgentInvocation::Result.new(turns: 1, exit_status: 0, timed_out: false, is_error: false,
+                                  outcome: "success", final_text: "done", session_id: nil)
+    end
+    handler.call
+  end
+
+  def transcript
+    run.job_logs.where(kind: %w[tool_call tool_result]).order(:sequence).pluck(:kind, :chunk)
+  end
+
   it "records workflow MCP tool usage from the buffered agent log sink" do
-    run = Factories.job.initial_run
-    handler = described_class.new(run)
-    sink, flush = handler.send(:buffered_log_sink)
+    run_tool
 
-    sink.call("tool started", kind: "tool_call",
-                              tool_name: "syrus-mcp-sidecar.read_live_state",
-                              tool_input: { "detail" => "compact" },
-                              tool_use_id: "call_1")
-    sink.call("tool finished", kind: "tool_result",
-                               tool_result_content: { "ok" => true },
-                               tool_result_error: false,
-                               tool_use_id: "call_1")
-    flush.call
-
-    usage = McpToolUsage.sole
+    usage = McpToolUsage.where(run: run, tool_use_id: "call_1").sole
     expect(usage).to have_attributes(
       surface: "workflow",
       normalized_tool_name: "read_live_state",
@@ -24,37 +40,19 @@ RSpec.describe Steps::Base do
       run_id: run.id,
       sidecar_mode: "stdio"
     )
-    expect(run.job_logs.pluck(:kind)).to eq(%w[tool_call tool_result])
+    expect(transcript).to eq([ [ "tool_call", "tool started" ], [ "tool_result", "tool finished" ] ])
   end
 
   it "logs workflow transcript chunks when MCP usage lookup is unavailable" do
-    run = Factories.job.initial_run
-    handler = described_class.new(run)
-    sink, flush = handler.send(:buffered_log_sink)
     outage = ActiveRecord::ConnectionNotEstablished.new("mysql unavailable")
-
     allow(Rails.logger).to receive(:warn).and_call_original
 
-    sink.call("tool started", kind: "tool_call",
-                              tool_name: "syrus-mcp-sidecar.read_live_state",
-                              tool_input: { "detail" => "compact" },
-                              tool_use_id: "call_1")
+    run_tool do
+      allow(McpToolUsage).to receive(:where).and_call_original
+      allow(McpToolUsage).to receive(:where).with(run: run, tool_use_id: "call_1").and_raise(outage)
+    end
 
-    allow(McpToolUsage).to receive(:where).and_call_original
-    allow(McpToolUsage).to receive(:where)
-      .with(run: run, tool_use_id: "call_1")
-      .and_raise(outage)
-
-    expect {
-      sink.call("tool finished", kind: "tool_result",
-                                 tool_result_content: { "ok" => true },
-                                 tool_result_error: false,
-                                 tool_use_id: "call_1")
-      flush.call
-    }.not_to raise_error
-
-    expect(run.job_logs.pluck(:kind)).to eq(%w[tool_call tool_result])
-    expect(Rails.logger).to have_received(:warn)
-      .with(a_string_matching(/workflow transcript usage record skipped: ActiveRecord::ConnectionNotEstablished: mysql unavailable/))
+    expect(transcript).to eq([ [ "tool_call", "tool started" ], [ "tool_result", "tool finished" ] ])
+    expect(Rails.logger).to have_received(:warn).with(a_string_including(outage.class.name, outage.message))
   end
 end

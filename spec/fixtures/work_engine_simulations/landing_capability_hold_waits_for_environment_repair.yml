@@ -1,17 +1,8 @@
-# A landing whose first step no live worker can run because the only worker
-# fails an environment check the repository needs -- in production a macOS
-# merge queue whose Mac worker had a recorded install gap -- fails the landing
-# and records a capability hold (LandingCapabilityHold) so the queue does not
-# relaunch it until a capable worker is live.
-#
-# The hold's release check asked whether a worker was live for the recorded
-# queue and requirements without the Workflow or Step, so it never saw the
-# repository's environment checks or the worker's recorded gaps. The worker
-# that had just blocked the step therefore read as capable, the hold released
-# at once, and the queue relaunched a landing every few minutes. Each relaunch
-# was another failed landing workflow, until workflow runaway protection
-# force-failed the approved Job. The hold now re-resolves the blocked Step,
-# so the Job waits in `approved` until the worker is repaired, then lands.
+# The only live worker fails a repository environment check before the
+# landing's first Run. Admission must keep the same Workflow queued without
+# spending a repair attempt. Once the worker is repaired, that Workflow
+# can start and land. A capability loss mid-landing is handled separately
+# by LandingCapabilityHold because the landing already owns the slot.
 name: landing capability hold waits for environment repair
 max_ticks: 60
 repository:

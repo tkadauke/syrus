@@ -1,5 +1,5 @@
 import { createRef } from "react"
-import { fireEvent, render, screen } from "@testing-library/react"
+import { fireEvent, render, screen, within } from "@testing-library/react"
 import { describe, expect, it, vi } from "vitest"
 import { Select } from "./Select"
 
@@ -11,8 +11,9 @@ describe("Select", () => {
         <option value="codex">Codex</option>
       </Select>
     )
-    const select = screen.getByLabelText("Provider") as HTMLSelectElement
-    expect(select.options).toHaveLength(2)
+    const select = within(screen.getByRole("combobox", { name: "Provider" }))
+    expect(select.getByRole("option", { name: "Claude" })).toHaveValue("claude")
+    expect(select.getByRole("option", { name: "Codex" })).toHaveValue("codex")
   })
 
   it("is not marked invalid by default", () => {

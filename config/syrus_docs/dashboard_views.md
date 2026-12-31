@@ -32,6 +32,14 @@ Merged includes
 external PR merges. Cancelled Jobs are counted separately from external PRs closed
 without merging. Neither counts as a merge.
 
+On mobile, **+ New** opens the available creation actions. Tap the active
+folder to reach saved folders and filters. In the Jobs list, the title opens
+the Job and the chevron reveals its kind, Epic, source chat, cost and exact
+time when available. The age uses the latest Workflow start, then the Job
+start, then creation time. Open questions and blockers stay visible when
+details are collapsed. Use the checkboxes for bulk actions and **Clear
+selection** to deselect all Jobs without closing their details.
+
 The Inbox includes work actionable by the current user, including Jobs where
 the user is an eligible approver. Proposed direct Jobs can be reviewed and
 routed before confirmation. Backlogged Jobs may be released, reprioritized,

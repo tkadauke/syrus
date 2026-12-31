@@ -55,12 +55,13 @@ RSpec.describe PreviewProxyMiddleware do
     # log line -- hiding the real failure from the environments that render
     # exceptions themselves.
     it "lets an exception from the app propagate instead of reporting a proxy error" do
-      exploding_app = ->(_env) { raise ArgumentError, "downstream boom" }
+      failure = ArgumentError.new("downstream boom")
+      exploding_app = ->(_env) { raise failure }
       middleware = described_class.new(exploding_app)
 
       expect {
         middleware.call(env_for(host: "syrus.example.com"))
-      }.to raise_error(ArgumentError, "downstream boom")
+      }.to raise_error(ArgumentError) { |error| expect(error).to equal(failure) }
     end
 
     it "passes through requests for the main app domain" do

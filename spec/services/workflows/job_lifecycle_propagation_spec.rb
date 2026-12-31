@@ -143,9 +143,8 @@ RSpec.describe Workflows::JobLifecyclePropagation, "ci_failure no-diff follow-up
     workflow = job.workflows.create!(trigger_kind: "ci_failure", state: "failed")
     workflow.set_artifact!("head_sha", head_sha)
     workflow.set_artifact!("failed_checks", [ { "name" => "rspec" } ])
-    run = job.initial_run
-    run.update_columns(state: "failed")
-    allow(workflow).to receive_message_chain(:runs, :where, :reorder, :first).and_return(run)
+    step = workflow.steps.create!(kind: "analyze_and_fix", state: "failed", position: 0)
+    run = Factories.run(job:, step:, trigger_kind: workflow.trigger_kind, state: "failed")
     run.create_run_diagnostic!(error_class: "Steps::Base::NoChangesProduced", error_message: "none")
     workflow
   end
@@ -154,15 +153,13 @@ RSpec.describe Workflows::JobLifecyclePropagation, "ci_failure no-diff follow-up
     job = Factories.job
     job.update_columns(state: "running", pr_number: 42)
     workflow = failing_ci_workflow(job)
-    allow(PollPullRequestJob).to receive(:perform_later)
 
-    described_class.fail!(workflow)
+    expect { described_class.fail!(workflow) }.to have_enqueued_job(PollPullRequestJob).with(job.id)
 
     expect(job.reload).to be_implemented
     expect(job.closure_reason).to be_nil
     outcome = workflow.artifact("ci_failure_outcome")
     expect(outcome).to include("outcome" => "inconclusive", "head_sha" => "abc123", "check_names" => [ "rspec" ])
-    expect(PollPullRequestJob).to have_received(:perform_later).with(job.id)
   end
 
   it "keeps an approved Job approved and records passing reproduction evidence" do
@@ -173,7 +170,6 @@ RSpec.describe Workflows::JobLifecyclePropagation, "ci_failure no-diff follow-up
       kind: "grader", state: "succeeded", position: 99,
       details: { "command" => "bin/rspec spec/a_spec.rb", "source_sha" => "abc123", "exit_code" => 0 }
     )
-    allow(PollPullRequestJob).to receive(:perform_later)
 
     described_class.fail!(workflow)
 

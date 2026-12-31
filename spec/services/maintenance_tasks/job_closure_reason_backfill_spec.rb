@@ -2,9 +2,9 @@ require "rails_helper"
 
 RSpec.describe MaintenanceTasks::Definitions::JobClosureReasonBackfill do
   let(:definition) { described_class.new }
-  let(:user) { Factories.user }
+  let(:user) { Factories.user(github_token: "ghp_test") }
   let(:repository) { Factories.repository(user:) }
-  let(:task) { OpenStruct.new(checkpoint: {}, current_step_key: nil, current_step_title: nil) }
+  let(:task) { MaintenanceTask.new(checkpoint: {}) }
 
   it "normalizes every historical reason category before its first successful run" do
     no_change = Factories.job_record(user:, repository:, state: "closed", closure_reason: "no_changes")
@@ -61,15 +61,13 @@ RSpec.describe MaintenanceTasks::Definitions::JobClosureReasonBackfill do
 
   it "uses the recorded PR-state lookup when merge evidence is not stored on the Job" do
     job = Factories.job_record(user:, repository:, state: "closed", closure_reason: "pr_approved", pr_number: 42)
-    resolver = instance_double(Steps::LinkedPullRequest, resolve: Steps::LinkedPullRequest::Result.new(state: :merged, number: 42))
-    allow(Steps::LinkedPullRequest).to receive(:new).and_return(resolver)
+    lookup = stub_request(:get, "https://api.github.com/repos/#{repository.slug}/pulls/42")
+      .to_return_json(body: { state: "closed", merged: true })
 
     definition.perform_batch(task)
 
     expect(job.reload.closure_reason).to eq("pr_merged")
-    expect(Steps::LinkedPullRequest).to have_received(:new).with(
-      link: have_attributes(pr_number: 42), repository:, user:
-    )
+    expect(lookup).to have_been_requested.at_least_once
   end
 
   it "preserves closing-transition actor provenance while adding normalized closure evidence" do

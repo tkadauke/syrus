@@ -14,10 +14,9 @@ RSpec.describe WorkflowActivity do
   end
 
   it "records workflow and run lifecycle events through the observability sink" do
-    job = Factories.job_record(state: "queued")
-    workflow = Workflow.create!(job: job, user: job.user, trigger_kind: "initial", agent_provider: "codex")
-    step = workflow.steps.create!(kind: "implement", position: 1)
-    run = Run.create!(job: job, user: job.user, step: step, trigger_kind: "initial", agent_provider: "codex")
+    job = Factories.job_with_run(state: "queued", agent_provider: "codex")
+    workflow = job.latest_workflow
+    run = job.initial_run
 
     described_class.synchronously do
       described_class.workflow_created!(workflow)
@@ -38,8 +37,8 @@ RSpec.describe WorkflowActivity do
   end
 
   it "records workflow transition reasons on activity events" do
-    job = Factories.job_record(state: "queued")
-    workflow = Workflow.create!(job: job, user: job.user, trigger_kind: "initial", agent_provider: "codex")
+    job = Factories.job_with_run(state: "queued", agent_provider: "codex")
+    workflow = job.latest_workflow
 
     described_class.synchronously do
       workflow.start!
@@ -61,10 +60,9 @@ RSpec.describe WorkflowActivity do
   end
 
   it "deduplicates repeated lifecycle events before persisting them" do
-    job = Factories.job_record(state: "queued")
-    workflow = Workflow.create!(job: job, user: job.user, trigger_kind: "initial", agent_provider: "codex")
-    step = workflow.steps.create!(kind: "implement", position: 1)
-    run = Run.create!(job: job, user: job.user, step: step, trigger_kind: "initial", agent_provider: "codex")
+    job = Factories.job_with_run(state: "queued", agent_provider: "codex")
+    workflow = job.latest_workflow
+    run = job.initial_run
     occurred_at = Time.current
     event = WorkflowActivityEvent.from_event_hash(
       "event_type" => "run_started",
@@ -73,7 +71,7 @@ RSpec.describe WorkflowActivity do
       "occurred_at" => occurred_at.iso8601(6),
       "job_id" => job.id,
       "workflow_id" => workflow.id,
-      "step_id" => step.id,
+      "step_id" => run.step_id,
       "run_id" => run.id,
       "trigger_kind" => "initial",
       "workflow_state" => "running",

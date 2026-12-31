@@ -2,7 +2,7 @@ require "rails_helper"
 
 RSpec.describe Installation do
   it "encrypts cached installation tokens at rest" do
-    installation = Installation.create!(
+    installation = Factories.installation(
       user: Factories.user,
       github_installation_id: 123,
       account_login: "acme",
@@ -20,7 +20,7 @@ RSpec.describe Installation do
   end
 
   it "stores GitHub installation and account ids beyond 32-bit integer range" do
-    installation = Installation.create!(
+    installation = Factories.installation(
       user: Factories.user,
       github_installation_id: 9_876_543_210,
       account_login: "acme",
@@ -35,9 +35,7 @@ RSpec.describe Installation do
 
   it "reports unavailable credentials if the App was unconfigured before refresh" do
     installation = Factories.installation
-    settings = AppSetting.current
-    allow(AppSetting).to receive(:current).and_return(settings)
-    allow(settings).to receive(:github_app_id).and_return(nil)
+    AppSetting.current.update!(github_app_id: nil)
 
     expect { installation.fresh_token }.to raise_error(GithubCredentialsUnavailable)
   end
@@ -46,11 +44,7 @@ RSpec.describe Installation do
     user = Factories.user
     installation = Factories.installation(user: user, github_installation_id: 987, account_login: "acme")
     repository = Factories.repository(user: user, owner: "acme", installation: installation, github_repository_id: 42)
-    settings = AppSetting.current
-    allow(AppSetting).to receive(:current).and_return(settings)
-    allow(settings).to receive(:github_app_id).and_return("123")
-    allow(settings).to receive(:github_app_private_key_pem).and_return("key")
-    allow(GithubAppClient).to receive(:app_jwt).with(settings).and_return("jwt")
+    AppSetting.current.update!(github_app_id: 123, github_app_private_key_pem: OpenSSL::PKey::RSA.generate(2048).to_pem)
     request = stub_request(:post, "https://api.github.com/app/installations/987/access_tokens")
       .with(body: { repository_ids: [ 42 ], permissions: { contents: "write" } }.to_json)
       .to_return(status: 201, body: { token: "ghs_scoped", expires_at: 30.minutes.from_now.iso8601 }.to_json)

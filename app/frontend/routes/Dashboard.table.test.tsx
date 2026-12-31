@@ -1,10 +1,11 @@
+import { jsonRequestBody } from "../../../spec/support/jsonRequestBody"
 import { jsonResponse } from "../testSupport"
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { describe, expect, it, vi } from "vitest"
 import { MemoryRouter } from "react-router-dom"
+import { registerPluginContribution } from "../pluginContributionRegistry"
 import { App } from "./App"
-import * as useConfirmModule from "../hooks/useConfirm"
 import { bootstrapPayload, setupStatus, setupStatusPayload } from "../test/app/bootstrap"
 import {
   dashboardEpicItem,
@@ -12,6 +13,7 @@ import {
   dashboardPathMatches,
   dashboardPathStartsWith,
   dashboardPayload,
+  dashboardResponse,
   dashboardWorkflowItem,
   decodeFilterQ,
   expectDashboardFetch,
@@ -22,12 +24,10 @@ import { expectRunningPill } from "../test/app/jobPayloads"
 import { renderAppAt } from "../test/app/render"
 import { mockClipboardWrite, mockMediaQuery } from "../test/app/viewport"
 import { installAppTestLifecycle } from "../test/app/lifecycle"
-import { setupApiMock } from "../test/app/appMocks"
 
 vi.mock("@rails/actioncable", async () => (await import("../test/app/appMocks")).actionCableModule())
 vi.mock("@excalidraw/excalidraw", async () => (await import("../test/app/appMocks")).excalidrawModule())
 vi.mock("html2canvas-pro", async () => (await import("../test/app/appMocks")).html2canvasModule())
-vi.mock("../api/setup", async () => (await import("../test/app/appMocks")).setupApiModule())
 
 describe("App dashboard tables", () => {
   installAppTestLifecycle()
@@ -158,7 +158,6 @@ describe("App dashboard tables", () => {
     expect(screen.getByRole("link", { name: "#12" })).toHaveAttribute("target", "_blank")
     expect(screen.getByRole("link", { name: "PR #34" })).toHaveAttribute("href", "https://github.com/acme/widgets/pull/34")
     expect(screen.getByRole("link", { name: "PR #34" })).toHaveAttribute("target", "_blank")
-    expect(document.querySelectorAll("[data-status-pill='true']")).toHaveLength(3)
     const retryLabel = screen.getByText("Auto-Retry Exhausted")
     expect(retryLabel.closest("[data-status-pill='true']")).toHaveClass("rounded-[var(--radius-pill)]", "ring-1")
     expect(screen.getAllByRole("link", { name: "acme/widgets" }).some((link) => link.getAttribute("href") === "/app-shell/repositories/3")).toBe(true)
@@ -178,6 +177,7 @@ describe("App dashboard tables", () => {
     const latestWorkflowCell = screen.getByRole("cell", { name: "Latest workflow: rebase running" })
     expect(latestWorkflowCell).toBeInTheDocument()
     const latestWorkflowTrigger = within(latestWorkflowCell).getByLabelText("Latest workflow trigger: rebase")
+    expect(latestWorkflowTrigger.closest("[data-status-pill='true']")).toBeInTheDocument()
     expect(latestWorkflowTrigger).toHaveClass("rounded-full", "ring-1", "bg-gray-100")
     expect(latestWorkflowCell).toHaveTextContent(/rebase.*running/i)
     const latestWorkflowStatus = within(latestWorkflowCell).getByText("running").closest("[data-status-pill='true']")
@@ -193,7 +193,7 @@ describe("App dashboard tables", () => {
       "/api/v1/app/dashboard?view=list&subject=job",
       expect.objectContaining({
         credentials: "same-origin",
-        headers: { Accept: "application/json" },
+        headers: expect.objectContaining({ Accept: "application/json" }),
         signal: expect.any(AbortSignal)
       })
     )
@@ -206,7 +206,7 @@ describe("App dashboard tables", () => {
         expect.objectContaining({
           method: "POST",
           credentials: "same-origin",
-          body: JSON.stringify({ job_ids: [42], bulk_action: "claim" })
+          body: jsonRequestBody({ job_ids: [42], bulk_action: "claim" })
         })
       )
     })
@@ -238,7 +238,7 @@ describe("App dashboard tables", () => {
       expect.stringMatching(/^\/api\/v1\/app\/dashboard\?view=list&q=/),
       expect.objectContaining({
         credentials: "same-origin",
-        headers: { Accept: "application/json" }
+        headers: expect.objectContaining({ Accept: "application/json" })
       })
     )
     expect(await screen.findByRole("link", { name: "Clear filters" })).toHaveAttribute("href", "/app-shell/dashboard/jobs?view=list")
@@ -298,7 +298,7 @@ describe("App dashboard tables", () => {
             Accept: "application/json",
             "Content-Type": "application/json"
           }),
-          body: JSON.stringify({
+          body: jsonRequestBody({
             subject: "job",
             active_smart_folder_id: null,
             sort_column: "title",
@@ -334,7 +334,7 @@ describe("App dashboard tables", () => {
             Accept: "application/json",
             "Content-Type": "application/json"
           }),
-          body: JSON.stringify({
+          body: jsonRequestBody({
             subject: "job",
             visible_columns: ["state", "repository", "owner", "latest", "started"]
           })
@@ -356,7 +356,7 @@ describe("App dashboard tables", () => {
             Accept: "application/json",
             "Content-Type": "application/json"
           }),
-          body: JSON.stringify({
+          body: jsonRequestBody({
             job_ids: [42],
             bulk_action: "retry"
           })
@@ -367,7 +367,6 @@ describe("App dashboard tables", () => {
   }, 30000)
 
   it("reports the total affected count after closing selected jobs one at a time", async () => {
-    vi.spyOn(useConfirmModule, "useConfirm").mockReturnValue({ confirm: vi.fn().mockResolvedValue(true), dialog: <></> })
     const bulkBodies: Array<{ job_ids: number[]; bulk_action: string }> = []
     vi.spyOn(window, "fetch").mockImplementation((input, init) => {
       const path = String(input)
@@ -407,6 +406,10 @@ describe("App dashboard tables", () => {
     fireEvent.click(await screen.findByLabelText("Select First aqueduct"))
     fireEvent.click(screen.getByLabelText("Select Second aqueduct"))
     fireEvent.click(screen.getByRole("button", { name: "Close" }))
+
+    const dialog = await screen.findByRole("dialog")
+    expect(bulkBodies).toMatchObject([])
+    fireEvent.click(within(dialog).getByRole("button", { name: "Confirm" }))
 
     expect(await screen.findByText("2 jobs closed.")).toBeInTheDocument()
     expect(bulkBodies).toEqual([
@@ -729,7 +732,7 @@ describe("App dashboard tables", () => {
         timeZoneName: "short"
       }).format(new Date(startedAt))
       await screen.findByText("Repair aqueduct")
-      const relativeStartedAt = document.querySelector(`time[datetime="${startedAt}"]`)
+      const relativeStartedAt = screen.getByTitle(absoluteStartedAt)
 
       expect(relativeStartedAt).toHaveTextContent("2 hours ago")
       expect(relativeStartedAt).toHaveAttribute("dateTime", startedAt)
@@ -957,12 +960,12 @@ describe("App dashboard tables", () => {
 
     expect(await screen.findByText("Navigate to Epic")).toBeInTheDocument()
     expect(screen.getByRole("link", { name: "EPIC-7" })).toHaveAttribute("href", "/app-shell/epics/7")
-    expect(screen.getByText("Navigate to Epic").closest("td")).toHaveTextContent("EPIC-7/JOB-594")
+    expect(screen.getByRole("cell", { name: /^Navigate to Epic/ })).toHaveTextContent("EPIC-7/JOB-594")
     const copySlugButton = screen.getByRole("button", { name: "Copy JOB-594 to clipboard" })
     fireEvent.click(copySlugButton)
     await waitFor(() => expect(clipboardWrite).toHaveBeenCalledWith("JOB-594"))
     expect(screen.getByRole("button", { name: "Copy JOB-595 to clipboard" })).toBeInTheDocument()
-    expect(screen.getByText("GitHub issue").closest("td")).toHaveTextContent("JOB-595")
+    expect(screen.getByRole("cell", { name: /^GitHub issue/ })).toHaveTextContent("JOB-595")
     expect(screen.getByRole("link", { name: "#123" })).toHaveAttribute("href", "https://github.com/acme/widgets/issues/123")
     expect(screen.queryByText("#594")).not.toBeInTheDocument()
   })
@@ -978,6 +981,7 @@ describe("App dashboard tables", () => {
             id: 602,
             kind: "direct",
             title: "Direct chat repair",
+            paths: { ...dashboardJobItem().paths, job_path: "/jobs/602" },
             issue_number: null,
             issue_url: null,
             pr_number: 44,
@@ -998,6 +1002,7 @@ describe("App dashboard tables", () => {
             id: 603,
             kind: "direct",
             title: "Direct standalone",
+            paths: { ...dashboardJobItem().paths, job_path: "/jobs/603" },
             issue_number: null,
             issue_url: null,
             pr_number: null,
@@ -1009,6 +1014,7 @@ describe("App dashboard tables", () => {
             id: 604,
             kind: "direct",
             title: "Paused direct",
+            paths: { ...dashboardJobItem().paths, job_path: "/jobs/604" },
             issue_number: null,
             issue_url: null,
             pr_number: null,
@@ -1031,11 +1037,12 @@ describe("App dashboard tables", () => {
       </QueryClientProvider>
     )
 
-    const chatJobCell = (await screen.findByRole("link", { name: "Direct chat repair" })).closest("td")
+    const chatJobCell = await screen.findByRole("cell", { name: /^Direct chat repair/ })
+    expect(within(chatJobCell).getByRole("link", { name: "Direct chat repair" })).toHaveAttribute("href", "/app-shell/jobs/602")
     expect(chatJobCell).toHaveTextContent("JOB-602·PR #44·CHAT-9")
-    expect(within(chatJobCell!).getByRole("link", { name: "PR #44" })).toHaveAttribute("href", "https://github.com/acme/widgets/pull/44")
+    expect(within(chatJobCell).getByRole("link", { name: "PR #44" })).toHaveAttribute("href", "https://github.com/acme/widgets/pull/44")
 
-    const copyChatSlugButton = within(chatJobCell!).getByRole("button", { name: "Copy CHAT-9 to clipboard" })
+    const copyChatSlugButton = within(chatJobCell).getByRole("button", { name: "Copy CHAT-9 to clipboard" })
     const chatSlugLink = copyChatSlugButton.closest("a")
     expect(chatSlugLink).toHaveAttribute("href", "/app-shell/chats/9")
     // Regression test for a real-browser-only bug: jsdom doesn't implement
@@ -1049,21 +1056,23 @@ describe("App dashboard tables", () => {
     expect(chatSlugClickEvent.defaultPrevented).toBe(true)
     await waitFor(() => expect(clipboardWrite).toHaveBeenCalledWith("CHAT-9"))
 
-    const copySlugButton = within(chatJobCell!).getByRole("button", { name: "Copy JOB-602 to clipboard" })
+    const copySlugButton = within(chatJobCell).getByRole("button", { name: "Copy JOB-602 to clipboard" })
     fireEvent.click(copySlugButton)
     await waitFor(() => expect(clipboardWrite).toHaveBeenCalledWith("JOB-602"))
 
-    const standaloneCell = screen.getByRole("link", { name: "Direct standalone" }).closest("td")
+    const standaloneCell = screen.getByRole("cell", { name: /^Direct standalone/ })
+    expect(within(standaloneCell).getByRole("link", { name: "Direct standalone" })).toHaveAttribute("href", "/app-shell/jobs/603")
     expect(standaloneCell).toHaveTextContent("JOB-603")
-    expect(within(standaloneCell!).queryByText("·")).not.toBeInTheDocument()
+    expect(within(standaloneCell).queryByText("·")).not.toBeInTheDocument()
 
-    const pausedCell = screen.getByRole("link", { name: "Paused direct" }).closest("td")
-    const pausedMetadataRows = pausedCell!.querySelectorAll('div[class*="gap-x-1.5"]')
+    const pausedCell = screen.getByRole("cell", { name: /^Paused direct/ })
+    expect(within(pausedCell).getByRole("link", { name: "Paused direct" })).toHaveAttribute("href", "/app-shell/jobs/604")
+    const pausedMetadataRows = pausedCell.querySelectorAll('div[class*="gap-x-1.5"]')
     expect(pausedMetadataRows).toHaveLength(2)
     expect(pausedMetadataRows[0]).toHaveTextContent("JOB-604")
     expect(pausedMetadataRows[0]).not.toHaveTextContent("Manually paused")
     expect(pausedMetadataRows[1]).toHaveTextContent("Manually paused·Unpause")
-    expect(within(pausedCell!).getByRole("button", { name: "Unpause" })).toBeEnabled()
+    expect(within(pausedCell).getByRole("button", { name: "Unpause" })).toBeEnabled()
   })
 
   it("shows a chat preview card on hover for the dashboard source chat slug", async () => {
@@ -1117,7 +1126,7 @@ describe("App dashboard tables", () => {
       const copyChatSlugButton = await screen.findByRole("button", { name: "Copy CHAT-11 to clipboard" })
       expect(copyChatSlugButton.closest("a")).toHaveAttribute("href", "/app-shell/chats/11#message-4")
 
-      fireEvent.mouseEnter(copyChatSlugButton.parentElement!.parentElement!)
+      fireEvent.mouseEnter(copyChatSlugButton)
       expect(await screen.findByText("Roadmap sync")).toBeInTheDocument()
     } finally {
       restoreMedia()
@@ -1125,45 +1134,40 @@ describe("App dashboard tables", () => {
   })
 
   it("surfaces readiness failures on the dashboard", async () => {
-    setupApiMock.mockResolvedValue(
-      setupStatus({
-        readiness: {
-          status: "error",
-          checks: [
-            {
-              key: "worker_queue",
-              label: "Worker/queue",
-              status: "error",
-              message: "No Solid Queue worker processes are registered.",
-              remediation: "Start the worker process with bin/jobs and confirm it can connect to the queue database.",
-              optional: false
-            },
-            {
-              key: "github",
-              label: "GitHub",
-              status: "ok",
-              message: "GitHub accepted the configured personal access token.",
-              remediation: null,
-              optional: false
-            }
-          ]
-        }
-      })
-    )
+    const setup = setupStatus({
+      readiness: {
+        status: "error",
+        checks: [
+          {
+            key: "worker_queue",
+            label: "Worker/queue",
+            status: "error",
+            message: "No Solid Queue worker processes are registered.",
+            remediation: "Start the worker process with bin/jobs and confirm it can connect to the queue database.",
+            optional: false
+          },
+          {
+            key: "github",
+            label: "GitHub",
+            status: "ok",
+            message: "GitHub accepted the configured personal access token.",
+            remediation: null,
+            optional: false
+          }
+        ]
+      }
+    })
     const script = document.createElement("script")
     script.id = "syrus-bootstrap-data"
     script.type = "application/json"
     script.textContent = JSON.stringify(bootstrapPayload())
     document.body.appendChild(script)
-    const fetchSpy = mockDashboardFetch(dashboardPayload({ subject: "job", view: "list", items: [dashboardJobItem()] }))
+    const dashboard = dashboardPayload({ subject: "job", view: "list", items: [dashboardJobItem()] })
+    const fetchSpy = vi
+      .spyOn(window, "fetch")
+      .mockImplementation(async (input) => (String(input) === "/api/v1/app/setup" ? jsonResponse(setup) : dashboardResponse(dashboard, input)))
 
-    render(
-      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-        <MemoryRouter initialEntries={["/app-shell/dashboard/jobs?view=list"]}>
-          <App />
-        </MemoryRouter>
-      </QueryClientProvider>
-    )
+    renderAppAt("/app-shell/dashboard/jobs?view=list")
 
     expect(await screen.findByRole("region", { name: "System readiness" })).toBeInTheDocument()
     expect(screen.getByText("No Solid Queue worker processes are registered.")).toBeInTheDocument()
@@ -1173,7 +1177,7 @@ describe("App dashboard tables", () => {
     expectDashboardFetch(
       fetchSpy,
       "/api/v1/app/dashboard?view=list&subject=job",
-      expect.objectContaining({ credentials: "same-origin", headers: { Accept: "application/json" } })
+      expect.objectContaining({ credentials: "same-origin", headers: expect.objectContaining({ Accept: "application/json" }) })
     )
   })
 
@@ -1250,6 +1254,11 @@ describe("App dashboard tables", () => {
       )
 
       expect(await screen.findByText("Repair aqueduct")).toBeInTheDocument()
+      fireEvent.click(screen.getByRole("button", { name: "+ New" }))
+      const dialog = screen.getByRole("dialog", { name: "Create" })
+      expect(within(dialog).getByRole("link", { name: "New Job" })).toHaveAttribute("href", "/app-shell/jobs/new")
+      expect(within(dialog).getByRole("link", { name: "New Epic" })).toHaveAttribute("href", "/app-shell/epics/new")
+      fireEvent.click(within(dialog).getByRole("button", { name: "Close" }))
       const controls = screen.getByRole("group", { name: "Dashboard controls" })
       expect(controls).toHaveClass("justify-between")
       expect(within(controls).getByRole("navigation", { name: "Dashboard subjects" })).toBeInTheDocument()
@@ -1257,14 +1266,42 @@ describe("App dashboard tables", () => {
       expect(within(controls).getByRole("navigation", { name: "Dashboard view" })).toBeInTheDocument()
       expect(within(controls).queryByRole("button", { name: "Columns" })).not.toBeInTheDocument()
 
-      const disclosureLabel = screen.getByText("My work", { selector: "summary > span" })
-      const disclosure = disclosureLabel.closest("details")
-      expect(disclosure).not.toHaveAttribute("open")
-      expect(screen.queryByText("Folders and filters")).not.toBeInTheDocument()
-      fireEvent.click(disclosureLabel)
-      expect(disclosure).toHaveAttribute("open")
+      const disclosure = screen.getByRole("button", { name: "My work" })
+      expect(disclosure).toHaveAttribute("aria-expanded", "false")
+      expect(screen.queryByRole("region", { name: "Dashboard notices" })).toBeNull()
+      fireEvent.click(disclosure)
+      expect(disclosure).toHaveAttribute("aria-expanded", "true")
       expect(screen.getByRole("button", { name: "+ Add filter" })).toBeInTheDocument()
       expect(screen.getByRole("link", { name: "My work 1" })).toHaveAttribute("href", "/app-shell/dashboard/jobs?smart_folder_id=7")
+    } finally {
+      restoreMedia()
+    }
+  })
+
+  it.each([false, true])("shows an opted-in notice once and keeps carousel access with extra panels (%s)", async (multiple) => {
+    const restoreMedia = mockMediaQuery(false)
+    const component = "dashboard_fixture/Notice"
+    registerPluginContribution("ui_slot", "dashboard_fixture", "Notice", async () => ({
+      default: ({ compact, name }: Record<string, unknown>) => (
+        <span>
+          {compact ? "Compact" : "Full"} {String(name)}
+        </span>
+      )
+    }))
+    const panels = [{ id: "one", order: 1, component, props: { name: "first", supports_compact: true } }]
+    if (multiple) panels.push({ id: "two", order: 2, component, props: { name: "second", supports_compact: false } })
+    mockDashboardFetch(dashboardPayload({ subject: "job", view: "list", items: [dashboardJobItem()], ui_panels: panels }))
+    try {
+      renderAppAt("/app-shell/dashboard/jobs?view=list")
+      expect(await screen.findByText(multiple ? "Full first" : "Compact first")).toBeVisible()
+      expect(screen.getByRole("region", { name: "Dashboard notices" })).toBeVisible()
+      if (multiple) {
+        fireEvent.click(await screen.findByRole("button", { name: "Next notice" }))
+        expect(screen.getByRole("status")).toHaveTextContent("Notice 2 of 2")
+        expect(screen.getByText("Full second")).toBeVisible()
+      } else {
+        expect(screen.queryByText("Full first")).toBeNull()
+      }
     } finally {
       restoreMedia()
     }
@@ -1298,6 +1335,12 @@ describe("App dashboard tables", () => {
       expect(within(row).getByLabelText("Select Repair aqueduct")).toBeInTheDocument()
       expect(within(row).getByRole("link", { name: "Repair aqueduct" })).toHaveAttribute("href", "/app-shell/jobs/42")
       expect(within(row).getByText("Awaiting review")).toBeInTheDocument()
+      const clipboardWrite = mockClipboardWrite()
+      fireEvent.click(within(row).getByRole("button", { name: "Copy JOB-42 to clipboard" }))
+      await waitFor(() => expect(clipboardWrite).toHaveBeenCalledWith("JOB-42"))
+      expect(within(row).getByRole("checkbox")).not.toBeChecked()
+      expect(within(row).queryByText("$0.1234")).toBeNull()
+      fireEvent.click(within(row).getByRole("button", { name: "Details for JOB-42" }))
       expect(within(row).getByText("$0.1234")).toBeInTheDocument()
       expect(within(row).getByText("acme/widgets")).toBeInTheDocument()
       expect(within(row).getByRole("link", { name: "#12" })).toHaveAttribute("href", "https://github.com/acme/widgets/issues/12")

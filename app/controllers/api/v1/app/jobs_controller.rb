@@ -111,9 +111,9 @@ module Api
 
         def visual_evidence_thumbnail
           evidence = find_visual_evidence
-          thumbnail = evidence.image.variant(resize_to_limit: [ 640, 480 ]).processed
+          thumbnail = StoredVariant.download!(evidence.image, resize_to_limit: [ 640, 480 ])
           send_secure_file(
-            thumbnail.download,
+            thumbnail.data,
             filename: "#{evidence.image.filename.base}-thumbnail#{evidence.image.filename.extension_with_delimiter}",
             type: thumbnail.content_type,
             etag: thumbnail.key,

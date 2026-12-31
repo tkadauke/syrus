@@ -1,0 +1,181 @@
+import { reportHandledError } from "../lib/handledErrorReporting"
+import { ApiError, postJson } from "../api/client"
+import { subscribeToPluginContributions } from "../pluginContributionRegistry"
+import { safePath } from "./catalog"
+import { localProvider } from "./local"
+import type { Batch, Context, Descriptor, Manifest, Target } from "./types"
+
+type Response = Omit<Batch, "source"> & { scope: string }
+type Publish = (batch: Batch) => void
+
+// Same fixed-width atoms and optional final repetition as Navigation::Catalog.
+// Validate before constructing a RegExp on the main thread.
+const queryPattern = /^\^?(?:[A-Za-z0-9_ .-]|\\[dws]|\[[A-Za-z0-9_ -]+\])+[+*]?\$?$/
+
+function ownerFor(id: string, providers: Descriptor[]) {
+  if (typeof id !== "string" || id.length > 400) return
+  const parts = id.split(":")
+  const lengths: Record<string, number> = { page: 3, folder: 5, repository: 2, slug: 3, entity: 3 }
+  if (parts.length !== lengths[parts[0]] || parts.some((part) => !/^[\w.-]{1,80}$/.test(part))) return
+  if (parts[0] === "folder" && !["personal", "builtin"].includes(parts[3])) return
+  const namespace = parts[0] === "repository" ? "repository" : parts.slice(0, 2).join(":")
+  const matches = providers.filter((entry) => entry.owns.includes(namespace))
+  return matches.length === 1 ? matches[0] : undefined
+}
+
+function validAnchor(row: Target, owner: Descriptor) {
+  if (!row.deepLink) return true
+  const separator = row.url.includes("?") ? "&" : "?"
+  const prefix = row.url + (owner.anchorParam ? separator + owner.anchorParam + "=" : "#")
+  return row.deepLink.startsWith(prefix) && /^[\w.-]{1,80}$/.test(row.deepLink.slice(prefix.length))
+}
+
+function authorizedRoute(url: string, routes: string[]) {
+  if (!safePath(url)) return false
+  const [path, query] = url.split("?")
+  const segments = path.split("/")
+  return routes.some((template) => {
+    if (typeof template !== "string" || template.length > 1024) return false
+    const [route, literalQuery, extra] = template.split("?")
+    if (extra !== undefined || literalQuery !== query) return false
+    const parts = route.split("/")
+    return parts.length === segments.length && parts.every((part, index) => (part === ":id" ? segments[index] !== "" : part === segments[index]))
+  })
+}
+
+function validTarget(row: Target, manifest: Manifest, context: Context, local?: Descriptor) {
+  if (!row || typeof row.title !== "string" || !row.title.trim()) return false
+  if (Object.values(row).some((value) => typeof value === "function") || "action" in row || "method" in row) return false
+  const owner = ownerFor(row.id, manifest.providers)
+  return (
+    owner &&
+    (!local || owner === local) &&
+    row.owner === owner.id &&
+    (context.category === "all" || row.category === context.category) &&
+    (row.category === "all" || owner.categories.includes(row.category)) &&
+    authorizedRoute(row.url, owner.routes) &&
+    validAnchor(row, owner)
+  )
+}
+
+export class NavigationClient {
+  private rejected?: Manifest
+  private epoch = new AbortController()
+  private unsubscribe = subscribeToPluginContributions(({ kind }) => {
+    if (kind === "navigation_provider") this.invalidate()
+  })
+
+  constructor(
+    private current: () => Manifest | null | undefined,
+    private onStale: () => void
+  ) {}
+
+  invalidate() {
+    this.epoch.abort()
+    this.epoch = new AbortController()
+  }
+
+  dispose() {
+    this.unsubscribe()
+    this.epoch.abort()
+  }
+
+  search(query: string, context: Context, publish?: Publish) {
+    return this.run({ query }, context, publish)
+  }
+
+  resolve(ids: string[], context: Context, publish?: Publish) {
+    return this.run({ ids }, context, publish)
+  }
+
+  private async run(input: { query: string } | { ids: string[] }, context: Context, publish?: Publish) {
+    const manifest = this.current()
+    if (!manifest || manifest === this.rejected || context.signal.aborted || this.epoch.signal.aborted) return []
+    const rejectScope = () => {
+      this.rejected = manifest
+      this.invalidate()
+      this.onStale()
+    }
+    const scope = manifest.scope
+    const signal = AbortSignal.any([context.signal, this.epoch.signal])
+    const active = () => !signal.aborted && scope === this.current()?.scope
+    const limit = Math.min(40, Math.max(1, Math.floor(context.limit)))
+    const { page, category, repositoryId } = context
+    const params = { page, category, repositoryId, limit, scope: manifest.scope }
+    const tasks: Array<Promise<Batch>> = []
+
+    const schedule = (entry: Descriptor, body: { query: string } | { ids: string[] }) => {
+      const source = entry.id
+      const timeout = AbortSignal.timeout(1500)
+      const child = AbortSignal.any([signal, timeout])
+      const ctx = { ...context, limit, signal: child }
+      const request = async (): Promise<Batch> => {
+        const local = entry.local ? localProvider(entry) : undefined
+        if (entry.local && !local) return { source, targets: [], failed: true }
+        const response = local
+          ? { targets: await ("query" in body ? local.search(body.query, ctx) : local.resolve(body.ids, ctx)), failed: false, scope: manifest.scope }
+          : await postJson<Response>("/api/v1/app/navigation/" + ("query" in body ? "search" : "resolve"), { ...params, ...body, provider: entry.id }, child)
+        if (!active() || child.aborted) return { source, targets: [], failed: true }
+        if (response.scope !== scope) {
+          rejectScope()
+          return { source, targets: [], failed: true }
+        }
+        const targets = response.targets
+          .slice(0, limit)
+          .filter((row) => (!("ids" in body) || body.ids.includes(row.id)) && validTarget(row, manifest, context, local ? entry : undefined))
+        return { source, targets, failed: response.failed }
+      }
+      const cancelled = new Promise<Batch>((resolve) => {
+        child.addEventListener("abort", () => resolve({ source, targets: [], failed: true }), { once: true })
+      })
+      tasks.push(
+        Promise.race([request(), cancelled])
+          .catch((error) => {
+            if (active() && !(error instanceof ApiError)) {
+              reportHandledError(error, { surface: "navigation", operation: "provider", stage: "request", recoverability: "retryable" })
+            }
+            if (active() && error instanceof ApiError && [401, 403, 409].includes(error.status)) {
+              rejectScope()
+            }
+            return { source, targets: [], failed: true }
+          })
+          .then((batch) => {
+            if (active()) publish?.(batch)
+            return batch
+          })
+      )
+    }
+
+    if ("query" in input) {
+      const query = input.query
+      if (query.length > 256) return []
+      for (const entry of manifest.providers) {
+        if (category !== "all" && !entry.categories.includes(category)) continue
+        if (query.length < entry.minQueryLength) continue
+        try {
+          const pattern = entry.pattern
+          if (pattern !== undefined && (pattern.length > 128 || !queryPattern.test(pattern) || !new RegExp(pattern).test(query))) continue
+        } catch (error) {
+          reportHandledError(error, { surface: "navigation", operation: "provider", stage: "pattern", recoverability: "non_retryable" })
+          continue
+        }
+        schedule(entry, { query })
+      }
+    } else {
+      const groups = new Map<Descriptor, string[]>()
+      for (const id of new Set(input.ids.slice(0, limit))) {
+        const owner = ownerFor(id, manifest.providers)
+        if (!owner) continue
+        if (!groups.has(owner)) groups.set(owner, [])
+        groups.get(owner)?.push(id)
+      }
+      groups.forEach((ids, entry) => schedule(entry, { ids }))
+    }
+    const batches = await Promise.all(tasks)
+    if (!active()) return []
+    const targets = batches.flatMap((batch) => batch.targets)
+    if ("query" in input) return targets.slice(0, limit)
+    const byId = new Map(targets.map((target) => [target.id, target]))
+    return [...new Set(input.ids.slice(0, limit))].flatMap((id) => byId.get(id) ?? [])
+  }
+}

@@ -1,12 +1,13 @@
 require "rails_helper"
 
 RSpec.describe BranchDivergenceRecovery do
-  let(:user) { Factories.user }
+  let(:user) { Factories.user(github_token: "token") }
   let(:repository) { Factories.repository(user: user, owner: "acme", name: "widgets") }
   let(:job) { Factories.job(repository: repository, issue_number: 42, pr_number: 7, state: "failed", branch_name: "syrus/issue-42-1") }
   let(:workflow) { Workflow.create!(job: job, trigger_kind: "retry", agent_provider: "claude", state: "failed") }
 
   before do
+    allow(WorkflowWorkspace).to receive(:path_for).and_call_original
     workflow.set_artifact!("branch_divergence", {
       "branch" => "syrus/issue-42-1",
       "remote_sha" => "remote-sha",
@@ -80,12 +81,10 @@ RSpec.describe BranchDivergenceRecovery do
 
   it "force-pushes with a lease against the observed remote SHA" do
     Dir.mktmpdir("syrus-branch-divergence-recovery") do |dir|
-      git = instance_double(GitRunner)
-      client = instance_double(GithubClient, access_token: "token")
+      git = GitRunner.new
 
       allow(WorkflowWorkspace).to receive(:path_for).with(workflow).and_return(Pathname.new(dir))
       allow(GitRunner).to receive(:new).and_return(git)
-      allow(GithubClient).to receive(:for).with(repository: repository, user: user).and_return(client)
       allow(git).to receive(:run)
 
       result = described_class.force_push!(workflow: workflow, user: user)
@@ -148,26 +147,29 @@ RSpec.describe BranchDivergenceRecovery do
     # which worker picked up the action.
     it "republishes the branch from the published checkpoint" do
       checkpoint = checkpoint_for("local-sha")
-      client = instance_double(GithubClient)
-      allow(GithubClient).to receive(:for).with(repository: repository, user: user).and_return(client)
-      allow(client).to receive(:update_branch_ref).and_return(true)
+      git = GitRunner.new
+      allow(GitRunner).to receive(:new).and_return(git)
+      allow(git).to receive(:run).and_return("")
+      allow(git).to receive(:run).with("rev-parse", "FETCH_HEAD", any_args).and_return("local-sha")
 
       result = described_class.force_push!(workflow: workflow, user: user)
 
       expect(result).to be_success
-      expect(client).to have_received(:update_branch_ref)
-        .with("acme/widgets", "syrus/issue-42-1", "local-sha", expected_sha: "remote-sha",
-              source_ref: checkpoint.remote_ref)
+      expect(git).to have_received(:run).with("fetch", any_args, checkpoint.remote_ref, anything)
+      expect(git).to have_received(:run).with("push", "--force-with-lease=refs/heads/syrus/issue-42-1:remote-sha",
+        repository.authenticated_push_url("token"), "FETCH_HEAD:refs/heads/syrus/issue-42-1", anything)
       expect(workflow.reload.artifact("branch_divergence_recovery")).to include("action" => "force_pushed")
       expect(job.reload).to be_implemented
     end
 
     it "surfaces a refused lease instead of overwriting a branch that moved again" do
       checkpoint_for("local-sha")
-      client = instance_double(GithubClient)
-      allow(GithubClient).to receive(:for).with(repository: repository, user: user).and_return(client)
-      allow(client).to receive(:update_branch_ref)
-        .and_raise(GithubClient::RefLeaseFailed, "acme/widgets@syrus/issue-42-1 moved to abc123def456")
+      git = GitRunner.new
+      allow(GitRunner).to receive(:new).and_return(git)
+      allow(git).to receive(:run).and_return("")
+      allow(git).to receive(:run).with("rev-parse", "FETCH_HEAD", any_args).and_return("local-sha")
+      allow(git).to receive(:run).with("push", any_args)
+        .and_raise(GitRunner::GitError.new([ "push" ], 1, "rejected: stale info"))
 
       result = described_class.force_push!(workflow: workflow, user: user)
 
@@ -245,7 +247,7 @@ RSpec.describe BranchDivergenceRecovery do
     end
 
     it "refuses a second force-push instead of replaying the push" do
-      git = instance_double(GitRunner)
+      git = GitRunner.new
       allow(GitRunner).to receive(:new).and_return(git)
       allow(git).to receive(:run)
 

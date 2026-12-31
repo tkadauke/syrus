@@ -195,7 +195,10 @@ has the same Git tree SHA, base ref, base SHA, and required-grader
 fingerprint. Repositories can also opt into **Trust clean rebases**
 (`trust_clean_rebase_grade`) to carry a green result across a
 conflict-free rebase, including onto a base that moved since the grade, for
-solo landings and merge trains alike. Without the setting, a base that moved
+solo landings and merge trains alike. A merge train's grade still carries when
+the rebase only drops files from the train's diff because the new base already
+made the same change to them; a file the rebase adds to the diff sends the train
+back through its graders. Without the setting, a base that moved
 since the grade always re-grades, and a merge train always grades the exact
 tree it lands. Landing logs name the reuse path (`exact_head`,
 `same_tree`, or `clean_rebase_carry_forward`) or explain why graders ran

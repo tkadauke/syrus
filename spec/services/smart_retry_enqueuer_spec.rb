@@ -24,35 +24,15 @@ RSpec.describe SmartRetryEnqueuer do
   end
 
   def failed_job(state: "failed", trigger_kind: "initial", step_kind: "grader", provider: "claude", cleaned_up_at: nil, landing_failure_reason: nil)
-    job = Factories.job_record(
-      user: user,
-      repository: repository,
-      state: state,
-      issue_number: SecureRandom.random_number(9_999) + 1,
-      agent_provider: provider,
-      landing_failure_reason: landing_failure_reason
+    job = Factories.job_with_run(
+      user: user, repository: repository, state: state, issue_number: SecureRandom.random_number(9_999) + 1,
+      agent_provider: provider, landing_failure_reason: landing_failure_reason,
+      workflow_attrs: { trigger_kind: trigger_kind, state: "failed", started_at: 10.minutes.ago, finished_at: 1.minute.ago, cleaned_up_at: cleaned_up_at },
+      step_attrs: { kind: step_kind, position: 1, state: "failed", started_at: 9.minutes.ago, finished_at: 8.minutes.ago },
+      run_attrs: { state: "failed", agent_outcome: "worker_died", finished_at: 8.minutes.ago }
     )
-    workflow = Workflow.create!(
-      job: job,
-      trigger_kind: trigger_kind,
-      agent_provider: provider,
-      started_at: 10.minutes.ago,
-      finished_at: 1.minute.ago
-    )
-    workflow.update_columns(state: "failed", cleaned_up_at: cleaned_up_at)
-    step = Step.create!(workflow: workflow, kind: step_kind, position: 1)
-    step.update_columns(state: "failed", started_at: 9.minutes.ago, finished_at: 8.minutes.ago)
-    run = Run.create!(
-      job: job,
-      step: step,
-      trigger_kind: trigger_kind,
-      state: "failed",
-      agent_provider: provider,
-      agent_outcome: "worker_died",
-      finished_at: 8.minutes.ago
-    )
-
-    [ job.reload, workflow.reload, step.reload, run.reload ]
+    run = job.runs.sole
+    [ job, run.workflow, run.step, run ]
   end
 
   before do
@@ -212,14 +192,8 @@ RSpec.describe SmartRetryEnqueuer do
       agent_provider: "claude"
     )
     circuit_job, = failed_job(provider: "codex")
-    stub_provider_circuits(open_provider: "codex")
-    expect(ProviderCircuitBreaker).to receive(:call)
-      .with(
-        "codex",
-        include_logs: false,
-        user: user,
-        provider_account: circuit_job.latest_workflow.provider_account
-      )
+    allow(ProviderCircuitBreaker).to receive(:call)
+      .with("codex", hash_including(include_logs: false, user: user, provider_account: circuit_job.latest_workflow.provider_account))
       .and_return(provider_decision(provider: "codex", open: true))
 
     result = described_class.call_many(jobs: [ active_job, circuit_job ], automatic: true)
@@ -263,7 +237,8 @@ RSpec.describe SmartRetryEnqueuer do
     result = described_class.call(job: closed)
 
     expect(result).to be_skipped
-    expect(result.error).to eq("Thread is closed - reopen it to continue.")
+    expect(result.reason).to eq(:closed)
+    expect(result.error).to eq(RetryWorkflowEligibility.call(job: closed).message)
   end
 
   it "points a closed infrastructure job at Start Over since Reopen is not available" do
@@ -274,7 +249,8 @@ RSpec.describe SmartRetryEnqueuer do
     result = described_class.call(job: closed)
 
     expect(result).to be_skipped
-    expect(result.error).to eq("Thread is closed - use Start over to begin a new one.")
+    expect(result.reason).to eq(:closed)
+    expect(result.error).to eq(RetryWorkflowEligibility.call(job: closed).message)
   end
 
   it "skips jobs whose PR is already current and passing" do

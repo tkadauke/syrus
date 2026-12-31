@@ -12,14 +12,16 @@ RSpec.describe "App API job source browser", type: :request do
   it "returns a source error without touching GitHub when credentials are missing" do
     user.update!(github_token: nil)
 
-    expect(GithubClient).not_to receive(:for)
-
-    get "/api/v1/app/jobs/#{job.id}/source"
+    job
+    expect {
+      get "/api/v1/app/jobs/#{job.id}/source"
+    }.not_to change { FakeRepositoryContentProvider.calls.dup }
+    expect(a_request(:any, %r{https://api\.github\.com/})).not_to have_been_made
 
     expect(response).to have_http_status(:ok)
     body = parse_body
     expect(body["job_id"]).to eq(job.id)
-    expect(body["source_error"]).to eq("GitHub token not configured. Add one in Settings to browse source.")
+    expect(body["source_error"]).to eq(I18n.t("api.jobs.errors.github_token_required"))
     expect(body["tree_items"]).to eq([])
     expect(body["file"]).to be_nil
     expect(body.dig("paths", "app_source_path")).to eq("/api/v1/app/jobs/#{job.id}/source")
@@ -43,9 +45,10 @@ RSpec.describe "App API job source browser", type: :request do
       }
     )
     allow(Rails.env).to receive(:development?).and_return(true)
-    expect(GithubClient).not_to receive(:for)
-
-    get "/api/v1/app/jobs/#{job.id}/source", params: { ref: "fixture-head", path: "app/frontend/routes/Dashboard.tsx" }
+    expect {
+      get "/api/v1/app/jobs/#{job.id}/source", params: { ref: "fixture-head", path: "app/frontend/routes/Dashboard.tsx" }
+    }.not_to change { FakeRepositoryContentProvider.calls.dup }
+    expect(a_request(:any, %r{https://api\.github\.com/})).not_to have_been_made
 
     expect(response).to have_http_status(:ok)
     body = parse_body
@@ -152,7 +155,7 @@ RSpec.describe "App API job source browser", type: :request do
 
     body = parse_body
     expect(body["tree_items"].map { |item| item["path"] }).to eq([ "README.md" ])
-    expect(body["file_error"]).to eq("File not found.")
+    expect(body).to include("file" => nil, "file_error" => be_present, "source_error" => nil)
   end
 
   it "lists root children even when the recursive repository tree is truncated" do
@@ -171,11 +174,12 @@ RSpec.describe "App API job source browser", type: :request do
   it "shows a source error when the repository cannot be read" do
     user.update!(github_token: "ghp_test_token")
     job.update!(branch_name: nil)
-    stub_repository_content_failure(repo, RepositoryContent::Unavailable.new("rate limited"))
+    failure = RepositoryContent::Unavailable.new("rate limited")
+    stub_repository_content_failure(repo, failure)
 
     get "/api/v1/app/jobs/#{job.id}/source"
 
-    expect(parse_body["source_error"]).to eq("Could not load file tree: rate limited")
+    expect(parse_body).to include("source_error" => include(failure.message), "tree_items" => [], "file" => nil)
   end
 
   it "uses the default branch without comparing when the job has no branch" do

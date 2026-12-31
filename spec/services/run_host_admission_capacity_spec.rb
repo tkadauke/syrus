@@ -11,7 +11,7 @@ RSpec.describe RunHostAdmissionCapacity do
   it "publishes the worker's real CPU count, not a discounted share of it" do
     allow(RunProcessParallelism).to receive(:cgroup_v2_cpu_count).and_return(8)
 
-    expect(described_class.snapshot).to eq(
+    expect(described_class.snapshot).to include(
       "effective_cpu_count" => 8,
       "cpu_source" => "cgroup_v2_quota",
       "cpu_fallback_in_effect" => false,

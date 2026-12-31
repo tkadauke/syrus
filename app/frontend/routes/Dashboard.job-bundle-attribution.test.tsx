@@ -241,8 +241,8 @@ describe("landing queue bundle attribution (desktop)", () => {
     ]
     renderTable(items, entries)
 
-    const row = screen.getByText("Job 2").closest("tr")
-    expect(row?.className).toContain("border-t-4")
+    const row = screen.getByRole("row", { name: /Job 2/ })
+    expect(row.className).toContain("border-t-4")
   })
 })
 

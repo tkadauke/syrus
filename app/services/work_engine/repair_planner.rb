@@ -228,6 +228,161 @@ module WorkEngine
           end
         end
 
+        # Competing diagnoses of one failed Run (missing session, retryable
+        # failure, semantic failure) must all choose the same rung.
+        def ladder_plan
+          run = primary_run
+          code = RelaunchCircuit.problem(run)
+          ladder = RepairLadder::SCENARIOS[code]
+          if primary_step&.kind == "grader" && code.in?(%w[timeout worker_died worker_died_under_resource_pressure worker_environment_missing])
+            # Distributed shards can be rerun independently. Local graders
+            # retain their declared in-workspace retry and backoff policy.
+            return yield unless Repairs::Availability.new(primary_job, workflow: primary_workflow).grader_rerun
+            ladder = RepairLadder.scenario(code == "timeout" ? "grader_timeout_repeated" : "grader_infra")
+          end
+          return yield unless ladder && primary_workflow&.failed?
+
+          if primary_workflow.auto_retry_attempts.pending.exists? || AutoRetryAttempt.unskipped.where(run:).exists?
+            return waiting_plan("wait_for_repair", "A retry already owns this failure.",
+              preconditions: { classification: code, operation: "wait" })
+          end
+
+          recovery = Recovery::Plan.for(primary_workflow, step: primary_step, run:)
+          circuit = RelaunchCircuit.new(primary_workflow, code)
+          used = circuit.used
+          exhausted = used >= ladder.automatic_limit || !retry_budget_available?
+          start = exhausted || recovery.operator_review_step? ? ladder.automatic_limit : used
+          rung, index, candidate = ladder.select_rung(start) do |option|
+            plan = send(:"plan_#{option.operation}", recovery, code) { yield }
+            plan unless plan&.preconditions&.fetch("runaway_hold", false)
+          end
+          facts = { classification: code, rung_index: index, operation: rung.operation, used: }
+          return candidate.with(preconditions: candidate.preconditions.merge(facts.deep_stringify_keys)) if candidate
+
+          facts[:operator_rung] = rung.operation
+          if exhausted
+            facts[:retry_budget_available] = false
+            facts[:identical_failures] = Runs::RepeatedFailure.identical_failures(run)
+          end
+          operator_plan(exhausted ? "operator_review_retry_budget_exhausted" : "operator_review_retryable_failure",
+            "The next repair requires an operator decision (#{rung.operation}).", preconditions: facts)
+        end
+
+        def plan_resume_session(recovery, _code)
+          return unless recovery.automatic? && primary_run.provider_session_metadata.present? &&
+            primary_step.agentic? && primary_workflow.retry_available? &&
+            !AutoRetryAttempt.branch_rewritten_since?(primary_job, primary_run)
+
+          automatic_plan("resume_failed_step", primary_run, "Resume the captured agent session.",
+            execution_steps: [ "AutoRetryJob.perform_later" ], retry_after: retry_after_for_retryable_failure)
+        end
+
+        def plan_retry_step(recovery, code)
+          return unless recovery.automatic?
+          candidate = yield
+          return unless candidate.auto_executable
+          if candidate.action == "retry_workflow" && RepairLadder.scenario(code).operations.include?(:retry_from_source)
+            # Prefer a verified checkout to replaying an entire implementation.
+            return if plan_retry_from_source(recovery, code)
+          end
+          return candidate unless candidate.action == "resume_failed_step"
+          return candidate if recovery.problem_code == "worker_died"
+
+          automatic_plan("retry_failed_step", primary_run, "Retry the failed step with a fresh session.",
+            execution_steps: [ "AutoRetryJob.perform_later" ], retry_after: retry_after_for_retryable_failure)
+        end
+
+        def plan_retry_from_source(_recovery, _code)
+          plan_mode(:retry_from_source) do
+            automatic_plan("retry_from_source", primary_run, "Run retry_from_source against the verified source.",
+              execution_steps: [ "AutoRetryJob.perform_later" ], retry_after: retry_after_for_retryable_failure)
+          end
+        end
+
+        def plan_rerun_graders(_recovery, _code)
+          plan_mode(:rerun_graders) do
+            automatic_plan("rerun_graders", primary_run, "Run rerun_graders against the verified source.",
+              execution_steps: [ "AutoRetryJob.perform_later" ], retry_after: retry_after_for_retryable_failure)
+          end
+        end
+
+        def plan_mode(operation)
+          entry = Repairs::Availability.new(primary_job, workflow: primary_workflow).public_send(operation)
+          if entry.reason_code.to_s.in?(%w[active_work_lock active_run no_capable_worker])
+            return waiting_plan("wait_for_repair", entry.message)
+          end
+          return unless entry.available?
+
+          yield
+        end
+
+        def plan_rebuild_train(_recovery, _code)
+          return unless rebuild_unit_retry?
+
+          rebuild_work_unit.with(execution_steps: [ "AutoRetryJob.perform_later" ])
+        end
+
+        def plan_rebase(_recovery, _code)
+          # Only queue-owned mechanical rebases are automatic.
+          waiting_plan("wait_for_rebase", "The rebase poller owns the mechanical rebase.") if
+            primary_workflow.trigger_kind.in?(RebaseWorkflowSelector::TRIGGER_KINDS)
+        end
+
+        def plan_hold(_recovery, _code)
+          branch = primary_workflow.problem&.missing_base_branch
+          return unless branch.present? && branch == primary_job.repository.base_default_branch
+          return if RepositoryConfigIssue.open_issues.exists?(repository: primary_job.repository, kind: "base_branch_missing")
+
+          automatic_plan("hold_repository_schedule", primary_run, "Hold the schedule until the base branch returns.",
+            execution_steps: [ "RepositoryConfigIssue.open_from_problem!" ])
+        end
+
+        def plan_deploy_fix(_recovery, _code)
+          unless RelaunchCircuit.deploy_changed?(primary_run)
+            return waiting_plan("wait_for_repair", "Wait for a different Syrus revision before retrying this defect.")
+          end
+          return if primary_job.runaway_protection.present? || primary_workflow.provider_routing_holds.active.exists?
+          return if AutoRetryAttempt.branch_rewritten_since?(primary_job, primary_run)
+          return unless primary_workflow.retry_available? && primary_step.latest_run == primary_run
+          return unless RetryFailedStepEnqueuer.failed_step_for(primary_workflow) == primary_step
+
+          plan_mode(:retry_step) do
+            automatic_plan("retry_failed_step", primary_run, "Retry once after a Syrus deployment.",
+              execution_steps: [ "AutoRetryJob.perform_later" ], retry_after: nil)
+          end
+        end
+
+        def plan_switch_provider(recovery, code)
+          return if primary_workflow.provider_routing_holds.active.exists?
+          if Repairs::AgentRetry::AUTOMATIC_SWITCH.include?(code) && primary_step.agentic? && primary_workflow.retry_available?
+            choice = Repairs::AgentRetry.new(primary_step).automatic_switch(primary_run)
+            if choice
+              return automatic_plan("switch_provider", primary_run, "Retry the failed step on an available alternate provider.",
+                execution_steps: [ "AutoRetryJob.perform_later" ], preconditions: { provider: choice.provider, in_place: true })
+            end
+            return yield if provider_reset_aware_classification? && recovery.automatic?
+            return
+          end
+          # The delayed quota retry already follows a changed default in place.
+          if provider_reset_aware_classification? && recovery.automatic? && primary_job.job_provider_setting_default? &&
+              primary_job.workflow_agent_provider.present? && primary_job.workflow_agent_provider != primary_run.agent_provider
+            return yield
+          end
+          if retry_whole_workflow_safe? && primary_job.runaway_protection.blank?
+            provider = RelaunchCircuit.alternate_provider(primary_run)
+          end
+          unless provider
+            return unless provider_reset_aware_classification? && recovery.automatic?
+
+            delayed = yield
+            return delayed if delayed.auto_executable
+            return
+          end
+
+          automatic_plan("switch_provider", primary_run, "Retry on an available alternate provider.",
+            execution_steps: [ "AutoRetryJob.perform_later" ], preconditions: { provider: })
+        end
+
         def retry_budget_available?
           run = primary_run
           return false unless run
@@ -251,7 +406,7 @@ module WorkEngine
         end
 
         def retry_budget_limit(retry_classification)
-          AutoRetryAttempt.retry_budget_limit_for(retry_classification)
+          RepairLadder.automatic_limit_for(retry_classification)
         end
 
         def retry_whole_workflow_safe?
@@ -349,12 +504,11 @@ module WorkEngine
           agent_provider = run.agent_provider.presence || run.workflow&.agent_provider
           return nil if agent_provider.blank?
 
-          AutoRetryAttempt.budget_scope_for(
+          RepairLadderCursor.next_attempt_number(
             job: run.job,
             agent_provider: agent_provider,
-            failure_classification: retry_classification,
-            run: run
-          ).count + 1
+            problem_code: retry_classification
+          )
         end
 
         def retry_classification_for(run)
@@ -977,6 +1131,10 @@ module WorkEngine
         end
 
         def plan
+          ladder_plan { declared_plan }
+        end
+
+        def declared_plan
           send(policy_action)
         end
 
@@ -1090,7 +1248,14 @@ module WorkEngine
 
       class NonretryableSemanticGitFailure < Base
         def plan
-          return rebuild_work_unit if rebuild_unit_retry?
+          ladder_plan { declared_plan }
+        end
+
+        def declared_plan
+          if rebuild_unit_retry?
+            return retry_budget_exhausted_plan if RelaunchCircuit.new(primary_workflow, RelaunchCircuit.problem(primary_run)).open?
+            return rebuild_work_unit
+          end
 
           operator_plan(
             "operator_review_nonretryable_failure",
@@ -1714,6 +1879,7 @@ module WorkEngine
             execution_steps: [ "WorkUnitLock#release!" ],
             preconditions: {
               work_unit_state: %w[succeeded failed cancelled],
+              operation: "release_lock",
               active_lock_ids: issue.evidence["active_lock_ids"],
               active_lock_keys: issue.evidence["active_lock_keys"]
             }
@@ -1899,6 +2065,10 @@ module WorkEngine
 
       class ResumableAgentSessionPresent < Base
         def plan
+          ladder_plan { declared_plan }
+        end
+
+        def declared_plan
           return retry_budget_exhausted_plan unless retry_budget_available?
 
           automatic_plan(
@@ -1913,6 +2083,10 @@ module WorkEngine
 
       class ResumableAgentSessionMissing < Base
         def plan
+          ladder_plan { declared_plan }
+        end
+
+        def declared_plan
           return retry_failed_step_without_session if workspace_available? && primary_workflow&.retry_available?
           return retry_workflow_without_session if retry_whole_workflow_safe?
 

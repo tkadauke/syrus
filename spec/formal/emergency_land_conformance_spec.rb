@@ -18,7 +18,8 @@ RSpec.describe "EmergencyLand model conformance" do
   end
 
   it "covers every modeled protocol input" do
-    expect(cases.size).to eq(160)
+    expect_input_coverage(cases, flags: %w[captured_matches current_matches direct github_merged ready],
+      post_merge_event: [ nil, *%w[merge_lock_cleanup_failure audit_failure confirmation_failure reporting_failure] ])
   end
 
   it "puts the checkout's full head SHA in the real pending action payload" do

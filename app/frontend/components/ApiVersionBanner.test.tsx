@@ -21,22 +21,23 @@ describe("ApiVersionBanner", () => {
   })
 
   it("persists a breaking-update prompt and starts one worker update", async () => {
-    const getRegistration = vi.fn(() => new Promise<ServiceWorkerRegistration | undefined>(() => {}))
+    const update = vi.fn().mockResolvedValue(undefined)
+    const getRegistration = vi.fn().mockResolvedValue({ update })
     vi.stubGlobal("navigator", { ...window.navigator, serviceWorker: { getRegistration } })
     render(<ApiVersionBanner />)
-    const { checkApiVersion, readApiVersionMismatch } = await import("../api/version")
+    const { checkApiVersion, EXPECTED_API_VERSION, readApiVersionMismatch } = await import("../api/version")
 
+    const actual = EXPECTED_API_VERSION + 1
     await act(async () => {
-      checkApiVersion({ v: 2 })
-      checkApiVersion({ v: 2 })
-      await Promise.resolve()
+      checkApiVersion({ v: actual })
+      checkApiVersion({ v: actual })
     })
 
     expect(screen.getByRole("alert")).toHaveTextContent("Syrus must reload because the API changed")
     expect(screen.getByRole("button", { name: "Reload now" })).toBeInTheDocument()
     expect(screen.queryByRole("button", { name: "Dismiss notification" })).not.toBeInTheDocument()
-    expect(readApiVersionMismatch()).toEqual({ actual: 2, expected: 1 })
-    expect(getRegistration).toHaveBeenCalledTimes(1)
+    expect(readApiVersionMismatch()).toEqual({ actual, expected: EXPECTED_API_VERSION })
+    expect(update).toHaveBeenCalledTimes(1)
   })
 
   it("shows a dismissed compatible notice again for the next revision", () => {

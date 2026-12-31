@@ -58,34 +58,56 @@ RSpec.describe "SourceFingerprint model conformance", :runtime_source do
     store.put_manifest_part(session, transfer: "new-head", seq: 0, entries: [ item ])
     reading = Queue.new
     release_read = Queue.new
-    installer_started = Queue.new
-    reached_swap = Queue.new
+    installer_events = Queue.new
     status_reader = nil
     allow(store).to receive(:read_manifest).and_wrap_original do |original, *args|
       result = original.call(*args)
-      if Thread.current == status_reader
+      if Thread.current[:reading_status]
         reading << true
         release_read.pop
       end
       result
     end
+    reader_mutex = nil
+    allow(store).to receive(:session_mutex).and_wrap_original do |original, *args|
+      mutex = original.call(*args)
+      reader_mutex = mutex if Thread.current[:reading_status]
+      mutex
+    end
     allow(store).to receive(:swap!).and_wrap_original do |original, *args|
-      reached_swap << true
+      installer_events << (reader_mutex.owned? ? :swap : :unlocked_swap)
       original.call(*args)
     end
 
-    status_reader = Thread.new { store.status(session)["fingerprint"] }
-    reading.pop
-    installer = Thread.new do
-      installer_started << true
-      store.commit(session, transfer: "new-head", parts: 1, head: "new-head", fingerprint: new_fingerprint)
+    status_reader = Thread.new do
+      Thread.current[:reading_status] = true
+      store.status(session)["fingerprint"]
     end
-    installer_started.pop
+    expect(reading.pop(timeout: 60)).to be(true), "status reader did not reach the manifest"
+    # Probe acquisition only when the installer enters synchronize. Looking
+    # up the mutex alone must never release the paused reader.
+    allow(reader_mutex).to receive(:synchronize).and_wrap_original do |original, &block|
+      next original.call(&block) unless Thread.current[:installing]
 
-    expect { Timeout.timeout(0.2) { reached_swap.pop } }.to raise_error(Timeout::Error)
+      if reader_mutex.try_lock
+        reader_mutex.unlock
+        installer_events << :uncontended
+      else
+        installer_events << :contended
+      end
+      original.call(&block)
+    end
+    installer = Thread.new do
+      Thread.current[:installing] = true
+      store.commit(session, transfer: "new-head", parts: 1, head: "new-head", fingerprint: new_fingerprint)
+    ensure
+      installer_events.close
+    end
+
+    expect(installer_events.pop(timeout: 60)).to eq(:contended), "installer did not wait for the manifest reader"
     release_read << true
     expect(status_reader.value).to eq(old_fingerprint)
-    expect { Timeout.timeout(1) { reached_swap.pop } }.not_to raise_error
+    expect(installer_events.pop(timeout: 60)).to eq(:swap), "installer must hold the reader's lock during the tree swap"
     installer.value
     expect(store.status(session)["fingerprint"]).to eq(new_fingerprint)
     expect(tree.join("a.swift").read).to eq("new")

@@ -6,14 +6,19 @@ Two paths create `AutoRetryAttempt`s for an ordinary failed Run, for one
 
 * the reconciler's retry repair (`WorkEngine::RepairExecutor::Policies::Base#
   schedule_auto_retry!`) numbers an attempt by
-  `AutoRetryAttempt.budget_scope_for(job:, agent_provider:,
-  failure_classification:, run: source_run).count + 1` and refuses past
-  `retry_budget_limit` = `AutoRetryAttempt.retry_budget_limit_for`
+  the scope's persisted rung cursor (`RepairLadderCursor`, one row per job,
+  provider and Problem code) and refuses past `retry_budget_limit` =
+  `RepairLadder.automatic_limit_for`
   (`MAX_WORKER_DIED_ATTEMPTS` = 20 for `worker_died`, `MAX_OUTAGE_ATTEMPTS` = 8
-  for the outage classifications, `MAX_ATTEMPTS` = 3 otherwise). Passing
-  `run:` drops attempts skipped because *their* source Run stopped mattering
-  (`SOURCE_RUN_MOOT_SKIPPED_REASON_PREFIXES`: the Step recovered, or a later
-  loop iteration superseded it) unless they belong to this source Run;
+  for the outage classifications, `MAX_ATTEMPTS` = 3 otherwise). An attempt
+  skipped as a WAIT -- its source Run stopped mattering (the Step recovered, or a
+  later loop iteration superseded it), the Job went terminal, and so on --
+  gives its rung back, at most `RepairLadder::MAX_WAITS` times per cursor. The
+  "moot" flag below over-approximates that: a moot attempt stays in the
+  history as if still charged to its own source Run, which only loosens the
+  bounds proved here; `RepairLadder.lean` proves the cursor's own bound
+  (`ladder_terminates`, `per_problem_scope_bounded`), which subsumes
+  `job_bound` for the reconciler's path;
 * the in-place step retry (`Runs::LifecyclePropagation#
   scheduled_in_place_step_retry?`) runs only when the Step kind's recovery
   declaration for the classification is in place
@@ -21,7 +26,7 @@ Two paths create `AutoRetryAttempt`s for an ordinary failed Run, for one
   and not for a `GraderCollect` that failed only on grader infrastructure nor
   for an iteration-target member of a retry-until loop
   (`in_place_retry_classification?`), on a deterministic idempotent Step. It
-  numbers the attempt by the same scope *without* `run:`, restricted to this
+  numbers the attempt by the same scope (`AutoRetryAttempt.charged_for`), restricted to this
   Step's Runs (`prior_in_place_step_attempts`), or the Step's prior failures of
   that classification (`prior_in_place_step_failures`), whichever is larger,
   and refuses past `in_place_step_retry_limit`
@@ -86,12 +91,12 @@ structure Attempt where
   moot : Bool
   deriving DecidableEq, Repr
 
-/-- `budget_scope_for(..., run: r)`: an attempt counts unless it is a moot
+/-- The reconciler's scope: an attempt counts unless it is a moot
     skip of another source Run. -/
 def counted (r : Nat) (a : Attempt) : Bool := !a.moot || a.run == r
 
 def jobCount (history : List Attempt) (r : Nat) : Nat := (history.filter (counted r)).length
-/-- `budget_scope_for(...)` (no `run:`) restricted to the Step's Runs. -/
+/-- `charged_for(...)` restricted to the Step's Runs. -/
 def stepCount (history : List Attempt) (s : Nat) : Nat := (history.filter (·.step == s)).length
 
 /-- The reconciler's next attempt number for source Run `r`. -/
@@ -114,7 +119,7 @@ inductive Cls where
   | workerDied | outage | other
   deriving DecidableEq, Repr
 
-/-- `AutoRetryAttempt.retry_budget_limit_for`. -/
+/-- `RepairLadder.automatic_limit_for`. -/
 def reconcilerLimit : Cls → Nat
   | .workerDied => 20
   | .outage => 8

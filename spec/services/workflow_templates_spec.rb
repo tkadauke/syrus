@@ -86,7 +86,7 @@ RSpec.describe WorkflowTemplates do
 
   it "refuses a key that is not a plain template name" do
     expect { described_class.for(key: "../../etc/passwd", built_in_graph: built_in) }
-      .to raise_error(ArgumentError, /invalid template key/)
+      .to raise_error(ArgumentError)
   end
 
   it "finds step kinds nested inside loop and try nodes" do

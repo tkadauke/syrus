@@ -8,13 +8,13 @@ RSpec.describe Seeds::Themes do
   ].freeze
 
   describe ".seed!" do
-    it "creates the 19 built-in themes with valid token shapes" do
-      expect { described_class.seed! }.to change(Theme, :count).by(19)
+    it "creates every built-in theme with valid token shapes" do
+      slugs = described_class::DEFINITIONS.map { |theme| theme.fetch(:slug) }
+      expect(slugs).to include(*BUILT_IN_SLUGS)
+      expect { described_class.seed! }.to change(Theme, :count).by(slugs.size)
+      expect(Theme.where(built_in: true).pluck(:slug)).to match_array(slugs)
 
-      BUILT_IN_SLUGS.each do |slug|
-        theme = Theme.find_by(slug: slug)
-        expect(theme).to be_present
-        expect(theme.built_in).to be true
+      Theme.where(built_in: true).find_each do |theme|
         expect(theme.owner_user_id).to be_nil
         expect(theme).to be_valid
       end
@@ -22,10 +22,10 @@ RSpec.describe Seeds::Themes do
 
     it "passes WCAG AA contrast validation for every built-in theme" do
       described_class.seed!
+      expect(Theme.where(built_in: true)).not_to be_empty
 
-      BUILT_IN_SLUGS.each do |slug|
-        theme = Theme.find_by!(slug: slug)
-        expect(theme.contrast_issues).to eq([]), "#{slug}: #{theme.contrast_issues.map { |i| i[:message] }.join('; ')}"
+      Theme.where(built_in: true).find_each do |theme|
+        expect(theme.contrast_issues).to eq([]), "#{theme.slug}: #{theme.contrast_issues.map { |i| i[:message] }.join('; ')}"
       end
     end
 

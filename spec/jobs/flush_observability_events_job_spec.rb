@@ -5,21 +5,38 @@ RSpec.describe FlushObservabilityEventsJob do
     stale = PerformanceLogEvent.create!(occurred_at: PerformanceLogEvent.retention_window.ago - 1.hour, event_name: "sql", payload: {})
     fresh = PerformanceLogEvent.create!(occurred_at: 1.hour.ago, event_name: "sql", payload: {})
 
-    expect(Observability::EventSink).to receive(:flush!)
+    revision = SecureRandom.hex(8)
+    Observability::EventSink.append(kind: :performance, event: {
+      "event" => PerformanceLogging::SLOW_PHASE_EVENT, "occurred_at" => Time.current.iso8601(6),
+      "app_revision" => revision, "phase" => "dashboard_payload", "duration_ms" => 1250.0
+    })
 
-    described_class.new.perform
+    expect { described_class.perform_now }.to change { PerformanceLogEvent.exists?(app_revision: revision) }.from(false).to(true)
 
     expect(PerformanceLogEvent.exists?(stale.id)).to eq(false)
     expect(PerformanceLogEvent.exists?(fresh.id)).to eq(true)
   end
 
   it "suppresses performance logging while flushing and pruning observability events" do
-    allow(PerformanceLogging).to receive(:suppress).and_call_original
-    allow(Observability::EventSink).to receive(:flush!)
+    suppressed = []
+    allow(Observability::EventSink).to receive(:flush!) { suppressed << PerformanceLogging.suppressed? }
 
     described_class.new.perform
 
-    expect(PerformanceLogging).to have_received(:suppress)
+    expect(suppressed).not_to be_empty
+    expect(suppressed).to all(be(true))
+  end
+
+  it "claims expired performance rows through the same pruner as the retention sweep" do
+    allow(Observability::EventSink).to receive(:flush!)
+    allow(RetentionPruner).to receive(:call).and_call_original
+    expect(RetentionPruner).to receive(:call).with(
+      scope: satisfy { |scope| scope.klass == PerformanceLogEvent },
+      batch_size: described_class::DELETE_BATCH_SIZE,
+      max_batches: described_class::MAX_DELETE_BATCHES
+    ).and_call_original
+
+    described_class.new.perform
   end
 
   it "bounds expired log deletes per run" do
@@ -37,13 +54,29 @@ RSpec.describe FlushObservabilityEventsJob do
   it "bounds browser error index pruning per run" do
     stub_const("FlushObservabilityEventsJob::DELETE_BATCH_SIZE", 2)
     stub_const("FlushObservabilityEventsJob::MAX_DELETE_BATCHES", 2)
-    index = double("browser error index", prune_before: 2)
+    SearchRecord.connection.execute(SyrusSearchDatabaseTasks::BUILT_IN_TABLE_SQL.fetch("browser_error_fts"))
+    BrowserErrorIndex.reset_availability_cache!
+    SearchRecord.transaction(requires_new: true) do
+      SearchRecord.connection.execute("DELETE FROM browser_error_fts")
+      cutoff = BrowserErrorEvent::RETENTION.ago
+      user = Factories.user
+      budget = described_class::DELETE_BATCH_SIZE * described_class::MAX_DELETE_BATCHES
+      stale = (budget + 1).times.map do |index|
+        event = BrowserErrorEvent.create!(user: user, occurred_at: cutoff - (index + 1).hours,
+          fingerprint: "expired-#{index}", name: "TypeError", message: "expiredneedle")
+        BrowserErrorIndex.upsert(event)
+        event.id
+      end
+      search = -> { BrowserErrorIndex.search(query: "expiredneedle", since: cutoff - 1.day) }
+      expect(search.call).to match_array(stale)
 
-    described_class.new.send(:prune_expired_index, index, 1.day.ago)
+      described_class.perform_now
 
-    expect(index).to have_received(:prune_before)
-      .with(kind_of(ActiveSupport::TimeWithZone), limit: 2)
-      .exactly(2).times
+      expect(search.call.size).to eq(stale.size - budget)
+      raise ActiveRecord::Rollback
+    end
+  ensure
+    BrowserErrorIndex.reset_availability_cache!
   end
 
   it "deletes expired backend exception events" do

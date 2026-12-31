@@ -62,7 +62,13 @@ class GraderFanoutAdmission
   # measured landing rounds, so releasing them in position order -- behind
   # dozens of minute-long plugin graders -- put their queue wait straight onto
   # the critical path.
+  #
+  # A grader that fails fast (GraderFailFast) goes first of all: it is the
+  # short check whose failure ends the round, so every minute it waits in the
+  # queue is a minute the whole round runs before it can fail.
   def critical_path_rank(step)
+    return -1 if GraderFailFast.marked?(step)
+
     request = GraderResourceRequest.from_details(step.details.to_h["resources"])
     request&.unbounded_cpu? ? 0 : 1
   rescue ArgumentError

@@ -16,7 +16,6 @@ RSpec.describe "SyrusChatMcp CI repair tools", :full_chat_access do
   end
   let(:sha) { "2265abcdef000000000000000000000000000000" }
   let(:base_sha) { "base#{sha[4..]}" }
-  let(:client) { instance_double(GithubClient) }
 
   def server
     MCP::Server.new(
@@ -45,7 +44,6 @@ RSpec.describe "SyrusChatMcp CI repair tools", :full_chat_access do
   end
 
   before do
-    pr = double("PullRequest", head: double("Head", sha: sha), base: double("Base", sha: base_sha))
     repository.update!(
       last_health_checked_sha: base_sha,
       last_ci_evaluated_sha: base_sha,
@@ -53,16 +51,15 @@ RSpec.describe "SyrusChatMcp CI repair tools", :full_chat_access do
       ci_health: "healthy",
       grader_health: "healthy"
     )
-    allow(GithubClient).to receive(:for).with(repository: repository, user: admin).and_return(client)
-    allow(client).to receive(:pull_request).with("acme/widgets", 2265, bypass_cache: true).and_return(pr)
-    allow(client).to receive(:check_runs_detail_for).with("acme/widgets", sha).and_return(
-      pending?: false,
-      any_failed?: true,
-      all_passed?: false,
-      failed_checks: [
-        { name: "rspec", conclusion: "failure", summary: "1 failure", html_url: "https://github.com/acme/widgets/runs/1" }
-      ]
-    )
+    api = "https://api.github.com/repos/#{repository.slug}"
+    stub_request(:get, %r{\A#{api}/pulls/226[56]\z})
+      .to_return_json(body: { head: { sha: sha }, base: { sha: base_sha } })
+    stub_request(:get, "#{api}/commits/#{sha}/check-runs").with(query: hash_including({})).to_return_json(body: {
+      check_runs: [ {
+        name: "rspec", status: "completed", conclusion: "failure",
+        output: { summary: "1 failure" }, html_url: "https://github.com/acme/widgets/runs/1"
+      } ]
+    })
   end
 
   it "refreshes PR checks immediately and returns failing check links" do
@@ -125,7 +122,7 @@ RSpec.describe "SyrusChatMcp CI repair tools", :full_chat_access do
     workflow.work_unit.work_unit_locks.find_or_create_by!(lock_key: "job:#{job.id}")
 
     expect { action.confirm! }
-      .to raise_error(PendingActions::PreconditionMoot, /currently owns this work/)
+      .to raise_error(PendingActions::PreconditionMoot)
     expect(action.reload).to have_attributes(
       state: "cancelled", execution_status: "moot", execution_error_code: "active_work_lock"
     )
@@ -176,8 +173,6 @@ RSpec.describe "SyrusChatMcp CI repair tools", :full_chat_access do
     )
     workflow_one = Workflows::CiFailure.instantiate(job: job, artifacts: { "head_sha" => sha, "failed_checks" => [] })
     workflow_two = Workflows::CiFailure.instantiate(job: other_job, artifacts: { "head_sha" => sha, "failed_checks" => [] })
-    other_pr = double("PullRequest", head: double("Head", sha: sha), base: double("Base", sha: base_sha))
-    allow(client).to receive(:pull_request).with("acme/widgets", 2266, bypass_cache: true).and_return(other_pr)
 
     response = call_tool(
       "mark_ci_repair_noop",

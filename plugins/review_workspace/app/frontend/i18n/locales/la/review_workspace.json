@@ -1,4 +1,6 @@
 {
+  "dashboard_review_one": "Recense {{count}} Job",
+  "dashboard_review_other": "Recense {{count}} Jobs",
   "nav_review": "Recensio",
   "title": "Recensio",
   "position": "{{current}} ex {{count}} nunc parata",

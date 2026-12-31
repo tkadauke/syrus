@@ -181,7 +181,7 @@ describe("RecentChatsSidebar active chat highlighting", () => {
 
     expect(screen.queryByText("Research 1")).not.toBeInTheDocument()
     fireEvent.click(screen.getByRole("button", { name: "Expand chats with Maya" }))
-    await waitFor(() => expect(screen.getAllByTestId("coworker-side-chat-row")).toHaveLength(10))
+    await waitFor(() => expect(screen.getAllByRole("link", { name: /^Research \d+$/ })).toHaveLength(10))
     expect(fetchSpy).toHaveBeenCalledWith("/api/v1/app/coworkers/7/chats", expect.any(Object))
     expect(screen.queryByText("Research 11")).not.toBeInTheDocument()
 
@@ -190,12 +190,12 @@ describe("RecentChatsSidebar active chat highlighting", () => {
     expect(showMoreSideChats).toHaveTextContent("More chats")
     expect(showMoreSideChats).toHaveClass("whitespace-nowrap")
     fireEvent.click(showMoreSideChats)
-    expect(screen.getAllByTestId("coworker-side-chat-row")).toHaveLength(11)
+    expect(screen.getAllByRole("link", { name: /^Research \d+$/ })).toHaveLength(11)
     const showFewerSideChats = screen.getByRole("button", { name: "Show fewer chats with Maya" })
     expect(showFewerSideChats).toHaveTextContent("Fewer chats")
     expect(showFewerSideChats).toHaveClass("whitespace-nowrap")
     fireEvent.click(showFewerSideChats)
-    expect(screen.getAllByTestId("coworker-side-chat-row")).toHaveLength(10)
+    expect(screen.getAllByRole("link", { name: /^Research \d+$/ })).toHaveLength(10)
   })
 
   it("restores each coworker main thread's expanded state and lazy-loads its side chats", async () => {
@@ -438,7 +438,7 @@ describe("RecentChatsSidebar repository quick-start", () => {
     const chatLink = screen.getByRole("link", { name: "Research partner" })
     expect(chatLink).toBeInTheDocument()
     expect(within(chatLink).getByText("Research partner")).toHaveClass("font-semibold")
-    expect(within(chatLink).getByTestId("recent-chat-unread-indicator")).toHaveAccessibleName("Unread chat")
+    expect(within(chatLink).getByRole("img", { name: "Unread chat" })).toHaveAccessibleName("Unread chat")
   })
 
   it("dims read chats and omits the unread indicator from the active chat", () => {
@@ -458,7 +458,7 @@ describe("RecentChatsSidebar repository quick-start", () => {
       </QueryClientProvider>
     )
 
-    expect(within(screen.getByRole("link", { name: "Active unread" })).queryByTestId("recent-chat-unread-indicator")).not.toBeInTheDocument()
+    expect(within(screen.getByRole("link", { name: "Active unread" })).queryByRole("img", { name: "Unread chat" })).not.toBeInTheDocument()
     expect(within(screen.getByRole("link", { name: "Already read" })).getByText("Already read")).toHaveClass("text-text-muted")
   })
 
@@ -955,11 +955,20 @@ describe("RecentChatsSidebar settings", () => {
   })
 
   it("does not loop automatic group loading after a failed page request", async () => {
+    const frames = new Map<number, FrameRequestCallback>()
+    let nextFrame = 0
     vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => {
-      window.setTimeout(() => callback(0), 0)
-      return 1
+      frames.set(++nextFrame, callback)
+      return nextFrame
     })
-    vi.stubGlobal("cancelAnimationFrame", vi.fn())
+    vi.stubGlobal("cancelAnimationFrame", (id: number) => frames.delete(id))
+    async function paint() {
+      await act(async () => {
+        const pending = Array.from(frames.values())
+        frames.clear()
+        pending.forEach((callback) => callback(performance.now()))
+      })
+    }
     const fetchSpy = vi.spyOn(window, "fetch").mockRejectedValue(new Error("Network failed"))
     const scrollContainer = document.createElement("div")
     scrollContainer.style.overflowY = "auto"
@@ -996,15 +1005,15 @@ describe("RecentChatsSidebar settings", () => {
         { container: scrollContainer }
       )
 
-      await waitFor(() => expect(fetchSpy).toHaveBeenCalledTimes(1))
-      await act(async () => {
-        await new Promise((resolve) => window.setTimeout(resolve, 20))
-      })
+      await paint()
+      expect(fetchSpy).toHaveBeenCalledTimes(1)
+      // Give the post-failure layout check a chance to retry without a scroll.
+      await paint()
       expect(fetchSpy).toHaveBeenCalledTimes(1)
 
-      scrollContainer.dispatchEvent(new Event("scroll"))
-
-      await waitFor(() => expect(fetchSpy).toHaveBeenCalledTimes(2))
+      fireEvent.scroll(scrollContainer)
+      await paint()
+      expect(fetchSpy).toHaveBeenCalledTimes(2)
     } finally {
       scrollContainer.remove()
     }
@@ -1094,7 +1103,7 @@ describe("RecentChatsSidebar action and marker slot", () => {
     expect(screen.getByTestId("job-failed-marker")).toBeInTheDocument()
     expect(screen.getByTestId("job-running-count")).toHaveTextContent("2")
     expect(screen.queryByTitle("Chat turn active")).not.toBeInTheDocument()
-    fireEvent.mouseEnter(screen.getByTitle("Chat").parentElement!)
+    fireEvent.mouseEnter(screen.getByRole("link", { name: "Chat" }))
     const popover = screen.getByTestId("recent-chat-indicator-popover")
     expect(within(popover).getByText("Agent replying")).toBeInTheDocument()
     expect(within(popover).getByRole("link", { name: "EPIC-9" })).toBeInTheDocument()
@@ -1124,7 +1133,7 @@ describe("RecentChatsSidebar action and marker slot", () => {
       ])
 
       const marker = screen.getByTestId("job-running-marker")
-      const reference = marker.closest('[role="button"]')!
+      const reference = within(screen.getByRole("link", { name: "Chat" })).getByRole("button", { expanded: false })
       const markerSlot = screen.getByTestId("recent-chat-marker-slot")
       expect(reference).toHaveAttribute("aria-expanded", "false")
       // The 44px touch target must not set the row height (regression: a
@@ -1132,7 +1141,7 @@ describe("RecentChatsSidebar action and marker slot", () => {
       expect(markerSlot).toHaveClass("h-6", "min-w-6", "justify-center")
       expect(markerSlot).not.toHaveClass("h-11")
       expect(reference).toHaveClass("relative", "h-full", "w-full", "items-center", "justify-center", "after:absolute", "after:-inset-2.5")
-      const row = screen.getByTitle("Chat").parentElement!
+      const row = screen.getByRole("link", { name: "Chat" })
       fireEvent.mouseEnter(row)
       expect(screen.queryByTestId("recent-chat-indicator-popover")).not.toBeInTheDocument()
 
@@ -1169,7 +1178,7 @@ describe("RecentChatsSidebar action and marker slot", () => {
           }
         })
       ])
-      const reference = screen.getByTestId("job-running-marker").parentElement!
+      const reference = within(screen.getByRole("link", { name: "Chat" })).getByRole("button", { expanded: false })
       fireEvent.mouseEnter(reference)
       const popover = screen.getByTestId("recent-chat-indicator-popover")
       const jobLink = within(popover).getByRole("link", { name: "JOB-41" })
@@ -1203,7 +1212,7 @@ describe("RecentChatsSidebar action and marker slot", () => {
     }))
     renderSidebar([chatNav({ job_summary: { active_count: jobs.length, outcome: null, jobs, epics: {} } })])
 
-    fireEvent.mouseEnter(screen.getByTestId("job-running-marker").parentElement!)
+    fireEvent.mouseEnter(within(screen.getByRole("link", { name: "Chat" })).getByRole("button", { expanded: false }))
 
     const popover = screen.getByTestId("recent-chat-indicator-popover")
     expect(popover).toHaveClass("max-h-[33dvh]", "overflow-y-auto", "overscroll-contain")
@@ -1234,7 +1243,7 @@ describe("RecentChatsSidebar action and marker slot", () => {
     ])
     const marker = screen.getByTestId("job-ready-marker")
     expect(marker.querySelector('[data-work-motion="dock"]')).toBeInTheDocument()
-    fireEvent.mouseEnter(marker.parentElement!)
+    fireEvent.mouseEnter(within(screen.getByRole("link", { name: "Chat" })).getByRole("button", { expanded: false }))
     const popover = screen.getByTestId("recent-chat-indicator-popover")
     expect(within(popover).getByRole("img", { name: "Landing" })).toBeInTheDocument()
     expect(within(popover).getByText("auto merge")).toBeInTheDocument()
@@ -1280,7 +1289,7 @@ describe("RecentChatsSidebar action and marker slot", () => {
       })
     ])
 
-    fireEvent.mouseEnter(screen.getByTestId("job-running-marker").parentElement!)
+    fireEvent.mouseEnter(within(screen.getByRole("link", { name: "Chat" })).getByRole("button", { expanded: false }))
     const popover = screen.getByTestId("recent-chat-indicator-popover")
     expect(within(popover).getAllByText("EPIC-10")).toHaveLength(1)
     expect(within(popover).getByRole("link", { name: "JOB-3" })).toBeInTheDocument()
@@ -1438,7 +1447,7 @@ describe("RecentChatsSidebar action and marker slot", () => {
     expect(headerSlots.find((slot) => within(slot).queryByRole("button", { name: "New chat in acme/widgets" }))?.closest("h2")).toHaveClass("pr-2")
     expect(markerSlot).toHaveClass("h-6", "min-w-6", "items-center", "justify-end", "pr-[0.3125rem]")
     expect(actionSlot).toHaveClass("right-2", "top-1/2", "-translate-y-1/2")
-    expect(actionSlot.querySelector("button")).toHaveClass("h-6", "w-6")
+    expect(within(actionSlot).getByRole("button")).toHaveClass("h-6", "w-6")
     expect(screen.getByTestId("agent-replying-marker")).toHaveClass("h-3.5", "w-3.5", "items-center", "justify-center")
     expect(screen.getByTestId("chat-goal-marker")).toHaveClass("h-3.5", "w-3.5", "items-center", "justify-center")
     expect(markerSlot.querySelector(".flex.items-center.gap-1")).toBeInTheDocument()
@@ -1452,7 +1461,7 @@ describe("RecentChatsSidebar action and marker slot", () => {
     const trigger = screen.getByRole("button", { name: "Chat actions for Roadmap sync" })
 
     expect(markerSlot).not.toHaveClass("invisible")
-    expect(markerSlot.closest("a")).toBe(screen.getByRole("link", { name: "Roadmap sync" }))
+    expect(screen.getByRole("link", { name: "Roadmap sync" })).toContainElement(markerSlot)
 
     fireEvent.click(trigger)
 

@@ -19,12 +19,13 @@ const pendingUnlock = {
 }
 
 function renderReveal() {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-  return render(
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false, retryDelay: 0 } } })
+  const view = render(
     <QueryClientProvider client={client}>
       <JobReveal job_id={42} />
     </QueryClientProvider>
   )
+  return { ...view, client }
 }
 
 afterEach(() => vi.restoreAllMocks())
@@ -38,18 +39,27 @@ describe("JobReveal", () => {
     })
     renderReveal()
 
-    expect(await screen.findByRole("dialog")).toBeInTheDocument()
-    await waitFor(() => expect(fetchMock.mock.calls.some(([url]) => String(url).endsWith("/api/v1/app/achievements/7/acknowledge"))).toBe(true))
-    expect(fetchMock.mock.calls.some(([url]) => String(url).includes("/pending?subject_type=job&subject_id=42"))).toBe(true)
+    expect(await screen.findByRole("dialog", { name: "Initium" })).toBeInTheDocument()
+    const requests = () => fetchMock.mock.calls.map(([url]) => new URL(String(url), window.location.origin))
+    await waitFor(() => expect(requests().map((url) => url.pathname)).toContain("/api/v1/app/achievements/7/acknowledge"))
+    const pending = requests().find((url) => url.pathname === "/api/v1/app/achievements/pending")
+    expect(Object.fromEntries(pending!.searchParams)).toMatchObject({ subject_type: "job", subject_id: "42" })
 
     fireEvent.click(screen.getByRole("button", { name: "Continue" }))
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
   })
 
-  it("renders nothing when nothing is pending or loading fails", async () => {
-    vi.spyOn(window, "fetch").mockResolvedValue(jsonResponse({ achievements: [] }))
-    const { container } = renderReveal()
-    await waitFor(() => expect(window.fetch).toHaveBeenCalled())
+  it.each([200, 500])("renders nothing after an empty or failed pending request (%i)", async (status) => {
+    vi.spyOn(window, "fetch").mockImplementation(async () => jsonResponse({ achievements: [] }, status))
+    const { container, client } = renderReveal()
+    await waitFor(() =>
+      expect(
+        client
+          .getQueryCache()
+          .getAll()
+          .map((query) => query.state.status)
+      ).toContain(status === 200 ? "success" : "error")
+    )
     expect(container).toBeEmptyDOMElement()
     expect(screen.queryByRole("dialog")).toBeNull()
   })

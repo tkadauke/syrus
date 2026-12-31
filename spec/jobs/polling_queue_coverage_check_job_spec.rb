@@ -16,26 +16,28 @@ RSpec.describe PollingQueueCoverageCheckJob do
   end
 
   describe "#perform" do
+    before { allow(Rails.logger).to receive(:error).and_call_original }
+
     it "logs an error when no worker process anywhere consumes the polling queue" do
       worker_process(queues: %w[runs merges])
 
-      expect(Rails.logger).to receive(:error).with(/no live worker process.*consumes the `polling` queue/)
-
       described_class.perform_now
+
+      expect(Rails.logger).to have_received(:error).with(a_string_including(described_class.name, described_class::POLLING_QUEUE)).at_least(:once)
     end
 
     it "logs an error when there are no worker processes at all" do
-      expect(Rails.logger).to receive(:error).with(/no live worker process/)
-
       described_class.perform_now
+
+      expect(Rails.logger).to have_received(:error).with(a_string_including(described_class.name, described_class::POLLING_QUEUE)).at_least(:once)
     end
 
     it "does not log when at least one worker process consumes the polling queue (single-host style)" do
       worker_process(queues: %w[resume-abc runs merges chat control_plane polling indexing cleanup])
 
-      expect(Rails.logger).not_to receive(:error)
-
       described_class.perform_now
+
+      expect(Rails.logger).not_to have_received(:error).with(a_string_including(described_class.name))
     end
 
     it "does not log when only the home tier consumes polling and the compute tier does not (split deployment)" do
@@ -44,33 +46,33 @@ RSpec.describe PollingQueueCoverageCheckJob do
       worker_process(queues: %w[resume-xyz runs], hostname: "compute-1")
       worker_process(queues: %w[merges], hostname: "compute-1")
 
-      expect(Rails.logger).not_to receive(:error)
-
       described_class.perform_now
+
+      expect(Rails.logger).not_to have_received(:error).with(a_string_including(described_class.name))
     end
 
     it "does not log when a worker is registered with the `*` wildcard queue (covers polling implicitly)" do
       worker_process(queues: %w[*])
 
-      expect(Rails.logger).not_to receive(:error)
-
       described_class.perform_now
+
+      expect(Rails.logger).not_to have_received(:error).with(a_string_including(described_class.name))
     end
 
     it "does not log when a worker is registered with a prefix-wildcard queue matching polling" do
       worker_process(queues: %w[poll*])
 
-      expect(Rails.logger).not_to receive(:error)
-
       described_class.perform_now
+
+      expect(Rails.logger).not_to have_received(:error).with(a_string_including(described_class.name))
     end
 
     it "does not raise and skips the check when the Solid Queue tables are unreachable" do
       allow(SolidQueue::Process).to receive(:where).and_raise(ActiveRecord::StatementInvalid, "no such table")
 
-      expect(Rails.logger).not_to receive(:error)
-
       expect { described_class.perform_now }.not_to raise_error
+
+      expect(Rails.logger).not_to have_received(:error).with(a_string_including(described_class.name))
     end
   end
 end

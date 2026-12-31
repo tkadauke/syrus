@@ -1,42 +1,64 @@
 require "rails_helper"
 
 RSpec.describe "maintenance task definitions" do
+  def discovery_queries
+    queries = []
+    track = lambda do |*, payload|
+      queries << payload[:sql] unless payload[:name] == "SCHEMA"
+    end
+    ActiveSupport::Notifications.subscribed(track, "sql.active_record") { yield }
+    queries
+  end
+
   describe MaintenanceTasks::Definitions::BareCloneRemoteScrub do
     let(:definition) { described_class.new }
 
-    it "wraps the bare clone remote scrubber" do
-      scrubber_result = RepositoryBareCloneRemoteScrubber::Result.new(
-        processed: 3,
-        scrubbed: 2,
-        removed: 1,
-        failed: 0,
-        done: true
-      )
-      scrubber = instance_double(RepositoryBareCloneRemoteScrubber, credentialed_remote_count: 3, scrub_batch: scrubber_result)
-      allow(RepositoryBareCloneRemoteScrubber).to receive(:new).and_return(scrubber)
+    around do |example|
+      Dir.mktmpdir do |directory|
+        @root = Pathname.new(directory)
+        example.run
+      end
+    end
 
+    before { allow(WorkflowWorkspace).to receive(:data_root).and_return(@root) }
+
+    def credentialed_clone(name)
+      path = @root.join("clones", "#{name}.git")
+      path.mkpath
+      system("git", "init", "--quiet", "--bare", path.to_s, exception: true)
+      system("git", "remote", "add", "origin", "https://user:token@example.test/repo", chdir: path, exception: true)
+      path
+    end
+
+    it "rewrites known remotes and removes orphaned remotes in bounded batches" do
+      repos = Array.new(2) { Factories.repository }
+      paths = repos.map { |repo| credentialed_clone(repo.id) }
+      orphan = credentialed_clone("orphan")
       task = maintenance_task_for(definition)
+      task.batch_size = 2
+
+      expect(definition.estimate_total_units).to eq(3)
       result = definition.perform_batch(task)
 
-      expect(result).to have_attributes(done: true, processed: 3, failed: 0)
+      expect(result).to have_attributes(done: false, processed: 2, failed: 0)
       expect(result.message).to include("rewrote 2")
-      expect(result.message).to include("removed 1")
       expect(task.current_step_key).to eq("clone_configs")
-      expect(scrubber).to have_received(:scrub_batch).with(limit: task.batch_size)
+      paths.zip(repos).each { |path, repo| expect(path.join("config").read).to include(repo.remote_url) }
+      expect(orphan.join("config").read).to include("user:token")
+
+      result = definition.perform_batch(task)
+      expect(result).to have_attributes(done: true, processed: 1, failed: 0)
+      expect(result.message).to include("removed 1")
+      expect(orphan.join("config").read).not_to include("origin")
+      expect(definition.estimate_total_units).to eq(0)
     end
 
     it "reports scrub failures as terminal maintenance task failures" do
-      scrubber_result = RepositoryBareCloneRemoteScrubber::Result.new(
-        processed: 1,
-        scrubbed: 0,
-        removed: 0,
-        failed: 1,
-        done: false
-      )
-      scrubber = instance_double(RepositoryBareCloneRemoteScrubber, credentialed_remote_count: 1, scrub_batch: scrubber_result)
-      allow(RepositoryBareCloneRemoteScrubber).to receive(:new).and_return(scrubber)
+      path = credentialed_clone("orphan")
+      task = maintenance_task_for(definition)
+      path.join("config.lock").write("")
 
-      result = definition.perform_batch(maintenance_task_for(definition))
+      result = definition.perform_batch(task)
 
       expect(result).to have_attributes(done: true, processed: 1, failed: 1, level: "warning")
       expect(result.message).to include("failed to update")
@@ -75,18 +97,15 @@ RSpec.describe "maintenance task definitions" do
         "task_key" => "completed-grader-fanout-compaction",
         "state" => "succeeded"
       ))
-      allow(Step).to receive(:unscoped).and_call_original
-
-      expect(definition).not_to be_pending
-      expect(Step).not_to have_received(:unscoped)
+      queries = discovery_queries { expect(definition).not_to be_pending }
+      expect(queries.grep(/\bsteps\b/i)).to be_empty
     end
 
     it "checks for matching legacy details without counting them during discovery" do
-      candidates = instance_double(ActiveRecord::Relation, exists?: true)
-      allow(definition).to receive(:candidates).and_return(candidates)
+      workflow.steps.create!(kind: "grader_fanout", position: 10, details: { "grader_target_selections" => [ entry ] })
 
-      expect(definition).to be_pending
-      expect(candidates).to have_received(:exists?)
+      queries = discovery_queries { expect(definition).to be_pending }
+      expect(queries.grep(/COUNT\s*\(.*\bsteps\b/im)).to be_empty
     end
   end
 
@@ -100,10 +119,8 @@ RSpec.describe "maintenance task definitions" do
         "task_key" => "completed-agents-backfill",
         "state" => "succeeded"
       ))
-      allow(Run).to receive(:left_outer_joins).and_call_original
-
-      expect(definition).not_to be_pending
-      expect(Run).not_to have_received(:left_outer_joins)
+      queries = discovery_queries { expect(definition).not_to be_pending }
+      expect(queries.grep(/\bruns\b/i)).to be_empty
     end
 
     it "bulk creates missing Agent rows for runs" do
@@ -165,9 +182,11 @@ RSpec.describe "maintenance task definitions" do
   end
 
   describe MaintenanceTasks::Definitions::LandedCommitsBackfill do
+    include LandedCommitHistory
+
     let(:definition) { described_class.new }
-    let(:user) { Factories.user }
-    let(:repository) { Factories.repository(user: user) }
+    let(:user) { Factories.user(github_token: "ghp_test") }
+    let(:repository) { Factories.repository(user:) }
 
     it "detects repositories with historical landed jobs missing LandedCommit rows" do
       Factories.job_record(
@@ -207,7 +226,7 @@ RSpec.describe "maintenance task definitions" do
     end
 
     it "processes one repository and checkpoints it" do
-      Factories.job_record(
+      job = Factories.job_record(
         user: user,
         repository: repository,
         state: "closed",
@@ -216,20 +235,18 @@ RSpec.describe "maintenance task definitions" do
         landed_sha: "def456"
       )
       task = maintenance_task_for(definition)
-      service_result = Jobs::LandedCommitsBackfill::Result.new(checked: 1, recorded: 1, commits_recorded: 2, skipped: 0, errors: 0)
-      service = instance_double(Jobs::LandedCommitsBackfill, call: service_result)
-
-      expect(Jobs::LandedCommitsBackfill).to receive(:new).with(repository: repository).and_return(service)
+      stub_landing_history(repository, commits: 2, git_log: "parent\ndef456")
 
       result = definition.perform_batch(task)
 
       expect(result.processed).to eq(1)
       expect(result.failed).to eq(0)
+      expect(LandedCommit.where(landable: job).order(:position).pluck(:sha)).to eq(%w[parent def456])
       expect(task.checkpoint["processed_repository_ids"]).to include(repository.id)
     end
 
     it "records errored repositories as unresolved and fails completion instead of reporting success" do
-      Factories.job_record(
+      job = Factories.job_record(
         user: user,
         repository: repository,
         state: "closed",
@@ -238,27 +255,7 @@ RSpec.describe "maintenance task definitions" do
         landed_sha: "ghi789"
       )
       task = maintenance_task_for(definition)
-      service_result = Jobs::LandedCommitsBackfill::Result.new(
-        checked: 1,
-        recorded: 0,
-        commits_recorded: 0,
-        skipped: 0,
-        errors: 1,
-        failures: [
-          {
-            "repository_slug" => repository.slug,
-            "landable_type" => "Job",
-            "landable_id" => 123,
-            "landable_slug" => "JOB-123",
-            "exception_class" => "Octokit::NotFound",
-            "message" => "pull request was deleted"
-          }
-        ]
-      )
-      service_retry_result = Jobs::LandedCommitsBackfill::Result.new(checked: 1, recorded: 1, commits_recorded: 1, skipped: 0, errors: 0)
-      service = instance_double(Jobs::LandedCommitsBackfill, call: service_result)
-      retry_service = instance_double(Jobs::LandedCommitsBackfill, call: service_retry_result)
-      allow(Jobs::LandedCommitsBackfill).to receive(:new).with(repository: repository).and_return(service, retry_service)
+      stub_landing_history(repository, status: 404)
 
       result = definition.perform_batch(task)
 
@@ -273,10 +270,10 @@ RSpec.describe "maintenance task definitions" do
           "failure_details" => [
             hash_including(
               "landable_type" => "Job",
-              "landable_id" => 123,
-              "landable_slug" => "JOB-123",
+              "landable_id" => job.id,
+              "landable_slug" => job.slug,
               "exception_class" => "Octokit::NotFound",
-              "message" => "pull request was deleted"
+              "message" => include("pull request was deleted")
             )
           ],
           "failure_details_omitted" => 0
@@ -284,9 +281,10 @@ RSpec.describe "maintenance task definitions" do
       )
 
       expect { definition.perform_batch(task) }
-        .to raise_error(MaintenanceTasks::Definitions::LandedCommitsBackfill::UnresolvedLandingsError, /#{Regexp.escape(repository.slug)}/)
+        .to raise_error(MaintenanceTasks::Definitions::LandedCommitsBackfill::UnresolvedLandingsError)
       expect(task.checkpoint["retry_unresolved_repository_ids"]).to eq([ repository.id ])
 
+      stub_landing_history(repository, git_log: job.landed_sha)
       retry_result = definition.perform_batch(task)
 
       expect(retry_result.failed).to eq(0)
@@ -295,35 +293,12 @@ RSpec.describe "maintenance task definitions" do
     end
 
     it "bounds unresolved repository failure details in the checkpoint" do
-      Factories.job_record(
-        user: user,
-        repository: repository,
-        state: "closed",
-        issue_number: 110,
-        pr_number: 111,
-        landed_sha: "mno345"
-      )
-      task = maintenance_task_for(definition)
-      failures = 30.times.map do |index|
-        {
-          "repository_slug" => repository.slug,
-          "landable_type" => "Job",
-          "landable_id" => index + 1,
-          "landable_slug" => "JOB-#{index + 1}",
-          "exception_class" => "ArgumentError",
-          "message" => "x" * 400
-        }
+      30.times do |index|
+        Factories.job_record(user:, repository:, state: "closed", issue_number: 200 + index,
+          pr_number: 300 + index, landed_sha: "sha-#{index}")
       end
-      service_result = Jobs::LandedCommitsBackfill::Result.new(
-        checked: 30,
-        recorded: 0,
-        commits_recorded: 0,
-        skipped: 0,
-        errors: 30,
-        failures: failures
-      )
-      service = instance_double(Jobs::LandedCommitsBackfill, call: service_result)
-      allow(Jobs::LandedCommitsBackfill).to receive(:new).with(repository: repository).and_return(service)
+      task = maintenance_task_for(definition)
+      stub_landing_history(repository, git_log: ArgumentError.new("x" * 400))
 
       result = definition.perform_batch(task)
 
@@ -340,35 +315,12 @@ RSpec.describe "maintenance task definitions" do
     end
 
     it "stores irrecoverable historical failures separately without blocking completion" do
-      Factories.job_record(
-        user: user,
-        repository: repository,
-        state: "closed",
-        issue_number: 112,
-        pr_number: 113,
-        landed_sha: "pqr678"
-      )
-      task = maintenance_task_for(definition)
-      failures = 30.times.map do |index|
-        {
-          "repository_slug" => repository.slug,
-          "landable_type" => "MergeTrain",
-          "landable_id" => index + 1,
-          "exception_class" => "Jobs::LandedCommitsBackfill::IrrecoverableHistoryError",
-          "message" => "could not match historical merge-train commits #{index}",
-          "retryable" => false
-        }
+      30.times do |index|
+        Factories.job_record(user:, repository:, state: "closed", issue_number: 200 + index,
+          pr_number: 300 + index, landed_sha: "sha-#{index}")
       end
-      service_result = Jobs::LandedCommitsBackfill::Result.new(
-        checked: 30,
-        recorded: 0,
-        commits_recorded: 0,
-        skipped: 0,
-        errors: 30,
-        failures: failures
-      )
-      service = instance_double(Jobs::LandedCommitsBackfill, call: service_result)
-      allow(Jobs::LandedCommitsBackfill).to receive(:new).with(repository: repository).and_return(service)
+      task = maintenance_task_for(definition)
+      stub_landing_history(repository, git_log: "")
 
       result = definition.perform_batch(task)
 
@@ -404,43 +356,12 @@ RSpec.describe "maintenance task definitions" do
     end
 
     it "keeps retryable failures blocking when a repository also has irrecoverable failures" do
-      Factories.job_record(
-        user: user,
-        repository: repository,
-        state: "closed",
-        issue_number: 114,
-        pr_number: 115,
-        landed_sha: "stu901"
-      )
+      Factories.job_record(user:, repository:, state: "closed", issue_number: 114, pr_number: 115, landed_sha: "stu901")
+      Factories.job_record(user:, repository:, state: "closed", issue_number: 116, pr_number: 117, landed_sha: "vwx234")
       task = maintenance_task_for(definition)
-      service_result = Jobs::LandedCommitsBackfill::Result.new(
-        checked: 2,
-        recorded: 0,
-        commits_recorded: 0,
-        skipped: 0,
-        errors: 2,
-        failures: [
-          {
-            "repository_slug" => repository.slug,
-            "landable_type" => "Job",
-            "landable_id" => 115,
-            "landable_slug" => "JOB-115",
-            "exception_class" => "Octokit::NotFound",
-            "message" => "GitHub lookup failed",
-            "retryable" => true
-          },
-          {
-            "repository_slug" => repository.slug,
-            "landable_type" => "MergeTrain",
-            "landable_id" => 42,
-            "exception_class" => "Jobs::LandedCommitsBackfill::IrrecoverableHistoryError",
-            "message" => "could not match historical merge-train commits",
-            "retryable" => false
-          }
-        ]
-      )
-      service = instance_double(Jobs::LandedCommitsBackfill, call: service_result)
-      allow(Jobs::LandedCommitsBackfill).to receive(:new).with(repository: repository).and_return(service)
+      stub_landing_history(repository, git_log: "")
+      stub_request(:get, %r{\Ahttps://api\.github\.com/repos/#{repository.slug}/pulls/115/commits})
+        .to_return_json(status: 404, body: { message: "missing" })
 
       result = definition.perform_batch(task)
 
@@ -466,7 +387,7 @@ RSpec.describe "maintenance task definitions" do
       )
 
       expect { definition.perform_batch(task) }
-        .to raise_error(MaintenanceTasks::Definitions::LandedCommitsBackfill::UnresolvedLandingsError, /#{Regexp.escape(repository.slug)}/)
+        .to raise_error(MaintenanceTasks::Definitions::LandedCommitsBackfill::UnresolvedLandingsError)
       expect(task.checkpoint["retry_unresolved_repository_ids"]).to eq([ repository.id ])
     end
 
@@ -480,9 +401,7 @@ RSpec.describe "maintenance task definitions" do
         landed_sha: "jkl012"
       )
       task = maintenance_task_for(definition)
-      service_result = Jobs::LandedCommitsBackfill::Result.new(checked: 1, recorded: 0, commits_recorded: 0, skipped: 0, errors: 1)
-      service = instance_double(Jobs::LandedCommitsBackfill, call: service_result)
-      allow(Jobs::LandedCommitsBackfill).to receive(:new).with(repository: repository).and_return(service)
+      stub_landing_history(repository, status: 404)
 
       definition.perform_batch(task)
       expect { definition.perform_batch(task) }
@@ -502,16 +421,22 @@ RSpec.describe "maintenance task definitions" do
     let(:definition) { described_class.new }
 
     it "wraps the one-off external PR repair service" do
-      service_result = Jobs::PreemptedExternalPrBackfill::Result.new(checked: 3, reopened: 2, skipped: 1, errors: 0)
-      service = instance_double(Jobs::PreemptedExternalPrBackfill, call: service_result)
-      allow(Jobs::PreemptedExternalPrBackfill.default_scope).to receive(:count).and_return(3)
-
-      expect(Jobs::PreemptedExternalPrBackfill).to receive(:new).and_return(service)
+      user = Factories.user(github_token: "ghp_test")
+      repository = Factories.repository(user:)
+      jobs = %w[open open closed].each_with_index.map do |state, index|
+        number = index + 1
+        stub_request(:get, "https://api.github.com/repos/#{repository.slug}/pulls/#{number}")
+          .to_return_json(body: { state:, merged: false })
+        Factories.job_record(user:, repository:, issue_number: number + 10, state: "closed",
+          closure_reason: "preempted", external_pr_number: number)
+      end
 
       result = definition.perform_batch(maintenance_task_for(definition))
 
       expect(result.done).to be(true)
       expect(result.processed).to eq(3)
+      expect(jobs.first(2).map(&:reload)).to all(be_implemented)
+      expect(jobs.last.reload).to be_closed
       expect(result.message).to include("reopened 2")
     end
   end
@@ -644,18 +569,30 @@ RSpec.describe "maintenance task definitions" do
   end
 
   describe MaintenanceTasks::Definitions::SearchDatabaseRebuild do
+    def mark_chat_index_stale
+      stub_const("ChatMessageSearchIndex::CONTENT_VERSION", "1")
+      ChatMessageSearchIndex.finish_content_version!
+      stub_const("ChatMessageSearchIndex::CONTENT_VERSION", "2")
+    end
+
+    before { allow(Syrus::PluginRegistry).to receive(:providers_for).and_call_original }
     let(:definition) { described_class.new }
 
     it "prepares the search schema first" do
+      table = "spec_search_#{SecureRandom.hex(6)}"
+      provider = Struct.new(:search_tables).new({ table => "CREATE TABLE #{table} (content TEXT)" })
+      allow(Syrus::PluginRegistry).to receive(:providers_for).with("global_search:source").and_return([ provider ])
       task = maintenance_task_for(definition)
       task.checkpoint["rebuild_plan"] = [ { "entity" => "schema", "reason" => "missing_schema" } ]
-
-      expect(SyrusSearchDatabaseTasks).to receive(:prepare!).and_return(true)
+      expect(SyrusSearchDatabaseTasks.table_exists?(table)).to be(false)
 
       result = definition.perform_batch(task)
 
       expect(result.processed).to eq(1)
       expect(task.checkpoint["schema_prepared"]).to be(true)
+      expect(SyrusSearchDatabaseTasks.table_exists?(table)).to be(true)
+    ensure
+      SearchRecord.connection.drop_table(table, if_exists: true)
     end
 
     it "delegates plugin-owned search backfills through the global search source extension point" do
@@ -691,7 +628,7 @@ RSpec.describe "maintenance task definitions" do
       SyrusSearchDatabaseTasks.prepare!
       task = maintenance_task_for(definition)
       task.checkpoint.merge!("schema_prepared" => true, "last_chat_message_id" => 99, "rebuild_plan" => [ { "entity" => "chats", "current_version" => "1", "target_version" => "2", "reason" => "version_mismatch" } ])
-      ChatMessageSearchIndex.send(:write_metadata, ChatMessageSearchIndex::CONTENT_VERSION_KEY, "1")
+      mark_chat_index_stale
 
       result = definition.perform_batch(task)
 
@@ -701,17 +638,9 @@ RSpec.describe "maintenance task definitions" do
     end
 
     it "persists a concrete version plan and estimates only selected entities" do
-      allow(SyrusSearchDatabaseTasks).to receive(:required_table_sql).and_return({})
-      chat_source = Class.new do
-        def self.search_database_rebuild_key = "chats"
-        def self.search_database_content_version = "2"
-        def self.current_content_version = "1"
-        def self.search_database_tables = []
-        def self.search_database_rebuild_units = 0
-        def self.search_database_integrity_repair_needed? = false
-        def self.search_database_rebuild_batch(task:, reason:) = nil
-      end
-      allow(definition).to receive(:versioned_sources).and_return([ chat_source ])
+      SyrusSearchDatabaseTasks.prepare!
+      mark_chat_index_stale
+      allow(OperationalLogging).to receive(:configured_for_instance?).and_return(false)
       allow(Syrus::PluginRegistry).to receive(:providers_for).with("global_search:source").and_return([])
 
       attributes = definition.build_task_attributes(trigger_kind: "detector", trigger_key: definition.key, task_key: "detector:search")
@@ -725,7 +654,7 @@ RSpec.describe "maintenance task definitions" do
       SyrusSearchDatabaseTasks.prepare!
       task = maintenance_task_for(definition)
       task.checkpoint.merge!("schema_prepared" => true, "rebuild_plan" => [ { "entity" => "chats", "current_version" => "1", "target_version" => "2", "reason" => "version_mismatch" } ])
-      ChatMessageSearchIndex.send(:write_metadata, ChatMessageSearchIndex::CONTENT_VERSION_KEY, "1")
+      mark_chat_index_stale
       expect(GlobalSearch::JobSearchSource).not_to receive(:search_database_rebuild_batch)
       expect(GlobalSearch::EpicSearchSource).not_to receive(:search_database_rebuild_batch)
       expect(IndexOperationalLogEventsJob).not_to receive(:perform_now)
@@ -737,10 +666,11 @@ RSpec.describe "maintenance task definitions" do
       SyrusSearchDatabaseTasks.prepare!
       allow(OperationalLogging).to receive(:configured_for_instance?).and_return(false)
       allow(SyrusSearchDatabaseTasks).to receive(:required_table_sql).and_return({})
-      allow(definition).to receive(:plugin_search_sources).and_return([])
-      ChatMessageSearchIndex.send(:write_metadata, ChatMessageSearchIndex::CONTENT_VERSION_KEY, ChatMessageSearchIndex::CONTENT_VERSION)
+      allow(Syrus::PluginRegistry).to receive(:providers_for).with("global_search:source").and_return([])
+      ChatMessageSearchIndex.finish_content_version!
 
-      plan = definition.send(:rebuild_plan)
+      plan = definition.build_task_attributes(trigger_kind: "detector", trigger_key: definition.key,
+        task_key: "detector:search").dig(:metadata, "rebuild_plan")
 
       expect(plan.pluck("entity")).not_to include("logs")
     end
@@ -749,7 +679,10 @@ RSpec.describe "maintenance task definitions" do
       task = maintenance_task_for(definition)
       persisted = [ { "entity" => "chats", "current_version" => "1", "target_version" => "2", "reason" => "version_mismatch" } ]
       task.metadata["rebuild_plan"] = persisted
-      allow(definition).to receive(:rebuild_plan).and_return(persisted)
+      SyrusSearchDatabaseTasks.prepare!
+      mark_chat_index_stale
+      allow(OperationalLogging).to receive(:configured_for_instance?).and_return(false)
+      allow(Syrus::PluginRegistry).to receive(:providers_for).with("global_search:source").and_return([])
 
       expect(definition.revival_checkpoint(task)).to eq("rebuild_plan" => persisted)
     end
@@ -767,7 +700,8 @@ RSpec.describe "maintenance task definitions" do
         "last_chat_message_id" => first.id,
         "rebuild_plan" => [ { "entity" => "chats", "current_version" => "1", "target_version" => "2", "reason" => "version_mismatch" } ]
       )
-      ChatMessageSearchIndex.send(:write_metadata, ChatMessageSearchIndex::CONTENT_VERSION_KEY, ChatMessageSearchIndex::CONTENT_VERSION_REINDEXING)
+      mark_chat_index_stale
+      ChatMessageSearchIndex.prepare_content_version!
 
       definition.perform_batch(task)
 
@@ -790,7 +724,7 @@ RSpec.describe "maintenance task definitions" do
         "schema_prepared" => true,
         "rebuild_plan" => [ { "entity" => "chats", "current_version" => ChatMessageSearchIndex::CONTENT_VERSION, "target_version" => ChatMessageSearchIndex::CONTENT_VERSION, "reason" => "integrity_repair" } ]
       )
-      ChatMessageSearchIndex.send(:write_metadata, ChatMessageSearchIndex::CONTENT_VERSION_KEY, ChatMessageSearchIndex::CONTENT_VERSION)
+      ChatMessageSearchIndex.finish_content_version!
 
       result = definition.perform_batch(task)
 

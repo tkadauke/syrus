@@ -3,16 +3,14 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { describe, expect, it, vi } from "vitest"
 import { MemoryRouter } from "react-router-dom"
 import { App } from "./App"
-import * as useConfirmModule from "../hooks/useConfirm"
 import { bootstrapPayload, bootstrapSetupStatusPayload, setupStatus } from "../test/app/bootstrap"
 import { repositoriesPayload, repositoryDetailPayload, repositoryFormPayload } from "../test/app/repositoryPayloads"
 import { installAppTestLifecycle } from "../test/app/lifecycle"
-import { setupApiMock } from "../test/app/appMocks"
+import { jsonResponse } from "../testSupport"
 
 vi.mock("@rails/actioncable", async () => (await import("../test/app/appMocks")).actionCableModule())
 vi.mock("@excalidraw/excalidraw", async () => (await import("../test/app/appMocks")).excalidrawModule())
 vi.mock("html2canvas-pro", async () => (await import("../test/app/appMocks")).html2canvasModule())
-vi.mock("../api/setup", async () => (await import("../test/app/appMocks")).setupApiModule())
 
 describe("App repositories", () => {
   installAppTestLifecycle()
@@ -44,13 +42,15 @@ describe("App repositories", () => {
   })
 
   it("points an empty repositories index to the setup next action", async () => {
-    setupApiMock.mockResolvedValue(bootstrapSetupStatusPayload({ nextStep: "configure_credentials" }))
     const script = document.createElement("script")
     script.id = "syrus-bootstrap-data"
     script.type = "application/json"
     script.textContent = JSON.stringify(bootstrapPayload())
     document.body.appendChild(script)
     vi.spyOn(window, "fetch").mockImplementation((input) => {
+      if (String(input) === "/api/v1/app/setup") {
+        return Promise.resolve(jsonResponse(bootstrapSetupStatusPayload({ nextStep: "configure_credentials" })))
+      }
       if (String(input) === "/api/v1/app/chats") {
         return Promise.resolve(new Response(JSON.stringify({ groups: [], repositories: [] }), { status: 200, headers: { "Content-Type": "application/json" } }))
       }
@@ -550,7 +550,6 @@ describe("App repositories", () => {
 
   it("runs repository detail commands through the app API", async () => {
     vi.spyOn(window, "confirm").mockReturnValue(true)
-    vi.spyOn(useConfirmModule, "useConfirm").mockReturnValue({ confirm: vi.fn().mockImplementation(async () => true), dialog: <></> })
     const fetchSpy = vi.spyOn(window, "fetch").mockImplementation((input, init) => {
       const path = String(input)
       if (path === "/api/v1/app/repositories/3/poll" && init?.method === "POST") {

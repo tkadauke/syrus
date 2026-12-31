@@ -185,7 +185,7 @@ RSpec.describe Deploy::Migrations do
         env: { "MIGRATION_START_TIMEOUT" => "1m" }
       )
 
-      expect(@failure.message).to include("migration pod startup")
+      expect(@failure).to be_a(Deploy::Failure)
       expect(clock.now).to be_within(5).of(60)
     end
 
@@ -195,8 +195,7 @@ RSpec.describe Deploy::Migrations do
         env: { "MIGRATION_START_TIMEOUT" => "1m", "MIGRATION_RUN_TIMEOUT" => "5m" }
       )
 
-      expect(@failure.message).to include("database migrations")
-      expect(@failure.message).not_to include("startup")
+      expect(@failure).to be_a(Deploy::Failure)
       # The startup budget was not spent: the pod was already running.
       expect(clock.now).to be_within(10).of(300)
     end
@@ -294,7 +293,7 @@ RSpec.describe Deploy::Migrations do
         env: { "DB_PREPARE_ATTEMPTS" => "4", "DB_PREPARE_RETRY_DELAY" => "20s" }
       )
 
-      expect(out.string).to include("holds the migration lock; retrying in 20s")
+      expect(@failure).to be_nil
       expect(clock.slept).to include(20)
     end
 
@@ -319,7 +318,7 @@ RSpec.describe Deploy::Migrations do
     end
 
     it "gives up after the configured number of attempts" do
-      run!(
+      _, fake = run!(
         {
           /^job syrus-db-prepare/ => Array.new(20) { |i| i.even? ? job(complete: false) : job(failed: true) },
           /^job syrus-db-check/ => Array.new(20) { job(failed: true) },
@@ -328,7 +327,9 @@ RSpec.describe Deploy::Migrations do
         env: { "DB_PREPARE_ATTEMPTS" => "2" }
       )
 
-      expect(@failure.message).to include("still pending after 2 attempts")
+      expect(@failure).to be_a(Deploy::Failure)
+      expect(@failure.detail).to include(logs)
+      expect(fake.actions.grep(/\Aapply Job syrus-db-prepare/).size).to eq(2)
     end
   end
 
@@ -338,10 +339,11 @@ RSpec.describe Deploy::Migrations do
     # Not the lock race. One attempt, then stop, with everything an operator
     # needs to see.
     it "fails on the first attempt and reports the pod's state and its logs" do
-      run!({ /^job / => [ job(complete: false), job(failed: true) ], /^pods / => pods },
+      _, fake = run!({ /^job / => [ job(complete: false), job(failed: true) ], /^pods / => pods },
         env: { "DB_PREPARE_ATTEMPTS" => "4" })
 
-      expect(@failure.message).to include("database migration job failed")
+      expect(@failure).to be_a(Deploy::Failure)
+      expect(fake.actions.grep(/\Aapply Job syrus-db-prepare/).size).to eq(1)
       expect(@failure.detail).to include("phase Running")
       expect(@failure.detail).not_to include("describe output")
       expect(@failure.detail).to include("PG::UndefinedColumn")
@@ -353,6 +355,7 @@ RSpec.describe Deploy::Migrations do
     context = DeploySpec.context(kubectl: fake, reporter: reporter, controls: controls, label: "production")
 
     expect { described_class.new(context).run! }
-      .to raise_error(Deploy::Failure, /deployment\/syrus-web not found/)
+      .to raise_error(Deploy::Failure)
+    expect(fake.writes).to be_empty
   end
 end

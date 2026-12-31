@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
-import { fireEvent, render, screen, waitFor } from "@testing-library/react"
+import { fireEvent, render, screen } from "@testing-library/react"
 import { MemoryRouter } from "react-router-dom"
 import type { ReactNode } from "react"
 import { afterEach, describe, expect, it, vi } from "vitest"
@@ -37,10 +37,10 @@ describe("Achievements detail slots", () => {
     vi.spyOn(window, "fetch").mockResolvedValue(jsonResponse({ owner: false, achievements: [unlock] }))
     renderSlot(<ProfileHonors owner={false} profile_user_id={9} />)
     expect(await screen.findByRole("heading", { name: "Honors" })).toBeInTheDocument()
-    expect(screen.getByText("Initium")).toBeInTheDocument()
+    expect(await screen.findByRole("heading", { name: "Initium" })).toBeInTheDocument()
     expect(screen.queryByRole("button", { name: /Acknowledge/ })).toBeNull()
     expect(screen.getByRole("link", { name: "View the Annals" })).toHaveAttribute("href", "/instance#annals")
-    expect(screen.getByRole("region")).toHaveAttribute("id", "honors")
+    expect(screen.getByRole("region", { name: "Honors" })).toHaveAttribute("id", "honors")
   })
 
   it("shows only instance Annals rows with locked treatment and retry-ready loading", async () => {
@@ -54,10 +54,10 @@ describe("Achievements detail slots", () => {
     )
     renderSlot(<InstanceAnnals />)
     expect(await screen.findByRole("heading", { name: "Annals" })).toBeInTheDocument()
-    expect(screen.getByText("Sine Macula")).toBeInTheDocument()
+    expect(await screen.findByRole("heading", { name: "Sine Macula" })).toBeInTheDocument()
     expect(screen.getByText("Hidden achievement")).toBeInTheDocument()
-    expect(screen.getByRole("region")).toHaveAttribute("id", "annals")
-    await waitFor(() => expect(window.fetch).toHaveBeenCalledWith("/api/v1/app/achievements/annals", expect.anything()))
+    expect(screen.getByRole("region", { name: "Annals" })).toHaveAttribute("id", "annals")
+    expect(vi.mocked(window.fetch).mock.calls.map(([url]) => String(url))).toContain("/api/v1/app/achievements/annals")
   })
 
   it("plays the reveal ceremony when an owner replays an Honor", async () => {
@@ -72,6 +72,6 @@ describe("Achievements detail slots", () => {
     renderSlot(<ProfileHonors owner profile_user_id={7} />)
     fireEvent.click(await screen.findByRole("button", { name: /Replay/ }))
 
-    expect(await screen.findByTestId("achievement-reveal")).toBeInTheDocument()
+    expect(await screen.findByRole("dialog", { name: "Initium" })).toBeInTheDocument()
   })
 })

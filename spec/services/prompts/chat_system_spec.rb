@@ -779,13 +779,13 @@ RSpec.describe Prompts::ChatSystem do
     it "passes the incoming message to prompt injectors" do
       provider = injector("turn context")
       message = chat.messages.build(role: "user", sender_user: repo.user, content: { "text" => "hello" })
+      provider.define_singleton_method(:chat_prompt_section) do |chat_session:, repository:, message: nil, **|
+        "turn context #{chat_session.id}/#{repository.id}: #{message&.content&.fetch("text")}"
+      end
       register(provider)
 
-      expect(provider).to receive(:chat_prompt_section)
-        .with(chat_session: chat, repository: repo, message: message)
-        .and_return("turn context")
-
-      described_class.new(repository: repo, chat_session: chat, current_message: message).to_s
+      output = described_class.new(repository: repo, chat_session: chat, current_message: message).to_s
+      expect(output).to include("turn context #{chat.id}/#{repo.id}: hello")
     end
 
     it "collects an optional plugin suffix separately from system sections" do

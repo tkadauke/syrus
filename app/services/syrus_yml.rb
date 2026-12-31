@@ -761,7 +761,7 @@ class SyrusYml
       raise ParseError, "#{label}: plugin grader type #{type.inspect} produced an invalid grade step" unless step.is_a?(GradeStep)
       validate_grade_step!(step, "#{label}.expanded[#{expanded_index}]", seen)
     end
-    steps
+    with_fail_fast(steps, raw, label)
   end
 
   def parse_grade_step(raw, index, seen, default_failures:)
@@ -786,7 +786,7 @@ class SyrusYml
 
     failures = parse_grade_failure_policy(raw.fetch("failures", default_failures), "grade step #{name.inspect} failures")
 
-    GradeStep.new(
+    step = GradeStep.new(
       name: name,
       display_name: raw["display_name"].to_s.strip.presence,
       run: run,
@@ -804,6 +804,43 @@ class SyrusYml
       capabilities: parse_capabilities(raw["capabilities"], "#{label}.capabilities"),
       resources: parse_grade_resources(raw["resources"], "#{label}.resources")
     )
+    with_fail_fast([ step ], raw, label).first
+  end
+
+  # `fail_fast:` marks a grader whose genuine test failure ends its grading
+  # round at once: the round's other unfinished graders are stopped instead of
+  # awaited (GraderFailFast). `true` applies in every phase the grader runs
+  # in; a list names the phases. Each grade step records the phases it fails
+  # fast in, so a typed grader that expands into a step per phase marks only
+  # the steps that run in a named phase.
+  def with_fail_fast(steps, raw, label)
+    return steps unless raw.key?("fail_fast")
+
+    requested = parse_fail_fast(raw["fail_fast"], "#{label}.fail_fast")
+    return steps if requested == false
+
+    grader_phases = steps.flat_map(&:phases).uniq
+    if requested.is_a?(Array) && (unknown = requested - grader_phases).any?
+      raise ParseError, "#{label}.fail_fast: names #{unknown.join(', ')}, which this grader does not run in (it runs in #{grader_phases.join(', ')})"
+    end
+
+    steps.map do |step|
+      phases = requested == true ? step.phases : requested & step.phases
+      next step if phases.empty?
+
+      step.with(metadata: step.metadata.merge(GraderFailFast::PHASES_KEY => phases))
+    end
+  end
+
+  def parse_fail_fast(value, label)
+    return value if value == true || value == false
+
+    phases = (value.is_a?(String) ? [ value ] : value)
+    unless phases.is_a?(Array) && phases.any? && phases.all? { |phase| phase.is_a?(String) && phase.strip.present? }
+      raise ParseError, "#{label}: must be true, false, or a phase or list of phases"
+    end
+
+    phases.map(&:strip).uniq
   end
 
   def parse_grade_resources(raw, label)

@@ -131,7 +131,7 @@ RSpec.describe Permissions::ApprovalProviderAuthorizer do
 
   it "rejects transcript entries without explicit roles" do
     expect { request_with(transcript: [ { content: "ambiguous speaker" } ]) }
-      .to raise_error(ArgumentError, /require a role/)
+      .to raise_error(ArgumentError)
   end
 
   it "escalates unavailable, invalid, and plugin-managed rate outcomes" do

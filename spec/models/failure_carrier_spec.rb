@@ -41,7 +41,10 @@ RSpec.describe "failure carrier" do
 
   describe "StepDispatcher hard failures" do
     it "declares the reason the dispatcher chose, including terminal_descendant_failed_after_success" do
-      StepDispatcher.new(workflow).send(:hard_fail_workflow!, "terminal_descendant_failed_after_success")
+      step.update_columns(state: "failed")
+      failed_run(step: step)
+
+      StepDispatcher.finish_workflow!(workflow)
 
       expect(workflow.reload).to be_failed
       expect(workflow.problem).to have_attributes(code: "terminal_descendant_failed_after_success", scope: :workflow,
@@ -52,14 +55,14 @@ RSpec.describe "failure carrier" do
       step.update_columns(state: "failed")
       failed_run(step: step, problem_code: "git_conflict")
 
-      StepDispatcher.new(workflow, advancing_from: step).send(:hard_fail_workflow!)
+      StepDispatcher.fail_from(step)
 
       expect(workflow.reload.problem).to have_attributes(code: "git_conflict")
       expect(workflow.problem.evidence).to include(step_id: step.id)
     end
 
     it "declares the landing failure code of an unstartable landing workflow" do
-      StepDispatcher.fail_unstartable_landing_workflow!(workflow, "no worker", failure_code: "worker_died")
+      StepDispatcher.fail_in_flight_landing_workflow!(workflow, "no worker", failure_code: "worker_died")
 
       expect(workflow.reload).to be_failed
       expect(workflow.problem).to have_attributes(code: "worker_died", provenance: "structured")
@@ -68,9 +71,25 @@ RSpec.describe "failure carrier" do
     it "falls back to the last failed Run when the landing failure code is not a Problem" do
       failed_run(step: step, problem_code: "timeout")
 
-      StepDispatcher.fail_unstartable_landing_workflow!(workflow, "blocked", failure_code: "landing_start_blocked")
+      StepDispatcher.fail_in_flight_landing_workflow!(workflow, "blocked", failure_code: "landing_start_blocked")
 
       expect(workflow.reload.problem).to have_attributes(code: "timeout")
+    end
+  end
+
+  describe "a repository configuration Problem" do
+    it "opens a repository issue when the base branch is the missing branch" do
+      workflow.declare_problem(Problem[:base_branch_missing, evidence: { branch: repository.base_default_branch, repository: repository.slug }])
+      workflow.fail!
+
+      expect(RepositoryConfigIssue.open_issues.where(repository_id: repository.id, kind: "base_branch_missing")).to exist
+    end
+
+    it "opens nothing for a missing job branch or any other Problem" do
+      workflow.declare_problem(Problem[:base_branch_missing, evidence: { branch: "syrus/issue-9", repository: repository.slug }])
+      workflow.fail!
+
+      expect(RepositoryConfigIssue.where(repository_id: repository.id)).to be_empty
     end
   end
 
@@ -98,9 +117,11 @@ RSpec.describe "failure carrier" do
     it "records a typed reason when failed behind an unstarted retry" do
       prior = Step.create!(workflow: workflow, kind: "implement", position: 1, state: "queued")
       failed_run(step: prior, problem_code: "timeout")
-      unstarted = Run.create!(job: job, step: prior, trigger_kind: "initial", state: "cancelled")
+      unstarted = Run.create!(job: job, step: prior, trigger_kind: "initial", state: "queued")
 
-      workflow.send(:restore_failure_behind_unstarted_retry!, unstarted)
+      workflow.fail!
+
+      expect(unstarted.reload).to be_cancelled
 
       expect(prior.reload).to be_failed
       expect(prior.failure_problem).to have_attributes(code: "timeout", provenance: "structured")

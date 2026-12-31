@@ -1,61 +1,35 @@
 package cmd
 
 import (
-	"context"
 	"encoding/json"
-	"errors"
 	"io"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
-
-	"github.com/tkadauke/syrus/cli/internal/config"
 )
 
-type fakePluginRegistryAPI struct {
-	registries []configuredPluginRegistry
-	catalog    pluginRegistryCatalog
-	err        error
-	added      bool
-	enabled    *bool
-	removed    bool
-	term       string
-	filter     string
-}
+const registryEndpoint = "/api/v1/app/admin/plugin_installer/registries"
+const catalogEndpoint = "/api/v1/app/admin/plugin_installer/catalog"
 
-func (api *fakePluginRegistryAPI) List(context.Context) ([]configuredPluginRegistry, error) {
-	return api.registries, api.err
-}
-func (api *fakePluginRegistryAPI) Add(context.Context, string, string) (configuredPluginRegistry, error) {
-	api.added = true
-	if len(api.registries) == 0 {
-		return configuredPluginRegistry{}, api.err
-	}
-	return api.registries[0], api.err
-}
-func (api *fakePluginRegistryAPI) SetEnabled(_ context.Context, _ int, enabled bool) (configuredPluginRegistry, error) {
-	api.enabled = &enabled
-	return api.registries[0], api.err
-}
-func (api *fakePluginRegistryAPI) Remove(context.Context, int) error {
-	api.removed = true
-	return api.err
-}
-func (api *fakePluginRegistryAPI) Search(_ context.Context, term, registry string) (pluginRegistryCatalog, error) {
-	api.term, api.filter = term, registry
-	return api.catalog, api.err
-}
-
-func useFakePluginRegistryAPI(t *testing.T, api pluginRegistryAPI) {
+func servePluginRegistries(t *testing.T, registries []configuredPluginRegistry, handle http.HandlerFunc) {
 	t.Helper()
-	writePluginTestCredentials(t, "https://syrus.example.test")
-	previous := newPluginRegistryAPI
-	newPluginRegistryAPI = func(config.Credentials) pluginRegistryAPI { return api }
-	t.Cleanup(func() { newPluginRegistryAPI = previous })
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /api/v1/app/bootstrap", func(w http.ResponseWriter, r *http.Request) { w.Write([]byte("{}")) })
+	mux.HandleFunc("GET "+registryEndpoint, func(w http.ResponseWriter, r *http.Request) {
+		json.NewEncoder(w).Encode(map[string][]configuredPluginRegistry{"registries": registries})
+	})
+	if handle != nil {
+		mux.HandleFunc("/", handle)
+	}
+	server := httptest.NewServer(mux)
+	t.Cleanup(server.Close)
+	writePluginTestCredentials(t, server.URL)
 }
 
 func TestPluginRegistryListSupportsTextAndJSON(t *testing.T) {
-	api := &fakePluginRegistryAPI{registries: []configuredPluginRegistry{{ID: 1, Name: "canonical", URL: canonicalPluginRegistryURL, Canonical: true, Enabled: true, Healthy: true}}}
-	useFakePluginRegistryAPI(t, api)
+	canonical := configuredPluginRegistry{ID: 1, Name: "canonical", URL: canonicalPluginRegistryURL, Canonical: true, Enabled: true, Healthy: true}
+	servePluginRegistries(t, []configuredPluginRegistry{canonical}, nil)
 	for _, jsonOutput := range []bool{false, true} {
 		command := NewRootCommand()
 		var output strings.Builder
@@ -70,7 +44,7 @@ func TestPluginRegistryListSupportsTextAndJSON(t *testing.T) {
 		}
 		if jsonOutput {
 			var decoded []configuredPluginRegistry
-			if err := json.Unmarshal([]byte(output.String()), &decoded); err != nil || len(decoded) != 1 {
+			if err := json.Unmarshal([]byte(output.String()), &decoded); err != nil || len(decoded) != 1 || decoded[0] != canonical {
 				t.Fatalf("JSON output=%q error=%v", output.String(), err)
 			}
 		} else if !strings.Contains(output.String(), "canonical\t"+canonicalPluginRegistryURL+"\ttrue\ttrue\thealthy") {
@@ -80,8 +54,16 @@ func TestPluginRegistryListSupportsTextAndJSON(t *testing.T) {
 }
 
 func TestPluginRegistryAddRequiresConfirmationAndPrintsTrustNotice(t *testing.T) {
-	api := &fakePluginRegistryAPI{registries: []configuredPluginRegistry{{Name: "partners", URL: "https://partners.example.test"}}}
-	useFakePluginRegistryAPI(t, api)
+	var added *configuredPluginRegistry
+	servePluginRegistries(t, nil, func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost || r.URL.Path != registryEndpoint {
+			t.Errorf("unexpected add: %s %s", r.Method, r.URL)
+		}
+		if err := json.NewDecoder(r.Body).Decode(&added); err != nil {
+			t.Error(err)
+		}
+		json.NewEncoder(w).Encode(added)
+	})
 	command := NewRootCommand()
 	var output strings.Builder
 	command.SetOut(&output)
@@ -90,8 +72,8 @@ func TestPluginRegistryAddRequiresConfirmationAndPrintsTrustNotice(t *testing.T)
 	if err := command.Execute(); err == nil || !strings.Contains(err.Error(), "not confirmed") {
 		t.Fatalf("error=%v", err)
 	}
-	if api.added || !strings.Contains(output.String(), pluginRegistryTrustNotice) {
-		t.Fatalf("added=%v output=%q", api.added, output.String())
+	if added != nil || !strings.Contains(output.String(), pluginRegistryTrustNotice) {
+		t.Fatalf("added=%v output=%q", added, output.String())
 	}
 
 	command = NewRootCommand()
@@ -100,14 +82,15 @@ func TestPluginRegistryAddRequiresConfirmationAndPrintsTrustNotice(t *testing.T)
 	if err := command.Execute(); err != nil {
 		t.Fatal(err)
 	}
-	if !api.added {
+	if added == nil || added.Name != "partners" || added.URL != "https://partners.example.test" {
 		t.Fatal("registry was not added")
 	}
 }
 
 func TestPluginRegistryCommandsExplainAdminRequirement(t *testing.T) {
-	api := &fakePluginRegistryAPI{err: errors.New("plugin registry administration requires an administrator (403 Forbidden)")}
-	useFakePluginRegistryAPI(t, api)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusForbidden) }))
+	defer server.Close()
+	writePluginTestCredentials(t, server.URL)
 	command := NewRootCommand()
 	command.SetArgs([]string{"plugin", "registry", "list"})
 	if err := command.Execute(); err == nil || !strings.Contains(err.Error(), "requires an administrator") {
@@ -125,19 +108,35 @@ func TestPluginRegistryEnableDisableAndRemove(t *testing.T) {
 		{args: []string{"disable", "2"}, enabled: boolPointer(false)},
 		{args: []string{"remove", "partners"}, removed: true},
 	} {
-		api := &fakePluginRegistryAPI{registries: []configuredPluginRegistry{{ID: 2, Name: "partners"}}}
-		useFakePluginRegistryAPI(t, api)
+		var change struct{ Enabled *bool }
+		removed := false
+		servePluginRegistries(t, []configuredPluginRegistry{{ID: 2, Name: "partners"}}, func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path != registryEndpoint+"/2" {
+				t.Errorf("wrong registry: %s", r.URL)
+			}
+			switch r.Method {
+			case http.MethodPatch:
+				if err := json.NewDecoder(r.Body).Decode(&change); err != nil {
+					t.Error(err)
+				}
+			case http.MethodDelete:
+				removed = true
+			default:
+				t.Errorf("unexpected registry method %s", r.Method)
+			}
+			w.WriteHeader(http.StatusNoContent)
+		})
 		command := NewRootCommand()
 		command.SetOut(io.Discard)
 		command.SetArgs(append([]string{"plugin", "registry"}, test.args...))
 		if err := command.Execute(); err != nil {
 			t.Fatal(err)
 		}
-		if test.enabled != nil && (api.enabled == nil || *api.enabled != *test.enabled) {
-			t.Fatalf("args=%v enabled=%v", test.args, api.enabled)
+		if test.enabled != nil && (change.Enabled == nil || *change.Enabled != *test.enabled) {
+			t.Fatalf("args=%v enabled=%v", test.args, change.Enabled)
 		}
-		if api.removed != test.removed {
-			t.Fatalf("args=%v removed=%v", test.args, api.removed)
+		if removed != test.removed {
+			t.Fatalf("args=%v removed=%v", test.args, removed)
 		}
 	}
 }
@@ -145,8 +144,12 @@ func TestPluginRegistryEnableDisableAndRemove(t *testing.T) {
 func boolPointer(value bool) *bool { return &value }
 
 func TestPluginSearchUsesConnectedCatalogAndRegistryFilter(t *testing.T) {
-	api := &fakePluginRegistryAPI{catalog: pluginRegistryCatalog{Entries: []pluginCatalogEntry{{Name: "acme_weather", Version: "1.0.0", RegistryName: "partners", TrustLabel: "verified"}}}}
-	useFakePluginRegistryAPI(t, api)
+	servePluginRegistries(t, nil, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != catalogEndpoint || r.URL.Query().Get("q") != "weather" || r.URL.Query().Get("registry") != "partners" {
+			t.Errorf("unexpected catalog search: %s", r.URL)
+		}
+		json.NewEncoder(w).Encode(pluginRegistryCatalog{Entries: []pluginCatalogEntry{{Name: "acme_weather", Version: "1.0.0", RegistryName: "partners", TrustLabel: "verified"}}})
+	})
 	command := NewRootCommand()
 	var output strings.Builder
 	command.SetOut(&output)
@@ -154,8 +157,8 @@ func TestPluginSearchUsesConnectedCatalogAndRegistryFilter(t *testing.T) {
 	if err := command.Execute(); err != nil {
 		t.Fatal(err)
 	}
-	if api.term != "weather" || api.filter != "partners" || !strings.Contains(output.String(), "partners") {
-		t.Fatalf("term=%q filter=%q output=%q", api.term, api.filter, output.String())
+	if !strings.Contains(output.String(), "acme_weather") || !strings.Contains(output.String(), "partners") {
+		t.Fatalf("output=%q", output.String())
 	}
 }
 

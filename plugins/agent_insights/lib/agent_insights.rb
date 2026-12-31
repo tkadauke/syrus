@@ -27,6 +27,7 @@ module AgentInsights
 
     lifecycle domain_subscribers: "AgentInsights::Subscribers"
     provides repo_page_tabs: "AgentInsights::RepoPageTabs",
+             navigation_provider: "AgentInsights::NavigationProvider",
              admin_pages: "AgentInsights::AdminPages"
     # Insight sweeps run on their own Job kind: repository-scoped, no GitHub
     # issue behind them, and hidden from the operator's Job lists.

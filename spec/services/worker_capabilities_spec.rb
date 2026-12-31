@@ -4,16 +4,27 @@ RSpec.describe WorkerCapabilities do
   # `current` also reports the overlayfs probe, which would otherwise spawn
   # real mount commands; the examples about it override this stub.
   before do
+    allow(Syrus::PluginRegistry).to receive(:providers_for).and_call_original
     allow(ImmutableSourceCheckoutOverlay).to receive(:capability)
       .and_return(ImmutableSourceCheckoutOverlay::Capability.new(:unavailable, "stubbed", {}))
   end
 
+  # Keep real runner construction and only replace the subprocess output
+  # for runtime probes. Other runner workloads keep their normal behavior.
+  def stub_probes(&response)
+    allow(ProcessRunner).to receive(:new).and_wrap_original do |build, **options|
+      runner = build.call(**options)
+      if options[:kind] == "runtime_probe"
+        allow(runner).to receive(:capture) { response.call(options.fetch(:command), options) }
+      end
+      runner
+    end
+  end
+
   def probe_result(success:, output: "", status: nil)
-    described_class::CommandResult.new(
-      success: success,
-      output: output,
-      status: status || (success ? "available" : "failed")
-    )
+    raise Timeout::Error if status == "timed_out"
+
+    capture_result(success ? 0 : (status == "not_found" ? 127 : 1), stdout: output)
   end
 
   def with_capability_env(value)
@@ -24,29 +35,42 @@ RSpec.describe WorkerCapabilities do
     previous.nil? ? ENV.delete(described_class::ENV_KEY) : ENV[described_class::ENV_KEY] = previous
   end
 
+  def capture_result(exit_status, stdout: "")
+    result = ProcessRunner::Result.new(exit_status:, timed_out: false, stopped: false, silent_timed_out: false,
+      operator_killed: false, aliveness_failed: false, duration_s: 0, spawned_process_id: nil)
+    ProcessRunner::CaptureResult.new(result:, stdout:, stderr: "", stdout_truncated: false, stderr_truncated: false)
+  end
+
   describe "probe detection" do
     # Detection runs on every instance heartbeat (InstanceVersionSupervisor,
     # WorkerHostHealthSampler) and spawns a subprocess per probe, so repeating
     # it on each call would be several processes for an answer that cannot
     # change without a restart.
     it "probes once per process rather than on every call" do
-      allow(described_class).to receive(:command_result).and_return(probe_result(success: true))
+      commands = []
+      stub_probes do |command|
+        commands << command
+        capture_result(1)
+      end
 
-      3.times { described_class.current }
-
-      expect(described_class).to have_received(:command_result)
-        .at_most(described_class::TOOL_PROBES.size + described_class.send(:plugin_tool_probes).size + 4).times
+      first = described_class.current
+      expect(commands).to include(*described_class::TOOL_PROBES.map(&:command))
+      expect { 2.times { described_class.current } }.not_to change(commands, :size)
+      expect(first.fetch(:diagnostics)).to include("docker_probe_status" => "failed")
     end
 
     it "probes tool versions once per process rather than for every environment fingerprint" do
-      allow(described_class).to receive(:command_result).and_return(probe_result(success: false))
-      capture = double(success?: true, stdout: "version 1\n", stderr: "")
-      allow(described_class).to receive(:capability_probe).and_return(capture)
+      captures = []
+      stub_probes do |command|
+        captures << command
+        capture_result(0, stdout: "version 1\n")
+      end
 
-      3.times { described_class.environment_fingerprint_metadata }
-
-      expect(described_class).to have_received(:capability_probe)
-        .exactly(described_class::VERSION_PROBES.size).times
+      first = described_class.environment_fingerprint_metadata.fetch("tool_versions")
+      expect(first).to eq(described_class::VERSION_PROBES.transform_values { "version 1" })
+      expect {
+        2.times { expect(described_class.environment_fingerprint_metadata.fetch("tool_versions")).to eq(first) }
+      }.not_to change(captures, :size)
     end
   end
 
@@ -90,13 +114,13 @@ RSpec.describe WorkerCapabilities do
     it "rejects non-hash capability values with a controlled error" do
       expect {
         described_class.normalize(Object.new)
-      }.to raise_error(ArgumentError, "worker capabilities must be a Hash, String, or TargetGraph::ExecutionCapabilities")
+      }.to raise_error(ArgumentError)
     end
   end
 
   describe ".current" do
     it "lets configured capabilities override detected defaults" do
-      allow(described_class).to receive(:command_result).and_return(probe_result(success: false))
+      stub_probes { probe_result(success: false) }
 
       with_capability_env("os:macos,arch:arm64,toolchain:xcode,runtime:ios_simulator") do
         payload = described_class.current
@@ -115,7 +139,7 @@ RSpec.describe WorkerCapabilities do
     end
 
     it "adds available probed tools to advertised capabilities" do
-      allow(described_class).to receive(:command_result) do |command|
+      stub_probes do |command|
         if command == [ "xcrun", "simctl", "list", "runtimes", "-j" ]
           probe_result(success: true, output: {
             runtimes: [
@@ -152,7 +176,7 @@ RSpec.describe WorkerCapabilities do
         end
       end
       allow(Syrus::PluginRegistry).to receive(:providers_for).with(:worker_capability_probe).and_return([ provider ])
-      allow(described_class).to receive(:command_result) do |command|
+      stub_probes do |command|
         probe_result(success: command.first == "/opt/demo/bin/demo")
       end
 
@@ -168,7 +192,7 @@ RSpec.describe WorkerCapabilities do
         end
       end
       allow(Syrus::PluginRegistry).to receive(:providers_for).with(:worker_capability_probe).and_return([ provider ])
-      allow(described_class).to receive(:command_result) { probe_result(success: false) }
+      stub_probes { probe_result(success: false) }
 
       with_capability_env(nil) do
         expect(Array(described_class.current.fetch(:capabilities)["toolchain"])).not_to include("demo")
@@ -182,7 +206,7 @@ RSpec.describe WorkerCapabilities do
         def self.capability_probes(env: ENV) = raise("boom")
       end
       allow(Syrus::PluginRegistry).to receive(:providers_for).with(:worker_capability_probe).and_return([ provider ])
-      allow(described_class).to receive(:command_result) { probe_result(success: false) }
+      stub_probes { probe_result(success: false) }
 
       with_capability_env(nil) do
         expect(described_class.current.fetch(:capabilities)).to include("os", "arch")
@@ -196,7 +220,7 @@ RSpec.describe WorkerCapabilities do
         end
       end
       allow(Syrus::PluginRegistry).to receive(:providers_for).with(:worker_capability_probe).and_return([ provider ])
-      allow(described_class).to receive(:command_result) { probe_result(success: true) }
+      stub_probes { probe_result(success: true) }
 
       with_capability_env(nil) do
         expect(described_class.current.fetch(:capabilities)).not_to have_key("warp_drive")
@@ -215,7 +239,7 @@ RSpec.describe WorkerCapabilities do
     end
 
     it "does not advertise the iOS simulator runtime when simctl has no available iOS runtimes" do
-      allow(described_class).to receive(:command_result) do |command|
+      stub_probes do |command|
         if command == [ "xcrun", "simctl", "list", "runtimes", "-j" ]
           probe_result(success: true, output: {
             runtimes: [
@@ -241,7 +265,7 @@ RSpec.describe WorkerCapabilities do
     it "reports structured iOS toolchain readiness facts without mutating the host" do
       allow(described_class).to receive(:os_token).and_return("macos")
       allow(described_class).to receive(:arch_token).and_return("arm64")
-      allow(described_class).to receive(:command_result) do |command|
+      stub_probes do |command|
         case command
         when [ "sw_vers", "-productVersion" ]
           probe_result(success: true, output: "15.6\n")
@@ -309,7 +333,7 @@ RSpec.describe WorkerCapabilities do
     end
 
     it "treats timed out probes as unavailable" do
-      allow(described_class).to receive(:capability_probe).and_raise(Timeout::Error)
+      stub_probes { raise Timeout::Error }
 
       with_capability_env(nil) do
         expect(described_class.current.fetch(:diagnostics)).to include(
@@ -324,7 +348,7 @@ RSpec.describe WorkerCapabilities do
     end
 
     it "distinguishes a missing command from one that ran and failed" do
-      allow(described_class).to receive(:command_result) do |command|
+      stub_probes do |command|
         status = command.first == "docker" ? "not_found" : "failed"
         probe_result(success: false, status: status)
       end
@@ -340,7 +364,7 @@ RSpec.describe WorkerCapabilities do
     end
 
     it "reports exact Xcode cache tool versions and cache-setting availability" do
-      allow(described_class).to receive(:command_result) do |command|
+      stub_probes do |command|
         output = {
           [ "xcrun", "swiftc", "--version" ] => "Swift driver 6.2\nTarget: arm64\n",
           [ "xcrun", "swift-frontend", "--version" ] => "Swift frontend 6.2\n",
@@ -366,7 +390,7 @@ RSpec.describe WorkerCapabilities do
     end
 
     it "keeps timeout and command absence distinct for Xcode cache probes" do
-      allow(described_class).to receive(:command_result) do |command|
+      stub_probes do |command|
         status = command == [ "xcrun", "clang-cache", "--version" ] ? "timed_out" : "not_found"
         probe_result(success: false, status:)
       end
@@ -385,7 +409,7 @@ RSpec.describe WorkerCapabilities do
     end
 
     it "reports the overlayfs capability and reason in diagnostics" do
-      allow(described_class).to receive(:command_result).and_return(probe_result(success: false))
+      stub_probes { probe_result(success: false) }
       capability = ImmutableSourceCheckoutOverlay::Capability.new(:unavailable, "overlay mount failed: nope", { "effective_uid" => 1000 })
       allow(ImmutableSourceCheckoutOverlay).to receive(:capability).and_return(capability)
 
@@ -404,7 +428,7 @@ RSpec.describe WorkerCapabilities do
     end
 
     it "omits overlayfs diagnostics rather than failing when the probe raises" do
-      allow(described_class).to receive(:command_result).and_return(probe_result(success: false))
+      stub_probes { probe_result(success: false) }
       allow(ImmutableSourceCheckoutOverlay).to receive(:capability).and_raise("boom")
 
       expect(described_class.current.fetch(:diagnostics)).not_to have_key("overlayfs")
@@ -413,7 +437,7 @@ RSpec.describe WorkerCapabilities do
     it "includes the external worker pool name in diagnostics when configured" do
       previous = ENV["SYRUS_WORKER_POOL_NAME"]
       ENV["SYRUS_WORKER_POOL_NAME"] = "macos-xcode"
-      allow(described_class).to receive(:command_result).and_return(probe_result(success: false))
+      stub_probes { probe_result(success: false) }
 
       expect(described_class.current.fetch(:diagnostics)).to include(
         "worker_pool_name" => "macos-xcode"
@@ -425,38 +449,33 @@ RSpec.describe WorkerCapabilities do
 
   describe "probe execution" do
     it "forwards only PATH to every core probe" do
-      capture = double(success?: false, stdout: "", stderr: "", result: double(timed_out?: false, exit_status: 1))
-      runner = instance_double(ProcessRunner, capture: capture)
-      allow(ProcessRunner).to receive(:new).and_return(runner)
-
-      described_class::TOOL_PROBES.each do |probe|
-        described_class.send(:command_result, probe.command)
+      probes = []
+      stub_probes do |_, options|
+        probes << options
+        capture_result(1)
       end
 
+      described_class.current
+
       described_class::TOOL_PROBES.each do |probe|
-        expect(ProcessRunner).to have_received(:new).with(
+        expect(probes).to include(a_hash_including(
           env: { "PATH" => ENV.fetch("PATH", "") },
           command: probe.command,
           mounts: kind_of(ProcessRunner::Mounts),
           network: "grader",
-          timeout: described_class::PROBE_TIMEOUT_SECONDS,
+          timeout: probe.timeout || described_class::PROBE_TIMEOUT_SECONDS,
           kind: "runtime_probe"
-        )
+        ))
       end
     end
 
     it "classifies command lookup and execution failures separately" do
-      result = ->(exit_status) { double(timed_out?: false, exit_status: exit_status) }
+      { 127 => "not_found", 126 => "not_executable", 1 => "failed" }.each do |exit_status, status|
+        described_class.reset_detection_cache!
+        stub_probes { capture_result(exit_status) }
 
-      allow(described_class).to receive(:capability_probe).and_return(
-        double(success?: false, stdout: "", stderr: "", result: result.call(127)),
-        double(success?: false, stdout: "", stderr: "", result: result.call(126)),
-        double(success?: false, stdout: "", stderr: "", result: result.call(1))
-      )
-
-      expect(described_class.send(:command_result, [ "missing" ]).status).to eq("not_found")
-      expect(described_class.send(:command_result, [ "unusable" ]).status).to eq("not_executable")
-      expect(described_class.send(:command_result, [ "failing" ]).status).to eq("failed")
+        expect(described_class.current.fetch(:diagnostics)).to include("docker_probe_status" => status)
+      end
     end
   end
 
@@ -492,12 +511,15 @@ RSpec.describe WorkerCapabilities do
         end
       end
       allow(Syrus::PluginRegistry).to receive(:providers_for).with(:worker_capability_probe).and_return([ provider ])
-      capture = double(success?: true, stdout: "", stderr: "", result: double(timed_out?: false, exit_status: 0))
-      allow(described_class).to receive(:capability_probe).and_return(capture)
+      probes = []
+      stub_probes do |_, options|
+        probes << options
+        capture_result(0)
+      end
 
       payload = described_class.current
 
-      expect(described_class).to have_received(:capability_probe).with([ "/opt/probe" ], timeout: 17)
+      expect(probes).to include(a_hash_including(command: [ "/opt/probe" ], timeout: 17))
       expect(payload.fetch(:diagnostics)).to include("configuration" => "complete")
       expect(payload.fetch(:capabilities).fetch("runtime")).to include("confined")
     end

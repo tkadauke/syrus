@@ -247,8 +247,8 @@ RSpec.describe Permissions::RuleDraft do
     end
 
     it "rejects descriptors that expose secret-like constraint fields" do
-      expect { build_descriptor(constraint_fields: { "api_token" => :string }) }.to raise_error(ArgumentError, /secrets/)
-      expect { build_descriptor(constraint_fields: { "branch" => :regex }) }.to raise_error(ArgumentError, /types/)
+      expect { build_descriptor(constraint_fields: { "api_token" => :string }) }.to raise_error(ArgumentError)
+      expect { build_descriptor(constraint_fields: { "branch" => :regex }) }.to raise_error(ArgumentError)
     end
   end
 
@@ -258,7 +258,7 @@ RSpec.describe Permissions::RuleDraft do
       edited = draft("resource_scope" => { "repository_id" => repository.id + 1 })
 
       expect { edited.apply!(digest: preview.digest, actor: user) }.to raise_error(described_class::Stale)
-      expect(PermissionRule.count).to eq(0)
+      expect(PermissionRule.for_owner(user)).to be_empty
     end
 
     it "refuses a missing or forged digest" do

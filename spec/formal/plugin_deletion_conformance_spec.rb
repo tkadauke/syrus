@@ -14,7 +14,9 @@ RSpec.describe "PluginDeletion model conformance" do
   cases = FormalConformance.cases("plugin_deletion")
 
   it "covers every combination" do
-    expect(cases.size).to eq(2 * 2 * 64 * 4)
+    nodes = [ 0, 1, 2 ]
+    expect_input_coverage(cases, flags: %w[dependent], target: %w[p0 p1], edges: edge_sets(nodes.permutation(2).to_a),
+      owners: [ %w[core p0 p1] ], unknown_from: [ [], *nodes.map { |node| [ node ] } ])
   end
 
   it "agrees with the model on every case" do

@@ -4,12 +4,13 @@ require Rails.root.join("db/migrate/20260828154548_seed_built_in_themes")
 RSpec.describe SeedBuiltInThemes, :ci_only do
   let(:migration) { described_class.new }
 
-  it "seeds all 19 built-in Theme rows on an existing database" do
+  it "seeds all built-in Theme rows on an existing database" do
     expect(Theme.where(built_in: true).count).to eq(0)
 
     migration.up
 
-    expect(Theme.where(built_in: true).count).to eq(19)
+    slugs = Seeds::Themes::DEFINITIONS.map { |definition| definition.fetch(:slug) }
+    expect(Theme.where(built_in: true).pluck(:slug)).to match_array(slugs)
     expect(Theme.find_by(slug: "terracotta")).to be_present
   end
 

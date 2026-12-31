@@ -5,14 +5,19 @@ RSpec.describe "Chat creation provider routing", type: :request do
 
   before do
     sign_in_as(user)
-    allow(App::ProviderAvailability).to receive(:for_user).and_return(
-      state: "available", usage: { remaining_percent: 20, observed_at: Time.current.iso8601 }
-    )
+    record_usage(20)
+  end
+
+  def record_usage(remaining)
+    snapshot = { "remaining_percent" => remaining }
+    user.update!(codex_usage_status: "ok", codex_usage_snapshot: snapshot, codex_usage_observed_at: Time.current)
+    ProviderAvailabilityEvidence.record_codex_probe!(user: user, status: "ok", snapshot: snapshot, message: "Usage observed")
   end
 
   def create_chat(extra = {})
     post "/api/v1/app/chats", params: { chat_message: { text: "Hello" } }.merge(extra)
-    ChatSession.order(:id).last
+    expect(response).to have_http_status(:created)
+    ChatSession.find(response.parsed_body.dig("chat", "id"))
   end
 
   it "keeps the configured chat provider when no rule matches" do
@@ -33,7 +38,7 @@ RSpec.describe "Chat creation provider routing", type: :request do
       chat = create_chat
       expect(chat.chat_provider).to eq("claude")
 
-      allow(App::ProviderAvailability).to receive(:for_user).and_return(state: "available", usage: { remaining_percent: 90 })
+      record_usage(90)
       expect(chat.reload.pin_chat_provider!).to eq("claude")
     end
 

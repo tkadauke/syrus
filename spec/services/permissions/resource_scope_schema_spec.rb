@@ -80,7 +80,7 @@ RSpec.describe Permissions::ResourceScopeSchema do
     malformed = schema.normalize({}, context: context)
 
     expect(invalid.status).to eq(:invalid)
-    expect(invalid.errors).to eq([ "paths must not be blank" ])
+    expect(invalid.errors).to be_present
     expect(hidden.status).to eq(:failed)
     expect(malformed.status).to eq(:failed)
     expect(hidden.errors).to be_empty

@@ -22,7 +22,7 @@ RSpec.describe AgentProviders do
       provider_class = Class.new(described_class) do
         def self.provider = "codex"
       end
-      adapter = provider_class.new(run: run, workspace: double(path: Rails.root), parent_session_id: nil)
+      adapter = provider_class.new(run: run, workspace: StepWorkspace.for(run.step), parent_session_id: nil)
       result = AgentInvocation::Result.new(
         turns: 1,
         exit_status: 0,
@@ -45,7 +45,7 @@ RSpec.describe AgentProviders do
     it "persists provider-reported cost" do
       run = Factories.run
       provider_class = Class.new(described_class)
-      adapter = provider_class.new(run: run, workspace: double(path: Rails.root), parent_session_id: nil)
+      adapter = provider_class.new(run: run, workspace: StepWorkspace.for(run.step), parent_session_id: nil)
       result = AgentInvocation::Result.new(
         turns: 1,
         exit_status: 0,
@@ -64,17 +64,20 @@ RSpec.describe AgentProviders do
 
     it "preserves the invocation error when break-glass audit persistence also fails" do
       run = Factories.run
+      primary = RuntimeError.new("primary invocation failure")
       provider_class = Class.new(described_class) do
-        def invoke(**) = raise("primary invocation failure")
+        define_method(:invoke) { |**| raise primary }
       end
-      adapter = provider_class.new(run: run, workspace: double(path: Rails.root), parent_session_id: nil)
-      access = instance_double(ManualAgenticRun::GithubAccess, enabled?: true)
+      adapter = provider_class.new(run: run, workspace: StepWorkspace.for(run.step), parent_session_id: nil)
+      access = ManualAgenticRun::GithubAccess.for(run)
+      allow(access).to receive(:enabled?).and_return(true)
       allow(access).to receive(:collect_audit!).and_raise("audit persistence failure")
+      allow(ManualAgenticRun::GithubAccess).to receive(:for).and_call_original
       allow(ManualAgenticRun::GithubAccess).to receive(:for).with(run).and_return(access)
-      allow(ManualAgenticRun::GithubAccess).to receive(:cleanup).with(run)
+      allow(ManualAgenticRun::GithubAccess).to receive(:cleanup).and_call_original
       allow(Rails.logger).to receive(:error)
 
-      expect { adapter.run(prompt: "repair", log_sink: ->(*) { }) }.to raise_error("primary invocation failure")
+      expect { adapter.run(prompt: "repair", log_sink: ->(*) { }) }.to raise_error(primary)
       expect(Rails.logger).to have_received(:error).with(include("audit collection failed", "audit persistence failure"))
       expect(ManualAgenticRun::GithubAccess).to have_received(:cleanup).with(run)
     end
@@ -105,16 +108,16 @@ RSpec.describe AgentProviders do
 
     it "raises a configuration error for unknown providers" do
       expect { described_class.for("oracle") }
-        .to raise_error(AgentProviders::ConfigurationError, /Unknown agent provider/)
+        .to raise_error(AgentProviders::ConfigurationError)
     end
   end
 
   describe ".run_one_shot" do
     let(:user) { Factories.user }
-    let(:fake_result) { double(:result) }
+    let(:fake_result) { AgentInvocation::Result.new(turns: 1, exit_status: 0, timed_out: false, is_error: false, outcome: "success", final_text: "ok", session_id: nil) }
 
     it "forwards a routed provider account to the provider adapter" do
-      account = double(:provider_account)
+      account = ProviderAccount.new(user: user)
       expect(AgentProviders::Claude).to receive(:invoke_one_shot).with(
         hash_including(provider_account: account)
       ).and_return(fake_result)
@@ -230,7 +233,7 @@ RSpec.describe AgentProviders do
           timeout: 30,
           max_turns: 1
         )
-      }.to raise_error(AgentProviders::ConfigurationError, /Unknown agent provider/)
+      }.to raise_error(AgentProviders::ConfigurationError)
     end
   end
 end

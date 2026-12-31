@@ -52,10 +52,12 @@ RSpec.describe WorkUnits::TerminalWorkflowSync do
     workflow.update_columns(state: "running", started_at: 5.minutes.ago)
     workflow.work_unit.mark_terminal!("failed")
 
-    expect(workflow).to receive(:schedule_auto_retry!).and_call_original
-    expect(workflow).to receive(:enforce_job_workflow_runaway_limits_on_fail!).and_call_original
+    stub_const("Job::MAX_CONSECUTIVE_FAILED_WORKFLOWS", 1)
+    expect { described_class.call(workflow) }
+      .to have_enqueued_job(WorkEngine::ReconcileJob).with(hash_including(job_id: job.id, workflow_id: workflow.id))
 
-    described_class.call(workflow)
+    expect(job.reload).to be_failed
+    expect(job.runaway_protection).to eq("too_many_failed_workflows")
 
     expect(workflow.reload).to be_failed
     expect(workflow.finished_at).to be_present
@@ -68,11 +70,17 @@ RSpec.describe WorkUnits::TerminalWorkflowSync do
     workflow.update_columns(state: "queued", started_at: nil)
     workflow.work_unit.mark_terminal!("succeeded")
 
-    expect(workflow).to receive(:wake_workflow_admission_after_completion!).and_call_original
-    expect(workflow).to receive(:record_workflow_activity_state_change!).and_call_original
+    sleeper = WorkUnits::Launcher.instantiate(kind: "initial", job: Factories.job_record)
+    sleeper.work_unit.block!(reason: "admission_control")
 
-    described_class.call(workflow)
+    expect {
+      WorkflowActivity.synchronously do
+        described_class.call(workflow)
+      end
+    }.to have_enqueued_job(WorkflowAdmissionCapacityWakeupJob)
 
+    expect(WorkflowActivityEvent.where(workflow_id: workflow.id, event_type: "workflow_finished"))
+      .to include(have_attributes(workflow_state: "succeeded"))
     expect(workflow.reload).to be_succeeded
     expect(workflow).to have_attributes(started_at: be_present, finished_at: be_present)
   end

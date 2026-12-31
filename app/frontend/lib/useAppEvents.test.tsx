@@ -1,25 +1,21 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { act, renderHook } from "@testing-library/react"
 import type { ReactNode } from "react"
-import { beforeEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { useAppEvents } from "./useAppEvents"
+import { resetAppConsumerForTest } from "./actionCable"
 
-const { subscribeToAppEvents, unsubscribe, setNativeNotificationCableSubscribed } = vi.hoisted(() => {
-  const unsubscribe = vi.fn()
-  return {
-    unsubscribe,
-    subscribeToAppEvents: vi.fn((
-      _queryClient?: unknown,
-      _consumer?: unknown,
-      _onConnectionChange?: unknown,
-      _onSubscriptionChange?: unknown
-    ) => ({ unsubscribe })),
-    setNativeNotificationCableSubscribed: vi.fn()
-  }
-})
+const { createConsumer, unsubscribe } = vi.hoisted(() => ({
+  createConsumer: vi.fn(),
+  unsubscribe: vi.fn()
+}))
 
-vi.mock("./actionCable", () => ({ subscribeToAppEvents }))
-vi.mock("./nativeNotifications", () => ({ setNativeNotificationCableSubscribed }))
+vi.mock("@rails/actioncable", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@rails/actioncable")>()),
+  createConsumer
+}))
+
+type Connection = { connected(): void; disconnected(): void }
 
 function wrapper({ children }: { children: ReactNode }) {
   const queryClient = new QueryClient()
@@ -27,39 +23,61 @@ function wrapper({ children }: { children: ReactNode }) {
 }
 
 describe("useAppEvents", () => {
+  let connection: Connection
+  const reportLive = vi.fn()
+
   beforeEach(() => {
-    vi.useRealTimers()
-    subscribeToAppEvents.mockClear()
+    connection = {
+      connected: () => {
+        throw new Error("AppUserChannel did not subscribe")
+      },
+      disconnected: () => {
+        throw new Error("AppUserChannel did not subscribe")
+      }
+    }
     unsubscribe.mockClear()
-    setNativeNotificationCableSubscribed.mockClear()
+    reportLive.mockClear()
+    vi.stubGlobal("Notification", { permission: "granted" })
+    vi.stubGlobal("syrusShell", { notifications: { reportLive } })
+    createConsumer.mockReturnValue({
+      subscriptions: {
+        create({ channel }: { channel: string }, callbacks: Connection) {
+          if (channel === "AppUserChannel") connection = callbacks
+          return { unsubscribe }
+        }
+      }
+    })
   })
 
-  it("subscribes with a 4th argument that forwards into the notification-liveness reporter", () => {
+  afterEach(() => {
+    resetAppConsumerForTest()
+    vi.unstubAllGlobals()
+    vi.useRealTimers()
+  })
+
+  it("reports live notifications to the desktop shell when the channel connects", () => {
     renderHook(() => useAppEvents(), { wrapper })
-
-    expect(subscribeToAppEvents).toHaveBeenCalledWith(expect.anything(), undefined, expect.any(Function), expect.any(Function))
-
-    const onSubscriptionChange = subscribeToAppEvents.mock.calls[0][3] as (subscribed: boolean) => void
-    onSubscriptionChange(true)
-    expect(setNativeNotificationCableSubscribed).toHaveBeenCalledWith(true)
+    act(() => connection.connected())
+    expect(reportLive).toHaveBeenLastCalledWith(true)
   })
 
   it("reports the cable no-longer-subscribed on unmount, alongside unsubscribing", () => {
     const { unmount } = renderHook(() => useAppEvents(), { wrapper })
-    setNativeNotificationCableSubscribed.mockClear()
+    act(() => connection.connected())
+    reportLive.mockClear()
 
     unmount()
 
     expect(unsubscribe).toHaveBeenCalledOnce()
-    expect(setNativeNotificationCableSubscribed).toHaveBeenCalledWith(false)
+    expect(reportLive).toHaveBeenLastCalledWith(false)
   })
 
   it("keeps transient disconnects ambient during the grace window", () => {
     vi.useFakeTimers()
     const { result } = renderHook(() => useAppEvents(), { wrapper })
-    const onConnectionChange = subscribeToAppEvents.mock.calls[0][2] as (connected: boolean) => void
+    act(() => connection.connected())
 
-    act(() => onConnectionChange(false))
+    act(() => connection.disconnected())
 
     expect(result.current.isDisconnected).toBe(true)
     expect(result.current.status).toBe("connected")
@@ -67,7 +85,7 @@ describe("useAppEvents", () => {
 
     act(() => {
       vi.advanceTimersByTime(3999)
-      onConnectionChange(true)
+      connection.connected()
     })
 
     expect(result.current.status).toBe("connected")
@@ -78,15 +96,15 @@ describe("useAppEvents", () => {
   it("surfaces reconnecting after the grace window and only then reports reconnected", () => {
     vi.useFakeTimers()
     const { result } = renderHook(() => useAppEvents(), { wrapper })
-    const onConnectionChange = subscribeToAppEvents.mock.calls[0][2] as (connected: boolean) => void
+    act(() => connection.connected())
 
-    act(() => onConnectionChange(false))
+    act(() => connection.disconnected())
     act(() => vi.advanceTimersByTime(4000))
 
     expect(result.current.status).toBe("reconnecting")
     expect(result.current.events[0].kind).toBe("reconnecting")
 
-    act(() => onConnectionChange(true))
+    act(() => connection.connected())
 
     expect(result.current.status).toBe("connected")
     expect(result.current.justReconnected).toBe(true)

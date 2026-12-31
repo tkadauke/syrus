@@ -1,5 +1,10 @@
 # Coworkers
 
+Go to… finds your coworkers by display name or handle. Prefix a handle with
+`@` to search handles only. Each result shows the current handle and opens
+the coworker’s profile without starting a chat or running a task. Saved links
+follow renames and stop resolving if you lose access.
+
 Owners can delete an idle coworker from the coworker's Danger zone. Deletion
 archives every main, side, and mention chat while keeping it readable and
 identified by the former coworker's name and handle. The handle is permanently

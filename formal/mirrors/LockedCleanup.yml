@@ -8,7 +8,7 @@ models:
   - path: app/services/retry_failed_step_enqueuer.rb
     owner: RetryFailedStepEnqueuer
     method: call
-    sha: 32f1024e43719d01
+    sha: 239f1f493010d0c9
   - path: app/services/retry_failed_step_enqueuer.rb
     owner: RetryFailedStepEnqueuer
     method: reopen_workflow_for_retry!

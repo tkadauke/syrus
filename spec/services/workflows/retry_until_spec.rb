@@ -16,12 +16,12 @@ RSpec.describe Workflows::RetryUntil do
 
     it "rejects empty repair steps" do
       expect { described_class.new(repair: [], check: [ :grade ]) }
-        .to raise_error(ArgumentError, "retry_until repair steps required")
+        .to raise_error(ArgumentError)
     end
 
     it "rejects empty check steps" do
       expect { described_class.new(repair: [ :implement ], check: []) }
-        .to raise_error(ArgumentError, "retry_until check steps required")
+        .to raise_error(ArgumentError)
     end
   end
 

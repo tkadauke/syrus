@@ -13,7 +13,7 @@ test("work status pills use legible theme colors and respect reduced motion", as
   await page.emulateMedia({ reducedMotion: "no-preference" })
   await expect(gallery.locator("[data-work-motion=dock]")).toHaveCSS("animation-name", "work-dock")
   await page.emulateMedia({ reducedMotion: "reduce" })
-  expect(await gallery.evaluate(el => el.getAnimations({ subtree: true }).length)).toBe(0)
+  await expect.poll(() => gallery.evaluate(el => el.getAnimations({ subtree: true }).length)).toBe(0)
 
   const summary = gallery.locator("summary")
   const counts = summary.getByText("Running · 1 of 4")
@@ -65,6 +65,13 @@ test("work status pills use legible theme colors and respect reduced motion", as
     }
     return ratios
   }, themes)
-  expect(Object.keys(results)).toHaveLength((themes.length + 2) * 2 * 5)
+  for (const theme of ["", ...themes, "custom"]) {
+    for (const dark of [false, true]) {
+      for (const tone of ["neutral", "info", "warning", "danger", "success"]) {
+        const key = [theme, dark, tone].join("/")
+        expect(results[key], `Missing contrast measurement for ${key}`).toBeDefined()
+      }
+    }
+  }
   for (const [key, ratio] of Object.entries(results)) expect(ratio, key).toBeGreaterThanOrEqual(4.5)
 })

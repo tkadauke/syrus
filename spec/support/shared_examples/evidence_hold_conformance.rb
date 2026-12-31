@@ -26,7 +26,9 @@
 # The including spec is a request spec and defines `user` and
 # `approvable_job` (an implemented Job with a PR and clean mergeability on a
 # repository with auto-merge, which nothing but the hold blocks from landing).
-RSpec.shared_examples "evidence hold conformance" do |cases, full_fixture: true|
+RSpec.shared_examples "evidence hold conformance" do |cases, full_fixture: true, part: 1, of: 1|
+  raise ArgumentError, "invalid replay partition" unless (1..of).cover?(part)
+
   before do
     allow(LandingQueueProcessor).to receive(:try_land!)
     allow(Job::ApprovalPropagator).to receive(:approve).and_return(Struct.new(:message).new(nil))
@@ -113,7 +115,9 @@ RSpec.shared_examples "evidence hold conformance" do |cases, full_fixture: true|
     { "approved" => approved, "pending" => WorkflowWarning.holds_automation?(job), "landed" => job.landing? }
   end
 
-  cases.each do |example|
+  cases.each_with_index do |example, index|
+    next unless index % of == part - 1
+
     events = example.fetch("events")
 
     it "replays #{events.join(', ')} as the model does" do

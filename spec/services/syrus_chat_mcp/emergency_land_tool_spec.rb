@@ -40,7 +40,6 @@ RSpec.describe Mcp::Tools::EmergencyLandTool do
   it "creates a pending emergency land confirmation without landing immediately" do
     job = Factories.job_record(user: owner, repository: repository, state: "coding",
                                linked_chat_id: chat_session.id, branch_name: "syrus/incident", pr_number: nil)
-    allow(EmergencyLand::Lander).to receive(:land)
 
     response = call_tool(job_id: job.id)
     result = payload(response)
@@ -55,10 +54,13 @@ RSpec.describe Mcp::Tools::EmergencyLandTool do
       "branch_name" => "syrus/incident",
       "head_sha" => branch_head(job)
     )
-    expect(EmergencyLand::Lander).not_to have_received(:land)
+    expect(pending_action).to be_pending
+    expect(job.reload).to have_attributes(state: "coding", landed_sha: nil, linked_chat_id: chat_session.id)
+    expect(job.workflows).to be_empty
   end
 
   it "creates a direct checkout confirmation without requiring a pre-existing Job" do
+    allow(ChatWorkspace).to receive(:coding_checkout_snapshot).and_call_original
     allow(ChatWorkspace).to receive(:coding_checkout_snapshot).with(chat_session, repository)
       .and_return(current_branch: "incident-fix", full_head_sha: "a" * 40)
 

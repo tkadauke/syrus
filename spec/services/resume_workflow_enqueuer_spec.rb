@@ -36,7 +36,7 @@ RSpec.describe ResumeWorkflowEnqueuer do
     expect(result.run.parent_session_id).to eq("codex-thread")
     expect(result.workflow).to eq(original_workflow)
     expect(result.step).to eq(failed_step)
-    expect(job.reload.workflows.count).to eq(1)
+    expect(job.reload.workflows).to contain_exactly(original_workflow)
     expect(job.reload).to be_running
   end
 

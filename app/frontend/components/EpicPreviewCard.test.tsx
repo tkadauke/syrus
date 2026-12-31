@@ -195,10 +195,11 @@ describe("EpicPreviewCard", () => {
       })
     )
     renderCard(7)
-    await waitFor(() => expect(screen.getAllByRole("listitem")).toHaveLength(3))
+    for (const child of manyJobs) expect(await screen.findByText(child.title)).toBeVisible()
     const items = screen.getAllByRole("listitem").map((li) => li.textContent ?? "")
     expect(items[0]).toContain("Failed job")
     expect(items[items.length - 1]).toContain("Merged job")
+    expect(items).toHaveLength(manyJobs.length)
   })
 
   it("renders the epic title as a link to the epic detail page", async () => {
@@ -357,14 +358,11 @@ describe("EpicPreviewCard", () => {
       })
     )
     renderCard(7)
-    await waitFor(() => expect(screen.getByTestId("epic-deployment-stage-pipeline")).toBeInTheDocument())
-    const cardRoot = screen.getByTestId("epic-deployment-stage-pipeline").closest(".shadow-lg")!
-    const children = Array.from(cardRoot.children)
-    const slugRow = children.findIndex((el) => el.querySelector("[aria-label='Copy EPIC-7 to clipboard']"))
-    const titleLink = children.findIndex((el) => el.matches("a") && el.textContent === "My epic")
-    const pipeline = children.findIndex((el) => el.querySelector("[data-testid='epic-deployment-stage-pipeline']"))
-    expect(slugRow).toBeLessThan(titleLink)
-    expect(titleLink).toBeLessThan(pipeline)
+    const stage = await screen.findByText("On Staging")
+    const slug = screen.getByRole("button", { name: "Copy EPIC-7 to clipboard" })
+    const title = screen.getByRole("link", { name: "My epic" })
+    expect(slug.compareDocumentPosition(title) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(title.compareDocumentPosition(stage) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   })
 
   it("compact: does not render deployment stage row even when deployment_stages are present", async () => {
@@ -418,7 +416,7 @@ describe("EpicCompactCard", () => {
   it("calls onClick when the card is clicked", () => {
     const onClick = vi.fn()
     render(<EpicCompactCard label="EPIC-1 Title" onClick={onClick} state="open" />)
-    fireEvent.click(screen.getByTestId("epic-compact-card"))
+    fireEvent.click(screen.getByRole("link", { name: "EPIC-1 Title" }))
     expect(onClick).toHaveBeenCalledOnce()
   })
 

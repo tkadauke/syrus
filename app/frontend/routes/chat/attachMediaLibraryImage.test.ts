@@ -2,7 +2,10 @@ import { afterEach, describe, expect, it, vi } from "vitest"
 import { reportHandledError } from "../../lib/handledErrorReporting"
 import { attachMediaLibraryImage } from "./attachMediaLibraryImage"
 
-vi.mock("../../lib/handledErrorReporting", () => ({ reportHandledError: vi.fn() }))
+vi.mock("../../lib/handledErrorReporting", async (importOriginal) => ({
+  ...await importOriginal<typeof import("../../lib/handledErrorReporting")>(),
+  reportHandledError: vi.fn()
+}))
 
 describe("attachMediaLibraryImage", () => {
   afterEach(() => vi.unstubAllGlobals())
@@ -19,11 +22,14 @@ describe("attachMediaLibraryImage", () => {
         mimeType: "image/png"
       })
     ).resolves.toEqual({ ok: false, reason: "fetch_failed" })
-    expect(reportHandledError).toHaveBeenCalledWith(failure, {
-      surface: "chat_media_library",
-      operation: "attach_image",
-      stage: "fetch_file",
-      recoverability: "retryable"
-    })
+    expect(reportHandledError).toHaveBeenCalledWith(
+      failure,
+      expect.objectContaining({
+        surface: "chat_media_library",
+        operation: "attach_image",
+        stage: "fetch_file",
+        recoverability: "retryable"
+      })
+    )
   })
 })

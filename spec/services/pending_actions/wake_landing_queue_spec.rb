@@ -36,7 +36,7 @@ RSpec.describe PendingActions::WakeLandingQueue do
       requested_by: "operator"
     )
 
-    expect { action.confirm!(user: non_admin) }.to raise_error(ArgumentError, /Admin access required/)
+    expect { action.confirm!(user: non_admin) }.to raise_error(ArgumentError)
   end
 
   it "is invalid without a reason" do

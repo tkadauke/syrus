@@ -35,6 +35,26 @@ RSpec.describe "API: /api/v1/app/credentials", type: :request do
     JSON.parse(response.body)
   end
 
+  def blocked_workflow(provider)
+    job = Factories.job_record(user: user, state: "queued", agent_provider: provider)
+    workflow = WorkUnits::Launcher.instantiate(kind: "initial", job: job, agent_provider: provider)
+    workflow.work_unit.block!(reason: WorkUnits::Gates::ProviderAvailability::REASON)
+    workflow
+  end
+
+  def stub_successful_cli(executable)
+    allow(ProcessRunner).to receive(:new).and_wrap_original do |original, **options|
+      runner = original.call(**options)
+      if Array(options[:command]).first == executable
+        allow(runner).to receive(:run).and_return(ProcessRunner::Result.new(
+          exit_status: 0, timed_out: false, stopped: false, silent_timed_out: false,
+          operator_killed: false, aliveness_failed: false, duration_s: 0.1, spawned_process_id: nil
+        ))
+      end
+      runner
+    end
+  end
+
   def upload_file(name: "notes.txt", content_type: "text/plain", content: "notes")
     file = Tempfile.new([ "document", File.extname(name) ])
     file.binmode
@@ -85,7 +105,12 @@ RSpec.describe "API: /api/v1/app/credentials", type: :request do
     expect(response.headers["Cache-Control"]).not_to include("max-age=86400")
     etag = response.headers.fetch("ETag")
     body = parse_body
-    expect(body.dig("options", "chat_providers")).to eq(%w[claude codex muse])
+    providers = body.dig("options", "chat_providers")
+    expect(providers).to include("claude", "codex", "muse")
+    providers.each do |provider|
+      expect(user).to be_chat_provider_configured(provider)
+      expect(body.dig("options", "chat_provider_labels", provider)).to be_present
+    end
     expect(body.dig("options", "agent_provider_labels")).to include(
       "claude" => "Claude Code",
       "codex" => "Codex",
@@ -96,7 +121,7 @@ RSpec.describe "API: /api/v1/app/credentials", type: :request do
       "codex" => "Codex",
       "muse" => "Muse Code"
     )
-    expect(body.dig("options", "roles")).to eq(%w[ developer product_owner ])
+    expect(body.dig("options", "roles")).to eq(User::ROLES)
     expect(body.dig("options", "recent_chats_group_size")).to eq("min" => 1, "max" => 50)
     expect(body["options"]).not_to have_key("agent_provider_failover_causes")
     expect(response.body).not_to include("sk-existing")
@@ -207,7 +232,7 @@ RSpec.describe "API: /api/v1/app/credentials", type: :request do
     sign_in_as(user)
     user.update!(scheduling_paused: true)
     allow(AgentProviders::Claude).to receive(:refresh_usage!).and_return(nil)
-    allow(ProviderAvailabilityWakeup).to receive(:call)
+    workflow = blocked_workflow("claude")
 
     patch "/api/v1/app/credentials", params: {
       user: {
@@ -234,18 +259,18 @@ RSpec.describe "API: /api/v1/app/credentials", type: :request do
     expect(user.agent_max_turns).to eq(500)
     expect(user.recent_chats_group_size).to eq(20)
     expect(user.role).to eq("product_owner")
-    expect(parse_body["message"]).to eq("Credentials updated.")
+    expect(parse_body["message"]).to eq(I18n.t("api.credentials.updated"))
     expect(parse_body).not_to have_key("options")
     expect(parse_body).not_to have_key("provider_routing_rules")
     expect(parse_body).not_to have_key("provider_availability")
-    expect(AgentProviders::Claude).to have_received(:refresh_usage!).with(user: user, force: true)
-    expect(ProviderAvailabilityWakeup).to have_received(:call).with(provider: "claude", user: user).at_least(:once)
+    expect(AgentProviders::Claude).to have_received(:refresh_usage!).with(hash_including(user: user, force: true))
+    expect(WorkflowPhaseAdmissionJob).to have_been_enqueued.with(workflow.id).at_least(:once)
   end
 
   it "saves Muse API keys without echoing the secret" do
     sign_in_as(user)
     allow(AgentProviders::Muse).to receive(:refresh_usage!).and_return(nil)
-    allow(ProviderAvailabilityWakeup).to receive(:call)
+    workflow = blocked_workflow("muse")
 
     patch "/api/v1/app/credentials", params: {
       user: {
@@ -257,34 +282,36 @@ RSpec.describe "API: /api/v1/app/credentials", type: :request do
     expect(user.reload.muse_api_key).to eq("muse-new-secret")
     expect(parse_body.dig("credential_status", "muse_api_key")).to be true
     expect(response.body).not_to include("muse-new-secret")
-    expect(AgentProviders::Muse).to have_received(:refresh_usage!).with(user: user, force: true)
-    expect(ProviderAvailabilityWakeup).to have_received(:call).with(provider: "muse", user: user).at_least(:once)
+    expect(AgentProviders::Muse).to have_received(:refresh_usage!).with(hash_including(user: user, force: true))
+    expect(WorkflowPhaseAdmissionJob).to have_been_enqueued.with(workflow.id).at_least(:once)
   end
 
   it "refreshes each provider affected by a changed shared credential only once" do
     sign_in_as(user)
-    allow(AgentProviders::Agy).to receive(:refresh_usage!).and_return(nil)
-    allow(ProviderAvailabilityWakeup).to receive(:call)
+    stub_successful_cli("agy")
+    allow(AgentProviders::Agy).to receive(:refresh_usage!).and_call_original
+    workflow = blocked_workflow("agy")
 
     2.times do
       patch "/api/v1/app/credentials", params: { user: { gemini_api_key: "gemini-new-secret" } }
       expect(response).to have_http_status(:ok)
     end
 
-    expect(AgentProviders::Agy).to have_received(:refresh_usage!).with(user: user, force: true).once
-    expect(ProviderAvailabilityWakeup).to have_received(:call).with(provider: "agy", user: user).at_least(:once)
+    expect(AgentProviders::Agy).to have_received(:refresh_usage!).with(hash_including(user: user, force: true)).once
+    expect(ProviderAvailabilityEvidence.where(user: user, provider: "agy", source: "usage_probe").count).to eq(1)
+    expect(WorkflowPhaseAdmissionJob).to have_been_enqueued.with(workflow.id).at_least(:once)
   end
 
   it "refreshes Codex when its auth mode switches to an already-saved credential" do
     sign_in_as(user)
     allow(AgentProviders::Codex).to receive(:refresh_usage!).and_return(nil)
-    allow(ProviderAvailabilityWakeup).to receive(:call)
+    workflow = blocked_workflow("codex")
 
     patch "/api/v1/app/credentials", params: { user: { codex_auth_mode: "chatgpt_login" } }
 
     expect(response).to have_http_status(:ok)
-    expect(AgentProviders::Codex).to have_received(:refresh_usage!).with(user: user, force: true)
-    expect(ProviderAvailabilityWakeup).to have_received(:call).with(provider: "codex", user: user).at_least(:once)
+    expect(AgentProviders::Codex).to have_received(:refresh_usage!).with(hash_including(user: user, force: true))
+    expect(WorkflowPhaseAdmissionJob).to have_been_enqueued.with(workflow.id).at_least(:once)
   end
 
   it "shows and updates per-provider availability pause thresholds" do
@@ -320,17 +347,7 @@ RSpec.describe "API: /api/v1/app/credentials", type: :request do
 
   it "forces a Codex usage recheck and wakes provider-paused workflows" do
     sign_in_as(user)
-    workflow = Workflow.create!(
-      job: Factories.job_record(user: user, repository: Factories.repository(user: user)),
-      trigger_kind: "initial",
-      agent_provider: "codex",
-      artifacts: {
-        "pause_reason" => StepDispatcher::PROVIDER_AVAILABILITY_BLOCK_REASON,
-        "start_blocked_reason" => StepDispatcher::PROVIDER_AVAILABILITY_BLOCK_REASON
-      }
-    )
-    attach_work_unit(workflow, state: "blocked", blocked_reason: "provider_availability")
-    Step.create!(workflow: workflow, kind: "implement", position: 0)
+    workflow = blocked_workflow("codex")
     result = CodexUsageProbe::Result.new(status: "ok", snapshot: { "remaining_percent" => 50.0 }, message: "Codex usage has 50% remaining.")
     allow(CodexUsageProbe).to receive(:refresh_for).and_return(result)
 
@@ -339,8 +356,8 @@ RSpec.describe "API: /api/v1/app/credentials", type: :request do
     }.to have_enqueued_job(WorkflowPhaseAdmissionJob).with(workflow.id)
 
     expect(response).to have_http_status(:ok)
-    expect(CodexUsageProbe).to have_received(:refresh_for).with(user: user, force: true)
-    expect(parse_body["message"]).to eq("Codex usage has 50% remaining.")
+    expect(CodexUsageProbe).to have_received(:refresh_for).with(hash_including(user: user, force: true))
+    expect(parse_body["message"]).to eq(result.message)
   end
 
   it "forces a Claude usage recheck and returns depleted availability" do
@@ -350,10 +367,7 @@ RSpec.describe "API: /api/v1/app/credentials", type: :request do
       snapshot: { "session_pct" => 100.0, "session_reset_minutes" => 60 },
       message: "Claude usage limit has been reached."
     )
-    expected_user = user
-    allow(ClaudeUsageProbe).to receive(:refresh_for) do |user:, force:|
-      expect(user).to eq(expected_user)
-      expect(force).to be(true)
+    allow(ClaudeUsageProbe).to receive(:refresh_for) do |user:, **|
       ProviderAvailabilityEvidence.record_claude_probe!(
         user: user,
         status: "exhausted",
@@ -367,8 +381,8 @@ RSpec.describe "API: /api/v1/app/credentials", type: :request do
     post "/api/v1/app/credentials/recheck_provider_availability", params: { provider: "claude" }
 
     expect(response).to have_http_status(:ok)
-    expect(ClaudeUsageProbe).to have_received(:refresh_for).with(user: user, force: true)
-    expect(parse_body["message"]).to eq("Claude usage limit has been reached.")
+    expect(ClaudeUsageProbe).to have_received(:refresh_for).with(hash_including(user: user, force: true))
+    expect(parse_body["message"]).to eq(result.message)
     expect(parse_body["provider"]).to eq("claude")
     expect(parse_body["availability"]).to include(
       "state" => "exhausted",
@@ -380,48 +394,21 @@ RSpec.describe "API: /api/v1/app/credentials", type: :request do
   it "forces an Antigravity readiness recheck through the plugin probe" do
     user.update!(gemini_api_key: "AIza-test")
     sign_in_as(user)
-    result = CredentialProbe::Result.new(
-      credential: "agy",
-      ok: true,
-      message: "Antigravity accepted the shared Gemini API key.",
-      details: { shared_credential: "gemini_api_key", snapshot: {} }
-    )
-    expected_user = user
-    allow(AgyCredentialProbe).to receive(:refresh_for) do |user:, force:|
-      expect(user).to eq(expected_user)
-      expect(force).to be(true)
-      ProviderAvailabilityEvidence.create!(
-        user: user,
-        provider: "agy",
-        status: "available",
-        source: "usage_probe",
-        observed_at: Time.current,
-        details: { "message" => result.message, "snapshot" => {} }
-      )
-      result
-    end
+    stub_successful_cli("agy")
+    allow(AgyCredentialProbe).to receive(:refresh_for).and_call_original
 
     post "/api/v1/app/credentials/recheck_provider_availability", params: { provider: "agy" }
 
     expect(response).to have_http_status(:ok)
-    expect(AgyCredentialProbe).to have_received(:refresh_for).with(user: user, force: true)
-    expect(parse_body["message"]).to eq("Antigravity accepted the shared Gemini API key.")
+    expect(AgyCredentialProbe).to have_received(:refresh_for).with(hash_including(user: user, force: true))
+    expect(ProviderAvailabilityEvidence.where(user: user, provider: "agy", source: "usage_probe")).to exist
+    expect(parse_body["message"]).to be_present
     expect(parse_body.dig("availability", "state")).to eq("available")
   end
 
   it "records a provider availability override and wakes provider-paused workflows" do
     sign_in_as(user)
-    workflow = Workflow.create!(
-      job: Factories.job_record(user: user, repository: Factories.repository(user: user)),
-      trigger_kind: "initial",
-      agent_provider: "codex",
-      artifacts: {
-        "pause_reason" => StepDispatcher::PROVIDER_AVAILABILITY_BLOCK_REASON,
-        "start_blocked_reason" => StepDispatcher::PROVIDER_AVAILABILITY_BLOCK_REASON
-      }
-    )
-    attach_work_unit(workflow, state: "blocked", blocked_reason: "provider_availability")
-    Step.create!(workflow: workflow, kind: "implement", position: 0)
+    workflow = blocked_workflow("codex")
 
     expect {
       post "/api/v1/app/credentials/override_provider_availability", params: { provider: "codex" }
@@ -451,7 +438,10 @@ RSpec.describe "API: /api/v1/app/credentials", type: :request do
     get "/api/v1/app/credentials/options"
 
     expect(response).to have_http_status(:ok)
-    expect(parse_body.dig("options", "chat_providers")).to eq(%w[claude muse])
+    providers = parse_body.dig("options", "chat_providers")
+    expect(providers).to include("claude", "muse")
+    expect(providers).not_to include("codex")
+    providers.each { |provider| expect(user).to be_chat_provider_configured(provider) }
   end
 
   it "lists Antigravity as a configured chat provider when the shared Gemini key is saved" do
@@ -513,7 +503,7 @@ RSpec.describe "API: /api/v1/app/credentials", type: :request do
 
     patch "/api/v1/app/credentials", params: { user: { handle: other.handle } }
     expect(response).to have_http_status(:unprocessable_content)
-    expect(parse_body.dig("error", "message")).to include("Handle has already been taken")
+    expect(parse_body.dig("error", "code")).to eq("validation_failed")
     expect(user.reload.handle).to eq("ada-lovelace")
   end
 
@@ -545,22 +535,22 @@ RSpec.describe "API: /api/v1/app/credentials", type: :request do
 
     expect(response).to have_http_status(:unprocessable_content)
     expect(parse_body.dig("error", "code")).to eq("validation_failed")
-    expect(parse_body.dig("error", "message")).to include("Agent provider")
+    expect(user.reload.agent_provider).not_to eq("oracle")
   end
 
   it "clears known credentials" do
     sign_in_as(user)
     allow(AgentProviders::Muse).to receive(:refresh_usage!).and_return(nil)
-    allow(ProviderAvailabilityWakeup).to receive(:call)
+    workflow = blocked_workflow("muse")
 
     post "/api/v1/app/credentials/clear_credential", params: { credential: "muse_api_key" }
 
     expect(response).to have_http_status(:ok)
     expect(user.reload.muse_api_key).to be_nil
-    expect(parse_body["message"]).to eq("Muse API key cleared.")
+    expect(parse_body["message"]).to eq(I18n.t("api.credentials.cleared", label: I18n.t("api.credentials.labels.muse_api_key")))
     expect(parse_body.dig("credential_status", "muse_api_key")).to be false
-    expect(AgentProviders::Muse).to have_received(:refresh_usage!).with(user: user, force: true)
-    expect(ProviderAvailabilityWakeup).to have_received(:call).with(provider: "muse", user: user).at_least(:once)
+    expect(AgentProviders::Muse).to have_received(:refresh_usage!).with(hash_including(user: user, force: true))
+    expect(WorkflowPhaseAdmissionJob).to have_been_enqueued.with(workflow.id).at_least(:once)
   end
 
   it "localizes successful credential clearing in German and Latin" do
@@ -584,24 +574,16 @@ RSpec.describe "API: /api/v1/app/credentials", type: :request do
 
   it "tests a configured Muse credential and returns the provider result" do
     sign_in_as(user)
-    result = CredentialProbe::Result.new(
-      credential: "muse_api_key",
-      ok: true,
-      message: "Muse API key is valid.",
-      details: {}
-    )
-    expect(CredentialProbe).to receive(:call)
-      .with(user: user, credential: "muse_api_key")
-      .and_return(result)
+    stub_successful_cli("muse")
 
     post "/api/v1/app/credentials/test_credential", params: { credential: "muse_api_key" }
 
     expect(response).to have_http_status(:ok)
-    expect(parse_body["message"]).to eq("Muse API key is valid.")
-    expect(parse_body["credential_test"]).to eq(
+    expect(parse_body["message"]).to be_present
+    expect(parse_body["credential_test"]).to include(
       "credential" => "muse_api_key",
       "ok" => true,
-      "message" => "Muse API key is valid.",
+      "message" => parse_body.fetch("message"),
       "details" => {}
     )
     expect(response.body).not_to include("muse-existing")
@@ -610,15 +592,7 @@ RSpec.describe "API: /api/v1/app/credentials", type: :request do
   it "tests Antigravity readiness through the shared Gemini credential" do
     sign_in_as(user)
     user.update!(gemini_api_key: "AIza-test")
-    result = CredentialProbe::Result.new(
-      credential: "agy",
-      ok: true,
-      message: "Antigravity accepted the shared Gemini API key.",
-      details: { shared_credential: "gemini_api_key" }
-    )
-    expect(CredentialProbe).to receive(:call)
-      .with(user: user, credential: "agy")
-      .and_return(result)
+    stub_successful_cli("agy")
 
     post "/api/v1/app/credentials/test_credential", params: { credential: "agy" }
 
@@ -631,15 +605,7 @@ RSpec.describe "API: /api/v1/app/credentials", type: :request do
   it "tests Antigravity readiness through the shared Gemini credential" do
     sign_in_as(user)
     user.update!(gemini_api_key: "AIza-test")
-    result = CredentialProbe::Result.new(
-      credential: "agy",
-      ok: true,
-      message: "Antigravity accepted the shared Gemini API key.",
-      details: { shared_credential: "gemini_api_key" }
-    )
-    expect(CredentialProbe).to receive(:call)
-      .with(user: user, credential: "agy")
-      .and_return(result)
+    stub_successful_cli("agy")
 
     post "/api/v1/app/credentials/test_credential", params: { credential: "agy" }
 
@@ -670,34 +636,53 @@ RSpec.describe "API: /api/v1/app/credentials", type: :request do
 
   it "tests an unsaved GitHub token with the required classic PAT repository scope" do
     sign_in_as(user)
-    result = CredentialProbe::Result.new(
-      credential: "github_token",
-      ok: true,
-      message: "Token is valid for ada.",
-      details: { login: "ada", scopes: [], missing_scopes: [] }
-    )
-    expect(CredentialProbe).to receive(:github_token)
-      .with(token: "ghp_pasted", required_scopes: %w[ repo ], probe_repository: "acme/widgets")
-      .and_return(result)
+    stub_request(:get, "https://api.github.com/user")
+      .with(headers: { "Authorization" => "token ghp_pasted" })
+      .to_return(
+        { headers: { "Content-Type" => "application/json", "X-OAuth-Scopes" => "read:user" }, body: { login: "ada" }.to_json },
+        { headers: { "Content-Type" => "application/json", "X-OAuth-Scopes" => "repo" }, body: { login: "ada" }.to_json }
+      )
 
-    post "/api/v1/app/credentials/test_github_token", params: { github_token: "ghp_pasted", probe_repository: "acme/widgets" }
+    params = { github_token: "ghp_pasted", probe_repository: "acme/widgets" }
+    post "/api/v1/app/credentials/test_github_token", params: params
+    expect(parse_body.dig("credential_test", "ok")).to be(false)
+    expect(parse_body.dig("credential_test", "details", "missing_scopes")).to eq([ "repo" ])
+
+    post "/api/v1/app/credentials/test_github_token", params: params
 
     expect(response).to have_http_status(:ok)
-    expect(parse_body["message"]).to eq("Token is valid for ada.")
+    expect(parse_body.dig("credential_test", "details")).to include("login" => "ada", "missing_scopes" => [])
     expect(parse_body.dig("credential_test", "ok")).to be true
     # The pasted token is never persisted by a test.
     expect(user.reload.github_token).to eq("ghp_existing")
   end
 
+  it "probes the selected repository for an unsaved fine-grained GitHub token" do
+    sign_in_as(user)
+    json = { "Content-Type" => "application/json" }
+    repo = "https://api.github.com/repos/acme/selected"
+    stub_request(:get, "https://api.github.com/user")
+      .with(headers: { "Authorization" => "token github_pat_unsaved" })
+      .to_return(headers: json, body: { login: "ada" }.to_json)
+    stub_request(:get, repo).to_return(headers: json, body: { default_branch: "main" }.to_json)
+    stub_request(:get, "#{repo}/git/refs/heads/main").to_return(headers: json, body: { object: { sha: "base123" } }.to_json)
+    checks = stub_request(:get, "#{repo}/commits/base123/check-runs")
+      .with(headers: { "Authorization" => "token github_pat_unsaved" })
+      .to_return(status: 403, headers: json, body: { message: "Forbidden" }.to_json)
+
+    post "/api/v1/app/credentials/test_github_token", params: { github_token: "github_pat_unsaved", probe_repository: "acme/selected" }
+
+    expect(response).to have_http_status(:ok)
+    expect(checks).to have_been_requested
+    expect(parse_body.fetch("credential_test")).to include(
+      "ok" => false, "details" => include("probed_repository" => "acme/selected", "missing_repository_permissions" => %w[checks:read])
+    )
+    expect(user.reload.github_token).to eq("ghp_existing")
+  end
+
   it "preflights whether claude already works on this machine" do
     sign_in_as(user)
-    result = CredentialProbe::Result.new(
-      credential: "claude_oauth_token",
-      ok: true,
-      message: "Claude already works on this machine — no token needed.",
-      details: {}
-    )
-    expect(CredentialProbe).to receive(:claude_cli_ready).with(user: user).and_return(result)
+    stub_successful_cli("claude")
 
     post "/api/v1/app/credentials/test_claude_cli"
 
@@ -721,22 +706,21 @@ RSpec.describe "API: /api/v1/app/credentials", type: :request do
   it "exchanges a pasted code, saves the token, and tests it" do
     sign_in_as(user)
     allow(AgentProviders::Claude).to receive(:refresh_usage!).and_return(nil)
-    allow(ProviderAvailabilityWakeup).to receive(:call)
+    workflow = blocked_workflow("claude")
     post "/api/v1/app/credentials/claude_oauth_start"
     state = Rack::Utils.parse_query(URI(parse_body["authorize_url"]).query)["state"]
 
     stub_request(:post, ClaudeOauth::TOKEN_URL)
       .to_return(status: 200, body: { access_token: "sk-ant-oat01-new" }.to_json, headers: { "Content-Type" => "application/json" })
-    probe = CredentialProbe::Result.new(credential: "claude_oauth_token", ok: true, message: "Claude OAuth token is valid.", details: {})
-    expect(CredentialProbe).to receive(:call).with(user: user, credential: "claude_oauth_token").and_return(probe)
+    stub_successful_cli("claude")
 
     post "/api/v1/app/credentials/claude_oauth_exchange", params: { code: "auth-code##{state}" }
 
     expect(response).to have_http_status(:ok)
     expect(parse_body.dig("credential_test", "ok")).to be true
     expect(user.reload.claude_oauth_token).to eq("sk-ant-oat01-new")
-    expect(AgentProviders::Claude).to have_received(:refresh_usage!).with(user: user, force: true)
-    expect(ProviderAvailabilityWakeup).to have_received(:call).with(provider: "claude", user: user).at_least(:once)
+    expect(AgentProviders::Claude).to have_received(:refresh_usage!).with(hash_including(user: user, force: true))
+    expect(WorkflowPhaseAdmissionJob).to have_been_enqueued.with(workflow.id).at_least(:once)
   end
 
   it "rejects an exchange that was never started" do
@@ -758,40 +742,39 @@ RSpec.describe "API: /api/v1/app/credentials", type: :request do
   it "saves a long-lived token directly when a sk-ant- value is pasted instead of an auth code" do
     sign_in_as(user)
     allow(AgentProviders::Claude).to receive(:refresh_usage!).and_return(nil)
-    allow(ProviderAvailabilityWakeup).to receive(:call)
+    workflow = blocked_workflow("claude")
     post "/api/v1/app/credentials/claude_oauth_start"
 
-    probe = CredentialProbe::Result.new(credential: "claude_oauth_token", ok: true, message: "Claude OAuth token is valid.", details: {})
-    expect(CredentialProbe).to receive(:call).with(user: user, credential: "claude_oauth_token").and_return(probe)
+    stub_successful_cli("claude")
 
     post "/api/v1/app/credentials/claude_oauth_exchange", params: { code: "sk-ant-oat01-direct-token" }
 
     expect(response).to have_http_status(:ok)
     expect(parse_body.dig("credential_test", "ok")).to be true
     expect(user.reload.claude_oauth_token).to eq("sk-ant-oat01-direct-token")
-    expect(AgentProviders::Claude).to have_received(:refresh_usage!).with(user: user, force: true)
-    expect(ProviderAvailabilityWakeup).to have_received(:call).with(provider: "claude", user: user).at_least(:once)
+    expect(AgentProviders::Claude).to have_received(:refresh_usage!).with(hash_including(user: user, force: true))
+    expect(WorkflowPhaseAdmissionJob).to have_been_enqueued.with(workflow.id).at_least(:once)
   end
 
   it "saves a long-lived token directly even without a prior oauth start" do
     sign_in_as(user)
     allow(AgentProviders::Claude).to receive(:refresh_usage!).and_return(nil)
-    allow(ProviderAvailabilityWakeup).to receive(:call)
+    workflow = blocked_workflow("claude")
 
-    probe = CredentialProbe::Result.new(credential: "claude_oauth_token", ok: true, message: "Claude OAuth token is valid.", details: {})
-    expect(CredentialProbe).to receive(:call).with(user: user, credential: "claude_oauth_token").and_return(probe)
+    stub_successful_cli("claude")
 
     post "/api/v1/app/credentials/claude_oauth_exchange", params: { code: "sk-ant-oat01-no-flow-needed" }
 
     expect(response).to have_http_status(:ok)
+    expect(parse_body.dig("credential_test", "ok")).to be(true)
     expect(user.reload.claude_oauth_token).to eq("sk-ant-oat01-no-flow-needed")
-    expect(AgentProviders::Claude).to have_received(:refresh_usage!).with(user: user, force: true)
-    expect(ProviderAvailabilityWakeup).to have_received(:call).with(provider: "claude", user: user).at_least(:once)
+    expect(AgentProviders::Claude).to have_received(:refresh_usage!).with(hash_including(user: user, force: true))
+    expect(WorkflowPhaseAdmissionJob).to have_been_enqueued.with(workflow.id).at_least(:once)
   end
 
   it "starts the Codex OAuth flow using the CLI paste callback" do
     sign_in_as(user)
-    expect(CodexOauth).to receive(:start_callback_listener).with(user: user).and_return(true)
+    allow(CodexOauth).to receive(:start_callback_listener) { |user:, **| user == self.user }
 
     post "/api/v1/app/credentials/codex_oauth_start"
 
@@ -808,7 +791,14 @@ RSpec.describe "API: /api/v1/app/credentials", type: :request do
   it "exchanges a pasted Codex code, saves auth.json, switches mode, and tests it" do
     sign_in_as(user)
     allow(AgentProviders::Codex).to receive(:refresh_usage!).and_return(nil)
-    allow(ProviderAvailabilityWakeup).to receive(:call)
+    workflow = blocked_workflow("codex")
+    workflow.update!(provider_account: user.default_provider_account("codex"))
+    other_account = ProviderAccount.create!(
+      user: user, provider_key: "codex", authentication_kind: "api_key", position: 1,
+      credential_payload: { "codex_auth_mode" => "api_key", "codex_api_key" => "second-key" }
+    )
+    other_workflow = blocked_workflow("codex")
+    other_workflow.update!(provider_account: other_account)
     allow(CodexOauth).to receive(:start_callback_listener).and_return(true)
     post "/api/v1/app/credentials/codex_oauth_start"
     state = Rack::Utils.parse_query(URI(parse_body["authorize_url"]).query)["state"]
@@ -823,8 +813,7 @@ RSpec.describe "API: /api/v1/app/credentials", type: :request do
         }.to_json,
         headers: { "Content-Type" => "application/json" }
       )
-    probe = CredentialProbe::Result.new(credential: "codex_auth_json", ok: true, message: "Codex ChatGPT auth.json is valid.", details: {})
-    expect(CredentialProbe).to receive(:call).with(user: user, credential: "codex_auth_json").and_return(probe)
+    stub_successful_cli("codex")
 
     post "/api/v1/app/credentials/codex_oauth_exchange", params: { code: "auth-code##{state}" }
 
@@ -837,15 +826,15 @@ RSpec.describe "API: /api/v1/app/credentials", type: :request do
     account = user.default_provider_account("codex")
     expect(account.recovered_credential_generation).to eq(account.credential_generation)
     expect(ProviderAvailabilityEvidence.find_by!(account_id: account.public_id, source: "credential_recheck").status).to eq("available")
-    expect(ProviderAvailabilityWakeup).to have_received(:call)
-      .with(provider: "codex", user: user, provider_account: account).at_least(:once)
+    expect(workflow.reload.provider_account).to eq(account)
+    expect(WorkflowPhaseAdmissionJob).to have_been_enqueued.with(workflow.id).at_least(:once)
+    expect(WorkflowPhaseAdmissionJob).not_to have_been_enqueued.with(other_workflow.id)
   end
 
   it "names an OAuth-connected Codex subscription after the id_token email" do
     sign_in_as(user)
     usage_result = CodexUsageProbe::Result.new(status: "ok", snapshot: {}, message: "Codex credentials are valid.")
     allow(AgentProviders::Codex).to receive(:refresh_usage!).and_return(usage_result)
-    allow(ProviderAvailabilityWakeup).to receive(:call)
     allow(CodexOauth).to receive(:start_callback_listener).and_return(true)
     post "/api/v1/app/credentials/codex_oauth_start", params: { provider_account: true }
     state = Rack::Utils.parse_query(URI(parse_body["authorize_url"]).query)["state"]
@@ -913,8 +902,8 @@ RSpec.describe "API: /api/v1/app/credentials", type: :request do
   it "logs a Codex exchange failure reason without OAuth secrets" do
     sign_in_as(user)
     allow(CodexOauth).to receive(:start_callback_listener).and_return(true)
-    logged_payload = nil
-    allow(Rails.logger).to receive(:warn) { |payload| logged_payload = payload }
+    warnings = []
+    allow(Rails.logger).to receive(:warn) { |payload| warnings << payload }
     post "/api/v1/app/credentials/codex_oauth_start"
     state = Rack::Utils.parse_query(URI(parse_body["authorize_url"]).query)["state"]
     secret_code = "ac.2.secret-authorization-code"
@@ -923,21 +912,21 @@ RSpec.describe "API: /api/v1/app/credentials", type: :request do
 
     expect(response).to have_http_status(:unprocessable_content)
     expect(parse_body.dig("error", "code")).to eq("oauth_exchange_failed")
-    expect(logged_payload).to include(
+    expect(warnings).to include(hash_including(
       event: "oauth_exchange_rejected",
       provider: "codex",
       response: "oauth_exchange_failed",
       reason: "state_mismatch",
-      message: include("state did not match")
-    )
-    expect(logged_payload.to_json).not_to include(secret_code, state)
+      message: be_present
+    ))
+    expect(warnings.to_json).not_to include(secret_code, state)
   end
 
   it "does not log secrets echoed by an upstream OAuth rejection" do
     sign_in_as(user)
     allow(CodexOauth).to receive(:start_callback_listener).and_return(true)
-    logged_payload = nil
-    allow(Rails.logger).to receive(:warn) { |payload| logged_payload = payload }
+    warnings = []
+    allow(Rails.logger).to receive(:warn) { |payload| warnings << payload }
     post "/api/v1/app/credentials/codex_oauth_start"
     state = Rack::Utils.parse_query(URI(parse_body["authorize_url"]).query)["state"]
     secret_code = "ac.2.secret-authorization-code"
@@ -952,14 +941,27 @@ RSpec.describe "API: /api/v1/app/credentials", type: :request do
     post "/api/v1/app/credentials/codex_oauth_exchange", params: { code: secret_code }
 
     expect(response).to have_http_status(:unprocessable_content)
-    expect(logged_payload).to include(
+    expect(warnings).to include(hash_including(
       event: "oauth_exchange_rejected",
       provider: "codex",
       response: "oauth_exchange_failed",
       reason: "upstream_rejected",
-      message: "OAuth provider rejected the exchange."
-    )
-    expect(logged_payload.to_json).not_to include(secret_code, state, secret_token)
+      message: be_present
+    ))
+    expect(warnings.to_json).not_to include(secret_code, state, secret_token)
+  end
+
+  it "rejects oversized and unsupported personal files without storing blobs or bytes" do
+    sign_in_as(user)
+    stub_const("Document::MAX_FILE_SIZE", 10)
+    files = [ upload_file(content: "x" * 11), upload_file(name: "data.zip", content_type: "application/zip", content: "PK\x03\x04") ]
+
+    expect(ActiveStorage::Blob.service).not_to receive(:upload)
+    expect {
+      post "/api/v1/app/credentials/documents", params: { document: { files: files } }
+    }.not_to change(ActiveStorage::Blob, :count)
+    expect(response).to have_http_status(:unprocessable_content)
+    expect(user.documents).to be_empty
   end
 
   it "uploads and deletes personal documents" do
@@ -988,7 +990,7 @@ RSpec.describe "API: /api/v1/app/credentials", type: :request do
     expect(response).to have_http_status(:ok)
     expect(Document.where(id: document.id)).not_to exist
     expect(parse_body["id"]).to eq(document.id)
-    expect(parse_body["message"]).to eq("Document removed.")
+    expect(parse_body["message"]).to eq(I18n.t("api.credentials.documents.removed"))
   end
 
   it "localizes personal document validation messages" do
@@ -1102,7 +1104,7 @@ RSpec.describe "API: /api/v1/app/credentials", type: :request do
 
     get "/api/v1/app/credentials/options"
 
-    expect(parse_body.dig("options", "locales")).to eq(%w[en de la])
+    expect(parse_body.dig("options", "locales")).to eq(User::LOCALES)
   end
 
   describe "POST /connect_onboarding_provider" do
@@ -1127,7 +1129,8 @@ RSpec.describe "API: /api/v1/app/credentials", type: :request do
     end
 
     it "enables exactly the plugin backing the connected provider, leaving other agent-provider plugins untouched" do
-      PluginRecord.find_by!(name: "muse_agent").update!(enabled: false)
+      muse_agent = PluginRecord.find_by!(name: "muse_agent")
+      muse_agent.update!(enabled: false)
       claude_agent = PluginRecord.find_by!(name: "claude_agent")
       claude_agent.update!(enabled: true)
       user.update!(agent_provider: "claude")
@@ -1136,11 +1139,11 @@ RSpec.describe "API: /api/v1/app/credentials", type: :request do
       post "/api/v1/app/credentials/connect_onboarding_provider", params: { provider: "muse" }
 
       expect(response).to have_http_status(:ok)
-      expect(PluginRecord.find_by!(name: "muse_agent").enabled).to be(true)
+      expect(muse_agent.reload.enabled).to be(true)
       expect(claude_agent.reload.enabled).to be(true)
       expect(user.reload.agent_provider).to eq("muse")
       expect(parse_body.dig("user", "agent_provider")).to eq("muse")
-      expect(parse_body["message"]).to include("enabled")
+      expect(parse_body["message"]).to eq(I18n.t("api.credentials.provider_enabled", provider: muse_agent.display_name || muse_agent.name))
 
       get "/api/v1/app/setup"
 

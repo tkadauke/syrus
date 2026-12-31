@@ -4,18 +4,27 @@ RSpec.describe DeliveryStatus do
   let(:user) { Factories.user }
   let(:repository) { Factories.repository(user: user) }
 
-  def policy_double(promotion: false, hotfix_sync: false, upstream_export: false, track: "default")
-    instance_double(
-      DeliveryPolicy,
-      promotion_enabled?: promotion,
-      hotfix_sync_enabled?: hotfix_sync,
-      upstream_export_enabled?: upstream_export,
-      job_delivery_track: track
-    )
-  end
-
-  def status_for(job, **policy_opts)
-    described_class.for(job: job, policy: policy_double(**policy_opts))
+  def status_for(job, promotion: false, hotfix_sync: false)
+    config = <<~YAML
+      delivery:
+        tracks:
+          default:
+            branch: develop
+          hotfix:
+            branch: main
+        promotion:
+          enabled: #{promotion}
+          mode: manual_pr
+        hotfix_sync:
+          enabled: #{hotfix_sync}
+          mode: auto_pr
+    YAML
+    clone = RepositoryBareClone.new(repository)
+    allow(clone).to receive(:read_from_default_branch).and_call_original
+    allow(clone).to receive(:read_from_default_branch).with(".syrus.yml").and_return(config)
+    allow(RepositoryBareClone).to receive(:new).and_call_original
+    allow(RepositoryBareClone).to receive(:new).with(repository).and_return(clone)
+    described_class.for(job: job)
   end
 
   def workflow_for(job, state:)
@@ -90,7 +99,7 @@ RSpec.describe DeliveryStatus do
   it "resolves to syncing_hotfix once a non-default-track landing succeeds and hotfix-sync is configured" do
     job = Factories.job_record(repository: repository, state: "closed", closure_reason: "pr_merged", delivery_track: "hotfix")
 
-    expect(status_for(job, hotfix_sync: true, track: "hotfix")).to eq(:syncing_hotfix)
+    expect(status_for(job, hotfix_sync: true)).to eq(:syncing_hotfix)
   end
 
   it "resolves to delivery_needs_attention when the job itself has failed" do

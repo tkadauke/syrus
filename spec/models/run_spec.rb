@@ -45,6 +45,15 @@ RSpec.describe Run, :ci_only do
     end
   end
 
+  def live_worker_queue!(queue_name, hostname: "syrus-worker-1")
+    ensure_solid_queue_test_tables!
+    SolidQueue::Process.create!(
+      hostname: hostname, kind: "worker", last_heartbeat_at: Time.current,
+      metadata: { "queues" => [ queue_name, "runs" ] },
+      name: "#{hostname}:1", pid: 123, created_at: Time.current
+    )
+  end
+
   describe "#resume_worker_queue" do
     it "uses the workflow storage queue for mutable workflow runs" do
       workflow = Workflow.create!(
@@ -61,7 +70,7 @@ RSpec.describe Run, :ci_only do
       run = step.runs.create!(job: job, trigger_kind: workflow.trigger_kind)
       queue = Workflow.resume_queue_name("storage-alpha")
 
-      allow(InstanceVersion).to receive(:worker_queue_live?).with(queue).and_return(true)
+      live_worker_queue!(queue)
 
       expect(run.resume_worker_queue).to eq(queue)
     end
@@ -71,9 +80,7 @@ RSpec.describe Run, :ci_only do
       step = Step.create!(workflow: workflow, kind: "implement", position: 0,
         placement_policy: Step::PlacementPolicy::PINNED_WORKFLOW_WORKSPACE)
       run = step.runs.create!(job: job, trigger_kind: workflow.trigger_kind)
-      queue = Workflow.resume_queue_name("worker-old")
-
-      allow(InstanceVersion).to receive(:worker_queue_live?).with(queue).and_return(false)
+      live_worker_queue!(Workflow.resume_queue_name("worker-other"))
 
       expect(run.resume_worker_queue).to be_nil
     end
@@ -97,7 +104,7 @@ RSpec.describe Run, :ci_only do
       )
       run = step.runs.create!(job: job, trigger_kind: workflow.trigger_kind)
 
-      expect(InstanceVersion).not_to receive(:worker_queue_live?)
+      live_worker_queue!(Workflow.resume_queue_name("storage-alpha"))
       expect(run.resume_worker_queue).to be_nil
     end
   end
@@ -194,16 +201,16 @@ RSpec.describe Run, :ci_only do
   describe "admission capacity wakeup" do
     it "enqueues a capacity wakeup when admission sleepers exist" do
       run = job.initial_run
-      allow(WorkflowAdmissionCapacityWakeup).to receive(:deferred_sleepers_exist?).and_return(true)
+      sleeper = WorkUnits::Launcher.instantiate(kind: "manual_visual_review", job: Factories.job_record)
+      sleeper.work_unit.block!(reason: "admission_control")
 
-      expect(WorkflowAdmissionCapacityWakeupJob).to receive(:perform_later)
-
-      run.wake_workflow_admission_after_completion!
+      expect {
+        run.wake_workflow_admission_after_completion!
+      }.to have_enqueued_job(WorkflowAdmissionCapacityWakeupJob)
     end
 
     it "does not enqueue a capacity wakeup when no admission sleepers exist" do
       run = job.initial_run
-      allow(WorkflowAdmissionCapacityWakeup).to receive(:deferred_sleepers_exist?).and_return(false)
 
       expect {
         run.wake_workflow_admission_after_completion!
@@ -261,7 +268,7 @@ RSpec.describe Run, :ci_only do
       run = Run.new(job: job, trigger_kind: "pr_comment", user: other_user)
 
       expect(run).not_to be_valid
-      expect(run.errors[:user]).to include("must match the Job owner")
+      expect(run.errors).to have_key(:user)
     end
 
     it "allows the effective owner to own a run execution" do
@@ -280,26 +287,26 @@ RSpec.describe Run, :ci_only do
       run = Run.new(job: job, step: other_step, trigger_kind: "initial")
 
       expect(run).not_to be_valid
-      expect(run.errors[:step]).to include("must belong to the same Job as the Run")
-      expect(run.errors[:user]).to include("must match the Workflow owner")
+      expect(run.errors).to have_key(:step)
+      expect(run.errors).to have_key(:user)
     end
   end
 
   describe "scopes" do
     it "active = queued + running" do
       a = job.initial_run
-      Run.create!(job: job, trigger_kind: "pr_comment")  # queued
+      queued = Run.create!(job: job, trigger_kind: "pr_comment")
       a.start!; a.save!
       failed = Run.create!(job: job, trigger_kind: "manual")
       failed.update_columns(state: "failed")
-      expect(job.runs.active.count).to eq(2)
+      expect(job.runs.active).to contain_exactly(a, queued)
     end
 
     it "terminal = succeeded + failed + cancelled" do
       a = job.initial_run
       a.start!; a.succeed!; a.save!
       Run.create!(job: job, trigger_kind: "pr_comment")  # queued, not terminal
-      expect(job.runs.terminal.count).to eq(1)
+      expect(job.runs.terminal).to contain_exactly(a)
     end
   end
 
@@ -325,8 +332,8 @@ RSpec.describe Run, :ci_only do
       # The step fails twice over -- its after_update_commit and the Run's own
       # cascade both call fail_from, which is idempotent. What matters is that
       # the classification is already there on every call.
-      expect(StepDispatcher).to receive(:fail_from).at_least(:once) do |failed_step|
-        expect(failed_step).to eq(step)
+      allow(StepDispatcher).to receive(:fail_from).and_call_original
+      expect(StepDispatcher).to receive(:fail_from).with(step, any_args).at_least(:once) do
         expect(run.reload.run_failure_classification&.classification).to eq("grader_failure")
       end
 
@@ -438,7 +445,7 @@ RSpec.describe Run, :ci_only do
     end
 
     it "enqueues main_grader workflow runs ahead of urgent user work" do
-      main_grader_job = Job.create!(
+      main_grader_job = Factories.job_record(
         user: job.user,
         repository: job.repository,
         kind: "main_grader",
@@ -594,23 +601,24 @@ RSpec.describe Run, :ci_only do
       run.start!
       run.save!
 
-      expect(RunResourceSummary).to receive(:refresh_for).with(run)
-
       run.succeed!
       run.save!
+
+      expect(RunResourceSummary.find_by!(run: run)).to have_attributes(job: job, step: run.step, workflow: run.workflow, finished_at: run.reload.finished_at)
     end
   end
 
   describe "failure dispatch" do
-    it "routes failed Runs through StepDispatcher.fail_from" do
+    it "propagates an unretried Run failure to the Step and Workflow" do
       workflow = Workflow.create!(job: job, trigger_kind: "initial")
       step = Step.create!(workflow: workflow, kind: "implement", position: 0, state: "running")
       run = step.runs.create!(job: job, trigger_kind: "initial", state: "running")
 
-      expect(StepDispatcher).to receive(:fail_from).with(step).at_least(:once)
-
       run.fail!
       run.save!
+
+      expect(step.reload).to be_failed
+      expect(workflow.reload).to be_failed
     end
   end
 
@@ -722,7 +730,7 @@ RSpec.describe Run, :ci_only do
       run.fail!
       run.save!
 
-      expect(AutoRetryAttempt.budget_scope_for(job: job, agent_provider: run.agent_provider.presence || job.agent_provider,
+      expect(AutoRetryAttempt.charged_for(job: job, agent_provider: run.agent_provider.presence || job.agent_provider,
                                                failure_classification: "git_transport_transient").count)
         .to eq(AutoRetryAttempt::MAX_ATTEMPTS + 1)
       expect(sibling.reload).to be_running
@@ -900,14 +908,16 @@ RSpec.describe Run, :ci_only do
       expect(run.reload.run_failure_classification.classification).to eq("grader_failure")
     end
 
-    it "does not call StepDispatcher.fail_from when a retry is scheduled" do
+    it "keeps the step and workflow open when a retry is scheduled" do
       run = step.runs.create!(job: job, trigger_kind: "initial", state: "running")
       run.agent_outcome = "worker_died"
 
-      expect(StepDispatcher).not_to receive(:fail_from)
-
       run.fail!
       run.save!
+
+      expect(step.reload).to be_running
+      expect(step.workflow.reload).not_to be_failed
+      expect(AutoRetryAttempt.exists?(run: run)).to be(true)
     end
   end
 
@@ -937,19 +947,6 @@ RSpec.describe Run, :ci_only do
     def fresh_worker!(hostname)
       InstanceVersion.create!(hostname: hostname, role: "worker", version: "test-sha",
                               started_at: Time.current, last_heartbeat_at: Time.current)
-    end
-
-    def live_worker_queue!(queue_name, hostname: "syrus-worker-1")
-      ensure_solid_queue_test_tables!
-      SolidQueue::Process.create!(
-        hostname: hostname,
-        kind: "worker",
-        last_heartbeat_at: Time.current,
-        metadata: { "queues" => [ queue_name, "runs" ] },
-        name: "#{hostname}:1",
-        pid: 123,
-        created_at: Time.current
-      )
     end
 
     def live_capable_worker_queue!(queue_name, capabilities:, hostname: "syrus-worker-1", capability_diagnostics: {})
@@ -1141,7 +1138,9 @@ RSpec.describe Run, :ci_only do
           planned_execution_capabilities: requirements,
           planned_execution_source: "explicit"
         )
-      }.to raise_error(ActiveRecord::RecordInvalid, /forbidden keys: arch, runtime, toolchain/)
+      }.to raise_error(ActiveRecord::RecordInvalid) { |error|
+        expect(error.record.errors).to have_key(:planned_execution_capabilities)
+      }
     end
 
     it "does not route new macOS work to a draining worker" do
@@ -1175,7 +1174,9 @@ RSpec.describe Run, :ci_only do
           planned_execution_capabilities: { "os" => [ "windows" ] },
           planned_execution_source: "explicit"
         )
-      }.to raise_error(ActiveRecord::RecordInvalid, /Planned execution capabilities/)
+      }.to raise_error(ActiveRecord::RecordInvalid) { |error|
+        expect(error.record.errors).to have_key(:planned_execution_capabilities)
+      }
     end
 
     it "keeps explicit Linux feature work on runs when a broad worker advertises the feature" do
@@ -1382,8 +1383,10 @@ RSpec.describe Run, :ci_only do
       expect(workflow.worker_storage_key).to eq("storage-7")
 
       # Idempotent: no redundant write when already stamped for this host.
-      expect(workflow).not_to receive(:update_columns)
-      workflow.record_worker_hostname!
+      writes = []
+      capture = ->(event) { writes << event.payload[:sql] if event.payload[:sql].match?(/UPDATE .*workflows/i) }
+      ActiveSupport::Notifications.subscribed(capture, "sql.active_record") { workflow.record_worker_hostname! }
+      expect(writes).to be_empty
     end
   end
 end

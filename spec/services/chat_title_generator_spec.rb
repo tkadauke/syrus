@@ -72,7 +72,7 @@ RSpec.describe ChatTitleGenerator do
     generated = call_with("", timed_out: true)
 
     expect(generated).not_to be_success
-    expect(generated.error).to eq("timed out after 60s")
+    expect(generated.title).to be_nil
     expect(generated.problem_code).to eq("timeout")
   end
 

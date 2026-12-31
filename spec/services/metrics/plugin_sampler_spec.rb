@@ -4,14 +4,10 @@ require "rails_helper"
 RSpec.describe Metrics::PluginSampler do
   let(:cache) { ActiveSupport::Cache::MemoryStore.new }
 
-  # See product_usage_spec: a global registry reset has to be undone.
-  around do |example|
-    original = Syrus::Metrics.registry
-    Syrus::Metrics.reset!
+  # Keep declarations local to this example.
+  before do
+    allow(Syrus::Metrics).to receive(:registry).and_return(Syrus::Metrics::Registry.new)
     described_class.declare_metrics!
-    example.run
-  ensure
-    Syrus::Metrics.instance_variable_set(:@registry, original)
   end
 
   before { allow(Rails).to receive(:cache).and_return(cache) }

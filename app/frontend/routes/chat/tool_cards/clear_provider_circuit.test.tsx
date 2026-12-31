@@ -1,4 +1,4 @@
-import { render, screen, within } from "@testing-library/react"
+import { render, screen } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { ToolCardContext } from "@app/pluginToolCards"
 import { redactToolCardValue } from "@app/toolCardSecurity"
@@ -109,9 +109,8 @@ describe("clear_provider_circuit tool card", () => {
     })
 
     render(<>{clearProviderCircuitToolCard.renderExpanded(context(redacted))}</>)
-    const card = screen.getByText("Pending action group #91").closest("div")?.parentElement
-    expect(card).not.toBeNull()
-    expect(within(card as HTMLElement).getAllByText(/\[redacted\]/).length).toBeGreaterThan(0)
-    expect(within(card as HTMLElement).queryByText(/super-secret-value|another-secret-value/)).not.toBeInTheDocument()
+    expect(screen.getByText("Pending action group #91")).toBeInTheDocument()
+    expect(screen.getAllByText(/\[redacted\]/).length).toBeGreaterThan(0)
+    expect(screen.queryByText(/super-secret-value|another-secret-value/)).not.toBeInTheDocument()
   })
 })

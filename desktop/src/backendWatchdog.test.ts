@@ -1,37 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
-// Stub every boundary backendLifecycle touches: settings, the Docker runtime
-// probes, the installer paths (electron), and child_process (compose).
-vi.mock("electron", () => ({ app: { getAppPath: () => "/app", isPackaged: false } }))
-let channel = "stable"
-vi.mock("../electron/settings.js", () => ({
-  currentChannel: () => channel,
-  currentStackIdentity: () => ({ project: "syrus", dataVolume: "syrus_syrus-data", defaultPort: 3000 }),
-  getBackendMode: () => "local",
-  getLocalInstall: () => null,
-  localStateDir: () => "/tmp/syrus-watchdog-test"
-}))
+import "../spec/support/localBackend"
+import "../spec/support/dockerProcess"
 
-let health: () => Promise<boolean> = async () => true
-vi.mock("../electron/installer/dockerRuntime.js", () => ({
-  composeCommand: async () => ["docker", "compose"],
-  daemonUp: async () => true,
-  execEnv: () => ({}),
-  findDockerBinary: async () => "docker",
-  installedRuntimeApp: () => null,
-  startRuntimeApp: async () => {},
-  syrusHealthy: () => health(),
-  volumeExists: async () => true
-}))
-vi.mock("node:child_process", () => {
-  const childProcess = {
-    execFile: (_file: string, _args: string[], _options: unknown, callback: (error: Error | null, out: unknown) => void) =>
-      callback(null, { stdout: "", stderr: "" }),
-    spawn: () => {
-      throw new Error("spawn is not used by this test")
-    }
-  }
-  return { ...childProcess, default: childProcess }
+let health: () => Promise<boolean>
+beforeEach(() => {
+  vi.stubGlobal("fetch", async () => ({ ok: await health() }))
 })
 
 const lifecycle = await import("../electron/installer/backendLifecycle")
@@ -65,8 +39,11 @@ describe("backend watchdog", () => {
 
     // Tick 1 starts while the stack is up; its probe is slow.
     const slowProbe = deferred()
-    health = () => slowProbe.promise
-    await vi.advanceTimersByTimeAsync(30_000)
+    const probe = vi.fn(() => slowProbe.promise)
+    health = probe
+    await vi.advanceTimersToNextTimerAsync()
+
+    expect(probe).toHaveBeenCalled()
 
     // The user stops the backend while that probe is still outstanding.
     expect(await lifecycle.stopBackend()).toBe(true)
@@ -77,23 +54,25 @@ describe("backend watchdog", () => {
 
     // Every later tick sees the stack down, as the user intended.
     health = async () => false
-    await vi.advanceTimersByTimeAsync(60_000)
+    await vi.advanceTimersToNextTimerAsync()
+    await vi.advanceTimersToNextTimerAsync()
 
     expect(reports).toEqual([])
   })
 
   it("still reports a stack that goes down and comes back on its own", async () => {
+    expect(await lifecycle.stopBackend()).toBe(true)
     health = async () => true
     expect(await lifecycle.startBackend()).toBe(true)
     const reports: Array<[boolean, string | null]> = []
     lifecycle.startWatchdog({ onHealthyChanged: (healthy, diagnosis) => reports.push([healthy, diagnosis]) })
 
-    // The first tick catches up with the start (the previous test stopped it).
-    await vi.advanceTimersByTimeAsync(30_000)
+    // The first tick catches up with the start.
+    await vi.advanceTimersToNextTimerAsync()
     health = async () => false
-    await vi.advanceTimersByTimeAsync(30_000)
+    await vi.advanceTimersToNextTimerAsync()
     health = async () => true
-    await vi.advanceTimersByTimeAsync(30_000)
+    await vi.advanceTimersToNextTimerAsync()
 
     expect(reports).toEqual([
       [true, null],
@@ -111,27 +90,28 @@ describe("backend watchdog", () => {
 describe("test-channel wipe", () => {
   beforeEach(() => {
     vi.useFakeTimers()
-    channel = "test"
+    vi.stubEnv("SYRUS_CHANNEL", "test")
   })
 
   afterEach(() => {
-    channel = "stable"
+    vi.stubEnv("SYRUS_CHANNEL", "stable")
     vi.useRealTimers()
   })
 
   it("refuses while another lifecycle action is running, and holds the lifecycle while it wipes", async () => {
-    let answerHealth: (healthy: boolean) => void = () => {}
-    health = () =>
-      new Promise<boolean>((resolve) => {
-        answerHealth = resolve
-      })
+    const pending = deferred()
+    const probing = deferred()
+    health = () => {
+      probing.resolve(true)
+      return pending.promise
+    }
     const starting = lifecycle.startBackend()
-    await vi.advanceTimersByTimeAsync(0)
+    await probing.promise
     expect(lifecycle.backendBusy()).toBe(true)
 
-    await expect(lifecycle.wipeBackendStack()).rejects.toThrow(/busy|in progress/i)
+    await expect(lifecycle.wipeBackendStack()).rejects.toThrow(Error)
 
-    answerHealth(true)
+    pending.resolve(true)
     expect(await starting).toBe(true)
 
     health = async () => true

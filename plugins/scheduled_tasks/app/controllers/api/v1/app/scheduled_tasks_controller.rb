@@ -242,7 +242,7 @@ module Api
             consecutive_failure_count: task.consecutive_failure_count,
             coworker_id: task.attributes["coworker_id"],
             system_key: task.system_key,
-            scheduled_task_path: "/scheduled_tasks/#{task.id}"
+            scheduled_task_path: ScheduledTasks::SidebarPages.task_path(task.id)
           }
         end
 
@@ -258,7 +258,7 @@ module Api
             next_fire_at: task.next_fire_at&.utc&.iso8601,
             last_fired_at: task.last_fired_at&.utc&.iso8601,
             system_key: task.system_key,
-            scheduled_task_path: "/scheduled_tasks/#{task.id}"
+            scheduled_task_path: ScheduledTasks::SidebarPages.task_path(task.id)
           }
         end
 
@@ -330,7 +330,7 @@ module Api
             schedule_expression: template.schedule_expression,
             schedule_explanation: template.schedule_explanation,
             schedule_timezone: template.schedule_timezone,
-            cron_template_path: "/cron_templates/#{template.id}"
+            cron_template_path: ScheduledTasks::SidebarPages.template_path(template.id)
           }
         end
 
@@ -410,7 +410,7 @@ module Api
         end
 
         def find_task
-          ScheduledTasks::Task.where(user: Syrus::Host::Current.user).find(params[:id])
+          ScheduledTasks::Task.owned_by(Syrus::Host::Current.user).find(params[:id])
         end
 
         def find_mutable_task

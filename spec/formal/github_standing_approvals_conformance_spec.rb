@@ -20,8 +20,15 @@ RSpec.describe "GithubStandingApprovals model conformance" do
   end
 
   it "covers every schedule of zero through two reviews for two reviewers" do
-    expect(cases.size).to eq(211)
-    expect(cases.map { |example| example.fetch("reviews").size }.uniq).to eq([ 0, 1, 2 ])
+    reviews = [ 0, 1 ].flat_map do |reviewer|
+      approvals = [ true, false ].repeated_permutation(2).map do |current, human|
+        { "reviewer" => reviewer, "currentHead" => current, "human" => human, "state" => "approved" }
+      end
+      approvals + %w[changesRequested dismissed commented].map do |state|
+        { "reviewer" => reviewer, "currentHead" => true, "human" => true, "state" => state }
+      end
+    end
+    expect_input_coverage(cases, reviews: sequences_of(reviews, 0..2))
   end
 
   cases.each_with_index do |example, case_index|

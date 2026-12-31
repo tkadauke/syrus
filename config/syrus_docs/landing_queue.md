@@ -75,7 +75,16 @@ Landing failures are either deferrals or rejections. Deferrals keep approval and
 
 A failed Job keeps its approval so a landing that could not start can be restored to `approved`. That restoration requires a prior successful publication for the PR's current HEAD, including satisfied required-review gates for that exact commit; a passing check result or an older publication of the same branch is not enough. Retrying a failed Job starts a new attempt and withdraws that approval: the Job returns to `implemented` and needs approving again before it lands. Syrus never re-approves a Job from an approval it no longer holds.
 
+Automatic relaunches are bounded per Job, kind of work and failure code.
+A preserved train spends the same allowance as a queue relaunch. When the
+queue reports `landing_repair_exhausted`, inspect the failed Workflow and
+its recovery options. A provider change or different diagnostic wording
+does not grant a new allowance. A successful Workflow of that kind clears
+the relaunch circuit.
+
 A landing that cannot place a step on any live worker, including a worker that fails an environment check the step needs, keeps its approval and waits in `approved` (`waiting_for_capable_worker`) until a capable worker is live. It is not relaunched in the meantime.
+
+A landing that cannot start yet is parked rather than failed: a failed dependency, a stack or Job that is not ready, no live capable worker before its first Run, or a landing slot given up so a main-branch repair can land. It stays queued with the reason, returns the repository's landing slot, and is rechecked automatically, so a start refusal never fails the Workflow or spends a retry budget.
 
 Before dispatch, Syrus rechecks current approval policy and approver access. A Job without a recorded approval never starts a landing. A no-longer-valid approval blocks without being overrideable for solo Jobs, Epic trains, and bundles.
 
@@ -267,8 +276,12 @@ configured and busy lane counts, approved backlog, and every configured slot,
 including empty capacity. Each landing branch has its own lanes: `lanes` are
 the default branch's, and another delivery-track branch appears under
 `additional_branches` (with its own busy count) only while it has an active
-landing. Occupied lanes link to the visible anchor Job,
-bundle members, and landing Workflow and report their current phase, graders,
+landing. The dashboard and full lane view show elapsed time since the current
+landing took its lane (`started_at`), including time spent on repairs. Hover
+over the owning Job or Epic slug for a preview, select it to open the record,
+or use the copy button beside it. Occupied lanes link to the owning Job,
+its Epic if you can view it, visible bundle members, and the landing Workflow.
+They report the current phase, graders,
 repair or rebase state, progress, and `best_case_remaining_seconds`. Progress
 uses recent successful runtime history for each grader and falls back to part
 of its timeout when no history exists. Remaining graders are assumed to run in
@@ -286,7 +299,12 @@ When `trust_clean_rebase_grade` is enabled (off by default), a clean
 head, including onto a base that moved since the grade. The operator accepts
 that the base's own changes can break the rebased tree without a conflict. The
 grade carries only while the required grader configuration and the changed-file
-set are unchanged; otherwise the graders run again.
+set are unchanged; otherwise the graders run again. A base-moved merge-train
+rebase may also shrink the set: when the new base already carries the same
+change to one of the train's files, that file drops out of the train's diff, and
+the graders selected for the larger set include every grader the smaller one
+selects, so the grade still carries. A file the rebase adds to the train's diff
+makes the graders run again.
 
 This applies to every landing path: a clean `rebase` workflow, a base-moved
 merge-train rebase (which then goes straight to
@@ -329,7 +347,7 @@ applied speculatively.
 
 A successful required-grader validation may be reused only for the same candidate head and tree, base ref, required grader plan, and changed-file set. Non-speculative reuse also requires the same base commit. Entries older than seven days are rejected.
 
-With `trust_clean_rebase_grade`, a successful validation can carry forward across a clean rebase, including onto a moved base, when the base ref, required grader plan, and changed-file set still match. Carry-forward must originate from a real successful validation, never another carried result, and is reported distinctly from exact-head reuse. Speculative validation never uses this exception. Audit logs explain every reuse or rerun decision.
+With `trust_clean_rebase_grade`, a successful validation can carry forward across a clean rebase, including onto a moved base, when the base ref, required grader plan, and changed-file set still match (a merge train's set may only have lost files the new base already carries). Carry-forward must originate from a real successful validation, never another carried result, and is reported distinctly from exact-head reuse. Speculative validation never uses this exception. Audit logs explain every reuse or rerun decision.
 
 ## Dependency gating
 

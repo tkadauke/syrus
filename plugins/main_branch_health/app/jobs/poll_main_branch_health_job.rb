@@ -20,6 +20,9 @@ class PollMainBranchHealthJob < Syrus::Host::BackgroundJob
     return unless repository
     return if repository.archived?
     return unless repository.main_branch_health_enabled?
+    # A missing base branch or an invalid configuration holds the schedule until
+    # its probe clears it; polling a branch that is not there only fails again.
+    return if Syrus::Host::RepositoryConfigIssue.hold_schedule?(repository)
     return if github_polling_rate_limited?(repository, user: repository.user, manual: manual, retry_args: [ repository_id ])
 
     # Grading main is the instance's work, not the repository owner's; see

@@ -89,7 +89,7 @@ RSpec.describe "API: /api/v1/app/smart_folders", type: :request do
     }.not_to change { user.smart_folders.count }
 
     expect(response).to have_http_status(:unprocessable_content)
-    expect(parse_body.dig("error", "message")).to include("Choose at least one filter")
+    expect(parse_body.dig("error", "code")).to eq("validation_failed")
   end
 
   it "updates a smart folder" do
@@ -142,7 +142,7 @@ RSpec.describe "API: /api/v1/app/smart_folders", type: :request do
     }
 
     expect(response).to have_http_status(:unprocessable_content)
-    expect(parse_body.dig("error", "message")).to include("Choose at least one filter")
+    expect(parse_body.dig("error", "code")).to eq("validation_failed")
     expect(folder.reload).to have_attributes(name: "Old", position: 0)
     expect(folder.filter).to eq("and" => [ { "field" => "state", "op" => "is", "value" => "open" } ])
   end
@@ -157,7 +157,7 @@ RSpec.describe "API: /api/v1/app/smart_folders", type: :request do
 
     expect(response).to have_http_status(:unprocessable_content)
     expect(parse_body.dig("error", "code")).to eq("validation_failed")
-    expect(parse_body.dig("error", "message")).to include("Name")
+    expect(parse_body.dig("error", "message")).to include(SmartFolder.human_attribute_name(:name))
   end
 
   it "deletes a smart folder" do

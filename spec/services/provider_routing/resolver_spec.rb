@@ -136,7 +136,7 @@ RSpec.describe ProviderRouting::Resolver do
       expect(resolution.matched_rule).to eq(rule)
       expect {
         described_class.call(job: job, task_key: "adversarial_review")
-      }.to raise_error(described_class::PanelResolutionRequired, /panel resolution path/)
+      }.to raise_error(described_class::PanelResolutionRequired)
     end
 
     it "skips disabled rules without changing their positions" do

@@ -286,6 +286,55 @@ RSpec.describe Steps::Grader, :ci_only do
     }
   end
 
+  # A landing round that failed on its quick consistency grader waited for its
+  # slowest shard before the repair could start.
+  context "as a fail_fast grader of a distributed round" do
+    let(:fanout) { workflow.steps.create!(kind: "grader_fanout", position: 90, state: "succeeded") }
+    let!(:shard) do
+      workflow.steps.create!(kind: "grader", position: 98, state: "queued", depends_on_ids: [ fanout.id ],
+                             details: { "name" => "rspec-ci-1-of-8", "command" => "true", "required" => true, "phase" => "landing" })
+    end
+
+    before do
+      workflow.update_columns(state: "running", started_at: 5.minutes.ago)
+      step.update!(depends_on_ids: [ fanout.id ], details: step.details.merge(
+        "command" => "ruby -e 'puts \"1 example, 1 failure\"; exit 1'",
+        "phase" => "landing",
+        GraderFailFast::PHASES_KEY => [ "landing" ]
+      ))
+    end
+
+    it "stops the rest of its round when it fails, and still fails itself" do
+      expect { handler.call }.to raise_error(Steps::Base::StepFailed) { |error|
+        expect(error.problem.code).to eq("grader_failure")
+      }
+
+      expect(shard.reload).to have_attributes(state: "cancelled", cancellation_reason: GraderFailFast::CANCELLATION_REASON)
+      expect(step.reload.details.dig(GraderFailFast::STOPPED_KEY, "graders")).to eq([ "rspec-ci-1-of-8" ])
+    end
+
+    it "leaves its round alone when it passes" do
+      step.update!(details: step.details.merge("command" => "true"))
+
+      handler.call
+
+      expect(shard.reload).to be_queued
+    end
+  end
+
+  # A grader stopped while its workspace was being set up has no process for
+  # a kill request to reach.
+  it "does not start its command once its Run was stopped during setup" do
+    step.update!(details: step.details.merge("command" => "touch command-ran"))
+    stopping_workspace = instance_double(WorkflowWorkspace, path: @ws_path)
+    allow(stopping_workspace).to receive(:setup) { run.cancel_without_step_cascade! }
+    allow(handler).to receive(:workspace).and_return(stopping_workspace)
+
+    expect { handler.call }.to raise_error(Steps::Base::RunEndedExternally)
+
+    expect(@ws_path.join("command-ran")).not_to exist
+  end
+
   it "declares a grader killed for going silent a timeout, not a verdict" do
     fake_result = ProcessRunner::Result.new(
       exit_status: nil, timed_out: false, stopped: false,

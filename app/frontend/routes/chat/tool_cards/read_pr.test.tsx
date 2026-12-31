@@ -1,5 +1,7 @@
-import { fireEvent, render, screen } from "@testing-library/react"
-import { beforeEach, describe, expect, it, vi } from "vitest"
+import { stubClipboardWriteText } from "@app/test/app/domGlobals"
+import { restoreAppTestGlobals } from "@app/test/app/lifecycle"
+import { fireEvent, render, screen, waitFor } from "@testing-library/react"
+import { afterEach, describe, expect, it } from "vitest"
 import type { ToolCardContext } from "@app/pluginToolCards"
 import { normalizedToolCardParsedResult, toolResultPresentation } from "../toolRendering"
 import readPrToolCard from "./read_pr"
@@ -14,13 +16,9 @@ function context(overrides: Partial<ToolCardContext> = {}): ToolCardContext {
   }
 }
 
-describe("read_pr tool card", () => {
-  beforeEach(() => {
-    Object.assign(navigator, {
-      clipboard: { writeText: vi.fn().mockResolvedValue(undefined) }
-    })
-  })
+afterEach(restoreAppTestGlobals)
 
+describe("read_pr tool card", () => {
   it("registers under the exact MCP tool name", () => {
     expect(readPrToolCard.toolName).toBe("read_pr")
   })
@@ -30,7 +28,7 @@ describe("read_pr tool card", () => {
     expect(readPrToolCard.collapsedSummary?.(context({ parsedResult }))).toBe("PR #7 (open)")
   })
 
-  it("renders the title, a GitHub link, state, body, and diff stats", () => {
+  it("renders the title, a GitHub link, state, body, and diff stats", async () => {
     const parsedResult = {
       pr: {
         number: 7,
@@ -46,8 +44,12 @@ describe("read_pr tool card", () => {
 
     const link = screen.getByRole("link", { name: "PR #7" })
     expect(link).toHaveAttribute("href", "https://github.com/tkadauke/syrus/pull/7")
+    let copied = ""
+    stubClipboardWriteText(async (text) => {
+      copied = text
+    })
     fireEvent.click(screen.getByRole("button", { name: "Copy PR #7 to clipboard" }))
-    expect(navigator.clipboard.writeText).toHaveBeenCalledWith("PR #7")
+    await waitFor(() => expect(copied).toBe("PR #7"))
     expect(screen.getByText("Add tool cards")).toBeInTheDocument()
     expect(screen.getByText("Adds custom cards.")).toBeInTheDocument()
     expect(screen.getByRole("link", { name: "tkadauke/syrus" })).toHaveAttribute("href", "https://github.com/tkadauke/syrus")

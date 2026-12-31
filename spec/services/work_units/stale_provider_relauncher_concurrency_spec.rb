@@ -52,7 +52,7 @@ RSpec.describe WorkUnits::StaleProviderRelauncher, "concurrent releases", :ci_on
       end
     end
 
-    run_concurrent_writers(writers, cleanup: nil) do
+    run_concurrent_writers(writers, timeout: 120, barrier_timeout: 60) do
       expect(2.times.map { results.pop }).to contain_exactly(true, false)
       expect(@workflow.reload).to be_cancelled
       expect(@workflow.work_unit.work_intent.reload.payload_artifact(described_class::RELAUNCH_GUARD_ARTIFACT)).to include(

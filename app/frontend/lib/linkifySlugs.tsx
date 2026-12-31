@@ -138,7 +138,7 @@ function SlugReferenceControl({
   return <span className="font-mono text-text-secondary">{slug}</span>
 }
 
-function LinkedCopyableSlug({ href, slug, tone }: { href: string; slug: string; tone: SlugTone }) {
+export function LinkedCopyableSlug({ href, slug, tone, wrapLink }: { href: string; slug: string; tone: SlugTone; wrapLink?: (link: ReactNode) => ReactNode }) {
   const { t } = useT("common")
   const { copied, copy } = useCopyToClipboard()
   const linkClassName = `${slugLinkToneClassNames[tone]} min-w-0 break-all`
@@ -149,17 +149,19 @@ function LinkedCopyableSlug({ href, slug, tone }: { href: string; slug: string; 
     copy(slug)
   }
 
+  const link = href.startsWith("/s/") ? (
+    <a className={linkClassName} href={href}>
+      {slug}
+    </a>
+  ) : (
+    <Link className={linkClassName} to={href}>
+      {slug}
+    </Link>
+  )
+
   return (
     <span className={`${linkedSlugClassName} ${linkedSlugToneClassNames[tone]}`}>
-      {href.startsWith("/s/") ? (
-        <a className={linkClassName} href={href}>
-          {slug}
-        </a>
-      ) : (
-        <Link className={linkClassName} to={href}>
-          {slug}
-        </Link>
-      )}
+      {wrapLink ? wrapLink(link) : link}
       <button
         aria-label={t("copy.copy_to_clipboard", { slug })}
         className={`group shrink-0 rounded p-0.5 focus:outline-none focus:ring-2 focus:ring-brand ${linkedSlugCopyButtonToneClassNames[tone]}`}

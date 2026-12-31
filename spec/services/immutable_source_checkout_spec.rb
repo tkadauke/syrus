@@ -1073,6 +1073,43 @@ RSpec.describe ImmutableSourceCheckout, :ci_only do
     expect(ProcessRunner).to have_received(:new).with(hash_including(kind: "prepare"))
   end
 
+  # Regression: the manifest expected every locked package's executable in the
+  # top-level node_modules/.bin, where npm never links a package that exists
+  # only nested under another (Syrus's lock has such a sass). Every restore of
+  # the local cache failed validation, so the next grader on the host repeated
+  # the full dependency install the previous one had just finished.
+  it "reuses the local prepare cache when the lock holds a package only nested under another" do
+    commit_to_remote_main(
+      "package.json" => '{"name":"app"}',
+      "package-lock.json" => JSON.generate("packages" => {
+        "" => { "name" => "app" },
+        "node_modules/host" => {},
+        "node_modules/host/node_modules/sass" => { "bin" => { "sass" => "sass.js" } }
+      })
+    )
+    plan = RepoPrepPlan::Result.ok(
+      source: ".syrus.yml",
+      commands: [
+        <<~BASH.squish
+          mkdir -p node_modules/host/node_modules/sass node_modules/host/node_modules/.bin &&
+          printf '{"name":"sass","bin":{"sass":"sass.js"}}' > node_modules/host/node_modules/sass/package.json &&
+          printf '#!/bin/sh\\n' > node_modules/host/node_modules/.bin/sass &&
+          chmod +x node_modules/host/node_modules/.bin/sass
+        BASH
+      ]
+    )
+    allow(RepoPrepPlan).to receive(:for).and_return(plan)
+    described_class.new(step).setup
+    allow(ProcessRunner).to receive(:new).and_call_original
+
+    second_checkout = described_class.new(second_step, run: second_run)
+    second_checkout.setup
+
+    expect(second_step.reload.details.dig("prepare_cache", "status")).to eq("hit")
+    expect(second_checkout.path.join("node_modules/host/node_modules/.bin/sass")).to exist
+    expect(ProcessRunner).not_to have_received(:new).with(hash_including(kind: "prepare"))
+  end
+
   it "restores prepared state from the source snapshot archive on another worker storage root" do
     described_class.new(step).setup
     first_cache_details = step.reload.details.fetch("prepare_cache")
@@ -1371,6 +1408,175 @@ RSpec.describe ImmutableSourceCheckout, :ci_only do
     expect(PreparedWorkspaceArchive).not_to have_received(:publish!)
   end
 
+  # The first grader on a host for a new snapshot found no local prepare cache
+  # and nothing attached to the snapshot, and ran the full prepare -- minutes
+  # of `bundle install` and `npm ci` the round's other graders on the host
+  # waited for -- although the same dependency closure was already on the
+  # host or published. feature.txt is the only difference between the two
+  # snapshots, so they share the lockfile, the prepare plan and therefore the
+  # prepare fingerprint.
+  describe "a new snapshot with the same lockfiles" do
+    let(:feature_snapshot) do
+      WorkflowSourceSnapshots.record!(
+        workflow: workflow,
+        creator_step: creator_step,
+        source_sha: feature_sha,
+        source_ref: "refs/syrus/source-snapshots/runs/123",
+        tree_sha: feature_tree_sha
+      )
+    end
+
+    it "restores the archive another snapshot published instead of running prepare" do
+      described_class.new(step).setup
+      published = snapshot.reload.prepared_workspace_archive.blob
+      link_grader_checkouts!
+      feature_step = grader_step_for(feature_snapshot, position: 10)
+      allow(ProcessRunner).to receive(:new).and_call_original
+
+      checkout = described_class.new(feature_step)
+      checkout.setup
+
+      expect(ProcessRunner).not_to have_received(:new).with(hash_including(kind: "prepare"))
+      expect(feature_step.reload.details.fetch("prepare_cache")).to include(
+        "status" => "fingerprint_hit",
+        "reused_from" => "prepared_archive",
+        "source_snapshot_id" => feature_snapshot.id,
+        "prepare_fingerprint" => snapshot.prepare_fingerprint
+      )
+      expect(sh("git -C #{checkout.path} rev-parse HEAD").strip).to eq(feature_sha)
+      expect(checkout.path.join("feature.txt")).to exist
+      expect(checkout.path.join(".syrus/deps/bundle/prepared.txt").read).to eq("ready\n")
+      # Other hosts' first graders find the closure attached to the snapshot.
+      expect(feature_snapshot.reload.prepared_workspace_archive.blob).to eq(published)
+
+      # The round's next grader on this host hits what this one stored.
+      sibling = grader_step_for(feature_snapshot, position: 11)
+      described_class.new(sibling).setup
+      expect(sibling.reload.details.dig("prepare_cache", "status")).to eq("hit")
+      expect(ProcessRunner).not_to have_received(:new).with(hash_including(kind: "prepare"))
+    end
+
+    it "restores this host's prepared layer for the fingerprint instead of running prepare" do
+      described_class.new(step).setup
+      # An earlier grader on this host restored the first snapshot's archive,
+      # which left the prepared layer for the fingerprint behind.
+      use_worker_storage("storage-b")
+      link_grader_checkouts!
+      described_class.new(second_step).setup
+      expect(second_step.reload.details.dig("prepare_cache", "status")).to eq("archive_hit")
+      feature_step = grader_step_for(feature_snapshot, position: 10)
+      allow(ProcessRunner).to receive(:new).and_call_original
+
+      checkout = described_class.new(feature_step)
+      checkout.setup
+
+      expect(ProcessRunner).not_to have_received(:new).with(hash_including(kind: "prepare"))
+      expect(feature_step.reload.details.fetch("prepare_cache")).to include(
+        "status" => "fingerprint_hit",
+        "reused_from" => "prepared_layer",
+        "worker_storage_key" => "storage-b"
+      )
+      expect(feature_step.details.dig("immutable_source_workspace", "lower_path"))
+        .to include("/prepared-layers/storage-b/")
+      expect(sh("git -C #{checkout.path} rev-parse HEAD").strip).to eq(feature_sha)
+      expect(checkout.path.join("feature.txt")).to exist
+      expect(checkout.path.join(".syrus/deps/bundle/prepared.txt").read).to eq("ready\n")
+    end
+
+    # The publish dedupe attaches the archive already published for the
+    # fingerprint, and the blob's metadata keeps naming the snapshot that built
+    # it. The restore demanded that the metadata name the restoring snapshot,
+    # so it rejected exactly the archives the dedupe attached and the grader
+    # prepared from scratch.
+    it "restores a deduplicated archive attached from another snapshot instead of rejecting it" do
+      described_class.new(step).setup
+      published = snapshot.reload.prepared_workspace_archive.blob
+      # A grader that prepared the new snapshot on another host published it
+      # through the dedupe.
+      use_worker_storage("storage-c")
+      described_class.new(grader_step_for(feature_snapshot, position: 10)).setup
+      expect(feature_snapshot.reload.prepared_workspace_archive.blob).to eq(published)
+      expect(published.metadata["source_snapshot_id"]).to eq(snapshot.id)
+
+      use_worker_storage("storage-b")
+      link_grader_checkouts!
+      feature_step = grader_step_for(feature_snapshot, position: 11)
+      allow(ProcessRunner).to receive(:new).and_call_original
+      checkout = described_class.new(feature_step)
+      checkout.setup
+
+      expect(ProcessRunner).not_to have_received(:new).with(hash_including(kind: "prepare"))
+      # Restored from the archive attached to the snapshot, not found again by
+      # fingerprint after a rejection and a from-scratch checkout.
+      expect(feature_step.reload.details.dig("prepare_cache", "status")).to eq("archive_hit")
+      expect(sh("git -C #{checkout.path} rev-parse HEAD").strip).to eq(feature_sha)
+      expect(checkout.path.join("feature.txt")).to exist
+      expect(checkout.path.join(".syrus/deps/bundle/prepared.txt").read).to eq("ready\n")
+    end
+
+    # A prepare fingerprint covers the plan and the lockfiles, which a fork
+    # shares with its upstream, but a layer or an archive is a whole checkout:
+    # another repository's objects, refs and origin.
+    describe "published by another repository with the same lockfiles" do
+      let(:other_repository) do
+        Factories.repository(user: user, owner: "other", name: "widgets", default_branch: "main", distributed_workflow_dag_enabled: true)
+      end
+      let(:other_workflow) do
+        Workflow.create!(
+          job: Factories.job_record(user: user, repository: other_repository, state: "running"),
+          trigger_kind: "initial",
+          state: "running"
+        )
+      end
+      let(:other_snapshot) do
+        WorkflowSourceSnapshots.record!(
+          workflow: other_workflow,
+          creator_step: Step.create!(workflow: other_workflow, kind: "grader_fanout", position: 0, state: "succeeded"),
+          source_sha: main_sha,
+          source_ref: "refs/heads/main",
+          tree_sha: main_tree_sha
+        )
+      end
+
+      it "does not link a prepared layer built from another repository" do
+        described_class.new(grader_step_for(other_snapshot, position: 1)).setup
+        use_worker_storage("storage-b")
+        link_grader_checkouts!
+        described_class.new(grader_step_for(other_snapshot, position: 2)).setup
+        allow(ProcessRunner).to receive(:new).and_call_original
+
+        checkout = described_class.new(step)
+        checkout.setup
+
+        expect(other_snapshot.reload.prepare_fingerprint).to eq(snapshot.reload.prepare_fingerprint)
+        expect(step.reload.details.dig("prepare_cache", "status")).to eq("miss")
+        expect(ProcessRunner).to have_received(:new).with(hash_including(kind: "prepare"))
+        expect(sh("git -C #{checkout.path} config --get remote.origin.url").strip).to eq(repository.remote_url)
+      end
+
+      it "does not unpack an archive another repository published, even attached to this repository's snapshot" do
+        described_class.new(grader_step_for(other_snapshot, position: 1)).setup
+        foreign = other_snapshot.reload.prepared_workspace_archive.blob
+        # As the dedupe attached by fingerprint alone, before it was scoped to
+        # the repository.
+        snapshot.update!(prepare_fingerprint: other_snapshot.prepare_fingerprint)
+        snapshot.attach_prepared_workspace_archive(foreign)
+        use_worker_storage("storage-b")
+        link_grader_checkouts!
+        allow(ProcessRunner).to receive(:new).and_call_original
+
+        checkout = described_class.new(step)
+        checkout.setup
+
+        expect(step.reload.details.dig("prepare_cache", "status")).to eq("miss")
+        expect(ProcessRunner).to have_received(:new).with(hash_including(kind: "prepare"))
+        expect(sh("git -C #{checkout.path} config --get remote.origin.url").strip).to eq(repository.remote_url)
+        layer = PreparedLayerCache.path_for(storage_key: "storage-b", fingerprint: other_snapshot.prepare_fingerprint)
+        expect(layer).not_to exist
+      end
+    end
+  end
+
   # One blob backing many snapshots means purging it with a workflow would
   # delete the archive the others still point at.
   it "detaches rather than purges a prepared archive another snapshot shares" do
@@ -1575,6 +1781,18 @@ RSpec.describe ImmutableSourceCheckout, :ci_only do
     end
   end
 
+  # Commits files to the remote's main branch. Call it before anything reads
+  # main_sha, which the snapshot and the steps memoize.
+  def commit_to_remote_main(files)
+    Dir.mktmpdir("syrus-immutable-source-commit") do |seed|
+      sh("git clone -q --branch main #{bare_remote_dir} #{seed}")
+      files.each { |name, contents| File.write(File.join(seed, name), contents) }
+      sh("git -C #{seed} add #{files.keys.join(' ')}")
+      sh("git -C #{seed} commit -q -m 'add files' --author='Seed <s@e>'")
+      sh("git -C #{seed} push -q origin HEAD:main")
+    end
+  end
+
   def update_remote_config(contents)
     Dir.mktmpdir("syrus-immutable-source-update") do |seed|
       sh("git clone -q #{bare_remote_dir} #{seed}")
@@ -1632,6 +1850,31 @@ RSpec.describe ImmutableSourceCheckout, :ci_only do
     end
     allow(ImmutableSourceCheckoutOverlay).to receive(:capability).and_return(
       ImmutableSourceCheckoutOverlay::Capability.new(:direct, nil, {})
+    )
+  end
+
+  # Grader checkouts as production workers build them: the overlay path is on,
+  # but the mount is refused, so each checkout is a hard-link tree.
+  def link_grader_checkouts!
+    enable_grader_fanout_overlay!
+    allow(ImmutableSourceCheckoutOverlay).to receive(:mount).and_return(
+      ImmutableSourceCheckoutOverlay::Result.new(false, "overlayfs is not listed in /proc/filesystems", nil, nil, nil, nil)
+    )
+  end
+
+  # Later checkouts run as if on another host: its own local prepare cache and
+  # prepared layers, the same database and object storage.
+  def use_worker_storage(key)
+    File.write(File.join(@data_root, WorkerStorageIdentity::FILE_NAME), "#{key}\n")
+  end
+
+  def grader_step_for(source_snapshot, position:)
+    Step.create!(
+      workflow: source_snapshot.workflow,
+      kind: "grader",
+      position: position,
+      placement_policy: Step::PlacementPolicy::IMMUTABLE_SOURCE_CHECKOUT,
+      details: { "source_snapshot_id" => source_snapshot.id }
     )
   end
 

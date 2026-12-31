@@ -4,6 +4,10 @@ Data Invariants stores rules for finding inconsistent records. Each row returned
 by a rule's read-only SQL represents one violation. Use the sidebar to manage rules and inspect checks against the local MySQL primary or external targets.
 Enabled rules run on a schedule. Checks use saved SQL. Job filing is opt-in.
 
+In **Go to…**, search **All** by rule name, pack prefix or numeric rule ID.
+Each result opens a rule you can read and shows its database target. Packs
+have no separate detail page.
+
 ## Enable and inspect
 
 Turn on instance beta mode, then enable Credential Store and Data Invariants

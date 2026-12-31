@@ -1,63 +1,69 @@
 require "rails_helper"
 
 RSpec.describe RepositoryExecutionProbeRunner do
-  let(:user) { Factories.user }
+  let(:user) { Factories.user(github_token: "ghp_test") }
   let(:repository) { Factories.repository(user:) }
   let(:probe) { RepositoryExecutionProbe.create!(repository:, requested_by: user, result: {}) }
-  let(:runner) { described_class.new(probe, git: instance_double(GitRunner)) }
+  let(:git) { GitRunner.new }
+  let(:files) { {} }
 
-  before do
-    allow(runner).to receive(:clone!) do
-      FileUtils.mkdir_p(runner.send(:path))
-      File.write(runner.send(:path).join(".syrus.yml"), "prepare:\n  - missing-setup\ngrade:\n  - name: specs\n    run: bin/specs\n")
+  # Supply the remote checkout at the Git boundary. The runner owns the
+  # disposable destination, command execution, result and cleanup.
+  def run_probe(*commands, grader: "true")
+    files[".syrus.yml"] = { prepare: commands, grade: [ { name: "specs", run: grader } ] }.to_json
+    allow(git).to receive(:run) do |operation, *args, **|
+      case operation
+      when "clone"
+        @checkout = Pathname.new(args.last)
+        files.each do |name, contents|
+          file = @checkout.join(name)
+          file.dirname.mkpath
+          file.write(contents)
+          file.chmod(0o755) if name.start_with?("bin/")
+        end
+      when "rev-parse"
+        "abc123"
+      end
     end
-    allow(runner).to receive(:git_output).with("rev-parse", "HEAD").and_return("abc123\n")
+
+    described_class.new(probe, git: git).call
+    probe.reload.result
   end
 
   it "records a required command startup failure and always removes the checkout" do
-    allow(runner).to receive(:run_command) do |command, **options|
-      entry = { "kind" => options[:kind], "command" => command, "required" => options[:required], "success" => false, "exit_status" => 127, "could_not_start" => true }
-      runner.instance_variable_get(:@commands) << entry
-      entry
-    end
+    result = run_probe("missing-setup")
 
-    runner.call
-
-    expect(probe.reload).to be_blocked
+    expect(probe).to be_blocked
     expect(probe).to be_implementation_blocking
-    expect(probe.result).to include("cleanup" => "completed", "summary" => a_string_matching(/first implementation run is blocked/))
-    expect(runner.send(:path)).not_to exist
+    expect(result).to include("cleanup" => "completed", "summary" => a_string_matching(/first implementation run is blocked/))
+    expect(result.fetch("commands").sole).to include("required" => true, "could_not_start" => true, "exit_status" => 127)
+    expect(@checkout).not_to exist
   end
 
   it "records a successful bounded grader probe" do
-    allow(runner).to receive(:run_command) do |command, **options|
-      entry = { "kind" => options[:kind], "command" => command, "required" => options[:required], "success" => true, "exit_status" => 0, "duration_s" => 0.1 }
-      runner.instance_variable_get(:@commands) << entry
-      entry
-    end
+    files["bin/specs"] = "#!/bin/sh\nexit 0\n"
+    result = run_probe("true", grader: "bin/specs")
 
-    runner.call
-
-    expect(probe.reload).to be_succeeded
-    expect(probe.result.fetch("commands").map { |entry| entry["command"] }).to eq([ "missing-setup", "bin/specs" ])
-    expect(probe.result["cleanup"]).to eq("completed")
+    expect(probe).to be_succeeded
+    expect(result.fetch("commands")).to match([
+      include("kind" => "prepare", "command" => "true", "success" => true),
+      include("kind" => "grader", "command" => "bin/specs", "success" => true)
+    ])
+    expect(result["cleanup"]).to eq("completed")
   end
 
   describe "missing executables and services" do
     it "reports only executables the preflight recorded, whatever the output says" do
-      commands = [
-        { "command" => "bin/setup --quiet", "could_not_start" => true, "missing_executable" => "bin/setup", "output_tail" => "other-tool: command not found" },
-        { "command" => "bin/specs", "could_not_start" => true, "output_tail" => "ghost: command not found" }
-      ]
+      files["bin/specs"] = "#!/bin/sh\necho 'ghost: command not found'\nexit 127\n"
+      result = run_probe("bin/setup --quiet", "bin/specs")
 
-      expect(runner.send(:missing_executables, commands)).to eq([ "bin/setup" ])
+      expect(result.fetch("commands").last).to include("could_not_start" => true, "output_tail" => "ghost: command not found")
+      expect(result.fetch("missing_executables")).to eq([ "bin/setup" ])
     end
 
     describe "preflight" do
-      before { FileUtils.mkdir_p(runner.send(:path)) }
-
       def entry_for(command)
-        runner.send(:run_command, command, timeout: 30, kind: "prepare", required: true)
+        run_probe(command).fetch("commands").first
       end
 
       it "names a plain command whose first word does not resolve" do
@@ -75,18 +81,20 @@ RSpec.describe RepositoryExecutionProbeRunner do
         end
         inconclusive.each do |result|
           allow(ProcessRunner).to receive(:new).and_wrap_original do |orig, **kw|
-            kw[:command]&.include?("preflight") ? instance_double(ProcessRunner, run: result) : orig.call(**kw)
+            orig.call(**kw).tap do |process|
+              allow(process).to receive(:run).and_return(result) if kw[:command]&.include?("preflight")
+            end
           end
-          expect(runner.send(:unresolvable_executable, "definitely-missing-tool --x")).to be_nil, result.inspect
+          entry = entry_for("definitely-missing-tool --x")
+          expect(entry["could_not_start"]).to be(true)
+          expect(entry).not_to have_key("missing_executable"), result.inspect
         end
       end
 
       it "does not name an executable for compound, multiline, wrapper, assignment or script-propagated 127s" do
-        FileUtils.mkdir_p(runner.send(:path).join("bin"))
-        File.write(runner.send(:path).join("bin/setup"), "#!/bin/sh\nghost-tool\n")
-        FileUtils.chmod(0o755, runner.send(:path).join("bin/setup"))
+        files["bin/setup"] = "#!/bin/sh\nghost-tool\n"
         [
-          "false || missing-installer", "true\nmissing-installer", "sh -c missing-installer", "env missing-installer",
+          "false || missing-installer", "true\nmissing-installer", "sh -c missing-installer", "env sh -c missing-installer",
           "FOO=1 missing-installer", "bin/setup"
         ].each do |command|
           entry = entry_for(command)
@@ -97,46 +105,51 @@ RSpec.describe RepositoryExecutionProbeRunner do
     end
 
     it "does not infer a missing service from output text" do
-      FileUtils.rm_rf(runner.send(:path))
-      commands = [ { "command" => "bin/specs", "success" => false, "output_tail" => "could not connect to server: redis connection refused" } ]
+      result = run_probe("echo 'could not connect to server: redis connection refused'; exit 1")
 
-      expect(runner.send(:missing_services, commands)).to eq([])
+      expect(probe).to be_failed
+      expect(result.fetch("missing_services")).to be_empty
     end
 
     it "reports a locked service client whose default port refuses connections, only after a failure" do
-      FileUtils.mkdir_p(runner.send(:path))
-      File.write(runner.send(:path).join("Gemfile.lock"), "GEM\n  specs:\n    pg (1.5.0)\n    redis (5.0.0)\n")
-      allow(RepositoryExecutionProbeRunner::ServiceProbe).to receive(:reachable?) { |_host, port| port == 6379 }
+      files["Gemfile.lock"] = "GEM\n  specs:\n    pg (1.5.0)\n    redis (5.0.0)\n"
+      allow(Socket).to receive(:tcp).and_call_original
+      allow(Socket).to receive(:tcp).with("127.0.0.1", 5432, any_args).and_raise(Errno::ECONNREFUSED)
+      allow(Socket).to receive(:tcp).with("127.0.0.1", 6379, any_args).and_yield
 
-      expect(runner.send(:missing_services, [ { "success" => false } ])).to eq([ "postgresql" ])
-      expect(runner.send(:missing_services, [ { "success" => true } ])).to eq([])
+      expect(run_probe("false").fetch("missing_services")).to eq([ "postgresql" ])
+      expect(run_probe("true").fetch("missing_services")).to be_empty
+      expect(probe).to be_succeeded
+    end
+
+    around do |example|
+      Dir.mktmpdir("service-probe") do |dir|
+        @workspace = Pathname.new(dir)
+        example.run
+      end
     end
 
     it "does not follow a repository lockfile symlink outside the workspace" do
-      FileUtils.mkdir_p(runner.send(:path))
-      lockfile = runner.send(:path).join("Gemfile.lock")
-      FileUtils.rm_f(lockfile)
+      lockfile = @workspace.join("Gemfile.lock")
       outside = Tempfile.new("outside-gemfile-lock")
       outside.write("GEM\n  specs:\n    pg (1.5.0)\n")
       outside.flush
       File.symlink(outside.path, lockfile)
 
-      expect(RepositoryExecutionProbeRunner::ServiceProbe.needed(runner.send(:path))).to eq([])
+      expect(RepositoryExecutionProbeRunner::ServiceProbe.needed(@workspace)).to eq([])
     ensure
       FileUtils.rm_f(lockfile) if lockfile
       outside&.close!
     end
 
     it "does not read a lockfile larger than the service probe limit" do
-      FileUtils.mkdir_p(runner.send(:path))
-      lockfile = runner.send(:path).join("Gemfile.lock")
-      FileUtils.rm_f(lockfile)
+      lockfile = @workspace.join("Gemfile.lock")
       File.open(lockfile, "wb") do |file|
         file.seek(RepositoryExecutionProbeRunner::ServiceProbe::LOCKFILE_MAX_BYTES)
         file.write("\0")
       end
 
-      expect(RepositoryExecutionProbeRunner::ServiceProbe.needed(runner.send(:path))).to eq([])
+      expect(RepositoryExecutionProbeRunner::ServiceProbe.needed(@workspace)).to eq([])
     end
   end
 end

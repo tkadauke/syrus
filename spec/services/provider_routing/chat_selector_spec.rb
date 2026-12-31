@@ -5,7 +5,7 @@ RSpec.describe ProviderRouting::ChatSelector do
   let(:repository) { Factories.repository(user: user) }
 
   before do
-    allow_any_instance_of(User).to receive(:promote_first_user_to_admin)
+    Factories.user(admin: true)
     allow(App::ProviderAvailability).to receive(:for_user).and_return(
       state: "available", usage: { remaining_percent: 20, observed_at: Time.current.iso8601 }
     )

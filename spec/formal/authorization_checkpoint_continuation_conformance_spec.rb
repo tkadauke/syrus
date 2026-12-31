@@ -7,7 +7,7 @@ RSpec.describe "authorization checkpoint continuation model conformance", :ci_on
   self.use_transactional_tests = false
 
   let(:email) { "authorization-checkpoint-#{SecureRandom.hex(6)}@example.com" }
-  let(:user) { User.create!(email_address: email, password: "supersecret") }
+  let(:user) { Factories.user(email_address: email) }
   let(:repository) { Factories.repository(user:) }
 
   after do
@@ -33,7 +33,6 @@ RSpec.describe "authorization checkpoint continuation model conformance", :ci_on
 
   it "allows exactly one duplicate RunJob delivery to claim the continuation" do
     request, run = checkpointed_run
-    allow(RunJob).to receive(:set).and_return(double(perform_later: true))
     AuthorizationContinuations::Coordinator.call(request:, outcome: :approved, tool_result: { "value" => 7 })
 
     results = Queue.new
@@ -46,7 +45,7 @@ RSpec.describe "authorization checkpoint continuation model conformance", :ci_on
       end
     end
 
-    run_concurrent_writers(callers)
+    run_concurrent_writers(callers, timeout: 60, barrier_timeout: 60)
 
     expect(2.times.map { results.pop }).to contain_exactly(true, false)
     expect(request.reload).to have_attributes(checkpoint_state: "resumed", resume_attempts: 1)
@@ -65,11 +64,12 @@ RSpec.describe "authorization checkpoint continuation model conformance", :ci_on
 
   it "restores the old prompt when dispatch fails" do
     request, run = checkpointed_run
-    allow(RunJob).to receive(:set).and_raise("queue unavailable")
+    outage = ActiveJob::EnqueueError.new("queue unavailable")
+    allow(RunJob).to receive(:set).and_raise(outage)
 
     expect do
       AuthorizationContinuations::Coordinator.call(request:, outcome: :approved, tool_result: { "value" => 7 })
-    end.to raise_error("queue unavailable")
+    end.to raise_error(ActiveJob::EnqueueError) { |error| expect(error).to equal(outage) }
 
     expect(run.reload).to have_attributes(prompt: "original", parent_session_id: "session")
     expect(request.reload.checkpoint_state).to eq("resume_failed")

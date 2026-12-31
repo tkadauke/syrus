@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react"
+import { render, screen, waitFor, within } from "@testing-library/react"
 import { MemoryRouter } from "react-router-dom"
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
 import { allocateMarkdownTableColumns, Markdown, PlainText, renderLightMarkdown } from "./Markdown"
@@ -89,12 +89,13 @@ describe("Markdown", () => {
     const { container } = render(<Markdown text={markdown} />)
 
     expect(screen.getByRole("heading", { level: 4, name: "Scope" })).toBeInTheDocument()
-    expect(container.querySelector("blockquote strong")).toHaveTextContent("important")
-    expect(container.querySelector("table th")).toHaveTextContent("Feature")
-    expect(container.querySelector("table code")).toHaveTextContent("code")
-    expect(container.querySelector("table del")).toHaveTextContent("removed")
-    expect(container.querySelector("ol > li > ul")).toHaveTextContent("Nested")
-    expect(container.querySelector("hr")).toBeInTheDocument()
+    expect(within(screen.getByRole("blockquote")).getByRole("strong")).toHaveTextContent("important")
+    const table = within(screen.getByRole("table"))
+    expect(table.getByRole("columnheader", { name: "Feature" })).toBeInTheDocument()
+    expect(table.getByRole("code")).toHaveTextContent("code")
+    expect(table.getByRole("deletion")).toHaveTextContent("removed")
+    expect(within(screen.getAllByRole("listitem")[0]).getByRole("list")).toHaveTextContent("Nested")
+    expect(screen.getByRole("separator")).toBeInTheDocument()
     expect(screen.getByText("italic").tagName).toBe("EM")
     expect(screen.getByText("bold").tagName).toBe("STRONG")
     expect(screen.getByText("inline").tagName).toBe("CODE")
@@ -121,8 +122,8 @@ describe("Markdown", () => {
     expect(table).toBeInTheDocument()
     expect(screen.getByRole("columnheader", { name: "Surface" })).toBeInTheDocument()
     expect(screen.getByRole("cell", { name: "Dashboard Jobs" })).toBeInTheDocument()
-    expect(screen.getByText(/Long narrative content/).closest("td")).toBeInTheDocument()
-    expect(screen.getByText(/ALongUnbrokenToken/).closest("td")).toBeInTheDocument()
+    expect(screen.getByRole("cell", { name: /Long narrative content/ })).toBeInTheDocument()
+    expect(screen.getByRole("cell", { name: /ALongUnbrokenToken/ })).toBeInTheDocument()
   })
 
   it("balances tiny label and prose columns for ordinary three-column status tables", () => {
@@ -134,7 +135,7 @@ describe("Markdown", () => {
     ].join("\n")
     const { container } = render(<Markdown text={markdown} />)
 
-    const table = container.querySelector("table")
+    const table = screen.getByRole("table")
     const columns = Array.from(container.querySelectorAll("col"))
 
     expect(table).toHaveClass("chat-prose-table--balanced")
@@ -155,7 +156,7 @@ describe("Markdown", () => {
     ].join("\n")
     const { container } = render(<Markdown text={markdown} />)
 
-    const table = container.querySelector("table")
+    const table = screen.getByRole("table")
     const columns = Array.from(container.querySelectorAll("col"))
 
     expect(table).toHaveClass("chat-prose-table--balanced")
@@ -211,14 +212,14 @@ describe("Markdown", () => {
       ].join("\n")
       const { container } = render(<Markdown text={markdown} />)
 
-      await waitFor(() => expect(container.querySelector("table")).toHaveClass("chat-prose-table--measured"))
+      await waitFor(() => expect(screen.getByRole("table")).toHaveClass("chat-prose-table--measured"))
       const columns = Array.from(container.querySelectorAll("col"))
 
       expect(columns.map((column) => column.getAttribute("data-chat-table-column"))).toEqual(["label", "prose"])
       expect(columns.map((column) => column.getAttribute("style"))).toEqual(["--chat-table-column-width: 78px;", "--chat-table-column-width: 281px;"])
       expect(columns.reduce((total, column) => total + Number.parseInt(column.style.getPropertyValue("--chat-table-column-width"), 10), 0)).toBe(359)
-      expect(container.querySelector("table")).toHaveStyle({ "--chat-table-measured-width": "359px" })
-      expect(container.querySelector("table")).not.toHaveClass("chat-prose-table--wide")
+      expect(screen.getByRole("table")).toHaveStyle({ "--chat-table-measured-width": "359px" })
+      expect(screen.getByRole("table")).not.toHaveClass("chat-prose-table--wide")
     } finally {
       HTMLElement.prototype.getBoundingClientRect = originalGetBoundingClientRect
     }
@@ -231,7 +232,7 @@ describe("Markdown", () => {
     const { container } = render(<Markdown text={markdown} />)
 
     const wrapper = container.querySelector(".chat-prose-table-wrap")
-    const table = container.querySelector("table")
+    const table = screen.getByRole("table")
 
     expect(wrapper).toBeInTheDocument()
     expect(table).toHaveClass("chat-prose-table--wide")
@@ -272,11 +273,11 @@ describe("Markdown", () => {
   })
 
   it("keeps ordered lists consecutive when items are separated by blank lines", () => {
-    const { container } = render(<Markdown text={"1. First\n\n1. Second\n\n1. Third"} />)
+    render(<Markdown text={"1. First\n\n1. Second\n\n1. Third"} />)
 
-    const lists = container.querySelectorAll("ol")
-    const items = Array.from(lists[0].querySelectorAll("li"))
-    expect(lists).toHaveLength(1)
+    const list = screen.getByRole("list")
+    expect(list.tagName).toBe("OL")
+    const items = within(list).getAllByRole("listitem")
     expect(items).toHaveLength(3)
     expect(items.map((item) => item.getAttribute("value"))).toEqual(["1", "1", "1"])
     expect(screen.getByText("First")).toBeInTheDocument()
@@ -285,10 +286,10 @@ describe("Markdown", () => {
   })
 
   it("preserves raw ordered list numbers", () => {
-    const { container } = render(<Markdown text={"2. Second\n5. Fifth\n7. Seventh"} />)
+    render(<Markdown text={"2. Second\n5. Fifth\n7. Seventh"} />)
 
-    const list = container.querySelector("ol")
-    const items = Array.from(container.querySelectorAll("li"))
+    const list = screen.getByRole("list")
+    const items = within(list).getAllByRole("listitem")
     expect(list).toHaveAttribute("start", "2")
     expect(items.map((item) => item.getAttribute("value"))).toEqual(["2", "5", "7"])
   })
@@ -353,7 +354,7 @@ describe("Markdown", () => {
   })
 
   it("links job and epic slugs inside inline code spans", () => {
-    const { container } = render(
+    render(
       <MemoryRouter>
         <Markdown text="See `JOB-100` and `EPIC-5`" />
       </MemoryRouter>
@@ -364,8 +365,9 @@ describe("Markdown", () => {
 
     expect(jobLink).toHaveAttribute("href", "/jobs/JOB-100")
     expect(epicLink).toHaveAttribute("href", "/epics/EPIC-5")
-    expect(container.querySelector("code a[href='/jobs/JOB-100']")).toBe(jobLink)
-    expect(container.querySelector("code a[href='/epics/EPIC-5']")).toBe(epicLink)
+    const [jobCode, epicCode] = screen.getAllByRole("code")
+    expect(jobCode).toContainElement(jobLink)
+    expect(epicCode).toContainElement(epicLink)
   })
 
   it("does not linkify slugs inside markdown links", () => {
@@ -385,7 +387,7 @@ describe("Markdown", () => {
 
     expect(screen.getByRole("link", { name: "https://example.test/chats/517" })).toHaveAttribute("href", "https://example.test/chats/517")
     expect(screen.getByRole("link", { name: "http://localhost:3000/admin" })).toHaveAttribute("href", "http://localhost:3000/admin")
-    expect(document.querySelector("p")).toHaveTextContent("Open https://example.test/chats/517 and http://localhost:3000/admin.")
+    expect(screen.getByRole("paragraph")).toHaveTextContent("Open https://example.test/chats/517 and http://localhost:3000/admin.")
   })
 
   it("does not double-link URLs that are already markdown links", () => {
@@ -599,21 +601,19 @@ describe("Markdown", () => {
   })
 
   it("renders heading markers with no heading text as prose", () => {
-    const { container } = render(<Markdown text={"# \n\n## \n\nBody"} />)
-    const paragraphs = Array.from(container.querySelectorAll("p")).map((paragraph) => paragraph.textContent)
+    render(<Markdown text={"# \n\n## \n\nBody"} />)
+    const paragraphs = screen.getAllByRole("paragraph").map((paragraph) => paragraph.textContent)
 
     expect(paragraphs).toEqual(["#", "##", "Body"])
-    expect(container.querySelector("h1")).toBeNull()
-    expect(container.querySelector("h2")).toBeNull()
+    expect(screen.queryByRole("heading")).not.toBeInTheDocument()
   })
 
   it("renders plain text without applying markdown semantics", () => {
     const text = "1. keep this literal\n**not bold** and `not code`\n- not a list item"
     const { container } = render(<PlainText text={text} />)
 
-    expect(container.firstElementChild?.textContent).toBe(text)
-    expect(container.querySelector("ol")).toBeNull()
-    expect(container.querySelector("ul")).toBeNull()
+    expect(container.textContent).toBe(text)
+    expect(screen.queryByRole("list")).not.toBeInTheDocument()
     expect(container.querySelector("strong")).toBeNull()
     expect(container.querySelector("code")).toBeNull()
   })
@@ -624,7 +624,7 @@ describe("Markdown", () => {
 
     expect(screen.getByRole("link", { name: "https://example.test/docs" })).toHaveAttribute("href", "https://example.test/docs")
     expect(container.querySelector("strong")).toBeNull()
-    expect(container.firstElementChild?.textContent).toBe("Visit https://example.test/docs\n**not bold**")
+    expect(container.textContent).toBe("Visit https://example.test/docs\n**not bold**")
   })
 })
 
@@ -637,8 +637,7 @@ describe("renderLightMarkdown", () => {
     const { container } = render(<div>{renderLightMarkdown("# Title\n\nBody text.")}</div>)
 
     expect(container.querySelector("strong")).toHaveTextContent("Title")
-    expect(container.querySelector("h1")).toBeNull()
-    expect(container.querySelector("h2")).toBeNull()
+    expect(screen.queryByRole("heading")).not.toBeInTheDocument()
     expect(container.textContent).toBe("Title Body text.")
     expect(container.textContent).not.toContain("#")
     expect(container.innerHTML).not.toContain("<br")

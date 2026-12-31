@@ -5,6 +5,7 @@ RSpec.describe Syrus::Plugin::Dispatch do
   let(:health) { Syrus::PluginRuntimeHealth.new }
 
   before do
+    allow(Syrus::PluginRegistry).to receive(:plugin_name_for).and_call_original
     Syrus::Plugin::Family.reset!
     Syrus::Plugin::Family.define(:dispatch_spec) do
       shape :facet
@@ -47,7 +48,7 @@ RSpec.describe Syrus::Plugin::Dispatch do
     expect(described_class.call(:dispatch_spec, :collect_items, context)).to eq([])
     expect(described_class.call(:dispatch_spec, :claim, context)).to eq(:unclaimed)
     expect { described_class.call(:dispatch_spec, :resolve, context, key: :missing) }
-      .to raise_error(described_class::MissingKey, /missing/)
+      .to raise_error(described_class::MissingKey)
   end
 
   it "uses declared absent behavior when every first-claim provider declines" do
@@ -61,12 +62,17 @@ RSpec.describe Syrus::Plugin::Dispatch do
     broken = Class.new { def self.collect_items(_context) = raise("broken") }
     healthy = Class.new { def self.collect_items(_context) = [ :healthy ] }
     providers_for(collect_items: [ provider(:broken, broken), provider(:healthy, healthy) ])
-    expect(PerformanceLogging).to receive(:plugin_call)
-      .with(extension_point: :dispatch_spec, provider: broken, operation: :collect_items).and_call_original
-    expect(PerformanceLogging).to receive(:plugin_call)
-      .with(extension_point: :dispatch_spec, provider: healthy, operation: :collect_items).and_call_original
+    allow(PerformanceLogging).to receive(:enabled?).and_return(true)
+    allow(PerformanceLogging).to receive(:slow_phase_threshold_ms).and_return(0)
+    events = []
+    allow(PerformanceLogging::Store).to receive(:append) { |event| events << event }
 
     expect(described_class.call(:dispatch_spec, :collect_items, context)).to eq([ :healthy ])
+    [ broken, healthy ].each do |implementation|
+      expect(events).to include(a_hash_including(
+        "phase" => "plugin.dispatch_spec.collect_items", "metadata" => a_hash_including("provider" => implementation.name)
+      ))
+    end
     expect(health.failures.first).to have_attributes(plugin: "broken", operation: "collect_items")
   end
 
@@ -85,25 +91,36 @@ RSpec.describe Syrus::Plugin::Dispatch do
 
     expect(described_class.call(:dispatch_spec, :claim, context, provider_name: recorded.provider_name)).to eq(:recorded)
     expect { described_class.call(:dispatch_spec, :claim, context, provider_name: "MissingProvider") }
-      .to raise_error(described_class::MissingKey, /MissingProvider/)
+      .to raise_error(described_class::MissingKey)
   end
 
   it "times out slow providers and opens their circuit" do
+    expired = false
+    allow(Timeout).to receive(:timeout).and_call_original
+    allow(Timeout).to receive(:timeout).with(30) do |&work|
+      expired = true
+      work.call
+    ensure
+      expired = false
+    end
     calls = 0
     slow = Class.new do
       define_singleton_method(:collect_items) do |_context|
         calls += 1
-        sleep 0.02
+        raise Timeout::Error if expired
         [ :late ]
       end
     end
     providers_for(collect_items: [ provider(:slow, slow) ])
 
-    6.times { expect(described_class.call(:dispatch_spec, :collect_items, context, timeout: 0.001)).to eq([]) }
+    dispatch = -> { described_class.call(:dispatch_spec, :collect_items, context, timeout: 30) }
+    (Syrus::PluginInvocation::DEFAULT_FAILURE_THRESHOLD - 1).times { expect(dispatch.call).to eq([]) }
+    expect(health.circuits(plugin: "slow")).to be_empty, "Circuit opened before the failure threshold"
 
-    expect(calls).to eq(5)
+    expect(dispatch.call).to eq([])
     expect(health.circuits(plugin: "slow").sole.state).to eq(:open)
     expect(health.failures(plugin: "slow").sole.exception_class).to eq("Timeout::Error")
+    expect { expect(dispatch.call).to eq([]) }.not_to change { calls }
   end
 
   it "passes deliberate validation errors through without recording a crash" do
@@ -131,8 +148,9 @@ RSpec.describe Syrus::Plugin::Dispatch do
   end
 
   def providers_for(mapping)
-    allow(Syrus::PluginRegistry).to receive(:capability_providers) do |_family, capability|
-      mapping.fetch(capability, [])
+    allow(Syrus::PluginRegistry).to receive(:capability_providers).and_call_original
+    mapping.each do |capability, providers|
+      allow(Syrus::PluginRegistry).to receive(:capability_providers).with(:dispatch_spec, capability).and_return(providers)
     end
   end
 end

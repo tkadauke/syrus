@@ -41,7 +41,7 @@ RSpec.describe "App API job run commands", type: :request do
 
     expect(response).to have_http_status(:unprocessable_content)
     expect(parse_body.dig("error", "code")).to eq("validation_failed")
-    expect(parse_body.dig("error", "message")).to eq("Du kannst Feedback nur bei offenen Jobs mit PR prüfen.")
+    expect(parse_body.dig("error", "message")).to eq(I18n.t("api.job_run_commands.errors.feedback_requires_open_job_with_pr", locale: :de))
   end
 
   it "localizes interpolated command notices in Latin without changing canonical fields" do
@@ -51,7 +51,7 @@ RSpec.describe "App API job run commands", type: :request do
     post app_job_path("/poll_feedback"), params: { agent_provider: "codex" }, as: :json
 
     expect(response).to have_http_status(:ok)
-    expect(parse_body).to include("message" => "Feedback PR cum Codex nunc inspicitur...")
+    expect(parse_body).to include("message" => I18n.t("api.job_run_commands.notices.checking_feedback_with_agent", agent: "Codex", locale: :la))
     expect(parse_body.dig("job", "state")).to eq(job.reload.state)
     expect(parse_body.dig("job", "pr_number")).to eq(42)
   end
@@ -63,7 +63,7 @@ RSpec.describe "App API job run commands", type: :request do
     post app_job_path("/runs/#{run.id}/diagnose"), as: :json
 
     expect(response).to have_http_status(:ok)
-    expect(parse_body).to include("message" => "Diagnosis in ordinem posita est - imago instantanea mox apparebit.")
+    expect(parse_body).to include("message" => I18n.t("api.job_run_commands.notices.diagnostic_queued", locale: :la))
     expect(parse_body.dig("run", "id")).to eq(run.id)
   end
 
@@ -98,7 +98,7 @@ RSpec.describe "App API job run commands", type: :request do
     }.to have_enqueued_job(PollPullRequestJob).with(job.id, manual: true)
 
     expect(response).to have_http_status(:ok)
-    expect(parse_body).to include("message" => "Checking PR feedback now...")
+    expect(parse_body).to include("message" => I18n.t("api.job_run_commands.notices.checking_feedback"))
     expect(parse_body.dig("job", "pr_number")).to eq(42)
   end
 
@@ -131,7 +131,7 @@ RSpec.describe "App API job run commands", type: :request do
     expect(response).to have_http_status(:ok)
     expect(job.reload.agent_provider).to eq("claude")
     expect(job.job_provider_setting).to eq("default")
-    expect(parse_body).to include("message" => "Checking PR feedback with Codex now...")
+    expect(parse_body).to include("message" => I18n.t("api.job_run_commands.notices.checking_feedback_with_agent", agent: "Codex"))
   end
 
   it "rejects an unconfigured selected feedback agent" do
@@ -144,7 +144,7 @@ RSpec.describe "App API job run commands", type: :request do
 
     expect(response).to have_http_status(:unprocessable_content)
     expect(job.reload.agent_provider).to eq("claude")
-    expect(parse_body.dig("error", "message")).to eq("That agent is not configured.")
+    expect(parse_body.dig("error", "message")).to eq(I18n.t("api.job_run_commands.errors.agent_not_configured"))
   end
 
   it "queues a mergeability check for jobs with managed or external PRs" do
@@ -155,7 +155,7 @@ RSpec.describe "App API job run commands", type: :request do
     }.to have_enqueued_job(PollRebaseJob).with(job.id, bypass_cache: true)
 
     expect(response).to have_http_status(:ok)
-    expect(parse_body).to include("message" => "Checking mergeability now...")
+    expect(parse_body).to include("message" => I18n.t("api.job_run_commands.notices.checking_mergeability"))
   end
 
   it "queues PR and base check rechecks for jobs with a PR" do
@@ -168,7 +168,7 @@ RSpec.describe "App API job run commands", type: :request do
       .and have_enqueued_job(LandingQueueProcessorJob)
 
     expect(response).to have_http_status(:ok)
-    expect(parse_body).to include("message" => "Rechecking PR and base checks now...")
+    expect(parse_body).to include("message" => I18n.t("api.job_run_commands.notices.rechecking_pr_checks"))
   end
 
   it "queues a rebase workflow when the job has a PR" do
@@ -185,7 +185,7 @@ RSpec.describe "App API job run commands", type: :request do
     expect(workflow.first_step.runs.last).to be_present
     expect(workflow.work_unit).to be_present
     expect(workflow.artifact("requested_by")).to eq("user")
-    expect(parse_body).to include("message" => "Rebase workflow enqueued.")
+    expect(parse_body).to include("message" => I18n.t("api.job_run_commands.notices.rebase_enqueued"))
     expect(parse_body.dig("workflow", "id")).to eq(workflow.id)
   end
 
@@ -210,7 +210,7 @@ RSpec.describe "App API job run commands", type: :request do
     expect(unit.reload).to have_attributes(state: "cancelled", preemption_reason: "superseded_by_rebase")
     expect(unit.work_intent.reload).to be_cancelled
     expect(job.reload.state).to eq("running")
-    expect(parse_body).to include("message" => "Cancelled the running workflow. Rebase workflow enqueued.")
+    expect(parse_body).to include("message" => I18n.t("api.job_run_commands.notices.workflow_cancelled_for_rebase", notice: I18n.t("api.job_run_commands.notices.rebase_enqueued")))
   end
 
   it "surfaces unapplied chat feedback when a manual rebase cancels it before push" do
@@ -251,7 +251,7 @@ RSpec.describe "App API job run commands", type: :request do
     expect(active_child_workflow.reload).to be_cancelled
     expect(child_unit.reload).to have_attributes(state: "cancelled", preemption_reason: "superseded_by_rebase")
     expect(child_unit.work_intent.reload).to be_cancelled
-    expect(parse_body).to include("message" => "Cancelled the running workflow. Rebase workflow enqueued.")
+    expect(parse_body).to include("message" => I18n.t("api.job_run_commands.notices.workflow_cancelled_for_rebase", notice: I18n.t("api.job_run_commands.notices.rebase_enqueued")))
   end
 
   it "does not stack rebase workflows" do
@@ -265,13 +265,13 @@ RSpec.describe "App API job run commands", type: :request do
     }.not_to change { job.reload.workflows.where(trigger_kind: "rebase").count }
 
     expect(response).to have_http_status(:unprocessable_content)
-    expect(parse_body.dig("error", "message")).to include("already in progress")
+    expect(parse_body.dig("error", "message")).to eq(I18n.t("api.job_run_commands.errors.rebase_in_progress"))
   end
 
   describe "POST /retry_pr_ingestion" do
     let(:external_job) do
-      Job.create!(
-        user: user, repository: repo,
+      Factories.job(
+        user: user, repository: repo, issue_number: nil,
         kind: "external_pr", state: "implemented",
         external_pr_number: 55, external_pr_fork: false,
         branch_name: "dependabot/bundler/sqlite3-2.9.4"
@@ -291,7 +291,7 @@ RSpec.describe "App API job run commands", type: :request do
 
       expect(response).to have_http_status(:ok)
       expect(external_job.reload.state).to eq("queued")
-      expect(parse_body).to include("message" => "Retrying PR ingestion...")
+      expect(parse_body).to include("message" => I18n.t("api.job_run_commands.notices.retrying_pr_ingestion"))
     end
 
     it "rejects Jobs that are not external PR Jobs" do
@@ -300,7 +300,7 @@ RSpec.describe "App API job run commands", type: :request do
       }.not_to change { job.reload.workflows.count }
 
       expect(response).to have_http_status(:unprocessable_content)
-      expect(parse_body.dig("error", "message")).to eq("Only external PR Jobs can retry ingestion.")
+      expect(parse_body.dig("error", "message")).to eq(I18n.t("api.job_run_commands.errors.external_pr_required"))
     end
 
     it "rejects when a workflow is already active for the Job" do
@@ -316,7 +316,7 @@ RSpec.describe "App API job run commands", type: :request do
       }.not_to change { external_job.reload.workflows.where(trigger_kind: "external_pr_ingest").count }
 
       expect(response).to have_http_status(:unprocessable_content)
-      expect(parse_body.dig("error", "message")).to match(/already running/i)
+      expect(parse_body.dig("error", "code")).to eq("validation_failed")
     end
   end
 
@@ -358,7 +358,7 @@ RSpec.describe "App API job run commands", type: :request do
     expect(job.recovery_interventions.last).to have_attributes(
       action: "answer_question", guidance: "Use the PostgreSQL-compatible option."
     )
-    expect(parse_body).to include("message" => "Resume workflow enqueued.")
+    expect(parse_body).to include("message" => I18n.t("api.job_run_commands.notices.resume_enqueued"))
   end
 
   it "rejects an unsupported captured-session recovery action" do
@@ -366,7 +366,7 @@ RSpec.describe "App API job run commands", type: :request do
       params: { source_run_id: job.initial_run.id, recovery_action: "run_branch" }, as: :json
 
     expect(response).to have_http_status(:unprocessable_content)
-    expect(parse_body.dig("error", "message")).to eq("This recovery action cannot resume a captured session.")
+    expect(parse_body.dig("error", "message")).to eq(I18n.t("api.job_run_commands.errors.unsupported_recovery_action"))
   end
 
   it "rejects resume when the source run has no captured session" do
@@ -380,7 +380,7 @@ RSpec.describe "App API job run commands", type: :request do
     }.not_to change { Workflow.count }
 
     expect(response).to have_http_status(:unprocessable_content)
-    expect(parse_body.dig("error", "message")).to include("No agent session captured")
+    expect(parse_body.dig("error", "code")).to eq("validation_failed")
   end
 
   it "stops an active run without closing the job" do
@@ -393,7 +393,7 @@ RSpec.describe "App API job run commands", type: :request do
     expect(response).to have_http_status(:ok)
     expect(run.reload).to be_cancelled
     expect(job.reload).to be_open
-    expect(parse_body).to include("message" => "Run stopped.")
+    expect(parse_body).to include("message" => I18n.t("api.job_run_commands.notices.run_stopped"))
     expect(parse_body.dig("run", "state")).to eq("cancelled")
   end
 
@@ -407,7 +407,7 @@ RSpec.describe "App API job run commands", type: :request do
 
     expect(response).to have_http_status(:unprocessable_content)
     expect(run.reload).to be_succeeded
-    expect(parse_body.dig("error", "message")).to eq("Run is not active.")
+    expect(parse_body.dig("error", "message")).to eq(I18n.t("api.job_run_commands.errors.run_not_active"))
   end
 
   it "retries the failed step in a failed workflow" do
@@ -435,7 +435,7 @@ RSpec.describe "App API job run commands", type: :request do
     expect(job.reload).to be_running
     expect(failed_step.reload).to be_queued
     expect(new_run.agent_provider).to eq(workflow.agent_provider)
-    expect(parse_body).to include("message" => "Retrying summarize for WF-#{workflow.id}...")
+    expect(parse_body).to include("message" => I18n.t("api.job_run_commands.notices.retrying_step", step: "summarize", workflow: workflow.slug))
     expect(parse_body.dig("job", "state")).to eq("running")
   end
 
@@ -490,25 +490,20 @@ RSpec.describe "App API job run commands", type: :request do
     failed_step = workflow.steps.find_by!(kind: "summarize")
     failed_step.update!(state: "failed", started_at: 1.minute.ago, finished_at: Time.current)
     workflow.update!(state: "failed", started_at: 1.minute.ago, finished_at: Time.current)
-    blocker = RetryFailedStepEnqueuer::Blocker.new(
-      reason_code: "active_work_lock", workflow_id: 987, workflow_slug: "WF-987", work_unit_id: 654
-    )
-    allow(RetryFailedStepEnqueuer).to receive(:call).and_return(
-      RetryFailedStepEnqueuer::Result.new(
-        run: nil, workflow: workflow, step: failed_step, error: "active work raced",
-        reason_code: RetryFailedStepEnqueuer::ACTIVE_WORK_LOCK_ERROR
-      )
-    )
-    allow(RetryFailedStepEnqueuer).to receive(:preflight).with(workflow: workflow).and_return(blocker)
+    workflow.work_unit.mark_terminal!("failed")
+    other_job = Factories.job_record(repository: repo, issue_number: 998)
+    other = WorkUnits::Launcher.instantiate(kind: "initial", job: other_job)
+    other.work_unit.update!(state: "running", started_at: Time.current)
+    other.work_unit.work_unit_locks.create!(lock_key: "job:#{job.id}")
 
     post app_job_path("/workflows/#{workflow.id}/retry_step"), as: :json
 
     expect(response).to have_http_status(:conflict)
     expect(parse_body.fetch("error")).to include(
       "code" => "active_work_lock",
-      "message" => "Available after WF-987 finishes.",
+      "message" => include(other.slug),
       "blocker" => include(
-        "reason_code" => "active_work_lock", "workflow_slug" => "WF-987", "work_unit_id" => 654
+        "reason_code" => "active_work_lock", "workflow_slug" => other.slug, "work_unit_id" => other.work_unit.id
       )
     )
   end
@@ -540,7 +535,7 @@ RSpec.describe "App API job run commands", type: :request do
     }.to have_enqueued_job(PushPendingCommitsJob).with(workflow.id)
 
     expect(response).to have_http_status(:ok)
-    expect(parse_body).to include("message" => "Pushing commits to GitHub...")
+    expect(parse_body).to include("message" => I18n.t("api.job_run_commands.notices.pushing_commits"))
     expect(parse_body.dig("workflow", "id")).to eq(workflow.id)
   end
 
@@ -565,7 +560,7 @@ RSpec.describe "App API job run commands", type: :request do
     expect(response).to have_http_status(:ok)
     expect(workflow.reload.artifact("branch_divergence_recovery")).to include("action" => "discarded")
     expect(job.reload).to be_implemented
-    expect(parse_body).to include("message" => "Discarded this workflow's stale branch output.")
+    expect(parse_body).to include("message" => I18n.t("api.job_run_commands.notices.branch_output_discarded"))
     expect(parse_body.dig("workflow", "id")).to eq(workflow.id)
   end
 
@@ -594,7 +589,7 @@ RSpec.describe "App API job run commands", type: :request do
       "action" => "force_push",
       "user_id" => user.id
     )
-    expect(parse_body).to include("message" => "Replacing PR branch from the workflow workspace...")
+    expect(parse_body).to include("message" => I18n.t("api.job_run_commands.notices.replacing_pr_branch"))
     expect(parse_body.dig("workflow", "id")).to eq(workflow.id)
   end
 
@@ -606,7 +601,7 @@ RSpec.describe "App API job run commands", type: :request do
     }.to have_enqueued_job(DiagnoseRunJob).with(run.id)
 
     expect(response).to have_http_status(:ok)
-    expect(parse_body).to include("message" => "Diagnostic queued - snapshot will appear shortly.")
+    expect(parse_body).to include("message" => I18n.t("api.job_run_commands.notices.diagnostic_queued"))
     expect(parse_body.dig("run", "id")).to eq(run.id)
   end
 

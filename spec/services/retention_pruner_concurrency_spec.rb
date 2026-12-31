@@ -5,10 +5,7 @@ RSpec.describe "RetentionPruner concurrency" do
 
   before do
     Notification.delete_all
-    @user = User.create!(
-      email_address: "retention-pruner-concurrency@example.com",
-      password: "supersecret"
-    )
+    @user = Factories.user
   end
 
   after do
@@ -22,56 +19,57 @@ RSpec.describe "RetentionPruner concurrency" do
       Notification.create!(user: @user, kind: "job_failed", body: "Old #{index}", created_at: 31.days.ago)
     end
     first_archive_entered = Queue.new
-    release_first_archive = Queue.new
+    contender = Queue.new
     archive_calls = Queue.new
-    call_count = 0
-    call_count_lock = Mutex.new
+    results = Queue.new
+    mysql = Notification.connection.adapter_name == "Mysql2"
+
+    # On SQLite the second archive cannot start until the first commits.
+    # Observe contention at the real mutex and preserve its locking semantics.
+    unless mysql
+      lock = RetentionPruner::FALLBACK_BATCH_LOCK
+      allow(lock).to receive(:synchronize).and_wrap_original do |original, &block|
+        contender << :contended if lock.locked?
+        original.call(&block)
+      end
+    end
 
     allow(RetentionArchiver).to receive(:call) do |scope:, **|
       archive_calls << scope.pluck(:id)
-      first = call_count_lock.synchronize do
-        call_count += 1
-        call_count == 1
-      end
-      if first
+      if archive_calls.size == 1
         first_archive_entered << true
-        release_first_archive.pop
+        # MySQL must claim another row while the first is still locked.
+        event = contender.pop(timeout: 60)
+        raise "Second pruner never contended or reached archive" unless event
+        expect(event).to eq(mysql ? :archiving : :contended)
+      else
+        contender << :archiving
       end
     end
 
-    errors = Queue.new
-    results = Queue.new
-    first = prune_in_thread(errors, results)
-    first_archive_entered.pop
-    second = prune_in_thread(errors, results)
+    first = ->(_) { results << prune_batch }
+    second = lambda do |_|
+      raise "First pruner never reached archive" unless first_archive_entered.pop(timeout: 60)
+      results << prune_batch
+    ensure
+      # Release the first transaction promptly if the contender failed or skipped the batch.
+      contender << :finished
+    end
+    run_concurrent_writers([ first, second ], timeout: 125)
 
-    # Keep the first transaction inside archive long enough for the second
-    # connection to contend for a batch. Without a claim/serialization guard,
-    # both connections select and archive the same lowest primary key here.
-    sleep 0.1
-    release_first_archive << true
-    [ first, second ].each(&:join)
-    raise errors.pop unless errors.empty?
-
-    archived_ids = 2.times.flat_map { archive_calls.pop }
+    archived_ids = archive_calls.size.times.flat_map { archive_calls.pop }
     expect(archived_ids).to contain_exactly(*notifications.map(&:id))
-    expect(2.times.map { results.pop }).to contain_exactly(1, 1)
+    expect(results.size.times.map { results.pop }).to contain_exactly(1, 1)
     expect(Notification.where(id: notifications.map(&:id))).to be_empty
   end
 
-  def prune_in_thread(errors, results)
-    Thread.new do
-      ActiveRecord::Base.connection_pool.with_connection do
-        results << RetentionPruner.call(
-          scope: Notification.prunable,
-          retention_key: :run_diagnostic,
-          cutoff: Notification.retention_cutoff,
-          batch_size: 1,
-          max_batches: 1
-        )
-      rescue StandardError => e
-        errors << e
-      end
-    end
+  def prune_batch
+    RetentionPruner.call(
+      scope: Notification.prunable,
+      retention_key: :run_diagnostic,
+      cutoff: Notification.retention_cutoff,
+      batch_size: 1,
+      max_batches: 1
+    )
   end
 end

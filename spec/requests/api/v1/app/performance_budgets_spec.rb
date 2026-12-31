@@ -1,6 +1,9 @@
 require "rails_helper"
 
 RSpec.describe "App API structural performance budgets", type: :request do
+  # SQLite measured 69 and 67 queries for dashboard chrome and rows,
+  # 35 for chat and 20 for repository detail. The ceilings leave room for
+  # fixed request setup while the duplicate limits guard against per-row reads.
   let(:user) { Factories.user(admin: true) }
   let(:repository) { Factories.repository(user: user, owner: "acme", name: "widgets") }
 
@@ -74,16 +77,16 @@ RSpec.describe "App API structural performance budgets", type: :request do
     30.times do |index|
       state = index.even? ? "implemented" : "queued"
       run_state = index.even? ? "succeeded" : "running"
-      job = Factories.job_record(
+      Factories.job_with_run(
         repository: repository,
         owner_user: user,
         issue_number: index + 1,
         issue_title: "Repository job #{index}",
-        state: state
+        state: state,
+        workflow_attrs: { state: run_state },
+        step_attrs: { kind: "prepare", state: run_state },
+        run_attrs: { state: run_state }
       )
-      workflow = Workflow.create!(job: job, user: user, trigger_kind: "initial", state: run_state)
-      step = workflow.steps.create!(kind: "prepare", position: 0, state: workflow.state)
-      step.runs.create!(job: job, user: user, trigger_kind: "initial", state: run_state)
     end
 
     metrics = capture_performance_budget do

@@ -20,6 +20,8 @@ require "rails_helper"
 #   the recovery itself only reports that it must;
 # - left alone after a recovered result: `lost_storage`, the F207 outcome.
 RSpec.describe "WorkspaceLoss model conformance" do
+  include_context "stable plugin enablement during replay"
+
   cases = FormalConformance.cases("workspace_loss")
 
   let(:job) { Factories.job }
@@ -75,8 +77,11 @@ RSpec.describe "WorkspaceLoss model conformance" do
   end
 
   it "covers every realizable input" do
-    expect(cases.size).to eq(480)
-    expect(cases.count { |c| c["workspace_free"] && (c["runs"].empty? || c["runs"].include?("control_unsafe")) }).to eq(0)
+    classes = %w[live grader_stranded control_queued control_replay_safe control_unsafe]
+    expect_input_coverage(cases, flags: %w[workspace_free reconstructed], runs: sequences_of(classes, 0..3)) do |row|
+      runs = row.fetch("runs")
+      !row.fetch("workspace_free") || (runs.any? && !runs.include?("control_unsafe"))
+    end
   end
 
   it "builds every model class as the recovery classifies it" do
@@ -92,38 +97,45 @@ RSpec.describe "WorkspaceLoss model conformance" do
       .to eq([ true, true, false, false, false ])
   end
 
-  cases.each_with_index do |example, number|
+  def check_recovery(example)
     run_classes, reconstructed, workspace_free, placements =
       example.values_at("runs", "reconstructed", "workspace_free", "placements")
+    runs = run_classes.each_with_index.map { |run_class, index| build_run(run_class, index, workspace_free) }
+    recovery = WorkflowWorkspaceRecovery.new(workflow: workflow, workspace: workspace, git: git)
+    allow(recovery).to receive(:durable_candidates).and_return(reconstructed ? [ candidate ] : [])
+    requeued = {}
+    allow(recovery).to receive(:requeue!).and_wrap_original do |original, run, **options|
+      requeued[run.id] = options.fetch(:to_reconstructed_workspace, false)
+      original.call(run, **options)
+    end
 
-    it "case #{number}: #{run_classes.inspect}, #{reconstructed ? 'rebuilt' : 'not rebuilt'}, " \
-       "#{workspace_free ? 'workspace-free' : 'workspace-bound'} -> #{placements.inspect}" do
-      runs = run_classes.each_with_index.map { |run_class, index| build_run(run_class, index, workspace_free) }
-      recovery = WorkflowWorkspaceRecovery.new(workflow: workflow, workspace: workspace, git: git)
-      allow(recovery).to receive(:durable_candidates).and_return(reconstructed ? [ candidate ] : [])
-      requeued = {}
-      allow(recovery).to receive(:requeue!).and_wrap_original do |original, run, **options|
-        requeued[run.id] = options.fetch(:to_reconstructed_workspace, false)
-        original.call(run, **options)
+    result = recovery.call
+
+    expect(recovery.no_live_run_uses_workspace?).to eq(workspace_free)
+    ruby_placements = runs.map do |run|
+      run.reload
+      if requeued.key?(run.id)
+        expect(run).to be_queued
+        requeued[run.id] ? "rebuilt" : "anywhere"
+      elsif recovery.live_execution?(run)
+        "untouched_live"
+      elsif result.retry_required?
+        "failed"
+      else
+        "lost_storage"
       end
+    end
+    expect(ruby_placements).to eq(placements)
+  end
 
-      result = recovery.call
-
-      expect(recovery.no_live_run_uses_workspace?).to eq(workspace_free)
-      ruby_placements = runs.map do |run|
-        run.reload
-        if requeued.key?(run.id)
-          expect(run).to be_queued
-          requeued[run.id] ? "rebuilt" : "anywhere"
-        elsif recovery.live_execution?(run)
-          "untouched_live"
-        elsif result.retry_required?
-          "failed"
-        else
-          "lost_storage"
+  cases.group_by { |row| row.values_at("reconstructed", "workspace_free") }.each do |(rebuilt, free), rows|
+    it "checks every Run list with reconstruction=#{rebuilt} and workspace_free=#{free}" do
+      rows.each do |row|
+        replay_from_baseline do
+          workflow.reload
+          aggregate_failures(row.fetch("runs").inspect) { check_recovery(row) }
         end
       end
-      expect(ruby_placements).to eq(placements)
     end
   end
 end

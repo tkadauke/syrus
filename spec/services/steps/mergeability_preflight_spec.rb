@@ -10,17 +10,17 @@ RSpec.describe Steps::MergeabilityPreflight, :ci_only do
   let(:workflow) { Workflows::AutoMerge.instantiate(job: job) }
   let(:step) { workflow.steps.first }
   let(:run) { Run.create!(job: job, step: step, trigger_kind: "auto_merge") }
-  let(:client) { instance_double(GithubClient) }
-  let(:no_op_rebase_result) do
-    AutoRebase::Result.new(
-      true,
-      "rebased",
-      "no-op (already up-to-date)",
-      changed: false,
-      pre_sha: "head",
-      post_sha: "head",
-      base_sha: "base"
-    )
+  let(:client) { GithubClient.new(user: user, access_token: "ghp_test") }
+  let(:git) { GitRunner.new }
+
+  def script_rebase(head:, base:, rebased: head, conflict: false)
+    allow(git).to receive(:run).with("rev-parse", "HEAD", any_args).and_return(head, rebased)
+    allow(git).to receive(:run).with("rev-parse", "origin/main", any_args).and_return(base)
+    allow(git).to receive(:run).with("rev-list", "--count", any_args).and_return("1")
+    if conflict
+      allow(git).to receive(:run).with("rebase", "origin/main", any_args)
+        .and_raise(GitRunner::GitError.new([ "rebase" ], 1, "conflict"))
+    end
   end
 
   def pr(state: "open", mergeable_state: "clean", mergeable: true, head_sha: "head", head_ref: "feature", head_repo: "acme/widgets", base_ref: "main", base_sha: "base")
@@ -56,7 +56,11 @@ RSpec.describe Steps::MergeabilityPreflight, :ci_only do
     allow(client).to receive(:pr_issue_comments).and_return([])
     allow(client).to receive(:pr_commits).and_return([])
     allow(client).to receive(:branch_head_sha).and_return("base")
-    allow(AutoRebase).to receive(:new).and_return(instance_double(AutoRebase, call: no_op_rebase_result))
+    allow(GitRunner).to receive(:new).and_return(git)
+    allow(git).to receive(:run).and_return("")
+    allow(git).to receive(:configure_author)
+    allow(GithubAuthenticatedGit).to receive(:run).and_yield("https://example.test/widgets.git")
+    script_rebase(head: "head", base: "base")
   end
 
   it "records the exact GitHub mergeability state and continues when the PR is ready" do
@@ -76,17 +80,8 @@ RSpec.describe Steps::MergeabilityPreflight, :ci_only do
   end
 
   it "mechanically rebases and pushes the PR branch before landing graders" do
-    rebase_result = AutoRebase::Result.new(
-      true,
-      "rebased",
-      "advanced abc1234 to fedcba9",
-      changed: true,
-      pre_sha: "abc1234",
-      post_sha: "fedcba9",
-      base_sha: "def5678"
-    )
+    script_rebase(head: "abc1234", base: "def5678", rebased: "fedcba9")
     allow(client).to receive(:pull_request).and_return(pr(mergeable_state: "clean", mergeable: true, head_sha: "abc1234", base_sha: "def5678"))
-    allow(AutoRebase).to receive(:new).with(job, base_branch: "main").and_return(instance_double(AutoRebase, call: rebase_result))
 
     described_class.new(run).call
 
@@ -105,21 +100,14 @@ RSpec.describe Steps::MergeabilityPreflight, :ci_only do
       "head_sha" => "fedcba9",
       "base_sha" => "def5678"
     )
-    expect(run.job_logs.pluck(:chunk).join("\n")).to include("auto_merge: mechanically rebased and pushed syrus/issue-42-1 before landing graders")
+    expect(git).to have_received(:run).with("push", anything, anything, "HEAD:refs/heads/syrus/issue-42-1", any_args)
     expect(run.reload).to be_running
     expect(workflow.reload).to be_running
   end
 
   it "dispatches a rebase workflow when the mechanical rebase conflicts before landing graders" do
-    rebase_result = AutoRebase::Result.new(
-      false,
-      "conflict",
-      nil,
-      pre_sha: "abc1234",
-      base_sha: "def5678"
-    )
+    script_rebase(head: "abc1234", base: "def5678", conflict: true)
     allow(client).to receive(:pull_request).and_return(pr(mergeable_state: "clean", mergeable: true, head_sha: "abc1234", base_sha: "def5678"))
-    allow(AutoRebase).to receive(:new).with(job, base_branch: "main").and_return(instance_double(AutoRebase, call: rebase_result))
     allow(StepDispatcher).to receive(:start_workflow)
 
     expect {
@@ -144,16 +132,8 @@ RSpec.describe Steps::MergeabilityPreflight, :ci_only do
   end
 
   it "continues to prepare when GitHub mergeability is unknown and local rebase is clean" do
-    local_result = LocalMergeabilityCheck::Result.new(
-      state: "clean",
-      mergeable: true,
-      message: "local rebase preflight passed",
-      head_sha: "abc",
-      base_sha: "def",
-      base_ref: "main"
-    )
+    script_rebase(head: "abc", base: "def")
     allow(client).to receive(:pull_request).and_return(pr(mergeable_state: "unknown", mergeable: nil, head_sha: "abc", base_sha: "def"))
-    allow(LocalMergeabilityCheck).to receive(:new).and_return(instance_double(LocalMergeabilityCheck, call: local_result))
 
     expect {
       described_class.new(run).call
@@ -172,16 +152,8 @@ RSpec.describe Steps::MergeabilityPreflight, :ci_only do
   end
 
   it "dispatches a rebase before prepare when GitHub is unknown but the local check finds conflicts" do
-    local_result = LocalMergeabilityCheck::Result.new(
-      state: "conflict",
-      mergeable: false,
-      message: "local rebase preflight found conflicts",
-      head_sha: "abc",
-      base_sha: "def",
-      base_ref: "main"
-    )
+    script_rebase(head: "abc", base: "def", conflict: true)
     allow(client).to receive(:pull_request).and_return(pr(mergeable_state: "unknown", mergeable: nil, head_sha: "abc", base_sha: "def"))
-    allow(LocalMergeabilityCheck).to receive(:new).and_return(instance_double(LocalMergeabilityCheck, call: local_result))
     allow(StepDispatcher).to receive(:start_workflow)
 
     expect {
@@ -201,21 +173,13 @@ RSpec.describe Steps::MergeabilityPreflight, :ci_only do
   end
 
   it "defers before prepare when GitHub mergeability is unknown and local rebase is inconclusive" do
-    local_result = LocalMergeabilityCheck::Result.new(
-      state: "error",
-      mergeable: nil,
-      message: "GitRunner::Error: fetch failed",
-      head_sha: "abc",
-      base_sha: "def",
-      base_ref: "main"
-    )
+    allow(git).to receive(:run).with("fetch", any_args).and_raise(GitRunner::GitError.new([ "fetch" ], 128, "failed"))
     allow(client).to receive(:pull_request).and_return(pr(mergeable_state: "unknown", mergeable: nil, head_sha: "abc", base_sha: "def"))
-    allow(LocalMergeabilityCheck).to receive(:new).and_return(instance_double(LocalMergeabilityCheck, call: local_result))
 
-    expect {
-      described_class.new(run).call
-    }.to have_enqueued_job(LandingQueueProcessorJob)
-      .at(be_within(3.seconds).of(LandingQueueProcessor::MERGEABILITY_RECHECK_DELAY.from_now))
+    freeze_time do
+      expect { described_class.new(run).call }.to have_enqueued_job(LandingQueueProcessorJob)
+        .at(LandingQueueProcessor::MERGEABILITY_RECHECK_DELAY.from_now)
+    end
 
     expect(job.reload).to be_approved
     expect(job.github_mergeable).to be_nil
@@ -245,12 +209,12 @@ RSpec.describe Steps::MergeabilityPreflight, :ci_only do
     stub_repository_tree_sha("abc", "tree-abc")
     stub_repository_tree_sha("def", "tree-def")
     handler = described_class.new(run)
-    workspace = instance_double(WorkflowWorkspace, setup: nil, path: Rails.root)
+    workspace = prepared_step_workspace(workflow, path: Rails.root)
     target_graph = TargetGraph.new
     allow(handler).to receive(:workspace).and_return(workspace)
     allow(TargetGraph::Compiler).to receive(:compile).with(Rails.root).and_return(target_graph)
     expect(GraderConclusionCache).to receive(:fingerprint_for_plan).with(anything, target_graph: target_graph).and_return("fp")
-    allow(GitRunner).to receive(:new).and_return(instance_double(GitRunner, run: "app/models/job.rb\n"))
+    allow(git).to receive(:run).with("diff", any_args).and_return("app/models/job.rb\n")
 
     handler.call
 
@@ -293,10 +257,10 @@ RSpec.describe Steps::MergeabilityPreflight, :ci_only do
     stub_repository_tree_sha("abc", "tree-abc")
     stub_repository_tree_sha("new-base", "new-base-tree")
     handler = described_class.new(run)
-    workspace = instance_double(WorkflowWorkspace, setup: nil, path: Rails.root)
+    workspace = prepared_step_workspace(workflow, path: Rails.root)
     allow(handler).to receive(:workspace).and_return(workspace)
     allow(GraderConclusionCache).to receive(:fingerprint_for_plan).and_return("fp")
-    allow(GitRunner).to receive(:new).and_return(instance_double(GitRunner, run: "app/models/job.rb\n"))
+    allow(git).to receive(:run).with("diff", any_args).and_return("app/models/job.rb\n")
 
     handler.call
 
@@ -357,21 +321,10 @@ RSpec.describe Steps::MergeabilityPreflight, :ci_only do
     end
 
     it "mechanically rebases same-repository external PRs before landing graders" do
-      rebase_result = AutoRebase::Result.new(
-        true,
-        "rebased",
-        "advanced abc1234 to def5678",
-        changed: true,
-        pre_sha: "abc1234",
-        post_sha: "def5678",
-        base_sha: "base999"
-      )
+      script_rebase(head: "abc1234", base: "base999", rebased: "def5678")
       allow(client).to receive(:pull_request).with("acme/widgets", 99, anything).and_return(
         pr(state: "open", mergeable_state: "clean", head_sha: "abc1234", head_ref: "contributor-branch", head_repo: "acme/widgets", base_sha: "base999")
       )
-      allow(AutoRebase).to receive(:new)
-        .with(external_pr_job, base_branch: "main", branch_name: "contributor-branch")
-        .and_return(instance_double(AutoRebase, call: rebase_result))
 
       described_class.new(external_run).call
 
@@ -385,25 +338,16 @@ RSpec.describe Steps::MergeabilityPreflight, :ci_only do
         "post_sha" => "def5678",
         "base_sha" => "base999"
       )
-      expect(external_run.job_logs.pluck(:chunk).join("\n")).to include("external_pr_merge: mechanically rebased and pushed contributor-branch before landing graders")
+      expect(git).to have_received(:run).with("push", anything, anything, "HEAD:refs/heads/contributor-branch", any_args)
       expect(external_run.reload).to be_running
       expect(external_workflow.reload).to be_running
     end
 
     it "dispatches a rebase workflow for same-repository external PR conflicts before landing graders" do
-      rebase_result = AutoRebase::Result.new(
-        false,
-        "conflict",
-        nil,
-        pre_sha: "abc1234",
-        base_sha: "base999"
-      )
+      script_rebase(head: "abc1234", base: "base999", conflict: true)
       allow(client).to receive(:pull_request).with("acme/widgets", 99, anything).and_return(
         pr(state: "open", mergeable_state: "clean", head_sha: "abc1234", head_ref: "contributor-branch", head_repo: "acme/widgets", base_sha: "base999")
       )
-      allow(AutoRebase).to receive(:new)
-        .with(external_pr_job, base_branch: "main", branch_name: "contributor-branch")
-        .and_return(instance_double(AutoRebase, call: rebase_result))
       allow(StepDispatcher).to receive(:start_workflow)
 
       expect {
@@ -423,9 +367,10 @@ RSpec.describe Steps::MergeabilityPreflight, :ci_only do
       allow(client).to receive(:pull_request).with("acme/widgets", 99, anything).and_return(
         pr(state: "open", mergeable_state: "clean", head_sha: "abc123", head_ref: "contributor-branch", head_repo: "fork/widgets")
       )
-      expect(AutoRebase).not_to receive(:new)
-
       described_class.new(external_run).call
+
+      expect(git).not_to have_received(:run).with("rebase", any_args)
+      expect(git).not_to have_received(:run).with("push", any_args)
 
       expect(external_run.reload).to be_running
       expect(external_workflow.reload).to be_running
@@ -473,10 +418,10 @@ RSpec.describe Steps::MergeabilityPreflight, :ci_only do
         pr(state: "open", mergeable_state: "unknown")
       )
 
-      expect {
-        described_class.new(external_run).call
-      }.to have_enqueued_job(LandingQueueProcessorJob)
-        .at(be_within(3.seconds).of(LandingQueueProcessor::MERGEABILITY_RECHECK_DELAY.from_now))
+      freeze_time do
+        expect { described_class.new(external_run).call }.to have_enqueued_job(LandingQueueProcessorJob)
+          .at(LandingQueueProcessor::MERGEABILITY_RECHECK_DELAY.from_now)
+      end
 
       expect(external_pr_job.reload).to be_approved
       expect(external_workflow.reload).to be_cancelled
@@ -487,9 +432,9 @@ RSpec.describe Steps::MergeabilityPreflight, :ci_only do
         pr(state: "open", mergeable_state: "blocked")
       )
 
-      expect {
-        described_class.new(external_run).call
-      }.to raise_error(Steps::Base::StepFailed, /not mergeable.*blocked/)
+      expect { described_class.new(external_run).call }.to raise_error(Steps::Base::StepFailed)
+      expect(external_pr_job.reload.github_mergeable_state).to eq("blocked")
+      expect(external_workflow.reload.artifact("mergeability_preflight_rebase")).to be_nil
     end
   end
 
@@ -579,10 +524,10 @@ RSpec.describe Steps::MergeabilityPreflight, :ci_only do
         pr(state: "open", mergeable_state: "unknown")
       )
 
-      expect {
-        described_class.new(external_run).call
-      }.to have_enqueued_job(LandingQueueProcessorJob)
-        .at(be_within(3.seconds).of(LandingQueueProcessor::MERGEABILITY_RECHECK_DELAY.from_now))
+      freeze_time do
+        expect { described_class.new(external_run).call }.to have_enqueued_job(LandingQueueProcessorJob)
+          .at(LandingQueueProcessor::MERGEABILITY_RECHECK_DELAY.from_now)
+      end
 
       expect(external_pr_job.reload).to be_approved
       expect(external_workflow.reload).to be_cancelled
@@ -593,9 +538,9 @@ RSpec.describe Steps::MergeabilityPreflight, :ci_only do
         pr(state: "open", mergeable_state: "blocked")
       )
 
-      expect {
-        described_class.new(external_run).call
-      }.to raise_error(Steps::Base::StepFailed, /not mergeable.*blocked/)
+      expect { described_class.new(external_run).call }.to raise_error(Steps::Base::StepFailed)
+      expect(external_pr_job.reload.github_mergeable_state).to eq("blocked")
+      expect(external_workflow.reload.artifact("mergeability_preflight_rebase")).to be_nil
     end
   end
 end

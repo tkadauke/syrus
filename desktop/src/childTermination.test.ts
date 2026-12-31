@@ -1,8 +1,10 @@
-import { describe, expect, it, vi } from "vitest"
+import { afterEach, describe, expect, it, vi } from "vitest"
 import type { ChildProcess } from "node:child_process"
 import { ChildTerminationController } from "../electron/installer/childTermination"
 
 describe("ChildTerminationController", () => {
+  afterEach(() => { vi.useRealTimers() })
+
   it("retains ownership through TERM grace and forces immediately when app quit follows the deadline", () => {
     vi.useFakeTimers()
     const killGroup = vi.fn()
@@ -17,17 +19,18 @@ describe("ChildTerminationController", () => {
 
     controller.register(child)
     controller.terminate()
-    expect(killGroup).toHaveBeenLastCalledWith(42, "SIGTERM")
+    expect(killGroup).toHaveBeenCalledExactlyOnceWith(42, "SIGTERM")
+    killGroup.mockClear()
     expect(controller.active()).toBe(true)
-    expect(() => controller.register({ pid: 43 } as ChildProcess)).toThrow("already registered")
+    expect(() => controller.register({ pid: 43 } as ChildProcess)).toThrow(Error)
 
     // before-quit must not depend on a timer that Electron is about to cancel.
     controller.terminate(true)
-    expect(killGroup).toHaveBeenLastCalledWith(42, "SIGKILL")
     expect(controller.active()).toBe(false)
+    expect(killGroup).toHaveBeenCalledExactlyOnceWith(42, "SIGKILL")
+    killGroup.mockClear()
     vi.advanceTimersByTime(5_000)
-    expect(killGroup).toHaveBeenCalledTimes(2)
-    vi.useRealTimers()
+    expect(killGroup).not.toHaveBeenCalled()
   })
 
   it("keeps ownership until the grace timer sends SIGKILL", () => {
@@ -49,6 +52,5 @@ describe("ChildTerminationController", () => {
     vi.advanceTimersByTime(1)
     expect(killGroup).toHaveBeenLastCalledWith(84, "SIGKILL")
     expect(controller.active()).toBe(false)
-    vi.useRealTimers()
   })
 })

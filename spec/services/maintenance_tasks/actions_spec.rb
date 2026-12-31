@@ -1,35 +1,14 @@
 require "rails_helper"
 
 RSpec.describe MaintenanceTasks::Actions do
-  let(:admin) { User.create!(email_address: "admin@example.test", password: "password", password_confirmation: "password", global_role: "admin") }
-  let(:definition) do
-    instance_double(
-      MaintenanceTasks::Definitions::AgentsBackfill,
-      estimate_total_units: 3,
-      batch_size: 1_000,
-      max_parallelism: 1
-    )
-  end
+  let(:admin) { Factories.user(admin: true) }
+  let(:definition) { MaintenanceTasks::Registry.fetch("agents_backfill") }
   let(:task) do
-    MaintenanceTask.create!(
-      definition_key: "agents_backfill",
-      task_key: "spec:agents_backfill",
-      state: "pending",
-      recurrence: "one_off",
-      category: "backfill",
-      title: "Backfill agent records",
-      summary: "Backfill missing Agent rows.",
-      trigger_kind: "spec",
-      trigger_key: "actions",
-      required_role: "admin",
-      total_units: 3
-    )
+    attributes = definition.build_task_attributes(trigger_kind: "spec", trigger_key: "actions", task_key: "spec:agents_backfill")
+    MaintenanceTask.create!(attributes.merge(state: "pending", total_units: 3))
   end
 
-  before do
-    admin
-    allow(MaintenanceTasks::Registry).to receive(:fetch).with("agents_backfill").and_return(definition)
-  end
+  before { admin }
 
   it "starts a pending task and records an audit event" do
     expect { described_class.start!(task, user: admin) }
@@ -37,8 +16,8 @@ RSpec.describe MaintenanceTasks::Actions do
 
     expect(task.reload.state).to eq("running")
     expect(task.started_at).to be_present
-    expect(task.batch_size).to eq(1_000)
-    expect(task.max_parallelism).to eq(1)
+    expect(task.batch_size).to eq(definition.batch_size)
+    expect(task.max_parallelism).to eq(definition.max_parallelism)
     expect(task.requested_by_user).to eq(admin)
     expect(task.events.last.message).to eq("Started by #{admin.display_name}.")
   end
@@ -64,10 +43,16 @@ RSpec.describe MaintenanceTasks::Actions do
       current_step_title: "Retire stale insight cards",
       last_error: "RuntimeError: stale error"
     )
-    allow(definition).to receive(:estimate_total_units).and_return(0)
+    scans = []
+    track = lambda do |*, payload|
+      sql = payload[:sql]
+      scans << sql if payload[:name] != "SCHEMA" && sql.match?(/\bCOUNT\s*\(.*\b(?:runs|chat_sessions|spawned_processes|design_doc_agent_runs)\b/i)
+    end
 
-    expect { described_class.start!(task, user: admin) }
-      .to have_enqueued_job(MaintenanceTaskRunJob).with(task.id, 1)
+    ActiveSupport::Notifications.subscribed(track, "sql.active_record") do
+      expect { described_class.start!(task, user: admin) }
+        .to have_enqueued_job(MaintenanceTaskRunJob).with(task.id, 1)
+    end
 
     expect(task.reload).to have_attributes(
       state: "running",
@@ -78,7 +63,7 @@ RSpec.describe MaintenanceTasks::Actions do
       current_step_title: "Retire stale insight cards",
       last_error: nil
     )
-    expect(definition).not_to have_received(:estimate_total_units)
+    expect(scans).to be_empty
     expect(task.events.last.message).to eq("Started by #{admin.display_name}.")
   end
 

@@ -8,7 +8,8 @@ RSpec.describe "PushOwnership model conformance" do
   cases = FormalConformance.cases("push_ownership")
 
   it "covers every combination of the modeled inputs" do
-    expect(cases.size).to eq(32)
+    expect_input_coverage(cases, flags: %w[current_matches_recorded branch_has_job holds_job_claim],
+      context: %w[workflow chat], target: %w[default nondefault])
   end
 
   cases.each do |example|
@@ -24,6 +25,7 @@ RSpec.describe "PushOwnership model conformance" do
       git = GitRunner.new
       allow(git).to receive(:run) do |*args, **_kwargs|
         case args.first
+        when "rev-parse" then args.last == "HEAD" ? "local" : "remote"
         when "status" then ""
         when "branch" then "#{current}\n"
         when "push"
@@ -33,56 +35,43 @@ RSpec.describe "PushOwnership model conformance" do
         end
       end
 
-      decision = if context == "workflow"
-        repository = double(default_branch: default_branch)
-        allow(repository).to receive(:with_lock).and_yield
-        job = double(branch_name: recorded, repository: repository, user: double)
-        allow(job).to receive(:with_lock).and_yield
-        workflow = double(job: job, artifact: nil)
-        allow(workflow).to receive(:set_artifact!)
-        allow(Workflow).to receive(:find).and_return(workflow)
-        allow(WorkflowWorkspace).to receive(:path_for).and_return(double(exist?: true, to_s: "/workspace"))
-        allow(GitRunner).to receive(:new).and_return(git)
-        allow(BotIdentity).to receive(:for).and_return(double(git_name: "Syrus", git_email: "syrus@example.com"))
-        allow(GithubAuthenticatedGit).to receive(:run).and_yield("https://push.example/repo.git")
-
-        begin
-          PushPendingCommitsJob.perform_now(1)
-          pushes.any? ? "branch" : "refuse"
-        rescue GitRunner::BranchOwnershipError
-          "refuse"
+      user = Factories.user(github_token: "ghp_test")
+      repository = Factories.repository(user:, default_branch:)
+      Dir.mktmpdir do |directory|
+        path = Pathname(directory).join("checkout")
+        FileUtils.mkdir_p(path.join(".git"))
+        if context == "workflow"
+          workflow = Factories.job_with_run(user:, repository:, branch_name: recorded).workflows.sole
+          allow(WorkflowWorkspace).to receive(:path_for).and_call_original
+          allow(WorkflowWorkspace).to receive(:path_for).with(workflow).and_return(path)
+          allow(GitRunner).to receive(:new).and_return(git)
+          PushPendingCommitsJob.perform_now(workflow.id)
+        else
+          session = ChatSession.create!(user:, repository:, mode: "coding", coding_checkout_branch: recorded)
+          if has_job
+            Factories.job_record(user:, repository:, branch_name: current, state: claim ? "coding" : "implemented",
+              linked_chat_id: (session.id if claim))
+          end
+          allow(ChatWorkspace).to receive(:repo_path_for).and_call_original
+          allow(ChatWorkspace).to receive(:repo_path_for).with(session, repository).and_return(path)
+          allow(ChatWorkspace).to receive(:git_value).and_call_original
+          allow(ChatWorkspace).to receive(:git_value).with(path, "branch", "--show-current").and_return(current)
+          allow(ChatWorkspace).to receive(:uncommitted_changes?).and_call_original
+          allow(ChatWorkspace).to receive(:uncommitted_changes?).with(path).and_return(false)
+          ChatWorkspace.new(session, git:).reclaim_coding_checkout!(repository)
         end
-      else
-        session = double(id: 7, coding_checkout_branch: recorded)
-        allow(session).to receive(:with_lock).and_yield
-        repository = double(id: 11, default_branch: default_branch)
-        allow(repository).to receive(:with_lock).and_yield
-        branch_job = if has_job
-          double(
-            branch_name: current, repository_id: 11,
-            linked_chat_id: (claim ? 7 : 8), coding?: claim
-          )
-        end
-        allow(branch_job).to receive(:with_lock).and_yield if branch_job
-        workspace = ChatWorkspace.allocate
-        workspace.instance_variable_set(:@chat_session, session)
-        workspace.instance_variable_set(:@git, git)
-        workspace.instance_variable_set(:@env, {})
-        allow(ChatWorkspace).to receive(:git_value).and_return(current)
-        allow(ChatWorkspace).to receive(:uncommitted_changes?).and_return(false)
-        allow(Job).to receive(:find_by).and_return(branch_job)
-        allow(workspace).to receive(:authenticated_url).and_return("https://push.example/repo.git")
-        allow(workspace).to receive(:backup_default_branch_checkout!)
-        allow(workspace).to receive(:remote_wip_tag_exists?).and_return(false)
-
-        begin
-          workspace.send(:backup_coding_checkout!, repository, Pathname("/workspace"), recorded)
-          target == "default" ? "tag" : (pushes.any? ? "branch" : "refuse")
-        rescue GitRunner::BranchOwnershipError
-          "refuse"
-        end
+      rescue GitRunner::BranchOwnershipError
+        expect(pushes).to be_empty
       end
 
+      decision = if pushes.empty?
+        "refuse"
+      elsif pushes.sole.last.include?(":refs/tags/")
+        "tag"
+      else
+        expect(pushes.sole.last).to eq("HEAD:refs/heads/#{current}")
+        "branch"
+      end
       expect(decision).to eq(example.fetch("decision"))
     end
   end

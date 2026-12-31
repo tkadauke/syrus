@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react"
+import { fireEvent, render, screen, within } from "@testing-library/react"
 import { describe, expect, it, vi } from "vitest"
 import { MediaPreviewShell } from "./mediaPreviewShell"
 
@@ -29,12 +29,16 @@ describe("MediaPreviewShell", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Open settings.png" }))
 
-    expect(screen.getByRole("dialog", { name: "Shared media preview" })).toBeInTheDocument()
-    expect(screen.getAllByRole("img", { name: "settings.png" })).toHaveLength(2)
+    const dialog = screen.getByRole("dialog", { name: "Shared media preview" })
+    expect(within(dialog).getByRole("img", { name: "settings.png" })).toHaveAttribute("src", "/media/settings.png")
+    expect(within(screen.getByRole("button", { name: "Open settings.png" })).getByRole("img")).toBeInTheDocument()
     expect(screen.getByRole("link", { name: "Open" })).toHaveAttribute("href", "/media/settings.png")
     expect(screen.getByRole("link", { name: "Download" })).toHaveAttribute("download")
 
-    fireEvent.click(screen.getAllByRole("button", { name: "Copy ID" })[1])
+    const metadata = within(dialog).getAllByRole("definition")
+    const id = metadata.find((row) => row.textContent === "chat_image:3")
+    expect(id).toBeDefined()
+    fireEvent.click(within(id!).getByRole("button", { name: "Copy ID" }))
     expect(clipboardWrite).toHaveBeenCalledWith("chat_image:3")
 
     fireEvent.keyDown(window, { key: "Escape" })
@@ -51,7 +55,12 @@ describe("MediaPreviewShell", () => {
   })
 
   it("opens and downloads data-backed media through a temporary blob URL", () => {
-    const createObjectURL = vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:runtime-snapshot")
+    const created = new Set<string>()
+    vi.spyOn(URL, "createObjectURL").mockImplementation(() => {
+      const url = `blob:runtime-snapshot-${created.size}`
+      created.add(url)
+      return url
+    })
     const revokeObjectURL = vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => undefined)
 
     const { unmount } = render(
@@ -68,12 +77,14 @@ describe("MediaPreviewShell", () => {
     )
 
     fireEvent.click(screen.getByRole("button", { name: "Open snapshot.png" }))
-    expect(screen.getByRole("link", { name: "Open" })).toHaveAttribute("href", "blob:runtime-snapshot")
-    expect(screen.getByRole("link", { name: "Download" })).toHaveAttribute("href", "blob:runtime-snapshot")
-    expect(createObjectURL).toHaveBeenCalledTimes(2)
+    for (const name of ["Open", "Download"]) {
+      const href = screen.getByRole("link", { name }).getAttribute("href")
+      expect(created).toContain(href)
+      expect(revokeObjectURL).not.toHaveBeenCalledWith(href)
+    }
 
     unmount()
-    expect(revokeObjectURL).toHaveBeenCalledTimes(2)
+    for (const url of created) expect(revokeObjectURL).toHaveBeenCalledWith(url)
   })
 
   it("falls back to the original URL when data-backed media is malformed", () => {

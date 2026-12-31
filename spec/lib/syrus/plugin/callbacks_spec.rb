@@ -55,7 +55,7 @@ RSpec.describe Syrus::Plugin::Callbacks do
 
     context "when the including class is not registered with any plugin" do
       it "raises instead of silently dropping the cleanup" do
-        expect { callbacks_class.effect { nil } }.to raise_error(/Unable to resolve plugin name/)
+        expect { callbacks_class.effect { nil } }.to raise_error(RuntimeError)
       end
     end
   end

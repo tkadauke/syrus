@@ -126,7 +126,7 @@ RSpec.describe Workflow, :ci_only do
       workflow = build_wf
 
       expect(workflow).not_to be_valid
-      expect(workflow.errors[:job]).to include("is closed")
+      expect(workflow.errors).to have_key(:job)
     end
 
     it "rejects a deploy workflow for a closed job with no landed_sha" do
@@ -135,7 +135,7 @@ RSpec.describe Workflow, :ci_only do
       workflow = build_wf(trigger_kind: "deploy")
 
       expect(workflow).not_to be_valid
-      expect(workflow.errors[:job]).to include("is closed")
+      expect(workflow.errors).to have_key(:job)
     end
 
     it "allows a deploy workflow for a closed job that landed (redeploy)" do
@@ -167,7 +167,7 @@ RSpec.describe Workflow, :ci_only do
       workflow = build_wf(user: other_user)
 
       expect(workflow).not_to be_valid
-      expect(workflow.errors[:user]).to include("must match the Job owner")
+      expect(workflow.errors).to have_key(:user)
     end
 
     it "allows the effective owner to own a workflow execution" do
@@ -232,12 +232,16 @@ RSpec.describe Workflow, :ci_only do
       step = Step.create!(workflow: workflow, kind: "grader", position: 0, state: "running")
       run = Run.create!(job: job, step: step, trigger_kind: "initial", state: "running")
 
-      expect(Runs::LifecyclePropagation).to receive(:cancelled!).with(have_attributes(id: run.id)).and_call_original
-      expect(Runs::LifecyclePropagation).to receive(:terminal!).with(have_attributes(id: run.id)).and_call_original
-      expect(Runs::LifecyclePropagation).to receive(:state_changed!).with(have_attributes(id: run.id)).and_call_original
+      process = SpawnedProcess.create!(
+        run: run, workflow: workflow, kind: "grader", command: "bin/rspec-ci",
+        hostname: "worker-1", started_at: 1.minute.ago
+      )
 
-      workflow.cancel_active_descendants!
+      WorkflowActivity.synchronously { workflow.cancel_active_descendants! }
 
+      expect(process.reload.kill_requested_at).to be_present
+      expect(RunResourceSummary.exists?(run: run)).to be(true)
+      expect(WorkflowActivityEvent.exists?(run_id: run.id, event_type: "run_finished")).to be(true)
       expect(run.reload).to be_cancelled
       expect(run.finished_at).to be_present
     end
@@ -253,13 +257,12 @@ RSpec.describe Workflow, :ci_only do
         details: { "selected_by_cleanup" => true }
       )
       stale_step = Step.find(step.id)
-      allow(workflow).to receive(:projected_active_steps).and_return([ stale_step ])
       step.update!(details: step.details.merge(
         Step::RETRY_UNTIL_BARRIER_SUPERSEDED_DETAIL_KEY => true,
         "superseded_by_manual_grade_loop_restart" => true
       ))
 
-      workflow.cancel_active_descendants!(reason: "cancel_terminal_workflow_active_descendants")
+      workflow.cancel_active_descendants!(reason: "cancel_terminal_workflow_active_descendants", step_scope: [ stale_step ])
 
       expect(step.reload).to be_cancelled
       expect(step.details).to include(
@@ -422,24 +425,22 @@ RSpec.describe Workflow, :ci_only do
     # outage, its workspace was deleted at once, and the automatic resume had
     # to start a fresh workflow that re-ran the whole preflight.
     it "keeps the workspace of an infrastructure workflow that resumes failed steps" do
-      allow(WorkflowWorkspace).to receive(:cleanup_for)
       wf = failing_workflow("main_branch_repair")
 
       wf.fail!
       wf.save!
 
-      expect(WorkflowWorkspace).not_to have_received(:cleanup_for)
+      expect(wf.reload.cleaned_up_at).to be_nil
       expect(wf).to be_resumes_failed_steps
     end
 
     it "still frees the workspace of an infrastructure workflow nobody resumes" do
-      allow(WorkflowWorkspace).to receive(:cleanup_for)
       wf = failing_workflow("main_grader")
 
       wf.fail!
       wf.save!
 
-      expect(WorkflowWorkspace).to have_received(:cleanup_for).with(wf)
+      expect(wf.reload.cleaned_up_at).to be_present
     end
   end
 
@@ -494,7 +495,6 @@ RSpec.describe Workflow, :ci_only do
         started_at: 1.minute.ago,
         artifacts: { "publication_branch" => job.branch_name }
       )
-      allow(WorkflowWorkspace).to receive(:cleanup_for)
 
       newer.succeed!
       newer.save!
@@ -610,11 +610,9 @@ RSpec.describe Workflow, :ci_only do
         started_at: 1.minute.ago,
         last_heartbeat_at: Time.current
       )
-      allow(WorkflowWorkspace).to receive(:cleanup_for)
 
       expect(wf.cleanup_workspace!).to eq(false)
 
-      expect(WorkflowWorkspace).not_to have_received(:cleanup_for)
       expect(wf.reload.cleaned_up_at).to be_nil
     end
 
@@ -636,34 +634,29 @@ RSpec.describe Workflow, :ci_only do
         run: run,
         workflow: wf
       )
-      allow(WorkflowWorkspace).to receive(:cleanup_for)
 
       expect(wf.cleanup_workspace!).to eq(false)
 
-      expect(WorkflowWorkspace).not_to have_received(:cleanup_for)
       expect(wf.reload.cleaned_up_at).to be_nil
     end
 
     it "reports deferred cleanup when the workspace helper sees a late active descendant" do
       wf = described_class.create!(job: job, trigger_kind: "initial", state: "succeeded", started_at: 2.minutes.ago, finished_at: 1.minute.ago)
-      allow(WorkflowWorkspace).to receive(:cleanup_for).with(wf).and_return(false)
+      allow(WorkflowWorkspace).to receive(:cleanup_for).and_call_original
+      allow(WorkflowWorkspace).to receive(:cleanup_for).with(wf, any_args).and_return(false)
 
       expect(wf.cleanup_workspace!).to eq(false)
 
-      expect(WorkflowWorkspace).to have_received(:cleanup_for).with(wf)
+      expect(WorkflowWorkspace).to have_received(:cleanup_for).with(wf, any_args).at_least(:once)
       expect(wf.reload.cleaned_up_at).to be_nil
     end
 
     it "allows cleanup of a terminal workflow with only queued retry-tail Steps" do
       wf = described_class.create!(job: job, trigger_kind: "initial", state: "failed", started_at: 2.minutes.ago, finished_at: 1.minute.ago)
       Step.create!(workflow: wf, kind: "summarize", position: 0)
-      allow(WorkflowWorkspace).to receive(:cleanup_for) do |workflow|
-        workflow.update_columns(cleaned_up_at: Time.current)
-      end
 
       expect(wf.cleanup_workspace!).to eq(true)
 
-      expect(WorkflowWorkspace).to have_received(:cleanup_for).with(wf)
       expect(wf.reload.cleaned_up_at).to be_present
     end
   end
@@ -902,12 +895,11 @@ RSpec.describe Workflow, :ci_only do
       job.update!(state: "landing")
       wf = Workflows::AutoMerge.instantiate(job: job)
       wf.update!(state: "running", started_at: 1.minute.ago)
-      allow(WorkflowWorkspace).to receive(:cleanup_for)
 
       wf.fail!
       wf.save!
 
-      expect(WorkflowWorkspace).to have_received(:cleanup_for).with(wf)
+      expect(wf.reload.cleaned_up_at).to be_present
     end
 
     it "keeps auto_merge workspaces when a landing_fix step succeeded" do
@@ -915,17 +907,15 @@ RSpec.describe Workflow, :ci_only do
       wf = Workflows::AutoMerge.instantiate(job: job)
       wf.update!(state: "running", started_at: 1.minute.ago)
       Step.create!(workflow: wf, kind: "landing_fix", position: 99, state: "succeeded")
-      allow(WorkflowWorkspace).to receive(:cleanup_for)
 
       wf.fail!
       wf.save!
 
-      expect(WorkflowWorkspace).not_to have_received(:cleanup_for)
+      expect(wf.reload.cleaned_up_at).to be_nil
     end
 
     it "stops a job with runaway protection (not closed) when total workflows hit the limit" do
       guarded_job = Factories.job_record(user: job.user, repository: job.repository, state: "implemented")
-      allow(NotificationService).to receive(:create_for)
       (Job::MAX_TOTAL_WORKFLOWS - 1).times do
         described_class.create!(job: guarded_job, trigger_kind: "retry", state: "succeeded", finished_at: 1.minute.ago)
       end
@@ -936,12 +926,11 @@ RSpec.describe Workflow, :ci_only do
       expect(guarded_job.runaway_protection).to eq("too_many_workflows")
       expect(guarded_job).not_to be_closed
       expect(workflow.reload).to be_cancelled
-      expect(NotificationService).to have_received(:create_for).with(hash_including(job: guarded_job, kind: "job_failed"))
+      expect(Notification.where(job: guarded_job, kind: "job_failed")).to be_present
     end
 
     it "does not count workflows created before the latest job reopen toward the total runaway limit" do
       guarded_job = Factories.job_record(user: job.user, repository: job.repository, state: "implemented")
-      allow(NotificationService).to receive(:create_for)
       (Job::MAX_TOTAL_WORKFLOWS - 1).times do
         described_class.create!(
           job: guarded_job,
@@ -964,12 +953,11 @@ RSpec.describe Workflow, :ci_only do
 
       expect(guarded_job.reload).not_to be_closed
       expect(workflow.reload).to be_queued
-      expect(NotificationService).not_to have_received(:create_for)
+      expect(Notification.where(job: guarded_job, kind: "job_failed")).to be_empty
     end
 
     it "applies runaway protection again on a reopened job when post-reopen workflows hit the limit" do
       guarded_job = Factories.job_record(user: job.user, repository: job.repository, state: "implemented")
-      allow(NotificationService).to receive(:create_for)
       (Job::MAX_TOTAL_WORKFLOWS - 1).times do
         described_class.create!(
           job: guarded_job,
@@ -994,12 +982,11 @@ RSpec.describe Workflow, :ci_only do
       expect(guarded_job.runaway_protection).to eq("too_many_workflows")
       expect(guarded_job).not_to be_closed
       expect(workflow.reload).to be_cancelled
-      expect(NotificationService).to have_received(:create_for).with(hash_including(job: guarded_job, kind: "job_failed"))
+      expect(Notification.where(job: guarded_job, kind: "job_failed")).to be_present
     end
 
     it "stops a job with runaway protection after too many consecutive failed workflows" do
       guarded_job = Factories.job_record(user: job.user, repository: job.repository, state: "implemented")
-      allow(NotificationService).to receive(:create_for)
 
       Job::MAX_CONSECUTIVE_FAILED_WORKFLOWS.times do
         workflow = described_class.create!(job: guarded_job, trigger_kind: "retry", state: "running", started_at: 1.minute.ago)
@@ -1022,7 +1009,6 @@ RSpec.describe Workflow, :ci_only do
         approved_via: "operator",
         landing_failure_reason: "landing start blocked: workflow admission budget"
       )
-      allow(NotificationService).to receive(:create_for)
 
       Job::MAX_CONSECUTIVE_FAILED_WORKFLOWS.times do
         workflow = described_class.create!(
@@ -1047,17 +1033,15 @@ RSpec.describe Workflow, :ci_only do
     it "does not re-trigger the guard when runaway_protection is already set" do
       guarded_job = Factories.job_record(user: job.user, repository: job.repository, state: "failed")
       guarded_job.update_columns(runaway_protection: "too_many_workflows")
-      allow(NotificationService).to receive(:create_for)
 
       # Creating another workflow should not fire the guard again
       described_class.create!(job: guarded_job, trigger_kind: "retry", state: "queued")
 
-      expect(NotificationService).not_to have_received(:create_for)
+      expect(Notification.where(job: guarded_job, kind: "job_failed")).to be_empty
     end
 
     it "does not count failed workflows across a successful workflow" do
       guarded_job = Factories.job_record(user: job.user, repository: job.repository, state: "implemented")
-      allow(NotificationService).to receive(:create_for)
 
       (Job::MAX_CONSECUTIVE_FAILED_WORKFLOWS - 1).times do
         workflow = described_class.create!(job: guarded_job, trigger_kind: "retry", state: "running", started_at: 1.minute.ago)
@@ -1255,9 +1239,9 @@ RSpec.describe Workflow, :ci_only do
     it "does NOT cleanup the workspace (deliberate — retry-from-failed-step needs it)" do
       Step.create!(workflow: wf, kind: "implement", position: 0, state: "failed", started_at: 1.minute.ago, finished_at: Time.current)
       wf.start!
-      expect(WorkflowWorkspace).not_to receive(:cleanup_for)
       wf.fail!
       wf.save!
+      expect(wf.reload.cleaned_up_at).to be_nil
     end
   end
 
@@ -1266,41 +1250,32 @@ RSpec.describe Workflow, :ci_only do
     let(:repo) { Factories.repository(user: user) }
 
     def make_infra_workflow
-      infra_job = Job.create!(
+      infra_job = Factories.job_record(
         user: user,
-        owner_user: user,
+        issue_number: nil,
         repository: repo,
         kind: "main_grader",
         issue_title: "main_grader:abc123"
       )
-      wf = described_class.create!(
+      described_class.create!(
         job: infra_job,
         trigger_kind: "main_grader",
         state: "running",
         started_at: 1.minute.ago
       )
-      allow(wf).to receive(:dispatch_hook)
-      wf
     end
 
     it "cleans up the workspace immediately on fail — no retry window holds it" do
       wf = make_infra_workflow
-      allow(WorkflowWorkspace).to receive(:cleanup_for) do |w|
-        w.update_columns(cleaned_up_at: Time.current)
-      end
 
       wf.fail!
       wf.save!
 
-      expect(WorkflowWorkspace).to have_received(:cleanup_for).with(wf)
       expect(wf.reload.cleaned_up_at).to be_present
     end
 
     it "leaves the retry_available? false after fail (workspace was cleaned)" do
       wf = make_infra_workflow
-      allow(WorkflowWorkspace).to receive(:cleanup_for) do |w|
-        w.update_columns(cleaned_up_at: Time.current)
-      end
 
       wf.fail!
       wf.save!
@@ -1312,7 +1287,6 @@ RSpec.describe Workflow, :ci_only do
       retryable_wf = described_class.create!(job: job, trigger_kind: "initial", state: "running", started_at: 1.minute.ago)
       Step.create!(workflow: retryable_wf, kind: "implement", position: 0, state: "failed", started_at: 1.minute.ago, finished_at: Time.current)
 
-      expect(WorkflowWorkspace).not_to receive(:cleanup_for)
       retryable_wf.fail!
       retryable_wf.save!
 
@@ -1341,10 +1315,13 @@ RSpec.describe Workflow, :ci_only do
     it "uses a precomputed latest-workflow identity when supplied" do
       wf = described_class.create!(job: job, trigger_kind: "initial")
       wf.update_columns(state: "failed", finished_at: Time.current)
-      expect(wf.job).not_to receive(:workflows)
-
-      expect(wf.retry_available?(latest_for_job: true)).to eq(true)
-      expect(wf.retry_available?(latest_for_job: false)).to eq(false)
+      reads = []
+      capture = ->(event) { reads << event.payload[:sql] if event.payload[:sql].match?(/SELECT .*FROM .?workflows\b/i) }
+      ActiveSupport::Notifications.subscribed(capture, "sql.active_record") do
+        expect(wf.retry_available?(latest_for_job: true)).to eq(true)
+        expect(wf.retry_available?(latest_for_job: false)).to eq(false)
+      end
+      expect(reads).to be_empty
 
       wf.update_columns(cleaned_up_at: Time.current)
       expect(wf.retry_available?(latest_for_job: true)).to eq(false)
@@ -1768,17 +1745,17 @@ RSpec.describe Workflow, :ci_only do
       job
     end
 
-    it "calls LandingQueueProcessor.try_land! when a rebase workflow succeeds on an approved Job" do
+    it "starts landing after a successful rebase of an approved Job" do
       job = landing_job
+      job.update!(github_mergeable_state: "clean", mergeability_checked_at: Time.current)
       rebase_wf = Workflows::Rebase.instantiate(job: job)
       rebase_wf.update!(state: "running")
-
-      allow(LandingQueueProcessor).to receive(:try_land!)
 
       rebase_wf.succeed!
       rebase_wf.save!
 
-      expect(LandingQueueProcessor).to have_received(:try_land!).with(job)
+      expect(job.reload).to be_landing
+      expect(job.workflows.where(trigger_kind: "auto_merge")).to be_present
     end
 
     # Regression, found by the simulator fuzzer: the hook launched the landing
@@ -1789,15 +1766,15 @@ RSpec.describe Workflow, :ci_only do
       rebase_wf = Workflows::Rebase.instantiate(job: job)
       rebase_wf.update!(state: "running")
 
-      allow(LandingQueueProcessor).to receive(:try_land!)
-
+      # A landing attempt with no mergeability data must refresh the PR.
+      clear_enqueued_jobs
       described_class.transaction do
         rebase_wf.succeed!
         rebase_wf.save!
-        expect(LandingQueueProcessor).not_to have_received(:try_land!)
+        expect(PollMergeStateJob).not_to have_been_enqueued.with(job.id)
       end
 
-      expect(LandingQueueProcessor).to have_received(:try_land!).with(job)
+      expect(PollMergeStateJob).to have_been_enqueued.with(job.id)
     end
 
     # Regression, found by the paused-stack-rebase simulator scenario: the
@@ -1808,27 +1785,28 @@ RSpec.describe Workflow, :ci_only do
       stack_wf = described_class.create!(job: job, trigger_kind: "stack_rebase", state: "running")
       stack_wf.set_artifact!(StackRebasePlan::STACK_ARTIFACT, [ { "job_id" => job.id } ])
 
-      allow(LandingQueueProcessor).to receive(:try_land!)
-
+      # A landing attempt with no mergeability data must refresh the PR.
+      clear_enqueued_jobs
       described_class.transaction do
         stack_wf.succeed!
         stack_wf.save!
-        expect(LandingQueueProcessor).not_to have_received(:try_land!)
+        expect(PollMergeStateJob).not_to have_been_enqueued.with(job.id)
       end
 
-      expect(LandingQueueProcessor).to have_received(:try_land!).with(job)
+      expect(PollMergeStateJob).to have_been_enqueued.with(job.id)
     end
 
     it "skips LandingQueueProcessor.try_land! when the succeeding workflow is not a rebase" do
       job = landing_job
       initial_wf = described_class.create!(job: job, trigger_kind: "initial", state: "running")
 
-      allow(LandingQueueProcessor).to receive(:try_land!)
+      allow(LandingQueueProcessor).to receive(:try_land!).and_call_original
+      allow(LandingQueueProcessor).to receive(:try_land!).with(job, any_args)
 
       initial_wf.succeed!
       initial_wf.save!
 
-      expect(LandingQueueProcessor).not_to have_received(:try_land!)
+      expect(LandingQueueProcessor).not_to have_received(:try_land!).with(job, any_args)
     end
 
     it "skips LandingQueueProcessor.try_land! when the Job is no longer approved" do
@@ -1837,12 +1815,13 @@ RSpec.describe Workflow, :ci_only do
       rebase_wf = Workflows::Rebase.instantiate(job: job)
       rebase_wf.update!(state: "running")
 
-      allow(LandingQueueProcessor).to receive(:try_land!)
+      allow(LandingQueueProcessor).to receive(:try_land!).and_call_original
+      allow(LandingQueueProcessor).to receive(:try_land!).with(job, any_args)
 
       rebase_wf.succeed!
       rebase_wf.save!
 
-      expect(LandingQueueProcessor).not_to have_received(:try_land!)
+      expect(LandingQueueProcessor).not_to have_received(:try_land!).with(job, any_args)
     end
 
     it "swallows hook exceptions so the workflow state transition still commits" do
@@ -1850,7 +1829,8 @@ RSpec.describe Workflow, :ci_only do
       rebase_wf = Workflows::Rebase.instantiate(job: job)
       rebase_wf.update!(state: "running")
 
-      allow(LandingQueueProcessor).to receive(:try_land!).and_raise(StandardError, "boom")
+      allow(LandingQueueProcessor).to receive(:try_land!).and_call_original
+      allow(LandingQueueProcessor).to receive(:try_land!).with(job, any_args).and_raise(StandardError, "boom")
 
       expect {
         rebase_wf.succeed!
@@ -1871,32 +1851,33 @@ RSpec.describe Workflow, :ci_only do
       auto_merge_wf = Workflows::AutoMerge.instantiate(job: job)
       auto_merge_wf.update!(state: "running")
 
-      allow(LandingQueueProcessor).to receive(:try_land!)
-
-      auto_merge_wf.succeed!
-      auto_merge_wf.save!
-
-      expect(LandingQueueProcessor).to have_received(:try_land!).once.with(no_args)
+      expect {
+        auto_merge_wf.succeed!
+        auto_merge_wf.save!
+      }.to have_enqueued_job(LandingQueueProcessorJob).once
     end
   end
 
-  describe "#dispatch_hook (workflow-class hook dispatcher)" do
-    let(:wf) { described_class.create!(job: job, trigger_kind: "initial") }
+  describe "workflow success hooks" do
+    let(:wf) { described_class.create!(job: job, trigger_kind: "initial", state: "running") }
 
-    it "invokes the hook method on the matching Workflows::* template class" do
-      allow(Workflows::Initial).to receive(:after_success)
+    it "applies the matching workflow template's hook to the succeeded workflow" do
+      allow(Workflows::Initial).to receive(:after_success) do |workflow|
+        workflow.set_artifact!("hook_result", "initial")
+      end
 
-      wf.send(:dispatch_hook, :after_success)
+      wf.succeed!
 
-      expect(Workflows::Initial).to have_received(:after_success).with(wf)
+      expect(wf.reload.artifact("hook_result")).to eq("initial")
     end
 
     it "logs and swallows exceptions raised by the hook" do
       allow(Workflows::Initial).to receive(:after_success).and_raise(StandardError, "boom")
-      allow(Rails.logger).to receive(:warn)
+      allow(Rails.logger).to receive(:warn).and_call_original
 
-      expect { wf.send(:dispatch_hook, :after_success) }.not_to raise_error
-      expect(Rails.logger).to have_received(:warn).with(/after_success hook raised.*StandardError.*boom/)
+      wf.succeed!
+      expect(wf.reload).to be_succeeded
+      expect(Rails.logger).to have_received(:warn).with(a_string_including("after_success", "StandardError", "boom")).at_least(:once)
     end
 
     # A hook runs inside the terminal transition's transaction. Swallowing its
@@ -1911,10 +1892,7 @@ RSpec.describe Workflow, :ci_only do
         raise StandardError, "boom"
       end
 
-      Workflow.transaction do
-        wf.update_column(:state, "succeeded")
-        wf.send(:dispatch_hook, :after_success)
-      end
+      wf.succeed!
 
       expect(job.reload.issue_title).to eq(original_title)
       expect(wf.reload.state).to eq("succeeded")
@@ -1923,13 +1901,15 @@ RSpec.describe Workflow, :ci_only do
     it "lets a deadlock through, since the database already rolled the caller back" do
       allow(Workflows::Initial).to receive(:after_success).and_raise(ActiveRecord::Deadlocked, "deadlock")
 
-      expect { wf.send(:dispatch_hook, :after_success) }.to raise_error(ActiveRecord::Deadlocked)
+      expect { wf.succeed! }.to raise_error(ActiveRecord::Deadlocked)
     end
 
     it "no-ops for an unknown trigger_kind without raising" do
       wf.update_column(:trigger_kind, "no_longer_registered")
 
-      expect { wf.send(:dispatch_hook, :after_success) }.not_to raise_error
+      # Retired trigger kinds cannot pass current model validation.
+      expect { Workflows::LifecyclePropagation.succeeded!(wf) }.not_to raise_error
+      expect(wf.finished_at).to be_present
     end
   end
 

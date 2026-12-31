@@ -3,6 +3,7 @@ package cmd
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -10,6 +11,9 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/tkadauke/syrus/cli/internal/config"
+	"github.com/tkadauke/syrus/cli/pkg/api"
 )
 
 func TestRootCommandReportsMissingCredentials(t *testing.T) {
@@ -62,12 +66,12 @@ func TestLoginCommandWritesCredentials(t *testing.T) {
 		t.Fatalf("Execute returned error: %v", err)
 	}
 
-	contents, err := os.ReadFile(filepath.Join(home, ".syrus", "credentials"))
+	creds, err := config.LoadCredentials(filepath.Join(home, ".syrus", "credentials"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := string(contents); got != "url=https://syrus.example.com\ntoken=secret-token\n" {
-		t.Fatalf("credentials file = %q", got)
+	if creds.URL != "https://syrus.example.com" || creds.Token != "secret-token" {
+		t.Fatalf("unexpected saved URL %q or token", creds.URL)
 	}
 }
 
@@ -76,7 +80,9 @@ func TestRootCommandSelectsExistingSessionAndRunsREPL(t *testing.T) {
 	t.Setenv("HOME", home)
 	writeRootTestCredentials(t, home, "")
 
-	var streamedBody string
+	var streamedBody struct {
+		Content string `json:"content"`
+	}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/api/v1/app/chats":
@@ -89,9 +95,9 @@ func TestRootCommandSelectsExistingSessionAndRunsREPL(t *testing.T) {
 			w.Header().Set("Content-Type", "application/json")
 			w.Write([]byte(`{"chat":{"id":42,"title":"Planning open source release","repository":{"id":7,"slug":"tkadauke/syrus"}},"has_more_older":false,"messages":[{"id":1,"role":"user","text":"Earlier question"},{"id":2,"role":"assistant","text":"Earlier answer"}]}`))
 		case "/api/v1/app/chats/42/message":
-			body := new(bytes.Buffer)
-			body.ReadFrom(r.Body)
-			streamedBody = body.String()
+			if err := json.NewDecoder(r.Body).Decode(&streamedBody); err != nil {
+				t.Error(err)
+			}
 			w.Header().Set("Content-Type", "text/event-stream")
 			w.Write([]byte("event: text_chunk\ndata: {\"content\":\"Ave\"}\n\n"))
 			w.Write([]byte("event: turn_complete\ndata: {}\n\n"))
@@ -112,8 +118,8 @@ func TestRootCommandSelectsExistingSessionAndRunsREPL(t *testing.T) {
 	if err := command.Execute(); err != nil {
 		t.Fatalf("Execute returned error: %v", err)
 	}
-	if streamedBody != `{"content":"hello"}` {
-		t.Fatalf("streamed body = %q", streamedBody)
+	if streamedBody.Content != "hello" {
+		t.Fatalf("streamed body = %v", streamedBody)
 	}
 	if got := output.String(); !strings.Contains(got, "Recent sessions:") || !strings.Contains(got, "Earlier question") || !strings.Contains(got, "> ") || !strings.Contains(got, "Ave") {
 		t.Fatalf("output = %q", got)
@@ -269,7 +275,8 @@ func TestApproveCommandReturnsAPIErrorMessage(t *testing.T) {
 	if err == nil {
 		t.Fatal("expected API error")
 	}
-	if err.Error() != "Job is not ready for approval." {
+	var failure *api.Error
+	if !errors.As(err, &failure) || failure.StatusCode != http.StatusUnprocessableEntity || failure.Message != "Job is not ready for approval." {
 		t.Fatalf("error = %q", err.Error())
 	}
 }

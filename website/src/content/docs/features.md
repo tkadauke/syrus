@@ -5,6 +5,18 @@ description: Product feature reference for Jobs, Epics, schedules, chats, creden
 
 # Features
 
+## Automatic recovery
+
+Syrus chooses repairs from the recorded cause of a failure. For example, after
+losing a worker it can retry the step and then restore a verified checkout.
+If a required commit is missing, the checkout must contain that exact revision.
+A temporary blocker can delay recovery. When the next repair needs your
+decision, review the failed Workflow before starting a new attempt.
+
+Repeated landing and rebase failures can stop automatic launches. Changing
+providers or seeing different error wording does not reset that limit.
+Reconciler activity records changes in the repair decision and outcome.
+
 ## Operator questions
 
 Workflow agents can pause and ask structured single-choice, multiple-choice,
@@ -244,6 +256,12 @@ On mobile, only the bar appears below the Job details. Screen readers also
 announce the current step and counts.
 The bar advances when the loop resolves. An approved Job can still show a
 running Workflow while it lands.
+
+On mobile, use **+ New** to create a Job or Epic. Tap the folder name to
+change folders or edit filters. In the Jobs list, tap a title to open the Job
+or its chevron to see the Epic, source chat, cost and exact time when available.
+Several rows can stay open while you compare them. Checkboxes select Jobs for
+bulk actions. **Clear selection** leaves expanded details open.
 
 Dashboard Kanban boards for Jobs, Epics, and Workflows load cards per lane and
 show a Load more control whenever older cards exist beyond the loaded window.
@@ -3141,6 +3159,11 @@ Kubernetes/k3s clusters and browse them read-only from **Admin → K8s
 Clusters**. Like Tailscale and DB Browser, it ships installed but
 disabled by default from **Admin → Plugins**.
 
+With the plugin enabled, admins can find a cluster by its display name in
+**Go to… → All**. The cluster number distinguishes duplicate names. Search
+skips labels that look like connection details, command options or tokens.
+Looking up a name never contacts the cluster.
+
 Register a cluster by pasting its kubeconfig — Syrus resolves the
 current-context's cluster and user, then stores only the API server URL and
 non-secret connection metadata on the cluster record. The kubeconfig is
@@ -3256,7 +3279,9 @@ specific agent.
 
 When more than one user exists and the default-disabled Team Directory plugin
 has been enabled, the app shows a team directory with each
-member's role, profile link, and lightweight workload counts. Single-user
+member's role, profile link, and lightweight workload counts. Team Directory
+also supplies **Go to…** with profile links searchable by name or GitHub
+handle in **All**. Email addresses stay out of these results. Single-user
 instances keep the primary navigation focused on the solo operator's work.
 
 That model keeps solo operation simple and team operation centralized
@@ -3387,6 +3412,11 @@ scheduled generation by itself. Starting a new briefing supersedes the previous
 live briefing for that repository and keeps older revisions browsable as
 read-only history. History content is loaded only when an archived briefing is
 selected, and wiki-style topic pages load older revisions in bounded pages.
+
+In Go to…, **All** includes Operator Briefing topic titles. Results show
+the repository and topic slug so you can tell identical titles apart. Search
+only covers repositories you belong to directly or through a team and leaves
+briefing bodies out of results.
 
 Briefing revisions render typed content blocks: narrative, small fixed-shape
 charts, image and artifact references to existing typed artifacts, and link

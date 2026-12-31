@@ -30,18 +30,32 @@ RSpec.describe Syrus::Host::PublicApis do
     expect(Syrus::Host::RuntimeRelayHandlers).to equal(RuntimeRelay::HandlerRegistry)
   end
 
-  it "keeps one boot-time alias fallback without loading the catalog early" do
-    source = Rails.root.join("lib/syrus/host.rb").read
+  it "leaves missing constants unresolved until the boot-time alias catalog is available" do
+    described_class.remove_aliases!
+    hide_const("Syrus::Host::PublicApis")
 
-    expect(source.scan(/^      def const_missing\(name\)$/).size).to eq(1)
-    expect(source).to match(/def const_missing\(name\)\n        target = PublicApis::ALIASES\[name\] if const_defined\?\(:PublicApis, false\)/)
+    expect { Syrus::Host::RuntimeRelayHandlers }.to raise_error(NameError) do |error|
+      expect(error.name).to eq(:RuntimeRelayHandlers)
+    end
+    expect(Syrus::Host.const_defined?(:PublicApis, false)).to be(false)
   end
 
   it "rebuilds aliases and contracts without duplicates on every prepare pass" do
+    registered_names = Syrus::Host.apis.map(&:name).uniq
     2.times { described_class.install! }
 
-    expect(Syrus::Host.apis.size).to eq(514)
-    expect(Syrus::Host.apis.map(&:name).uniq.size).to eq(514)
+    contracts = [
+      described_class::ALIAS_CONTRACTS, described_class::DOMAIN_CONTRACTS,
+      described_class::SERVICE_CONTRACTS, described_class::FACADE_CONTRACTS, described_class::STATIC_CONTRACTS
+    ]
+    names = Syrus::Host.apis.map(&:name)
+    expect(names).to eq(names.uniq)
+    expect(names).to match_array(registered_names)
+    contracts.flat_map(&:keys).each do |name|
+      expect(names).to include("Syrus::Host::#{name}")
+    end
+    expect(Syrus::Host::StoredUpload).to respond_to(:save_with_file)
+    expect(Syrus::Host::RepositoryConfigIssue).to respond_to(:hold_schedule?)
     expect(Syrus::Host::Record).to equal(ApplicationRecord)
     expect(Syrus::Host::BackgroundJob).to equal(ApplicationJob)
     expect(Syrus::Host::PluginInvocation).to equal(Syrus::PluginInvocation)
@@ -154,10 +168,10 @@ RSpec.describe Syrus::Host::PublicApis do
   end
 
   it "reads disk usage without exposing the core service" do
-    snapshot = instance_double(DataRootDiskUsage::Snapshot)
-    allow(DataRootDiskUsage).to receive(:read).with("/srv/backups").and_return(snapshot)
-
-    expect(Syrus::Host::DiskUsage.read("/srv/backups")).to equal(snapshot)
+    Dir.mktmpdir do |path|
+      snapshot = Syrus::Host::DiskUsage.read(path)
+      expect(snapshot).to have_attributes(path:, total_bytes: be_positive, available_bytes: be >= 0)
+    end
   end
 
   it "builds system alerts without exposing the core value class" do
@@ -172,21 +186,16 @@ RSpec.describe Syrus::Host::PublicApis do
   it "requires admin page providers to implement their declared metadata" do
     provider = Class.new { include Syrus::Host::AdminPage }
 
-    expect { provider.admin_pages }.to raise_error(NotImplementedError, /implement \.admin_pages/)
+    expect { provider.admin_pages }.to raise_error(NotImplementedError)
   end
 
   it "resolves alias targets again instead of retaining an earlier class generation" do
-    original = ApplicationRecord
     replacement = Class.new
-    Object.send(:remove_const, :ApplicationRecord)
-    Object.const_set(:ApplicationRecord, replacement)
+    stub_const("ApplicationRecord", replacement)
 
     described_class.install!
 
     expect(Syrus::Host::Record).to equal(replacement)
-  ensure
-    Object.send(:remove_const, :ApplicationRecord)
-    Object.const_set(:ApplicationRecord, original)
   end
 
   it "does not discard contracts managed by another host API declaration" do

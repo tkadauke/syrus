@@ -193,7 +193,7 @@ module Runs
     end
 
     def prior_in_place_step_attempts(workflow, classification)
-      AutoRetryAttempt.budget_scope_for(
+      AutoRetryAttempt.charged_for(
         job: job,
         agent_provider: run.agent_provider.presence || workflow.agent_provider || job.agent_provider,
         failure_classification: classification

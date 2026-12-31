@@ -1,6 +1,6 @@
 import { jsonResponse } from "../testSupport"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
-import { fireEvent, render, screen, waitFor } from "@testing-library/react"
+import { fireEvent, render, screen } from "@testing-library/react"
 import { MemoryRouter, Route, Routes } from "react-router-dom"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { RepositoryCognitiveDebtRoute } from "./RepositoryCognitiveDebt"
@@ -37,10 +37,11 @@ function cognitiveDebtPayload(overrides = {}) {
   }
 }
 
-function renderRoute(debtResponse: Promise<Response> = Promise.resolve(jsonResponse({ cognitive_debt: cognitiveDebtPayload() }))) {
+function renderRoute(debtResponse: Promise<Response> | (() => Promise<Response>) = Promise.resolve(jsonResponse({ cognitive_debt: cognitiveDebtPayload() }))) {
   vi.spyOn(window, "fetch").mockImplementation((input) => {
     const url = String(input)
-    return url.endsWith("/cognitive_debt") ? debtResponse : Promise.resolve(jsonResponse(detailPayload))
+    if (!url.endsWith("/cognitive_debt")) return Promise.resolve(jsonResponse(detailPayload))
+    return typeof debtResponse === "function" ? debtResponse() : debtResponse
   })
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   client.setQueryData(["repositories", "1", "plugin_tabs"], {
@@ -105,11 +106,16 @@ describe("RepositoryCognitiveDebtRoute", () => {
   })
 
   it("shows an error with a retry action when cognitive debt fails to load", async () => {
-    renderRoute(Promise.resolve(jsonResponse({ error: "Cognitive debt calculation failed." }, 500)))
+    let failed = true
+    renderRoute(async () =>
+      failed ? jsonResponse({ error: "Cognitive debt calculation failed." }, 500) : jsonResponse({ cognitive_debt: cognitiveDebtPayload() })
+    )
 
     expect(await screen.findByText("Request failed with 500")).toBeInTheDocument()
+    failed = false
     fireEvent.click(screen.getByRole("button", { name: "Try again" }))
 
-    await waitFor(() => expect(window.fetch).toHaveBeenCalledTimes(3))
+    expect(await screen.findByRole("region", { name: "Cognitive debt review queue" })).toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: "Try again" })).not.toBeInTheDocument()
   })
 })

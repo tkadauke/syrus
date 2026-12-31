@@ -9,15 +9,15 @@ import readPrToolCard from "./read_pr"
 import repoInfoToolCard from "./repo_info"
 import reopenJobToolCard from "./reopen_job"
 
-const CARDS: ToolCardRenderer[] = [
-  proposeEpicWithJobsToolCard,
-  proposeJobToolCard,
-  attachRepositoryToolCard,
-  readPrToolCard,
-  askUserQuestionToolCard,
-  repoInfoToolCard,
-  reopenJobToolCard
-]
+const CARDS: Record<string, ToolCardRenderer> = {
+  propose_epic_with_jobs: proposeEpicWithJobsToolCard,
+  propose_job: proposeJobToolCard,
+  attach_repository: attachRepositoryToolCard,
+  read_pr: readPrToolCard,
+  ask_user_question: askUserQuestionToolCard,
+  repo_info: repoInfoToolCard,
+  reopen_job: reopenJobToolCard
+}
 
 function context(toolName: string, overrides: Partial<ToolCardContext> = {}): ToolCardContext {
   return {
@@ -32,15 +32,7 @@ function context(toolName: string, overrides: Partial<ToolCardContext> = {}): To
 
 describe("noisy chat tool failure cards", () => {
   it("registers the requested core noisy tool names", () => {
-    expect(CARDS.map((card) => card.toolName)).toEqual([
-      "propose_epic_with_jobs",
-      "propose_job",
-      "attach_repository",
-      "read_pr",
-      "ask_user_question",
-      "repo_info",
-      "reopen_job"
-    ])
+    for (const [name, card] of Object.entries(CARDS)) expect(card.toolName).toBe(name)
   })
 
   it("renders proposal failures with the attempted proposal and affected IDs", () => {
@@ -53,9 +45,7 @@ describe("noisy chat tool failure cards", () => {
       }
     })
 
-    expect(proposeJobToolCard.collapsedSummary?.(toolContext)).toBe(
-      "Job proposal failed: Validation failed: title is too short"
-    )
+    expect(proposeJobToolCard.collapsedSummary?.(toolContext)).toBe("Job proposal failed: Validation failed: title is too short")
 
     render(<>{proposeJobToolCard.renderExpanded(toolContext)}</>)
 

@@ -106,8 +106,16 @@ RSpec.describe "AppApiInvocationScope model conformance" do
   end
 
   it "covers the finite route table exactly" do
-    expect(cases.size).to eq(120)
-    expect(cases.map { |row| row.slice("api_namespace", "resource", "scope_rule") }.uniq.size).to eq(15)
+    records = %w[job workflow run]
+    routes = cases.group_by { |row| row.fetch("api_namespace") }
+    expect_input_coverage(routes.fetch("admin"), resource: records + %w[chat other], scope_rule: [ "none" ],
+      surface: %w[run chat], target: %w[own foreign], verb: %w[read mutate])
+    rules = { "relation" => records, "parameter" => records + [ "chat" ], "chat" => [ "chat" ],
+              "none" => [ "other" ], "deny" => [ "other" ] }
+    expect_input_coverage(routes.fetch("app"), resource: records + %w[chat other], scope_rule: rules.keys,
+      surface: %w[run chat], target: %w[own foreign], verb: %w[read mutate]) do |row|
+      rules.fetch(row.fetch("scope_rule")).include?(row.fetch("resource"))
+    end
   end
 
   # The route-wide proof never changes plugin enablement, but the test default
