@@ -127,6 +127,16 @@ RSpec.describe Runs::RepeatedFailure do
       expect(described_class.budget_exhausted?(runs.last)).to be(false)
       expect(described_class.stop_in_place?(runs.last)).to be(false)
     end
+
+    it "exempts an artifact-storage outage from the identical-failure budget" do
+      runs = 6.times.map do
+        failed_run(step_in(workflow), message: "attached file storage is temporarily unavailable",
+                                      error_class: "JobAttachmentContext::StorageUnavailable", classification: "storage_unavailable")
+      end
+
+      expect(described_class.budget_exhausted?(runs.last)).to be(false)
+      expect(described_class.stop_in_place?(runs.last)).to be(false)
+    end
   end
 
   describe ".outage_retry_window_open?" do

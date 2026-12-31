@@ -108,7 +108,7 @@ class RepairLadder
   OUTAGE_RETRIES = 8
   DEFAULT_RETRIES = 3
 
-  OUTAGE_CODES = %w[github_api_transient provider_transient prepare_network_transient].freeze
+  OUTAGE_CODES = %w[github_api_transient provider_transient prepare_network_transient storage_unavailable].freeze
   WORKER_DIED_CODE = "worker_died".freeze
 
   # Seconds a single WAIT may hold a cursor; RepairLadder.lean `waitSeconds`.

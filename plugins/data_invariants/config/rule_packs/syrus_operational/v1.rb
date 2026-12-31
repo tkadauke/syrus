@@ -31,7 +31,7 @@ module OperationalPack
 
   # Versioned lookups checked against the policy registries and coverage files.
   LANDING = %w[job_bundle_validation merge_train_validation job_bundle merge_train external_pr_merge landing_validation auto_merge].freeze
-  OUTAGES = %w[github_api_transient provider_transient prepare_network_transient].freeze
+  OUTAGES = %w[github_api_transient provider_transient prepare_network_transient storage_unavailable].freeze
   NEVER = {
     "active_work_unit_terminal_workflow_locks" => "active-unit-terminal-workflow-locks",
     "active_work_unit_without_workflow" => "active-unit-without-workflow",
