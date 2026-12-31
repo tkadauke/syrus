@@ -18,24 +18,58 @@ require_relative "spec_world"
 # the process runs unless PATH does, which is part of the key. A spec that
 # stubs `command_available?` or `capability_probe` still decides what
 # detection sees (rspec-mocks stubs in front of a prepended module, which is
-# why this one is public), and one that stubs ProcessRunner gets a real
-# probe through its stub.
+# why this one is public).
+#
+# A spec that stubs ProcessRunner sees every probe through its stub, and one
+# it answers itself gets that answer. Most such stubs only watch for their own
+# command and hand the rest to the real runner (`and_call_original`); when the
+# real runner gets the probe unchanged, it answers from the same capture.
+# Re-running every probe there cost each example of such a spec some fifteen
+# subprocesses, two seconds on a Mac, where `xcrun` answers slowly.
 module WorkerCapabilitiesProbeCache
   CAPTURES = {}
+  PASSING_THROUGH = :worker_capabilities_probe_passing_through
 
   def self.process_runner_stubbed?
     space = RSpec::Mocks.space
-    space.registered?(ProcessRunner) || !space.any_instance_recorder_for(ProcessRunner, true).nil?
+    space.registered?(ProcessRunner) || capture_stubbed?
   end
 
-  def capability_probe(command, timeout: WorkerCapabilities::PROBE_TIMEOUT_SECONDS)
-    return super if WorkerCapabilitiesProbeCache.process_runner_stubbed?
+  def self.capture_stubbed? = !RSpec::Mocks.space.any_instance_recorder_for(ProcessRunner, true).nil?
 
+  def capability_probe(command, timeout: WorkerCapabilities::PROBE_TIMEOUT_SECONDS)
     key = [ command, timeout, ENV.fetch("PATH", "") ]
-    CAPTURES.fetch(key) { CAPTURES[key] = super }
+    return CAPTURES.fetch(key) { CAPTURES[key] = super } unless WorkerCapabilitiesProbeCache.process_runner_stubbed?
+
+    previous = Thread.current[PASSING_THROUGH]
+    Thread.current[PASSING_THROUGH] = key
+    begin
+      super
+    ensure
+      Thread.current[PASSING_THROUGH] = previous
+    end
+  end
+
+  # The real runner a stubbed probe was handed to answers from the capture,
+  # but only for the command and timeout the probe asked for: a stub that
+  # swaps the command runs what it asked for. The answer is the runner's own
+  # method, not one in this module, because rspec-mocks cannot stub a
+  # prepended method for any instance, and specs stub ProcessRunner#capture.
+  module RealRunner
+    def initialize(command:, timeout:, **)
+      super
+      key = Thread.current[PASSING_THROUGH]
+      return unless key && key.first(2) == [ command, timeout ] && !WorkerCapabilitiesProbeCache.capture_stubbed?
+
+      Thread.current[PASSING_THROUGH] = nil
+      define_singleton_method(:capture) do |*args, **kwargs, &block|
+        CAPTURES.fetch(key) { CAPTURES[key] = super(*args, **kwargs, &block) }
+      end
+    end
   end
 end
 
 WorkerCapabilities.singleton_class.prepend(WorkerCapabilitiesProbeCache)
+ProcessRunner.prepend(WorkerCapabilitiesProbeCache::RealRunner)
 
 SpecWorld.part(:worker_capabilities_detection_cache) { WorkerCapabilities.reset_detection_cache! }

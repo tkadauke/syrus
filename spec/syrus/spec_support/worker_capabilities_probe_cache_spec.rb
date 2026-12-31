@@ -27,12 +27,38 @@ RSpec.describe WorkerCapabilitiesProbeCache do
     end
   end
 
-  it "probes through a spec's ProcessRunner stub" do
-    probe
+  it "shows a spec's ProcessRunner stub every probe, answering one it hands on from the capture" do
+    first = probe
     allow(ProcessRunner).to receive(:new).and_call_original
 
-    expect(probe).not_to equal(probe)
+    expect(probe).to equal(first)
+    expect(probe).to equal(first)
     expect(ProcessRunner).to have_received(:new).twice
+  end
+
+  it "gives a probe the answer of a ProcessRunner stub that answers it" do
+    probe
+    stubbed = double(success?: false, stdout: "", stderr: "", result: double(timed_out?: false))
+    allow(ProcessRunner).to receive(:new).and_return(instance_double(ProcessRunner, capture: stubbed))
+
+    expect(probe).to equal(stubbed)
+  end
+
+  it "runs the command a ProcessRunner stub swaps in, not the probe it replaced" do
+    expect(probe).to be_success
+    allow(ProcessRunner).to receive(:new).and_wrap_original do |original, **kwargs|
+      original.call(**kwargs, command: [ "false" ])
+    end
+
+    expect(probe).not_to be_success
+  end
+
+  it "lets a stub of ProcessRunner#capture decide what a probe sees" do
+    probe
+    stubbed = double(success?: false, stdout: "", stderr: "", result: double(timed_out?: false))
+    allow_any_instance_of(ProcessRunner).to receive(:capture).and_return(stubbed)
+
+    expect(probe).to equal(stubbed)
   end
 
   it "lets a stub of capability_probe decide what detection sees" do
