@@ -139,6 +139,14 @@ module Admin
     # excluded from gap analysis.
     WORKFLOW_SIDECAR_PREFIX = "syrus-mcp-sidecar."
     WORKFLOW_TRANSCRIPT_ROW_LIMIT = 5_000
+    # The sample reads tool rows only among the newest this-many transcript
+    # ids (at most this many rows; ids have gaps where logs were pruned). Tool
+    # rows are a few percent of job_logs, so asking for the newest
+    # 5,000 of them walked back through a quarter of a million rows of a
+    # multi-gigabyte table, seconds of cold reads per page load. Bounding the
+    # primary-key range keeps the scan's cost fixed however sparse tool rows
+    # get; the sample shrinks instead (about 2,000 tool rows in production).
+    WORKFLOW_TRANSCRIPT_SCAN_ROWS = 50_000
 
     def self.canonical_tool_name(name)
       name = name.to_s
@@ -164,8 +172,7 @@ module Admin
       # transcript, so unused tools without a card are not silently excluded.
       Array(@workflow_advertised_tools).each { |name| by_tool[name] }
 
-      (@workflow_transcript_logs || JobLog.none).where(kind: %w[tool_call tool_result]).order(id: :desc)
-        .limit(WORKFLOW_TRANSCRIPT_ROW_LIMIT).pluck(:kind, :tool_metadata).each do |kind, metadata|
+      workflow_transcript_sample.each do |kind, metadata|
         metadata = {} unless metadata.is_a?(Hash)
         name = metadata["tool_name"].to_s
         use_id = metadata["tool_use_id"].to_s
@@ -192,6 +199,18 @@ module Admin
       end
       rows << { tool_name: nil, calls: 0, results: 0, unrenderable: unrenderable_total, card_status: "metadata_unrenderable" } if unrenderable_total.positive? && rows.none? { |r| r[:unrenderable].positive? }
       rows.sort_by { |row| [ -(row[:calls] + row[:results]), row[:tool_name].to_s ] }
+    end
+
+    def workflow_transcript_sample
+      logs = @workflow_transcript_logs || JobLog.none
+      newest_id = logs.maximum(:id)
+      return [] unless newest_id
+
+      logs.where(id: (newest_id - WORKFLOW_TRANSCRIPT_SCAN_ROWS + 1)..)
+        .where(kind: %w[tool_call tool_result])
+        .reorder(id: :desc)
+        .limit(WORKFLOW_TRANSCRIPT_ROW_LIMIT)
+        .pluck(:kind, :tool_metadata)
     end
 
     def used_tool_rows

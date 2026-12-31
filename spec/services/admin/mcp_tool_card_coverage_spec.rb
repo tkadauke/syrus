@@ -426,6 +426,26 @@ RSpec.describe Admin::McpToolCardCoverage, :reset_plugin_registry do
       expect(rows.fetch(nil)).to include(card_status: "metadata_unrenderable", unrenderable: 1)
     end
 
+    it "samples tool rows only among the newest transcript rows, however few of them are tool rows" do
+      stub_const("#{described_class}::WORKFLOW_TRANSCRIPT_SCAN_ROWS", 4)
+      run = Factories.job_with_run.runs.last
+      JobLog.append!(run: run, chunk: "c", kind: "tool_call", tool_name: "syrus-mcp-sidecar.wf_old", tool_use_id: "old")
+      3.times { JobLog.append!(run: run, chunk: "text") }
+      JobLog.append!(run: run, chunk: "c", kind: "tool_call", tool_name: "syrus-mcp-sidecar.wf_new", tool_use_id: "new")
+
+      report = described_class.call(usages: McpToolUsage.none, advertised_tools: [], workflow_transcript_logs: JobLog.all)
+      rows = report.fetch(:workflow_transcript_tools).index_by { |row| row[:tool_name] }
+
+      expect(rows.fetch("wf_new")).to include(calls: 1)
+      expect(rows).not_to have_key("wf_old"), "a tool row older than the scan bound was sampled: #{rows.keys.inspect}"
+    end
+
+    it "reports no transcript tools when there are no transcript rows" do
+      report = described_class.call(usages: McpToolUsage.none, advertised_tools: [], workflow_transcript_logs: JobLog.none)
+
+      expect(report.fetch(:workflow_transcript_tools)).to eq([])
+    end
+
     it "reports workflow-advertised tools that never appeared in a transcript" do
       add_card("wf_card.tsx", 'export default { toolName: "wf_advertised_carded", renderExpanded() {}, collapsedSummary() {} }')
 
