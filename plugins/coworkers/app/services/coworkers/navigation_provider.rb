@@ -10,14 +10,14 @@ module Coworkers
     end
 
     def search(query, context)
-      text = query.strip.downcase
-      term = text.delete_prefix("@")
+      typed = query.strip.downcase
+      term = typed.delete_prefix("@")
       return [] if term.blank? || context.cancelled?
 
       Coworker.with_connection do |connection|
         table = Coworker.arel_table
         fields = [ table[:handle] ]
-        fields << lowercase_name(connection, table[:name]) unless text.start_with?("@")
+        fields << lowercase_name(connection, table[:name]) unless typed.start_with?("@")
         ranked_matches(fields, term, context)
       end
     end

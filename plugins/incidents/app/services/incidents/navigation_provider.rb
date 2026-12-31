@@ -10,12 +10,12 @@ module Incidents
 
       number = term[/\Ainc[- ]?([1-9]\d{0,18})\z/, 1]
       candidates(term, number, context).filter_map do |id, raw_title|
-        text = SharedText.navigation_title(raw_title)
-        next unless id.to_s == number || text.include?(term)
+        title = SharedText.navigation_title(raw_title)
+        next unless id.to_s == number || title.include?(term)
 
-        kind = if id.to_s == number || text == term
+        kind = if id.to_s == number || title == term
           "exact"
-        elsif text.start_with?(term)
+        elsif title.start_with?(term)
           "prefix"
         else
           "fuzzy"

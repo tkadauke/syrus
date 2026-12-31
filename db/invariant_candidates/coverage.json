@@ -2110,7 +2110,8 @@
       "plugin_migrations": [
         "plugins/incidents/db/migrate/20261229180316_create_incidents.rb",
         "plugins/incidents/db/migrate/20261229205523_add_incident_proposal_origins.rb",
-        "plugins/incidents/db/migrate/20261229234624_add_incident_participation.rb"
+        "plugins/incidents/db/migrate/20261229234624_add_incident_participation.rb",
+        "plugins/incidents/db/migrate/20261231051449_add_navigation_title_to_incidents.rb"
       ],
       "classification": "structural",
       "rules": {
