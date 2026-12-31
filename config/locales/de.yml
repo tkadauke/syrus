@@ -1401,3 +1401,239 @@ de:
       workspace_in_use: "Der Workflow-Arbeitsbereich wird noch von aktiven Steps, Läufen oder gestarteten Prozessen verwendet."
       missing_branch: "Für diesen Job ist kein Branch hinterlegt."
       revision_stale: "Der Job hat sich geändert. Prüfe ihn erneut, bevor du ihn freigibst."
+  navigation:
+    groups:
+      dashboard: "Dashboard"
+      workspace: "Arbeitsbereich"
+      account: "Konto"
+      product: "Produkt"
+      integrations: "Integrationen"
+      settings: "Einstellungen"
+      plugin: "Plugins"
+      admin: "Admin"
+      admin_operations: "Betrieb"
+      admin_observability: "Beobachtbarkeit"
+      admin_users_access: "Benutzer und Zugriff"
+      admin_system: "System"
+      admin_product_data: "Produktdaten"
+    pages:
+      dashboard:
+        title: "Dashboard"
+        description: "Übersicht über deine Jobs, Epics und Workflows."
+        aliases: ["start", "übersicht", "startseite"]
+      dashboard_jobs:
+        title: "Jobs"
+        description: "Alle Jobs im Dashboard mit Status und Fortschritt."
+        aliases: ["job-liste", "jobs anzeigen"]
+      dashboard_epics:
+        title: "Epics"
+        description: "Epics im Dashboard und die Jobs, die sie bündeln."
+        aliases: ["epic-liste", "projekte"]
+      dashboard_workflows:
+        title: "Workflows"
+        description: "Workflow-Versuche im Dashboard."
+        aliases: ["versuche", "workflow-liste"]
+      landing_queue:
+        title: "Landing-Warteschlange"
+        description: "Änderungen, die auf das Mergen warten, nach Landing-Lane gruppiert."
+        aliases: ["merge-warteschlange", "merge train", "landing lanes"]
+      repositories:
+        title: "Repositories"
+        description: "Repositories, an denen Syrus arbeitet, samt Einstellungen."
+        aliases: ["repos", "projekte", "github"]
+      chat_search:
+        title: "Chat-Suche"
+        description: "Durchsuche die Nachrichten deiner Chats."
+        aliases: ["chats finden", "unterhaltungen suchen", "chat-verlauf"]
+      notifications:
+        title: "Benachrichtigungen"
+        description: "Deine letzten Benachrichtigungen und Hinweise."
+        aliases: ["hinweise", "posteingang", "meldungen"]
+      permission_inbox:
+        title: "Berechtigungs-Posteingang"
+        description: "Anfragen, die auf deine Entscheidung über Agent-Berechtigungen warten."
+        aliases: ["freigaben", "berechtigungsanfragen", "genehmigen"]
+      connection:
+        title: "Verbindungsstatus"
+        description: "Prüfe die Verbindung zwischen dieser App und dem Syrus-Server."
+        aliases: ["offline", "netzwerk", "websocket", "status"]
+      instance:
+        title: "Über Syrus"
+        description: "Version, Revision und Details dieser Syrus-Instanz."
+        aliases: ["version", "über", "instanz", "build"]
+      profile:
+        title: "Mein Profil"
+        description: "Deine öffentliche Profilseite."
+        aliases: ["konto", "ich", "meine seite", "person"]
+      settings_profile:
+        title: "Profileinstellungen"
+        description: "Bearbeite Name, E-Mail, Passwort und Avatar."
+        aliases: ["konto", "name", "e-mail", "passwort", "avatar"]
+      settings_credentials:
+        title: "Zugangsdaten"
+        description: "GitHub- und Anbieter-Zugangsdaten, die Syrus in deinem Namen verwendet."
+        aliases: ["tokens", "api-schlüssel", "github-token", "agent-zugangsdaten"]
+      settings_agent:
+        title: "Agent-Einstellungen"
+        description: "Wähle Agent-Anbieter, Modell und Standardwerte."
+        aliases: ["agent-anbieter", "modell", "claude", "codex", "ki"]
+      settings_preferences:
+        title: "Einstellungen"
+        description: "Sprache, Anzeige und Verhaltenspräferenzen."
+        aliases: ["sprache", "anzeige", "optionen"]
+      settings_permissions:
+        title: "Berechtigungen"
+        description: "Dauerhafte Berechtigungen, die du Agenten und Werkzeugen erteilt hast."
+        aliases: ["freigaben", "zugriff", "widerrufen"]
+      settings_notifications:
+        title: "Benachrichtigungseinstellungen"
+        description: "Lege fest, worüber und wie du benachrichtigt wirst."
+        aliases: ["hinweise", "e-mail", "push", "stummschalten"]
+      settings_themes:
+        title: "Designs"
+        description: "Helle, dunkle und farbige Designs."
+        aliases: ["dunkelmodus", "hellmodus", "farben", "aussehen"]
+      settings_documents:
+        title: "Dokumente"
+        description: "Deine persönlichen Dokumente und Notizen."
+        aliases: ["dateien", "notizen", "bibliothek"]
+      settings_tags:
+        title: "Tags"
+        description: "Tags erstellen und ordnen."
+        aliases: ["labels", "kategorien"]
+      settings_connected_platforms:
+        title: "Verbundene Plattformen"
+        description: "Externe Plattformen, die mit deinem Konto verknüpft sind."
+        aliases: ["integrationen", "discord", "telegram", "slack", "verknüpfte konten"]
+      design_system:
+        title: "Designsystem"
+        description: "Referenz der Oberflächenkomponenten, die Syrus verwendet."
+        aliases: ["ui-kit", "komponenten", "styleguide"]
+      admin:
+        title: "Admin-Übersicht"
+        description: "Zustands- und Aktivitätsübersicht der gesamten Instanz."
+        aliases: ["administration", "übersicht", "systemstatus"]
+      admin_queue:
+        title: "Warteschlange"
+        description: "Hintergrund-Warteschlange: aktive, ausstehende, fehlgeschlagene und wiederkehrende Jobs sowie Worker."
+        aliases: ["hintergrundjobs", "hintergrund-jobs", "job-warteschlange", "worker", "fehlgeschlagene jobs"]
+      admin_queue_active:
+        title: "Aktive Warteschlangen-Jobs"
+        description: "Hintergrundjobs, die gerade laufen."
+        aliases: ["laufende hintergrundjobs", "in bearbeitung"]
+      admin_queue_pending:
+        title: "Ausstehende Warteschlangen-Jobs"
+        description: "Hintergrundjobs, die auf ihren Start warten."
+        aliases: ["wartende hintergrundjobs", "geplant"]
+      admin_queue_failed:
+        title: "Fehlgeschlagene Warteschlangen-Jobs"
+        description: "Fehlgeschlagene Hintergrundjobs mit Fehlern und Wiederholungsoptionen."
+        aliases: ["fehlgeschlagene hintergrundjobs", "fehler", "wiederholen"]
+      admin_queue_recurring:
+        title: "Wiederkehrende Warteschlangen-Jobs"
+        description: "Geplante wiederkehrende Hintergrundjobs."
+        aliases: ["cron", "geplante hintergrundjobs", "periodisch"]
+      admin_queue_workers:
+        title: "Warteschlangen-Worker"
+        description: "Worker-Prozesse, die Hintergrundjobs ausführen."
+        aliases: ["worker-prozesse"]
+      admin_stuck:
+        title: "Hängende Elemente"
+        description: "Jobs, Workflows und Läufe, die nicht mehr vorankommen."
+        aliases: ["hängende jobs", "festgefahren", "blockiert"]
+      admin_work_units:
+        title: "Work Units"
+        description: "Eigentums- und Planungsdatensätze hinter Workflows."
+        aliases: ["work intents", "sperren", "planung"]
+      admin_maintenance_tasks:
+        title: "Wartungsaufgaben"
+        description: "Einmalige Wartungsaufgaben ausführen und überwachen."
+        aliases: ["wartung", "migrationen", "datenkorrekturen"]
+      admin_processes:
+        title: "Prozesse"
+        description: "Von Syrus gestartete Prozesse und ihr Status."
+        aliases: ["gestartete prozesse", "pids", "unterprozesse"]
+      admin_runtime_images:
+        title: "Laufzeit-Images"
+        description: "Container-Images, mit denen Worker und Agenten laufen."
+        aliases: ["docker", "container", "images"]
+      admin_activity:
+        title: "Workflow-Aktivität"
+        description: "Live-Feed der Workflow-Aktivität der gesamten Instanz."
+        aliases: ["aktivität", "feed", "ereignisse", "zeitleiste"]
+      admin_reconciler_activity:
+        title: "Reconciler-Aktivität"
+        description: "Reparaturen, die der Reconciler ausgeführt oder übersprungen hat."
+        aliases: ["reparaturen", "abgleich", "selbstheilung"]
+      admin_console:
+        title: "Konsole"
+        description: "Operator-Konsole zur Untersuchung der laufenden Instanz."
+        aliases: ["rails-konsole", "shell", "terminal", "debug"]
+      admin_resource_admission:
+        title: "Ressourcen-Zulassung"
+        description: "Warum Läufe wegen Ressourcengrenzen zugelassen oder zurückgehalten werden."
+        aliases: ["kapazität", "drosselung", "parallelität", "limits"]
+      admin_browser_errors:
+        title: "Browser-Fehler"
+        description: "JavaScript-Fehler, die Browser von Nutzern gemeldet haben."
+        aliases: ["frontend-fehler", "javascript", "client-fehler", "ausnahmen"]
+      admin_backend_exceptions:
+        title: "Backend-Ausnahmen"
+        description: "Serverseitige Ausnahmen und ihre Häufigkeit."
+        aliases: ["fehler", "ausnahmen", "stacktraces", "abstürze"]
+      admin_mcp_tool_usage:
+        title: "MCP-Werkzeugnutzung"
+        description: "Wie oft Agenten die einzelnen MCP-Werkzeuge aufrufen."
+        aliases: ["werkzeuge", "mcp", "agent-werkzeuge", "nutzungsstatistik"]
+      admin_users:
+        title: "Benutzer"
+        description: "Verwalte die Personen, die sich anmelden können."
+        aliases: ["konten", "personen", "rollen", "admins"]
+      admin_teams:
+        title: "Teams"
+        description: "Verwalte Teams und ihren Repository-Zugriff."
+        aliases: ["gruppen", "mitglieder", "zugriff"]
+      admin_invitations:
+        title: "Einladungen"
+        description: "Lade Personen zu dieser Instanz ein."
+        aliases: ["einladen", "registrieren", "onboarding", "neuer benutzer"]
+      admin_github_app:
+        title: "GitHub-App"
+        description: "Registriere und konfiguriere die GitHub-App, die Syrus verwendet."
+        aliases: ["github", "app-registrierung", "webhook"]
+      admin_installations:
+        title: "Installationen"
+        description: "GitHub-App-Installationen und die Repositories, die sie abdecken."
+        aliases: ["github-installationen", "organisationen"]
+      admin_settings:
+        title: "Instanzeinstellungen"
+        description: "Einstellungen und Standardwerte für die gesamte Instanz."
+        aliases: ["systemeinstellungen", "konfiguration", "app-einstellungen"]
+      admin_environment_policy:
+        title: "Umgebungsrichtlinie"
+        description: "Richtlinie für Ausführungsumgebungen, Geheimnisse und Netzwerkzugriff."
+        aliases: ["sandbox", "ausführungsumgebung", "richtlinie", "geheimnisse"]
+      admin_environment_network_rules:
+        title: "Netzwerkregeln"
+        description: "Regeln, die ausgehenden Netzwerkverkehr von Umgebungen erlauben oder sperren."
+        aliases: ["firewall", "egress", "allowlist", "domains"]
+      admin_retention_settings:
+        title: "Aufbewahrungseinstellungen"
+        description: "Wie lange Syrus Logs, Transkripte und Daten aufbewahrt."
+        aliases: ["aufbewahrung", "bereinigung", "alte daten löschen", "speicher"]
+      admin_features:
+        title: "Funktionen"
+        description: "Experimentelle und optionale Funktionen ein- oder ausschalten."
+        aliases: ["feature flags", "labs", "schalter", "experimente"]
+      admin_plugins:
+        title: "Plugins"
+        description: "Plugins aktivieren, deaktivieren und untersuchen."
+        aliases: ["erweiterungen", "integrationen", "add-ons"]
+      admin_plugin_services:
+        title: "Plugin-Dienste"
+        description: "Von Plugins gestartete Hintergrunddienste."
+        aliases: ["plugin-laufzeit", "sidecars", "container"]
+      admin_scoped_chat_events:
+        title: "Bereichsbezogene Chat-Ereignisse"
+        description: "Pro Bereich aufgezeichnete Chat-Ereignisse zur Diagnose."
+        aliases: ["chat-ereignisse", "diagnose", "audit"]

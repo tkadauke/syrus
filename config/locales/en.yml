@@ -1461,3 +1461,239 @@ en:
       infrastructure_job: "Infrastructure Jobs cannot be reopened here."
       workspace_in_use: "Workflow workspace is still in use by active steps, runs, or spawned processes."
       missing_branch: "No branch is recorded for this Job."
+  navigation:
+    groups:
+      dashboard: "Dashboard"
+      workspace: "Workspace"
+      account: "Account"
+      product: "Product"
+      integrations: "Integrations"
+      settings: "Settings"
+      plugin: "Plugins"
+      admin: "Admin"
+      admin_operations: "Operations"
+      admin_observability: "Observability"
+      admin_users_access: "Users and access"
+      admin_system: "System"
+      admin_product_data: "Product data"
+    pages:
+      dashboard:
+        title: "Dashboard"
+        description: "Overview of your Jobs, Epics and Workflows."
+        aliases: ["home", "overview", "start"]
+      dashboard_jobs:
+        title: "Jobs"
+        description: "All Jobs on the dashboard, with status and progress."
+        aliases: ["job list", "tasks", "issues"]
+      dashboard_epics:
+        title: "Epics"
+        description: "Epics on the dashboard and the Jobs they group."
+        aliases: ["epic list", "projects", "initiatives"]
+      dashboard_workflows:
+        title: "Workflows"
+        description: "Workflow attempts on the dashboard."
+        aliases: ["attempts", "workflow list", "pipelines"]
+      landing_queue:
+        title: "Landing queue"
+        description: "Changes waiting to merge, grouped by landing lane."
+        aliases: ["merge queue", "merge train", "landing lanes", "pull requests waiting"]
+      repositories:
+        title: "Repositories"
+        description: "Repositories Syrus works on, with their settings."
+        aliases: ["repos", "projects", "github"]
+      chat_search:
+        title: "Chat search"
+        description: "Search the messages of your chats."
+        aliases: ["find chats", "search conversations", "chat history"]
+      notifications:
+        title: "Notifications"
+        description: "Your recent notifications and alerts."
+        aliases: ["alerts", "inbox", "messages"]
+      permission_inbox:
+        title: "Permission inbox"
+        description: "Requests waiting for your decision on agent permissions."
+        aliases: ["approvals", "permission requests", "approve"]
+      connection:
+        title: "Connection status"
+        description: "Check the connection between this app and the Syrus server."
+        aliases: ["offline", "network", "websocket", "status"]
+      instance:
+        title: "About Syrus"
+        description: "Version, revision and details of this Syrus instance."
+        aliases: ["version", "about", "instance", "build"]
+      profile:
+        title: "My profile"
+        description: "Your public profile page."
+        aliases: ["account", "me", "my page", "person"]
+      settings_profile:
+        title: "Profile settings"
+        description: "Edit your name, email, password and avatar."
+        aliases: ["account", "name", "email", "password", "avatar"]
+      settings_credentials:
+        title: "Credentials"
+        description: "GitHub and provider credentials Syrus uses on your behalf."
+        aliases: ["tokens", "api keys", "github token", "pat", "agent credentials"]
+      settings_agent:
+        title: "Agent settings"
+        description: "Choose your agent provider, model and defaults."
+        aliases: ["agent provider", "model", "claude", "codex", "ai"]
+      settings_preferences:
+        title: "Preferences"
+        description: "Language, display and behavior preferences."
+        aliases: ["language", "locale", "display", "options"]
+      settings_permissions:
+        title: "Permissions"
+        description: "Durable permissions you granted to agents and tools."
+        aliases: ["grants", "access", "approvals", "revoke"]
+      settings_notifications:
+        title: "Notification settings"
+        description: "Choose which events notify you and how."
+        aliases: ["alerts", "email", "push", "mute"]
+      settings_themes:
+        title: "Themes"
+        description: "Light, dark and color themes."
+        aliases: ["dark mode", "light mode", "colors", "appearance"]
+      settings_documents:
+        title: "Documents"
+        description: "Your personal documents and notes."
+        aliases: ["files", "notes", "library"]
+      settings_tags:
+        title: "Tags"
+        description: "Create and organize tags."
+        aliases: ["labels", "categories"]
+      settings_connected_platforms:
+        title: "Connected platforms"
+        description: "External platforms linked to your account."
+        aliases: ["integrations", "discord", "telegram", "slack", "linked accounts"]
+      design_system:
+        title: "Design system"
+        description: "Reference for the interface components Syrus uses."
+        aliases: ["ui kit", "components", "styleguide"]
+      admin:
+        title: "Admin overview"
+        description: "Health and activity overview for the whole instance."
+        aliases: ["administration", "overview", "system status"]
+      admin_queue:
+        title: "Queue"
+        description: "Background queue: active, pending, failed and recurring work and workers."
+        aliases: ["background jobs", "solid queue", "job queue", "workers", "pending jobs", "failed jobs"]
+      admin_queue_active:
+        title: "Active queue jobs"
+        description: "Background jobs running right now."
+        aliases: ["running background jobs", "in progress"]
+      admin_queue_pending:
+        title: "Pending queue jobs"
+        description: "Background jobs waiting to start."
+        aliases: ["waiting background jobs", "scheduled"]
+      admin_queue_failed:
+        title: "Failed queue jobs"
+        description: "Background jobs that failed, with errors and retry options."
+        aliases: ["failed background jobs", "errors", "retry"]
+      admin_queue_recurring:
+        title: "Recurring queue jobs"
+        description: "Scheduled recurring background jobs."
+        aliases: ["cron", "scheduled background jobs", "periodic"]
+      admin_queue_workers:
+        title: "Queue workers"
+        description: "Worker processes that run background jobs."
+        aliases: ["worker processes", "queue workers"]
+      admin_stuck:
+        title: "Stuck items"
+        description: "Jobs, Workflows and Runs that stopped making progress."
+        aliases: ["stuck jobs", "stalled", "hung", "blocked"]
+      admin_work_units:
+        title: "Work units"
+        description: "Ownership and scheduling records behind Workflows."
+        aliases: ["work intents", "locks", "scheduling"]
+      admin_maintenance_tasks:
+        title: "Maintenance tasks"
+        description: "Run and monitor one-off maintenance tasks."
+        aliases: ["maintenance", "migrations", "data fixes"]
+      admin_processes:
+        title: "Processes"
+        description: "Processes spawned by Syrus and their status."
+        aliases: ["spawned processes", "pids", "subprocesses"]
+      admin_runtime_images:
+        title: "Runtime images"
+        description: "Container images used to run workers and agents."
+        aliases: ["docker", "containers", "images"]
+      admin_activity:
+        title: "Workflow activity"
+        description: "Live feed of Workflow activity across the instance."
+        aliases: ["activity", "feed", "events", "timeline"]
+      admin_reconciler_activity:
+        title: "Reconciler activity"
+        description: "Repairs the reconciler made or skipped."
+        aliases: ["repairs", "reconciliation", "self-healing"]
+      admin_console:
+        title: "Console"
+        description: "Operator console for inspecting the running instance."
+        aliases: ["rails console", "shell", "terminal", "debug"]
+      admin_resource_admission:
+        title: "Resource admission"
+        description: "Why Runs are admitted or held back by resource limits."
+        aliases: ["capacity", "throttling", "concurrency", "limits"]
+      admin_browser_errors:
+        title: "Browser errors"
+        description: "JavaScript errors reported by users' browsers."
+        aliases: ["frontend errors", "javascript", "client errors", "exceptions"]
+      admin_backend_exceptions:
+        title: "Backend exceptions"
+        description: "Server-side exceptions and their frequency."
+        aliases: ["errors", "exceptions", "stack traces", "crashes"]
+      admin_mcp_tool_usage:
+        title: "MCP tool usage"
+        description: "How often agents call each MCP tool."
+        aliases: ["tools", "mcp", "agent tools", "usage statistics"]
+      admin_users:
+        title: "Users"
+        description: "Manage the people who can sign in."
+        aliases: ["accounts", "people", "roles", "admins"]
+      admin_teams:
+        title: "Teams"
+        description: "Manage teams and their repository access."
+        aliases: ["groups", "members", "access"]
+      admin_invitations:
+        title: "Invitations"
+        description: "Invite people to join this instance."
+        aliases: ["invite", "sign up", "onboarding", "new user"]
+      admin_github_app:
+        title: "GitHub App"
+        description: "Register and configure the GitHub App Syrus uses."
+        aliases: ["github", "app registration", "webhook"]
+      admin_installations:
+        title: "Installations"
+        description: "GitHub App installations and the repositories they cover."
+        aliases: ["github installations", "orgs", "organizations"]
+      admin_settings:
+        title: "Instance settings"
+        description: "Instance-wide settings and defaults."
+        aliases: ["system settings", "configuration", "app settings", "global settings"]
+      admin_environment_policy:
+        title: "Environment policy"
+        description: "Policy for execution environments, secrets and network access."
+        aliases: ["sandbox", "execution environment", "policy", "secrets"]
+      admin_environment_network_rules:
+        title: "Network rules"
+        description: "Outbound network allow and deny rules for environments."
+        aliases: ["firewall", "egress", "allowlist", "domains"]
+      admin_retention_settings:
+        title: "Retention settings"
+        description: "How long Syrus keeps logs, transcripts and data."
+        aliases: ["retention", "cleanup", "delete old data", "storage"]
+      admin_features:
+        title: "Features"
+        description: "Turn experimental and optional features on or off."
+        aliases: ["feature flags", "labs", "toggles", "experiments"]
+      admin_plugins:
+        title: "Plugins"
+        description: "Enable, disable and inspect plugins."
+        aliases: ["extensions", "integrations", "add-ons"]
+      admin_plugin_services:
+        title: "Plugin services"
+        description: "Background services started by plugins."
+        aliases: ["plugin runtime", "sidecars", "containers"]
+      admin_scoped_chat_events:
+        title: "Scoped chat events"
+        description: "Chat events recorded per scope for diagnostics."
+        aliases: ["chat events", "diagnostics", "audit"]
