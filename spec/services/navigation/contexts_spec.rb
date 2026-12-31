@@ -182,6 +182,43 @@ RSpec.describe Navigation::Contexts do
       expect(search("ledger")).to be_empty
     end
 
+    it "opens a tab that only the fourth repository shows, in search and on resolve" do
+      repositories = Array.new(4) { |index| Factories.repository(user:, name: "quad#{index}") }
+      fourth = repositories.last
+      provider = Class.new do
+        include Syrus::Host::RepoPageTab
+
+        define_singleton_method(:repo_page_tabs) do |repository:, user:|
+          next [] unless repository.id == fourth.id
+
+          path = "/repositories/#{repository.id}/vault"
+          [ { id: "vault.repository", label: "Vault", path:, paths: [ path ], component: "vault/Vault", order: 6 } ]
+        end
+      end
+      register_tabs("vault", provider)
+      id = "page:core.repository_tab:repository.#{fourth.id}.vault.repository"
+
+      expect(search("vault")).to contain_exactly(include(id:, url: "/repositories/#{fourth.id}/vault"))
+      expect(resolve([ id ]).pluck(:url)).to eq([ "/repositories/#{fourth.id}/vault" ])
+    end
+
+    it "returns the hits found before the deadline margin instead of nothing" do
+      Array.new(3) { |index| Factories.repository(user:, name: "late#{index}") }
+      provider = Class.new do
+        include Syrus::Host::RepoPageTab
+
+        define_singleton_method(:repo_page_tabs) do |repository:, user:|
+          path = "/repositories/#{repository.id}/slow"
+          [ { id: "slow.repository", label: "Slow", path:, paths: [ path ], component: "slow/Slow", order: 6 } ]
+        end
+      end
+      register_tabs("slow", provider)
+      # Time is already inside the margin once the first repository is done.
+      allow_any_instance_of(described_class).to receive(:out_of_time?).and_return(false, true)
+
+      expect(search("slow").size).to eq(1)
+    end
+
     it "does not offer a tab path the registration does not declare" do
       provider = Class.new do
         include Syrus::Host::RepoPageTab

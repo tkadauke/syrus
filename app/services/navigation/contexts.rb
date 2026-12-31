@@ -11,10 +11,12 @@ module Navigation
   # so a disabled plugin or a tab the user cannot see is never returned.
   class Contexts
     CATEGORY = "navigation".freeze
-    # Tab providers answer per repository and user, so the route shapes they
-    # register are read from a few accessible repositories. The shapes do not
-    # depend on repository data; which tabs a repository shows is decided per row.
-    ROUTE_SAMPLE_REPOSITORIES = 3
+    # Stop evaluating providers slightly before the dispatch deadline, so the
+    # hits found so far are returned instead of being discarded by its timeout.
+    DEADLINE_MARGIN = 0.08
+    # A registered tab or nested view lives anywhere below its repository, at
+    # most this many segments deep. `:id` matches one arbitrary segment.
+    TAB_ROUTE_DEPTH = 4
 
     Row = Data.define(:id, :title, :url, :aliases, :description, :icon, :breadcrumbs, :parent_id, :scope,
       :subtitle, :slug, :repository, :admin, :order, :haystack)
@@ -66,32 +68,15 @@ module Navigation
     end
 
     # Route shapes the navigation may open: the fixed repository and Job pages
-    # plus every path the enabled `repo_page_tabs` registrations declare (their
-    # own `paths` and nested views), so a tab living outside `/plugin/` is not
-    # discarded while a disabled provider contributes nothing.
-    def self.routes(user = nil)
+    # plus the open-ended paths below a repository that registered tabs declare.
+    # Which tabs exist is decided per repository and user when rows are built
+    # (enabled plugin, tab access, exact `paths` ownership), never sampled here,
+    # so a tab that only one repository shows is authorized like any other.
+    def self.routes(_user = nil)
       repository = [ "/repositories/:id", *REPOSITORY_VIEWS.map { |view| "/repositories/:id#{view.suffix}" } ]
+      tabs = (1..TAB_ROUTE_DEPTH).map { |depth| "/repositories/:id#{'/:id' * depth}" }
       jobs = JOB_VIEWS.map { |view| "/jobs/:id#{view.suffix}#{view.query && "?tab=#{view.query}"}" }
-      (repository + registered_tab_routes(user) + jobs).uniq
-    end
-
-    def self.registered_tab_routes(user)
-      return [] unless user
-
-      scope = user.admin? ? Repository.all : Repository.accessible_to(user)
-      samples = scope.order(:id).limit(ROUTE_SAMPLE_REPOSITORIES).select(:id, :owner, :name).to_a
-      providers = Syrus::Plugin::Surface.contributions(:repo_page_tabs)
-      samples.flat_map do |repository|
-        prefix = "/repositories/#{repository.id}"
-        providers.flat_map do |provider|
-          Repositories::PluginRepoTabsPayload.tabs_from_provider(provider, repository:, user:).flat_map do |tab|
-            children = Array(tab.dig(:navigation, :children)).pluck(:path) & tab[:paths]
-            [ tab[:path], *tab[:paths], *children ].select do |path|
-              path.is_a?(String) && path.start_with?("#{prefix}/") && !path.include?("?")
-            end.map { |path| path.sub(prefix, "/repositories/:id") }
-          end
-        end
-      end.uniq
+      (repository + tabs + jobs).uniq
     end
 
     # Which concrete repositories and Jobs exist is decided per request.
@@ -138,7 +123,7 @@ module Navigation
 
       words = needle.split
       prioritized(repositories, words).each do |repository|
-        break if @context.cancelled?
+        break if out_of_time?
 
         slug = Pages.normalize(repository.slug)
         qualifiers = words.select { |word| slug.include?(word) }
@@ -160,6 +145,8 @@ module Navigation
         end
       end
     end
+
+    def out_of_time? = @context.deadline - Process.clock_gettime(Process::CLOCK_MONOTONIC) <= DEADLINE_MARGIN
 
     # The current repository first, then name matches, then the rest.
     def prioritized(repositories, words)
