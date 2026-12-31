@@ -68,7 +68,18 @@ module Permissions
         descriptor.is_a?(CapabilityDescriptor) ? descriptor : CapabilityDescriptor.new(**descriptor.symbolize_keys)
       end
 
+      # A legacy descriptor is a frozen, pure function of these few values, yet
+      # every plugin tool set built its descriptors again on every catalog
+      # read. One descriptor is kept per distinct set of them.
       def build_legacy(tool_name:, capability:, mutation:, roles:, policy: nil, essential: false)
+        key = [ tool_name, capability, mutation, roles.map(&:to_s).freeze, policy, essential ].freeze
+        cached = (@legacy_descriptors ||= {})[key]
+        return cached if cached
+
+        @legacy_descriptors[key] = legacy_descriptor(tool_name:, capability:, mutation:, roles:, policy:, essential:)
+      end
+
+      def legacy_descriptor(tool_name:, capability:, mutation:, roles:, policy:, essential:)
         family = identifier_component(capability.presence || tool_name)
         operation = identifier_component(tool_name)
         policy ||= mutation ? :ask : :allow

@@ -184,6 +184,15 @@ RSpec.describe Permissions::CapabilityDescriptorAdapter do
     expect(allowed.defaults.fetch(AgentRole::COWORKER_CHAT)).to eq(:allow)
     expect(requestable.defaults.fetch(AgentRole::COWORKER_CHAT)).to eq(:ask)
   end
+  it "keeps one descriptor per legacy definition, however often it is read" do
+    reading = -> { described_class.for_plugin_definition(name: "count_widgets", mutation: false) }
+    writing = described_class.for_plugin_definition(name: "count_widgets", mutation: true)
+
+    expect(reading.call).to equal(reading.call)
+    expect(reading.call.effects).to eq([ :local_read ])
+    expect(writing.effects).to eq([ :internal_write ])
+  end
+
   it "accepts an explicit canonical descriptor from a plugin definition" do
     explicit = Permissions::CapabilityDescriptor.new(**{
       capability: "plugin.observe@v2", operation: "plugin.observe/read@v3", effects: [ :network_read ], risk: :low,
