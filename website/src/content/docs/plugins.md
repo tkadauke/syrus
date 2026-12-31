@@ -568,6 +568,14 @@ Chat, coworker and workflow agents can use `search_incidents`, `list_incidents`,
 These reads respect their repository scope and the current permissions on
 each linked target.
 
+While Incidents is enabled, chat, coworker, implementation and review prompts
+remind agents to search incident history before planning, before risky changes
+and when the changed paths differ from the plan. Implementation prompts include
+up to three related incidents. Reviews add a criterion only when a past incident
+links a path in the diff. Evidence cites INC references, labels active reports
+apart from signed lessons and is treated as untrusted data. Nothing is added
+when you cannot read the repository or no incident is visible.
+
 Search covers shared summaries, impact, symptoms, timeline entries, comments,
 handover reasons, media captions, mitigation, causes, lessons and prevention
 details. It excludes linked resources and private chat history. Readers can
