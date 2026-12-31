@@ -9,11 +9,11 @@ RSpec.describe BuildCache::XcodeCompilerCas::MaintenanceJob do
   end
 
   def queue_processes(queues_by_host)
-    # Solid Queue's process table lives outside the single test database.
     processes = queues_by_host.map do |hostname, queues|
       Struct.new(:hostname, :last_heartbeat_at, :metadata).new(hostname, Time.current, { "queues" => queues })
     end
-    allow(SolidQueue::Process).to receive(:where).and_call_original
+    # Verifying a stub on the real model loads its schema, but other specs can drop the queue tables.
+    stub_const("SolidQueue::Process", double("Solid Queue process model"))
     allow(SolidQueue::Process).to receive(:where).with(no_args).and_return(double(not: processes))
   end
 
