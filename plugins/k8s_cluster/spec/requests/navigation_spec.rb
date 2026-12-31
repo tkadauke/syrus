@@ -56,6 +56,21 @@ RSpec.describe "Kubernetes cluster navigation", type: :request do
     expect(targets.to_json).not_to match(/example.com|private-token|password/)
   end
 
+  it "omits bootstrap tokens and pasted credential flags from search and saved targets", :aggregate_failures do
+    labels = [
+      "East --token abcdef.0123456789abcdef",
+      "East abcdef.0123456789abcdef",
+      "East --token opaque-value",
+      "East --password opaque-value"
+    ]
+    ids = labels.map { |label| "entity:k8s_cluster.cluster:#{Factories.kubernetes_cluster(label:).id}" }
+    safe = Factories.kubernetes_cluster(label: "East Coast")
+    safe_id = "entity:k8s_cluster.cluster:#{safe.id}"
+
+    expect(dispatch.search(provider_id, query)[:targets].pluck(:id)).to contain_exactly(target_id, safe_id)
+    expect(dispatch.resolve([ *ids, safe_id ])[:targets].pluck(:id)).to eq([ safe_id ])
+  end
+
   it "skips unsafe prefix matches before applying a small result limit" do
     Factories.kubernetes_cluster(label: "West:6443")
     west = Factories.kubernetes_cluster(label: "Western")

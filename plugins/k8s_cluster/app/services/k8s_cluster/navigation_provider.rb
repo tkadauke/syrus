@@ -53,6 +53,8 @@ module K8sCluster
     # Labels are free text. Omit pasted connection URLs, addresses and credential blocks.
     def self.safe_label?(label)
       return false if label.blank? || label.match?(%r{[[:cntrl:]/@:=\\]})
+      # Pasted command options can carry opaque values. Bootstrap tokens also stand alone.
+      return false if label.match?(/(?:\A|[[:space:]])--[a-z]|\b[a-z0-9]{6}\.[a-z0-9]{16}\b/i)
 
       !label.match?(/\b(?:\d{1,3}\.){3}\d{1,3}\b|-----BEGIN|\bBearer\s+|\beyJ[\w-]+\.[\w-]+\.[\w-]+/i)
     end
