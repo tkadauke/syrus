@@ -211,6 +211,9 @@ RSpec.describe "API: /api/v1/app/insights/spending", type: :request do
       set_run_cost(initial_run(job), index + 1, created_at: Time.zone.parse("2026-06-02 12:00:00"))
     end
 
+    # The ETag carries a five-minute time bucket, so the replay below missed
+    # it whenever the two requests straddled a bucket boundary.
+    freeze_time
     sign_in_as(user)
     get "/api/v1/app/insights/spending", params: { start_date: "2026-06-01", end_date: "2026-06-05" }
 
