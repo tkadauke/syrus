@@ -6,14 +6,15 @@ module Incidents
       @scope = Policy.new(user, delegated_repository_ids: nil)
     end
 
-    def activity(incident, notices, responder, subscriber)
+    def activity(incident, notices, responder, subscriber, visible_ids, repository)
       assignments = []
+      approval_ids = []
       requests = notices.filter_map(&:decision_request).select(&:incident_id)
       restricted = requests.select { |row| row.proposal["canonical_id"] || row.proposal["repository_id"] }
       readable = DecisionRequest.where(id: restricted.map(&:id)).with_readable_target(@scope.repositories).pluck(:id)
       hidden = (restricted.map(&:id) - readable).to_set
       approvals = DecisionPage::Eligibility.new(@user, responder, requests)
-      outstanding = visible_ids = nil
+      outstanding = nil
       topics = notices.filter_map do |notice|
         next if notice.actor_id == @user.id
         if notice.mention_id
@@ -31,13 +32,18 @@ module Incidents
         end
         request = notice.decision_request
         next if hidden.include?(notice.decision_request_id)
-        next if notice.topic == "approval" && (request.decision || !approvals.eligible?(request))
+        if notice.topic == "approval"
+          next unless responder && responder.created_at <= notice.created_at
+          next if request.decision || !approvals.eligible?(request)
+
+          approval_ids << request.id
+          next notice.topic
+        end
         next notice.topic if responder && responder.created_at <= notice.created_at
         next "assignment" if incident.lead_user_id == @user.id && request&.action == "file"
         next unless notice.milestone
         next notice.topic if subscriber && subscriber.created_at <= notice.created_at
         if @preference && @preference.updated_at <= notice.created_at
-          visible_ids ||= @scope.repositories_for(incident).pluck(:id)
           next notice.topic if @preference.matches?(incident, visible_ids)
         end
         nil
@@ -45,7 +51,8 @@ module Incidents
       return if topics.empty?
 
       body = topics.uniq.map { |key| message(key) }.join(" · ")
-      deliver(incident, "events:#{incident.id}:#{notices.first.batch_id}", body, { assignments: assignments })
+      deliver(incident, "events:#{incident.id}:#{notices.first.batch_id}", body,
+        { assignments: assignments, approvals: approval_ids }, repository: repository)
     end
 
     def reminder(incident, identity, topic, digest: nil)
@@ -65,10 +72,10 @@ module Incidents
       I18n.t("incidents.notifications.#{topic}", locale: @user.locale, **values)
     end
 
-    def deliver(incident, key, body, references, digest: false)
+    def deliver(incident, key, body, references, digest: false, repository: nil)
       return unless Incidents.enabled?
 
-      repository = @scope.repositories_for(incident).order(:id).first
+      repository ||= @scope.repositories_for(incident).order(:id).first
       return unless repository
 
       Syrus::Host::NotificationService.create_for(user: @user, kind: "incident_activity",
