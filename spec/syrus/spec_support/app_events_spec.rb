@@ -58,6 +58,23 @@ RSpec.describe "Spec harness app events" do
     end
   end
 
+  describe "an example that silences them itself" do
+    it "stays silenced while it reads them" do
+      user = Factories.user
+      streams = []
+      subscriber = ->(*, payload) { streams << payload[:broadcasting] }
+      allow(ActionCable.server).to receive(:broadcast).and_call_original
+      AppEvents.silenced = true
+
+      ActiveSupport::Notifications.subscribed(subscriber, "broadcast.action_cable") do
+        AppEvents.broadcast(user: user, type: "job.updated", resource: "job", id: 1)
+      end
+
+      expect(streams).to be_empty
+      expect(ActionCable.server).not_to have_received(:broadcast)
+    end
+  end
+
   describe "an example that asks for them", :app_events do
     let_it_be(:silenced_while_built) { AppEvents.silenced? }
 
