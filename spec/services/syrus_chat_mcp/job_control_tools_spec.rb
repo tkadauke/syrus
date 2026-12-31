@@ -214,6 +214,8 @@ RSpec.describe "Mcp::Tools job control tools", :full_chat_access do
     response = call_tool("hold_job_relaunches", job_id: job.id, reason: "Inspect repeated launches")
     ChatPendingAction.find(payload(response).fetch(:pending_action_id)).confirm!(user:)
     expect(job.reload).to be_manual_paused
+  end
+
   it "rejects a train with a member outside the invocation scope before checking GitHub" do
     train = MergeTrain.create!(repository:, priority: "medium", base_branch: "main", state: "failed")
     jobs = 2.times.map do |index|
