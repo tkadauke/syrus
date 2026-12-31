@@ -337,6 +337,7 @@ associations:
   - User.mcp_bridge_tokens has_many {}
   - User.mobile_devices has_many {}
   - User.navigation_favorites has_many {}
+  - User.navigation_usages has_many {}
   - User.notifications has_many {}
   - User.owned_epics has_many {"class_name":"Epic","foreign_key":"owner_id"}
   - User.owned_jobs has_many {"class_name":"Job","foreign_key":"owner_user_id"}
@@ -397,6 +398,8 @@ identifiers:
   reason: A canonical destination key is resolved by its registered owner and may outlive a disabled provider.
   items:
   - navigation_favorites.target_id
+  - navigation_usages.parent_id
+  - navigation_usages.target_id
 - owner: Syrus
   reason: No declared foreign key or unambiguous Rails parent. Inferring a table from the name could flag historical, scoped or optional plugin references.
   items:
@@ -583,6 +586,10 @@ migrations:
   - plugins/whiteboard/db/migrate/20260526014022_drop_repository_whiteboards.rb
   - plugins/whiteboard/db/migrate/20260904031753_drop_orphaned_chat_whiteboards_table.rb
 optional_attributes:
+- owner: Navigation
+  reason: An ordinary visit has no selection time and a new-tab selection may have no foreground visit.
+  items:
+  - navigation_usages last_selected_at(datetime(6)) last_visited_at(datetime(6))
 - owner: Syrus
   reason: These nullable values have no inferred structural predicate. Absence alone is valid. Semantic rules may impose additional conditions.
   items:

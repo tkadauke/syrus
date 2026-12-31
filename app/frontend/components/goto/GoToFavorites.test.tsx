@@ -424,3 +424,30 @@ it("drops queued Enter when a numbered favorite takes precedence, even if that s
   expect(await screen.findByText("Seven")).toBeVisible()
   expect(navigate).not.toHaveBeenCalled()
 })
+
+it("shows five distinct recent destinations after favorites and applies the cap within the active tab", async () => {
+  const pages = ["One", "Two", "Three", "Four", "Five", "Six"].map((name) => item(name))
+  api.mockResolvedValueOnce({ ...reply(alpha), recents: [alpha, ...pages, beta] })
+  setup([alpha, ...pages])
+  const recent = await screen.findByRole("group", { name: "Recent" })
+  expect(
+    within(recent)
+      .getAllByRole("option")
+      .map((row) => row.textContent)
+  ).toEqual(["One", "Two", "Three", "Four", "Five"])
+  expect(screen.getAllByText("Alpha")).toHaveLength(1)
+  expect(within(screen.getByRole("group", { name: "Navigation" })).getByText("Six")).toBeInTheDocument()
+  fireEvent.click(screen.getByRole("button", { name: "Jobs" }))
+  expect(within(screen.getByRole("group", { name: "Recent" })).getByText("Beta")).toBeInTheDocument()
+})
+
+it("discards a late history snapshot when access is refreshed", async () => {
+  const old = pendingReply()
+  api.mockReturnValueOnce(old.promise).mockResolvedValueOnce({ ...reply(), recents: [beta] })
+  setup([])
+  fireEvent.focus(window)
+  await screen.findByText("Beta")
+  await act(async () => old.resolve({ ...reply(), ...{ recents: [alpha] } }))
+  expect(screen.queryByText("Alpha")).toBeNull()
+  expect(screen.getByRole("option")).toHaveTextContent("Beta")
+})

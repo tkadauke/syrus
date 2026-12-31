@@ -491,6 +491,26 @@ hid from the sidebar stay reachable. The sidebar **Search…** field and its
 
 Go to… only navigates. It does not start chats or run actions.
 
+### Recent destinations and ranking
+
+Clear the query to see **Favorites** in your chosen order, up to five
+**Recent** destinations, then **Navigation**. Each tab shows its own matches
+without duplicates. Destinations disappear when you lose access or their
+plugin is disabled.
+
+With a query, exact identifiers and explicit paths take priority. If two
+folders are called **Blocked**, visiting Jobs often can put its folder first.
+Visiting the Design Docs folder directly can reverse that order. Typing
+`docs blocked` selects the Design Docs match even if the Jobs folder is a
+favorite. Ranking never changes your favorite shortcuts.
+
+Go to… learns across devices from your foreground visits and choices in
+the dialog. Refreshes and background renders add no visits. It keeps counts
+and timestamps for up to 100 destinations per account, without saving queries,
+URLs or individual events in your navigation history. Counts halve every
+14 days. After 90 days without activity a destination stops contributing
+and is removed on your next visit. Favorites remain saved.
+
 ### Favorites
 
 Select the star beside a destination to save it without opening it. Press

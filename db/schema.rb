@@ -14,7 +14,7 @@
 # MySQL schema authority is the migration history; do not load this SQLite
 # snapshot into MySQL.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_31_205141) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_31_233704) do
 
   create_table "achievements_acknowledgments", force: :cascade do |t|
     t.bigint "unlock_id", null: false
@@ -3776,6 +3776,21 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_31_205141) do
     t.datetime "updated_at", null: false
     t.index ["user_id", "position"], name: "index_navigation_favorites_on_user_id_and_position", unique: true
     t.index ["user_id", "target_id"], name: "index_navigation_favorites_on_user_id_and_target_id", unique: true
+  end
+
+  create_table "navigation_usages", force: :cascade do |t|
+    t.integer "user_id", null: false
+    t.string "owner", null: false
+    t.string "target_id", limit: 400, null: false
+    t.string "parent_id", limit: 400
+    t.float "visits", default: 0.0, null: false
+    t.float "selections", default: 0.0, null: false
+    t.datetime "last_visited_at"
+    t.datetime "last_selected_at"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["user_id", "target_id"], name: "index_navigation_usages_on_user_id_and_target_id", unique: true
+    t.index ["user_id", "updated_at"], name: "index_navigation_usages_on_user_id_and_updated_at"
   end
 
   create_table "notifications", force: :cascade do |t|

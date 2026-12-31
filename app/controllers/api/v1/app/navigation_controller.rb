@@ -12,6 +12,13 @@ module Api
           dispatch_navigation { |service| service.resolve(params[:ids]) }
         end
 
+        def visit
+          dispatch_navigation do |_service, catalog|
+            ::Navigation::Visit.new(catalog, params).record
+            { targets: [] }
+          end
+        end
+
         def shortcuts
           return head :forbidden if current_invocation_context
           enabled = params[:enabled]
@@ -50,7 +57,11 @@ module Api
               raise ::Navigation::Favorites::Conflict if fresh.incomplete?
             end
             yield list if block_given?
-            list.snapshot
+            snapshot = list.snapshot
+            unless params[:favoritesOnly] == true
+              snapshot.merge!(::Navigation::History.snapshot(catalog, snapshot[:targets]))
+            end
+            snapshot
           end
         rescue StaleScope
           head :conflict
@@ -76,6 +87,7 @@ module Api
 
           if catalog.incomplete? || fresh.incomplete?
             result[:failed] = true
+            result.except!(:usage, :recents)
             result[:targets].clear if source && fresh.entries.none? { |entry| entry.id == source }
             result[:targets].select! { |target| fresh.owner(target[:id])&.id == target[:owner] }
           end

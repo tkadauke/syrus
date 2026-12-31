@@ -87,6 +87,22 @@ module Navigation
       { key: "contexts", owns: namespaces, routes: routes(user), categories: [ CATEGORY ], minQueryLength: 1, order: 2 }
     end
 
+    def self.identity_for_route(path, catalog)
+      if (job = path[%r{\A/jobs/([1-9]\d{0,18})\b}, 1])
+        view = JOB_VIEWS.find { |candidate| candidate.path(job) == path }
+        return Syrus::Host::Navigation.page("core.job.#{view.key}", scope: "job.#{job}") if view
+      end
+      repo = path[%r{\A/repositories/([1-9]\d{0,18})/}, 1] or return
+      return unless catalog.repository_ids.include?(repo.to_i)
+
+      new(catalog).repository_identity(repo, path)
+    end
+
+    def repository_identity(id, path)
+      repository = repositories([ id ]).first or return
+      repository_rows(repository, plugin_tabs: !core_path?("/repositories/#{id}/", path)).find { |row| row.url == path }&.id
+    end
+
     def self.search(query, context)
       needle = Pages.normalize(query)
       needle.empty? ? [] : new(context).search(needle)
