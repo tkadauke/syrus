@@ -1,3 +1,13 @@
+# Cold plugin discovery must not turn a functional request into a stale
+# scope. The aggregate deadline has separate coverage with blocked providers.
+RSpec.shared_context "navigation metadata for functional requests" do
+  before do
+    stub_const("Navigation::Catalog::CORE_METADATA_LIMIT", 5.0)
+    stub_const("Navigation::Catalog::METADATA_BUDGET", 5.0)
+    stub_const("Navigation::Catalog::PROVIDER_METADATA_LIMIT", 5.0)
+  end
+end
+
 RSpec.shared_examples "a navigation provider" do
   it "discovers a destination and rehydrates its identity without trusting saved presentation" do
     catalog = Navigation::Catalog.new(user)

@@ -21,10 +21,11 @@ RSpec.describe "Monitors navigation", :monitors, type: :request do
     sign_in_as(user)
   end
 
-  def catalog = Navigation::Catalog.new(user)
+  def catalog = Current.set(api_user: user) { Navigation::Catalog.new(user) }
   def dispatch(**params) = Navigation::Dispatch.new(catalog, params)
   def search(term = query, **params) = dispatch(**params).search(provider_id, term).fetch(:targets)
 
+  include_context "navigation metadata for functional requests"
   include_examples "a navigation provider"
 
   it "round trips the three entity namespaces without a slug or indexed hit" do

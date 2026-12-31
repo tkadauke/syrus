@@ -86,6 +86,13 @@ RSpec.describe "Go to title providers" do
     expect(search(:repositories, category: "navigation")).to be_empty
   end
 
+  it "reopens a title hit as the same repository overview in Navigation" do
+    repository
+    hit = search(:repositories).sole
+    overview = dispatch(category: "navigation").resolve([ hit.fetch(:id) ]).fetch(:targets).sole
+    expect(overview).to include(hit.slice(:id, :owner, :url).merge(title: repository.slug, category: "navigation"))
+  end
+
   it "fills only the selected empty entity tab and respects category during re-resolution" do
     expected = { "jobs" => job.slug, "epics" => epic.slug, "chats" => "CHAT-#{chat.id}" }
     Factories.job_record(repository:, issue_number: 43, issue_title: "Latest")

@@ -92,7 +92,14 @@ module Navigation
       needle.empty? ? [] : new(context).search(needle)
     end
 
-    def self.resolve(ids, context) = new(context).resolve(ids)
+    def self.resolve(ids, context)
+      return new(context).resolve(ids) unless context.category == "all"
+
+      # Both searches return the same repository identity. All displays the
+      # ranked title provider's metadata, Navigation keeps the overview label.
+      roots, views = ids.partition { |id| id.start_with?("repository:") }
+      new(context).resolve(views) + Titles::Repositories.resolve(roots, context)
+    end
 
     def initialize(context)
       @context = context

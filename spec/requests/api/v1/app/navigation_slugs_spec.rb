@@ -8,7 +8,7 @@ RSpec.describe "Go to slug lookup", type: :request do
   let(:repository) { Factories.repository(user:) }
   let(:job) { Factories.job_record(user:, repository:, issue_title: "Fix arches") }
   let(:provider_id) { "core.slugs" }
-  let(:owner_id) { provider_id }
+  let(:owner_id) { Navigation::Catalog.new(user).owner(target_id).id }
   let(:query) { "job #{job.id}" }
   let(:target_id) { "slug:JOB:#{job.id}" }
   let(:canonical_url) { "/jobs/JOB-#{job.id}" }
@@ -21,6 +21,7 @@ RSpec.describe "Go to slug lookup", type: :request do
     dispatch(**options).search(provider_id, text).fetch(:targets)
   end
 
+  include_context "navigation metadata for functional requests"
   include_examples "a navigation provider"
 
   it "uses the displayed Epic number and disambiguates bare digits before applying the limit" do

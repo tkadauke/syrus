@@ -21,7 +21,7 @@ RSpec.describe "Terminal navigation", type: :request do
     Terminal::Session.create!(user: owner, name:, working_directory: "/private/path", started_at: Time.current)
   end
 
-  def catalog = Navigation::Catalog.new(user)
+  def catalog = Current.set(api_user: user) { Navigation::Catalog.new(user) }
 
   def targets(action, **params)
     post "/api/v1/app/navigation/#{action}", params: { scope: catalog.as_json[:scope], **params }, as: :json
@@ -31,6 +31,7 @@ RSpec.describe "Terminal navigation", type: :request do
 
   def search(text, **params) = targets(:search, provider: provider_id, query: text, **params)
 
+  include_context "navigation metadata for functional requests"
   include_examples "a navigation provider"
 
   it "only discovers own running labels and explicit IDs, even for an admin" do
