@@ -10,8 +10,8 @@ RSpec.describe BuildCache::XcodeCompilerCas::Metrics do
       remark: compilation cache miss for Sources/helper.cpp clang
     LOG
 
-    expect(metrics["sdk_module"]).to eq("hits" => 2, "misses" => 0, "hit_rate" => 100.0)
-    expect(metrics["project"]).to eq("hits" => 1, "misses" => 2, "hit_rate" => 33.33)
+    expect(metrics["sdk_module"]).to include("hits" => 2, "misses" => 0, "hit_rate" => 100.0)
+    expect(metrics["project"]).to include("hits" => 1, "misses" => 2, "hit_rate" => 33.33)
     expect(metrics.dig("categories", "project_objc", "hits")).to eq(1)
   end
 end

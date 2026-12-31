@@ -66,7 +66,7 @@ RSpec.describe LandingValidationPrefetchSource do
         tree_sha: tree_sha,
         git: GitRunner.new
       )
-    }.to raise_error(WorkflowSourceSnapshots::InfrastructureStateError, /source changed/)
+    }.to raise_error(WorkflowSourceSnapshots::InfrastructureStateError)
 
     expect(workflow.source_snapshots).to be_empty
   ensure

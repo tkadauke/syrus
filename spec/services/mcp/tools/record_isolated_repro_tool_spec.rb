@@ -114,8 +114,9 @@ RSpec.describe Mcp::Tools::RecordIsolatedReproTool do
   end
 
   it "writes a JobLog audit line" do
-    expect { call }.to change { fix_run.job_logs.count }.by(1)
-    expect(fix_run.job_logs.last.chunk).to include("[mcp] record_isolated_repro")
+    call
+    audit = fix_run.job_logs.pluck(:chunk).grep(/\[mcp\] record_isolated_repro\b/).sole
+    expect(audit).to include("[mcp] record_isolated_repro")
   end
 
   it "rejects a repro attempt recorded after the agent's own fix commits exist (workspace HEAD has moved)" do

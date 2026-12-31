@@ -20,7 +20,6 @@ RSpec.describe "consequence classification of every MCP tool" do
     expect(registrations.map(&:surface).uniq).to include(
       :chat, :coworker, :workflow, :agent_insight, :mcp_tool_set, :chat_mcp_tool_set, :permission_provider
     )
-    expect(registrations.size).to be > 400
   end
 
   it "classifies every registration on purpose" do

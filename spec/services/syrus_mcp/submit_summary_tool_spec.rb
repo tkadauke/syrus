@@ -65,9 +65,9 @@ RSpec.describe Mcp::Tools::SubmitSummaryTool do
     end
 
     it "writes a JobLog audit line so the operator sees the call in the transcript" do
-      expect { call(pr_title: "Add greet") }.to change { run.job_logs.count }.by(1)
-      expect(run.job_logs.last.chunk).to include("[mcp] submit_summary received")
-      expect(run.job_logs.last.chunk).to include("Add greet")
+      call(pr_title: "Add greet")
+      audit = run.job_logs.pluck(:chunk).grep(/\[mcp\] submit_summary\b/).sole
+      expect(audit).to include("[mcp] submit_summary received", "Add greet")
     end
 
     it "returns a non-error MCP::Tool::Response" do

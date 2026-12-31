@@ -217,7 +217,7 @@ RSpec.describe RuntimeImages::BuildNetwork::Proxy do
   it "refuses connections beyond its cap" do
     small = described_class.new(policy: policy, socket_path: File.join(dir, "s.sock"), resolver: resolver, max_connections: 1, idle_timeout: 2).start
     held = UNIXSocket.new(File.join(dir, "s.sock"))
-    sleep 0.1
+    # The listening socket accepts the two connections in FIFO order.
     second = UNIXSocket.new(File.join(dir, "s.sock"))
     expect(second.read).to include("proxy_busy")
   ensure

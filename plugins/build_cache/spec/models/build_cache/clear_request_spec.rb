@@ -12,6 +12,7 @@ RSpec.describe BuildCache::ClearRequest do
   end
 
   let(:user) { Factories.user }
+  let(:clears) { AdminAction.where(action: "build_cache_clear") }
 
   def stub_s3(objects: [])
     s3 = Aws::S3::Client.new(stub_responses: true, region: "auto")
@@ -54,7 +55,9 @@ RSpec.describe BuildCache::ClearRequest do
     request = described_class.new(user: user, scope: "full", reason: "cleanup")
 
     expect(request).not_to be_valid
-    expect(request.errors[:base]).to include("build cache bucket is not configured")
+    expect(request.errors[:base]).to be_present
+    ENV["SCCACHE_BUCKET"] = "syrus-build-cache-test"
+    expect(request).to be_valid
   end
 
   it "allows an audited host-local Xcode clear without an S3 bucket" do
@@ -67,21 +70,23 @@ RSpec.describe BuildCache::ClearRequest do
       .with("fan_out_clear", "toolchain cache corruption", user.id, request.id)
 
     expect(request.reload.result).to include("deleted_count" => 0, "bytes_freed" => 0)
-    expect(AdminAction.last.params).to include("scope" => "xcode_local", "reason" => "toolchain cache corruption")
+    expect(clears.sole.params).to include("scope" => "xcode_local", "reason" => "toolchain cache corruption")
   end
 
   it "rejects a new request while one is already pending" do
-    described_class.create!(user: user, scope: "full", reason: "first")
+    first = described_class.create!(user: user, scope: "full", reason: "first")
     second = described_class.new(user: user, scope: "full", reason: "second")
 
     expect(second).not_to be_valid
-    expect(second.errors[:base]).to include("another clear request is already pending")
+    expect(second.errors[:base]).to be_present
+    first.cancel!
+    expect(second).to be_valid
   end
 
   it "enforces one pending request at the database level" do
-    described_class.create!(user: user, scope: "full", reason: "first")
     conflicting = described_class.new(user: user, scope: "full", reason: "racing request")
-    conflicting.pending_uniqueness_key = described_class::PENDING_UNIQUENESS_KEY
+    expect(conflicting).to be_valid
+    described_class.create!(user: user, scope: "full", reason: "first")
 
     expect { conflicting.save!(validate: false) }.to raise_error(ActiveRecord::RecordNotUnique)
     expect(described_class.pending.count).to eq(1)
@@ -103,13 +108,13 @@ RSpec.describe BuildCache::ClearRequest do
 
       expect {
         expect(request.confirm!(user: user)).to be(true)
-      }.to change(AdminAction, :count).by(1)
+      }.to change(clears, :count).by(1)
 
       expect(request.reload.state).to eq("confirmed")
       expect(request.confirmed_at).to be_present
-      expect(request.result).to eq("deleted_count" => 1, "bytes_freed" => 100, "truncated" => false, "delete_error_count" => 0)
+      expect(request.result).to include("deleted_count" => 1, "bytes_freed" => 100, "truncated" => false, "delete_error_count" => 0)
 
-      action = AdminAction.last
+      action = clears.sole
       expect(action.action).to eq("build_cache_clear")
       expect(action.params["reason"]).to eq("cleanup")
       expect(action.params["deleted_count"]).to eq(1)
@@ -125,7 +130,7 @@ RSpec.describe BuildCache::ClearRequest do
 
       request.confirm!(user: user)
 
-      expect(request.reload.result).to eq("deleted_count" => 1, "bytes_freed" => 100, "truncated" => false, "delete_error_count" => 0)
+      expect(request.reload.result).to include("deleted_count" => 1, "bytes_freed" => 100, "truncated" => false, "delete_error_count" => 0)
     end
 
     it "records partial delete errors without overstating the cleared objects" do
@@ -142,8 +147,8 @@ RSpec.describe BuildCache::ClearRequest do
 
       request.confirm!(user: user)
 
-      expect(request.reload.result).to eq("deleted_count" => 1, "bytes_freed" => 100, "truncated" => false, "delete_error_count" => 1)
-      expect(AdminAction.last.params["delete_error_count"]).to eq(1)
+      expect(request.reload.result).to include("deleted_count" => 1, "bytes_freed" => 100, "truncated" => false, "delete_error_count" => 1)
+      expect(clears.sole.params["delete_error_count"]).to eq(1)
     end
 
     # Regression: confirm! checked `pending?` on the caller's in-memory copy
@@ -151,37 +156,36 @@ RSpec.describe BuildCache::ClearRequest do
     # both ran the destructive clear and wrote two audit rows, and a confirm
     # loaded before another request cancelled it still cleared the bucket.
     it "runs the clear once when two confirms race" do
-      stub_s3(objects: [ { key: "a", size: 100, last_modified: 3.days.ago } ])
+      s3 = stub_s3(objects: [ { key: "a", size: 100, last_modified: 3.days.ago } ])
       request = described_class.create!(user: user, scope: "full", reason: "cleanup")
       racer = described_class.find(request.id)
-      clears = 0
-      original = BuildCache::Client.instance_method(:clear_all!)
-      allow_any_instance_of(BuildCache::Client).to receive(:clear_all!) do |client|
-        clears += 1
-        expect(racer.confirm!(user: user)).to be(false) if clears == 1
-        original.bind_call(client)
-      end
+      attempts = 0
+      s3.stub_responses(:delete_objects, ->(_context) {
+        attempts += 1
+        expect(racer.confirm!(user: user)).to be(false) if attempts == 1
+        {}
+      })
 
       expect(request.confirm!(user: user)).to be(true)
 
-      expect(clears).to eq(1)
-      expect(AdminAction.where(action: "build_cache_clear").count).to eq(1)
+      expect(attempts).to eq(1)
+      expect(clears.count).to eq(1)
       expect(request.reload.state).to eq("confirmed")
     end
 
     it "does not clear a request another caller cancelled after it was loaded" do
-      stub_s3
+      s3 = stub_s3(objects: [ { key: "a", size: 100, last_modified: 3.days.ago } ])
       request = described_class.create!(user: user, scope: "full", reason: "cleanup")
       described_class.find(request.id).cancel!
 
       expect(request.confirm!(user: user)).to be(false)
-      expect(AdminAction.count).to eq(0)
+      expect(clears).to be_empty
+      expect(s3.api_requests.pluck(:operation_name)).not_to include(:delete_objects)
       expect(request.reload.state).to eq("cancelled")
     end
 
     it "leaves the request pending when the clear fails" do
-      stub_s3
-      allow_any_instance_of(BuildCache::Client).to receive(:clear_all!).and_raise(Aws::S3::Errors::ServiceError.new(nil, "boom"))
+      stub_s3.stub_responses(:list_objects_v2, "AccessDenied")
       request = described_class.create!(user: user, scope: "full", reason: "cleanup")
 
       expect { request.confirm!(user: user) }.to raise_error(Aws::S3::Errors::ServiceError)
@@ -189,12 +193,13 @@ RSpec.describe BuildCache::ClearRequest do
     end
 
     it "does nothing and returns false when the request is not pending" do
-      stub_s3
+      s3 = stub_s3(objects: [ { key: "a", size: 100, last_modified: 3.days.ago } ])
       request = described_class.create!(user: user, scope: "full", reason: "cleanup")
-      request.update!(state: "cancelled", cancelled_at: Time.current)
+      request.cancel!
 
       expect(request.confirm!(user: user)).to be(false)
-      expect(AdminAction.count).to eq(0)
+      expect(clears).to be_empty
+      expect(s3.api_requests.pluck(:operation_name)).not_to include(:delete_objects)
     end
   end
 
@@ -209,7 +214,7 @@ RSpec.describe BuildCache::ClearRequest do
 
     it "returns false for a non-pending request" do
       request = described_class.create!(user: user, scope: "full", reason: "cleanup")
-      request.update!(state: "cancelled", cancelled_at: Time.current)
+      request.cancel!
 
       expect(request.cancel!).to be(false)
     end

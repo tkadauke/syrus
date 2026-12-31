@@ -42,17 +42,19 @@ describe("write_memory tool card", () => {
       <>
         {writeMemoryToolCard.renderExpanded(
           context({
-            input: { scope: "repository", scope_id: "42", kind: "feedback" },
+            input: { scope: "repository", scope_id: "41", kind: "decision" },
             parsedResult: { id: "55", memory: { ...memory, scope: "repository", scope_id: "42" } }
           })
         )}
       </>
     )
 
-    expect(screen.getAllByText("feedback")).toHaveLength(2)
+    expect(screen.getByText("feedback")).toBeInTheDocument()
+    expect(screen.getByText("decision")).toBeInTheDocument()
     expect(screen.getByText("Don't mock the database in integration tests.")).toBeInTheDocument()
     expect(screen.getByRole("link", { name: /MEMORY-55/ })).toHaveAttribute("href", "/memories")
-    expect(screen.getAllByRole("link", { name: /repository #42/i })).toHaveLength(2)
+    expect(screen.getByRole("link", { name: /repository #41/i })).toHaveAttribute("href", "/repositories/41")
+    expect(screen.getByRole("link", { name: /repository #42/i })).toHaveAttribute("href", "/repositories/42")
     expect(screen.getByText("Requested scope")).toBeInTheDocument()
     expect(screen.getByText("Requested repository ID")).toBeInTheDocument()
     expect(screen.getByText("Expires")).toBeInTheDocument()

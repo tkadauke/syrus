@@ -1,6 +1,9 @@
 require "rails_helper"
+require_relative "../../support/claude_provider_fixtures"
 
 RSpec.describe ClaudeAgent::SessionPaths do
+  include ClaudeProviderFixtures
+
   describe ".canonical_path_for" do
     it "encodes the cwd by replacing every / and . with -" do
       path = described_class.canonical_path_for(home: "/home/rails", cwd: "/syrus-home/.syrus/runs/40", session_id: "abc-123")
@@ -70,7 +73,9 @@ RSpec.describe ClaudeAgent::SessionPaths do
     end
 
     it "rejects unsafe session ids" do
-      expect(described_class.canonical_transcript_jsonl(home: "/h", cwd: "/w", session_id: "../secret")).to be_nil
+      with_outside_transcript("/w") do |home|
+        expect(described_class.canonical_transcript_jsonl(home: home, cwd: "/w", session_id: "../outside")).to be_nil
+      end
     end
   end
 

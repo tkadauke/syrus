@@ -1,6 +1,8 @@
 require "rails_helper"
+require_relative "../../../support/browser_workflow_steps"
 
 RSpec.describe Workflows::ChatFeedback do
+  include BrowserWorkflowSteps
   let(:user) { Factories.user(github_token: "ghp_test") }
   let(:repository) { Factories.repository(user: user, owner: "acme", name: "widgets") }
   let(:job) { Factories.job_record(user: user, repository: repository, state: "open") }
@@ -20,9 +22,7 @@ RSpec.describe Workflows::ChatFeedback do
   it "materializes the standard chain" do
     workflow = described_class.instantiate(job: job)
 
-    expect(workflow.steps.order(:position).pluck(:kind)).to eq(
-      %w[ prepare respond format generate grader_fanout grader_collect dependency_audit dependency_audit_pr_comment summarize_amend refresh_job_metadata push ]
-    )
+    expect_workflow_steps(workflow, %w[ prepare respond format generate grader_fanout grader_collect dependency_audit dependency_audit_pr_comment summarize_amend refresh_job_metadata push ])
   end
 
   context "when formatters, generated, and grade are all unconfigured" do
@@ -35,9 +35,7 @@ RSpec.describe Workflows::ChatFeedback do
     it "materializes a bare respond step with no format/generate/grader steps at all" do
       workflow = described_class.instantiate(job: job)
 
-      expect(workflow.steps.order(:position).pluck(:kind)).to eq(
-        %w[ prepare respond dependency_audit dependency_audit_pr_comment summarize_amend refresh_job_metadata push ]
-      )
+      expect_workflow_steps(workflow, %w[ prepare respond dependency_audit dependency_audit_pr_comment summarize_amend refresh_job_metadata push ])
     end
   end
 
@@ -45,18 +43,8 @@ RSpec.describe Workflows::ChatFeedback do
     workflow = described_class.instantiate(job: job)
 
     kinds = workflow.steps.order(:position).pluck(:kind)
-    collect_pos      = kinds.index("grader_collect")
-    audit_pos        = kinds.index("dependency_audit")
-    audit_comment_pos = kinds.index("dependency_audit_pr_comment")
-    summarize_pos    = kinds.index("summarize_amend")
-    refresh_pos      = kinds.index("refresh_job_metadata")
-    push_pos         = kinds.index("push")
-
-    expect(audit_pos).to eq(collect_pos + 1)
-    expect(audit_comment_pos).to eq(audit_pos + 1)
-    expect(summarize_pos).to eq(audit_comment_pos + 1)
-    expect(refresh_pos).to eq(summarize_pos + 1)
-    expect(push_pos).to eq(refresh_pos + 1)
+    ordered = %w[grader_collect dependency_audit dependency_audit_pr_comment summarize_amend refresh_job_metadata push]
+    expect(kinds.select { |kind| ordered.include?(kind) }).to eq(ordered)
   end
 
   context "when adversarial review is enabled" do
@@ -69,10 +57,7 @@ RSpec.describe Workflows::ChatFeedback do
     it "inserts a review-first respond/adversarial_review loop before the grader retry chain, with no redundant respond" do
       workflow = described_class.instantiate(job: job)
 
-      kinds = workflow.steps.order(:position).pluck(:kind)
-      expect(kinds).to eq(
-        %w[ prepare respond adversarial_review format generate grader_fanout grader_collect dependency_audit dependency_audit_pr_comment summarize_amend refresh_job_metadata push ]
-      )
+      expect_workflow_steps(workflow, %w[ prepare respond adversarial_review format generate grader_fanout grader_collect dependency_audit dependency_audit_pr_comment summarize_amend refresh_job_metadata push ])
       expect(workflow.steps.where(kind: "respond").count).to eq(1)
     end
 
@@ -100,10 +85,7 @@ RSpec.describe Workflows::ChatFeedback do
     it "inserts a review-first respond/visual_review loop before the grader retry chain, with no redundant respond" do
       workflow = described_class.instantiate(job: job)
 
-      kinds = workflow.steps.order(:position).pluck(:kind)
-      expect(kinds).to eq(
-        %w[ prepare respond visual_review format generate grader_fanout grader_collect dependency_audit dependency_audit_pr_comment summarize_amend refresh_job_metadata push ]
-      )
+      expect_workflow_steps(workflow, %w[ prepare respond visual_review format generate grader_fanout grader_collect dependency_audit dependency_audit_pr_comment summarize_amend refresh_job_metadata push ])
       expect(workflow.steps.where(kind: "respond").count).to eq(1)
     end
 

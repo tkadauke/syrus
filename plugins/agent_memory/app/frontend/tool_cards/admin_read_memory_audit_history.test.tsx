@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react"
+import { fireEvent, render, screen, within } from "@testing-library/react"
 import { describe, expect, it } from "vitest"
 import type { ToolCardContext } from "@app/pluginToolCards"
 import adminReadMemoryAuditHistoryToolCard from "./admin_read_memory_audit_history"
@@ -49,18 +49,32 @@ describe("admin_read_memory_audit_history tool card", () => {
   })
 
   it("summarizes the collapsed row with an event count and memory id", () => {
-    expect(adminReadMemoryAuditHistoryToolCard.collapsedSummary?.(context({ parsedResult: { memory_id: 12, deleted: false, audit_events: [createdEvent, updatedEvent] } }))).toBe("2 audit events for memory #12")
+    expect(
+      adminReadMemoryAuditHistoryToolCard.collapsedSummary?.(
+        context({ parsedResult: { memory_id: 12, deleted: false, audit_events: [createdEvent, updatedEvent] } })
+      )
+    ).toBe("2 audit events for memory #12")
   })
 
   it("renders actor, event type, and kind/content changes", () => {
-    render(<>{adminReadMemoryAuditHistoryToolCard.renderExpanded(context({ parsedResult: { memory_id: 12, deleted: false, audit_events: [createdEvent, updatedEvent] } }))}</>)
+    render(
+      <>
+        {adminReadMemoryAuditHistoryToolCard.renderExpanded(
+          context({ parsedResult: { memory_id: 12, deleted: false, audit_events: [createdEvent, updatedEvent] } })
+        )}
+      </>
+    )
 
     expect(screen.getByText("created")).toBeInTheDocument()
     expect(screen.getByText("updated")).toBeInTheDocument()
     expect(screen.getByText("user (user #4)")).toBeInTheDocument()
     expect(screen.getByText("agent (run #500)")).toBeInTheDocument()
     expect(screen.getByText("kind: feedback -> project_fact")).toBeInTheDocument()
-    expect(screen.getAllByText("Content change").length).toBeGreaterThan(0)
+    const update = screen.getAllByRole("listitem").find((item) => within(item).queryByText("updated"))
+    expect(update).toBeDefined()
+    fireEvent.click(within(update!).getByText("Content change"))
+    expect(within(update!).getByText("Original.")).toBeVisible()
+    expect(within(update!).getByText("Revised.")).toBeVisible()
   })
 
   it("shows a deleted pill when the memory was soft-deleted", () => {

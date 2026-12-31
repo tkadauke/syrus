@@ -1,12 +1,22 @@
 require "rails_helper"
+require_relative "../support/codex_process"
 require "tmpdir"
 
 RSpec.describe CodexInvocation do
+  include CodexProcess
+
+  around do |example|
+    threshold = ENV["SYRUS_PERFORMANCE_SLOW_PHASE_MS"]
+    model = ENV.delete("SYRUS_CODEX_MODEL")
+    example.run
+  ensure
+    ENV["SYRUS_CODEX_MODEL"] = model
+    ENV["SYRUS_PERFORMANCE_SLOW_PHASE_MS"] = threshold
+  end
+
   it "passes coworker confinement and only its checkout and home to ProcessRunner" do
     captured = nil
-    result = ProcessRunner::Result.new(exit_status: 1, timed_out: false, stopped: false, silent_timed_out: false,
-      operator_killed: false, aliveness_failed: false, duration_s: 0.1, spawned_process_id: nil)
-    allow(ProcessRunner).to receive(:new) { |**kwargs| captured = kwargs; instance_double(ProcessRunner, run: result) }
+    stub_codex_process(exit_status: 1) { |request| captured = request }
 
     Dir.mktmpdir do |root|
       workspace = File.join(root, "workspace")
@@ -17,9 +27,9 @@ RSpec.describe CodexInvocation do
 
       described_class.new(workspace, prompt: "x", codex_home: home, workload_policy: policy).run
 
-      expect(captured[:workload_policy]).to be(policy)
-      expect(captured[:mounts].read_write.map(&:host_path)).to contain_exactly(workspace, home)
-      expect(captured[:mounts].declared_mounts.none? { |mount| mount.include?(other_workspace) }).to be(true)
+      expect(captured.workload_policy).to be(policy)
+      expect(captured.mounts.read_write.map(&:host_path)).to contain_exactly(workspace, home)
+      expect(captured.mounts.declared_mounts.none? { |mount| mount.include?(other_workspace) }).to be(true)
     end
   end
 
@@ -34,6 +44,38 @@ RSpec.describe CodexInvocation do
       session_id: "thread-1"
     }
     AgentInvocation::Result.new(**defaults.merge(overrides))
+  end
+
+  def capture_popen(invocation, lines: nil, exitstatus: 0)
+    captured = { env: nil, cmd: nil, opts: nil, stdin: nil }
+    allow(Open3).to receive(:popen2e).and_wrap_original do |original, env, *args, **opts, &blk|
+      next original.call(env, *args, **opts, &blk) unless args.first == "codex"
+
+      captured[:env] = env
+      captured[:cmd] = args
+      captured[:opts] = opts
+      in_rd, in_wr = IO.pipe
+      rd, wr = IO.pipe
+      (lines || [
+        { type: "thread.started", thread_id: "019e-test" },
+        { type: "item.completed", item: { type: "agent_message", text: "done" } },
+        { type: "turn.completed", usage: { input_tokens: 1, output_tokens: 2, reasoning_output_tokens: 0, cached_input_tokens: 3 } }
+      ]).each do |line|
+        wr.write(line.is_a?(String) ? line : line.to_json)
+        wr.write("\n")
+      end
+      wr.close
+      fake_wait = Struct.new(:value, :pid).new(Struct.new(:exitstatus).new(exitstatus), 0)
+      blk.call(in_wr, rd, fake_wait)
+      rd.close
+      # The invocation's stdin writer thread is joined inside blk.call, so the
+      # prompt is fully written and in_wr closed by now — safe to read it.
+      captured[:stdin] = in_rd.read
+      in_rd.close
+    end
+
+    result = invocation.run
+    [ captured, result ]
   end
 
   describe "#run" do
@@ -80,36 +122,6 @@ RSpec.describe CodexInvocation do
       FileUtils.mkdir_p(File.dirname(path))
       File.write(path, { type: "session_meta", payload: { id: session_id } }.to_json + "\n")
       path
-    end
-
-    def capture_popen(invocation, lines: nil, exitstatus: 0)
-      captured = { env: nil, cmd: nil, opts: nil, stdin: nil }
-      allow(Open3).to receive(:popen2e) do |env, *args, **opts, &blk|
-        captured[:env] = env
-        captured[:cmd] = args
-        captured[:opts] = opts
-        in_rd, in_wr = IO.pipe
-        rd, wr = IO.pipe
-        (lines || [
-          { type: "thread.started", thread_id: "019e-test" },
-          { type: "item.completed", item: { type: "agent_message", text: "done" } },
-          { type: "turn.completed", usage: { input_tokens: 1, output_tokens: 2, reasoning_output_tokens: 0, cached_input_tokens: 3 } }
-        ]).each do |line|
-          wr.write(line.is_a?(String) ? line : line.to_json)
-          wr.write("\n")
-        end
-        wr.close
-        fake_wait = Struct.new(:value, :pid).new(Struct.new(:exitstatus).new(exitstatus), 0)
-        blk.call(in_wr, rd, fake_wait)
-        rd.close
-        # The invocation's stdin writer thread is joined inside blk.call, so the
-        # prompt is fully written and in_wr closed by now — safe to read it.
-        captured[:stdin] = in_rd.read
-        in_rd.close
-      end
-
-      result = invocation.run
-      [ captured, result ]
     end
 
     it "runs codex exec with permission checks disabled" do
@@ -239,10 +251,9 @@ RSpec.describe CodexInvocation do
         _, result = capture_popen(invocation)
 
         restored = Dir.glob(File.join(home, "sessions", "**", "*019e-test.jsonl"))
-        expect(restored.size).to eq(1)
+        expect(restored).to contain_exactly(result.transcript_path)
         expect(File.basename(restored.first)).to match(/\Arollout-\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}-019e-test\.jsonl\z/)
         expect(File.read(restored.first)).to eq(jsonl)
-        expect(result.transcript_path).to eq(restored.first)
       end
     end
 
@@ -279,9 +290,8 @@ RSpec.describe CodexInvocation do
         captured, result = capture_popen(invocation)
 
         canonical = Dir.glob(File.join(home, "sessions", "**", "rollout-[0-9]*-019e-test.jsonl"))
-        expect(canonical.size).to eq(1)
+        expect(canonical).to contain_exactly(result.transcript_path)
         expect(File.read(canonical.first)).to eq(jsonl)
-        expect(result.transcript_path).to eq(canonical.first)
         expect(captured[:cmd][0, 3]).to eq(%w[codex exec resume])
       end
     end
@@ -582,9 +592,9 @@ RSpec.describe CodexInvocation do
         capture_popen(invocation)
 
         config_path = File.join(home, "config.toml")
-        expect(File).not_to receive(:write).with(config_path, anything)
+        File.utime(0, 0, config_path)
 
-        capture_popen(invocation)
+        expect { capture_popen(invocation) }.not_to change { File.mtime(config_path) }
       end
     end
 
@@ -723,10 +733,9 @@ RSpec.describe CodexInvocation do
     it "reports chat_startup.* phases for filesystem-bound stages when the timer is chat-scoped" do
       Dir.mktmpdir do |home|
         Feature.create!(slug: "performance_logging", category: "Operations", name: "Performance logging", enabled: true)
-        allow(PerformanceLogging).to receive(:slow_phase_threshold_ms).and_return(0.0)
-        allow(WorkerHostHealthSampler).to receive(:io_pressure_snapshot).and_return({})
+        ENV["SYRUS_PERFORMANCE_SLOW_PHASE_MS"] = "0"
         PerformanceLogging::Store.clear!
-        chat_session = ChatSession.create!(user: Factories.user)
+        chat_session = ChatSessions::Creator.new(user: Factories.user, prompt: "Start", provider: "codex").call.chat_session
         Thread.current[:syrus_current_chat_session] = chat_session
 
         timing = described_class::StartupTiming.new(source: "codex_chat")
@@ -747,7 +756,8 @@ RSpec.describe CodexInvocation do
         expect(phases.count("chat_startup.process_spawn")).to eq(1)
         # Provider round-trip stages measure waiting on the model, not local
         # storage, so they never get bridged at all.
-        expect(phases).not_to include("chat_startup.first_agent_event", "chat_startup.mcp_startup")
+        expect(phases).not_to include("chat_startup.first_agent_event")
+        expect(phases).not_to include("chat_startup.mcp_startup")
         event = PerformanceLogging::Store.recent.find { |e| e["phase"] == "chat_startup.config_write" }
         expect(event["metadata"]).to include("provider" => "codex", "chat_session_id" => chat_session.id.to_s)
       ensure
@@ -759,7 +769,7 @@ RSpec.describe CodexInvocation do
     it "does not report chat_startup.* phases for the default workflow-scoped timer" do
       Dir.mktmpdir do |home|
         Feature.create!(slug: "performance_logging", category: "Operations", name: "Performance logging", enabled: true)
-        allow(PerformanceLogging).to receive(:slow_phase_threshold_ms).and_return(0.0)
+        ENV["SYRUS_PERFORMANCE_SLOW_PHASE_MS"] = "0"
         PerformanceLogging::Store.clear!
 
         invocation = described_class.new("/tmp/wkt", prompt: "P", api_key: "sk-test", codex_home: home)
@@ -866,51 +876,30 @@ RSpec.describe CodexInvocation do
   describe "oversized output records" do
     it "discards the oversized record and continues parsing later JSONL" do
       events = []
-      runner_result = ProcessRunner::Result.new(
-        exit_status: 0, timed_out: false, stopped: false, silent_timed_out: false,
-        operator_killed: false, aliveness_failed: false, duration_s: 1.0, spawned_process_id: nil
-      )
-      allow(ProcessRunner).to receive(:new) do |**kwargs|
-        fake = double("ProcessRunner")
-        allow(fake).to receive(:run) do
-          kwargs.fetch(:on_output_line_fragment).call("discarded fragment")
-          kwargs.fetch(:on_output_line_fragment).call("discarded tail\n")
-          kwargs.fetch(:on_output_line).call(
-            { type: "turn.completed", usage: { input_tokens: 5, output_tokens: 10 } }.to_json
-          )
-          runner_result
-        end
-        fake
-      end
+      stub_const("AgentInvocation::MAX_EVENT_BYTES", 128)
 
       Dir.mktmpdir do |home|
-        result = described_class.new(
+        invocation = described_class.new(
           "/tmp/wkt", prompt: "x", api_key: "sk-test", codex_home: home,
           log_sink: ->(message, **) { events << message }
-        ).run
+        )
+        _, result = capture_popen(invocation, lines: [
+          "discarded fragment#{'x' * 300}discarded tail",
+          { type: "turn.completed", usage: { input_tokens: 5, output_tokens: 10 } }
+        ])
 
         expect(result).to be_success
         expect(result.input_tokens).to eq(5)
         expect(result.output_tokens).to eq(10)
         expect(events.grep(/oversized JSONL record omitted/).size).to eq(1)
-        expect(events.join).not_to include("discarded fragment", "discarded tail")
+        expect(events.join).not_to include("discarded fragment")
+        expect(events.join).not_to include("discarded tail")
       end
     end
   end
 
   describe "provider cleanup timeout handling" do
     let(:null_sink) { ->(_chunk, **) { } }
-
-    def stub_process_runner(runner_result, emit_line: nil, emit_lines: nil)
-      allow(ProcessRunner).to receive(:new) do |**kwargs|
-        fake = double("ProcessRunner")
-        allow(fake).to receive(:run) do
-          Array(emit_lines || emit_line).each { |line| kwargs[:on_output_line]&.call(line) }
-          runner_result
-        end
-        fake
-      end
-    end
 
     def silent_timeout_result
       ProcessRunner::Result.new(
@@ -927,7 +916,7 @@ RSpec.describe CodexInvocation do
         invocation = described_class.new("/tmp/wkt", prompt: "x", api_key: "sk-test",
                                          codex_home: home,
                                          log_sink: null_sink)
-        stub_process_runner(silent_timeout_result, emit_line: turn_completed_line)
+        stub_codex_process(result: silent_timeout_result, lines: [ turn_completed_line ])
 
         result = invocation.run
 
@@ -939,20 +928,9 @@ RSpec.describe CodexInvocation do
     end
 
     it "attributes the spawned process to the current chat session so admin Processes can show the owner" do
-      chat_session = ChatSession.create!(user: Factories.user)
-      captured = {}
-      allow(ProcessRunner).to receive(:new) do |**kwargs|
-        captured[:chat_session] = kwargs[:chat_session]
-        captured[:agent] = kwargs[:agent]
-        fake = double("ProcessRunner")
-        allow(fake).to receive(:run).and_return(
-          ProcessRunner::Result.new(
-            exit_status: 0, timed_out: false, stopped: false, silent_timed_out: false,
-            operator_killed: false, aliveness_failed: false, duration_s: 1.0, spawned_process_id: nil
-          )
-        )
-        fake
-      end
+      chat_session = ChatSessions::Creator.new(user: Factories.user, prompt: "Start", provider: "codex").call.chat_session
+      captured = nil
+      stub_codex_process { |request| captured = request }
 
       Dir.mktmpdir do |home|
         invocation = described_class.new("/tmp/wkt", prompt: "x", api_key: "sk-test",
@@ -965,26 +943,14 @@ RSpec.describe CodexInvocation do
         end
       end
 
-      expect(captured[:chat_session]).to eq(chat_session)
-      expect(captured[:agent]).to eq(Agent.find_by!(resumable: chat_session))
+      expect(captured.chat_session).to eq(chat_session)
+      expect(captured.agent).to eq(Agent.find_by!(resumable: chat_session))
     end
 
     it "attributes the spawned process to the current run's agent" do
       run = Factories.run
-      captured = {}
-      allow(ProcessRunner).to receive(:new) do |**kwargs|
-        captured[:run] = kwargs[:run]
-        captured[:workflow] = kwargs[:workflow]
-        captured[:agent] = kwargs[:agent]
-        fake = double("ProcessRunner")
-        allow(fake).to receive(:run).and_return(
-          ProcessRunner::Result.new(
-            exit_status: 0, timed_out: false, stopped: false, silent_timed_out: false,
-            operator_killed: false, aliveness_failed: false, duration_s: 1.0, spawned_process_id: nil
-          )
-        )
-        fake
-      end
+      captured = nil
+      stub_codex_process { |request| captured = request }
 
       Dir.mktmpdir do |home|
         begin
@@ -996,9 +962,9 @@ RSpec.describe CodexInvocation do
         end
       end
 
-      expect(captured[:run]).to eq(run)
-      expect(captured[:workflow]).to eq(run.workflow)
-      expect(captured[:agent]).to eq(Agent.find_by!(resumable: run))
+      expect(captured.run).to eq(run)
+      expect(captured.workflow).to eq(run.workflow)
+      expect(captured.agent).to eq(Agent.find_by!(resumable: run))
     end
 
     it "still surfaces a silent timeout when no provider result was received" do
@@ -1006,7 +972,7 @@ RSpec.describe CodexInvocation do
         invocation = described_class.new("/tmp/wkt", prompt: "x", api_key: "sk-test",
                                          codex_home: home,
                                          log_sink: null_sink)
-        stub_process_runner(silent_timeout_result)
+        stub_codex_process(result: silent_timeout_result)
 
         result = invocation.run
 
@@ -1022,7 +988,7 @@ RSpec.describe CodexInvocation do
         invocation = described_class.new("/tmp/wkt", prompt: "x", api_key: "sk-test",
                                          codex_home: home,
                                          log_sink: null_sink)
-        stub_process_runner(silent_timeout_result, emit_line: turn_failed_line)
+        stub_codex_process(result: silent_timeout_result, lines: [ turn_failed_line ])
 
         result = invocation.run
 
@@ -1037,13 +1003,6 @@ RSpec.describe CodexInvocation do
       # model while compacting a resumed session: prose only, no error code.
       let(:refusal) do
         "Error running remote compact task: The 'old-model' model is not supported when using Codex with a ChatGPT account."
-      end
-
-      def failed_exit
-        ProcessRunner::Result.new(
-          exit_status: 1, timed_out: false, stopped: false, silent_timed_out: false,
-          operator_killed: false, aliveness_failed: false, duration_s: 3.0, spawned_process_id: nil
-        )
       end
 
       def write_catalog(home, slugs)
@@ -1064,7 +1023,7 @@ RSpec.describe CodexInvocation do
           write_catalog(home, %w[new-model other-model])
           invocation = described_class.new("/tmp/wkt", prompt: "x", api_key: "sk-test", model: "old-model",
                                            codex_home: home, log_sink: null_sink)
-          stub_process_runner(failed_exit, emit_lines: refusal_lines)
+          stub_codex_process(exit_status: 1, lines: refusal_lines)
 
           result = invocation.run
 
@@ -1084,7 +1043,7 @@ RSpec.describe CodexInvocation do
                      { type: "turn_context", payload: { model: "old-model" } }.to_json + "\n")
           invocation = described_class.new("/tmp/wkt", prompt: "x", api_key: "sk-test",
                                            codex_home: home, log_sink: null_sink)
-          stub_process_runner(failed_exit, emit_lines: refusal_lines(session_id: session_id))
+          stub_codex_process(exit_status: 1, lines: refusal_lines(session_id: session_id))
 
           result = invocation.run
 
@@ -1098,7 +1057,7 @@ RSpec.describe CodexInvocation do
           write_catalog(home, %w[old-model new-model])
           invocation = described_class.new("/tmp/wkt", prompt: "x", api_key: "sk-test", model: "old-model",
                                            codex_home: home, log_sink: null_sink)
-          stub_process_runner(failed_exit, emit_lines: refusal_lines)
+          stub_codex_process(exit_status: 1, lines: refusal_lines)
 
           expect(invocation.run.outcome).to eq("turn_failed").or eq("error")
         end
@@ -1108,7 +1067,7 @@ RSpec.describe CodexInvocation do
         Dir.mktmpdir do |home|
           invocation = described_class.new("/tmp/wkt", prompt: "x", api_key: "sk-test", model: "old-model",
                                            codex_home: home, log_sink: null_sink)
-          stub_process_runner(failed_exit, emit_lines: refusal_lines)
+          stub_codex_process(exit_status: 1, lines: refusal_lines)
 
           expect(invocation.run.outcome).not_to eq(Syrus::Host::ProviderModelUnsupported::OUTCOME)
         end
@@ -1120,7 +1079,7 @@ RSpec.describe CodexInvocation do
           limited = { type: "turn.failed", error: { "type" => "usage_limit_reached", "message" => "limit" }.to_json }.to_json
           invocation = described_class.new("/tmp/wkt", prompt: "x", api_key: "sk-test", model: "old-model",
                                            codex_home: home, log_sink: null_sink)
-          stub_process_runner(failed_exit, emit_lines: [ limited ])
+          stub_codex_process(exit_status: 1, lines: [ limited ])
 
           expect(invocation.run.outcome).to eq(Syrus::Host::ProviderUsageLimit::OUTCOME)
         end
@@ -1128,36 +1087,25 @@ RSpec.describe CodexInvocation do
     end
   end
 
-  describe "process_event usage limits" do
+  describe "failure outcomes" do
     it "does not let a later generic event overwrite a structured outcome" do
-      invocation = described_class.new("/tmp/wkt", prompt: "P", api_key: "sk-test")
-      metadata = { is_error: false, outcome: nil, final_text: nil }
-      sink = ->(_line, **_) { }
-
       structured = { type: "error", message: { "status" => 401, "error" => { "message" => "denied" } }.to_json }.to_json
       generic = { type: "turn.failed", error: "turn failed" }.to_json
-      invocation.send(:merge_event_update!, metadata, invocation.send(:process_event, structured, sink))
-      invocation.send(:merge_event_update!, metadata, invocation.send(:process_event, generic, sink))
+      result = run_codex_events(structured, generic)
 
-      expect(metadata).to include(is_error: true, outcome: "provider_auth_expired", final_text: "turn failed")
+      expect(result).to have_attributes(is_error: true, outcome: "provider_auth_expired", final_text: "turn failed")
     end
 
     it "captures Codex turn failures with exhausted model quota as a distinct outcome" do
       events = []
-      invocation = described_class.new(
-        "/tmp/wkt",
-        prompt: "P",
-        api_key: "sk-test",
-        model: "gpt-5.5"
-      )
       event = {
         type: "turn.failed",
         error: { "type" => "usage_limit_reached", "message" => "Your weekly usage limit has been exhausted for this model. Check billing to continue." }.to_json
       }.to_json
 
-      update = invocation.send(:process_event, event, ->(line, **kwargs) { events << [ line, kwargs ] })
+      result = run_codex_events(event, model: "gpt-5.5", log_sink: ->(line, **kwargs) { events << [ line, kwargs ] })
 
-      expect(update).to include(
+      expect(result).to have_attributes(
         is_error: true,
         outcome: "provider_usage_limit",
         final_text: a_string_including("model gpt-5.5", "weekly usage limit")
@@ -1170,12 +1118,11 @@ RSpec.describe CodexInvocation do
 
     it "keeps ordinary Codex turn failures generic" do
       events = []
-      invocation = described_class.new("/tmp/wkt", prompt: "P", api_key: "sk-test", model: "gpt-5.5")
       event = { type: "turn.failed", error: "temporary upstream failure" }.to_json
 
-      update = invocation.send(:process_event, event, ->(line, **kwargs) { events << [ line, kwargs ] })
+      result = run_codex_events(event, model: "gpt-5.5", log_sink: ->(line, **kwargs) { events << [ line, kwargs ] })
 
-      expect(update).to include(is_error: true, outcome: "turn_failed", final_text: "temporary upstream failure")
+      expect(result).to have_attributes(is_error: true, outcome: "turn_failed", final_text: "temporary upstream failure")
       expect(events).to include([ "[codex error] temporary upstream failure", { kind: "system" } ])
     end
 
@@ -1184,15 +1131,14 @@ RSpec.describe CodexInvocation do
     # retried forever, and never fails over to another provider.
     it "captures a refused model as a distinct outcome" do
       events = []
-      invocation = described_class.new("/tmp/wkt", prompt: "P", api_key: "sk-test", model: "gpt-5.5")
       event = {
         type: "turn.failed",
         error: { "type" => "invalid_request_error", "code" => "model_not_found", "message" => "The 'gpt-5.5' model is not supported when using Codex with a ChatGPT account." }.to_json
       }.to_json
 
-      update = invocation.send(:process_event, event, ->(line, **kwargs) { events << [ line, kwargs ] })
+      result = run_codex_events(event, model: "gpt-5.5", log_sink: ->(line, **kwargs) { events << [ line, kwargs ] })
 
-      expect(update).to include(
+      expect(result).to have_attributes(
         is_error: true,
         outcome: ProviderModelUnsupported::OUTCOME,
         final_text: a_string_including("not supported when using Codex")
@@ -1200,36 +1146,33 @@ RSpec.describe CodexInvocation do
     end
 
     it "captures a refused model reported on the error event too" do
-      invocation = described_class.new("/tmp/wkt", prompt: "P", api_key: "sk-test", model: "gpt-5.5")
       event = { type: "error", message: { "error" => { "code" => "model_not_found", "message" => "The 'gpt-5.5' model is not supported when using Codex with a ChatGPT account." } }.to_json }.to_json
 
-      update = invocation.send(:process_event, event, ->(*, **) { })
+      result = run_codex_events(event, model: "gpt-5.5")
 
-      expect(update).to include(is_error: true, outcome: ProviderModelUnsupported::OUTCOME)
+      expect(result).to have_attributes(is_error: true, outcome: ProviderModelUnsupported::OUTCOME)
     end
 
     # Left as turn_failed, a safety-filter refusal reads as transient and the
     # step was resumed into the same refusal again and again.
     it "captures a content refusal as a distinct outcome" do
-      invocation = described_class.new("/tmp/wkt", prompt: "P", api_key: "sk-test")
       event = { type: "turn.failed", error: { "code" => "cyber_policy", "message" => "This content was flagged for possible cybersecurity risk. If this seems wrong, try rephrasing your request." }.to_json }.to_json
 
-      update = invocation.send(:process_event, event, ->(*, **) { })
+      result = run_codex_events(event)
 
-      expect(update).to include(is_error: true, outcome: ProviderContentRefusal::OUTCOME)
+      expect(result).to have_attributes(is_error: true, outcome: ProviderContentRefusal::OUTCOME)
     end
 
     it "captures Codex expired auth turn failures as a distinct outcome" do
       events = []
-      invocation = described_class.new("/tmp/wkt", prompt: "P", api_key: "sk-test", model: "gpt-5.5")
       event = {
         type: "turn.failed",
         error: "Failed to refresh token: " + { "error" => { "code" => "token_expired", "message" => "Failed to refresh token: auth error code: token_expired" } }.to_json
       }.to_json
 
-      update = invocation.send(:process_event, event, ->(line, **kwargs) { events << [ line, kwargs ] })
+      result = run_codex_events(event, model: "gpt-5.5", log_sink: ->(line, **kwargs) { events << [ line, kwargs ] })
 
-      expect(update).to include(
+      expect(result).to have_attributes(
         is_error: true,
         outcome: "provider_auth_expired",
         final_text: a_string_including("token_expired")
@@ -1238,21 +1181,19 @@ RSpec.describe CodexInvocation do
     end
 
     it "captures a structured 401 status on the error event as expired auth" do
-      invocation = described_class.new("/tmp/wkt", prompt: "P", api_key: "sk-test")
       event = { type: "error", message: { "status" => 401, "error" => { "message" => "denied" } }.to_json }.to_json
 
-      update = invocation.send(:process_event, event, ->(_line, **_) { })
+      result = run_codex_events(event)
 
-      expect(update).to include(is_error: true, outcome: "provider_auth_expired")
+      expect(result).to have_attributes(is_error: true, outcome: "provider_auth_expired")
     end
 
     it "reads a Hash error payload structurally" do
-      invocation = described_class.new("/tmp/wkt", prompt: "P", api_key: "sk-test")
       event = { type: "turn.failed", error: { "type" => "usage_limit_reached", "message" => "slow down" } }.to_json
 
-      update = invocation.send(:process_event, event, ->(_line, **_) { })
+      result = run_codex_events(event)
 
-      expect(update).to include(outcome: "provider_usage_limit", final_text: a_string_including("slow down"))
+      expect(result).to have_attributes(outcome: "provider_usage_limit", final_text: a_string_including("slow down"))
     end
 
     # Wording that used to trip the text patterns must not change the outcome
@@ -1265,80 +1206,70 @@ RSpec.describe CodexInvocation do
       "This content was flagged for possible cybersecurity risk."
     ].each do |text|
       it "keeps prose-only failure generic: #{text[0, 40]}" do
-        invocation = described_class.new("/tmp/wkt", prompt: "P", api_key: "sk-test")
         [ "turn.failed", "error" ].each do |type|
           key = type == "error" ? :message : :error
-          update = invocation.send(:process_event, { type: type, key => text }.to_json, ->(_line, **_) { })
-          expect(update).to include(outcome: type == "error" ? "error" : "turn_failed", final_text: text)
+          result = run_codex_events({ type: type, key => text }.to_json)
+          expect(result).to have_attributes(outcome: type == "error" ? "error" : "turn_failed", final_text: text)
         end
       end
     end
 
     it "does not treat an unrelated structured code as a provider outcome" do
-      invocation = described_class.new("/tmp/wkt", prompt: "P", api_key: "sk-test")
       event = { type: "error", message: { "error" => { "code" => "server_error", "message" => "usage limit 401 token_expired" } }.to_json }.to_json
 
-      update = invocation.send(:process_event, event, ->(_line, **_) { })
+      result = run_codex_events(event)
 
-      expect(update).to include(outcome: "error")
+      expect(result).to have_attributes(outcome: "error")
     end
   end
 
-  describe "process_item_event structured tool wiring" do
-    def invocation_with_sink
-      events = []
-      inv = described_class.new("/tmp/wkt", prompt: "P", api_key: "sk-test")
-      [ inv, events, ->(line, **kwargs) { events << [ line, kwargs ] } ]
-    end
+  describe "structured tool events" do
+    let(:events) { [] }
+    let(:sink) { ->(line, **kwargs) { events << [ line, kwargs ] if %w[tool_call tool_result].include?(kwargs[:kind]) } }
 
     it "emits tool_call with name, input, and id for mcp_tool_call started event" do
-      inv, events, sink = invocation_with_sink
       event = {
         "type" => "item.started",
         "id" => "call-xyz",
         "item" => { "type" => "mcp_tool_call", "server" => "syrus", "tool" => "propose_job", "arguments" => { "title" => "T" } }
       }
 
-      inv.send(:process_item_event, event, sink)
+      run_codex_events(event, log_sink: sink)
 
-      expect(events.size).to eq(1)
-      expect(events.first.last).to include(
+      expect(events.map(&:last)).to contain_exactly(hash_including(
         kind: "tool_call",
         tool_name: "syrus.propose_job",
         tool_input: { "title" => "T" },
         tool_use_id: "call-xyz"
-      )
+      ))
     end
 
     it "emits tool_result with content and tool_use_id for mcp_tool_call completed with result" do
-      inv, events, sink = invocation_with_sink
       event = {
         "type" => "item.completed",
         "id" => "call-xyz",
         "item" => { "type" => "mcp_tool_call", "server" => "syrus", "tool" => "propose_job", "result" => [ { "type" => "text", "text" => "Job drafted" } ] }
       }
 
-      inv.send(:process_item_event, event, sink)
+      run_codex_events(event, log_sink: sink)
 
-      expect(events.size).to eq(1)
-      expect(events.first.last).to include(
+      expect(events.map(&:last)).to contain_exactly(hash_including(
         kind: "tool_result",
         tool_name: "syrus.propose_job",
         tool_result_content: [ { "type" => "text", "text" => "Job drafted" } ],
         tool_result_error: false,
         tool_use_id: "call-xyz"
-      )
+      ))
     end
 
     it "emits tool_result with is_error true for mcp_tool_call completed with error" do
-      inv, events, sink = invocation_with_sink
       event = {
         "type" => "item.completed",
         "id" => "call-err",
         "item" => { "type" => "mcp_tool_call", "server" => "syrus", "tool" => "propose_job", "error" => { "message" => "not found" } }
       }
 
-      inv.send(:process_item_event, event, sink)
+      run_codex_events(event, log_sink: sink)
 
       expect(events.first.last).to include(
         kind: "tool_result",
@@ -1349,7 +1280,6 @@ RSpec.describe CodexInvocation do
     end
 
     it "emits tool_result for mcp_tool_call completed with a string error" do
-      inv, events, sink = invocation_with_sink
       event = {
         "type" => "item.completed",
         "id" => "call-string-err",
@@ -1361,22 +1291,21 @@ RSpec.describe CodexInvocation do
         }
       }
 
-      inv.send(:process_item_event, event, sink)
+      run_codex_events(event, log_sink: sink)
 
-      expect(events.first).to eq([
+      expect(events.first).to match([
         "[codex mcp] syrus.read_live_state completed: sidecar unavailable",
-        {
+        hash_including(
           kind: "tool_result",
           tool_name: "syrus.read_live_state",
           tool_result_content: "sidecar unavailable",
           tool_result_error: true,
           tool_use_id: "call-string-err"
-        }
+        )
       ])
     end
 
     it "emits tool_result for apply_patch completed with boolean error and preserved failure output" do
-      inv, events, sink = invocation_with_sink
       failure_text = "apply_patch verification failed: Failed to find expected lines in app/models/run.rb"
       event = {
         "type" => "item.completed",
@@ -1390,29 +1319,28 @@ RSpec.describe CodexInvocation do
         }
       }
 
-      expect { inv.send(:process_item_event, event, sink) }.not_to raise_error
+      expect { run_codex_events(event, log_sink: sink) }.not_to raise_error
 
-      expect(events.first).to eq([
+      expect(events.first).to match([
         "[codex mcp] functions.apply_patch completed: #{failure_text}",
-        {
+        hash_including(
           kind: "tool_result",
           tool_name: "functions.apply_patch",
           tool_result_content: failure_text,
           tool_result_error: true,
           tool_use_id: "patch-err"
-        }
+        )
       ])
     end
 
     it "emits tool_call with name bash and input command for command_execution started" do
-      inv, events, sink = invocation_with_sink
       event = {
         "type" => "item.started",
         "id" => "cmd-1",
         "item" => { "type" => "command_execution", "command" => "ls -la" }
       }
 
-      inv.send(:process_item_event, event, sink)
+      run_codex_events(event, log_sink: sink)
 
       expect(events.first.last).to include(
         kind: "tool_call",
@@ -1423,14 +1351,13 @@ RSpec.describe CodexInvocation do
     end
 
     it "emits tool_result for command_execution completed with output" do
-      inv, events, sink = invocation_with_sink
       event = {
         "type" => "item.completed",
         "id" => "cmd-1",
         "item" => { "type" => "command_execution", "command" => "ls -la", "output" => "total 8\ndrwxr-xr-x  2 root root 4096 ..." }
       }
 
-      inv.send(:process_item_event, event, sink)
+      run_codex_events(event, log_sink: sink)
 
       expect(events.first.last).to include(
         kind: "tool_result",
@@ -1442,14 +1369,13 @@ RSpec.describe CodexInvocation do
     end
 
     it "emits tool_result with is_error true for command_execution completed with error" do
-      inv, events, sink = invocation_with_sink
       event = {
         "type" => "item.completed",
         "id" => "cmd-2",
         "item" => { "type" => "command_execution", "command" => "rm /read-only", "error" => "Permission denied" }
       }
 
-      inv.send(:process_item_event, event, sink)
+      run_codex_events(event, log_sink: sink)
 
       expect(events.first.last).to include(
         kind: "tool_result",
@@ -1459,19 +1385,17 @@ RSpec.describe CodexInvocation do
     end
 
     it "falls back to item id when event id is absent" do
-      inv, events, sink = invocation_with_sink
       event = {
         "type" => "item.started",
         "item" => { "type" => "mcp_tool_call", "id" => "item-fallback", "server" => "s", "tool" => "t" }
       }
 
-      inv.send(:process_item_event, event, sink)
+      run_codex_events(event, log_sink: sink)
 
       expect(events.first.last[:tool_use_id]).to eq("item-fallback")
     end
 
     it "falls back to item call_id when event id and item id are absent" do
-      inv, events, sink = invocation_with_sink
       event = {
         "type" => "item.completed",
         "item" => {
@@ -1483,7 +1407,7 @@ RSpec.describe CodexInvocation do
         }
       }
 
-      inv.send(:process_item_event, event, sink)
+      run_codex_events(event, log_sink: sink)
 
       expect(events.first.last).to include(
         kind: "tool_result",
@@ -1493,7 +1417,6 @@ RSpec.describe CodexInvocation do
     end
 
     it "uses dotted MCP item names without adding an empty server prefix" do
-      inv, events, sink = invocation_with_sink
       event = {
         "type" => "item.completed",
         "item" => {
@@ -1504,7 +1427,7 @@ RSpec.describe CodexInvocation do
         }
       }
 
-      inv.send(:process_item_event, event, sink)
+      run_codex_events(event, log_sink: sink)
 
       expect(events.first.last).to include(
         kind: "tool_result",
@@ -1514,10 +1437,11 @@ RSpec.describe CodexInvocation do
     end
 
     it "does not log nameless MCP or command tool rows" do
-      inv, events, sink = invocation_with_sink
-
-      inv.send(:process_item_event, { "type" => "item.started", "item" => { "type" => "mcp_tool_call" } }, sink)
-      inv.send(:process_item_event, { "type" => "item.started", "item" => { "type" => "command_execution" } }, sink)
+      run_codex_events(
+        { "type" => "item.started", "item" => { "type" => "mcp_tool_call" } },
+        { "type" => "item.started", "item" => { "type" => "command_execution" } },
+        log_sink: sink
+      )
 
       expect(events).to be_empty
     end
@@ -1531,11 +1455,13 @@ RSpec.describe CodexInvocation do
         JobLog.append!(run: run, chunk: chunk, kind: kind, tool_name: tool_name, tool_input: tool_input,
                        tool_result_content: tool_result_content, tool_result_error: tool_result_error, tool_use_id: tool_use_id)
       end
-      inv = described_class.new("/tmp/wkt", prompt: "P", api_key: "sk-test")
       item = { "type" => "mcp_tool_call", "server" => "syrus-mcp-sidecar", "tool" => "submit_adversarial_review" }
 
-      inv.send(:process_item_event, { "type" => "item.started", "id" => "call-7", "item" => item.merge("arguments" => { "verdict" => "ok" }) }, sink)
-      inv.send(:process_item_event, { "type" => "item.completed", "id" => "call-7", "item" => item.merge("result" => [ { "type" => "text", "text" => "recorded" } ]) }, sink)
+      run_codex_events(
+        { "type" => "item.started", "id" => "call-7", "item" => item.merge("arguments" => { "verdict" => "ok" }) },
+        { "type" => "item.completed", "id" => "call-7", "item" => item.merge("result" => [ { "type" => "text", "text" => "recorded" } ]) },
+        log_sink: sink
+      )
 
       logs = App::RunArtifactsPayload.build(run: run, artifact: "transcript")[:logs]
       expect(logs.map { |l| l[:kind] }).to eq(%w[tool_call tool_result])
@@ -1547,8 +1473,18 @@ RSpec.describe CodexInvocation do
 
   # With no pinned model Codex runs the account's default; its rollout is the
   # only record of which model that was.
-  describe "#reported_model" do
-    let(:invocation) { described_class.new("/workspace", prompt: "P") }
+  describe "model reported by the rollout" do
+    def run_with_rollout(jsonl)
+      Dir.mktmpdir do |home|
+        if jsonl
+          dir = File.join(home, "sessions", "2026", "12", "28")
+          FileUtils.mkdir_p(dir)
+          File.write(File.join(dir, "rollout-2026-12-28T19-11-20-thread-1.jsonl"), jsonl)
+        end
+        stub_codex_process(lines: [ { type: "thread.started", thread_id: "thread-1" }, { type: "turn.completed" } ])
+        described_class.new(home, prompt: "P", codex_home: home).run
+      end
+    end
 
     def rollout(*entries)
       entries.map { |entry| JSON.generate(entry) }.join("\n") + "\n"
@@ -1562,7 +1498,7 @@ RSpec.describe CodexInvocation do
         { "type" => "event_msg", "payload" => { "type" => "agent_message", "message" => "done" } }
       )
 
-      expect(invocation.send(:reported_model, jsonl)).to eq("gpt-6.3-astra")
+      expect(run_with_rollout(jsonl).model).to eq("gpt-6.3-astra")
     end
 
     it "falls back to the applied thread settings" do
@@ -1570,12 +1506,12 @@ RSpec.describe CodexInvocation do
         { "type" => "event_msg", "payload" => { "type" => "thread_settings_applied", "thread_settings" => { "model" => "gpt-6.3-astra" } } }
       )
 
-      expect(invocation.send(:reported_model, jsonl)).to eq("gpt-6.3-astra")
+      expect(run_with_rollout(jsonl).model).to eq("gpt-6.3-astra")
     end
 
     it "reports nothing without a rollout or a recorded model" do
-      expect(invocation.send(:reported_model, nil)).to be_nil
-      expect(invocation.send(:reported_model, rollout({ "type" => "session_meta", "payload" => {} }) + "not json\n")).to be_nil
+      expect(run_with_rollout(nil).model).to be_nil
+      expect(run_with_rollout(rollout({ "type" => "session_meta", "payload" => {} }) + "not json\n").model).to be_nil
     end
   end
 end

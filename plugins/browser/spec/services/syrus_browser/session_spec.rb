@@ -6,15 +6,17 @@ RSpec.describe SyrusBrowser::Session do
 
   before do
     allow(MCP::Client::Stdio).to receive(:new).and_return(transport)
+    allow(MCP::Client).to receive(:new).and_call_original
     allow(MCP::Client).to receive(:new).with(transport: transport).and_return(client)
   end
 
   around do |example|
-    original = ENV["SYRUS_BROWSER_EXECUTABLE_PATH"]
+    original = ENV.to_h.slice("SYRUS_BROWSER_EXECUTABLE_PATH", "PLAYWRIGHT_BROWSERS_PATH")
+    ENV.delete("PLAYWRIGHT_BROWSERS_PATH")
     ENV.delete("SYRUS_BROWSER_EXECUTABLE_PATH")
     example.run
   ensure
-    ENV["SYRUS_BROWSER_EXECUTABLE_PATH"] = original
+    %w[SYRUS_BROWSER_EXECUTABLE_PATH PLAYWRIGHT_BROWSERS_PATH].each { |key| ENV[key] = original[key] }
   end
 
   describe "#initialize" do
@@ -120,10 +122,11 @@ RSpec.describe SyrusBrowser::Session do
     end
 
     it "propagates errors raised by the underlying MCP client instead of silently falling back" do
-      allow(client).to receive(:call_tool).and_raise(MCP::Client::ServerError.new("service unreachable", code: -32000))
+      failure = MCP::Client::ServerError.new("service unreachable", code: -32000)
+      allow(client).to receive(:call_tool).and_raise(failure)
       session = described_class.spawn_service(1, endpoint: "http://browser-service:8080")
 
-      expect { session.call_tool(name: "browser_snapshot", arguments: {}) }.to raise_error(MCP::Client::ServerError, "service unreachable")
+      expect { session.call_tool(name: "browser_snapshot", arguments: {}) }.to raise_error(MCP::Client::ServerError) { |error| expect(error).to equal(failure) }
     end
 
     it "closes the underlying HTTP transport" do
@@ -146,7 +149,6 @@ RSpec.describe SyrusBrowser::Session do
     context "when the Browser Plugin Runtime service is available" do
       before do
         allow(SyrusBrowser::Configuration).to receive(:endpoint).and_return("http://browser-service:8080")
-        allow(described_class).to receive(:spawn_service).and_call_original
         http_transport = instance_double(MCP::Client::HTTP, close: nil)
         allow(MCP::Client::HTTP).to receive(:new).and_return(http_transport)
         allow(MCP::Client).to receive(:new).with(transport: http_transport).and_return(client)
@@ -155,7 +157,7 @@ RSpec.describe SyrusBrowser::Session do
       it "connects to the service instead of spawning a subprocess" do
         described_class.spawn(1)
 
-        expect(described_class).to have_received(:spawn_service).with(1, endpoint: "http://browser-service:8080")
+        expect(MCP::Client::HTTP).to have_received(:new).with(hash_including(url: "http://browser-service:8080/mcp"))
         expect(MCP::Client::Stdio).not_to have_received(:new)
       end
     end

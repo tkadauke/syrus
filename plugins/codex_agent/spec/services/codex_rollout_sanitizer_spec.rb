@@ -73,8 +73,7 @@ RSpec.describe CodexRolloutSanitizer do
 
       out = described_class.call(jsonl)
 
-      expect(out.lines.size).to eq(2)
-      expect(out.lines.first).to eq("not json\n")
+      expect(out).to eq(jsonl)
     end
 
     it "returns blank input unchanged" do

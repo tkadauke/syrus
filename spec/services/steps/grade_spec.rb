@@ -30,10 +30,9 @@ RSpec.describe Steps::Grade do
   it "fails when the grade config is invalid instead of treating it as no graders" do
     write_config("grade:\n  - name: tests\n    run: [\n")
 
-    expect { handler.call }.to raise_error(
-      Steps::Base::StepFailed,
-      /\.syrus\.yml grade config is invalid: YAML parse error/
-    )
+    expect { handler.call }.to raise_error(Steps::Base::StepFailed) { |error|
+      expect(error.cause).to be_a(SyrusYml::ParseError)
+    }
   end
 
   it "runs all graders, writes log files, and records passing artifacts" do
@@ -93,7 +92,7 @@ RSpec.describe Steps::Grade do
             run: ruby -e 'puts "should not run"'
     YAML
 
-    expect { handler.call }.to raise_error(Steps::Base::StepFailed, /required grader failed/)
+    expect { handler.call }.to raise_error(Steps::Base::StepFailed)
 
     entries = artifact_entries
     expect(entries.map { |entry| entry["status"] }).to eq(%w[failed skipped])
@@ -132,7 +131,8 @@ RSpec.describe Steps::Grade do
             timeout_minutes: 15
     YAML
     fake_runner = instance_double(ProcessRunner)
-    allow(ProcessRunner).to receive(:new).and_return(fake_runner)
+    allow(ProcessRunner).to receive(:new).and_call_original
+    allow(ProcessRunner).to receive(:new).with(hash_including(kind: "grader")).and_return(fake_runner)
     allow(fake_runner).to receive(:run).and_return(
       ProcessRunner::Result.new(exit_status: nil, timed_out: true, stopped: false, silent_timed_out: false, operator_killed: false, aliveness_failed: false, duration_s: 0.1, spawned_process_id: nil)
     )

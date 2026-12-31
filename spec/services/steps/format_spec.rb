@@ -16,14 +16,6 @@ RSpec.describe Steps::Format do
     )
   end
 
-  let(:failure_result) do
-    ProcessRunner::Result.new(
-      exit_status: 1, timed_out: false, stopped: false,
-      silent_timed_out: false, operator_killed: false,
-      aliveness_failed: false, duration_s: 0.1, spawned_process_id: nil
-    )
-  end
-
   around do |ex|
     Dir.mktmpdir("syrus-format") do |dir|
       @ws_path = Pathname.new(dir)
@@ -89,6 +81,12 @@ RSpec.describe Steps::Format do
     allow(handler).to receive(:revert_out_of_scope_changes).and_call_original
   end
 
+  def expect_formatted_commit(path, content)
+    git = GitRunner.new
+    expect(git.run("show", "HEAD:#{path}", chdir: @ws_path.to_s)).to eq(content)
+    expect(git.run("log", "-1", "--format=%s", chdir: @ws_path.to_s).strip).to eq("Format: apply deterministic formatting")
+  end
+
   def git(*args)
     return if system("git", *args, out: File::NULL, err: File::NULL)
 
@@ -133,14 +131,15 @@ RSpec.describe Steps::Format do
   describe "formatters: [] (explicit opt-in to plugin defaults)" do
     it "runs every registered plugin command and commits the result" do
       write_syrus_yml("formatters: []\n")
-      register_autofix_provider("echo fixed")
-      expect(handler).to receive(:commit_agent_changes).with("Format: apply deterministic formatting")
+      initialize_git_workspace("app/models/thing.rb" => "old")
+      register_autofix_provider("echo fixed > app/models/thing.rb")
+      allow(handler).to receive(:commit_agent_changes).and_call_original
 
       handler.call
 
       chunks = run.reload.job_logs.pluck(:chunk).join("\n")
-      expect(chunks).to include("(1/1) $ echo fixed")
-      expect(chunks).to include("fixed")
+      expect(chunks).to include("$ echo fixed")
+      expect_formatted_commit("app/models/thing.rb", "fixed\n")
     end
 
     it "runs commands from multiple plugins" do
@@ -169,22 +168,24 @@ RSpec.describe Steps::Format do
 
     it "soft-fails a failing command instead of raising, and still commits" do
       write_syrus_yml("formatters: []\n")
-      register_autofix_provider("some-fixer")
-      fake_runner = instance_double(ProcessRunner, run: failure_result)
-      allow(ProcessRunner).to receive(:new).and_return(fake_runner)
-      expect(handler).to receive(:commit_agent_changes)
+      initialize_git_workspace("app/models/thing.rb" => "old")
+      register_autofix_provider("false")
+      register_autofix_provider("echo fixed > app/models/thing.rb")
+      allow(handler).to receive(:commit_agent_changes).and_call_original
 
-      expect { handler.call }.not_to raise_error
+      handler.call
+
+      expect_formatted_commit("app/models/thing.rb", "fixed\n")
 
       failures = workflow.reload.artifact("format_failures")
-      expect(failures).to eq(
+      expect(failures).to match(
         [
           {
-            "command"     => "some-fixer",
+            "command"     => "false",
             "workdir"     => @ws_path.to_s,
             "exit_status" => 1,
             "timed_out"   => false,
-            "duration_s"  => 0.1,
+            "duration_s"  => a_value >= 0,
             "output_tail" => "",
             "soft"        => true
           }
@@ -193,7 +194,7 @@ RSpec.describe Steps::Format do
       expect(step.reload.details["format_failures"]).to eq(failures)
 
       chunks = run.reload.job_logs.pluck(:chunk).join("\n")
-      expect(chunks).to include("WARNING (non-fatal): command failed (exit 1): some-fixer")
+      expect(chunks).to include("WARNING (non-fatal): command failed (exit 1): false")
     end
 
     it "runs commands with workspace-local dependency env, mirroring Prepare" do
@@ -201,7 +202,8 @@ RSpec.describe Steps::Format do
       register_autofix_provider("bundle exec rubocop -a")
       captured_env = nil
       fake_runner = instance_double(ProcessRunner, run: success_result)
-      allow(ProcessRunner).to receive(:new) do |**kwargs|
+      allow(ProcessRunner).to receive(:new).and_call_original
+      allow(ProcessRunner).to receive(:new).with(hash_including(kind: "format")) do |**kwargs|
         captured_env = kwargs.fetch(:env)
         fake_runner
       end
@@ -351,15 +353,18 @@ RSpec.describe Steps::Format do
     it "runs only formatters whose files glob matches the diff, skipping the rest" do
       write_syrus_yml(<<~YAML)
         formatters:
-          - command: echo ruby-fixed
+          - command: echo ruby-fixed > app/models/thing.rb
             files: "**/*.rb"
           - command: echo ts-fixed
             files: "**/*.ts"
       YAML
       register_autofix_provider("echo plugin-default")
-      expect(handler).to receive(:commit_agent_changes).with("Format: apply deterministic formatting")
+      initialize_git_workspace("app/models/thing.rb" => "old")
+      allow(handler).to receive(:commit_agent_changes).and_call_original
 
       handler.call
+
+      expect_formatted_commit("app/models/thing.rb", "ruby-fixed\n")
 
       chunks = run.reload.job_logs.pluck(:chunk).join("\n")
       expect(chunks).to include("$ echo ruby-fixed")
@@ -371,7 +376,7 @@ RSpec.describe Steps::Format do
     it "matches Syrus's frontend formatter globs against changed frontend and config files" do
       write_syrus_yml(<<~YAML)
         formatters:
-          - command: echo frontend-fixed
+          - command: echo frontend-fixed > app/frontend/routes/Dashboard.tsx
             files:
               - "app/frontend/**/*.{ts,tsx,js,jsx,json,css,md,yml,yaml}"
               - "plugins/*/app/frontend/**/*.{ts,tsx,js,jsx,json,css,md,yml,yaml}"
@@ -388,9 +393,12 @@ RSpec.describe Steps::Format do
           "package.json"
         ]
       )
-      expect(handler).to receive(:commit_agent_changes).with("Format: apply deterministic formatting")
+      initialize_git_workspace("app/frontend/routes/Dashboard.tsx" => "old")
+      allow(handler).to receive(:commit_agent_changes).and_call_original
 
       handler.call
+
+      expect_formatted_commit("app/frontend/routes/Dashboard.tsx", "frontend-fixed\n")
 
       chunks = run.reload.job_logs.pluck(:chunk).join("\n")
       expect(chunks).to include("$ echo frontend-fixed")

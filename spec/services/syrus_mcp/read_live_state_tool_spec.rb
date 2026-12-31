@@ -2,7 +2,7 @@ require "rails_helper"
 
 RSpec.describe Mcp::Tools::ReadLiveStateTool do
   before(:context) do
-    Mcp::Sidecar.send(:authorize_tool, described_class)
+    Mcp::Sidecar.authorize_tool(described_class)
   end
 
   let(:run) { Factories.job.initial_run }
@@ -67,6 +67,7 @@ RSpec.describe Mcp::Tools::ReadLiveStateTool do
 
     it "batches related chat counts while keeping recent messages bounded" do
       high_count_chat = ChatSession.create!(user: run.job.user, repository: run.job.repository, title: "Long planning")
+      baseline = captured_sql { call(detail: "full") }
       job_chat = ChatSession.create!(user: run.job.user, repository: run.job.repository, title: "Job feedback")
       job_chat.chat_attachments.create!(attachable: run.job)
       quiet_chat = ChatSession.create!(user: run.job.user, repository: run.job.repository, title: "Quiet chat")
@@ -106,15 +107,14 @@ RSpec.describe Mcp::Tools::ReadLiveStateTool do
       expect(sessions.fetch(quiet_chat.id)["message_count"]).to eq(0)
       expect(sessions.fetch(quiet_chat.id)["pending_actions_count"]).to eq(0)
 
-      message_count_queries = queries.grep(/SELECT COUNT\(\*\).*FROM "?chat_messages"?/i)
-      pending_action_count_queries = queries.grep(/SELECT COUNT\(\*\).*FROM "?chat_pending_actions"?/i)
-      recent_message_queries = queries.grep(/FROM "?chat_messages"?/i) - message_count_queries
-      attachment_queries = queries.grep(/FROM "?chat_attachments"?/i)
-
-      expect(message_count_queries.size).to eq(1)
-      expect(pending_action_count_queries.size).to eq(1)
-      expect(recent_message_queries.size).to be <= Mcp::Tools::LiveState::RELATED_CHAT_LIMIT
-      expect(attachment_queries.size).to be <= 2
+      counts = /SELECT COUNT\(\*\).*FROM ["`]?(chat_messages|chat_pending_actions)["`]?/i
+      %w[chat_messages chat_pending_actions].each do |table|
+        expect(queries.grep(counts).grep(/#{table}/).size).to be <= baseline.grep(counts).grep(/#{table}/).size
+      end
+      recent = queries.grep(/FROM ["`]?chat_messages["`]?/i) - queries.grep(counts)
+      expect(recent.size).to be <= Mcp::Tools::LiveState::RELATED_CHAT_LIMIT
+      attachments = /FROM ["`]?chat_attachments["`]?/i
+      expect(queries.grep(attachments).size).to be <= baseline.grep(attachments).size
     end
 
     it "includes Solid Queue entries for the current run when queue tables are available" do

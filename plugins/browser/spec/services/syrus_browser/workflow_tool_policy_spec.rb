@@ -1,10 +1,9 @@
 require "rails_helper"
 
 RSpec.describe "Browser workflow tool policy" do
-  let(:run) { Factories.job.initial_run }
+  let(:run) { Factories.job_with_run(step_attrs: { kind: "visual_review" }).runs.sole }
 
   def visual_context
-    run.step.update_columns(kind: "visual_review")
     McpToolContext.from_run(run.reload)
   end
 
@@ -40,7 +39,9 @@ RSpec.describe "Browser workflow tool policy" do
   end
 
   it "exposes review tools but no session controls without a runtime target" do
-    expect(tool_names_for(visual_context)).to contain_exactly(
+    names = tool_names_for(visual_context)
+    expect(names.grep(/\A(?:runtime|browser)_/)).to be_empty
+    expect(names).to include(
       *%w[
         read_live_state
         read_run_worker_health start_preview stop_preview

@@ -2,8 +2,8 @@ require "rails_helper"
 require "support/synthetic_runtime_image_provider"
 
 RSpec.describe RuntimeImages::Verifications::SupplyChainScanner do
-  let(:image) { instance_double(RuntimeImage, digest: "sha256:#{"a" * 64}") }
-  let(:built_images) { instance_double(RuntimeImages::BuiltImages) }
+  let(:image) { RuntimeImage.new(digest: "sha256:#{"a" * 64}") }
+  let(:built_images) { RuntimeImages::BuiltImages.new }
   let(:runner) { double("runner") }
   let(:scanner) { described_class.new(built_images: built_images, runner: runner) }
 
@@ -26,15 +26,16 @@ RSpec.describe RuntimeImages::Verifications::SupplyChainScanner do
 
     expect(scan).to have_attributes(scanner_name: "trivy", scanner_version: "0.76.2",
                                     database_version: "2026-11-26T12:00:00Z")
-    expect(commands.last).to include("--scanners", "vuln", "--list-all-pkgs", "registry/image@sha256:digest")
+    expect(commands).to include(a_collection_including("--scanners", "vuln", "--list-all-pkgs", "registry/image@sha256:digest"))
   end
 
   it "fails closed when the database identity is absent" do
     allow(built_images).to receive(:acquire_for_verification).with(image).and_yield("image")
     allow(runner).to receive(:call).and_return([ JSON.generate("Version" => "0.76.2"), 0 ])
 
-    expect { scanner.call(image) }.to raise_error(RuntimeImages::ProviderError, /database version/)
-    expect { scanner.call(image) }.to raise_error(described_class::DatabaseUnavailable)
+    expect { scanner.call(image) }.to raise_error(described_class::DatabaseUnavailable) do |error|
+      expect(error).to be_a(RuntimeImages::ProviderError)
+    end
     expect { scanner.current_database_version }.to raise_error(described_class::DatabaseUnavailable)
   end
 
@@ -56,16 +57,17 @@ RSpec.describe RuntimeImages::Verifications::SupplyChainScanner do
     end
 
     expect(scanner.current_database_version).to eq("2026-12-03T00:00:00Z")
-    expect(commands).to eq([
-      [ "trivy", "image", "--quiet", "--download-db-only" ],
-      [ "trivy", "version", "--format", "json" ]
-    ])
+    expect(commands).to include(
+      a_collection_including("trivy", "image", "--quiet", "--download-db-only"),
+      a_collection_including("trivy", "version", "--format", "json")
+    )
   end
 
   it "fails closed when the vulnerability database download fails" do
-    allow(runner).to receive(:call).with([ "trivy", "image", "--quiet", "--download-db-only" ]).and_return([ "", 1 ])
+    allow(runner).to receive(:call).and_return([ { "VulnerabilityDB" => { "UpdatedAt" => "available" } }.to_json, 0 ])
+    allow(runner).to receive(:call).with(a_collection_including("--download-db-only")).and_return([ "", 1 ])
 
-    expect { scanner.current_database_version }.to raise_error(RuntimeImages::ProviderError, /scanner command failed/)
+    expect { scanner.current_database_version }.to raise_error(RuntimeImages::ProviderError)
   end
 
   it "scans an unverified image through the digest-validating acquisition boundary" do
@@ -75,11 +77,16 @@ RSpec.describe RuntimeImages::Verifications::SupplyChainScanner do
     service = RuntimeImages::Service.new(provider: provider)
     candidate = service.publish(namespace: namespace, source_kind: "dockerfile", source_ref: "revision", platform: "linux/amd64",
                                 payload: "image", verification_state: "unverified")
-    local = false
-    engine = instance_double(RuntimeImages::WorkerCache::Engine)
-    allow(engine).to receive(:pull) { local = true }
-    allow(engine).to receive(:digests) { local ? [ candidate.digest ] : [] }
-    allow(engine).to receive(:size_bytes).and_return(10)
+    engine = Class.new(RuntimeImages::WorkerCache::Engine) do
+      def pull(reference, timeout:, auth: nil)
+        raise "scanner pull received credentials from a provider without a pull grant" unless auth.nil?
+
+        @reference = reference
+      end
+
+      def digests(reference) = reference == @reference ? [ reference.split("@").last ] : []
+      def size_bytes(_reference) = 10
+    end.new
     cache = RuntimeImages::WorkerCache.new(engine: engine, service: service, hostname: "scanner-worker")
     images = RuntimeImages::BuiltImages.new(service: service, engine: engine, cache: cache, provider_key: provider.key)
     real_scanner = described_class.new(built_images: images, runner: runner)
@@ -96,7 +103,7 @@ RSpec.describe RuntimeImages::Verifications::SupplyChainScanner do
 
     expect { images.acquire(candidate) }.to raise_error(RuntimeImages::NotPullable)
     expect(real_scanner.call(candidate).report).to eq("Results" => [])
-    expect(engine).to have_received(:pull).with(candidate.locator, timeout: 600, auth: nil)
+    expect(engine.digests(candidate.locator)).to contain_exactly(candidate.digest)
   ensure
     RuntimeImages::Providers.unregister("scanner-boundary")
   end

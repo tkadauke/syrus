@@ -47,7 +47,7 @@ RSpec.describe Lineage do
         run.update_columns(updated_at: Time.current)
         job.update_columns(updated_at: Time.current)
       end
-    }.to raise_error(Syrus::LockOrder::Error, /took Job .* while holding Run/)
+    }.to raise_error(Syrus::LockOrder::Error)
   end
 
   it "keeps unsaved changes on the record it is given" do

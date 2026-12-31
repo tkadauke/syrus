@@ -1,45 +1,34 @@
 require "rails_helper"
-require "tmpdir"
+require_relative "../../support/sccache_helpers"
 
 # End-to-end check that a prepare command still produces an sccache capture now
 # that the path runs through a domain event and a plugin subscriber rather than
 # a hardcoded call in Steps::Base.
 RSpec.describe "build_cache capture during Steps::Prepare" do
-  let(:job)      { Factories.job }
-  let(:workflow) { job.workflows.last }
-  let(:step)     { workflow.steps.first.tap { |s| s.update!(kind: "prepare") } }
-  let(:run)      { step.runs.first || step.runs.create!(job: job, trigger_kind: workflow.trigger_kind) }
-  let(:handler)  { Steps::Prepare.new(run) }
+  include SccacheHelpers
 
-  around do |ex|
-    Dir.mktmpdir("syrus-build-cache-prepare") do |dir|
-      @ws_path = Pathname.new(dir)
-      ex.run
+  let(:job)      { Factories.job_with_run(step_attrs: { kind: "prepare" }) }
+  let(:workflow) { job.workflows.first }
+  let(:handler)  { Steps::Prepare.new(job.initial_run) }
+
+  before do
+    prepare_workspace(workflow) do |path|
+      path.join(".syrus.yml").write("prepare:\n  - echo first\n  - echo second\n")
     end
   end
 
-  before do
-    fake_ws = instance_double(WorkflowWorkspace, setup: nil, path: @ws_path)
-    allow(handler).to receive(:workspace).and_return(fake_ws)
-    File.write(@ws_path.join(".syrus.yml"), "prepare:\n  - echo first\n")
-  end
-
   it "records one artifact entry per prepare command when sccache reports stats" do
-    allow(BuildCache::StatsCapture).to receive(:capture).and_return({ "compile_requests" => 3 })
+    install_sccache(stdout: '{"compile_requests": 3}')
 
     handler.call
 
-    entries = workflow.reload.artifact("sccache_stats")
-    expect(entries.size).to eq(1)
-    expect(entries.first).to include(
-      "step_kind" => "prepare",
-      "label" => "echo first",
-      "stats" => { "compile_requests" => 3 }
-    )
+    entries = BuildCache::StatsArtifact.read(workflow.reload)
+    expect(entries.pluck("label")).to eq([ "echo first", "echo second" ])
+    expect(entries).to all(include("step_kind" => "prepare", "stats" => { "compile_requests" => 3 }))
   end
 
   it "records nothing when sccache is not installed" do
-    allow(BuildCache::StatsCapture).to receive(:capture).and_return(nil)
+    install_sccache(status: 127)
 
     handler.call
 
@@ -47,7 +36,7 @@ RSpec.describe "build_cache capture during Steps::Prepare" do
   end
 
   it "records nothing when the plugin is disabled" do
-    allow(BuildCache::StatsCapture).to receive(:capture).and_return({ "compile_requests" => 3 })
+    install_sccache(stdout: '{"compile_requests": 3}')
     PluginRecord.find_or_create_by!(name: "build_cache").update!(enabled: false, disableable: true)
 
     handler.call

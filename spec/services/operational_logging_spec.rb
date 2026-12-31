@@ -56,16 +56,16 @@ RSpec.describe OperationalLogging do
   it "caches the instance repository registration check briefly" do
     stub_const("OperationalLogging::INSTANCE_CONFIGURATION_CACHE_TTL", 1.minute)
     described_class.reset_instance_configuration_cache!
+    expect(described_class.configured_for_instance?).to be(true)
     repository_sql = []
     callback = lambda do |_name, _started, _finished, _id, payload|
-      repository_sql << payload[:sql] if payload[:sql].to_s.include?("FROM \"repositories\"")
+      repository_sql << payload[:sql] if payload[:sql].to_s.match?(/FROM ["`]?repositories\b/i)
     end
-
     ActiveSupport::Notifications.subscribed(callback, "sql.active_record") do
-      2.times { expect(described_class.configured_for_instance?).to be(true) }
+      10.times { expect(described_class.configured_for_instance?).to be(true) }
     end
 
-    expect(repository_sql.size).to eq(1)
+    expect(repository_sql).to be_empty, "warm registration checks should not query the database"
   end
 
   it "redacts secrets, truncates large payloads, and buffers for staged persistence" do

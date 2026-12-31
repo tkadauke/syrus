@@ -119,8 +119,9 @@ RSpec.describe Mcp::Tools::SubmitTestPlanTool do
   end
 
   it "writes a JobLog audit line" do
-    expect { call(steps: [ "Run bin/rspec" ]) }.to change { run.job_logs.count }.by(1)
-    expect(run.job_logs.last.chunk).to include("[mcp] submit_test_plan received: 1 step(s)")
+    call(steps: [ "Run bin/rspec" ])
+    audit = run.job_logs.pluck(:chunk).grep(/\[mcp\] submit_test_plan\b/).sole
+    expect(audit).to include("[mcp] submit_test_plan received: 1 step(s)")
   end
 
   it "exposes the expected tool name and required schema" do

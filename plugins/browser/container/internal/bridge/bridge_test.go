@@ -1,6 +1,7 @@
 package bridge
 
 import (
+	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
@@ -8,6 +9,20 @@ import (
 	"strings"
 	"testing"
 )
+
+type healthBody struct {
+	Status string `json:"status"`
+	Error  string `json:"error"`
+}
+
+func healthResponse(t *testing.T, rec *httptest.ResponseRecorder) healthBody {
+	t.Helper()
+	var body healthBody
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+		t.Fatalf("invalid health response %q: %v", rec.Body.String(), err)
+	}
+	return body
+}
 
 func TestHealthz(t *testing.T) {
 	t.Run("reports ok when the child is alive", func(t *testing.T) {
@@ -22,13 +37,14 @@ func TestHealthz(t *testing.T) {
 		if rec.Code != http.StatusOK {
 			t.Fatalf("status = %d, want %d", rec.Code, http.StatusOK)
 		}
-		if body := rec.Body.String(); !strings.Contains(body, `"status":"ok"`) {
-			t.Fatalf("body = %q, want it to report ok", body)
+		if body := healthResponse(t, rec); body.Status != "ok" {
+			t.Fatalf("health status = %q, want ok", body.Status)
 		}
 	})
 
 	t.Run("reports unavailable when the child cannot be reached", func(t *testing.T) {
-		handler, err := New("http://127.0.0.1:0", func() error { return errors.New("connection refused") })
+		probeError := errors.New("connection refused")
+		handler, err := New("http://127.0.0.1:0", func() error { return probeError })
 		if err != nil {
 			t.Fatalf("New: %v", err)
 		}
@@ -39,8 +55,8 @@ func TestHealthz(t *testing.T) {
 		if rec.Code != http.StatusServiceUnavailable {
 			t.Fatalf("status = %d, want %d", rec.Code, http.StatusServiceUnavailable)
 		}
-		if body := rec.Body.String(); !strings.Contains(body, "connection refused") {
-			t.Fatalf("body = %q, want it to explain why", body)
+		if body := healthResponse(t, rec); body.Status != "unavailable" || body.Error != probeError.Error() {
+			t.Fatalf("health response = %+v, want unavailable with the probe error", body)
 		}
 	})
 

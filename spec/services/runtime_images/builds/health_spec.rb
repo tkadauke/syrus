@@ -27,14 +27,14 @@ RSpec.describe RuntimeImages::Builds::Health do
   end
 
   it "warns when the oldest queued request has waited past the stuck threshold" do
-    RuntimeImages::Builds.builder = double("builder")
+    RuntimeImages::Builds.builder = RuntimeImages::Builds::IsolatedBuilder.new
     request = submit
     expect(statuses["build queue"]).to eq(:ok)
     expect(statuses(now: request.created_at + config.stuck_queue_after + 1.minute)["build queue"]).to eq(:warn)
   end
 
   it "fails when an active attempt is far past its lease, meaning recovery is not running" do
-    RuntimeImages::Builds.builder = double("builder")
+    RuntimeImages::Builds.builder = RuntimeImages::Builds::IsolatedBuilder.new
     submit
     _, attempt = orchestrator.claim_next
 
@@ -47,7 +47,7 @@ RSpec.describe RuntimeImages::Builds::Health do
   end
 
   it "flags an attempt past the runtime ceiling whose lease keeps being renewed" do
-    RuntimeImages::Builds.builder = double("builder")
+    RuntimeImages::Builds.builder = RuntimeImages::Builds::IsolatedBuilder.new
     submit
     _, attempt = orchestrator.claim_next
     late = attempt.started_at + config.max_attempt_runtime + config.stale_lease_grace + 1.minute
@@ -57,7 +57,7 @@ RSpec.describe RuntimeImages::Builds::Health do
   end
 
   it "warns on orphaned in-flight requests" do
-    RuntimeImages::Builds.builder = double("builder")
+    RuntimeImages::Builds.builder = RuntimeImages::Builds::IsolatedBuilder.new
     request = submit
     orchestrator.claim_next
     request.attempts.update_all(state: "failed")
@@ -66,23 +66,24 @@ RSpec.describe RuntimeImages::Builds::Health do
   end
 
   it "warns on a high failure ratio, denied destinations, and quota exhaustion" do
-    RuntimeImages::Builds.builder = double("builder")
-    6.times do |i|
+    RuntimeImages::Builds.builder = RuntimeImages::Builds::IsolatedBuilder.new
+    failed_ids = 6.times.map do |i|
       request = submit(revision: i.to_s * 40)
       _, attempt = orchestrator.claim(request.id)
       code = { 0 => "network_denied", 1 => "quota_exhausted" }.fetch(i, "build_failed")
       orchestrator.fail_attempt(attempt, code: code, detail: "m", retryable: false)
+      request.id
     end
 
     expect(statuses).to include("build failures" => :warn, "build network" => :warn, "build quota" => :warn)
     snapshot = described_class.new.snapshot
     expect(snapshot[:outcomes_24h]).to eq("failed" => 6)
     expect(snapshot[:error_codes_24h]).to include("network_denied" => 1, "quota_exhausted" => 1, "build_failed" => 4)
-    expect(snapshot[:recent_failures].size).to eq(6)
+    expect(snapshot[:recent_failures].pluck(:request_id)).to match_array(failed_ids)
   end
 
   it "reports in-flight work and limits without log text or hosts" do
-    RuntimeImages::Builds.builder = double("builder")
+    RuntimeImages::Builds.builder = RuntimeImages::Builds::IsolatedBuilder.new
     request = submit
     orchestrator.claim_next
 
@@ -104,7 +105,7 @@ RSpec.describe RuntimeImages::Builds::Health do
     def gauge(name, tags = {}) = Syrus::Metrics.gauge(name).samples.find { |labels, _| labels.symbolize_keys == tags }&.last
 
     it "exports request states, queue age, and stale attempts" do
-      RuntimeImages::Builds.builder = double("builder")
+      RuntimeImages::Builds.builder = RuntimeImages::Builds::IsolatedBuilder.new
       request = submit
       submit(revision: "9" * 40)
       orchestrator.claim_next

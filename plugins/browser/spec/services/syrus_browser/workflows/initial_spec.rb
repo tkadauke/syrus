@@ -1,6 +1,8 @@
 require "rails_helper"
+require_relative "../../../support/browser_workflow_steps"
 
 RSpec.describe Workflows::Initial do
+  include BrowserWorkflowSteps
   let(:user) { Factories.user(github_token: "ghp_test") }
   let(:repository) { Factories.repository(user: user, owner: "acme", name: "widgets") }
   let(:job) { Factories.job_record(user: user, repository: repository, state: "open") }
@@ -26,9 +28,7 @@ RSpec.describe Workflows::Initial do
   it "materializes the standard chain with always present" do
     workflow = described_class.instantiate(job: job)
 
-    expect(workflow.steps.order(:position).pluck(:kind)).to eq(
-      %w[ prepare implement format generate grader_fanout grader_collect dependency_audit summarize test_plan pr_open ]
-    )
+    expect_workflow_steps(workflow, %w[ prepare implement format generate grader_fanout grader_collect dependency_audit summarize test_plan pr_open ])
   end
 
   it "keeps every materialized Step pinned when the distributed workflow gate is off" do
@@ -66,9 +66,7 @@ RSpec.describe Workflows::Initial do
     it "materializes a bare implement step with no format/generate/grader steps at all" do
       workflow = described_class.instantiate(job: job)
 
-      expect(workflow.steps.order(:position).pluck(:kind)).to eq(
-        %w[ prepare implement dependency_audit summarize test_plan pr_open ]
-      )
+      expect_workflow_steps(workflow, %w[ prepare implement dependency_audit summarize test_plan pr_open ])
     end
   end
 
@@ -82,9 +80,7 @@ RSpec.describe Workflows::Initial do
     it "shows format but not generate, and still shows the grade loop's grader_fanout/grader_collect" do
       workflow = described_class.instantiate(job: job)
 
-      expect(workflow.steps.order(:position).pluck(:kind)).to eq(
-        %w[ prepare implement format grader_fanout grader_collect dependency_audit summarize test_plan pr_open ]
-      )
+      expect_workflow_steps(workflow, %w[ prepare implement format grader_fanout grader_collect dependency_audit summarize test_plan pr_open ])
     end
   end
 
@@ -98,9 +94,7 @@ RSpec.describe Workflows::Initial do
     it "shows grader_fanout/grader_collect without format or generate" do
       workflow = described_class.instantiate(job: job)
 
-      expect(workflow.steps.order(:position).pluck(:kind)).to eq(
-        %w[ prepare implement grader_fanout grader_collect dependency_audit summarize test_plan pr_open ]
-      )
+      expect_workflow_steps(workflow, %w[ prepare implement grader_fanout grader_collect dependency_audit summarize test_plan pr_open ])
     end
   end
 
@@ -120,9 +114,7 @@ RSpec.describe Workflows::Initial do
       # visual_review is review-first too now (like adversarial_review): its
       # own iteration 1 is review-only, reviewing the top-level implement
       # directly, so there's only ever the one top-level implement.
-      expect(workflow.steps.order(:position).pluck(:kind)).to eq(
-        %w[ prepare implement visual_review format generate grader_fanout grader_collect dependency_audit summarize test_plan pr_open ]
-      )
+      expect_workflow_steps(workflow, %w[ prepare implement visual_review format generate grader_fanout grader_collect dependency_audit summarize test_plan pr_open ])
       expect(workflow.steps.where(kind: "implement").count).to eq(1)
     end
 
@@ -147,16 +139,14 @@ RSpec.describe Workflows::Initial do
       it "places the visual_review loop after the adversarial_review loop and before the grader retry chain" do
         workflow = described_class.instantiate(job: job)
 
-        expect(workflow.steps.order(:position).pluck(:kind)).to eq(
-          %w[ prepare implement adversarial_review visual_review format generate grader_fanout grader_collect dependency_audit summarize test_plan pr_open ]
-        )
+        expect_workflow_steps(workflow, %w[ prepare implement adversarial_review visual_review format generate grader_fanout grader_collect dependency_audit summarize test_plan pr_open ])
         expect(workflow.steps.where(kind: "implement").count).to eq(1)
       end
     end
   end
 
   it "lets the browser judge resolve its repository plan so nested project opt-ins can materialize the loop" do
-    expect(SyrusBrowser::RepoVisualReviewPlan).to receive(:for_job).with(job).and_return(
+    allow(SyrusBrowser::RepoVisualReviewPlan).to receive(:for_job).with(job).and_return(
       SyrusBrowser::RepoVisualReviewPlan::Result.new(enabled: true, rounds: 1, source: "project .syrus.yml", note: nil)
     )
 
@@ -175,9 +165,7 @@ RSpec.describe Workflows::Initial do
     it "puts implement top-level and starts the adversarial_review loop with the review step alone" do
       workflow = described_class.instantiate(job: job)
 
-      expect(workflow.steps.order(:position).pluck(:kind)).to eq(
-        %w[ prepare implement adversarial_review format generate grader_fanout grader_collect dependency_audit summarize test_plan pr_open ]
-      )
+      expect_workflow_steps(workflow, %w[ prepare implement adversarial_review format generate grader_fanout grader_collect dependency_audit summarize test_plan pr_open ])
     end
 
     it "gives the top-level implement no loop_id, and the review step its own loop_id" do
@@ -223,9 +211,7 @@ RSpec.describe Workflows::Initial do
     it "does not add a second implement step for the unconfigured grade loop" do
       workflow = described_class.instantiate(job: job)
 
-      expect(workflow.steps.order(:position).pluck(:kind)).to eq(
-        %w[ prepare implement adversarial_review dependency_audit summarize test_plan pr_open ]
-      )
+      expect_workflow_steps(workflow, %w[ prepare implement adversarial_review dependency_audit summarize test_plan pr_open ])
       expect(workflow.steps.where(kind: "implement").count).to eq(1)
     end
   end

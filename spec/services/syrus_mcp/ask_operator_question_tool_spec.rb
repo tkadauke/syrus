@@ -26,9 +26,14 @@ RSpec.describe Mcp::Tools::AskOperatorQuestionTool do
     expect(prompt).to include("depends_on_job_ids")
   end
 
+  def adoption_events
+    Observability::EventSink.flush!(kinds: [ :operational ])
+    OperationalLogEvent.where(source: "agent_questions", run_id: run.id)
+  end
+
   it "records a normalized multi-question batch with defaults" do
     run.step.update!(kind: "implement")
-    allow(OperationalLogging).to receive(:ingest)
+    allow(OperationalLogging).to receive(:enabled_for_instance?).and_return(true)
     response = described_class.call(
       questions: [
         { question: "Which path?", options: [ "Fast", "Careful" ] },
@@ -46,16 +51,9 @@ RSpec.describe Mcp::Tools::AskOperatorQuestionTool do
       ],
       defaults: [ "Careful", "No additional constraints" ]
     )
-    expect(OperationalLogging).to have_received(:ingest).with(
-      hash_including(
-        source: "agent_questions",
-        message: "eligible implementation Run asked an operator question",
-        context: hash_including(
-          run_id: run.id, question_eagerness: "balanced",
-          question_eagerness_source: "default", asked_question: true,
-          question_count: 2
-        )
-      )
+    expect(adoption_events.sole.context).to include(
+      "question_eagerness" => "balanced", "question_eagerness_source" => "default",
+      "asked_question" => "true", "question_count" => "2"
     )
   end
 
@@ -70,13 +68,13 @@ RSpec.describe Mcp::Tools::AskOperatorQuestionTool do
 
   it "does not emit implementation adoption telemetry for another step handler" do
     run.step.update!(kind: "respond")
-    allow(OperationalLogging).to receive(:ingest)
+    allow(OperationalLogging).to receive(:enabled_for_instance?).and_return(true)
 
     response = described_class.call(
       questions: [ { question: "Which path?" } ], defaults: [ "Careful" ], server_context: { run: run }
     )
 
     expect(response).not_to be_error
-    expect(OperationalLogging).not_to have_received(:ingest)
+    expect(adoption_events).to be_empty
   end
 end

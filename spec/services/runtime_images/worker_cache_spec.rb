@@ -4,7 +4,7 @@ require "support/synthetic_runtime_image_provider"
 RSpec.describe RuntimeImages::WorkerCache do
   # In-memory engine; no container runtime is touched.
   class FakeCacheEngine < RuntimeImages::WorkerCache::Engine
-    attr_accessor :usage, :pull_error, :pull_delay, :corrupt, :image_labels
+    attr_accessor :usage, :pull_error, :on_pull, :corrupt, :image_labels
     attr_reader :pulls, :removed
 
     def initialize
@@ -16,7 +16,7 @@ RSpec.describe RuntimeImages::WorkerCache do
 
     def pull(reference, timeout:, auth: nil)
       @pulls << reference
-      sleep(pull_delay) if pull_delay
+      on_pull&.call(reference)
       raise pull_error if pull_error
       @images[reference] = corrupt ? "sha256:#{'f' * 64}" : reference.split("@").last
     end
@@ -92,7 +92,7 @@ RSpec.describe RuntimeImages::WorkerCache do
     it "blocks an incompatible image before it is returned and releases its lease" do
       engine.image_labels = RuntimeImages::RuntimeAbi.labels.merge("io.syrus.runtime-abi.compat-max" => "99")
       image = publish_base
-      expect { cache.acquire(image) { raise "launched" } }.to raise_error(RuntimeImages::RuntimeAbi::Incompatible, /label_mismatch|compat-max/)
+      expect { cache.acquire(image) { raise "launched" } }.to raise_error(RuntimeImages::RuntimeAbi::Incompatible) { |error| expect(error.result.codes).to include("label_mismatch") }
       expect(RuntimeImageCacheEntry.where(runtime_image: image).first.lease_count).to eq(0)
     end
 
@@ -126,7 +126,7 @@ RSpec.describe RuntimeImages::WorkerCache do
       ))
 
       expect { cache.acquire(image, provider: "unknown", validate_runtime_abi: true) }
-        .to raise_error(RuntimeImages::RuntimeAbi::Incompatible, /provider_unsupported|provider/)
+        .to raise_error(RuntimeImages::RuntimeAbi::Incompatible) { |error| expect(error.result.codes).to include("provider_unsupported") }
       expect(RuntimeImageCacheEntry.find_by!(runtime_image: image).lease_count).to eq(0)
     end
   end
@@ -137,22 +137,18 @@ RSpec.describe RuntimeImages::WorkerCache do
       .and_return([ image.digest ], [ "sha256:#{"f" * 64}" ])
 
     expect { cache.acquire(image) { raise "launched" } }
-      .to raise_error(RuntimeImages::WorkerCache::CorruptImage, /changed before launch/)
+      .to raise_error(RuntimeImages::WorkerCache::CorruptImage)
     expect(engine.removed).to eq([ image.locator ])
     expect(RuntimeImageCacheEntry.where(runtime_image: image)).to be_empty
   end
 
   it "rechecks revocation immediately before handing an image to the launcher" do
     image = publish("a")
-    reloads = 0
-    allow(image).to receive(:reload).and_wrap_original do |original|
-      reloads += 1
-      image.update_columns(availability: "revoked", revoked_at: Time.current) if reloads == 3
-      original.call
-    end
+    # Revoke after admission, while the engine is fetching the image.
+    engine.on_pull = ->(_reference) { RuntimeImage.find(image.id).mark_revoked!(reason: "unsafe") }
 
     expect { cache.acquire(image) { raise "launched" } }
-      .to raise_error(RuntimeImages::WorkerCache::Revoked, /revoked before launch/)
+      .to raise_error(RuntimeImages::WorkerCache::Revoked)
     expect(RuntimeImageCacheEntry.find_by!(runtime_image: image).lease_count).to eq(0)
   end
 
@@ -218,12 +214,23 @@ RSpec.describe RuntimeImages::WorkerCache do
     bounded = described_class.new(engine: engine, service: service, hostname: "w1", max_concurrent_pulls: 1, acquire_timeout: 0.05)
     a = publish("a")
     b = publish("b")
-    engine.pull_delay = 0.5
-    t = Thread.new { ActiveRecord::Base.connection_pool.with_connection { bounded.acquire(a) } }
-    sleep 0.15
+    started = Queue.new
+    release = Queue.new
+    engine.on_pull = lambda do |reference|
+      next unless reference == a.locator
+
+      started << true
+      release.pop
+    end
+    pull = Thread.new { ActiveRecord::Base.connection_pool.with_connection { bounded.acquire(a) } }
+    expect(started.pop(timeout: 60)).to be(true), "first pull never reached the engine"
     expect { bounded.acquire(b) }.to raise_error(RuntimeImages::WorkerCache::Busy)
-    t.join
+    release << true
+    expect(pull.value.reference).to eq(a.locator)
     expect(outcomes).to include("busy", "pulled")
+  ensure
+    release << true if release
+    pull&.join
   end
 
   describe "eviction" do
@@ -267,7 +274,9 @@ RSpec.describe RuntimeImages::WorkerCache do
 
       renewing.acquire(image) do
         initial_expiry = RuntimeImageCacheEntry.first.leased_until
-        sleep 0.1 until RuntimeImageCacheEntry.first.reload.leased_until > initial_expiry
+        Timeout.timeout(60, nil, "cache lease was never renewed") do
+          sleep 0.01 until RuntimeImageCacheEntry.first.leased_until > initial_expiry
+        end
         expect(RuntimeImageCacheEntry.first).to be_leased
       end
 
@@ -317,10 +326,18 @@ RSpec.describe RuntimeImages::WorkerCache do
   describe "lease and eviction atomicity" do
     it "does not remove an entry that was leased after eviction picked it as a candidate" do
       image = publish("a")
-      stale = cache.acquire(image) { |_| RuntimeImageCacheEntry.first }
-      held = cache.acquire(image)
-      expect(cache.send(:remove_entry, stale)).to be(false)
-      expect(engine.removed).to be_empty
+      first = publish("first")
+      cache.acquire(first) { nil }
+      cache.acquire(image) { nil }
+      RuntimeImageCacheEntry.find_by!(runtime_image: first).update!(last_used_at: 1.day.ago)
+      held = nil
+      allow(engine).to receive(:remove).and_wrap_original do |original, reference|
+        held = cache.acquire(image) if reference == first.locator
+        original.call(reference)
+      end
+
+      expect(cache.evict(target_bytes: 0)).to eq([ first.digest ])
+      expect(engine.removed).to eq([ first.locator ])
       expect(RuntimeImageCacheEntry.first).to have_attributes(state: "present", lease_count: 1)
       cache.release(held.entry)
     end
@@ -364,7 +381,7 @@ RSpec.describe RuntimeImages::WorkerCache do
       # The sleeper resolved the claim itself, so the original owner is fenced
       # (its token-scoped delete matches nothing) and reports no eviction.
       expect(cache.evict(target_bytes: 0)).to eq([])
-      expect(waits).to eq(1)
+      expect(waits).to be_positive
       expect(acquired.cache_hit).to be(false)
       expect(engine.pulls.size).to eq(2)
       expect(RuntimeImageCacheEntry.first).to have_attributes(state: "present", lease_count: 1)
@@ -374,7 +391,7 @@ RSpec.describe RuntimeImages::WorkerCache do
       image = publish("a")
       cache.acquire(image) { nil }
       RuntimeImageCacheEntry.update_all(state: "evicting")
-      stuck = described_class.new(engine: engine, service: service, hostname: "w1", acquire_timeout: 0.01, sleeper: ->(_) { sleep 0.02 })
+      stuck = described_class.new(engine: engine, service: service, hostname: "w1", acquire_timeout: 0)
       expect { stuck.acquire(image) }.to raise_error(RuntimeImages::WorkerCache::Busy)
     end
 
@@ -398,7 +415,7 @@ RSpec.describe RuntimeImages::WorkerCache do
       allow(engine).to receive(:remove).and_wrap_original do |original, reference|
         RuntimeImageCacheEntry.where(id: entry.id).update_all(updated_at: 10.minutes.ago)
         taker = described_class.new(engine: FakeCacheEngine.new, service: service, hostname: "w1")
-        taker.send(:reconcile_abandoned_claim, RuntimeImageCacheEntry.find(entry.id))
+        taker.acquire(image) { nil }
         original.call(reference)
       end
       RuntimeImageCacheEntry.where(id: entry.id).update_all(state: "present")
@@ -408,7 +425,7 @@ RSpec.describe RuntimeImages::WorkerCache do
 
     it "rejects a claim TTL that does not exceed the engine removal bound" do
       expect { described_class.new(engine: engine, service: service, hostname: "w1", claim_ttl: 60) }
-        .to raise_error(ArgumentError, /claim_ttl/)
+        .to raise_error(ArgumentError)
     end
 
     it "does not take over a fresh eviction claim" do

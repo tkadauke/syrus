@@ -8,12 +8,11 @@ RSpec.describe AgentMemory::McpToolSet do
   end
 
   def context_for(role)
-    instance_double(McpToolContext, role: role, user: job.user)
+    McpToolContext.new(surface: :run, role: role, user: job.user, repository: job.repository)
   end
 
   def run_for_step(kind)
-    step = Step.create!(workflow: job.latest_workflow, kind: kind, position: 99)
-    step.runs.create!(job: job, trigger_kind: job.latest_workflow.trigger_kind)
+    Factories.job_with_run(user: job.user, repository: job.repository, step_attrs: { kind: }).runs.sole
   end
 
   def tool_names_for(role)
@@ -66,7 +65,7 @@ RSpec.describe AgentMemory::McpToolSet do
       )
 
       expect(response).to be_error
-      expect(response.content.first[:text]).to include("Unknown Agent Memory tool")
+      expect(tool_names_for(McpToolContext.from_run(run).role)).not_to include("write_memory")
     }.not_to change(AgentMemory::Entry, :count)
   end
 
@@ -83,7 +82,7 @@ RSpec.describe AgentMemory::McpToolSet do
     response = described_class.new.handle("delete_memory", { "id" => memory.id }, { run: run })
 
     expect(response).to be_error
-    expect(response.content.first[:text]).to include("Unknown Agent Memory tool")
+    expect(tool_names_for(McpToolContext.from_run(run).role)).not_to include("delete_memory")
     expect(memory.reload.deleted_at).to be_nil
   end
 end

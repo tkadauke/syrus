@@ -1,6 +1,5 @@
 require "rails_helper"
 require "tmpdir"
-require "tmpdir"
 
 RSpec.describe PreparedWorkspaceArchive do
   let(:user) { Factories.user }
@@ -18,15 +17,7 @@ RSpec.describe PreparedWorkspaceArchive do
       published_at: Time.current
     )
   end
-  let(:plan) do
-    instance_double(
-      RepoPrepPlan::Result,
-      source: ".syrus.yml",
-      note: nil,
-      guessed?: false,
-      commands: [ "bundle install" ]
-    )
-  end
+  let(:plan) { RepoPrepPlan::Result.ok(source: ".syrus.yml", commands: [ "bundle install" ]) }
   let(:workspace_dir) { Dir.mktmpdir("prepared-workspace-archive-spec") }
 
   subject(:archive) do
@@ -83,17 +74,41 @@ RSpec.describe PreparedWorkspaceArchive do
     Dir.glob(File.join(Dir.tmpdir, "**", "*.tar.gz")).to_set
   end
 
+  def process_result(status)
+    ProcessRunner::Result.new(exit_status: status, timed_out: false, stopped: false, silent_timed_out: false,
+      operator_killed: false, aliveness_failed: false, duration_s: 0.1, spawned_process_id: nil)
+  end
+
+  def archive_request(&produce)
+    allow(ProcessRunner.backend).to receive(:run).and_wrap_original do |run, request|
+      next run.call(request) unless request.kind == "archive"
+
+      produce.call(request)
+    end
+  end
+
   describe "compressor selection" do
+    def published_command
+      command = nil
+      archive_request do |request|
+        command = request.command
+        request.on_output_chunk.call("compressed data")
+        process_result(0)
+      end
+      expect(archive.publish!).to be(true)
+      command
+    end
+
     it "prefers pigz -1 when pigz is available" do
       allow(described_class).to receive(:pigz_available?).and_return(true)
 
-      expect(archive.send(:compressor_command)).to eq([ "pigz", "-1", "-c" ])
+      expect(published_command.last(3)).to eq([ "pigz", "-1", "-c" ])
     end
 
     it "falls back to gzip -1 when pigz is not available" do
       allow(described_class).to receive(:pigz_available?).and_return(false)
 
-      expect(archive.send(:compressor_command)).to eq([ "gzip", "-1", "-c" ])
+      expect(published_command.last(3)).to eq([ "gzip", "-1", "-c" ])
     end
 
     # Regression: the probe ran with the application root as its working
@@ -103,57 +118,68 @@ RSpec.describe PreparedWorkspaceArchive do
     # workflow's prepared dependency layer and every grader fanout re-ran the
     # full prepare on every host.
     it "reports pigz unavailable rather than raising when the probe cannot run" do
-      described_class.remove_instance_variable(:@pigz_available) if described_class.instance_variable_defined?(:@pigz_available)
+      probe = Class.new(described_class)
       allow(ProcessRunner).to receive(:new).and_raise(Errno::EACCES, "/rails/process-runner-capture")
 
-      expect { described_class.pigz_available? }.not_to raise_error
-      expect(described_class.pigz_available?).to be(false)
-    ensure
-      described_class.remove_instance_variable(:@pigz_available) if described_class.instance_variable_defined?(:@pigz_available)
+      expect(probe.pigz_available?).to be(false)
     end
 
     it "probes somewhere writable instead of the application root" do
-      described_class.remove_instance_variable(:@pigz_available) if described_class.instance_variable_defined?(:@pigz_available)
+      probe = Class.new(described_class)
       captured = nil
-      allow(ProcessRunner).to receive(:new) do |**kwargs|
-        captured = kwargs[:mounts]
-        instance_double(ProcessRunner, capture: instance_double(ProcessRunner::Result, success?: true))
+      allow(ProcessRunner.backend).to receive(:run).and_wrap_original do |run, request|
+        next run.call(request) unless request.kind == "runtime_probe"
+
+        captured = request.mounts
+        process_result(0)
       end
 
-      described_class.pigz_available?
+      probe.pigz_available?
 
       expect(captured.workdir.to_s).to start_with(WorkflowWorkspace.data_root.to_s)
       expect(captured.workdir.to_s).not_to eq(Dir.pwd)
       expect(File.writable?(captured.workdir.to_s)).to be(true)
-    ensure
-      described_class.remove_instance_variable(:@pigz_available) if described_class.instance_variable_defined?(:@pigz_available)
     end
   end
 
   it "reads only the bounded tail of archive diagnostics" do
-    diagnostics = File.join(workspace_dir, "diagnostics.log")
-    File.binwrite(diagnostics, "x" * (described_class::ERROR_TAIL_BYTES * 2) + "fatal tail")
+    messages = []
+    publisher = described_class.new(workflow: workflow, snapshot: snapshot, step: creator_step,
+      path: workspace_dir, plan: plan, log: ->(message, **) { messages << message })
+    archive_request do |request|
+      File.binwrite(request.env.fetch("PROCESS_RUNNER_ARCHIVE_ERROR"), "x" * (described_class::ERROR_TAIL_BYTES * 2) + "fatal tail")
+      process_result(1)
+    end
 
-    tail = archive.send(:read_error_tail, diagnostics)
-
-    expect(tail.bytesize).to eq(described_class::ERROR_TAIL_BYTES)
-    expect(tail).to end_with("fatal tail")
+    expect(publisher.publish!).to be(false)
+    tail = messages.find { |message| message.end_with?("fatal tail") }
+    expect(tail).to be_present
+    expect(tail[/x+fatal tail\z/].bytesize).to eq(described_class::ERROR_TAIL_BYTES)
   end
 
   it "waits for the archive producer when an upload stops early" do
-    reader, writer = IO.pipe
-    producer = instance_double(Thread)
-    service = instance_double(ActiveStorage::Service::DiskService)
-    allow(archive).to receive(:archive_pipeline).and_return([ reader, [ producer ] ])
-    allow(service).to receive(:upload).and_raise(PreparedWorkspaceArchive::ArchiveTooLargeError)
-    expect(producer).to receive(:join)
+    stub_const("PreparedWorkspaceArchive::MAX_BYTES", 1)
+    producer = nil
+    archive_request do |request|
+      producer = Thread.current
+      allow(producer).to receive(:join).and_call_original
+      request.on_output_chunk.call("oversized")
+      process_result(0)
+    end
+    # Read just enough to trip the limit before the storage service gets EOF.
+    overflow = nil
+    allow(ActiveStorage::Blob.service).to receive(:upload) do |_key, source, **|
+      source.read(2)
+    rescue PreparedWorkspaceArchive::ArchiveTooLargeError => error
+      overflow = error
+      raise
+    end
 
-    expect {
-      archive.send(:stream_archive!, service: service, key: "oversized")
-    }.to raise_error(PreparedWorkspaceArchive::ArchiveTooLargeError)
-  ensure
-    reader&.close unless reader&.closed?
-    writer&.close unless writer&.closed?
+    expect(archive.publish!).to be(false)
+    expect(overflow).to be_a(PreparedWorkspaceArchive::ArchiveTooLargeError)
+    expect(producer).to have_received(:join).at_least(:once)
+    expect(producer).not_to be_alive
+    expect(snapshot.reload.prepared_workspace_archive).not_to be_attached
   end
 
   describe ".prepare_fingerprint_for" do
@@ -295,15 +321,11 @@ RSpec.describe PreparedWorkspaceArchive do
       end
     end
 
-    around do |example|
-      previous_service = ActiveStorage::Blob.service
-      registry = ActiveStorage::Blob.services
-      registry.send(:services)[:test_s3] = s3_service
-      ActiveStorage::Blob.service = s3_service
-      example.run
-    ensure
-      ActiveStorage::Blob.service = previous_service
-      registry.send(:services).delete(:test_s3)
+    before do
+      allow(ActiveStorage::Blob).to receive(:service).and_return(s3_service)
+      allow(ActiveStorage::Blob.services).to receive(:fetch).and_call_original
+      allow(ActiveStorage::Blob.services).to receive(:fetch).with("test_s3").and_return(s3_service)
+      allow(ActiveStorage::Blob.services).to receive(:fetch).with(:test_s3).and_return(s3_service)
     end
 
     it "streams the archive through a real multipart upload without writing a local archive file" do

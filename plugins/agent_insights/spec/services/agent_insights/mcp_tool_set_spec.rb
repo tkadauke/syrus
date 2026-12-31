@@ -1,6 +1,9 @@
 require "rails_helper"
+require_relative "../../support/agent_insight_fixtures"
 
 RSpec.describe AgentInsights::McpToolSet do
+  include AgentInsightFixtures
+
   let(:user)       { Factories.user }
   let(:repository) { Factories.repository(user: user) }
 
@@ -9,7 +12,7 @@ RSpec.describe AgentInsights::McpToolSet do
   end
 
   def context_for(role)
-    instance_double(McpToolContext, role: role)
+    McpToolContext.new(surface: :run, role: role, user: user, repository: repository)
   end
 
   def tool_names_for(role)
@@ -17,30 +20,19 @@ RSpec.describe AgentInsights::McpToolSet do
   end
 
   def workflow_run_for(kind)
-    job = Factories.job(user: user, repository: repository)
-    step = Step.create!(workflow: job.latest_workflow, kind: kind, position: 99)
-    step.runs.create!(job: job, trigger_kind: job.latest_workflow.trigger_kind)
-  end
-
-  def insight_run
-    job = Job.create!(user: user, repository: repository, kind: "agent_insight", priority: "low")
-    workflow = AgentInsights::Workflow.instantiate(job: job)
-    step = workflow.steps.find_by!(kind: "agent_insight_run")
-    step.runs.first || step.runs.create!(job: job, trigger_kind: workflow.trigger_kind)
+    Factories.job_with_run(repository: repository, step_attrs: { kind: kind }).runs.sole
   end
 
   it "advertises every workflow insight tool to the agent insight role" do
-    expect(tool_names_for(AgentRole::AGENT_INSIGHT)).to match_array(
-      %w[
-        submit_insight
-        update_insight
-        retire_insight
-        list_insights
-        read_insight
-        read_run_transcript
-        list_recent_workflows
-      ]
-    )
+    names = tool_names_for(AgentRole::AGENT_INSIGHT)
+    expect(names).to match_array(described_class::TOOL_CLASSES.map(&:tool_name))
+    expect(names).to include("submit_insight", "update_insight", "retire_insight", "list_insights",
+      "read_insight", "read_run_transcript", "list_recent_workflows")
+  end
+
+  it "keeps chat acceptance and dismissal tools out of insight runs" do
+    names = tool_names_for(AgentRole::AGENT_INSIGHT)
+    expect(names & %w[accept_insight dismiss_insight]).to be_empty
   end
 
   it "does not advertise workflow insight tools to ordinary workflow roles" do
@@ -75,7 +67,7 @@ RSpec.describe AgentInsights::McpToolSet do
       )
 
       expect(response).to be_error
-      expect(response.content.first[:text]).to include("Unknown Agent Insights tool")
+      expect(response.content.first[:text]).to include("submit_insight")
     }.not_to change(AgentInsights::Suggestion, :count)
   end
 
@@ -83,10 +75,10 @@ RSpec.describe AgentInsights::McpToolSet do
     response = described_class.new.handle(
       "list_insights",
       {},
-      { run: insight_run }
+      { run: build_insight_run(repository: repository) }
     )
 
     expect(response).not_to be_error
-    expect(response.content.first[:text]).to include("insights")
+    expect(JSON.parse(response.content.first[:text]).fetch("insights")).to be_an(Array)
   end
 end

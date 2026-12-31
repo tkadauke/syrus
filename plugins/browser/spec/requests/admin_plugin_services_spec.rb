@@ -79,6 +79,7 @@ RSpec.describe "API: admin plugin services (browser)", type: :request do
   end
 
   it "answers not_found for browser's details panel, since the service reports none" do
+    allow(PluginRuntime::Services).to receive(:endpoint_for).and_call_original
     allow(PluginRuntime::Services).to receive(:endpoint_for).with("browser").and_return("http://browser:8080")
 
     get "/api/v1/app/admin/plugin_services/browser/details"

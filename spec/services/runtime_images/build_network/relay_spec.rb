@@ -10,8 +10,14 @@ RSpec.describe "bin/runtime-image-build-relay" do
     echo = Thread.new { loop { c = server.accept; c.write("hello:#{c.readpartial(10)}"); c.close } }
     port = TCPServer.open("127.0.0.1", 0) { |s| s.addr[1] }
     pid = Process.spawn(RbConfig.ruby, Rails.root.join("bin/runtime-image-build-relay").to_s, path, port.to_s, %i[out err] => File::NULL)
-    sock = nil
-    50.times { begin; sock = TCPSocket.new("127.0.0.1", port); break; rescue SystemCallError; sleep 0.1; end }
+    sock = Timeout.timeout(60, nil, "relay never accepted loopback connections") do
+      begin
+        TCPSocket.new("127.0.0.1", port)
+      rescue Errno::ECONNREFUSED
+        sleep 0.01
+        retry
+      end
+    end
     sock.write("ping")
     expect(sock.readpartial(20)).to eq("hello:ping")
   ensure

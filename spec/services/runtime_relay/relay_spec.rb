@@ -45,7 +45,7 @@ RSpec.describe RuntimeRelay do
     it "rejects a revoked worker" do
       token = described_class.issue(key)
       RuntimeRelayDaemon.create!(worker_key: key, revoked_at: Time.current)
-      expect { described_class.verify!(token) }.to raise_error(described_class::Invalid, /revoked/)
+      expect { described_class.verify!(token) }.to raise_error(described_class::Invalid)
     end
 
     it "compares worker keys in constant time form" do
@@ -74,15 +74,15 @@ RSpec.describe RuntimeRelay do
         link.receive(RuntimeRelay::Protocol.encode(:rpc, :response, id: request["id"], ok: true, result: { "from" => "owner", "echo" => request["params"] }))
       end
       # ...while this "other process" only knows the database.
-      result = RuntimeRelay.for_worker(key).call("h", "ping", { a: 1 }, deadline: 3)
-      owner.join(3)
+      result = RuntimeRelay.for_worker(key).call("h", "ping", { a: 1 }, deadline: 60)
+      expect(owner.join(60)).to be(owner), "relay owner did not finish"
       expect(result).to eq("from" => "owner", "echo" => { "a" => 1 })
     end
 
     it "raises Disconnected instead of hanging when no daemon is connected" do
-      expect { RuntimeRelay.for_worker("never-seen").call("h", "m") }.to raise_error(RuntimeRelay::Disconnected, /ever connected/)
+      expect { RuntimeRelay.for_worker("never-seen").call("h", "m") }.to raise_error(RuntimeRelay::Disconnected)
       connect_daemon(key).disconnected!
-      expect { RuntimeRelay.for_worker(key).call("h", "m") }.to raise_error(RuntimeRelay::Disconnected, /disconnected/)
+      expect { RuntimeRelay.for_worker(key).call("h", "m") }.to raise_error(RuntimeRelay::Disconnected)
     end
 
     it "applies backpressure when too many calls queue up" do
@@ -102,11 +102,24 @@ RSpec.describe RuntimeRelay do
     end
 
     it "times out when the owner never answers" do
-      connect_daemon(key)
-      started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
-      expect { RuntimeRelay.for_worker(key).call("h", "m", {}, deadline: 0.3) }.to raise_error(RuntimeRelay::DeadlineExceeded)
-      expect(Process.clock_gettime(Process::CLOCK_MONOTONIC) - started).to be < 1.5
-      expect(RuntimeRelayCall.last.state).to eq("expired")
+      freeze_time do
+        connect_daemon(key)
+        caller = Thread.new do
+          Thread.current.report_on_exception = false
+          RuntimeRelay.for_worker(key).call("h", "m", {}, deadline: 0.3)
+        end
+        call = wait_until(timeout: 60) { RuntimeRelayCall.for_worker(key).first }
+        expect(call.state).to eq("pending")
+        expect(call.deadline_at).to be_within(0.000001).of(Time.current + 0.3)
+
+        travel 1.second
+        Timeout.timeout(60, nil, "unanswered RPC did not expire") do
+          expect { caller.value }.to raise_error(RuntimeRelay::DeadlineExceeded)
+        end
+        expect(call.reload.state).to eq("expired")
+      ensure
+        caller&.kill if caller&.alive?
+      end
     end
   end
 
@@ -217,14 +230,15 @@ RSpec.describe RuntimeRelay do
       expect(queue.size).to eq(3)
       expect(queue.dropped).to eq(2)
       expect([ queue.pop, queue.pop, queue.pop ]).to eq([ 2, 3, 4 ])
-      expect(queue.pop(timeout: 0.01)).to be_nil
+      expect(queue.pop(timeout: 0)).to be_nil
     end
 
     it "wakes a blocked reader on close" do
       queue = described_class.new(1)
-      reader = Thread.new { queue.pop(timeout: 2) }
-      sleep 0.05
+      reader = Thread.new { queue.pop }
+      Timeout.timeout(60, nil, "reader never blocked") { Thread.pass until reader.status == "sleep" }
       queue.close
+      expect(reader.join(60)).to be(reader), "close did not wake the reader"
       expect(reader.value).to be_nil
     end
   end

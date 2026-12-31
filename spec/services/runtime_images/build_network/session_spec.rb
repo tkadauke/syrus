@@ -20,7 +20,9 @@ RSpec.describe RuntimeImages::BuildNetwork::Session do
 
   it "cleans up when the block raises" do
     dir = nil
-    expect { described_class.open(policy: policy) { |s| dir = s.dir; raise "boom" } }.to raise_error("boom")
+    failure = IOError.new("boom")
+    expect { described_class.open(policy: policy) { |s| dir = s.dir; raise failure } }
+      .to raise_error(IOError) { |error| expect(error).to equal(failure) }
     expect(Dir.exist?(dir)).to be(false)
   end
 end

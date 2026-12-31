@@ -6,9 +6,13 @@ RSpec.describe RuntimeSessions::LiveStream do
   let(:registry) { RuntimeSessions::LiveStream::Registry.new }
   let(:source) { RuntimeLiveStreamFake::Source.new }
 
-  def wait_for(timeout: 2)
-    deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + timeout
-    sleep 0.01 until yield || Process.clock_gettime(Process::CLOCK_MONOTONIC) > deadline
+  def read_through(viewer, sequence)
+    Timeout.timeout(60, nil, "viewer never received frame #{sequence}") do
+      loop do
+        frame = viewer.next_frame
+        break if frame.fetch("seq") == sequence
+      end
+    end
   end
 
   describe ".url_for / .source_for" do
@@ -76,27 +80,36 @@ RSpec.describe RuntimeSessions::LiveStream do
       first = registry.attach(1, source)
       source.subscriptions.first.push(RuntimeLiveStreamFake.frame(1))
       source.subscriptions.first.push(RuntimeLiveStreamFake.frame(2))
-      wait_for { registry.send(:instance_variable_get, :@channels).values.first.send(:instance_variable_get, :@buffer).last&.dig("seq") == 2 }
+      read_through(first, 2)
       late = registry.attach(1, source)
 
-      expect(late.next_frame(timeout: 1)["seq"]).to eq(2)
-      expect(late.next_frame(timeout: 0.05)).to be_nil
+      expect(late.next_frame(timeout: 60)["seq"]).to eq(2)
+      expect(late.next_frame(timeout: 0)).to be_nil
       expect(source.subscriptions.size).to eq(1)
       [ first, late ].each(&:close)
     end
 
     it "keeps the buffer bounded and drops the oldest delta frames" do
+      # Make room for an extra frame so the viewer queue cannot mask an oversized replay.
+      capacity = described_class::BUFFER_FRAMES
+      stub_const("RuntimeSessions::LiveStream::VIEWER_QUEUE_CAPACITY", capacity + 1)
       viewer = registry.attach(1, source)
       sub = source.subscriptions.first
       sub.push(RuntimeLiveStreamFake.frame(0, key: true))
-      (1..20).each { |n| sub.push(RuntimeLiveStreamFake.frame(n, key: false)) }
-      channel = registry.send(:instance_variable_get, :@channels).values.first
-      wait_for { channel.send(:instance_variable_get, :@buffer).last&.dig("seq") == 20 }
+      last = capacity * 3
+      (1..last).each { |n| sub.push(RuntimeLiveStreamFake.frame(n, key: false)) }
+      read_through(viewer, last)
 
-      buffer = channel.send(:instance_variable_get, :@buffer)
-      expect(buffer.size).to eq(RuntimeSessions::LiveStream::BUFFER_FRAMES)
-      expect(buffer.last["seq"]).to eq(20)
-      viewer.close
+      late = registry.attach(1, source)
+      replay = []
+      while (frame = late.next_frame(timeout: 0))
+        replay << frame.fetch("seq")
+      end
+      expect(late.dropped).to eq(0)
+      expect(replay).to eq(((last - capacity + 1)..last).to_a)
+    ensure
+      viewer&.close
+      late&.close
     end
 
     it "does not let a slow viewer block or starve another" do
@@ -106,13 +119,7 @@ RSpec.describe RuntimeSessions::LiveStream do
       (1..(RuntimeSessions::LiveStream::VIEWER_QUEUE_CAPACITY * 3)).each { |n| sub.push(RuntimeLiveStreamFake.frame(n)) }
       last = RuntimeSessions::LiveStream::VIEWER_QUEUE_CAPACITY * 3
 
-      seen = []
-      wait_for do
-        frame = fast.next_frame(timeout: 0.05)
-        seen << frame["seq"] if frame
-        seen.last == last
-      end
-      expect(seen.last).to eq(last)
+      read_through(fast, last)
       expect(slow.dropped).to be_positive
       [ slow, fast ].each(&:close)
     end
@@ -146,26 +153,22 @@ RSpec.describe RuntimeSessions::LiveStream do
   end
 
   describe "keepalive" do
-    def wait_until_true(timeout: 2)
-      deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + timeout
-      sleep 0.01 until yield || Process.clock_gettime(Process::CLOCK_MONOTONIC) > deadline
-    end
-
     it "calls the hook when the first viewer attaches and again each interval, only while viewers remain" do
       stub_const("RuntimeSessions::LiveStream::KEEPALIVE_INTERVAL", 0.05)
       stub_const("RuntimeSessions::LiveStream::TICK", 0.01)
       calls = Queue.new
+      pump = Queue.new
+      source = RuntimeLiveStreamFake::Source.new(on_empty: -> { pump << Thread.current })
       viewer = registry.attach(1, source, keepalive: -> { calls << :ping })
       second = registry.attach(1, source, keepalive: -> { calls << :other })
 
-      wait_until_true { calls.size >= 3 }
-      expect(calls.size).to be >= 3
+      3.times { expect(calls.pop(timeout: 60)).to eq(:ping) }
       viewer.close
+      expect(calls.pop(timeout: 60)).to eq(:ping)
       second.close
-      wait_until_true { true }
-      settled = calls.size
-      sleep 0.15
-      expect(calls.size).to eq(settled)
+      expect(pump.pop(timeout: 60)).to have_attributes(alive?: false)
+      expect(source.subscriptions.first.closed).to be(true)
+      expect(registry.viewer_count).to eq(0)
     end
 
     it "survives a failing hook" do
@@ -175,9 +178,8 @@ RSpec.describe RuntimeSessions::LiveStream do
       viewer = registry.attach(1, source, keepalive: -> { attempts << 1; raise "relay down" })
       source.subscriptions.first.push(RuntimeLiveStreamFake.frame(1))
 
-      wait_until_true { attempts.size >= 2 }
-      expect(attempts.size).to be >= 2
-      expect(viewer.next_frame(timeout: 1)).to include("seq" => 1)
+      2.times { expect(attempts.pop(timeout: 60)).to eq(1) }
+      expect(viewer.next_frame(timeout: 60)).to include("seq" => 1)
       viewer.close
     end
 
@@ -201,6 +203,7 @@ RSpec.describe RuntimeSessions::LiveStream do
         klass = Class.new(stub_runtime_provider_class) do
           define_method(:stream_keepalive) { |id| seen << id }
         end
+        allow(RuntimeSessionProviders).to receive(:for).and_call_original
         allow(RuntimeSessionProviders).to receive(:for).with("stub").and_return(klass)
 
         described_class.keepalive_for(session.id).call
@@ -237,11 +240,23 @@ RSpec.describe RuntimeSessions::LiveStream do
 
     it "checks the session state inside a scoped connection checkout" do
       viewer = registry.attach(session.id, source)
-      body = RuntimeSessions::LiveStream::Body.new(runtime_session_id: session.id, viewer: viewer, codec: codec, first_frame: nil)
-      expect(ActiveRecord::Base.connection_pool).to receive(:with_connection).at_least(:once).and_call_original
+      now = 0
+      body = RuntimeSessions::LiveStream::Body.new(runtime_session_id: session.id, viewer: viewer, codec: codec,
+        first_frame: nil, clock: -> { now += described_class::TICK })
+      source.subscriptions.first.push(RuntimeLiveStreamFake.frame(1))
+      source.subscriptions.first.push(RuntimeLiveStreamFake.frame(2))
+      pool = ActiveRecord::Base.connection_pool
+      allow(pool).to receive(:with_connection).and_call_original
 
-      expect(body.send(:session_active?)).to be(true)
-      viewer.close
+      chunks = []
+      body.each do |chunk|
+        expect(pool).to have_received(:with_connection).at_least(:once)
+        chunks << chunk
+        session.update!(state: "stopped")
+      end
+
+      expect(chunks).to eq([ codec.encode(RuntimeLiveStreamFake.frame(1)) ])
+      expect(registry.viewer_count).to eq(0)
     end
 
     it "ends when the source goes idle" do

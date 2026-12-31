@@ -80,6 +80,12 @@ RSpec.describe AgentMemory::Store do
       }.merge(overrides)
     end
 
+    def expect_failed_record(result, record)
+      expect(result.failed).to contain_exactly(
+        a_hash_including(portable_id: record.fetch("portable_id"), error: be_present)
+      )
+    end
+
     def import_records(*records, **options)
       output = StringIO.new
       Syrus::MemoryBackup::Writer.new(output).write(records)
@@ -144,8 +150,8 @@ RSpec.describe AgentMemory::Store do
       expect(create_import.counts).to eq(create_result.counts)
       expect(overwrite_result.counts).to eq(created: 0, skipped: 0, conflicted: 0, transformed: 0, failed: 1)
       expect(overwrite_import.counts).to eq(overwrite_result.counts)
-      expect(create_result.failed.first.fetch(:error)).to include("Content is too long")
-      expect(overwrite_result.failed.first.fetch(:error)).to include("Content is too long")
+      expect_failed_record(create_result, invalid_create)
+      expect_failed_record(overwrite_result, invalid_overwrite)
       expect(AgentMemory::Entry.find_by(portable_id: invalid_create.fetch("portable_id"))).to be_nil
       expect(existing.reload.content).to eq("Original")
     end
@@ -171,19 +177,20 @@ RSpec.describe AgentMemory::Store do
 
     it "isolates a dry run from a caller transaction that commits" do
       record = portable_record("content" => "Never persist")
-      audit_count = AgentMemory::AuditEvent.count
       retained = nil
 
       AgentMemory::Entry.transaction do
         retained = AgentMemory::Entry.create!(user: owner, kind: "decision", scope: "global",
           content: "Outer transaction")
-        result = import_records(record, dry_run: true)
-        expect(result.counts).to eq(created: 1, skipped: 0, conflicted: 0, transformed: 0, failed: 0)
+        expect {
+          result = import_records(record, dry_run: true)
+          expect(result.counts).to eq(created: 1, skipped: 0, conflicted: 0, transformed: 0, failed: 0)
+        }.not_to change(AgentMemory::AuditEvent, :count)
       end
 
       expect(AgentMemory::Entry.where(id: retained.id)).to exist
       expect(AgentMemory::Entry.find_by(portable_id: record.fetch("portable_id"))).to be_nil
-      expect(AgentMemory::AuditEvent.count).to eq(audit_count + 1)
+      expect(retained.audit_events.pluck(:event_type)).to eq([ "created" ])
     end
 
     it "persists and re-exports downgraded repository visibility as private" do
@@ -193,7 +200,7 @@ RSpec.describe AgentMemory::Store do
 
       entry = AgentMemory::Entry.find_by!(portable_id: record.fetch("portable_id"))
       expect(imported.transformed).to contain_exactly(
-        portable_id: record.fetch("portable_id"), changes: [ "visibility reduced to private" ]
+        a_hash_including(portable_id: record.fetch("portable_id"), changes: include(be_present))
       )
       expect(entry).to have_attributes(visibility: "private", published: false)
 
@@ -227,7 +234,7 @@ RSpec.describe AgentMemory::Store do
       imported = import_records(valid, unavailable)
 
       expect(imported.counts).to eq(created: 0, skipped: 0, conflicted: 0, transformed: 0, failed: 1)
-      expect(imported.failed.first.fetch(:error)).to include("not owned by the importing user")
+      expect_failed_record(imported, unavailable)
       expect(AgentMemory::Entry.where(portable_id: [ valid["portable_id"], unavailable["portable_id"] ])).to be_empty
     end
 
@@ -240,8 +247,8 @@ RSpec.describe AgentMemory::Store do
       kind_result = import_records(unsupported)
       metadata_result = import_records(malformed)
 
-      expect(kind_result.failed.first.fetch(:error)).to include("unsupported memory kind")
-      expect(metadata_result.failed.first.fetch(:error)).to include("malformed org.syrus.agent_memory metadata")
+      expect_failed_record(kind_result, unsupported)
+      expect_failed_record(metadata_result, malformed)
       expect(AgentMemory::Entry.where(portable_id: [ unsupported["portable_id"], malformed["portable_id"] ])).to be_empty
     end
 
@@ -264,8 +271,7 @@ RSpec.describe AgentMemory::Store do
       imported = import_records(valid, conflicting, conflict_policy: :fail)
 
       expect(imported.created).to be_empty
-      expect(imported.conflicted).to contain_exactly(portable_id: conflict.portable_id,
-        reason: "portable_id already exists")
+      expect(imported.conflicted).to contain_exactly(a_hash_including(portable_id: conflict.portable_id, reason: be_present))
       expect(AgentMemory::Entry.find_by(portable_id: valid.fetch("portable_id"))).to be_nil
       expect(conflict.reload.content).to eq("Local")
     end

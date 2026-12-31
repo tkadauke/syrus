@@ -12,7 +12,9 @@ RSpec.describe "Plugin registration survives code reloading" do
   plugin_files = Rails.root.glob("plugins/*/lib/*.rb")
 
   it "finds the bundled plugin declarations" do
-    expect(plugin_files.size).to be >= 25
+    gem_dirs = Rails.root.glob("plugins/*/*.gemspec").map(&:dirname).uniq
+    expect(gem_dirs).not_to be_empty
+    expect(gem_dirs - plugin_files.map { |file| file.dirname.parent }).to be_empty
   end
 
   plugin_files.each do |file|

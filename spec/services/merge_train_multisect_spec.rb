@@ -65,7 +65,11 @@ RSpec.describe MergeTrainMultisect, :ci_only do
 
     expect(result).to be_attributed
     expect(result.member).to eq(culprit)
-    expect(result.rounds.size).to eq(2)
+    candidates = result.rounds.map { |round| round.fetch("candidate_member_ids") }
+    expect(candidates.size).to be > 1
+    expect(candidates.first).to match_array(members.map(&:job_id))
+    expect(candidates).to all(include(culprit.job_id))
+    candidates.each_cons(2) { |before, after| expect(after.to_set).to be_proper_subset(before.to_set) }
     expect(evaluated_sections.size).to be < member_count
     expect(workflow.reload.artifact(described_class::ARTIFACT_KEY)["attributed_member"]["job_id"]).to eq(culprit.job_id)
   end
@@ -152,7 +156,7 @@ RSpec.describe MergeTrainMultisect, :ci_only do
     end
     let(:context) do
       described_class::GraderContext.new(
-        instance_double(Step, details: {}),
+        Step.new(details: {}),
         "focused grader",
         []
       )
@@ -173,26 +177,27 @@ RSpec.describe MergeTrainMultisect, :ci_only do
     after { FileUtils.remove_entry(workspace_path) if workspace_path.exist? }
 
     it "runs focused commands through the scrubbed grader process boundary" do
-      runner = instance_double(ProcessRunner, run: runner_result)
+      previous_secret = ENV["UNRELATED_WORKER_SECRET"]
       ENV["UNRELATED_WORKER_SECRET"] = "must-not-leak"
-      allow(ProcessRunner).to receive(:new).and_return(runner)
+      grader = nil
+      allow(ProcessRunner.backend).to receive(:run).and_wrap_original do |run, request|
+        next run.call(request) unless request.kind == "grader"
+
+        grader = request
+        runner_result
+      end
 
       evaluation = evaluator.send(:run_focused_command, context, "sleep 30", [])
 
-      expect(ProcessRunner).to have_received(:new) do |attributes|
-        expect(attributes).to include(
-          command: [ "bash", "-c", "sleep 30" ],
-          network: "grader",
-          timeout: described_class::TIMEOUT_SECONDS,
-          kind: "grader",
-          workflow: workflow
-        )
-        expect(attributes.fetch(:env)).to include("RAILS_ENV" => "test", "GIT_TERMINAL_PROMPT" => "0")
-        expect(attributes.fetch(:env)).not_to have_key("UNRELATED_WORKER_SECRET")
-      end
+      expect(grader).to have_attributes(
+        command: [ "bash", "-c", "sleep 30" ], network: "grader",
+        timeout: described_class::TIMEOUT_SECONDS, kind: "grader", workflow: workflow
+      )
+      expect(grader.env).to include("RAILS_ENV" => "test", "GIT_TERMINAL_PROMPT" => "0")
+      expect(grader.env).not_to have_key("UNRELATED_WORKER_SECRET")
       expect(evaluation.reason).to eq("focused_timeout")
     ensure
-      ENV.delete("UNRELATED_WORKER_SECRET")
+      ENV["UNRELATED_WORKER_SECRET"] = previous_secret
     end
 
     it "kills a sleeping focused command at its timeout" do

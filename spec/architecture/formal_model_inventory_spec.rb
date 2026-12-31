@@ -50,12 +50,11 @@ RSpec.describe "Formal model inventory" do
   end
 
   it "watches some code for every model" do
-    expect(Syrus::FormalMirrors).to receive(:mirrors).once.and_call_original
     mirrors = Syrus::FormalMirrors.mirrors(root)
     watched_model_paths = mirrors.each_with_object({}) { |mirror, paths| paths[mirror.model_path] = true }
     unwatched = entries.reject { |entry| watched_model_paths.key?(entry.model_path) }
 
-    expect(unwatched.map(&:model_path)).to be_empty, "these models mirror nothing, so no change is ever flagged"
+    expect(unwatched.map(&:model_path)).to be_empty, "Add mirrors for unwatched models: #{unwatched.map(&:model_path).join(", ")}"
   end
 
   it "explains every pending model" do

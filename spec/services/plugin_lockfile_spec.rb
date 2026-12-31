@@ -34,7 +34,7 @@ RSpec.describe PluginLockfile do
     selected.archive.attach(io: StringIO.new("x"), filename: "acme_weather.archive")
     allow(PluginDesiredState::Publisher).to receive(:publish!)
     allow(Syrus::PluginPackage::TrustStore).to receive(:for_release)
-      .and_return(instance_double(Syrus::PluginPackage::TrustStore, revoked?: false))
+      .and_return(Syrus::PluginPackage::TrustStore.new({}))
     PluginInstallation.create!(plugin_name: selected.name, plugin_release: selected)
 
     lockfile = described_class.export

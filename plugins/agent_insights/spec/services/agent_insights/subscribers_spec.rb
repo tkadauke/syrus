@@ -11,7 +11,6 @@ RSpec.describe AgentInsights::Subscribers do
 
   before do
     PluginRecord.find_or_create_by!(name: "agent_insights").update!(enabled: true, disableable: true)
-    allow(AgentInsights::Scheduler).to receive(:enqueue_if_idle!)
   end
 
   def enable_insight_config(max:)
@@ -34,7 +33,7 @@ RSpec.describe AgentInsights::Subscribers do
   it "does not sweep when the repository has no schedule config" do
     close_a_job!
 
-    expect(AgentInsights::Scheduler).not_to have_received(:enqueue_if_idle!)
+    expect(repository.jobs.where(kind: "agent_insight")).to be_empty
   end
 
   it "does not sweep when the schedule config is disabled" do
@@ -45,7 +44,7 @@ RSpec.describe AgentInsights::Subscribers do
     Factories.job_record(user: user, repository: repository, state: "closed")
     close_a_job!
 
-    expect(AgentInsights::Scheduler).not_to have_received(:enqueue_if_idle!)
+    expect(repository.jobs.where(kind: "agent_insight")).to be_empty
   end
 
   it "does not sweep while the closed-Job count is below the maximum" do
@@ -54,7 +53,7 @@ RSpec.describe AgentInsights::Subscribers do
 
     close_a_job! # 4 total closed, max = 5
 
-    expect(AgentInsights::Scheduler).not_to have_received(:enqueue_if_idle!)
+    expect(repository.jobs.where(kind: "agent_insight")).to be_empty
   end
 
   it "sweeps once the closed-Job count reaches the maximum" do
@@ -63,7 +62,7 @@ RSpec.describe AgentInsights::Subscribers do
 
     close_a_job! # 3 total closed, max = 3
 
-    expect(AgentInsights::Scheduler).to have_received(:enqueue_if_idle!).with(repository)
+    expect(repository.jobs.where(kind: "agent_insight").sole.workflows.last.trigger_kind).to eq("agent_insight")
   end
 
   it "sweeps when the closed-Job count is already past the maximum" do
@@ -72,19 +71,23 @@ RSpec.describe AgentInsights::Subscribers do
 
     close_a_job! # 5 total closed, max = 3
 
-    expect(AgentInsights::Scheduler).to have_received(:enqueue_if_idle!).with(repository)
+    expect(repository.jobs.where(kind: "agent_insight").sole.workflows.last.trigger_kind).to eq("agent_insight")
   end
 
   it "does not chain sweeps off an insight Job's own close" do
     enable_insight_config(max: 2)
 
-    close_a_job!(kind: "agent_insight", issue_number: nil, issue_title: "Insight analysis")
+    # Enough coding work has finished since the insight started to trigger a
+    # sweep if this subscriber accidentally processes the insight's own close.
+    closed = Factories.job_record(repository: repository, kind: "agent_insight", issue_number: nil, created_at: 1.hour.ago)
+    2.times { Factories.job_record(repository: repository, state: "closed", finished_at: Time.current) }
+    perform_enqueued_jobs(only: DomainEventJob) { closed.close! }
 
-    expect(AgentInsights::Scheduler).not_to have_received(:enqueue_if_idle!)
+    expect(repository.jobs.where(kind: "agent_insight")).to contain_exactly(closed)
   end
 
   it "closes an insight Job outright instead of leaving it implemented" do
-    job = Job.create!(
+    job = Factories.job_record(
       user: user,
       owner_user: user,
       repository: repository,

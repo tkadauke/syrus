@@ -6,7 +6,7 @@ RSpec.describe RuntimeImages::Builds::Runner do
   let(:namespace) { RuntimeImageNamespace.create!(name: "acme/widgets", owner_kind: "k", owner_ref: "1", provider_key: provider.key) }
   let(:service) { RuntimeImages::Service.new(provider: provider) }
   let(:orchestrator) { RuntimeImages::Builds::Orchestrator.new }
-  let(:builder) { double("builder") }
+  let(:builder) { RuntimeImages::Builds::IsolatedBuilder.new }
   let(:source) { RuntimeImages::Builds::SourceCapture.capture(kind: "git", ref: "git://repo", revision: "c" * 40) }
   let(:request) do
     orchestrator.submit(namespace: namespace, source: source, recipe: { "a" => 1 }, platform: "linux/amd64",
@@ -208,7 +208,7 @@ RSpec.describe RuntimeImages::Builds::Runner do
   it "fails terminally, naming no hosts, when a build fails after the egress proxy refused destinations" do
     request
     allow(builder).to receive(:build) do |control:, **|
-      control.evidence.instance_variable_set(:@network, { "denials" => [ { "host" => "evil.example", "port" => 443, "reason" => "not_allowlisted", "count" => 2 } ] })
+      control.evidence.record_network(RuntimeImages::BuildNetwork::Policy.current, { "denials" => [ { "host" => "evil.example", "port" => 443, "reason" => "not_allowlisted", "count" => 2 } ] })
       raise RuntimeImages::Builds::BuildFailed.new("build exited with status 1", code: "build_failed")
     end
 
@@ -223,7 +223,7 @@ RSpec.describe RuntimeImages::Builds::Runner do
   it "keeps a non-generic failure code even when destinations were refused" do
     request
     allow(builder).to receive(:build) do |control:, **|
-      control.evidence.instance_variable_set(:@network, { "denials" => [ { "host" => "x", "reason" => "not_allowlisted", "count" => 1 } ] })
+      control.evidence.record_network(RuntimeImages::BuildNetwork::Policy.current, { "denials" => [ { "host" => "x", "reason" => "not_allowlisted", "count" => 1 } ] })
       raise RuntimeImages::Builds::BuildFailed.new("too slow", code: "build_timeout")
     end
 

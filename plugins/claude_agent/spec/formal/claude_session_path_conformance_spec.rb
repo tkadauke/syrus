@@ -20,10 +20,8 @@ RSpec.describe "Claude session path model conformance" do
   cases = FormalConformance.cases("claude_session_path")
 
   let(:user) { Factories.user(claude_oauth_token: "oat-test") }
-  let(:job) { Factories.job(user: user) }
-  let(:workflow) { Workflow.create!(job: job, trigger_kind: "initial") }
-  let(:step) { Step.create!(workflow: workflow, kind: "implement", position: 0) }
-  let(:run) { Run.create!(job: job, step: step, trigger_kind: "initial") }
+  let(:run) { Factories.job_with_run(user: user).initial_run }
+  let(:workspace) { WorkflowWorkspace.new(run.workflow) }
 
   def plant(root, marker)
     path = yield
@@ -40,20 +38,19 @@ RSpec.describe "Claude session path model conformance" do
     Dir.mktmpdir("claude-session-path") do |root|
       root = File.realpath(root)
       home = File.join(root, "home")
-      cwd = File.join(root, "workspace")
-      FileUtils.mkdir_p([ home, cwd ])
+      cwd = workspace.path
+      FileUtils.mkdir_p(home)
       marker = "{\"planted\":true}\n"
       planted = plant(root, marker) { ClaudeAgent::SessionPaths.canonical_path_for(home:, cwd:, session_id:) }
 
       direct = ClaudeAgent::SessionPaths.canonical_transcript_jsonl(home:, cwd:, session_id:)
-      { planted:, direct: direct == marker, capture: captured(home, cwd, session_id)&.transcript_jsonl == marker }
+      { planted:, direct: direct == marker, capture: captured(home, session_id)&.transcript_jsonl == marker }
     end
   end
 
-  def captured(home, cwd, session_id)
+  def captured(home, session_id)
     saved_home = ENV["HOME"]
     ENV["HOME"] = home
-    workspace = instance_double(WorkflowWorkspace, path: cwd)
     result = AgentInvocation::Result.new(turns: 1, exit_status: 0, timed_out: false, is_error: false,
                                          outcome: "success", final_text: nil, session_id:)
     AgentProviders::Claude.new(run:, workspace:, parent_session_id: nil).session_capture(result)
@@ -62,8 +59,22 @@ RSpec.describe "Claude session path model conformance" do
   end
 
   it "covers every short id and the adversarial ids" do
-    expect(cases.size).to eq(1 + 11 + 121 + 40)
-    expect(cases.count { |c| c.fetch("accepted") }).to eq(40)
+    ids = cases.map { |example| example.fetch("session_id") }
+    alphabet = "aZ0_-./* \\é".chars
+    short_ids = (0..2).flat_map { |length| alphabet.repeated_permutation(length).map(&:join) }
+    adversarial_ids = [
+      "...", "./a", "../a", "../../a", "a/..", "a/../b", "a/b", "/a", "a/", "a\\b",
+      "a?", "[a]", "{a,b}", "a b", " a", "a\n", "\na", "a\t", "a\r", "a\u0000b",
+      "aé", "ａ", "a\u200bb", "%2e%2e", "~", "~/a", "-a", "_a", ".a", "a.", "a-", "a_",
+      "a.jsonl", "S-captured", "11111111-2222-4333-8444-555555555555",
+      "019e7a3c-5d2f-7b10-9c4e-2f1a6b8d0e93", "A_B-c_9", "a" * 200, "a" * 240, "a" * 239 + "."
+    ]
+    missing = (short_ids | adversarial_ids) - ids
+    expect(missing).to be_empty, "Claude session path fixture is missing required ids #{missing.inspect}"
+    cases.each do |example|
+      id = example.fetch("session_id")
+      expect(example.fetch("accepted")).to eq(id.match?(/\A[A-Za-z0-9_-]+\z/)), "unexpected model verdict for #{id.inspect}"
+    end
   end
 
   it "reads a transcript exactly for the ids the model accepts" do

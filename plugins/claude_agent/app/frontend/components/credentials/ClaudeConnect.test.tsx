@@ -6,7 +6,9 @@ import { resetBackendUpdateStoreForTests, useBackendOutage } from "@app/hooks/us
 import { ClaudeConnect } from "./ClaudeConnect"
 import type { CredentialTestResult } from "@app/api/credentials"
 
-function renderConnect(props: { onConnected?: (result: CredentialTestResult) => void; onPreflight?: (ready: boolean) => void; secondaryAction?: React.ReactNode } = {}) {
+function renderConnect(
+  props: { onConnected?: (result: CredentialTestResult) => void; onPreflight?: (ready: boolean) => void; secondaryAction?: React.ReactNode } = {}
+) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   return render(
     <QueryClientProvider client={client}>
@@ -18,6 +20,10 @@ function renderConnect(props: { onConnected?: (result: CredentialTestResult) => 
 const notReady = { credential: "claude_oauth_token", ok: false, message: "Claude is not authenticated on this machine yet.", details: {} }
 const ready = { credential: "claude_oauth_token", ok: true, message: "Claude already works on this machine — no token needed.", details: {} }
 const tokenValid = { credential: "claude_oauth_token", ok: true, message: "Claude OAuth token is valid.", details: {} }
+
+function codeField() {
+  return screen.getByRole("textbox", { name: "Authorization code from Claude" })
+}
 
 function mockRoutes(routes: { preflight?: () => Response; start?: () => Response; exchange?: () => Response }) {
   return vi.spyOn(window, "fetch").mockImplementation(async (input) => {
@@ -32,6 +38,8 @@ function mockRoutes(routes: { preflight?: () => Response; start?: () => Response
 describe("ClaudeConnect", () => {
   afterEach(() => {
     vi.restoreAllMocks()
+    vi.unstubAllGlobals()
+    resetBackendUpdateStoreForTests()
   })
 
   it("preflights on mount and reassures when Claude already works, reporting readiness upward", async () => {
@@ -57,13 +65,13 @@ describe("ClaudeConnect", () => {
     mockRoutes({ start: () => jsonResponse({ authorize_url: "https://claude.ai/oauth/authorize?state=abc" }) })
     renderConnect()
 
-    await waitFor(() => expect(screen.queryByText(/Checking for an existing Claude login/)).not.toBeInTheDocument())
-    expect(screen.getByPlaceholderText("paste code here")).toBeDisabled()
+    await waitFor(() => expect(screen.queryByRole("status")).not.toBeInTheDocument())
+    expect(codeField()).toBeDisabled()
 
     fireEvent.click(screen.getByRole("button", { name: /Authorize with Claude/ }))
 
     await waitFor(() => expect(openSpy).toHaveBeenCalledWith("https://claude.ai/oauth/authorize?state=abc", "_blank"))
-    await waitFor(() => expect(screen.getByPlaceholderText("paste code here")).toBeEnabled())
+    await waitFor(() => expect(codeField()).toBeEnabled())
   })
 
   it("auto-exchanges the authorization code when pasted after authorization starts", async () => {
@@ -72,9 +80,9 @@ describe("ClaudeConnect", () => {
     const onConnected = vi.fn()
     renderConnect({ onConnected })
 
-    await waitFor(() => expect(screen.queryByText(/Checking for an existing Claude login/)).not.toBeInTheDocument())
+    await waitFor(() => expect(screen.queryByRole("status")).not.toBeInTheDocument())
     fireEvent.click(screen.getByRole("button", { name: /Authorize with Claude/ }))
-    const input = await screen.findByPlaceholderText("paste code here")
+    const input = codeField()
     await waitFor(() => expect(input).toBeEnabled())
 
     fireEvent.paste(input, {
@@ -85,7 +93,7 @@ describe("ClaudeConnect", () => {
 
     await waitFor(() => expect(onConnected).toHaveBeenCalledWith(tokenValid))
     const exchangeCall = fetchSpy.mock.calls.find(([url]) => String(url).endsWith("/claude_oauth_exchange"))
-    expect(JSON.parse(exchangeCall?.[1]?.body as string)).toEqual({ code: "pasted-code#state" })
+    expect(JSON.parse(exchangeCall?.[1]?.body as string)).toMatchObject({ code: "pasted-code#state" })
   })
 
   it("exchanges a typed code through the Connect button", async () => {
@@ -94,11 +102,11 @@ describe("ClaudeConnect", () => {
     const onConnected = vi.fn()
     renderConnect({ onConnected })
 
-    await waitFor(() => expect(screen.queryByText(/Checking for an existing Claude login/)).not.toBeInTheDocument())
+    await waitFor(() => expect(screen.queryByRole("status")).not.toBeInTheDocument())
     fireEvent.click(screen.getByRole("button", { name: /Authorize with Claude/ }))
-    await waitFor(() => expect(screen.getByPlaceholderText("paste code here")).toBeEnabled())
+    await waitFor(() => expect(codeField()).toBeEnabled())
 
-    fireEvent.change(screen.getByPlaceholderText("paste code here"), { target: { value: "the-code#state" } })
+    fireEvent.change(codeField(), { target: { value: "the-code#state" } })
     fireEvent.click(screen.getByRole("button", { name: "Connect" }))
 
     await waitFor(() => expect(onConnected).toHaveBeenCalledWith(tokenValid))
@@ -110,11 +118,11 @@ describe("ClaudeConnect", () => {
     const onConnected = vi.fn()
     renderConnect({ onConnected })
 
-    await waitFor(() => expect(screen.queryByText(/Checking for an existing Claude login/)).not.toBeInTheDocument())
+    await waitFor(() => expect(screen.queryByRole("status")).not.toBeInTheDocument())
     fireEvent.click(screen.getByRole("button", { name: /Authorize with Claude/ }))
-    await waitFor(() => expect(screen.getByPlaceholderText("paste code here")).toBeEnabled())
+    await waitFor(() => expect(codeField()).toBeEnabled())
 
-    fireEvent.change(screen.getByPlaceholderText("paste code here"), { target: { value: "bad" } })
+    fireEvent.change(codeField(), { target: { value: "bad" } })
     fireEvent.click(screen.getByRole("button", { name: "Connect" }))
 
     await waitFor(() => expect(screen.getByText("Code expired.")).toBeInTheDocument())
@@ -126,7 +134,8 @@ describe("ClaudeConnect", () => {
     renderConnect({ secondaryAction: <button type="button">Cancel</button> })
 
     expect(screen.getByRole("button", { name: "Cancel" })).toBeInTheDocument()
-    await waitFor(() => expect(window.fetch).toHaveBeenCalled())
+    await waitFor(() => expect(screen.queryByRole("status")).not.toBeInTheDocument())
+    expect(screen.getByRole("button", { name: "Connect" })).toBeInTheDocument()
   })
 
   it("defers the preflight and shows the updating note during a backend outage, retrying when it clears", async () => {
@@ -135,7 +144,7 @@ describe("ClaudeConnect", () => {
     // re-authorizing credentials that sit safely in the DB — in BOTH hosts
     // (the onboarding modal and the credentials card's expanded state).
     let pushState: ((state: unknown) => void) | undefined
-    window.syrusShell = {
+    vi.stubGlobal("syrusShell", {
       getState: vi.fn().mockResolvedValue({
         updateReadyVersion: null,
         claudeDetected: false,
@@ -150,17 +159,17 @@ describe("ClaudeConnect", () => {
       relaunchToUpdate: vi.fn(),
       installSkill: vi.fn(),
       dismissSkillOffer: vi.fn()
-    }
+    })
     resetBackendUpdateStoreForTests()
 
     // Warm the shared store before mounting — in the real app it has been
     // subscribed since app load (ShellNotices), so the outage is already
     // known when the flow appears.
     function Warm() {
-      return <span data-testid="warm">{String(useBackendOutage())}</span>
+      return <span>{useBackendOutage() ? "Offline" : "Online"}</span>
     }
     const warm = render(<Warm />)
-    await waitFor(() => expect(screen.getByTestId("warm")).toHaveTextContent("true"))
+    await screen.findByText("Offline")
     warm.unmount()
 
     const fetchSpy = mockRoutes({ preflight: () => jsonResponse({ credential_test: ready }) })
@@ -186,8 +195,5 @@ describe("ClaudeConnect", () => {
     })
     await waitFor(() => expect(screen.getByText(/already works on this machine/)).toBeInTheDocument())
     expect(fetchSpy.mock.calls.filter(([url]) => String(url).endsWith("/test_claude_cli"))).toHaveLength(1)
-
-    delete window.syrusShell
-    resetBackendUpdateStoreForTests()
   })
 })

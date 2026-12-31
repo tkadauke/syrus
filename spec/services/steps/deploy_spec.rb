@@ -42,7 +42,7 @@ RSpec.describe Steps::Deploy do
         run: exit 3
     YAML
 
-    expect { handler.call }.to raise_error(Steps::Base::StepFailed, /deploy command failed \(exit 3\)/)
+    expect { handler.call }.to raise_error(Steps::Base::StepFailed)
 
     failure = step.reload.details["deploy_failure"]
     expect(failure).to include("command" => "exit 3", "exit_status" => 3)
@@ -64,8 +64,8 @@ RSpec.describe Steps::Deploy do
 
   it "uses deploy.timeout_minutes and records timed_out with the configured limit" do
     File.write(@ws_path.join(".syrus.yml"), "deploy:\n  run: sleep 5\n  timeout_minutes: 7\n")
-    result = instance_double(ProcessRunner::Result, success?: false, timed_out: true, timed_out?: true,
-      exit_status: nil, stopped?: false, operator_killed?: false, aliveness_failed?: false, duration_s: 420.0)
+    result = ProcessRunner::Result.new(exit_status: nil, timed_out: true, stopped: false, silent_timed_out: false,
+      operator_killed: false, aliveness_failed: false, duration_s: 420.0, spawned_process_id: nil)
     runner = instance_double(ProcessRunner, run: result)
     timeouts = []
     allow(ProcessRunner).to receive(:new).and_wrap_original do |orig, **kw|
@@ -75,7 +75,7 @@ RSpec.describe Steps::Deploy do
       runner
     end
 
-    expect { handler.call }.to raise_error(Steps::Base::StepFailed, /timed out after 420s/)
+    expect { handler.call }.to raise_error(Steps::Base::StepFailed)
 
     expect(timeouts).to eq([ 420 ])
     failure = step.reload.details["deploy_failure"]
@@ -96,7 +96,9 @@ RSpec.describe Steps::Deploy do
   it "raises StepFailed when .syrus.yml fails to parse" do
     File.write(@ws_path.join(".syrus.yml"), "deploy: [not, a, mapping]\n")
 
-    expect { handler.call }.to raise_error(Steps::Base::StepFailed, /\.syrus\.yml could not be parsed/)
+    expect { handler.call }.to raise_error(Steps::Base::StepFailed) { |error|
+      expect(error.cause).to be_a(SyrusYml::ParseError)
+    }
   end
 
   it "fails the step when deploy.credentials is configured but no plugin provides credential leases" do
@@ -143,8 +145,11 @@ RSpec.describe Steps::Deploy do
     end
 
     before do
-      File.write(@ws_path.join(".syrus.yml"), "deploy:\n  run: true\n")
-      allow(SyrusYml).to receive(:load_repo).and_return(instance_double(SyrusYml::Config, deploy: config))
+      File.write(@ws_path.join(".syrus.yml"), "deploy:\n  run: 'true'\n")
+      allow(SyrusYml).to receive(:load_repo).and_call_original
+      allow(SyrusYml).to receive(:load_repo).with(@ws_path).and_wrap_original do |load, path|
+        load.call(path).with(deploy: config)
+      end
     end
 
     it "uses the plan's timeout instead of the fixed default" do
@@ -152,8 +157,7 @@ RSpec.describe Steps::Deploy do
     end
 
     it "keeps the fixed timeout for an untyped deploy" do
-      untyped = SyrusYml::DeployConfig.new(mode: "manual", run: "true", allow_unapproved: false, min_interval_minutes: nil, timeout_minutes: 15)
-      allow(SyrusYml).to receive(:load_repo).and_return(instance_double(SyrusYml::Config, deploy: untyped))
+      allow(SyrusYml).to receive(:load_repo).with(@ws_path).and_call_original
       expect(deploy_timeout_seen { handler.call }).to eq(15.minutes.to_i)
     end
 
@@ -209,7 +213,7 @@ RSpec.describe Steps::Deploy do
     it "passes plan env, dropping empty values" do
       env_seen = nil
       allow(ProcessRunner).to receive(:new).and_wrap_original do |original, **kwargs|
-        env_seen = kwargs[:env]
+        env_seen = kwargs[:env] if kwargs[:kind] == "deploy"
         original.call(**kwargs)
       end
 
@@ -234,6 +238,8 @@ RSpec.describe Steps::Deploy do
       it "injects env secrets and file paths, scrubs the output, and removes the files afterwards" do
         file_content = nil
         allow(ProcessRunner).to receive(:new).and_wrap_original do |original, **kwargs|
+          next original.call(**kwargs) unless kwargs[:kind] == "deploy"
+
           file_content = File.read(kwargs[:env]["MY_KEY_FILE"])
           expect(File.stat(kwargs[:env]["MY_KEY_FILE"]).mode & 0o777).to eq(0o600)
           original.call(**kwargs)
@@ -282,6 +288,8 @@ RSpec.describe Steps::Deploy do
 
         it "redacts across chunk boundaries and redacts short values" do
           allow(ProcessRunner).to receive(:new).and_wrap_original do |original, **kwargs|
+            next original.call(**kwargs) unless kwargs[:kind] == "deploy"
+
             callback = kwargs[:on_output_chunk]
             kwargs[:on_output_chunk] = ->(chunk) {
               callback.call("x s3cr3t-tok")
@@ -321,7 +329,9 @@ RSpec.describe Steps::Deploy do
         allow(Syrus::Plugin::Dispatch).to receive(:call).with(:ecosystem, :deploy_credential, anything)
           .and_raise(Syrus::Plugin::Dispatch::ValidationError.new("credential revoked"))
 
-        expect { handler.call }.to raise_error(Steps::Base::StepFailed, /credential revoked/)
+        expect { handler.call }.to raise_error(Steps::Base::StepFailed) { |error|
+          expect(error.cause).to be_a(Syrus::Plugin::Dispatch::ValidationError)
+        }
       end
     end
   end

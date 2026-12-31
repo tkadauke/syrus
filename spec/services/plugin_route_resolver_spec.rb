@@ -17,7 +17,7 @@ RSpec.describe PluginRouteResolver do
       register_plugin("widgets", [
         { verb: "GET", path: "/api/v1/app/admin/widgets/:id", controller: "api/v1/app/admin/widgets#show" }
       ])
-      request = instance_double(ActionDispatch::Request, request_method: "GET", path: "/api/v1/app/admin/widgets/42")
+      request = ActionDispatch::Request.new(Rack::MockRequest.env_for("/api/v1/app/admin/widgets/42", method: "GET"))
 
       route = described_class.find(request, controller_prefix: "api/v1/app/")
 
@@ -31,7 +31,7 @@ RSpec.describe PluginRouteResolver do
       register_plugin("widgets", [
         { verb: "GET", path: "/api/v1/admin/widgets/:id", controller: "api/v1/admin/widgets#show" }
       ])
-      request = instance_double(ActionDispatch::Request, request_method: "GET", path: "/api/v1/admin/widgets/42")
+      request = ActionDispatch::Request.new(Rack::MockRequest.env_for("/api/v1/admin/widgets/42", method: "GET"))
 
       expect(described_class.match?(request, controller_prefix: "api/v1/app/")).to be false
     end
@@ -40,7 +40,7 @@ RSpec.describe PluginRouteResolver do
       register_plugin("widgets", [
         { verb: "GET", path: "/api/v1/app/widgets", controller: "api/v1/app/widgets#index" }
       ])
-      request = instance_double(ActionDispatch::Request, request_method: "POST", path: "/api/v1/app/widgets")
+      request = ActionDispatch::Request.new(Rack::MockRequest.env_for("/api/v1/app/widgets", method: "POST"))
 
       expect(described_class.match?(request, controller_prefix: "api/v1/app/")).to be false
     end
@@ -50,7 +50,7 @@ RSpec.describe PluginRouteResolver do
         { verb: "GET", path: "/api/v1/app/disabled_widgets", controller: "api/v1/app/disabled_widgets#index" }
       ])
       PluginRecord.find_by!(name: "disabled_widgets").update!(enabled: false)
-      request = instance_double(ActionDispatch::Request, request_method: "GET", path: "/api/v1/app/disabled_widgets")
+      request = ActionDispatch::Request.new(Rack::MockRequest.env_for("/api/v1/app/disabled_widgets", method: "GET"))
 
       expect(described_class.match?(request, controller_prefix: "api/v1/app/")).to be false
     end
@@ -59,7 +59,7 @@ RSpec.describe PluginRouteResolver do
       register_plugin("unhealthy_widgets", [
         { verb: "GET", path: "/api/v1/app/unhealthy_widgets", controller: "api/v1/app/unhealthy_widgets#index" }
       ])
-      request = instance_double(ActionDispatch::Request, request_method: "GET", path: "/api/v1/app/unhealthy_widgets")
+      request = ActionDispatch::Request.new(Rack::MockRequest.env_for("/api/v1/app/unhealthy_widgets", method: "GET"))
       health = Syrus::PluginRegistry.health
       allow(Syrus::PluginRegistry).to receive(:health).and_return(health)
       allow(health).to receive(:healthy?).and_call_original
@@ -75,7 +75,7 @@ RSpec.describe PluginRouteResolver do
         { verb: "GET", path: "/api/v1/app/disabled_widgets", controller: "api/v1/app/disabled_widgets#index" }
       ])
       PluginRecord.find_by!(name: "disabled_widgets").update!(enabled: false)
-      request = instance_double(ActionDispatch::Request, request_method: "GET", path: "/api/v1/app/disabled_widgets")
+      request = ActionDispatch::Request.new(Rack::MockRequest.env_for("/api/v1/app/disabled_widgets", method: "GET"))
 
       expect(described_class.declared_api_route?(request, controller_prefix: "api/v1/app/")).to be true
     end
@@ -84,17 +84,15 @@ RSpec.describe PluginRouteResolver do
       register_plugin("widgets", [
         { verb: "GET", path: "/api/v1/app/widgets", controller: "api/v1/app/widgets#index" }
       ])
-      request = instance_double(ActionDispatch::Request, request_method: "GET", path: "/api/v1/app/widgets")
-      allow(Syrus::PluginRegistry).to receive(:all_plugins).and_call_original
+      request = ActionDispatch::Request.new(Rack::MockRequest.env_for("/api/v1/app/widgets", method: "GET"))
+      expect(described_class.match?(request, controller_prefix: "api/v1/app/")).to be(true)
+      # Simulate a change before the registry publishes the next generation.
+      PluginRecord.where(name: "widgets").update_all(enabled: false)
 
-      2.times { described_class.match?(request, controller_prefix: "api/v1/app/") }
-
-      expect(Syrus::PluginRegistry).to have_received(:all_plugins).once
+      expect(described_class.match?(request, controller_prefix: "api/v1/app/")).to be(true)
 
       Syrus::PluginRegistry.bump_generation!
-      described_class.match?(request, controller_prefix: "api/v1/app/")
-
-      expect(Syrus::PluginRegistry).to have_received(:all_plugins).twice
+      expect(described_class.match?(request, controller_prefix: "api/v1/app/")).to be(false)
     end
   end
 end

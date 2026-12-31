@@ -71,8 +71,9 @@ RSpec.describe Steps::Investigate do
   end
 
   it "invokes the agent with the persisted prompt" do
-    expect(handler).to receive(:run_agent).with(prompt: an_instance_of(String))
-
     handler.call
+
+    expect(run.reload.prompt).to be_present
+    expect(handler).to have_received(:run_agent).with(hash_including(prompt: run.prompt))
   end
 end

@@ -1,4 +1,5 @@
 require "rails_helper"
+require_relative "../../support/browser_review_workspace"
 
 RSpec.describe RunPreAdmissionSkip do
   let(:job) { Factories.job(issue_title: "Add search UI", issue_body: "Update search filters.") }
@@ -17,38 +18,19 @@ RSpec.describe RunPreAdmissionSkip do
     )
   end
   let(:run) { Run.create!(job: job, step: review_step, trigger_kind: "initial", state: "queued") }
-  let(:workspace_path) { Rails.root.join("tmp", "run_pre_admission_skip_spec", SecureRandom.hex(6)) }
+  include_context "browser review workspace"
 
   before do
-    FileUtils.mkdir_p(workspace_path.join(".git"))
+    allow(WorkflowWorkspace).to receive(:path_for).and_call_original
     allow(WorkflowWorkspace).to receive(:path_for).with(workflow).and_return(workspace_path)
-    allow(SyrusYml).to receive(:load_repo).with(workspace_path).and_return(
-      SyrusYml::Config.new(
-        prepare: nil, grade: nil, hooks: nil, adversarial_review: nil, review_notes: nil, agent_insight: nil,
-        formatters: [], generated: [], deployment_stages: [], preview: nil, deploy: nil,
-        delivery: nil, raw_delivery: nil, approval: nil, external_prs: nil, merge_train: nil, project: nil, targets: [], target_graph: nil, scripts: {},
-        visual_review: SyrusYml::VisualReviewConfig.new(
-          enabled: true, rounds: 1,
-          when_files_changed: [ "{app/frontend,plugins/global_search/app/frontend}/**/*" ],
-          seed_notes: nil, required: false
-        )
-      )
-    )
-    allow(App::VisualReviewProjects).to receive(:configured_when_files_changed).with(workspace_path: workspace_path).and_return([])
-
-    # The fake workspace has no real repository, so the cumulative diff is
-    # unavailable by default and the per-step diff fallback is exercised.
-    allow(GitRunner).to receive(:new).and_return(
-      instance_double(GitRunner).tap do |git|
-        allow(git).to receive(:run).and_raise(GitRunner::GitError.new(%w[diff], 128, "fatal: not a git repository"))
-      end
-    )
-
+    GitRunner.new.run("init", "-q", chdir: workspace_path.to_s)
+    workspace_path.join(".syrus.yml").write(<<~YAML)
+      visual_review:
+        enabled: true
+        when_files_changed:
+          - "{app/frontend,plugins/global_search/app/frontend}/**/*"
+    YAML
     implement_step.update!(state: "succeeded")
-  end
-
-  after do
-    FileUtils.rm_rf(workspace_path.dirname)
   end
 
   it "admits visual review when the full job diff matches even if the latest scoped diff does not" do
@@ -86,20 +68,23 @@ RSpec.describe RunPreAdmissionSkip do
   it "admits visual review from the cumulative branch diff when the latest iteration only touched docs" do
     docs_diff = "diff --git a/docs/readme.md b/docs/readme.md\n+docs\n"
     implement_run.update!(agent_diff: docs_diff, step_agent_diff: docs_diff)
-    git = instance_double(GitRunner)
-    allow(GitRunner).to receive(:new).and_return(git)
+    allow(WorkflowWorkspace).to receive(:base_ref_for).and_call_original
     allow(WorkflowWorkspace).to receive(:base_ref_for).with(job, workflow: workflow).and_return("origin/parent-branch")
-    expect(git).to receive(:run)
-      .with("-c", "core.quotePath=false", "diff", "--name-only", "origin/parent-branch...HEAD", chdir: workspace_path.to_s)
-      .and_return("app/frontend/routes/Search.tsx\ndocs/readme.md\n")
+    commit_review_files({ "app/frontend/routes/Search.tsx" => "search", "docs/readme.md" => "docs" }, base: "origin/parent-branch")
 
     expect(described_class.call(run: run)).not_to be_skip
   end
 
+  it "skips a docs-only child when only its parent changed the frontend" do
+    allow(WorkflowWorkspace).to receive(:base_ref_for).and_call_original
+    allow(WorkflowWorkspace).to receive(:base_ref_for).with(job, workflow: workflow).and_return("origin/parent-branch")
+    commit_review_files({ "docs/readme.md" => "docs" }, base: "origin/parent-branch", parent_path: "app/frontend/routes/Search.tsx")
+
+    expect(described_class.call(run: run)).to have_attributes(skip?: true, reason: "visual_review_when_files_changed_no_match")
+  end
+
   it "skips when the cumulative branch diff has no matching files" do
-    git = instance_double(GitRunner)
-    allow(GitRunner).to receive(:new).and_return(git)
-    allow(git).to receive(:run).and_return("docs/readme.md\n")
+    commit_review_files({ "docs/readme.md" => "docs" })
 
     expect(described_class.call(run: run)).to be_skip
   end

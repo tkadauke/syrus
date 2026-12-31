@@ -1,4 +1,5 @@
 require "rails_helper"
+require_relative "../../support/browser_mcp"
 
 RSpec.describe "SyrusBrowser input-lease enforcement (DOC-17)" do
   let(:user) { Factories.user }
@@ -10,10 +11,7 @@ RSpec.describe "SyrusBrowser input-lease enforcement (DOC-17)" do
       workspace_ref: "/workspace/chat-1", provider_key: "browser", display_name: "Browser", state: "running"
     )
   end
-  let(:session) { instance_double(SyrusBrowser::Session, call_tool: { "result" => { "content" => [] } }, close: nil) }
-
-  before { SyrusBrowser::SessionRegistry.session_factory = ->(_key) { session } }
-  after { SyrusBrowser::SessionRegistry.reset! }
+  include_context "browser input control"
 
   describe "requires_input_lease?" do
     it "classifies every registered tool as lease-enforced or explicitly exempt" do
@@ -51,7 +49,7 @@ RSpec.describe "SyrusBrowser input-lease enforcement (DOC-17)" do
 
       expect(response).to be_error
       expect(response.content.first[:text]).to include("lease_required")
-      expect(session).not_to have_received(:call_tool)
+      expect(client).not_to have_received(:call_tool)
     end
 
     it "rejects browser_fill and browser_hover the same way" do
@@ -62,7 +60,7 @@ RSpec.describe "SyrusBrowser input-lease enforcement (DOC-17)" do
       expect(fill_response.content.first[:text]).to include("lease_required")
       expect(hover_response).to be_error
       expect(hover_response.content.first[:text]).to include("lease_required")
-      expect(session).not_to have_received(:call_tool)
+      expect(client).not_to have_received(:call_tool)
     end
 
     it "rejects browser_drag without an active agent input lease" do
@@ -72,7 +70,7 @@ RSpec.describe "SyrusBrowser input-lease enforcement (DOC-17)" do
 
       expect(response).to be_error
       expect(response.content.first[:text]).to include("lease_required")
-      expect(session).not_to have_received(:call_tool)
+      expect(client).not_to have_received(:call_tool)
     end
 
     it "rejects browser_evaluate without an active agent input lease" do
@@ -82,7 +80,7 @@ RSpec.describe "SyrusBrowser input-lease enforcement (DOC-17)" do
 
       expect(response).to be_error
       expect(response.content.first[:text]).to include("lease_required")
-      expect(session).not_to have_received(:call_tool)
+      expect(client).not_to have_received(:call_tool)
     end
 
     it "rejects viewport mutations without an active agent input lease" do
@@ -93,7 +91,7 @@ RSpec.describe "SyrusBrowser input-lease enforcement (DOC-17)" do
       expect(resize.content.first[:text]).to include("lease_required")
       expect(emulate).to be_error
       expect(emulate.content.first[:text]).to include("lease_required")
-      expect(session).not_to have_received(:call_tool)
+      expect(client).not_to have_received(:call_tool)
     end
 
     it "rejects browser_drop without an active agent input lease" do
@@ -103,7 +101,7 @@ RSpec.describe "SyrusBrowser input-lease enforcement (DOC-17)" do
 
       expect(response).to be_error
       expect(response.content.first[:text]).to include("lease_required")
-      expect(session).not_to have_received(:call_tool)
+      expect(client).not_to have_received(:call_tool)
     end
 
     it "rejects browser_file_upload without an active agent input lease" do
@@ -113,7 +111,7 @@ RSpec.describe "SyrusBrowser input-lease enforcement (DOC-17)" do
 
       expect(response).to be_error
       expect(response.content.first[:text]).to include("lease_required")
-      expect(session).not_to have_received(:call_tool)
+      expect(client).not_to have_received(:call_tool)
     end
 
     it "allows browser_click once the agent holds an active input lease" do
@@ -122,41 +120,19 @@ RSpec.describe "SyrusBrowser input-lease enforcement (DOC-17)" do
       response = SyrusBrowser::ClickTool.call(target: "e1", server_context: { runtime_session: runtime_session })
 
       expect(response).not_to be_error
-      expect(session).to have_received(:call_tool).with(name: "browser_click", arguments: { "target" => "e1" })
+      expect(client).to have_received(:call_tool).with(name: "browser_click", arguments: { "target" => "e1" })
     end
 
     it "records and serializes a granular viewport mutation with operator abort" do
-      mutation_started = Queue.new
-      finish_mutation = Queue.new
-      abort_finished = Queue.new
-      allow(session).to receive(:call_tool) do
-        mutation_started << true
-        finish_mutation.pop
-        { "result" => { "content" => [] } }
-      end
       lease = RuntimeControlLease.acquire!(
         runtime_session: runtime_session, owner: "agent", mode: "input", reason: "check responsive layout"
       )
-      expect_any_instance_of(RuntimeControlLease).to receive(:record_input!).with(
-        hash_including(width: 390, height: 844, tool: "browser_resize"), sensitive: false
-      ) do |record|
-        expect(record.id).to eq(lease.id)
-      end
 
-      mutation = Thread.new do
+      result = deliver_during_abort do
         SyrusBrowser::ResizeTool.call(width: 390, height: 844, server_context: { runtime_session: runtime_session })
       end
-      mutation_started.pop
-      abort = Thread.new do
-        RuntimeControlLease.abort_agent_control!(runtime_session: runtime_session, reason: "operator takeover")
-        abort_finished << true
-      end
-
-      expect { Timeout.timeout(0.05) { abort_finished.pop } }.to raise_error(Timeout::Error)
-      finish_mutation << true
-      expect(mutation.value).not_to be_error
-      abort.value
-      expect(abort_finished.pop).to be(true)
+      expect(result).not_to be_error
+      expect(inputs_for(lease)).to include(include("width" => 390, "height" => 844, "tool" => "browser_resize"))
       expect(runtime_session.active_agent_input_lease).to be_nil
 
       rejected = SyrusBrowser::ResizeTool.call(
@@ -164,11 +140,7 @@ RSpec.describe "SyrusBrowser input-lease enforcement (DOC-17)" do
       )
       expect(rejected).to be_error
       expect(rejected.content.first[:text]).to include("lease_required")
-      expect(session).to have_received(:call_tool).once
-    ensure
-      finish_mutation << true if finish_mutation && finish_mutation.empty?
-      mutation&.join
-      abort&.join
+      expect(client).to have_received(:call_tool).once
     end
 
     describe "recorded fill text" do
@@ -180,10 +152,9 @@ RSpec.describe "SyrusBrowser input-lease enforcement (DOC-17)" do
         )
       end
       let(:field) { { "type" => "text", "autocomplete" => "" } }
-      let(:session) { instance_double(SyrusBrowser::Session, close: nil) }
 
       before do
-        allow(session).to receive(:call_tool) do |name:, arguments:|
+        allow(client).to receive(:call_tool) do |name:, arguments:|
           next { "result" => { "content" => [] } } unless name == "browser_evaluate"
 
           { "result" => { "content" => [ { "type" => "text", "text" => "### Result\n#{field.to_json}" } ] } }
@@ -199,7 +170,7 @@ RSpec.describe "SyrusBrowser input-lease enforcement (DOC-17)" do
         response = SyrusBrowser::FillTool.call(target: "e7", element: "Field", text: "hunter2!", server_context: { runtime_session: runtime_session })
 
         expect(response).not_to be_error
-        expect(session).to have_received(:call_tool).with(name: "browser_type", arguments: hash_including("text" => "hunter2!"))
+        expect(client).to have_received(:call_tool).with(name: "browser_type", arguments: hash_including("text" => "hunter2!"))
         expect(audit_chunks).to include('"text":"[redacted]"', '"text_length":8')
         expect(audit_chunks).not_to include("hunter2!")
       end
@@ -261,20 +232,18 @@ RSpec.describe "SyrusBrowser input-lease enforcement (DOC-17)" do
       response = SyrusBrowser::NavigateTool.call(url: "http://127.0.0.1:3001/", server_context: { runtime_session: runtime_session })
 
       expect(response).not_to be_error
-      expect(session).to have_received(:call_tool).with(name: "browser_navigate", arguments: { "url" => "http://127.0.0.1:3001/" })
+      expect(client).to have_received(:call_tool).with(name: "browser_navigate", arguments: { "url" => "http://127.0.0.1:3001/" }).at_least(:once)
     end
   end
 
   describe "against the workflow Run path (visual_review)" do
-    let(:run) { instance_double(Run, id: 99) }
-
-    before { allow(Mcp::Tools).to receive(:run_from_context).and_return(run) }
+    let(:run) { Factories.job_with_run.runs.sole }
 
     it "does not require a lease -- there is no Shared Control concept for a single-agent Run" do
-      response = SyrusBrowser::ClickTool.call(target: "e1", server_context: { run_id: 99 })
+      response = SyrusBrowser::ClickTool.call(target: "e1", server_context: { run_id: run.id })
 
       expect(response).not_to be_error
-      expect(session).to have_received(:call_tool).with(name: "browser_click", arguments: { "target" => "e1" })
+      expect(client).to have_received(:call_tool).with(name: "browser_click", arguments: { "target" => "e1" })
     end
   end
 end

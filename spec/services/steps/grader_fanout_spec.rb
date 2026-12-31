@@ -126,11 +126,11 @@ RSpec.describe Steps::GraderFanout, :ci_only do
 
   # Steps::GraderFanout treats an iteration as code-changing when a non-grader
   # step at that iteration has a Run whose agent produced a diff.
-  def code_changing_repair!
-    repair = Step.create!(workflow: workflow, kind: "landing_fix", position: 100, iteration: step.iteration, loop_id: loop_id)
+  def code_changing_repair!(iteration: step.iteration)
+    repair = Step.create!(workflow: workflow, kind: "landing_fix", position: 100, iteration: iteration, loop_id: loop_id)
     repair.runs.create!(
       job: job, trigger_kind: workflow.trigger_kind, state: "succeeded",
-      iteration: step.iteration, step_agent_diff: "diff --git a/app/models/job.rb b/app/models/job.rb\n+# repaired"
+      iteration: iteration, step_agent_diff: "diff --git a/app/models/job.rb b/app/models/job.rb\n+# repaired"
     )
     repair
   end
@@ -359,7 +359,7 @@ RSpec.describe Steps::GraderFanout, :ci_only do
 
     handler.call
 
-    expect(workflow.reload.artifact(LandingValidationManifest::CI_TARGET_SET_ARTIFACT_KEY)["targets"].size).to eq(3)
+    expect(workflow.reload.artifact(LandingValidationManifest::CI_TARGET_SET_ARTIFACT_KEY)["targets"].pluck("name")).to match_array(%w[unit lint e2e])
     expect(hashed).to include(@ws_path.join("app/models/user.rb").to_s => 1, @ws_path.join(".syrus.yml").to_s => 1)
     expect(hashed.values).to all(eq(1))
   end
@@ -387,8 +387,13 @@ RSpec.describe Steps::GraderFanout, :ci_only do
     expect(workflow.reload.artifact(Steps::GraderFanout::TARGET_SELECTIONS_ARTIFACT_KEY).map { |e| e["name"] }).to contain_exactly("unit")
     ci_set = workflow.artifact(LandingValidationManifest::CI_TARGET_SET_ARTIFACT_KEY)
     expect(ci_set["targets"]).to include(include("name" => "e2e", "affected" => true, "required" => false))
-    manifest = { "targets" => [ { "name" => "unit", "target_label" => "//:grade/unit", "outcome" => GraderOutcome::PASSED } ], "ci_phase_target_set" => ci_set }
-    expect(LandingValidationManifest.send(:ci_phase_blockers, manifest)).to be_empty
+    manifest = {
+      "head_sha" => "abc123",
+      "targets" => [ { "name" => "unit", "target_label" => "//:grade/unit", "outcome" => GraderOutcome::PASSED,
+                       "required" => true, "has_evidence" => true } ],
+      "ci_phase_target_set" => ci_set
+    }
+    expect(LandingValidationManifest.verify(manifest, expected_sha: "abc123")).to be_ok
     expect(LandingValidationManifest.ci_delta(manifest).map { |d| d["name"] }).to eq([ "e2e" ])
   end
 
@@ -961,7 +966,7 @@ RSpec.describe Steps::GraderFanout, :ci_only do
       .and_return("")
 
     expect { handler.call }
-      .to raise_error(WorkflowSourceSnapshots::InfrastructureStateError, /ref publish failed/)
+      .to raise_error(WorkflowSourceSnapshots::InfrastructureStateError) { |error| expect(error.cause).to be_a(GitRunner::GitError) }
     expect(workflow.steps.where(kind: "grader")).to be_empty
 
     handler.call
@@ -979,15 +984,23 @@ RSpec.describe Steps::GraderFanout, :ci_only do
           run: bin/rspec
     YAML
 
-    expect(@git).to receive(:run)
-      .with("push", "file://remote", /\Aabc123:refs\/syrus\/source-snapshots\/runs\/\d+\z/, chdir: anything, env: { "GIT_TERMINAL_PROMPT" => "0" })
-      .twice
-      .and_return("")
+    published = {}
+    allow(@git).to receive(:run).with("push", "file://remote", anything, any_args) do |_, _, refspec, *|
+      sha, ref = refspec.split(":", 2)
+      published[ref] = sha
+      ""
+    end
 
     handler.call
+    snapshot = workflow.source_snapshots.sole
+    expect(published).to include(snapshot.source_ref => snapshot.source_sha)
+    grader = workflow.steps.where(kind: "grader").sole
+
+    published.clear
     handler.call
 
-    expect(workflow.steps.where(kind: "grader").count).to eq(1)
+    expect(published).to include(snapshot.source_ref => snapshot.source_sha)
+    expect(workflow.steps.where(kind: "grader").sole).to eq(grader)
   end
 
   it "reuses the current workflow source snapshot for all materialized graders when distributed workflows are enabled" do
@@ -1854,34 +1867,60 @@ RSpec.describe Steps::GraderFanout, :ci_only do
     expect(run.reload.job_logs.pluck(:chunk).join("\n")).to include("skipped rspec")
   end
 
-  # Regression: ordering whole grader Step rows -- each with a large details
-  # JSON -- made MySQL raise "Out of sort memory" in a merge train's
-  # second-round fanout. The lookups must sort ids only.
+  def build_iteration_handler(iteration)
+    collect_step = Step.create!(workflow: workflow, kind: "grader_collect", position: 100 + iteration * 100 + 2, iteration: iteration, loop_id: loop_id)
+    fanout_step = Step.create!(workflow: workflow, kind: "grader_fanout", position: 100 + iteration * 100 + 1, iteration: iteration, loop_id: loop_id, next_step_id: collect_step.id)
+    run = fanout_step.runs.create!(job: job, trigger_kind: workflow.trigger_kind, state: "running", iteration: fanout_step.iteration)
+    handler = described_class.new(run)
+    fake_ws2 = instance_double(WorkflowWorkspace, setup: nil, path: @ws_path, base_ref: "origin/main")
+    allow(handler).to receive(:workspace).and_return(fake_ws2)
+    handler
+  end
+
+  # Sorting whole grader rows with large details can exhaust MySQL sort memory.
   describe "looking up earlier passed graders" do
     before do
-      step.update!(iteration: 3)
-      [ [ 1, "rspec" ], [ 2, "rspec" ], [ 2, "lint" ] ].each_with_index do |(iteration, name), index|
-        Step.create!(workflow: workflow, kind: "grader", state: "succeeded", position: 10 + index, iteration: iteration,
-                     loop_id: loop_id, details: { "name" => name, "padding" => "x" * 10_000 })
+      write_config(<<~YAML)
+        grade:
+          - name: rspec
+            run: bin/rspec
+          - name: lint
+            run: bin/rubocop
+      YAML
+      step.update!(iteration: 2)
+      collect_step.update!(iteration: 2)
+      run.update!(iteration: 2)
+      handler.call
+      workflow.steps.where(kind: "grader", iteration: 2).each do |grader|
+        grader.update!(state: "succeeded", details: grader.details.merge("padding" => "x" * 10_000))
+        next unless grader.details["name"] == "rspec"
+
+        Step.create!(workflow: workflow, kind: "grader", state: "succeeded", position: 10,
+                     iteration: 1, loop_id: loop_id, details: grader.details)
       end
     end
 
-    def sorted_selects
-      queries = []
-      callback = ->(*, payload) { queries << payload[:sql] if payload[:sql].match?(/ORDER BY/i) && payload[:sql].include?("steps") }
-      ActiveSupport::Notifications.subscribed(callback, "sql.active_record") { yield }
-      queries
+    def expect_latest_passes
+      retry_handler = build_iteration_handler(3)
+      sorted_rows = whole_row_sorted_statements("steps") { retry_handler.call }
+        .select { |sql| sql.include?("loop_id") && sql.include?("state") && sql.match?(/ORDER BY .*iteration/i) }
+
+      expect(sorted_rows).to be_empty
+      expect(workflow.reload.artifact(described_class::CARRIED_FORWARD_ARTIFACT_KEY)).to contain_exactly(
+        include("name" => "rspec", "source_iteration" => 2),
+        include("name" => "lint", "source_iteration" => 2)
+      )
     end
 
-    %i[prior_passed_steps_by_name reusable_passed_steps_by_name].each do |lookup|
-      it "#{lookup} returns the newest passed Step per grader without sorting whole rows" do
-        result = nil
-        queries = sorted_selects { result = handler.send(lookup) }
+    it "reuses the newest pass per grader after a landing repair without sorting whole rows" do
+      workflow.update!(trigger_kind: "merge_train")
+      code_changing_repair!(iteration: 3)
+      expect_latest_passes
+    end
 
-        expect(result.keys).to contain_exactly("rspec", "lint")
-        expect(result["rspec"].iteration).to eq(2)
-        expect(queries).to all(match(/SELECT\s+"steps"\."id"\s+FROM/i))
-      end
+    it "reuses the newest pass per grader on an infrastructure retry without sorting whole rows" do
+      collect_step.update!(details: { Steps::GraderCollect::TRANSIENT_ONLY_FAILURE_DETAIL_KEY => true })
+      expect_latest_passes
     end
   end
 
@@ -2567,7 +2606,7 @@ RSpec.describe Steps::GraderFanout, :ci_only do
   # --- grade.rerun_only_failed ---------------------------------------------
 
   describe "grade.max_iterations" do
-    it "persists a configured max_iterations onto the enclosing retry_until node via Workflow#extend_chain!" do
+    it "persists a configured max_iterations onto the enclosing retry_until node" do
       workflow.update!(chain_template: [
         { "type" => "retry_until", "max_iterations" => 3, "repair" => [ "implement" ], "check" => %w[grader_fanout grader_collect] }
       ])
@@ -2578,8 +2617,6 @@ RSpec.describe Steps::GraderFanout, :ci_only do
             - name: tests
               run: bin/rspec
       YAML
-
-      expect(workflow).to receive(:extend_chain!).and_call_original
 
       handler.call
 
@@ -2599,9 +2636,10 @@ RSpec.describe Steps::GraderFanout, :ci_only do
               run: bin/rspec
       YAML
 
-      expect(workflow).not_to receive(:extend_chain!)
-
+      original_chain = workflow.chain_template.deep_dup
       handler.call
+
+      expect(workflow.reload.chain_template).to eq(original_chain)
 
       loop_node = workflow.reload.chain_template.find { |node| node["type"] == "retry_until" }
       expect(loop_node["max_iterations"]).to eq(3)
@@ -2619,16 +2657,6 @@ RSpec.describe Steps::GraderFanout, :ci_only do
         state: state,
         details: { "name" => name, "required" => true }.merge(details)
       )
-    end
-
-    def build_iteration_handler(iteration)
-      collect_step = Step.create!(workflow: workflow, kind: "grader_collect", position: 100 + iteration * 100 + 2, iteration: iteration, loop_id: loop_id)
-      fanout_step = Step.create!(workflow: workflow, kind: "grader_fanout", position: 100 + iteration * 100 + 1, iteration: iteration, loop_id: loop_id, next_step_id: collect_step.id)
-      run = fanout_step.runs.create!(job: job, trigger_kind: workflow.trigger_kind, state: "running", iteration: fanout_step.iteration)
-      handler = described_class.new(run)
-      fake_ws2 = instance_double(WorkflowWorkspace, setup: nil, path: @ws_path, base_ref: "origin/main")
-      allow(handler).to receive(:workspace).and_return(fake_ws2)
-      handler
     end
 
     def build_iteration_two_handler
@@ -2932,7 +2960,8 @@ RSpec.describe Steps::GraderFanout, :ci_only do
       handler.call
 
       first_graders = workflow.steps.where(kind: "grader", iteration: 1).index_by { |grader| grader.details["name"] }
-      expect(first_graders.size).to eq(131)
+      configured_names = %w[failed inconclusive] + scoped.map(&:first) + repo_wide
+      expect(first_graders.keys).to match_array(configured_names)
       first_graders.each_value { |grader| grader.update_columns(state: "succeeded") }
       first_graders.fetch("failed").update_columns(state: "failed")
       first_graders.fetch("inconclusive").update_columns(state: "cancelled")
@@ -2958,8 +2987,7 @@ RSpec.describe Steps::GraderFanout, :ci_only do
       second_names = workflow.steps.where(kind: "grader", iteration: 2).map { |grader| grader.details["name"] }
       expect(second_names).to match_array(%w[failed inconclusive models services])
       second_carried = workflow.reload.artifact(described_class::CARRIED_FORWARD_ARTIFACT_KEY)
-      expect(second_carried.size).to eq(127)
-      expect(second_names.size + second_carried.size).to eq(131)
+      expect(second_carried.pluck("name")).to match_array(configured_names - second_names)
       explanations = workflow.artifact(described_class::SELECTION_EXPLANATIONS_ARTIFACT_KEY).index_by { |entry| entry["name"] }
       expect(explanations.fetch("failed")).to include("explanation" => "prior_failure", "selected" => true)
       expect(explanations.fetch("models")).to include("explanation" => "repair_affected", "selected" => true)
@@ -2981,8 +3009,7 @@ RSpec.describe Steps::GraderFanout, :ci_only do
       third_names = workflow.steps.where(kind: "grader", iteration: 3).map { |grader| grader.details["name"] }
       expect(third_names).to match_array(%w[inconclusive fixtures])
       third_carried = workflow.reload.artifact(described_class::CARRIED_FORWARD_ARTIFACT_KEY)
-      expect(third_carried.size).to eq(129)
-      expect(third_names.size + third_carried.size).to eq(131)
+      expect(third_carried.pluck("name")).to match_array(configured_names - third_names)
     end
 
     it "reruns a prior failed grader after the repair removes its last matching file from the cumulative diff" do

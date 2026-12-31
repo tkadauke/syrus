@@ -148,7 +148,7 @@ RSpec.describe Steps::BuilderFanout do
           cost: cheap
     YAML
 
-    expect(ProcessRunner).not_to receive(:new)
+    expect(ProcessRunner).not_to receive(:new).with(hash_including(kind: "builder"))
 
     handler.call
 
@@ -255,7 +255,7 @@ RSpec.describe Steps::BuilderFanout do
     YAML
     existing = record_target_health("//:assets")
 
-    expect(ProcessRunner).not_to receive(:new)
+    expect(ProcessRunner).not_to receive(:new).with(hash_including(kind: "builder"))
 
     handler.call
 

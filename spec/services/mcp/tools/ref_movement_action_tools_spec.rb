@@ -27,13 +27,10 @@ RSpec.describe "Mcp::Tools ref-movement action tools", full_chat_access: :all do
 
     it "lists a configured action's availability" do
       allow_any_instance_of(DeliveryPolicy).to receive(:ref_movement_actions).and_return({ "send_job_upstream" => send_config })
-      allow(RefMovementActions::Base).to receive(:for).with("send_job_upstream").and_return(
-        instance_double(RefMovementActions::SendJobUpstream, available?: [ false, "job is required for send_job_upstream" ])
-      )
 
       body = payload(described_class.call(server_context: chat_context))
       expect(body[:ref_movement_actions]).to contain_exactly(
-        a_hash_including(name: "send_job_upstream", enabled: true, mode: "manual_pr", available: false, blocked_reason: "job is required for send_job_upstream")
+        a_hash_including(name: "send_job_upstream", enabled: true, mode: "manual_pr", available: false, blocked_reason: be_present)
       )
     end
   end

@@ -39,7 +39,7 @@ RSpec.describe RuntimeImages::BuiltImages do
       scanner_name: "trivy", scanner_version: "0.76.2", database_version: "2026-11-26T12:00:00Z", scanned_at: Time.current
     )
   end
-  let(:scanner) { instance_double(RuntimeImages::Verifications::SupplyChainScanner, call: scan) }
+  let(:scanner) { ->(_image) { scan } }
   let(:worker_a) do
     described_class.new(service: service, engine: store_a, provider_key: "synthetic-built", cache: cache_for(store_a, "worker-a"),
                         supply_chain_scanner: scanner)

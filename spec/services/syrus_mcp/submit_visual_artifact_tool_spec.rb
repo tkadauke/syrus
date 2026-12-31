@@ -63,6 +63,37 @@ RSpec.describe SyrusMcp::SubmitVisualArtifactTool do
     path
   end
 
+  def subject_browser(evaluate: nil, screenshot: nil, snapshot: nil, current_token: nil)
+    calls = []
+    target_run = run
+    provider = Class.new do
+      define_singleton_method(:available_for?) { |_repository| true }
+      define_singleton_method(:tool_definitions) do
+        %w[browser_screenshot browser_snapshot browser_evaluate].map { |name| { name:, description: name, input_schema: {} } }
+      end
+      define_singleton_method(:snapshot_token_current?) do |server_context:, token:|
+        server_context[:run] == target_run && token == current_token
+      end
+      define_method(:handle) do |name, params, context|
+        raise "wrong run context" unless context[:run] == target_run
+
+        calls << [ name, params ]
+        case name
+        when "browser_snapshot" then snapshot
+        when "browser_screenshot" then screenshot
+        when "browser_evaluate"
+          if params.fetch("function").include?("window.location.href")
+            MCP::Tool::Response.new([ { type: "text", text: "{}" } ])
+          else
+            evaluate
+          end
+        end
+      end
+    end
+    allow(Syrus::Plugin::Toolkit).to receive(:workflow_tool_sets).and_return([ provider ])
+    calls
+  end
+
   def stub_current_browser_capture(target_run: run, encoded_png: png_base64, page: {})
     page = {
       url: "http://127.0.0.1:3000/credential_store",
@@ -376,30 +407,20 @@ RSpec.describe SyrusMcp::SubmitVisualArtifactTool do
   it "scrolls a selector subject into view before capturing the current browser" do
     evaluate_response = subject_evaluate_response(rect: { x: 10, y: 20, width: 300, height: 80 })
     screenshot_response = MCP::Tool::Response.new([ { type: "image", data: png_base64, mimeType: "image/png" } ])
-    calls = []
-    allow(described_class).to receive(:call_browser_tool) do |_run, tool_name, params|
-      calls << tool_name
-      if tool_name == "browser_evaluate" && params.fetch("function").include?("document.querySelector")
-        expect(params.fetch("function")).to include(%([data-testid=design-docs]))
-        evaluate_response
-      elsif tool_name == "browser_screenshot"
-        screenshot_response
-      else
-        MCP::Tool::Response.new([ { type: "text", text: "{}" } ])
-      end
-    end
+    calls = subject_browser(evaluate: evaluate_response, screenshot: screenshot_response)
 
     response = described_class.call(
       type: "visual_review_screenshot", title: "Design docs", subject: "[data-testid=design-docs]", server_context: { run: run }
     )
 
     expect(response).not_to be_error
-    expect(calls.first(2)).to eq(%w[browser_evaluate browser_screenshot])
+    expect(calls.first(2).map(&:first)).to eq(%w[browser_evaluate browser_screenshot])
+    expect(calls.first.last.fetch("function")).to include("document.querySelector", "[data-testid=design-docs]")
   end
 
   it "rejects a subject below the default visible-area threshold without capturing or storing an artifact" do
     evaluate_response = subject_evaluate_response(rect: { x: 0, y: 850, width: 300, height: 200 })
-    allow(described_class).to receive(:call_browser_tool).and_return(evaluate_response)
+    calls = subject_browser(evaluate: evaluate_response)
 
     response = described_class.call(
       type: "visual_review_screenshot", title: "Cut off card", subject: "#card", server_context: { run: run }
@@ -407,7 +428,7 @@ RSpec.describe SyrusMcp::SubmitVisualArtifactTool do
 
     expect(response).to be_error
     expect(response.content.first[:text]).to include('subject "#card" is only 25% visible; scroll or resize and retry')
-    expect(described_class).not_to have_received(:call_browser_tool).with(run, "browser_screenshot", anything)
+    expect(calls.map(&:first)).not_to include("browser_screenshot")
     expect(run.workflow.reload.artifact("typed_artifacts")).to be_nil
     expect(run.workflow.visual_artifacts).to be_empty
   end
@@ -415,11 +436,7 @@ RSpec.describe SyrusMcp::SubmitVisualArtifactTool do
   it "accepts a partially visible subject at a configured threshold" do
     evaluate_response = subject_evaluate_response(rect: { x: 0, y: 850, width: 300, height: 200 })
     screenshot_response = MCP::Tool::Response.new([ { type: "image", data: png_base64, mimeType: "image/png" } ])
-    allow(described_class).to receive(:call_browser_tool).and_return(
-      evaluate_response,
-      screenshot_response,
-      MCP::Tool::Response.new([ { type: "text", text: "{}" } ])
-    )
+    subject_browser(evaluate: evaluate_response, screenshot: screenshot_response)
 
     response = described_class.call(
       type: "visual_review_screenshot", title: "Cut off card", subject: "#card",
@@ -432,11 +449,7 @@ RSpec.describe SyrusMcp::SubmitVisualArtifactTool do
   it "accepts a subject taller than the viewport when its top edge is visible" do
     evaluate_response = subject_evaluate_response(rect: { x: 20, y: 10, width: 400, height: 1800 })
     screenshot_response = MCP::Tool::Response.new([ { type: "image", data: png_base64, mimeType: "image/png" } ])
-    allow(described_class).to receive(:call_browser_tool).and_return(
-      evaluate_response,
-      screenshot_response,
-      MCP::Tool::Response.new([ { type: "text", text: "{}" } ])
-    )
+    subject_browser(evaluate: evaluate_response, screenshot: screenshot_response)
 
     response = described_class.call(
       type: "visual_review_screenshot", title: "Long panel", subject: "#panel", server_context: { run: run }
@@ -448,7 +461,7 @@ RSpec.describe SyrusMcp::SubmitVisualArtifactTool do
 
   it "rejects a taller-than-viewport subject when its top edge is above the viewport" do
     evaluate_response = subject_evaluate_response(rect: { x: 20, y: -10, width: 400, height: 1800 })
-    allow(described_class).to receive(:call_browser_tool).and_return(evaluate_response)
+    subject_browser(evaluate: evaluate_response)
 
     response = described_class.call(
       type: "visual_review_screenshot", title: "Long panel", subject: "#panel", server_context: { run: run }
@@ -466,11 +479,7 @@ RSpec.describe SyrusMcp::SubmitVisualArtifactTool do
       scroll_position: { x: 4, y: 512 }
     )
     screenshot_response = MCP::Tool::Response.new([ { type: "image", data: png_base64, mimeType: "image/png" } ])
-    allow(described_class).to receive(:call_browser_tool).and_return(
-      evaluate_response,
-      screenshot_response,
-      MCP::Tool::Response.new([ { type: "text", text: "{}" } ])
-    )
+    subject_browser(evaluate: evaluate_response, screenshot: screenshot_response)
 
     response = described_class.call(
       type: "visual_review_screenshot", title: "Card", subject: "#card", server_context: { run: run }
@@ -488,9 +497,7 @@ RSpec.describe SyrusMcp::SubmitVisualArtifactTool do
   it "resolves a fresh browser_snapshot ref while scrolling before capturing" do
     evaluate_response = subject_evaluate_response(rect: { x: 0, y: 100, width: 240, height: 60 })
     screenshot_response = MCP::Tool::Response.new([ { type: "image", data: png_base64, mimeType: "image/png" } ])
-    allow(described_class).to receive(:call_browser_tool).and_return(evaluate_response, screenshot_response, MCP::Tool::Response.new([ { type: "text", text: "{}" } ]))
-    provider = double("snapshot provider", snapshot_token_current?: true)
-    allow(described_class).to receive(:browser_tool_provider).with(run, "browser_snapshot").and_return(provider)
+    calls = subject_browser(evaluate: evaluate_response, screenshot: screenshot_response, current_token: "snapshot-4-abc")
 
     response = described_class.call(
       type: "visual_review_screenshot", title: "Card",
@@ -498,33 +505,26 @@ RSpec.describe SyrusMcp::SubmitVisualArtifactTool do
     )
 
     expect(response).not_to be_error
-    expect(provider).to have_received(:snapshot_token_current?).with(
-      server_context: { run: run }, token: "snapshot-4-abc"
-    )
-    expect(described_class).to have_received(:call_browser_tool).with(
-      run, "browser_evaluate", hash_including("target" => "e12", "element" => "visual artifact subject")
-    )
-    expect(described_class).to have_received(:call_browser_tool).with(run, "browser_screenshot", {})
+    expect(calls).to include([ "browser_evaluate", a_hash_including("target" => "e12", "element" => "visual artifact subject") ])
+    expect(calls).to include([ "browser_screenshot", {} ])
   end
 
   it "rejects an ambiguous accessibility role before browser evaluation" do
-    allow(described_class).to receive(:call_browser_tool)
+    calls = subject_browser
     response = described_class.call(
       type: "visual_review_screenshot", title: "Sidebar", subject: "complementary", server_context: { run: run }
     )
 
     expect(response).to be_error
     expect(response.content.first[:text]).to include("ambiguous_subject", "type: 'semantic'")
-    expect(described_class).not_to have_received(:call_browser_tool)
+    expect(calls).to be_empty
   end
 
   it "targets a semantic accessibility role and accessible name" do
     snapshot_response = MCP::Tool::Response.new([ { type: "text", text: '- complementary "Filters" [ref=e19]' } ])
     evaluate_response = subject_evaluate_response(rect: { x: 0, y: 100, width: 240, height: 60 })
     screenshot_response = MCP::Tool::Response.new([ { type: "image", data: png_base64, mimeType: "image/png" } ])
-    allow(described_class).to receive(:call_browser_tool).and_return(
-      snapshot_response, evaluate_response, screenshot_response, MCP::Tool::Response.new([ { type: "text", text: "{}" } ])
-    )
+    calls = subject_browser(snapshot: snapshot_response, evaluate: evaluate_response, screenshot: screenshot_response)
 
     response = described_class.call(
       type: "visual_review_screenshot", title: "Sidebar",
@@ -532,14 +532,11 @@ RSpec.describe SyrusMcp::SubmitVisualArtifactTool do
     )
 
     expect(response).not_to be_error
-    expect(described_class).to have_received(:call_browser_tool).with(
-      run, "browser_evaluate", hash_including("target" => "e19", "element" => "visual artifact subject")
-    )
+    expect(calls).to include([ "browser_evaluate", a_hash_including("target" => "e19", "element" => "visual artifact subject") ])
   end
 
   it "returns a retryable stale-ref error before browser evaluation" do
-    allow(described_class).to receive(:fresh_snapshot?).and_return(false)
-    allow(described_class).to receive(:call_browser_tool)
+    calls = subject_browser
     response = described_class.call(
       type: "visual_review_screenshot", title: "Sidebar",
       subject: { type: "snapshot_ref", ref: "e12", snapshot_token: "old" }, server_context: { run: run }
@@ -548,12 +545,12 @@ RSpec.describe SyrusMcp::SubmitVisualArtifactTool do
     expect(response).to be_error
     expect(response.content.first[:text]).to include("stale_snapshot_ref", "retry")
     expect(response.structured_content).to include(error: include(code: "stale_snapshot_ref", retryable: true))
-    expect(described_class).not_to have_received(:call_browser_tool)
+    expect(calls).to be_empty
   end
 
   it "returns a clear error when the subject element is missing" do
     missing = MCP::Tool::Response.new([ { type: "text", text: "Error: Subject element not found or not visible: #missing" } ], error: true)
-    allow(described_class).to receive(:call_browser_tool).and_return(missing)
+    calls = subject_browser(evaluate: missing)
 
     response = described_class.call(
       type: "visual_review_screenshot", title: "Missing", subject: "#missing", server_context: { run: run }
@@ -562,18 +559,18 @@ RSpec.describe SyrusMcp::SubmitVisualArtifactTool do
     expect(response).to be_error
     expect(response.content.first[:text]).to include("subject could not be brought into view")
     expect(response.content.first[:text]).to include("Subject element not found or not visible: #missing")
-    expect(described_class).not_to have_received(:call_browser_tool).with(run, "browser_screenshot", anything)
+    expect(calls.map(&:first)).not_to include("browser_screenshot")
     expect(run.workflow.reload.artifact("typed_artifacts")).to be_nil
   end
 
   it "keeps omitted-subject capture unchanged" do
     screenshot_response = MCP::Tool::Response.new([ { type: "image", data: png_base64, mimeType: "image/png" } ])
-    allow(described_class).to receive(:call_browser_tool).and_return(screenshot_response, MCP::Tool::Response.new([ { type: "text", text: "{}" } ]))
+    calls = subject_browser(screenshot: screenshot_response)
 
     response = described_class.call(type: "visual_review_screenshot", title: "Viewport", server_context: { run: run })
 
     expect(response).not_to be_error
-    expect(described_class).to have_received(:call_browser_tool).with(run, "browser_screenshot", {}).ordered
+    expect(calls.first).to eq([ "browser_screenshot", {} ])
   end
 
   it "rejects current-browser capture when another image source is also provided" do
@@ -639,8 +636,9 @@ RSpec.describe SyrusMcp::SubmitVisualArtifactTool do
   end
 
   it "writes a JobLog audit line" do
-    expect { call }.to change { run.job_logs.count }.by(1)
-    expect(run.job_logs.last.chunk).to include("[mcp] submit_visual_artifact: \"visual_review_screenshot\"")
+    call
+    audit = run.job_logs.pluck(:chunk).grep(/\[mcp\] submit_visual_artifact\b/).sole
+    expect(audit).to include("[mcp] submit_visual_artifact: \"visual_review_screenshot\"")
   end
 
   it "denies the call for the adversarial_reviewer role" do

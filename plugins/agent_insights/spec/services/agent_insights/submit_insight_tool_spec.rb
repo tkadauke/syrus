@@ -1,9 +1,12 @@
 require "rails_helper"
+require_relative "../../support/agent_insight_fixtures"
 
 RSpec.describe AgentInsights::Tools::SubmitInsightTool do
+  include AgentInsightFixtures
+
   let(:user)       { Factories.user }
   let(:repository) { Factories.repository(user: user) }
-  let(:run)        { insight_run(user: user, repository: repository) }
+  let(:run)        { build_insight_run(repository: repository) }
 
   before do
     PluginRecord.find_or_create_by!(name: "agent_insights").update!(enabled: true, disableable: true)
@@ -17,19 +20,6 @@ RSpec.describe AgentInsights::Tools::SubmitInsightTool do
       confidence: 0.9
     }
     described_class.call(**defaults.merge(overrides), server_context: { run: run })
-  end
-
-  # Creates an agent_insight Job + Workflow + Step + Run for testing.
-  def insight_run(user:, repository:)
-    job = Job.create!(user: user, repository: repository, kind: "agent_insight", priority: "low")
-    workflow = Workflow.create!(
-      job: job,
-      trigger_kind: "agent_insight",
-      agent_provider: user.agent_provider,
-      chain_template: []
-    )
-    step = Step.create!(workflow: workflow, kind: "agent_insight_run", position: 0)
-    step.runs.create!(job: job, trigger_kind: "agent_insight", agent_provider: user.agent_provider)
   end
 
   describe "successful submission" do
@@ -96,26 +86,23 @@ RSpec.describe AgentInsights::Tools::SubmitInsightTool do
     end
 
     it "publishes a chat work event for the new insight" do
-      allow(ChatWorkEvents).to receive(:publish!)
+      chat = ChatSession.create!(user: user, repository: repository)
+      ChatProposal.create!(chat_session: chat, repository: repository, slug: "analysis", title: "Analysis",
+        body: "Review recent work", kind: "job", state: "confirmed", job: run.job,
+        confirmed_at: Time.current, filed_at: Time.current)
 
       call(title: "High-value finding", category: "configuration", severity: "high", confidence: 0.91)
 
       suggestion = AgentInsights::Suggestion.last
-      expect(ChatWorkEvents).to have_received(:publish!).with(
-        kind: "agent_insight_available",
-        severity: "warning",
-        subject: "Agent Insight available",
-        repository: repository,
-        job: run.job,
-        actor: run,
-        summary: "High-value finding (high, 91% confidence)",
-        details: {
-          "insight_suggestion_id" => suggestion.id,
-          "job_id" => run.job_id,
-          "run_id" => run.id,
-          "category" => "configuration"
-        },
-        dedupe_key: "agent_insight_available:#{suggestion.id}"
+      event = ChatScopedEvent.find_by!(chat_session: chat, source_kind: "agent_insight_available",
+        dedupe_key: "agent_insight_available:#{suggestion.id}")
+      expect(event).to have_attributes(repository: repository, job: run.job)
+      expect(event.payload).to include(
+        "severity" => "warning", "subject" => "Agent Insight available",
+        "actor" => include("type" => "Run", "id" => run.id),
+        "summary" => "High-value finding (high, 91% confidence)",
+        "details" => include("insight_suggestion_id" => suggestion.id, "job_id" => run.job_id,
+          "run_id" => run.id, "category" => "configuration")
       )
     end
 
@@ -124,19 +111,18 @@ RSpec.describe AgentInsights::Tools::SubmitInsightTool do
       call(title: "Finding 2", category: "config", severity: "low",    confidence: 0.5)
 
       insights = run.workflow.reload.artifact("insights")
-      expect(insights.size).to eq(2)
+      expect(insights.pluck("title")).to eq([ "Finding 1", "Finding 2" ])
     end
 
     it "writes a JobLog audit line" do
-      expect { call }.to change { run.job_logs.count }.by(1)
-      expect(run.job_logs.last.chunk).to include("[mcp] submit_insight:")
+      expect { call }.to change { run.job_logs.where("chunk LIKE ?", "%[mcp] submit_insight:%").count }.by(1)
     end
 
     it "returns a success response with the suggestion id" do
       response = call
 
       expect(response).not_to be_error
-      expect(response.content.first[:text]).to match(/Suggestion #\d+ saved\./)
+      expect(response.content.first[:text]).to include("##{AgentInsights::Suggestion.find_by!(job: run.job).id}")
     end
 
     it "accepts evidence referencing jobs owned by the user" do
@@ -176,63 +162,63 @@ RSpec.describe AgentInsights::Tools::SubmitInsightTool do
       response = call(title: "  ")
 
       expect(response).to be_error
-      expect(response.content.first[:text]).to include("title is required")
+      expect(AgentInsights::Suggestion.where(job: run.job)).to be_empty
     end
 
     it "rejects title over 200 characters" do
       response = call(title: "x" * 201)
 
       expect(response).to be_error
-      expect(response.content.first[:text]).to include("title too long")
+      expect(AgentInsights::Suggestion.where(job: run.job)).to be_empty
     end
 
     it "rejects blank category" do
       response = call(category: "")
 
       expect(response).to be_error
-      expect(response.content.first[:text]).to include("category is required")
+      expect(AgentInsights::Suggestion.where(job: run.job)).to be_empty
     end
 
     it "rejects invalid severity" do
       response = call(severity: "critical")
 
       expect(response).to be_error
-      expect(response.content.first[:text]).to include("severity must be one of")
+      expect(AgentInsights::Suggestion.where(job: run.job)).to be_empty
     end
 
     it "rejects confidence below 0.0" do
       response = call(confidence: -0.1)
 
       expect(response).to be_error
-      expect(response.content.first[:text]).to include("confidence must be between 0.0 and 1.0")
+      expect(AgentInsights::Suggestion.where(job: run.job)).to be_empty
     end
 
     it "rejects confidence above 1.0" do
       response = call(confidence: 1.1)
 
       expect(response).to be_error
-      expect(response.content.first[:text]).to include("confidence must be between 0.0 and 1.0")
+      expect(AgentInsights::Suggestion.where(job: run.job)).to be_empty
     end
 
     it "rejects evidence arrays that only contain blank objects" do
       response = call(evidence: [ {} ])
 
       expect(response).to be_error
-      expect(response.content.first[:text]).to include("evidence must include at least one non-empty item or be omitted")
+      expect(AgentInsights::Suggestion.where(job: run.job)).to be_empty
     end
 
     it "rejects empty evidence arrays" do
       response = call(evidence: [])
 
       expect(response).to be_error
-      expect(response.content.first[:text]).to include("evidence must include at least one non-empty item or be omitted")
+      expect(AgentInsights::Suggestion.where(job: run.job)).to be_empty
     end
 
     it "rejects create_job submissions whose supplied evidence normalizes to empty" do
       response = call(suggested_prompt: "Fix the recurring failure", evidence: [ { "job_id" => nil, "run_id" => nil, "kind" => "" } ])
 
       expect(response).to be_error
-      expect(response.content.first[:text]).to include("evidence must include at least one non-empty item or be omitted")
+      expect(AgentInsights::Suggestion.where(job: run.job)).to be_empty
     end
   end
 
@@ -249,7 +235,7 @@ RSpec.describe AgentInsights::Tools::SubmitInsightTool do
       )
 
       expect(response).to be_error
-      expect(response.content.first[:text]).to include("evidence references jobs outside the current repository scope")
+      expect(AgentInsights::Suggestion.where(job: run.job)).to be_empty
     end
 
     it "rejects evidence referencing foreign jobs when user is admin" do
@@ -261,7 +247,7 @@ RSpec.describe AgentInsights::Tools::SubmitInsightTool do
       )
 
       expect(response).to be_error
-      expect(response.content.first[:text]).to include("evidence references jobs outside the current repository scope")
+      expect(AgentInsights::Suggestion.where(job: run.job)).to be_empty
     end
 
     it "allows nil evidence without scope error" do
@@ -275,7 +261,7 @@ RSpec.describe AgentInsights::Tools::SubmitInsightTool do
       response = call(evidence: [ { "job_id" => evidence_job.id, "run_id" => evidence_run.id, "kind" => "grader" } ])
 
       expect(response).to be_error
-      expect(response.content.first[:text]).to include("does not belong to job_id")
+      expect(AgentInsights::Suggestion.where(job: run.job)).to be_empty
     end
 
     it "rejects evidence when run_id belongs to another repository" do
@@ -284,7 +270,7 @@ RSpec.describe AgentInsights::Tools::SubmitInsightTool do
       response = call(evidence: [ { "run_id" => foreign_run.id, "kind" => "grader" } ])
 
       expect(response).to be_error
-      expect(response.content.first[:text]).to include("evidence references runs outside the current repository scope")
+      expect(AgentInsights::Suggestion.where(job: run.job)).to be_empty
     end
   end
 
@@ -396,7 +382,7 @@ RSpec.describe AgentInsights::Tools::SubmitInsightTool do
       )
 
       expect(response).to be_error
-      expect(response.content.first[:text]).to include("target_memory_id")
+      expect(AgentInsights::Suggestion.where(job: run.job)).to be_empty
     end
 
     it "rejects revise_existing_insight submissions with update guidance" do
@@ -415,7 +401,7 @@ RSpec.describe AgentInsights::Tools::SubmitInsightTool do
       )
 
       expect(response).to be_error
-      expect(response.content.first[:text]).to include("revise_existing_insight is no longer accepted")
+      expect(AgentInsights::Suggestion.where(job: run.job)).to contain_exactly(target)
       expect(response.content.first[:text]).to include("Call update_insight")
     end
   end

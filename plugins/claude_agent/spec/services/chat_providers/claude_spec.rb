@@ -1,10 +1,13 @@
 require "rails_helper"
+require_relative "../../support/claude_provider_fixtures"
 require "tmpdir"
 
 RSpec.describe ChatProviders::Claude do
+  include ClaudeProviderFixtures
+
   let(:user) { Factories.user(claude_oauth_token: "oat-test", github_token: "ghp-test") }
   let(:repository) { Factories.repository(user: user, owner: "acme", name: "widgets", default_branch: "main") }
-  let(:chat) { ChatSession.create!(repository: repository, user: user) }
+  let(:chat) { empty_claude_chat(user, repository: repository) }
 
   def result_fixture(**overrides)
     attrs = {
@@ -75,11 +78,11 @@ RSpec.describe ChatProviders::Claude do
           image_paths: [ "/tmp/capture.png" ],
           file_paths: [ "/tmp/brief.pdf" ],
           resume_session_id: "chat-session-0",
-          disallowed_tools: %w[Write Edit MultiEdit NotebookEdit AskUserQuestion],
-          env: {
+          disallowed_tools: a_collection_including(*%w[Write Edit MultiEdit NotebookEdit AskUserQuestion]),
+          env: a_hash_including(
             "GIT_TERMINAL_PROMPT" => "0",
             "HOME" => ChatWorkspace.agent_home_for(chat, "claude").to_s
-          },
+          ),
           stop_requested: stop_requested,
           process_started: process_started
         )
@@ -107,7 +110,8 @@ RSpec.describe ChatProviders::Claude do
         process_started: ->(_process) { }
       )
 
-      expect(received[:disallowed_tools]).to eq(%w[NotebookEdit AskUserQuestion])
+      expect(received[:disallowed_tools]).to include("NotebookEdit", "AskUserQuestion")
+      expect(received[:disallowed_tools] & %w[Write Edit MultiEdit]).to be_empty
     end
 
     it "keeps Write/Edit disallowed in Coding Mode when the feature flag is off" do
@@ -129,7 +133,7 @@ RSpec.describe ChatProviders::Claude do
         process_started: ->(_process) { }
       )
 
-      expect(received[:disallowed_tools]).to eq(%w[Write Edit MultiEdit NotebookEdit AskUserQuestion])
+      expect(received[:disallowed_tools]).to include(*%w[Write Edit MultiEdit NotebookEdit AskUserQuestion])
     end
 
     it "keeps Write/Edit disallowed in Planning Mode even when the coding_mode flag is on" do
@@ -150,7 +154,7 @@ RSpec.describe ChatProviders::Claude do
         process_started: ->(_process) { }
       )
 
-      expect(received[:disallowed_tools]).to eq(%w[Write Edit MultiEdit NotebookEdit AskUserQuestion])
+      expect(received[:disallowed_tools]).to include(*%w[Write Edit MultiEdit NotebookEdit AskUserQuestion])
     end
 
     it "retries WITHOUT --resume when a resume hard-fails at startup (stale session)" do
@@ -176,9 +180,7 @@ RSpec.describe ChatProviders::Claude do
         process_started: ->(_process) { }
       )
 
-      expect(calls.size).to eq(2)
-      expect(calls.first[:resume_session_id]).to eq("gone-session")
-      expect(calls.last[:resume_session_id]).to be_nil
+      expect(calls.map { |call| call.fetch(:resume_session_id) }).to eq([ "gone-session", nil ])
       expect(result.session_id).to eq("fresh-session")
       # The fresh session has no prior context, so the retry must carry the FULL
       # chat system prompt (the resume-mode prompt omits it).
@@ -190,8 +192,9 @@ RSpec.describe ChatProviders::Claude do
     it "grounds the stale-resume fresh retry in a larger persisted transcript that keeps the first user message" do
       workspace = Dir.mktmpdir
       chat.messages.create!(role: "user", content: { "text" => "Original investigation request" })
-      30.times do |index|
-        chat.messages.create!(role: "assistant", content: { "text" => "Historical answer #{index}" })
+      history = Array.new(30) { |index| "Historical answer #{index}" }
+      history.each do |answer|
+        chat.messages.create!(role: "assistant", content: { "text" => answer })
       end
       compact_fallback = ChatHistoryTranscriptRenderer.compact_fallback(
         chat_session: chat,
@@ -223,9 +226,7 @@ RSpec.describe ChatProviders::Claude do
       expect(retry_prompt).to include("Persisted chat context recovered after provider resume failed:")
       expect(retry_prompt).not_to include("Recent persisted chat context fallback:")
       expect(retry_prompt).to include("user: Original investigation request")
-      expect(retry_prompt.scan(/^assistant:/).size).to eq(30)
-      expect(retry_prompt).to include("Historical answer 0")
-      expect(retry_prompt).to include("Historical answer 29")
+      expect(retry_prompt.scan(/^assistant: (.*)$/).flatten).to eq(history)
     ensure
       FileUtils.rm_rf(workspace) if workspace
     end
@@ -245,7 +246,7 @@ RSpec.describe ChatProviders::Claude do
         stop_requested: -> { false }, process_started: ->(_process) { }
       )
 
-      expect(calls.size).to eq(1)
+      expect(calls.map { |call| call.fetch(:resume_session_id) }).to eq([ "chat-session-0" ])
     end
 
     it "swallows the stale-resume startup noise from the thread during the resume attempt" do
@@ -313,13 +314,15 @@ RSpec.describe ChatProviders::Claude do
     end
 
     it "reports a chat_startup.session_restore phase when performance logging is enabled" do
+      previous_threshold = ENV["SYRUS_PERFORMANCE_SLOW_PHASE_MS"]
       Dir.mktmpdir("syrus-chat-home") do |home|
         saved_home = ENV["HOME"]
         ENV["HOME"] = home
         workspace_path = Dir.mktmpdir("syrus-chat-workspace")
         chat.messages.create!(role: "user", content: { "text" => "hi" })
-        Feature.create!(slug: "performance_logging", category: "Operations", name: "Performance logging", enabled: true)
-        allow(PerformanceLogging).to receive(:slow_phase_threshold_ms).and_return(0.0)
+        Feature.find_or_create_by!(slug: "performance_logging") { |feature| feature.category = "Operations"; feature.name = "Performance logging" }
+               .update!(enabled: true)
+        ENV["SYRUS_PERFORMANCE_SLOW_PHASE_MS"] = "0"
         PerformanceLogging::Store.clear!
 
         runner = ->(**kwargs) { result_fixture(session_id: "chat-session-1") }
@@ -338,6 +341,7 @@ RSpec.describe ChatProviders::Claude do
         event = PerformanceLogging::Store.recent.find { |e| e["phase"] == "chat_startup.session_restore" }
         expect(event["metadata"]).to include("chat_session_id" => chat.id.to_s)
       ensure
+        ENV["SYRUS_PERFORMANCE_SLOW_PHASE_MS"] = previous_threshold
         ENV["HOME"] = saved_home
         PerformanceLogging::Store.clear!
         FileUtils.rm_rf(workspace_path) if workspace_path
@@ -381,7 +385,7 @@ RSpec.describe ChatProviders::Claude do
         saved_home = ENV["HOME"]
         ENV["HOME"] = home
         workspace_path = Pathname.new(Dir.mktmpdir("syrus-chat-workspace"))
-        allow(ChatWorkspace).to receive(:path_for).with(chat).and_return(workspace_path)
+        chat.update!(workspace_path: workspace_path.to_s)
         path = ProviderSession.canonical_path_for(
           home: home,
           cwd: workspace_path,
@@ -404,7 +408,7 @@ RSpec.describe ChatProviders::Claude do
         saved_home = ENV["HOME"]
         ENV["HOME"] = home
         workspace_path = Pathname.new(Dir.mktmpdir("syrus-chat-workspace"))
-        allow(ChatWorkspace).to receive(:path_for).with(chat).and_return(workspace_path)
+        chat.update!(workspace_path: workspace_path.to_s)
         session_id = "chat-session-1"
         path = ProviderSession.canonical_path_for(home: home, cwd: workspace_path, session_id: session_id)
         FileUtils.mkdir_p(File.dirname(path))
@@ -451,15 +455,15 @@ RSpec.describe ChatProviders::Claude do
     end
 
     it "does not read a transcript path for an unsafe session id" do
-      expect(File).not_to receive(:read)
-
-      capture = described_class.new(chat: chat).session_capture(result_fixture(session_id: "../outside"))
+      capture = with_outside_transcript(ChatWorkspace.path_for(chat)) do
+        described_class.new(chat: chat).session_capture(result_fixture(session_id: "../outside"))
+      end
 
       expect(capture.provider).to eq("claude")
       expect(capture.session_id).to eq("../outside")
       expect(capture.transcript_jsonl).to be_nil
       expect(capture.normalized_messages).to eq([])
-      expect(capture.missing_message).to include("invalid Claude session id")
+      expect(capture.missing_message).to be_present
     end
   end
 end

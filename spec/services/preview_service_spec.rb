@@ -14,6 +14,43 @@ RSpec.describe PreviewService do
     }.merge(attrs))
   end
 
+  def poll_once(service, &check)
+    run_polls(service, check)
+  end
+
+  # Check each completed poll before TERM can trigger shutdown cleanup.
+  def run_polls(service, *checks)
+    stop = nil
+    allow(Signal).to receive(:trap).and_call_original
+    allow(Signal).to receive(:trap).with("TERM") { |&handler| stop = handler }
+    allow(Signal).to receive(:trap).with("INT")
+    allow(service).to receive(:sleep).with(described_class::POLL_INTERVAL_SECONDS) do
+      checks.shift&.call
+      stop.call if checks.empty?
+    end
+    service.run
+  end
+
+  def configure_preview(path: workspace_path, project_id: nil, **options)
+    config = { "preview" => { "start" => "bin/server" }.merge(options.stringify_keys) }
+    config["project"] = { "id" => project_id, "label" => "Web" } if project_id
+    File.write(File.join(path, ".syrus.yml"), config.to_yaml)
+  end
+
+  # A failed final seed keeps the service from starting a long-lived app.
+  # Inspect the execution backend's public requests before cleanup.
+  def preview_requests
+    requests = []
+    allow(ProcessRunner.backend).to receive(:run).and_wrap_original do |run, request|
+      next run.call(request) unless request.kind == "preview"
+
+      requests << request
+      process_result(exit_status: request.display_command == "bin/seed" ? 1 : 0)
+    end
+    poll_once(described_class.new)
+    requests
+  end
+
   def process_result(exit_status: 0, timed_out: false, stopped: false, operator_killed: false)
     ProcessRunner::Result.new(
       exit_status: exit_status,
@@ -27,88 +64,90 @@ RSpec.describe PreviewService do
     )
   end
 
+  def tracked_process(env, **attrs)
+    SpawnedProcess.create!(kind: "preview", command: "bin/server", hostname: "preview-host",
+      started_at: 1.minute.ago, pid: 99_999, resource_attribution: { "preview_environment_id" => env.id }, **attrs)
+  end
+
   describe "port allocation" do
+    before do
+      configure_preview(seed: "bin/seed")
+      allow(TcpPortAvailability).to receive(:available?).and_return(true)
+    end
+
     it "allocates a port in the configured range" do
-      service = described_class.new
-      port = service.send(:allocate_port)
-      expect(port).to be_between(PreviewService::PORT_MIN, PreviewService::PORT_MAX)
+      env = create_env
+      preview_requests
+      expect(env.reload.port).to be_between(PreviewService::PORT_MIN, PreviewService::PORT_MAX)
     end
 
     it "skips ports already tracked by child processes" do
-      service = described_class.new
-      occupied = PreviewService::PORT_MIN
-      service.instance_variable_get(:@children)[999] =
-        PreviewService::ChildProcess.new(pid: 1, environment_id: 999, port: occupied)
-
-      # Stub port_in_use? so only our occupied port returns true
-      allow(described_class).to receive(:port_in_use?) do |p|
-        p == occupied
+      occupied = described_class::PORT_MIN
+      stub_const("PreviewService::PORT_MAX", occupied)
+      running = create_env(state: "running", port: occupied, workspace_path: nil)
+      tracked_process(running, finished_at: Time.current, outcome: "succeeded")
+      env = create_env(job: Factories.job)
+      # The service has restored its handle when it resolves the next preview.
+      allow(PreviewCommandSource).to receive(:new).and_wrap_original do |build, *args, **kwargs|
+        running.update_column(:port, nil)
+        build.call(*args, **kwargs)
       end
 
-      port = service.send(:allocate_port)
-      expect(port).not_to eq(occupied)
+      preview_requests
+      expect(env.reload).to have_attributes(state: "failed", failed_phase: "boot", port: nil)
     end
 
     it "skips ports used by active database environments" do
-      service = described_class.new
-      occupied = PreviewService::PORT_MIN
+      occupied = described_class::PORT_MIN
+      stub_const("PreviewService::PORT_MAX", occupied + 1)
       create_env(state: "running", port: occupied)
+      env = create_env(job: Factories.job)
 
-      allow(described_class).to receive(:port_in_use?).and_return(false)
-
-      port = service.send(:allocate_port)
-      expect(port).not_to eq(occupied)
+      preview_requests
+      expect(env.reload.port).to eq(occupied + 1)
     end
 
-    it "returns nil when the entire range is occupied" do
-      service = described_class.new
-      allow(described_class).to receive(:port_in_use?).and_return(true)
+    it "returns no port when the entire range is occupied" do
+      allow(TcpPortAvailability).to receive(:available?).and_return(false)
+      stub_const("PreviewService::PORT_MAX", described_class::PORT_MIN)
+      env = create_env
 
-      stub_const("PreviewService::PORT_MIN", 30000)
-      stub_const("PreviewService::PORT_MAX", 30000)
-
-      port = service.send(:allocate_port)
-      expect(port).to be_nil
+      preview_requests
+      expect(env.reload).to have_attributes(state: "failed", failed_phase: "boot", port: nil)
     end
   end
 
+  def fixed_port(port)
+    stub_const("PreviewService::PORT_MIN", port)
+    stub_const("PreviewService::PORT_MAX", port)
+    allow(TcpPortAvailability).to receive(:available?).with(port).and_return(true)
+  end
+
   describe "child process spawning" do
+    before do
+      fixed_port(28_000)
+      stub_const("PreviewService::INTERNAL_HOST", "127.0.0.1")
+      stub_request(:get, "http://127.0.0.1:28000/up").to_return(status: 200)
+    end
+
     it "spawns a process and records a SpawnedProcess audit row" do
-      service = described_class.new
       env = create_env
+      configure_preview(start: "sleep 60", health_check: "/up")
 
-      child = service.send(:spawn_app, "sleep 60", workspace_path, 28000, env)
+      poll_once(described_class.new) { expect(env.reload).to be_running }
 
-      expect(child.pid).to be_a(Integer)
-      process = SpawnedProcess.find(child.spawned_process_id)
-      expect(process).to have_attributes(
-        kind: "preview",
-        command: "sleep 60",
-        workdir: workspace_path
-      )
+      process = SpawnedProcess.where(job: job, kind: "preview").sole
+      expect(process).to have_attributes(pid: be_a(Integer), command: "sleep 60", workdir: workspace_path)
       expect(process.resource_attribution).to include(
-        "preview_environment_id" => env.id,
-        "job_id" => job.id,
-        "port" => 28_000
+        "preview_environment_id" => env.id, "job_id" => job.id, "port" => 28_000
       )
-      Process.kill("TERM", child.pid) rescue nil
-      Process.waitpid(child.pid) rescue nil
     end
 
     it "builds the child process env from the preview config" do
-      service = described_class.new
-      source = PreviewCommandSource::Config.new(
-        start_command_for: ->(port:) { "bin/server -p #{port}" },
-        setup_commands:    [],
-        seed_command: nil,
-        health_check_path: "/",
-        log_paths: [],
-        env: { "RAILS_ENV" => "development" },
-        unset_env: [ "DATABASE_URL" ]
-      )
+      create_env
+      configure_preview(seed: "bin/seed", env: { "RAILS_ENV" => "development" }, unset_env: [ "DATABASE_URL" ])
 
-      result = service.send(:preview_process_env, source, workspace_path)
-      expect(result).to include(
+      expect(preview_requests.sole.env).to include(
         "DATABASE_URL" => nil,
         "RAILS_ENV" => "development",
         "BUNDLE_PATH" => File.join(workspace_path, ".syrus/deps/bundle"),
@@ -117,117 +156,117 @@ RSpec.describe PreviewService do
     end
 
     it "passes preview env to the spawned app" do
-      service = described_class.new
       env = create_env
-      spawned = SpawnedProcess.create!(
-        kind: "preview", command: "bin/server", workdir: workspace_path,
-        hostname: "worker", started_at: Time.current, pid: 12_345
-      )
-      handle = instance_double(ProcessRunner::BackgroundHandle,
-        spawned_process: spawned, pid: 12_345, spawned_process_id: spawned.id)
-      runner = instance_double(ProcessRunner, start: handle)
-      expect(ProcessRunner).to receive(:new).with(hash_including(
-        env: { "DATABASE_URL" => nil, "RAILS_ENV" => "development", "PORT" => "28000" },
-        command: [ "bash", "-c", "bin/server" ],
-        kind: "preview",
-        resource_attribution: hash_including(preview_environment_id: env.id, port: 28_000)
-      )).and_return(runner)
+      configure_preview(start: "sleep 60", health_check: "/up", env: { "RAILS_ENV" => "development" }, unset_env: [ "DATABASE_URL" ])
+      app = nil
+      allow(ProcessRunner.backend).to receive(:run).and_wrap_original do |run, request|
+        app = request if request.kind == "preview"
+        run.call(request)
+      end
 
-      service.send(:spawn_app, "bin/server", workspace_path, 28_000, env, {
-        "DATABASE_URL" => nil,
-        "RAILS_ENV" => "development"
-      })
+      poll_once(described_class.new)
+
+      expect(app).to have_attributes(env: hash_including("DATABASE_URL" => nil, "RAILS_ENV" => "development", "PORT" => "28000"),
+        command: [ "bash", "-c", "sleep 60" ], kind: "preview")
+      expect(SpawnedProcess.where(job: job, kind: "preview").sole.resource_attribution)
+        .to include("preview_environment_id" => env.id, "port" => 28_000)
     end
   end
 
   describe "health check" do
-    it "returns true when the server responds with a 200" do
-      service = described_class.new
-      ok_response = instance_double(Net::HTTPOK, is_a?: true)
-      allow(ok_response).to receive(:is_a?).with(Net::HTTPSuccess).and_return(true)
-      allow(ok_response).to receive(:is_a?).with(Net::HTTPRedirection).and_return(false)
-      allow(Net::HTTP).to receive(:start).and_yield(instance_double(Net::HTTP, get: ok_response))
-      expect(service.send(:http_ok?, "http://127.0.0.1:28010/")).to be true
+    let(:env) { create_env }
+    let(:local) { "http://127.0.0.1:28009/up" }
+
+    def check_running(service = described_class.new)
+      poll_once(service) do
+        expect(env.reload).to be_running
+        SpawnedProcess.where(kind: "preview").sole.update!(finished_at: Time.current, outcome: "succeeded")
+      end
     end
 
-    it "returns false when the connection is refused" do
+    before do
+      fixed_port(28_009)
+      stub_const("PreviewService::INTERNAL_HOST", "127.0.0.1")
+      configure_preview(health_check: "/up")
+      # Return a durable handle at launch, after the startup scan for existing children.
+      env
+      allow_any_instance_of(ProcessRunner).to receive(:start) do
+        ProcessRunner::BackgroundHandle.find(tracked_process(env).id)
+      end
+    end
+
+    it "marks the preview running when the server responds with a 200" do
+      stub_request(:get, local).to_return(status: 200)
+      check_running
+    end
+
+    it "retries when the connection is refused" do
+      stub_request(:get, local).to_raise(Errno::ECONNREFUSED).then.to_return(status: 200)
       service = described_class.new
-      allow(Net::HTTP).to receive(:start).and_raise(Errno::ECONNREFUSED)
-      expect(service.send(:http_ok?, "http://127.0.0.1:1/")).to be false
+      stub_const("PreviewService::HEALTH_CHECK_RETRY_INTERVAL_SECONDS", 7)
+      allow(service).to receive(:sleep).with(7) { expect(env.reload).to be_seeding }
+
+      check_running(service)
+      expect(WebMock).to have_requested(:get, local).twice
     end
 
     it "reports a 403 from the proxy target as a host authorization failure" do
       stub_const("PreviewService::INTERNAL_HOST", "preview")
-      service = described_class.new
-      env = create_env(state: "seeding", port: 28_009)
-      child = PreviewService::ChildProcess.new(pid: 12_345, environment_id: env.id, port: 28_009)
-      service.instance_variable_get(:@children)[env.id] = child
+      stub_request(:get, local).to_return(status: 200)
+      stub_request(:get, "http://preview:28009/up").to_return(status: 403)
 
-      allow(Process).to receive(:waitpid2).with(12_345, Process::WNOHANG).and_return(nil)
-      allow(Time).to receive(:current).and_return(Time.zone.parse("2026-08-22 12:00:00"))
-      allow(service).to receive(:http_ok?).with("http://127.0.0.1:28009/up").and_return(true)
-      forbidden = instance_double(Net::HTTPForbidden, code: "403", message: "Forbidden", is_a?: false)
-      allow(service).to receive(:http_response).with("http://preview:28009/up").and_return(forbidden)
+      poll_once(described_class.new)
 
-      expect {
-        service.send(:await_health_check, env, 28_009, "/up")
-      }.to raise_error(
-        PreviewService::HttpStatusError,
-        /returned HTTP 403 Forbidden; check Rails host authorization and config\.hosts for preview/
-      )
+      expect(env.reload).to have_attributes(state: "failed", failed_phase: "health_check", error_reason: nil)
+      expect(env.error_message).to include("403", "config.hosts", "preview")
     end
 
     it "keeps the bind guidance when the proxy target refuses the connection" do
       stub_const("PreviewService::INTERNAL_HOST", "preview")
-      service = described_class.new
-      allow(service).to receive(:http_response).with("http://preview:28009/up").and_return(nil)
+      stub_request(:get, local).to_return(status: 200)
+      stub_request(:get, "http://preview:28009/up").to_raise(Errno::ECONNREFUSED)
 
-      expect {
-        service.send(:validate_proxy_reachability!, 28_009, "/up")
-      }.to raise_error(
-        PreviewService::NotReachableError,
-        /not reachable at preview:28009; configure the preview start command to bind to 0\.0\.0\.0/
-      )
+      poll_once(described_class.new)
+
+      expect(env.reload).to have_attributes(state: "failed", failed_phase: "health_check", error_reason: "not_reachable")
+      expect(env.error_message).to include("preview:28009", "0.0.0.0")
     end
 
     it "does not require a second health check when the proxy target is loopback" do
-      stub_const("PreviewService::INTERNAL_HOST", "127.0.0.1")
-      service = described_class.new
-      env = create_env(state: "seeding", port: 28_009)
-      child = PreviewService::ChildProcess.new(pid: 12_345, environment_id: env.id, port: 28_009)
-      service.instance_variable_get(:@children)[env.id] = child
-
-      allow(Process).to receive(:waitpid2).with(12_345, Process::WNOHANG).and_return(nil)
-      allow(service).to receive(:http_ok?).with("http://127.0.0.1:28009/up").and_return(true)
-
-      service.send(:await_health_check, env, 28_009, "/up")
-
-      expect(service).to have_received(:http_ok?).once
-      expect(env.reload).to be_running
+      stub_request(:get, local).to_return(status: 200)
+      check_running
+      expect(WebMock).to have_requested(:get, local).once
     end
   end
 
-  describe "#workspace_revision_for" do
-    it "returns :head for a job that has not landed" do
-      service = described_class.new
-      expect(service.send(:workspace_revision_for, job)).to eq(:head)
+  describe "workspace selection" do
+    def requested_revision(env)
+      revision = nil
+      allow(PreviewWorkspace).to receive(:prepare!).and_call_original
+      allow(PreviewWorkspace).to receive(:prepare!).with(env, any_args) do |_record, **options|
+        revision = options.fetch(:revision)
+        raise "stop after checkout request"
+      end
+      poll_once(described_class.new)
+      revision
     end
 
-    it "returns :commit_sha for a closed job with a merged commit sha" do
+    it "checks out head for a job that has not landed" do
+      expect(requested_revision(create_env(workspace_path: nil))).to eq(:head)
+    end
+
+    it "checks out the merged commit for a landed job" do
       landed_job = Factories.job_record(state: "closed", landed_sha: "abc123")
-      service = described_class.new
-      expect(service.send(:workspace_revision_for, landed_job)).to eq(:commit_sha)
+      expect(requested_revision(create_env(job: landed_job, workspace_path: nil))).to eq(:commit_sha)
     end
 
-    it "returns :head for a closed job with no merged commit sha" do
+    it "checks out head for a closed job with no merged commit sha" do
       closed_job = Factories.job_record(state: "closed", landed_sha: nil)
-      service = described_class.new
-      expect(service.send(:workspace_revision_for, closed_job)).to eq(:head)
+      expect(requested_revision(create_env(job: closed_job, workspace_path: nil))).to eq(:head)
     end
 
-    it "returns :head for a repository-scoped preview (no job)" do
-      service = described_class.new
-      expect(service.send(:workspace_revision_for, nil)).to eq(:head)
+    it "checks out head for a repository-scoped preview" do
+      expect(requested_revision(create_env(job: nil, repository: job.repository, workspace_path: nil))).to eq(:head)
     end
   end
 
@@ -235,19 +274,22 @@ RSpec.describe PreviewService do
     it "does not process environments that already have a child entry" do
       env = create_env
       service = described_class.new
-      service.instance_variable_get(:@children)[env.id] =
-        PreviewService::ChildProcess.new(pid: 99, environment_id: env.id, port: 28001)
+      process = tracked_process(env)
 
-      expect(service).not_to receive(:start_environment)
-      service.send(:poll_starting_environments)
+      poll_once(service) do
+        expect(env.reload).to be_starting
+        expect(env.workspace_path).to eq(workspace_path)
+        process.update!(finished_at: Time.current, outcome: "succeeded")
+      end
     end
 
     it "marks the environment failed when the preview workspace cannot be prepared" do
       env = create_env(workspace_path: "/nonexistent/path")
       service = described_class.new
+      allow(PreviewWorkspace).to receive(:prepare!).and_call_original
       allow(PreviewWorkspace).to receive(:prepare!).with(env, revision: :head).and_raise("checkout failed")
 
-      service.send(:poll_starting_environments)
+      poll_once(service)
       expect(env.reload.state).to eq("failed")
       expect(env.error_message).to eq("checkout failed")
       expect(env.error_reason).to be_nil
@@ -257,10 +299,11 @@ RSpec.describe PreviewService do
     it "tags the failure with error_reason not_reachable when the proxy target can't reach the app" do
       env = create_env(workspace_path: "/nonexistent/path")
       service = described_class.new
+      allow(PreviewWorkspace).to receive(:prepare!).and_call_original
       allow(PreviewWorkspace).to receive(:prepare!).with(env, revision: :head)
         .and_raise(PreviewService::NotReachableError, "preview process is healthy on 127.0.0.1:28009 but is not reachable at preview:28009; configure the preview start command to bind to 0.0.0.0")
 
-      service.send(:poll_starting_environments)
+      poll_once(service)
       expect(env.reload.state).to eq("failed")
       expect(env.error_reason).to eq("not_reachable")
       expect(env.failed_phase).to eq("health_check")
@@ -268,32 +311,34 @@ RSpec.describe PreviewService do
     end
 
     it "records the phase of a failing seed command, not whatever its message says" do
-      env = create_env(workspace_path: "/nonexistent/path")
-      service = described_class.new
-      allow(ProcessRunner).to receive(:new).and_return(instance_double(ProcessRunner, run: process_result(exit_status: 1)))
+      env = create_env
+      configure_preview(seed: "echo boot failed >&2; exit 1")
 
-      expect {
-        service.send(:run_preview_command!, "seed", "bin/seed", "/tmp", "/tmp", env, {})
-      }.to raise_error(PreviewService::PhaseError) { |error| expect(error.failed_phase).to eq("seed") }
+      poll_once(described_class.new)
+
+      expect(env.reload).to have_attributes(state: "failed", failed_phase: "seed")
     end
 
     it "records the phase and leaves it unset for a failure that did not name one" do
       env = create_env(workspace_path: "/nonexistent/path")
-      described_class.new.send(:mark_failed, env, "could not connect to seed database", phase: "boot")
-      expect(env.reload.failed_phase).to eq("boot")
+      allow(PreviewWorkspace).to receive(:prepare!).and_raise(PreviewService::PhaseError.new("seed database", "boot"))
+      poll_once(described_class.new)
+      expect(env.reload).to have_attributes(state: "failed", failed_phase: "boot")
 
-      other = create_env(workspace_path: "/nonexistent/path")
-      described_class.new.send(:mark_failed, other, "could not connect to seed database")
-      expect(other.reload.failed_phase).to be_nil
+      other = create_env
+      allow_any_instance_of(PreviewCommandSource).to receive(:resolve).and_raise("seed database")
+      poll_once(described_class.new)
+      expect(other.reload).to have_attributes(state: "failed", failed_phase: nil)
     end
 
     it "does not offer bind remediation when the proxy target returns an HTTP error" do
       env = create_env(workspace_path: "/nonexistent/path")
       service = described_class.new
+      allow(PreviewWorkspace).to receive(:prepare!).and_call_original
       allow(PreviewWorkspace).to receive(:prepare!).with(env, revision: :head)
         .and_raise(PreviewService::HttpStatusError, "preview process returned HTTP 403 Forbidden")
 
-      service.send(:poll_starting_environments)
+      poll_once(service)
 
       expect(env.reload.error_reason).to be_nil
       expect(env.error_message).to include("HTTP 403 Forbidden")
@@ -302,221 +347,107 @@ RSpec.describe PreviewService do
     it "stores the configured internal host for the web proxy target" do
       stub_const("PreviewService::INTERNAL_HOST", "preview")
       env = create_env
-      service = described_class.new
-      source = instance_double(PreviewCommandSource,
-        resolve: PreviewCommandSource::Config.new(
-          start_command_for: ->(port:) { "echo #{port}" },
-          setup_commands:    [],
-          seed_command: nil,
-          health_check_path: "/",
-          log_paths: [],
-          env: {},
-          unset_env: []
-        ))
-      allow(PreviewCommandSource).to receive(:new).and_return(source)
-      allow(service).to receive(:allocate_port).and_return(28_008)
-      allow(service).to receive(:spawn_app).and_return(
-        PreviewService::ChildProcess.new(pid: 12_345, environment_id: env.id, port: 28_008)
-      )
-      allow(service).to receive(:await_health_check)
+      configure_preview(seed: "bin/seed")
+      stub_const("PreviewService::PORT_MIN", 28_008)
+      stub_const("PreviewService::PORT_MAX", 28_008)
+      allow(TcpPortAvailability).to receive(:available?).and_call_original
+      allow(TcpPortAvailability).to receive(:available?).with(28_008).and_return(true)
 
-      service.send(:poll_starting_environments)
+      preview_requests
 
       expect(env.reload.internal_host).to eq("preview")
       expect(env.port).to eq(28_008)
     end
 
     it "prepares a repository-scoped workspace (no job) with the :head revision" do
-      env = PreviewEnvironment.create!(repository: job.repository, workspace_path: "/nonexistent/path", state: "starting")
-      service = described_class.new
+      env = PreviewEnvironment.create!(repository: job.repository, state: "starting")
+      configure_preview(seed: "bin/seed")
+      allow(PreviewWorkspace).to receive(:prepare!).and_call_original
       allow(PreviewWorkspace).to receive(:prepare!).with(env, revision: :head).and_return(workspace_path)
-      source = instance_double(PreviewCommandSource,
-        resolve: PreviewCommandSource::Config.new(
-          start_command_for: ->(port:) { "echo #{port}" },
-          setup_commands: [],
-          seed_command: nil,
-          health_check_path: "/",
-          log_paths: [],
-          env: {},
-          unset_env: []
-        ))
-      allow(PreviewCommandSource).to receive(:new).and_return(source)
-      allow(service).to receive(:allocate_port).and_return(28_012)
-      allow(service).to receive(:spawn_app).and_return(
-        PreviewService::ChildProcess.new(pid: 12_345, environment_id: env.id, port: 28_012)
-      )
-      allow(service).to receive(:await_health_check)
 
-      service.send(:poll_starting_environments)
-
-      expect(PreviewWorkspace).to have_received(:prepare!).with(env, revision: :head)
+      expect(preview_requests.sole.chdir.to_s).to eq(workspace_path)
+      expect(env.reload.failed_phase).to eq("seed")
     end
 
     it "marks the environment failed when seed exits non-zero and does not spawn the app" do
       env = create_env
-      service = described_class.new
-      source = instance_double(PreviewCommandSource,
-        resolve: PreviewCommandSource::Config.new(
-          start_command_for: ->(port:) { "echo #{port}" },
-          setup_commands: [],
-          seed_command: "bin/seed",
-          health_check_path: "/",
-          log_paths: [],
-          env: {},
-          unset_env: []
-        ))
+      configure_preview(seed: "bin/seed")
 
-      allow(PreviewCommandSource).to receive(:new).and_return(source)
-      allow(service).to receive(:allocate_port).and_return(28_008)
-      allow(ProcessRunner).to receive(:new).with(hash_including(
-        command: [ "bash", "-c", "bin/seed" ],
+      requests = preview_requests
+
+      expect(requests.map(&:display_command)).to eq([ "bin/seed" ])
+      expect(requests.first).to have_attributes(
         mounts: ProcessRunner.mounts(workspace_path, read_write: workspace_path),
-        timeout: described_class::PREVIEW_COMMAND_TIMEOUT_SECONDS,
-        kind: "preview",
-        job: env.job
-      )).and_return(double(run: process_result(exit_status: 1)))
-      expect(service).not_to receive(:spawn_app)
-
-      service.send(:poll_starting_environments)
-
-      expect(env.reload.state).to eq("failed")
-      expect(env.error_message).to include("preview seed command exited non-zero")
+        timeout: described_class::PREVIEW_COMMAND_TIMEOUT_SECONDS, kind: "preview", job: env.job
+      )
+      expect(env.reload).to have_attributes(state: "failed", failed_phase: "seed")
     end
   end
 
   describe "seed commands" do
     it "runs configured setup commands before seed/start" do
-      service = described_class.new
-      source = PreviewCommandSource::Config.new(
-        start_command_for: ->(port:) { "bin/server -p #{port}" },
-        setup_commands: [ "bundle install", "npm ci" ],
-        seed_command: nil,
-        health_check_path: "/",
-        log_paths: [],
-        env: { "RAILS_ENV" => "development" },
-        unset_env: []
-      )
-      process_env = { "RAILS_ENV" => "development" }
-      env = create_env(state: "seeding")
+      env = create_env
+      configure_preview(setup: [ "bundle install", "npm ci" ], seed: "bin/seed", env: { "RAILS_ENV" => "development" })
 
-      runner_double = double("ProcessRunner", run: process_result)
-      expect(ProcessRunner).to receive(:new).with(hash_including(
-        env: process_env,
-        command: [ "bash", "-c", "bundle install" ],
-        mounts: ProcessRunner.mounts(workspace_path, read_write: workspace_path),
-        network: "prepare",
-        timeout: described_class::PREVIEW_COMMAND_TIMEOUT_SECONDS,
-        kind: "preview",
-        job: env.job,
-        display_command: "bundle install"
-      )).and_return(runner_double)
-      expect(ProcessRunner).to receive(:new).with(hash_including(
-        env: process_env,
-        command: [ "bash", "-c", "npm ci" ],
-        mounts: ProcessRunner.mounts(workspace_path, read_write: workspace_path),
-        network: "prepare",
-        timeout: described_class::PREVIEW_COMMAND_TIMEOUT_SECONDS,
-        kind: "preview",
-        job: env.job,
-        display_command: "npm ci"
-      )).and_return(runner_double)
+      requests = preview_requests
 
-      expect(service.send(:run_setup_commands, source, workspace_path, workspace_path, env, process_env)).to be true
+      expect(requests.map(&:display_command)).to eq([ "bundle install", "npm ci", "bin/seed" ])
+      requests.each do |request|
+        expect(request).to have_attributes(
+          env: hash_including("RAILS_ENV" => "development"),
+          command: [ "bash", "-c", request.display_command ],
+          mounts: ProcessRunner.mounts(workspace_path, read_write: workspace_path),
+          network: "prepare", timeout: described_class::PREVIEW_COMMAND_TIMEOUT_SECONDS, kind: "preview", job: env.job
+        )
+      end
     end
 
     it "passes preview env to the seed command" do
-      service = described_class.new
-      source = PreviewCommandSource::Config.new(
-        start_command_for: ->(port:) { "bin/server -p #{port}" },
-        setup_commands:    [],
-        seed_command: "bin/seed",
-        health_check_path: "/",
-        log_paths: [],
-        env: { "RAILS_ENV" => "development" },
-        unset_env: [ "DATABASE_URL" ]
-      )
-      process_env = { "DATABASE_URL" => nil, "RAILS_ENV" => "development" }
-      env = create_env(state: "seeding")
+      env = create_env
+      configure_preview(seed: "bin/seed", env: { "RAILS_ENV" => "development" }, unset_env: [ "DATABASE_URL" ])
 
-      expect(ProcessRunner).to receive(:new).with(hash_including(
-        env: process_env,
+      expect(preview_requests.sole).to have_attributes(
+        env: hash_including("DATABASE_URL" => nil, "RAILS_ENV" => "development"),
         command: [ "bash", "-c", "bin/seed" ],
         mounts: ProcessRunner.mounts(workspace_path, read_write: workspace_path),
-        network: "prepare",
-        timeout: described_class::PREVIEW_COMMAND_TIMEOUT_SECONDS,
-        kind: "preview",
-        job: env.job,
-        display_command: "bin/seed"
-      )).and_return(double(run: process_result))
-
-      expect(service.send(:run_seed_command, source, workspace_path, workspace_path, env, process_env)).to be true
+        network: "prepare", timeout: described_class::PREVIEW_COMMAND_TIMEOUT_SECONDS, kind: "preview",
+        job: env.job, display_command: "bin/seed"
+      )
     end
 
     it "runs nested project commands from the project directory with the checkout root writable" do
-      service = described_class.new
       project_path = File.join(workspace_path, "apps/web")
       FileUtils.mkdir_p(project_path)
-      source = PreviewCommandSource::Config.new(
-        start_command_for: ->(port:) { "bin/server -p #{port}" },
-        setup_commands: [],
-        seed_command: "bin/seed",
-        health_check_path: "/",
-        log_paths: [],
-        env: {},
-        unset_env: []
-      )
-      env = create_env(state: "seeding")
+      configure_preview(path: project_path, project_id: "web", seed: "bin/seed")
+      create_env(project_id: "web")
 
-      expect(ProcessRunner).to receive(:new).with(hash_including(
+      expect(preview_requests.sole).to have_attributes(
         command: [ "bash", "-c", "bin/seed" ],
         mounts: ProcessRunner.mounts(project_path, read_write: workspace_path)
-      )).and_return(double(run: process_result))
-
-      expect(service.send(:run_seed_command, source, project_path, workspace_path, env, {})).to be true
+      )
     end
 
-    it "raises when a seed command exits non-zero" do
-      service = described_class.new
-      source = PreviewCommandSource::Config.new(
-        start_command_for: ->(port:) { "bin/server -p #{port}" },
-        setup_commands: [],
-        seed_command: "bin/seed",
-        health_check_path: "/",
-        log_paths: [],
-        env: {},
-        unset_env: []
-      )
+    it "fails the preview when a seed command exits non-zero" do
+      env = create_env
+      configure_preview(seed: "exit 1")
 
-      allow(ProcessRunner).to receive(:new).and_return(double(run: process_result(exit_status: 1)))
+      poll_once(described_class.new)
 
-      expect {
-        service.send(:run_seed_command, source, workspace_path, workspace_path, create_env(state: "seeding"), {})
-      }.to raise_error(RuntimeError, /preview seed command exited non-zero/)
+      expect(env.reload).to have_attributes(state: "failed", failed_phase: "seed")
+      expect(SpawnedProcess.where(job: job, kind: "preview").sole.exit_status).to eq(1)
     end
 
     it "times out a hanging seed command and moves the environment out of seeding" do
       stub_const("PreviewService::PREVIEW_COMMAND_TIMEOUT_SECONDS", 1)
       env = create_env
       service = described_class.new
-      source = instance_double(PreviewCommandSource,
-        resolve: PreviewCommandSource::Config.new(
-          start_command_for: ->(port:) { "echo #{port}" },
-          setup_commands: [],
-          seed_command: "#{RbConfig.ruby} -e 'sleep 10'",
-          health_check_path: "/",
-          log_paths: [],
-          env: {},
-          unset_env: []
-        ))
+      configure_preview(seed: "exec sleep 120")
 
-      allow(PreviewCommandSource).to receive(:new).and_return(source)
-      allow(service).to receive(:allocate_port).and_return(28_008)
-      expect(service).not_to receive(:spawn_app)
-
-      service.send(:poll_starting_environments)
+      poll_once(service)
 
       expect(env.reload.state).to eq("failed")
-      expect(env.error_message).to include("preview seed command timed out")
+      expect(env.failed_phase).to eq("seed")
+      expect(SpawnedProcess.where(job: job, kind: "preview").pluck(:command)).not_to include("bin/server")
       expect(SpawnedProcess.where(kind: "preview", job: env.job).last.outcome).to eq("timed_out")
     end
   end
@@ -526,27 +457,28 @@ RSpec.describe PreviewService do
       env = create_env(state: "running", expires_at: 2.minutes.ago, port: 28002)
       service = described_class.new
 
-      expect(service).to receive(:stop_environment) do |e|
-        expect(e.id).to eq(env.id)
-      end
+      travel((described_class::TTL_CHECK_INTERVAL_SECONDS + 1).seconds) { poll_once(service) }
 
-      service.send(:check_ttl_expirations)
+      expect(env.reload.state).to eq("stopped")
+      expect(env.workspace_path).to be_nil
     end
 
     it "does not stop environments with future expires_at" do
-      create_env(state: "running", expires_at: 5.minutes.from_now, port: 28003)
       service = described_class.new
+      env = create_env(state: "running", expires_at: 1.day.from_now, port: 28003)
 
-      expect(service).not_to receive(:stop_environment)
-      service.send(:check_ttl_expirations)
+      travel((described_class::TTL_CHECK_INTERVAL_SECONDS + 1).seconds) { poll_once(service) }
+
+      expect(env.reload.state).to eq("running")
     end
 
     it "does not stop environments with no expires_at" do
-      create_env(state: "running", expires_at: nil, port: 28004)
+      env = create_env(state: "running", expires_at: nil, port: 28004)
       service = described_class.new
 
-      expect(service).not_to receive(:stop_environment)
-      service.send(:check_ttl_expirations)
+      travel((described_class::TTL_CHECK_INTERVAL_SECONDS + 1).seconds) { poll_once(service) }
+
+      expect(env.reload.state).to eq("running")
     end
   end
 
@@ -554,21 +486,20 @@ RSpec.describe PreviewService do
     it "cancels tracked children through their managed handles" do
       service = described_class.new
       env = create_env(state: "stopping", port: 28_011)
-      handle = instance_double(ProcessRunner::BackgroundHandle, cancel!: nil)
-      service.instance_variable_get(:@children)[env.id] =
-        PreviewService::ChildProcess.new(pid: 99_999, environment_id: env.id, port: 28_011, handle: handle)
+      process = tracked_process(env)
 
-      service.send(:poll_stopping_environments)
-
-      expect(handle).to have_received(:cancel!)
-      expect(env.reload.state).to eq("stopping")
+      poll_once(service) do
+        expect(process.reload).to be_kill_requested
+        expect(env.reload).to be_stopping
+        process.update!(finished_at: Time.current, outcome: "operator_killed")
+      end
     end
 
     it "marks already-stopping environments without a tracked child as stopped" do
       service = described_class.new
       env = create_env(state: "stopping", port: 28_011)
 
-      service.send(:poll_stopping_environments)
+      poll_once(service)
 
       expect(env.reload.state).to eq("stopped")
       expect(env.workspace_path).to be_nil
@@ -577,24 +508,18 @@ RSpec.describe PreviewService do
     it "does not spawn the app when stop is requested during setup" do
       env = create_env
       service = described_class.new
-      source = instance_double(PreviewCommandSource,
-        resolve: PreviewCommandSource::Config.new(
-          start_command_for: ->(port:) { "bin/server -p #{port}" },
-          setup_commands: [ "bin/setup-preview" ],
-          seed_command: nil,
-          health_check_path: "/",
-          log_paths: [],
-          env: {},
-          unset_env: []
-        ))
+      configure_preview(setup: [ "bin/setup-preview" ])
+      commands = []
+      allow(ProcessRunner.backend).to receive(:run).and_wrap_original do |run, request|
+        next run.call(request) unless request.kind == "preview"
 
-      allow(PreviewCommandSource).to receive(:new).and_return(source)
-      allow(service).to receive(:allocate_port).and_return(28_011)
-      allow(ProcessRunner).to receive(:new).and_return(double(run: process_result(stopped: true, exit_status: nil)))
-      expect(service).not_to receive(:spawn_app)
+        commands << request.display_command
+        process_result(stopped: true, exit_status: nil)
+      end
 
-      service.send(:poll_starting_environments)
+      poll_once(service)
 
+      expect(commands).to eq([ "bin/setup-preview" ])
       expect(env.reload.state).to eq("stopped")
     end
   end
@@ -602,128 +527,110 @@ RSpec.describe PreviewService do
   describe "spawned process reconciliation" do
     it "fails startup immediately when the child exits before health check passes" do
       service = described_class.new
-      env = create_env(state: "seeding", port: 28_009)
-      process = SpawnedProcess.create!(
-        kind: "preview",
-        command: "bin/server",
-        hostname: "preview-host",
-        started_at: Time.current,
-        finished_at: Time.current,
-        outcome: "failed",
-        exit_status: 1
-      )
-      child = PreviewService::ChildProcess.new(pid: 12_345, environment_id: env.id, port: 28_009, spawned_process_id: process.id)
-      service.instance_variable_get(:@children)[env.id] = child
-      expect {
-        service.send(:await_health_check, env, 28_009, "/up")
-      }.to raise_error(RuntimeError, /exited before health check/)
+      env = create_env
+      configure_preview(health_check: "/up")
+      fixed_port(28_009)
+      process = nil
+      allow_any_instance_of(ProcessRunner).to receive(:start) do
+        process = tracked_process(env, finished_at: Time.current, outcome: "failed", exit_status: 1)
+        ProcessRunner::BackgroundHandle.find(process.id)
+      end
 
+      poll_once(service)
+
+      expect(env.reload).to have_attributes(state: "failed", failed_phase: "boot")
       expect(process.reload.outcome).to eq("failed")
+      expect(WebMock).not_to have_requested(:get, "http://127.0.0.1:28009/up")
     end
 
     it "fails an active preview when its SpawnedProcess is finalized elsewhere" do
       service = described_class.new
       env = create_env(state: "running", port: 28_009)
-      process = SpawnedProcess.create!(
-        kind: "preview",
-        command: "bin/server",
-        hostname: "preview-host",
-        started_at: 1.minute.ago,
-        finished_at: Time.current,
-        outcome: "orphaned"
-      )
-      service.instance_variable_get(:@children)[env.id] =
-        PreviewService::ChildProcess.new(pid: 99_999, environment_id: env.id, port: 28_009, spawned_process_id: process.id)
+      tracked_process(env, finished_at: Time.current, outcome: "orphaned")
 
-      service.send(:reconcile_finished_children!)
+      poll_once(service)
 
-      expect(env.reload.state).to eq("failed")
-      expect(env.error_message).to include("preview process ended unexpectedly", "orphaned")
-      expect(service.instance_variable_get(:@children)).not_to have_key(env.id)
+      expect(env.reload).to have_attributes(state: "failed", failed_phase: "runtime")
+      expect(env.error_message).to include("orphaned")
     end
 
     it "reattaches a durable handle after a service restart" do
-      service = described_class.new
       env = create_env(state: "running", port: 28_009)
-      process = SpawnedProcess.create!(
-        kind: "preview",
-        command: "bin/server",
-        hostname: "preview-host",
-        started_at: 1.minute.ago,
-        pid: 99_999,
-        resource_attribution: { "preview_environment_id" => env.id }
-      )
+      process = tracked_process(env)
 
-      service.send(:restore_managed_children!)
+      poll_once(described_class.new) do
+        expect(env.reload).to be_running
+        process.update!(finished_at: Time.current, outcome: "succeeded")
+      end
 
-      child = service.instance_variable_get(:@children).fetch(env.id)
-      expect(child).to have_attributes(pid: 99_999, spawned_process_id: process.id)
-      expect(child.managed_handle).to be_a(ProcessRunner::BackgroundHandle)
+      expect(env.reload).to be_stopped
     end
 
     it "stops a live preview through a handle restored after service restart" do
       env = create_env(state: "running", port: 28_009)
-      original_service = described_class.new
-      child = original_service.send(
-        :spawn_app, "sleep 10", workspace_path, 28_009, env
-      )
-      restarted_service = described_class.new
-      restarted_service.send(:restore_managed_children!)
+      handle = start_preview_process(env)
       env.begin_stopping! && env.save!
 
-      restarted_service.send(:poll_stopping_environments)
-      result = child.handle.finalize
-      restarted_service.send(:reconcile_finished_children!)
-
-      expect(result).to be_operator_killed
-      expect(env.reload).to be_stopped
-      expect(ProcessRunner::BackgroundHandle.find(child.spawned_process_id)).not_to be_alive
+      run_polls(described_class.new,
+        lambda {
+          expect(handle.spawned_process).to be_kill_requested
+          expect(handle.finalize(timeout: 60)).to be_operator_killed
+        },
+        lambda {
+          expect(env.reload).to be_stopped, "the service must reconcile the stopped preview before shutdown"
+          expect(ProcessRunner::BackgroundHandle.find(handle.spawned_process_id)).not_to be_alive
+        })
+    ensure
+      handle&.cancel!&.finalize
     end
 
     it "treats an operator kill as an explicit stop" do
       service = described_class.new
       env = create_env(state: "running", port: 28_009)
-      process = SpawnedProcess.create!(kind: "preview", command: "bin/server", hostname: "preview-host",
-        started_at: 1.minute.ago, finished_at: Time.current, outcome: "operator_killed")
-      service.instance_variable_get(:@children)[env.id] =
-        PreviewService::ChildProcess.new(pid: 99_999, environment_id: env.id, port: 28_009, spawned_process_id: process.id)
+      tracked_process(env, finished_at: Time.current, outcome: "operator_killed")
 
-      service.send(:reconcile_finished_children!)
+      poll_once(service)
 
       expect(env.reload).to be_stopped
     end
   end
 
+  def start_preview_process(env)
+    ProcessRunner.new(env: {}, command: [ "sleep", "60" ], mounts: ProcessRunner.mounts(workspace_path),
+      network: "prepare", timeout: 120, kind: "preview", job: env.job,
+      resource_attribution: { preview_environment_id: env.id, port: env.port }).start
+  end
+
   describe "graceful shutdown" do
     it "cancels all children through ProcessRunner handles on shutdown" do
-      service = described_class.new
-      env = create_env(state: "running", port: 28007)
-      env.begin_stopping! && env.save!
+      env = create_env(state: "running", port: 28_007)
+      handle = start_preview_process(env)
 
-      handle = instance_double(ProcessRunner::BackgroundHandle, cancel!: nil, finalize: nil)
-      service.instance_variable_get(:@children)[env.id] =
-        PreviewService::ChildProcess.new(pid: 99_999, environment_id: env.id, port: 28007, handle: handle)
+      poll_once(described_class.new) { expect(handle.spawned_process).not_to be_kill_requested }
 
-      service.send(:shutdown_gracefully)
-
-      expect(handle).to have_received(:cancel!)
-      expect(handle).to have_received(:finalize)
+      expect(handle.spawned_process).to be_finished
+      expect(handle.finalize).to be_operator_killed
+      expect(env.reload).to be_stopped
+    ensure
+      handle&.cancel!&.finalize
     end
 
     it "cleans up the preview database before deleting its workspace" do
-      service = described_class.new
-      env = create_env(state: "stopping", port: 28_007)
-      fake_pid = 99_998
-      handle = instance_double(ProcessRunner::BackgroundHandle, cancel!: nil, finalize: nil)
-      service.instance_variable_get(:@children)[env.id] =
-        PreviewService::ChildProcess.new(pid: fake_pid, environment_id: env.id, port: 28_007, handle: handle)
+      env = create_env(state: "running", port: 28_007)
+      process = tracked_process(env)
+      configure_preview
+      Dir.mktmpdir do |dir|
+        marker = File.join(dir, "cleaned")
+        config = PreviewCommandSource.new(workspace_path).resolve
+        allow_any_instance_of(PreviewCommandSource).to receive(:resolve)
+          .and_return(config.with(cleanup_command: "test -f .syrus.yml && touch #{Shellwords.escape(marker)}"))
 
-      expect(service).to receive(:cleanup_preview_database).with(have_attributes(id: env.id)).ordered
-      expect(PreviewWorkspace).to receive(:cleanup_for).with(have_attributes(id: env.id)).ordered
+        poll_once(described_class.new) { process.update!(finished_at: Time.current, outcome: "succeeded") }
 
-      service.send(:shutdown_gracefully)
-
-      expect(env.reload).to be_stopped
+        expect(File).to exist(marker)
+        expect(Dir).not_to exist(workspace_path)
+        expect(env.reload).to be_stopped
+      end
     end
   end
 end

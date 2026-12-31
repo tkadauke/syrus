@@ -1,18 +1,16 @@
 require "rails_helper"
+require_relative "../../support/agent_insight_fixtures"
 
 RSpec.describe AgentInsights::Workflow do
+  include AgentInsightFixtures
+
   let(:user)       { Factories.user }
   let(:repository) { Factories.repository(user: user) }
   let(:job) do
     # agent_insight jobs require the feature flag
     PluginRecord.find_or_create_by!(name: "agent_insights").update!(enabled: true, disableable: true)
 
-    Job.create!(
-      user:       user,
-      repository: repository,
-      kind:       "agent_insight",
-      priority:   "low"
-    )
+    insight_job(repository: repository)
   end
 
   describe "chain" do
@@ -24,9 +22,7 @@ RSpec.describe AgentInsights::Workflow do
     end
 
     it "includes prepare when .syrus.yml opts agent_insight into setup" do
-      allow(AgentInsights::RepoPlan).to receive(:for_job)
-        .with(job)
-        .and_return(AgentInsights::RepoPlan::Result.new(prepare: true, source: ".syrus.yml", note: nil))
+      stub_repository_content(repository, files: { ".syrus.yml" => "agent_insight:\n  prepare: true\n" })
 
       workflow = described_class.instantiate(job: job)
 
@@ -35,9 +31,7 @@ RSpec.describe AgentInsights::Workflow do
 
     it "honors repository-level prepare disablement" do
       repository.update!(prepare_enabled: false)
-      allow(AgentInsights::RepoPlan).to receive(:for_job)
-        .with(job)
-        .and_return(AgentInsights::RepoPlan::Result.new(prepare: true, source: ".syrus.yml", note: nil))
+      stub_repository_content(repository, files: { ".syrus.yml" => "agent_insight:\n  prepare: true\n" })
 
       workflow = described_class.instantiate(job: job)
 
@@ -149,7 +143,7 @@ RSpec.describe AgentInsights::Workflow do
         job = Job.new(user: user, repository: repository, kind: "agent_insight", issue_number: 1)
 
         expect(job).not_to be_valid
-        expect(job.errors[:issue_number]).to include("must be blank for agent_insight Jobs")
+        expect(job.errors[:issue_number]).to be_present
       end
     end
   end

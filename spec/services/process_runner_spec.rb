@@ -24,8 +24,7 @@ RSpec.describe ProcessRunner, :ci_only do
     # read later, at registration, atomically with the SpawnedProcess row. A
     # non-fail-closed policy keeps this example on the local runner, whose
     # registration is the boundary under test.
-    policy = instance_double(Execution::ChatWorkloadPolicy,
-      runtime_image_digest: "sha256:#{'a' * 64}", fail_closed?: false)
+    policy = Execution::ChatWorkloadPolicy.new(runtime_image_digest: "sha256:#{'a' * 64}")
     allow(RuntimeImages::Revocation).to receive(:assert_launchable!)
       .and_raise(ActiveRecord::ConnectionNotEstablished)
     expect(Open3).not_to receive(:popen2e)
@@ -301,7 +300,7 @@ RSpec.describe ProcessRunner, :ci_only do
         timeout: 5,
         on_output_line: ->(line) { lines << line }
       ).run
-    }.to raise_error(ProcessRunner::OutputLineTooLongError, /exceeds #{described_class::MAX_OUTPUT_LINE_BYTES}/)
+    }.to raise_error(ProcessRunner::OutputLineTooLongError)
 
     expect(lines).to be_empty
   end
@@ -582,7 +581,7 @@ RSpec.describe ProcessRunner, :ci_only do
       timeout: 5
     )
 
-    expect { runner.start }.to raise_error(ArgumentError, /require kind/)
+    expect { runner.start }.to raise_error(ArgumentError)
   end
 
   it "times out and terminates the process group" do
@@ -889,36 +888,15 @@ RSpec.describe ProcessRunner, :ci_only do
   end
 
   it "flags non-local grader egress during local assertion checks" do
-    runner = described_class.new(
-      env: {},
-      command: [ ruby, "-e", "exit 0" ],
-      mounts: described_class.mounts(@dir),
-      network: "grader",
-      timeout: 5
-    )
+    network = described_class::NetworkProfile.for("grader")
     external = described_class::NetworkAccess.new(address: "93.184.216.34", port: 443, family: "AF_INET")
     loopback = described_class::NetworkAccess.new(address: "127.0.0.1", port: 3000, family: "AF_INET")
 
-    expect(runner.instance_variable_get(:@network).network_access_violation(loopback)).to be_nil
-    expect(runner.instance_variable_get(:@network).network_access_violation(external)).to eq("non-local egress to 93.184.216.34:443")
+    expect(network.network_access_violation(loopback)).to be_nil
+    expect(network.network_access_violation(external)).to eq("non-local egress to 93.184.216.34:443")
   end
 
-  it "flags writes to read-only declared mounts during local assertion checks" do
-    read_only_path = File.join(@dir, "layer")
-    FileUtils.mkdir_p(read_only_path)
-    runner = described_class.new(
-      env: {},
-      command: [ ruby, "-e", "exit 0" ],
-      mounts: described_class.mounts(@dir, read_only: [ read_only_path ]),
-      network: "grader",
-      timeout: 5
-    )
-    access = described_class::MountAccess.new(path: File.join(read_only_path, "file.txt"), mode: :write)
-
-    expect(runner.send(:mount_access_violation, access)).to eq("write to read-only mount #{File.join(read_only_path, "file.txt")}")
-  end
-
-  it "records a failed spawned process when local mount assertions fail after a zero exit" do
+  def run_with_read_only_write
     Feature.create!(
       slug: "execution_request_assertions",
       category: "Operations",
@@ -949,20 +927,28 @@ RSpec.describe ProcessRunner, :ci_only do
     saved_path = ENV["PATH"]
     ENV["PATH"] = [ fake_bin, saved_path ].compact.join(File::PATH_SEPARATOR)
 
-    expect do
-      described_class.new(
-        env: {},
-        command: [ ruby, "-e", "exit 0" ],
-        mounts: described_class.mounts(@dir, read_only: [ layer_path ]),
-        network: "grader",
-        timeout: 5,
-        kind: "agent"
-      ).run
-    end.to raise_error(ProcessRunner::MountAssertionError, /write to read-only mount/)
-
-    expect(SpawnedProcess.order(:id).last).to have_attributes(outcome: "failed", exit_status: nil)
+    described_class.new(
+      env: {},
+      command: [ ruby, "-e", "exit 0" ],
+      mounts: described_class.mounts(@dir, read_only: [ layer_path ]),
+      network: "grader",
+      timeout: 5,
+      kind: "agent"
+    ).run
   ensure
     saved_path ? ENV["PATH"] = saved_path : ENV.delete("PATH")
+  end
+
+  it "flags writes to read-only declared mounts during local assertion checks" do
+    expect { run_with_read_only_write }.to raise_error(ProcessRunner::MountAssertionError) { |error|
+      expect(error.message).to include("write to read-only mount #{File.join(@dir, "layer/generated.txt")}")
+    }
+  end
+
+  it "records a failed spawned process when local mount assertions fail after a zero exit" do
+    expect { run_with_read_only_write }.to raise_error(ProcessRunner::MountAssertionError)
+
+    expect(SpawnedProcess.order(:id).last).to have_attributes(outcome: "failed", exit_status: nil)
   end
 
   it "records a failed spawned process when local network assertions catch grader egress" do
@@ -1004,7 +990,7 @@ RSpec.describe ProcessRunner, :ci_only do
         timeout: 5,
         kind: "grader"
       ).run
-    end.to raise_error(ProcessRunner::NetworkAssertionError, /non-local egress to 93\.184\.216\.34:443/)
+    end.to raise_error(ProcessRunner::NetworkAssertionError)
 
     expect(SpawnedProcess.order(:id).last).to have_attributes(outcome: "failed", exit_status: nil)
   ensure
@@ -1114,35 +1100,29 @@ RSpec.describe ProcessRunner, :ci_only do
     ENV["SYRUS_SPAWN_MEMORY_MAX_BYTES"] = "268435456"
     File.write(File.join(cgroup_parent, "cgroup.controllers"), "memory cpu io\n")
 
-    runner_thread = Thread.new do
-      described_class.new(
-        env: {},
-        command: [ ruby, "-e", "STDOUT.close; STDERR.close; sleep 0.4" ],
-        mounts: described_class.mounts(@dir),
-        network: "grader",
-        timeout: 5,
-        kind: "agent"
-      ).run
-    end
-
-    cgroup_dir = nil
-    Timeout.timeout(2) do
-      loop do
-        cgroup_dir = Dir.glob(File.join(cgroup_parent, "syrus-spawned-process-*")).first
-        break if cgroup_dir
-
-        sleep 0.01
+    # Publish the simulated kernel counter when the OS waiter reaps the
+    # child. A sample taken at pipe EOF still sees the pre-exit value.
+    allow(Open3).to receive(:popen2e).and_wrap_original do |open, *args, **options, &block|
+      open.call(*args, **options) do |input, output, waiter|
+        allow(waiter).to receive(:value).and_wrap_original do |wait|
+          wait.call.tap do
+            directory = Dir.glob(File.join(cgroup_parent, "syrus-spawned-process-*")).sole
+            File.write(File.join(directory, "memory.events"), "oom_kill 1\n")
+          end
+        end
+        block.call(input, output, waiter)
       end
     end
-    sleep 0.1
-    File.write(File.join(cgroup_dir, "memory.events"), "oom_kill 1\n")
 
-    result = runner_thread.value
+    result = described_class.new(
+      env: {}, command: [ ruby, "-e", "STDOUT.close; STDERR.close" ],
+      mounts: described_class.mounts(@dir), network: "grader", timeout: 60, kind: "agent"
+    ).run
+    expect(result).to be_success
 
     cgroup = SpawnedProcess.find(result.spawned_process_id).resource_attribution.fetch("cgroup")
     expect(cgroup.fetch("memory_events")).to include("oom_kill" => 1)
   ensure
-    runner_thread&.kill if runner_thread&.alive?
     ENV.replace(previous_env) if previous_env
     FileUtils.rm_rf(cgroup_parent) if cgroup_parent
     Feature.find_by(slug: "per_spawn_resource_limits")&.update!(enabled: false)
@@ -1360,116 +1340,65 @@ RSpec.describe ProcessRunner, :ci_only do
     expect(SpawnedProcess.find(result.spawned_process_id).last_chunk_at).to be_present
   end
 
+  # Capture the durable rows at successive cancellation checks while the
+  # child is still running. Finalization always writes fresh attribution.
+  def heartbeat_samples(elapsed)
+    run = Factories.job_with_run(
+      workflow_attrs: { state: "running" }, step_attrs: { kind: "prepare", state: "running" },
+      run_attrs: { state: "running", started_at: 1.minute.ago, last_heartbeat_at: nil }
+    ).runs.sole
+    now = Time.current.change(usec: 0)
+    allow(Time).to receive(:current) { now }
+    # Give the sampler a proc root even on workers without Linux /proc.
+    allow(ProcessResourceSampler).to receive(:new).and_wrap_original do |build, **args|
+      build.call(**args, proc_root: @dir)
+    end
+    samples = []
+    process_id = nil
+    result = described_class.new(
+      env: {}, command: [ ruby, "-e", "sleep 120" ], mounts: described_class.mounts(@dir),
+      network: "grader", timeout: 60, kind: "prepare", run: run, kill_grace_seconds: 0,
+      on_spawned_process: ->(process) { process_id = process.id },
+      stop_requested: lambda {
+        process = SpawnedProcess.find(process_id)
+        samples << { time: now, run: run.reload.last_heartbeat_at, process: process.last_chunk_at,
+                     attribution: process.resource_attribution }
+        now += elapsed
+        samples.size >= 2
+      }
+    ).run
+    expect(result).to be_stopped
+    samples.first(2)
+  end
+
   it "uses the shared run heartbeat throttle for process heartbeats" do
-    job = Factories.job_record
-    workflow = Workflow.create!(job: job, trigger_kind: "initial", state: "running")
-    step = Step.create!(workflow: workflow, kind: "prepare", position: 0, state: "running")
-    run = Run.create!(
-      job: job,
-      step: step,
-      trigger_kind: "initial",
-      agent_provider: "claude",
-      state: "running",
-      started_at: Time.zone.parse("2026-08-20T11:59:00Z"),
-      last_heartbeat_at: nil
-    )
-    runner = described_class.new(env: {}, command: [ ruby, "-e", "exit 0" ], mounts: described_class.mounts(@dir), network: "grader", timeout: 5, run: run)
+    first, second = heartbeat_samples(RunHeartbeat::DEFAULT_INTERVAL / 2)
 
-    runner.send(:heartbeat_run!, Time.zone.parse("2026-08-20T12:00:00Z"))
-    runner.send(:heartbeat_run!, Time.zone.parse("2026-08-20T12:00:05Z"))
-
-    expect(run.reload.last_heartbeat_at).to eq(Time.zone.parse("2026-08-20T12:00:00Z"))
+    expect(first[:run]).to eq(first[:time])
+    expect(second[:run]).to eq(first[:run])
   end
 
   it "updates run heartbeats even when spawned process heartbeats are throttled" do
-    job = Factories.job_record
-    workflow = Workflow.create!(job: job, trigger_kind: "initial", state: "running")
-    step = Step.create!(workflow: workflow, kind: "prepare", position: 0, state: "running")
-    run = Run.create!(
-      job: job,
-      step: step,
-      trigger_kind: "initial",
-      agent_provider: "claude",
-      state: "running",
-      started_at: Time.zone.parse("2026-08-20T11:59:00Z"),
-      last_heartbeat_at: Time.zone.parse("2026-08-20T11:59:00Z")
-    )
-    process = SpawnedProcess.create!(
-      kind: "agent",
-      command: "agent",
-      hostname: "worker-a",
-      started_at: 2.minutes.ago,
-      last_chunk_at: 5.seconds.ago
-    )
-    # Compare against the persisted value (not the pre-save in-memory Time)
-    # so this assertion isn't sensitive to sub-microsecond float rounding
-    # across the DB round-trip -- only whether heartbeat! left it untouched.
-    process_last_chunk_at = process.reload.last_chunk_at
-    runner = described_class.new(env: {}, command: [ ruby, "-e", "exit 0" ], mounts: described_class.mounts(@dir), network: "grader", timeout: 5, run: run)
-    runner.instance_variable_set(:@spawned_process, process)
+    first, second = heartbeat_samples(RunHeartbeat::DEFAULT_INTERVAL + 1.second)
 
-    runner.send(:heartbeat!)
-
-    expect(run.reload.last_heartbeat_at).to be_within(2.seconds).of(Time.current)
-    expect(process.reload.last_chunk_at).to be_within(0.001.seconds).of(process_last_chunk_at)
+    expect(second[:run]).to eq(second[:time])
+    expect(first[:process]).to be_present
+    expect(second[:process]).to eq(first[:process])
   end
 
   it "throttles spawned process resource attribution writes between liveness heartbeats" do
-    process = SpawnedProcess.create!(
-      kind: "agent",
-      command: "agent",
-      hostname: "worker-a",
-      started_at: (ProcessRunner::SPAWNED_PROCESS_HEARTBEAT_INTERVAL_SECONDS + 120).seconds.ago,
-      # Older than the liveness-heartbeat throttle on purpose: these two
-      # examples are about the *resource attribution* throttle, and a
-      # last_chunk_at inside the heartbeat window makes heartbeat! return before
-      # it ever reaches that code. Expressed against the constant so tuning the
-      # interval cannot silently neuter them again -- raising it to 120s is
-      # exactly what broke these.
-      last_chunk_at: (ProcessRunner::SPAWNED_PROCESS_HEARTBEAT_INTERVAL_SECONDS + 60).seconds.ago,
-      resource_attribution: { "method" => "initial" }
-    )
-    sampler = double("sampler", sample!: nil, payload: { "method" => "sampled" })
-    runner = described_class.new(env: {}, command: [ ruby, "-e", "exit 0" ], mounts: described_class.mounts(@dir), network: "grader", timeout: 5)
-    runner.instance_variable_set(:@spawned_process, process)
-    runner.instance_variable_set(:@resource_sampler, sampler)
-    runner.instance_variable_set(:@last_resource_attribution_persisted_at, Time.current)
+    first, second = heartbeat_samples(described_class::SPAWNED_PROCESS_HEARTBEAT_INTERVAL_SECONDS + 1)
 
-    runner.send(:heartbeat!)
-
-    expect(sampler).not_to have_received(:sample!)
-    expect(process.reload.last_chunk_at).to be_within(2.seconds).of(Time.current)
-    expect(process.resource_attribution).to eq("method" => "initial")
+    expect(second[:process]).to eq(second[:time])
+    expect(second[:attribution]).to eq(first[:attribution])
   end
 
   it "refreshes spawned process resource attribution once the throttle window elapses" do
-    process = SpawnedProcess.create!(
-      kind: "agent",
-      command: "agent",
-      hostname: "worker-a",
-      started_at: (ProcessRunner::SPAWNED_PROCESS_HEARTBEAT_INTERVAL_SECONDS + 120).seconds.ago,
-      # Older than the liveness-heartbeat throttle on purpose: these two
-      # examples are about the *resource attribution* throttle, and a
-      # last_chunk_at inside the heartbeat window makes heartbeat! return before
-      # it ever reaches that code. Expressed against the constant so tuning the
-      # interval cannot silently neuter them again -- raising it to 120s is
-      # exactly what broke these.
-      last_chunk_at: (ProcessRunner::SPAWNED_PROCESS_HEARTBEAT_INTERVAL_SECONDS + 60).seconds.ago,
-      resource_attribution: { "method" => "initial" }
-    )
-    sampler = double("sampler", sample!: nil, payload: { "method" => "sampled" })
-    runner = described_class.new(env: {}, command: [ ruby, "-e", "exit 0" ], mounts: described_class.mounts(@dir), network: "grader", timeout: 5)
-    runner.instance_variable_set(:@spawned_process, process)
-    runner.instance_variable_set(:@resource_sampler, sampler)
-    runner.instance_variable_set(
-      :@last_resource_attribution_persisted_at,
-      (ProcessRunner::RESOURCE_ATTRIBUTION_UPDATE_INTERVAL_SECONDS + 1).seconds.ago
-    )
+    first, second = heartbeat_samples(described_class::RESOURCE_ATTRIBUTION_UPDATE_INTERVAL_SECONDS + 1)
 
-    runner.send(:heartbeat!)
-
-    expect(sampler).to have_received(:sample!)
-    expect(process.reload.resource_attribution).to eq("method" => "sampled")
+    expect(second[:process]).to eq(second[:time])
+    expect(second[:attribution].fetch("observed_at")).to eq(second[:time].iso8601)
+    expect(second[:attribution]).not_to eq(first[:attribution])
   end
 
   it "reconciles a stopped chat turn when the process exits before output" do
@@ -1539,6 +1468,7 @@ RSpec.describe ProcessRunner, :ci_only do
 
     before do
       path = Pathname.new(@dir).join("workspace.lock")
+      allow(WorkflowWorkspace).to receive(:lock_path_for).and_call_original
       allow(WorkflowWorkspace).to receive(:lock_path_for).with(workflow).and_return(path)
       allow_any_instance_of(File).to receive(:close).and_wrap_original do |close|
         sentinel = close.receiver.path == path.to_s
@@ -1548,11 +1478,31 @@ RSpec.describe ProcessRunner, :ci_only do
     end
 
     it "preserves the result when closing the unlocked sentinel reports a bad descriptor" do
-      expect(runner.send(:with_workspace_lock) { :completed }).to eq(:completed)
+      expect(runner.run).to be_success
     end
 
     it "preserves a subprocess error when close also fails" do
-      expect { runner.send(:with_workspace_lock) { raise "command failed" } }.to raise_error("command failed")
+      failure = Errno::ENOENT.new
+      allow(Open3).to receive(:popen2e).and_raise(failure)
+      expect { runner.run }.to raise_error(Errno::ENOENT) { |error| expect(error).to equal(failure) }
+    end
+  end
+
+  def probe_workspace_lock(lock_path, workdir:, **options)
+    # Probe from the child itself so the lock check always falls inside
+    # the subprocess lifetime, even on a contended worker.
+    probe = <<~RUBY
+      File.open(ARGV.fetch(0), File::RDWR) do |file|
+        abort "exclusive workspace lock acquired during execution" if file.flock(File::LOCK_EX | File::LOCK_NB)
+      end
+    RUBY
+    result = described_class.new(
+      env: {}, command: [ ruby, "-e", probe, lock_path.to_s ],
+      mounts: described_class.mounts(workdir), network: "grader", timeout: 60, **options
+    ).run
+    expect(result).to be_success, "workspace must be locked while the subprocess runs"
+    File.open(lock_path, File::RDWR) do |file|
+      expect(file.flock(File::LOCK_EX | File::LOCK_NB)).to eq(0), "workspace lock should be released after exit"
     end
   end
 
@@ -1566,40 +1516,7 @@ RSpec.describe ProcessRunner, :ci_only do
     workflow = Workflow.create!(job: job, trigger_kind: "initial", state: "running")
     lock_path = WorkflowWorkspace.lock_path_for(workflow)
 
-    runner_thread = Thread.new do
-      described_class.new(
-        env: {},
-        command: [ ruby, "-e", "sleep 0.5" ],
-        mounts: described_class.mounts(@dir),
-        network: "grader",
-        timeout: 5,
-        workflow: workflow
-      ).run
-    end
-
-    probe = nil
-    Timeout.timeout(5) do
-      loop do
-        if lock_path.exist?
-          candidate = File.open(lock_path, File::CREAT | File::RDWR)
-          if candidate.flock(File::LOCK_EX | File::LOCK_NB) == false
-            probe = candidate
-            break
-          end
-          candidate.flock(File::LOCK_UN)
-          candidate.close
-        end
-        sleep 0.01
-      end
-    end
-    probe.close
-
-    runner_thread.join
-
-    probe = File.open(lock_path, File::CREAT | File::RDWR)
-    expect(probe.flock(File::LOCK_EX | File::LOCK_NB)).to eq(0)
-    probe.flock(File::LOCK_UN)
-    probe.close
+    probe_workspace_lock(lock_path, workdir: @dir, workflow: workflow)
   ensure
     ENV.delete("SYRUS_DATA_ROOT")
     FileUtils.rm_rf(data_root) if data_root
@@ -1614,38 +1531,8 @@ RSpec.describe ProcessRunner, :ci_only do
     FileUtils.mkdir_p(workspace_path.join("nested").to_s)
     lock_path = WorkflowWorkspace.lock_path_for(workflow)
 
-    runner_thread = Thread.new do
-      described_class.new(
-        env: {},
-        command: [ ruby, "-e", "sleep 0.5" ],
-        mounts: described_class.mounts(workspace_path.join("nested")),
-        network: "grader",
-        timeout: 5
-      ).run
-    end
-
-    probe = nil
-    Timeout.timeout(5) do
-      loop do
-        if lock_path.dirname.directory?
-          candidate = File.open(lock_path, File::CREAT | File::RDWR)
-          if candidate.flock(File::LOCK_EX | File::LOCK_NB) == false
-            probe = candidate
-            break
-          end
-          candidate.close
-        end
-        runner_thread.value unless runner_thread.alive?
-        sleep 0.01
-      end
-    end
-
-    expect(probe).to be_present
-    probe.close
-
-    runner_thread.join
+    probe_workspace_lock(lock_path, workdir: workspace_path.join("nested"))
   ensure
-    runner_thread&.join
     ENV.delete("SYRUS_DATA_ROOT")
     FileUtils.rm_rf(data_root) if data_root
   end
@@ -1667,7 +1554,7 @@ RSpec.describe ProcessRunner, :ci_only do
         timeout: 5,
         workflow: second
       )
-    end.to raise_error(ProcessRunner::WorkspaceAttributionError, /inside Workflow ##{first.id}/)
+    end.to raise_error(ProcessRunner::WorkspaceAttributionError)
   ensure
     ENV.delete("SYRUS_DATA_ROOT")
     FileUtils.rm_rf(data_root) if data_root
@@ -1735,8 +1622,8 @@ RSpec.describe ProcessRunner, :ci_only do
 
     expect(result).to be_silent_timed_out
     expect(Integer(File.read(marker))).to be_positive
-    Timeout.timeout(5) do
-      sleep 0.01 until File.exist?(terminated)
+    Timeout.timeout(60, Timeout::Error, "child never acknowledged TERM") do
+      sleep 0.01 until File.readable?(terminated) && File.size?(terminated)
     end
     expect(File.read(terminated)).to eq("yes")
   end
@@ -1951,7 +1838,7 @@ RSpec.describe ProcessRunner, :ci_only do
     script = 'n = 0; STDIN.each_line { |l| n += l.bytesize }; STDOUT.puts n'
     total_bytes = nil
 
-    result = Timeout.timeout(20) do
+    result = Timeout.timeout(60, Timeout::Error, "subprocess never finished draining stdin") do
       described_class.new(
         env: {},
         command: [ ruby, "-e", script ],

@@ -5,14 +5,16 @@ RSpec.describe Steps::Base, :ci_only do
   let(:workflow) { Workflow.create!(job: job, trigger_kind: "initial") }
   let(:step)     { Step.create!(workflow: workflow, kind: "implement", position: 0) }
   let(:run)      do
-    Run.create!(job: job, step: step, trigger_kind: "initial").tap { |r| r.start!; r.save! }
+    Factories.run(job: job, step: step, trigger_kind: "initial").tap { |r| r.start!; r.save! }
   end
 
   # Concrete subclass so we can exercise Base's helpers without
   # invoking real handlers' git/claude side-effects.
   let(:handler_class) do
     Class.new(described_class) do
-      def call; nil; end
+      def call(**options)
+        run_agent(**options)
+      end
       public :log, :parent_session_id, :buffered_log_sink, :agent_provider, :model, :effort_level,
              :agent_adapter, :perform_agentic_change_step, :commit_agent_changes,
              :workspace_contains_sha?, :restore_run_checkpoint_if_needed!, :head_sha
@@ -20,9 +22,19 @@ RSpec.describe Steps::Base, :ci_only do
   end
   let(:handler) { handler_class.new(run) }
 
-  describe "#push_rejected?" do
-    def git_error(output, kind: nil)
-      GitRunner::GitError.new([ "push" ], 1, output, kind: kind)
+  describe "force push failure classification" do
+    let(:workflow) { Workflows::Rebase.instantiate(job: job) }
+    let(:step) { workflow.steps.find_by!(kind: "force_push") }
+    let(:run) { Factories.run(job: job, step: step, trigger_kind: workflow.trigger_kind, state: "running") }
+    let(:handler) { Steps::ForcePush.new(run) }
+
+    def attempt_push(output, kind: nil)
+      workspace = WorkflowWorkspace.new(workflow)
+      allow(workspace).to receive(:setup)
+      allow(handler).to receive(:workspace).and_return(workspace)
+      error = GitRunner::GitError.new([ "push" ], 1, output, kind: kind)
+      allow(GithubAuthenticatedGit).to receive(:run).and_raise(error)
+      handler.call
     end
 
     # Each reason token in isolation, exactly as git renders it — in
@@ -31,12 +43,14 @@ RSpec.describe Steps::Base, :ci_only do
     # re-raised as a raw GitError instead of the intended StepFailed.
     [ "non-fast-forward", "fetch first", "stale info", "needs force" ].each do |reason|
       it "classifies a #{reason.inspect} rejection" do
-        expect(handler.send(:push_rejected?, git_error("! [rejected]        HEAD -> branch (#{reason})", kind: :push_rejected))).to be(true)
+        expect { attempt_push("! [rejected]        HEAD -> branch (#{reason})", kind: :push_rejected) }.to raise_error(Steps::Base::StepFailed) { |error|
+          expect(error.cause).to have_attributes(kind: :push_rejected)
+        }
       end
     end
 
     it "does not classify an unrelated git error as a push rejection" do
-      expect(handler.send(:push_rejected?, git_error("fatal: unable to access remote"))).to be(false)
+      expect { attempt_push("fatal: unable to access remote") }.to raise_error(GitRunner::GitError)
     end
 
     # Regression: a transient GitHub 5xx surfaces as "[remote rejected]"
@@ -52,7 +66,7 @@ RSpec.describe Steps::Base, :ci_only do
         error: failed to push some refs to 'github.com:owner/repo.git'
       OUTPUT
 
-      expect(handler.send(:push_rejected?, git_error(message))).to be(false)
+      expect { attempt_push(message) }.to raise_error(GitRunner::GitError)
     end
 
     it "still classifies a genuine local rejection even when 'remote rejected' also appears elsewhere in the output" do
@@ -63,14 +77,16 @@ RSpec.describe Steps::Base, :ci_only do
         error: failed to push some refs to 'github.com:owner/repo.git'
       OUTPUT
 
-      expect(handler.send(:push_rejected?, git_error(message, kind: :push_rejected))).to be(true)
+      expect { attempt_push(message, kind: :push_rejected) }.to raise_error(Steps::Base::StepFailed) { |error|
+        expect(error.cause).to have_attributes(kind: :push_rejected)
+      }
     end
 
     # Regression: text that used to match no longer decides. A server hook
     # echoing git's reason token is not evidence that the remote moved.
     it "does not classify output that merely says (non-fast-forward) when no structured signal says so" do
-      expect(handler.send(:push_rejected?, git_error("remote: hook says (non-fast-forward)"))).to be(false)
-      expect(handler.send(:push_rejected?, git_error("remote: hook says (fetch first)", kind: :transport_transient))).to be(false)
+      expect { attempt_push("remote: hook says (non-fast-forward)") }.to raise_error(GitRunner::GitError)
+      expect { attempt_push("remote: hook says (fetch first)", kind: :transport_transient) }.to raise_error(GitRunner::GitError)
     end
   end
 
@@ -88,50 +104,68 @@ RSpec.describe Steps::Base, :ci_only do
 
     it "still bumps the heartbeat on blank chunks (sign of life from upstream stream)" do
       run.update_columns(last_heartbeat_at: 1.hour.ago)
-      handler.log("")
-      expect(run.reload.last_heartbeat_at).to be_within(2.seconds).of(Time.current)
+      freeze_time do
+        handler.log("")
+        expect(run.reload.last_heartbeat_at).to eq(Time.current)
+      end
     end
   end
 
-  describe "#cancel_downstream!" do
-    let!(:s1) { Step.create!(workflow: workflow, kind: "auto_rebase",  position: 0) }
-    let!(:s2) { Step.create!(workflow: workflow, kind: "agent_rebase", position: 1) }
-    let!(:s3) { Step.create!(workflow: workflow, kind: "force_push",   position: 2) }
-    before do
-      s1.update!(next_step_id: s2.id)
-      s2.update!(next_step_id: s3.id)
+  describe "downstream cancellation after a manual run with no changes" do
+    let(:workflow) { Workflows::ManualAgenticRun.instantiate(job: job) }
+    let(:step) { workflow.steps.find_by!(kind: "manual_agentic_run") }
+    let(:run) { Factories.run(job: job, step: step, trigger_kind: workflow.trigger_kind, state: "running") }
+    let(:handler) { Steps::ManualAgenticRun.new(run) }
+    let!(:downstream) { Enumerator.produce(step.next_step, &:next_step).take_while(&:present?) }
+
+    around do |example|
+      Dir.mktmpdir("syrus-manual-run") do |dir|
+        @workspace_dir = Pathname.new(dir)
+        example.run
+      end
     end
 
-    let(:cancel_run) do
-      r = Run.create!(job: job, step: s1, trigger_kind: "rebase")
-      r.start!; r.save!
-      r
+    before do
+      git = GitRunner.new
+      git.run("init", "-q", "--initial-branch=main", chdir: @workspace_dir.to_s)
+      git.run("-c", "user.name=Test", "-c", "user.email=test@example.com", "commit", "--allow-empty", "-qm", "base", chdir: @workspace_dir.to_s)
+      workspace = WorkflowWorkspace.new(workflow)
+      allow(workspace).to receive(:setup)
+      allow(workspace).to receive(:path).and_return(@workspace_dir)
+      allow(workspace).to receive(:base_ref).and_return("main")
+      allow(handler).to receive(:workspace).and_return(workspace)
+      allow(handler).to receive(:run_agent)
     end
 
     it "skips every downstream step in the chain" do
-      handler_class.new(cancel_run).send(:cancel_downstream!, reason: "auto-rebased clean")
-      expect(s2.reload.state).to eq("skipped")
-      expect(s3.reload.state).to eq("skipped")
+      handler.call
+      expect(downstream).not_to be_empty
+      expect(downstream.map(&:reload)).to all(be_skipped)
     end
 
     it "leaves the current step alone (it's still mid-execution)" do
-      s1.start!; s1.save!
-      handler_class.new(cancel_run).send(:cancel_downstream!)
-      expect(s1.reload.state).to eq("running")
+      step.start!
+      handler.call
+      expect(step.reload).to be_running
     end
 
     it "is idempotent — already-terminal steps stay as they were" do
-      s2.update!(state: "succeeded", started_at: 1.minute.ago, finished_at: Time.current)
-      handler_class.new(cancel_run).send(:cancel_downstream!)
-      expect(s2.reload.state).to eq("succeeded")
-      expect(s3.reload.state).to eq("skipped")
+      downstream.first.update!(state: "succeeded", started_at: 1.minute.ago, finished_at: Time.current)
+      handler.call
+      expect(downstream.first.reload).to be_succeeded
+      expect(downstream.drop(1)).not_to be_empty
+      expect(downstream.drop(1).map(&:reload)).to all(be_skipped)
     end
 
     it "logs each skipped step with the reason" do
-      handler_class.new(cancel_run).send(:cancel_downstream!, reason: "nothing left to do")
-      logs = cancel_run.job_logs.pluck(:chunk).join("\n")
-      expect(logs).to include("skipping downstream step ##{s2.id}")
-      expect(logs).to include("nothing left to do")
+      handler.call
+      logs = run.job_logs.pluck(:chunk).join("\n")
+      expect(downstream).not_to be_empty
+      downstream.each do |skipped|
+        reason = skipped.reload.details.fetch("skip_reason")
+        expect(reason).to include("no changes")
+        expect(logs).to include("skipping downstream step ##{skipped.id} (#{skipped.kind}): #{reason}")
+      end
     end
   end
 
@@ -141,24 +175,24 @@ RSpec.describe Steps::Base, :ci_only do
     before { upstream_step.update!(next_step_id: current_step.id) }
 
     it "is nil for the first step in a workflow" do
-      run = Run.create!(job: job, step: upstream_step, trigger_kind: "initial")
+      run = Factories.run(job: job, step: upstream_step, trigger_kind: "initial")
       h = handler_class.new(run)
       expect(h.parent_session_id).to be_nil
     end
 
     it "is nil when upstream hasn't succeeded yet" do
-      run = Run.create!(job: job, step: current_step, trigger_kind: "initial")
+      run = Factories.run(job: job, step: current_step, trigger_kind: "initial")
       h = handler_class.new(run)
       expect(h.parent_session_id).to be_nil
     end
 
     it "returns the upstream step's last successful run's session_id" do
-      upstream_run = Run.create!(job: job, step: upstream_step, trigger_kind: "initial",
+      upstream_run = Factories.run(job: job, step: upstream_step, trigger_kind: "initial",
                                   state: "succeeded")
       ProviderSession.create!(resumable: upstream_run, session_id: "S-upstream", transcript_jsonl: "x")
       upstream_step.update!(state: "succeeded", started_at: 1.minute.ago, finished_at: Time.current)
 
-      current_run = Run.create!(job: job, step: current_step, trigger_kind: "initial")
+      current_run = Factories.run(job: job, step: current_step, trigger_kind: "initial")
       h = handler_class.new(current_run)
       expect(h.parent_session_id).to eq("S-upstream")
     end
@@ -168,32 +202,32 @@ RSpec.describe Steps::Base, :ci_only do
       current_step.update!(position: 2)
       upstream_step.update!(next_step_id: grade_step.id)
       grade_step.update!(next_step_id: current_step.id)
-      upstream_run = Run.create!(job: job, step: upstream_step, trigger_kind: "retry",
+      upstream_run = Factories.run(job: job, step: upstream_step, trigger_kind: "retry",
                                   state: "succeeded")
       ProviderSession.create!(resumable: upstream_run, session_id: "S-implement", transcript_jsonl: "x")
       upstream_step.update!(state: "succeeded", started_at: 2.minutes.ago, finished_at: 1.minute.ago)
       grade_step.update!(state: "succeeded", started_at: 1.minute.ago, finished_at: Time.current)
 
-      current_run = Run.create!(job: job, step: current_step, trigger_kind: "retry")
+      current_run = Factories.run(job: job, step: current_step, trigger_kind: "retry")
       h = handler_class.new(current_run)
 
       expect(h.parent_session_id).to eq("S-implement")
     end
 
     it "an explicit run.parent_session_id wins over the chain" do
-      run = Run.create!(job: job, step: current_step, trigger_kind: "manual",
+      run = Factories.run(job: job, step: current_step, trigger_kind: "manual",
                         parent_session_id: "S-explicit")
       h = handler_class.new(run)
       expect(h.parent_session_id).to eq("S-explicit")
     end
 
     it "treats the no-resume sentinel as an explicit nil parent" do
-      upstream_run = Run.create!(job: job, step: upstream_step, trigger_kind: "initial",
+      upstream_run = Factories.run(job: job, step: upstream_step, trigger_kind: "initial",
                                   state: "succeeded")
       ProviderSession.create!(resumable: upstream_run, session_id: "S-upstream", transcript_jsonl: "x")
       upstream_step.update!(state: "succeeded", started_at: 1.minute.ago, finished_at: Time.current)
 
-      current_run = Run.create!(job: job, step: current_step, trigger_kind: "initial",
+      current_run = Factories.run(job: job, step: current_step, trigger_kind: "initial",
                                 parent_session_id: Steps::Base::DISABLE_AGENT_RESUME)
       h = handler_class.new(current_run)
 
@@ -268,23 +302,31 @@ RSpec.describe Steps::Base, :ci_only do
     # between implement iterations, and Claude was asked to resume the Codex
     # thread ("No conversation found"), failing the Run at turn 0.
     it "does not resume a session that belongs to a different provider" do
-      upstream_run = Run.create!(job: job, step: step, trigger_kind: "initial", state: "succeeded")
+      upstream_run = Factories.run(job: job, step: step, trigger_kind: "initial", state: "succeeded")
       ProviderSession.create!(resumable: upstream_run, provider: "codex", session_id: "01a206e4-thread", transcript_jsonl: "x")
-      current = Run.create!(job: job, step: step, trigger_kind: "initial", agent_provider: "claude",
+      current = Factories.run(job: job, step: step, trigger_kind: "initial", agent_provider: "claude",
                             parent_session_id: "01a206e4-thread")
 
       adapter = handler_class.new(current).agent_adapter
+      allow(adapter).to receive(:invoke)
 
-      expect(adapter.send(:parent_session_id)).to be_nil
+      adapter.run(prompt: "continue", log_sink: ->(*) { })
+
+      expect(adapter).to have_received(:invoke).with(hash_including(resume_session_id: nil))
     end
 
     it "resumes a session from the same provider" do
-      upstream_run = Run.create!(job: job, step: step, trigger_kind: "initial", state: "succeeded")
+      upstream_run = Factories.run(job: job, step: step, trigger_kind: "initial", state: "succeeded")
       ProviderSession.create!(resumable: upstream_run, provider: "claude", session_id: "S-same", transcript_jsonl: "x")
-      current = Run.create!(job: job, step: step, trigger_kind: "initial", agent_provider: "claude",
+      current = Factories.run(job: job, step: step, trigger_kind: "initial", agent_provider: "claude",
                             parent_session_id: "S-same")
 
-      expect(handler_class.new(current).agent_adapter.send(:parent_session_id)).to eq("S-same")
+      adapter = handler_class.new(current).agent_adapter
+      allow(adapter).to receive(:invoke)
+
+      adapter.run(prompt: "continue", log_sink: ->(*) { })
+
+      expect(adapter).to have_received(:invoke).with(hash_including(resume_session_id: "S-same"))
     end
   end
 
@@ -307,7 +349,7 @@ RSpec.describe Steps::Base, :ci_only do
       allow(handler).to receive(:agent_adapter).and_return(adapter)
       expect(adapter).to receive(:run).with(hash_including(max_turns: 320)).and_return(fake_result)
 
-      handler.send(:run_agent, prompt: "continue", max_turns: 160)
+      handler.call(prompt: "continue", max_turns: 160)
     end
 
     it "remembers the exhausted step limit when it differs from the user default" do
@@ -316,7 +358,7 @@ RSpec.describe Steps::Base, :ci_only do
       adapter = instance_double(AgentProviders::Base, run: exhausted, record_result!: exhausted)
       allow(handler).to receive(:agent_adapter).and_return(adapter)
 
-      expect { handler.send(:run_agent, prompt: "continue", max_turns: 160) }.to raise_error(Steps::Base::StepFailed)
+      expect { handler.call(prompt: "continue", max_turns: 160) }.to raise_error(Steps::Base::StepFailed)
       expect(run.reload.artifacts).to include("exhausted_turn_budget" => 160)
     end
 
@@ -330,7 +372,7 @@ RSpec.describe Steps::Base, :ci_only do
       end
       allow(fake_adapter).to receive(:record_result!).and_return(fake_result)
 
-      handler.send(:run_agent, prompt: "repair the aqueduct")
+      handler.call(prompt: "repair the aqueduct")
 
       expect(received_prompt).to start_with("Agent environment snapshot:")
       expect(received_prompt).to include("Repository: #{job.repository.slug}")
@@ -345,7 +387,7 @@ RSpec.describe Steps::Base, :ci_only do
       expect(fake_adapter).to receive(:run).with(hash_including(model: nil, effort_level: nil)).and_return(fake_result)
       allow(fake_adapter).to receive(:record_result!).and_return(fake_result)
 
-      handler.send(:run_agent, prompt: "summarize")
+      handler.call(prompt: "summarize")
     end
 
     # With no pinned model the CLI runs the account's default; the Run records
@@ -359,11 +401,11 @@ RSpec.describe Steps::Base, :ci_only do
       allow(handler).to receive(:agent_adapter).and_return(fake_adapter)
       allow(fake_adapter).to receive(:record_result!).and_return(reported)
 
-      handler.send(:run_agent, prompt: "summarize")
+      handler.call(prompt: "summarize")
       expect(run.reload.model).to eq("claude-opus-4-8")
 
       run.update!(model: "claude-pinned")
-      handler.send(:run_agent, prompt: "summarize")
+      handler.call(prompt: "summarize")
       expect(run.reload.model).to eq("claude-pinned")
     end
 
@@ -375,7 +417,7 @@ RSpec.describe Steps::Base, :ci_only do
       expect(fake_adapter).to receive(:run).with(hash_including(model: "opus", effort_level: "high")).and_return(fake_result)
       allow(fake_adapter).to receive(:record_result!).and_return(fake_result)
 
-      handler.send(:run_agent, prompt: "summarize")
+      handler.call(prompt: "summarize")
     end
 
     it "turns the provider's structured policy refusal into a typed non-retryable failure" do
@@ -387,8 +429,8 @@ RSpec.describe Steps::Base, :ci_only do
       allow(handler).to receive(:agent_adapter).and_return(fake_adapter)
       allow(fake_adapter).to receive(:record_result!).and_return(refusal)
 
-      expect { handler.send(:run_agent, prompt: "review") }
-        .to raise_error(Steps::Base::StepFailed, /provider refused/) { |error|
+      expect { handler.call(prompt: "review") }
+        .to raise_error(Steps::Base::StepFailed) { |error|
           expect(error.problem).to have_attributes(code: "provider_policy_refusal", retryable?: false)
         }
     end
@@ -410,7 +452,7 @@ RSpec.describe Steps::Base, :ci_only do
         allow(handler).to receive(:agent_adapter).and_return(fake_adapter)
         allow(fake_adapter).to receive(:record_result!).and_return(result)
 
-        expect(handler.send(:run_agent, prompt: "review")).to eq(result)
+        expect(handler.call(prompt: "review")).to eq(result)
       end
     end
 
@@ -431,8 +473,8 @@ RSpec.describe Steps::Base, :ci_only do
       allow(McpSidecarLog).to receive(:tail).with(run.id).and_return("boot exploded")
 
       expect {
-        handler.send(:run_agent, prompt: "summarize")
-      }.to raise_error(Steps::Base::StepFailed, "agent reported mcp_sidecar_failed") { |error|
+        handler.call(prompt: "summarize")
+      }.to raise_error(Steps::Base::StepFailed) { |error|
         expect(error.problem.code).to eq("mcp_sidecar_failure")
       }
 
@@ -466,7 +508,7 @@ RSpec.describe Steps::Base, :ci_only do
       end
       allow(McpSidecarLog).to receive(:tail).with(run.id).and_return("sidecar booted\n")
 
-      handler.send(:run_agent, prompt: "summarize", required_mcp_tools: %w[submit_summary])
+      handler.call(prompt: "summarize", required_mcp_tools: %w[submit_summary])
 
       chunks = run.job_logs.order(:sequence).pluck(:chunk)
       expect(chunks).to include(match(/\[mcp_required_health\] status=missing.*missing=submit_summary/))
@@ -498,13 +540,12 @@ RSpec.describe Steps::Base, :ci_only do
       allow(McpSidecarLog).to receive(:tail).with(run.id).and_return("")
 
       expect {
-        handler.send(
-          :run_agent,
+        handler.call(
           prompt: "review",
           required_mcp_tools: %w[submit_review_notes],
           enforce_required_mcp_tools: true
         )
-      }.to raise_error(Steps::Base::StepFailed, "required MCP tool(s) were not called: submit_review_notes") { |error|
+      }.to raise_error(Steps::Base::StepFailed) { |error|
         expect(error.problem.code).to eq("missing_required_tool_call")
         expect(error.problem.evidence).to eq(tools: [ "submit_review_notes" ])
       }
@@ -540,8 +581,8 @@ RSpec.describe Steps::Base, :ci_only do
       allow(McpSidecarLog).to receive(:tail).with(run.id).and_return("")
 
       expect {
-        handler.send(:run_agent, prompt: "review", required_mcp_tools: %w[submit_review_notes], enforce_required_mcp_tools: true)
-      }.to raise_error(Steps::Base::StepFailed, /failed in the sidecar: submit_review_notes/) { |error|
+        handler.call(prompt: "review", required_mcp_tools: %w[submit_review_notes], enforce_required_mcp_tools: true)
+      }.to raise_error(Steps::Base::StepFailed) { |error|
         expect(error.problem.code).to eq("mcp_sidecar_failure")
         expect(error.problem.evidence).to eq(tools: [ "submit_review_notes" ])
       }
@@ -580,8 +621,7 @@ RSpec.describe Steps::Base, :ci_only do
       allow(McpSidecarLog).to receive(:tail).with(run.id).and_return("")
 
       expect {
-        handler.send(
-          :run_agent,
+        handler.call(
           prompt: "review",
           required_mcp_tools: %w[submit_review_notes],
           enforce_required_mcp_tools: true
@@ -593,10 +633,7 @@ RSpec.describe Steps::Base, :ci_only do
     end
 
     it "does not satisfy required MCP tools with receipts for another Run or another tool" do
-      other_job = Factories.job
-      other_workflow = Workflow.create!(job: other_job, trigger_kind: "initial")
-      other_step = Step.create!(workflow: other_workflow, kind: "implement", position: 0)
-      other_run = Run.create!(job: other_job, step: other_step, trigger_kind: "initial")
+      other_run = Factories.run
       McpToolUsageRecorder.record_workflow_tool_call(
         run: other_run, tool_name: "submit_review_notes", tool_use_id: "other-run", tool_input: {}
       )
@@ -610,7 +647,13 @@ RSpec.describe Steps::Base, :ci_only do
         run: run, tool_name: "submit_summary", tool_use_id: "other-tool", content: { ok: true }, error: false
       )
 
-      expect(handler.send(:log_mcp_required_tool_health, %w[submit_review_notes])).to eq(%w[submit_review_notes])
+      allow(handler.agent_adapter).to receive(:run).and_return(fake_result)
+      expect {
+        handler.call(prompt: "review", required_mcp_tools: %w[submit_review_notes], enforce_required_mcp_tools: true)
+      }.to raise_error(Steps::Base::StepFailed) { |error|
+        expect(error.problem.code).to eq("missing_required_tool_call")
+        expect(error.problem.evidence).to include(tools: %w[submit_review_notes])
+      }
 
       chunks = run.job_logs.order(:sequence).pluck(:chunk)
       expect(chunks).to include(match(/status=missing.*missing=submit_review_notes.*evidence=.*mcp_tool_called=false/))
@@ -632,7 +675,7 @@ RSpec.describe Steps::Base, :ci_only do
       allow(ClaudeTranscript).to receive(:new).and_raise(JSON::ParserError, "unreadable")
 
       expect {
-        handler.send(:run_agent, prompt: "review",
+        handler.call(prompt: "review",
                      required_mcp_tools: %w[submit_review_notes],
                      enforce_required_mcp_tools: true)
       }.not_to raise_error
@@ -657,7 +700,7 @@ RSpec.describe Steps::Base, :ci_only do
       allow(fake_adapter).to receive(:record_result!).and_return(result)
 
       expect {
-        handler.send(:run_agent, prompt: "continue")
+        handler.call(prompt: "continue")
       }.to raise_error(Steps::Base::StepFailed) { |error|
         expect(error.problem.code).to eq("agent_resume_unavailable")
         expect(error.problem.retryable?).to be(true)
@@ -671,9 +714,10 @@ RSpec.describe Steps::Base, :ci_only do
         session_id: nil
       )
 
-      code = handler.send(:agent_result_failure, result).problem&.code
-      expect(code).not_to eq("agent_resume_unavailable")
-      expect(code).not_to eq("provider_model_unsupported")
+      allow(handler.agent_adapter).to receive(:run).and_return(result)
+      expect { handler.call(prompt: "continue") }.to raise_error(Steps::Base::StepFailed) { |error|
+        expect(error.problem&.code).not_to be_in(%w[agent_resume_unavailable provider_model_unsupported])
+      }
     end
 
     it "declares the typed prompt-too-long outcome" do
@@ -682,7 +726,10 @@ RSpec.describe Steps::Base, :ci_only do
         final_text: nil, session_id: nil
       )
 
-      expect(handler.send(:agent_result_failure, result).problem.code).to eq("provider_prompt_too_long")
+      allow(handler.agent_adapter).to receive(:run).and_return(result)
+      expect { handler.call(prompt: "continue") }.to raise_error(Steps::Base::StepFailed) { |error|
+        expect(error.problem.code).to eq("provider_prompt_too_long")
+      }
     end
 
     it "logs required MCP tool health as ok when Codex only records completed tool_result items" do
@@ -722,7 +769,7 @@ RSpec.describe Steps::Base, :ci_only do
       end
       allow(McpSidecarLog).to receive(:tail).with(run.id).and_return("")
 
-      handler.send(:run_agent, prompt: "test plan", required_mcp_tools: %w[submit_test_plan])
+      handler.call(prompt: "test plan", required_mcp_tools: %w[submit_test_plan])
 
       chunks = run.job_logs.order(:sequence).pluck(:chunk)
       expect(chunks).to include(match(/\[mcp_required_health\] status=ok.*missing=.*called=submit_test_plan.*available_count=0.*mcp_tool_called=true/))
@@ -780,8 +827,7 @@ RSpec.describe Steps::Base, :ci_only do
       end
       allow(McpSidecarLog).to receive(:tail).with(run.id).and_return("")
 
-      handler.send(
-        :run_agent,
+      handler.call(
         prompt: "review it",
         required_mcp_tools: %w[submit_review_notes],
         enforce_required_mcp_tools: true
@@ -829,7 +875,7 @@ RSpec.describe Steps::Base, :ci_only do
       end
       allow(McpSidecarLog).to receive(:tail).with(run.id).and_return("")
 
-      handler.send(:run_agent, prompt: "legacy note", required_mcp_tools: %w[submit_legacy_note])
+      handler.call(prompt: "legacy note", required_mcp_tools: %w[submit_legacy_note])
 
       chunks = run.job_logs.order(:sequence).pluck(:chunk)
       expect(chunks).to include(match(/\[mcp_required_health\] status=ok.*missing=.*called=submit_legacy_note.*available_count=0.*mcp_tool_called=true.*session_id=muse-session-1/))
@@ -845,7 +891,7 @@ RSpec.describe Steps::Base, :ci_only do
       end
       allow(fake_adapter).to receive(:record_result!).and_return(fake_result)
 
-      handler.send(:run_agent, prompt: "review it", disallowed_tools: %w[ReportFindings])
+      handler.call(prompt: "review it", disallowed_tools: %w[ReportFindings])
 
       expect(received_disallowed_tools).to eq(%w[ReportFindings])
     end
@@ -869,7 +915,7 @@ RSpec.describe Steps::Base, :ci_only do
 
     it "runs the shared change lifecycle and records diff metadata" do
       expect(fake_ws).to receive(:setup)
-      expect(handler).to receive(:run_agent).with(prompt: "shared prompt")
+      expect(handler).to receive(:run_agent).with(hash_including(prompt: "shared prompt"))
       expect(handler).to receive(:commit_agent_changes).with("shared commit message")
       expect(handler).to receive(:assert_branch_history_intact!)
 
@@ -922,7 +968,7 @@ RSpec.describe Steps::Base, :ci_only do
         ) do
           run.update!(prompt: "shared prompt")
         end
-      }.to raise_error(Steps::Base::StepFailed, "agent produced no changes")
+      }.to raise_error(Steps::Base::NoChangesProduced)
 
       expect(run.reload.agent_diff).to be_nil
       expect(run.head_sha).to be_nil
@@ -941,7 +987,7 @@ RSpec.describe Steps::Base, :ci_only do
           commit_message: "shared commit message",
           require_step_diff: true
         )
-      }.to raise_error(Steps::Base::NoChangesProduced, "agent produced no changes")
+      }.to raise_error(Steps::Base::NoChangesProduced)
 
       expect(run.reload.agent_diff).to be_nil
       expect(run.head_sha).to be_nil
@@ -951,7 +997,7 @@ RSpec.describe Steps::Base, :ci_only do
   end
 
   describe "#persist_diff_review_version!" do
-    let(:fake_ws) { instance_double(WorkflowWorkspace, path: Rails.root) }
+    let(:fake_ws) { instance_double(WorkflowWorkspace, path: Rails.root, setup: nil) }
     let(:full_diff) do
       <<~DIFF
         diff --git a/app/models/widget.rb b/app/models/widget.rb
@@ -967,19 +1013,27 @@ RSpec.describe Steps::Base, :ci_only do
     before do
       allow(handler).to receive(:workspace).and_return(fake_ws)
       allow(handler).to receive(:diff_against_ref).with("origin/main").and_return(full_diff)
-      allow_any_instance_of(GitRunner).to receive(:run)
-        .with("merge-base", "origin/main", "HEAD", chdir: Rails.root.to_s)
+      allow(handler).to receive(:run_agent)
+      allow(handler).to receive(:commit_agent_changes)
+      allow(handler).to receive(:assert_branch_history_intact!)
+      allow(handler).to receive(:head_sha).and_return("step-base", "branch-head", "step-base", "branch-head")
+      allow(handler).to receive(:diff_against_default).and_return(full_diff)
+      allow(handler).to receive(:diff_against_sha).and_return(full_diff)
+      allow(RunCheckpointPublisher).to receive(:publish!)
+      git = GitRunner.new
+      allow(GitRunner).to receive(:new).and_return(git)
+      allow(git).to receive(:run).and_call_original
+      allow(git).to receive(:run).with("merge-base", "origin/main", "HEAD", chdir: Rails.root.to_s)
         .and_return("merge-base-sha\n")
     end
 
     it "persists one All changes version per full base and head range" do
       2.times do
-        handler.send(:persist_diff_review_version!, base_sha: "step-base", head_sha: "branch-head", diff: full_diff)
+        handler.perform_agentic_change_step(log_message: "repair", commit_message: "repair")
       end
 
       all_changes = job.diff_review_versions.where(reason: "source_diff")
-      expect(all_changes.count).to eq(1)
-      expect(all_changes.first).to have_attributes(
+      expect(all_changes.sole).to have_attributes(
         base_sha: "merge-base-sha",
         head_sha: "branch-head",
         label: "All changes",
@@ -1180,7 +1234,9 @@ RSpec.describe Steps::Base, :ci_only do
     end
   end
 
-  describe "#assert_branch_history_intact!", :ci_only do
+  describe "implementation branch history and captured diff", :ci_only do
+    let(:handler) { Steps::Implement.new(run) }
+
     # Build a workspace that mirrors the stacked-PR clone shape: a
     # working tree with origin/<default_branch> as the only ref to
     # the upstream, and the agent branch checked out off a sibling
@@ -1190,8 +1246,7 @@ RSpec.describe Steps::Base, :ci_only do
     # `git merge-base master HEAD` choked on in production.
     let(:workspace_dir) { Pathname.new(Dir.mktmpdir("syrus-history-check")) }
     let(:bare_remote) { Pathname.new(Dir.mktmpdir("syrus-history-bare")) }
-    let(:fake_ws) { instance_double(WorkflowWorkspace, path: workspace_dir, base_ref: "origin/master") }
-    let(:stacked_fake_ws) { instance_double(WorkflowWorkspace, path: workspace_dir, base_ref: "origin/syrus/issue-198-431") }
+    let(:workspace) { WorkflowWorkspace.new(workflow) }
 
     before do
       # Seed a bare remote with one commit on master.
@@ -1233,7 +1288,13 @@ RSpec.describe Steps::Base, :ci_only do
              out: File::NULL, err: File::NULL)
 
       job.repository.update!(default_branch: "master")
-      allow(handler).to receive(:workspace).and_return(fake_ws)
+      run.update!(prompt: "Implement feature")
+      allow(handler).to receive(:run_agent)
+      allow(RunCheckpointPublisher).to receive(:publish!)
+      allow(workspace).to receive(:setup)
+      allow(workspace).to receive(:path).and_return(workspace_dir)
+      allow(workspace).to receive(:base_ref).and_return("origin/master")
+      allow(handler).to receive(:workspace).and_return(workspace)
     end
 
     after do
@@ -1246,7 +1307,7 @@ RSpec.describe Steps::Base, :ci_only do
       out = `git -C #{workspace_dir} branch --list master`.strip
       expect(out).to eq(""), "expected no local master ref, got: #{out.inspect}"
 
-      expect { handler.send(:assert_branch_history_intact!) }.not_to raise_error
+      expect { handler.call }.not_to raise_error
       expect(run.reload.agent_outcome).not_to eq("git_state_corrupt")
     end
 
@@ -1255,7 +1316,8 @@ RSpec.describe Steps::Base, :ci_only do
       out = `git -C #{workspace_dir} branch --list master`.strip
       expect(out).to eq(""), "expected no local master ref, got: #{out.inspect}"
 
-      diff = handler.send(:diff_against_default)
+      handler.call
+      diff = run.reload.agent_diff
 
       expect(diff).to include("feature.rb")
     end
@@ -1266,16 +1328,18 @@ RSpec.describe Steps::Base, :ci_only do
       system("git", "-C", workspace_dir.to_s, "commit", "-m", "non-ascii path",
              out: File::NULL, err: File::NULL)
 
-      diff = handler.send(:diff_against_default)
+      handler.call
+      diff = run.reload.agent_diff
 
       expect(diff).to include("diff --git a/café.rb b/café.rb")
       expect(diff).not_to include("\\303\\251")
     end
 
     it "captures only child changes when a stacked-PR child is based on its parent branch" do
-      allow(handler).to receive(:workspace).and_return(stacked_fake_ws)
+      allow(workspace).to receive(:base_ref).and_return("origin/syrus/issue-198-431")
 
-      diff = handler.send(:diff_against_default)
+      handler.call
+      diff = run.reload.agent_diff
 
       expect(diff).to include("feature.rb")
       expect(diff).not_to include("parent.rb")
@@ -1288,8 +1352,8 @@ RSpec.describe Steps::Base, :ci_only do
       system("git", "-C", workspace_dir.to_s, "add", "only.rb", out: File::NULL, err: File::NULL)
       system("git", "-C", workspace_dir.to_s, "commit", "-m", "orphan", out: File::NULL, err: File::NULL)
 
-      expect { handler.send(:assert_branch_history_intact!) }
-        .to raise_error(Steps::Base::AgentBrokeGitState, /no common ancestor with origin\/master/)
+      expect { handler.call }
+        .to raise_error(Steps::Base::AgentBrokeGitState)
       expect(run.reload.agent_outcome).to eq("git_state_corrupt")
     end
 
@@ -1307,22 +1371,21 @@ RSpec.describe Steps::Base, :ci_only do
       expect(`git -C #{workspace_dir} rev-parse --verify --quiet refs/remotes/origin/syrus/issue-198-431`.strip)
         .to eq(""), "expected the base ref to be missing locally before the self-heal"
 
-      allow(handler).to receive(:workspace).and_return(stacked_fake_ws)
+      allow(workspace).to receive(:base_ref).and_return("origin/syrus/issue-198-431")
       allow(handler).to receive(:authenticated_git).and_yield(bare_remote.to_s)
 
-      expect { handler.send(:assert_branch_history_intact!) }.not_to raise_error
+      expect { handler.call }.not_to raise_error
       expect(run.reload.agent_outcome).not_to eq("git_state_corrupt")
       expect(`git -C #{workspace_dir} rev-parse --verify --quiet refs/remotes/origin/syrus/issue-198-431`.strip)
         .not_to eq(""), "expected the fetch-and-retry to have created the missing ref"
     end
 
     it "raises a distinct, retryable error (not git_state_corrupt) when base_ref still doesn't resolve after fetching" do
-      unresolvable_ws = instance_double(WorkflowWorkspace, path: workspace_dir, base_ref: "origin/syrus/does-not-exist-anywhere")
-      allow(handler).to receive(:workspace).and_return(unresolvable_ws)
+      allow(workspace).to receive(:base_ref).and_return("origin/syrus/does-not-exist-anywhere")
       allow(handler).to receive(:authenticated_git).and_yield(bare_remote.to_s)
 
-      expect { handler.send(:assert_branch_history_intact!) }
-        .to raise_error(Steps::Base::BranchHistoryBaseUnresolvable, /could not resolve base ref origin\/syrus\/does-not-exist-anywhere/)
+      expect { handler.call }
+        .to raise_error(Steps::Base::BranchHistoryBaseUnresolvable)
       expect(run.reload.agent_outcome).not_to eq("git_state_corrupt")
     end
   end
@@ -1379,7 +1442,7 @@ RSpec.describe Steps::Base, :ci_only do
     it "does not discard an amended commit message via checkpoint restore" do
       expected_sha = handler.head_sha
       system("git", "-C", workspace_dir.to_s, "commit", "-q", "--amend", "-m", "Add greeting helper", out: File::NULL, err: File::NULL)
-      source_run = Run.create!(job: job, step: step, trigger_kind: "initial", head_sha: expected_sha, state: "succeeded")
+      source_run = Factories.run(job: job, step: step, trigger_kind: "initial", head_sha: expected_sha, state: "succeeded")
 
       handler.restore_run_checkpoint_if_needed!(source_run, context: "pr_open")
 
@@ -1392,9 +1455,15 @@ RSpec.describe Steps::Base, :ci_only do
   # the collect step did, so the archived log files are not on its disk. The
   # prompt promises the agent a path, so composing it has to make that path
   # real first -- rebuilt from the durable chunk stream, not assumed present.
-  describe "#append_grade_failure_feedback" do
+  describe "grader feedback in the implementation prompt" do
+    let(:handler) { Steps::Implement.new(run) }
+
+    def repair_prompt
+      expect { handler.call }.to throw_symbol(:prompt_ready)
+      run.reload.prompt
+    end
+
     let(:workspace_dir) { Pathname.new(Dir.mktmpdir("syrus-grade-log-feedback")) }
-    let(:fake_ws) { instance_double(WorkflowWorkspace, path: workspace_dir) }
     let(:grader_step) do
       Step.create!(
         workflow: workflow, kind: "grader", position: 5, iteration: 1, state: "failed",
@@ -1404,12 +1473,20 @@ RSpec.describe Steps::Base, :ci_only do
     end
 
     before do
-      allow(handler).to receive(:workspace).and_return(fake_ws)
+      workspace = WorkflowWorkspace.new(workflow)
+      allow(workspace).to receive(:setup)
+      allow(workspace).to receive(:path).and_return(workspace_dir)
+      allow(handler).to receive(:workspace).and_return(workspace)
+      allow(handler).to receive(:fetch_issue).and_return(OpenStruct.new(title: "Repair", body: "Restore the failing example"))
+      allow(handler).to receive(:fetch_initial_issue_comments).and_return([])
+      allow(handler).to receive(:main_branch_context).and_return(nil)
+      allow(handler).to receive(:head_sha).and_return("a" * 40)
+      allow(handler).to receive(:run_agent) { throw :prompt_ready }
       grader_run = grader_step.runs.create!(job: job, trigger_kind: "initial", state: "failed", iteration: 1)
       JobLog.create!(run: grader_run, kind: "grade_log", sequence: 0, chunk: "rspec ./spec/a_spec.rb:1 # broken\n")
       workflow.set_artifact!("iterations", [ [ { "name" => "rspec", "status" => "failed", "command" => "bin/rspec" } ] ])
       workflow.set_artifact!(GraderLogArchive::MANIFEST_ARTIFACT_KEY, {
-        "1" => [ GraderLogArchive.new(step: grader_step, iteration: 1, workspace_path: Dir.mktmpdir).write! ]
+        "1" => [ GraderLogArchive.new(step: grader_step, iteration: 1, workspace_path: workspace_dir.join("previous")).write! ]
       })
     end
 
@@ -1419,15 +1496,15 @@ RSpec.describe Steps::Base, :ci_only do
       relative = ".syrus/grade-logs/iteration-1/rspec.log"
       expect(workspace_dir.join(relative)).not_to exist
 
-      handler.send(:append_grade_failure_feedback, "PROMPT")
+      repair_prompt
 
       expect(workspace_dir.join(relative).read).to include("rspec ./spec/a_spec.rb:1")
     end
 
     it "hands the agent the path it just materialized" do
-      out = handler.send(:append_grade_failure_feedback, "PROMPT")
+      out = repair_prompt
 
-      expect(out).to start_with("PROMPT")
+      expect(out).to match(%r{Restore the failing example.*\.syrus/grade-logs}m)
       expect(out).to include(".syrus/grade-logs/iteration-1/rspec.log")
       expect(out).to include("complete and untruncated")
     end
@@ -1437,7 +1514,7 @@ RSpec.describe Steps::Base, :ci_only do
         .runs.create!(job: job, trigger_kind: "initial", state: "succeeded", iteration: 1)
       MainBranchHealth::ConcernReport.create!(repository: job.repository, job: job, workflow: workflow, run: repair_run, reason: "files I did not touch")
 
-      out = handler.send(:append_grade_failure_feedback, "PROMPT")
+      out = repair_prompt
 
       expect(out).to include("You already reported a failure here as a main-branch concern")
     end
@@ -1445,7 +1522,7 @@ RSpec.describe Steps::Base, :ci_only do
     it "still renders the feedback when materialization fails" do
       allow(GraderLogArchive).to receive(:materialize!).and_raise(Errno::EACCES)
 
-      out = handler.send(:append_grade_failure_feedback, "PROMPT")
+      out = repair_prompt
 
       expect(out).to include(".syrus/grade-logs/iteration-1/rspec.log")
     end

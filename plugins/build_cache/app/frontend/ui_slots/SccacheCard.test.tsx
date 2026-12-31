@@ -22,19 +22,21 @@ const fullSccache: JobSccacheInfo = {
 
 describe("SccacheCard", () => {
   it("renders hit/miss/hit-rate badges when counts are present", () => {
-    render(<SccacheCard sccache={fullSccache} />)
+    const { container } = render(<SccacheCard sccache={fullSccache} />)
 
-    const badges = screen.getByTestId("sccache-summary").querySelectorAll("[data-status-pill]")
-    expect(badges).toHaveLength(3)
-    expect(badges[0]).toHaveTextContent("9")
-    expect(badges[1]).toHaveTextContent("3")
-    expect(badges[2]).toHaveTextContent("75.0%")
+    expect(container).toHaveTextContent(/Hits\s*9/)
+    expect(container).toHaveTextContent(/Misses\s*3/)
+    expect(container).toHaveTextContent(/Hit rate\s*75\.0%/)
   })
 
   it("renders a fallback message instead of badges when hit/miss counts are unavailable", () => {
-    render(<SccacheCard sccache={{ ...fullSccache, summary: { hits: null, misses: null, hit_rate: null, cache_size: null, max_cache_size: null, cache_location: null } }} />)
+    render(
+      <SccacheCard
+        sccache={{ ...fullSccache, summary: { hits: null, misses: null, hit_rate: null, cache_size: null, max_cache_size: null, cache_location: null } }}
+      />
+    )
 
-    expect(screen.queryByTestId("sccache-summary")).not.toBeInTheDocument()
+    expect(screen.queryByText(/^(Hits|Misses|Hit rate)$/)).not.toBeInTheDocument()
     expect(screen.getByText(/not reported/i)).toBeInTheDocument()
   })
 

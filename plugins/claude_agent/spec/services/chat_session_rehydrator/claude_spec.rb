@@ -1,12 +1,12 @@
 require "rails_helper"
+require_relative "../../support/claude_provider_fixtures"
 
 RSpec.describe ChatSessionRehydrator::Claude do
   include ActiveJob::TestHelper
+  include ClaudeProviderFixtures
 
   let(:user)    { Factories.user }
-  let(:session) { ChatSession.create!(user: user) }
-
-  before { allow(AppEvents).to receive(:broadcast) }
+  let(:session) { empty_claude_chat(user) }
 
   # ---------------------------------------------------------------------------
   # Helpers
@@ -34,7 +34,6 @@ RSpec.describe ChatSessionRehydrator::Claude do
   end
 
   it "produces an empty string (no lines) when there are no messages and no session_id" do
-    session.messages.none  # ensure empty
     jsonl = described_class.new(session).call
     expect(jsonl).to eq("\n")
   end
@@ -56,7 +55,7 @@ RSpec.describe ChatSessionRehydrator::Claude do
 
   it "does not rehydrate deleted messages" do
     create_message!(role: "user", content: { "text" => "keep me" })
-    session.messages.create!(role: "user", content: { "text" => "deleted secret" }, deleted_at: Time.current)
+    create_message!(role: "user", content: { "text" => "deleted secret" }).soft_delete_by!(user)
 
     jsonl = described_class.new(session).call
 
@@ -168,10 +167,10 @@ RSpec.describe ChatSessionRehydrator::Claude do
     lines        = jsonl.lines.map { |l| JSON.parse(l) }
     user_events  = lines.select { |l| l["type"] == "user" }
     # All tool_results land in exactly one user event with array content.
-    tool_result_user = user_events.find { |e| e.dig("message", "content").is_a?(Array) }
-
-    expect(tool_result_user).not_to be_nil
-    expect(tool_result_user.dig("message", "content").size).to eq(2)
+    expect(user_events.map { |event| event.dig("message", "content") }).to contain_exactly([
+      a_hash_including("type" => "tool_result", "tool_use_id" => "t1", "content" => "r1"),
+      a_hash_including("type" => "tool_result", "tool_use_id" => "t2", "content" => "r2")
+    ])
   end
 
   it "normalizes legacy tool_use rows when canonical_content_format? is false" do

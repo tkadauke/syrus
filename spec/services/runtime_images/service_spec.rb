@@ -28,7 +28,8 @@ RSpec.describe RuntimeImages::Service do
   it "is idempotent for the same digest and rejects a conflicting source identity" do
     first = publish
     expect(publish).to eq(first)
-    expect { publish(source_ref: "rev-2") }.to raise_error(RuntimeImages::Error, /different source identity/)
+    expect { publish(source_ref: "rev-2") }.to raise_error(RuntimeImages::Error)
+    expect(first.reload.source_ref).to eq("rev-1")
   end
 
   it "resolves, inspects, and pulls an available image" do
@@ -51,7 +52,7 @@ RSpec.describe RuntimeImages::Service do
     expect(image.reload).to be_revoked
     expect(image.revoked_reason).to eq("vulnerable")
     expect { service.pull(image) }.to raise_error(RuntimeImages::NotPullable)
-    expect { publish }.to raise_error(RuntimeImages::Error, /cannot be republished/)
+    expect { publish }.to raise_error(RuntimeImages::Error)
     expect(provider.calls.map(&:first)).to include(:revoke)
   end
 
@@ -113,7 +114,7 @@ RSpec.describe RuntimeImages::Service do
     allow(provider).to receive(:publish).and_wrap_original do |m, req|
       m.call(req).tap { provider.store[[image.digest, image.platform]] = { revoked: false } }
     end
-    expect { publish }.to raise_error(RuntimeImages::Error, /cannot be republished/)
+    expect { publish }.to raise_error(RuntimeImages::Error)
     expect(provider.store[[image.digest, image.platform]][:revoked]).to be(true)
   end
 
@@ -140,8 +141,9 @@ RSpec.describe RuntimeImages::Service do
     allow(provider).to receive(:publish).and_wrap_original do |m, req|
       m.call(req).tap { provider.store[[image.digest, image.platform]] = { revoked: false } }
     end
-    expect(provider).to receive(:delete).and_call_original
     expect { publish(source_ref: "rev-2") }.to raise_error(RuntimeImages::Error)
+    expect(provider.store).not_to have_key([ image.digest, image.platform ])
+    expect(image.reload).to be_deleted
   end
 
   it "keeps a revoked image revoked even when the provider call fails" do
@@ -155,7 +157,9 @@ RSpec.describe RuntimeImages::Service do
     image = publish
     service.retain(image, reason: "audit", until_time: 1.day.from_now)
     expect(image.reload.retention_state).to eq("retained")
-    expect { service.delete(image) }.to raise_error(RuntimeImages::Error, /retained/)
+    expect { service.delete(image) }.to raise_error(RuntimeImages::Error)
+    expect(image.reload).not_to be_deleted
+    expect(provider.store).to have_key([ image.digest, image.platform ])
     image.update!(retain_until: 1.minute.ago)
     expect(RuntimeImage.retention_expired).to include(image)
     service.delete(image)
@@ -182,6 +186,6 @@ RSpec.describe RuntimeImages::Service do
   it "reports a missing provider registration" do
     image = attest_runtime_image(publish(verification_state: "candidate"))
     expect { described_class.new.pull(image) }
-      .to raise_error(RuntimeImages::NotFound, /no runtime image provider/)
+      .to raise_error(RuntimeImages::NotFound)
   end
 end

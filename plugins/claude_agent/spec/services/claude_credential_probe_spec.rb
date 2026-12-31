@@ -1,6 +1,9 @@
 require "rails_helper"
+require_relative "../support/claude_process"
 
 RSpec.describe ClaudeCredentialProbe do
+  include ClaudeProcess
+
   let(:user) do
     Factories.user(
       github_token: "ghp_secret",
@@ -27,50 +30,44 @@ RSpec.describe ClaudeCredentialProbe do
 
   it "reports a missing Claude token without spawning a process" do
     user.update!(claude_oauth_token: nil)
-    expect(ProcessRunner).not_to receive(:new)
+    requests = []
+    stub_claude_process { |request| requests << request }
 
     result = CredentialProbe.call(user: user, credential: "claude_oauth_token")
 
     expect(result.ok).to be false
+    expect(requests).to be_empty
     expect(result.message).to eq("Claude OAuth token is not configured.")
   end
 
   it "runs a cheap Claude CLI probe with the stored OAuth token" do
     captured = nil
-    allow(ProcessRunner).to receive(:new) do |**kwargs|
-      captured = kwargs
-      instance_double(ProcessRunner, run: runner_result)
-    end
+    stub_claude_process { |request| captured = request }
 
     result = CredentialProbe.call(user: user, credential: "claude_oauth_token")
 
     expect(result.ok).to be true
     expect(result.message).to eq("Claude OAuth token is valid.")
-    expect(captured[:env]).to include("CLAUDE_CODE_OAUTH_TOKEN" => "oat-secret")
-    expect(captured[:command]).to include("claude", "--print", "--max-turns", "1")
-    expect(captured[:timeout]).to eq(30)
+    expect(captured.env).to include("CLAUDE_CODE_OAUTH_TOKEN" => "oat-secret")
+    expect(captured.command).to include("claude", "--print", "--max-turns", "1")
+    expect(captured.timeout).to eq(CredentialProbe::TIMEOUT_SECONDS)
   end
 
   describe ".claude_cli_ready" do
     it "probes ambient claude --print without injecting a token" do
       captured = nil
-      allow(ProcessRunner).to receive(:new) do |**kwargs|
-        captured = kwargs
-        instance_double(ProcessRunner, run: runner_result)
-      end
+      stub_claude_process { |request| captured = request }
 
       result = CredentialProbe.claude_cli_ready(user: user)
 
       expect(result.ok).to be true
       expect(result.message).to include("Claude already works on this machine")
-      expect(captured[:env]).not_to have_key("CLAUDE_CODE_OAUTH_TOKEN")
-      expect(captured[:command]).to include("claude", "--print")
+      expect(captured.env).not_to have_key("CLAUDE_CODE_OAUTH_TOKEN")
+      expect(captured.command).to include("claude", "--print")
     end
 
     it "reports not-authenticated when the ambient probe fails" do
-      allow(ProcessRunner).to receive(:new) do
-        instance_double(ProcessRunner, run: runner_result(exit_status: 1))
-      end
+      stub_claude_process(result: runner_result(exit_status: 1))
 
       result = CredentialProbe.claude_cli_ready(user: user)
 
@@ -80,9 +77,8 @@ RSpec.describe ClaudeCredentialProbe do
   end
 
   it "redacts failed CLI output" do
-    allow(ProcessRunner).to receive(:new) do |**kwargs|
-      kwargs[:on_output_chunk].call("authentication failed for oat-secret\n")
-      instance_double(ProcessRunner, run: runner_result(exit_status: 1))
+    stub_claude_process(result: runner_result(exit_status: 1)) do |request|
+      request.on_output_chunk.call("authentication failed for oat-secret\n")
     end
 
     result = CredentialProbe.call(user: user, credential: "claude_oauth_token")

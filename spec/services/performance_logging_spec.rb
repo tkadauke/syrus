@@ -3,13 +3,15 @@ require "rails_helper"
 RSpec.describe PerformanceLogging do
   describe ".recent_slow_sql" do
     it "filters the recent event stream and applies the requested limit" do
-      allow(described_class::Store).to receive(:recent).with(limit: described_class::Store::MAX_EVENTS).and_return([
+      [
         { "event" => described_class::SLOW_REQUEST_EVENT, "occurred_at" => "2026-11-28T10:02:00Z" },
-        { "event" => described_class::SLOW_SQL_EVENT, "sql" => "SELECT 1" },
-        { "event" => described_class::SLOW_SQL_EVENT, "sql" => "SELECT 2" }
-      ])
+        { "event" => described_class::SLOW_SQL_EVENT, "sql" => "SELECT 1", "occurred_at" => "2026-11-28T10:01:00Z" },
+        { "event" => described_class::SLOW_SQL_EVENT, "sql" => "SELECT 2", "occurred_at" => "2026-11-28T10:00:00Z" }
+      ].reverse_each { |event| described_class::Store.append(event) }
 
-      expect(described_class.recent_slow_sql(limit: 1)).to eq([ { "event" => described_class::SLOW_SQL_EVENT, "sql" => "SELECT 1" } ])
+      expect(described_class.recent_slow_sql(limit: 1)).to contain_exactly(
+        include("event" => described_class::SLOW_SQL_EVENT, "sql" => "SELECT 1")
+      )
     end
   end
 

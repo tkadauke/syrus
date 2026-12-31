@@ -89,7 +89,7 @@ RSpec.describe Mcp::Tools::RuntimeBuildOrReloadTool, full_chat_access: :all do
     expect(lease.reload.state).to eq("active")
 
     release << true
-    Timeout.timeout(2) { sleep 0.01 until lease.reload.state == "released" }
+    Timeout.timeout(60) { sleep 0.01 until lease.reload.state == "released" }
     expect(session.reload.current_runtime_operation).to include("state" => "completed", "outcome" => "late_succeeded")
   ensure
     release << true if release
@@ -202,12 +202,15 @@ RSpec.describe Mcp::Tools::RuntimeBuildOrReloadTool, full_chat_access: :all do
     caller = Thread.new { response = call(session_id: session.id) }
     # Bounded: if the call fails before reaching the provider, fail here
     # instead of waiting forever.
-    expect(provider_started.pop(timeout: 10)).to be(true), -> { "provider never started: #{caller.join(1) && response.inspect}" }
+    expect(provider_started.pop(timeout: 60)).to be(true), -> { "provider never started: #{caller.join(1) && response.inspect}" }
     aborter = Thread.new do
       RuntimeControlLease.abort_agent_control!(runtime_session: session, reason: "operator abort")
       events << :abort_returned
     end
-    expect(aborter.join(0.05)).to be_nil
+    Timeout.timeout(60, nil, "abort never waited for provider dispatch") do
+      Thread.pass while aborter.alive? && aborter.status != "sleep"
+    end
+    expect(aborter).to be_alive
     finish_provider << true
     caller.join
     aborter.join

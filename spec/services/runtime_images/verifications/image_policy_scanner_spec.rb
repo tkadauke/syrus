@@ -1,15 +1,18 @@
 require "rails_helper"
 
 RSpec.describe RuntimeImages::Verifications::ImagePolicyScanner do
-  let(:image) { instance_double(RuntimeImage) }
-  let(:built_images) { instance_double(RuntimeImages::BuiltImages) }
-  let(:source_archive) { instance_double(ActiveStorage::Attached::One, attached?: false) }
-  let(:attachment) { instance_double(ActiveStorage::Attachment) }
-  let(:request) { instance_double(RuntimeImageBuildRequest, source_archive: source_archive) }
-  let(:log) { instance_double(RuntimeImages::Builds::LogCapture, finish: "bounded build log") }
-  let(:evidence) { instance_double(RuntimeImages::Builds::Evidence, log: log) }
+  let(:image) { RuntimeImage.new }
+  let(:built_images) { RuntimeImages::BuiltImages.new }
+  let(:request) { RuntimeImageBuildRequest.new }
+  let(:evidence) { RuntimeImages::Builds::Evidence.new.tap { |item| item.log.write("bounded build log") } }
+
+  def attach_source(bytes)
+    request.source_archive.attach(io: StringIO.new(bytes), filename: "source.tar.gz", identify: false)
+    request.source_archive.attachment.blob
+  end
 
   it "scans image layers plus bounded history, metadata, log, and source inputs" do
+    allow(attach_source("source bytes")).to receive(:download).and_yield("source bytes")
     allow(built_images).to receive(:acquire_for_verification).with(image).and_yield("image@sha256:digest")
     scanned_files = nil
     runner = lambda do |argv|
@@ -31,7 +34,7 @@ RSpec.describe RuntimeImages::Verifications::ImagePolicyScanner do
     report = described_class.new(built_images: built_images, runner: runner).call(image: image, request: request, evidence: evidence)
 
     expect(report.secrets.fetch("Results").pluck("Target")).to eq(%w[layers inputs])
-    expect(scanned_files).to include("build.log" => "bounded build log", "image-history.jsonl" => "history line")
+    expect(scanned_files).to include("build.log" => "bounded build log\n", "image-history.jsonl" => "history line", "source.archive" => "source bytes")
     expect(JSON.parse(scanned_files.fetch("image-metadata.json"))).to include("Size" => 10)
   end
 
@@ -40,14 +43,13 @@ RSpec.describe RuntimeImages::Verifications::ImagePolicyScanner do
   # raised, every re-evaluation was blocked as a verifier error, and every
   # built image became unpullable once its first attestation expired (F156).
   it "writes the build log from persisted build evidence" do
-    persisted = instance_double(RuntimeImageBuildEvidence, log: "persisted build log")
+    persisted = RuntimeImageBuildEvidence.new(log: "persisted build log")
+    scanned_log = nil
+    scanner = scanner_with_inputs { |dir| scanned_log = File.binread(File.join(dir, "build.log")) }
 
-    Dir.mktmpdir do |dir|
-      described_class.new(built_images: built_images, runner: double("runner"))
-                     .send(:write_inputs, dir, request, persisted, "", {})
+    scanner.call(image: image, request: request, evidence: persisted)
 
-      expect(File.read(File.join(dir, "build.log"))).to eq("persisted build log")
-    end
+    expect(scanned_log).to eq("persisted build log")
   end
 
   it "fails closed when complete image history exceeds the inspection output limit" do
@@ -55,38 +57,37 @@ RSpec.describe RuntimeImages::Verifications::ImagePolicyScanner do
     runner = lambda do |argv|
       if argv.first(3) == [ "docker", "image", "inspect" ]
         [ JSON.generate([ { "Size" => 10, "Config" => {} } ]), 0, false ]
-      else
+      elsif argv.include?("history")
         [ "retained history prefix", 0, true ]
+      else
+        [ JSON.generate({ "Results" => [] }), 0, false ]
       end
     end
 
     expect do
       described_class.new(built_images: built_images, runner: runner).call(image: image, request: request, evidence: evidence)
-    end.to raise_error(RuntimeImages::ProviderError, /policy inspection output exceeded/)
+    end.to raise_error(RuntimeImages::ProviderError)
   end
 
   it "rejects an archive whose declared size exceeds the source ceiling before downloading it" do
-    blob = double("ActiveStorage blob", byte_size: 5)
-    allow(attachment).to receive(:blob).and_return(blob)
-    allow(source_archive).to receive_messages(attached?: true, attachment: attachment)
+    blob = attach_source("abcde")
     allow(RuntimeImages::Builds::Config).to receive(:max_source_bytes).and_return(4)
 
     expect(blob).not_to receive(:download)
     expect do
       scanner_with_inputs.call(image: image, request: request, evidence: evidence)
-    end.to raise_error(RuntimeImages::Builds::Rejected, /over the 4 byte limit/)
+    end.to raise_error(RuntimeImages::Builds::Rejected) { |error| expect(error.code).to eq("source_too_large") }
   end
 
   it "streams source archives with a running cap when blob metadata understates their size" do
-    blob = double("ActiveStorage blob", byte_size: 1)
+    blob = attach_source("abcdef")
+    blob.byte_size = 1
     allow(blob).to receive(:download).and_yield("abc").and_yield("def")
-    allow(attachment).to receive(:blob).and_return(blob)
-    allow(source_archive).to receive_messages(attached?: true, attachment: attachment)
     allow(RuntimeImages::Builds::Config).to receive(:max_source_bytes).and_return(5)
 
     expect do
       scanner_with_inputs.call(image: image, request: request, evidence: evidence)
-    end.to raise_error(RuntimeImages::Builds::Rejected, /archive exceeds the 5 byte limit/)
+    end.to raise_error(RuntimeImages::Builds::Rejected) { |error| expect(error.code).to eq("source_too_large") }
   end
 
   it "scans extracted inputs inside a size- and inode-bounded private tmpfs" do
@@ -109,9 +110,12 @@ RSpec.describe RuntimeImages::Verifications::ImagePolicyScanner do
     expect(command.fetch(script_index + 4)).to eq("200032")
   end
 
-  def scanner_with_inputs
+  def scanner_with_inputs(&inspect_inputs)
     allow(built_images).to receive(:acquire_for_verification).with(image).and_yield("image@sha256:digest")
     runner = lambda do |argv|
+      if inspect_inputs && argv.include?(described_class::SCAN_SCRIPT.to_s)
+        inspect_inputs.call(argv.fetch(argv.index(described_class::SCAN_SCRIPT.to_s) + 1))
+      end
       payload = argv.first(3) == [ "docker", "image", "inspect" ] ? [ { "Config" => {} } ] :
         (argv.first(3) == [ "docker", "image", "history" ] ? "" : { "Results" => [] })
       [ JSON.generate(payload), 0, false ]

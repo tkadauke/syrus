@@ -199,12 +199,17 @@ RSpec.describe Steps::Grader, :ci_only do
   # Half of a 150-minute budget let a hung rspec worker sit silent for 75
   # minutes on shards that finish in ten. The cap keeps that to twenty, and
   # the stall diagnostic describes the hang inside the silent window.
-  it "caps the silent timeout at twenty minutes and runs the stall diagnostic inside it" do
-    expect(handler.send(:silent_timeout_for, 150)).to eq(20.minutes)
-    expect(handler.send(:silent_timeout_for, 30)).to eq(15.minutes)
-    expect(handler.send(:silent_timeout_for, 1)).to eq(10.minutes)
-    expect(handler.send(:stall_diagnostic_after, 20.minutes)).to eq(10.minutes)
-    expect(handler.send(:stall_diagnostic_after, 10.minutes)).to eq(5.minutes)
+  [ [ 150, 20.minutes, 10.minutes ], [ 30, 15.minutes, 7.5.minutes ], [ 1, 10.minutes, 5.minutes ] ].each do |minutes, silent, diagnostic|
+    it "caps the silent timeout and runs the stall diagnostic inside a #{minutes}-minute budget" do
+      step.update!(details: step.details.merge("timeout_minutes" => minutes))
+      allow(ProcessRunner).to receive(:new).with(hash_including(kind: "grader")) do |**options|
+        throw :grader_options, options
+      end
+
+      options = catch(:grader_options) { handler.call }
+      expect(options.fetch(:silent_timeout)).to eq(silent)
+      expect(options.fetch(:stall_diagnostic).after).to eq(diagnostic)
+    end
   end
 
   it "gives the graded command a stall diagnostic and the environment ecosystems contribute to it" do
@@ -265,7 +270,7 @@ RSpec.describe Steps::Grader, :ci_only do
       instance_double(ProcessRunner, run: fake_result)
     end
 
-    expect { handler.call }.to raise_error(Steps::Base::StepFailed, /timed out/) { |error|
+    expect { handler.call }.to raise_error(Steps::Base::StepFailed) { |error|
       expect(error.problem.code).to eq("timeout")
     }
   end
@@ -280,7 +285,7 @@ RSpec.describe Steps::Grader, :ci_only do
       instance_double(ProcessRunner, run: fake_result)
     end
 
-    expect { handler.call }.to raise_error(Steps::Base::StepFailed, /failed \(exit 1\)/) { |error|
+    expect { handler.call }.to raise_error(Steps::Base::StepFailed) { |error|
       expect(error.problem.code).to eq("grader_failure")
       expect(error.problem.evidence).to include(exit_code: 1)
     }
@@ -370,7 +375,7 @@ RSpec.describe Steps::Grader, :ci_only do
       runner
     end
 
-    expect { handler.call }.to raise_error(Steps::Base::StepFailed, /failed \(exit 1\)/) { |error|
+    expect { handler.call }.to raise_error(Steps::Base::StepFailed) { |error|
       expect(error.problem.code).to eq("grader_failure")
     }
   end
@@ -416,10 +421,12 @@ RSpec.describe Steps::Grader, :ci_only do
   end
 
   it "does not rerun or adjudicate a successful grader command" do
-    expect(ProcessRunner).to receive(:new).with(hash_including(kind: "grader")).once.and_call_original
+    step.update!(details: step.details.merge("command" => "echo ran >> executions"))
     expect(BaseRevisionRetry).not_to receive(:call)
 
     handler.call
+
+    expect(@ws_path.join("executions").read.lines).to eq([ "ran\n" ])
   end
 
 
@@ -557,7 +564,10 @@ RSpec.describe Steps::Grader, :ci_only do
       instance_double(ProcessRunner, run: fake_result)
     end
 
-    expect { handler.call }.to raise_error(Steps::Base::StepFailed, /grader tests timed out/)
+    expect { handler.call }.to raise_error(Steps::Base::StepFailed) { |error|
+      expect(error.problem.code).to eq("timeout")
+      expect(error.problem.evidence).to include(grader_name: "tests")
+    }
 
     details = step.reload.details
     expect(details["timed_out"]).to be true
@@ -584,7 +594,10 @@ RSpec.describe Steps::Grader, :ci_only do
     allow(ProcessRunner).to receive(:new).with(hash_including(kind: "grader"))
       .and_return(instance_double(ProcessRunner, run: fake_result))
 
-    expect { handler.call }.to raise_error(Steps::Base::StepFailed, /grader tests failed/)
+    expect { handler.call }.to raise_error(Steps::Base::StepFailed) { |error|
+      expect(error.problem.code).to eq("timeout")
+      expect(error.problem.evidence).to include(grader_name: "tests")
+    }
 
     expect(step.reload.details).to include(
       "outcome" => GraderOutcome::INCONCLUSIVE,
@@ -617,7 +630,10 @@ RSpec.describe Steps::Grader, :ci_only do
       instance_double(ProcessRunner, run: fake_result)
     end
 
-    expect { handler.call }.to raise_error(Steps::Base::StepFailed, /grader work-engine-simulations failed/)
+    expect { handler.call }.to raise_error(Steps::Base::StepFailed) { |error|
+      expect(error.problem.code).to eq("grader_failure")
+      expect(error.problem.evidence).to include(grader_name: "work-engine-simulations")
+    }
 
     output = step.reload.details.fetch("output")
     expect(output).to include("failure-focused excerpts")
@@ -664,7 +680,10 @@ RSpec.describe Steps::Grader, :ci_only do
       instance_double(ProcessRunner, run: fake_result)
     end
 
-    expect { handler.call }.to raise_error(Steps::Base::StepFailed, /grader rspec failed/)
+    expect { handler.call }.to raise_error(Steps::Base::StepFailed) { |error|
+      expect(error.problem.code).to eq("grader_failure")
+      expect(error.problem.evidence).to include(grader_name: "rspec")
+    }
 
     output = step.reload.details.fetch("output")
     expect(output).to include("failure-focused excerpts")
@@ -708,7 +727,10 @@ RSpec.describe Steps::Grader, :ci_only do
       instance_double(ProcessRunner, run: fake_result)
     end
 
-    expect { handler.call }.to raise_error(Steps::Base::StepFailed, /grader usort timed out/)
+    expect { handler.call }.to raise_error(Steps::Base::StepFailed) { |error|
+      expect(error.problem.code).to eq("timeout")
+      expect(error.problem.evidence).to include(grader_name: "usort")
+    }
 
     warning = WorkflowWarning.find_by!(kind: "formatter_like_grader_failure")
     expect(warning.workflow).to eq(workflow)
@@ -760,7 +782,10 @@ RSpec.describe Steps::Grader, :ci_only do
       instance_double(ProcessRunner, run: failed_result)
     end
 
-    expect { handler.call }.to raise_error(Steps::Base::StepFailed, /failed \(exit 7\)/)
+    expect { handler.call }.to raise_error(Steps::Base::StepFailed) { |error|
+      expect(error.problem.code).to eq("grader_failure")
+      expect(error.problem.evidence).to include(exit_code: 7)
+    }
 
     details = step.reload.details
     expect(details).to include("exit_code" => 7, "outcome" => "test_failed", "outcome_reason" => "nonzero_exit_with_evidence")
@@ -789,7 +814,10 @@ RSpec.describe Steps::Grader, :ci_only do
       instance_double(ProcessRunner, run: failed_result)
     end
 
-    expect { handler.call }.to raise_error(Steps::Base::StepFailed, /failed \(exit 2\)/)
+    expect { handler.call }.to raise_error(Steps::Base::StepFailed) { |error|
+      expect(error.problem.code).to eq("grader_failure")
+      expect(error.problem.evidence).to include(exit_code: 2)
+    }
 
     expect(outside.read).to eq("do not alter\n")
     expect(step.reload.details.dig("diagnostic_warnings", 0, "status")).to eq("unsafe_symlink")
@@ -812,7 +840,10 @@ RSpec.describe Steps::Grader, :ci_only do
       instance_double(ProcessRunner, run: failed_result)
     end
 
-    expect { handler.call }.to raise_error(Steps::Base::StepFailed, /failed \(exit 2\)/)
+    expect { handler.call }.to raise_error(Steps::Base::StepFailed) { |error|
+      expect(error.problem.code).to eq("grader_failure")
+      expect(error.problem.evidence).to include(exit_code: 2)
+    }
 
     expect(outside.read).to eq("do not alter\n")
     details = step.reload.details
@@ -841,7 +872,10 @@ RSpec.describe Steps::Grader, :ci_only do
       instance_double(ProcessRunner, run: failed_result)
     end
 
-    expect { handler.call }.to raise_error(Steps::Base::StepFailed, /failed \(exit 2\)/)
+    expect { handler.call }.to raise_error(Steps::Base::StepFailed) { |error|
+      expect(error.problem.code).to eq("grader_failure")
+      expect(error.problem.evidence).to include(exit_code: 2)
+    }
 
     expect(outside.children).to be_empty
     details = step.reload.details
@@ -865,7 +899,10 @@ RSpec.describe Steps::Grader, :ci_only do
       instance_double(ProcessRunner, run: failed_result)
     end
 
-    expect { handler.call }.to raise_error(Steps::Base::StepFailed, /failed \(exit 2\)/)
+    expect { handler.call }.to raise_error(Steps::Base::StepFailed) { |error|
+      expect(error.problem.code).to eq("grader_failure")
+      expect(error.problem.evidence).to include(exit_code: 2)
+    }
 
     expect(outside.children).to be_empty
     expect(step.reload.details.dig("diagnostic_warnings", 0, "status")).to eq("unsafe_symlink")
@@ -884,7 +921,10 @@ RSpec.describe Steps::Grader, :ci_only do
       instance_double(ProcessRunner, run: failed_result)
     end
 
-    expect { handler.call }.to raise_error(Steps::Base::StepFailed, /failed \(exit 3\)/)
+    expect { handler.call }.to raise_error(Steps::Base::StepFailed) { |error|
+      expect(error.problem.code).to eq("grader_failure")
+      expect(error.problem.evidence).to include(exit_code: 3)
+    }
 
     warning = step.reload.details.fetch("diagnostic_warnings").sole
     expect(warning).to include(
@@ -903,7 +943,10 @@ RSpec.describe Steps::Grader, :ci_only do
     allow(ProcessRunner).to receive(:new).with(hash_including(kind: "grader"))
       .and_return(instance_double(ProcessRunner, run: failed_result))
 
-    expect { handler.call }.to raise_error(Steps::Base::StepFailed, /failed \(exit 4\)/)
+    expect { handler.call }.to raise_error(Steps::Base::StepFailed) { |error|
+      expect(error.problem.code).to eq("grader_failure")
+      expect(error.problem.evidence).to include(exit_code: 4)
+    }
 
     expect(step.reload.details.fetch("diagnostic_warnings")).to be_empty
     expect(step.details.fetch("output")).to include("[grader:tests] failed (exit 4)")
@@ -911,12 +954,13 @@ RSpec.describe Steps::Grader, :ci_only do
 
   it "handles deletion before capture opening without exposing the absolute path" do
     relative = Pathname.new(".syrus/grade-output/iteration-1/tests.log")
-    path = @ws_path.join(relative)
+    allow(handler).to receive(:open_workspace_grade_log).and_call_original
     allow(handler).to receive(:open_workspace_grade_log).with(relative, anything).and_raise(Errno::ENOENT)
 
-    capture = handler.send(:capture_grade_log, path, relative)
+    handler.call
+    warning = step.reload.details.fetch("diagnostic_warnings").sole
 
-    expect(capture.fetch(:warning)).to eq(
+    expect(warning).to eq(
       "code" => "grader_diagnostic_artifact_unavailable",
       "artifact_type" => "grader_log",
       "path" => relative.to_s,
@@ -926,15 +970,14 @@ RSpec.describe Steps::Grader, :ci_only do
 
   it "records an unreadable grader log without retaining the filesystem error" do
     relative = Pathname.new(".syrus/grade-output/iteration-1/tests.log")
-    path = @ws_path.join(relative)
-    FileUtils.mkdir_p(path.dirname)
-    path.write("output")
+    allow(handler).to receive(:open_workspace_grade_log).and_call_original
     allow(handler).to receive(:open_workspace_grade_log).with(relative, anything).and_raise(Errno::EACCES)
 
-    capture = handler.send(:capture_grade_log, path, relative)
+    handler.call
+    warning = step.reload.details.fetch("diagnostic_warnings").sole
 
-    expect(capture.dig(:warning, "status")).to eq("unreadable")
-    expect(capture.fetch(:warning).to_json).not_to include(@ws_path.to_s)
+    expect(warning.fetch("status")).to eq("unreadable")
+    expect(warning.to_json).not_to include(@ws_path.to_s)
   end
 
   it "sanitizes grader names before using them as diagnostic paths" do
@@ -954,7 +997,7 @@ RSpec.describe Steps::Grader, :ci_only do
     error = nil
     expect { handler.call }.to raise_error(Steps::Base::StepFailed) { |raised| error = raised }
 
-    expect(error.message).to include("checkout is missing tracked file: README.md")
+    expect(error.evidence).to include("missing_path" => "README.md")
     expect(error.problem.code).to eq("workspace_checkout_invalid")
     expect(error.problem).to be_retryable
   end
@@ -978,7 +1021,7 @@ RSpec.describe Steps::Grader, :ci_only do
     expect(readme).to exist
   end
 
-  it "fails with the unchanged message when rebuilding does not restore the file" do
+  it "identifies the missing file when rebuilding does not restore it" do
     allow(handler).to receive(:validate_workspace_tracked_files!).and_call_original
     FileUtils.rm_f(@ws_path.join("README.md"))
     immutable = instance_double(
@@ -990,7 +1033,7 @@ RSpec.describe Steps::Grader, :ci_only do
     error = nil
     expect { handler.call }.to raise_error(Steps::Base::StepFailed) { |raised| error = raised }
 
-    expect(error.message).to include("checkout is missing tracked file: README.md")
+    expect(error.evidence).to include("missing_path" => "README.md")
     expect(error.evidence["rematerialized"]).to be(true)
   end
 
@@ -1049,26 +1092,36 @@ RSpec.describe Steps::Grader, :ci_only do
       instance_double(ProcessRunner, run: fake_result)
     end
 
-    expect { handler.call }.to raise_error(Steps::Base::StepFailed, /grader tests failed/)
+    expect { handler.call }.to raise_error(Steps::Base::StepFailed) { |error|
+      expect(error.problem.code).to eq("grader_failure")
+      expect(error.problem.evidence).to include(grader_name: "tests")
+    }
 
     expect(WorkflowWarning.where(kind: "formatter_like_grader_failure")).to be_empty
   end
 
   describe "formatter detection" do
     def formatter_like?(command)
-      handler.send(:formatter_like_grader?, name: "g", command: command)
+      step.update!(details: step.details.merge("command" => command))
+      failure = ProcessRunner::Result.new(exit_status: 1, timed_out: false, stopped: false,
+        silent_timed_out: false, operator_killed: false, aliveness_failed: false, duration_s: 0.1, spawned_process_id: nil)
+      allow(ProcessRunner).to receive(:new).with(hash_including(kind: "grader"))
+        .and_return(instance_double(ProcessRunner, run: failure))
+
+      expect { handler.call }.to raise_error(Steps::Base::StepFailed) { |error| expect(error.problem.code).to eq("grader_failure") }
+      workflow.workflow_warnings.where(kind: "formatter_like_grader_failure").any? { |warning| warning.evidence["command"] == command }
     end
 
-    it "matches the executable of the parsed command" do
-      expect(formatter_like?("usort check .")).to be(true)
-      expect(formatter_like?("FOO=1 bundle exec rubocop")).to be(true)
-      expect(formatter_like?("npx prettier --check .")).to be(true)
-      expect(formatter_like?("cargo fmt --check")).to be(true)
+    [ "usort check .", "FOO=1 bundle exec rubocop", "npx prettier --check .", "cargo fmt --check" ].each do |command|
+      it "matches the executable of the parsed command #{command}" do
+        expect(formatter_like?(command)).to be(true)
+      end
     end
 
-    it "ignores formatter words that only appear in arguments or names" do
-      expect(formatter_like?("bundle exec rspec spec/black-box-tests")).to be(false)
-      expect(formatter_like?("cargo test")).to be(false)
+    [ "bundle exec rspec spec/black-box-tests", "cargo test" ].each do |command|
+      it "ignores formatter words that only appear in arguments or names in #{command}" do
+        expect(formatter_like?(command)).to be(false)
+      end
     end
   end
 
@@ -1193,7 +1246,10 @@ RSpec.describe Steps::Grader, :ci_only do
       method: nil
     ))
 
-    expect { handler.call }.to raise_error(Steps::Base::StepFailed, /grader rspec failed/)
+    expect { handler.call }.to raise_error(Steps::Base::StepFailed) { |error|
+      expect(error.problem.code).to eq("grader_failure")
+      expect(error.problem.evidence).to include(grader_name: "rspec")
+    }
 
     expect(step.reload.details["base_retry_result"]).to include(
       "ran" => false,
@@ -1304,7 +1360,10 @@ RSpec.describe Steps::Grader, :ci_only do
     ))
     expect(Adjudicators::KnownFlakyFailure).not_to receive(:adjudicate)
 
-    expect { handler.call }.to raise_error(Steps::Base::StepFailed, /grader rspec failed/)
+    expect { handler.call }.to raise_error(Steps::Base::StepFailed) { |error|
+      expect(error.problem.code).to eq("grader_failure")
+      expect(error.problem.evidence).to include(grader_name: "rspec")
+    }
     expect(step.reload.details["accepted_failure"]).to be_nil
   end
 
@@ -1513,7 +1572,10 @@ RSpec.describe Steps::Grader, :ci_only do
   it "records the failing composite phase and preserves shell failure semantics" do
     step.update!(details: step.details.merge("command" => "printf ok && ruby -e 'exit 7' && printf skipped"))
 
-    expect { handler.call }.to raise_error(Steps::Base::StepFailed, /grader tests failed/)
+    expect { handler.call }.to raise_error(Steps::Base::StepFailed) { |error|
+      expect(error.problem.code).to eq("grader_failure")
+      expect(error.problem.evidence).to include(grader_name: "tests")
+    }
 
     spans = run.reload.command_spans.ordered
     expect(spans.map(&:outcome)).to eq(%w[ succeeded failed ])

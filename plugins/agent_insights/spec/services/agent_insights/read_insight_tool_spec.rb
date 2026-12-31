@@ -1,25 +1,16 @@
 require "rails_helper"
+require_relative "../../support/agent_insight_fixtures"
 
 RSpec.describe AgentInsights::Tools::ReadInsightTool do
+  include AgentInsightFixtures
+
   let!(:bootstrap_admin) { Factories.user(admin: true) }
   let(:user)       { Factories.user }
   let(:repository) { Factories.repository(user: user) }
-  let(:run)        { insight_run(user: user, repository: repository) }
+  let(:run)        { build_insight_run(repository: repository) }
 
   before do
     PluginRecord.find_or_create_by!(name: "agent_insights").update!(enabled: true, disableable: true)
-  end
-
-  def insight_run(user:, repository:)
-    job = Job.create!(user: user, repository: repository, kind: "agent_insight", priority: "low")
-    workflow = Workflow.create!(
-      job: job,
-      trigger_kind: "agent_insight",
-      agent_provider: user.agent_provider,
-      chain_template: []
-    )
-    step = Step.create!(workflow: workflow, kind: "agent_insight_run", position: 0)
-    step.runs.create!(job: job, trigger_kind: "agent_insight", agent_provider: user.agent_provider)
   end
 
   def create_insight(**attrs)
@@ -150,13 +141,13 @@ RSpec.describe AgentInsights::Tools::ReadInsightTool do
     it "returns an error when the id does not exist" do
       response = call(id: 0)
       expect(response).to be_error
-      expect(response.content.first[:text]).to include("insight not found or not accessible")
+      expect(response.content.first[:text]).to be_present
     end
 
     it "returns an error when the insight belongs to a different repository" do
       other_user = Factories.user
       other_repo = Factories.repository(user: other_user)
-      other_job  = Job.create!(user: other_user, repository: other_repo, kind: "agent_insight", priority: "low")
+      other_job  = insight_job(user: other_user, repository: other_repo)
 
       foreign_insight = AgentInsights::Suggestion.create!(
         job: other_job, repository: other_repo,
@@ -166,7 +157,11 @@ RSpec.describe AgentInsights::Tools::ReadInsightTool do
 
       response = call(id: foreign_insight.id)
       expect(response).to be_error
-      expect(response.content.first[:text]).to include("insight not found or not accessible")
+      expect(response.content.first[:text]).not_to include(foreign_insight.title)
+
+      # Access denial must not reveal whether the requested record exists.
+      foreign_insight.destroy!
+      expect(response.content).to eq(call(id: foreign_insight.id).content)
     end
   end
 
@@ -189,7 +184,7 @@ RSpec.describe AgentInsights::Tools::ReadInsightTool do
     it "rejects an inaccessible insight id without exposing private fields" do
       other_user = Factories.user
       other_repo = Factories.repository(user: other_user)
-      other_job = Job.create!(user: other_user, repository: other_repo, kind: "agent_insight", priority: "low")
+      other_job = insight_job(user: other_user, repository: other_repo)
       foreign_insight = AgentInsights::Suggestion.create!(
         job: other_job,
         repository: other_repo,
@@ -205,14 +200,15 @@ RSpec.describe AgentInsights::Tools::ReadInsightTool do
       text = response.content.first[:text]
 
       expect(response).to be_error
-      expect(text).to include("insight not found or not accessible")
       expect(text).not_to include("Private finding title", "secret-category", "Private prompt body", "Private memory body")
+      foreign_insight.destroy!
+      expect(response.content).to eq(chat_call(id: foreign_insight.id).content)
     end
 
     it "lets admin chat users read insights across repositories" do
       other_user = Factories.user
       other_repo = Factories.repository(user: other_user)
-      other_job = Job.create!(user: other_user, repository: other_repo, kind: "agent_insight", priority: "low")
+      other_job = insight_job(user: other_user, repository: other_repo)
       foreign_insight = AgentInsights::Suggestion.create!(
         job: other_job,
         repository: other_repo,

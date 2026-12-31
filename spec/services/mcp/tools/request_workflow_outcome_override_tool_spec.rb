@@ -2,35 +2,29 @@ require "rails_helper"
 
 RSpec.describe Mcp::Tools::RequestWorkflowOutcomeOverrideTool do
   it "persists the exact coworker selector identity for execution authorization" do
-    job = instance_double(Job, id: 12)
-    fingerprint = instance_double(WorkflowOutcomeOverrides::Fingerprint, digest: "f" * 64)
-    candidate = instance_double(WorkflowOutcomeOverrides::Candidate,
-      fingerprint:, gate_failure: {
-        gate_kind: "review", gate_identity: "security:panel:coworker",
-        candidate_head_sha: "a" * 40, evidence_digest: "e" * 64
-      }, consequence: "The evidence remains visible.")
-    resolver = instance_double(WorkflowOutcomeOverrides::CandidateResolver, find!: candidate)
-    agent = double("Coworker", id: 77)
-    context = instance_double(McpToolContext, role: AgentRole::COWORKER_CHAT, agent_actor: agent, run?: false)
-    pending = instance_double(ChatPendingAction, id: 5, state: "pending")
-    server_context = { chat_session: instance_double(ChatSession) }
-    allow(described_class).to receive(:find_job!).and_return(job)
-    allow(WorkflowOutcomeOverrides::CandidateResolver).to receive(:new).and_return(resolver)
-    allow(McpToolContext).to receive(:from_server_context).and_return(context)
-    allow(described_class).to receive(:create_pending_action_for_current_message!).and_return(pending)
+    job = Factories.job
+    workflow = job.latest_workflow
+    workflow.set_artifact!("security_review_iterations", [ {
+      "iteration" => 1, "step_id" => 91, "run_id" => 92, "panel_id" => "security-panel",
+      "provider" => "codex", "model" => "gpt-5", "verdict" => "needs_work", "critique" => "False positive."
+    } ])
+    workflow.steps.create!(kind: "review_panel_collect", position: 20, iteration: 1,
+      details: { "panel_review_kind" => "security_review", "panel_id" => "security-panel", "reviewed_head_sha" => "d" * 40 })
+    candidate = WorkflowOutcomeOverrides::CandidateResolver.for_job(job).sole
+    chat = ChatSession.create!(user: job.user, repository: job.repository)
+    agent = Coworkers::Coworker.create!(owner_user: job.user, name: "Reviewer", handle: "override-reviewer",
+      state: "active", workspace_repo: "https://github.com/example/reviewer-home.git")
 
-    implementation = described_class.method(:call)
-    implementation = implementation.super_method until implementation.owner == described_class.singleton_class
-    implementation.call(job_id: 12, fingerprint_digest: "f" * 64,
-      reason: "Known false positive", server_context:)
+    response = described_class.call(job_id: job.id, fingerprint_digest: candidate.fingerprint.digest,
+      reason: "Known false positive", server_context: { chat_session: chat, agent_actor: agent })
 
-    expect(described_class).to have_received(:create_pending_action_for_current_message!).with(
-      server_context, server_context.fetch(:chat_session), hash_including(
-        payload: hash_including(
-          "permission_role" => AgentRole::COWORKER_CHAT,
-          "subject_selector_type" => "agent", "subject_selector_id" => "77"
-        )
-      )
+    expect(response).not_to be_error
+    pending = chat.pending_actions.find(JSON.parse(response.content.first.fetch(:text)).fetch("pending_action_id"))
+    expect(pending).to be_pending
+    expect(pending.payload).to include(
+      "fingerprint_digest" => candidate.fingerprint.digest,
+      "permission_role" => AgentRole::COWORKER_CHAT,
+      "subject_selector_type" => "agent", "subject_selector_id" => agent.id.to_s
     )
   end
 end

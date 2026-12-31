@@ -14,8 +14,26 @@ require "rails_helper"
 RSpec.describe "WorkEngine repair actions" do
   def planner_source = File.read(Rails.root.join("app/services/work_engine/repair_planner.rb"))
 
-  def planned(kind)
-    planner_source.scan(/#{kind}\(\s*(?:"(\w+)"|:(\w+))/m).flatten.compact.uniq
+  let(:automatic_calls) do
+    parsed = Prism.parse(planner_source)
+    expect(parsed.errors).to be_empty
+    calls = []
+    queue = [ parsed.value ]
+    until queue.empty?
+      node = queue.pop
+      queue.concat(node.compact_child_nodes)
+      calls << node if node.is_a?(Prism::CallNode) && node.name == :automatic_plan
+    end
+    calls
+  end
+
+  def literal_action(call)
+    action = call.arguments&.arguments&.first
+    action.unescaped if action.is_a?(Prism::StringNode) || action.is_a?(Prism::SymbolNode)
+  end
+
+  def planned
+    automatic_calls.filter_map { |call| literal_action(call) }.uniq
   end
 
   def policies
@@ -23,15 +41,16 @@ RSpec.describe "WorkEngine repair actions" do
   end
 
   it "plans every automatic action with a literal name" do
-    expect(planner_source.scan(/\bautomatic_plan\(/).size - 1).to eq(planner_source.scan(/\bautomatic_plan\(\s*[":]\w+/m).size)
+    dynamic = automatic_calls.reject { |call| literal_action(call) }.map { |call| call.location.start_line }
+    expect(dynamic).to be_empty, "Use literal automatic actions in repair_planner.rb at lines #{dynamic.join(', ')}"
   end
 
   it "has an executor policy for every automatic action" do
-    expect(planned("automatic_plan") - policies).to be_empty
+    expect(planned - policies).to be_empty
   end
 
   it "plans every executor policy automatically somewhere" do
-    expect(policies - planned("automatic_plan")).to be_empty
+    expect(policies - planned).to be_empty
   end
 
   it "falls back to an operator plan, never an automatic one, for an issue kind with no planner policy" do

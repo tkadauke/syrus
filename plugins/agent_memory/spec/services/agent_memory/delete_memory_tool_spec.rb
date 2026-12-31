@@ -42,11 +42,9 @@ RSpec.describe AgentMemory::Tools::DeleteMemoryTool do
     it "emits an audit event with actor_run_id" do
       memory = create_memory
 
-      expect {
-        described_class.call(id: memory.id, server_context: run_context)
-      }.to change(AgentMemory::AuditEvent, :count).by(1)
+      described_class.call(id: memory.id, server_context: run_context)
 
-      event = AgentMemory::AuditEvent.where(entry_id: memory.id, event_type: "deleted").last
+      event = memory.audit_events.where(event_type: "deleted").sole
       expect(event.actor_kind).to eq("agent")
       expect(event.actor_run_id).to eq(run.id)
     end
@@ -58,7 +56,10 @@ RSpec.describe AgentMemory::Tools::DeleteMemoryTool do
       response = described_class.call(id: cross_repo.id, server_context: run_context)
 
       expect(response).to be_error
-      expect(response.content.first[:text]).to include("not found")
+      expect(cross_repo.reload).not_to be_deleted
+      other_run = Factories.job(user:, repository: other_repo).initial_run
+      expect(described_class.call(id: cross_repo.id, server_context: { run_id: other_run.id })).not_to be_error
+      expect(cross_repo.reload).to be_deleted
     end
 
     it "rejects a memory owned by another user" do
@@ -71,7 +72,7 @@ RSpec.describe AgentMemory::Tools::DeleteMemoryTool do
 
     it "rejects an already soft-deleted memory" do
       memory = create_memory
-      memory.update!(deleted_at: Time.current)
+      memory.soft_delete_by!(user)
 
       response = described_class.call(id: memory.id, server_context: run_context)
 
@@ -84,7 +85,9 @@ RSpec.describe AgentMemory::Tools::DeleteMemoryTool do
       response = described_class.call(id: memory.id, server_context: { run_id: 0 })
 
       expect(response).to be_error
-      expect(response.content.first[:text]).to include("ActiveRecord::RecordNotFound")
+      expect(memory.reload).not_to be_deleted
+      expect(described_class.call(id: memory.id, server_context: run_context)).not_to be_error
+      expect(memory.reload).to be_deleted
     end
   end
 

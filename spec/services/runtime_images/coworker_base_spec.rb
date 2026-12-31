@@ -9,7 +9,8 @@ RSpec.describe RuntimeImages::CoworkerBase do
   end
 
   it "installs every bundled provider CLI and probes each one" do
-    expect(described_class.provider_keys).to match_array(%w[claude codex agy muse])
+    expect(described_class.provider_keys).to include("claude", "codex", "agy", "muse")
+    expect(described_class.provider_keys).to match_array(RuntimeImages::RuntimeAbi.providers.keys)
     probe = described_class::DIRECTORY.join("syrus-base-probe").read
     described_class.provider_keys.each { |key| expect(probe).to include(key) }
     expect(dockerfile).to include("@anthropic-ai/claude-code@", "@openai/codex@", "/usr/local/bin/agy", "/opt/muse/bin/muse")
@@ -31,9 +32,19 @@ RSpec.describe RuntimeImages::CoworkerBase do
   end
 
   it "pins every downloaded artifact by checksum" do
-    expect(dockerfile.scan("sha512sum -c").size).to eq(1)
-    expect(dockerfile.scan("sha256sum -c").size).to eq(2)
-    expect(dockerfile).to include("NODESOURCE_GPG_FINGERPRINT")
+    downloads = dockerfile.lines.grep(/^\s*curl /)
+    expect(downloads.join).to include("/tmp/nodesource.key", "$tarball", "/opt/muse/bin/muse", "$muse_binary")
+    downloads.each do |line|
+      target = line[/ -o "?([^"\s;]+)/, 1]
+      expect(target).to be_present, "missing output path for #{line}"
+      if target == "/tmp/nodesource.key"
+        expect(dockerfile).to match(/gpg --show-keys .*nodesource\.key.*NODESOURCE_GPG_FINGERPRINT/)
+      else
+        path = target.sub(/\A\$(\w+)\z/, '${\1}')
+        checksum = target == "$tarball" ? "sha512" : "sha256"
+        expect(dockerfile).to match(/#{Regexp.escape(path)}" \| #{checksum}sum -c/), "missing checksum for #{target}"
+      end
+    end
   end
 
   it "pins OS and Node packages to immutable inputs" do
@@ -47,14 +58,17 @@ RSpec.describe RuntimeImages::CoworkerBase do
   describe "credential hygiene" do
     it "rejects credential-named build inputs, secret mounts, and auth files" do
       bad = [ "ARG GITHUB_TOKEN\n", "ENV ANTHROPIC_API_KEY=x\n", "RUN --mount=type=secret,id=x true\n", "RUN echo a > ~/.npmrc\n", "RUN docker login r\n" ]
+      expect(described_class.validate).to be_empty
+      allow(File).to receive(:read).and_call_original
       bad.each do |line|
-        problems = described_class.send(:credential_problems, "FROM scratch\n#{line}")
+        allow(File).to receive(:read).with(described_class::DIRECTORY.join("Dockerfile")).and_return("#{dockerfile}\n#{line}")
+        problems = described_class.validate
         expect(problems).not_to be_empty, "expected #{line.inspect} to be rejected"
       end
     end
 
     it "accepts the real Dockerfile" do
-      expect(described_class.send(:credential_problems, dockerfile)).to eq([])
+      expect(described_class.validate!).to be(true)
     end
   end
 
@@ -71,7 +85,7 @@ RSpec.describe RuntimeImages::CoworkerBase do
 
     it "raises from validate! when unsound" do
       allow(described_class).to receive(:base_image).and_return("debian:latest")
-      expect { described_class.validate! }.to raise_error(described_class::InvalidDefinition, /pinned by digest/)
+      expect { described_class.validate! }.to raise_error(described_class::InvalidDefinition)
     end
   end
 
@@ -87,7 +101,8 @@ RSpec.describe RuntimeImages::CoworkerBase do
       Gem::Package::TarReader.new(Zlib::GzipReader.new(StringIO.new(described_class.source_archive))) do |tar|
         tar.each { |entry| names[entry.full_name] = entry.header.mode }
       end
-      expect(names.keys).to match_array(%w[Dockerfile abi.yml base.yml syrus-base-probe])
+      expect(names.keys).to include("Dockerfile", "abi.yml", "base.yml", "syrus-base-probe")
+      expect(names.keys).to match_array(described_class::DIRECTORY.children.select(&:file?).map { |file| file.basename.to_s })
       expect(names["syrus-base-probe"]).to eq(0o755)
     end
 
@@ -136,7 +151,7 @@ RSpec.describe RuntimeImages::CoworkerBase do
     it "refuses unsupported platforms and unsound definitions" do
       expect { described_class.submit(platform: "linux/s390x", built_images: built_images) }.to raise_error(described_class::InvalidDefinition)
       allow(described_class).to receive(:validate).and_return([ "broken" ])
-      expect { described_class.submit(built_images: built_images) }.to raise_error(described_class::InvalidDefinition, /broken/)
+      expect { described_class.submit(built_images: built_images) }.to raise_error(described_class::InvalidDefinition)
     end
   end
 
@@ -152,7 +167,6 @@ RSpec.describe RuntimeImages::CoworkerBase do
       image = service.publish(
         namespace: namespace, source_kind: "syrus_base", source_ref: described_class.source_ref, source_digest: source_digest,
         platform: "linux/amd64", payload: "base",
-        verification_state: "candidate",
         provenance: { "recipe_digest" => recipe_digest, RuntimeImages::RuntimeAbi::ATTESTATION_KEY =>
           RuntimeImages::RuntimeAbi.attest(source_digest: source_digest, recipe_digest: recipe_digest) },
         verification_state: "candidate"

@@ -13,7 +13,8 @@ RSpec.describe "StepDispatcher names no specific step kind" do
       job: Factories.job, trigger_kind: "initial", agent_step: "implement"
     ).flat_map(&:steps)
 
-    expect(core_review_gate_kinds).to contain_exactly("adversarial_review", "security_review")
+    expect(Step::Kind.review_gate_kinds).to match_array(Step::Kind.entries.select(&:review_gate).map(&:kind))
+    expect(core_review_gate_kinds).to include("adversarial_review", "security_review")
   end
 
   it "declares the artifact, exit verdicts and cancellation reason for each" do
@@ -53,7 +54,8 @@ RSpec.describe "StepDispatcher names no specific step kind" do
   # kinds those are is declared now, so a second fan-out step kind is a
   # registry entry rather than another name in the dispatcher.
   it "declares which step kinds are inserted at run time" do
-    expect(Step::Kind.runtime_inserted_kinds).to contain_exactly("grader", "merge_train_multisect_evaluate", "review_panel_collect")
+    expect(Step::Kind.runtime_inserted_kinds).to match_array(Step::Kind.entries.select(&:runtime_inserted).map(&:kind))
+    expect(Step::Kind.runtime_inserted_kinds).to include("grader", "merge_train_multisect_evaluate", "review_panel_collect")
   end
 
   it "does not name a runtime-inserted step kind anywhere in StepDispatcher" do

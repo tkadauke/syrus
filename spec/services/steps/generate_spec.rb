@@ -8,14 +8,6 @@ RSpec.describe Steps::Generate do
   let(:run)      { step.runs.first || step.runs.create!(job: job, trigger_kind: workflow.trigger_kind) }
   let(:handler)  { described_class.new(run) }
 
-  let(:failure_result) do
-    ProcessRunner::Result.new(
-      exit_status: 1, timed_out: false, stopped: false,
-      silent_timed_out: false, operator_killed: false,
-      aliveness_failed: false, duration_s: 0.1, spawned_process_id: nil
-    )
-  end
-
   around do |ex|
     Dir.mktmpdir("syrus-generate") do |dir|
       @ws_path = Pathname.new(dir)
@@ -32,6 +24,15 @@ RSpec.describe Steps::Generate do
 
   def write_syrus_yml(contents)
     @ws_path.join(".syrus.yml").write(contents)
+  end
+
+  def prepare_commit
+    git = GitRunner.new
+    git.run("init", "-q", chdir: @ws_path.to_s)
+    git.run("add", ".syrus.yml", chdir: @ws_path.to_s)
+    git.run("-c", "user.name=Test", "-c", "user.email=test@example.com", "commit", "-qm", "initial", chdir: @ws_path.to_s)
+    allow(handler).to receive(:commit_agent_changes).and_call_original
+    git
   end
 
   def record_target_health(label)
@@ -86,16 +87,18 @@ RSpec.describe Steps::Generate do
     it "runs an entry whose sources glob matches the diff and commits the result" do
       write_syrus_yml(<<~YAML)
         generated:
-          - command: echo buf-generated
+          - command: mkdir -p lib/proto && echo buf-generated > lib/proto/thing.rb
             sources: "proto/**/*.proto"
             generates: "lib/proto/thing.rb"
       YAML
-      expect(handler).to receive(:commit_agent_changes).with("Generate: apply deterministic code generation")
+      git = prepare_commit
 
       handler.call
 
       chunks = run.reload.job_logs.pluck(:chunk).join("\n")
-      expect(chunks).to include("$ echo buf-generated")
+      expect(chunks).to include("echo buf-generated")
+      expect(git.run("show", "HEAD:lib/proto/thing.rb", chdir: @ws_path.to_s)).to eq("buf-generated\n")
+      expect(git.run("log", "-1", "--format=%s", chdir: @ws_path.to_s).strip).to eq("Generate: apply deterministic code generation")
     end
 
     # Regression: a generator that boots the repository's own app fell back to
@@ -151,15 +154,16 @@ RSpec.describe Steps::Generate do
     it "always runs an entry with no sources configured" do
       write_syrus_yml(<<~YAML)
         generated:
-          - command: bin/rails db:schema:dump
+          - command: mkdir -p db && echo schema > db/schema.rb
             generates: "db/schema.rb"
       YAML
-      expect(handler).to receive(:commit_agent_changes)
+      git = prepare_commit
 
       handler.call
 
       chunks = run.reload.job_logs.pluck(:chunk).join("\n")
-      expect(chunks).to include("$ bin/rails db:schema:dump")
+      expect(chunks).to include("echo schema")
+      expect(git.run("show", "HEAD:db/schema.rb", chdir: @ws_path.to_s)).to eq("schema\n")
     end
 
     it "skips codegen_ignore entries entirely, even with a matching sources glob" do
@@ -182,19 +186,19 @@ RSpec.describe Steps::Generate do
     it "soft-fails a failing command instead of raising, and still commits successful entries" do
       write_syrus_yml(<<~YAML)
         generated:
-          - command: bad-generator
+          - command: echo good > good.rb
+            generates: "good.rb"
+          - command: exit 1
             sources: "proto/**/*.proto"
             generates: "lib/bad.rb"
       YAML
-      fake_runner = instance_double(ProcessRunner, run: failure_result)
-      allow(ProcessRunner).to receive(:new).and_call_original
-      allow(ProcessRunner).to receive(:new).with(hash_including(kind: "generate")).and_return(fake_runner)
-      expect(handler).to receive(:commit_agent_changes)
+      git = prepare_commit
 
       expect { handler.call }.not_to raise_error
 
+      expect(git.run("show", "HEAD:good.rb", chdir: @ws_path.to_s)).to eq("good\n")
       failures = workflow.reload.artifact("generate_failures")
-      expect(failures.first).to include("command" => "bad-generator", "exit_status" => 1, "soft" => true)
+      expect(failures.first).to include("command" => "exit 1", "exit_status" => 1, "soft" => true)
       expect(step.reload.details["generate_failures"]).to eq(failures)
     end
 

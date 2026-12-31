@@ -1,16 +1,8 @@
-import { render, screen } from "@testing-library/react"
-import type { ReactNode } from "react"
-import { afterEach, describe, expect, it, vi } from "vitest"
+import { fireEvent, render, screen, within } from "@testing-library/react"
+import { MemoryRouter } from "react-router-dom"
+import { afterEach, describe, expect, it } from "vitest"
 import { setSlugReferenceRegistryForTests, type SlugReferenceRegistryEntry } from "@app/lib/slugReferenceRegistry"
 import { InsightSlug } from "./InsightSlug"
-
-vi.mock("@app/components/SlugHoverCard", () => ({
-  SlugReferenceCard: ({ entry, id, children }: { entry: SlugReferenceRegistryEntry; id: number; children: ReactNode }) => (
-    <span data-id={id} data-prefix={entry.prefix} data-testid="slug-reference-card">
-      {children}
-    </span>
-  )
-}))
 
 const entry = (): SlugReferenceRegistryEntry => ({
   prefix: "INSIGHT",
@@ -28,13 +20,17 @@ const entry = (): SlugReferenceRegistryEntry => ({
 afterEach(() => setSlugReferenceRegistryForTests(null))
 
 describe("InsightSlug", () => {
-  it("wraps INSIGHT refs with the shared slug reference card", () => {
+  it("wraps INSIGHT refs with the shared slug reference card", async () => {
     setSlugReferenceRegistryForTests([entry()])
 
-    render(<InsightSlug slug="INSIGHT-42" />)
+    render(
+      <MemoryRouter>
+        <InsightSlug slug="INSIGHT-42" />
+      </MemoryRouter>
+    )
 
-    expect(screen.getByTestId("slug-reference-card")).toHaveAttribute("data-prefix", "INSIGHT")
-    expect(screen.getByTestId("slug-reference-card")).toHaveAttribute("data-id", "42")
-    expect(screen.getByRole("button", { name: "Copy INSIGHT-42 to clipboard" })).toBeInTheDocument()
+    fireEvent.keyDown(screen.getByRole("button", { name: "Copy INSIGHT-42 to clipboard" }), { key: "Enter" })
+    const actions = await screen.findByRole("dialog", { name: /INSIGHT-42/ })
+    expect(within(actions).getByRole("link", { name: /INSIGHT-42/ })).toHaveAttribute("href", "/s/INSIGHT-42")
   })
 })

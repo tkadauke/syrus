@@ -1,4 +1,5 @@
 require "rails_helper"
+require "aws-sdk-s3"
 
 # Conformance (formal/ORACLE.md): plugins/build_cache/formal/fixtures/
 # build_cache_clear_confirm.json is ClearConfirm's locked code over every
@@ -7,7 +8,7 @@ require "rails_helper"
 # `build_cache_oracle fixture build_cache_clear_confirm`
 # (formal/regenerate-fixtures). Each case loads one copy of a pending request
 # per caller at its `read`, calls ClearRequest#confirm! or #cancel! on that
-# copy at its `act`, and counts the clears the stubbed client runs. The
+# copy at its `act`, and counts destructive S3 operations. The
 # request's final state, the clear count, and whether a clear ran on a
 # request already cancelled must be the model's.
 RSpec.describe "build_cache ClearConfirm model conformance" do
@@ -20,12 +21,15 @@ RSpec.describe "build_cache ClearConfirm model conformance" do
     example.run
   ensure
     ENV["SCCACHE_BUCKET"] = old_bucket
+    BuildCache::Client.client_factory = nil
   end
 
   it "covers every pair of operations in every interleaving" do
     ops = %w[confirm confirm_failing cancel]
-    expect(cases.map { |c| c["ops"] }.uniq).to match_array(ops.product(ops))
-    expect(cases.size).to eq(9 * 6)
+    orders = %w[read_0 act_0 read_1 act_1].permutation.select do |order|
+      [ 0, 1 ].all? { |caller| order.index("read_#{caller}") < order.index("act_#{caller}") }
+    end
+    expect(cases.map { |c| c.values_at("ops", "order") }).to match_array(ops.product(ops).product(orders))
   end
 
   cases.each do |example|
@@ -36,14 +40,15 @@ RSpec.describe "build_cache ClearConfirm model conformance" do
       request = BuildCache::ClearRequest.create!(user:, scope: "full", reason: "cleanup")
       failing = false
       ran = 0
-      client = Object.new
-      client.define_singleton_method(:clear_all!) do
+      s3 = Aws::S3::Client.new(stub_responses: true, region: "auto")
+      s3.stub_responses(:list_objects_v2, { is_truncated: false, contents: [ { key: "a", size: 30 } ] })
+      s3.stub_responses(:delete_objects, ->(_context) {
         ran += 1
-        raise "bucket unavailable" if failing
+        raise Aws::S3::Errors::AccessDenied.new(nil, "bucket unavailable") if failing
 
-        BuildCache::ClearRequest::EmptyOutcome.new(3, 30, false, 0)
-      end
-      allow(BuildCache::Client).to receive(:new).and_return(client)
+        {}
+      })
+      BuildCache::Client.client_factory = -> { s3 }
 
       copies = {}
       after_cancel = false
@@ -63,8 +68,8 @@ RSpec.describe "build_cache ClearConfirm model conformance" do
           failing = ops[caller] == "confirm_failing"
           begin
             copies[caller].confirm!(user:)
-          rescue RuntimeError => error
-            raise unless error.message == "bucket unavailable"
+          rescue Aws::S3::Errors::AccessDenied
+            raise unless failing
           end
         end
         after_cancel ||= was_cancelled && ran > before

@@ -37,10 +37,9 @@ RSpec.describe Mcp::Tools::RuntimeCaptureArtifactTool, full_chat_access: %w[codi
   end
 
   it "persists workflow provider images as visual-review artifacts" do
-    job = Factories.job(repository: repository)
-    workflow = job.workflows.last
-    step = Step.create!(workflow: workflow, kind: "visual_review", position: 90)
-    review_run = Run.create!(job: job, step: step, trigger_kind: workflow.trigger_kind)
+    job = Factories.job_with_run(repository: repository, step_attrs: { kind: "visual_review" })
+    review_run = job.runs.sole
+    workflow = review_run.workflow
     RuntimeSession.create!(
       repository: repository, job: job, workflow: workflow, run: review_run,
       workspace_ref: "workspace", provider_key: "stub", display_name: "Review", state: "running", primary: true

@@ -12,7 +12,6 @@ RSpec.describe RuntimeImages::Builds::IsolatedBuilder do
   let(:namespace) { RuntimeImageNamespace.create!(name: "acme/widgets", owner_kind: "k", owner_ref: "1", provider_key: SyntheticRuntimeImageProvider.new.key) }
   let(:orchestrator) { RuntimeImages::Builds::Orchestrator.new }
   let(:evidence) { RuntimeImages::Builds::Evidence.new }
-  let(:control) { instance_double(RuntimeImages::Builds::Runner::Control, cancel_requested?: false, heartbeat: true, raise_if_canceled!: nil, evidence: evidence) }
   let(:result_class) { ProcessRunner::Result }
 
   def tar_gz(files, links: {})
@@ -74,14 +73,17 @@ RSpec.describe RuntimeImages::Builds::IsolatedBuilder do
     end
   end
 
-  let(:open_confinement) { instance_double(described_class::Confinement, verify!: nil, verify_applied!: nil) }
+  let(:open_confinement) { described_class::Confinement.new.tap { |check| allow(check).to receive_messages(verify!: nil, verify_applied!: nil) } }
 
   def builder(**opts)
     described_class.new(launcher: opts.delete(:launcher) || launcher, data_root: data_root,
                         confinement: opts.delete(:confinement) || open_confinement, **opts)
   end
 
-  def build(request, b = builder) = b.build(request: request, attempt: nil, control: control)
+  def build(request, b = builder, attempt: nil)
+    control = RuntimeImages::Builds::Runner::Control.new(orchestrator, request, attempt, evidence)
+    b.build(request: request, attempt: attempt, control: control)
+  end
 
   it "builds an OCI payload, attests the captured source, and never exposes credentials or sockets" do
     calls = []
@@ -134,7 +136,7 @@ RSpec.describe RuntimeImages::Builds::IsolatedBuilder do
 
     it "rejects an absolute context path" do
       request = request_for({ "Dockerfile" => "x" }, recipe: { "context" => "/etc" })
-      expect { build(request) }.to raise_error(RuntimeImages::Builds::BuildFailed, /relative/)
+      expect { build(request) }.to raise_error(RuntimeImages::Builds::BuildFailed) { |error| expect(error.code).to eq("path_invalid") }
     end
 
     it "rejects a Dockerfile that is a symlink out of the source" do
@@ -205,8 +207,8 @@ RSpec.describe RuntimeImages::Builds::IsolatedBuilder do
     end
 
     it "rejects unknown recipe keys and malformed build args" do
-      expect { build(request_for({ "Dockerfile" => "x" }, recipe: { "privileged" => true })) }.to raise_error(RuntimeImages::Builds::BuildFailed, /unsupported recipe keys/)
-      expect { build(request_for({ "Dockerfile" => "x" }, recipe: { "build_args" => { "a b" => "1" } })) }.to raise_error(RuntimeImages::Builds::BuildFailed, /invalid build arg/)
+      expect { build(request_for({ "Dockerfile" => "x" }, recipe: { "privileged" => true })) }.to raise_error(RuntimeImages::Builds::BuildFailed) { |error| expect(error.code).to eq("recipe_invalid") }
+      expect { build(request_for({ "Dockerfile" => "x" }, recipe: { "build_args" => { "a b" => "1" } })) }.to raise_error(RuntimeImages::Builds::BuildFailed) { |error| expect(error.code).to eq("recipe_invalid") }
     end
 
     it "rejects a sha256 source whose archive does not match the capture" do
@@ -308,7 +310,9 @@ RSpec.describe RuntimeImages::Builds::IsolatedBuilder do
         File.binwrite(File.join(File.dirname(env["HOME"]), "..", "big"), "x" * 60_000)
         l1.call(command: command, env: env, **rest)
       end
-      expect { build(request, builder(launcher: l)) }.to raise_error(RuntimeImages::Builds::BuildFailed) { |e| expect(e.code).to eq("storage_limit_exceeded") }
+      claimed, attempt = orchestrator.claim(request.id)
+      expect { build(claimed, builder(launcher: l), attempt: attempt) }
+        .to raise_error(RuntimeImages::Builds::BuildFailed) { |e| expect(e.code).to eq("storage_limit_exceeded") }
     end
 
     it "fails when the output image is over its ceiling" do
@@ -336,8 +340,9 @@ RSpec.describe RuntimeImages::Builds::IsolatedBuilder do
   end
 
   it "maps cancellation to the control's cancel" do
-    allow(control).to receive(:raise_if_canceled!).and_raise(RuntimeImages::Builds::Canceled)
-    expect { build(request_for({ "Dockerfile" => "x" })) }.to raise_error(RuntimeImages::Builds::Canceled)
+    request = request_for({ "Dockerfile" => "x" })
+    orchestrator.cancel(request)
+    expect { build(request) }.to raise_error(RuntimeImages::Builds::Canceled)
   end
 
   describe "confinement and hard ceilings" do
@@ -441,7 +446,10 @@ RSpec.describe RuntimeImages::Builds::IsolatedBuilder do
     it "audits the build's denied destinations even when the build fails" do
       allow(RuntimeImages::BuildNetwork::Session).to receive(:open).and_wrap_original do |original, **opts, &block|
         original.call(**opts) do |session|
-          session.instance_variable_get(:@proxy).send(:record, RuntimeImages::BuildNetwork::Decision.deny("not_allowlisted", host: "evil.example", port: 443))
+          UNIXSocket.open(session.socket_path) do |socket|
+            socket.write("CONNECT evil.example:443 HTTP/1.1\r\n\r\n")
+            expect(socket.read).to include("not_allowlisted")
+          end
           block.call(session)
         end
       end
@@ -449,8 +457,7 @@ RSpec.describe RuntimeImages::Builds::IsolatedBuilder do
       expect { build(request, builder(launcher: launcher(result: failing))) }.to raise_error(RuntimeImages::Builds::BuildFailed)
       event = RuntimeImageAuditEvent.where(event_type: "build.network").last
       expect(event.outcome).to eq("detected")
-      expect(event.details["denials"]).to be_an(Array)
-      expect(event.details["denials"].to_json).to include("evil.example")
+      expect(event.details["denials"]).to include(hash_including("host" => "evil.example", "reason" => "not_allowlisted"))
     end
 
     %w[network network_mode add_host dns proxy].each do |key|
@@ -474,9 +481,11 @@ RSpec.describe RuntimeImages::Builds::IsolatedBuilder do
     end
 
     it "fails when cgroup limits were not applied to the spawned process" do
-      process = instance_double(SpawnedProcess, resource_attribution: { "cgroup" => { "state" => "unavailable" } })
-      allow(SpawnedProcess).to receive(:find_by).with(id: 7).and_return(process)
-      res = result_class.new(exit_status: 0, timed_out: false, stopped: false, silent_timed_out: false, operator_killed: false, aliveness_failed: false, duration_s: 1, spawned_process_id: 7)
+      process = SpawnedProcess.create!(
+        kind: "builder", command: "buildah", hostname: "worker-1", started_at: Time.current,
+        resource_attribution: { "cgroup" => { "state" => "unavailable" } }
+      )
+      res = result_class.new(exit_status: 0, timed_out: false, stopped: false, silent_timed_out: false, operator_killed: false, aliveness_failed: false, duration_s: 1, spawned_process_id: process.id)
       expect { described_class::Confinement.new.verify_applied!(res) }
         .to raise_error(RuntimeImages::Builds::BuildFailed) { |e| expect(e.code).to eq("builder_not_isolated") }
     end
@@ -488,9 +497,11 @@ RSpec.describe RuntimeImages::Builds::IsolatedBuilder do
     end
 
     it "accepts a command whose cgroup was applied" do
-      process = instance_double(SpawnedProcess, resource_attribution: { "cgroup" => { "state" => "applied" } })
-      allow(SpawnedProcess).to receive(:find_by).with(id: 7).and_return(process)
-      res = result_class.new(exit_status: 0, timed_out: false, stopped: false, silent_timed_out: false, operator_killed: false, aliveness_failed: false, duration_s: 1, spawned_process_id: 7)
+      process = SpawnedProcess.create!(
+        kind: "builder", command: "buildah", hostname: "worker-1", started_at: Time.current,
+        resource_attribution: { "cgroup" => { "state" => "applied" } }
+      )
+      res = result_class.new(exit_status: 0, timed_out: false, stopped: false, silent_timed_out: false, operator_killed: false, aliveness_failed: false, duration_s: 1, spawned_process_id: process.id)
       expect { described_class::Confinement.new.verify_applied!(res) }.not_to raise_error
     end
 
@@ -501,11 +512,12 @@ RSpec.describe RuntimeImages::Builds::IsolatedBuilder do
     end
 
     it "runs the default launcher as a registered builder spawn so a cgroup is created" do
-      runner = instance_double(ProcessRunner, run: :result)
-      expect(ProcessRunner).to receive(:new).with(hash_including(kind: "builder")).and_return(runner)
+      allow(ProcessRunner.backend).to receive(:run).and_wrap_original do |original, request|
+        request.command == [ "true" ] ? request.kind : original.call(request)
+      end
       out = described_class::Launcher.new("prepare").call(command: [ "true" ], env: {}, mounts: nil, timeout: 1,
                                                           resource_limits: nil, stop_requested: -> { false }, on_output_chunk: nil)
-      expect(out).to eq(:result)
+      expect(out.to_s).to eq("builder")
     end
   end
 

@@ -3,85 +3,65 @@ require "tmpdir"
 
 RSpec.describe PreviewPreparation do
   let(:workspace_path) { @workspace_path.to_s }
-  let(:workflow) { instance_double(Workflow) }
-  let(:source) do
-    PreviewCommandSource::Config.new(
-      start_command_for: ->(port:) { "bin/server --port #{port}" },
-      setup_commands: [ "bundle install", "npm ci" ],
-      seed_command: "bin/seed",
-      health_check_path: "/up",
-      log_paths: [],
-      env: { "RAILS_ENV" => "development" },
-      unset_env: []
-    )
+  let(:workflow) { Factories.job_with_run.workflows.sole }
+  let(:setup) { %w[bin/deps bin/assets] }
+  let(:seed) { "bin/seed" }
+
+  def configure_preview(commands: setup)
+    config = { "preview" => { "start" => "bin/server", "setup" => commands, "seed" => seed } }
+    @workspace_path.join(".syrus.yml").write(config.to_yaml)
   end
 
-  def result(exit_status: 0, timed_out: false)
-    ProcessRunner::Result.new(
-      exit_status: exit_status,
-      timed_out: timed_out,
-      stopped: false,
-      silent_timed_out: false,
-      operator_killed: false,
-      aliveness_failed: false,
-      duration_s: 0.1,
-      spawned_process_id: nil
-    )
+  def script(command, body)
+    file = @workspace_path.join(command)
+    file.write("#!/bin/sh\n#{body}\n")
+    file.chmod(0o755)
+  end
+
+  def executed
+    @workspace_path.join("executed").read.lines(chomp: true)
   end
 
   before do
     @workspace_path = Pathname.new(Dir.mktmpdir("preview-workspace"))
-    allow(PreviewCommandSource).to receive(:new).with(workspace_path, project_id: "web").and_return(double(resolve: source))
-    allow(workflow).to receive(:artifact).with("prepared_workspace").and_return({
-      "commands" => [ "bundle install", "npm ci" ]
-    })
+    @workspace_path.join("bin").mkpath
+    configure_preview
+    workflow.set_artifact!("prepared_workspace", { "commands" => setup })
+    (setup + [ seed, "bin/setup-preview" ]).each { |command| script(command, "echo #{command} >> executed") }
   end
 
   after { FileUtils.rm_rf(@workspace_path) }
 
   it "runs setup commands when only the workflow artifact claims they were prepared" do
-    expect(ProcessRunner).to receive(:new).ordered.with(hash_including(
-      command: [ "bash", "-c", "bundle install" ]
-    )).and_return(double(run: result))
-    expect(ProcessRunner).to receive(:new).ordered.with(hash_including(
-      command: [ "bash", "-c", "npm ci" ]
-    )).and_return(double(run: result))
-    expect(ProcessRunner).to receive(:new).ordered.with(hash_including(
-      command: [ "bash", "-c", "bin/seed" ]
-    )).and_return(double(run: result))
-
     preparation = described_class.new(workspace_path, project_id: "web", workflow: workflow).call
 
-    expect(preparation["commands"]).to eq([ "bundle install", "npm ci", "bin/seed" ])
+    expect(executed).to eq(setup + [ seed ])
+    expect(preparation["commands"]).to eq(executed)
   end
 
   it "does not repeat setup commands recorded in this workspace" do
-    PreparedWorkspaceState.new(workspace_path).record!([ "bundle install", "npm ci" ])
-    expect(ProcessRunner).to receive(:new).once.with(hash_including(
-      command: [ "bash", "-c", "bin/seed" ],
-      kind: "preview",
-      workflow: workflow
-    )).and_return(double(run: result))
+    PreparedWorkspaceState.new(workspace_path).record!(setup)
 
     preparation = described_class.new(workspace_path, project_id: "web", workflow: workflow).call
 
-    expect(preparation["commands"]).to eq([ "bin/seed" ])
+    expect(executed).to eq([ seed ])
+    expect(preparation["commands"]).to eq(executed)
+    expect(SpawnedProcess.where(workflow: workflow, kind: "preview").pluck(:command)).to include(seed)
   end
 
   it "still runs preview setup commands that do not overlap workflow prepare" do
-    allow(workflow).to receive(:artifact).with("prepared_workspace").and_return({ "commands" => [ "bundle install" ] })
-    non_overlapping_source = source.with(setup_commands: [ "bin/setup-preview" ])
-    allow(PreviewCommandSource).to receive(:new).with(workspace_path, project_id: "web").and_return(double(resolve: non_overlapping_source))
-
-    expect(ProcessRunner).to receive(:new).ordered.with(hash_including(command: [ "bash", "-c", "bin/setup-preview" ])).and_return(double(run: result))
-    expect(ProcessRunner).to receive(:new).ordered.with(hash_including(command: [ "bash", "-c", "bin/seed" ])).and_return(double(run: result))
+    PreparedWorkspaceState.new(workspace_path).record!(setup)
+    configure_preview(commands: [ "bin/setup-preview" ])
 
     described_class.new(workspace_path, project_id: "web", workflow: workflow).call
+
+    expect(executed).to eq([ "bin/setup-preview", seed ])
   end
 
   it "returns structured failure evidence for a timed-out seed" do
-    PreparedWorkspaceState.new(workspace_path).record!([ "bundle install", "npm ci" ])
-    allow(ProcessRunner).to receive(:new).and_return(double(run: result(exit_status: nil, timed_out: true)))
+    PreparedWorkspaceState.new(workspace_path).record!(setup)
+    stub_const("PreviewPreparation::TIMEOUT_SECONDS", 1)
+    script(seed, "exec sleep 120")
 
     expect {
       described_class.new(workspace_path, project_id: "web", workflow: workflow).call
@@ -99,17 +79,13 @@ RSpec.describe PreviewPreparation do
   # the same words as one the worker killed, so nobody could tell a broken
   # migration from a dead worker.
   it "says how the command ended and keeps its exit status and output tail" do
-    PreparedWorkspaceState.new(workspace_path).record!([ "bundle install", "npm ci" ])
-    runner = double("ProcessRunner")
-    allow(ProcessRunner).to receive(:new) do |options|
-      options.fetch(:on_output_chunk).call("SQLite3::SQLException: table \"users\" already exists\n")
-      runner
-    end
-    allow(runner).to receive(:run).and_return(result(exit_status: 1))
+    PreparedWorkspaceState.new(workspace_path).record!(setup)
+    script(seed, %q(echo 'SQLite3::SQLException: table "users" already exists' >&2; exit 1))
 
     expect {
       described_class.new(workspace_path, project_id: "web", workflow: workflow).call
-    }.to raise_error(described_class::Error, "preview seed failed (exit 1): bin/seed") { |error|
+    }.to raise_error(described_class::Error) { |error|
+      expect(error.message).to include("exit 1", seed)
       expect(error.details).to include(
         "phase" => "seed",
         "command" => "bin/seed",
@@ -122,12 +98,7 @@ RSpec.describe PreviewPreparation do
 
   it "redacts database credentials from preparation logs and failure evidence" do
     messages = []
-    runner = double("ProcessRunner")
-    allow(ProcessRunner).to receive(:new) do |options|
-      options.fetch(:on_output_chunk).call("connection refused: postgresql://preview:secret-value@postgres/app")
-      runner
-    end
-    allow(runner).to receive(:run).and_return(result(exit_status: 1))
+    script(seed, "echo connection refused: postgresql://preview:secret-value@postgres/app >&2; exit 1")
 
     expect {
       described_class.new(workspace_path, project_id: "web", workflow: workflow, log: ->(message, **) { messages << message }).call
@@ -150,17 +121,19 @@ RSpec.describe PreviewPreparation do
       env_for: ->(key:) { { "DATABASE_URL" => "postgresql://preview:secret@postgres/syrus_preview_#{key}" } },
       cleanup_command: "bin/rails db:drop"
     )
-    allow(PreviewCommandSource).to receive(:new).with(workspace_path, project_id: "web").and_return(double(resolve: postgres_source))
-    failed = double(run: result(exit_status: 1))
-    cleaned = double(run: result)
-    expect(ProcessRunner).to receive(:new).with(hash_including(command: [ "bash", "-c", postgres_source.seed_command ])).and_return(failed)
-    expect(ProcessRunner).to receive(:new).with(hash_including(
-      command: [ "bash", "-c", postgres_source.cleanup_command ],
-      env: hash_including("DATABASE_URL" => "postgresql://preview:secret@postgres/syrus_preview_review-1")
-    )).and_return(cleaned)
+    source = PreviewCommandSource.new(workspace_path, project_id: "web")
+    allow(source).to receive(:resolve).and_return(postgres_source)
+    allow(PreviewCommandSource).to receive(:new).and_call_original
+    allow(PreviewCommandSource).to receive(:new).with(workspace_path, project_id: "web").and_return(source)
+    script("bin/rails", <<~SH)
+      echo "$* $DATABASE_URL" >> executed
+      test "$1" = db:drop
+    SH
 
     expect {
       described_class.new(workspace_path, project_id: "web", workflow: workflow, preview_key: "review-1").call
-    }.to raise_error(described_class::Error, /preview seed failed/)
+    }.to raise_error(described_class::Error) { |error| expect(error.details["reason"]).to eq("preview_seed_failed") }
+    database = "postgresql://preview:secret@postgres/syrus_preview_review-1"
+    expect(executed).to eq([ "db:create db:migrate db:seed #{database}", "db:drop #{database}" ])
   end
 end
