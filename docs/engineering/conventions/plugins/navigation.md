@@ -173,6 +173,20 @@ from indexed URLs, supplied owner fields or result titles. The server groups
 hits by enabled owner, calls resolve once per batch and accepts only requested
 IDs. An index can disappear without taking saved destinations with it.
 
+A provider with `resolveOnly: true` handles saved identities and other
+providers’ hits without participating in discovery. Core resolves Jobs,
+Epics, Chats and repositories this way even when search is disabled.
+
+An index adapter can expose `.indexed_sources` and
+`.resolve_indexed(source, ids, context)`. The host checks each source
+against the adapter’s enabled `:source` contributions and derives a
+resolve-only owner for the contributing plugin. Explicit owners take
+precedence. Rehydrate each numeric row key under the current user and
+verify the returned identity. Supported destinations include the source
+plugin’s slug routes and its visible repository tabs with one numeric
+`*_id` selection matching the record key. Disabling a contributor removes
+its fallback owner.
+
 ## Frontend and lifecycle
 
 Read the signed-in bootstrap's `go_to` manifest through a live getter.
