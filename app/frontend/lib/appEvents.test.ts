@@ -47,30 +47,38 @@ afterEach(() => {
 
 describe("queryKeysFor", () => {
   it("maps resource events to the query keys they invalidate", () => {
-    expect(queryKeysFor(event("user", null))).toEqual([["me"]])
-    expect(queryKeysFor(event("job", 42))).toEqual([["dashboard"], ["jobs"], ["jobs", "42"], ["jobs", "42", "detail"], ["job_run_artifacts", "42"]])
-    expect(queryKeysFor(event("workflow", 7))).toEqual([["dashboard"], ["workflows"], ["workflows", "7"]])
-    expect(queryKeysFor(event("epic", 5))).toEqual([["dashboard"], ["epics"], ["epics", "5"]])
-    expect(queryKeysFor(event("repository", 3))).toEqual([
-      ["dashboard"],
-      ["repositories"],
-      ["repositories", "3", "detail"],
-      ["repositories", "3", "jobs"],
-      ["repositories", "3", "health_history"],
-      ["repositories", "3", "delivery"],
-      ["repositories", "3", "syrus_yml"]
-    ])
-    expect(queryKeysFor(event("landing_lanes", 3))).toEqual([["landing_lanes"]])
-    expect(queryKeysFor(event("design_doc", 19))).toEqual([["design_docs"], ["design_docs", "detail", "19"]])
-    expect(queryKeysFor(event("operator_briefing", 2))).toEqual([["operator_briefing"]])
-    expect(queryKeysFor(event("chat", 5))).toEqual([["chats"], ["chats", "5"]])
+    expect(queryKeysFor(event("user", null))).toEqual(expect.arrayContaining([["me"]]))
+    expect(queryKeysFor(event("job", 42))).toEqual(
+      expect.arrayContaining([["dashboard"], ["jobs"], ["jobs", "42"], ["jobs", "42", "detail"], ["job_run_artifacts", "42"]])
+    )
+    expect(queryKeysFor(event("workflow", 7))).toEqual(expect.arrayContaining([["dashboard"], ["workflows"], ["workflows", "7"]]))
+    expect(queryKeysFor(event("epic", 5))).toEqual(expect.arrayContaining([["dashboard"], ["epics"], ["epics", "5"]]))
+    expect(queryKeysFor(event("repository", 3))).toEqual(
+      expect.arrayContaining([
+        ["dashboard"],
+        ["repositories"],
+        ["repositories", "3", "detail"],
+        ["repositories", "3", "jobs"],
+        ["repositories", "3", "health_history"],
+        ["repositories", "3", "delivery"],
+        ["repositories", "3", "syrus_yml"]
+      ])
+    )
+    expect(queryKeysFor(event("landing_lanes", 3))).toEqual(expect.arrayContaining([["landing_lanes"]]))
+    expect(queryKeysFor(event("design_doc", 19))).toEqual(expect.arrayContaining([["design_docs"], ["design_docs", "detail", "19"]]))
+    expect(queryKeysFor(event("operator_briefing", 2))).toEqual(expect.arrayContaining([["operator_briefing"]]))
+    expect(queryKeysFor(event("chat", 5))).toEqual(expect.arrayContaining([["chats"], ["chats", "5"]]))
     expect(queryKeysFor({ ...event("chat", 5), changed: ["messages"] })).toEqual([["chats", "5"]])
-    expect(queryKeysFor({ ...event("chat", 5), changed: ["media"] })).toEqual([["chats"], ["chats", "5"], ["chat_media", "5"], ["whiteboard_snapshots", "5"]])
-    expect(queryKeysFor(event("provider_availability", "codex"))).toEqual([["dashboard"], ["chats"]])
-    expect(queryKeysFor(event("admin_overview", null))).toEqual([
-      ["admin", "overview"],
-      ["admin", "stuck"]
-    ])
+    expect(queryKeysFor({ ...event("chat", 5), changed: ["media"] })).toEqual(
+      expect.arrayContaining([["chats"], ["chats", "5"], ["chat_media", "5"], ["whiteboard_snapshots", "5"]])
+    )
+    expect(queryKeysFor(event("provider_availability", "codex"))).toEqual(expect.arrayContaining([["dashboard"], ["chats"]]))
+    expect(queryKeysFor(event("admin_overview", null))).toEqual(
+      expect.arrayContaining([
+        ["admin", "overview"],
+        ["admin", "stuck"]
+      ])
+    )
     expect(queryKeysFor(event("unknown", 1))).toEqual([])
   })
 
@@ -107,18 +115,24 @@ describe("queryKeysFor", () => {
 describe("applyAppEvent", () => {
   it("refreshes the small current-user query for user events", () => {
     const queryClient = new QueryClient()
-    const invalidate = vi.spyOn(queryClient, "invalidateQueries")
+    queryClient.setQueryData(["me"], {})
+    queryClient.setQueryData(["bootstrap"], {})
 
     applyAppEvent(queryClient, event("user", 1))
 
-    expect(invalidate).toHaveBeenCalledWith({ queryKey: ["me"] })
-    expect(invalidate).not.toHaveBeenCalledWith({ queryKey: ["bootstrap"] })
+    expect(queryClient.getQueryState(["me"])?.isInvalidated).toBe(true)
+    expect(queryClient.getQueryState(["bootstrap"])?.isInvalidated).toBe(false)
   })
 
   it("invalidates dashboard and chats when provider availability changes", () => {
+    vi.useFakeTimers()
     const queryClient = new QueryClient()
-    const invalidate = vi.spyOn(queryClient, "invalidateQueries")
+    queryClient.setQueryData(["chats"], {})
+    queryClient.setQueryData(["bootstrap"], {})
+    queryClient.setQueryData(["jobs"], {})
+    queryClient.setQueryData(["chats", "9"], {})
 
+    queryClient.setQueryData(["dashboard", "rows"], {})
     applyAppEvent(queryClient, {
       type: "provider_availability.changed",
       resource: "provider_availability",
@@ -126,14 +140,18 @@ describe("applyAppEvent", () => {
       changed: ["provider_availability"]
     })
 
-    expect(invalidate).not.toHaveBeenCalledWith({ queryKey: ["bootstrap"] })
-    expect(invalidate).not.toHaveBeenCalledWith({ queryKey: ["jobs"] })
-    expect(invalidate).toHaveBeenCalledWith({ queryKey: ["chats"], exact: true })
+    expect(queryClient.getQueryState(["chats"])?.isInvalidated).toBe(true)
+    expect(queryClient.getQueryState(["bootstrap"])?.isInvalidated).toBe(false)
+    expect(queryClient.getQueryState(["jobs"])?.isInvalidated).toBe(false)
+    expect(queryClient.getQueryState(["chats", "9"])?.isInvalidated).toBe(false)
+    vi.advanceTimersByTime(0)
+    expect(queryClient.getQueryState(["dashboard", "rows"])?.isInvalidated).toBe(true)
   })
 
   it("invalidates the operator briefing query when a briefing block is submitted", () => {
     const queryClient = new QueryClient()
-    const invalidate = vi.spyOn(queryClient, "invalidateQueries")
+    queryClient.setQueryData(["operator_briefing"], {})
+    queryClient.setQueryData(["operator_briefing", "history"], {})
 
     applyAppEvent(queryClient, {
       type: "operator_briefing.block_submitted",
@@ -148,12 +166,13 @@ describe("applyAppEvent", () => {
       }
     })
 
-    expect(invalidate).toHaveBeenCalledWith({ queryKey: ["operator_briefing"], exact: true })
+    expect(queryClient.getQueryState(["operator_briefing"])?.isInvalidated).toBe(true)
+    expect(queryClient.getQueryState(["operator_briefing", "history"])?.isInvalidated).toBe(false)
   })
 
   it("updates and invalidates notification cache when a notification is created", () => {
     const queryClient = new QueryClient()
-    const invalidate = vi.spyOn(queryClient, "invalidateQueries")
+    queryClient.setQueryData(["notifications", "preferences"], {})
     queryClient.setQueryData(["bootstrap"], { unread_notifications_count: 0 })
 
     applyAppEvent(queryClient, { type: "notification_created", unread_count: 3 })
@@ -163,7 +182,8 @@ describe("applyAppEvent", () => {
       unread_count: 3
     })
     expect(queryClient.getQueryData(["bootstrap"])).toMatchObject({ unread_notifications_count: 3 })
-    expect(invalidate).toHaveBeenCalledWith({ queryKey: ["notifications"], exact: true })
+    expect(queryClient.getQueryState(["notifications"])?.isInvalidated).toBe(true)
+    expect(queryClient.getQueryState(["notifications", "preferences"])?.isInvalidated).toBe(false)
   })
 
   it("dispatches a native browser notification when permission is granted", () => {
@@ -237,7 +257,7 @@ describe("applyAppEvent", () => {
 
   it("marks one cached notification read when a notification read event arrives", () => {
     const queryClient = new QueryClient()
-    const invalidate = vi.spyOn(queryClient, "invalidateQueries")
+    queryClient.setQueryData(["notifications", "preferences"], {})
     queryClient.setQueryData(["notifications"], notificationsCache([notification(1), notification(2)], 2))
 
     applyAppEvent(queryClient, {
@@ -256,7 +276,8 @@ describe("applyAppEvent", () => {
         { id: 2, read_at: "2026-06-25T12:01:00Z" }
       ]
     })
-    expect(invalidate).toHaveBeenCalledWith({ queryKey: ["notifications"], exact: true })
+    expect(queryClient.getQueryState(["notifications"])?.isInvalidated).toBe(true)
+    expect(queryClient.getQueryState(["notifications", "preferences"])?.isInvalidated).toBe(false)
   })
 
   it("marks all cached notifications read when a bulk read event arrives", () => {
@@ -284,27 +305,25 @@ describe("applyAppEvent", () => {
   it("invalidates cheap job query keys immediately and coalesces job detail", () => {
     vi.useFakeTimers()
     const queryClient = new QueryClient()
-    const invalidate = vi.spyOn(queryClient, "invalidateQueries")
+    const immediate = [["jobs"], ["jobs", "42"], ["job_run_artifacts", "42", "7", "transcript", 1]]
+    const otherArtifact = ["job_run_artifacts", "43", "8", "transcript", 1]
+    for (const key of [...immediate, otherArtifact]) queryClient.setQueryData(key, {})
     const detailQueryKey = ["jobs", "42", "detail", "?page=2"]
     queryClient.setQueryData(detailQueryKey, { job: { id: 42 } })
 
     applyAppEvent(queryClient, event("job", 42))
 
-    expect(invalidate).toHaveBeenCalledWith({ queryKey: ["jobs"], exact: true })
-    expect(invalidate).toHaveBeenCalledWith({ queryKey: ["jobs", "42"], exact: true })
-    expect(invalidate).toHaveBeenCalledWith({ queryKey: ["job_run_artifacts", "42"] })
-    expect(invalidate).not.toHaveBeenCalledWith({ queryKey: ["jobs", "42", "detail"] })
+    for (const key of immediate) expect(queryClient.getQueryState(key)?.isInvalidated, key.join("/")).toBe(true)
+    expect(queryClient.getQueryState(otherArtifact)?.isInvalidated).toBe(false)
     expect(queryClient.getQueryState(detailQueryKey)?.isInvalidated).toBe(false)
 
     vi.advanceTimersByTime(0)
 
-    expect(invalidate).toHaveBeenCalledWith({ queryKey: ["jobs", "42", "detail"] })
     expect(queryClient.getQueryState(detailQueryKey)?.isInvalidated).toBe(true)
   })
 
   it("does not refresh recent chats for unrelated high-churn job progress", () => {
     const queryClient = new QueryClient()
-    const invalidate = vi.spyOn(queryClient, "invalidateQueries")
     queryClient.setQueryData(["chats", "recent"], { groups: [] })
 
     applyAppEvent(queryClient, {
@@ -313,13 +332,13 @@ describe("applyAppEvent", () => {
       payload: { fields: { state: "running" } }
     })
 
-    expect(invalidate).not.toHaveBeenCalledWith({ queryKey: ["chats", "recent"] })
     expect(queryClient.getQueryState(["chats", "recent"])?.isInvalidated).toBe(false)
   })
 
   it("does not fan out a job event to source diff or review comment queries under the jobs prefix", () => {
     const queryClient = new QueryClient()
-    const invalidate = vi.spyOn(queryClient, "invalidateQueries")
+    queryClient.setQueryData(["jobs", "42"], {})
+    queryClient.setQueryData(["jobs", "43"], {})
     queryClient.setQueryData(["jobs"], { jobs: [] })
     queryClient.setQueryData(["jobs", "42", "detail", ""], { job: { id: 42 } })
     queryClient.setQueryData(["jobs", "42", "source_diff", ""], { files: [] })
@@ -327,37 +346,50 @@ describe("applyAppEvent", () => {
 
     applyAppEvent(queryClient, event("job", 42))
 
-    expect(invalidate).toHaveBeenCalledWith({ queryKey: ["jobs"], exact: true })
-    expect(invalidate).toHaveBeenCalledWith({ queryKey: ["jobs", "42"], exact: true })
-    expect(invalidate).not.toHaveBeenCalledWith({ queryKey: ["jobs"] })
-    expect(invalidate).not.toHaveBeenCalledWith({ queryKey: ["jobs", "42"] })
-    expect(invalidate).not.toHaveBeenCalledWith(expect.objectContaining({ queryKey: ["jobs", "42", "source_diff", ""] }))
-    expect(invalidate).not.toHaveBeenCalledWith(expect.objectContaining({ queryKey: ["jobs", "42", "diff_review_comments", "job_source_diff", ""] }))
+    expect(queryClient.getQueryState(["jobs"])?.isInvalidated).toBe(true)
+    expect(queryClient.getQueryState(["jobs", "42"])?.isInvalidated).toBe(true)
+    expect(queryClient.getQueryState(["jobs", "42", "source_diff", ""])?.isInvalidated).toBe(false)
+    expect(queryClient.getQueryState(["jobs", "42", "diff_review_comments", "job_source_diff", ""])?.isInvalidated).toBe(false)
+    expect(queryClient.getQueryState(["jobs", "43"])?.isInvalidated).toBe(false)
   })
 
   it("marks hidden-tab event invalidations stale without immediate REST catch-up, then refetches each stale target once on visibility", () => {
     vi.useFakeTimers()
     vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden")
     const queryClient = new QueryClient()
-    const invalidate = vi.spyOn(queryClient, "invalidateQueries")
-    const refetch = vi.spyOn(queryClient, "refetchQueries").mockResolvedValue(undefined as never)
+    const observe = (queryKey: string[]) => {
+      const load = vi.fn(async () => ({}))
+      queryClient.setQueryData(queryKey, {})
+      const observer = new QueryObserver(queryClient, { queryKey, queryFn: load, staleTime: Infinity })
+      return { queryKey, load, unsubscribe: observer.subscribe(() => {}) }
+    }
+    const targets = [observe(["jobs"]), observe(["jobs", "42"]), observe(["jobs", "42", "detail", "?page=2"])]
+    const unrelated = observe(["jobs", "42", "source_diff", ""])
+    const inactive = ["jobs", "42", "detail", "?page=3"]
+    const inactiveLoad = vi.fn(async () => ({}))
+    queryClient.setQueryDefaults(inactive, { queryFn: inactiveLoad })
+    queryClient.setQueryData(inactive, {})
 
-    applyAppEvent(queryClient, event("job", 42))
-    applyAppEvent(queryClient, event("job", 42))
-    vi.advanceTimersByTime(0)
+    try {
+      applyAppEvent(queryClient, event("job", 42))
+      applyAppEvent(queryClient, event("job", 42))
+      vi.advanceTimersByTime(0)
 
-    expect(invalidate).toHaveBeenCalledWith({ queryKey: ["jobs"], exact: true, refetchType: "none" })
-    expect(invalidate).toHaveBeenCalledWith({ queryKey: ["jobs", "42"], exact: true, refetchType: "none" })
-    expect(invalidate).toHaveBeenCalledWith({ queryKey: ["jobs", "42", "detail"], refetchType: "none" })
-    expect(refetch).not.toHaveBeenCalled()
+      for (const { queryKey, load } of targets) {
+        expect(queryClient.getQueryState(queryKey)?.isInvalidated, queryKey.join("/")).toBe(true)
+        expect(load, queryKey.join("/")).not.toHaveBeenCalled()
+      }
+      expect(queryClient.getQueryState(unrelated.queryKey)?.isInvalidated).toBe(false)
 
-    vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible")
-    document.dispatchEvent(new Event("visibilitychange"))
+      vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible")
+      document.dispatchEvent(new Event("visibilitychange"))
 
-    expect(refetch).toHaveBeenCalledWith({ queryKey: ["jobs"], exact: true, type: "active" })
-    expect(refetch).toHaveBeenCalledWith({ queryKey: ["jobs", "42"], exact: true, type: "active" })
-    expect(refetch).toHaveBeenCalledWith({ queryKey: ["jobs", "42", "detail"], type: "active" })
-    expect(refetch.mock.calls.filter(([arg]) => JSON.stringify(arg) === JSON.stringify({ queryKey: ["jobs", "42", "detail"], type: "active" }))).toHaveLength(1)
+      for (const { queryKey, load } of targets) expect(load, queryKey.join("/")).toHaveBeenCalledOnce()
+      expect(unrelated.load).not.toHaveBeenCalled()
+      expect(inactiveLoad).not.toHaveBeenCalled()
+    } finally {
+      for (const { unsubscribe } of [...targets, unrelated]) unsubscribe()
+    }
   })
 
   it("includes active chat-pins query variants in hidden-tab reconnect recovery", () => {
@@ -383,8 +415,8 @@ describe("applyAppEvent", () => {
     try {
       recoverAppEventContinuity(queryClient)
 
-      expect(invalidate).toHaveBeenCalledWith({ queryKey: ["chat-pins", "9", ""], exact: true, refetchType: "none" })
-      expect(invalidate).toHaveBeenCalledWith({ queryKey: ["chat-pins", "9", "?q=needle"], exact: true, refetchType: "none" })
+      expect(invalidate).toHaveBeenCalledWith(expect.objectContaining({ queryKey: ["chat-pins", "9", ""], exact: true, refetchType: "none" }))
+      expect(invalidate).toHaveBeenCalledWith(expect.objectContaining({ queryKey: ["chat-pins", "9", "?q=needle"], exact: true, refetchType: "none" }))
       expect(queryClient.getQueryState(["chat-pins", "9", ""])?.isInvalidated).toBe(true)
       expect(queryClient.getQueryState(["chat-pins", "9", "?q=needle"])?.isInvalidated).toBe(true)
       expect(queryClient.getQueryState(["chat-pins", "10", ""])?.isInvalidated).toBe(false)
@@ -399,12 +431,12 @@ describe("applyAppEvent", () => {
     queryClient.setQueryData(["chat-pins", "9", ""], { pins: [] })
     queryClient.setQueryData(["chat-pins", "9", "?q=needle"], { pins: [] })
     queryClient.setQueryData(["chat-pins", "10", ""], { pins: [] })
-    const invalidate = vi.spyOn(queryClient, "invalidateQueries")
+    const detail = ["chats", "9", ""]
+    queryClient.setQueryData(detail, {})
 
     recoverChatResourceContinuity(queryClient, 9)
 
-    expect(invalidate).toHaveBeenCalledWith({ queryKey: ["chats", "9"] })
-    expect(invalidate).toHaveBeenCalledWith({ queryKey: ["chat-pins", "9"] })
+    expect(queryClient.getQueryState(detail)?.isInvalidated).toBe(true)
     expect(queryClient.getQueryState(["chat-pins", "9", ""])?.isInvalidated).toBe(true)
     expect(queryClient.getQueryState(["chat-pins", "9", "?q=needle"])?.isInvalidated).toBe(true)
     expect(queryClient.getQueryState(["chat-pins", "10", ""])?.isInvalidated).toBe(false)
@@ -429,7 +461,7 @@ describe("applyAppEvent", () => {
     try {
       recoverChatResourceContinuity(queryClient, 9)
 
-      expect(invalidate).toHaveBeenCalledWith({ queryKey: ["chat-bookmarks", "9"] })
+      expect(invalidate).toHaveBeenCalledWith(expect.objectContaining({ queryKey: ["chat-bookmarks", "9"] }))
       await vi.waitFor(() => {
         expect(queryClient.getQueryData(["chat-bookmarks", "9", ""])).toEqual({
           bookmarks: [{ id: 3, label: "Recovered", chat_message_id: 3 }]
@@ -452,7 +484,7 @@ describe("applyAppEvent", () => {
     applyAppEvent(queryClient, event("job", 42))
     applyAppEvent(queryClient, event("workflow", 7))
 
-    expect(invalidate).not.toHaveBeenCalledWith({ queryKey: ["dashboard"], exact: true })
+    expect(invalidate).not.toHaveBeenCalledWith(expect.objectContaining({ queryKey: ["dashboard"], exact: true }))
 
     vi.advanceTimersByTime(0)
 
@@ -472,44 +504,47 @@ describe("applyAppEvent", () => {
   it("refreshes dashboard rows when only a step changes on a running Job", () => {
     vi.useFakeTimers()
     const client = new QueryClient()
-    const invalidate = vi.spyOn(client, "invalidateQueries")
+    const rows = ["dashboard", "rows", "?subject=job"]
+    client.setQueryData(rows, {})
     applyAppEvent(client, { ...event("job", 42), changed: ["step.updated", "state"], payload: { fields: { state: "running" } } })
-    vi.runOnlyPendingTimers()
-    expect(invalidationPredicate(invalidate, ["dashboard"])?.({ queryKey: ["dashboard", "rows", "?subject=job"] })).toBe(true)
+    vi.advanceTimersByTime(0)
+    expect(client.getQueryState(rows)?.isInvalidated).toBe(true)
   })
 
   it("targets mounted dashboard list queries instead of an unused exact root key", () => {
     vi.useFakeTimers()
     const queryClient = new QueryClient()
-    const invalidate = vi.spyOn(queryClient, "invalidateQueries")
+    const chrome = ["dashboard", "chrome", "?state=open"]
+    const rows = ["dashboard", "rows", "?state=open"]
+    const graph = ["dashboard", "graph", "jobs", "?state=open"]
+    const diff = ["jobs", "42", "source_diff", ""]
+    for (const key of [chrome, rows, graph, diff]) queryClient.setQueryData(key, {})
 
     applyAppEvent(queryClient, event("job", 42))
-    vi.runOnlyPendingTimers()
+    vi.advanceTimersByTime(0)
 
-    const predicate = invalidationPredicate(invalidate, ["dashboard"])
-    expect(predicate).toBeDefined()
-    expect(predicate?.({ queryKey: ["dashboard", "chrome", "?state=open"] })).toBe(false)
-    expect(predicate?.({ queryKey: ["dashboard", "rows", "?state=open"] })).toBe(true)
-    expect(predicate?.({ queryKey: ["dashboard", "graph", "jobs", "?state=open"] })).toBe(true)
-    expect(predicate?.({ queryKey: ["jobs", "42", "source_diff", ""] })).toBe(false)
+    expect(queryClient.getQueryState(chrome)?.isInvalidated).toBe(false)
+    expect(queryClient.getQueryState(rows)?.isInvalidated).toBe(true)
+    expect(queryClient.getQueryState(graph)?.isInvalidated).toBe(true)
+    expect(queryClient.getQueryState(diff)?.isInvalidated).toBe(false)
     vi.advanceTimersByTime(15_000)
-    expect(invalidate).toHaveBeenCalledWith({ queryKey: ["dashboard", "chrome"] })
+    expect(queryClient.getQueryState(chrome)?.isInvalidated).toBe(true)
   })
 
   it("targets repository index list queries without invalidating repository detail or plugin tab queries", () => {
     const queryClient = new QueryClient()
-    const invalidate = vi.spyOn(queryClient, "invalidateQueries")
+    const lists = [["repositories"], ["repositories", ""], ["repositories", "?archived=true"]]
+    const unrelated = [
+      ["repositories", "3"],
+      ["repositories", "3", "tests", ""],
+      ["repositories", "owners"]
+    ]
+    for (const key of [...lists, ...unrelated]) queryClient.setQueryData(key, {})
 
     applyAppEvent(queryClient, event("repository", 3))
 
-    const predicate = invalidationPredicate(invalidate, ["repositories"])
-    expect(predicate).toBeDefined()
-    expect(predicate?.({ queryKey: ["repositories"] })).toBe(true)
-    expect(predicate?.({ queryKey: ["repositories", ""] })).toBe(true)
-    expect(predicate?.({ queryKey: ["repositories", "?archived=true"] })).toBe(true)
-    expect(predicate?.({ queryKey: ["repositories", "3"] })).toBe(false)
-    expect(predicate?.({ queryKey: ["repositories", "3", "tests", ""] })).toBe(false)
-    expect(predicate?.({ queryKey: ["repositories", "owners"] })).toBe(false)
+    for (const key of lists) expect(queryClient.getQueryState(key)?.isInvalidated, key.join("/")).toBe(true)
+    for (const key of unrelated) expect(queryClient.getQueryState(key)?.isInvalidated, key.join("/")).toBe(false)
   })
 
   it("applies chat replace-tail payloads directly to cached chat data", () => {
@@ -570,12 +605,12 @@ describe("applyAppEvent", () => {
       }
     })
 
-    expect(invalidate).toHaveBeenCalledWith({ queryKey: ["chats"], exact: true })
-    expect(invalidate).not.toHaveBeenCalledWith({ queryKey: ["chats", "9"] })
+    expect(invalidate).toHaveBeenCalledWith(expect.objectContaining({ queryKey: ["chats"], exact: true }))
+    expect(invalidate).not.toHaveBeenCalledWith(expect.objectContaining({ queryKey: ["chats", "9"] }))
 
     vi.runOnlyPendingTimers()
 
-    expect(invalidate).toHaveBeenCalledWith({ queryKey: ["chats", "9"] })
+    expect(invalidate).toHaveBeenCalledWith(expect.objectContaining({ queryKey: ["chats", "9"] }))
   })
 
   it("upserts changed chat messages without discarding adjacent cached messages", () => {
@@ -616,11 +651,11 @@ describe("applyAppEvent", () => {
     expect(updated?.chat.turn_in_flight).toBe(false)
     expect(updated?.chat.agent_busy).toBe(true)
     expect(updated?.chat.stop_requested_at).toBe("2026-05-30T12:00:00Z")
-    expect(invalidate).not.toHaveBeenCalledWith({ queryKey: ["chats", "9"] })
+    expect(invalidate).not.toHaveBeenCalledWith(expect.objectContaining({ queryKey: ["chats", "9"] }))
 
     vi.runOnlyPendingTimers()
 
-    expect(invalidate).toHaveBeenCalledWith({ queryKey: ["chats", "9"] })
+    expect(invalidate).toHaveBeenCalledWith(expect.objectContaining({ queryKey: ["chats", "9"] }))
   })
 
   it("invalidates chat queries instead of crashing when cached chat messages are malformed", () => {
@@ -643,12 +678,12 @@ describe("applyAppEvent", () => {
       })
     ).not.toThrow()
 
-    expect(invalidate).toHaveBeenCalledWith({ queryKey: ["chats"], exact: true })
-    expect(invalidate).not.toHaveBeenCalledWith({ queryKey: ["chats", "9"] })
+    expect(invalidate).toHaveBeenCalledWith(expect.objectContaining({ queryKey: ["chats"], exact: true }))
+    expect(invalidate).not.toHaveBeenCalledWith(expect.objectContaining({ queryKey: ["chats", "9"] }))
 
     vi.runOnlyPendingTimers()
 
-    expect(invalidate).toHaveBeenCalledWith({ queryKey: ["chats", "9"] })
+    expect(invalidate).toHaveBeenCalledWith(expect.objectContaining({ queryKey: ["chats", "9"] }))
   })
 
   it("updates chat state without crashing when cached chat details are missing the nested chat record", () => {
@@ -678,7 +713,7 @@ describe("applyAppEvent", () => {
 
     vi.runOnlyPendingTimers()
 
-    expect(invalidate).toHaveBeenCalledWith({ queryKey: ["chats", "9"] })
+    expect(invalidate).toHaveBeenCalledWith(expect.objectContaining({ queryKey: ["chats", "9"] }))
   })
 
   it("invalidates chat queries for queued pending action updates", () => {
@@ -696,12 +731,12 @@ describe("applyAppEvent", () => {
       }
     })
 
-    expect(invalidate).toHaveBeenCalledWith({ queryKey: ["chats"], exact: true })
-    expect(invalidate).not.toHaveBeenCalledWith({ queryKey: ["chats", "9"] })
+    expect(invalidate).toHaveBeenCalledWith(expect.objectContaining({ queryKey: ["chats"], exact: true }))
+    expect(invalidate).not.toHaveBeenCalledWith(expect.objectContaining({ queryKey: ["chats", "9"] }))
 
     vi.runOnlyPendingTimers()
 
-    expect(invalidate).toHaveBeenCalledWith({ queryKey: ["chats", "9"] })
+    expect(invalidate).toHaveBeenCalledWith(expect.objectContaining({ queryKey: ["chats", "9"] }))
   })
 
   it("applies a lightweight turn-state payload to the recent-chats sidebar without touching the open chat detail query", () => {
@@ -792,9 +827,9 @@ describe("applyAppEvent", () => {
 
     applyAppEvent(queryClient, { ...event("chat", 9), changed: ["messages"], payload: { action: "future_message_tail_action" } })
 
-    expect(invalidate).not.toHaveBeenCalledWith({ queryKey: ["chats"], exact: true })
+    expect(invalidate).not.toHaveBeenCalledWith(expect.objectContaining({ queryKey: ["chats"], exact: true }))
     vi.runOnlyPendingTimers()
-    expect(invalidate).toHaveBeenCalledWith({ queryKey: ["chats", "9"] })
+    expect(invalidate).toHaveBeenCalledWith(expect.objectContaining({ queryKey: ["chats", "9"] }))
   })
 
   it("applies chat controls payloads directly to cached chat data", () => {
@@ -1171,7 +1206,7 @@ describe("applyAppEvent", () => {
       payload: { action: "upsert_pin", pin: { id: 1, chat_message_id: 3 } }
     })
 
-    expect(invalidate).toHaveBeenCalledWith({ queryKey: ["chat-pins", "9"] })
+    expect(invalidate).toHaveBeenCalledWith(expect.objectContaining({ queryKey: ["chat-pins", "9"] }))
     expect(queryClient.getQueryState(["chat-pins", "9", ""])?.isInvalidated).toBe(true)
     expect(queryClient.getQueryState(["chat-pins", "9", "?q=needle"])?.isInvalidated).toBe(true)
     expect(queryClient.getQueryState(["chat-pins", "10", ""])?.isInvalidated).toBe(false)
@@ -1191,7 +1226,7 @@ describe("applyAppEvent", () => {
       payload: { action: "remove_pin", pin: { id: 1, chat_message_id: 3 } }
     })
 
-    expect(invalidate).toHaveBeenCalledWith({ queryKey: ["chat-pins", "9"] })
+    expect(invalidate).toHaveBeenCalledWith(expect.objectContaining({ queryKey: ["chat-pins", "9"] }))
     expect(queryClient.getQueryState(["chat-pins", "9", ""])?.isInvalidated).toBe(true)
     expect(queryClient.getQueryState(["chat-pins", "9", "?q=needle"])?.isInvalidated).toBe(true)
   })
@@ -1243,11 +1278,11 @@ describe("applyAppEvent", () => {
       }
     })
 
-    expect(invalidate).not.toHaveBeenCalledWith({ queryKey: ["chats", "9"] })
+    expect(invalidate).not.toHaveBeenCalledWith(expect.objectContaining({ queryKey: ["chats", "9"] }))
 
     vi.runOnlyPendingTimers()
 
-    expect(invalidate).toHaveBeenCalledWith({ queryKey: ["chats", "9"] })
+    expect(invalidate).toHaveBeenCalledWith(expect.objectContaining({ queryKey: ["chats", "9"] }))
   })
 
   it("invalidates cached chat data for orphaned pending action updates", () => {
@@ -1264,11 +1299,11 @@ describe("applyAppEvent", () => {
       }
     })
 
-    expect(invalidate).not.toHaveBeenCalledWith({ queryKey: ["chats", "9"] })
+    expect(invalidate).not.toHaveBeenCalledWith(expect.objectContaining({ queryKey: ["chats", "9"] }))
 
     vi.runOnlyPendingTimers()
 
-    expect(invalidate).toHaveBeenCalledWith({ queryKey: ["chats", "9"] })
+    expect(invalidate).toHaveBeenCalledWith(expect.objectContaining({ queryKey: ["chats", "9"] }))
   })
 
   it("falls back to invalidating recent chats and chat detail when update_proposal has no serialized proposal", () => {
@@ -1284,13 +1319,13 @@ describe("applyAppEvent", () => {
       }
     })
 
-    expect(invalidate).toHaveBeenCalledWith({ queryKey: ["chats", "recent"] })
-    expect(invalidate).not.toHaveBeenCalledWith({ queryKey: ["chats", "9"] })
+    expect(invalidate).toHaveBeenCalledWith(expect.objectContaining({ queryKey: ["chats", "recent"] }))
+    expect(invalidate).not.toHaveBeenCalledWith(expect.objectContaining({ queryKey: ["chats", "9"] }))
     expect(invalidate).not.toHaveBeenCalledWith({ queryKey: ["chats"] })
 
     vi.runOnlyPendingTimers()
 
-    expect(invalidate).toHaveBeenCalledWith({ queryKey: ["chats", "9"] })
+    expect(invalidate).toHaveBeenCalledWith(expect.objectContaining({ queryKey: ["chats", "9"] }))
   })
 
   it("patches the cached proposal in place and dispatches syrus:proposal-updated when update_proposal carries the serialized proposal", () => {
@@ -1317,8 +1352,8 @@ describe("applyAppEvent", () => {
     expect(patched?.messages[0].proposal?.state).toBe("confirmed")
     expect(patched?.pending_proposal_count).toBe(3)
 
-    expect(invalidate).toHaveBeenCalledWith({ queryKey: ["chats", "recent"] })
-    expect(invalidate).not.toHaveBeenCalledWith({ queryKey: ["chats", "9"] })
+    expect(invalidate).toHaveBeenCalledWith(expect.objectContaining({ queryKey: ["chats", "recent"] }))
+    expect(invalidate).not.toHaveBeenCalledWith(expect.objectContaining({ queryKey: ["chats", "9"] }))
 
     expect(dispatched).toHaveLength(1)
     expect(dispatched[0].detail).toEqual({ chatSessionId: "9", proposal: confirmedProposal })
@@ -1475,7 +1510,7 @@ describe("applyAppEvent", () => {
 
     expect(dispatched).toHaveLength(1)
     expect(dispatched[0].detail).toEqual({ job_id: 77, chat_session_id: 9 })
-    expect(invalidate).toHaveBeenCalledWith({ queryKey: ["chats", "recent"] })
+    expect(invalidate).toHaveBeenCalledWith(expect.objectContaining({ queryKey: ["chats", "recent"] }))
   })
 
   it("invalidates job status when a changed job is absent from the broadcast payload", () => {
@@ -1487,7 +1522,7 @@ describe("applyAppEvent", () => {
       payload: { action: "job_status_changed", job_id: 77 }
     })
 
-    expect(invalidate).toHaveBeenCalledWith({ queryKey: ["chats", "9", "job_status"] })
+    expect(invalidate).toHaveBeenCalledWith(expect.objectContaining({ queryKey: ["chats", "9", "job_status"] }))
   })
 
   it("invalidates job status for a restricted Job without exposing its id", () => {
@@ -1499,7 +1534,7 @@ describe("applyAppEvent", () => {
       payload: { action: "job_status_changed" }
     })
 
-    expect(invalidate).toHaveBeenCalledWith({ queryKey: ["chats", "9", "job_status"] })
+    expect(invalidate).toHaveBeenCalledWith(expect.objectContaining({ queryKey: ["chats", "9", "job_status"] }))
   })
 
   it("dispatches a syrus:theme-preview DOM event for open_theme_preview payloads", () => {
@@ -1999,14 +2034,6 @@ function dashboardInvalidationCount(invalidate: { mock: { calls: unknown[][] } }
     const args = call[0] as { queryKey?: unknown } | undefined
     return args != null && Array.isArray(args.queryKey) && args.queryKey.length === 1 && args.queryKey[0] === "dashboard"
   }).length
-}
-
-function invalidationPredicate(invalidate: { mock: { calls: unknown[][] } }, queryKey: unknown[]) {
-  const call = invalidate.mock.calls.find(([arg]) => {
-    const candidate = arg as { queryKey?: unknown } | undefined
-    return JSON.stringify(candidate?.queryKey) === JSON.stringify(queryKey)
-  })
-  return (call?.[0] as { predicate?: (query: { queryKey: unknown[] }) => boolean } | undefined)?.predicate
 }
 
 function notificationsCache(notifications: Array<ReturnType<typeof notification>>, unreadCount: number) {

@@ -3,7 +3,16 @@ require "syrus/plugin/test_kit"
 
 RSpec.describe Syrus::Plugin::TestKit do
   let(:manifest) { Syrus::Plugin::Manifest.new(default_enabled: true, disableable: true, experimental: false, requires_syrus: nil, name: "broken", version: "1.0.0", provides: {}, metadata: {}) }
-  let(:plugin) { instance_double(Syrus::Plugin::TestKit::PluginUnderTest, name: "broken", manifest:, root: Pathname.new(Dir.tmpdir)) }
+  let(:plugin) do
+    described_class::PluginUnderTest.new(Dir.tmpdir, name: "broken").tap do |fixture|
+      allow(fixture).to receive(:manifest).and_return(manifest)
+    end
+  end
+  let(:command) do
+    Syrus::Plugin::CliCommand.new(
+      plugin: "broken", declaration: { path: %w[plugin ping], summary: "Ping", handler: "TestPluginCliHandler" }
+    )
+  end
 
   class ValidCallbacks
     include Syrus::Plugin::Callbacks
@@ -224,6 +233,7 @@ RSpec.describe Syrus::Plugin::TestKit do
   end
 
   it "reports a missing provider with the extension point" do
+    allow(Syrus::PluginRegistry).to receive(:providers_for).and_call_original
     allow(Syrus::PluginRegistry).to receive(:providers_for).with(:callbacks).and_return([])
 
     expect { expect(plugin).to register_plugin_provider(:callbacks) }
@@ -267,7 +277,7 @@ RSpec.describe Syrus::Plugin::TestKit do
           end
         end
       RUBY
-      broken = instance_double(Syrus::Plugin::TestKit::PluginUnderTest, name: "broken", root:)
+      broken = described_class::PluginUnderTest.new(root, name: "broken")
 
       expect { expect(broken).to have_applicable_plugin_migrations }
         .to raise_error(RSpec::Expectations::ExpectationNotMetError, /migration exploded/)
@@ -290,6 +300,7 @@ RSpec.describe Syrus::Plugin::TestKit do
       asset = PluginFrontendAssets::Asset.new(plugin_name: "broken", kind: :bundle, path:, content_type: "text/javascript", hash: nil)
       hash = Digest::SHA256.file(path).hexdigest
       allow(plugin).to receive(:frontend).and_return({ name: "broken", hash: })
+      allow(PluginFrontendAssets).to receive(:find).and_call_original
       allow(PluginFrontendAssets).to receive(:find).with("broken", :bundle).and_return(asset)
       allow(PluginFrontendAssets).to receive(:find).with("broken", :css).and_return(nil)
       expect(plugin).to have_plugin_frontend
@@ -301,7 +312,6 @@ RSpec.describe Syrus::Plugin::TestKit do
   end
 
   it "accepts a catalogued CLI command and reports a missing one" do
-    command = instance_double(Syrus::Plugin::CliCommand, plugin: "broken", path: %w[plugin ping])
     allow(PluginCliCommands).to receive(:catalog).and_return([ command ])
     expect(plugin).to have_plugin_cli_command("plugin", "ping")
 
@@ -310,7 +320,6 @@ RSpec.describe Syrus::Plugin::TestKit do
   end
 
   it "executes a catalogued CLI command and reports handler failures" do
-    command = instance_double(Syrus::Plugin::CliCommand, plugin: "broken", path: %w[plugin ping], handler: "TestPluginCliHandler")
     handler = Class.new do
       def call(args:, flags:, user:)
         { text: user.email_address }
@@ -337,17 +346,17 @@ RSpec.describe Syrus::Plugin::TestKit do
   end
 
   it "accepts a clean host surface and reports unsupported constants" do
-    clean = Syrus::PluginHostSurface::Scanner::Result.new(public: [], unlisted: [], dynamic: [],
-      minimum_syrus_version: nil, content_hash: "clean", error: nil)
-    finding = Syrus::PluginHostSurface::Scanner::Finding.new(constant: "Syrus::PrivateApi", tier: "unlisted", path: "lib/broken.rb", line: 1)
-    dirty = clean.with(unlisted: [ finding ])
-    scanner = instance_double(Syrus::PluginHostSurface::Scanner, call: clean)
-    allow(Syrus::PluginHostSurface::Scanner).to receive(:new).with(plugin.root).and_return(scanner)
-    expect(plugin).to have_clean_plugin_host_surface
+    Dir.mktmpdir do |directory|
+      fixture = described_class::PluginUnderTest.new(directory, name: "broken")
+      fixture.root.join("lib").mkpath
+      source = fixture.root.join("lib/broken.rb")
+      source.write("module BrokenPlugin; end")
+      expect(fixture).to have_clean_plugin_host_surface
 
-    allow(scanner).to receive(:call).and_return(dirty)
-    expect { expect(plugin).to have_clean_plugin_host_surface }
-      .to raise_error(RSpec::Expectations::ExpectationNotMetError, /Syrus::PrivateApi/)
+      source.write("ChatBridgeThread.call")
+      expect { expect(fixture).to have_clean_plugin_host_surface }
+        .to raise_error(RSpec::Expectations::ExpectationNotMetError, /ChatBridgeThread/)
+    end
   end
 
   it "builds host records without the repository's test factories" do

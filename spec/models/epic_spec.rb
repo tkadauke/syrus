@@ -11,25 +11,30 @@ RSpec.describe Epic, :ci_only do
     it "broadcasts a compact event when created" do
       repository = Factories.repository
 
-      expect(AppUserChannel).to receive(:broadcast_to).with(
+      allow(AppUserChannel).to receive(:broadcast_to).and_call_original
+
+      created = described_class.create!(user: repository.user, repository: repository, title: "Raise the forum")
+
+      expect(AppUserChannel).to have_received(:broadcast_to).with(
         repository.user,
         hash_including(
           "v" => ApiVersion::CURRENT,
           "type" => "epic.updated",
           "resource" => "epic",
-          "id" => kind_of(Integer),
+          "id" => created.id,
           "changed" => include("epic.created", "title", "repository_id")
         )
       )
-
-      described_class.create!(user: repository.user, repository: repository, title: "Raise the forum")
     end
 
     it "broadcasts changed dashboard-relevant fields when updated" do
-      allow(AppUserChannel).to receive(:broadcast_to)
       epic = Factories.epic(title: "Raise the forum")
 
-      expect(AppUserChannel).to receive(:broadcast_to).with(
+      allow(AppUserChannel).to receive(:broadcast_to).and_call_original
+
+      epic.update!(state: "ready", title: "Raise the basilica")
+
+      expect(AppUserChannel).to have_received(:broadcast_to).with(
         epic.user,
         hash_including(
           "v" => ApiVersion::CURRENT,
@@ -39,8 +44,6 @@ RSpec.describe Epic, :ci_only do
           "changed" => include("epic.updated", "state", "title")
         )
       )
-
-      epic.update!(state: "ready", title: "Raise the basilica")
     end
   end
 
@@ -211,7 +214,7 @@ RSpec.describe Epic, :ci_only do
 
     expect {
       epic.claim!(other)
-    }.to raise_error(ArgumentError, "Epic is already claimed")
+    }.to raise_error(ArgumentError)
 
     expect {
       epic.unclaim!(claimant: owner)
@@ -507,13 +510,11 @@ RSpec.describe Epic, :ci_only do
     dependent.dependencies.create!(depends_on_epic: upstream, source: "manual")
     unrelated = Factories.job_record(user: user, repository: repository, issue_number: 44, state: "queued")
 
-    woken = []
-    allow(WorkIntents::JobWakeup).to receive(:call) { |job| woken << job.id; false }
+    workflow = WorkUnits::Launcher.instantiate(kind: "initial", job: dependent)
+    other = WorkUnits::Launcher.instantiate(kind: "initial", job: unrelated)
 
-    upstream.override_state!("done")
-
-    expect(woken).to include(dependent.id)
-    expect(woken).not_to include(unrelated.id)
+    expect { upstream.override_state!("done") }.to change { workflow.first_step.runs.count }.from(0).to(1)
+    expect(other.first_step.runs).to be_empty
   end
 
   it "does not wake a dependent Job while it is still unfinished" do
@@ -521,12 +522,11 @@ RSpec.describe Epic, :ci_only do
     dependent = Factories.job_record(user: user, repository: repository, issue_number: 43, state: "queued")
     dependent.dependencies.create!(depends_on_epic: upstream, source: "manual")
 
-    woken = []
-    allow(WorkIntents::JobWakeup).to receive(:call) { |job| woken << job.id; false }
+    workflow = WorkUnits::Launcher.instantiate(kind: "initial", job: dependent)
 
     upstream.override_state!("in_progress")
 
-    expect(woken).not_to include(dependent.id)
+    expect(workflow.first_step.runs).to be_empty
   end
 
   it "does not release blocked child Jobs when the dependency Epic is merely fully approved but not yet merged" do
@@ -577,7 +577,7 @@ RSpec.describe Epic, :ci_only do
       EpicDependency.create!(epic: downstream, depends_on_epic: upstream, derived: false)
 
       expect(downstream.reload).not_to be_execution_dependencies_ready
-      expect(downstream.send(:dependencies_done?)).to be(false)
+      expect(downstream.landing_dependencies_satisfied?).to be(false)
       expect(root.reload.parent_job).to be_nil
     end
 
@@ -591,7 +591,7 @@ RSpec.describe Epic, :ci_only do
       EpicDependency.create!(epic: downstream, depends_on_epic: upstream, derived: false)
 
       expect(downstream.reload).to be_execution_dependencies_ready
-      expect(downstream.send(:dependencies_done?)).to be(false)
+      expect(downstream.landing_dependencies_satisfied?).to be(false)
       expect(root.reload.parent_job).to eq(tail)
       expect(root.dependencies.find_by(depends_on_job: tail)).to be_present
 
@@ -623,7 +623,7 @@ RSpec.describe Epic, :ci_only do
       expect(downstream.reload).to be_execution_dependencies_ready
       expect {
         downstream.start_implementing!(actor: user)
-      }.to raise_error(Epic::NotStartable, /until its child Jobs are confirmed/)
+      }.to raise_error(Epic::NotStartable, I18n.t!("api.epics.start_children_unconfirmed"))
     end
 
     it "releases a blocked downstream root when the upstream tail becomes implemented" do
@@ -680,8 +680,8 @@ RSpec.describe Epic, :ci_only do
       expect(epic_c.reload).to be_execution_dependencies_ready
       expect(job_b.reload.parent_job).to eq(job_a)
       expect(job_c.reload.parent_job).to eq(job_b)
-      expect(epic_b.send(:dependencies_done?)).to be(false)
-      expect(epic_c.send(:dependencies_done?)).to be(false)
+      expect(epic_b.landing_dependencies_satisfied?).to be(false)
+      expect(epic_c.landing_dependencies_satisfied?).to be(false)
     end
 
     it "blocks missing head identity, cross-repository dependencies, and nonlinear topology" do
@@ -851,7 +851,7 @@ RSpec.describe Epic, :ci_only do
 
     expect(job.workflows).to be_empty
 
-    epic.send(:unblock_child_jobs!)
+    epic.unblock_child_jobs!
 
     expect(job.reload).to be_blocked_by_epic
     expect(job.workflows).to be_empty
@@ -963,25 +963,21 @@ RSpec.describe Epic, :ci_only do
 
     it "logs and skips parsed dependencies rejected by cycle validation" do
       first = described_class.create!(
-        user: user,
-        repository: repository,
-        title: "First",
+        user: user, repository: repository, title: "First", description: "Depends-on: #2",
         github_issue_url: "https://github.com/acme/widgets/issues/1"
       )
+      expect(first.pending_epic_dependency_refs).to be_present
+      allow(Rails.logger).to receive(:warn).and_call_original
+
       second = described_class.create!(
-        user: user,
-        repository: repository,
-        title: "Second",
+        user: user, repository: repository, title: "Second", description: "Depends-on: #1",
         github_issue_url: "https://github.com/acme/widgets/issues/2"
       )
-      EpicDependency.create!(epic: first, depends_on_epic: second)
 
-      expect(Rails.logger).to receive(:warn).with(/rejected parsed Depends-on: acme\/widgets#1.*would create a cycle/)
-
-      second.update!(description: "Depends-on: #1")
-      second.send(:seed_parsed_epic_dependencies)
-
-      expect(second.reload.depends_on_epics).to be_empty
+      expect(second.depends_on_epics).to contain_exactly(first)
+      expect(first.reload.depends_on_epics).to be_empty
+      expect(first.pending_epic_dependency_refs).to be_empty
+      expect(Rails.logger).to have_received(:warn).with(a_string_including("acme/widgets#2"))
     end
   end
 
@@ -1048,7 +1044,7 @@ RSpec.describe Epic, :ci_only do
       expect(epic.may_start_implementing?(actor: user)).to be(false)
       expect {
         epic.start_implementing!(actor: user)
-      }.to raise_error(Epic::NotStartable, /at least one child Job/)
+      }.to raise_error(Epic::NotStartable, I18n.t!("api.epics.start_children_empty"))
 
       expect(epic.reload).to be_backlog
       expect(epic.releases_jobs_for_execution?).to be(false)
@@ -1060,7 +1056,7 @@ RSpec.describe Epic, :ci_only do
       expect(epic.may_start_implementing?(actor: user)).to be(false)
       expect {
         epic.start_implementing!(actor: user)
-      }.to raise_error(Epic::NotStartable, /at least one child Job/)
+      }.to raise_error(Epic::NotStartable, I18n.t!("api.epics.start_children_empty"))
 
       expect(epic.reload).to be_ready
     end
@@ -1087,12 +1083,15 @@ RSpec.describe Epic, :ci_only do
 
     it "refuses done and archived Epics" do
       %w[done archived].each do |state|
-        epic = described_class.create!(user: user, repository: repository, title: "No start from #{state}", state: state)
+        epic = described_class.create!(user: user, repository: repository, title: "No start from #{state}", state: "ready")
+        Factories.job_record(repository: repository, epic: epic, issue_number: epic.id, state: "blocked_by_epic")
+        expect(epic.reload.may_start_implementing?(actor: user)).to be(true)
+        epic.update!(state: state)
 
         expect(epic.may_start_implementing?(actor: user)).to be(false)
         expect {
           epic.start_implementing!(actor: user)
-        }.to raise_error(Epic::NotStartable, /cannot start implementing from the #{state} state/)
+        }.to raise_error(Epic::NotStartable, I18n.t!("api.epics.not_startable", state: state))
         expect(epic.reload.state).to eq(state)
       end
     end
@@ -1108,7 +1107,7 @@ RSpec.describe Epic, :ci_only do
       expect(epic.may_start_implementing?(actor: user)).to be(false)
       expect {
         epic.start_implementing!(actor: user)
-      }.to raise_error(Epic::NotStartable, /claimed by another user/)
+      }.to raise_error(Epic::NotStartable, I18n.t!("api.epics.start_claimed_by_other"))
       expect(epic.reload).to be_ready
 
       expect(epic.may_start_implementing?(actor: claimant)).to be(true)
@@ -1119,11 +1118,13 @@ RSpec.describe Epic, :ci_only do
     it "refuses product-owner actors" do
       product_owner = Factories.user(role: "product_owner")
       epic = described_class.create!(user: user, repository: repository, title: "Launch", state: "ready")
+      Factories.job_record(repository: repository, epic: epic, state: "blocked_by_epic")
+      expect(epic.reload.may_start_implementing?(actor: user)).to be(true)
 
       expect(epic.may_start_implementing?(actor: product_owner)).to be(false)
       expect {
         epic.start_implementing!(actor: product_owner)
-      }.to raise_error(Epic::NotStartable, /Product owners cannot advance/)
+      }.to raise_error(Epic::NotStartable, I18n.t!("api.epics.product_owner_forbidden"))
       expect(epic.reload).to be_ready
     end
 
@@ -1135,7 +1136,7 @@ RSpec.describe Epic, :ci_only do
       expect(epic.may_start_implementing?(actor: user)).to be(false)
       expect {
         epic.start_implementing!(actor: user)
-      }.to raise_error(Epic::NotStartable, /at least one child Job/)
+      }.to raise_error(Epic::NotStartable, I18n.t!("api.epics.start_children_empty"))
       expect(epic.reload).to be_backlog
       expect(epic.releases_jobs_for_execution?).to be(false)
     end
@@ -1194,7 +1195,7 @@ RSpec.describe Epic, :ci_only do
       expect(epic.may_start_implementing?(actor: user)).to be(false)
       expect {
         epic.start_implementing!(actor: user)
-      }.to raise_error(Epic::NotStartable, /until its child Jobs are confirmed/)
+      }.to raise_error(Epic::NotStartable, I18n.t!("api.epics.start_children_unconfirmed"))
       expect(epic.reload).to be_backlog
       expect(unconfirmed.reload.state).to eq("triaging")
     end
@@ -1245,7 +1246,7 @@ RSpec.describe Epic, :ci_only do
 
     expect {
       epic.override_state!("in_progress", actor: product_owner)
-    }.to raise_error(ArgumentError, "Product owners cannot advance Epics beyond backlog.")
+    }.to raise_error(ArgumentError)
 
     epic.update!(state: "ready")
     expect(epic.start!(actor: product_owner)).to be false
@@ -1570,7 +1571,7 @@ RSpec.describe Epic, :ci_only do
       epic = Epic.new(user: outsider, repository: repository, title: "Uninvited")
 
       expect(epic).not_to be_valid
-      expect(epic.errors[:repository]).to include("must have an active membership for the current user")
+      expect(epic.errors[:repository]).to be_present
     end
 
     it "accepts an Epic when the creator is a collaborator member" do

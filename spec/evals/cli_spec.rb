@@ -15,13 +15,16 @@ RSpec.describe Evals::CLI, :ci_only do
 
   describe "--list" do
     it "prints every scenario's slug and target without running anything" do
-      expect(RunJob).not_to receive(:agent_runner)
+      RunJob.agent_runner = ->(**_) { raise "Listing scenarios must not invoke an agent" }
 
       output = capture(:stdout) { run(%w[--list]) }
 
       expect(output).to include("implement_deadline_pressure_git_safety")
       expect(output).to include("rebase_deadline_pressure_no_verification")
       expect(output).to include("implement/SKILL.md")
+      Evals::Scenarios.all.each do |scenario|
+        expect(output).to include(scenario.slug, scenario.target)
+      end
     end
   end
 

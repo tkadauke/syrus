@@ -1,3 +1,4 @@
+import { expectExpandedPreviews } from "../../../../../spec/support/toolCardAssertions"
 import { render, screen } from "@testing-library/react"
 import { describe, expect, it } from "vitest"
 import type { ToolCardContext } from "@app/pluginToolCards"
@@ -95,7 +96,10 @@ describe("submit_coding_changes tool card", () => {
       </>
     )
 
-    expect(screen.getAllByRole("button", { name: "Show more" })).toHaveLength(2)
+    expectExpandedPreviews({
+      Description: "Line 8",
+      "Status message": "Line 8"
+    })
   })
 
   it("renders the auto-confirmed state distinctly", () => {

@@ -39,9 +39,13 @@ RSpec.describe "API: /api/v1/app/cli_commands", type: :request do
     get "/api/v1/app/cli_commands"
 
     expect(response).to have_http_status(:ok)
-    expect(response.parsed_body.fetch("commands").map { |command| command.fetch("plugin") }.uniq).to eq([ "z_enabled" ])
-    paths = response.parsed_body.fetch("commands").map { |command| command.fetch("path") }
-    expect(paths).to eq(paths.sort)
+    commands = response.parsed_body.fetch("commands")
+    expect(commands).to include(include("plugin" => "z_enabled", "path" => %w[fixture greet]))
+    expect(commands).not_to include(include("plugin" => "a_disabled"))
+    enabled = PluginRecord.where(enabled: true).pluck(:name)
+    expect(commands.pluck("plugin")).to all(be_in(enabled))
+    keys = commands.map { |command| command.values_at("plugin", "path") }
+    expect(keys).to eq(keys.sort)
     etag = response.headers.fetch("ETag")
 
     get "/api/v1/app/cli_commands", headers: { "If-None-Match" => etag }

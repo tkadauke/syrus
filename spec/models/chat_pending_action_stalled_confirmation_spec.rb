@@ -28,14 +28,15 @@ RSpec.describe ChatPendingAction, "stalled confirmations" do
       action.execution_step = "Creating CI repair rerun..."
       expect(action.changed?).to be(true)
       # The hazard itself: this is what the failure path used to do first.
-      expect { action.with_lock { nil } }.to raise_error(RuntimeError, /unpersisted changes/)
+      expect { action.with_lock { nil } }.to raise_error(RuntimeError)
 
       expect(action.fail_confirmation!(RuntimeError.new("upstream exploded"))).to be_truthy
 
       expect(action.reload).to be_failed
       expect(action.execution_status).to eq("failed")
       # The original error survives instead of being replaced by a lock error.
-      expect(action.execution_error).to eq("RuntimeError: upstream exploded")
+      expect(action.execution_error_code).to eq("RuntimeError")
+      expect(action.execution_error).to include("upstream exploded")
     end
 
     it "still records a failure for a clean record" do
@@ -44,7 +45,8 @@ RSpec.describe ChatPendingAction, "stalled confirmations" do
       action.fail_confirmation!(RuntimeError.new("plain failure"))
 
       expect(action.reload).to be_failed
-      expect(action.execution_error).to eq("RuntimeError: plain failure")
+      expect(action.execution_error_code).to eq("RuntimeError")
+      expect(action.execution_error).to include("plain failure")
     end
   end
 
@@ -100,7 +102,8 @@ RSpec.describe ChatPendingAction, "stalled confirmations" do
       action = confirming_action
       action.update!(state: "failed", execution_error: "ChatPendingAction::ConfirmationStalled: copy only", execution_error_code: "RuntimeError")
 
-      expect(action.send(:stalled_confirmation_failure?)).to be(false)
+      expect(action.complete_confirmation!(Factories.job(repository: repository))).to be(false)
+      expect(action.reload).to have_attributes(state: "failed", result: nil, execution_error_code: "RuntimeError")
     end
 
     it "leaves a confirmation that is still running alone" do

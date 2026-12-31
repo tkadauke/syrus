@@ -103,7 +103,7 @@ describe("artifactRendererRegistry", () => {
       const result = buildArtifactRendererRegistry([valid, malformed])
 
       expect(result).toEqual([valid])
-      expect(warn).toHaveBeenCalledWith(expect.stringContaining("malformed"))
+      expect(warn.mock.calls.flat().join(" ")).toContain(malformed.displayLabel)
       warn.mockRestore()
     })
 
@@ -128,13 +128,13 @@ describe("artifactRendererRegistry", () => {
   describe("buildArtifactRendererRegistry: duplicate renderer handling", () => {
     it("keeps the first registration and skips a later duplicate rendererType, logging a warning", () => {
       const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
-      const first = entry({ rendererType: "dup", displayLabel: "First" })
-      const second = entry({ rendererType: "dup", displayLabel: "Second", ownerType: "plugin", pluginName: "some_plugin" })
+      const first = entry({ rendererType: "repeated_format", displayLabel: "First" })
+      const second = entry({ rendererType: "repeated_format", displayLabel: "Second", ownerType: "plugin", pluginName: "some_plugin" })
 
       const result = buildArtifactRendererRegistry([first, second])
 
       expect(result).toEqual([first])
-      expect(warn).toHaveBeenCalledWith(expect.stringContaining('Duplicate renderer_type "dup"'))
+      expect(warn.mock.calls.flat().join(" ")).toContain(second.rendererType)
       warn.mockRestore()
     })
 

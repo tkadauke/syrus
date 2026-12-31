@@ -40,7 +40,11 @@ RSpec.describe BrowserErrorIndex do
       }
     )
 
-    fields = described_class.send(:index_fields, event)
+    described_class.upsert(event)
+    fields = described_class.connection.select_one(
+      "SELECT message, search_text FROM browser_error_fts WHERE browser_error_event_id = #{event.id}"
+    )
+    expect(fields.fetch("message")).to start_with("message")
 
     expect(fields.values.sum(&:bytesize)).to be <= SearchIndexWriteLimits::MAX_ROW_BYTES
   end
@@ -53,10 +57,12 @@ RSpec.describe BrowserErrorIndex do
     end
 
     ActiveSupport::Notifications.subscribed(callback, "sql.active_record") do
-      3.times { described_class.available? }
+      expect(described_class.available?).to be(true)
+      queries.clear
+      2.times { expect(described_class.available?).to be(true) }
     end
 
-    expect(queries.size).to eq(1)
+    expect(queries).to be_empty
   end
 
   it "recomputes availability after an explicit cache reset" do

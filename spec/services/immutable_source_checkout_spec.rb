@@ -1073,6 +1073,43 @@ RSpec.describe ImmutableSourceCheckout, :ci_only do
     expect(ProcessRunner).to have_received(:new).with(hash_including(kind: "prepare"))
   end
 
+  # Regression: the manifest expected every locked package's executable in the
+  # top-level node_modules/.bin, where npm never links a package that exists
+  # only nested under another (Syrus's lock has such a sass). Every restore of
+  # the local cache failed validation, so the next grader on the host repeated
+  # the full dependency install the previous one had just finished.
+  it "reuses the local prepare cache when the lock holds a package only nested under another" do
+    commit_to_remote_main(
+      "package.json" => '{"name":"app"}',
+      "package-lock.json" => JSON.generate("packages" => {
+        "" => { "name" => "app" },
+        "node_modules/host" => {},
+        "node_modules/host/node_modules/sass" => { "bin" => { "sass" => "sass.js" } }
+      })
+    )
+    plan = RepoPrepPlan::Result.ok(
+      source: ".syrus.yml",
+      commands: [
+        <<~BASH.squish
+          mkdir -p node_modules/host/node_modules/sass node_modules/host/node_modules/.bin &&
+          printf '{"name":"sass","bin":{"sass":"sass.js"}}' > node_modules/host/node_modules/sass/package.json &&
+          printf '#!/bin/sh\\n' > node_modules/host/node_modules/.bin/sass &&
+          chmod +x node_modules/host/node_modules/.bin/sass
+        BASH
+      ]
+    )
+    allow(RepoPrepPlan).to receive(:for).and_return(plan)
+    described_class.new(step).setup
+    allow(ProcessRunner).to receive(:new).and_call_original
+
+    second_checkout = described_class.new(second_step, run: second_run)
+    second_checkout.setup
+
+    expect(second_step.reload.details.dig("prepare_cache", "status")).to eq("hit")
+    expect(second_checkout.path.join("node_modules/host/node_modules/.bin/sass")).to exist
+    expect(ProcessRunner).not_to have_received(:new).with(hash_including(kind: "prepare"))
+  end
+
   it "restores prepared state from the source snapshot archive on another worker storage root" do
     described_class.new(step).setup
     first_cache_details = step.reload.details.fetch("prepare_cache")
@@ -1572,6 +1609,18 @@ RSpec.describe ImmutableSourceCheckout, :ci_only do
       sh("git -C #{seed} commit -q -m 'advance base' --author='Seed <s@e>'")
       sh("git -C #{seed} push -q origin HEAD:main")
       return sh("git -C #{seed} rev-parse HEAD").strip
+    end
+  end
+
+  # Commits files to the remote's main branch. Call it before anything reads
+  # main_sha, which the snapshot and the steps memoize.
+  def commit_to_remote_main(files)
+    Dir.mktmpdir("syrus-immutable-source-commit") do |seed|
+      sh("git clone -q --branch main #{bare_remote_dir} #{seed}")
+      files.each { |name, contents| File.write(File.join(seed, name), contents) }
+      sh("git -C #{seed} add #{files.keys.join(' ')}")
+      sh("git -C #{seed} commit -q -m 'add files' --author='Seed <s@e>'")
+      sh("git -C #{seed} push -q origin HEAD:main")
     end
   end
 

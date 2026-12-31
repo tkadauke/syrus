@@ -1,3 +1,4 @@
+import { latestJsonRequest } from "../../../spec/support/jsonRequest"
 import { jsonResponse } from "../testSupport"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react"
@@ -83,13 +84,7 @@ describe("AdminFeatures", () => {
     )
 
     await waitFor(() => {
-      expect(fetchSpy).toHaveBeenCalledWith(
-        "/api/v1/app/admin/features/new_dashboard",
-        expect.objectContaining({
-          method: "PATCH",
-          body: JSON.stringify({ feature: { enabled: true } })
-        })
-      )
+      expect(latestJsonRequest(fetchSpy, "PATCH", "/api/v1/app/admin/features/new_dashboard").body).toMatchObject({ feature: { enabled: true } })
     })
     expect(await screen.findByRole("switch", { name: "Enabled" })).toHaveAttribute("aria-checked", "true")
   })

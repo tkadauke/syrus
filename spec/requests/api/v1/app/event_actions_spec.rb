@@ -12,6 +12,10 @@ RSpec.describe "API: /api/v1/app/event_actions", type: :request do
     JSON.parse(response.body)
   end
 
+  def filed_payload(job)
+    JSON.parse(job.issue_body.match(/```json\s*(.*?)\s*```/m)[1])
+  end
+
   it "files a browser error job with the complete captured event payload" do
     repository = Factories.repository(user: user, owner: "operator", name: "syrus")
     event = BrowserErrorEvent.record!(
@@ -42,20 +46,13 @@ RSpec.describe "API: /api/v1/app/event_actions", type: :request do
     expect(parse_body).to include("message" => "Job filed.", "job_id" => job.id)
     expect(job.repository).to eq(repository)
     expect(job.issue_title).to include("Fix browser error: undefined is not an object")
-    expect(job.issue_body).to include(
-      "Full browser error payload:",
-      "\"stack\": \"at JobDetails.tsx:42\"",
-      "\"route_params\":",
-      "\"id\": \"3188\"",
-      "\"recent_api_requests\":",
-      "\"recent_errors\":",
-      "\"metadata\":"
-    )
-    expect(job.issue_body).to include(
-      "https://syrus.example/chats/shared/[FILTERED]?[FILTERED]",
-      '"access_token": "[FILTERED]"',
-      '"token": "[FILTERED]"',
-      "api_key=[redacted]"
+    expect(filed_payload(job)).to include(
+      "stack" => "at JobDetails.tsx:42",
+      "route_params" => include("id" => "3188", "token" => "[FILTERED]"),
+      "recent_api_requests" => include(include("path" => "/api/v1/app/jobs/3188")),
+      "recent_errors" => include(include("message" => include("api_key=[redacted]"))),
+      "metadata" => include("access_token" => "[FILTERED]"),
+      "url" => "https://syrus.example/chats/shared/[FILTERED]?[FILTERED]"
     )
     expect(job.issue_body).not_to include(
       "share-secret", "query-secret", "metadata-secret", "route-secret", "recent-error-secret"
@@ -76,7 +73,7 @@ RSpec.describe "API: /api/v1/app/event_actions", type: :request do
 
       post "/api/v1/app/event_actions/file_job", params: { event_type: "browser_error", event_id: event.id }
 
-      expect(parse_body).to include("message" => "Job filed.", "job_id" => first_job_id)
+      expect(parse_body).to include("job_id" => first_job_id, "message" => be_present)
       expect(response).to have_http_status(:created)
     }.to change(Job, :count).by(1)
       .and change(ObservabilityEventFiling, :count).by(1)
@@ -126,13 +123,11 @@ RSpec.describe "API: /api/v1/app/event_actions", type: :request do
     }.to change(Job, :count).by(1)
 
     expect(response).to have_http_status(:created)
-    expect(Job.last.issue_body).to include(
-      "Full backend exception payload:",
-      "\"backtrace\": \"app/controllers/jobs_controller.rb:42\"",
-      "\"request_context\":",
-      "\"request_id\": \"req-123\"",
-      "\"hostname\": \"worker-a\"",
-      "\"duration_ms\": \"1234.5\""
+    expect(filed_payload(Job.find(parse_body.fetch("job_id")))).to include(
+      "backtrace" => "app/controllers/jobs_controller.rb:42",
+      "request_context" => include("request_id" => "req-123"),
+      "hostname" => "worker-a",
+      "metadata" => include("duration_ms" => "1234.5")
     )
   end
 

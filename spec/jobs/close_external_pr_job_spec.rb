@@ -5,10 +5,10 @@ RSpec.describe CloseExternalPrJob do
   let(:repository) { Factories.repository(user: user, owner: "acme", name: "widgets") }
 
   let(:job) do
-    Job.create!(
-      user: user,
+    Factories.job(
       repository: repository,
       kind: "external_pr",
+      issue_number: nil,
       external_pr_number: 9,
       state: "implemented"
     )
@@ -83,10 +83,10 @@ RSpec.describe CloseExternalPrJob do
   end
 
   it "no-ops when the Job is not closed" do
-    open_job = Job.create!(
-      user: user,
+    open_job = Factories.job(
       repository: repository,
       kind: "external_pr",
+      issue_number: nil,
       external_pr_number: 10,
       state: "implemented"
     )
@@ -97,10 +97,10 @@ RSpec.describe CloseExternalPrJob do
   end
 
   it "no-ops when the Job has no external_pr_number" do
-    job2 = Job.create!(
-      user: user,
+    job2 = Factories.job(
       repository: repository,
       kind: "external_pr",
+      issue_number: nil,
       external_pr_number: 11,
       state: "implemented"
     )
@@ -116,23 +116,18 @@ RSpec.describe CloseExternalPrJob do
     stub_pr
     stub_request(:patch, close_pr_url).to_return(status: 422, body: "Unprocessable Entity")
 
-    expect(Rails.logger).to receive(:warn).with(include("CloseExternalPrJob"))
+    allow(Rails.logger).to receive(:warn).and_call_original
 
     expect { described_class.perform_now(job.id) }.not_to raise_error
+    expect(Rails.logger).to have_received(:warn).with(include("CloseExternalPrJob")).at_least(:once)
   end
 
   describe "Job model callback" do
-    let(:client) { instance_double(GithubClient) }
-
-    before do
-      allow(GithubClient).to receive(:for).and_return(client)
-    end
-
     it "enqueues CloseExternalPrJob when an external_pr Job is closed with a non-GitHub reason" do
-      pending_job = Job.create!(
-        user: user,
+      pending_job = Factories.job(
         repository: repository,
         kind: "external_pr",
+        issue_number: nil,
         external_pr_number: 20,
         state: "implemented"
       )
@@ -142,10 +137,10 @@ RSpec.describe CloseExternalPrJob do
     end
 
     it "does not enqueue CloseExternalPrJob when closure reason is external_pr_merged" do
-      pending_job = Job.create!(
-        user: user,
+      pending_job = Factories.job(
         repository: repository,
         kind: "external_pr",
+        issue_number: nil,
         external_pr_number: 21,
         state: "implemented"
       )
@@ -155,10 +150,10 @@ RSpec.describe CloseExternalPrJob do
     end
 
     it "does not enqueue CloseExternalPrJob when closure reason is external_pr_closed" do
-      pending_job = Job.create!(
-        user: user,
+      pending_job = Factories.job(
         repository: repository,
         kind: "external_pr",
+        issue_number: nil,
         external_pr_number: 22,
         state: "implemented"
       )

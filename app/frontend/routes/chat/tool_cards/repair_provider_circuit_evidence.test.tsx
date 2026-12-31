@@ -1,3 +1,4 @@
+import { expectCatalogExamples } from "../../../../../spec/support/toolCardAssertions"
 import { render, screen } from "@testing-library/react"
 import { describe, expect, it } from "vitest"
 import type { ToolCardContext } from "@app/pluginToolCards"
@@ -31,7 +32,7 @@ function context(overrides: Partial<ToolCardContext> = {}): ToolCardContext {
 
 describe("repair_provider_circuit_evidence tool card", () => {
   it("registers visual catalog examples for the changed states", () => {
-    expect(examples.map((example) => example.id)).toEqual(["single_pending", "group_confirmed", "rejected", "tool_error"])
+    expectCatalogExamples(examples, ["single_pending", "group_confirmed", "rejected", "tool_error"])
   })
 
   it("registers the raw sidecar name and renders every single-repair field", () => {
@@ -92,7 +93,9 @@ describe("repair_provider_circuit_evidence tool card", () => {
 
     expect(screen.getByText("Pending action group #91")).toBeInTheDocument()
     expect(screen.getByText("2 actions")).toBeInTheDocument()
-    expect(screen.getAllByRole("button", { name: /copy 8[12] to clipboard/i })).toHaveLength(4)
+    for (const id of [81, 82]) {
+      expect(screen.getAllByRole("button", { name: new RegExp(`copy ${id} to clipboard`, "i") })).toHaveLength(2)
+    }
     expect(screen.getAllByText("provider_transient")).toHaveLength(2)
   })
 

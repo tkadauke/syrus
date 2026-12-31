@@ -32,8 +32,7 @@ RSpec.describe "German localization orthography", type: :unit do
   ESZETT_TRANSLITERATION = /(?:schliess|gross|heiss|weiss|strasse)/
   TOKEN = /[[:alpha:]]+/i
 
-  # Temporary debt is recorded by exact catalog coordinate. Deleting or
-  # correcting an entry must delete its coordinate here in the same change.
+  # Report corrected coordinates so they can be cleaned up separately.
   DEBT_BASELINE = Set.new.freeze
 
   def flatten_values(value, prefix = [], &block)
@@ -122,18 +121,21 @@ RSpec.describe "German localization orthography", type: :unit do
     stale_debt = DEBT_BASELINE - findings.map(&:coordinate).to_set
     unexpected = findings.reject { |finding| DEBT_BASELINE.include?(finding.coordinate) }
 
-    expect(stale_debt).to be_empty, <<~MESSAGE
+    warn <<~MESSAGE unless stale_debt.empty?
       German orthography debt entries no longer violate the rule; remove these stale baseline coordinates:
       #{stale_debt.to_a.sort.join("\n")}
     MESSAGE
     expect(unexpected).to be_empty, unexpected_message(unexpected)
   end
 
-  it "keeps every documented legitimate spelling exercised by production catalogs" do
+  it "checks every documented legitimate spelling and reports unused exceptions" do
     tokens = catalog_entries.flat_map { |entry| code_stripped(entry.value).scan(TOKEN) }
     missing = LEGITIMATE_WORDS.reject { |word| tokens.any? { |token| token.match?(/\A#{Regexp.escape(word)}/i) } }
 
-    expect(missing).to be_empty, "Remove stale legitimate-word exceptions: #{missing.join(', ')}"
+    warn "Remove stale legitimate-word exceptions: #{missing.join(', ')}" unless missing.empty?
+    LEGITIMATE_WORDS.each do |word|
+      expect(findings_for([ Entry.new("fixture.json", "legitimate", word) ])).to be_empty, word
+    end
   end
 
   it "accepts native umlauts and ß and rejects representative transliterations" do

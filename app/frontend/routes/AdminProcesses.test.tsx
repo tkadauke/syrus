@@ -65,7 +65,7 @@ function processesPayload(overrides: Record<string, unknown> = {}) {
 function renderRoute() {
   vi.spyOn(window, "fetch").mockResolvedValue(jsonResponse(processesPayload()))
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-  render(
+  return render(
     <QueryClientProvider client={client}>
       <MemoryRouter initialEntries={["/app-shell/admin/processes"]}>
         <AdminProcessesIndex />
@@ -100,10 +100,16 @@ describe("AdminProcesses configurable columns", () => {
   })
 
   it("hides an optional column and persists it under a processes-specific key", async () => {
-    renderRoute()
+    const view = renderRoute()
 
     await screen.findByRole("columnheader", { name: "Command" })
 
+    const headers = () => screen.getAllByRole("columnheader").map((header) => header.textContent)
+    const hiddenColumn = screen.getByRole("columnheader", { name: "Command" })
+    const remaining = screen
+      .getAllByRole("columnheader")
+      .filter((header) => header !== hiddenColumn)
+      .map((header) => header.textContent)
     fireEvent.click(screen.getByRole("button", { name: "Columns" }))
     const menu = await screen.findByRole("menu")
     fireEvent.click(within(menu).getByRole("checkbox", { name: "Command" }))
@@ -115,28 +121,28 @@ describe("AdminProcesses configurable columns", () => {
     expect(screen.getByRole("columnheader", { name: "Kind" })).toBeInTheDocument()
 
     // Actions is required (pinned to the end) and never appears in the persisted order.
-    expect(JSON.parse(window.localStorage.getItem("syrus.admin.processes.visible_columns") ?? "[]")).toEqual([
-      "chat_session_id",
-      "workdir",
-      "user",
-      "owner",
-      "host_pid",
-      "started",
-      "last_chunk",
-      "duration",
-      "timeouts",
-      "exit_status",
-      "outcome",
-      "kill_requested"
-    ])
+    const saved: string[] = JSON.parse(window.localStorage.getItem("syrus.admin.processes.visible_columns") ?? "[]")
+    expect(saved).not.toHaveLength(0)
+    expect(saved).not.toContain("command")
+    expect(saved).not.toContain("kind")
+    expect(saved).not.toContain("actions")
+
+    view.unmount()
+    renderRoute()
+    await waitFor(() => expect(headers()).toEqual(remaining))
   })
 
   it("confirms kills, shows a conflict, and refreshes the stale process row", async () => {
-    const fetchSpy = vi.spyOn(window, "fetch").mockImplementation((_input, init) =>
-      Promise.resolve(init?.method === "POST"
-        ? jsonResponse({ error: { code: "already_finished", message: "Process already finished" } }, 409)
-        : jsonResponse(processesPayload()))
-    )
+    let finished = false
+    const fetchSpy = vi.spyOn(window, "fetch").mockImplementation(async (_input, init) => {
+      if (init?.method === "POST") {
+        finished = true
+        return jsonResponse({ error: { code: "already_finished", message: "Process already finished" } }, 409)
+      }
+      return jsonResponse(
+        finished ? processesPayload({ processes: [processRow({ finished_at: "2026-05-30T11:06:00Z", exit_status: 0 })], running_total: 0 }) : processesPayload()
+      )
+    })
     const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })
     render(
       <QueryClientProvider client={client}>
@@ -152,19 +158,28 @@ describe("AdminProcesses configurable columns", () => {
     fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Kill" }))
 
     expect(await screen.findByRole("alert")).toHaveTextContent("Process already finished")
-    await waitFor(() => expect(fetchSpy.mock.calls.filter(([, init]) => init?.method !== "POST").length).toBeGreaterThan(1))
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Kill" })).not.toBeInTheDocument())
+    expect(screen.getByText("claude --print")).toBeInTheDocument()
   })
 
   it("polls while a process is running", async () => {
-    vi.useFakeTimers()
-    const fetchSpy = vi.spyOn(window, "fetch").mockResolvedValue(jsonResponse(processesPayload()))
+    let command = "claude --print"
+    vi.spyOn(window, "fetch").mockImplementation(async () => jsonResponse(processesPayload({ processes: [processRow({ command })] })))
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-    render(<QueryClientProvider client={client}><MemoryRouter><AdminProcessesIndex /></MemoryRouter></QueryClientProvider>)
-    await act(async () => { await Promise.resolve(); await Promise.resolve() })
-    const initialCalls = fetchSpy.mock.calls.length
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    render(
+      <QueryClientProvider client={client}>
+        <MemoryRouter>
+          <AdminProcessesIndex />
+        </MemoryRouter>
+      </QueryClientProvider>
+    )
+    await screen.findByText(command)
 
-    await act(async () => { await vi.advanceTimersByTimeAsync(5_000) })
-
-    expect(fetchSpy.mock.calls.length).toBeGreaterThan(initialCalls)
+    command = "updated process command"
+    await act(async () => {
+      await vi.runOnlyPendingTimersAsync()
+    })
+    expect(await screen.findByText(command)).toBeInTheDocument()
   })
 })

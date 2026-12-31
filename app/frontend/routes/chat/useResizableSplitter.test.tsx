@@ -16,70 +16,72 @@ describe("useResizableSplitter", () => {
 
   it("removes active window resize listeners when unmounted mid-drag", () => {
     const clampWidth = vi.fn((width: number) => width)
-    // window.localStorage, not Storage.prototype: under Node 26 the former is a
-    // plain object with its own setItem, so a prototype spy never fires. That
-    // made this assertion vacuous -- it compares the recorded call count to
-    // itself, which holds trivially at zero.
-    const setItem = vi.spyOn(window.localStorage, "setItem")
-    const addEventListener = vi.spyOn(window, "addEventListener")
-    const removeEventListener = vi.spyOn(window, "removeEventListener")
-    const { result, unmount } = renderHook(() => useResizableSplitter({
-      widthKey: "splitter-width",
-      collapsedKey: "splitter-collapsed",
-      initialWidth: 160,
-      initialCollapsed: false,
-      defaultWidth: 160,
-      snapClosedWidth: 40,
-      reopenWidth: 72,
-      clampWidth
-    }))
+    const { result, unmount } = renderHook(() =>
+      useResizableSplitter({
+        widthKey: "splitter-width",
+        collapsedKey: "splitter-collapsed",
+        initialWidth: 160,
+        initialCollapsed: false,
+        defaultWidth: 160,
+        snapClosedWidth: 40,
+        reopenWidth: 72,
+        clampWidth
+      })
+    )
 
     act(() => {
       result.current.beginResize(resizeStartEvent(100))
     })
 
-    const mouseMoveListener = addEventListener.mock.calls.find(([eventName]) => eventName === "mousemove")?.[1]
-    const mouseUpListener = addEventListener.mock.calls.find(([eventName]) => eventName === "mouseup")?.[1]
-    expect(mouseMoveListener).toBeTypeOf("function")
-    expect(mouseUpListener).toBeTypeOf("function")
+    act(() => {
+      window.dispatchEvent(new MouseEvent("mousemove", { clientX: 120 }))
+    })
+    expect(result.current.width).toBe(180)
+    expect(window.localStorage.getItem("splitter-width")).toBe("180")
 
     unmount()
-
-    expect(removeEventListener).toHaveBeenCalledWith("mousemove", mouseMoveListener)
-    expect(removeEventListener).toHaveBeenCalledWith("mouseup", mouseUpListener)
-
-    const preferenceWritesAfterUnmount = setItem.mock.calls.length
+    clampWidth.mockClear()
+    const setItem = vi.spyOn(window.localStorage, "setItem")
     act(() => {
       window.dispatchEvent(new MouseEvent("mousemove", { clientX: 220 }))
     })
-
-    expect(clampWidth).not.toHaveBeenCalled()
-    expect(setItem).toHaveBeenCalledTimes(preferenceWritesAfterUnmount)
-  })
-
-  it("clears the delayed dragged reset timer when unmounted after mouseup", () => {
     vi.useFakeTimers()
-    const clearTimeout = vi.spyOn(window, "clearTimeout")
-    const { result, unmount } = renderHook(() => useResizableSplitter({
-      widthKey: "splitter-width",
-      collapsedKey: "splitter-collapsed",
-      initialWidth: 160,
-      initialCollapsed: false,
-      defaultWidth: 160,
-      snapClosedWidth: 40,
-      reopenWidth: 72,
-      clampWidth: (width) => width
-    }))
-
-    act(() => {
-      result.current.beginResize(resizeStartEvent(100))
-    })
     act(() => {
       window.dispatchEvent(new MouseEvent("mouseup"))
     })
 
-    unmount()
+    expect(clampWidth, "Mousemove still resizes the unmounted splitter").not.toHaveBeenCalled()
+    expect(window.localStorage.getItem("splitter-width")).toBe("180")
+    expect(window.localStorage.getItem("splitter-collapsed")).toBe("false")
+    expect(setItem).not.toHaveBeenCalledWith("splitter-width", expect.anything())
+    expect(setItem).not.toHaveBeenCalledWith("splitter-collapsed", expect.anything())
+    expect(vi.getTimerCount(), "A stale mouseup handler scheduled a drag reset").toBe(0)
+  })
 
-    expect(clearTimeout).toHaveBeenCalled()
+  it("clears the delayed dragged reset timer when unmounted after mouseup", () => {
+    const { result, unmount } = renderHook(() =>
+      useResizableSplitter({
+        widthKey: "splitter-width",
+        collapsedKey: "splitter-collapsed",
+        initialWidth: 160,
+        initialCollapsed: false,
+        defaultWidth: 160,
+        snapClosedWidth: 40,
+        reopenWidth: 72,
+        clampWidth: (width) => width
+      })
+    )
+
+    act(() => {
+      result.current.beginResize(resizeStartEvent(100))
+    })
+    vi.useFakeTimers()
+    act(() => {
+      window.dispatchEvent(new MouseEvent("mouseup"))
+    })
+
+    expect(vi.getTimerCount(), "Mouseup should defer the drag reset").toBeGreaterThan(0)
+    unmount()
+    expect(vi.getTimerCount(), "Drag reset still pending after unmount").toBe(0)
   })
 })

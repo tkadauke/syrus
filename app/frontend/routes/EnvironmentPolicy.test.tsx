@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
-import { fireEvent, render, screen, waitFor } from "@testing-library/react"
+import { fireEvent, render, screen } from "@testing-library/react"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { MemoryRouter } from "react-router-dom"
 import { jsonResponse } from "../testSupport"
@@ -54,10 +54,9 @@ describe("EnvironmentPolicy", () => {
     fireEvent.change(screen.getByLabelText("Concurrent builds"), { target: { value: "4" } })
     fireEvent.click(screen.getByRole("button", { name: "Save policy" }))
 
-    await waitFor(() => expect(fetchSpy).toHaveBeenCalledTimes(2))
     expect(await screen.findByText("Environment policy updated.")).toBeInTheDocument()
-    expect(String(fetchSpy.mock.calls[1][0])).toBe("/api/v1/app/admin/environment_policy")
-    expect(JSON.parse(String(fetchSpy.mock.calls[1][1]?.body)).environment_policy.builder.max_concurrent_builds).toBe(4)
+    const save = fetchSpy.mock.calls.find(([url, init]) => url === "/api/v1/app/admin/environment_policy" && init?.method === "PATCH")
+    expect(JSON.parse(String(save?.[1]?.body))).toMatchObject({ environment_policy: { builder: { max_concurrent_builds: 4 } } })
     expect(screen.getByRole("link", { name: "Manage retention settings" })).toHaveAttribute("href", "/admin/retention_settings")
     expect(screen.getByRole("link", { name: "Manage build-network rules" })).toHaveAttribute("href", "/admin/environment_policy/network_rules")
   })

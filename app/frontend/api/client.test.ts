@@ -1,16 +1,9 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { jsonResponse } from "../testSupport"
 
-const announceAppUpdateMock = vi.hoisted(() => vi.fn())
-
-vi.mock("../lib/appUpdate", () => ({
-  announceAppUpdate: announceAppUpdateMock
-}))
-
 describe("API revision reload guard", () => {
   afterEach(() => {
     vi.restoreAllMocks()
-    announceAppUpdateMock.mockClear()
     window.sessionStorage.clear()
     document.getElementById("syrus-bootstrap-data")?.remove()
     vi.resetModules()
@@ -18,24 +11,23 @@ describe("API revision reload guard", () => {
 
   it("does not reload when the backend revision matches the embedded frontend revision", async () => {
     const { getJson } = await import("./client")
+    const { readAppUpdate } = await import("../lib/appUpdate")
     installBootstrapRevision("abc123")
     vi.spyOn(window, "fetch").mockResolvedValue(jsonResponseWithRevision({ ok: true }, "abc123"))
 
     await expect(getJson("/api/v1/app/bootstrap")).resolves.toEqual({ ok: true })
 
-    expect(announceAppUpdateMock).not.toHaveBeenCalled()
+    expect(readAppUpdate()).toBeNull()
   })
 
-  it("announces API responses from a newer backend revision", async () => {
+  it.each(["/api/v1/app/bootstrap", "/api/v1/app/dashboard"])("announces a newer backend revision from %s", async (path) => {
     const { getJson } = await import("./client")
+    const { readAppUpdate } = await import("../lib/appUpdate")
     installBootstrapRevision("old123")
     vi.spyOn(window, "fetch").mockImplementation(() => Promise.resolve(jsonResponseWithRevision({ ok: true }, "new456")))
 
-    await expect(getJson("/api/v1/app/bootstrap")).resolves.toEqual({ ok: true })
-    await expect(getJson("/api/v1/app/dashboard")).resolves.toEqual({ ok: true })
-
-    expect(announceAppUpdateMock).toHaveBeenCalledTimes(2)
-    expect(announceAppUpdateMock).toHaveBeenLastCalledWith("compatible", "revision:new456")
+    await expect(getJson(path)).resolves.toEqual({ ok: true })
+    expect(readAppUpdate()).toMatchObject({ kind: "compatible", id: "revision:new456" })
   })
 })
 
@@ -111,27 +103,18 @@ describe("GET request single-flight", () => {
     const { getJson, postJson } = await import("./client")
     const pendingJobRead = deferred<Response>()
     const secondJobRead = deferred<Response>()
-    const fetch = vi.spyOn(window, "fetch").mockImplementation((input, init) => {
-      if (input === "/api/v1/app/jobs/42" && init?.method == null) {
-        return fetch.mock.calls.filter(([calledInput, calledInit]) => calledInput === "/api/v1/app/jobs/42" && calledInit?.method == null).length === 1
-          ? pendingJobRead.promise
-          : secondJobRead.promise
+    let approved = false
+    vi.spyOn(window, "fetch").mockImplementation((input, init) => {
+      if (input === "/api/v1/app/jobs/42" && (init?.method ?? "GET") === "GET") {
+        return approved ? secondJobRead.promise : pendingJobRead.promise
       }
-      if (input === "/api/v1/app/jobs/42/approve" && init?.method === "POST") {
-        return Promise.resolve(jsonResponse({ ok: true }))
-      }
-      return Promise.reject(new Error(`Unexpected request: ${String(input)}`))
+      if (input === "/api/v1/app/jobs/42/approve" && init?.method === "POST") approved = true
+      return Promise.resolve(jsonResponse({ ok: approved }))
     })
 
     const staleRead = getJson("/api/v1/app/jobs/42")
     await expect(postJson("/api/v1/app/jobs/42/approve")).resolves.toEqual({ ok: true })
-
     const refetch = getJson("/api/v1/app/jobs/42")
-
-    expect(fetch).toHaveBeenCalledTimes(3)
-    expect(fetch.mock.calls[0]?.[0]).toBe("/api/v1/app/jobs/42")
-    expect(fetch).toHaveBeenNthCalledWith(2, "/api/v1/app/jobs/42/approve", expect.objectContaining({ method: "POST" }))
-    expect(fetch.mock.calls[2]?.[0]).toBe("/api/v1/app/jobs/42")
 
     secondJobRead.resolve(jsonResponse({ job: { id: 42, state: "approved" } }))
     pendingJobRead.resolve(jsonResponse({ job: { id: 42, state: "queued" } }))
@@ -163,7 +146,7 @@ describe("401 sign-in redirect", () => {
     const { getJson } = await import("./client")
     vi.spyOn(window, "fetch").mockResolvedValue(unauthorizedResponse())
 
-    await expect(getJson("/api/v1/app/maintenance_tasks/sidebar")).rejects.toThrow()
+    await expect(getJson("/api/v1/app/maintenance_tasks/sidebar")).rejects.toMatchObject({ status: 401 })
 
     expect(assign).toHaveBeenCalledWith("/session/new")
   })
@@ -176,7 +159,7 @@ describe("401 sign-in redirect", () => {
     const { getJson } = await import("./client")
     vi.spyOn(window, "fetch").mockResolvedValue(unauthorizedResponse())
 
-    await expect(getJson("/api/v1/app/maintenance_tasks/sidebar")).rejects.toThrow()
+    await expect(getJson("/api/v1/app/maintenance_tasks/sidebar")).rejects.toMatchObject({ status: 401 })
 
     expect(assign).not.toHaveBeenCalled()
   })
@@ -186,7 +169,7 @@ describe("401 sign-in redirect", () => {
     const { getJson } = await import("./client")
     vi.spyOn(window, "fetch").mockResolvedValue(unauthorizedResponse())
 
-    await expect(getJson("/api/v1/app/maintenance_tasks/sidebar")).rejects.toThrow()
+    await expect(getJson("/api/v1/app/maintenance_tasks/sidebar")).rejects.toMatchObject({ status: 401 })
 
     expect(assign).not.toHaveBeenCalled()
   })

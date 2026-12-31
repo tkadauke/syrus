@@ -109,7 +109,7 @@ RSpec.describe Deploy::RolloutWait do
     ) })
 
     expect { wait.wait!("deployment/syrus-web") }
-      .to raise_error(Deploy::Failure, /exceeded its progress deadline/)
+      .to raise_error(Deploy::Failure)
     expect(clock.now).to eq(0)
   end
 

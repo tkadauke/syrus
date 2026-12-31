@@ -106,7 +106,7 @@ describe("propose_job tool card", () => {
 
     expect(proposeJobToolCard.collapsedSummary?.(context({ parsedResult }))).toContain("JOB-18 · deployment stage · production")
     expect(screen.getByText("rendering").tagName).toBe("STRONG")
-    expect(screen.getAllByRole("link", { name: "JOB-18" })[0]).toHaveAttribute("href", "/jobs/18")
+    for (const link of screen.getAllByRole("link", { name: "JOB-18" })) expect(link).toHaveAttribute("href", "/jobs/18")
     expect(screen.getByRole("link", { name: "EPIC-7" })).toHaveAttribute("href", "/epics/7")
     expect(screen.getByRole("link", { name: "https://example.test/evidence" })).toHaveAttribute("href", "https://example.test/evidence")
     expect(screen.getByText("frontend")).toBeInTheDocument()
@@ -189,7 +189,7 @@ describe("propose_job tool card", () => {
       title: "Fix output",
       kind: "job",
       state: "confirmed",
-      materialized: { kind: "job", job_id: 4222, job_title: "Fix output", job_state: "running" }
+      materialized: { kind: "job", job_id: 4222, job_title: "Fix output formatting", job_state: "running" }
     }
 
     render(<>{proposeJobToolCard.renderExpanded(context({ parsedResult }))}</>)
@@ -197,7 +197,7 @@ describe("propose_job tool card", () => {
     expect(screen.getByText("confirmed")).toBeInTheDocument()
     const jobLink = screen.getByRole("link", { name: "JOB-4222" })
     expect(jobLink).toHaveAttribute("href", "/jobs/4222")
-    expect(jobLink.closest("span")?.parentElement?.parentElement).toHaveTextContent("Fix output")
+    expect(screen.getByText(parsedResult.materialized.job_title, { exact: false })).toContainElement(jobLink)
     expect(screen.getByText("Running")).toBeInTheDocument()
   })
 

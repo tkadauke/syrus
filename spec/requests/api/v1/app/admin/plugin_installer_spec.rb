@@ -1,10 +1,29 @@
 require "rails_helper"
+require "ed25519"
+require "rubygems/package"
+require "zlib"
 
 RSpec.describe "API: plugin installer", type: :request do
   let!(:admin) { Factories.user(admin: true) }
   let(:release) do
     PluginRelease.create!(name: "weather", version: "1.0.0", content_digest: "a" * 64,
       source: "bundled", trust_label: "official", size_bytes: 0, uploaded_by: admin)
+  end
+
+  around do |example|
+    Dir.mktmpdir do |root|
+      @registry_root = root
+      example.run
+    end
+  end
+
+  before do
+    allow(ENV).to receive(:[]).and_call_original
+    allow(ENV).to receive(:[]).with("SYRUS_DATA_ROOT").and_return(@registry_root)
+    allow(ENV).to receive(:[]).with("SYRUS_PLUGIN_REGISTRY_URL").and_return(nil)
+    allow(Addrinfo).to receive(:getaddrinfo).and_call_original
+    allow(Addrinfo).to receive(:getaddrinfo).with(/(?:\.example\.test|\Agithub\.com)\z/, any_args)
+      .and_return([ Addrinfo.ip("93.184.216.34") ])
   end
 
   it "requires an administrator" do
@@ -39,7 +58,6 @@ RSpec.describe "API: plugin installer", type: :request do
 
   it "manages configured registries but only disables the canonical and keeps environment sources read-only" do
     sign_in_as(admin)
-    allow(SsrfGuard).to receive(:safe_host?).and_return(true)
     post "/api/v1/app/admin/plugin_installer/registries", params: { name: "partners", url: "https://partners.example.test" }
     expect(response).to have_http_status(:created)
     registry = PluginRegistry.find_by!(name: "partners")
@@ -73,7 +91,6 @@ RSpec.describe "API: plugin installer", type: :request do
     delete "/api/v1/app/admin/plugin_installer/registries/#{canonical.id}"
     expect(response).to have_http_status(:unprocessable_content)
 
-    allow(ENV).to receive(:[]).and_call_original
     allow(ENV).to receive(:[]).with("SYRUS_PLUGIN_REGISTRY_URL").and_return("https://legacy.example.test")
     get "/api/v1/app/admin/plugin_installer/registries"
     environment = PluginRegistry.find_by!(url: "https://legacy.example.test")
@@ -83,27 +100,22 @@ RSpec.describe "API: plugin installer", type: :request do
     expect(response).to have_http_status(:unprocessable_content)
   end
 
-  it "loads release counts for all registries in one query" do
+  it "batches release counts as the registry list grows" do
     sign_in_as(admin)
-    allow(SsrfGuard).to receive(:safe_host?).and_return(true)
     first_registry = PluginRegistry.create!(name: "partners", url: "https://partners.example.test")
-    second_registry = PluginRegistry.create!(name: "community", url: "https://community.example.test")
+    counts_for_registries = lambda do
+      metrics = capture_performance_budget { get "/api/v1/app/admin/plugin_installer/registries" }
+      expect(response).to have_http_status(:ok)
+      metrics.fetch(:queries).grep(/COUNT.*plugin_releases/i).size
+    end
     PluginRelease.create!(name: "partners_weather", version: "1.0.0", content_digest: "b" * 64,
       source: "registry", trust_label: "verified", size_bytes: 1, plugin_registry: first_registry)
+    baseline = counts_for_registries.call
+    second_registry = PluginRegistry.create!(name: "community", url: "https://community.example.test")
     PluginRelease.create!(name: "community_weather", version: "1.0.0", content_digest: "c" * 64,
       source: "registry", trust_label: "community", size_bytes: 1, plugin_registry: second_registry)
 
-    count_queries = []
-    subscriber = lambda do |*, payload|
-      sql = payload[:sql]
-      count_queries << sql if sql.match?(/COUNT\(\*\).*plugin_releases/i)
-    end
-    ActiveSupport::Notifications.subscribed(subscriber, "sql.active_record") do
-      get "/api/v1/app/admin/plugin_installer/registries"
-    end
-
-    expect(response).to have_http_status(:ok)
-    expect(count_queries.size).to eq(1)
+    expect(counts_for_registries.call).to be <= baseline
     counts = JSON.parse(response.body).fetch("registries").to_h { |registry| [ registry["name"], registry["entry_count"] ] }
     expect(counts).to include("partners" => 1, "community" => 1)
   end
@@ -121,31 +133,73 @@ RSpec.describe "API: plugin installer", type: :request do
       "capability_manifest" => { "routes" => [ "/weather" ] })
   end
 
+  def weather_archive
+    gemspec = <<~RUBY
+      Gem::Specification.new do |spec|
+        spec.name = "partners_weather"
+        spec.version = "2.0.0"
+        spec.metadata["requires_syrus"] = ">= 0"
+      end
+    RUBY
+    path = "plugin/partners_weather.gemspec"
+    files = { path => gemspec }
+    files["package.json"] = JSON.generate(format_version: 1, name: "partners_weather", version: "2.0.0",
+      requires_syrus: ">= 0", files: [ { path:, sha256: Digest::SHA256.hexdigest(gemspec) } ])
+    files["CHECKSUMS.sha256"] = files.map { |name, data| "#{Digest::SHA256.hexdigest(data)}  #{name}\n" }.join
+    io = StringIO.new
+    Zlib::GzipWriter.wrap(io) do |gzip|
+      Gem::Package::TarWriter.new(gzip) do |tar|
+        files.each { |name, data| tar.add_file_simple(name, 0o644, data.bytesize) { |file| file.write(data) } }
+      end
+    end
+    io.string
+  end
+
+  def stub_weather_registry(url)
+    archive = weather_archive
+    digest = Digest::SHA256.hexdigest(archive)
+    key = Ed25519::SigningKey.generate
+    public_key = key.verify_key.to_bytes
+    fingerprint = Digest::SHA256.hexdigest(public_key)
+    entry = "partners_weather/2.0.0.json"
+    stub_request(:get, "#{url}/index.json").to_return_json(body: { format_version: 1, trust_store: "trust.json", releases: [ entry ] })
+    stub_request(:get, "#{url}/trust.json").to_return_json(body: {
+      publishers: [ { fingerprint:, label: "verified", prefix: "partners" } ]
+    })
+    stub_request(:get, "#{url}/#{entry}").to_return_json(body: {
+      name: "partners_weather", version: "2.0.0", description: "Weather", category: "Tools", author: "Partners",
+      homepage: url, license: "MIT", requires_syrus: ">= 0", package_url: "#{url}/archive", package_digest: digest,
+      signature_url: "#{url}/signature", publisher_key_fingerprint: fingerprint, trust_label_inputs: {}, capability_summary: {}
+    })
+    stub_request(:get, "#{url}/archive").to_return(body: archive)
+    stub_request(:get, "#{url}/signature").to_return_json(body: {
+      algorithm: "ed25519", digest:, public_key: Base64.strict_encode64(public_key), fingerprint:,
+      signature: Base64.strict_encode64(key.sign(digest))
+    })
+  end
+
   it "fetches and stages a registry release by name and version" do
     sign_in_as(admin)
-    package = PluginRegistryPackageFetcher::Package.new(archive: StringIO.new("package"), signature: "signature",
-      name: "weather", version: "2.0.0")
-    allow_any_instance_of(PluginRegistryPackageFetcher).to receive(:fetch).with(name: "weather", version: "2.0.0").and_return(package)
-    manifest = { "name" => "weather", "version" => "2.0.0", "routes" => [ "/weather" ] }
-    allow_any_instance_of(Syrus::PluginPackage::Validator).to receive(:call).and_return(
-      Syrus::PluginPackage::Validator::Result.new(valid: true, errors: [], manifest:)
-    )
-    allow_any_instance_of(Syrus::PluginPackage::Verifier).to receive(:call).and_return(
-      Syrus::PluginPackage::Verifier::Result.new(valid: true, trust_label: "verified", fingerprint: "a" * 64, errors: [])
-    )
-    allow(PluginArtifacts).to receive(:store!)
+    PluginRegistry.ensure_canonical!.update!(enabled: false)
+    registry = PluginRegistry.create!(name: "partners", url: "https://partners.example.test", enabled: true)
+    stub_weather_registry(registry.url)
 
-    post "/api/v1/app/admin/plugin_installer/stage_release", params: { name: "weather", version: "2.0.0" }
+    post "/api/v1/app/admin/plugin_installer/stage_release", params: { name: "partners_weather", version: "2.0.0" }
 
-    expect(response).to have_http_status(:created)
-    expect(JSON.parse(response.body)).to include("name" => "weather", "version" => "2.0.0", "source" => "registry")
-    expect(PluginRelease.find_by!(name: "weather", version: "2.0.0")).to have_attributes(trust_label: "verified", source: "registry")
+    expect(response).to have_http_status(:created), response.body
+    expect(response.parsed_body).to include("name" => "partners_weather", "version" => "2.0.0", "source" => "registry")
+    staged = PluginRelease.find_by!(name: "partners_weather", version: "2.0.0")
+    expect(staged).to have_attributes(trust_label: "verified", source: "registry", plugin_registry: registry)
+    expect(staged.archive).to be_attached
   end
 
   it "renders plugin_release_ambiguous with the candidate registries" do
     sign_in_as(admin)
-    allow_any_instance_of(PluginInstaller).to receive(:stage_release!)
-      .and_raise(PluginInstaller::AmbiguousRelease.new(registries: [ "partners", "community" ]))
+    %w[partners community].each_with_index do |name, index|
+      registry = PluginRegistry.create!(name: name, url: "https://#{name}.example.test")
+      PluginRelease.create!(name: "weather", version: "1.0.0", content_digest: index.to_s * 64,
+        source: "registry", trust_label: "verified", size_bytes: 1, plugin_registry: registry)
+    end
 
     post "/api/v1/app/admin/plugin_installer/stage_release", params: { name: "weather" }
 
@@ -165,12 +219,22 @@ RSpec.describe "API: plugin installer", type: :request do
     expect(JSON.parse(response.body).dig("error", "code")).to eq("invalid_plugin_package")
   end
 
+  let(:stored_release) do
+    PluginRelease.create!(name: "weather", version: "1.0.0", content_digest: "a" * 64,
+      source: "upload", trust_label: "unsigned_local", size_bytes: 1, uploaded_by: admin)
+  end
+
+  def revoking(release)
+    Syrus::PluginPackage::TrustStore.new("revoked_releases" => [
+      { "name" => release.name, "version" => release.version, "digest" => release.content_digest }
+    ])
+  end
+
   it "rejects a revoked release when confirmation would change desired state" do
     sign_in_as(admin)
     change = PluginChange.create!(plugin_name: "weather", action: "install", plugin_release: release,
       capability_manifest: {}, status: "pending", staged_by: admin)
-    trust_store = instance_double(Syrus::PluginPackage::TrustStore, revoked?: true)
-    allow(Syrus::PluginPackage::TrustStore).to receive(:cached).and_return(trust_store)
+    allow(Syrus::PluginPackage::TrustStore).to receive(:cached).and_return(revoking(release))
 
     post "/api/v1/app/admin/plugin_installer/changes/#{change.id}/confirm"
 
@@ -180,32 +244,35 @@ RSpec.describe "API: plugin installer", type: :request do
 
   it "does not offer revoked stored releases for restoration" do
     sign_in_as(admin)
-    trust_store = instance_double(Syrus::PluginPackage::TrustStore)
-    allow(trust_store).to receive(:revoked?).with(release).and_return(true)
-    allow(Syrus::PluginPackage::TrustStore).to receive(:cached).and_return(trust_store)
+    stored_release
+    get "/api/v1/app/admin/plugin_installer"
+    expect(response.parsed_body.fetch("available_releases").pluck("id")).to include(stored_release.id)
 
+    allow(Syrus::PluginPackage::TrustStore).to receive(:cached).and_return(revoking(stored_release))
     get "/api/v1/app/admin/plugin_installer"
 
     expect(response).to have_http_status(:ok)
-    expect(JSON.parse(response.body).fetch("available_releases")).to be_empty
+    expect(response.parsed_body.fetch("available_releases").pluck("id")).not_to include(stored_release.id)
   end
 
   it "uses each stored release's registry trust store when offering restoration" do
     sign_in_as(admin)
-    allow(SsrfGuard).to receive(:safe_host?).and_return(true)
     registry = PluginRegistry.create!(name: "partners", url: "https://partners.example.test")
     registry_release = PluginRelease.create!(name: "partners_weather", version: "1.0.0", content_digest: "b" * 64,
       source: "registry", trust_label: "verified", size_bytes: 1, plugin_registry: registry)
-    global_store = instance_double(Syrus::PluginPackage::TrustStore, revoked?: false)
-    registry_store = instance_double(Syrus::PluginPackage::TrustStore, revoked?: true)
-    allow(Syrus::PluginPackage::TrustStore).to receive(:cached).and_return(global_store)
-    allow_any_instance_of(PluginRegistryClient).to receive(:cached_trust_store).and_return(registry_store)
+    stored_release
+    allow(Syrus::PluginPackage::TrustStore).to receive(:cached).and_return(Syrus::PluginPackage::TrustStore.new({}))
+    get "/api/v1/app/admin/plugin_installer"
+    expect(response.parsed_body.fetch("available_releases").pluck("id")).to include(registry_release.id)
+
+    allow(Syrus::PluginPackage::TrustStore).to receive(:cached).with(hash_including(plugin_registry: registry))
+      .and_return(revoking(registry_release))
 
     get "/api/v1/app/admin/plugin_installer"
 
     offered_ids = JSON.parse(response.body).fetch("available_releases").map { |entry| [ entry["name"], entry["version"] ] }
     expect(offered_ids).not_to include([ registry_release.name, registry_release.version ])
-    expect(registry_store).to have_received(:revoked?).with(registry_release)
+    expect(offered_ids).to include([ stored_release.name, stored_release.version ])
   end
 
   it "does not change desired state until the staged install is confirmed" do
@@ -217,7 +284,6 @@ RSpec.describe "API: plugin installer", type: :request do
     expect(JSON.parse(response.body).fetch("pending_changes").sole.dig("capability_diff", "routes", "added")).to eq([ "/weather" ])
     expect(PluginInstallation).not_to exist(plugin_name: "weather")
 
-    allow(PluginDesiredState::Publisher).to receive(:publish!)
     post "/api/v1/app/admin/plugin_installer/changes/#{change.id}/confirm"
     expect(response).to have_http_status(:ok)
     expect(PluginInstallation.find_by!(plugin_name: "weather").plugin_release).to eq(release)
@@ -252,7 +318,6 @@ RSpec.describe "API: plugin installer", type: :request do
   end
 
   it "stages and confirms removal instead of deleting immediately" do
-    allow(PluginDesiredState::Publisher).to receive(:publish!)
     PluginInstallation.create!(plugin_name: "weather", plugin_release: release)
     sign_in_as(admin)
 
@@ -265,7 +330,6 @@ RSpec.describe "API: plugin installer", type: :request do
   end
 
   it "replaces an installed release only after an update is confirmed" do
-    allow(PluginDesiredState::Publisher).to receive(:publish!)
     PluginInstallation.create!(plugin_name: "weather", plugin_release: release)
     replacement = PluginRelease.create!(name: "weather", version: "2.0.0", content_digest: "b" * 64,
       source: "bundled", trust_label: "official", size_bytes: 0, uploaded_by: admin)
@@ -322,7 +386,7 @@ RSpec.describe "API: plugin installer", type: :request do
     it "reports a committed change after publication fails and only applies a current manifest" do
       change = PluginChange.create!(plugin_name: "weather", action: "install", plugin_release: upload,
         capability_manifest: {}, status: "pending", staged_by: admin)
-      allow(PluginDesiredState::Publisher).to receive(:publish!).and_raise(IOError, "storage offline")
+      allow(ActiveStorage::Blob.service).to receive(:upload).and_raise(IOError, "storage offline")
       post "#{path}/changes/#{change.id}/confirm"
       expect(response.parsed_body.fetch("error")).to include("code" => "plugin_change_saved", "message" => "storage offline")
       expect(change.reload.status).to eq("confirmed")
@@ -331,7 +395,7 @@ RSpec.describe "API: plugin installer", type: :request do
       expect(response.parsed_body.fetch("installations").sole.fetch("health")).to eq("unpublished")
       post "#{path}/apply"
       expect(response).to have_http_status(:conflict)
-      allow(PluginDesiredState::Publisher).to receive(:publish!).and_call_original
+      allow(ActiveStorage::Blob.service).to receive(:upload).and_call_original
       post "#{path}/publish"
       expect(response).to have_http_status(:no_content)
       get path
@@ -339,9 +403,11 @@ RSpec.describe "API: plugin installer", type: :request do
       expect(response.parsed_body.fetch("installations").sole.fetch("health")).to eq("pending_restart")
       delete "#{path}/releases/#{upload.id}"
       expect(response).to have_http_status(:conflict)
-      allow_any_instance_of(Admin::RestartService).to receive(:request).with(component: "all", force: true, source: "plugin_apply")
       post "#{path}/apply"
       expect(response).to have_http_status(:accepted)
+      expect(AdminAction.find_by!(action: "restart", user: admin).params).to include(
+        "component" => "all", "force" => true, "source" => "plugin_apply"
+      )
       get path
       expect(response.parsed_body.fetch("apply_required")).to be(false)
       PluginDesiredState.current.increment!(:revision)
@@ -352,7 +418,7 @@ RSpec.describe "API: plugin installer", type: :request do
     it "detects an unpublished removal even when the revision has not advanced" do
       installation = PluginInstallation.create!(plugin_name: "weather", plugin_release: upload)
       revision = PluginDesiredState.current.revision
-      allow(PluginDesiredState::Publisher).to receive(:publish!).and_raise(IOError, "storage offline")
+      allow(ActiveStorage::Blob.service).to receive(:upload).and_raise(IOError, "storage offline")
       post "#{path}/stage_remove", params: { name: installation.plugin_name }
       post "#{path}/changes/#{response.parsed_body.fetch('id')}/confirm"
       expect(response.parsed_body.dig("error", "code")).to eq("plugin_change_saved")
@@ -386,9 +452,8 @@ RSpec.describe "API: plugin installer", type: :request do
 
     it "keeps Apply available after restart dispatch fails" do
       PluginInstallation.create!(plugin_name: "weather", plugin_release: upload)
-      restart = instance_double(Admin::RestartService)
-      allow(Admin::RestartService).to receive(:new).with(actor: admin).and_return(restart)
-      allow(restart).to receive(:request).and_raise(IOError, "restart unavailable")
+      allow(Rails.cache).to receive(:write).and_call_original
+      allow(Rails.cache).to receive(:write).with(/\Asyrus:restart_/, any_args).and_raise(IOError, "restart unavailable")
 
       post "#{path}/apply"
       expect(response.parsed_body.fetch("error")).to include("code" => "plugin_apply_failed", "message" => "restart unavailable")
@@ -397,7 +462,6 @@ RSpec.describe "API: plugin installer", type: :request do
     end
 
     it "checks the loaded version, load failures, dependencies and errors before reporting health" do
-      allow(PluginDesiredState::Publisher).to receive(:publish!)
       PluginInstallation.create!(plugin_name: "weather", plugin_release: release)
       record = PluginRecord.create!(name: "weather", config: {})
       manifest = Syrus::Plugin::Manifest.new(name: "weather", version: "0.9.0", provides: {}, metadata: {},

@@ -31,7 +31,7 @@ RSpec.describe "API: /api/v1/app/filters", type: :request do
 
     expect(response).to have_http_status(:bad_request)
     expect(parse_body.dig("error", "code")).to eq("unknown_field")
-    expect(parse_body.dig("error", "message")).to eq("Campus filtri ignotus est.")
+    expect(parse_body.dig("error", "message")).to eq(I18n.t("api.filters.unknown_field", locale: :la))
   end
 
   it "returns normalized FK option payloads scoped to the current user" do
@@ -254,7 +254,7 @@ RSpec.describe "API: /api/v1/app/filters", type: :request do
 
     expect(response).to have_http_status(:bad_request)
     expect(parse_body.dig("error", "code")).to eq("unknown_field")
-    expect(parse_body.dig("error", "message")).to eq("Unknown filter field.")
+    expect(parse_body.dig("error", "message")).to eq(I18n.t("api.filters.unknown_field"))
   end
 
   it "records filter usage through the explicit usage endpoint" do
@@ -308,7 +308,11 @@ RSpec.describe "API: /api/v1/app/filters", type: :request do
   it "does not fail the usage endpoint when recording hits a lock timeout" do
     user = Factories.user
     sign_in_as(user)
-    allow(Filters::Suggestions).to receive(:record!).and_raise(ActiveRecord::LockWaitTimeout, "Lock wait timeout exceeded")
+    allow(FilterUsage.connection).to receive(:exec_insert).and_wrap_original do |insert, sql, *args, **kwargs|
+      raise ActiveRecord::LockWaitTimeout if sql.to_s.include?("filter_usages")
+
+      insert.call(sql, *args, **kwargs)
+    end
 
     post "/api/v1/app/filters/usage",
          params: {

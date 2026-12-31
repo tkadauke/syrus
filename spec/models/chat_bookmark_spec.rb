@@ -72,23 +72,23 @@ RSpec.describe ChatBookmark do
     allow(AppEvents).to receive(:broadcast)
     message
 
-    expect(AppEvents).to receive(:broadcast).with(
+    message.bookmarks.create!(label: "Fresh aqueduct", kind: "topic")
+
+    expect(AppEvents).to have_received(:broadcast).with(hash_including(
       user: repo.user,
       type: "updated",
       resource: "chat",
       id: session.id,
-      changed: [ "bookmarks" ],
-      payload: {
+      changed: include("bookmarks"),
+      payload: hash_including(
         action: "upsert_bookmark",
-        bookmark: {
+        bookmark: hash_including(
           id: kind_of(Integer),
           label: "Fresh aqueduct",
           chat_message_id: message.id,
           anchor_message_id: message.id
-        }
-      }
-    )
-
-    message.bookmarks.create!(label: "Fresh aqueduct", kind: "topic")
+        )
+      )
+    ))
   end
 end

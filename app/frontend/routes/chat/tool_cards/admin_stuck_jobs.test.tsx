@@ -113,8 +113,8 @@ describe("admin_stuck_jobs tool card", () => {
     expect(screen.getByText("Run marked failed")).toBeInTheDocument()
     expect(screen.getByText("critical")).toBeInTheDocument()
     expect(screen.getAllByText("running")).toHaveLength(2)
-    expect(screen.getByText("Running").parentElement).toHaveAttribute("data-work-tone", "info")
-    expect(document.querySelector('td[data-label="Repair plan"]')).toBeInTheDocument()
+    expect(screen.getByText("Running").closest("[data-work-tone]")).toHaveAttribute("data-work-tone", "info")
+    expect(screen.getByRole("cell", { name: /Mark the Run failed/ })).toHaveAttribute("data-label", "Repair plan")
     expect(screen.getByRole("table")).toHaveClass("@[64rem]:table")
     expect(screen.getByText("running run without live worker evidence").parentElement?.parentElement).toHaveClass(
       "[&>span]:whitespace-normal",

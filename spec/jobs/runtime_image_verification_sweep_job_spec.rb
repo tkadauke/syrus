@@ -2,8 +2,9 @@ require "rails_helper"
 
 RSpec.describe RuntimeImageVerificationSweepJob do
   it "uses the current vulnerability database revision for every available image" do
-    scanner = instance_double(RuntimeImages::Verifications::SupplyChainScanner, current_database_version: "db-2")
-    allow(RuntimeImages::Verifications::SupplyChainScanner).to receive(:new).and_return(scanner)
+    runner = ->(_argv) { [ JSON.generate("VulnerabilityDB" => { "Version" => "db-2" }), 0 ] }
+    allow(RuntimeImages::Verifications::SupplyChainScanner).to receive(:new)
+      .and_return(RuntimeImages::Verifications::SupplyChainScanner.new(built_images: nil, runner: runner))
     allow(RuntimeImageVerificationReevaluationJob).to receive(:perform_now)
 
     described_class.perform_now
@@ -30,10 +31,10 @@ RSpec.describe RuntimeImageVerificationSweepJob do
   end
 
   it "still raises when the scanner itself fails" do
-    scanner = instance_double(RuntimeImages::Verifications::SupplyChainScanner)
-    allow(scanner).to receive(:current_database_version).and_raise(RuntimeImages::ProviderError, "trivy scanner command failed")
-    allow(RuntimeImages::Verifications::SupplyChainScanner).to receive(:new).and_return(scanner)
+    runner = ->(_argv) { [ "", 1 ] }
+    allow(RuntimeImages::Verifications::SupplyChainScanner).to receive(:new)
+      .and_return(RuntimeImages::Verifications::SupplyChainScanner.new(built_images: nil, runner: runner))
 
-    expect { described_class.perform_now }.to raise_error(RuntimeImages::ProviderError, /command failed/)
+    expect { described_class.perform_now }.to raise_error(RuntimeImages::ProviderError)
   end
 end

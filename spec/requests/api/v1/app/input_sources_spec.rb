@@ -60,10 +60,16 @@ RSpec.describe "API: /api/v1/app/input_sources", type: :request, requires_plugin
     expect(parse_body.dig("input_source", "values")).to include("team_id" => "TEAM-123", "api_key" => "")
   end
 
+  def stub_linear_account
+    data = { viewer: { id: "user-1" }, teams: { nodes: [ { id: "TEAM-123", name: "Engineering" } ] } }
+    stub_request(:post, "https://api.linear.app/graphql")
+      .with(headers: { "Authorization" => "lin_api_test" })
+      .to_return_json(body: { data: data })
+  end
+
   it "creates and validates a source from schema-scoped values" do
     sign_in_as(user)
-    allow_any_instance_of(LinearClient).to receive(:viewer).and_return({ "id" => "user-1" })
-    allow_any_instance_of(LinearClient).to receive(:teams).and_return([ { "id" => "TEAM-123", "name" => "Engineering" } ])
+    stub_linear_account
 
     expect {
       patch "/api/v1/app/repositories/#{repository.id}/input_sources/linear", params: {
@@ -90,8 +96,7 @@ RSpec.describe "API: /api/v1/app/input_sources", type: :request, requires_plugin
     collaborator = Factories.user(email_address: "input-source-writer@example.com", admin: false)
     repository.repository_memberships.create!(user: collaborator, role: "write")
     sign_in_as(collaborator)
-    allow_any_instance_of(LinearClient).to receive(:viewer).and_return({ "id" => "user-1" })
-    allow_any_instance_of(LinearClient).to receive(:teams).and_return([ { "id" => "TEAM-123", "name" => "Engineering" } ])
+    stub_linear_account
 
     expect {
       patch "/api/v1/app/repositories/#{repository.id}/input_sources/linear", params: {

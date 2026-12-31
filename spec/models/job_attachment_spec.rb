@@ -23,7 +23,7 @@ RSpec.describe Document, type: :model do
     attachment = uploaded_attachment(filename: "archive.zip", content_type: "application/zip")
 
     expect(attachment).not_to be_valid
-    expect(attachment.errors[:file]).to include("must be a supported text, PDF, Office, or image file")
+    expect(attachment.errors.where(:file, :unsupported_file_type)).to be_present
   end
 
   it "rejects files over 20 MB" do
@@ -34,7 +34,7 @@ RSpec.describe Document, type: :model do
     )
 
     expect(attachment).not_to be_valid
-    expect(attachment.errors[:file]).to include("must be 20 MB or smaller")
+    expect(attachment.errors.where(:file, :file_too_large, size: 20)).to be_present
   end
 
   it "limits each Job to 10 attachments" do
@@ -45,6 +45,6 @@ RSpec.describe Document, type: :model do
     extra = uploaded_attachment(filename: "extra.txt", content_type: "text/plain")
 
     expect(extra).not_to be_valid
-    expect(extra.errors[:base]).to include("Jobs can have at most 10 attachments")
+    expect(extra.errors.where(:base, :too_many_job_attachments, count: 10)).to be_present
   end
 end

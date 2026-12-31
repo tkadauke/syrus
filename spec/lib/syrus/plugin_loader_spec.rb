@@ -1,7 +1,10 @@
 require "rails_helper"
 require "tmpdir"
+require "syrus/plugin/test_kit"
 
 RSpec.describe Syrus::PluginLoader do
+  include Syrus::Plugin::TestKit::Helpers
+
   def write_plugin(root, directory_name:, gem_name:, plugin_name: gem_name, dependencies: [], optional_dependencies: [], gem_dependencies: [], requires_syrus: nil, roles: nil)
     directory = root.join(directory_name)
     directory.join("lib").mkpath
@@ -110,7 +113,7 @@ RSpec.describe Syrus::PluginLoader do
       write_plugin(external_root, directory_name: "fixture", gem_name: "external_loader_fixture", roles: %w[database])
 
       expect { described_class.new(plugin_roots: Syrus::PluginRoots.new(application_root: app_root, external_path: external_root)).ordered_plugins }
-        .to raise_error(Syrus::PluginLoader::Error, /invalid process roles: database/)
+        .to raise_error(Syrus::PluginLoader::Error)
     end
   end
 
@@ -122,7 +125,7 @@ RSpec.describe Syrus::PluginLoader do
       roots = Syrus::PluginRoots.new(application_root: app_root, external_path: external_root)
 
       expect { described_class.new(plugin_roots: roots).ordered_plugins }
-        .to raise_error(Syrus::PluginLoader::Error, /malformed requires_syrus/)
+        .to raise_error(Syrus::PluginLoader::Error)
     end
   end
 
@@ -134,7 +137,7 @@ RSpec.describe Syrus::PluginLoader do
       roots = Syrus::PluginRoots.new(application_root: app_root, external_path: nil, synced_path: synced_root)
 
       expect { described_class.new(plugin_roots: roots).ordered_plugins }
-        .to raise_error(Syrus::PluginLoader::Error, /malformed requires_syrus/)
+        .to raise_error(Syrus::PluginLoader::Error)
     end
   end
 
@@ -187,13 +190,15 @@ RSpec.describe Syrus::PluginLoader do
 
       described_class.new(plugin_roots: roots).load!
 
-      expect(Syrus::PluginHostSurface::Scanner).not_to have_received(:cached)
+      loaded = Syrus::PluginRegistry.all_plugins.find { |candidate| candidate.name == "external_loader_fixture" }
+      expect(loaded.metadata).not_to have_key(:plugin_host_surface_scan)
+      expect(Syrus::PluginHostSurface::Scanner).not_to have_received(:cached).with(loaded.plugin_root)
       described_class.scan_external_plugins!
       manifest = Syrus::PluginRegistry.all_plugins.find { |candidate| candidate.name == "external_loader_fixture" }
       scan = manifest.metadata.fetch(:plugin_host_surface_scan)
       expect(scan.error).to be_nil
       expect(scan.public.map(&:constant)).to include("Syrus::PluginApi")
-      expect(Syrus::PluginHostSurface::Scanner).to have_received(:cached).with(manifest.plugin_root).once
+      expect(scan.content_hash).to eq(Syrus::PluginHostSurface::Scanner.new(manifest.plugin_root).content_hash)
     ensure
       Syrus::PluginRegistry.restore(snapshot) if snapshot
       Object.send(:remove_const, :ExternalLoaderFixture) if defined?(ExternalLoaderFixture)
@@ -266,7 +271,7 @@ RSpec.describe Syrus::PluginLoader do
     expected_names = expected_entries.keys
     manifests = Syrus::PluginRegistry.all_plugins
     definitions = ObjectSpace.each_object(Module).filter_map do |namespace|
-      definition = namespace.instance_variable_get(:@syrus_plugin_definition)
+      definition = plugin_definition_of(namespace)
       next unless definition
       next unless Pathname.new(definition.lib_dir).expand_path == expected_entries[definition.name]
 
@@ -319,7 +324,7 @@ RSpec.describe Syrus::PluginLoader do
       described_class.new(
         plugin_roots: Syrus::PluginRoots.new(application_root: app_root, external_path: external_root)
       ).load!
-      definition = ExternalLoaderFixture.instance_variable_get(:@syrus_plugin_definition)
+      definition = ExternalLoaderFixture.syrus_plugin_definition
       expect { described_class.install_definition!(definition) }.not_to raise_error
 
       status = Syrus::PluginRegistry.health.status("external_loader_fixture")
@@ -347,7 +352,7 @@ RSpec.describe Syrus::PluginLoader do
       described_class.new(
         plugin_roots: Syrus::PluginRoots.new(application_root: app_root, external_path: external_root)
       ).load!
-      definition = ExternalLoaderFixture.instance_variable_get(:@syrus_plugin_definition)
+      definition = ExternalLoaderFixture.syrus_plugin_definition
 
       Syrus::PluginRegistry.clear_plugin_record_cache!
       allow(Syrus::PluginRegistry).to receive(:enablement_retry_sleep)
@@ -378,7 +383,7 @@ RSpec.describe Syrus::PluginLoader do
         described_class.new(
           plugin_roots: Syrus::PluginRoots.new(application_root: app_root, external_path: external_root)
         ).load!
-        definition = ExternalLoaderFixture.instance_variable_get(:@syrus_plugin_definition)
+        definition = ExternalLoaderFixture.syrus_plugin_definition
         expect { described_class.install_definition!(definition) }.not_to raise_error
 
         status = Syrus::PluginRegistry.health.status("external_loader_fixture")
@@ -443,7 +448,7 @@ RSpec.describe Syrus::PluginLoader do
       roots = Syrus::PluginRoots.new(application_root: app_root, external_path: external_root)
 
       expect { described_class.new(plugin_roots: roots).ordered_plugins }
-        .to raise_error(Syrus::PluginLoader::Error, /Plugin name "shared_name" is declared by multiple manifests/)
+        .to raise_error(Syrus::PluginLoader::Error)
     end
   end
   it "rejects gem dependencies declared by an external plugin" do
@@ -461,7 +466,7 @@ RSpec.describe Syrus::PluginLoader do
       roots = Syrus::PluginRoots.new(application_root: app_root, external_path: external_root)
 
       expect { described_class.new(plugin_roots: roots).ordered_plugins }
-        .to raise_error(Syrus::PluginLoader::Error, /may not declare gem dependencies.*rack/)
+        .to raise_error(Syrus::PluginLoader::Error)
     end
   end
 

@@ -17,7 +17,7 @@ RSpec.describe "Landing lanes API", type: :request do
 
     expect(response).to have_http_status(:not_found)
     expect(JSON.parse(response.body)).to include(
-      "error" => { "code" => "feature_disabled", "message" => "Landing lanes are not enabled on this instance." }
+      "error" => { "code" => "feature_disabled", "message" => I18n.t("api.landing_lanes.feature_disabled") }
     )
     expect(response.body).not_to include("repositories", repository.slug)
   end

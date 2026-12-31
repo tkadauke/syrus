@@ -4,13 +4,6 @@ import { MemoryRouter } from "react-router-dom"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { PrHoverCard } from "./PrHoverCard"
 
-vi.mock("./PrPreviewCard", () => ({
-  PrPreviewCard: ({ jobId, prNumber }: { jobId: number; prNumber: number }) => (
-    <div data-testid="pr-card">PR #{prNumber} for job {jobId}</div>
-  ),
-  PrPreviewSkeleton: () => <div data-testid="pr-skeleton" />,
-}))
-
 function mockMatchMedia(matches: boolean) {
   Object.defineProperty(window, "matchMedia", {
     writable: true,
@@ -22,13 +15,14 @@ function mockMatchMedia(matches: boolean) {
       removeListener: vi.fn(),
       addEventListener: vi.fn(),
       removeEventListener: vi.fn(),
-      dispatchEvent: vi.fn(),
-    })),
+      dispatchEvent: vi.fn()
+    }))
   })
 }
 
 function renderCard(jobId = 42, prNumber = 99, prUrl = "https://github.com/owner/repo/pull/99") {
-  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity } } })
+  qc.setQueryData(["jobs", String(jobId)], { job: { id: jobId, issue_title: "Fix preview", state: "implemented" } })
   return render(
     <QueryClientProvider client={qc}>
       <MemoryRouter>
@@ -42,12 +36,19 @@ function renderCard(jobId = 42, prNumber = 99, prUrl = "https://github.com/owner
 
 describe("PrHoverCard on a touch / non-pointer device", () => {
   beforeEach(() => mockMatchMedia(false))
-  afterEach(() => vi.restoreAllMocks())
+  afterEach(() => {
+    vi.useRealTimers()
+    vi.restoreAllMocks()
+  })
 
   it("renders children without opening a card on hover", () => {
     renderCard()
-    expect(screen.getByRole("link", { name: "PR #99" })).toBeInTheDocument()
-    expect(screen.queryByTestId("pr-card")).not.toBeInTheDocument()
+    vi.useFakeTimers()
+    fireEvent.mouseEnter(screen.getByRole("link", { name: "PR #99" }))
+    act(() => {
+      vi.runOnlyPendingTimers()
+    })
+    expect(screen.queryByRole("link", { name: "Fix preview" })).not.toBeInTheDocument()
   })
 })
 
@@ -69,83 +70,102 @@ describe("PrHoverCard on a pointer:fine device", () => {
 
   it("does not show the card immediately on mouse enter", () => {
     renderCard()
-    const span = screen.getByRole("link", { name: "PR #99" }).parentElement!
-    fireEvent.mouseEnter(span)
-    expect(screen.queryByTestId("pr-card")).not.toBeInTheDocument()
+    const link = screen.getByRole("link", { name: "PR #99" })
+    fireEvent.mouseEnter(link)
+    expect(screen.queryByRole("link", { name: "Fix preview" })).not.toBeInTheDocument()
   })
 
   it("shows the preview card after 300ms delay", async () => {
     renderCard()
-    const span = screen.getByRole("link", { name: "PR #99" }).parentElement!
-    fireEvent.mouseEnter(span)
+    const link = screen.getByRole("link", { name: "PR #99" })
+    fireEvent.mouseEnter(link)
 
-    await act(async () => { vi.advanceTimersByTime(300) })
+    await act(async () => {
+      vi.advanceTimersByTime(300)
+    })
 
-    expect(screen.getByTestId("pr-card")).toBeInTheDocument()
-    expect(screen.getByTestId("pr-card").textContent).toBe("PR #99 for job 42")
+    expect(screen.getByRole("link", { name: "Fix preview" })).toBeInTheDocument()
+    expect(screen.getByRole("link", { name: "Fix preview" })).toHaveAttribute("href", "/jobs/42")
+    expect(screen.getByRole("button", { name: "Copy PR #99 to clipboard" })).toBeInTheDocument()
   })
 
   it("cancels open timer when mouse leaves before 300ms", async () => {
     renderCard()
-    const span = screen.getByRole("link", { name: "PR #99" }).parentElement!
-    fireEvent.mouseEnter(span)
-    fireEvent.mouseLeave(span)
+    const link = screen.getByRole("link", { name: "PR #99" })
+    fireEvent.mouseEnter(link)
+    fireEvent.mouseLeave(link)
 
-    await act(async () => { vi.advanceTimersByTime(400) })
+    await act(async () => {
+      vi.runOnlyPendingTimers()
+    })
 
-    expect(screen.queryByTestId("pr-card")).not.toBeInTheDocument()
+    expect(screen.queryByRole("link", { name: "Fix preview" })).not.toBeInTheDocument()
   })
 
   it("closes the card on mouse leave from the reference span", async () => {
     renderCard()
-    const span = screen.getByRole("link", { name: "PR #99" }).parentElement!
-    fireEvent.mouseEnter(span)
-    await act(async () => { vi.advanceTimersByTime(300) })
-    expect(screen.getByTestId("pr-card")).toBeInTheDocument()
+    const link = screen.getByRole("link", { name: "PR #99" })
+    fireEvent.mouseEnter(link)
+    await act(async () => {
+      vi.runOnlyPendingTimers()
+    })
+    expect(screen.getByRole("link", { name: "Fix preview" })).toBeInTheDocument()
 
-    fireEvent.mouseLeave(span)
-    await act(async () => { vi.advanceTimersByTime(200) })
+    fireEvent.mouseLeave(link)
+    await act(async () => {
+      vi.runOnlyPendingTimers()
+    })
 
-    expect(screen.queryByTestId("pr-card")).not.toBeInTheDocument()
+    expect(screen.queryByRole("link", { name: "Fix preview" })).not.toBeInTheDocument()
   })
 
   it("keeps the card open when mouse moves to the floating card", async () => {
     renderCard()
-    const span = screen.getByRole("link", { name: "PR #99" }).parentElement!
-    fireEvent.mouseEnter(span)
-    await act(async () => { vi.advanceTimersByTime(300) })
+    const link = screen.getByRole("link", { name: "PR #99" })
+    fireEvent.mouseEnter(link)
+    await act(async () => {
+      vi.runOnlyPendingTimers()
+    })
 
-    const card = screen.getByTestId("pr-card").parentElement!
-    fireEvent.mouseLeave(span)
+    const card = screen.getByRole("link", { name: "Fix preview" })
+    fireEvent.mouseLeave(link)
     fireEvent.mouseEnter(card)
-    await act(async () => { vi.advanceTimersByTime(200) })
+    await act(async () => {
+      vi.runOnlyPendingTimers()
+    })
 
-    expect(screen.getByTestId("pr-card")).toBeInTheDocument()
+    expect(screen.getByRole("link", { name: "Fix preview" })).toBeInTheDocument()
   })
 
   it("closes the card when mouse leaves the floating card", async () => {
     renderCard()
-    const span = screen.getByRole("link", { name: "PR #99" }).parentElement!
-    fireEvent.mouseEnter(span)
-    await act(async () => { vi.advanceTimersByTime(300) })
+    const link = screen.getByRole("link", { name: "PR #99" })
+    fireEvent.mouseEnter(link)
+    await act(async () => {
+      vi.runOnlyPendingTimers()
+    })
 
-    const card = screen.getByTestId("pr-card").parentElement!
-    await act(async () => { fireEvent.mouseLeave(card) })
+    const card = screen.getByRole("link", { name: "Fix preview" })
+    await act(async () => {
+      fireEvent.mouseLeave(card)
+    })
 
-    expect(screen.queryByTestId("pr-card")).not.toBeInTheDocument()
+    expect(screen.queryByRole("link", { name: "Fix preview" })).not.toBeInTheDocument()
   })
 
   it("does not warn or render a stale portal when unmounted before the open timer fires", async () => {
     const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {})
     const { unmount } = renderCard()
-    const span = screen.getByRole("link", { name: "PR #99" }).parentElement!
-    fireEvent.mouseEnter(span)
+    const link = screen.getByRole("link", { name: "PR #99" })
+    fireEvent.mouseEnter(link)
 
     unmount()
 
-    await act(async () => { vi.advanceTimersByTime(300) })
+    await act(async () => {
+      vi.runOnlyPendingTimers()
+    })
 
-    expect(screen.queryByTestId("pr-card")).not.toBeInTheDocument()
+    expect(screen.queryByRole("link", { name: "Fix preview" })).not.toBeInTheDocument()
     expect(errorSpy).not.toHaveBeenCalled()
     errorSpy.mockRestore()
   })
@@ -153,15 +173,19 @@ describe("PrHoverCard on a pointer:fine device", () => {
   it("does not warn or render a stale portal when unmounted before the close timer fires", async () => {
     const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {})
     const { unmount } = renderCard()
-    const span = screen.getByRole("link", { name: "PR #99" }).parentElement!
-    fireEvent.mouseEnter(span)
-    await act(async () => { vi.advanceTimersByTime(300) })
-    expect(screen.getByTestId("pr-card")).toBeInTheDocument()
+    const link = screen.getByRole("link", { name: "PR #99" })
+    fireEvent.mouseEnter(link)
+    await act(async () => {
+      vi.runOnlyPendingTimers()
+    })
+    expect(screen.getByRole("link", { name: "Fix preview" })).toBeInTheDocument()
 
-    fireEvent.mouseLeave(span)
+    fireEvent.mouseLeave(link)
     unmount()
 
-    await act(async () => { vi.advanceTimersByTime(100) })
+    await act(async () => {
+      vi.runOnlyPendingTimers()
+    })
 
     expect(errorSpy).not.toHaveBeenCalled()
     errorSpy.mockRestore()

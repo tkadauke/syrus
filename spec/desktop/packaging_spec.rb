@@ -129,13 +129,12 @@ RSpec.describe "desktop packaging" do
     it "parks dmgbuild's helper dotfiles below the visible window" do
       # Show-hidden-files users otherwise see .background.tiff & friends
       # auto-arranged INSIDE the 660x400 design area.
-      %w[.background.tiff .VolumeIcon.icns .DS_Store .fseventsd].each do |name|
-        expect(layout_hook).to include(%("#{name}"))
-      end
       expect(layout_hook).to include('type: "position"')
-      positions = layout_hook.scan(/\{ x: (\d+), y: (\d+) \}/).map { |x, y| [Integer(x), Integer(y)] }
-      expect(positions.length).to be >= 4
-      positions.each do |x, y|
+      positions = layout_hook.scan(/"([^"]+)":\s*\{ x: (\d+), y: (\d+) \}/)
+      expect(positions.map(&:first)).to include(".background.tiff", ".VolumeIcon.icns", ".DS_Store", ".fseventsd")
+      positions.each do |_name, left, top|
+        x = Integer(left)
+        y = Integer(top)
         # Below the 400pt design (icons are 128pt, centers at y - the row
         # must clear 400 + half an icon)…
         expect(y).to be >= 400 + 64

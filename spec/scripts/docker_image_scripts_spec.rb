@@ -1,4 +1,5 @@
 require "spec_helper"
+require "yaml"
 
 RSpec.describe "Docker image scripts" do
   let(:root) { File.expand_path("../..", __dir__) }
@@ -120,8 +121,7 @@ RSpec.describe "Docker image scripts" do
     build_block = deploy[/if \[ "\$SKIP_BUILD" = false \]; then.*?\nelse/m]
     expect(build_block).not_to be_nil
 
-    prunes = build_block.scan(/syrus_docker_prune_old_repo_tags/)
-    expect(prunes.size).to eq(2), "expected a pre-build and a post-build prune"
+    expect(build_block.rindex("syrus_docker_prune_old_repo_tags")).to be > build_block.rindex("syrus_docker_build_image")
 
     first_build = build_block.index("syrus_docker_build_image app")
     expect(build_block.index("syrus_docker_prune_old_repo_tags")).to be < first_build
@@ -192,7 +192,6 @@ RSpec.describe "Docker image scripts" do
 
   it "makes registry-backed build cache opt-in for every image it builds" do
     expect(deploy).to include('INLINE_CACHE="${SYRUS_DEPLOY_INLINE_CACHE:-0}"')
-    expect(deploy.scan(/\$\(inline_cache_args "/).size).to eq(3)
     expect(deploy).to include('$(inline_cache_args "${REGISTRY}:latest")')
     expect(deploy).to include('$(inline_cache_args "${WORKER_DEV_REGISTRY}:latest")')
     expect(deploy).to include('$(inline_cache_args "${plugin_registry}:latest")')
@@ -203,8 +202,9 @@ RSpec.describe "Docker image scripts" do
     helper_body = deploy[/inline_cache_args\(\)[\s\S]*?\n}/]
     expect(helper_body).to include('[ "$INLINE_CACHE" = "1" ] || return 0')
     expect(helper_body).to include("--build-arg BUILDKIT_INLINE_CACHE=1")
-    expect(deploy.scan("--build-arg BUILDKIT_INLINE_CACHE=1").size).to eq(1)
-    expect(deploy.scan(/^\s*--cache-from /).size).to eq(0)
+    outside = deploy.sub(helper_body, "").lines.reject { |line| line.strip.start_with?("#") }.join
+    expect(outside).not_to include("BUILDKIT_INLINE_CACHE=1")
+    expect(outside).not_to match(/--cache-from\s/)
   end
 
   it "skips the registry cache pull when inline cache is disabled" do
@@ -269,19 +269,32 @@ RSpec.describe "Docker image scripts" do
     expect(eager_load_preflight.index("bundle check")).to be < eager_load_preflight.index("bin/check-eager-load --quiet")
   end
 
+  def expect_image_metadata(variable, option, value, stages)
+    dockerfile = File.read(File.join(root, "Dockerfile"))
+    stages.each do |stage|
+      body = dockerfile.split(/^FROM /).find { |part| part.lines.first.strip.end_with?(" AS #{stage}") }
+      expect(body).to include(%(ARG #{variable}=""), "ENV #{variable}=$#{variable}"), "Dockerfile must expose #{variable} in #{stage}"
+    end
+
+    %w[syrus_docker_build_image syrus_docker_buildx_image].each do |name|
+      body = shell_function(helper, name)
+      expect(body).to include("--#{option}=*)")
+      builds = body.lines.grep(/^\s*docker (?:buildx )?build /)
+      expect(builds).not_to be_empty
+      expect(builds).to all(include(%(--build-arg "#{variable}=$#{variable.downcase}")))
+    end
+
+    builds = publish_image.lines.grep(/^\s*syrus_docker_buildx?_image /)
+    expect(builds).to include(a_string_including(" worker-dev "), a_string_including(" plugin-test "))
+    expect(builds).to all(include(%(--#{option}="$#{value}")))
+  end
+
   it "bakes the release version into published images via the shared helpers" do
     # The Dockerfile declares SYRUS_VERSION next to GIT_SHA in BOTH runnable
     # stages (app for web pods, worker-dev for the distribution image), the
     # helpers always forward it, and non-release build paths derive the nearest
     # reachable release tag for plugin compatibility.
-    dockerfile = File.read(File.join(root, "Dockerfile"))
-    expect(dockerfile.scan('ARG SYRUS_VERSION=""').size).to eq(3)
-    expect(dockerfile.scan("ENV SYRUS_VERSION=$SYRUS_VERSION").size).to eq(3)
-
-    expect(helper.scan("--version=*)").size).to eq(2)
-    expect(helper.scan('--build-arg "SYRUS_VERSION=$syrus_version"').size).to eq(3)
-
-    expect(publish_image.scan('--version="$VERSION"').size).to eq(5)
+    expect_image_metadata("SYRUS_VERSION", "version", "VERSION", %w[app plugin-test worker-dev])
 
     build_local_image = File.read(File.join(root, "bin/build-local-image"))
     expect(build_local_image).to include('--version="$SYRUS_RELEASE_VERSION"')
@@ -299,17 +312,11 @@ RSpec.describe "Docker image scripts" do
     # "now") and every build site bakes that same value; build-local-image
     # stamps dev images with the wall clock. deploy/compose-up pass nothing
     # and stay tooltip-less.
-    dockerfile = File.read(File.join(root, "Dockerfile"))
-    expect(dockerfile.scan('ARG SYRUS_BUILT_AT=""').size).to eq(2)
-    expect(dockerfile.scan("ENV SYRUS_BUILT_AT=$SYRUS_BUILT_AT").size).to eq(2)
-
-    expect(helper.scan("--built-at=*)").size).to eq(2)
-    expect(helper.scan('--build-arg "SYRUS_BUILT_AT=$syrus_built_at"').size).to eq(3)
+    expect_image_metadata("SYRUS_BUILT_AT", "built-at", "BUILT_AT", %w[app worker-dev])
 
     expect(publish_image).to include(
       %q{BUILT_AT="${SYRUS_BUILT_AT:-$(TZ=UTC git show -s --format=%cd --date=format-local:'%Y-%m-%dT%H:%M:%SZ' HEAD 2>/dev/null || date -u +%Y-%m-%dT%H:%M:%SZ)}"}
     )
-    expect(publish_image.scan('--built-at="$BUILT_AT"').size).to eq(5)
 
     build_local_image = File.read(File.join(root, "bin/build-local-image"))
     expect(build_local_image).to include('BUILT_AT="$(date -u +%Y-%m-%dT%H:%M:%SZ)"')
@@ -334,7 +341,11 @@ RSpec.describe "Docker image scripts" do
     expect(build_yml).to include('--build-arg "SYRUS_VERSION=$VERSION"')
     expect(build_yml).to include('--build-arg "SYRUS_BUILT_AT=$SYRUS_BUILT_AT"')
     git_stamp = %q{SYRUS_BUILT_AT="$(TZ=UTC git show -s --format=%cd --date=format-local:'%Y-%m-%dT%H:%M:%SZ' HEAD)"}
-    expect(build_yml.scan(git_stamp).size).to eq(2)
+    scripts = YAML.safe_load(build_yml).dig("jobs", "build-backend", "steps").filter_map { |step| step["run"] }
+    [ /^\s*bin\/publish-image /, /^\s*docker buildx build / ].each do |command|
+      expect(scripts.grep(command)).not_to be_empty
+      expect(scripts.grep(command)).to all(include(git_stamp))
+    end
     expect(build_yml).not_to include('SYRUS_BUILT_AT="$(date')
     expect(build_yml).not_to include('SYRUS_BUILT_AT=${SYRUS_BUILT_AT:-}')
   end

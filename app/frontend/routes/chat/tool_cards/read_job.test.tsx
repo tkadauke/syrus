@@ -1,4 +1,5 @@
-import { fireEvent, render, screen } from "@testing-library/react"
+import { expectExpandedPreviews } from "../../../../../spec/support/toolCardAssertions"
+import { render, screen } from "@testing-library/react"
 import { describe, expect, it } from "vitest"
 import type { ToolCardContext } from "@app/pluginToolCards"
 import i18n from "../../../i18n"
@@ -82,7 +83,7 @@ describe("read_job tool card", () => {
     render(<>{readJobToolCard.renderExpanded(context({ parsedResult }))}</>)
     expect(screen.getByRole("link", { name: "tkadauke/syrus" })).toHaveAttribute("href", "https://github.com/tkadauke/syrus")
     expect(screen.getByRole("link", { name: "PR #12" })).toHaveAttribute("href", "https://github.com/tkadauke/syrus/pull/12")
-    expect(screen.getAllByRole("link", { name: "WF-900" })[0]).toHaveAttribute("href", "/jobs/4048?tab=workflows#workflow-900")
+    for (const link of screen.getAllByRole("link", { name: "WF-900" })) expect(link).toHaveAttribute("href", "/jobs/4048?tab=workflows#workflow-900")
     expect(screen.getByRole("link", { name: "WF-899" })).toHaveAttribute("href", "/jobs/4048?tab=workflows#workflow-899")
     expect(screen.getByRole("link", { name: "CHAT-55" })).toHaveAttribute("href", "/chats/55")
     expect(screen.getByText("repo · //:test · os:linux")).toBeInTheDocument()
@@ -90,8 +91,10 @@ describe("read_job tool card", () => {
     expect(screen.getByText("40 of 50 chunks shown · truncated")).toBeInTheDocument()
     expect(screen.getByText(/if_graders_pass/)).toBeInTheDocument()
     expect(screen.getByText("2026-08-10T09:00:00Z · Admin")).toBeInTheDocument()
-    fireEvent.click(screen.getAllByRole("button", { name: "Show more" })[0])
-    expect(screen.getByRole("dialog")).toBeInTheDocument()
+    expectExpandedPreviews({
+      "WF-900 summary": "with detail ".repeat(80).trim(),
+      "Workflow transcript": "output ".repeat(180).trim()
+    })
   })
 
   it("renders German catalog copy, headings, priority, states, and trigger labels", async () => {

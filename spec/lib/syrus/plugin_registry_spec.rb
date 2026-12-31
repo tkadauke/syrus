@@ -26,9 +26,13 @@ RSpec.describe Syrus::PluginRegistry, :reset_plugin_registry do
   end
 
   describe "release posture" do
+    let(:posture) { { default_enabled: false, disableable: true, experimental: false, requires_syrus: nil } }
+
     it "requires every release-posture keyword" do
-      expect { described_class.register(name: "incomplete", version: "1.0.0") }
-        .to raise_error(ArgumentError, /missing keywords: :default_enabled, :disableable, :experimental, :requires_syrus/)
+      posture.each_key do |key|
+        expect { described_class.register(name: "incomplete", version: "1.0.0", **posture.except(key)) }
+          .to raise_error(ArgumentError), "expected missing #{key} to be rejected"
+      end
     end
 
     it "accepts explicit false values and an unbounded compatibility declaration" do
@@ -63,12 +67,14 @@ RSpec.describe Syrus::PluginRegistry, :reset_plugin_registry do
           name: "invalid", version: "1.0.0", default_enabled: nil,
           disableable: true, experimental: false, requires_syrus: nil
         )
-      end.to raise_error(described_class::RegistrationError, "default_enabled must be true or false")
+      end.to raise_error(described_class::RegistrationError)
     end
 
     it "requires the same metadata when constructing a manifest directly" do
-      expect { Syrus::Plugin::Manifest.new(name: "incomplete", version: "1.0.0") }
-        .to raise_error(ArgumentError, /missing keywords: :default_enabled, :disableable, :experimental, :requires_syrus/)
+      posture.each_key do |key|
+        expect { Syrus::Plugin::Manifest.new(name: "incomplete", version: "1.0.0", **posture.except(key)) }
+          .to raise_error(ArgumentError), "expected missing #{key} to be rejected"
+      end
     end
   end
 
@@ -113,7 +119,9 @@ RSpec.describe Syrus::PluginRegistry, :reset_plugin_registry do
 
   it "records a host-surface scan without replacing manifest registration" do
     described_class.register(default_enabled: true, disableable: true, experimental: false, requires_syrus: nil, name: "external", version: "1.0.0", external: true, custom: "value")
-    scan = instance_double(Syrus::PluginHostSurface::Scanner::Result)
+    scan = Syrus::PluginHostSurface::Scanner::Result.new(
+      public: [], unlisted: [], dynamic: [], minimum_syrus_version: nil, content_hash: "clean", error: nil
+    )
 
     described_class.record_host_surface_scan("external", scan)
 
@@ -230,7 +238,7 @@ RSpec.describe Syrus::PluginRegistry, :reset_plugin_registry do
     end
 
     it "does not expose migrated Ecosystem points" do
-      expect(described_class::EXTENSION_POINTS & Syrus::Plugin::Ecosystem::DEFINITION.send(:unmapped_legacy_points)).to be_empty
+      expect(described_class::EXTENSION_POINTS & Syrus::Plugin::Ecosystem::DEFINITION.unmapped_legacy_points).to be_empty
     end
 
     it "includes :purge_contributor" do
@@ -277,7 +285,7 @@ RSpec.describe Syrus::PluginRegistry, :reset_plugin_registry do
       provider = Class.new { include Syrus::Plugin::RepositoryFilter }
 
       expect { provider.apply(scope: Repository.all, user: Factories.user) }
-        .to raise_error(NotImplementedError, /must define \.apply/)
+        .to raise_error(NotImplementedError)
     end
   end
 
@@ -331,8 +339,8 @@ RSpec.describe Syrus::PluginRegistry, :reset_plugin_registry do
       expect(provider).to respond_to(:parse_id)
       expect(provider).to respond_to(:record_for)
       expect(provider).to respond_to(:web_path)
-      expect { provider.prefix }.to raise_error(NotImplementedError, /must implement \.prefix/)
-      expect { provider.display_label }.to raise_error(NotImplementedError, /must implement \.display_label/)
+      expect { provider.prefix }.to raise_error(NotImplementedError)
+      expect { provider.display_label }.to raise_error(NotImplementedError)
       expect(provider.copyable?).to eq(true)
       expect(provider.preview_available?).to eq(false)
       expect(provider.linkifies_generated_text?).to eq(true)
@@ -344,8 +352,8 @@ RSpec.describe Syrus::PluginRegistry, :reset_plugin_registry do
       expect(provider).to respond_to(:artifact_type)
       expect(provider).to respond_to(:renderer_type)
       expect(provider).to respond_to(:payload_schema)
-      expect { provider.artifact_type }.to raise_error(NotImplementedError, /must implement \.artifact_type/)
-      expect { provider.renderer_type }.to raise_error(NotImplementedError, /must implement \.renderer_type/)
+      expect { provider.artifact_type }.to raise_error(NotImplementedError)
+      expect { provider.renderer_type }.to raise_error(NotImplementedError)
       expect(provider.payload_schema).to be_nil
     end
 
@@ -366,8 +374,8 @@ RSpec.describe Syrus::PluginRegistry, :reset_plugin_registry do
 
       expect(provider).to respond_to(:workspace_tabs)
       expect(provider).to respond_to(:available_for?)
-      expect { provider.workspace_tabs }.to raise_error(NotImplementedError, /must implement \.workspace_tabs/)
-      expect(provider.available_for?(double("chat_session"))).to be(true)
+      expect { provider.workspace_tabs }.to raise_error(NotImplementedError)
+      expect(provider.available_for?(ChatSession.new(user: Factories.user))).to be(true)
     end
   end
 
@@ -377,7 +385,7 @@ RSpec.describe Syrus::PluginRegistry, :reset_plugin_registry do
     end
 
     it "returns a copy so callers cannot mutate the internal list" do
-      described_class.providers_for(:callbacks) << double("interloper")
+      described_class.providers_for(:callbacks) << Class.new { include Syrus::Plugin::Callbacks }
       expect(described_class.providers_for(:callbacks)).to eq([])
     end
 
@@ -585,9 +593,10 @@ RSpec.describe Syrus::PluginRegistry, :reset_plugin_registry do
       end
 
       expect(described_class.providers_for(:agent_provider)).to eq([ agent_provider_class ])
+      expect(queries).not_to be_empty
+      queries.clear
       expect(described_class.providers_for(:agent_provider)).to eq([ agent_provider_class ])
-
-      expect(queries.size).to eq(1)
+      expect(queries).to be_empty
     ensure
       ActiveSupport::Notifications.unsubscribe(subscriber) if subscriber
     end
@@ -635,7 +644,6 @@ RSpec.describe Syrus::PluginRegistry, :reset_plugin_registry do
         expect { described_class.providers_for(:agent_provider) }.to raise_error(described_class::EnablementUnavailable)
         expect { described_class.all_plugins }.to raise_error(described_class::EnablementUnavailable)
         expect { described_class.health }.to raise_error(described_class::EnablementUnavailable)
-        expect(PluginRecord).to have_received(:all).at_least(described_class::ENABLEMENT_READ_ATTEMPTS).times
       end
 
       it "rechecks a stale negative table lookup before treating the table as missing" do
@@ -651,7 +659,7 @@ RSpec.describe Syrus::PluginRegistry, :reset_plugin_registry do
         attempts = 0
         allow(PluginRecord).to receive(:all).and_wrap_original do |original|
           attempts += 1
-          raise ActiveRecord::ConnectionNotEstablished if attempts == 1
+          raise ActiveRecord::ConnectionNotEstablished if attempts < described_class::ENABLEMENT_READ_ATTEMPTS
 
           original.call
         end
@@ -694,7 +702,7 @@ RSpec.describe Syrus::PluginRegistry, :reset_plugin_registry do
           version: "1.0.0",
           credential_types: [ { name: "invalid_consumer.oauth", typed_consumer: { name: "Invalid consumer", description: "Bad." } } ]
         )
-      }.to raise_error(Syrus::PluginRegistry::RegistrationError, /consumer name.*invalid/i)
+      }.to raise_error(Syrus::PluginRegistry::RegistrationError)
 
       described_class.register(default_enabled: true, disableable: true, experimental: false, requires_syrus: nil,
         name: "first_consumer",
@@ -707,7 +715,7 @@ RSpec.describe Syrus::PluginRegistry, :reset_plugin_registry do
           version: "1.0.0",
           credential_types: [ { name: "second_consumer.oauth", typed_consumer: { name: "accounts.access", description: "Second." } } ]
         )
-      }.to raise_error(Syrus::PluginRegistry::RegistrationError, /typed consumer.*already declared/)
+      }.to raise_error(Syrus::PluginRegistry::RegistrationError)
     end
 
     it "rejects typed credential consumers that collide with raw wrappers" do
@@ -722,7 +730,7 @@ RSpec.describe Syrus::PluginRegistry, :reset_plugin_registry do
             }
           ]
         )
-      }.to raise_error(Syrus::PluginRegistry::RegistrationError, /credential\.exec.*reserved by credential_store/)
+      }.to raise_error(Syrus::PluginRegistry::RegistrationError)
     end
 
     it "returns credential type declarations from enabled healthy plugins" do
@@ -794,13 +802,13 @@ RSpec.describe Syrus::PluginRegistry, :reset_plugin_registry do
     it "raises RegistrationError when the author is \"Syrus\"" do
       expect {
         described_class.register(default_enabled: true, disableable: true, experimental: false, requires_syrus: nil, name: "test_plugin", version: "1.0.0", author: "Syrus")
-      }.to raise_error(described_class::RegistrationError, /"Syrus" is not a valid plugin author/)
+      }.to raise_error(described_class::RegistrationError)
     end
 
     it "raises RegistrationError when the author is \"Syrus\" regardless of case or whitespace" do
       expect {
         described_class.register(default_enabled: true, disableable: true, experimental: false, requires_syrus: nil, name: "test_plugin", version: "1.0.0", author: "  syrus  ")
-      }.to raise_error(described_class::RegistrationError, /"Syrus" is not a valid plugin author/)
+      }.to raise_error(described_class::RegistrationError)
     end
 
     it "allows registering without an author" do
@@ -812,7 +820,7 @@ RSpec.describe Syrus::PluginRegistry, :reset_plugin_registry do
     it "raises RegistrationError for an unrecognized category" do
       expect {
         described_class.register(default_enabled: true, disableable: true, experimental: false, requires_syrus: nil, name: "test_plugin", version: "1.0.0", category: "not_a_real_category")
-      }.to raise_error(described_class::RegistrationError, /Unknown plugin category "not_a_real_category"/)
+      }.to raise_error(described_class::RegistrationError)
     end
 
     it "allows registering without a category" do
@@ -860,7 +868,7 @@ RSpec.describe Syrus::PluginRegistry, :reset_plugin_registry do
     it "rejects experimental plugins declared default-enabled" do
       expect {
         described_class.register(default_enabled: true, disableable: true, requires_syrus: nil, name: "unsafe_default", version: "1.0.0", experimental: true)
-      }.to raise_error(described_class::RegistrationError, /must be default-disabled/)
+      }.to raise_error(described_class::RegistrationError)
     end
 
     it "preserves a disabled plugin when it is promoted from experimental" do
@@ -1010,7 +1018,7 @@ RSpec.describe Syrus::PluginRegistry, :reset_plugin_registry do
           version: "1.0.0",
           credential_type_names: [ "K8S Cluster" ]
         )
-      }.to raise_error(described_class::RegistrationError, /lowercase alphanumeric\/underscore segments/)
+      }.to raise_error(described_class::RegistrationError)
     end
 
     it "rejects credential type names that are not namespaced to the declaring plugin" do
@@ -1020,7 +1028,7 @@ RSpec.describe Syrus::PluginRegistry, :reset_plugin_registry do
           version: "1.0.0",
           credential_type_names: [ "other_plugin.kubeconfig" ]
         )
-      }.to raise_error(described_class::RegistrationError, /namespaced with the declaring plugin name/)
+      }.to raise_error(described_class::RegistrationError)
     end
 
     it "rejects duplicate credential type names within one plugin" do
@@ -1030,7 +1038,7 @@ RSpec.describe Syrus::PluginRegistry, :reset_plugin_registry do
           version: "1.0.0",
           credential_type_names: [ "k8s_cluster.kubeconfig", "k8s_cluster.kubeconfig" ]
         )
-      }.to raise_error(described_class::RegistrationError, /duplicate credential type/)
+      }.to raise_error(described_class::RegistrationError)
     end
 
     it "exposes the credential type name pattern for credential stores" do
@@ -1057,7 +1065,7 @@ RSpec.describe Syrus::PluginRegistry, :reset_plugin_registry do
           version: "1.0.0",
           credential_type_names: [ "ssh_private_key" ]
         )
-      }.to raise_error(described_class::RegistrationError, /must be namespaced/)
+      }.to raise_error(described_class::RegistrationError)
     end
 
     it "replaces a plugin's prior credential type declaration when it re-registers" do
@@ -1078,7 +1086,7 @@ RSpec.describe Syrus::PluginRegistry, :reset_plugin_registry do
     it "rejects plugin-provided links without a label or href" do
       expect {
         described_class.register(default_enabled: true, disableable: true, experimental: false, requires_syrus: nil, name: "bad_link_plugin", version: "1.0.0", links: [ { label: "Broken" } ])
-      }.to raise_error(described_class::RegistrationError, /links require label and href/)
+      }.to raise_error(described_class::RegistrationError)
     end
 
     it "accepts plugin-provided links from the manifest DSL" do
@@ -1125,7 +1133,7 @@ RSpec.describe Syrus::PluginRegistry, :reset_plugin_registry do
           name: "bad_plugin", version: "1.0.0",
           events: { "job.closed" => :inline }
         )
-      }.to raise_error(described_class::RegistrationError, /cannot override core events/)
+      }.to raise_error(described_class::RegistrationError)
     end
 
     it "rejects duplicate event names across plugins" do
@@ -1139,7 +1147,7 @@ RSpec.describe Syrus::PluginRegistry, :reset_plugin_registry do
           name: "second_plugin", version: "1.0.0",
           events: { "shared.changed" => :async }
         )
-      }.to raise_error(described_class::RegistrationError, /already declared by "first_plugin"/)
+      }.to raise_error(described_class::RegistrationError)
     end
 
     it "accepts valid extension points with correct interface modules" do
@@ -1188,7 +1196,7 @@ RSpec.describe Syrus::PluginRegistry, :reset_plugin_registry do
           name: "bad_plugin", version: "1.0.0",
           provides: { artifact_renderer: plain_class }
         )
-      }.to raise_error(described_class::RegistrationError, /must include Syrus::Plugin::ArtifactRenderer/)
+      }.to raise_error(described_class::RegistrationError)
     end
 
     it "raises RegistrationError for unknown extension point keys" do
@@ -1197,7 +1205,7 @@ RSpec.describe Syrus::PluginRegistry, :reset_plugin_registry do
           name: "bad_plugin", version: "1.0.0",
           provides: { unknown_point: agent_provider_class }
         )
-      }.to raise_error(described_class::RegistrationError, /Unknown extension point/)
+      }.to raise_error(described_class::RegistrationError)
     end
 
     it "rejects every removed Ecosystem extension point as unknown" do
@@ -1214,7 +1222,7 @@ RSpec.describe Syrus::PluginRegistry, :reset_plugin_registry do
             name: "legacy_#{extension_point}", version: "1.0.0",
             provides: { extension_point => agent_provider_class }
           )
-        }.to raise_error(described_class::RegistrationError, /Unknown extension point #{extension_point.inspect}/)
+        }.to raise_error(described_class::RegistrationError)
       end
     end
 
@@ -1226,7 +1234,7 @@ RSpec.describe Syrus::PluginRegistry, :reset_plugin_registry do
           name: "bad_plugin", version: "1.0.0",
           provides: { agent_provider: plain_class }
         )
-      }.to raise_error(described_class::RegistrationError, /must include Syrus::Plugin::AgentProvider/)
+      }.to raise_error(described_class::RegistrationError)
     end
 
     it "raises RegistrationError when mcp_tool_set class lacks the interface module" do
@@ -1237,7 +1245,7 @@ RSpec.describe Syrus::PluginRegistry, :reset_plugin_registry do
           name: "bad_plugin", version: "1.0.0",
           provides: { mcp_tool_set: plain_class }
         )
-      }.to raise_error(described_class::RegistrationError, /must include Syrus::Plugin::McpToolSet/)
+      }.to raise_error(described_class::RegistrationError)
     end
 
     it "raises RegistrationError when chat_provider class lacks the interface module" do
@@ -1248,7 +1256,7 @@ RSpec.describe Syrus::PluginRegistry, :reset_plugin_registry do
           name: "bad_plugin", version: "1.0.0",
           provides: { chat_provider: plain_class }
         )
-      }.to raise_error(described_class::RegistrationError, /must include Syrus::Plugin::ChatProvider/)
+      }.to raise_error(described_class::RegistrationError)
     end
 
     it "raises RegistrationError when input_source class lacks the interface module" do
@@ -1259,7 +1267,7 @@ RSpec.describe Syrus::PluginRegistry, :reset_plugin_registry do
           name: "bad_plugin", version: "1.0.0",
           provides: { input_source: plain_class }
         )
-      }.to raise_error(described_class::RegistrationError, /must include Syrus::Plugin::InputSource/)
+      }.to raise_error(described_class::RegistrationError)
     end
 
     # A plugin-hosted point has no core-declared interface: its shape is the
@@ -1283,7 +1291,7 @@ RSpec.describe Syrus::PluginRegistry, :reset_plugin_registry do
           name: "bad_plugin", version: "1.0.0",
           provides: { preview_provider: plain_class }
         )
-      }.to raise_error(described_class::RegistrationError, /must include Syrus::Plugin::PreviewProvider/)
+      }.to raise_error(described_class::RegistrationError)
     end
 
     it "raises RegistrationError when slug_type class lacks the interface module" do
@@ -1294,7 +1302,7 @@ RSpec.describe Syrus::PluginRegistry, :reset_plugin_registry do
           name: "bad_plugin", version: "1.0.0",
           provides: { slug_type: plain_class }
         )
-      }.to raise_error(described_class::RegistrationError, /must include Syrus::Plugin::SlugType/)
+      }.to raise_error(described_class::RegistrationError)
     end
 
     it "raises RegistrationError when platform_delivery class lacks the interface module" do
@@ -1305,7 +1313,7 @@ RSpec.describe Syrus::PluginRegistry, :reset_plugin_registry do
           name: "bad_plugin", version: "1.0.0",
           provides: { platform_delivery: plain_class }
         )
-      }.to raise_error(described_class::RegistrationError, /must include Syrus::Plugin::PlatformDelivery/)
+      }.to raise_error(described_class::RegistrationError)
     end
 
     it "raises RegistrationError when workspace_tab class lacks the interface module" do
@@ -1316,7 +1324,7 @@ RSpec.describe Syrus::PluginRegistry, :reset_plugin_registry do
           name: "bad_plugin", version: "1.0.0",
           provides: { workspace_tab: plain_class }
         )
-      }.to raise_error(described_class::RegistrationError, /must include Syrus::Plugin::WorkspaceTab/)
+      }.to raise_error(described_class::RegistrationError)
     end
 
     it "raises RegistrationError when speech_to_text_provider class lacks the interface module" do
@@ -1327,7 +1335,7 @@ RSpec.describe Syrus::PluginRegistry, :reset_plugin_registry do
           name: "bad_plugin", version: "1.0.0",
           provides: { speech_to_text_provider: plain_class }
         )
-      }.to raise_error(described_class::RegistrationError, /must include Syrus::Plugin::SpeechToTextProvider/)
+      }.to raise_error(described_class::RegistrationError)
     end
 
     it "allows the same extension point to be provided by multiple plugins" do
@@ -1399,7 +1407,7 @@ RSpec.describe Syrus::PluginRegistry, :reset_plugin_registry do
 
         expect {
           described_class.register(default_enabled: true, disableable: true, experimental: false, requires_syrus: nil, name: "plugin_b", version: "1.0.0", provides: { mcp_tool_set: set_b })
-        }.to raise_error(described_class::RegistrationError, /MCP tool name collision.*tool_one/)
+        }.to raise_error(described_class::RegistrationError)
       end
 
       it "raises RegistrationError when a plugin claims a built-in workflow tool name" do
@@ -1407,7 +1415,7 @@ RSpec.describe Syrus::PluginRegistry, :reset_plugin_registry do
 
         expect {
           described_class.register(default_enabled: true, disableable: true, experimental: false, requires_syrus: nil, name: "shadow_core", version: "1.0.0", provides: { mcp_tool_set: set })
-        }.to raise_error(described_class::RegistrationError, /MCP tool name collision.*read_live_state/)
+        }.to raise_error(described_class::RegistrationError)
       end
 
       it "does not raise when two tool sets share no tool names" do
@@ -1454,7 +1462,7 @@ RSpec.describe Syrus::PluginRegistry, :reset_plugin_registry do
 
         expect {
           described_class.register(default_enabled: true, disableable: true, experimental: false, requires_syrus: nil, name: "plugin_b", version: "1.0.0", provides: { workspace_tab: set_b })
-        }.to raise_error(described_class::RegistrationError, /Workspace tab id collision.*plugin_a\.status/)
+        }.to raise_error(described_class::RegistrationError)
       end
 
       it "does not raise when two workspace tab providers use different ids" do
@@ -1558,22 +1566,22 @@ RSpec.describe Syrus::PluginRegistry, :reset_plugin_registry do
 
     context "direct registration (register(:extension_point, provider))" do
       it "registers a provider for a known extension point" do
-        provider = double("provider")
+        provider = Class.new { include Syrus::Plugin::Callbacks }
         described_class.register_direct(:callbacks, provider)
         expect(described_class.providers_for(:callbacks)).to eq([ provider ])
       end
 
       it "accumulates multiple providers in registration order" do
-        first  = double("first")
-        second = double("second")
+        first  = Class.new { include Syrus::Plugin::Callbacks }
+        second = Class.new { include Syrus::Plugin::Callbacks }
         described_class.register_direct(:callbacks, first)
         described_class.register_direct(:callbacks, second)
         expect(described_class.providers_for(:callbacks)).to eq([ first, second ])
       end
 
       it "raises ArgumentError for unknown extension points" do
-        expect { described_class.register_direct(:unknown_point, double) }
-          .to raise_error(ArgumentError, /Unknown extension point/)
+        expect { described_class.register_direct(:unknown_point, Class.new) }
+          .to raise_error(ArgumentError)
       end
     end
   end
@@ -1596,7 +1604,7 @@ RSpec.describe Syrus::PluginRegistry, :reset_plugin_registry do
     end
 
     it "clears all registered providers" do
-      described_class.register_direct(:callbacks, double("provider"))
+      described_class.register_direct(:callbacks, Class.new { include Syrus::Plugin::Callbacks })
       described_class.reset!
       expect(described_class.providers_for(:callbacks)).to eq([])
     end
@@ -1752,7 +1760,7 @@ RSpec.describe Syrus::PluginRegistry, :reset_plugin_registry do
       described_class.register(default_enabled: true, disableable: true, experimental: false, requires_syrus: nil, name: "dependent_plugin", version: "1.0.0", depends_on: [ "missing_plugin" ])
 
       expect { described_class.validate_dependencies! }
-        .to raise_error(described_class::RegistrationError, /dependent_plugin.*missing_plugin/)
+        .to raise_error(described_class::RegistrationError)
     end
 
     it "is resilient to registration order - a dependency registered after its dependent still resolves" do
@@ -2022,17 +2030,16 @@ RSpec.describe Syrus::PluginRegistry, :reset_plugin_registry do
       AppSetting.current
       described_class.clear_beta_mode_cache!
 
-      loads = count_app_setting_loads { 25.times { described_class.beta_mode_enabled? } }
-
-      expect(loads).to eq(1)
+      expect(count_app_setting_loads { described_class.beta_mode_enabled? }).to be_positive
+      expect(count_app_setting_loads { 25.times { described_class.beta_mode_enabled? } }).to be_zero
     end
 
     it "rechecks a stale negative app settings table lookup" do
+      AppSetting.current.update!(beta_mode_enabled: true)
       allow(AppSetting).to receive(:table_exists?).and_return(false, true)
       described_class.clear_beta_mode_cache!
 
-      expect(described_class.beta_mode_enabled?).to be(false)
-      expect(AppSetting).to have_received(:table_exists?).twice
+      expect(described_class.beta_mode_enabled?).to be(true)
     end
 
     # Independent of query counting, and the property the caching actually

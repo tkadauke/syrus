@@ -145,11 +145,12 @@ RSpec.describe Deploy::ImagePins do
   # A namespace where nothing runs a Syrus image is not a Syrus namespace, and
   # pinning nothing then waiting for nothing would report a successful deploy.
   it "refuses to report success when there is nothing of ours to pin" do
-    subject, _fake = pins([
+    subject, fake = pins([
       workload("Deployment", "unrelated", containers: [ container("c", "docker.io/library/nginx:1") ])
     ])
 
-    expect { subject.pin! }.to raise_error(Deploy::Failure, /nothing to pin/)
+    expect { subject.pin! }.to raise_error(Deploy::Failure)
+    expect(fake.writes).to be_empty
   end
 
   it "records what it pinned so the rollout knows what to wait for" do

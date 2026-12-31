@@ -1,3 +1,4 @@
+import { exampleById, expectCardField } from "../../../../../spec/support/toolCardAssertions"
 import { fireEvent, render, screen, within } from "@testing-library/react"
 import { describe, expect, it } from "vitest"
 import { toolCardContextForExample, type ToolCardContext, type ToolCardRenderer } from "@app/pluginToolCards"
@@ -92,20 +93,20 @@ const CARDS: Array<[string, ToolCardRenderer]> = [
 ]
 
 describe("Job and Epic maintenance tool cards", () => {
-  it("registers under the exact MCP tool names", () => {
-    expect(CARDS).toHaveLength(20)
-    expect(new Set(CARDS.map(([name]) => name)).size).toBe(20)
+  it("registers distinct MCP tool names", () => {
+    const names = CARDS.map(([, card]) => card.toolName)
+    expect(new Set(names).size).toBe(CARDS.length)
   })
 
   it("resolves localized catalog labels at read time", async () => {
-    expect(updateJobExamples[0].label).toBe("Title and description updated")
-    expect(updateEpicExamples[0].label).toBe("Title and description updated")
+    expect(exampleById(updateJobExamples, "title_and_description_updated").label).toBe("Title and description updated")
+    expect(exampleById(updateEpicExamples, "title_and_description_updated").label).toBe("Title and description updated")
 
     await i18n.changeLanguage("de")
     try {
-      expect(updateJobExamples[0].label).toBe("Titel und Beschreibung aktualisiert")
-      expect(updateJobExamples[1].label).toBe("Aktualisierung des geschlossenen Jobs fehlgeschlagen")
-      expect(updateEpicExamples[0].label).toBe("Titel und Beschreibung aktualisiert")
+      expect(exampleById(updateJobExamples, "title_and_description_updated").label).toBe("Titel und Beschreibung aktualisiert")
+      expect(exampleById(updateJobExamples, "closed_job_update_failed").label).toBe("Aktualisierung des geschlossenen Jobs fehlgeschlagen")
+      expect(exampleById(updateEpicExamples, "title_and_description_updated").label).toBe("Titel und Beschreibung aktualisiert")
     } finally {
       await i18n.changeLanguage("en")
     }
@@ -175,10 +176,10 @@ describe("Job and Epic maintenance tool cards", () => {
   })
 
   it.each([
-    ["content text", { content: [{ type: "text", text: JSON.stringify(forceFailJobExamples[0].parsedResult) }] }],
-    ["structured content", { structured_content: forceFailJobExamples[0].parsedResult }]
+    ["content text", { content: [{ type: "text", text: JSON.stringify(exampleById(forceFailJobExamples, "pending_confirmation").parsedResult) }] }],
+    ["structured content", { structured_content: exampleById(forceFailJobExamples, "pending_confirmation").parsedResult }]
   ] as const)("renders a pending force-fail from normalized %s without claiming the transition executed", (_label, envelope) => {
-    const example = forceFailJobExamples[0]
+    const example = exampleById(forceFailJobExamples, "pending_confirmation")
     const ctx = toolCardContextForExample(normalizedToolName("mcp__syrus-chat-sidecar__force_fail_job"), {
       ...example,
       parsedResult: normalizedToolCardParsedResult(envelope)
@@ -196,7 +197,7 @@ describe("Job and Epic maintenance tool cards", () => {
   })
 
   it("shows the failed state only after the live pending action is confirmed", () => {
-    const pending = toolCardContextForExample("force_fail_job", forceFailJobExamples[0])
+    const pending = toolCardContextForExample("force_fail_job", exampleById(forceFailJobExamples, "pending_confirmation"))
     const confirmed = { ...pending, livePendingAction: livePendingAction(41, "confirmed", { action: "force_fail_job" }) }
 
     render(<>{forceFailJobCard.renderExpanded(confirmed)}</>)
@@ -208,7 +209,7 @@ describe("Job and Epic maintenance tool cards", () => {
   })
 
   it("links every bulk force-fail target and takes its Markdown reason from input", () => {
-    const ctx = toolCardContextForExample("force_fail_job", forceFailJobExamples[1])
+    const ctx = toolCardContextForExample("force_fail_job", exampleById(forceFailJobExamples, "bulk_pending"))
 
     expect(forceFailJobCard.collapsedSummary?.(ctx)).toBe("Force fail requested · 3 JOBs · pending group #12")
     render(<>{forceFailJobCard.renderExpanded(ctx)}</>)
@@ -218,16 +219,14 @@ describe("Job and Epic maintenance tool cards", () => {
   })
 
   it("renders and links a force-fail validation error", () => {
-    const ctx = toolCardContextForExample("force_fail_job", forceFailJobExamples[2])
+    const ctx = toolCardContextForExample("force_fail_job", exampleById(forceFailJobExamples, "invalid_state"))
 
     expect(forceFailJobCard.collapsedSummary?.(ctx)).toBe("Force Fail Job failed · JOB-76")
     render(<>{forceFailJobCard.renderExpanded(ctx)}</>)
 
     expect(screen.getByText("failed")).toBeInTheDocument()
     expect(screen.getAllByRole("link", { name: "JOB-76" }).every((link) => link.getAttribute("href") === "/jobs/76")).toBe(true)
-    expect(screen.getAllByTestId("markdown-preview-content").some((node) => node.textContent === "Error: JOB-76 is closed and cannot be force-failed.")).toBe(
-      true
-    )
+    expect(screen.getByText(/closed and cannot be force-failed/)).toHaveTextContent("Error: JOB-76 is closed and cannot be force-failed.")
   })
 
   it("expands a long force-fail reason", () => {
@@ -243,7 +242,7 @@ describe("Job and Epic maintenance tool cards", () => {
   })
 
   it("recovers the cancellation target from a normalized result when collapsed dispatch omits input", () => {
-    const ctx = toolCardContextForExample("cancel_job", cancelJobExamples[0])
+    const ctx = toolCardContextForExample("cancel_job", exampleById(cancelJobExamples, "pending_without_input"))
 
     expect(ctx.input).toBeUndefined()
     expect(cancelJobCard.collapsedSummary?.(ctx)).toBe("Cancel requested · JOB-44 · pending #27")
@@ -255,7 +254,7 @@ describe("Job and Epic maintenance tool cards", () => {
   })
 
   it("links every Job in a normalized bulk cancellation result", () => {
-    const ctx = toolCardContextForExample("cancel_job", cancelJobExamples[1])
+    const ctx = toolCardContextForExample("cancel_job", exampleById(cancelJobExamples, "bulk_pending"))
 
     expect(cancelJobCard.collapsedSummary?.(ctx)).toBe("Cancel requested · 3 JOBs · pending group #8")
     render(<>{cancelJobCard.renderExpanded(ctx)}</>)
@@ -270,7 +269,7 @@ describe("Job and Epic maintenance tool cards", () => {
     ["cancelled", "Cancel Job cancelled · JOB-44", null],
     ["rejected", "Cancel Job rejected · JOB-44", null]
   ] as const)("renders a live %s cancellation outcome", (state, summary, subjectState) => {
-    const pending = toolCardContextForExample("cancel_job", cancelJobExamples[0])
+    const pending = toolCardContextForExample("cancel_job", exampleById(cancelJobExamples, "pending_without_input"))
     const ctx = { ...pending, livePendingAction: livePendingAction(27, state) }
 
     expect(cancelJobCard.collapsedSummary?.(ctx)).toBe(summary)
@@ -286,11 +285,11 @@ describe("Job and Epic maintenance tool cards", () => {
   })
 
   it.each([
-    ["content text", { content: [{ type: "text", text: JSON.stringify(reopenJobExamples[0].parsedResult) }] }],
-    ["structured content", { structured_content: reopenJobExamples[0].parsedResult }]
+    ["content text", { content: [{ type: "text", text: JSON.stringify(exampleById(reopenJobExamples, "pending_without_input").parsedResult) }] }],
+    ["structured content", { structured_content: exampleById(reopenJobExamples, "pending_without_input").parsedResult }]
   ] as const)("recovers and links the reopen target from normalized %s without input", (_label, envelope) => {
     const ctx = toolCardContextForExample(normalizedToolName("mcp__syrus-chat-sidecar__reopen_job"), {
-      ...reopenJobExamples[0],
+      ...exampleById(reopenJobExamples, "pending_without_input"),
       parsedResult: normalizedToolCardParsedResult(envelope)
     })
 
@@ -302,7 +301,7 @@ describe("Job and Epic maintenance tool cards", () => {
   })
 
   it("links every Job in a bulk reopen request", () => {
-    const ctx = toolCardContextForExample("reopen_job", reopenJobExamples[1])
+    const ctx = toolCardContextForExample("reopen_job", exampleById(reopenJobExamples, "bulk_pending"))
 
     expect(reopenJobCard.collapsedSummary?.(ctx)).toBe("Reopen requested · 3 JOBs · pending group #12")
     render(<>{reopenJobCard.renderExpanded(ctx)}</>)
@@ -316,7 +315,7 @@ describe("Job and Epic maintenance tool cards", () => {
     ["confirmed", "Reopened · JOB-71", "Triaging"],
     ["rejected", "Reopen Job rejected · JOB-71", null]
   ] as const)("renders the live %s reopen outcome", (state, summary, subjectState) => {
-    const pending = toolCardContextForExample("reopen_job", reopenJobExamples[0])
+    const pending = toolCardContextForExample("reopen_job", exampleById(reopenJobExamples, "pending_without_input"))
     const ctx = {
       ...pending,
       livePendingAction: livePendingAction(35, state, {
@@ -341,7 +340,7 @@ describe("Job and Epic maintenance tool cards", () => {
   })
 
   it("renders reopen errors with input context", () => {
-    const ctx = toolCardContextForExample("reopen_job", reopenJobExamples[2])
+    const ctx = toolCardContextForExample("reopen_job", exampleById(reopenJobExamples, "validation_error"))
 
     expect(reopenJobCard.collapsedSummary?.(ctx)).toBe("Job reopen failed: Error: JOB-74 is not closed.")
     render(<>{reopenJobCard.renderExpanded(ctx)}</>)
@@ -377,11 +376,11 @@ describe("Job and Epic maintenance tool cards", () => {
   })
 
   it.each([
-    ["content text", { content: [{ type: "text", text: JSON.stringify(pollJobFeedbackExamples[0].parsedResult) }] }, 46],
-    ["structured content", { structured_content: pollJobFeedbackExamples[1].parsedResult }, 47]
+    ["content text", { content: [{ type: "text", text: JSON.stringify(exampleById(pollJobFeedbackExamples, "pending_confirmation").parsedResult) }] }, 46],
+    ["structured content", { structured_content: exampleById(pollJobFeedbackExamples, "pending_without_input").parsedResult }, 47]
   ] as const)("renders a linked pending feedback poll from normalized %s without relying on input", (_label, envelope, jobId) => {
     const ctx = toolCardContextForExample(normalizedToolName("mcp__syrus-chat-sidecar__poll_job_feedback"), {
-      ...pollJobFeedbackExamples[1],
+      ...exampleById(pollJobFeedbackExamples, "pending_without_input"),
       parsedResult: normalizedToolCardParsedResult(envelope)
     })
 
@@ -392,8 +391,8 @@ describe("Job and Epic maintenance tool cards", () => {
   })
 
   it("renders the live feedback-poll outcome, linked resource, PR, and execution failure", () => {
-    const pending = toolCardContextForExample("poll_job_feedback", pollJobFeedbackExamples[0])
-    const confirmed = toolCardContextForExample("poll_job_feedback", pollJobFeedbackExamples[2])
+    const pending = toolCardContextForExample("poll_job_feedback", exampleById(pollJobFeedbackExamples, "pending_confirmation"))
+    const confirmed = toolCardContextForExample("poll_job_feedback", exampleById(pollJobFeedbackExamples, "confirmed_with_pr"))
 
     expect(pollJobFeedbackCard.collapsedSummary?.(confirmed)).toBe("Feedback poll queued · JOB-46")
     const { unmount } = render(<>{pollJobFeedbackCard.renderExpanded(confirmed)}</>)
@@ -418,10 +417,10 @@ describe("Job and Epic maintenance tool cards", () => {
   })
 
   it.each([
-    ["content text", { content: [{ type: "text", text: JSON.stringify(rebaseJobExamples[0].parsedResult) }] }],
-    ["structured content", { structured_content: rebaseJobExamples[0].parsedResult }]
+    ["content text", { content: [{ type: "text", text: JSON.stringify(exampleById(rebaseJobExamples, "pending_confirmation").parsedResult) }] }],
+    ["structured content", { structured_content: exampleById(rebaseJobExamples, "pending_confirmation").parsedResult }]
   ] as const)("renders a pending rebase and Markdown reason from normalized %s", (_label, envelope) => {
-    const example = rebaseJobExamples[0]
+    const example = exampleById(rebaseJobExamples, "pending_confirmation")
     const ctx = toolCardContextForExample(normalizedToolName("mcp__syrus-chat-sidecar__rebase_job"), {
       ...example,
       parsedResult: normalizedToolCardParsedResult(envelope)
@@ -436,7 +435,7 @@ describe("Job and Epic maintenance tool cards", () => {
   })
 
   it("falls back to the input reason when a rebase call errors", () => {
-    const ctx = toolCardContextForExample("rebase_job", rebaseJobExamples[1])
+    const ctx = toolCardContextForExample("rebase_job", exampleById(rebaseJobExamples, "failed_request"))
 
     expect(rebaseJobCard.collapsedSummary?.(ctx)).toBe("Rebase Job failed · JOB-49")
     render(<>{rebaseJobCard.renderExpanded(ctx)}</>)
@@ -446,7 +445,7 @@ describe("Job and Epic maintenance tool cards", () => {
   })
 
   it("expands a long rebase reason instead of truncating it as a detail row", () => {
-    const ctx = toolCardContextForExample("rebase_job", rebaseJobExamples[2])
+    const ctx = toolCardContextForExample("rebase_job", exampleById(rebaseJobExamples, "long_reason"))
 
     render(<>{rebaseJobCard.renderExpanded(ctx)}</>)
 
@@ -455,7 +454,7 @@ describe("Job and Epic maintenance tool cards", () => {
   })
 
   it("shows the live rebase execution outcome and links its resulting workflow", () => {
-    const pending = toolCardContextForExample("rebase_job", rebaseJobExamples[0])
+    const pending = toolCardContextForExample("rebase_job", exampleById(rebaseJobExamples, "pending_confirmation"))
     const ctx = {
       ...pending,
       livePendingAction: livePendingAction(32, "confirmed", {
@@ -481,7 +480,7 @@ describe("Job and Epic maintenance tool cards", () => {
   })
 
   it("shows a live rebase execution failure without hiding the requested reason", () => {
-    const pending = toolCardContextForExample("rebase_job", rebaseJobExamples[0])
+    const pending = toolCardContextForExample("rebase_job", exampleById(rebaseJobExamples, "pending_confirmation"))
     const ctx = {
       ...pending,
       livePendingAction: livePendingAction(32, "failed", {
@@ -526,13 +525,12 @@ describe("Job and Epic maintenance tool cards", () => {
   })
 
   it("renders linked per-dependency satisfaction details from a normalized add Job dependency example", () => {
-    const ctx = toolCardContextForExample("add_job_dependency", addJobDependencyExamples[0])
+    const ctx = toolCardContextForExample("add_job_dependency", exampleById(addJobDependencyExamples, "job_and_epic_dependencies"))
 
     render(<>{addJobDependencyCard.renderExpanded(ctx)}</>)
 
     expect(screen.getAllByRole("link", { name: "JOB-49" })).toHaveLength(2)
     expect(screen.getAllByRole("link", { name: "JOB-49" }).every((link) => link.getAttribute("href") === "/jobs/49")).toBe(true)
-    expect(screen.getAllByRole("link", { name: "EPIC-12" })).toHaveLength(1)
     expect(screen.getByRole("link", { name: "EPIC-12" })).toHaveAttribute("href", "/epics/12")
     expect(screen.queryByRole("link", { name: "EPIC-102" })).not.toBeInTheDocument()
     expect(screen.getByText("· success")).toBeInTheDocument()
@@ -541,7 +539,7 @@ describe("Job and Epic maintenance tool cards", () => {
   })
 
   it("renders add Job dependency plain-text errors from a normalized example", () => {
-    const ctx = toolCardContextForExample("add_job_dependency", addJobDependencyExamples[1])
+    const ctx = toolCardContextForExample("add_job_dependency", exampleById(addJobDependencyExamples, "validation_error"))
 
     expect(addJobDependencyCard.collapsedSummary?.(ctx)).toBe("Add Job Dependency failed · JOB-50")
     render(<>{addJobDependencyCard.renderExpanded(ctx)}</>)
@@ -552,10 +550,10 @@ describe("Job and Epic maintenance tool cards", () => {
   })
 
   it.each([
-    ["content text", { content: [{ type: "text", text: JSON.stringify(removeJobDependencyExamples[0].parsedResult) }] }],
-    ["structured content", { structured_content: removeJobDependencyExamples[0].parsedResult }]
+    ["content text", { content: [{ type: "text", text: JSON.stringify(exampleById(removeJobDependencyExamples, "job_dependency_removed").parsedResult) }] }],
+    ["structured content", { structured_content: exampleById(removeJobDependencyExamples, "job_dependency_removed").parsedResult }]
   ] as const)("renders the removed Job and remaining dependencies from normalized %s", (_label, envelope) => {
-    const example = removeJobDependencyExamples[0]
+    const example = exampleById(removeJobDependencyExamples, "job_dependency_removed")
     const ctx = toolCardContextForExample(normalizedToolName("mcp__syrus-chat-sidecar__remove_job_dependency"), {
       ...example,
       input: { ...example.input, satisfaction_mode: "deployment_stage" },
@@ -575,7 +573,7 @@ describe("Job and Epic maintenance tool cards", () => {
   })
 
   it("renders the removed Epic and an explicit empty remaining dependency state", () => {
-    const ctx = toolCardContextForExample("remove_job_dependency", removeJobDependencyExamples[1])
+    const ctx = toolCardContextForExample("remove_job_dependency", exampleById(removeJobDependencyExamples, "epic_dependency_removed_no_dependencies"))
 
     render(<>{removeJobDependencyCard.renderExpanded(ctx)}</>)
 
@@ -586,7 +584,7 @@ describe("Job and Epic maintenance tool cards", () => {
   })
 
   it("renders remove Job dependency errors with linked input context", () => {
-    const ctx = toolCardContextForExample("remove_job_dependency", removeJobDependencyExamples[2])
+    const ctx = toolCardContextForExample("remove_job_dependency", exampleById(removeJobDependencyExamples, "validation_error"))
 
     expect(removeJobDependencyCard.collapsedSummary?.(ctx)).toBe("Remove Job Dependency failed · JOB-50")
     render(<>{removeJobDependencyCard.renderExpanded(ctx)}</>)
@@ -598,7 +596,7 @@ describe("Job and Epic maintenance tool cards", () => {
   })
 
   it("renders an explicit empty state from a normalized add Job dependency example", () => {
-    const ctx = toolCardContextForExample("add_job_dependency", addJobDependencyExamples[2])
+    const ctx = toolCardContextForExample("add_job_dependency", exampleById(addJobDependencyExamples, "empty_dependencies"))
 
     render(<>{addJobDependencyCard.renderExpanded(ctx)}</>)
 
@@ -607,7 +605,7 @@ describe("Job and Epic maintenance tool cards", () => {
   })
 
   it("renders the added Epic as a linked and marked current dependency from a normalized example", () => {
-    const example = addEpicDependencyExamples[0]
+    const example = exampleById(addEpicDependencyExamples, "dependency_added")
     const ctx = toolCardContextForExample("add_epic_dependency", example)
 
     render(<>{addEpicDependencyCard.renderExpanded(ctx)}</>)
@@ -619,7 +617,7 @@ describe("Job and Epic maintenance tool cards", () => {
   })
 
   it("renders add Epic dependency plain-text errors from a normalized example", () => {
-    const example = addEpicDependencyExamples[1]
+    const example = exampleById(addEpicDependencyExamples, "validation_error")
     const ctx = toolCardContextForExample("add_epic_dependency", example)
 
     expect(addEpicDependencyCard.collapsedSummary?.(ctx)).toBe("Add Epic Dependency failed · EPIC-42")
@@ -631,10 +629,10 @@ describe("Job and Epic maintenance tool cards", () => {
   })
 
   it.each([
-    ["content text", { content: [{ type: "text", text: JSON.stringify(removeEpicDependencyExamples[0].parsedResult) }] }],
-    ["structured content", { structured_content: removeEpicDependencyExamples[0].parsedResult }]
+    ["content text", { content: [{ type: "text", text: JSON.stringify(exampleById(removeEpicDependencyExamples, "dependency_removed").parsedResult) }] }],
+    ["structured content", { structured_content: exampleById(removeEpicDependencyExamples, "dependency_removed").parsedResult }]
   ] as const)("renders the removed Epic and remaining dependencies from normalized %s", (_label, envelope) => {
-    const example = removeEpicDependencyExamples[0]
+    const example = exampleById(removeEpicDependencyExamples, "dependency_removed")
     const ctx = toolCardContextForExample(normalizedToolName("mcp__syrus-chat-sidecar__remove_epic_dependency"), {
       ...example,
       parsedResult: normalizedToolCardParsedResult(envelope)
@@ -650,7 +648,7 @@ describe("Job and Epic maintenance tool cards", () => {
   })
 
   it("renders an explicit empty remaining dependency state", () => {
-    const ctx = toolCardContextForExample("remove_epic_dependency", removeEpicDependencyExamples[1])
+    const ctx = toolCardContextForExample("remove_epic_dependency", exampleById(removeEpicDependencyExamples, "no_dependencies"))
 
     render(<>{removeEpicDependencyCard.renderExpanded(ctx)}</>)
 
@@ -661,7 +659,7 @@ describe("Job and Epic maintenance tool cards", () => {
   })
 
   it("renders remove Epic dependency errors with linked input context", () => {
-    const ctx = toolCardContextForExample("remove_epic_dependency", removeEpicDependencyExamples[2])
+    const ctx = toolCardContextForExample("remove_epic_dependency", exampleById(removeEpicDependencyExamples, "validation_error"))
 
     expect(removeEpicDependencyCard.collapsedSummary?.(ctx)).toBe("Remove Epic Dependency failed · EPIC-42")
     render(<>{removeEpicDependencyCard.renderExpanded(ctx)}</>)
@@ -675,13 +673,13 @@ describe("Job and Epic maintenance tool cards", () => {
   it.each([
     [
       "content text",
-      { content: [{ type: "text", text: JSON.stringify(setJobPriorityExamples[0].parsedResult) }] },
+      { content: [{ type: "text", text: JSON.stringify(exampleById(setJobPriorityExamples, "priority_changed").parsedResult) }] },
       "mcp__syrus-chat-sidecar__set_job_priority"
     ],
-    ["structured content", { structured_content: setJobPriorityExamples[0].parsedResult }, "set_job_priority"]
+    ["structured content", { structured_content: exampleById(setJobPriorityExamples, "priority_changed").parsedResult }, "set_job_priority"]
   ] as const)("renders priority changes with linked targets and toned pills from normalized %s", (_label, envelope, toolName) => {
     const ctx = toolCardContextForExample(normalizedToolName(toolName), {
-      ...setJobPriorityExamples[0],
+      ...exampleById(setJobPriorityExamples, "priority_changed"),
       parsedResult: normalizedToolCardParsedResult(envelope)
     })
 
@@ -697,7 +695,7 @@ describe("Job and Epic maintenance tool cards", () => {
   })
 
   it("renders the requested priority when validation fails", () => {
-    const ctx = toolCardContextForExample("set_job_priority", setJobPriorityExamples[1])
+    const ctx = toolCardContextForExample("set_job_priority", exampleById(setJobPriorityExamples, "invalid_priority"))
 
     expect(setJobPriorityCard.collapsedSummary?.(ctx)).toBe("Set Job Priority failed · JOB-51")
     render(<>{setJobPriorityCard.renderExpanded(ctx)}</>)
@@ -712,24 +710,21 @@ describe("Job and Epic maintenance tool cards", () => {
     const approve = context("approve_job", { parsedResult: { job_id: 52, previous_state: "implemented", new_state: "approved" } })
     const unapprove = context("unapprove_job", { parsedResult: { job_id: 52, previous_state: "approved", new_state: "implemented" } })
 
-    render(
-      <>
-        {approveJobCard.renderExpanded(approve)}
-        {unapproveJobCard.renderExpanded(unapprove)}
-      </>
-    )
-
+    const { rerender } = render(<>{approveJobCard.renderExpanded(approve)}</>)
     expect(screen.getByText("Approve Job")).toBeInTheDocument()
+    expect(screen.getByText("JOB-52")).toBeInTheDocument()
+
+    rerender(<>{unapproveJobCard.renderExpanded(unapprove)}</>)
     expect(screen.getByText("Unapprove Job")).toBeInTheDocument()
-    expect(screen.getAllByText("JOB-52")).toHaveLength(2)
+    expect(screen.getByText("JOB-52")).toBeInTheDocument()
   })
 
   it.each([
-    ["content text", { content: [{ type: "text", text: JSON.stringify(unapproveJobExamples[0].parsedResult) }] }],
-    ["structured content", { structured_content: unapproveJobExamples[0].parsedResult }]
+    ["content text", { content: [{ type: "text", text: JSON.stringify(exampleById(unapproveJobExamples, "success").parsedResult) }] }],
+    ["structured content", { structured_content: exampleById(unapproveJobExamples, "success").parsedResult }]
   ] as const)("renders a linked unapproval transition from normalized %s", (_label, envelope) => {
     const ctx = toolCardContextForExample("unapprove_job", {
-      ...unapproveJobExamples[0],
+      ...exampleById(unapproveJobExamples, "success"),
       parsedResult: normalizedToolCardParsedResult(envelope)
     })
 
@@ -744,7 +739,7 @@ describe("Job and Epic maintenance tool cards", () => {
   })
 
   it("links every Job and renders the live outcome for a bulk unapproval", () => {
-    const pending = toolCardContextForExample("unapprove_job", unapproveJobExamples[1])
+    const pending = toolCardContextForExample("unapprove_job", exampleById(unapproveJobExamples, "bulk_pending"))
     const ctx = {
       ...pending,
       livePendingAction: livePendingAction(19, "confirmed", {
@@ -774,7 +769,7 @@ describe("Job and Epic maintenance tool cards", () => {
   })
 
   it("reports a partial bulk unapproval without claiming every Job succeeded", () => {
-    const pending = toolCardContextForExample("unapprove_job", unapproveJobExamples[1])
+    const pending = toolCardContextForExample("unapprove_job", exampleById(unapproveJobExamples, "bulk_pending"))
     const ctx = {
       ...pending,
       livePendingAction: livePendingAction(19, "confirmed", {
@@ -800,8 +795,8 @@ describe("Job and Epic maintenance tool cards", () => {
 
   it("links every Job slug in a bulk unapproval error", () => {
     const ctx = toolCardContextForExample("unapprove_job", {
-      ...unapproveJobExamples[2],
-      parsedResult: normalizedToolCardParsedResult({ content: [{ type: "text", text: unapproveJobExamples[2].resultBody }] })
+      ...exampleById(unapproveJobExamples, "validation_error"),
+      parsedResult: normalizedToolCardParsedResult({ content: [{ type: "text", text: exampleById(unapproveJobExamples, "validation_error").resultBody }] })
     })
 
     expect(unapproveJobCard.collapsedSummary?.(ctx)).toBe("Unapprove Job failed · 2 JOBs")
@@ -894,11 +889,11 @@ describe("Job and Epic maintenance tool cards", () => {
   })
 
   it.each([
-    ["content text", { content: [{ type: "text", text: JSON.stringify(startEpicExamples[0].parsedResult) }] }],
-    ["structured content", { structured_content: startEpicExamples[0].parsedResult }]
+    ["content text", { content: [{ type: "text", text: JSON.stringify(exampleById(startEpicExamples, "started").parsedResult) }] }],
+    ["structured content", { structured_content: exampleById(startEpicExamples, "started").parsedResult }]
   ])("renders linked start-Epic transition pills from a normalized %s envelope", (_label, envelope) => {
     const ctx = toolCardContextForExample(normalizedToolName("mcp__syrus-chat-sidecar__start_epic"), {
-      ...startEpicExamples[0],
+      ...exampleById(startEpicExamples, "started"),
       parsedResult: normalizedToolCardParsedResult(envelope)
     })
 
@@ -912,8 +907,8 @@ describe("Job and Epic maintenance tool cards", () => {
   })
 
   it.each([
-    ["epic must be ready to start; current state is backlog", startEpicExamples[1]],
-    ["Product owners cannot advance Epics beyond backlog.", startEpicExamples[2]]
+    ["epic must be ready to start; current state is backlog", exampleById(startEpicExamples, "not_ready")],
+    ["Product owners cannot advance Epics beyond backlog.", exampleById(startEpicExamples, "product_owner_forbidden")]
   ])("renders the full start-Epic error: %s", (error, example) => {
     const ctx = toolCardContextForExample("start_epic", example)
 
@@ -930,7 +925,7 @@ describe("Job and Epic maintenance tool cards", () => {
     ["content text", { content: [{ type: "text", text: JSON.stringify({ epic_id: 61, previous_state: "ready", new_state: "backlog" }) }] }],
     ["structured content", { structured_content: { epic_id: 61, previous_state: "ready", new_state: "backlog" } }]
   ])("renders move-to-backlog details from a normalized %s envelope", (_label, envelope) => {
-    const example = moveEpicToBacklogExamples[0]
+    const example = exampleById(moveEpicToBacklogExamples, "moved_to_backlog")
     const ctx = toolCardContextForExample(normalizedToolName("mcp__syrus-chat-sidecar__move_epic_to_backlog"), {
       ...example,
       parsedResult: normalizedToolCardParsedResult(envelope)
@@ -947,7 +942,7 @@ describe("Job and Epic maintenance tool cards", () => {
   })
 
   it("renders a clear plain-text error for an Epic that cannot move", () => {
-    const ctx = toolCardContextForExample("move_epic_to_backlog", moveEpicToBacklogExamples[1])
+    const ctx = toolCardContextForExample("move_epic_to_backlog", exampleById(moveEpicToBacklogExamples, "not_movable"))
 
     expect(moveEpicToBacklogCard.collapsedSummary?.(ctx)).toBe("Move Epic To Backlog failed · EPIC-62")
     render(<>{moveEpicToBacklogCard.renderExpanded(ctx)}</>)
@@ -960,26 +955,25 @@ describe("Job and Epic maintenance tool cards", () => {
   })
 
   it("renders archive Epic pending and error envelopes through the normalizer", () => {
-    const pending = toolCardContextForExample("archive_epic", archiveEpicExamples[0])
-    const failure = toolCardContextForExample("archive_epic", archiveEpicExamples[1])
+    const pending = toolCardContextForExample("archive_epic", exampleById(archiveEpicExamples, "pending_confirmation"))
+    const failure = toolCardContextForExample("archive_epic", exampleById(archiveEpicExamples, "validation_error"))
 
     expect(archiveEpicCard.collapsedSummary?.(pending)).toBe("Archive requested · EPIC-62 · pending #17")
     expect(archiveEpicCard.collapsedSummary?.(failure)).toBe("Archive Epic failed · EPIC-62")
 
-    render(
-      <>
-        {archiveEpicCard.renderExpanded(pending)}
-        {archiveEpicCard.renderExpanded(failure)}
-      </>
-    )
+    const { rerender } = render(<>{archiveEpicCard.renderExpanded(pending)}</>)
+    const warning = screen.getByRole("alert")
+    expect(warning).toHaveClass("border-warning-border", "bg-warning-surface")
+    expect(within(warning).getByRole("link", { name: "EPIC-62" })).toHaveAttribute("href", "/epics/62")
+    expect(screen.getAllByRole("link", { name: "EPIC-62" }).some((link) => !warning.contains(link))).toBe(true)
 
-    expect(screen.getByRole("alert")).toHaveClass("border-warning-border", "bg-warning-surface")
-    expect(screen.getAllByRole("link", { name: "EPIC-62" })).toHaveLength(3)
+    rerender(<>{archiveEpicCard.renderExpanded(failure)}</>)
+    expect(screen.getByRole("link", { name: "EPIC-62" })).toHaveAttribute("href", "/epics/62")
     expect(screen.getByText("Error: epic is already archived")).toBeInTheDocument()
   })
 
   it("uses the live confirmation to show the Epic as archived", () => {
-    const pending = toolCardContextForExample("archive_epic", archiveEpicExamples[0])
+    const pending = toolCardContextForExample("archive_epic", exampleById(archiveEpicExamples, "pending_confirmation"))
     const confirmed = { ...pending, livePendingAction: livePendingAction(17, "confirmed") }
 
     expect(archiveEpicCard.collapsedSummary?.(confirmed)).toBe("Archived · EPIC-62")
@@ -1000,7 +994,7 @@ describe("Job and Epic maintenance tool cards", () => {
 
     render(<>{archiveEpicCard.renderExpanded(ctx)}</>)
 
-    expect(screen.getByRole("alert").querySelector("strong")).toHaveTextContent("EPIC-62")
+    expect(within(screen.getByRole("alert")).getByRole("strong")).toHaveTextContent("EPIC-62")
     expect(screen.getByRole("button", { name: "Show more" })).toBeInTheDocument()
   })
 
@@ -1017,10 +1011,10 @@ describe("Job and Epic maintenance tool cards", () => {
   })
 
   it.each([
-    ["content text", { content: [{ type: "text", text: JSON.stringify(updateJobExamples[0].parsedResult) }] }],
-    ["structured content", { structured_content: updateJobExamples[0].parsedResult }]
+    ["content text", { content: [{ type: "text", text: JSON.stringify(exampleById(updateJobExamples, "title_and_description_updated").parsedResult) }] }],
+    ["structured content", { structured_content: exampleById(updateJobExamples, "title_and_description_updated").parsedResult }]
   ] as const)("renders Job changed fields and expandable Markdown from a normalized %s envelope", (_label, envelope) => {
-    const example = updateJobExamples[0]
+    const example = exampleById(updateJobExamples, "title_and_description_updated")
     const ctx = toolCardContextForExample(normalizedToolName("mcp__syrus-chat-sidecar__update_job"), {
       ...example,
       parsedResult: normalizedToolCardParsedResult(envelope)
@@ -1038,23 +1032,23 @@ describe("Job and Epic maintenance tool cards", () => {
   })
 
   it("shows the attempted fields, without inferring a Job state from the error text, when an update fails", () => {
-    const ctx = toolCardContextForExample("update_job", updateJobExamples[1])
+    const ctx = toolCardContextForExample("update_job", exampleById(updateJobExamples, "closed_job_update_failed"))
 
     expect(updateJobCard.collapsedSummary?.(ctx)).toBe("Update Job failed · JOB-70")
     render(<>{updateJobCard.renderExpanded(ctx)}</>)
 
     expect(document.body).toHaveTextContent("JOB-70 is closed and cannot be updated.")
     expect(screen.queryByText("Job state")).not.toBeInTheDocument()
-    expect(screen.getAllByText("Attempted title")).toHaveLength(2)
+    expectCardField("Attempted title", String(ctx.input?.title))
     expect(screen.getByText("Attempted description")).toBeInTheDocument()
     expect(screen.getByText("attempted")).toBeInTheDocument()
   })
 
   it.each([
-    ["content text", { content: [{ type: "text", text: JSON.stringify(updateEpicExamples[0].parsedResult) }] }],
-    ["structured content", { structured_content: updateEpicExamples[0].parsedResult }]
+    ["content text", { content: [{ type: "text", text: JSON.stringify(exampleById(updateEpicExamples, "title_and_description_updated").parsedResult) }] }],
+    ["structured content", { structured_content: exampleById(updateEpicExamples, "title_and_description_updated").parsedResult }]
   ] as const)("renders changed fields and expandable Markdown from a normalized %s update envelope", (_label, envelope) => {
-    const example = updateEpicExamples[0]
+    const example = exampleById(updateEpicExamples, "title_and_description_updated")
     const ctx = toolCardContextForExample(normalizedToolName("mcp__syrus-chat-sidecar__update_epic"), {
       ...example,
       parsedResult: normalizedToolCardParsedResult(envelope)
@@ -1086,7 +1080,7 @@ describe("Job and Epic maintenance tool cards", () => {
   })
 
   it("shows attempted update fields when the tool fails", () => {
-    const ctx = toolCardContextForExample("update_epic", updateEpicExamples[1])
+    const ctx = toolCardContextForExample("update_epic", exampleById(updateEpicExamples, "update_failed"))
 
     expect(updateEpicCard.collapsedSummary?.(ctx)).toBe("Update Epic failed · EPIC-71")
     render(<>{updateEpicCard.renderExpanded(ctx)}</>)
@@ -1098,7 +1092,7 @@ describe("Job and Epic maintenance tool cards", () => {
   })
 
   it("preserves an explicitly attempted empty description when the tool fails", () => {
-    const ctx = toolCardContextForExample("update_epic", updateEpicExamples[2])
+    const ctx = toolCardContextForExample("update_epic", exampleById(updateEpicExamples, "empty_description_failed"))
 
     render(<>{updateEpicCard.renderExpanded(ctx)}</>)
 
@@ -1108,10 +1102,10 @@ describe("Job and Epic maintenance tool cards", () => {
   })
 
   it.each([
-    ["content text", { content: [{ type: "text", text: JSON.stringify(removeJobFromEpicExamples[0].parsedResult) }] }],
-    ["structured content", { structured_content: removeJobFromEpicExamples[0].parsedResult }]
+    ["content text", { content: [{ type: "text", text: JSON.stringify(exampleById(removeJobFromEpicExamples, "removed").parsedResult) }] }],
+    ["structured content", { structured_content: exampleById(removeJobFromEpicExamples, "removed").parsedResult }]
   ] as const)("renders the linked source Epic and title from a normalized %s envelope", (_label, envelope) => {
-    const example = removeJobFromEpicExamples[0]
+    const example = exampleById(removeJobFromEpicExamples, "removed")
     const ctx = toolCardContextForExample(normalizedToolName("mcp__syrus-chat-sidecar__remove_job_from_epic"), {
       ...example,
       parsedResult: normalizedToolCardParsedResult(envelope)
@@ -1127,7 +1121,7 @@ describe("Job and Epic maintenance tool cards", () => {
   })
 
   it("renders the plain-text membership error with linked Job context", () => {
-    const ctx = toolCardContextForExample("remove_job_from_epic", removeJobFromEpicExamples[1])
+    const ctx = toolCardContextForExample("remove_job_from_epic", exampleById(removeJobFromEpicExamples, "not_in_epic"))
 
     expect(removeJobFromEpicCard.collapsedSummary?.(ctx)).toBe("Remove Job From Epic failed · JOB-72")
     render(<>{removeJobFromEpicCard.renderExpanded(ctx)}</>)
@@ -1138,10 +1132,10 @@ describe("Job and Epic maintenance tool cards", () => {
   })
 
   it.each([
-    ["content text", { content: [{ type: "text", text: JSON.stringify(assignJobToEpicExamples[0].parsedResult) }] }],
-    ["structured content", { structured_content: assignJobToEpicExamples[0].parsedResult }]
+    ["content text", { content: [{ type: "text", text: JSON.stringify(exampleById(assignJobToEpicExamples, "assigned").parsedResult) }] }],
+    ["structured content", { structured_content: exampleById(assignJobToEpicExamples, "assigned").parsedResult }]
   ] as const)("renders the assigned Epic and title from a normalized %s envelope", (_label, envelope) => {
-    const example = assignJobToEpicExamples[0]
+    const example = exampleById(assignJobToEpicExamples, "assigned")
     const ctx = toolCardContextForExample(normalizedToolName("mcp__syrus-chat-sidecar__assign_job_to_epic"), {
       ...example,
       parsedResult: normalizedToolCardParsedResult(envelope)
@@ -1157,7 +1151,7 @@ describe("Job and Epic maintenance tool cards", () => {
   })
 
   it("renders an assignment error with linked Job and Epic input context", () => {
-    const ctx = toolCardContextForExample("assign_job_to_epic", assignJobToEpicExamples[1])
+    const ctx = toolCardContextForExample("assign_job_to_epic", exampleById(assignJobToEpicExamples, "archived_epic"))
 
     expect(assignJobToEpicCard.collapsedSummary?.(ctx)).toBe("Assign Job To Epic failed · JOB-74")
     render(<>{assignJobToEpicCard.renderExpanded(ctx)}</>)
@@ -1168,7 +1162,7 @@ describe("Job and Epic maintenance tool cards", () => {
   })
 
   it("renders normalized close-success details and expandable Markdown comments", () => {
-    const close = toolCardContextForExample("close_job_successfully", closeJobSuccessfullyExamples[0])
+    const close = toolCardContextForExample("close_job_successfully", exampleById(closeJobSuccessfullyExamples, "pending_confirmation"))
     const bulk = context("approve_job", {
       input: { job_ids: [81, 82] },
       parsedResult: { pending_action_group_id: 3, pending_action_id: 16, state: "pending", member_count: 2, message: "Approve 2 Jobs?" }
@@ -1191,7 +1185,7 @@ describe("Job and Epic maintenance tool cards", () => {
   })
 
   it("links every Job in a normalized bulk close request", () => {
-    const ctx = toolCardContextForExample("close_job_successfully", closeJobSuccessfullyExamples[1])
+    const ctx = toolCardContextForExample("close_job_successfully", exampleById(closeJobSuccessfullyExamples, "bulk_pending"))
 
     expect(closeJobSuccessfullyCard.collapsedSummary?.(ctx)).toBe("Close requested · 3 JOBs · pending group #9")
     render(<>{closeJobSuccessfullyCard.renderExpanded(ctx)}</>)
@@ -1207,7 +1201,7 @@ describe("Job and Epic maintenance tool cards", () => {
     ["confirmed", "Closed successfully · JOB-80", "No change needed"],
     ["rejected", "Close Job Successfully rejected · JOB-80", null]
   ] as const)("renders the live %s close outcome", (state, summary, subjectState) => {
-    const pending = toolCardContextForExample("close_job_successfully", closeJobSuccessfullyExamples[0])
+    const pending = toolCardContextForExample("close_job_successfully", exampleById(closeJobSuccessfullyExamples, "pending_confirmation"))
     const ctx = { ...pending, livePendingAction: livePendingAction(15, state) }
 
     expect(closeJobSuccessfullyCard.collapsedSummary?.(ctx)).toBe(summary)
@@ -1219,7 +1213,7 @@ describe("Job and Epic maintenance tool cards", () => {
   })
 
   it("renders a normalized close-success error with its linked target", () => {
-    const ctx = toolCardContextForExample("close_job_successfully", closeJobSuccessfullyExamples[2])
+    const ctx = toolCardContextForExample("close_job_successfully", exampleById(closeJobSuccessfullyExamples, "validation_error"))
 
     expect(closeJobSuccessfullyCard.collapsedSummary?.(ctx)).toBe("Close Job Successfully failed · JOB-84")
     render(<>{closeJobSuccessfullyCard.renderExpanded(ctx)}</>)

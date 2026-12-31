@@ -67,13 +67,15 @@ RSpec.describe Document, type: :model do
       )
 
       expect(document).not_to be_valid
-      expect(document.errors[:file]).to include("must be a supported text, PDF, Office, or image file")
+      expect(document.errors.where(:file, :unsupported_file_type)).to be_present
     end
   end
 
   it "localizes attachment limit interpolation in German and Latin" do
     document = job.documents.build(kind: "file", user: user, file: upload)
-    allow(job.documents).to receive(:count).and_return(Document::MAX_ATTACHMENTS_PER_JOB)
+    Document::MAX_ATTACHMENTS_PER_JOB.times do |index|
+      job.documents.create!(kind: "file", user: user, file: upload(filename: "#{index}.txt"))
+    end
 
     expect(I18n.with_locale(:de) { document.valid?; document.errors[:base] }).to include("Jobs dürfen höchstens 10 Anhänge haben")
     expect(I18n.with_locale(:la) { document.valid?; document.errors[:base] }).to include("Jobs non plus quam 10 adiuncta habere possunt")

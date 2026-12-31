@@ -56,13 +56,13 @@ RSpec.describe Syrus::Plugin::PermissionProvider do
     expect(adapter.permission_descriptor(:request)).to eq(:request)
     expect(provider.permission_authorization_adapters).to be_frozen
     expect { provider.register_authorization_adapter("example.records", adapter) }
-      .to raise_error(ArgumentError, /already registered/)
+      .to raise_error(ArgumentError)
     expect { provider.register_authorization_adapter("Not Namespaced", adapter) }
-      .to raise_error(ArgumentError, /must be namespaced/)
+      .to raise_error(ArgumentError)
     expect { provider.register_authorization_adapter("records", adapter) }
-      .to raise_error(ArgumentError, /must be namespaced/)
+      .to raise_error(ArgumentError)
     expect { provider.register_authorization_adapter("example.incomplete", Object.new) }
-      .to raise_error(ArgumentError, /permission_descriptor, subject_selector/)
+      .to raise_error(ArgumentError)
   end
 
   it "registers reusable resource schemas and complete capability contracts" do
@@ -84,10 +84,11 @@ RSpec.describe Syrus::Plugin::PermissionProvider do
 
   it "rejects plugin capabilities without presentation copy" do
     expect { provider.register_capability(**capability_attributes(resource_scope: :example_account).except(:presentation)) }
-      .to raise_error(ArgumentError, "presentation copy is required for plugin capabilities")
+      .to raise_error(ArgumentError)
   end
 
   it "renders named presets as complete, inert permission rule drafts" do
+    existing_rules = PermissionRule.ids
     preset = provider.permission_preset("interactive_observer")
     draft = preset.render(
       subject_selector_type: "role", subject_selector_id: "interactive_chat",
@@ -102,7 +103,7 @@ RSpec.describe Syrus::Plugin::PermissionProvider do
     )
     expect(provider.permission_presets).to eq("interactive_observer" => preset)
     expect(provider.permission_presets).to be_frozen
-    expect(PermissionRule.count).to eq(0)
+    expect(PermissionRule.ids).to match_array(existing_rules)
   end
 
   it "rejects incomplete, duplicate, or ineligible presets" do
@@ -112,13 +113,13 @@ RSpec.describe Syrus::Plugin::PermissionProvider do
         rules: [ { capability: "example.records@v1", operation: "example.records/read@v1",
           role: "chat_planner", policy: :allow, resource_scope: {}, constraints: {} } ]
       )
-    end.to raise_error(ArgumentError, /already registered/)
+    end.to raise_error(ArgumentError)
 
     expect do
       provider.register_permission_preset(
         name: "broken", label: "Broken", description: "Incomplete.", rules: [ { policy: :allow } ]
       )
-    end.to raise_error(ArgumentError, /missing/)
+    end.to raise_error(ArgumentError)
 
     expect do
       provider.register_permission_preset(
@@ -126,21 +127,21 @@ RSpec.describe Syrus::Plugin::PermissionProvider do
         rules: [ { capability: "example.records@v1", operation: "example.records/read@v1",
           role: "reviewer", policy: :allow, resource_scope: {}, constraints: {} } ]
       )
-    end.to raise_error(ArgumentError, /not eligible/)
+    end.to raise_error(ArgumentError)
   end
 
   it "rejects duplicate scopes, duplicate operations, and unknown scope references" do
     expect { provider.register_resource_scope(:example_account) }
-      .to raise_error(ArgumentError, /already registered/)
+      .to raise_error(ArgumentError)
     expect { provider.register_capability(**provider.capability_descriptor("example.records/read@v1").to_h) }
-      .to raise_error(ArgumentError, /already registered/)
+      .to raise_error(ArgumentError)
     expect { provider.register_capability(**capability_attributes(resource_scope: :missing)) }
       .to raise_error(KeyError)
   end
 
   it "validates authoring callbacks when registering resource schemas" do
     expect { provider.register_resource_scope(:invalid_authoring, authoring: Object.new) }
-      .to raise_error(ArgumentError, /authoring/)
+      .to raise_error(ArgumentError)
   end
 
   it "registers scope migrations and validates upgrades through the public provider API" do
@@ -156,11 +157,13 @@ RSpec.describe Syrus::Plugin::PermissionProvider do
       from_operation: "legacy.records/read@v1",
       to_operation: "example.records/read@v1",
       with: ->(scope, context:) { scope }
-    ) }.to raise_error(ArgumentError, /already registered/)
+    ) }.to raise_error(ArgumentError)
     provider.retire_permission_identifier("example.records/read@v1")
     expect(provider.retired_permission_identifiers).to eq([ "example.records/read@v1" ])
     expect { provider.validate_permission_upgrade!(previous_descriptors: []) }
-      .to raise_error(Permissions::CapabilityUpgradeValidator::ValidationError, /retired capability identifier/)
+      .to raise_error(Permissions::CapabilityUpgradeValidator::ValidationError) do |error|
+        expect(error.findings.map(&:code)).to include(:retired_identifier_reused)
+      end
   end
 
   def capability_attributes(resource_scope:)

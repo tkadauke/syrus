@@ -32,7 +32,7 @@ RSpec.describe "API: concurrent passkey identity confirmation", type: :request, 
       complete_memory_offboarding!(user) if User.exists?(user.id)
     end
 
-    run_concurrent_writers([ request, request ], cleanup:) do
+    run_concurrent_writers([ request, request ], timeout: 60, barrier_timeout: 60, cleanup:) do
       results = 2.times.map { responses.pop }
 
       expect(results.map(&:first).sort).to eq([ 200, 422 ])

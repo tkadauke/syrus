@@ -125,19 +125,23 @@ RSpec.describe Syrus::StartupAssets do
     allow(SyrusVersion).to receive(:current).and_return("rev-1")
     allow(described_class).to receive(:app_stylesheets).and_return({})
     allow(Rails.root).to receive(:join).and_call_original
-    fake_manifest = instance_double(Pathname, file?: true, mtime: Time.at(100))
-    allow(Rails.root).to receive(:join).with(Syrus::ViteEntrypoint::MANIFEST_PATH).and_return(fake_manifest)
-    first = described_class::Result.new(sizes: { "/assets/a.js" => 1 }, variants: {}, lazy_chunks: {})
-    second = described_class::Result.new(sizes: { "/assets/b.js" => 2 }, variants: {}, lazy_chunks: {})
-    instances = [ instance_double(described_class, result: first), instance_double(described_class, result: second) ]
-    allow(described_class).to receive(:new) { instances.shift }
+    entry = "spa-entry-main.digested.js"
+    build = { "app/frontend/main.tsx" => { "file" => entry, "isEntry" => true } }
+    with_build(build, { entry => 100 }) do |root|
+      manifest_path = root.join(".vite/manifest.json")
+      allow(Rails.root).to receive(:join).with(Syrus::ViteEntrypoint::MANIFEST_PATH).and_return(manifest_path)
+      allow(Rails.root).to receive(:join).with("app/assets/builds").and_return(root)
+      size = -> { described_class.current.sizes.fetch("/assets/#{entry}") }
 
-    expect(described_class.current).to eq(first)
-    expect(described_class.current).to eq(first)
-    expect(described_class).to have_received(:new).once
-
-    allow(SyrusVersion).to receive(:current).and_return("rev-2")
-    expect(described_class.current).to eq(second)
+      expect(size.call).to eq(100)
+      root.join(entry).write("y" * 200)
+      expect(size.call).to eq(100)
+      allow(SyrusVersion).to receive(:current).and_return("rev-2")
+      expect(size.call).to eq(200)
+      root.join(entry).write("z" * 300)
+      FileUtils.touch(manifest_path, mtime: manifest_path.mtime + 60)
+      expect(size.call).to eq(300)
+    end
   ensure
     described_class.reset!
   end

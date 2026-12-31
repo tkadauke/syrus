@@ -1,3 +1,4 @@
+import { jsonRequestBody } from "../../../spec/support/jsonRequestBody"
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { describe, expect, it, vi } from "vitest"
@@ -58,7 +59,7 @@ describe("App dashboard filters and smart folders", () => {
         "/api/v1/app/dashboard/preferences",
         expect.objectContaining({
           method: "PATCH",
-          body: JSON.stringify({ subject: "job", active_smart_folder_id: null, view: "kanban" })
+          body: jsonRequestBody({ subject: "job", active_smart_folder_id: null, view: "kanban" })
         })
       )
     })
@@ -181,14 +182,14 @@ describe("App dashboard filters and smart folders", () => {
           "/api/v1/app/dashboard/preferences",
           expect.objectContaining({
             method: "PATCH",
-            body: JSON.stringify({ subject: "job", smart_folder_id: 7 })
+            body: jsonRequestBody({ subject: "job", smart_folder_id: 7 })
           })
         )
         expect(fetchSpy).toHaveBeenCalledWith(
           "/api/v1/app/dashboard/preferences",
           expect.objectContaining({
             method: "PATCH",
-            body: JSON.stringify({ subject: "job", smart_folder_id: 5 })
+            body: jsonRequestBody({ subject: "job", smart_folder_id: 5 })
           })
         )
       })
@@ -250,7 +251,8 @@ describe("App dashboard filters and smart folders", () => {
       fireEvent.click(await screen.findByRole("link", { name: "Blocked 1" }))
       await screen.findByText("Blocked work")
       expect(screen.getByRole("columnheader", { name: /Blocked reason/i })).toBeInTheDocument()
-      expect(screen.getByRole("button", { name: "Copy JOB-17 to clipboard" }).closest("td")).toHaveTextContent("Waiting for JOB-17 to finish implementation")
+      const blockedReason = screen.getByRole("cell", { name: /Waiting for JOB-17 to finish implementation/ })
+      expect(within(blockedReason).getByRole("button", { name: "Copy JOB-17 to clipboard" })).toBeInTheDocument()
       fireEvent.click(screen.getByRole("link", { name: "Queued 1" }))
       await screen.findByText("Queued work")
       expect(screen.queryByRole("columnheader", { name: /Blocked reason/i })).not.toBeInTheDocument()
@@ -398,7 +400,7 @@ describe("App dashboard filters and smart folders", () => {
       expect(within(foldersPanel).queryByRole("link", { name: "Manage" })).not.toBeInTheDocument()
       expect(within(foldersPanel).queryByLabelText("Folder name")).not.toBeInTheDocument()
       expect(within(foldersPanel).queryByRole("button", { name: "Save folder" })).not.toBeInTheDocument()
-      fireEvent.mouseEnter(savedReviewLink.parentElement!)
+      fireEvent.mouseEnter(savedReviewLink)
       fireEvent.click(within(foldersPanel).getByRole("button", { name: "Actions for Saved review" }))
       const folderMenu = screen.getByRole("menu")
       expect(folderMenu.parentElement).toBe(document.body)

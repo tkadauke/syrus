@@ -842,9 +842,9 @@ func TestWhoamiTextOutputUnchangedWithoutJSON(t *testing.T) {
 }
 
 func TestJobListCommandRepoFlagOverridesAutoDetection(t *testing.T) {
-	var gotQuery string
+	var gotRepo string
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		gotQuery = r.URL.RawQuery
+		gotRepo = r.URL.Query().Get("repo")
 		w.Header().Set("Content-Type", "application/json")
 		w.Write([]byte(`{"count":0,"jobs":[]}`))
 	}))
@@ -859,8 +859,8 @@ func TestJobListCommandRepoFlagOverridesAutoDetection(t *testing.T) {
 	if err := command.Execute(); err != nil {
 		t.Fatalf("Execute returned error: %v", err)
 	}
-	if !strings.Contains(gotQuery, "repo=tkadauke%2Fmyapp") {
-		t.Fatalf("query = %q", gotQuery)
+	if gotRepo != "tkadauke/myapp" {
+		t.Fatalf("repo = %q", gotRepo)
 	}
 }
 
@@ -890,9 +890,9 @@ func TestJobListCommandSendsProposerAndRendersColumn(t *testing.T) {
 }
 
 func TestJobSearchCommandRepoFlagOverridesAutoDetection(t *testing.T) {
-	var gotQuery string
+	var gotRepo string
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		gotQuery = r.URL.RawQuery
+		gotRepo = r.URL.Query().Get("repo")
 		w.Header().Set("Content-Type", "application/json")
 		w.Write([]byte(`{"count":0,"jobs":[]}`))
 	}))
@@ -907,15 +907,15 @@ func TestJobSearchCommandRepoFlagOverridesAutoDetection(t *testing.T) {
 	if err := command.Execute(); err != nil {
 		t.Fatalf("Execute returned error: %v", err)
 	}
-	if !strings.Contains(gotQuery, "repo=tkadauke%2Fmyapp") {
-		t.Fatalf("query = %q", gotQuery)
+	if gotRepo != "tkadauke/myapp" {
+		t.Fatalf("repo = %q", gotRepo)
 	}
 }
 
 func TestEpicListCommandRepoFlagOverridesAutoDetection(t *testing.T) {
-	var gotQuery string
+	var gotRepo string
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		gotQuery = r.URL.RawQuery
+		gotRepo = r.URL.Query().Get("repo")
 		w.Header().Set("Content-Type", "application/json")
 		w.Write([]byte(`{"count":0,"epics":[]}`))
 	}))
@@ -930,8 +930,8 @@ func TestEpicListCommandRepoFlagOverridesAutoDetection(t *testing.T) {
 	if err := command.Execute(); err != nil {
 		t.Fatalf("Execute returned error: %v", err)
 	}
-	if !strings.Contains(gotQuery, "repo=tkadauke%2Fmyapp") {
-		t.Fatalf("query = %q", gotQuery)
+	if gotRepo != "tkadauke/myapp" {
+		t.Fatalf("repo = %q", gotRepo)
 	}
 }
 
@@ -957,9 +957,9 @@ func TestEpicListCommandSendsProposer(t *testing.T) {
 }
 
 func TestEpicSearchCommandRepoFlagOverridesAutoDetection(t *testing.T) {
-	var gotQuery string
+	var gotRepo string
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		gotQuery = r.URL.RawQuery
+		gotRepo = r.URL.Query().Get("repo")
 		w.Header().Set("Content-Type", "application/json")
 		w.Write([]byte(`{"count":0,"epics":[]}`))
 	}))
@@ -974,8 +974,8 @@ func TestEpicSearchCommandRepoFlagOverridesAutoDetection(t *testing.T) {
 	if err := command.Execute(); err != nil {
 		t.Fatalf("Execute returned error: %v", err)
 	}
-	if !strings.Contains(gotQuery, "repo=tkadauke%2Fmyapp") {
-		t.Fatalf("query = %q", gotQuery)
+	if gotRepo != "tkadauke/myapp" {
+		t.Fatalf("repo = %q", gotRepo)
 	}
 }
 

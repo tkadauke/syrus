@@ -93,8 +93,8 @@ it("keeps built-in SmartFolder navigation when an expanded scope chip is removed
   expect(screen.getByRole("button", { name: "Eligible approver is Me" })).toBeInTheDocument()
   fireEvent.click(screen.getByRole("button", { name: "Remove Eligible approver filter" }))
 
-  await waitFor(() => expect(screen.getByTestId("location")).toHaveTextContent("smart_folder_id=7"))
-  expect(screen.getByTestId("location")).toHaveTextContent(/[?&]q=/)
+  await waitFor(() => expect(screen.getByTestId("location")).toHaveTextContent(/[?&]q=/))
+  expect(screen.getByTestId("location")).toHaveTextContent(/[?&]smart_folder_id=7(?:&|$)/)
 })
 
 it("clears built-in SmartFolder navigation when its preset is removed", async () => {

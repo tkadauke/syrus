@@ -16,14 +16,14 @@ RSpec.describe JobPrLink do
     link = described_class.new(job: job, role: nil)
 
     expect(link).not_to be_valid
-    expect(link.errors[:role]).to include("can't be blank")
+    expect(link.errors.where(:role, :blank)).to be_present
   end
 
   it "rejects an unrecognized role" do
     link = described_class.new(job: job, role: "not_a_real_role")
 
     expect(link).not_to be_valid
-    expect(link.errors[:role]).to include("is not included in the list")
+    expect(link.errors.where(:role, :inclusion)).to be_present
   end
 
   it "accepts every taxonomy role" do
@@ -38,7 +38,7 @@ RSpec.describe JobPrLink do
     duplicate = described_class.new(job: job, role: "local", pr_number: 2)
 
     expect(duplicate).not_to be_valid
-    expect(duplicate.errors[:role]).to include("has already been taken")
+    expect(duplicate.errors.where(:role, :taken)).to be_present
   end
 
   it "allows the same role on different jobs" do

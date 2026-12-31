@@ -27,7 +27,8 @@ function renderCard() {
 }
 
 function LocationProbe() {
-  return <div data-testid="location">{useLocation().pathname}</div>
+  const { pathname, search, hash } = useLocation()
+  return <output aria-label="Current location">{pathname + search + hash}</output>
 }
 
 describe("WorkflowPreviewCard", () => {
@@ -51,9 +52,10 @@ describe("WorkflowPreviewCard", () => {
 
     await screen.findByText("Initial implementation")
     expect(screen.getByRole("link", { name: "WF-42" })).toHaveAttribute("href", "/jobs/7?tab=workflows#workflow-42")
-    expect(screen.getByText("RSpec")).toBeInTheDocument()
+    expect(screen.getByText("Prepare").compareDocumentPosition(screen.getByText("RSpec")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     expect(screen.getByText("warning")).toBeInTheDocument()
     fireEvent.keyDown(screen.getByRole("link", { name: /WF-42 Initial implementation/ }), { key: "Enter" })
+    expect(screen.getByRole("status", { name: "Current location" })).toHaveTextContent("/jobs/7?tab=workflows#workflow-42")
   })
 
   it("does not navigate when the copy action is activated by pointer or keyboard", async () => {
@@ -76,7 +78,7 @@ describe("WorkflowPreviewCard", () => {
     fireEvent.keyDown(copy, { key: "Enter" })
     fireEvent.keyDown(copy, { key: " " })
     fireEvent.click(copy)
-    expect(screen.getByTestId("location")).toHaveTextContent("/")
+    expect(screen.getByRole("status", { name: "Current location" })).toHaveTextContent(/^\/$/)
     expect(screen.getByRole("link", { name: "WF-42" })).toBeInTheDocument()
   })
 })

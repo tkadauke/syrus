@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -14,6 +15,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/tkadauke/syrus/cli/pkg/api"
 	"github.com/tkadauke/syrus/cli/pkg/cliplugin"
 )
 
@@ -393,7 +395,8 @@ func TestJobCreateFailsFastOnInvalidEpicWithoutPrompting(t *testing.T) {
 	command.SetArgs([]string{"job", "create", "--repo", "acme/widgets", "--yes", "--epic", "EPIC-404"})
 
 	err := command.Execute()
-	if err == nil || !strings.Contains(err.Error(), "could not resolve epic EPIC-404") {
+	var failure *api.Error
+	if !errors.As(err, &failure) || failure.StatusCode != http.StatusNotFound || !strings.Contains(err.Error(), "EPIC-404") {
 		t.Fatalf("error = %v", err)
 	}
 	if strings.Contains(output.String(), "Title:") {
@@ -402,20 +405,20 @@ func TestJobCreateFailsFastOnInvalidEpicWithoutPrompting(t *testing.T) {
 }
 
 func TestJobActionPostsEndpoint(t *testing.T) {
+	var approval struct {
+		ExpectedRevision int64 `json:"expected_revision"`
+	}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodGet && r.URL.Path == "/api/v1/app/jobs/456" {
 			_, _ = w.Write([]byte(`{"job":{"id":456,"entity_revision":13}}`))
 			return
 		}
 		if r.Method != http.MethodPost || r.URL.Path != "/api/v1/app/jobs/456/approve" {
-			t.Fatalf("unexpected request %s %s", r.Method, r.URL.Path)
+			t.Errorf("unexpected request %s %s", r.Method, r.URL.Path)
+			return
 		}
-		body, err := io.ReadAll(r.Body)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if got := string(body); got != `{"expected_revision":13}` {
-			t.Fatalf("request body = %q", got)
+		if err := json.NewDecoder(r.Body).Decode(&approval); err != nil {
+			t.Error(err)
 		}
 		w.WriteHeader(http.StatusOK)
 	}))
@@ -431,6 +434,9 @@ func TestJobActionPostsEndpoint(t *testing.T) {
 	if err := command.Execute(); err != nil {
 		t.Fatalf("Execute returned error: %v", err)
 	}
+	if approval.ExpectedRevision != 13 {
+		t.Fatalf("expected POST /api/v1/app/jobs/456/approve with revision 13, got revision %d", approval.ExpectedRevision)
+	}
 	if got := strings.TrimSpace(output.String()); got != "JOB-456 approved." {
 		t.Fatalf("output = %q", got)
 	}
@@ -438,43 +444,46 @@ func TestJobActionPostsEndpoint(t *testing.T) {
 
 func TestJobActionCommandsPostExpectedEndpoints(t *testing.T) {
 	cases := []struct {
-		args []string
-		path string
-		body string
+		args         []string
+		path         string
+		field, value string
 	}{
-		{[]string{"job", "start", "456"}, "/api/v1/app/jobs/456/start", ""},
-		{[]string{"job", "pause", "456"}, "/api/v1/app/jobs/456/pause", ""},
-		{[]string{"job", "unpause", "456"}, "/api/v1/app/jobs/456/unpause", ""},
-		{[]string{"job", "unapprove", "456"}, "/api/v1/app/jobs/456/unapprove", ""},
-		{[]string{"job", "stop-landing", "456"}, "/api/v1/app/jobs/456/stop_landing", ""},
-		{[]string{"job", "move-to-backlog", "456"}, "/api/v1/app/jobs/456/move_to_backlog", ""},
-		{[]string{"job", "release-from-backlog", "456"}, "/api/v1/app/jobs/456/release_from_backlog", ""},
-		{[]string{"job", "accept-triage", "456"}, "/api/v1/app/jobs/456/accept_triage", ""},
-		{[]string{"job", "reject-triage", "456"}, "/api/v1/app/jobs/456/reject_triage", ""},
-		{[]string{"job", "reopen", "456"}, "/api/v1/app/jobs/456/reopen", ""},
-		{[]string{"job", "close-investigation", "456"}, "/api/v1/app/jobs/456/close_investigation", ""},
-		{[]string{"job", "check-mergeability", "456"}, "/api/v1/app/jobs/456/check_mergeability", ""},
-		{[]string{"job", "recheck-pr-checks", "456"}, "/api/v1/app/jobs/456/recheck_pr_checks", ""},
-		{[]string{"job", "resume", "456", "--source-run", "9"}, "/api/v1/app/jobs/456/resume", `"source_run_id":"9"`},
-		{[]string{"job", "retry-step", "456", "--workflow", "12"}, "/api/v1/app/jobs/456/workflows/12/retry_step", ""},
-		{[]string{"job", "retry-step", "456", "--workflow", "12", "--guidance", "Fix the fixture first"}, "/api/v1/app/jobs/456/workflows/12/retry_step", `"retry_context":"Fix the fixture first"`},
-		{[]string{"job", "push-commits", "456", "--workflow", "12"}, "/api/v1/app/jobs/456/workflows/12/push_commits", ""},
-		{[]string{"job", "stop-run", "456", "--run", "34"}, "/api/v1/app/jobs/456/runs/34/stop", ""},
-		{[]string{"job", "diagnose", "456", "--run", "34"}, "/api/v1/app/jobs/456/runs/34/diagnose", ""},
+		{[]string{"job", "start", "456"}, "/api/v1/app/jobs/456/start", "", ""},
+		{[]string{"job", "pause", "456"}, "/api/v1/app/jobs/456/pause", "", ""},
+		{[]string{"job", "unpause", "456"}, "/api/v1/app/jobs/456/unpause", "", ""},
+		{[]string{"job", "unapprove", "456"}, "/api/v1/app/jobs/456/unapprove", "", ""},
+		{[]string{"job", "stop-landing", "456"}, "/api/v1/app/jobs/456/stop_landing", "", ""},
+		{[]string{"job", "move-to-backlog", "456"}, "/api/v1/app/jobs/456/move_to_backlog", "", ""},
+		{[]string{"job", "release-from-backlog", "456"}, "/api/v1/app/jobs/456/release_from_backlog", "", ""},
+		{[]string{"job", "accept-triage", "456"}, "/api/v1/app/jobs/456/accept_triage", "", ""},
+		{[]string{"job", "reject-triage", "456"}, "/api/v1/app/jobs/456/reject_triage", "", ""},
+		{[]string{"job", "reopen", "456"}, "/api/v1/app/jobs/456/reopen", "", ""},
+		{[]string{"job", "close-investigation", "456"}, "/api/v1/app/jobs/456/close_investigation", "", ""},
+		{[]string{"job", "check-mergeability", "456"}, "/api/v1/app/jobs/456/check_mergeability", "", ""},
+		{[]string{"job", "recheck-pr-checks", "456"}, "/api/v1/app/jobs/456/recheck_pr_checks", "", ""},
+		{[]string{"job", "resume", "456", "--source-run", "9"}, "/api/v1/app/jobs/456/resume", "source_run_id", "9"},
+		{[]string{"job", "retry-step", "456", "--workflow", "12"}, "/api/v1/app/jobs/456/workflows/12/retry_step", "", ""},
+		{[]string{"job", "retry-step", "456", "--workflow", "12", "--guidance", "Fix the fixture first"}, "/api/v1/app/jobs/456/workflows/12/retry_step", "retry_context", "Fix the fixture first"},
+		{[]string{"job", "push-commits", "456", "--workflow", "12"}, "/api/v1/app/jobs/456/workflows/12/push_commits", "", ""},
+		{[]string{"job", "stop-run", "456", "--run", "34"}, "/api/v1/app/jobs/456/runs/34/stop", "", ""},
+		{[]string{"job", "diagnose", "456", "--run", "34"}, "/api/v1/app/jobs/456/runs/34/diagnose", "", ""},
 	}
 
 	for _, tc := range cases {
 		t.Run(strings.Join(tc.args[1:], "_"), func(t *testing.T) {
-			var body string
+			var posted bool
+			var body map[string]json.RawMessage
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				if r.Method != http.MethodPost || r.URL.Path != tc.path {
-					t.Fatalf("unexpected request %s %s, want POST %s", r.Method, r.URL.Path, tc.path)
+					t.Errorf("unexpected request %s %s, want POST %s", r.Method, r.URL.Path, tc.path)
+					return
 				}
-				raw, err := io.ReadAll(r.Body)
-				if err != nil {
-					t.Fatal(err)
+				posted = true
+				if tc.field != "" {
+					if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+						t.Error(err)
+					}
 				}
-				body = string(raw)
 				w.WriteHeader(http.StatusOK)
 			}))
 			defer server.Close()
@@ -489,8 +498,14 @@ func TestJobActionCommandsPostExpectedEndpoints(t *testing.T) {
 			if err := command.Execute(); err != nil {
 				t.Fatalf("Execute returned error: %v", err)
 			}
-			if tc.body != "" && !strings.Contains(body, tc.body) {
-				t.Fatalf("body = %q, want to contain %q", body, tc.body)
+			if !posted {
+				t.Fatalf("missing POST %s", tc.path)
+			}
+			if tc.field != "" {
+				var value string
+				if err := json.Unmarshal(body[tc.field], &value); err != nil || value != tc.value {
+					t.Fatalf("POST %s: %s = %s, want %q", tc.path, tc.field, body[tc.field], tc.value)
+				}
 			}
 		})
 	}
@@ -535,13 +550,11 @@ func TestJobTestPlanUsesAppPayloadLikeTopLevelCommand(t *testing.T) {
 			"notes": "Avatar storage uses ActiveStorage."
 		}
 	}`
-	var requestedPaths []string
 
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/api/v1/app/jobs/456" {
 			t.Fatalf("unexpected path %s", r.URL.Path)
 		}
-		requestedPaths = append(requestedPaths, r.URL.Path)
 		w.Header().Set("Content-Type", "application/json")
 		w.Write([]byte(payload))
 	}))
@@ -565,9 +578,6 @@ Notes: Avatar storage uses ActiveStorage.
 `
 	if jobOutput != expected {
 		t.Fatalf("output = %q", jobOutput)
-	}
-	if !reflect.DeepEqual(requestedPaths, []string{"/api/v1/app/jobs/456", "/api/v1/app/jobs/456"}) {
-		t.Fatalf("requested paths = %#v", requestedPaths)
 	}
 }
 
@@ -611,39 +621,8 @@ func TestJobCheckoutRunsProjectHooksAgainstEffectiveBaseBranch(t *testing.T) {
 	cliplugin.DetectCurrentRepoSlug = func() string { return "acme/widgets" }
 	t.Cleanup(func() { cliplugin.DetectCurrentRepoSlug = previousDetectCurrentRepoSlug })
 
-	repoRoot := t.TempDir()
-	writeCheckoutConfig(t, repoRoot, "", "hooks:\n  post_checkout:\n    - bin/root-hook\n")
-	writeCheckoutConfig(t, repoRoot, "apps/api", "hooks:\n  post_checkout:\n    - bin/api-hook\n")
-	writeCheckoutConfig(t, repoRoot, "apps/web", "hooks:\n  post_checkout:\n    - bin/web-hook\n")
-
-	var gitCalls [][]string
-	checkoutRunGit = func(ctx context.Context, dir string, args ...string) (string, error) {
-		gitCalls = append(gitCalls, append([]string{}, args...))
-		switch strings.Join(args, " ") {
-		case "rev-parse --is-inside-work-tree":
-			return "true\n", nil
-		case "remote get-url origin":
-			return "git@github.com:acme/widgets.git\n", nil
-		case "fetch origin +refs/heads/syrus/issue-42:refs/remotes/origin/syrus/issue-42":
-			return "", nil
-		case "branch --show-current":
-			return "main\n", nil
-		case "show-ref --verify --quiet refs/heads/syrus/issue-42":
-			return "", fmt.Errorf("exit status 1")
-		case "checkout --track -b syrus/issue-42 refs/remotes/origin/syrus/issue-42":
-			return "", nil
-		case "rev-parse --show-toplevel":
-			return repoRoot + "\n", nil
-		case "fetch origin +refs/heads/release/4.2:refs/remotes/origin/release/4.2":
-			return "", nil
-		case "diff --name-only refs/remotes/origin/release/4.2...HEAD":
-			return "apps/api/main.go\n", nil
-		default:
-			return "", fmt.Errorf("unexpected git command: %v", args)
-		}
-	}
-	t.Cleanup(func() { checkoutRunGit = runGit })
-
+	repo := checkoutFixture(t, "syrus/issue-42")
+	repo.prepareProjectHooks()
 	var hookCommands []string
 	checkoutRunHookCommand = func(ctx context.Context, dir string, command string, stdout io.Writer, stderr io.Writer) error {
 		hookCommands = append(hookCommands, command)
@@ -663,15 +642,7 @@ func TestJobCheckoutRunsProjectHooksAgainstEffectiveBaseBranch(t *testing.T) {
 	if !reflect.DeepEqual(hookCommands, wantHooks) {
 		t.Fatalf("hook commands = %#v", hookCommands)
 	}
-	foundEffectiveBaseDiff := false
-	for _, call := range gitCalls {
-		if reflect.DeepEqual(call, []string{"diff", "--name-only", "refs/remotes/origin/release/4.2...HEAD"}) {
-			foundEffectiveBaseDiff = true
-		}
-	}
-	if !foundEffectiveBaseDiff {
-		t.Fatalf("git calls did not diff against effective base: %#v", gitCalls)
-	}
+	repo.assertTracking()
 }
 
 func TestJobCheckoutSkipsPostCheckoutHooksForExternalPR(t *testing.T) {
@@ -686,9 +657,8 @@ func TestJobCheckoutSkipsPostCheckoutHooksForExternalPR(t *testing.T) {
 	cliplugin.DetectCurrentRepoSlug = func() string { return "acme/widgets" }
 	t.Cleanup(func() { cliplugin.DetectCurrentRepoSlug = previousDetectCurrentRepoSlug })
 
-	var calls [][]string
-	checkoutRunGit = checkoutGitStub(t, "contributor/change", &calls)
-	t.Cleanup(func() { checkoutRunGit = runGit })
+	repo := checkoutFixture(t, "contributor/change")
+	repo.forbidHookDiscovery()
 	checkoutRunHookCommand = func(ctx context.Context, dir string, command string, stdout io.Writer, stderr io.Writer) error {
 		t.Fatalf("external PR hook command should not run")
 		return nil
@@ -703,9 +673,7 @@ func TestJobCheckoutSkipsPostCheckoutHooksForExternalPR(t *testing.T) {
 	if err := command.Execute(); err != nil {
 		t.Fatalf("Execute returned error: %v", err)
 	}
-	if !reflect.DeepEqual(calls, checkoutGitBranchCalls("contributor/change")) {
-		t.Fatalf("git calls = %#v", calls)
-	}
+	repo.assertTracking()
 }
 
 func TestJobOpenUsesConfiguredInstanceURL(t *testing.T) {

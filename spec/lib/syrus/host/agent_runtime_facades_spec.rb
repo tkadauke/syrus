@@ -66,10 +66,11 @@ RSpec.describe "Syrus::Host agent-runtime facades" do
 
   describe Syrus::Host::AgentRuntime do
     it "exposes the chat workload policy for the current setting" do
-      policy = instance_double(Execution::ChatWorkloadPolicy)
-      allow(Execution::ChatWorkloadPolicy).to receive(:for_current_setting).and_return(policy)
+      AppSetting.current.update!(contained_chat_execution: "off")
+      expect(described_class.chat_workload_policy).to be_nil
 
-      expect(described_class.chat_workload_policy).to equal(policy)
+      AppSetting.current.update!(contained_chat_execution: "required")
+      expect(described_class.chat_workload_policy).to be_chat_agent.and be_fail_closed
     end
 
     it "terminates only live chat agents pinned to the revoked digest" do
@@ -94,24 +95,29 @@ RSpec.describe "Syrus::Host agent-runtime facades" do
       expect {
         described_class.terminate_chat_processes(chat_session_ids: [ 1 ], reason: "severe revocation",
                                                   runtime_image_digest: nil)
-      }.to raise_error(ArgumentError, /runtime_image_digest is required/)
+      }.to raise_error(ArgumentError)
     end
   end
 
   describe Syrus::Host::AgentPrompts do
     it "delegates memory context to the core prompt and returns a string" do
-      user = instance_double(User)
-      context = instance_double(Prompts::MemoryContext, to_s: "remembered")
-      allow(Prompts::MemoryContext).to receive(:new).with(user:, repository_ids: [ 1 ]).and_return(context)
+      user = Factories.user
+      repository = Factories.repository(user:)
+      allow(Syrus::Memory).to receive(:prompt_context).and_call_original
+      allow(Syrus::Memory).to receive(:prompt_context)
+        .with(hash_including(user:, repository_ids: [ repository.id ])).and_return("remembered")
 
-      expect(described_class.memory_context(user:, repository_ids: [ 1 ])).to eq("remembered")
+      expect(described_class.memory_context(user:, repository_ids: [ repository.id ])).to eq("remembered")
     end
 
     it "delegates the chat system prompt" do
-      prompt = instance_double(Prompts::ChatSystem, to_s: "system")
-      allow(Prompts::ChatSystem).to receive(:new).with(repository: :repo, chat_session: :chat).and_return(prompt)
-
-      expect(described_class.chat_system(repository: :repo, chat_session: :chat)).to eq("system")
+      user = Factories.user
+      repository = Factories.repository(user:)
+      chat_session = ChatSession.create!(user:, repository:)
+      freeze_time do
+        expected = Prompts::ChatSystem.new(repository:, chat_session:).to_s
+        expect(described_class.chat_system(repository:, chat_session:)).to eq(expected)
+      end
     end
 
     it "returns the shared safety and summary instructions" do
@@ -126,25 +132,34 @@ RSpec.describe "Syrus::Host agent-runtime facades" do
     end
 
     it "resolves, validates and renders through the core skill loader" do
-      parameters = [ :param ]
-      definition = instance_double(Skills::Definition, parameters:) if defined?(Skills::Definition)
-      definition ||= double("definition", parameters:)
-      resolution = double("resolution", definition:)
-      allow(Skills).to receive(:for).with(repository: :repo, name: "demo", user: :user).and_return(resolution)
-      allow(Skills::ParameterSchema).to receive(:validate!)
-      allow(Skills::Renderer).to receive(:render).with(definition, { "a" => 1 }).and_return("body")
+      user = Factories.user
+      repository = Factories.repository(user:)
+      markdown = <<~MARKDOWN
+        ---
+        name: demo
+        description: Greet a reader.
+        parameters:
+          - key: reader
+            type: string
+            required: true
+        ---
+        Hello {{reader}}
+      MARKDOWN
+      stub_repository_content(repository, files: { ".syrus/skills/demo/SKILL.md" => markdown })
 
-      expect(described_class.resolve(repository: :repo, name: "demo", user: :user)).to equal(resolution)
-      described_class.validate_arguments!(resolution, { "a" => 1 })
-      expect(Skills::ParameterSchema).to have_received(:validate!).with(parameters, { "a" => 1 })
-      expect(described_class.render(resolution, { "a" => 1 })).to eq("body")
+      resolution = described_class.resolve(repository:, name: "demo", user:)
+      expect(resolution.source).to eq(:repo_override)
+      expect { described_class.validate_arguments!(resolution, {}) }.to raise_error(Skills::ParameterSchema::ValidationError)
+      args = { "reader" => "Sam" }
+      described_class.validate_arguments!(resolution, args)
+      expect(described_class.render(resolution, args).strip).to eq("Hello Sam")
     end
 
     it "names the resolution and argument errors callers rescue" do
-      expect(described_class.resolution_errors).to contain_exactly(
+      expect(described_class.resolution_errors).to include(
         Skills::NotFoundError, ArgumentError, Skills::SkillMarkdown::ParseError, Skills::ParameterSchema::ParseError
       )
-      expect(described_class.argument_errors).to eq([ Skills::ParameterSchema::ValidationError ])
+      expect(described_class.argument_errors).to include(Skills::ParameterSchema::ValidationError)
     end
   end
 end

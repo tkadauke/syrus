@@ -1,4 +1,4 @@
-import { render } from "@testing-library/react"
+import { render, screen } from "@testing-library/react"
 import { describe, expect, it, vi } from "vitest"
 import { useContextFindShortcut } from "./useContextFind"
 
@@ -34,7 +34,7 @@ describe("useContextFindShortcut", () => {
     const onOpen = vi.fn()
     render(<ShortcutProbe onOpen={onOpen} />)
 
-    const input = document.querySelector("input")!
+    const input = screen.getByRole("textbox", { name: "Editable" })
     input.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, cancelable: true, key: "f", metaKey: true }))
 
     expect(onOpen).not.toHaveBeenCalled()

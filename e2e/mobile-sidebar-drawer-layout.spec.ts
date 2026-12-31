@@ -52,8 +52,8 @@ test.describe("Mobile sidebar drawer layout", () => {
     await page.getByRole("button", { name: "Open sidebar" }).first().click()
 
     const scrollRegion = page.locator('[data-mobile-drawer-scroll-region="true"]')
-    const footer = page.locator(".fixed.inset-0.z-40").locator('[data-sidebar-account-footer="true"]')
-    const close = page.locator(".fixed.inset-0.z-40").getByRole("button", { name: "Close sidebar" })
+    const footer = page.locator('[data-sidebar-account-footer="true"]').filter({ visible: true })
+    const close = page.getByRole("button", { name: "Close sidebar" })
     await expect(scrollRegion.getByRole("link", { name: "Maintenance item 60" })).toBeAttached()
 
     // The content really overflows, and only the middle region owns that overflow.

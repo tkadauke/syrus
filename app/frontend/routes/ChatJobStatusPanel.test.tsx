@@ -1,6 +1,6 @@
 import { jsonResponse } from "../testSupport"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom"
 import { ChatJobStatusPanel } from "./ChatJobStatusPanel"
@@ -179,8 +179,8 @@ describe("ChatJobStatusPanel plugin actions", () => {
     window.addEventListener("syrus:tool-presentation", listener)
     renderPanel()
 
-    const actions = await screen.findAllByRole("button", { name: /View pipeline/ })
-    expect(actions).toHaveLength(2)
+    expect(await screen.findByRole("button", { name: "View pipeline · acme/one" })).toBeVisible()
+    expect(listener).not.toHaveBeenCalled()
     fireEvent.click(screen.getByRole("button", { name: "View pipeline · acme/two" }))
     expect(listener).toHaveBeenCalledTimes(1)
     expect((listener.mock.calls[0][0] as CustomEvent).detail).toMatchObject({ chat_session_id: 8, path: "/repositories/2/plugin/sdlc-pipeline?q=two" })
@@ -294,7 +294,7 @@ describe("ChatJobStatusPanel job cards", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Copy JOB-42 to clipboard" }))
 
-    await new Promise((resolve) => setTimeout(resolve, 50))
+    await waitFor(() => expect(navigator.clipboard.writeText).toHaveBeenCalledWith("JOB-42"))
     expect(screen.getByTestId("location").textContent).toBe(locationBefore)
   })
 })
@@ -638,6 +638,17 @@ function pendingProposal(overrides: Partial<ChatJobStatusPendingProposal> = {}):
 }
 
 describe("ChatJobStatusPanel pending proposals", () => {
+  function proposalPosts(calls: Parameters<typeof fetch>[]) {
+    return calls
+      .flatMap(([input, init]) => {
+        const match = String(input).match(/\/chats\/8\/proposals\/(\d+)\/(confirm|reject)$/)
+        if (init?.method !== "POST" || !match) return []
+        const body = init.body ? JSON.parse(String(init.body)) : {}
+        return [{ id: Number(match[1]), action: match[2], route_to_backlog: body.route_to_backlog, start: body.start }]
+      })
+      .sort((left, right) => left.id - right.id)
+  }
+
   it("renders a pending Job proposal card above confirmed job status cards", async () => {
     vi.spyOn(window, "fetch").mockResolvedValue(
       jsonResponse({
@@ -725,27 +736,30 @@ describe("ChatJobStatusPanel pending proposals", () => {
     renderPanel()
 
     expect(await screen.findByText("Survey aqueduct route")).toBeInTheDocument()
-    expect(screen.queryByTestId("proposal-bulk-actions")).not.toBeInTheDocument()
+    for (const name of ["Implement", "Reject", "Backlog"]) {
+      expect(screen.queryByRole("button", { name })).not.toBeInTheDocument()
+    }
     fireEvent.click(screen.getByRole("checkbox", { name: "Select all proposals" }))
-    expect(screen.getByTestId("proposal-bulk-actions")).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Reject" })).toBeEnabled()
     expect(screen.getByRole("button", { name: "Backlog" })).toBeEnabled()
 
     fireEvent.click(screen.getByRole("button", { name: "Implement" }))
 
-    await waitFor(() => expect(fetchSpy.mock.calls.filter(([, init]) => init?.method === "POST")).toHaveLength(2))
-    const postCalls = fetchSpy.mock.calls.filter(([, init]) => init?.method === "POST")
-    expect(String(postCalls[0][0])).toContain("/chats/8/proposals/1/confirm")
-    expect(JSON.parse(String(postCalls[0][1]?.body))).toEqual({ route_to_backlog: false })
-    expect(String(postCalls[1][0])).toContain("/chats/8/proposals/2/confirm")
-    expect(JSON.parse(String(postCalls[1][1]?.body))).toEqual({ route_to_backlog: false, start: true })
+    await waitFor(() => {
+      expect(proposalPosts(fetchSpy.mock.calls)).toMatchObject([
+        { id: 1, action: "confirm", route_to_backlog: false, start: undefined },
+        { id: 2, action: "confirm", route_to_backlog: false, start: true }
+      ])
+    })
   })
 
   it("confirms selected dependencies before their dependents", async () => {
     const confirmed = new Set<number>()
     const postOrder: number[] = []
     vi.spyOn(window, "fetch").mockImplementation((input, init) => {
-      if (init?.method === "POST") {
-        const proposalId = Number(String(input).match(/proposals\/(\d+)\/confirm/)?.[1])
+      const match = String(input).match(/proposals\/(\d+)\/confirm$/)
+      if (init?.method === "POST" && match) {
+        const proposalId = Number(match[1])
         postOrder.push(proposalId)
         if (proposalId === 2 && !confirmed.has(1)) confirmed.add(1)
         if (confirmed.has(proposalId)) {
@@ -770,7 +784,11 @@ describe("ChatJobStatusPanel pending proposals", () => {
     fireEvent.click(screen.getByRole("button", { name: "Implement" }))
 
     await waitFor(() => expect(postOrder).toEqual([1, 2]))
-    await waitFor(() => expect(screen.queryByTestId("proposal-bulk-actions")).not.toBeInTheDocument())
+    await waitFor(() => {
+      for (const name of ["Implement", "Reject", "Backlog"]) {
+        expect(screen.queryByRole("button", { name })).not.toBeInTheDocument()
+      }
+    })
     expect(screen.queryByText("Could not update all selected proposals.")).not.toBeInTheDocument()
   })
 
@@ -784,10 +802,9 @@ describe("ChatJobStatusPanel pending proposals", () => {
     fireEvent.click(await screen.findByRole("checkbox", { name: "Select Survey aqueduct route" }))
     fireEvent.click(screen.getByRole("button", { name: "Backlog" }))
 
-    await waitFor(() => expect(fetchSpy.mock.calls.some(([, init]) => init?.method === "POST")).toBe(true))
-    const postCall = fetchSpy.mock.calls.find(([, init]) => init?.method === "POST")
-    expect(String(postCall?.[0])).toContain("/chats/8/proposals/1/confirm")
-    expect(JSON.parse(String(postCall?.[1]?.body))).toEqual({ route_to_backlog: true })
+    await waitFor(() => {
+      expect(proposalPosts(fetchSpy.mock.calls)).toMatchObject([{ id: 1, action: "confirm", route_to_backlog: true, start: undefined }])
+    })
   })
 
   it.each([
@@ -803,18 +820,21 @@ describe("ChatJobStatusPanel pending proposals", () => {
     fireEvent.click(await screen.findByRole("checkbox", { name: "Select all proposals" }))
     fireEvent.click(screen.getByRole("button", { name: "Backlog" }))
 
-    await waitFor(() => expect(fetchSpy.mock.calls.filter(([, init]) => init?.method === "POST")).toHaveLength(2))
-    expect(fetchSpy.mock.calls.filter(([, init]) => init?.method === "POST").map(([, init]) => JSON.parse(String(init?.body)))).toEqual([
-      { route_to_backlog: true },
-      { route_to_backlog: true }
-    ])
+    await waitFor(() => {
+      const posts = proposalPosts(fetchSpy.mock.calls)
+      expect(posts.map((post) => post.id)).toEqual(pendingProposals.map((proposal) => proposal.id).sort((a, b) => a - b))
+      for (const proposal of pendingProposals) {
+        expect(posts.filter((post) => post.id === proposal.id)).toMatchObject([{ action: "confirm", route_to_backlog: true, start: undefined }])
+      }
+    })
   })
 
   it("continues backlog routing after a failure and exposes the partial failure inline", async () => {
     const attempted: number[] = []
     vi.spyOn(window, "fetch").mockImplementation((input, init) => {
-      if (init?.method === "POST") {
-        const proposalId = Number(String(input).match(/proposals\/(\d+)\/confirm/)?.[1])
+      const match = String(input).match(/proposals\/(\d+)\/confirm$/)
+      if (init?.method === "POST" && match) {
+        const proposalId = Number(match[1])
         attempted.push(proposalId)
         if (proposalId === 1) return Promise.resolve(jsonResponse({ error: { message: "First proposal failed." } }, 422))
         return Promise.resolve(jsonResponse({ message: "Proposal confirmed." }))
@@ -827,7 +847,7 @@ describe("ChatJobStatusPanel pending proposals", () => {
     fireEvent.click(screen.getByRole("button", { name: "Backlog" }))
 
     await waitFor(() => expect(attempted).toEqual([1, 2]))
-    expect(screen.getByRole("alert")).toHaveTextContent("First proposal failed.")
+    expect(await screen.findByRole("alert")).toHaveTextContent("First proposal failed.")
     expect(screen.getByRole("button", { name: "Backlog" })).toBeEnabled()
   })
 
@@ -846,11 +866,12 @@ describe("ChatJobStatusPanel pending proposals", () => {
     fireEvent.click(await screen.findByRole("checkbox", { name: "Select all proposals" }))
     fireEvent.click(screen.getByRole("button", { name: "Reject" }))
 
-    await waitFor(() => expect(fetchSpy.mock.calls.filter(([, init]) => init?.method === "POST")).toHaveLength(2))
-    expect(fetchSpy.mock.calls.filter(([, init]) => init?.method === "POST").map(([input]) => String(input))).toEqual([
-      expect.stringContaining("/chats/8/proposals/1/reject"),
-      expect.stringContaining("/chats/8/proposals/2/reject")
-    ])
+    await waitFor(() => {
+      expect(proposalPosts(fetchSpy.mock.calls)).toMatchObject([
+        { id: 1, action: "reject" },
+        { id: 2, action: "reject" }
+      ])
+    })
   })
 })
 
@@ -885,16 +906,22 @@ describe("ChatJobStatusPanel live updates", () => {
     )
     vi.spyOn(window, "fetch").mockResolvedValue(jsonResponse([...items, jobItem({ state: "landing" })]))
     renderPanel()
-    expect(await screen.findAllByText("Merged")).toHaveLength(4)
-    expect(screen.getByRole("img", { name: "Done" })).toBeInTheDocument()
-    expect(screen.getAllByText("Approved")).toHaveLength(2)
-    for (const label of [...screen.getAllByText("Merged"), ...screen.getAllByText("Approved")]) {
-      expect(label.closest("[data-work-tone]")).toHaveAttribute("data-work-tone", "success")
-      expect(label.closest('[role="button"]')?.firstElementChild).toHaveStyle({ backgroundColor: "var(--color-success)" })
-    }
-    expect(screen.getAllByText("Queued")).toHaveLength(3)
-    expect(document.querySelectorAll('[data-work-motion="spin"]')).toHaveLength(1)
-    expect(document.querySelectorAll('[data-work-motion="fade"]')).toHaveLength(1)
+    expect(await screen.findByRole("img", { name: "Done" })).toBeInTheDocument()
+    groups.forEach((stages, index) => {
+      stages.forEach((stage, i) => {
+        const slug = `JOB-${index * 10 + i}`
+        const card = screen.getByRole("button", { name: new RegExp(`Verify shared connections.*\\b${slug}\\b`) })
+        const label = within(card).getByText(new RegExp(`^${stage}$`, "i"))
+        if (stage === "merged" || stage === "approved") {
+          expect(label.closest("[data-work-tone]")).toHaveAttribute("data-work-tone", "success")
+          expect(card.firstElementChild).toHaveStyle({ backgroundColor: "var(--color-success)" })
+        }
+        if (stage === "running") expect(card.querySelectorAll('[data-work-motion="spin"]')).toHaveLength(1)
+        else expect(card.querySelector("[data-work-motion]")).toBeNull()
+      })
+    })
+    const landing = screen.getByRole("button", { name: /Inspect the aqueduct/ })
+    expect(landing.querySelectorAll('[data-work-motion="fade"]')).toHaveLength(1)
     expect(document.querySelector('[data-work-motion="dock"]')).toBeNull()
   })
 
@@ -1000,7 +1027,7 @@ describe("ChatJobStatusPanel pending proposal live updates", () => {
     queryClient.setQueryData(["chats", "8", "job_status"], { pending_proposals: [], items: [] })
     renderPanelWithClient(queryClient)
 
-    await waitFor(() => expect(screen.queryByText("Other chat's proposal")).not.toBeInTheDocument())
+    expect(await screen.findByText("No confirmed proposals yet.")).toBeVisible()
 
     act(() => {
       applyAppEvent(queryClient, {
@@ -1016,7 +1043,7 @@ describe("ChatJobStatusPanel pending proposal live updates", () => {
       })
     })
 
-    await new Promise((resolve) => setTimeout(resolve, 50))
+    expect(queryClient.getQueryData(["chats", "8", "job_status"])).toMatchObject({ pending_proposals: [], items: [] })
     expect(screen.queryByText("Other chat's proposal")).not.toBeInTheDocument()
   })
 })

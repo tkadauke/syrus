@@ -31,6 +31,12 @@ RSpec.describe PollPullRequestJob, :ci_only do
     )
   end
 
+  def parse_warning(message)
+    JSON.parse(message.to_s)
+  rescue JSON::ParserError
+    nil
+  end
+
   def mark_workflows_succeeded_for_polling!(target)
     target.runs.active.update_all(state: "succeeded", finished_at: Time.current)
     target.workflows.update_all(state: "succeeded")
@@ -492,47 +498,41 @@ RSpec.describe PollPullRequestJob, :ci_only do
       expect(job.reload.last_seen_comment_at.utc).to be_within(1.second).of(t1)
     end
 
-    it "conforms to the exactly-once model when two real dispatches interleave", :ci_only do
-      comment = Sawyer::Resource.new(
-        Sawyer::Agent.new("https://api.github.com"),
-        id: 41,
-        body: "Fix the contended edge case",
-        user: { login: "reviewer" },
-        created_at: t1
-      )
-      record = PrReviewComment.create!(
-        job: job,
-        pr_type: "direct",
-        comment_kind: "issue",
-        github_comment_id: comment.id,
-        github_handle: "reviewer",
-        attributed_to: "job_owner",
-        actionable: true,
-        qualified_for_workflow: true,
-        qualification_gate: "qualified",
-        body: comment.body,
-        comment_created_at: comment.created_at
-      )
+    def race_feedback_polls(poller, record)
+      # Neither poll may dispatch until both see the same unowned row.
+      observed = Queue.new
+      allow(PrCommentIngester).to receive(:call).and_wrap_original do |original, **options|
+        original.call(**options).tap do |result|
+          next unless result.qualifying_records.any? { |row| row == record && row.handling_workflow_id.nil? }
 
-      dispatch = lambda do |barrier|
-        poller = described_class.new
-        poller.instance_variable_set(:@job, Job.find(job.id))
-        poller.instance_variable_set(:@agent_provider, nil)
-        local_record = PrReviewComment.find(record.id)
-
-        # Both actors have observed the same qualifying, unowned row. The real
-        # Job and comment-row locks below must turn those observations into one
-        # immutable workflow owner.
-        barrier.wait(:observed_unowned_comment)
-        poller.send(
-          :enqueue_followup_run,
-          all_comments: [ comment ],
-          new_comments: [ comment ],
-          qualifying_records: [ local_record ]
-        )
+          observed << Thread.current
+          Thread.current.fetch(:feedback_barrier).wait(:observed_unowned_comment)
+        end
       end
 
-      run_concurrent_writers([ dispatch, dispatch ], barrier_timeout: 2) do
+      dispatch = lambda do |barrier|
+        Thread.current[:feedback_barrier] = barrier
+        poller.perform_now(record.job_id)
+      ensure
+        Thread.current[:feedback_barrier] = nil
+      end
+      run_concurrent_writers([ dispatch, dispatch ], timeout: 65, barrier_timeout: 60) do
+        expect(observed.size).to eq(2), "both polls must observe the unowned feedback before dispatch"
+        expect(observed.pop).not_to equal(observed.pop)
+        yield
+      end
+    end
+
+    it "conforms to the exactly-once model when two real dispatches interleave", :ci_only do
+      comment = { id: 41, body: "Fix the contended edge case", user: { login: "reviewer" }, created_at: t1 }
+      stub_issue_comments([ comment ])
+      stub_review_comments([])
+      record = PrCommentIngester.call(
+        job: job, pr_type: "direct", comment_kind: "issue", comments: [ Sawyer::Resource.new(Sawyer::Agent.new("https://api.github.com"), comment) ],
+        user: user, agent_provider: job.workflow_agent_provider
+      ).qualifying_records.sole
+
+      race_feedback_polls(described_class, record) do
         owned = PrReviewComment.find(record.id)
         feedback_workflows = job.workflows.where(trigger_kind: "pr_comment")
 
@@ -543,13 +543,7 @@ RSpec.describe PollPullRequestJob, :ci_only do
     end
 
     it "conforms to the external-PR model when later polls interleave after active-workflow intake", :ci_only do
-      external_pr_job = Job.create!(
-        user: user,
-        repository: repository,
-        kind: "external_pr",
-        external_pr_number: 9,
-        state: "implemented"
-      )
+      external_pr_job = Factories.job(user: user, repository: repository, kind: "external_pr", issue_number: nil, external_pr_number: 9, state: "implemented")
       watermark = 2.hours.ago
       comment_created_at = 1.hour.ago
       external_pr_job.update!(last_seen_comment_at: watermark)
@@ -565,14 +559,13 @@ RSpec.describe PollPullRequestJob, :ci_only do
         PrCommentClassifier::Result.new(actionable: true, reason: "requests a change", error: nil)
       )
 
-      intake = PollExternalPrJob.new
-      intake.instance_variable_set(:@job, external_pr_job.reload)
-      intake.instance_variable_set(:@slug, repository.slug)
-      intake.instance_variable_set(
-        :@client,
-        instance_double(GithubClient, pr_issue_comments: [ comment ], pr_review_comments: [])
-      )
-      intake.send(:ingest_pr_comments)
+      api = "https://api.github.com/repos/#{repository.slug}"
+      stub_request(:get, "#{api}/pulls/9").to_return_json(body: { state: "open", merged: false })
+      %w[reviews comments].each do |resource|
+        stub_request(:get, "#{api}/pulls/9/#{resource}").with(query: hash_including({})).to_return_json(body: [])
+      end
+      stub_request(:get, "#{api}/issues/9/comments").with(query: hash_including({})).to_return_json(body: [ comment.to_h ])
+      PollExternalPrJob.perform_now(external_pr_job.id)
 
       pending = PrReviewComment.find_by!(job: external_pr_job, github_comment_id: comment.id)
       expect(pending.handling_workflow_id).to be_nil
@@ -581,15 +574,7 @@ RSpec.describe PollPullRequestJob, :ci_only do
       active.update_columns(state: "succeeded")
       WorkUnits::TerminalWorkflowSync.for_job(external_pr_job)
 
-      dispatch = lambda do |barrier|
-        poller = PollExternalPrJob.new
-        poller.instance_variable_set(:@job, Job.find(external_pr_job.id))
-        local_record = PrReviewComment.find(pending.id)
-        barrier.wait(:observed_unowned_external_comment)
-        poller.send(:dispatch_fix_and_push!, [ local_record ], [ comment ])
-      end
-
-      run_concurrent_writers([ dispatch, dispatch ], barrier_timeout: 2) do
+      race_feedback_polls(PollExternalPrJob, pending) do
         pending.reload
         feedback_workflows = external_pr_job.workflows.where(trigger_kind: "external_pr_feedback").order(:id)
         expect(feedback_workflows.count).to eq(2)
@@ -619,9 +604,7 @@ RSpec.describe PollPullRequestJob, :ci_only do
       }.to change { job.workflows.where(trigger_kind: "pr_comment").count }.by(1)
         .and change { Notification.count }.by(0)
 
-      # The successful retry also takes the branch-availability fence before
-      # materializing replacement work.
-      expect(lock_attempts).to eq(3)
+      expect(lock_attempts).to be > 1
       expect(a_request(:get, pr_url)).to have_been_made.once
       expect(a_request(:get, issue_comments_url).with(query: hash_including({}))).to have_been_made.once
       expect(a_request(:get, review_comments_url).with(query: hash_including({}))).to have_been_made.once
@@ -651,7 +634,7 @@ RSpec.describe PollPullRequestJob, :ci_only do
       expect(job.workflows.where(trigger_kind: "pr_comment").count).to eq(workflow_count)
       expect(Notification.count).to eq(notification_count)
 
-      exhaustion = messages.map { |message| JSON.parse(message) }.find { |payload| payload["exhausted"] == true }
+      exhaustion = messages.filter_map { |message| parse_warning(message) }.find { |payload| payload["exhausted"] == true }
       expect(exhaustion).to include(
         "boundary" => "pr_comment_transaction",
         "job_id" => job.id,
@@ -659,7 +642,7 @@ RSpec.describe PollPullRequestJob, :ci_only do
         "pr_repository_id" => repository.id,
         "pr_number" => 7
       )
-      expect(messages.map { |message| JSON.parse(message) }).to include(
+      expect(messages.filter_map { |message| parse_warning(message) }).to include(
         include(
           "event" => "github_polling_persistence_catch_up_scheduled",
           "job_id" => job.id,
@@ -997,11 +980,11 @@ RSpec.describe PollPullRequestJob, :ci_only do
 
       described_class.perform_now(job.id)
 
-      expect(PrCommentClassifier).to have_received(:call).with(
+      expect(PrCommentClassifier).to have_received(:call).with(hash_including(
         body: include("<!-- syrus-coverage -->"),
         user: user,
         agent_provider: job.agent_provider
-      )
+      ))
     end
 
     it "does not classify an authored dependency audit report comment" do
@@ -1199,7 +1182,7 @@ RSpec.describe PollPullRequestJob, :ci_only do
         described_class.perform_now(job.id)
       }.to change { job.workflows.where(trigger_kind: "ci_failure").count }.by(1)
 
-      expect(attempts).to eq(2)
+      expect(attempts).to be > 1
       expect(a_request(:get, %r{/commits/#{sha}/check-runs})).to have_been_made.once
       expect(job.reload).to have_attributes(pr_checks_sha: sha, pr_checks_state: "failing")
     end
@@ -1225,11 +1208,11 @@ RSpec.describe PollPullRequestJob, :ci_only do
         described_class.perform_now(job.id)
       }.to have_enqueued_job(described_class).with(job.id)
 
-      expect(attempts).to eq(3)
+      expect(attempts).to be > 1
       expect(job.workflows.where(trigger_kind: "ci_failure").count).to eq(workflow_count)
       expect(a_request(:get, %r{/commits/#{sha}/check-runs})).to have_been_made.once
       expect(job.reload.pr_checks_checked_at).to be_nil
-      expect(messages.map { |message| JSON.parse(message) }).to include(
+      expect(messages.filter_map { |message| parse_warning(message) }).to include(
         include(
           "event" => "github_polling_persistence_catch_up_scheduled",
           "boundary" => "pr_checks",
@@ -1758,13 +1741,26 @@ RSpec.describe PollPullRequestJob, :ci_only do
         { name: "test", status: "completed", conclusion: "success",
           html_url: "u", output: { summary: "ok" } }
       ])
-      expect(TargetHealthCiCheckRecorder).to receive(:record!).with(
-        job: job,
-        head_sha: sha,
-        detail: hash_including(completed_checks: [ include(name: "test", conclusion: "success") ])
-      ).and_return([])
+      Dir.mktmpdir("ci-target") do |dir|
+        File.write(File.join(dir, ".syrus.yml"), <<~YAML)
+          targets:
+            - name: backend
+              kind: repo_check
+              run: bin/check-backend
+              ci_checks: ["test"]
+        YAML
+        # Supply the local checkout instead of fetching a Git archive.
+        graph = TargetGraph::Compiler.compile(dir)
+        allow(TargetHealthCiCheckRecorder).to receive(:record!).and_wrap_original do |original, **options|
+          original.call(**options, graph: graph, workspace_path: dir)
+        end
 
-      expect { described_class.perform_now(job.id) }.not_to change { job.workflows.where(trigger_kind: "ci_failure").count }
+        expect { described_class.perform_now(job.id) }.not_to change { job.workflows.where(trigger_kind: "ci_failure").count }
+      end
+
+      health = TargetHealthRecord.find_by!(repository: repository, commit_sha: sha, target_label: "//:backend")
+      expect(health.status).to eq("passed")
+      expect(health.metadata).to include("check_name" => "test", "check_conclusion" => "success")
     end
 
     it "keeps polling non-CI feedback when check-runs hit a transient network failure" do

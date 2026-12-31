@@ -1,3 +1,4 @@
+import { latestJsonRequest } from "../../../spec/support/jsonRequest"
 import { jsonResponse } from "../testSupport"
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
@@ -249,9 +250,8 @@ describe("CredentialsRoute (provider cards)", () => {
     renderCredentials()
 
     expect(await screen.findByText("Claude Code - Subscription 1")).toBeInTheDocument()
-    expect(screen.getByText("Work")).toBeInTheDocument()
-    expect(screen.getByText("Claude Code - Subscription 4")).toBeInTheDocument()
-    expect(screen.getAllByRole("button", { name: "Advanced" })).toHaveLength(4)
+    for (const account of accounts) expect(screen.getByText(account.name)).toBeInTheDocument()
+    expect(screen.getAllByRole("button", { name: "Advanced" })).toHaveLength(accounts.length)
     expect(screen.getAllByRole("button", { name: "Remove" })[0]).toBeDisabled()
 
     fireEvent.click(screen.getAllByRole("button", { name: "Advanced" })[0])
@@ -322,7 +322,9 @@ describe("CredentialsRoute (provider cards)", () => {
     // Every card shows its connected state — no password field impersonating
     // a saved secret, and no page-wide Save button for the section. Gemini
     // and Agy both read the same gemini_api_key flag, so both show Connected.
-    expect(screen.getAllByText("Connected")).toHaveLength(6)
+    for (const card of screen.getAllByTestId(/^credential-card-/)) {
+      expect(within(card).getByText("Connected")).toBeInTheDocument()
+    }
     expect(screen.queryByRole("button", { name: "Save" })).not.toBeInTheDocument()
     // Onboarding stays the guided flow: no subscription manager yet.
     expect(screen.queryByTestId("provider-accounts-panel")).not.toBeInTheDocument()
@@ -438,24 +440,12 @@ describe("CredentialsRoute (provider cards)", () => {
 
     await waitFor(() => expect(within(screen.getByTestId("credential-card-muse")).getByText("Connected")).toBeInTheDocument())
     expect(await screen.findByText("Muse API key saved.")).toBeInTheDocument()
-    expect(fetchSpy).toHaveBeenCalledWith(
-      "/api/v1/app/credentials",
-      expect.objectContaining({
-        method: "PATCH",
-        body: JSON.stringify({ user: { muse_api_key: "muse-secret" } })
-      })
-    )
+    expect(latestJsonRequest(fetchSpy, "PATCH", "/api/v1/app/credentials").body).toMatchObject({ user: { muse_api_key: "muse-secret" } })
 
     fireEvent.click(within(screen.getByTestId("credential-card-muse")).getByRole("button", { name: "Test" }))
 
     await waitFor(() => {
-      expect(fetchSpy).toHaveBeenCalledWith(
-        "/api/v1/app/credentials/test_credential",
-        expect.objectContaining({
-          method: "POST",
-          body: JSON.stringify({ credential: "muse_api_key" })
-        })
-      )
+      expect(latestJsonRequest(fetchSpy, "POST", "/api/v1/app/credentials/test_credential").body).toMatchObject({ credential: "muse_api_key" })
     })
     expect(within(screen.getByTestId("credential-card-muse")).getByText("Muse API key is valid.")).toBeInTheDocument()
   })
@@ -557,13 +547,7 @@ describe("CredentialsRoute (provider cards)", () => {
     )
 
     await waitFor(() => {
-      expect(fetchSpy).toHaveBeenCalledWith(
-        "/api/v1/app/credentials/codex_oauth_exchange",
-        expect.objectContaining({
-          method: "POST",
-          body: JSON.stringify({ code: "auto-code" })
-        })
-      )
+      expect(latestJsonRequest(fetchSpy, "POST", "/api/v1/app/credentials/codex_oauth_exchange").body).toMatchObject({ code: "auto-code" })
     })
   })
 

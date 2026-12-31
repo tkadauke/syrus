@@ -4,13 +4,14 @@ RSpec.describe PollAllExternalOpenPrsJob do
   it "enqueues PollExternalOpenPrsJob for each repository with external_pr_ingestion_enabled" do
     enabled = Factories.repository(external_pr_ingestion_enabled: true)
     other_enabled = Factories.repository(external_pr_ingestion_enabled: true)
-    Factories.repository(external_pr_ingestion_enabled: false)
+    disabled = Factories.repository(external_pr_ingestion_enabled: false)
 
-    expect {
-      described_class.perform_now
-    }.to have_enqueued_job(PollExternalOpenPrsJob).exactly(2).times
-      .and have_enqueued_job(PollExternalOpenPrsJob).with(enabled.id)
-      .and have_enqueued_job(PollExternalOpenPrsJob).with(other_enabled.id)
+    described_class.perform_now
+
+    [ enabled, other_enabled ].each do |repo|
+      expect(PollExternalOpenPrsJob).to have_been_enqueued.with(repo.id).once
+    end
+    expect(PollExternalOpenPrsJob).not_to have_been_enqueued.with(disabled.id)
   end
 
   it "skips archived repositories even if external_pr_ingestion_enabled is true" do

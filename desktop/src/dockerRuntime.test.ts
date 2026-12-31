@@ -65,11 +65,12 @@ describe("installWsl", () => {
 
     await installWsl()
 
-    expect(execFileAsyncMock).toHaveBeenCalledTimes(1)
-    const call = execFileAsyncMock.mock.calls[0]
-    const [binary, args] = call as [string, string[], Record<string, unknown>]
-    expect(binary).toBe("powershell.exe")
-    const command = args[args.length - 1]
+    const installs = execFileAsyncMock.mock.calls
+      .filter(([binary]) => binary === "powershell.exe")
+      .flatMap(([, args]) => args as string[])
+      .filter((arg) => arg.includes("--install"))
+    expect(installs).toHaveLength(1)
+    const [command] = installs
     // Docker Desktop brings its own distro, and feature install needs admin —
     // the command must skip the default distro and go through UAC.
     expect(command).toContain("'--install','--no-distribution'")

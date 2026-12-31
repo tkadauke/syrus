@@ -146,6 +146,12 @@ const emptyWorkflowConditionRules: ProviderRoutingRule[] = [
   }
 ]
 
+function patchBody(path: string) {
+  const patch = vi.mocked(window.fetch).mock.calls.find(([url, init]) => url === path && init?.method === "PATCH")
+  expect(patch, "Missing PATCH to " + path).toBeDefined()
+  return JSON.parse(String(patch?.[1]?.body))
+}
+
 describe("ProviderRoutingRulesEditor", () => {
   it("selects an opaque account id for an advanced routing candidate", async () => {
     const onUpdateRule = vi.fn()
@@ -476,10 +482,7 @@ describe("ProviderRoutingRulesEditor", () => {
 
     fireEvent.click(within(dialog).getByRole("button", { name: "Save rule" }))
     await waitFor(() =>
-      expect(onUpdateRule).toHaveBeenCalledWith(
-        stepRule,
-        expect.objectContaining({ trigger: { type: "chat_role", role: "chat:supervisor" }, conditions: {} })
-      )
+      expect(onUpdateRule).toHaveBeenCalledWith(stepRule, expect.objectContaining({ trigger: { type: "chat_role", role: "chat:supervisor" }, conditions: {} }))
     )
   })
 
@@ -859,7 +862,7 @@ describe("ProviderRoutingRulesEditor", () => {
     fireEvent.click(within(editDialog).getByRole("button", { name: "Save rule" }))
 
     await waitFor(() => expect(fetchMock).toHaveBeenCalledWith("/api/test/provider_routing_rules/11", expect.objectContaining({ method: "PATCH" })))
-    expect(JSON.parse(String(fetchMock.mock.calls[0][1]?.body)).provider_routing_rule).toMatchObject({
+    expect(patchBody("/api/test/provider_routing_rules/11").provider_routing_rule).toMatchObject({
       task_key: "rebase",
       trigger: { type: "step", kind: "rebase" },
       action: { name: "Rebase lane", strategy: "fallback_order" }
@@ -876,7 +879,7 @@ describe("ProviderRoutingRulesEditor", () => {
 
     fireEvent.keyDown(screen.getByRole("button", { name: "Reorder CI fast path" }), { key: "ArrowDown" })
     await waitFor(() => expect(fetchMock).toHaveBeenCalledWith("/api/test/provider_routing_rules/reorder", expect.objectContaining({ method: "PATCH" })))
-    const reorderBody = JSON.parse(String(fetchMock.mock.calls.at(-1)?.[1]?.body))
+    const reorderBody = patchBody("/api/test/provider_routing_rules/reorder")
     expect(reorderBody.provider_routing_rule_ids).toEqual([12, 11])
   })
 
@@ -888,7 +891,7 @@ describe("ProviderRoutingRulesEditor", () => {
     fireEvent.click(screen.getByRole("checkbox", { name: "Enable CI fast path" }))
 
     await waitFor(() => expect(fetchMock).toHaveBeenCalledWith("/api/test/provider_routing_rules/11", expect.objectContaining({ method: "PATCH" })))
-    expect(JSON.parse(String(fetchMock.mock.calls[0][1]?.body))).toEqual({ provider_routing_rule: { enabled: false } })
+    expect(patchBody("/api/test/provider_routing_rules/11")).toEqual({ provider_routing_rule: { enabled: false } })
   })
 
   it("rolls an optimistic reorder back when persistence fails", async () => {
@@ -1085,7 +1088,7 @@ describe("RoutingTestPanel", () => {
 
   async function runTest() {
     await screen.findByRole("option", { name: "JOB-5 Fix it" })
-    fireEvent.change(screen.getAllByRole("combobox")[0], { target: { value: "5" } })
+    fireEvent.change(screen.getByRole("combobox", { name: /job/i }), { target: { value: "5" } })
     fireEvent.click(screen.getByRole("button", { name: "Run test" }))
   }
 

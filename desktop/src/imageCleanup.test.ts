@@ -1,37 +1,11 @@
-import { afterEach, describe, expect, it, vi } from "vitest"
+import { describe, expect, it } from "vitest"
+import { command } from "../spec/support/dockerProcess"
 import {
   isSyrusManagedImageRef,
   normalizeImageRef,
   removeSupersededSyrusImages,
   supersededSyrusImages
 } from "../electron/installer/imageCleanup"
-
-// imageCleanup.ts promisifies execFile AT MODULE LOAD, so the async mock is
-// attached under the custom-promisify symbol (same pattern as
-// dockerRuntime.test.ts).
-const { execFileAsyncMock, execFileMock } = vi.hoisted(() => {
-  const execFileAsyncMock = vi.fn(async (..._args: unknown[]) => ({ stdout: "", stderr: "" }))
-  const execFileMock = Object.assign(vi.fn(), {
-    [Symbol.for("nodejs.util.promisify.custom")]: execFileAsyncMock
-  })
-  return { execFileAsyncMock, execFileMock }
-})
-
-vi.mock("node:child_process", () => ({
-  default: { execFile: execFileMock },
-  execFile: execFileMock
-}))
-
-// Keep the exec-side tests hermetic: never probe the host for a real docker.
-vi.mock("../electron/installer/dockerRuntime.js", () => ({
-  findDockerBinary: vi.fn(async () => "/usr/local/bin/docker"),
-  execEnv: vi.fn(() => ({}))
-}))
-
-afterEach(() => {
-  execFileAsyncMock.mockReset()
-  execFileAsyncMock.mockImplementation(async () => ({ stdout: "", stderr: "" }))
-})
 
 describe("normalizeImageRef", () => {
   it("keeps a fully-qualified ref intact", () => {
@@ -192,12 +166,13 @@ describe("supersededSyrusImages", () => {
 })
 
 describe("removeSupersededSyrusImages", () => {
-  const dockerReplies = (replies: Record<string, string>) => {
-    execFileAsyncMock.mockImplementation(async (...callArgs: unknown[]) => {
-      const args = callArgs[1] as string[]
+  const dockerReplies = (replies: Record<string, string | Error>) => {
+    command.mockImplementation(async (_binary, args) => {
+      if (args[0] === "docker") return { stdout: "/usr/local/bin/docker", stderr: "" }
       const key = args.join(" ")
       for (const [prefix, stdout] of Object.entries(replies)) {
         if (key.startsWith(prefix)) {
+          if (stdout instanceof Error) throw stdout
           return { stdout, stderr: "" }
         }
       }
@@ -227,10 +202,8 @@ describe("removeSupersededSyrusImages", () => {
     expect(result.removed).toEqual(["ghcr.io/tkadauke/syrus-backend:0.1.1"])
     expect(result.reclaimedDisplay).toContain("GB")
 
-    const rmCalls = execFileAsyncMock.mock.calls.filter((call) => (call[1] as string[])[0] === "image")
-    expect(rmCalls).toEqual([
-      ["/usr/local/bin/docker", ["image", "rm", "ghcr.io/tkadauke/syrus-backend:0.1.1"], expect.anything()]
-    ])
+    const removals = command.mock.calls.map(([, args]) => args).filter(([action, verb]) => action === "image" && verb === "rm")
+    expect(removals).toEqual([["image", "rm", "ghcr.io/tkadauke/syrus-backend:0.1.1"]])
     expect(lines.join("\n")).toContain("7.61GB")
   })
 
@@ -242,15 +215,7 @@ describe("removeSupersededSyrusImages", () => {
         "ghcr.io/tkadauke/syrus-backend:0.1.0|7.60GB"
       ].join("\n"),
       ps: "",
-      "image rm ghcr.io/tkadauke/syrus-backend:0.1.1": "" // overridden below
-    })
-    const base = execFileAsyncMock.getMockImplementation()!
-    execFileAsyncMock.mockImplementation(async (...callArgs: unknown[]) => {
-      const args = callArgs[1] as string[]
-      if (args.join(" ") === "image rm ghcr.io/tkadauke/syrus-backend:0.1.1") {
-        throw new Error("conflict: image is being used by stopped container deadbeef")
-      }
-      return base(...callArgs)
+      "image rm ghcr.io/tkadauke/syrus-backend:0.1.1": new Error("conflict: image is being used by stopped container deadbeef")
     })
 
     const result = await removeSupersededSyrusImages({ pinnedRef: "ghcr.io/tkadauke/syrus-backend:0.1.2" })
@@ -260,11 +225,11 @@ describe("removeSupersededSyrusImages", () => {
   it("does nothing without a pinned ref (first-install guard)", async () => {
     const result = await removeSupersededSyrusImages({ pinnedRef: null })
     expect(result).toEqual({ removed: [], reclaimedDisplay: null })
-    expect(execFileAsyncMock).not.toHaveBeenCalled()
+    expect(command).not.toHaveBeenCalled()
   })
 
   it("is best-effort: a docker listing failure yields an empty result, not a throw", async () => {
-    execFileAsyncMock.mockRejectedValue(new Error("Cannot connect to the Docker daemon"))
+    dockerReplies({ images: new Error("Cannot connect to the Docker daemon") })
     await expect(
       removeSupersededSyrusImages({ pinnedRef: "ghcr.io/tkadauke/syrus-backend:0.1.2" })
     ).resolves.toEqual({ removed: [], reclaimedDisplay: null })

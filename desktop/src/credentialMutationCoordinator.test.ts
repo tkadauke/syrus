@@ -13,14 +13,16 @@ describe("CredentialMutationCoordinator", () => {
   it("leaves sign-out as the final mutation when provisioning is already validating", async () => {
     const coordinator = new CredentialMutationCoordinator()
     const validation = deferred()
+    const validating = deferred()
     const mutations: string[] = []
     const provisionGeneration = coordinator.currentGeneration()
     const provision = coordinator.runIfCurrent(provisionGeneration, async () => {
+      validating.resolve()
       await validation.promise
       mutations.push("write provisioned credentials")
     })
 
-    await Promise.resolve()
+    await validating.promise
     const signOutGeneration = coordinator.supersede()
     const signOut = coordinator.runIfCurrent(signOutGeneration, async () => {
       mutations.push("delete credentials")
@@ -35,14 +37,16 @@ describe("CredentialMutationCoordinator", () => {
   it("leaves a newer manual save as the final mutation", async () => {
     const coordinator = new CredentialMutationCoordinator()
     const blocker = deferred()
+    const validating = deferred()
     const mutations: string[] = []
     const provisionGeneration = coordinator.currentGeneration()
     const provision = coordinator.runIfCurrent(provisionGeneration, async () => {
+      validating.resolve()
       await blocker.promise
       mutations.push("write provisioned credentials")
     })
 
-    await Promise.resolve()
+    await validating.promise
     const manualSaveGeneration = coordinator.supersede()
     const manualSave = coordinator.runIfCurrent(manualSaveGeneration, async () => {
       mutations.push("write manual credentials")

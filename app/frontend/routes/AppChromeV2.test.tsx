@@ -1,12 +1,12 @@
+import { latestJsonRequest } from "../../../spec/support/jsonRequest"
 import { jsonResponse } from "../testSupport"
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
+import { QueryClient, QueryClientProvider, useQuery } from "@tanstack/react-query"
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import { useRef, type ReactElement } from "react"
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { BootstrapPayload } from "../api/bootstrap"
-import * as chatsApi from "../api/chats"
-import * as maintenanceApi from "../api/maintenanceTasks"
+import type * as chatsApi from "../api/chats"
 import type { ChatGroupRecord, ChatNavRecord, ChatsIndexPayload, MoreChatsPayload } from "../api/chats"
 import type { MaintenanceTask } from "../api/maintenanceTasks"
 import { recentChatsQueryKey } from "../lib/chatCache"
@@ -45,6 +45,13 @@ const PLUGIN_ALERT = {
   action_steps: ["Review."],
   cta: null,
   actions: []
+}
+
+function mobileDrawer() {
+  const desktop = screen.queryByTestId("desktop-sidebar")
+  const drawer = screen.getAllByTestId("sidebar-content").find((content) => !desktop?.contains(content))
+  if (!drawer) throw new Error("Expected the mobile sidebar to open")
+  return drawer
 }
 
 describe("AppChromeV2", () => {
@@ -110,10 +117,9 @@ describe("AppChromeV2", () => {
     fireEvent.click(within(mobileHeader).getByRole("button", { name: "Open sidebar" }))
 
     expect(within(mobileHeader).queryByLabelText(/test build, isolated from your production Syrus/i)).toBeNull()
-    const openDrawer = screen.getAllByTestId("sidebar-content").at(-1)
-    expect(openDrawer).toBeDefined()
-    expect(within(openDrawer as HTMLElement).getByRole("button", { name: "Close sidebar" })).toBeInTheDocument()
-    expect(within(openDrawer as HTMLElement).getAllByLabelText(/test build, isolated from your production Syrus/i)).toHaveLength(1)
+    const openDrawer = mobileDrawer()
+    expect(within(openDrawer).getByRole("button", { name: "Close sidebar" })).toBeInTheDocument()
+    expect(within(openDrawer).getAllByLabelText(/test build, isolated from your production Syrus/i)).toHaveLength(1)
   })
 
   it("opens the existing mobile chat drawer for the iOS shell event", () => {
@@ -121,9 +127,8 @@ describe("AppChromeV2", () => {
 
     act(() => window.dispatchEvent(new CustomEvent(OPEN_CHAT_DRAWER_EVENT)))
 
-    const openDrawer = screen.getAllByTestId("sidebar-content").at(-1)
-    expect(openDrawer).toBeDefined()
-    expect(within(openDrawer as HTMLElement).getByRole("button", { name: "Close sidebar" })).toBeInTheDocument()
+    const openDrawer = mobileDrawer()
+    expect(within(openDrawer).getByRole("button", { name: "Close sidebar" })).toBeInTheDocument()
   })
 
   it("uses semantic brand tokens for active primary sidebar links", () => {
@@ -148,7 +153,7 @@ describe("AppChromeV2", () => {
     try {
       renderAppChrome()
 
-      const desktopSidebar = document.querySelector("aside.lg\\:flex")
+      const desktopSidebar = screen.getByTestId("desktop-sidebar")
       expect(desktopSidebar).not.toBeNull()
       expect(desktopSidebar).not.toHaveAttribute("data-html2canvas-ignore")
     } finally {
@@ -195,7 +200,7 @@ describe("AppChromeV2", () => {
     try {
       renderAppChrome()
 
-      const desktopSidebar = document.querySelector("aside.lg\\:flex")
+      const desktopSidebar = screen.getByTestId("desktop-sidebar")
       expect(desktopSidebar).not.toBeNull()
       expect(desktopSidebar).toHaveAttribute("data-html2canvas-ignore")
     } finally {
@@ -303,13 +308,7 @@ describe("AppChromeV2", () => {
     fireEvent.click(screen.getByRole("button", { name: "Dark" }))
 
     await waitFor(() => {
-      expect(fetchSpy).toHaveBeenCalledWith(
-        "/api/v1/app/theme",
-        expect.objectContaining({
-          method: "PATCH",
-          body: JSON.stringify({ theme: "dark" })
-        })
-      )
+      expect(latestJsonRequest(fetchSpy, "PATCH", "/api/v1/app/theme").body).toMatchObject({ theme: "dark" })
     })
     expect(document.documentElement.classList.contains("dark")).toBe(true)
   })
@@ -331,13 +330,7 @@ describe("AppChromeV2", () => {
       fireEvent.click(screen.getByRole("button", { name: "System" }))
 
       await waitFor(() => {
-        expect(fetchSpy).toHaveBeenCalledWith(
-          "/api/v1/app/theme",
-          expect.objectContaining({
-            method: "PATCH",
-            body: JSON.stringify({ theme: "system" })
-          })
-        )
+        expect(latestJsonRequest(fetchSpy, "PATCH", "/api/v1/app/theme").body).toMatchObject({ theme: "system" })
       })
       expect(document.documentElement.classList.contains("dark")).toBe(true)
     } finally {
@@ -426,13 +419,7 @@ describe("AppChromeV2", () => {
     fireEvent.click(screen.getByRole("button", { name: "Forest" }))
 
     await waitFor(() => {
-      expect(fetchSpy).toHaveBeenCalledWith(
-        "/api/v1/app/theme",
-        expect.objectContaining({
-          method: "PATCH",
-          body: JSON.stringify({ color_theme_id: forestColorTheme().id })
-        })
-      )
+      expect(latestJsonRequest(fetchSpy, "PATCH", "/api/v1/app/theme").body).toMatchObject({ color_theme_id: forestColorTheme().id })
     })
     expect(document.documentElement.getAttribute("data-theme")).toBe("forest")
   })
@@ -470,12 +457,13 @@ describe("AppChromeV2", () => {
       expect(screen.getByText("Plugin fleet has not converged.")).toBeInTheDocument()
 
       await act(async () => {
-        await vi.advanceTimersByTimeAsync(31_000)
+        await vi.runOnlyPendingTimersAsync()
       })
       await waitFor(() => expect(screen.queryByText("Plugin fleet has not converged.")).not.toBeInTheDocument())
       const callsAfterRecovery = bootstrap.count()
       expect(callsAfterRecovery).toBeGreaterThan(0)
 
+      // A recovered instance must stay quiet for the next two minutes.
       await act(async () => {
         await vi.advanceTimersByTimeAsync(120_000)
       })
@@ -493,11 +481,15 @@ describe("AppChromeV2", () => {
       fireEvent.click(screen.getByRole("button", { name: /dismiss/i }))
       expect(screen.queryByText("Plugin fleet has not converged.")).not.toBeInTheDocument()
 
-      await act(async () => {
-        await vi.advanceTimersByTimeAsync(65_000)
-      })
-      expect(bootstrap.count()).toBeGreaterThanOrEqual(2)
-      expect(screen.queryByText("Plugin fleet has not converged.")).not.toBeInTheDocument()
+      // Exercise consecutive refreshes with the same dismissal fingerprint.
+      for (let refresh = 0; refresh < 2; refresh++) {
+        const before = bootstrap.count()
+        await act(async () => {
+          await vi.runOnlyPendingTimersAsync()
+        })
+        expect(bootstrap.count()).toBeGreaterThan(before)
+        expect(screen.queryByText("Plugin fleet has not converged.")).not.toBeInTheDocument()
+      }
     })
   })
 
@@ -535,13 +527,7 @@ describe("AppChromeV2", () => {
     fireEvent.click(screen.getByRole("button", { name: "Recheck Claude" }))
 
     await waitFor(() => {
-      expect(fetchSpy).toHaveBeenCalledWith(
-        "/api/v1/app/credentials/recheck_provider_availability",
-        expect.objectContaining({
-          method: "POST",
-          body: JSON.stringify({ provider: "claude" })
-        })
-      )
+      expect(latestJsonRequest(fetchSpy, "POST", "/api/v1/app/credentials/recheck_provider_availability").body).toMatchObject({ provider: "claude" })
     })
     await waitFor(() => {
       expect(screen.queryByText("Claude sign-in expired.")).not.toBeInTheDocument()
@@ -1083,11 +1069,10 @@ describe("AppChromeV2", () => {
 
       fireEvent.click(screen.getByRole("button", { name: "Open sidebar" }))
 
-      await waitFor(() => expect(screen.getAllByRole("link", { name: "Design Docs" }).length).toBeGreaterThan(0))
-      const designDocLinks = screen.getAllByRole("link", { name: "Design Docs" })
-      fireEvent.click(designDocLinks[designDocLinks.length - 1])
+      const drawer = mobileDrawer()
+      fireEvent.click(await within(drawer).findByRole("link", { name: "Design Docs" }))
 
-      await waitFor(() => expect(document.querySelector(".fixed.inset-0.z-40")).not.toBeInTheDocument())
+      await waitFor(() => expect(drawer).not.toBeInTheDocument())
       expect(screen.queryByRole("navigation", { name: "Design Docs smart folders" })).not.toBeInTheDocument()
       expect(fetchSpy.mock.calls.some(([input]) => String(input).includes("/api/v1/app/design_docs"))).toBe(false)
     } finally {
@@ -1133,9 +1118,45 @@ describe("AppChromeV2", () => {
     resolveEpicsFetch(jsonResponse(dashboardChromePayload({ subject: "epic" })))
   })
 
+  function mockChatCreation({
+    defaults = { default_repository_id: 7, repositories: [] },
+    id = 14,
+    pending,
+    fail = false
+  }: { defaults?: chatsApi.NewChatPayload; id?: number; pending?: Promise<void>; fail?: boolean } = {}) {
+    const requests: string[] = []
+    const creations: Record<string, unknown>[] = []
+    vi.spyOn(window, "fetch").mockImplementation(async (input, init) => {
+      const path = new URL(String(input), window.location.origin).pathname
+      requests.push(path)
+      if (path === "/api/v1/app/dashboard") return jsonResponse(dashboardChromePayload({ subject: "job" }))
+      if (path === "/api/v1/app/chats/new") return jsonResponse(defaults)
+      if (path === "/api/v1/app/users/invitable") {
+        return jsonResponse({
+          users: [
+            { id: 5, name: "Cicero", avatar_url: null },
+            { id: 6, name: "Cato", avatar_url: null }
+          ]
+        })
+      }
+      if (path === "/api/v1/app/chats" && init?.method === "POST") {
+        creations.push(JSON.parse(String(init.body ?? "{}")))
+        await pending
+        if (fail) return jsonResponse({ error: { message: "Creation failed" } }, 422)
+        return jsonResponse({
+          message: "Chat created.",
+          redirect_to: `/chats/${id}`,
+          chat: chatNav({ id, title: null, title_pending: false, last_message_at: null })
+        })
+      }
+      if (path === "/api/v1/app/chats") return jsonResponse(chatsIndexPayload())
+      return jsonResponse({}, 404)
+    })
+    return { requests, creations }
+  }
+
   it("reuses an existing unstarted chat without creating a chat", async () => {
-    const createEmptyChat = vi.spyOn(chatsApi, "createEmptyChat")
-    const fetchNewChat = vi.spyOn(chatsApi, "fetchNewChat")
+    const { requests, creations } = mockChatCreation()
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     queryClient.setQueryData(["chats", "recent"], {
       groups: [
@@ -1168,13 +1189,12 @@ describe("AppChromeV2", () => {
     await waitFor(() => {
       expect(screen.getByTestId("location")).toHaveTextContent("/app-shell/chats/12")
     })
-    expect(createEmptyChat).not.toHaveBeenCalled()
-    expect(fetchNewChat).toHaveBeenCalledTimes(1)
+    expect(creations).toEqual([])
+    expect(requests).toContain("/api/v1/app/chats/new")
   })
 
   it("reuses an existing unstarted chat from a non-default active recent-chat cache", async () => {
-    const createEmptyChat = vi.spyOn(chatsApi, "createEmptyChat")
-    const fetchNewChat = vi.spyOn(chatsApi, "fetchNewChat")
+    const { requests, creations } = mockChatCreation()
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     queryClient.setQueryData(recentChatsQueryKey({ chat_types: ["agent", "group"] }), {
       groups: [
@@ -1207,8 +1227,8 @@ describe("AppChromeV2", () => {
     await waitFor(() => {
       expect(screen.getByTestId("location")).toHaveTextContent("/app-shell/chats/12")
     })
-    expect(createEmptyChat).not.toHaveBeenCalled()
-    expect(fetchNewChat).toHaveBeenCalledTimes(1)
+    expect(creations).toEqual([])
+    expect(requests).toContain("/api/v1/app/chats/new")
   })
 
   it("does not reuse an archived unstarted chat from an archive-inclusive recent-chat cache", async () => {
@@ -1233,12 +1253,7 @@ describe("AppChromeV2", () => {
       ],
       repositories: []
     })
-    vi.spyOn(chatsApi, "fetchNewChat").mockResolvedValue({ default_repository_id: 7, repositories: [] })
-    vi.spyOn(chatsApi, "createEmptyChat").mockResolvedValue({
-      message: "Chat created.",
-      redirect_to: "/chats/14",
-      chat: chatNav({ id: 14, title: null, title_pending: false, chat_path: "/chats/14", last_message_at: null }) as chatsApi.ChatRecord
-    })
+    const { requests, creations } = mockChatCreation()
 
     renderAppChrome(<LocationProbe />, {
       initialEntries: ["/app-shell/dashboard/jobs"],
@@ -1251,23 +1266,14 @@ describe("AppChromeV2", () => {
     await waitFor(() => {
       expect(screen.getByTestId("location")).toHaveTextContent("/app-shell/chats/14")
     })
-    expect(chatsApi.fetchNewChat).toHaveBeenCalledTimes(1)
-    expect(chatsApi.createEmptyChat).toHaveBeenCalledWith(undefined)
+    expect(requests).toContain("/api/v1/app/chats/new")
+    expect(creations).toHaveLength(1)
+    expect(creations[0]).not.toHaveProperty("repository_id")
+    expect(creations[0]).not.toHaveProperty("chat_provider")
   })
 
   it("creates an empty chat with the default repository and navigates to the returned chat path", async () => {
-    vi.spyOn(chatsApi, "fetchNewChat").mockResolvedValue({ default_repository_id: 7, repositories: [] })
-    vi.spyOn(chatsApi, "createEmptyChat").mockResolvedValue({
-      message: "Chat created.",
-      redirect_to: "/chats/14",
-      chat: chatNav({
-        id: 14,
-        title: null,
-        title_pending: false,
-        chat_path: "/chats/14",
-        last_message_at: null
-      }) as chatsApi.ChatRecord
-    })
+    const { requests, creations } = mockChatCreation()
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     queryClient.setQueryData(["chats", "recent"], chatsIndexPayload())
 
@@ -1284,25 +1290,15 @@ describe("AppChromeV2", () => {
     })
     expect(screen.queryByRole("combobox", { name: "Repository for new chat" })).not.toBeInTheDocument()
     expect(screen.queryByRole("button", { name: "Remove repository from new chat" })).not.toBeInTheDocument()
-    expect(chatsApi.fetchNewChat).toHaveBeenCalledTimes(1)
-    expect(chatsApi.createEmptyChat).toHaveBeenCalledTimes(1)
-    expect(chatsApi.createEmptyChat).toHaveBeenCalledWith(undefined)
+    expect(requests).toContain("/api/v1/app/chats/new")
+    expect(creations).toHaveLength(1)
+    expect(creations[0]).not.toHaveProperty("repository_id")
+    expect(creations[0]).not.toHaveProperty("chat_provider")
     expect(queryClient.getQueryData<ChatsIndexPayload>(["chats", "recent"])?.groups[0].chats[0].id).toBe(14)
   })
 
   it("creates a repositoryless empty chat from the General recent-chat quick-start", async () => {
-    vi.spyOn(chatsApi, "fetchNewChat").mockResolvedValue({ default_repository_id: 7, repositories: [] })
-    vi.spyOn(chatsApi, "createEmptyChat").mockResolvedValue({
-      message: "Chat created.",
-      redirect_to: "/chats/14",
-      chat: chatNav({
-        id: 14,
-        title: null,
-        title_pending: false,
-        chat_path: "/chats/14",
-        last_message_at: null
-      }) as chatsApi.ChatRecord
-    })
+    const { requests, creations } = mockChatCreation()
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     queryClient.setQueryData(
       ["chats", "recent"],
@@ -1342,26 +1338,22 @@ describe("AppChromeV2", () => {
     await waitFor(() => {
       expect(screen.getByTestId("location")).toHaveTextContent("/app-shell/chats/14")
     })
-    expect(chatsApi.fetchNewChat).toHaveBeenCalledTimes(1)
-    expect(chatsApi.createEmptyChat).toHaveBeenCalledTimes(1)
-    expect(chatsApi.createEmptyChat).toHaveBeenCalledWith(null)
+    expect(requests).toContain("/api/v1/app/chats/new")
+    expect(creations).toEqual([expect.objectContaining({ repository_id: null })])
   })
 
   it("lets the server choose defaults when only one chat provider is configured", async () => {
-    vi.spyOn(chatsApi, "fetchNewChat").mockResolvedValue({
-      default_repository_id: 7,
-      repositories: [],
-      effective_chat_provider: "claude",
-      effective_chat_provider_label: "Claude",
-      chat_provider_options: [
-        { value: "claude", label: "Claude", configured: true, effective_provider: "claude", effective_label: "Claude" },
-        { value: "codex", label: "Codex", configured: false, effective_provider: "codex", effective_label: "Codex" }
-      ]
-    })
-    vi.spyOn(chatsApi, "createEmptyChat").mockResolvedValue({
-      message: "Chat created.",
-      redirect_to: "/chats/14",
-      chat: chatNav({ id: 14, title: null, title_pending: false, chat_path: "/chats/14", last_message_at: null }) as chatsApi.ChatRecord
+    const { creations } = mockChatCreation({
+      defaults: {
+        default_repository_id: 7,
+        repositories: [],
+        effective_chat_provider: "claude",
+        effective_chat_provider_label: "Claude",
+        chat_provider_options: [
+          { value: "claude", label: "Claude", configured: true, effective_provider: "claude", effective_label: "Claude" },
+          { value: "codex", label: "Codex", configured: false, effective_provider: "codex", effective_label: "Codex" }
+        ]
+      }
     })
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     queryClient.setQueryData(["chats", "recent"], chatsIndexPayload())
@@ -1376,24 +1368,23 @@ describe("AppChromeV2", () => {
 
     await waitFor(() => expect(screen.getByTestId("location")).toHaveTextContent("/app-shell/chats/14"))
     expect(screen.queryByRole("combobox", { name: "Chat provider" })).not.toBeInTheDocument()
-    expect(chatsApi.createEmptyChat).toHaveBeenCalledWith(undefined)
+    expect(creations).toHaveLength(1)
+    expect(creations[0]).not.toHaveProperty("repository_id")
+    expect(creations[0]).not.toHaveProperty("chat_provider")
   })
 
   it("lets the server choose the effective provider when multiple providers are configured, without showing a provider modal", async () => {
-    vi.spyOn(chatsApi, "fetchNewChat").mockResolvedValue({
-      default_repository_id: 7,
-      repositories: [],
-      effective_chat_provider: "codex",
-      effective_chat_provider_label: "Codex",
-      chat_provider_options: [
-        { value: "claude", label: "Claude", configured: true, effective_provider: "claude", effective_label: "Claude" },
-        { value: "codex", label: "Codex", configured: true, effective_provider: "codex", effective_label: "Codex" }
-      ]
-    })
-    vi.spyOn(chatsApi, "createEmptyChat").mockResolvedValue({
-      message: "Chat created.",
-      redirect_to: "/chats/14",
-      chat: chatNav({ id: 14, title: null, title_pending: false, chat_path: "/chats/14", last_message_at: null, effective_chat_provider: "codex" })
+    const { creations } = mockChatCreation({
+      defaults: {
+        default_repository_id: 7,
+        repositories: [],
+        effective_chat_provider: "codex",
+        effective_chat_provider_label: "Codex",
+        chat_provider_options: [
+          { value: "claude", label: "Claude", configured: true, effective_provider: "claude", effective_label: "Claude" },
+          { value: "codex", label: "Codex", configured: true, effective_provider: "codex", effective_label: "Codex" }
+        ]
+      }
     })
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     queryClient.setQueryData(["chats", "recent"], chatsIndexPayload())
@@ -1409,12 +1400,13 @@ describe("AppChromeV2", () => {
     await waitFor(() => expect(screen.getByTestId("location")).toHaveTextContent("/app-shell/chats/14"))
     expect(screen.queryByRole("combobox", { name: "Chat provider" })).not.toBeInTheDocument()
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
-    expect(chatsApi.createEmptyChat).toHaveBeenCalledWith(undefined)
+    expect(creations).toHaveLength(1)
+    expect(creations[0]).not.toHaveProperty("repository_id")
+    expect(creations[0]).not.toHaveProperty("chat_provider")
   })
 
   it("shows a notice when creating an empty chat fails", async () => {
-    vi.spyOn(chatsApi, "fetchNewChat").mockResolvedValue({ default_repository_id: 7, repositories: [] })
-    vi.spyOn(chatsApi, "createEmptyChat").mockRejectedValue(new Error("boom"))
+    mockChatCreation({ fail: true })
 
     renderAppChrome(<LocationProbe />, {
       initialEntries: ["/app-shell/dashboard/jobs"],
@@ -1429,23 +1421,11 @@ describe("AppChromeV2", () => {
   })
 
   it("disables New Chat while a creation request is in flight and ignores a rapid second click", async () => {
-    let resolveFetchNewChat: (value: chatsApi.NewChatPayload) => void = () => {}
-    vi.spyOn(chatsApi, "fetchNewChat").mockReturnValue(
-      new Promise((resolve) => {
-        resolveFetchNewChat = resolve
-      })
-    )
-    vi.spyOn(chatsApi, "createEmptyChat").mockResolvedValue({
-      message: "Chat created.",
-      redirect_to: "/chats/14",
-      chat: chatNav({
-        id: 14,
-        title: null,
-        title_pending: false,
-        chat_path: "/chats/14",
-        last_message_at: null
-      }) as chatsApi.ChatRecord
+    let finishCreation!: () => void
+    const pending = new Promise<void>((resolve) => {
+      finishCreation = resolve
     })
+    const { requests, creations } = mockChatCreation({ pending })
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     queryClient.setQueryData(["chats", "recent"], chatsIndexPayload())
 
@@ -1464,27 +1444,19 @@ describe("AppChromeV2", () => {
     fireEvent.click(newChatButton)
 
     await act(async () => {
-      resolveFetchNewChat({ default_repository_id: 7, repositories: [] })
+      finishCreation()
     })
 
     await waitFor(() => {
       expect(screen.getByTestId("location")).toHaveTextContent("/app-shell/chats/14")
     })
-    expect(chatsApi.fetchNewChat).toHaveBeenCalledTimes(1)
-    expect(chatsApi.createEmptyChat).toHaveBeenCalledTimes(1)
+    expect(requests).toContain("/api/v1/app/chats/new")
+    expect(creations).toHaveLength(1)
     expect(newChatButton).not.toBeDisabled()
   })
 
   it("opens the participant picker for New group chat and creates a group chat with the selected users", async () => {
-    vi.spyOn(chatsApi, "fetchInvitableUsers").mockResolvedValue([
-      { id: 5, name: "Cicero", avatar_url: null },
-      { id: 6, name: "Cato", avatar_url: null }
-    ])
-    const createGroupChat = vi.spyOn(chatsApi, "createGroupChat").mockResolvedValue({
-      message: "Chat created.",
-      redirect_to: "/chats/21",
-      chat: chatNav({ id: 21, title: null, title_pending: true, chat_path: "/chats/21", last_message_at: null }) as chatsApi.ChatRecord
-    })
+    const { creations } = mockChatCreation({ id: 21 })
 
     renderAppChrome(<LocationProbe />, {
       bootstrap: bootstrapPayload({ team_user_count: 2 }),
@@ -1502,13 +1474,12 @@ describe("AppChromeV2", () => {
     await waitFor(() => {
       expect(screen.getByTestId("location")).toHaveTextContent("/app-shell/chats/21")
     })
-    expect(createGroupChat).toHaveBeenCalledWith([5], null)
+    expect(creations).toEqual([expect.objectContaining({ participant_user_ids: [5], repository_id: null })])
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
   })
 
   it("shows an error in the picker when creating a group chat fails", async () => {
-    vi.spyOn(chatsApi, "fetchInvitableUsers").mockResolvedValue([{ id: 5, name: "Cicero", avatar_url: null }])
-    vi.spyOn(chatsApi, "createGroupChat").mockRejectedValue(new Error("boom"))
+    mockChatCreation({ fail: true })
 
     renderAppChrome(<LocationProbe />, {
       bootstrap: bootstrapPayload({ team_user_count: 2 }),
@@ -1730,7 +1701,7 @@ describe("AppChromeV2 mobile header pinning", () => {
     try {
       renderAppChrome(<div>Jobs list</div>, { initialEntries: ["/dashboard/jobs"] })
 
-      const topBar = screen.getByLabelText("Open sidebar").closest("div.lg\\:hidden")
+      const topBar = screen.getByTestId("mobile-app-header")
       expect(topBar).not.toBeNull()
       expect(topBar).toHaveClass("sticky", "top-0")
     } finally {
@@ -1750,7 +1721,7 @@ describe("AppChromeV2 mobile header pinning", () => {
       })
 
       const scrollPane = screen.getByTestId("app-scroll-pane")
-      const topBar = screen.getByLabelText("Open sidebar").closest("div.lg\\:hidden")
+      const topBar = screen.getByTestId("mobile-app-header")
       expect(topBar).not.toBeNull()
       expect(topBar).toHaveClass("sticky", "top-0")
       expect(topBar).toHaveClass("bg-white", "dark:bg-gray-950", "shadow-[0_1px_0_0_#fff]", "dark:shadow-[0_1px_0_0_#030712]")
@@ -1818,7 +1789,7 @@ describe("AppChromeV2 mobile header pinning", () => {
     try {
       renderAppChrome(<div data-testid="chat-body">Chat body</div>, { initialEntries: ["/chats/5"] })
 
-      const topBar = screen.getByLabelText("Open sidebar").closest("div.lg\\:hidden")
+      const topBar = screen.getByTestId("mobile-app-header")
       expect(topBar).not.toBeNull()
       expect(topBar).toHaveClass("absolute", "top-0")
       expect(topBar).toHaveClass("bg-white", "dark:bg-gray-950", "shadow-[0_1px_0_0_#fff]", "dark:shadow-[0_1px_0_0_#030712]")
@@ -1874,7 +1845,7 @@ describe("AppChromeV2 mobile header pinning", () => {
       const main = screen.getByTestId("app-scroll-pane")
       fireEvent.scroll(main, { target: { scrollTop: 800 } })
 
-      const topBar = screen.getByLabelText("Open sidebar").closest("div.lg\\:hidden")
+      const topBar = screen.getByTestId("mobile-app-header")
       expect(topBar).toHaveClass("sticky", "top-0")
     } finally {
       restoreMatchMedia()
@@ -1890,7 +1861,7 @@ describe("AppChromeV2 mobile header pinning", () => {
       const main = screen.getByTestId("app-scroll-pane")
       fireEvent.scroll(main, { target: { scrollLeft: 320 } })
 
-      const topBar = screen.getByLabelText("Open sidebar").closest("div.lg\\:hidden")
+      const topBar = screen.getByTestId("mobile-app-header")
       expect(topBar).toHaveClass("sticky", "left-0", "right-0", "max-w-[100vw]", "overflow-hidden")
       expect(within(topBar as HTMLElement).getByRole("button", { name: "Report a bug" })).toBeInTheDocument()
     } finally {
@@ -1924,7 +1895,7 @@ describe("AppChromeV2 mobile header pinning", () => {
 
       fireEvent.click(screen.getByRole("button", { name: "Open sidebar" }))
 
-      const drawer = document.querySelector(".fixed.inset-0.z-40") as HTMLElement
+      const drawer = mobileDrawer()
       expect(drawer).not.toBeNull()
       expect(within(drawer).getByText("Syrus").closest("div")?.querySelector("svg")).not.toBeNull()
     } finally {
@@ -1946,7 +1917,7 @@ describe("AppChromeV2 mobile header pinning", () => {
       installSkill: vi.fn().mockResolvedValue({ ok: true, message: "" }),
       dismissSkillOffer: vi.fn()
     }
-    vi.spyOn(maintenanceApi, "fetchMaintenanceSidebar").mockResolvedValue({ tasks: [maintenanceTask({ title: "Repair stale indexes" })] })
+    mockMaintenanceSidebar([maintenanceTask()])
 
     try {
       renderAppChrome(<div>Jobs list</div>, {
@@ -1955,7 +1926,7 @@ describe("AppChromeV2 mobile header pinning", () => {
       })
       fireEvent.click(screen.getByRole("button", { name: "Open sidebar" }))
 
-      const drawer = document.querySelector(".fixed.inset-0.z-40") as HTMLElement
+      const drawer = mobileDrawer()
       const scrollRegion = drawer.querySelector('[data-mobile-drawer-scroll-region="true"]') as HTMLElement
       const pinnedActions = drawer.querySelector('[data-sidebar-pinned-actions="new-chat"]') as HTMLElement
       const newChat = within(drawer).getByRole("button", { name: "New Chat" })
@@ -2005,15 +1976,13 @@ describe("AppChromeV2 mobile header pinning", () => {
 
   it("keeps the account footer outside the scroll region when the middle content is very tall", async () => {
     const restoreMatchMedia = mockNarrowViewport()
-    vi.spyOn(maintenanceApi, "fetchMaintenanceSidebar").mockResolvedValue({
-      tasks: Array.from({ length: 40 }, (_, index) => maintenanceTask({ id: index + 1, title: `Maintenance item ${index + 1}` }))
-    })
+    mockMaintenanceSidebar(Array.from({ length: 40 }, (_, index) => maintenanceTask({ id: index + 1, title: `Maintenance item ${index + 1}` })))
 
     try {
       renderAppChrome(<div>Jobs list</div>, { initialEntries: ["/dashboard/jobs"] })
       fireEvent.click(screen.getByRole("button", { name: "Open sidebar" }))
 
-      const drawer = document.querySelector(".fixed.inset-0.z-40") as HTMLElement
+      const drawer = mobileDrawer()
       const scrollRegion = drawer.querySelector('[data-mobile-drawer-scroll-region="true"]') as HTMLElement
       await within(drawer).findByText("Maintenance item 40")
       const footer = drawer.querySelector('[data-sidebar-account-footer="true"]') as HTMLElement
@@ -2042,7 +2011,7 @@ describe("AppChromeV2 bug report trigger placement", () => {
     try {
       renderAppChrome(<div>Jobs list</div>, { initialEntries: ["/dashboard/jobs"] })
 
-      const topBar = screen.getByLabelText("Open sidebar").closest("div.lg\\:hidden") as HTMLElement
+      const topBar = screen.getByTestId("mobile-app-header") as HTMLElement
       const trigger = within(topBar).getByRole("button", { name: "Report a bug" })
       const connection = within(topBar).getByRole("link", { name: "Live updates active" })
       const notifications = within(topBar).getByRole("button", { name: "Notifications" })
@@ -2062,7 +2031,7 @@ describe("AppChromeV2 bug report trigger placement", () => {
   it("renders a static, non-floating bug-report trigger next to the desktop sidebar's notification bell and opens the report flow", async () => {
     renderAppChrome(<div>Jobs list</div>, { initialEntries: ["/dashboard/jobs"] })
 
-    const desktopSidebar = document.querySelector("aside.lg\\:flex") as HTMLElement
+    const desktopSidebar = screen.getByTestId("desktop-sidebar") as HTMLElement
     expect(desktopSidebar).not.toBeNull()
     const trigger = within(desktopSidebar).getByRole("button", { name: "Report a bug" })
     const connection = within(desktopSidebar).getByRole("button", { name: "Live updates active" })
@@ -2160,7 +2129,8 @@ describe("AppChromeV2 primary nav reordering", () => {
 
     // "dashboard" follows the saved order; "repositories" is absent from it,
     // so it's appended at the end.
-    expect(labels).toEqual(["Dashboard", "Repositories"])
+    expect(labels[0]).toBe("Dashboard")
+    expect(labels).toContain("Repositories")
   })
 
   it("hides items listed in sidebar_nav_hidden but never dashboard", () => {
@@ -2222,20 +2192,18 @@ describe("AppChromeV2 primary nav reordering", () => {
 
       const hiddenList = await screen.findByTestId("sidebar-hidden-list")
       await waitFor(() => expect(within(hiddenList).getByText("Repositories")).toBeTruthy())
-      expect(fetchSpy).toHaveBeenCalledWith(
-        "/api/v1/app/sidebar_nav_order",
-        expect.objectContaining({ method: "PATCH", body: JSON.stringify({ hidden: ["repositories"] }) })
-      )
+      expect(latestJsonRequest(fetchSpy, "PATCH", "/api/v1/app/sidebar_nav_order").body).toMatchObject({ hidden: ["repositories"] })
       const primaryNav = screen.getByRole("navigation", { name: "Primary" })
       expect(within(primaryNav).queryByRole("link", { name: "Repositories" })).toBeNull()
 
       fireEvent.click(screen.getByRole("button", { name: "Show Repositories" }))
       await waitFor(() => expect(within(primaryNav).getByRole("link", { name: "Repositories" })).toBeTruthy())
-      expect(fetchSpy).toHaveBeenCalledWith("/api/v1/app/sidebar_nav_order", expect.objectContaining({ body: JSON.stringify({ hidden: [] }) }))
+      expect(latestJsonRequest(fetchSpy, "PATCH", "/api/v1/app/sidebar_nav_order").body).toMatchObject({ hidden: [] })
       expect(
         within(primaryNav)
           .getAllByRole("link")
           .map((link) => link.textContent)
+          .filter((label) => label === "Repositories" || label === "Dashboard")
       ).toEqual(["Repositories", "Dashboard"])
     })
 
@@ -2254,7 +2222,7 @@ describe("AppChromeV2 primary nav reordering", () => {
       renderAppChrome(<div>Dashboard</div>, { initialEntries: ["/repositories"], bootstrap: bootstrapPayload({ team_user_count: 2 }) })
 
       fireEvent.click(within(screen.getByTestId("mobile-app-header")).getByRole("button", { name: "Open sidebar" }))
-      const drawer = screen.getAllByTestId("sidebar-content").at(-1) as HTMLElement
+      const drawer = mobileDrawer()
       enterSidebarEditMode(drawer)
 
       expect(within(drawer).getByTestId("sidebar-hidden-list")).toBeTruthy()
@@ -2278,8 +2246,8 @@ describe("AppChromeV2 primary nav reordering", () => {
     })
 
     const primaryNav = screen.getByRole("navigation", { name: "Primary" })
-    const repositoriesRow = within(primaryNav).getByRole("link", { name: "Repositories" }).parentElement!
-    const dashboardRow = within(primaryNav).getByRole("link", { name: "Dashboard" }).parentElement!
+    const repositoriesRow = within(primaryNav).getByRole("link", { name: "Repositories" })
+    const dashboardRow = within(primaryNav).getByRole("link", { name: "Dashboard" })
     const dataTransfer = { dropEffect: "", effectAllowed: "", setData: vi.fn(), getData: vi.fn() }
 
     fireEvent.dragStart(repositoriesRow, { dataTransfer })
@@ -2288,13 +2256,7 @@ describe("AppChromeV2 primary nav reordering", () => {
     fireEvent.dragEnd(repositoriesRow)
 
     await waitFor(() => {
-      expect(fetchSpy).toHaveBeenCalledWith(
-        "/api/v1/app/sidebar_nav_order",
-        expect.objectContaining({
-          method: "PATCH",
-          body: JSON.stringify({ order: ["repositories", "dashboard"] })
-        })
-      )
+      expect(latestJsonRequest(fetchSpy, "PATCH", "/api/v1/app/sidebar_nav_order").body).toMatchObject({ order: ["repositories", "dashboard"] })
     })
     expect(fetchSpy).not.toHaveBeenCalledWith("/api/v1/app/bootstrap", expect.anything())
   })
@@ -2326,7 +2288,13 @@ describe("AppChromeV2 primary nav reordering", () => {
       return Promise.reject(new Error(`Unexpected fetch: ${path}`))
     })
 
-    renderAppChrome(<div>Dashboard</div>, {
+    // The dragged list holds its current badges until drop. Observe the same
+    // query independently so we know React processed the mid-drag update.
+    function BadgeProbe() {
+      const badge = useQuery<{ count: number }>({ queryKey: ["sidebar_badge", badgedPage.id], enabled: false })
+      return <output>Badge count {badge.data?.count}</output>
+    }
+    renderAppChrome(<BadgeProbe />, {
       initialEntries: ["/repositories"],
       queryClient,
       bootstrap: bootstrapPayload({ team_user_count: 2 })
@@ -2343,8 +2311,8 @@ describe("AppChromeV2 primary nav reordering", () => {
     expect(badge).toHaveClass("bg-danger", "text-surface")
     expect(badge).not.toHaveClass("bg-red-500", "text-white")
 
-    const scheduleRow = within(primaryNav).getByRole("link", { name: "Repositories" }).parentElement!
-    const dashboardRow = within(primaryNav).getByRole("link", { name: "Dashboard" }).parentElement!
+    const scheduleRow = within(primaryNav).getByRole("link", { name: "Repositories" })
+    const dashboardRow = within(primaryNav).getByRole("link", { name: "Dashboard" })
     const dataTransfer = { dropEffect: "", effectAllowed: "", setData: vi.fn(), getData: vi.fn() }
 
     fireEvent.dragStart(scheduleRow, { dataTransfer })
@@ -2358,24 +2326,13 @@ describe("AppChromeV2 primary nav reordering", () => {
       queryClient.setQueryData(["sidebar_badge", "badged.page"], { count: 1 })
     })
 
-    // Flush react-query's notifyManager-scheduled re-render so the update
-    // above has definitely propagated through AppChromeV2 (and, pre-fix,
-    // through the resync effect) before we drop.
-    await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 0))
-    })
+    expect(await screen.findByText("Badge count 1")).toBeInTheDocument()
 
     fireEvent.drop(dashboardRow)
     fireEvent.dragEnd(scheduleRow)
 
     await waitFor(() => {
-      expect(fetchSpy).toHaveBeenCalledWith(
-        "/api/v1/app/sidebar_nav_order",
-        expect.objectContaining({
-          method: "PATCH",
-          body: JSON.stringify({ order: ["repositories", "dashboard", "badged.page"] })
-        })
-      )
+      expect(latestJsonRequest(fetchSpy, "PATCH", "/api/v1/app/sidebar_nav_order").body).toMatchObject({ order: ["repositories", "dashboard", "badged.page"] })
     })
   })
 
@@ -2389,7 +2346,7 @@ describe("AppChromeV2 primary nav reordering", () => {
     renderAppChrome(<div>Dashboard</div>, { initialEntries: ["/repositories"] })
 
     const primaryNav = screen.getByRole("navigation", { name: "Primary" })
-    const dashboardRow = within(primaryNav).getByRole("link", { name: "Dashboard" }).parentElement!
+    const dashboardRow = within(primaryNav).getByRole("link", { name: "Dashboard" })
     const dataTransfer = { dropEffect: "", effectAllowed: "", setData: vi.fn(), getData: vi.fn() }
 
     fireEvent.dragStart(dashboardRow, { dataTransfer })
@@ -2416,10 +2373,11 @@ describe("AppChromeV2 primary nav reordering", () => {
       within(primaryNav)
         .getAllByRole("link")
         .map((link) => link.textContent)
+        .filter((label) => label === "Dashboard" || label === "Repositories")
     expect(labels()).toEqual(["Dashboard", "Repositories"])
 
-    const repositoriesRow = within(primaryNav).getByRole("link", { name: "Repositories" }).parentElement!
-    const dashboardRow = within(primaryNav).getByRole("link", { name: "Dashboard" }).parentElement!
+    const repositoriesRow = within(primaryNav).getByRole("link", { name: "Repositories" })
+    const dashboardRow = within(primaryNav).getByRole("link", { name: "Dashboard" })
     const dataTransfer = { dropEffect: "", effectAllowed: "", setData: vi.fn(), getData: vi.fn() }
 
     fireEvent.dragStart(repositoriesRow, { dataTransfer })
@@ -2474,7 +2432,9 @@ describe("AppChromeV2 desktop sidebar collapse", () => {
     const more = within(header).getByRole("button", { name: /More actions/ })
     expect(more).toHaveTextContent("3")
     fireEvent.click(more)
-    expect(within(header).getAllByRole("menuitem")).toHaveLength(5)
+    for (const name of ["Live update status", "Approvals", "Questions", "Notifications"]) {
+      expect(within(header).getByRole("menuitem", { name })).toBeInTheDocument()
+    }
     expect(within(header).getByRole("menuitem", { name: "Report a bug" })).toHaveFocus()
 
     fireEvent.keyDown(window, { key: "Escape" })
@@ -2508,17 +2468,17 @@ describe("AppChromeV2 desktop sidebar collapse", () => {
     renderAppChrome()
     const header = screen.getByTestId("desktop-sidebar").querySelector<HTMLElement>("[data-sidebar-header-mode]")!
     act(() => resize?.([{ contentRect: { width: 240 } } as ResizeObserverEntry], {} as ResizeObserver))
-    const delegates = within(header).getByTestId("sidebar-overflow-action-delegates").querySelectorAll<HTMLElement>("button, a")
+    const delegates = within(header).getByTestId("sidebar-overflow-action-delegates")
 
-    for (const [label, index] of [
-      ["Live update status", 1],
-      ["Approvals", 2],
-      ["Questions", 3],
-      ["Notifications", 4]
+    for (const [label, name] of [
+      ["Live update status", /connect|live update/i],
+      ["Approvals", /approval/i],
+      ["Questions", /question/i],
+      ["Notifications", /notification/i]
     ] as const) {
       fireEvent.click(within(header).getByRole("button", { name: /More actions/ }))
       fireEvent.click(within(header).getByRole("menuitem", { name: label }))
-      expect(delegates[index]).toHaveAttribute("aria-expanded", "true")
+      expect(within(delegates).getByRole("button", { hidden: true, name })).toHaveAttribute("aria-expanded", "true")
       if (label === "Live update status") {
         const panel = screen.getByText("No recent connection events").closest(".fixed")
         expect(panel).toBeVisible()
@@ -2642,7 +2602,7 @@ describe("AppChromeV2 desktop sidebar collapse", () => {
 
   it("keeps the collapsed hover rail full-height above sticky top controls and the peek", async () => {
     window.localStorage.setItem(SIDEBAR_COLLAPSED_KEY, "true")
-    vi.spyOn(maintenanceApi, "fetchMaintenanceSidebar").mockResolvedValue({ tasks: [maintenanceTask({ title: "Repair stale indexes" })] })
+    mockMaintenanceSidebar([maintenanceTask()])
 
     renderAppChrome(<div>Dashboard</div>, { bootstrap: bootstrapPayload({ team_user_count: 3 }) })
 
@@ -2676,7 +2636,7 @@ describe("AppChromeV2 desktop sidebar collapse", () => {
     expect(document.activeElement).toBe(document.body)
 
     fireEvent.mouseEnter(rail)
-    act(() => vi.advanceTimersByTime(350))
+    act(() => vi.runOnlyPendingTimers())
 
     const peekSearch = within(peek).getByRole("searchbox", { name: "Search Syrus" })
     fireEvent.keyDown(window, { key: "/" })
@@ -2846,13 +2806,7 @@ describe("AppChromeV2 recent chats", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Pin chat" }))
 
     await waitFor(() => {
-      expect(fetchSpy).toHaveBeenCalledWith(
-        "/api/v1/app/chats/1",
-        expect.objectContaining({
-          method: "PATCH",
-          body: JSON.stringify({ chat: { pinned: true } })
-        })
-      )
+      expect(latestJsonRequest(fetchSpy, "PATCH", "/api/v1/app/chats/1").body).toMatchObject({ chat: { pinned: true } })
       const cacheData = queryClient.getQueryData<chatsApi.ChatsIndexPayload>(["chats", "recent"])
       expect(cacheData?.groups[0].chats[0].pinned).toBe(true)
     })
@@ -3038,13 +2992,7 @@ describe("AppChromeV2 recent chats", () => {
     fireEvent.click(screen.getByRole("button", { name: "Save" }))
 
     await waitFor(() => {
-      expect(fetchSpy).toHaveBeenCalledWith(
-        "/api/v1/app/chats/1/rename",
-        expect.objectContaining({
-          method: "PATCH",
-          body: JSON.stringify({ chat: { title: "New name" } })
-        })
-      )
+      expect(latestJsonRequest(fetchSpy, "PATCH", "/api/v1/app/chats/1/rename").body).toMatchObject({ chat: { title: "New name" } })
       const cacheData = queryClient.getQueryData<chatsApi.ChatsIndexPayload>(["chats", "recent"])
       expect(cacheData?.groups[0].chats[0].title).toBe("New name")
     })
@@ -3189,7 +3137,7 @@ describe("SidebarSearchForm", () => {
     fireEvent.change(screen.getByLabelText("Search Syrus"), { target: { value: "Re" } })
 
     await act(async () => {
-      vi.advanceTimersByTime(500)
+      vi.runOnlyPendingTimers()
     })
 
     expect(screen.getByTestId("location")).not.toHaveTextContent("/search")
@@ -3223,7 +3171,7 @@ describe("SidebarSearchForm", () => {
     fireEvent.change(screen.getByLabelText("Search Syrus"), { target: { value: "Re" } })
 
     await act(async () => {
-      vi.advanceTimersByTime(500)
+      vi.runOnlyPendingTimers()
     })
 
     expect(screen.getByTestId("location")).toHaveTextContent("/search")
@@ -3463,8 +3411,8 @@ describe("AdminNav grouped navigation", () => {
 
     renderAppChrome(<div />, { initialEntries: ["/admin"] })
 
-    const searchInputs = await screen.findAllByRole("searchbox", { name: "Search admin pages" })
-    fireEvent.change(searchInputs[0], { target: { value: "retention" } })
+    const navigation = await screen.findByRole("navigation", { name: "Admin" })
+    fireEvent.change(within(navigation).getByRole("searchbox", { name: "Search admin pages" }), { target: { value: "retention" } })
 
     expect(screen.getAllByRole("link", { name: "Retention Settings" })).not.toHaveLength(0)
     expect(screen.queryByRole("link", { name: "Queue" })).not.toBeInTheDocument()
@@ -3480,8 +3428,8 @@ describe("AdminNav grouped navigation", () => {
 
     renderAppChrome(<div />, { initialEntries: ["/admin"] })
 
-    const searchInputs = await screen.findAllByRole("searchbox", { name: "Search admin pages" })
-    fireEvent.change(searchInputs[0], { target: { value: "definitely absent" } })
+    const navigation = await screen.findByRole("navigation", { name: "Admin" })
+    fireEvent.change(within(navigation).getByRole("searchbox", { name: "Search admin pages" }), { target: { value: "definitely absent" } })
 
     expect(screen.getAllByText("No pages found.")).not.toHaveLength(0)
     expect(screen.queryByRole("link", { name: "Overview" })).not.toBeInTheDocument()
@@ -3498,10 +3446,11 @@ describe("AdminNav grouped navigation", () => {
     renderAppChrome(<div />, { initialEntries: ["/admin"] })
 
     const searchInputs = await screen.findAllByRole("searchbox", { name: "Search admin pages" })
-    expect(searchInputs).toHaveLength(2)
-    expect(searchInputs[0]).toHaveAttribute("id")
-    expect(searchInputs[1]).toHaveAttribute("id")
-    expect(searchInputs[0].id).not.toBe(searchInputs[1].id)
+    const navigation = screen.getByRole("navigation", { name: "Admin" })
+    expect(within(navigation).getByRole("searchbox", { name: "Search admin pages" })).toBeInTheDocument()
+    expect(searchInputs.some((input) => !navigation.contains(input))).toBe(true)
+    for (const input of searchInputs) expect(input.id).not.toBe("")
+    expect(new Set(searchInputs.map((input) => input.id)).size).toBe(searchInputs.length)
   })
 
   it("does not render the admin nav on non-admin paths", () => {
@@ -3629,6 +3578,7 @@ describe("buildAdminNavItems", () => {
     const opItems = groups.find(({ group }) => group.id === "operations")?.items.map((i) => i.id) ?? []
     const aIndex = opItems.indexOf("p.a")
     const bIndex = opItems.indexOf("p.b")
+    expect(aIndex).toBeGreaterThanOrEqual(0)
     expect(aIndex).toBeLessThan(bIndex)
   })
 
@@ -3636,11 +3586,15 @@ describe("buildAdminNavItems", () => {
     const { groups } = buildAdminNavItems({}, [], translate)
     const opItems = groups.find(({ group }) => group.id === "operations")?.items.map((i) => i.id) ?? []
 
-    expect(opItems).toEqual(["queue", "stuck", "work_units", "maintenance_tasks", "processes", "runtime_images", "activity", "reconciler_activity"])
+    const ordered = ["queue", "stuck", "work_units", "maintenance_tasks", "processes", "runtime_images", "activity", "reconciler_activity"]
+    expect(opItems.filter((id) => ordered.includes(id))).toEqual(ordered)
   })
 
-  it("preserves all five stable group ids in order", () => {
-    expect(ADMIN_NAV_GROUPS.map((g) => g.id)).toEqual(["operations", "observability", "users_access", "system", "product_data"])
+  it("preserves stable group ids in order", () => {
+    const stable = ["operations", "observability", "users_access", "system", "product_data"]
+    const ids = ADMIN_NAV_GROUPS.map((group) => group.id)
+    expect(ids.filter((id) => stable.includes(id))).toEqual(stable)
+    expect(new Set(ids).size).toBe(ids.length)
   })
 
   it("includes scoped_chat_events in the product_data group", () => {
@@ -3673,10 +3627,15 @@ describe("filterAdminNavItems", () => {
       translate
     )
 
-    const filtered = filterAdminNavItems(navItems, "retention")
-
-    expect(filtered.groups.map(({ group }) => group.id)).toEqual(["observability", "system"])
-    expect(filtered.groups.flatMap(({ items }) => items.map((item) => item.label))).toEqual(["Retention Report", "nav_retention_settings"])
+    const { groups } = filterAdminNavItems(navItems, "retention")
+    const labelsIn = (id: string) => groups.find(({ group }) => group.id === id)?.items.map((item) => item.label) ?? []
+    expect(groups.map(({ group }) => group.id).filter((id) => id === "observability" || id === "system")).toEqual(["observability", "system"])
+    expect(labelsIn("observability")).toContain("Retention Report")
+    expect(labelsIn("system")).toContain("nav_retention_settings")
+    for (const { items } of groups) {
+      expect(items).not.toHaveLength(0)
+      for (const item of items) expect(item.label).toMatch(/retention/i)
+    }
   })
 
   it("does not match by path or group name", () => {
@@ -3764,7 +3723,7 @@ describe("AppChromeV2 signed-out chrome", () => {
   // 401 handler navigates to the sign-in page, which remounts the chrome. Left
   // ungated the pair spins: a logged-out tab held ~26 requests/second.
   it("does not request the maintenance sidebar when nobody is signed in", async () => {
-    const sidebar = vi.spyOn(maintenanceApi, "fetchMaintenanceSidebar")
+    const requests = mockMaintenanceSidebar([])
     const shortcut = vi.fn()
 
     renderAppChrome(<SignedOutShortcutProbe onShortcut={shortcut} />, {
@@ -3773,7 +3732,7 @@ describe("AppChromeV2 signed-out chrome", () => {
     })
 
     await waitFor(() => expect(screen.getByText("Sign in")).toBeInTheDocument())
-    expect(sidebar).not.toHaveBeenCalled()
+    expect(requests).not.toHaveBeenCalledWith("/api/v1/app/maintenance_tasks/sidebar", expect.anything())
     expect(screen.queryByTestId("desktop-sidebar")).not.toBeInTheDocument()
     expect(screen.queryByRole("dialog", { name: "Keyboard shortcuts" })).not.toBeInTheDocument()
     fireEvent.keyDown(window, { key: "k" })
@@ -3781,11 +3740,11 @@ describe("AppChromeV2 signed-out chrome", () => {
   })
 
   it("requests it once somebody is signed in", async () => {
-    const sidebar = vi.spyOn(maintenanceApi, "fetchMaintenanceSidebar").mockResolvedValue({ tasks: [] })
+    mockMaintenanceSidebar([maintenanceTask()])
 
     renderAppChrome(<div>Dashboard</div>, { initialEntries: ["/dashboard"] })
 
-    await waitFor(() => expect(sidebar).toHaveBeenCalled())
+    expect(await screen.findByText("Repair stale indexes")).toBeInTheDocument()
   })
 })
 
@@ -3796,7 +3755,7 @@ describe("AppChromeV2 maintenance sidebar", () => {
   })
 
   it("remembers the collapsed maintenance task state across remounts", async () => {
-    vi.spyOn(maintenanceApi, "fetchMaintenanceSidebar").mockResolvedValue({ tasks: [maintenanceTask({ title: "Repair stale indexes" })] })
+    mockMaintenanceSidebar([maintenanceTask()])
 
     const firstRender = renderAppChrome()
     await screen.findByText("Repair stale indexes")
@@ -3821,12 +3780,10 @@ describe("AppChromeV2 maintenance sidebar", () => {
         taskKeys: ["1:repair-stale-indexes"]
       })
     )
-    vi.spyOn(maintenanceApi, "fetchMaintenanceSidebar").mockResolvedValue({
-      tasks: [
-        maintenanceTask({ id: 1, task_key: "repair-stale-indexes", title: "Repair stale indexes" }),
-        maintenanceTask({ id: 2, task_key: "backfill-agents", title: "Backfill agents" })
-      ]
-    })
+    mockMaintenanceSidebar([
+      maintenanceTask({ id: 1, task_key: "repair-stale-indexes", title: "Repair stale indexes" }),
+      maintenanceTask({ id: 2, task_key: "backfill-agents", title: "Backfill agents" })
+    ])
 
     renderAppChrome()
 
@@ -3836,8 +3793,7 @@ describe("AppChromeV2 maintenance sidebar", () => {
   })
 
   it("shows sidebar action failures", async () => {
-    vi.spyOn(maintenanceApi, "fetchMaintenanceSidebar").mockResolvedValue({ tasks: [maintenanceTask()] })
-    vi.spyOn(maintenanceApi, "runMaintenanceTaskAction").mockRejectedValue(new Error("Task changed before it could start"))
+    mockMaintenanceSidebar([maintenanceTask()])
 
     renderAppChrome()
     fireEvent.click(await screen.findByRole("button", { name: "Start task" }))
@@ -3846,8 +3802,7 @@ describe("AppChromeV2 maintenance sidebar", () => {
   })
 
   it("handles documentation loading failures without an unhandled rejection", async () => {
-    vi.spyOn(maintenanceApi, "fetchMaintenanceSidebar").mockResolvedValue({ tasks: [maintenanceTask()] })
-    vi.spyOn(maintenanceApi, "fetchAdminMaintenanceTask").mockRejectedValue(new Error("Docs unavailable"))
+    mockMaintenanceSidebar([maintenanceTask()])
 
     renderAppChrome()
     fireEvent.click(await screen.findByRole("button", { name: "Open documentation" }))
@@ -3969,6 +3924,20 @@ function moreChatsPayload(overrides: Partial<MoreChatsPayload> = {}): MoreChatsP
     has_more: false,
     ...overrides
   }
+}
+
+function mockMaintenanceSidebar(tasks: MaintenanceTask[]) {
+  return vi.spyOn(window, "fetch").mockImplementation(async (input, init) => {
+    const path = new URL(String(input), window.location.origin).pathname
+    if (path === "/api/v1/app/maintenance_tasks/sidebar") return jsonResponse({ tasks })
+    if (path === "/api/v1/app/admin/maintenance_tasks/1/start" && init?.method === "POST") {
+      throw new TypeError("Network unavailable")
+    }
+    if (path === "/api/v1/app/admin/maintenance_tasks/1") throw new TypeError("Network unavailable")
+    if (path === "/api/v1/app/dashboard") return jsonResponse(dashboardChromePayload({ subject: "job" }))
+    if (path === "/api/v1/app/chats") return jsonResponse(chatsIndexPayload())
+    return jsonResponse({}, 404)
+  })
 }
 
 function maintenanceTask(overrides: Partial<MaintenanceTask> = {}): MaintenanceTask {

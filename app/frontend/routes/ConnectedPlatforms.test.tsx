@@ -1,17 +1,10 @@
 import { jsonResponse } from "../testSupport"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
-import { fireEvent, render, screen, waitFor } from "@testing-library/react"
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import { MemoryRouter } from "react-router-dom"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { ConnectedPlatformsRoute } from "./ConnectedPlatforms"
-import * as useConfirmModule from "../hooks/useConfirm"
 import { APP_EVENT_RECEIVED_EVENT } from "../lib/appEvents"
-
-function mockUseConfirm(confirmed: boolean) {
-  const mockConfirm = vi.fn<ReturnType<typeof useConfirmModule.useConfirm>["confirm"]>().mockResolvedValue(confirmed)
-  vi.spyOn(useConfirmModule, "useConfirm").mockReturnValue({ confirm: mockConfirm, dialog: <></> })
-  return mockConfirm
-}
 
 function payload(overrides: Record<string, unknown> = {}) {
   return {
@@ -41,11 +34,13 @@ describe("ConnectedPlatformsRoute", () => {
   })
 
   it("shows linked accounts and disables unconfigured platforms", async () => {
-    vi.spyOn(window, "fetch").mockResolvedValue(jsonResponse(payload({
-      platform_identities: [
-        { id: 7, platform: "telegram", external_handle: "@ada", linked_at: "2026-08-02T12:00:00Z" }
-      ]
-    })))
+    vi.spyOn(window, "fetch").mockResolvedValue(
+      jsonResponse(
+        payload({
+          platform_identities: [{ id: 7, platform: "telegram", external_handle: "@ada", linked_at: "2026-08-02T12:00:00Z" }]
+        })
+      )
+    )
 
     renderRoute()
 
@@ -62,10 +57,12 @@ describe("ConnectedPlatformsRoute", () => {
     const fetchSpy = vi.spyOn(window, "fetch").mockImplementation((input, init) => {
       const path = String(input)
       if (path === "/api/v1/app/platform_identities/linking_token" && init?.method === "POST") {
-        return Promise.resolve(jsonResponse({
-          token: "signed-token",
-          instructions: { text: "Send /start signed-token to @SyrusBot on Telegram", bot_handle: "SyrusBot" }
-        }))
+        return Promise.resolve(
+          jsonResponse({
+            token: "signed-token",
+            instructions: { text: "Send /start signed-token to @SyrusBot on Telegram", bot_handle: "SyrusBot" }
+          })
+        )
       }
       return Promise.resolve(jsonResponse(payload()))
     })
@@ -76,21 +73,18 @@ describe("ConnectedPlatformsRoute", () => {
 
     expect(await screen.findByText("How to connect")).toBeInTheDocument()
     expect(screen.getByText("Send /start signed-token to @SyrusBot on Telegram")).toBeInTheDocument()
-    expect(fetchSpy).toHaveBeenCalledWith(
-      "/api/v1/app/platform_identities/linking_token",
-      expect.objectContaining({ method: "POST" })
-    )
+    expect(fetchSpy).toHaveBeenCalledWith("/api/v1/app/platform_identities/linking_token", expect.objectContaining({ method: "POST" }))
 
-    window.dispatchEvent(new CustomEvent(APP_EVENT_RECEIVED_EVENT, {
-      detail: {
-        type: "platform_identity_linked",
-        payload: payload({
-          platform_identities: [
-            { id: 8, platform: "telegram", external_handle: "@ada", linked_at: "2026-08-02T12:00:00Z" }
-          ]
-        })
-      }
-    }))
+    window.dispatchEvent(
+      new CustomEvent(APP_EVENT_RECEIVED_EVENT, {
+        detail: {
+          type: "platform_identity_linked",
+          payload: payload({
+            platform_identities: [{ id: 8, platform: "telegram", external_handle: "@ada", linked_at: "2026-08-02T12:00:00Z" }]
+          })
+        }
+      })
+    )
 
     await waitFor(() => {
       expect(screen.getByText(/Connected as @ada since/)).toBeInTheDocument()
@@ -99,42 +93,52 @@ describe("ConnectedPlatformsRoute", () => {
   })
 
   it("opens the shared confirm dialog before disconnecting a platform", async () => {
-    const mockConfirm = mockUseConfirm(true)
     const fetchSpy = vi.spyOn(window, "fetch").mockImplementation((input, init) => {
       const path = String(input)
       if (path === "/api/v1/app/platform_identities/7" && init?.method === "DELETE") {
         return Promise.resolve(jsonResponse(payload({ message: "Disconnected." })))
       }
-      return Promise.resolve(jsonResponse(payload({
-        platform_identities: [
-          { id: 7, platform: "telegram", external_handle: "@ada", linked_at: "2026-08-02T12:00:00Z" }
-        ]
-      })))
+      return Promise.resolve(
+        jsonResponse(
+          payload({
+            platform_identities: [{ id: 7, platform: "telegram", external_handle: "@ada", linked_at: "2026-08-02T12:00:00Z" }]
+          })
+        )
+      )
     })
 
     renderRoute()
 
     fireEvent.click(await screen.findByRole("button", { name: "Disconnect" }))
 
-    await waitFor(() => expect(mockConfirm).toHaveBeenCalledWith(expect.objectContaining({ destructive: true })))
+    const dialog = await screen.findByRole("dialog", { name: "Disconnect your Telegram account?" })
+    expect(fetchSpy).not.toHaveBeenCalledWith("/api/v1/app/platform_identities/7", expect.anything())
+    const confirm = within(dialog).getByRole("button", { name: "Confirm" })
+    expect(confirm).toHaveClass("bg-danger")
+    fireEvent.click(confirm)
+    expect(await screen.findByText("Disconnected.")).toBeInTheDocument()
     await waitFor(() => {
       expect(fetchSpy).toHaveBeenCalledWith("/api/v1/app/platform_identities/7", expect.objectContaining({ method: "DELETE" }))
     })
   })
 
   it("does not disconnect when the shared confirm dialog is cancelled", async () => {
-    const mockConfirm = mockUseConfirm(false)
-    const fetchSpy = vi.spyOn(window, "fetch").mockResolvedValue(jsonResponse(payload({
-      platform_identities: [
-        { id: 7, platform: "telegram", external_handle: "@ada", linked_at: "2026-08-02T12:00:00Z" }
-      ]
-    })))
+    const fetchSpy = vi.spyOn(window, "fetch").mockResolvedValue(
+      jsonResponse(
+        payload({
+          platform_identities: [{ id: 7, platform: "telegram", external_handle: "@ada", linked_at: "2026-08-02T12:00:00Z" }]
+        })
+      )
+    )
 
     renderRoute()
 
     fireEvent.click(await screen.findByRole("button", { name: "Disconnect" }))
 
-    await waitFor(() => expect(mockConfirm).toHaveBeenCalled())
+    const dialog = await screen.findByRole("dialog", { name: "Disconnect your Telegram account?" })
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }))
+    await waitFor(() => expect(dialog).not.toBeInTheDocument())
+    expect(screen.getByText(/Connected as @ada since/)).toBeVisible()
     expect(fetchSpy).not.toHaveBeenCalledWith("/api/v1/app/platform_identities/7", expect.anything())
   })
 })
