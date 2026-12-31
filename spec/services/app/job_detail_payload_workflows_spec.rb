@@ -1408,7 +1408,7 @@ RSpec.describe App::JobDetailPayload, :ci_only do
       newest_reason = nil
       workflow_with_multiple_failures_id = nil
 
-      3.times do |index|
+      add_failure = lambda do |index|
         workflow = Workflow.create!(job: job, trigger_kind: "initial", state: "failed", created_at: (3 - index).minutes.ago)
         step = Step.create!(workflow: workflow, kind: "grader", position: 1, state: "failed")
         old_run = Run.create!(
@@ -1449,15 +1449,19 @@ RSpec.describe App::JobDetailPayload, :ci_only do
         )
       end
 
+      # Repair eligibility looks up the latest failed run once per job.
+      # Loading more workflow history must not add lookups per workflow.
+      failure_queries = /FROM [`"]?run_failure_classifications\b|FROM [`"]?runs\b.*WHERE .*[`"]?steps[`"]?\.[`"]?workflow_id[`"]? =/im
+      2.times(&add_failure)
+      baseline = capture_sql { workflows_payload_for(job) }.grep(failure_queries)
+
+      add_failure.call(2)
       payload = nil
-      queries = capture_sql do
-        payload = workflows_payload_for(job)
-      end
+      queries = capture_sql { payload = workflows_payload_for(job) }.grep(failure_queries)
 
       newest_workflow_payload = payload.fetch(:workflows).find { |workflow_payload| workflow_payload[:id] == workflow_with_multiple_failures_id }
       expect(newest_workflow_payload.dig(:failure_classification, :reason)).to eq(newest_reason)
-      per_workflow_failed_run_queries = queries.grep(/FROM [`"]?runs[`"]?.*WHERE .*[`"]?steps[`"]?\.[`"]?workflow_id[`"]? =/im)
-      expect(per_workflow_failed_run_queries).to be_empty
+      expect(queries.size).to be <= baseline.size
     end
 
     it "includes the active spawned process for running runs" do
