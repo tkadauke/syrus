@@ -1,7 +1,7 @@
 module GitHistory
   class RepoPageTabs
-    def self.repo_page_tabs(repository:, user:)
-      return [] unless Syrus::Host::RepositoryRecord.accessible_to(user).exists?(id: repository.id)
+    def self.repo_page_tabs(repository:, user:, navigation: false)
+      return [] unless navigation || Syrus::Host::RepositoryRecord.accessible_to(user).exists?(id: repository.id)
 
       [
         {

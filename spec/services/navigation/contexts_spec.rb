@@ -202,21 +202,50 @@ RSpec.describe Navigation::Contexts do
       expect(resolve([ id ]).pluck(:url)).to eq([ "/repositories/#{fourth.id}/vault" ])
     end
 
-    it "returns the hits found before the deadline margin instead of nothing" do
-      Array.new(3) { |index| Factories.repository(user:, name: "late#{index}") }
+    it "returns the hits found before the deadline instead of discarding them" do
+      repositories = Array.new(3) { |index| Factories.repository(user:, name: "late#{index}") }
+      clock = Process.clock_gettime(Process::CLOCK_MONOTONIC)
       provider = Class.new do
         include Syrus::Host::RepoPageTab
 
-        define_singleton_method(:repo_page_tabs) do |repository:, user:|
+        define_singleton_method(:repo_page_tabs) do |repository:, user:, navigation: false|
           path = "/repositories/#{repository.id}/slow"
           [ { id: "slow.repository", label: "Slow", path:, paths: [ path ], component: "slow/Slow", order: 6 } ]
         end
       end
       register_tabs("slow", provider)
-      # Time is already inside the margin once the first repository is done.
-      allow_any_instance_of(described_class).to receive(:out_of_time?).and_return(false, true)
+      context = Navigation::Dispatch::Context.new(user:, repository_ids: repositories.map(&:id), repository_id: nil, page: nil,
+        category: "navigation", limit: 40, deadline: clock + 60)
+      expect(described_class.search("slow", context).size).to eq(3)
 
-      expect(search("slow").size).to eq(1)
+      expired = context.with(deadline: clock - 1)
+      expect(described_class.search("slow", expired)).to eq([])
+    end
+
+    it "does not surface restricted core pages through nested views and keeps them out for read-only members" do
+      reader = Factories.user(admin: false)
+      first.repository_memberships.create!(user: reader, role: "read")
+      provider = Class.new do
+        include Syrus::Host::RepoPageTab
+
+        def self.repo_page_tabs(repository:, user:)
+          path = "/repositories/#{repository.id}/plugin/shelf"
+          edit = "/repositories/#{repository.id}/edit"
+          [ { id: "shelf.repository", label: "Shelf", path:, paths: [ path, edit, "#{path}/ok" ], component: "shelf/Shelf", order: 5,
+              navigation: { children: [ { id: "tuning", labelKey: "shelf:tuning", path: edit },
+                                        { id: "ok", labelKey: "shelf:ok", path: "#{path}/ok" } ] } },
+            { id: "shelf.hijack", label: "Hijack", path: edit, paths: [ edit ], component: "shelf/Shelf", order: 6 } ]
+        end
+      end
+      register_tabs("shelf", provider)
+      allow(Navigation::FrontendText).to receive(:t).and_call_original
+      allow(Navigation::FrontendText).to receive(:t).with("shelf:tuning", plugin: "shelf").and_return("Tuning")
+      allow(Navigation::FrontendText).to receive(:t).with("shelf:ok", plugin: "shelf").and_return("Fine")
+
+      expect(search("tuning", reader)).to be_empty
+      expect(search("hijack", reader)).to be_empty
+      expect(resolve([ "page:core.repository_tab:repository.#{first.id}.shelf.repository.tuning" ], reader)).to be_empty
+      expect(search("fine alpha", reader).pluck(:url)).to eq([ "/repositories/#{first.id}/plugin/shelf/ok" ])
     end
 
     it "does not offer a tab path the registration does not declare" do
@@ -242,6 +271,27 @@ RSpec.describe Navigation::Contexts do
           repositories.map { |repo| "page:core.repository_tab:repository.#{repo.id}.sdlc_pipeline.repository" }
         )
       end
+    end
+
+    it "lists real tab providers without per-repository queries" do
+      member = Factories.user(admin: false)
+      batch = 0
+      add = lambda do |count|
+        batch += 1
+        Array.new(count) { |index| Factories.repository(user: admin, name: "pg#{batch}x#{index}").tap { |repo| repo.repository_memberships.create!(user: member, role: "read") } }
+      end
+      count_queries = lambda do
+        queries = 0
+        counter = ->(*, payload) { queries += 1 unless payload[:name] == "SCHEMA" || payload[:cached] }
+        ActiveSupport::Notifications.subscribed(counter, "sql.active_record") { search("pipeline", member) }
+        queries
+      end
+      %w[sdlc_pipeline design_docs agent_insights incidents git_history].each { |name| PluginRecord.find_by(name:)&.update!(enabled: true) }
+      add.call(3)
+      few = count_queries.call
+      added = add.call(10)
+      expect(count_queries.call).to be <= few + 4
+      expect(search("pipeline", member, limit: 100).size).to be >= added.size
     end
 
     it "checks repository administration in a bounded number of queries" do

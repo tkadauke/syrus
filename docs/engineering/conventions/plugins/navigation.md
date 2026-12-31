@@ -235,7 +235,14 @@ up to four segments deep); the allowed route shapes are open-ended
 sampled. To enrich it, add
 `navigation: { aliasKeys:, descriptionKey:, icon:, children: }` to the tab, as
 for sidebar pages. A child must be listed in the tab's `paths` and have a label
-key that resolves; it is listed under its tab.
+key that resolves; it is listed under its tab. Neither a tab nor a child may
+point at a core repository page (settings, documents, memberships, skills...):
+those keep their own permission checks and are never offered through a plugin.
+
+Navigation calls `repo_page_tabs(repository:, user:, navigation: true)` for
+repositories it already knows the user may open, and only when the provider
+declares the `navigation:` keyword. With it set, skip the access re-check and
+any badge or count query: listing tabs must cost no SQL per repository.
 
 Smart folders bound to a repository keep their `repo.<id>` scope in
 `Navigation::Folders`; register them with `navigation:` as above. The contract
