@@ -69,6 +69,16 @@ describe("AdminSettings numeric fields", () => {
     return () => waitFor(() => latestJsonRequest(fetchSpy, "PATCH", "/api/v1/app/admin/settings").body.app_setting)
   }
 
+  it("explains how repositories can override zero review rounds", async () => {
+    renderNumericSettings()
+    for (const key of [/adversarial_review\.rounds/, /security_review\.rounds/]) {
+      const help = await screen.findByText(key)
+      expect(help).toBeVisible()
+      expect(help).toHaveTextContent(/0 disables .* by default/i)
+      expect(help).toHaveTextContent(/override.*\.syrus\.yml/i)
+    }
+  })
+
   it("saves security review rounds", async () => {
     const savedSettings = renderNumericSettings()
     fireEvent.change(await screen.findByLabelText("Security review rounds"), { target: { value: "2" } })

@@ -98,9 +98,9 @@ Schema:
 | `merge_train.failure_policy` | Array of strings | Ordered merge-train failure ladder; supports `restart`, `keep_assembly`, and `keep_fixes` |
 | `merge_train.failure_rungs` | Array of strings | Repository-local merge-train failure rungs; currently supports the visible prepare/evaluate/collect `multisect` rung |
 | `project.capabilities` / target `capabilities` | Mapping | Execution worker constraint; only `os` is permitted |
-| `adversarial_review.rounds` | Integer | Number of adversarial review rounds to run before grading; omit or set `0` to disable |
+| `adversarial_review.rounds` | Integer | Number of adversarial review rounds to run before grading. Omit the `adversarial_review` block to use the instance default or set `rounds: 0` to disable review for this repository |
 | `adversarial_review.required` | Boolean | Fail the workflow when adversarial review cannot execute instead of recording a skipped warning |
-| `security_review.rounds` | Integer | Number of security review rounds to run after adversarial review; omit to use the instance default or set `0` to disable for this repository |
+| `security_review.rounds` | Integer | Number of security review rounds to run after adversarial review. Omit the `security_review` block to use the instance default or set `rounds: 0` to disable review for this repository |
 | `security_review.required` | Boolean | Fail the workflow when security review cannot execute instead of recording a skipped warning |
 | `security_review.criteria` | Array of strings | Repository-specific security concerns the reviewer must examine |
 | `review_notes.criteria` | Array of strings | High-signal interests for the Review Notes pass |
@@ -287,7 +287,9 @@ does execute and returns `needs_work` still follows the normal repair loop.
 
 The workflow chain is created before the workspace clone exists, so Syrus
 reads this setting from `.syrus.yml` on the repository's default branch. If
-the file or setting is absent, adversarial review is disabled.
+the file or the `adversarial_review` block is absent, Syrus uses the instance
+default from Admin Settings. A default of `0` disables adversarial review unless
+the repository sets a positive round count.
 
 ### `review_notes`
 

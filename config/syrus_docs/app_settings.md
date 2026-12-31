@@ -21,14 +21,14 @@ Maximum number of repair→check cycles in the grader loop before a workflow fai
 
 **Type:** integer · **Default:** 0 · **Range:** 0–10
 
-Number of implement→adversarial-review iterations run before graders. `0` disables adversarial review instance-wide. Per-repo `.syrus.yml` can override with `adversarial_review.rounds`.
+Number of implement→adversarial-review iterations run before graders. `0` disables adversarial review by default. Per-repo `.syrus.yml` can override with `adversarial_review.rounds`.
 
 ### security_review_rounds
 
 **Type:** integer · **Default:** 0 · **Range:** 0–10
 
 Number of implement→security-review iterations run after adversarial review and
-before graders. `0` disables security review instance-wide. Per-repo
+before graders. `0` disables security review by default. Per-repo
 `.syrus.yml` can override the round count with `security_review.rounds` and add
 repository-specific guidance with `security_review.criteria`.
 
