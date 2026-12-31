@@ -31,7 +31,7 @@ export function ResetTargetPicker({ scope, selected, onChange }: Props) {
     enabled: ready,
     retry: false
   })
-  const targets = ready ? search.data?.targets ?? [] : []
+  const targets = ready ? (search.data?.targets ?? []) : []
 
   function select(target: ResetTarget) {
     setText(target.label)
@@ -99,8 +99,11 @@ export function ResetTargetPicker({ scope, selected, onChange }: Props) {
           </ul>
           {!targets.length && (
             <div className="px-3 py-2 text-text-secondary" role="status">
-              {!ready || search.isPending ? t("permission_model.searching") :
-                search.isError ? t("permission_model.search_error") : t("permission_model.no_matches")}
+              {!ready || search.isPending
+                ? t("permission_model.searching")
+                : search.isError
+                  ? t("permission_model.search_error")
+                  : t("permission_model.no_matches")}
             </div>
           )}
         </div>
