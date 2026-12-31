@@ -99,10 +99,21 @@ RSpec.describe "Smart folder navigation" do
   it "gates admin subjects and uses localized built-in names" do
     ids = %w[folder:admin_user:global:builtin:admins folder:admin_queue:global:builtin:failed_today folder:spawned_process:global:builtin:running]
     expect(dispatch.resolve(ids)[:targets]).to be_empty
-    expect(dispatch(admin).resolve(ids)[:targets].pluck(:url).map { |url| url.split("?").first }).to eq(%w[/admin/users /admin/queue /admin/processes])
+    expect(dispatch(admin).resolve(ids)[:targets].pluck(:url).map { |url| url.split("?").first }).to eq(%w[/admin/users /admin/queue/failed /admin/processes])
     I18n.with_locale(:de) do
       expect(search("blockiert")).to include(include(title: "Blockiert", category: "navigation", icon: "folder"))
     end
+  end
+
+  it "opens queue failure presets on the failed tab in search and mixed batches" do
+    failures = %w[failed_today failed_this_hour].map { |key| "folder:admin_queue:global:builtin:#{key}" }
+    runs = "folder:admin_queue:global:builtin:admin_queue_runs"
+    expected = failures.map { |id| include(id:, url: %r{\A/admin/queue/failed\?smart_folder_id=\d+\z}) }
+
+    expect(dispatch(admin).search("core.folders", "failed")[:targets]).to include(*expected)
+    expect(dispatch(admin).resolve([ *failures, runs ])[:targets]).to contain_exactly(
+      *expected, include(id: runs, url: %r{\A/admin/queue\?smart_folder_id=\d+\z})
+    )
   end
 
   it "rejects unregistered parent paths and other query parameters" do

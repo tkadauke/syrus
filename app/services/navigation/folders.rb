@@ -5,8 +5,18 @@ module Navigation
       "repository" => "repositories", "admin_user" => "admin_users", "admin_queue" => "admin_queue",
       "spawned_process" => "admin_processes"
     }.freeze
+    # The queue root lists claimed jobs. Failure presets need the failed
+    # executions tab even when opened from outside the queue.
+    BUILTIN_PAGES = {
+      "admin_queue" => { "failed_today" => "admin_queue_failed", "failed_this_hour" => "admin_queue_failed" }
+    }.freeze
+
     Parent = Data.define(:subject, :path, :breadcrumbs, :id, :plugin) do
       def scoped? = path.include?("/:id/")
+
+      def builtin_paths
+        BUILTIN_PAGES.fetch(subject, {}).transform_values { |key| CorePages.by_key.fetch(key).path }
+      end
     end
 
     Folder = Data.define(:parent, :key, :title, :builtin_name) do
@@ -20,7 +30,8 @@ module Navigation
 
       def target(repo, record_id)
         scope = repo ? "repo.#{repo.id}" : "global"
-        path = parent.path.sub(":id", repo&.id.to_s)
+        destination = builtin_name ? parent.builtin_paths.fetch(key, parent.path) : parent.path
+        path = destination.sub(":id", repo&.id.to_s)
         { id: id(scope), title:, category: "navigation", icon: "folder", scope:,
           url: "#{path}?smart_folder_id=#{record_id}", parentId: parent.id,
           breadcrumbs: [ repo&.slug, *parent.breadcrumbs ].compact, repository: repo&.slug, repositoryId: repo&.id }.compact
@@ -29,9 +40,10 @@ module Navigation
 
     def self.navigation_for(user, pages: PluginPages.all)
       parents = parents_for(user, pages)
+      paths = parents.flat_map { |parent| [ parent.path, *parent.builtin_paths.values ] }
       { key: "folders", categories: [ "navigation" ], order: 1, minQueryLength: 1,
         owns: parents.map { |parent| "folder:#{parent.subject}" }.uniq,
-        routes: parents.map { |parent| "#{parent.path}?smart_folder_id=:folder_id" } }
+        routes: paths.uniq.map { |path| "#{path}?smart_folder_id=:folder_id" } }
     end
 
     def self.parents_for(user, plugin_pages = PluginPages.all)
