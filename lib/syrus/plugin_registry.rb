@@ -50,6 +50,7 @@ module Syrus
       purge_contributor
       workspace_git_transport
       slug_type
+      navigation_provider
       permission_provider
       problem_provider
       repository_configuration
@@ -129,6 +130,7 @@ module Syrus
       purge_contributor: "Enumerates and removes plugin-owned resources during repository or account purges.",
       workspace_git_transport: "Provides clone and fetch transport for workflow workspaces backed by a supported repository source.",
       slug_type: "Defines parsing, lookup, and presentation for a plugin-owned canonical identifier type.",
+      navigation_provider: "Discovers navigation targets and resolves stable identities in authorized batches.",
       permission_provider: "Declares plugin capabilities, resource scopes, presets, authorization adapters, and permission migrations.",
       problem_provider: "Detects and describes a plugin-owned class of actionable repository or workflow problems.",
       repository_configuration: "Declares and validates plugin-owned repository configuration read from the supported configuration file.",
@@ -194,6 +196,7 @@ module Syrus
       purge_contributor:       -> { Syrus::Plugin::PurgeContributor },
       workspace_git_transport: -> { Syrus::Plugin::WorkspaceGitTransport },
       slug_type:               -> { Syrus::Plugin::SlugType },
+      navigation_provider:     -> { Syrus::Host::Navigation },
       permission_provider:     -> { Syrus::Plugin::PermissionProvider },
       problem_provider:          -> { Syrus::Plugin::ProblemProvider },
       repository_configuration: -> { Syrus::Plugin::RepositoryConfiguration },
@@ -856,6 +859,13 @@ module Syrus
           @plugin_record_cache_by_name = nil
           @plugin_record_cache_expires_at = nil
         end
+      end
+
+      # Access-sensitive reads must see cross-process changes immediately.
+      # Expire once without clearing the previous signature or advancing the
+      # generation when the registrations haven't changed.
+      def expire_plugin_records!
+        @plugin_record_cache_mutex.synchronize { @plugin_record_cache_expires_at = 0 }
       end
 
       def with_plugin_record_cache_ttl(ttl)

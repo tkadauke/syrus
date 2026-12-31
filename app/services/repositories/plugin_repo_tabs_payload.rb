@@ -37,6 +37,7 @@ module Repositories
     def self.tab_payload(tab)
       tab = tab.to_h.symbolize_keys
       {
+        **Navigation::Page.metadata(tab[:navigation]),
         id: tab.fetch(:id).to_s,
         key: tab.fetch(:id).to_s,
         label: tab.fetch(:label).to_s,

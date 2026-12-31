@@ -103,6 +103,7 @@ Every manifest must explicitly declare `default_enabled`, `disableable`, `experi
 - `mcp_tool_set` — Adds MCP tools available to workflow agents, subject to the host's run context and authorization checks. Implement `Syrus::Plugin::McpToolSet`; interface contract: `lib/syrus/plugin/mcp_tool_set.rb`.
 - `memory_store` — Stores and retrieves durable agent memory through a plugin-owned backend. Implement `Syrus::Plugin::MemoryStore`; interface contract: `lib/syrus/plugin/memory_store.rb`.
 - `mentionable` — Adds a plugin-owned entity that users and agents can address through mentions. Implement `Syrus::Plugin::Mentionable`; interface contract: `lib/syrus/plugin/mentionable.rb`.
+- `navigation_provider` — Discovers navigation targets and resolves stable identities in authorized batches. Implement `Syrus::Host::Navigation`; interface contract: `lib/syrus/host/navigation.rb`.
 - `permission_provider` — Declares plugin capabilities, resource scopes, presets, authorization adapters, and permission migrations. Implement `Syrus::Plugin::PermissionProvider`; interface contract: `lib/syrus/plugin/permission_provider.rb`.
 - `platform_delivery` — Publishes or deploys built artifacts through a plugin-owned delivery platform. Implement `Syrus::Plugin::PlatformDelivery`; interface contract: `lib/syrus/plugin/platform_delivery.rb`.
 - `preview_panel_retention` — Decides which plugin-owned preview resources remain available and when they expire. Implement `Syrus::Plugin::PreviewPanelRetention`; interface contract: `lib/syrus/plugin/preview_panel_retention.rb`.
@@ -422,6 +423,7 @@ The workflow kernel hosts `workflow:judge`, `workflow:post_implementation`, and 
 - `Syrus::Host::Metrics` (since 0.1.16) — Fetches plugin-declared metrics instruments; registry mutation and core declarations are not promised. Only the listed members are supported. Supported members: `counter`, `gauge`, `histogram`, `registry`.
 - `Syrus::Host::MysqlConnection` (since 0.1.16) — Queries and stores MySQL browser connections (find, find_by, where, order, count, new, transaction, ADMIN_SURFACE); credentials and unlisted columns are not promised. Only the listed members are supported. Supported members: `ADMIN_SURFACE`, `count`, `find`, `find_by`, `new`, `order`, `transaction`, `where`.
 - `Syrus::Host::MysqlQueryAudit` (since 0.1.16) — Records browser queries and authorized profile listings. Audit columns are not promised. Only the listed members are supported. Supported members: `create!`, `record_listing!`.
+- `Syrus::Host::Navigation` (since 0.1.16) — Builds canonical destination IDs for read-only navigation providers. Supported members: `entity`, `folder`, `indexed_id`, `page`, `personal_folder`, `repository`, `slug`.
 - `Syrus::Host::NotificationService` (since 0.1.16) — Main-branch health plugin access to a core workflow/landing internal; only the listed members are supported and everything else on it is internal. Only the listed members are supported. Supported members: `create_for`.
 - `Syrus::Host::ObservabilityEventSink` (since 0.1.16) — Reads observability sink statistics (stats); sink internals are not promised. Only the listed members are supported. Supported members: `stats`.
 - `Syrus::Host::OperationalLogSearch` (since 0.1.16) — Searches the operational log index and supplies the matching MCP tool input schema; indexing and retention are not promised. Supported members: `INPUT_SCHEMA_PROPERTIES`, `disabled_response`, `search_response`.
@@ -690,4 +692,4 @@ Keep all plugin code, migrations, frontend assets, locales, and documentation in
 - Registering irreversible work in lifecycle hooks or assuming disable/uninstall removes owned data.
 - Adding chat MCP tools without an explicit tool-card rendering status.
 
-Size: 163274 bytes (UTF-8, including this line).
+Size: 163692 bytes (UTF-8, including this line).

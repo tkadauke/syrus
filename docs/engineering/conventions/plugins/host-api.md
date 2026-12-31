@@ -3019,6 +3019,22 @@ Supported members:
 - `create!`
 - `record_listing!`
 
+### `Syrus::Host::Navigation`
+
+Since: `0.1.16`
+
+Builds canonical destination IDs for read-only navigation providers.
+
+Supported members:
+
+- `entity`
+- `folder`
+- `indexed_id`
+- `page`
+- `personal_folder`
+- `repository`
+- `slug`
+
 ### `Syrus::Host::NotificationService`
 
 Since: `0.1.16`

@@ -1,4 +1,11 @@
 {
+  "go_to": {
+    "all": "All",
+    "navigation": "Navigation",
+    "epics": "Epics",
+    "jobs": "Jobs",
+    "chats": "Chats"
+  },
   "dashboard": "Dashboard",
   "setup": "Setup",
   "repositories": "Repositories",

@@ -1,0 +1,157 @@
+# Go to… provider SDK
+
+The [working Library fixture](../../../../spec/fixtures/navigation/library.rb)
+registers a sidebar page with a child, a slug, a provider and a translated tab
+through the ordinary plugin loader. Run
+`bundle exec rspec spec/requests/api/v1/app/navigation_spec.rb` to exercise
+it with only that plugin installed. A plugin can ship this contract before any
+popup is mounted. No search plugin or shared provider list is required.
+
+## Server providers
+
+Inside `syrus_plugin`, declare `provides navigation_provider: "Library::Books"`.
+An array registers multiple classes. Core can use
+`Syrus::PluginRegistry.register_direct(:navigation_provider, provider)`.
+The registry supplies the plugin name. The provider class supplies three methods.
+
+```ruby
+def self.navigation
+  { key: "books", owns: %w[slug:BOOK], routes: [ "/books/:id" ],
+    categories: [], minQueryLength: 2, pattern: "^[A-Za-z]", order: 20,
+    tab: { labelKey: "library:books", order: 5 } }
+end
+
+def self.search(query, context)
+  visible_books(context.user).matching(query).limit(context.limit).map do |book|
+    { id: Syrus::Host::Navigation.slug("BOOK", book.id), matchKind: "prefix" }
+  end
+end
+
+def self.resolve(ids, context)
+  numbers = ids.filter_map { |id| id[/\Aslug:BOOK:([1-9]\d*)\z/, 1] }
+  visible_books(context.user).where(id: numbers).map do |book|
+    { id: Syrus::Host::Navigation.slug("BOOK", book.id), title: book.title,
+      category: "library.books", url: "/books/#{book.id}", slug: "BOOK-#{book.id}" }
+  end
+end
+```
+
+Use the plugin's own authorized relation for `visible_books`. Both methods
+must check visibility, including for excerpts. The final destination checks
+authorization again. Treat all strings as plain text and render escaped.
+Never return callbacks, forms, redirects or paths that create or change data.
+Declare only bookmarkable, read-only app routes. Templates accept literal
+paths, simple queries and `:id` segments. The host rejects external, API,
+encoded and traversal paths. The app shell applies its deployment prefix.
+
+The optional `.available?(user)` gates the entire registration. Supply
+`.access_version(user)` for plugin-specific grants. Return a stable revision
+that changes when access does. It contributes only to the opaque scope digest.
+The host also binds that digest to the account, role, locale, team and
+repository access, enabled plugins and provider metadata. Server requests
+check it before and after dispatch. Delegated invocation tokens cannot use this
+interactive API because their authority may be narrower than repository access.
+
+The server context provides `user`, `repository_ids`, a validated current
+`repository_id` or nil, `page`, `category`, `limit`, a monotonic `deadline`
+and `cancelled?`. Current page and repository are hints. Search across
+authorized repositories unless the provider specifically needs a current
+parent. Limit queries to 256 characters and batches to 40 IDs. Operations
+must be interruption-safe and finish within 400 ms, with one second total
+for discovery and owner lookups per request. Keep metadata under 100 ms.
+Skip unknown, malformed, deleted or unauthorized IDs silently. Return an empty
+array for a normal miss. An exception or timeout marks the batch failed and
+other owners may still contribute.
+
+## Categories and targets
+
+All (`all`) includes every eligible provider. Navigation (`navigation`) includes
+pages, children and folders. Epics, Jobs and Chats (`epics`, `jobs`, `chats`)
+contain entities. A Jobs folder belongs in Navigation. Omit categories and
+tab for All-only results with category `all`. A tab adds the provider ID
+(`plugin.key`) to its categories. Other sources can opt into that enabled
+tab by ID. Tabs follow the five standard categories. Ties in numeric order
+sort by provider ID. Supply i18next keys in English, German and Latin. Use
+simple linear-time pattern strings supported by both Ruby and JavaScript.
+Minimum length and patterns apply only to discovery.
+
+Each target has `id`, `owner`, `title`, `url` and `category`. Optional fields
+are `parentId`, `scope`, `breadcrumbs`, localized `aliases`, `description`,
+`icon`, `slug`, `subtitle`, `status`, `repository` and `repositoryId`.
+The server stamps the owner. Discovery may add an authorized plain-text
+`excerpt`, `matchKind` (exact, prefix, fuzzy or content) and a simple
+`anchor`. The host builds `deepLink` from the owner's URL plus the anchor.
+The owner may declare `anchorParam: "message_id"` to use a query parameter instead of a fragment.
+Only save owner and ID. Never persist a discovery source, excerpt or anchor
+as the identity. Resolve again before using a saved shortcut.
+
+Use `Syrus::Host::Navigation` in Ruby or `navigationKeys` from
+`@syrus/plugin-sdk` in TypeScript. Components are 1–80 ASCII letters,
+digits, dots, underscores or hyphens. Scope defaults to `global`. Bind a
+concrete parent like `repository.7` into a contextual page or folder.
+
+| Builder | Example ID | Owner declares |
+| --- | --- | --- |
+| page | `page:library.shelf:repository.7` | `page:library.shelf` |
+| folder | `folder:library.books:global:builtin:recent` | `folder:library.books` |
+| personal_folder (personalFolder in TS) | `folder:library.books:global:personal:8` | `folder:library.books` |
+| repository | `repository:7` | `repository` |
+| entity | `entity:library.book:2` | `entity:library.book` |
+| slug | `slug:BOOK:2` | `slug:BOOK` |
+
+Plugin namespaces begin with the registering plugin's name and a dot.
+A plugin may claim its own enabled registered slug prefix. Ambiguous owners
+are withheld. Use the canonical displayed number for slugs. For external
+indexed records, use the enabled source registration and
+`Navigation.indexed_id(source, row)` to combine the declaring plugin,
+`source.search_type` and `row.fetch(source.row_id_key)`. The originating
+plugin registers that entity namespace and batch-loads records by those IDs.
+When an indexed record already has a registered canonical slug, the adapter
+should emit the same slug key as direct lookup instead. Never infer ownership
+from indexed URLs, supplied owner fields or result titles. The server groups
+hits by enabled owner, calls resolve once per batch and accepts only requested
+IDs. An index can disappear without taking saved destinations with it.
+
+## Frontend and lifecycle
+
+Read the signed-in bootstrap's `go_to` manifest through a live getter.
+`new NavigationClient(() => bootstrap.go_to, refreshBootstrap)` in
+`app/frontend/navigation/client.ts` exposes `search(query, context, publish?)`
+and `resolve(ids, context, publish?)`. Both return promises of targets.
+Pass `{ category, page, repositoryId, limit, signal }`. Abort on query,
+category or page changes. Search requests run independently, one POST per
+eligible server provider to `/api/v1/app/navigation/search`. Resolution sends
+one bounded POST to `/api/v1/app/navigation/resolve` for server IDs. The client
+includes the scope automatically. The optional publisher gets each batch's
+source, targets and failure flag. The final result follows registration order
+and the total limit for search. Resolution restores input order. Rank and deduplicate by ID before display.
+
+For local providers declare `local: true` in the same server metadata.
+Default-export a `NavigationProvider` from
+`app/frontend/navigation/<key>.tsx` in the plugin or call
+`registerPluginContribution("navigation_provider", pluginName, key, { default: provider })`
+in an external bundle. Use the returned disposer on unload. Both methods may
+return arrays or promises. Use only already authorized data for that scope,
+return your own owner ID and routes, and honor the abort signal. Use a server
+provider for sensitive lookups or cross-owner discovery. A local owner also
+needs server resolution if an index will discover its records.
+
+The client stores no target cache. Key consumer caches by scope and clear them
+on access, plugin or account changes. Call `invalidate()` on those events and
+`dispose()` on teardown. A stale scope cancels publication and calls the
+refresh callback on server rejection. Contribution changes cancel pending work.
+The independent `catalog.ts`, `local.ts`, `ranking.ts` and `visits.ts` modules
+expose catalog, provider lookup, ranking and successful visit observer seams.
+
+Existing sidebar, settings, admin and repository pages may add a `navigation`
+hash with `aliasKeys`, `descriptionKey`, `icon` and `children`. Each child has
+`id`, `labelKey`, `path`, optional `order` and the same enrichment fields.
+Emit only visible children. Older pages retain their existing label, icon,
+path and order with no additional aliases or children.
+
+For request specs load `spec/support/shared_examples/navigation_provider.rb`,
+define `user`, `provider_id`, `owner_id`, `query`, `target_id`, and
+`canonical_url`, then include `"a navigation provider"`. Use the normal
+registry snapshot harness and add plugin-specific visibility and deletion
+examples. The frontend client tests exercise the same contract with local
+and delayed providers.

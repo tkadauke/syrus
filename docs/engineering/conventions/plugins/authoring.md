@@ -7,6 +7,10 @@ For generated contracts, use the [host API reference](host-api.md) and the
 [single-file plugin specification](plugin-spec.md). The latter is designed to
 be pasted whole into an LLM context and records its generated size.
 
+## Go to… providers
+
+See the [navigation provider SDK](navigation.md) for the shared search and batch resolution contract, canonical keys, page metadata, and a runnable plugin fixture.
+
 ## Review extension contracts
 
 Review plugins may register `reviewer_target_provider`,

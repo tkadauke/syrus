@@ -1,4 +1,5 @@
 export type PluginContributionKind =
+  | "navigation_provider"
   | "workspace_tab"
   | "admin_page"
   | "sidebar_page"
@@ -46,10 +47,17 @@ export function registerPluginContribution<T>(kind: PluginContributionKind, plug
   const id = contributionId(pluginName, key)
   if (contributionsForKind.has(id)) return
 
-  contributionsForKind.set(id, { pluginName, key, value })
+  const registration = { pluginName, key, value }
+  contributionsForKind.set(id, registration)
   generation += 1
   const change = { kind, pluginName, key }
   listeners.forEach((listener) => listener(change))
+  return () => {
+    if (contributionsForKind.get(id) !== registration) return
+    contributionsForKind.delete(id)
+    generation += 1
+    listeners.forEach((listener) => listener(change))
+  }
 }
 
 export function getPluginContributions<T>(kind: PluginContributionKind): ReadonlyArray<PluginContribution<T>> {
