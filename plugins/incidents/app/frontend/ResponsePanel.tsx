@@ -35,10 +35,10 @@ const forms: Record<string, string[]> = {
   merge: ["canonical"],
   update: summary,
   activate: [],
-  mitigate: ["intervention", "impact"],
+  mitigate: ["intervention", "impact", "mitigated_at"],
   reactivate: ["intervention", "impact"],
   resolve: ["impact_ended_at", "verification", "risks"],
-  reopen: ["impact", "started_at"],
+  reopen: ["impact", "started_at", "detected_at"],
   complete: ["outcome", "verification"]
 }
 const actions: Record<string, string[]> = {
@@ -48,7 +48,7 @@ const actions: Record<string, string[]> = {
   resolved: ["reopen"],
   reviewed: ["reopen"]
 }
-const times = ["next_update", "impact_ended_at", "started_at"]
+const times = ["next_update", "impact_ended_at", "started_at", "mitigated_at", "detected_at"]
 
 export function ResponsePanel({ record, live, onMergeRequested }: { record: RecordInfo; live: LiveResponse; onMergeRequested: (id: number) => void }) {
   const { t } = useT("incidents")
@@ -82,7 +82,7 @@ export function ResponsePanel({ record, live, onMergeRequested }: { record: Reco
       const raw = String(data.get(name) ?? "")
       if (operation === "update" && raw === inputValue(name)) continue
       const value = raw.trim()
-      if (!value && name === "started_at") continue
+      if (!value && times.includes(name) && operation !== "update") continue
       proposal[name] = times.includes(name) && value ? new Date(value).toISOString() : value
     }
     change.mutate({
