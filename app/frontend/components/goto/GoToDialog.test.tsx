@@ -222,13 +222,31 @@ describe("GoToDialog", () => {
       scope: "user-a",
       tabs: [],
       providers: [
-        { id: "library.books", plugin: "library", categories: ["navigation"], minQueryLength: 2, order: 1, owns: ["entity:library.book"], routes: ["/books/:id"] }
+        {
+          id: "library.books",
+          plugin: "library",
+          categories: ["navigation"],
+          minQueryLength: 2,
+          order: 1,
+          owns: ["entity:library.book"],
+          routes: ["/books/:id"]
+        }
       ]
     }
     render(
       <StrictMode>
         <QueryClientProvider client={new QueryClient()}>
-          <GoToLauncher admin={false} featureFlags={{}} manifest={manifest} navigate={navigate} onOpenChange={vi.fn()} open prefix="" sidebarItems={[]} sidebarPages={[]} />
+          <GoToLauncher
+            admin={false}
+            featureFlags={{}}
+            manifest={manifest}
+            navigate={navigate}
+            onOpenChange={vi.fn()}
+            open
+            prefix=""
+            sidebarItems={[]}
+            sidebarPages={[]}
+          />
         </QueryClientProvider>
       </StrictMode>
     )
