@@ -21,17 +21,33 @@ module Syrus
       @validate_plugin_entry = validate_plugin_entry
       @mutex = Mutex.new
       @installed = []
+      @entries = nil
+      @derived = {}
 
       Syrus::Installer.define("kinds:#{provider_method}") { |scope| install_into(scope) }
     end
 
     def entries
       Syrus::Installer.sync!
-      @mutex.synchronize { (@built_in + @installed).freeze }
+      @mutex.synchronize { @entries ||= (@built_in + @installed).freeze }
     end
 
     def by_key
-      entries.index_by { |entry| entry.public_send(@key) }
+      derive(:by_key) { |current| current.index_by { |entry| entry.public_send(@key) }.freeze }
+    end
+
+    # A value worked out from the entries -- an index, say -- kept until an
+    # install or teardown changes them. Kind lookups run on every Step
+    # dispatch and Job validation, and rebuilding the index for each one cost
+    # more than the lookup it served.
+    def derive(name)
+      current = entries
+      cached = @mutex.synchronize { @derived[name] }
+      return cached.last if cached && cached.first.equal?(current)
+
+      value = yield(current)
+      @mutex.synchronize { @derived[name] = [ current, value ] }
+      value
     end
 
     # Installs every currently-provided plugin entry and returns the teardown
@@ -41,8 +57,16 @@ module Syrus
         added = plugin_entries
         next nil if added.empty?
 
-        @mutex.synchronize { @installed.concat(added) }
-        -> { @mutex.synchronize { added.each { |entry| @installed.delete(entry) } } }
+        @mutex.synchronize do
+          @installed.concat(added)
+          @entries = nil
+        end
+        lambda do
+          @mutex.synchronize do
+            added.each { |entry| @installed.delete(entry) }
+            @entries = nil
+          end
+        end
       end
     end
 
