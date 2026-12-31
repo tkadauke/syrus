@@ -46,6 +46,19 @@
       "idempotency_key": " "
     }
   },
+  "incident_follow_ups": {
+    "valid": {
+      "incident_id": 2
+    },
+    "invalid": {
+      "incident_id": 3
+    },
+    "related": {
+      "incidents": {
+        "id": 2
+      }
+    }
+  },
   "incident_media": {
     "valid": {
       "timeline_entry_id": 2
@@ -72,6 +85,19 @@
       }
     }
   },
+  "incident_notices": {
+    "valid": {
+      "incident_id": 2
+    },
+    "invalid": {
+      "incident_id": 3
+    },
+    "related": {
+      "incidents": {
+        "id": 2
+      }
+    }
+  },
   "incident_participation_events": {
     "valid": {
       "incident_id": 2
@@ -83,6 +109,22 @@
       "incidents": {
         "id": 2
       }
+    }
+  },
+  "incident_preferences": {
+    "valid": {
+      "user_id": 2
+    },
+    "invalid": {
+      "user_id": 0
+    }
+  },
+  "incident_reminder_receipts": {
+    "valid": {
+      "identity": "2:review:3"
+    },
+    "invalid": {
+      "identity": " "
     }
   },
   "incident_repositories": {

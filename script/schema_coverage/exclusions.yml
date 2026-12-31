@@ -437,11 +437,16 @@ identifiers:
   - incident_decision_events.run_id
   - incident_decision_events.user_id
   - incident_decision_requests.replaces_id
+  - incident_follow_ups.owner_user_id
+  - incident_follow_ups.repository_id
   - incident_mentions.user_id
+  - incident_notices.actor_id
+  - incident_notices.batch_id
   - incident_participation_events.chat_session_id
   - incident_participation_events.coworker_id
   - incident_participation_events.run_id
   - incident_participation_events.user_id
+  - incident_preferences.user_id
   - incident_responders.user_id
   - incident_subscriptions.user_id
   - incident_timeline_changes.chat_session_id
@@ -651,6 +656,7 @@ optional_attributes:
   - grader_conclusions duration_s(float) exit_code(INTEGER) log_bytes(bigint) log_path(varchar(1024)) metadata(json) required(boolean)
   - incident_decision_events reason(TEXT)
   - incident_decision_requests audience_preview(json)
+  - incident_follow_ups disposition(varchar) due_on(date) rationale(TEXT)
   - incident_media fingerprint(varchar)
   - incident_participation_events previous_lead(varchar) reason(TEXT) target(varchar)
   - incident_timeline_changes previous_body(TEXT) reason(varchar)
