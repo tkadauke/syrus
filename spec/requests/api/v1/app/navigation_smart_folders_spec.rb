@@ -220,8 +220,10 @@ RSpec.describe "Navigation smart folders", type: :request do
       expect(SmartFolder.where(subject_type: "epic")).to be_empty
       scope = sign_in_and_scope(member)
       # A provider that missed its metadata budget while reconciling leaves a
-      # placeholder version; the client's refresh then succeeds.
-      scope = sign_in_and_scope(member) while scope.split(".").include?("-")
+      # placeholder version; the client's refresh then succeeds. Bounded, so a
+      # provider that keeps failing fails the example instead of hanging it.
+      3.times { scope = sign_in_and_scope(member) if scope.split(".").include?("-") }
+      expect(scope.split(".")).not_to include("-")
 
       expect(resolve(scope, folder_id("epic", "epics_blocked")).pluck("url")).to eq([ "/dashboard/epics?smart_folder_id=#{builtin_row('epic', 'Blocked').id}" ])
       expect(search(scope, "blocked epics").pluck("id")).to eq([ folder_id("epic", "epics_blocked") ])
@@ -237,6 +239,28 @@ RSpec.describe "Navigation smart folders", type: :request do
       expect(resolve(sign_in_and_scope(member), id)).to be_empty
       row = resolve(sign_in_and_scope(admin), id).first
       expect(row).to include("id" => id, "url" => "/admin/insights?smart_folder_id=#{builtin_row('agent_insight', 'Pending').id}")
+    end
+
+    it "offers Agent Insights folders in a repository's Insights tab as well as the admin page" do
+      PluginRecord.find_or_create_by!(name: "agent_insights").update!(enabled: true, disableable: true)
+      Syrus::PluginRegistry.clear_plugin_record_cache!
+      SmartFolder.ensure_builtins!
+      repository = Factories.repository
+      RepositoryMembership.create!(user: member, repository:, role: "read")
+      row = builtin_row("agent_insight", "Pending")
+      scoped = "folder:agent_insight:repository.#{repository.id}:builtin:agent_insights_pending"
+
+      scope = sign_in_and_scope(member)
+      # The first request autoloads the plugin's tab provider, which can spend
+      # the provider's time budget in a cold test process; the second is warm.
+      resolve(scope, scoped)
+      expect(resolve(scope, scoped).first).to include("url" => "/repositories/#{repository.id}/plugin/insights?smart_folder_id=#{row.id}",
+        "repositoryId" => repository.id)
+      expect(search(scope, "pending").pluck("id")).to include(scoped)
+      expect(resolve(scope, folder_id("agent_insight", "agent_insights_pending"))).to be_empty
+
+      admin_hits = search(sign_in_and_scope(admin), "pending").pluck("id")
+      expect(admin_hits).to include(folder_id("agent_insight", "agent_insights_pending"))
     end
 
     it "withholds folders of a subject whose page is not enabled" do
@@ -298,6 +322,24 @@ RSpec.describe "Navigation smart folders", type: :request do
       expect(resolve(sign_in_and_scope(member), scoped_id.call(repository))).to be_empty
     end
 
+    it "finds the folder of a repository named in the query beyond the first repositories considered" do
+      stub_const("Navigation::SmartFolders::SCOPED_REPOSITORY_LIMIT", 2)
+      repositories = Array.new(4) { Factories.repository }
+      repositories.each { |repo| RepositoryMembership.create!(user: member, repository: repo, role: "read") }
+      last = repositories.last
+      scope = sign_in_and_scope(member)
+
+      expect(search(scope, "mine #{last.slug}").pluck("id")).to include(scoped_id.call(last))
+    end
+
+    it "does not run repository tab providers for a query no scoped folder can answer" do
+      RepositoryMembership.create!(user: member, repository:, role: "read")
+      scope = sign_in_and_scope(member)
+      expect(Repositories::PluginRepoTabsPayload).not_to receive(:plugin_tabs_for)
+
+      search(scope, "blocked")
+    end
+
     it "follows the plugin's own tab decision, also for an admin" do
       RepositoryMembership.create!(user: admin, repository:, role: "read")
       scope = sign_in_and_scope(admin)
@@ -338,6 +380,15 @@ RSpec.describe "Navigation smart folders", type: :request do
       scope = sign_in_and_scope(member)
 
       expect(search(scope, "shared").size).to eq(3)
+    end
+
+    it "keeps an exact name when earlier-ordered looser matches fill the cap" do
+      stub_const("Navigation::SmartFolders::PERSONAL_LIMIT", 3)
+      4.times { |index| member.smart_folders.create!(name: "Needle view #{index}", kind: "user_defined", subject_type: "epic", filter: { "and" => [] }, position: index) }
+      exact = member.smart_folders.create!(name: "Needle view", kind: "user_defined", subject_type: "job", filter: { "and" => [] }, position: 50)
+      scope = sign_in_and_scope(member)
+
+      expect(search(scope, "needle view").pluck("id")).to include("folder:job:global:personal:#{exact.id}")
     end
 
     it "finds and resolves a personal folder beyond the first PERSONAL_LIMIT of the list" do

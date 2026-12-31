@@ -5,6 +5,10 @@ RSpec.describe "Navigation pages catalog", type: :request do
   let!(:admin) { Factories.user(global_role: "admin") }
   let(:member) { Factories.user(global_role: "user") }
 
+  # Page metadata is the subject here; smart folder rows are reconciled on
+  # first need, which would spend the first bootstrap's metadata budget.
+  before { SmartFolder.ensure_builtins! }
+
   def sign_in_and_scope(user)
     sign_in_as(user)
     get api_v1_app_bootstrap_path

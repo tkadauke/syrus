@@ -193,7 +193,7 @@ class SmartFolder < ApplicationRecord
   # only removes the *definition*; any rows already materialised by
   # ensure_builtins! stay, because disabling a plugin must not delete data
   # (Principle 6 — purge is the separate, explicit step).
-  def self.register_subject!(subject, builtins: [], path: nil, label: nil, effective_filter_contract:)
+  def self.register_subject!(subject, builtins: [], path: nil, navigation_path: nil, label: nil, effective_filter_contract:)
     unless effective_filter_contract == :smart_folder_resolution
       raise ArgumentError, "SmartFolder subjects must use the smart_folder_resolution effective-filter contract"
     end
@@ -203,6 +203,7 @@ class SmartFolder < ApplicationRecord
     @registered_subjects[key] = {
       builtins: Array(builtins).map { |definition| definition.reverse_merge(filter_bar_preset: true).freeze }.freeze,
       path: path,
+      navigation_path: navigation_path,
       label: label,
       effective_filter_contract: effective_filter_contract
     }.freeze
@@ -253,6 +254,17 @@ class SmartFolder < ApplicationRecord
     return path.call(**query) if path.respond_to?(:call)
 
     nil
+  end
+
+  # Where navigation opens a subject's folders. Defaults to the subject's
+  # payload path; a subject whose canonical pages differ from it (a legacy
+  # payload path, or one list per repository as well as a global one)
+  # registers a `navigation_path` taking an optional `repository_id`.
+  def self.navigation_path_for_subject(subject, **query)
+    builder = registered_subjects.dig(subject.to_s, :navigation_path)
+    return builder.call(**query) if builder.respond_to?(:call)
+
+    path_for_subject(subject, **query)
   end
 
   def self.label_for_subject(subject)

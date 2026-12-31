@@ -41,14 +41,24 @@ module AgentInsights
           builtins: BUILTINS,
           label: "Agent Insights",
           effective_filter_contract: :smart_folder_resolution,
-          path: ->(**query) { path(**query) }
+          path: ->(**query) { path(**query) },
+          navigation_path: ->(**query) { navigation_path(**query) }
         )
       end
     end
 
     def path(**query)
       params = query.compact_blank
-      params.empty? ? "/admin/insights" : "/admin/insights?#{params.to_query}"
+      params.empty? ? "/agent_insights" : "/agent_insights?#{params.to_query}"
+    end
+
+    # Canonical pages: the admin list, or the repository's Insights tab when
+    # a repository is named. `path` keeps the legacy payload prefix that the
+    # API consumers rewrite.
+    def navigation_path(repository_id: nil, **query)
+      params = query.compact_blank
+      base = repository_id ? "/repositories/#{repository_id}/plugin/insights" : "/admin/insights"
+      params.empty? ? base : "#{base}?#{params.to_query}"
     end
 
     def default_folder

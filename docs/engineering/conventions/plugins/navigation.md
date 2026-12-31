@@ -243,6 +243,17 @@ registration of its own.
   enabled plugin page whose `authorize_path` hook accepts it. Removing the
   registration or disabling the plugin withdraws its folders. Personal folders
   are visible to their owner only.
+- A subject whose canonical pages differ from its payload `path` (a legacy
+  prefix API consumers rewrite, or a list both in the admin area and in a
+  repository tab, like Agent Insights) registers `navigation_path:` on
+  `SmartFolder.register_subject!`. It takes an optional `repository_id` and
+  returns the page to open; without one the subject's `path` is used. Each
+  destination is offered separately, global and `repository.<id>`.
+- Search never runs every tab provider: repository tabs (some count badges)
+  are only consulted once a repository-scoped folder's own name can answer the
+  query, and then for the current repository, repositories the query names by
+  slug, and a few others (`SCOPED_REPOSITORY_LIMIT`). A personal folder whose
+  name equals the query survives the `PERSONAL_LIMIT` cap.
 - Titles are the localized built-in names (`nav:smart_folder.names.<key>`)
   with the registered name as the default. Equal names stay distinct: each
   folder carries its page as the breadcrumb and as qualified aliases
