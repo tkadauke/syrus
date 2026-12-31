@@ -33,6 +33,7 @@ const KIND_LABELS: Record<string, string> = {
   pull_request_opened: "notification.pr_ready",
   pull_request_ready_for_review: "notification.pr_ready",
   investigation_escalated: "notification.investigation",
+  incident_activity: "notification.incident_activity",
   monitor_incident_opened: "notification.monitor_failure_alert",
   monitor_teardown_failed: "notification.monitor_teardown_failed",
   monitor_investigation_escalated: "notification.monitor_investigation_escalated",

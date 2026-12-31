@@ -1,4 +1,15 @@
 {
+  "alerts": {
+    "digest": "Opera mea serotina",
+    "clear": "Nulla opera serotina habes.",
+    "title": "Nuntii de incidentibus",
+    "hint": "Elige repositoria vel gradus ad nuntios accipiendos. Si utrumque eligis, ambo congruant. Utrumque vacuum relinque ut singula tantum incidentia sequaris.",
+    "levels": "Gradus",
+    "repositories": "Repositoria",
+    "channels": "Canales additi commatibus separati (mail vel nomina suggestuum conexorum)",
+    "save": "Serva nuntios",
+    "saved": "Servatum"
+  },
   "prevention": {
     "attach": "Opus creatum coniunge",
     "replacement": "Numerus operis substituti",

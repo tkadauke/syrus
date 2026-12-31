@@ -710,6 +710,7 @@
     "external_pr_feedback": "Responsum PR externi",
     "chat_feedback_pending": "Responsum colloquii pendens",
     "investigation_escalated": "Investigatio escalata",
+    "incident_activity": "Nuntii et monita de incidentibus",
     "monitor_incident_opened": "Monitum de defectu monitoris confirmato",
     "monitor_teardown_failed": "Purgatio monitoris defecit",
     "monitor_investigation_escalated": "Investigatio monitoris decretum requirit"

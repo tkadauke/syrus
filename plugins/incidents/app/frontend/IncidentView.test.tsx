@@ -914,3 +914,31 @@ it("opens older review versions on demand and returns to the latest draft", asyn
   fireEvent.click(screen.getByRole("button", { name: "Latest" }))
   expect(await screen.findByText("Exercise every path")).toBeVisible()
 })
+
+it("saves opt-in milestones and extra delivery channels from the incident list", async () => {
+  const options = { repositories: [{ id: 3, slug: "org/web" }], levels: [], repository_ids: [], channels: [] }
+  let saved
+  vi.spyOn(window, "fetch").mockImplementation(async (url, init) => {
+    if (String(url).endsWith("/incident_preferences")) {
+      if (init?.method === "POST") saved = JSON.parse(String(init.body))
+      return jsonResponse(options)
+    }
+    return jsonResponse({ incidents: [] })
+  })
+  visit("/incidents")
+  fireEvent.click(await screen.findByText("Incident notifications"))
+  fireEvent.click(await screen.findByLabelText("org/web"))
+  fireEvent.click(screen.getByLabelText("L2"))
+  fireEvent.change(screen.getByLabelText(/Extra channels/), { target: { value: "mail, chat" } })
+  fireEvent.click(screen.getByRole("button", { name: "Save notifications" }))
+  expect(await screen.findByText("Saved")).toBeVisible()
+  expect(saved).toEqual({ repository_ids: [3], levels: ["L2"], channels: ["mail", "chat"] })
+})
+
+it("opens current preventive work from the daily digest", async () => {
+  const work = { ...incident, overdue: 2, web_path: "/incidents/INC-7?work=1#timeline" }
+  vi.spyOn(window, "fetch").mockImplementation(async (url) => jsonResponse({ incidents: String(url).endsWith("?overdue=1") ? [work] : [] }))
+  visit("/incidents?overdue=1")
+  expect(await screen.findByRole("link", { name: incident.title })).toHaveAttribute("href", work.web_path)
+  expect(screen.getByText("Overdue · 2")).toBeVisible()
+})
