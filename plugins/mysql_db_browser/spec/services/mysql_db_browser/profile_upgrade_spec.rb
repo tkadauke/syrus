@@ -2,7 +2,7 @@ require "rails_helper"
 require "pg"
 
 RSpec.describe "DB Browser profile upgrade", type: :request do
-  let(:admin) { Factories.user(admin: true) }
+  let_it_be(:admin) { Factories.user(admin: true) }
   let(:base) { "/api/v1/app/admin/mysql_connections" }
   let(:input) do
     { engine: "postgresql", label: "Reports", host: "127.0.0.1", port: ENV.fetch("BROWSER_PG_PORT", 5432).to_i,

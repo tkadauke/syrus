@@ -18,9 +18,9 @@ require "rails_helper"
 # model's.
 RSpec.describe "AgentInsights AcceptOnce model conformance" do
   cases = FormalConformance.cases("agent_insights_accept_once")
-  let(:user) { Factories.user }
-  let(:repository) { Factories.repository(user: user) }
-  let(:job) { Factories.job(user: user, repository: repository) }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:repository) { Factories.repository(user: user) }
+  let_it_be(:job) { Factories.job(user: user, repository: repository) }
 
   # How the save-memory proposal is asked to accept: saving the memory, or
   # creating a Job instead (it hands that to CreateJob). Both are the

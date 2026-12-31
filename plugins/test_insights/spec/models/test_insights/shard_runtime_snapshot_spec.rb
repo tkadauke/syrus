@@ -1,7 +1,7 @@
 require "rails_helper"
 
 RSpec.describe TestInsights::ShardRuntimeSnapshot do
-  let(:repository) { Factories.job.repository }
+  let_it_be(:repository) { Factories.job.repository }
 
   it "captures a round's profile once and returns it unchanged afterwards" do
     first = described_class.fetch(repository: repository, grader_key: "rspec-ci", source_snapshot_id: 7) { "a_spec.rb:1.00\n" }

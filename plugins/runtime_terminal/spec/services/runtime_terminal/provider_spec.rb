@@ -1,10 +1,10 @@
 require "rails_helper"
 
 RSpec.describe RuntimeTerminal::Provider do
-  let(:user) { Factories.user }
-  let(:repository) { Factories.repository(user: user) }
-  let(:chat_session) { ChatSession.create!(user: user, repository: repository, mode: "coding") }
-  let(:runtime_session) do
+  let_it_be(:user) { Factories.user }
+  let_it_be(:repository) { Factories.repository(user: user) }
+  let_it_be(:chat_session) { ChatSession.create!(user: user, repository: repository, mode: "coding") }
+  let_it_be(:runtime_session) do
     RuntimeSession.create!(
       repository: repository,
       chat_session: chat_session,

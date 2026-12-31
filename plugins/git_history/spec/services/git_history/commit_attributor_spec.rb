@@ -1,7 +1,7 @@
 require "rails_helper"
 
 RSpec.describe GitHistory::CommitAttributor do
-  let(:repository) { Factories.repository }
+  let_it_be(:repository) { Factories.repository }
   let(:viewer) { repository.user }
 
   def entry(sha:, subject: "a commit", author_name: "Ada Author", author_email: "ada@example.com",

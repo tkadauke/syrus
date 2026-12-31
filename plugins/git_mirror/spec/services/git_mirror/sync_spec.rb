@@ -2,7 +2,7 @@ require "rails_helper"
 
 RSpec.describe GitMirror::Sync do
   let(:endpoint) { "http://git-mirror:8080" }
-  let!(:repository) { Factories.repository }
+  let_it_be(:repository) { Factories.repository }
   let(:source) do
     RepositoryContent::Source.new(vcs: "git", url: "https://example.test/#{repository.slug}.git",
                                   username: "x-access-token", password: "short-lived", expires_at: Time.utc(2026, 9, 21, 13))

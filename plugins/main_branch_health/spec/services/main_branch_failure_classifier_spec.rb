@@ -40,13 +40,13 @@ RSpec.describe MainBranchFailureClassifier do
   # introduced when the train failed it in shard 3 -- five landing_fix rounds
   # on failures the train could not fix.
   describe "sharded graders" do
-    let(:repository) { Factories.repository(main_branch_health_enabled: true) }
+    let_it_be(:repository) { Factories.repository(main_branch_health_enabled: true) }
     let(:job) { Factories.job_record(repository: repository, state: "landing") }
-    let(:base_job) { Factories.job_record(repository: repository, state: "running", issue_number: 2) }
+    let_it_be(:base_job) { Factories.job_record(repository: repository, state: "running", issue_number: 2) }
     let(:workflow) do
       Workflow.create!(job: job, trigger_kind: "merge_train", state: "running", artifacts: { "merge_train_base_sha" => "base123" })
     end
-    let(:base_workflow) { Workflow.create!(job: base_job, trigger_kind: "main_grader", state: "succeeded") }
+    let_it_be(:base_workflow) { Workflow.create!(job: base_job, trigger_kind: "main_grader", state: "succeeded") }
 
     def failed_shard(owner, name, position)
       step = Step.create!(workflow: owner, kind: "grader", position: position, state: "failed",

@@ -2,9 +2,9 @@ require "rails_helper"
 require "execution/backend_test_kit"
 
 RSpec.describe RuntimeTerminal::VisualReviewEnvironment do
-  let(:user) { Factories.user }
-  let(:repository) { Factories.repository(user: user) }
-  let(:job) { Factories.job(repository: repository, user: user) }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:repository) { Factories.repository(user: user) }
+  let_it_be(:job) { Factories.job(repository: repository, user: user) }
   let(:run) { job.runs.last }
   let(:workspace) { Pathname.new(Dir.mktmpdir("visual-review-env")) }
   let(:runtime_session) do

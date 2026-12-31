@@ -4,10 +4,10 @@ require "rails_helper"
 # for access when only permission is missing, and gets owner remediation when
 # configuration is the blocker.
 RSpec.describe "coworker MySQL capability discovery" do
-  let(:user) { Factories.user }
-  let(:repository) { Factories.repository(user: user) }
-  let(:chat_session) { ChatSession.create!(user: user, repository: repository) }
-  let(:coworker) do
+  let_it_be(:user) { Factories.user }
+  let_it_be(:repository) { Factories.repository(user: user) }
+  let_it_be(:chat_session) { ChatSession.create!(user: user, repository: repository) }
+  let_it_be(:coworker) do
     Coworkers::Coworker.create!(owner_user: user, name: "Adrian", handle: "adrian-discovery",
       workspace_repo: repository.remote_url)
   end

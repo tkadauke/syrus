@@ -2,7 +2,7 @@ require "rails_helper"
 
 RSpec.describe GitMirror::WorkspaceGitTransport do
   let(:endpoint) { "http://git-mirror:8080" }
-  let(:repository) { Factories.repository }
+  let_it_be(:repository) { Factories.repository }
   let(:token) { GitMirror::Configuration.token }
 
   # An upstream that can hand the mirror credentials, as a hosting plugin would.

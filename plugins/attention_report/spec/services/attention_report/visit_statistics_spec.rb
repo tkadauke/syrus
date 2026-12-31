@@ -1,7 +1,7 @@
 require "rails_helper"
 
 RSpec.describe AttentionReport::VisitStatistics do
-  let(:user) { Factories.user }
+  let_it_be(:user) { Factories.user }
 
   def sample(started_at:, active_ms:, job_id: 1, route_id: "job.review")
     UiEngagementSample.create!(

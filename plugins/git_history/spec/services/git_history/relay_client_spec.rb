@@ -1,7 +1,7 @@
 require "rails_helper"
 
 RSpec.describe GitHistory::RelayClient do
-  let(:repository) { Factories.repository }
+  let_it_be(:repository) { Factories.repository }
   let(:client) { described_class.new(repository: repository) }
 
   def available_url

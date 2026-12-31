@@ -2,15 +2,15 @@ require "rails_helper"
 require "pg"
 
 RSpec.describe CredentialStore::DatabaseConnections do
-  let(:user) { Factories.user(admin: true) }
+  let_it_be(:user) { Factories.user(admin: true) }
   let(:context) { McpToolContext.new(surface: :admin, role: nil, user:) }
-  let(:credential) do
+  let_it_be(:credential) do
     CredentialStore::Credential.create!(name: "reporting", created_by: user, scope_type: "user", scope_id: user.id,
       credential_type: "credential_store.postgresql_connection", payload: "first-password",
       allowed_surfaces: %w[admin api chat], allowed_tools: %w[postgresql.admin postgresql.read],
       target_constraints: { "allowed_hosts" => [ "db.example.org" ] })
   end
-  let!(:profile) do
+  let_it_be(:profile) do
     DatabaseProfile.create!(label: "Warehouse", engine: "postgresql", host: "db.example.org", port: 5432,
       username: "reader", default_database: "warehouse", default_schema: 'my"schema', search_path: %w[public],
       tls_mode: "verify_full", credential_store_credential_id: credential.id)

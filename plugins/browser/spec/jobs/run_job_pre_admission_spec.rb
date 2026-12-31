@@ -3,8 +3,8 @@ require "tmpdir"
 require "fileutils"
 
 RSpec.describe RunJob, "browser pre-admission", :ci_only do
-  let(:user) { Factories.user }
-  let(:repository) { Factories.repository(user: user, owner: "acme", name: "widgets") }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:repository) { Factories.repository(user: user, owner: "acme", name: "widgets") }
 
   before do
     AppSetting.current.update!(workflow_admission_control_enabled: true)

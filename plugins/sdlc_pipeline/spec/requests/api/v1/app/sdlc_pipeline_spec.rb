@@ -2,11 +2,11 @@ require "rails_helper"
 
 RSpec.describe "API: repository SDLC pipeline", type: :request do
   describe "SmartFolder/FilterBar conformance" do
-    let(:user) { Factories.user }
-    let(:other_user) { Factories.user }
-    let(:repository) { Factories.repository(user: user) }
-    let!(:owned_job) { Factories.job_record(repository: repository, user: user, owner_user: user, state: "running") }
-    let!(:other_job) { Factories.job_record(repository: repository, user: user, owner_user: other_user, state: "running") }
+    let_it_be(:user) { Factories.user }
+    let_it_be(:other_user) { Factories.user }
+    let_it_be(:repository) { Factories.repository(user: user) }
+    let_it_be(:owned_job) { Factories.job_record(repository: repository, user: user, owner_user: user, state: "running") }
+    let_it_be(:other_job) { Factories.job_record(repository: repository, user: user, owner_user: other_user, state: "running") }
     let(:smart_folder_contract_subject) { SdlcPipeline::SmartFolders::SUBJECT }
     let(:smart_folder_contract_folder) do
       SmartFolder.ensure_builtins_for_subject!(smart_folder_contract_subject)

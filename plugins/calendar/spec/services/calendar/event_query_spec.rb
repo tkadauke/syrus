@@ -1,7 +1,7 @@
 require "rails_helper"
 
 RSpec.describe Calendar::EventQuery do
-  let(:user) { Factories.user }
+  let_it_be(:user) { Factories.user }
   let(:starts_at) { Time.zone.parse("2026-11-02 00:00:00") }
   let(:ends_at) { starts_at + 7.days }
 

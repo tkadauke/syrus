@@ -1,8 +1,8 @@
 require "rails_helper"
 
 RSpec.describe "design doc discussions", type: :model do
-  let(:owner) { Factories.user }
-  let(:doc) { DesignDocs::DesignDoc.create!(owner_user: owner, title: "Discussion", markdown: "Hello world") }
+  let_it_be(:owner) { Factories.user }
+  let_it_be(:doc) { DesignDocs::DesignDoc.create!(owner_user: owner, title: "Discussion", markdown: "Hello world") }
 
   def discussion_doc(markdown)
     DesignDocs::Create.call(user: owner, attributes: { title: "Discussion", markdown: markdown }).design_doc

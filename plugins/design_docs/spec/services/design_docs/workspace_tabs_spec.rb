@@ -1,8 +1,8 @@
 require "rails_helper"
 
 RSpec.describe DesignDocs::WorkspaceTabs do
-  let(:user) { Factories.user }
-  let(:chat_session) { ChatSession.create!(user: user, title: "Design chat") }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:chat_session) { ChatSession.create!(user: user, title: "Design chat") }
 
   def create_doc(title, origin: nil)
     DesignDocs::Create.call(

@@ -1,11 +1,11 @@
 require "rails_helper"
 
 RSpec.describe AgentMemory::Tools::AdminReadMemoryAuditHistoryTool do
-  let!(:bootstrap_admin) { Factories.user(admin: true) }
-  let(:admin) { Factories.user(admin: true) }
-  let(:owner) { Factories.user }
-  let(:admin_chat_session) { ChatSession.create!(user: admin, repository: Factories.repository(user: admin)) }
-  let(:non_admin_chat_session) { ChatSession.create!(user: owner, repository: Factories.repository(user: owner)) }
+  let_it_be(:bootstrap_admin) { Factories.user(admin: true) }
+  let_it_be(:admin) { Factories.user(admin: true) }
+  let_it_be(:owner) { Factories.user }
+  let_it_be(:admin_chat_session) { ChatSession.create!(user: admin, repository: Factories.repository(user: admin)) }
+  let_it_be(:non_admin_chat_session) { ChatSession.create!(user: owner, repository: Factories.repository(user: owner)) }
 
   def payload_from(response)
     JSON.parse(response.content.first[:text], symbolize_names: true)

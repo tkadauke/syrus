@@ -1,7 +1,7 @@
 require "rails_helper"
 
 RSpec.describe CognitiveReview::Note, type: :model do
-  let(:job) { Factories.job_with_run(step_attrs: { kind: "post_implementation_review" }) }
+  let_it_be(:job) { Factories.job_with_run(step_attrs: { kind: "post_implementation_review" }) }
   let(:run) { job.initial_run }
   let(:workflow) { job.latest_workflow }
   let(:version) do

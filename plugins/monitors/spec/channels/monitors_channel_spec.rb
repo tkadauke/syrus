@@ -4,7 +4,7 @@ require_relative "../support/monitor_runs"
 require_relative "../support/monitor_ui"
 
 RSpec.describe MonitorsChannel, :monitors, type: :channel do
-  let!(:admin) { Factories.user(admin: true) }
+  let_it_be(:admin) { Factories.user(admin: true) }
   let(:monitor) do
     create_monitor_with_version(name: "live", definition: definition(health_step("id" => "one"), health_step("id" => "two")))
   end

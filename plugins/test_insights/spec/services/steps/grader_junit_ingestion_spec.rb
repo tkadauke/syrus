@@ -6,7 +6,7 @@ RSpec.describe "Steps::Grader JUnit XML ingestion" do
   include TestInsightsExamples
   include ActiveJob::TestHelper
 
-  let(:job) { Factories.job }
+  let_it_be(:job) { Factories.job }
   let(:workflow) { job.workflows.last }
 
   before { prepare_identity_search }

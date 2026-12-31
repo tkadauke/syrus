@@ -6,8 +6,8 @@ require_relative "../../../../support/monitor_ui"
 RSpec.describe "Operator API: announcing a deploy of a target", :monitors, type: :request do
   include ActiveJob::TestHelper
 
-  let!(:admin) { Factories.user(admin: true) }
-  let(:member) { Factories.user(admin: false) }
+  let_it_be(:admin) { Factories.user(admin: true) }
+  let_it_be(:member) { Factories.user(admin: false) }
   let(:target) { create_target(name: "announced-#{SecureRandom.hex(3)}") }
   let!(:monitor) { create_monitor_with_version(target: target).tap { |created| created.update!(after_deploy: true) } }
   let(:path) { "/api/v1/admin/monitors/targets/#{target.id}/deploys" }

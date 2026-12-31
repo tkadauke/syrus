@@ -1,7 +1,7 @@
 require "rails_helper"
 
 RSpec.describe RuntimeTerminal::RelayClient do
-  let(:user) { Factories.user }
+  let_it_be(:user) { Factories.user }
 
   def terminal_session(relay_address: nil)
     Terminal::Session.create!(

@@ -3,8 +3,8 @@ require "rails_helper"
 # With the plugin off, Syrus runs without main-branch gating: no work gate, no
 # landing pause, no health UI, no workflow kinds, and nothing in core raises.
 RSpec.describe "main_branch_health plugin disabled" do
-  let(:user) { Factories.user }
-  let(:repository) do
+  let_it_be(:user) { Factories.user }
+  let_it_be(:repository) do
     Factories.repository(user: user).tap do |repo|
       repo.update!(
         risk_profile: "production",
@@ -15,7 +15,7 @@ RSpec.describe "main_branch_health plugin disabled" do
       )
     end
   end
-  let(:job) { Factories.job_record(user: user, repository: repository) }
+  let_it_be(:job) { Factories.job_record(user: user, repository: repository) }
   let(:workflow) { WorkUnits::Launcher.instantiate(kind: "initial", job: job) }
 
   def set_plugin_enabled!(enabled)

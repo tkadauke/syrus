@@ -1,7 +1,7 @@
 require "rails_helper"
 
 RSpec.describe "Google Workspace provider configuration", type: :request do
-  let!(:admin) { Factories.user(global_role: "admin") }
+  let_it_be(:admin) { Factories.user(global_role: "admin") }
   let(:manifest) { Syrus::PluginRegistry.all_plugins.find { |plugin| plugin.name == "google_workspace" } }
   let(:declaration) do
     ConnectedAccounts::ProviderDeclaration.build(plugin_name: manifest.name,

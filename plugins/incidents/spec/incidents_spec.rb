@@ -3,9 +3,9 @@ require "rails_helper"
 RSpec.describe "Incidents", type: :request do
   let(:user) { Factories.user(admin: false) }
   let(:a) { Factories.repository(user: user) }
-  let(:b) { Factories.repository }
+  let_it_be(:b) { Factories.repository }
   let(:token) { user.generate_api_token! }
-  let(:plugin) { PluginRecord.find_by!(name: "incidents") }
+  let_it_be(:plugin) { PluginRecord.find_by!(name: "incidents") }
   let(:shared) { file_incident(a, b) }
 
   before do

@@ -1,7 +1,7 @@
 require "rails_helper"
 
 RSpec.describe "Cron templates", type: :request do
-  let(:user) { Factories.user }
+  let_it_be(:user) { Factories.user }
 
   it "requires authentication on index" do
     get "/cron_templates"

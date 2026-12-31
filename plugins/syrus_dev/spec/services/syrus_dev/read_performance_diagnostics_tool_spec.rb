@@ -2,9 +2,9 @@ require "rails_helper"
 
 RSpec.describe SyrusDev::ReadPerformanceDiagnosticsTool do
   let(:cache_store) { ActiveSupport::Cache::MemoryStore.new }
-  let(:user) { Factories.user }
-  let(:repository) { Factories.repository(user: user, owner: "tkadauke", name: "syrus") }
-  let(:run) { Factories.job(repository: repository, user: user).initial_run }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:repository) { Factories.repository(user: user, owner: "tkadauke", name: "syrus") }
+  let_it_be(:run) { Factories.job(repository: repository, user: user).initial_run }
 
   def payload_from(response)
     JSON.parse(response.content.first[:text])

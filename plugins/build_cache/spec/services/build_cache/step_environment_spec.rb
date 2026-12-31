@@ -32,8 +32,8 @@ RSpec.describe BuildCache::StepEnvironment do
   end
 
   describe ".extra_env" do
-    let(:job) { Factories.job }
-    let(:workflow) { job.workflows.first }
+    let_it_be(:job) { Factories.job }
+    let_it_be(:workflow) { job.workflows.first }
     let(:workflow_scope) { PrepareScope.for_workflow(workflow) }
 
     it "computes a per-scope SCCACHE_SERVER_PORT" do

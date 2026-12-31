@@ -1,7 +1,7 @@
 require "rails_helper"
 
 RSpec.describe TestInsights::UiSlots do
-  let(:job) { Factories.job }
+  let_it_be(:job) { Factories.job }
   let(:run) { job.initial_run }
 
   def ingest_a_test_run!

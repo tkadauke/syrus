@@ -1,8 +1,8 @@
 require "rails_helper"
 
 RSpec.describe "Data Invariants records" do
-  let(:target) { DataInvariants::Target.create!(name: "Local", adapter: "syrus") }
-  let(:rule) { target.rules.create!(name: "Missing owners") }
+  let_it_be(:target) { DataInvariants::Target.create!(name: "Local", adapter: "syrus") }
+  let_it_be(:rule) { target.rules.create!(name: "Missing owners") }
   # Historical records predate the publication service.
   def historical_version(owner, **attributes)
     owner.versions.build(attributes).tap { |record| record.save!(validate: false) }

@@ -1,8 +1,8 @@
 require "rails_helper"
 
 RSpec.describe "Browser job run commands", type: :request do
-  let(:user) { Factories.user }
-  let(:repository) { Factories.repository(user:) }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:repository) { Factories.repository(user:) }
   let(:job) { Factories.job(repository:) }
 
   before { sign_in_as(user) }

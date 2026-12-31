@@ -2,7 +2,7 @@ require "rails_helper"
 require Rails.root.join("plugins/connected_accounts/lib/connected_accounts/provider_test_kit").to_s
 
 RSpec.describe GoogleWorkspace::Provider do
-  let!(:config) do
+  let_it_be(:config) do
     ConnectedAccounts::ProviderConfig.create!(provider_key: "google_workspace",
       authorize_url: "https://accounts.google.com/o/oauth2/v2/auth", token_url: "https://oauth2.googleapis.com/token",
       revoke_url: "https://oauth2.googleapis.com/revoke", identity_url: "https://www.googleapis.com/calendar/v3/calendars/primary",

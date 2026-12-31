@@ -3,9 +3,9 @@ require "rails_helper"
 RSpec.describe Coworkers::MentionDeliveryJob do
   include ActiveJob::TestHelper
 
-  let(:owner) { Factories.user }
-  let(:repository) { Factories.repository(user: owner) }
-  let(:source_chat) { ChatSession.create!(user: owner, repository: repository, title: "Source") }
+  let_it_be(:owner) { Factories.user }
+  let_it_be(:repository) { Factories.repository(user: owner) }
+  let_it_be(:source_chat) { ChatSession.create!(user: owner, repository: repository, title: "Source") }
   let(:scope) { Syrus::EffectScope.new(label: "mention delivery job spec") }
 
   def coworker(name, handle)

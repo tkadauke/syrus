@@ -82,7 +82,7 @@ RSpec.describe "ReadOnly model conformance" do
     def abandon_results! = nil
   end
 
-  let(:user) { Factories.user(admin: true) }
+  let_it_be(:user) { Factories.user(admin: true) }
   before { Current.api_user = user }
   let(:fake_server) { -> { fake_mysql.new(writes) } }
 

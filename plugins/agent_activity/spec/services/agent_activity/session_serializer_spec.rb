@@ -1,7 +1,7 @@
 require "rails_helper"
 
 RSpec.describe AgentActivity::SessionSerializer do
-  let(:repository) { Factories.repository(owner: "acme", name: "widgets") }
+  let_it_be(:repository) { Factories.repository(owner: "acme", name: "widgets") }
 
   def agent_for_run(run, outcome: nil)
     agent = Agent.find_or_create_for!(run)

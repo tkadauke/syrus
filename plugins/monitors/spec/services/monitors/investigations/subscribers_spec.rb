@@ -5,7 +5,7 @@ require_relative "../../../support/monitor_ui"
 require_relative "../../../support/monitor_investigations"
 
 RSpec.describe Monitors::Investigations::Subscribers, :monitors do
-  let!(:admin) { Factories.user(admin: true) }
+  let_it_be(:admin) { Factories.user(admin: true) }
   let(:incident) { incident_for(investigated_monitor) }
   let(:investigation) { incident.investigation }
 

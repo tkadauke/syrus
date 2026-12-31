@@ -2,7 +2,7 @@ require "rails_helper"
 
 RSpec.describe GitMirror::ContentProvider do
   let(:endpoint) { "http://git-mirror:8080" }
-  let(:repository) { Factories.repository }
+  let_it_be(:repository) { Factories.repository }
   let(:base) { "#{endpoint}/v1/repositories/#{repository.id}" }
   let(:sha) { "a" * 40 }
   let(:token) { GitMirror::Configuration.token }

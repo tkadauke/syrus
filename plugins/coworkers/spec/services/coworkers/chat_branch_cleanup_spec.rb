@@ -1,11 +1,11 @@
 require "rails_helper"
 
 RSpec.describe Coworkers::ChatBranchCleanup do
-  let(:owner) { Factories.user }
-  let(:repository) { Factories.repository(user: owner) }
-  let(:coworker) { Coworkers::Coworker.create!(owner_user: owner, name: "Maya", handle: "maya-clean", workspace_repo: repository.remote_url) }
-  let(:chat) { ChatSession.create!(user: owner) }
-  let(:link) { Coworkers::Chat.create!(coworker:, chat_session: chat, role: "main") }
+  let_it_be(:owner) { Factories.user }
+  let_it_be(:repository) { Factories.repository(user: owner) }
+  let_it_be(:coworker) { Coworkers::Coworker.create!(owner_user: owner, name: "Maya", handle: "maya-clean", workspace_repo: repository.remote_url) }
+  let_it_be(:chat) { ChatSession.create!(user: owner) }
+  let_it_be(:link) { Coworkers::Chat.create!(coworker:, chat_session: chat, role: "main") }
   let(:branch) { "coworkers/chat/#{coworker.id}-#{chat.id}" }
   let(:git) { GitRunner.new }
   let(:remote) { Coworkers::RemoteWorkspace.for_coworker(coworker, git:, authenticated_url: @bare) }

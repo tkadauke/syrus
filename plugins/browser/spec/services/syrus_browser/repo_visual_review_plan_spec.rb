@@ -3,9 +3,9 @@ require "tmpdir"
 require "fileutils"
 
 RSpec.describe SyrusBrowser::RepoVisualReviewPlan do
-  let(:user) { Factories.user }
-  let(:repository) { Factories.repository(user: user, default_branch: "main") }
-  let(:job) { Factories.job_record(user: user, repository: repository, branch_name: "feature") }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:repository) { Factories.repository(user: user, default_branch: "main") }
+  let_it_be(:job) { Factories.job_record(user: user, repository: repository, branch_name: "feature") }
 
   around do |example|
     @data_root = Pathname.new(Dir.mktmpdir("syrus-repo-visual-review-plan-data"))

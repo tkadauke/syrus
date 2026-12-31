@@ -18,7 +18,7 @@ require "rails_helper"
 # with this approver as the rule.
 RSpec.describe "Main branch RepairApproval model conformance" do
   cases = FormalConformance.cases("repair_approval")
-  let(:user) { Factories.user }
+  let_it_be(:user) { Factories.user }
 
   it "covers every combination of the approver's inputs" do
     keys = %w[repair enabled implemented approvable warning_pending]

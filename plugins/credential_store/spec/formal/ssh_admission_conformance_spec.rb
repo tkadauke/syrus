@@ -9,10 +9,10 @@ require "rails_helper"
 RSpec.describe "SSH admission model conformance" do
   cases = FormalConformance.cases("ssh_admission")
 
-  let(:operator) { Factories.user(admin: false) }
-  let(:repository) { Factories.repository(user: operator) }
-  let(:run) { Factories.job_with_run(user: operator, repository:).runs.first }
-  let(:chat_session) { ChatSession.create!(user: operator, repository:) }
+  let_it_be(:operator) { Factories.user(admin: false) }
+  let_it_be(:repository) { Factories.repository(user: operator) }
+  let_it_be(:run) { Factories.job_with_run(user: operator, repository:).runs.first }
+  let_it_be(:chat_session) { ChatSession.create!(user: operator, repository:) }
   let(:runner) { double("ssh runner") }
   let(:private_key) { "-----BEGIN OPENSSH PRIVATE KEY-----\nmodel-key\n-----END OPENSSH PRIVATE KEY-----\n" }
   let(:known_host) { "app.example.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGtra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tr" }

@@ -1,8 +1,8 @@
 require "rails_helper"
 
 RSpec.describe AgentInsights::RepoPlan do
-  let(:user) { Factories.user(github_token: "ghp_test") }
-  let(:repository) { Factories.repository(user: user, owner: "acme", name: "widgets", default_branch: "main") }
+  let_it_be(:user) { Factories.user(github_token: "ghp_test") }
+  let_it_be(:repository) { Factories.repository(user: user, owner: "acme", name: "widgets", default_branch: "main") }
 
   it "defaults to no prepare when .syrus.yml cannot be read" do
     failure = RepositoryContent::Unavailable.new("rate limited")

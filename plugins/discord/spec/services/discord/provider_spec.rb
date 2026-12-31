@@ -4,7 +4,7 @@ require_relative "../../support/discord_bot_account"
 
 RSpec.describe Discord::Provider do
   let(:provider_class) { described_class }
-  let(:provider_declaration) do
+  let_it_be(:provider_declaration) do
     manifest = Syrus::PluginRegistry.all_plugins.find { |plugin| plugin.name == "discord" }
     ConnectedAccounts::ProviderDeclaration.build(
       plugin_name: "discord",

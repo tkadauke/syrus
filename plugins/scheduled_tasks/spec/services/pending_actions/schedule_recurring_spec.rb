@@ -1,9 +1,9 @@
 require "rails_helper"
 
 RSpec.describe PendingActions::ScheduleRecurring do
-  let(:user) { Factories.user }
-  let(:repository) { Factories.repository(user: user) }
-  let(:chat_session) { ChatSession.create!(user: user, repository: repository) }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:repository) { Factories.repository(user: user) }
+  let_it_be(:chat_session) { ChatSession.create!(user: user, repository: repository) }
 
   describe "presentation" do
     it "labels and details a schedule_recurring action_type action from its own action_type presentation methods" do
@@ -40,7 +40,7 @@ RSpec.describe PendingActions::ScheduleRecurring do
   end
 
   describe "authorization" do
-    let!(:_bootstrap_admin) { Factories.user(admin: true) }
+    let_it_be(:_bootstrap_admin) { Factories.user(admin: true) }
 
     it "re-checks repository write access when the pending action executes" do
       member = Factories.user

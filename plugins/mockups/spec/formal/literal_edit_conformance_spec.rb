@@ -15,9 +15,9 @@ require "rails_helper"
 RSpec.describe "LiteralEdit model conformance" do
   cases = FormalConformance.cases("literal_edit")
 
-  let(:user) { Factories.user }
-  let(:repository) { Factories.repository(user: user) }
-  let(:chat_session) { ChatSession.create!(user: user, repository: repository) }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:repository) { Factories.repository(user: user) }
+  let_it_be(:chat_session) { ChatSession.create!(user: user, repository: repository) }
   let(:workspace_root) { Pathname.new(Dir.mktmpdir("syrus-literal-edit")) }
   let(:tool_set) { Mockups::ChatToolSet.new }
   let(:panel) { PreviewPanel::Service.open!(chat_session: chat_session, title: "Literal edit") }

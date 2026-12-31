@@ -6,7 +6,7 @@ RSpec.describe TerminalSessionJob, type: :job do
   include TerminalFixtures
   include ActiveJob::TestHelper
 
-  let(:user) { Factories.user }
+  let_it_be(:user) { Factories.user }
 
   it "enqueues on the terminal plugin queue" do
     expect {

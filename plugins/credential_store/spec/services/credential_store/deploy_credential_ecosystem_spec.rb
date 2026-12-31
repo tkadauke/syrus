@@ -1,9 +1,9 @@
 require "rails_helper"
 
 RSpec.describe CredentialStore::DeployCredentialEcosystem do
-  let(:user) { Factories.user }
-  let(:repository) { Factories.repository(user: user) }
-  let(:job) { Factories.job_record(repository: repository, user: user) }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:repository) { Factories.repository(user: user) }
+  let_it_be(:job) { Factories.job_record(repository: repository, user: user) }
   let(:workflow) { Workflows::Deploy.instantiate(job: job) }
   let(:step) { workflow.steps.find_by!(kind: "deploy") }
   let(:run) { step.runs.first || Factories.run(step:, job:, trigger_kind: "deploy") }
@@ -88,7 +88,7 @@ RSpec.describe CredentialStore::DeployCredentialEcosystem do
 end
 
 RSpec.describe CredentialStore::DeployCredentialEcosystem, ".list_credentials" do
-  let(:admin) { Factories.user(admin: true) }
+  let_it_be(:admin) { Factories.user(admin: true) }
 
   def make(name, type: "token", expires_at: nil, revoked_at: nil)
     CredentialStore::Credential.create!(

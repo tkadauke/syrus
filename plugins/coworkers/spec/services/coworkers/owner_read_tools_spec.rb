@@ -1,8 +1,8 @@
 require "rails_helper"
 
 RSpec.describe "owner-scoped coworker read tools" do
-  let(:owner) { Factories.user }
-  let(:chat) { ChatSession.create!(user: owner) }
+  let_it_be(:owner) { Factories.user }
+  let_it_be(:chat) { ChatSession.create!(user: owner) }
   let(:context) { { chat_session: chat } }
 
   def create_coworker(name:, handle:, owner_user: owner, **attributes)

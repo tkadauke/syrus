@@ -1,7 +1,7 @@
 require "rails_helper"
 
 RSpec.describe Coworkers::RegressionProof do
-  let(:owner) { Factories.user }
+  let_it_be(:owner) { Factories.user }
   let(:job) { Factories.job_record(user: owner, bug_fix: true) }
   let(:workflow) { Workflow.create!(job:, trigger_kind: "initial") }
   let(:grader) do

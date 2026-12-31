@@ -1,8 +1,8 @@
 require "rails_helper"
 
 RSpec.describe OperatorBriefing::Payload do
-  let(:user) { Factories.user }
-  let!(:repository) { Factories.repository(user: user, owner: "acme", name: "widgets") }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:repository) { Factories.repository(user: user, owner: "acme", name: "widgets") }
 
   before do
     PluginRecord.find_or_create_by!(name: "operator_briefing").update!(enabled: true, disableable: true)

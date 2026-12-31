@@ -1,12 +1,12 @@
 require "rails_helper"
 
 RSpec.describe "coworker environment chat events" do
-  let(:owner) { Factories.user }
-  let(:coworker) do
+  let_it_be(:owner) { Factories.user }
+  let_it_be(:coworker) do
     Coworkers::Coworker.create!(owner_user: owner, name: "Notifier", handle: "environment-notifier",
                                 workspace_repo: "https://github.com/acme/widgets.git")
   end
-  let(:chat) { ChatSession.create!(user: owner, title: "Notifier") }
+  let_it_be(:chat) { ChatSession.create!(user: owner, title: "Notifier") }
 
   before { Coworkers::Chat.create!(coworker:, chat_session: chat, role: "main") }
 

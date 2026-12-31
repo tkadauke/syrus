@@ -29,8 +29,8 @@ RSpec.describe "Mail ResultShape model conformance" do
     "large" => { "x" * (limit + 1) => "x" * (limit + 1), "é" * (limit / 2 + 1) => "é" * (limit / 2 + 1) }
   }.freeze
 
-  let(:user) { Factories.user }
-  let(:session) { ChatSession.create!(user:) }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:session) { ChatSession.create!(user:) }
   let(:context) { McpToolContext.new(surface: :chat, role: AgentRole::CHAT_PLANNER, user:, chat_session: session) }
   let(:workspace) { ChatWorkspace.path_for(session) }
 

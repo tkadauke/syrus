@@ -1,7 +1,7 @@
 require "rails_helper"
 
 RSpec.describe "Personal Calendar concept tools" do
-  let(:user) { Factories.user }
+  let_it_be(:user) { Factories.user }
   let(:credential) do
     CredentialStore::Credential.create!(name: "calendar-spec", credential_type: "connected_accounts.oauth",
       scope_type: "user", scope_id: user.id, owner_user: user, created_by: user,

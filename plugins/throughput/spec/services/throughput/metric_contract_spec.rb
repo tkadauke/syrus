@@ -2,8 +2,8 @@ require "rails_helper"
 
 RSpec.describe Throughput::MetricContract do
   let(:now) { Time.zone.local(2026, 7, 31, 12, 0, 0) }
-  let(:user) { Factories.user }
-  let(:repository) { Factories.repository(user: user) }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:repository) { Factories.repository(user: user) }
 
   def workflow_for(
     job,

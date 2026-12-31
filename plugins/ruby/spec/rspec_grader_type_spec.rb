@@ -1306,7 +1306,7 @@ RSpec.describe Ruby::RspecGraderType do
       end
     end
 
-    let(:parallel_command) do
+    let_it_be(:parallel_command) do
       described_class.grade_steps(
         config: {
           "parallel_rspec" => {

@@ -1,7 +1,7 @@
 require "rails_helper"
 
 RSpec.describe AgentInsights::ScheduleConfig do
-  let(:repository) { Factories.repository }
+  let_it_be(:repository) { Factories.repository }
 
   def build_config(**attrs)
     AgentInsights::ScheduleConfig.new({ repository: repository }.merge(attrs))

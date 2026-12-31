@@ -7,7 +7,7 @@ RSpec.describe Calendar::Sources::RecurringMaintenance do
     expect(described_class.calendar_events(user:, starts_at: Time.current, ends_at: 1.day.from_now)).to be_empty
   end
 
-  let(:admin) { Factories.user(admin: true) }
+  let_it_be(:admin) { Factories.user(admin: true) }
   let(:starts_at) { Time.zone.parse("2026-11-02 00:00:00") }
   let(:ends_at) { starts_at + 1.day }
 

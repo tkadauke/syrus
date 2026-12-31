@@ -1,8 +1,8 @@
 require "rails_helper"
 
 RSpec.describe SourceControl::GithubOperations do
-  let(:user) { Factories.user(github_token: "ghp_user") }
-  let(:repository) { Factories.repository(user: user, owner: "acme", name: "widgets") }
+  let_it_be(:user) { Factories.user(github_token: "ghp_user") }
+  let_it_be(:repository) { Factories.repository(user: user, owner: "acme", name: "widgets") }
 
   it "identifies GitHub repositories by slug shape" do
     expect(described_class.provider_key).to eq("github")

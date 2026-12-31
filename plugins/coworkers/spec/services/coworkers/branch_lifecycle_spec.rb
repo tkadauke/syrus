@@ -42,8 +42,8 @@ RSpec.describe Coworkers::BranchLifecycle do
     end
   end
 
-  let(:owner) { Factories.user }
-  let(:coworker) do
+  let_it_be(:owner) { Factories.user }
+  let_it_be(:coworker) do
     Coworkers::Coworker.create!(owner_user: owner, name: "Maya", handle: "maya", workspace_repo: "https://github.com/acme/homes.git")
   end
   let(:remote) { BranchLifecycleRemoteFake.new([ "coworkers/maya" ]) }

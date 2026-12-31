@@ -2,13 +2,13 @@ require "rails_helper"
 require_relative "../../../../support/snapshot_factory"
 
 RSpec.describe "API: GET /api/v1/app/repositories/:repository_id/coverage_trend", type: :request do
-  let(:user) { Factories.user }
+  let_it_be(:user) { Factories.user }
 
   def parse_body
     JSON.parse(response.body)
   end
 
-  let(:repository) { Factories.repository(user: user, default_branch: "main") }
+  let_it_be(:repository) { Factories.repository(user: user, default_branch: "main") }
 
   def create_snapshot(branch: "main", lines_pct: 80.0, branches_pct: 60.0, functions_pct: 90.0, created_at: Time.current, project_id: nil)
     job = Factories.job(repository: repository)

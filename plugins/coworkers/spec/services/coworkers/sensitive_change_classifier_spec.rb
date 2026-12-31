@@ -1,8 +1,8 @@
 require "rails_helper"
 
 RSpec.describe Coworkers::SensitiveChangeClassifier do
-  let(:owner) { Factories.user }
-  let(:job) { Factories.job_record(user: owner) }
+  let_it_be(:owner) { Factories.user }
+  let_it_be(:job) { Factories.job_record(user: owner) }
 
   def classify(*files)
     job.diff_review_versions.create!(version_index: 1, base_sha: "a", head_sha: "b", source_key: "final",

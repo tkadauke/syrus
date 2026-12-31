@@ -4,7 +4,7 @@ require "syrus/plugin/test_kit"
 RSpec.describe AgentMemory::Store do
   subject(:provider) { described_class }
 
-  let(:user) { Factories.user }
+  let_it_be(:user) { Factories.user }
   let(:contexts) do
     {
       prompt_context: Syrus::Plugin::MemoryStore::PromptContext.new(user:, repository_ids: []),

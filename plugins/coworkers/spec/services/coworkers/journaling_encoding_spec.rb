@@ -1,12 +1,12 @@
 require "rails_helper"
 
 RSpec.describe "Coworker journaling with mixed encodings" do
-  let(:owner) { Factories.user }
-  let(:repository) { Factories.repository(user: owner) }
-  let(:coworker) do
+  let_it_be(:owner) { Factories.user }
+  let_it_be(:repository) { Factories.repository(user: owner) }
+  let_it_be(:coworker) do
     Coworkers::Coworker.create!(owner_user: owner, name: "Maya", handle: "maya-encoding", workspace_repo: repository.remote_url)
   end
-  let(:chat) do
+  let_it_be(:chat) do
     ChatSession.create!(user: owner, repository: repository, title: "Maya").tap do |session|
       Coworkers::Chat.create!(coworker: coworker, chat_session: session, role: "main")
     end

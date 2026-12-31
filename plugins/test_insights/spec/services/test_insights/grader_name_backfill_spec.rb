@@ -1,7 +1,7 @@
 require "rails_helper"
 
 RSpec.describe TestInsights::GraderNameBackfill do
-  let(:job) { Factories.job }
+  let_it_be(:job) { Factories.job }
   let(:repository) { job.repository }
   let(:test_run) do
     TestInsights::TestRun.create!(

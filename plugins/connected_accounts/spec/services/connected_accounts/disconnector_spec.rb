@@ -1,7 +1,7 @@
 require "rails_helper"
 
 RSpec.describe ConnectedAccounts::Disconnector do
-  let(:user) { Factories.user }
+  let_it_be(:user) { Factories.user }
   let(:credential) do
     CredentialStore::Credential.create!(name: "oauth", credential_type: "connected_accounts.oauth", scope_type: "user", scope_id: user.id,
       created_by: user, owner_user: user, payload: { access_token: "access-secret", refresh_token: "refresh-secret", expires_at: 1.hour.from_now.iso8601 }.to_json,

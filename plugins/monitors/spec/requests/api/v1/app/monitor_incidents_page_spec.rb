@@ -4,8 +4,8 @@ require_relative "../../../../support/monitor_runs"
 require_relative "../../../../support/monitor_ui"
 
 RSpec.describe "API: the incidents page", :monitors, type: :request do
-  let!(:admin) { Factories.user(admin: true) }
-  let(:member) { Factories.user(admin: false) }
+  let_it_be(:admin) { Factories.user(admin: true) }
+  let_it_be(:member) { Factories.user(admin: false) }
   let(:checkout) { create_monitor_with_version(name: "checkout") }
   let(:login) { create_monitor_with_version(name: "login") }
 

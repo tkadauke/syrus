@@ -11,7 +11,7 @@ RSpec.describe BuildCache::Payload do
     BuildCache::Client.client_factory = nil
   end
 
-  let(:user) { Factories.user }
+  let_it_be(:user) { Factories.user }
 
   it "reports a friendly error instead of raising when the S3 call fails" do
     s3 = Aws::S3::Client.new(stub_responses: true, region: "auto")

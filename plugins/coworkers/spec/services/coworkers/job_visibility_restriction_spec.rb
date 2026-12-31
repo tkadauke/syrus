@@ -1,13 +1,13 @@
 require "rails_helper"
 
 RSpec.describe Coworkers::JobVisibilityRestriction do
-  let!(:bootstrap_admin) { Factories.user(admin: true) }
-  let(:owner) { Factories.user }
-  let(:member) { Factories.user }
-  let(:repository_admin) { Factories.user }
-  let(:instance_admin) { Factories.user(admin: true) }
-  let(:repository) { Factories.repository(user: owner) }
-  let!(:coworker) do
+  let_it_be(:bootstrap_admin) { Factories.user(admin: true) }
+  let_it_be(:owner) { Factories.user }
+  let_it_be(:member) { Factories.user }
+  let_it_be(:repository_admin) { Factories.user }
+  let_it_be(:instance_admin) { Factories.user(admin: true) }
+  let_it_be(:repository) { Factories.repository(user: owner) }
+  let_it_be(:coworker) do
     Coworkers::Coworker.create!(
       owner_user: owner,
       name: "Maya",
@@ -15,7 +15,7 @@ RSpec.describe Coworkers::JobVisibilityRestriction do
       workspace_repo: repository.remote_url
     )
   end
-  let!(:task) do
+  let_it_be(:task) do
     Factories.job_record(
       repository: repository,
       origin: "coworkers",

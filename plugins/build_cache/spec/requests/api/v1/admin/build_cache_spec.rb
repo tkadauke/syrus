@@ -2,7 +2,7 @@ require "rails_helper"
 require "aws-sdk-s3"
 
 RSpec.describe "API: /api/v1/admin/build_cache", type: :request do
-  let(:admin) { Factories.user }
+  let_it_be(:admin) { Factories.user }
   let(:admin_token) { admin.generate_api_token! }
   def auth = { "Authorization" => "Bearer #{admin_token}" }
   def parse_body = JSON.parse(response.body)

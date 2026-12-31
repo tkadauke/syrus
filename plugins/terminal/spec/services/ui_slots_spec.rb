@@ -1,10 +1,10 @@
 require "rails_helper"
 
 RSpec.describe Terminal::UiSlots do
-  let(:user) { Factories.user(admin: true) }
-  let(:repo) { Factories.repository(user: user, owner: "acme", name: "widgets") }
-  let(:job) { Factories.job(user: user, repository: repo, issue_title: "Build terminal UI") }
-  let(:workflow) { job.workflows.first }
+  let_it_be(:user) { Factories.user(admin: true) }
+  let_it_be(:repo) { Factories.repository(user: user, owner: "acme", name: "widgets") }
+  let_it_be(:job) { Factories.job(user: user, repository: repo, issue_title: "Build terminal UI") }
+  let_it_be(:workflow) { job.workflows.first }
 
   it "includes backend workflow workspace availability in the workflow action slot props" do
     workflow.update!(cleaned_up_at: Time.current)

@@ -1,9 +1,9 @@
 require "rails_helper"
 
 RSpec.describe Coworkers::Coworker do
-  let(:owner) { Factories.user }
-  let(:repository) { Factories.repository(user: owner) }
-  let(:coworker) do
+  let_it_be(:owner) { Factories.user }
+  let_it_be(:repository) { Factories.repository(user: owner) }
+  let_it_be(:coworker) do
     described_class.create!(
       owner_user: owner, name: "Reader", handle: "reader", workspace_repo: repository.remote_url
     )

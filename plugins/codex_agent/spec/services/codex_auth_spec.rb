@@ -2,8 +2,8 @@ require "rails_helper"
 require "tmpdir"
 
 RSpec.describe CodexAuth do
-  let(:auth_json) { Factories.codex_auth_json(access_token: "access-token") }
-  let(:user) { Factories.user(codex_api_key: "sk-test", codex_auth_json: auth_json) }
+  let_it_be(:auth_json) { Factories.codex_auth_json(access_token: "access-token") }
+  let_it_be(:user) { Factories.user(codex_api_key: "sk-test", codex_auth_json: auth_json) }
 
   describe ".with_refresh_lock" do
     it "does not reload users in api_key mode" do

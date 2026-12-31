@@ -6,10 +6,10 @@ require "fileutils"
 RSpec.describe "API: /api/v1/app/repositories/:repository_id/git_history", type: :request do
   let(:syrus_data_root) { Pathname.new(Dir.mktmpdir("syrus-data")) }
   let(:origin_dir) { Pathname.new(Dir.mktmpdir("syrus-origin")) }
-  let(:owner) { Factories.user }
-  let(:collaborator) { Factories.user }
-  let(:unrelated_user) { Factories.user }
-  let(:repository) { Factories.repository(user: owner, default_branch: "main") }
+  let_it_be(:owner) { Factories.user }
+  let_it_be(:collaborator) { Factories.user }
+  let_it_be(:unrelated_user) { Factories.user }
+  let_it_be(:repository) { Factories.repository(user: owner, default_branch: "main") }
 
   def parse_body = JSON.parse(response.body)
 

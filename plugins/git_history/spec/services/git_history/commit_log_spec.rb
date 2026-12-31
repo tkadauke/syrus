@@ -5,7 +5,7 @@ require "fileutils"
 RSpec.describe GitHistory::CommitLog do
   let(:syrus_data_root) { Pathname.new(Dir.mktmpdir("syrus-data")) }
   let(:origin_dir) { Pathname.new(Dir.mktmpdir("syrus-origin")) }
-  let(:repository) { Factories.repository(default_branch: "main") }
+  let_it_be(:repository) { Factories.repository(default_branch: "main") }
 
   before do
     @previous_data_root = ENV["SYRUS_DATA_ROOT"]

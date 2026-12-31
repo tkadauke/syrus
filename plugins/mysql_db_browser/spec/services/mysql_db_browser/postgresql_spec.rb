@@ -2,9 +2,9 @@ require "rails_helper"
 require "pg"
 
 RSpec.describe "PostgreSQL browser", type: :request do
-  let(:admin) { Factories.user(admin: true) }
-  let(:chat) { ChatSession.create!(user: admin) }
-  let(:credential) do
+  let_it_be(:admin) { Factories.user(admin: true) }
+  let_it_be(:chat) { ChatSession.create!(user: admin) }
+  let_it_be(:credential) do
     CredentialStore::Credential.create!(name: "reports", created_by: admin, scope_type: "user", scope_id: admin.id,
       credential_type: "credential_store.postgresql_connection", payload: "hidden-password",
       allowed_surfaces: %w[admin workflow chat], allowed_tools: %w[postgresql.admin postgresql.read],

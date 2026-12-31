@@ -1,7 +1,7 @@
 require "rails_helper"
 
 RSpec.describe CredentialStore::Broker, ".with_credential_payload" do
-  let(:user) { Factories.user }
+  let_it_be(:user) { Factories.user }
   let(:context) { McpToolContext.new(surface: :api, role: nil, user: user) }
   let(:credential) do
     CredentialStore::Credential.create!(

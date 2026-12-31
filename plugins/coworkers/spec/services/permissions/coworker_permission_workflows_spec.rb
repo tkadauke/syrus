@@ -1,12 +1,12 @@
 require "rails_helper"
 
 RSpec.describe "coworker permission requests and self-surrender" do
-  let(:owner) { Factories.user }
-  let(:repository) { Factories.repository(user: owner) }
-  let(:coworker) { Coworkers::Coworker.create!(owner_user: owner, name: "Maya", handle: "maya", workspace_repo: repository.remote_url) }
-  let(:other_coworker) { Coworkers::Coworker.create!(owner_user: owner, name: "Nico", handle: "nico", workspace_repo: repository.remote_url) }
-  let(:chat) { ChatSession.create!(user: owner, repository: repository, title: "Maya") }
-  let(:other_chat) { ChatSession.create!(user: owner, repository: repository, title: "Nico") }
+  let_it_be(:owner) { Factories.user }
+  let_it_be(:repository) { Factories.repository(user: owner) }
+  let_it_be(:coworker) { Coworkers::Coworker.create!(owner_user: owner, name: "Maya", handle: "maya", workspace_repo: repository.remote_url) }
+  let_it_be(:other_coworker) { Coworkers::Coworker.create!(owner_user: owner, name: "Nico", handle: "nico", workspace_repo: repository.remote_url) }
+  let_it_be(:chat) { ChatSession.create!(user: owner, repository: repository, title: "Maya") }
+  let_it_be(:other_chat) { ChatSession.create!(user: owner, repository: repository, title: "Nico") }
   let(:capability) { "database.read@v1" }
   let(:operation) { "database.read/query@v1" }
   let(:descriptor) do

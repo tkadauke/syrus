@@ -6,8 +6,8 @@ require_relative "../../../../support/monitor_ui"
 RSpec.describe "API: /api/v1/app/monitors/runs", :monitors, type: :request do
   include ActiveJob::TestHelper
 
-  let!(:admin) { Factories.user(admin: true) }
-  let(:member) { Factories.user(admin: false) }
+  let_it_be(:admin) { Factories.user(admin: true) }
+  let_it_be(:member) { Factories.user(admin: false) }
   let(:steps) do
     [
       health_step("id" => "health"),

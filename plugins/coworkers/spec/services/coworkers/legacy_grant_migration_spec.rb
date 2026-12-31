@@ -1,8 +1,8 @@
 require "rails_helper"
 
 RSpec.describe Coworkers::LegacyGrantMigration do
-  let(:owner) { Factories.user }
-  let(:coworker) do
+  let_it_be(:owner) { Factories.user }
+  let_it_be(:coworker) do
     Coworkers::Coworker.create!(owner_user: owner, name: "Maya", handle: "maya-migrate",
       workspace_repo: "https://github.com/acme/workspace.git")
   end

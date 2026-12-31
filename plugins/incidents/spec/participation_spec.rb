@@ -3,17 +3,17 @@ require "syrus/plugin/test_kit"
 
 RSpec.describe "Incident participation", type: :request do
   # The first account is automatically promoted and bypasses repository write tiers.
-  let!(:bootstrap_admin) { Factories.user(admin: true) }
-  let(:user) { Factories.user(admin: false) }
-  let(:peer) { Factories.user(admin: false) }
-  let(:repo) { Factories.repository(user: user) }
-  let(:other) { Factories.repository(user: user) }
+  let_it_be(:bootstrap_admin) { Factories.user(admin: true) }
+  let_it_be(:user) { Factories.user(admin: false) }
+  let_it_be(:peer) { Factories.user(admin: false) }
+  let_it_be(:repo) { Factories.repository(user: user) }
+  let_it_be(:other) { Factories.repository(user: user) }
   let(:incident) do
     Incidents::Incident.create!(title: "Outage", level: "L2", impact: "Slow",
       incident_repositories: [ Incidents::IncidentRepository.new(repository: repo) ])
   end
   let(:path) { "/api/v1/app/incidents/#{incident.display_id}/participants" }
-  let(:chat) { ChatSession.create!(user: user, repository: repo) }
+  let_it_be(:chat) { ChatSession.create!(user: user, repository: repo) }
 
   before do
     Incidents.register! unless PluginRecord.exists?(name: "incidents")

@@ -4,8 +4,8 @@ require_relative "../../support/unlock_writes"
 RSpec.describe Achievements::Evaluation do
   include Achievements::UnlockWrites
 
-  let(:user) { Factories.user }
-  let(:other_user) { Factories.user }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:other_user) { Factories.user }
 
   def job_closed(user_id: user.id, job_id: 41, kind: "direct", origin: "core", closure_reason: "pr_merged", occurred_at: nil)
     Syrus::DomainEvent.new(

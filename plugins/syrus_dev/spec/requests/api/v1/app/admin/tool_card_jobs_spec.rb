@@ -1,8 +1,8 @@
 require "rails_helper"
 
 RSpec.describe "API: /api/v1/app/admin/tool_card_jobs", type: :request do
-  let!(:admin) { Factories.user(admin: true) }
-  let!(:non_admin) { Factories.user(admin: false) }
+  let_it_be(:admin) { Factories.user(admin: true) }
+  let_it_be(:non_admin) { Factories.user(admin: false) }
 
   def parse_body = JSON.parse(response.body)
 
@@ -41,7 +41,7 @@ RSpec.describe "API: /api/v1/app/admin/tool_card_jobs", type: :request do
   end
 
   context "when the configured report-issue repository exists" do
-    let!(:repository) { Factories.repository(user: admin, owner: "tkadauke", name: "syrus") }
+    let_it_be(:repository) { Factories.repository(user: admin, owner: "tkadauke", name: "syrus") }
 
     it "immediately creates a direct Job with the prompt and screenshot, bypassing chat" do
       sign_in_as(admin)

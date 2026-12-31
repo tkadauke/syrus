@@ -2,7 +2,7 @@ require "rails_helper"
 require_relative "../../support/browser_review_workspace"
 
 RSpec.describe RunPreAdmissionSkip do
-  let(:job) { Factories.job(issue_title: "Add search UI", issue_body: "Update search filters.") }
+  let_it_be(:job) { Factories.job(issue_title: "Add search UI", issue_body: "Update search filters.") }
   let(:workflow) { job.workflows.last }
   let(:implement_step) { workflow.steps.find_by!(kind: "implement") }
   let(:implement_run) do

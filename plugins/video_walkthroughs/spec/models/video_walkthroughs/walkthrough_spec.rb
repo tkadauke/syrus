@@ -1,8 +1,8 @@
 require "rails_helper"
 
 RSpec.describe VideoWalkthroughs::Walkthrough do
-  let(:user) { Factories.user }
-  let(:chat_session) { ChatSession.create!(user: user) }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:chat_session) { ChatSession.create!(user: user) }
 
   def build_walkthrough(attach: true, **attrs)
     described_class.new({

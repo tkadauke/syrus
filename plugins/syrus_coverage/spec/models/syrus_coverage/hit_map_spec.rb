@@ -1,7 +1,7 @@
 require "rails_helper"
 
 RSpec.describe SyrusCoverage::HitMap do
-  let(:workflow) { Factories.job.workflows.first }
+  let_it_be(:workflow) { Factories.job.workflows.first }
   let(:data) { { "app/models/user.rb" => { "1" => 3, "2" => 0 } } }
 
   it "round-trips a gzipped hit map through the attached blob" do

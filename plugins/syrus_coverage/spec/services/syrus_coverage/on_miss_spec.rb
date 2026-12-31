@@ -25,7 +25,7 @@ RSpec.describe SyrusCoverage::OnMiss do
     end
   end
 
-  let(:job) { Factories.job }
+  let_it_be(:job) { Factories.job }
   let(:workflow) { job.workflows.last }
   let(:logged) { [] }
   let(:log) { ->(chunk) { logged << chunk } }

@@ -1,10 +1,10 @@
 require "rails_helper"
 
 RSpec.describe Coworkers::Workspace do
-  let(:owner) { Factories.user }
-  let(:repository) { Factories.repository(user: owner) }
-  let(:product_repository) { Factories.repository(user: owner) }
-  let(:chat) { ChatSession.create!(user: owner, repository: repository) }
+  let_it_be(:owner) { Factories.user }
+  let_it_be(:repository) { Factories.repository(user: owner) }
+  let_it_be(:product_repository) { Factories.repository(user: owner) }
+  let_it_be(:chat) { ChatSession.create!(user: owner, repository: repository) }
   let!(:coworker) do
     Coworkers::Coworker.create!(owner_user: owner, name: "Maya", handle: "maya-workspace",
       workspace_repo: repository.remote_url)

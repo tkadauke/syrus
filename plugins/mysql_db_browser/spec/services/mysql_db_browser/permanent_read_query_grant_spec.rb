@@ -7,9 +7,9 @@ require "rails_helper"
 # critical execute ceiling, so the longest authority an operator could give
 # was a single invocation and routine reading meant approving each one.
 RSpec.describe "permanent per-connection grant for read-only MySQL queries" do
-  let(:user) { Factories.user }
-  let(:connection) { Factories.mysql_connection(agentic_access_enabled: true) }
-  let(:other_connection) { Factories.mysql_connection(agentic_access_enabled: true) }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:connection) { Factories.mysql_connection(agentic_access_enabled: true) }
+  let_it_be(:other_connection) { Factories.mysql_connection(agentic_access_enabled: true) }
   let(:execute_descriptor) do
     Permissions::Catalog.find!(capability: "mysql.query@v1", operation: "mysql.query/execute@v1")
   end

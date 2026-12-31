@@ -1,7 +1,7 @@
 require "rails_helper"
 
 RSpec.describe ConnectedAccounts::RefreshAccountsJob do
-  let(:user) { Factories.user }
+  let_it_be(:user) { Factories.user }
 
   before { allow(ConnectedAccounts).to receive(:enabled?).and_return(true) }
 

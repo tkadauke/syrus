@@ -1,7 +1,7 @@
 require "rails_helper"
 
 RSpec.describe OperatorBriefing::SourcePreference, type: :model do
-  let(:user) { Factories.user }
+  let_it_be(:user) { Factories.user }
 
   it "seeds every default source as confirmed and enabled" do
     described_class.seed_for_user!(user)

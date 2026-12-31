@@ -19,8 +19,8 @@ RSpec.describe "LeaseGrant model conformance" do
 
   # The first user ever created becomes an admin, who can use every team's
   # credentials; the context's user must not be that one.
-  let!(:first_user) { Factories.user }
-  let(:user) { Factories.user(admin: false) }
+  let_it_be(:first_user) { Factories.user }
+  let_it_be(:user) { Factories.user(admin: false) }
   let(:now) { Time.current }
 
   def credential(**attrs)
@@ -106,8 +106,8 @@ RSpec.describe "LeaseGrant model conformance" do
   end
 
   describe "granting a lease" do
-    let(:repository) { Factories.repository(user:) }
-    let(:run) { Factories.job_with_run(user:, repository:).runs.first }
+    let_it_be(:repository) { Factories.repository(user:) }
+    let_it_be(:run) { Factories.job_with_run(user:, repository:).runs.first }
 
     checks.each do |example|
       k, granted = example.values_at("checks", "granted")

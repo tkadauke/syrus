@@ -18,7 +18,7 @@ RSpec.describe "RememberOutcome model conformance" do
 
   cases = FormalConformance.cases("remember_outcome")
 
-  let(:user) { Factories.user }
+  let_it_be(:user) { Factories.user }
 
   before do
     user.update!(memory_store_provider: "cognitum")

@@ -5,9 +5,9 @@ RSpec.describe K8sCluster::SidebarPages do
   # (User#promote_first_user_to_admin), regardless of an explicit
   # `admin: false`. Burn that slot up front so `member` below reliably stays
   # non-admin.
-  let!(:seed_user) { Factories.user(admin: true) }
-  let(:admin) { Factories.user(admin: true) }
-  let(:member) { Factories.user(admin: false) }
+  let_it_be(:seed_user) { Factories.user(admin: true) }
+  let_it_be(:admin) { Factories.user(admin: true) }
+  let_it_be(:member) { Factories.user(admin: false) }
 
   def enable_plugin!
     PluginRecord.find_by!(name: "k8s_cluster").update!(enabled: true)

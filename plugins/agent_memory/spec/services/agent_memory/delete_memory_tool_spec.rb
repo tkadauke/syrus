@@ -1,7 +1,7 @@
 require "rails_helper"
 
 RSpec.describe AgentMemory::Tools::DeleteMemoryTool do
-  let(:run)        { Factories.job.initial_run }
+  let_it_be(:run)        { Factories.job.initial_run }
   let(:user)       { run.job.user }
   let(:repository) { run.job.repository }
 

@@ -2,13 +2,13 @@ require "rails_helper"
 
 RSpec.describe Coworkers::CalendarEventSource do
   include WorkUnitsSpecHelpers
-  let(:owner) { Factories.user }
-  let(:repository) { Factories.repository(user: owner) }
-  let(:coworker) do
+  let_it_be(:owner) { Factories.user }
+  let_it_be(:repository) { Factories.repository(user: owner) }
+  let_it_be(:coworker) do
     Coworkers::Coworker.create!(owner_user: owner, name: "Maya", handle: "maya-calendar",
       workspace_repo: repository.remote_url, avatar_key: "comet", accent_hex: "#b6492e")
   end
-  let(:main_chat) { ChatSession.create!(user: owner, repository:, title: "Maya") }
+  let_it_be(:main_chat) { ChatSession.create!(user: owner, repository:, title: "Maya") }
 
   def task(**attributes)
     ScheduledTasks::Task.create!({

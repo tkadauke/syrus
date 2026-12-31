@@ -1,9 +1,9 @@
 require "rails_helper"
 RSpec.describe Coworkers::UnsavedWorkspace do
-  let(:owner) { Factories.user }
-  let(:repository) { Factories.repository(user: owner) }
-  let(:coworker) { Coworkers::Coworker.create!(owner_user: owner, name: "Maya", handle: "maya-unsaved", workspace_repo: repository.remote_url) }
-  let(:chat) { ChatSession.create!(user: owner, repository:, title: "Maya") }
+  let_it_be(:owner) { Factories.user }
+  let_it_be(:repository) { Factories.repository(user: owner) }
+  let_it_be(:coworker) { Coworkers::Coworker.create!(owner_user: owner, name: "Maya", handle: "maya-unsaved", workspace_repo: repository.remote_url) }
+  let_it_be(:chat) { ChatSession.create!(user: owner, repository:, title: "Maya") }
   let!(:link) { Coworkers::Chat.create!(coworker:, chat_session: chat, role: "main") }
   let(:sleeper) { class_double(Kernel, sleep: nil) }
   let(:service) { described_class.new(chat, sleeper:) }

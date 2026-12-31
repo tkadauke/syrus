@@ -2,8 +2,8 @@ require "rails_helper"
 require "aws-sdk-s3"
 
 RSpec.describe "API: /api/v1/app/admin/build_cache", type: :request do
-  let(:admin) { Factories.user }
-  let(:non_admin) do
+  let_it_be(:admin) { Factories.user }
+  let_it_be(:non_admin) do
     admin
     Factories.user
   end

@@ -1,11 +1,11 @@
 require "rails_helper"
 
 RSpec.describe Coworkers::MessageCoworkerTool do
-  let(:owner) { Factories.user }
-  let(:repository) { Factories.repository(user: owner) }
-  let(:sender) { Coworkers::Coworker.create!(owner_user: owner, name: "Maya", handle: "maya", workspace_repo: repository.remote_url) }
-  let(:chat) { ChatSession.create!(user: owner, repository: repository, title: "Maya") }
-  let(:current_message) { chat.messages.create!(role: "user", content: { "text" => "Start" }, skip_turn_trigger: true) }
+  let_it_be(:owner) { Factories.user }
+  let_it_be(:repository) { Factories.repository(user: owner) }
+  let_it_be(:sender) { Coworkers::Coworker.create!(owner_user: owner, name: "Maya", handle: "maya", workspace_repo: repository.remote_url) }
+  let_it_be(:chat) { ChatSession.create!(user: owner, repository: repository, title: "Maya") }
+  let_it_be(:current_message) { chat.messages.create!(role: "user", content: { "text" => "Start" }, skip_turn_trigger: true) }
 
   before { Coworkers::Chat.create!(coworker: sender, chat_session: chat, role: "main") }
 

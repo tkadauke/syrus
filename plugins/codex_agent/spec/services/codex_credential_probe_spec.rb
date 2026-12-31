@@ -59,7 +59,7 @@ RSpec.describe CodexCredentialProbe do
   end
 
   describe "codex_auth_json credential" do
-    let(:auth_json) { Factories.codex_auth_json(access_token: "access-test") }
+    let_it_be(:auth_json) { Factories.codex_auth_json(access_token: "access-test") }
     let(:user) do
       Factories.user(codex_auth_mode: "chatgpt_login", codex_auth_json: auth_json)
     end

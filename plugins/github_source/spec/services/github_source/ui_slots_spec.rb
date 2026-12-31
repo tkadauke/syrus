@@ -3,8 +3,8 @@ require "rails_helper"
 RSpec.describe GithubSource::UiSlots do
   before { SmartFolder.ensure_builtins_for_subject!("job") }
 
-  let(:user) { Factories.user }
-  let(:repository) { Factories.repository(user: user) }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:repository) { Factories.repository(user: user) }
   let(:inbox_folder) { SmartFolder.find_builtin_by_attention("inbox") }
   let(:context) do
     {

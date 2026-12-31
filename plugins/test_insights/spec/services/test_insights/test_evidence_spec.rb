@@ -1,7 +1,7 @@
 require "rails_helper"
 
 RSpec.describe TestInsights::TestEvidence do
-  let(:job)  { Factories.job }
+  let_it_be(:job)  { Factories.job }
   let(:run)  { job.initial_run }
   let(:repo) { job.repository }
   let(:sha)  { "c" * 40 }

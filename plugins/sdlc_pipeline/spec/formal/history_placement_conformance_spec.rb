@@ -28,8 +28,8 @@ RSpec.describe "HistoryPlacement model conformance" do
     deployments.uniq.size == deployments.size
   end
 
-  let(:user) { Factories.user }
-  let(:repository) { Factories.repository(user: user) }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:repository) { Factories.repository(user: user) }
   let(:filter) { SdlcPipeline::Filter.from_tree({ "and" => [] }, user: user) }
   let(:now) { Time.zone.parse("2026-11-30 12:00:00") }
   let(:created_at) { now - 10.days }

@@ -1,7 +1,7 @@
 require "rails_helper"
 
 RSpec.describe "Calendar events API", type: :request do
-  let(:user) { Factories.user }
+  let_it_be(:user) { Factories.user }
 
   before do
     sign_in_as(user)

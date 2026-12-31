@@ -11,10 +11,10 @@ RSpec.describe Coworkers::MentionSession do
     scope&.dispose
   end
 
-  let(:owner) { Factories.user }
-  let(:repository) { Factories.repository(user: owner) }
-  let(:source_chat) { ChatSession.create!(user: owner, repository: repository, title: "Planning") }
-  let(:coworker) do
+  let_it_be(:owner) { Factories.user }
+  let_it_be(:repository) { Factories.repository(user: owner) }
+  let_it_be(:source_chat) { ChatSession.create!(user: owner, repository: repository, title: "Planning") }
+  let_it_be(:coworker) do
     Coworkers::Coworker.create!(
       owner_user: owner, name: "Maya", handle: "maya-mentions",
       workspace_repo: repository.remote_url

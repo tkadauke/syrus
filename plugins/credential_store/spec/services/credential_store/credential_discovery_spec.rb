@@ -1,8 +1,8 @@
 require "rails_helper"
 
 RSpec.describe CredentialStore::CredentialDiscovery do
-  let(:user) { Factories.user }
-  let(:repository) { Factories.repository(user: user) }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:repository) { Factories.repository(user: user) }
   let(:secret) { "never-return-this-secret-#{SecureRandom.hex(4)}" }
 
   def create_credential(name:, scope_type: "repository", scope_id: repository.id, **attrs)

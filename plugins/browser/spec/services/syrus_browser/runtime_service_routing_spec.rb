@@ -61,10 +61,10 @@ RSpec.describe "Browser sessions routed through the Plugin Runtime service" do
   end
 
   describe "Coding Mode's RuntimeSession path (SyrusBrowser::RuntimeSessionProvider)" do
-    let(:user) { Factories.user }
-    let(:repository) { Factories.repository(user: user) }
-    let(:chat_session) { ChatSession.create!(user: user, repository: repository, mode: "coding") }
-    let(:runtime_session) do
+    let_it_be(:user) { Factories.user }
+    let_it_be(:repository) { Factories.repository(user: user) }
+    let_it_be(:chat_session) { ChatSession.create!(user: user, repository: repository, mode: "coding") }
+    let_it_be(:runtime_session) do
       RuntimeSession.create!(
         repository: repository, chat_session: chat_session,
         workspace_ref: "/workspace/chat-1", provider_key: "browser", display_name: "Browser", state: "running"

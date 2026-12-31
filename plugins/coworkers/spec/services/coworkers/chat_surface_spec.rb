@@ -3,15 +3,15 @@ require "rails_helper"
 RSpec.describe "Coworker chat surface" do
   include ActiveJob::TestHelper
 
-  let(:owner) { Factories.user(admin: true) }
-  let(:repository) { Factories.repository(user: owner) }
-  let(:coworker) do
+  let_it_be(:owner) { Factories.user(admin: true) }
+  let_it_be(:repository) { Factories.repository(user: owner) }
+  let_it_be(:coworker) do
     Coworkers::Coworker.create!(
       owner_user: owner, name: "Maya", handle: "maya",
       workspace_repo: repository.remote_url
     )
   end
-  let(:chat) { ChatSession.create!(user: owner, repository: repository, title: "Maya") }
+  let_it_be(:chat) { ChatSession.create!(user: owner, repository: repository, title: "Maya") }
   let(:scope) { Syrus::EffectScope.new(label: "coworker surface spec") }
 
   before do

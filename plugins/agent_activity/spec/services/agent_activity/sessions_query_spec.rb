@@ -1,9 +1,9 @@
 require "rails_helper"
 
 RSpec.describe AgentActivity::SessionsQuery do
-  let!(:operator) { Factories.user(admin: false) }
-  let(:my_repository) { Factories.repository(user: operator) }
-  let(:other_repository) { Factories.repository(user: Factories.user) }
+  let_it_be(:operator) { Factories.user(admin: false) }
+  let_it_be(:my_repository) { Factories.repository(user: operator) }
+  let_it_be(:other_repository) { Factories.repository(user: Factories.user) }
 
   def sessions_for(scope:, user:, page: 1, per: AgentActivity::SessionsQuery::DEFAULT_PER)
     filter = AgentActivity::Filter.new(nil, user: user)

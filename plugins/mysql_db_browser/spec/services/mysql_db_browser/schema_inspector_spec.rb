@@ -18,8 +18,8 @@ RSpec.describe MysqlDbBrowser::SchemaInspector do
     original
   end
 
-  let(:connection) { Factories.mysql_connection(host: "db.internal", port: 3307, username: "app", password: "s3cret", default_database: "app_prod") }
-  let(:user) { Factories.user(admin: true) }
+  let_it_be(:connection) { Factories.mysql_connection(host: "db.internal", port: 3307, username: "app", password: "s3cret", default_database: "app_prod") }
+  let_it_be(:user) { Factories.user(admin: true) }
 
   before { Current.api_user = user }
 

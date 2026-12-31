@@ -2,7 +2,7 @@ require "rails_helper"
 require "tmpdir"
 
 RSpec.describe TestInsights::GraderRuntimeProfileProvider do
-  let(:job) { Factories.job }
+  let_it_be(:job) { Factories.job }
   let(:repository) { job.repository }
   let(:workflow) { job.workflows.last }
   let(:step) { workflow.steps.create!(kind: "grader", position: 10, details: { "name" => "rspec" }) }

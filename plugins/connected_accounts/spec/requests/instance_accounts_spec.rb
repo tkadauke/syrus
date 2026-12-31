@@ -1,7 +1,7 @@
 require "rails_helper"
 
 RSpec.describe "Connected account instance tokens", type: :request do
-  let(:admin) { Factories.user(global_role: "admin") }
+  let_it_be(:admin) { Factories.user(global_role: "admin") }
   let(:declaration) do
     ConnectedAccounts::ProviderDeclaration.build(plugin_name: "example_plugin", attributes: {
       provider: "ConnectedAccounts::FakeProvider", key: "token_example", display_name: "Token example",

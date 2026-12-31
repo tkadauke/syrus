@@ -1,9 +1,9 @@
 require "rails_helper"
 
 RSpec.describe "API: /api/v1/app/admin/mysql_connections/:id/query and .../content", type: :request do
-  let!(:admin) { Factories.user(admin: true) }
-  let(:member) { Factories.user(admin: false) }
-  let(:connection) { Factories.mysql_connection(label: "Staging", password: "s3cret") }
+  let_it_be(:admin) { Factories.user(admin: true) }
+  let_it_be(:member) { Factories.user(admin: false) }
+  let_it_be(:connection) { Factories.mysql_connection(label: "Staging", password: "s3cret") }
 
   def parse_body = JSON.parse(response.body)
 

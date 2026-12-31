@@ -1,8 +1,8 @@
 require "rails_helper"
 
 RSpec.describe AgentInsights::DataCleanup do
-  let(:user) { Factories.user }
-  let(:repository) { Factories.repository(user: user) }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:repository) { Factories.repository(user: user) }
 
   # Cleanup is scoped to plugins that have been enabled here: a plugin that
   # never ran wrote no rows. These rows exist, so the plugin ran.

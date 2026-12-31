@@ -1,9 +1,9 @@
 require "rails_helper"
 
 RSpec.describe "API: permission factory resets", type: :request do
-  let!(:admin) { Factories.user(admin: true) }
-  let!(:non_admin) { Factories.user(admin: false) }
-  let!(:owner) { Factories.user }
+  let_it_be(:admin) { Factories.user(admin: true) }
+  let_it_be(:non_admin) { Factories.user(admin: false) }
+  let_it_be(:owner) { Factories.user }
 
   def body = JSON.parse(response.body)
 

@@ -1,7 +1,7 @@
 require "rails_helper"
 
 RSpec.describe ConnectedAccounts::OauthState do
-  let(:user) { Factories.user }
+  let_it_be(:user) { Factories.user }
 
   it "is bound to user and session, expires, and is single use" do
     token, = described_class.issue!(user: user, session_binding: "browser-a", provider: "fake", requested_scopes: [ "fake.read" ], read_only: true)

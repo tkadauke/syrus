@@ -1,7 +1,7 @@
 require "rails_helper"
 
 RSpec.describe Terminal::Session, type: :model do
-  let(:user) { Factories.user }
+  let_it_be(:user) { Factories.user }
   let(:base_attrs) do
     {
       user: user,

@@ -1,13 +1,13 @@
 require "rails_helper"
 
 RSpec.describe SyrusBrowser::ArtifactSinks do
-  let(:user) { Factories.user }
-  let(:repository) { Factories.repository(user: user) }
-  let(:chat_session) { ChatSession.create!(user: user, repository: repository, mode: "coding") }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:repository) { Factories.repository(user: user) }
+  let_it_be(:chat_session) { ChatSession.create!(user: user, repository: repository, mode: "coding") }
   let(:png_bytes) { "\x89PNG\r\n\x1a\n".b }
 
   describe SyrusBrowser::ArtifactSinks::VisualReviewDraft do
-    let(:run) { Factories.job(repository: repository, user: user).initial_run }
+    let_it_be(:run) { Factories.job(repository: repository, user: user).initial_run }
     let(:workflow) { run.workflow }
     let(:step) { run.step }
 

@@ -1,7 +1,7 @@
 require "rails_helper"
 
 RSpec.describe AgentActivity::OutcomeSummary do
-  let(:repository) { Factories.repository }
+  let_it_be(:repository) { Factories.repository }
 
   it "reads the summarize step's own agent_summary" do
     job = Factories.job_with_run(

@@ -4,7 +4,7 @@ require_relative "../../support/monitor_runs"
 
 RSpec.describe Monitors::RuleService, :monitors do
   let(:target) { create_target }
-  let(:actor) { Factories.user }
+  let_it_be(:actor) { Factories.user }
   let(:rules) { service }
 
   def create_monitor(definition: self.definition, **settings)

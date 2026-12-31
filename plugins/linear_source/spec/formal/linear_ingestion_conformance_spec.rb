@@ -22,9 +22,9 @@ RSpec.describe "LinearIngestion model conformance" do
 
   cases = FormalConformance.cases("linear_ingestion")
 
-  let(:user) { Factories.user }
-  let(:repository) { Factories.repository(user: user) }
-  let(:source) do
+  let_it_be(:user) { Factories.user }
+  let_it_be(:repository) { Factories.repository(user: user) }
+  let_it_be(:source) do
     InputSources::Linear.create!(
       repository: repository,
       user: user,

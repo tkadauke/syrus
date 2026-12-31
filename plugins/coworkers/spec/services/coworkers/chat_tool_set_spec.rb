@@ -1,9 +1,9 @@
 require "rails_helper"
 
 RSpec.describe Coworkers::ChatToolSet do
-  let(:owner) { Factories.user }
-  let(:repository) { Factories.repository(user: owner) }
-  let(:chat) { ChatSession.create!(user: owner, repository: repository, title: "Maya") }
+  let_it_be(:owner) { Factories.user }
+  let_it_be(:repository) { Factories.repository(user: owner) }
+  let_it_be(:chat) { ChatSession.create!(user: owner, repository: repository, title: "Maya") }
 
   before { PluginRecord.find_by!(name: "coworkers").update!(enabled: true) }
 

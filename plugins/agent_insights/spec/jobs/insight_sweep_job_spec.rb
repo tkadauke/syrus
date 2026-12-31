@@ -3,8 +3,8 @@ require "rails_helper"
 RSpec.describe InsightSweepJob do
   include ActiveJob::TestHelper
 
-  let(:user) { Factories.user }
-  let(:repository) { Factories.repository(user: user) }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:repository) { Factories.repository(user: user) }
 
   def enable_agent_insights!
     PluginRecord.find_or_create_by!(name: "agent_insights").update!(enabled: true, disableable: true)

@@ -4,9 +4,9 @@ require "rails_helper"
 # surfaces, plus end-to-end tests that verify the full chat-surface
 # tool set (write/read/delete/publish/unpublish) via an MCP server.
 RSpec.describe "Mcp::Tools shared memory tools" do
-  let(:user)       { Factories.user }
-  let(:repository) { Factories.repository(user: user) }
-  let(:run)        { Factories.job(repository: repository, user: user).initial_run }
+  let_it_be(:user)       { Factories.user }
+  let_it_be(:repository) { Factories.repository(user: user) }
+  let_it_be(:run)        { Factories.job(repository: repository, user: user).initial_run }
 
   def run_context   = { run_id: run.id }
   def chat_context(session) = { chat_session: session }

@@ -2,8 +2,8 @@ require "rails_helper"
 
 # Replaces what `dependent: :destroy` on injected associations used to do.
 RSpec.describe TestInsights::DataCleanup do
-  let(:user) { Factories.user }
-  let(:repository) { Factories.repository(user: user) }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:repository) { Factories.repository(user: user) }
 
   def build_test_run(run)
     TestInsights::TestRun.create!(

@@ -4,7 +4,7 @@ require_relative "../../support/kube_api_stubs"
 RSpec.describe K8sCluster::Endpoints do
   include KubeApiStubs
 
-  let(:cluster) { Factories.kubernetes_cluster(api_server_url: "https://k8s.example.com:6443") }
+  let_it_be(:cluster) { Factories.kubernetes_cluster(api_server_url: "https://k8s.example.com:6443") }
   let(:base) { "https://k8s.example.com:6443" }
 
   def endpoint(name: "web", ready_addresses: [ { "ip" => "10.0.0.5" } ], not_ready_addresses: [])

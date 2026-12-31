@@ -1,8 +1,8 @@
 require "rails_helper"
 
 RSpec.describe OperatorBriefing::BriefingItem, type: :model do
-  let(:job) { Factories.job_with_run }
-  let(:workflow) { job.workflows.first }
+  let_it_be(:job) { Factories.job_with_run }
+  let_it_be(:workflow) { job.workflows.first }
 
   it "stores a decision-surface item with structured evidence and an optional source" do
     item = described_class.create!(

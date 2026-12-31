@@ -4,10 +4,10 @@ require "syrus/plugin/test_kit"
 RSpec.describe DataInvariants::MonitorBridge, type: :request do
   subject(:provider) { described_class }
 
-  let!(:admin) { Factories.user(admin: true) }
-  let(:viewer) { Factories.user(admin: false) }
-  let(:target) { DataInvariants::Target.create!(name: "Local", adapter: "syrus") }
-  let(:rule) { target.rules.create!(name: "Local rule", severity: "critical") }
+  let_it_be(:admin) { Factories.user(admin: true) }
+  let_it_be(:viewer) { Factories.user(admin: false) }
+  let_it_be(:target) { DataInvariants::Target.create!(name: "Local", adapter: "syrus") }
+  let_it_be(:rule) { target.rules.create!(name: "Local rule", severity: "critical") }
   let(:flag) { "SYRUS_INVARIANT_MONITOR_BRIDGE" }
   let(:token) { admin.generate_api_token! }
   let(:contexts) { { invariant_reports: Syrus::Plugin::Context::InvariantContext.new(user: admin, limit: 10) } }

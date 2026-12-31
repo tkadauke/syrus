@@ -3,8 +3,8 @@ require "rails_helper"
 RSpec.describe MainGraderWorkflowJob do
   include ActiveJob::TestHelper
 
-  let(:user) { Factories.user(github_token: "ghp_test") }
-  let(:repository) { Factories.repository(user: user) }
+  let_it_be(:user) { Factories.user(github_token: "ghp_test") }
+  let_it_be(:repository) { Factories.repository(user: user) }
   let(:sha) { "abc123def456" }
 
 

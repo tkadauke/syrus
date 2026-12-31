@@ -1,7 +1,7 @@
 require "rails_helper"
 
 RSpec.describe "API: /api/v1/app/credential_store/credentials", type: :request do
-  let!(:admin) { Factories.user(admin: true) }
+  let_it_be(:admin) { Factories.user(admin: true) }
   let(:operator) { Factories.user(admin: false, email_address: "operator@example.com") }
   let(:other_user) { Factories.user(admin: false, email_address: "other@example.com") }
   let(:repository) { Factories.repository(user: operator, owner: "acme", name: "widgets") }

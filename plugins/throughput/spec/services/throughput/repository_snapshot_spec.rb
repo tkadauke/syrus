@@ -1,7 +1,7 @@
 require "rails_helper"
 
 RSpec.describe Throughput::RepositorySnapshot do
-  let(:repository) { Factories.repository }
+  let_it_be(:repository) { Factories.repository }
   let(:cache) { ActiveSupport::Cache::MemoryStore.new }
   let(:now) { Time.zone.parse("2026-10-17 12:00:00") }
   let(:contract_payload) do

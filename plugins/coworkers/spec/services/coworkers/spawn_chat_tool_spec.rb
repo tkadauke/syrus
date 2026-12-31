@@ -3,14 +3,14 @@ require "rails_helper"
 RSpec.describe Coworkers::SpawnChatTool do
   include ActiveJob::TestHelper
 
-  let(:owner) { Factories.user }
-  let(:repository) { Factories.repository(user: owner) }
-  let(:coworker) do
+  let_it_be(:owner) { Factories.user }
+  let_it_be(:repository) { Factories.repository(user: owner) }
+  let_it_be(:coworker) do
     Coworkers::Coworker.create!(owner_user: owner, name: "Maya", handle: "maya-spawn",
       workspace_repo: repository.remote_url)
   end
-  let(:chat) { ChatSession.create!(user: owner, repository: repository, title: "Maya") }
-  let(:message) { chat.messages.create!(role: "user", content: { "text" => "Split this out" }, skip_turn_trigger: true) }
+  let_it_be(:chat) { ChatSession.create!(user: owner, repository: repository, title: "Maya") }
+  let_it_be(:message) { chat.messages.create!(role: "user", content: { "text" => "Split this out" }, skip_turn_trigger: true) }
   let(:context) { { chat_session: chat, current_message: message } }
   let(:scope) { Syrus::EffectScope.new(label: "spawn chat spec") }
 

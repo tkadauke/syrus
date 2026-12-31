@@ -211,10 +211,10 @@ RSpec.describe CognitiveReview::DebtRollup do
   # changed. Both counts (the sidebar's Note.open_for_pr_debt and the rollup)
   # use the same rule. formal/CognitiveReviewModel/ReviewDebt.lean.
   describe "comments on another diff version" do
-    let(:job) { Factories.job_with_run }
+    let_it_be(:job) { Factories.job_with_run }
     let(:workflow) { job.latest_workflow }
     let(:run) { workflow.runs.first }
-    let(:user) { Factories.user }
+    let_it_be(:user) { Factories.user }
     let(:path) { "app/models/job.rb" }
 
     def version_at(ref)

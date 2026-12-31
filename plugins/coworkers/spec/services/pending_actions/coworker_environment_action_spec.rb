@@ -1,7 +1,7 @@
 require "rails_helper"
 
 RSpec.describe PendingActions::CoworkerEnvironmentAction do
-  let(:admin) { Factories.user(admin: true) }
+  let_it_be(:admin) { Factories.user(admin: true) }
   let(:owner) { Factories.user }
   let(:coworker) do
     Coworkers::Coworker.create!(owner_user: owner, name: "Repair", handle: "environment-repair-actions",

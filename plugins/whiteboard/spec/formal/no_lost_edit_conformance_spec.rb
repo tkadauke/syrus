@@ -21,9 +21,9 @@ RSpec.describe "NoLostEdit model conformance", type: :request do
 
   cases = FormalConformance.cases("no_lost_edit")
 
-  let(:user) { Factories.user }
-  let(:repo) { Factories.repository(user: user, owner: "acme", name: "widgets") }
-  let(:chat) { ChatSession.create!(repository: repo, user: user) }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:repo) { Factories.repository(user: user, owner: "acme", name: "widgets") }
+  let_it_be(:chat) { ChatSession.create!(repository: repo, user: user) }
 
   before { sign_in_as(user) }
 

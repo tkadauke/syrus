@@ -52,7 +52,7 @@ RSpec.describe GitMirror::RuntimeService do
 
   describe ".service_details" do
     let(:endpoint) { "http://git-mirror:8080" }
-    let(:repository) { Factories.repository(owner: "acme", name: "widgets") }
+    let_it_be(:repository) { Factories.repository(owner: "acme", name: "widgets") }
 
     around do |example|
       original = Rails.cache

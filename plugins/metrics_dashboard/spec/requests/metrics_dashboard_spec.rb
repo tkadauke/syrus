@@ -3,8 +3,8 @@ require "rails_helper"
 RSpec.describe "GET /api/v1/app/admin/metrics_dashboard", type: :request do
   # `let!` because User promotes the very first account to admin, so a lazily
   # created member would silently be one.
-  let!(:admin) { Factories.user(global_role: "admin") }
-  let(:member) { Factories.user }
+  let_it_be(:admin) { Factories.user(global_role: "admin") }
+  let_it_be(:member) { Factories.user }
 
   def sign_in_as(user)
     post "/api/v1/app/auth/session", params: { email_address: user.email_address, password: "supersecret" }

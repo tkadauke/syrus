@@ -1,8 +1,8 @@
 require "rails_helper"
 
 RSpec.describe "App API repository flaky tests", type: :request do
-  let(:user) { Factories.user }
-  let(:repo) { Factories.repository(user: user) }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:repo) { Factories.repository(user: user) }
 
   before { sign_in_as(user) }
 

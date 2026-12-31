@@ -5,12 +5,12 @@ require "rails_helper"
 # the query descriptors were not requestable by coworker roles, so a coworker
 # was never even asked, while an ordinary chat gets an approval card.
 RSpec.describe "MySQL queries by a coworker" do
-  let(:owner) { Factories.user(admin: true) }
-  let(:coworker) do
+  let_it_be(:owner) { Factories.user(admin: true) }
+  let_it_be(:coworker) do
     Coworkers::Coworker.create!(owner_user: owner, name: "Monica", handle: "monica-mysql-read",
       workspace_repo: "https://github.com/example/workspace.git")
   end
-  let(:connection) { Factories.mysql_connection(agentic_access_enabled: true) }
+  let_it_be(:connection) { Factories.mysql_connection(agentic_access_enabled: true) }
   let(:execute_descriptor) { Permissions::Catalog.find!(capability: "mysql.query@v1", operation: "mysql.query/execute@v1") }
   let(:read_descriptor) { Permissions::Catalog.find!(capability: "mysql.query@v1", operation: "mysql.query/read@v1") }
   let(:context) do

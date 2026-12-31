@@ -1,9 +1,9 @@
 require "rails_helper"
 
 RSpec.describe "Scheduled Tasks CLI commands", type: :request do
-  let(:user) { Factories.user }
-  let(:repository) { Factories.repository(user: user, owner: "acme", name: "widgets") }
-  let!(:task) do
+  let_it_be(:user) { Factories.user }
+  let_it_be(:repository) { Factories.repository(user: user, owner: "acme", name: "widgets") }
+  let_it_be(:task) do
     ScheduledTasks::Task.create!(repository: repository, user: user, name: "Weekly tests", kind: "cron", cron_expression: "0 9 * * 1", pr_pileup_policy: "skip", prompt: "Write tests.")
   end
 

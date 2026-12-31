@@ -4,7 +4,7 @@ require_relative "../../support/discord_bot_account"
 RSpec.describe Discord::TokenMigration do
   let(:token) { "legacy-discord-token-0001" }
   let(:users_me) { "https://discord.com/api/v10/users/@me" }
-  let!(:admin) { Factories.user(global_role: "admin") }
+  let_it_be(:admin) { Factories.user(global_role: "admin") }
 
   before do
     enable_discord_plugin!

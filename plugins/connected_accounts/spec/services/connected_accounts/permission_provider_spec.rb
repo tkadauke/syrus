@@ -1,7 +1,7 @@
 require "rails_helper"
 
 RSpec.describe ConnectedAccounts::PermissionProvider do
-  let(:owner) { Factories.user }
+  let_it_be(:owner) { Factories.user }
   let(:credential) do
     CredentialStore::Credential.create!(name: "permission-account", credential_type: "connected_accounts.oauth",
       scope_type: "user", scope_id: owner.id, created_by: owner, owner_user: owner,

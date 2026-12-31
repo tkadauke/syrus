@@ -3,16 +3,16 @@ require "rails_helper"
 RSpec.describe Coworkers::ReplyInChatThreadTool do
   include ActiveJob::TestHelper
 
-  let(:owner) { Factories.user }
-  let(:repository) { Factories.repository(user: owner) }
-  let(:coworker) do
+  let_it_be(:owner) { Factories.user }
+  let_it_be(:repository) { Factories.repository(user: owner) }
+  let_it_be(:coworker) do
     Coworkers::Coworker.create!(
       owner_user: owner, name: "Maya", handle: "maya-reply",
       workspace_repo: repository.remote_url
     )
   end
-  let(:coworker_chat) { ChatSession.create!(user: owner, repository: repository, title: "Maya") }
-  let(:owner_chat) { ChatSession.create!(user: owner, title: "Owner chat") }
+  let_it_be(:coworker_chat) { ChatSession.create!(user: owner, repository: repository, title: "Maya") }
+  let_it_be(:owner_chat) { ChatSession.create!(user: owner, title: "Owner chat") }
 
   before do
     Coworkers::Chat.create!(coworker: coworker, chat_session: coworker_chat, role: "main")

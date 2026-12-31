@@ -8,10 +8,10 @@ RSpec.describe "API: /api/v1/app/admin/worker_timeline", type: :request do
   after(:all) { drop_solid_queue_test_tables! }
   before { clear_solid_queue_test_tables! }
 
-  let!(:admin) { Factories.user(admin: true) }
-  let(:member) { Factories.user(admin: false) }
-  let(:repository) { Factories.repository(user: admin) }
-  let(:job) { Factories.job_record(user: admin, repository: repository, state: "running", issue_title: "Fix the aqueducts") }
+  let_it_be(:admin) { Factories.user(admin: true) }
+  let_it_be(:member) { Factories.user(admin: false) }
+  let_it_be(:repository) { Factories.repository(user: admin) }
+  let_it_be(:job) { Factories.job_record(user: admin, repository: repository, state: "running", issue_title: "Fix the aqueducts") }
 
   def parse_body = JSON.parse(response.body)
 
