@@ -396,7 +396,7 @@ RSpec.describe Job, :ci_only do
     end
   end
 
-  describe "app events" do
+  describe "app events", :app_events do
     it "broadcasts a compact event when created" do
       repo = Factories.repository
 

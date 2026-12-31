@@ -21,6 +21,11 @@ subscription opened while authorized stops receiving once its share or
 membership is removed, because recipients are read on each broadcast.
 `JobChannel` streams one shared `job_resource:<id>` stream and authorizes only
 on subscribe: NY20.
+
+Work with no UI waiting on it may silence app events on its thread
+(`AppEvents.silenced`); the spec harness does, unless an example asks for
+them. A silenced thread sends no event at all, so it reaches no one and leaks
+to no one. This model describes whom an event that is sent reaches.
 -/
 
 namespace SyrusModel

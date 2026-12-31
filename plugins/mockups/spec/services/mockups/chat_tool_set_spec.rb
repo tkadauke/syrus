@@ -303,7 +303,7 @@ RSpec.describe Mockups::ChatToolSet do
         expect(calls.map(&:first)).not_to include("browser_wait_for")
       end
 
-      it "does not publish, version, or broadcast" do
+      it "does not publish, version, or broadcast", :app_events do
         expect(ActionCable.server).not_to receive(:broadcast)
         panel.reload
 

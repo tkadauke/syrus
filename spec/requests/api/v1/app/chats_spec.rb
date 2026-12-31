@@ -7047,7 +7047,7 @@ RSpec.describe "API: /api/v1/app/chats", :ci_only, type: :request do
     expect(proposal.job).not_to be_backlog
   end
 
-  it "broadcasts update_proposal with the serialized proposal after confirming a proposal" do
+  it "broadcasts update_proposal with the serialized proposal after confirming a proposal", :app_events do
     sign_in_as(user)
     allow(AppUserChannel).to receive(:broadcast_to).and_call_original
     chat = ChatSession.create!(user: user, repository: repository, last_message_at: Time.current)
@@ -7071,7 +7071,7 @@ RSpec.describe "API: /api/v1/app/chats", :ci_only, type: :request do
     )).at_least(:once)
   end
 
-  it "broadcasts update_proposal with the serialized proposal after rejecting a proposal" do
+  it "broadcasts update_proposal with the serialized proposal after rejecting a proposal", :app_events do
     sign_in_as(user)
     allow(AppUserChannel).to receive(:broadcast_to).and_call_original
     chat = ChatSession.create!(user: user, repository: repository, last_message_at: Time.current)
@@ -7181,7 +7181,7 @@ RSpec.describe "API: /api/v1/app/chats", :ci_only, type: :request do
   # Regression: every Workflow, Step and Run save during the confirm
   # recomputed its Job's event fields and chat status, so filing and starting
   # an Epic ran thousands of statements; production took 54 seconds.
-  it "sends each child Job's rollup broadcast once when it confirms and starts an Epic" do
+  it "sends each child Job's rollup broadcast once when it confirms and starts an Epic", :app_events do
     sign_in_as(user)
     chat = ChatSession.create!(user: user, repository: repository, last_message_at: Time.current)
     proposal = chat.proposals.create!(slug: "ship-auth", title: "Ship auth", body: "Group the auth work.", kind: "epic", repository: repository)
@@ -9115,7 +9115,7 @@ RSpec.describe "API: /api/v1/app/chats", :ci_only, type: :request do
     expect(parse_body.dig("chat", "available_chat_models")).to be_nil
   end
 
-  it "updates chat_model to a valid Claude model and returns it in the payload" do
+  it "updates chat_model to a valid Claude model and returns it in the payload", :app_events do
     sign_in_as(user)
     allow(AppUserChannel).to receive(:broadcast_to).and_call_original
     chat = ChatSession.create!(user: user, repository: repository)

@@ -1,6 +1,6 @@
 require "rails_helper"
 
-RSpec.describe "LandingLaneRecipients model conformance" do
+RSpec.describe "LandingLaneRecipients model conformance", :app_events do
   cases = FormalConformance.cases("landing_lane_recipients")
 
   it "exhausts direct role, best team role, and global-admin combinations" do

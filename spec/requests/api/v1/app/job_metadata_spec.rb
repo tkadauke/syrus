@@ -1,7 +1,7 @@
 require "rails_helper"
 require "support/app_user_broadcasts"
 
-RSpec.describe "App API job metadata commands", type: :request do
+RSpec.describe "App API job metadata commands", :app_events, type: :request do
   include AppUserBroadcasts
 
   let(:user) { Factories.user }

@@ -357,6 +357,21 @@ These prove ordering guarantees, so they must be deterministic:
 - Database-specific specs say which adapter they need and skip cleanly
   elsewhere, as the MySQL locking specs do.
 
+### Broadcasts
+
+Examples run with app events silenced (`AppEvents.silenced?`): no Job rollup,
+chat status, resource event or per-user sequence number is built or sent.
+They are UI hints that nothing reads back, and sending them took about a tenth
+of the suite's time. An example that checks what a change broadcasts asks for
+them with the `:app_events` tag, on the example or its group
+(`spec/support/app_events.rb`).
+
+That includes checking that a change broadcasts *nothing*. Silenced, an
+assertion that `AppUserChannel`, `ActionCable.server` or the
+`user_broadcasts` helper saw no event passes whatever the code does. A stub on
+`AppEvents.broadcast` itself still sees calls made directly, but not those
+that start in a Job, Workflow, Step or Run callback.
+
 ### Frontend tests
 
 - Find elements by role and accessible name

@@ -55,7 +55,7 @@ RSpec.describe LocalDaemonSession, type: :model do
   end
 
   describe "#mark_connected!" do
-    it "clears disconnected_at, updates repo/branch, and broadcasts connected status" do
+    it "clears disconnected_at, updates repo/branch, and broadcasts connected status", :app_events do
       session = daemon_session(disconnected_at: 1.hour.ago)
 
       allow(AppUserChannel).to receive(:broadcast_to).and_call_original
@@ -126,7 +126,7 @@ RSpec.describe LocalDaemonSession, type: :model do
   end
 
   describe "#mark_disconnected!" do
-    it "sets disconnected_at, marks chat disconnected, and broadcasts" do
+    it "sets disconnected_at, marks chat disconnected, and broadcasts", :app_events do
       session = daemon_session
       session.mark_connected!(repo: "owner/repo", branch: "main")
 

@@ -4,7 +4,7 @@ models:
   - path: app/services/app_events.rb
     owner: AppEvents
     method: self.broadcast_chat_resource
-    sha: ed6070288ea9e574
+    sha: cbfda33ac65089a8
   - path: app/channels/chat_channel.rb
     owner: ChatChannel
     method: subscribed

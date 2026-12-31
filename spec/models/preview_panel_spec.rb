@@ -176,7 +176,7 @@ RSpec.describe PreviewPanel, type: :model do
   end
 
   describe "#broadcast_change!" do
-    it "broadcasts an app event for the React chat renderer" do
+    it "broadcasts an app event for the React chat renderer", :app_events do
       panel = create_panel(title: "Widget preview")
 
       allow(AppUserChannel).to receive(:broadcast_to).and_call_original
@@ -191,7 +191,7 @@ RSpec.describe PreviewPanel, type: :model do
       )).at_least(:once)
     end
 
-    it "reports the current version's file count" do
+    it "reports the current version's file count", :app_events do
       panel = create_panel(title: "Widget preview")
       panel.create_version!("index.html" => "<h1>v1</h1>", "old.js" => "console.log('old')")
 

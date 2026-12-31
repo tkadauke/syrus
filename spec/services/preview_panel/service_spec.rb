@@ -30,7 +30,7 @@ RSpec.describe PreviewPanel::Service do
       expect(panel.file_for("index.html").download).to eq("<h1>hi</h1>")
     end
 
-    it "broadcasts a live update" do
+    it "broadcasts a live update", :app_events do
       expect_panel_update { described_class.open!(chat_session: chat_session, title: "Widget preview", files: {}) }
     end
 
@@ -77,7 +77,7 @@ RSpec.describe PreviewPanel::Service do
       expect(first_version.file_for("index.html").download).to eq("<h1>v1</h1>")
     end
 
-    it "broadcasts a live update" do
+    it "broadcasts a live update", :app_events do
       panel = described_class.open!(chat_session: chat_session, title: "Widget preview", files: {})
 
       expect_panel_update { described_class.new(panel).update!(files: { "index.html" => "<h1>hi</h1>" }) }
@@ -101,7 +101,7 @@ RSpec.describe PreviewPanel::Service do
       expect(panel.reload.state).to eq("closed")
     end
 
-    it "broadcasts a live update" do
+    it "broadcasts a live update", :app_events do
       panel = described_class.open!(chat_session: chat_session, title: "Widget preview", files: {})
 
       expect_panel_update { described_class.new(panel).close! }
@@ -132,7 +132,7 @@ RSpec.describe PreviewPanel::Service do
       expect(panel.reload.visibility).to eq("private")
     end
 
-    it "broadcasts a live update" do
+    it "broadcasts a live update", :app_events do
       panel = described_class.open!(chat_session: chat_session, title: "Widget preview", files: {})
 
       expect_panel_update { described_class.new(panel).update_visibility!("public") }

@@ -2375,7 +2375,7 @@ RSpec.describe "App API dashboard commands", :ci_only, type: :request do
       )
     end
 
-    it "retries eligible jobs" do
+    it "retries eligible jobs", :app_events do
       allow(AppUserChannel).to receive(:broadcast_to).and_call_original
       first = Factories.job(repository: repo, issue_number: 1, agent_provider: "claude")
       second = Factories.job(repository: repo, issue_number: 2, agent_provider: "codex")
@@ -2508,7 +2508,7 @@ RSpec.describe "App API dashboard commands", :ci_only, type: :request do
       expect(JobPolicy.new(reviewer, reviewed_job)).not_to be_manage_execution
     end
 
-    it "accepts selected jobs awaiting triage decisions" do
+    it "accepts selected jobs awaiting triage decisions", :app_events do
       allow(AppUserChannel).to receive(:broadcast_to).and_call_original
       accepted = Factories.job_record(repository: repo, issue_number: 12)
       proposed = Factories.job_record(repository: repo, issue_number: nil, kind: "direct", issue_title: "Proposed from investigation")
@@ -2818,7 +2818,7 @@ RSpec.describe "App API dashboard commands", :ci_only, type: :request do
       expect(parse_body.dig("error", "message")).to eq(I18n.t("api.dashboard.select_epic"))
     end
 
-    it "moves selected ready Epics to In Progress and reports skipped Epics" do
+    it "moves selected ready Epics to In Progress and reports skipped Epics", :app_events do
       allow(AppUserChannel).to receive(:broadcast_to).and_call_original
       # The first user created is the bootstrap admin, who may act on any Epic.
       user.update!(global_role: "user")

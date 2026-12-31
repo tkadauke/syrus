@@ -1,6 +1,6 @@
 require "rails_helper"
 
-RSpec.describe CoalescesJobRollups do
+RSpec.describe CoalescesJobRollups, :app_events do
   # Every job.updated rollup the block sends for +job+.
   def rollups_for(job)
     sent = []
