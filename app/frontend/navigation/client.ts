@@ -30,6 +30,19 @@ function validAnchor(row: Target, owner: Descriptor) {
   return row.deepLink.startsWith(prefix) && /^[\w.-]{1,80}$/.test(row.deepLink.slice(prefix.length))
 }
 
+function authorizedRoute(url: string, routes: string[]) {
+  if (!safePath(url)) return false
+  const [path, query] = url.split("?")
+  const segments = path.split("/")
+  return routes.some((template) => {
+    if (typeof template !== "string" || template.length > 1024) return false
+    const [route, literalQuery, extra] = template.split("?")
+    if (extra !== undefined || literalQuery !== query) return false
+    const parts = route.split("/")
+    return parts.length === segments.length && parts.every((part, index) => (part === ":id" ? segments[index] !== "" : part === segments[index]))
+  })
+}
+
 function validTarget(row: Target, manifest: Manifest, context: Context, local?: Descriptor) {
   if (!row || typeof row.title !== "string" || !row.title.trim()) return false
   if (Object.values(row).some((value) => typeof value === "function") || "action" in row || "method" in row) return false
@@ -40,11 +53,7 @@ function validTarget(row: Target, manifest: Manifest, context: Context, local?: 
     row.owner === owner.id &&
     (context.category === "all" || row.category === context.category) &&
     (row.category === "all" || owner.categories.includes(row.category)) &&
-    safePath(row.url) &&
-    owner.routes.some((route) => {
-      const pattern = route.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replaceAll(":id", "[a-zA-Z0-9_.~-]+")
-      return new RegExp(`^${pattern}$`).test(row.url)
-    }) &&
+    authorizedRoute(row.url, owner.routes) &&
     validAnchor(row, owner)
   )
 }

@@ -21,12 +21,26 @@ module Navigation
         (path.split(/[\/?]/) & %w[. ..]).empty?
     end
 
+    def safe_template?(template)
+      return false unless template.is_a?(String) && template.bytesize <= 1024
+
+      # The path check rejects any colon left outside a whole placeholder.
+      safe_path?(template.gsub(%r{/:id(?=/|\?|\z)}, "/1"))
+    end
+
     def authorized_route?(url, routes)
       return false unless safe_path?(url)
 
+      path, query = url.split("?", 2)
+      segments = path.split("/", -1)
       routes.any? do |template|
-        pattern = Regexp.escape(template).gsub(":id", "[a-zA-Z0-9_.~-]+")
-        url.match?(/\A#{pattern}\z/)
+        route, literal_query = template.split("?", 2)
+        next false unless literal_query == query
+
+        parts = route.split("/", -1)
+        parts.size == segments.size && parts.each_with_index.all? do |part, index|
+          part == ":id" ? !segments[index].empty? : part == segments[index]
+        end
       end
     end
 

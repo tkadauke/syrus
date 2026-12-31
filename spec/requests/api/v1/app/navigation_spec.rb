@@ -76,6 +76,42 @@ RSpec.describe "Navigation", type: :request do
     provider
   end
 
+  it "limits aggregate metadata delays across both access checks and keeps later owners" do
+    gate = Queue.new
+    blocked = false
+    10.times do |i|
+      provider = add_provider("waiting#{i}") { [] }
+      provider.define_singleton_method(:available?) { |_user| blocked ? gate.pop : true }
+    end
+    add_provider("ready") do |ids, _context|
+      [ { id: ids.first, title: "Ready", category: "all", url: "/items/1" } ]
+    end
+    scope = manifest[:scope]
+    blocked = true
+    started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+    post "/api/v1/app/navigation/resolve", params: { scope:, ids: [ "entity:ready:1" ] }, as: :json
+    elapsed = Process.clock_gettime(Process::CLOCK_MONOTONIC) - started
+
+    expect(response).to have_http_status(:ok)
+    expect(response.parsed_body).to include("failed" => true, "targets" => [ include("title" => "Ready") ])
+    # The client stops waiting after 1.5 s. This leaves 1.2 s beyond the
+    # combined metadata allowance for request setup, queries and scheduling.
+    expect(elapsed).to be < 1.5
+  end
+
+  it "matches whole path segments and literal queries, rejecting embedded placeholders" do
+    route = "/shelves/:id/books/:id?view=full"
+    routes = [ route, "/items/:id:id", "/items/pre:id", "/items/:id.json", "/find?q=:id" ]
+    urls = [ "/shelves/2/books/a-1?view=full", "/shelves/2/books/a-1?view=other",
+      "/shelves//books/1?view=full", "/items/12", "/items/pre1", "/items/1.json", "/find?q=1" ]
+    add_provider("shelves", routes:) do |ids, _context|
+      ids.zip(urls).map { |id, url| { id:, title: "Book", category: "all", url: } }
+    end
+    ids = urls.each_index.map { |i| "entity:shelves:#{i}" }
+    expect(request_targets(:resolve, ids:).pluck("url")).to eq([ urls.first ])
+    expect(manifest[:providers].find { |entry| entry[:id] == "core.shelves" }[:routes]).to eq([ route ])
+  end
+
   it "keeps healthy owners when another registration fails after bootstrap" do
     unhealthy = false
     source = add_provider("unstable") do |ids, _context|

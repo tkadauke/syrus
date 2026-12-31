@@ -41,7 +41,11 @@ must check visibility, including for excerpts. The final destination checks
 authorization again. Treat all strings as plain text and render escaped.
 Never return callbacks, forms, redirects or paths that create or change data.
 Declare only bookmarkable, read-only app routes. Templates accept literal
-paths, simple queries and `:id` segments. The host rejects external, API,
+paths, literal queries and whole `:id` path segments. For example,
+`/shelves/:id/books/:id?view=full` matches two nonempty IDs and requires
+the exact query. The host drops templates with adjacent placeholders,
+embedded placeholders such as `pre:id`, or placeholders in the query.
+The host rejects external, API,
 encoded and traversal paths. The app shell applies its deployment prefix.
 
 The optional `.available?(user)` gates the entire registration. Supply
@@ -62,8 +66,13 @@ authorized repositories unless the provider specifically needs a current
 parent. Limit queries to 256 characters and batches to 40 IDs. Operations
 must be interruption-safe and finish within 400 ms, with one second total
 for discovery and owner lookups per request. Mixed-owner requests divide
-remaining time among outstanding batches, up to 400 ms each. Keep metadata
-under 100 ms.
+remaining time among outstanding batches, up to 400 ms each.
+
+Each catalog pass shares 150 ms among metadata lookups, with at most 100 ms
+for any one registration. Keep metadata inexpensive and interruption-safe.
+The initial catalog and the final access check each have their own allowance.
+A lookup that times out or runs out of budget contributes no targets.
+
 Skip unknown, malformed, deleted or unauthorized IDs silently. Return an empty
 array for a normal miss. An exception or timeout marks the batch failed and
 other owners may still contribute.
