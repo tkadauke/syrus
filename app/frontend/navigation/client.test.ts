@@ -124,7 +124,9 @@ describe("navigation", () => {
     const pending = new Promise((resolve) => {
       release = () => resolve({ targets: [], scope: manifest.scope, failed: true })
     })
-    vi.mocked(postJson).mockReturnValueOnce(pending).mockResolvedValueOnce({ targets: [row], scope: manifest.scope, failed: false })
+    vi.mocked(postJson)
+      .mockReturnValueOnce(pending)
+      .mockResolvedValueOnce({ targets: [row], scope: manifest.scope, failed: false })
     const publish = vi.fn()
     const result = client.resolve(["entity:remote.slow:1", row.id], ctx, publish)
     await vi.waitFor(() => expect(publish).toHaveBeenCalledWith(expect.objectContaining({ targets: [row] })))
