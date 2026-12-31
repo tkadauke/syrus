@@ -283,7 +283,7 @@ RSpec.describe Achievements::Historical::Reconciler do
         schedule_format: "rrule", schedule_timezone: "UTC", minute_offset: 0, auto_approve_mode: "never",
         pr_pileup_policy: "skip", after_run: "quiet", consecutive_failure_count: 0
       )
-      jobs = hourly_landings(100, starting_at: Time.utc(2026, 5, 1), scheduled_task.id: task.id, kind: "cron")
+      jobs = hourly_landings(100, starting_at: Time.utc(2026, 5, 1), scheduled_task_id: task.id, kind: "cron")
 
       reconcile
 
