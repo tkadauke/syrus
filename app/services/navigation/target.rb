@@ -21,6 +21,16 @@ module Navigation
         (path.split(/[\/?]/) & %w[. ..]).empty?
     end
 
+    def safe_slug_path?(url)
+      return false unless url.is_a?(String) && url.bytesize <= 1024
+
+      path, fragment = url.split("#", 2)
+      return false unless safe_path?(path) && (!fragment || Catalog::PART.match?(fragment))
+
+      route = path.partition("?").first
+      !route.match?(%r{\A/(?:s(?:/|$)|api$|(?:[A-Z][A-Z0-9_]*-\d+|workflows|epics)/?$)})
+    end
+
     def safe_template?(template)
       return false unless template.is_a?(String) && template.bytesize <= 1024
 
@@ -45,7 +55,8 @@ module Navigation
     end
 
     def render(row, entry, context, hit)
-      return unless row.is_a?(Hash) && text(row[:title]) && authorized_route?(row[:url], entry.routes)
+      return unless row.is_a?(Hash) && text(row[:title])
+      return unless entry.provider == Slugs ? safe_slug_path?(row[:url]) : authorized_route?(row[:url], entry.routes)
       return unless (entry.descriptor[:categories] + [ "all" ]).include?(row[:category])
       return unless context.category == "all" || row[:category] == context.category
       return if row.key?(:repositoryId) && !row[:repositoryId].nil? && !context.repository_ids.include?(row[:repositoryId])
@@ -56,7 +67,7 @@ module Navigation
         result[:matchKind] = hit[:matchKind] if %w[exact prefix fuzzy content].include?(hit[:matchKind])
         result[:excerpt] = text(hit[:excerpt])
         anchor = hit[:anchor]
-        if anchor.is_a?(String) && Catalog::PART.match?(anchor)
+        if !row[:url].include?("#") && anchor.is_a?(String) && Catalog::PART.match?(anchor)
           param = entry.descriptor[:anchorParam]
           separator = row[:url].include?("?") ? "&" : "?"
           result[:deepLink] = param ? "#{row[:url]}#{separator}#{param}=#{anchor}" : "#{row[:url]}##{anchor}"

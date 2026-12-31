@@ -43,6 +43,19 @@ function authorizedRoute(url: string, routes: string[]) {
   })
 }
 
+// A registered slug's authorized record can determine both the query and
+// the fragment. Only the server resolver can attest to that destination.
+function validSlugPath(url: string) {
+  if (typeof url !== "string" || url.length > 1024) return false
+  const [path, fragment, extra] = url.split("#")
+  return (
+    safePath(path) &&
+    !/^\/(?:s(?:\/|$)|api$|(?:[A-Z][A-Z0-9_]*-\d+|workflows|epics)\/?$)/.test(path.split("?")[0]) &&
+    extra === undefined &&
+    (fragment === undefined || /^[\w.-]{1,80}$/.test(fragment))
+  )
+}
+
 function validTarget(row: Target, manifest: Manifest, context: Context, local?: Descriptor) {
   if (!row || typeof row.title !== "string" || !row.title.trim()) return false
   if (Object.values(row).some((value) => typeof value === "function") || "action" in row || "method" in row) return false
@@ -53,7 +66,7 @@ function validTarget(row: Target, manifest: Manifest, context: Context, local?: 
     row.owner === owner.id &&
     (context.category === "all" || row.category === context.category) &&
     (row.category === "all" || owner.categories.includes(row.category)) &&
-    authorizedRoute(row.url, owner.routes) &&
+    (owner.id === "core.slugs" && !local ? validSlugPath(row.url) : authorizedRoute(row.url, owner.routes)) &&
     validAnchor(row, owner)
   )
 }

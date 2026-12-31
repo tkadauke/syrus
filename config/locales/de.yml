@@ -179,6 +179,12 @@ de:
         terminal_states_mutually_exclusive: "Eine Außerkraftsetzung kann nicht zugleich verbraucht und ungültig gemacht sein"
 
   services:
+    navigation:
+      slugs:
+        job: Job
+        epic: Epic
+        chat: Chat
+        workflow: Workflow
     proposal_dependencies:
       tracking_disabled: "erfordert deployment_stages im vorgelagerten Repository"
       unknown_stage: "ist im vorgelagerten Repository nicht konfiguriert"
