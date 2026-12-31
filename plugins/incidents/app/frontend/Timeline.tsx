@@ -1,7 +1,7 @@
 import { Review } from "./Review"
 import { Work } from "./Work"
 import { useState, type FormEvent } from "react"
-import { useSearchParams } from "react-router-dom"
+import { useLocation, useSearchParams } from "react-router-dom"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { getJson, postForm, postJson } from "@app/api/client"
 import { Button } from "@app/components/Button"
@@ -59,10 +59,10 @@ export function Evidence({ value, path = "" }: { value: string; path?: string })
   )
 }
 
-// The browser can resolve the fragment before the thread arrives. A stable
+// The browser can resolve the fragment before the target arrives. A stable
 // ref scrolls when the source mounts without moving readers on each poll.
-function scrollToSource(row: HTMLLIElement | null) {
-  row?.scrollIntoView({ block: "start" })
+export function scrollToAnchor(target: HTMLElement | null) {
+  target?.scrollIntoView?.({ block: "start" })
 }
 
 // The detail page can temporarily hide the whole timeline while offline.
@@ -89,6 +89,7 @@ type TimelineProps = {
 
 export function Timeline({ reference, composer, revealReview, planned = false, merged = false }: TimelineProps) {
   const { t } = useT("incidents")
+  const { hash } = useLocation()
   const [params, setParams] = useSearchParams()
   const [posted, setPosted] = useState(0)
   const { draft, comment, setComment, attachment, reset } = composer
@@ -171,7 +172,7 @@ export function Timeline({ reference, composer, revealReview, planned = false, m
   const source = (from === "job" || from === "failure") && ref ? { from, ref } : undefined
   if (review || work)
     return (
-      <section id="timeline" className="min-w-0 space-y-3 scroll-mt-16">
+      <section ref={hash === "#timeline" ? scrollToAnchor : undefined} id="timeline" className="min-w-0 space-y-3 scroll-mt-16">
         {navigation}
         {review ? (
           <Review reveal={revealReview} key={reference} reference={reference} />
@@ -284,7 +285,7 @@ export function Timeline({ reference, composer, revealReview, planned = false, m
           )
           return (
             <li
-              ref={!gallery && entry_id && String(entry_id) === thread ? scrollToSource : undefined}
+              ref={!gallery && entry_id && String(entry_id) === thread ? scrollToAnchor : undefined}
               key={item.media ? "file-" + item.media.id : index}
               className={`${gallery ? "rounded-lg border border-border px-3" : ""} min-w-0 scroll-mt-16 space-y-2 py-3 [overflow-wrap:anywhere] ${item.parent_id ? "ml-4 border-l border-border pl-3" : ""}`}
             >
