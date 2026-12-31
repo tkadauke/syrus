@@ -805,3 +805,55 @@ it("links an already filed preventive Job before offering a replacement", async 
     )
   )
 })
+
+it("saves a prevention lesson and requests signature for the displayed draft and decision", async () => {
+  const version = {
+    id: 24,
+    signed: false,
+    fields: { lesson: "Exercise every path", safeguards: "Cap retries" },
+    rationale: "Prevent overload",
+    evidence: "Queue trace",
+    actor: { user_id: 8, actor_kind: "human", created_at: "2026-01-01T12:00:00Z" }
+  }
+  let saved = false
+  const fetch = vi.spyOn(window, "fetch").mockImplementation(async (input, init) => {
+    if (String(input).endsWith("/review/request")) return jsonResponse({ request_id: 25 })
+    if (String(input).endsWith("/review")) {
+      if (init?.method === "POST") {
+        saved = true
+        return jsonResponse({ request_id: 24 })
+      }
+      return jsonResponse({
+        revision: saved ? "next" : "first",
+        editable: true,
+        versions: saved ? [version] : [],
+        current_id: saved ? 24 : null,
+        required: ["lesson"],
+        suggestions: [],
+        readers: 2,
+        choices: [4],
+        owners: [],
+        follow_ups: [{ id: 4, status: "no_action", rationale: "Already fixed" }]
+      })
+    }
+    return jsonResponse({ incident: { ...incident, repositories: [] }, decisions: [], items: [] })
+  })
+  visit("/incidents/INC-7?review=1")
+  fireEvent.click(await screen.findByRole("button", { name: "Review draft" }))
+  for (const [name, value] of Object.entries({
+    "Lesson for future changes": version.fields.lesson,
+    Safeguards: version.fields.safeguards,
+    Rationale: version.rationale,
+    Evidence: version.evidence
+  })) {
+    fireEvent.change(screen.getByLabelText(new RegExp(name)), { target: { value } })
+  }
+  fireEvent.click(screen.getByRole("button", { name: "Save draft" }))
+  expect(await screen.findByText(version.fields.lesson)).toBeInTheDocument()
+  const body = (suffix: string) =>
+    JSON.parse(String(fetch.mock.calls.find(([url, init]) => String(url).endsWith(suffix) && init?.method === "POST")?.[1]?.body))
+  expect(body("/review").payload).toMatchObject({ revision: "first", fields: version.fields })
+  fireEvent.change(screen.getByLabelText("Follow-up"), { target: { value: "4" } })
+  fireEvent.click(screen.getByRole("button", { name: "Request sign-off for draft #24" }))
+  await waitFor(() => expect(body("/review/request").payload).toMatchObject({ revision: "next", review_revision: 24, follow_up_id: 4 }))
+})

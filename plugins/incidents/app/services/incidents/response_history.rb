@@ -4,7 +4,7 @@ module Incidents
   class ResponseHistory
     def self.events(incident)
       DecisionEvent.where(result_incident_id: incident.id).or(
-        DecisionEvent.where(outcome: "recorded", decision_request_id: DecisionRequest.where(incident: incident).select(:id))
+        DecisionEvent.where(outcome: "recorded", decision_request_id: DecisionRequest.where(incident: incident).where.not(action: "draft_review").select(:id))
       ).where(outcome: %w[accepted recorded attached])
     end
 
