@@ -1019,3 +1019,26 @@ it("searches the repository history with FilterBar and links the matching commen
   expect(await screen.findByText("Backlog cleared")).toBeInTheDocument()
   expect(screen.getByRole("link", { name: incident.title })).toHaveAttribute("href", path)
 })
+
+it("keeps the path editor open while the blank filter loads and then shows the matching work", async () => {
+  const schema = [{ field: "path", label: "File path", bucket: "string", operators: ["contains"], values: [] }]
+  vi.spyOn(window, "fetch").mockImplementation(async (url) => {
+    const query = new URL(String(url), location.origin).searchParams.get("q")
+    const filter = query ? JSON.parse(atob(query.replace(/-/g, "+").replace(/_/g, "/"))) : { and: [] }
+    const filled = filter.and[0]?.value === "app/jobs"
+    return jsonResponse({
+      filter_schema: schema,
+      filter,
+      incidents: filled ? [{ ...incident, snippet: "app/jobs/send.rb", web_path: incident.web_path + "?work=1#timeline" }] : query ? [incident] : []
+    })
+  })
+  visit("/repositories/3/plugin/incidents")
+  fireEvent.click(await screen.findByRole("button", { name: "+ Add filter" }))
+  fireEvent.click(screen.getByRole("button", { name: /File path/ }))
+  expect(await screen.findByRole("link", { name: incident.title })).toBeVisible()
+  const editor = screen.getByRole("textbox", { name: "Value" })
+  fireEvent.change(editor, { target: { value: "app/jobs" } })
+  fireEvent.keyDown(editor, { key: "Enter" })
+  expect(await screen.findByText("app/jobs/send.rb")).toBeVisible()
+  expect(screen.getByRole("link", { name: incident.title })).toHaveAttribute("href", incident.web_path + "?work=1#timeline")
+})
