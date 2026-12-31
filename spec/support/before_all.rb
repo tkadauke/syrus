@@ -55,6 +55,8 @@ module BeforeAll
   module GroupMethods
     def before_all(&block)
       before(:context) do
+        # Committed, as an example's is, so it is set before the transaction.
+        Syrus::SpecSupport::BundledPlugins.establish_beta_mode_for(self.class.metadata)
         BeforeAll.begin_transaction!
         # Built outside any example, the records are built in the world an
         # example runs in (spec/support/spec_world.rb); its stubs need a mock

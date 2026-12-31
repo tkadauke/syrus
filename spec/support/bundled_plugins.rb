@@ -205,48 +205,40 @@ module Syrus
         true
       end
 
-      def beta_mode_excluded?(example)
-        example.metadata[:reset_plugin_registry] ||
-          BETA_MODE_EXCLUDED_SPEC_PATHS.match?(example.metadata[:file_path].to_s)
+      def beta_mode_excluded?(metadata)
+        metadata[:reset_plugin_registry] ||
+          BETA_MODE_EXCLUDED_SPEC_PATHS.match?(metadata[:file_path].to_s)
       end
 
       def with_default_beta_mode(example)
-        begin
-          return yield unless defined?(AppSetting) && AppSetting.respond_to?(:current)
-          return yield unless app_settings_table_available? && AppSetting.column_names.include?("beta_mode_enabled")
-
-          # The before(:suite) call establishes true as the common baseline.
-          # Transactional examples roll their own changes back to that value,
-          # so ordinary core and plugin specs should not pay for two writes to
-          # the singleton settings row. Only default-policy specs toggle it.
-          # The plugin registry's memoized beta-mode value does not see a
-          # rollback, so it is dropped before the read that refills it.
-          Syrus::PluginRegistry.clear_beta_mode_cache!
-          previous = stored_beta_mode
-          desired = !beta_mode_excluded?(example)
-          AppSetting.current.update!(beta_mode_enabled: desired) unless previous == desired
-        rescue ActiveRecord::ActiveRecordError, Syrus::PluginRegistry::EnablementUnavailable => e
-          report_beta_mode_failure("could not set beta mode for #{example.metadata[:file_path]}", e)
-          return yield
-        end
-
+        establish_beta_mode_for(example.metadata)
         yield
-      ensure
-        unless previous.nil?
-          begin
-            Syrus::PluginRegistry.clear_beta_mode_cache!
-            AppSetting.current.update!(beta_mode_enabled: previous) if stored_beta_mode != previous
-          rescue ActiveRecord::ActiveRecordError, Syrus::PluginRegistry::EnablementUnavailable
-            nil
-          end
-        end
       end
 
-      # The flag alone: loading the whole singleton row three times around
-      # every example was a third of what an empty example cost. Read through
-      # the registry's per-request memo, so installing effects for the example
-      # asks no second time; AppSetting drops the memo when the flag is saved,
-      # and the example's Current.reset drops it before the ensure reads again.
+      # The before(:suite) call establishes true as the common baseline, and
+      # only default-policy specs want it off. The flag is set as an example
+      # starts and left set: a run of examples of one policy then pays one
+      # write, where restoring the baseline after each paid two commits and
+      # two refreshes of every capability cache per example (two fifths of a
+      # reset-registry replay of 2722 examples). A before_all sets it for its
+      # group the same way. The plugin registry's memoized beta-mode value
+      # does not see a rollback, so it is dropped before the read that
+      # refills it.
+      def establish_beta_mode_for(metadata)
+        return unless defined?(AppSetting) && AppSetting.respond_to?(:current)
+        return unless app_settings_table_available? && AppSetting.column_names.include?("beta_mode_enabled")
+
+        Syrus::PluginRegistry.clear_beta_mode_cache!
+        desired = !beta_mode_excluded?(metadata)
+        AppSetting.current.update!(beta_mode_enabled: desired) unless stored_beta_mode == desired
+      rescue ActiveRecord::ActiveRecordError, Syrus::PluginRegistry::EnablementUnavailable => e
+        report_beta_mode_failure("could not set beta mode for #{metadata[:file_path]}", e)
+      end
+
+      # The flag alone: loading the whole singleton row around every example
+      # was a third of what an empty example cost. Read through the
+      # registry's per-request memo, so installing effects for the example
+      # asks no second time; AppSetting drops the memo when the flag is saved.
       def stored_beta_mode = Syrus::PluginRegistry.beta_mode_enabled?
 
       def establish_default_beta_mode

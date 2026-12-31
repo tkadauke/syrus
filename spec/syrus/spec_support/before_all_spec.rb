@@ -97,6 +97,14 @@ RSpec.describe BeforeAll do
     end
   end
 
+  describe "a group whose examples test the non-beta default", :reset_plugin_registry do
+    before_all { @beta_mode_while_built = AppSetting.current.reload.beta_mode_enabled? }
+
+    it "builds its shared records with beta mode as its examples see it" do
+      expect(@beta_mode_while_built).to eq(AppSetting.current.reload.beta_mode_enabled?)
+    end
+  end
+
   describe ".rollback_transaction!" do
     it "drops a plugin-record snapshot read while the group's rows were visible" do
       record = PluginRecord.find_by!(name: "codex_agent")

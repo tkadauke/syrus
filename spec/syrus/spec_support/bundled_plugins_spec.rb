@@ -232,15 +232,32 @@ RSpec.describe Syrus::SpecSupport::BundledPlugins do
       end
     end
 
-    it "temporarily restores the non-beta default for specs that test it" do
+    it "sets the non-beta default for specs that test it" do
       AppSetting.current.update!(beta_mode_enabled: true)
       example = Struct.new(:metadata).new({ file_path: "./spec/models/feature_spec.rb" })
 
       described_class.with_default_beta_mode(example) do
         expect(AppSetting.current).not_to be_beta_mode_enabled
       end
+    end
 
-      expect(AppSetting.current).to be_beta_mode_enabled
+    it "writes the flag once for a run of examples of one policy, and again for the next policy" do
+      AppSetting.current.update!(beta_mode_enabled: true)
+      default_policy = Struct.new(:metadata).new({ file_path: "./spec/formal/enablement_read_conformance_spec.rb", reset_plugin_registry: true })
+      ordinary = Struct.new(:metadata).new({ file_path: "./spec/models/job_spec.rb" })
+      writes = 0
+      subscriber = ActiveSupport::Notifications.subscribe("sql.active_record") do |*, payload|
+        writes += 1 if payload[:sql].match?(/\AUPDATE "app_settings"/)
+      end
+
+      seen = [ default_policy, default_policy, default_policy, ordinary ].map do |example|
+        described_class.with_default_beta_mode(example) { AppSetting.current.reload.beta_mode_enabled? }
+      end
+
+      expect(seen).to eq([ false, false, false, true ])
+      expect(writes).to eq(2)
+    ensure
+      ActiveSupport::Notifications.unsubscribe(subscriber) if subscriber
     end
   end
 
