@@ -117,12 +117,6 @@ describe("PermissionInboxDrawer", () => {
     const visible = card.cloneNode(true) as HTMLElement
     visible.querySelector("details")?.remove()
     expect(visible.textContent).not.toMatch(/Drawer must show this argument|Arguments|communication\.chat|send@v1|role_default|\{/)
-    vi.mocked(api.fetchPermissionRequests).mockResolvedValue({
-      requests: [],
-      summary: { pending_count: 0, blocked_agent_count: 0 },
-      pagination: { page: 1, per_page: 50, total: 1, total_pages: 1 }
-    })
-    vi.mocked(api.fetchPermissionRequestCount).mockResolvedValue({ summary: { pending_count: 0, blocked_agent_count: 0 } })
     fireEvent.click(screen.getByRole("button", { name: "Deny" }))
     await waitFor(() => expect(screen.queryByTestId("approval-waiting-halo")).not.toBeInTheDocument())
   })
