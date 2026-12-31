@@ -15,7 +15,7 @@ require "rails_helper"
 RSpec.describe "InvocationBinding model conformance" do
   cases = FormalConformance.cases("invocation_binding")
 
-  let(:owner) { Factories.user }
+  let_it_be(:owner) { Factories.user }
   let(:role) { AgentRole::CHAT_PLANNER }
   let(:context) { { subject_selector_type: "interactive_chat" } }
 

@@ -1,8 +1,8 @@
 require "rails_helper"
 
 RSpec.describe "Operator repair decisions" do
-  let(:user) { Factories.user }
-  let(:job) { Factories.job_record(user:, repository: Factories.repository(user:), state: "failed") }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:job) { Factories.job_record(user:, repository: Factories.repository(user:), state: "failed") }
   let(:workflow) { Workflow.create!(job:, trigger_kind: "initial", state: "failed", started_at: 1.minute.ago) }
   let(:step) { workflow.steps.create!(kind: "implement", state: "failed", position: 1) }
   let(:run) { step.runs.create!(job:, trigger_kind: "initial", agent_provider: "claude", state: "failed") }

@@ -2,11 +2,11 @@ require "rails_helper"
 
 RSpec.describe "Failed train repair conformance" do
   cases = FormalConformance.cases("train_repair")
-  let(:user) { Factories.user(github_token: "ghp_test") }
-  let(:repository) { Factories.repository(user:, auto_merge_enabled: true, landing_concurrency: 2) }
-  let(:epic) { Factories.epic(user:, repository:, state: "in_progress") }
-  let(:train) { MergeTrain.create!(repository:, epic:, state: "failed", base_branch: repository.default_branch) }
-  let(:jobs) do
+  let_it_be(:user) { Factories.user(github_token: "ghp_test") }
+  let_it_be(:repository) { Factories.repository(user:, auto_merge_enabled: true, landing_concurrency: 2) }
+  let_it_be(:epic) { Factories.epic(user:, repository:, state: "in_progress") }
+  let_it_be(:train) { MergeTrain.create!(repository:, epic:, state: "failed", base_branch: repository.default_branch) }
+  let_it_be(:jobs) do
     [ 3, 1, 2 ].index_with do |n|
       job = Factories.job_record(user:, repository:, epic:, issue_number: n, state: "approved",
         branch_name: "member-#{n}", pr_number: n, mergeability_head_sha: "1")

@@ -8,9 +8,9 @@ require "tmpdir"
 RSpec.describe "GraderFailureAcceptance model conformance" do
   cases = FormalConformance.cases("grader_failure_acceptance")
 
-  let(:repository) { Factories.repository(known_flaky_failure_dismissal_enabled: true) }
-  let(:job) { Factories.job(repository: repository) }
-  let(:workflow) { job.workflows.first }
+  let_it_be(:repository) { Factories.repository(known_flaky_failure_dismissal_enabled: true) }
+  let_it_be(:job) { Factories.job(repository: repository) }
+  let_it_be(:workflow) { job.workflows.first }
   let(:failed_case) do
     {
       "suite_name" => "spec/models/widget_spec.rb",
@@ -19,13 +19,13 @@ RSpec.describe "GraderFailureAcceptance model conformance" do
       "identity" => "spec/models/widget_spec.rb\0Widget fails"
     }
   end
-  let(:step) do
+  let_it_be(:step) do
     Step.create!(
       workflow: workflow, kind: "grader", position: 99, state: "failed",
       details: { "name" => "rspec", "command" => "bin/rspec-fast", "required" => true }
     )
   end
-  let(:run) do
+  let_it_be(:run) do
     step.runs.create!(job: job, trigger_kind: workflow.trigger_kind, state: "failed", iteration: step.iteration)
   end
 

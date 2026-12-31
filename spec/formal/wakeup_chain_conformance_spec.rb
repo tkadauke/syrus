@@ -11,8 +11,8 @@ require "rails_helper"
 RSpec.describe "WakeupChain model conformance", :full_chat_access do
   cases = FormalConformance.cases("wakeup_chain")
 
-  let(:user) { Factories.user }
-  let(:chat_session) { ChatSession.create!(user: user) }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:chat_session) { ChatSession.create!(user: user) }
 
   def server_for(message)
     MCP::Server.new(

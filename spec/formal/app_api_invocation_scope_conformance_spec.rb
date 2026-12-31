@@ -12,14 +12,14 @@ RSpec.describe "AppApiInvocationScope model conformance" do
       def render_error(*) = false
     end
   end
-  let(:user) { Factories.user(admin: true) }
-  let(:repository) { Factories.repository(user:) }
-  let(:own_job) { Factories.job_with_run(repository:, issue_number: 801, run_attrs: { state: "running" }) }
-  let(:foreign_job) { Factories.job_with_run(repository:, issue_number: 802, run_attrs: { state: "running" }) }
-  let(:own_run) { own_job.runs.first }
-  let(:foreign_run) { foreign_job.runs.first }
-  let(:own_chat) { ChatSession.create!(user:) }
-  let(:foreign_chat) { ChatSession.create!(user:) }
+  let_it_be(:user) { Factories.user(admin: true) }
+  let_it_be(:repository) { Factories.repository(user:) }
+  let_it_be(:own_job) { Factories.job_with_run(repository:, issue_number: 801, run_attrs: { state: "running" }) }
+  let_it_be(:foreign_job) { Factories.job_with_run(repository:, issue_number: 802, run_attrs: { state: "running" }) }
+  let_it_be(:own_run) { own_job.runs.first }
+  let_it_be(:foreign_run) { foreign_job.runs.first }
+  let_it_be(:own_chat) { ChatSession.create!(user:) }
+  let_it_be(:foreign_chat) { ChatSession.create!(user:) }
 
   def context_for(surface)
     surface == "run" ? McpToolContext.from_run(own_run) : McpToolContext.from_chat_session(own_chat)

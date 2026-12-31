@@ -12,9 +12,9 @@ require "json"
 # on a queued sibling.
 RSpec.describe "EpicTurn model conformance" do
   cases = FormalConformance.cases("epic_turn")
-  let(:user) { Factories.user }
-  let(:repository) { Factories.repository(user: user) }
-  let(:epic) { Factories.epic(user: user, repository: repository, epic_dependency_policy: "linear") }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:repository) { Factories.repository(user: user) }
+  let_it_be(:epic) { Factories.epic(user: user, repository: repository, epic_dependency_policy: "linear") }
 
   it "covers every state of three children, every admitted chain and every queued candidate" do
     children = [ 0, 1, 2 ]

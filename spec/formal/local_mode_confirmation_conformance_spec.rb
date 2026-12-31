@@ -1,9 +1,9 @@
 require "rails_helper"
 
 RSpec.describe "LocalModeConfirmation Lean conformance" do
-  let(:owner) { Factories.user }
-  let(:participant) { Factories.user }
-  let(:chat) { ChatSession.create!(user: owner, mode: "local", conversation_kind: "group") }
+  let_it_be(:owner) { Factories.user }
+  let_it_be(:participant) { Factories.user }
+  let_it_be(:chat) { ChatSession.create!(user: owner, mode: "local", conversation_kind: "group") }
 
   it "matches every daemon, workspace, turn, and owner-author fixture" do
     # Act as the daemon on the other side of the channel so execution can

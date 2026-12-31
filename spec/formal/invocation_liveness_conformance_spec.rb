@@ -5,11 +5,11 @@ require "rails_helper"
 RSpec.describe "InvocationLiveness model conformance" do
   cases = FormalConformance.cases("invocation_liveness")
 
-  let(:user) { Factories.user }
-  let(:repository) { Factories.repository(user:) }
-  let(:chat_session) { ChatSession.create!(user:, repository:) }
-  let!(:fallback_message) { chat_session.messages.create!(role: "user", content: { "text" => "current" }) }
-  let!(:other_message) { chat_session.messages.create!(role: "assistant", content: { "text" => "other" }) }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:repository) { Factories.repository(user:) }
+  let_it_be(:chat_session) { ChatSession.create!(user:, repository:) }
+  let_it_be(:fallback_message) { chat_session.messages.create!(role: "user", content: { "text" => "current" }) }
+  let_it_be(:other_message) { chat_session.messages.create!(role: "assistant", content: { "text" => "other" }) }
 
   it "covers every combination in the model domain" do
     runs, chats = cases.partition { |row| row.fetch("surface") == "run" }

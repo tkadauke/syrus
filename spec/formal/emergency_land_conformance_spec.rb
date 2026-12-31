@@ -7,10 +7,10 @@ require "ostruct"
 RSpec.describe "EmergencyLand model conformance" do
   cases = FormalConformance.cases("emergency_land")
 
-  let!(:bootstrap_admin) { Factories.user(admin: true) }
-  let(:owner) { Factories.user }
-  let(:repository) { Factories.repository(user: owner, owner: "acme", name: "widgets", default_branch: "main") }
-  let(:chat) { ChatSession.create!(user: owner, repository: repository, mode: "coding") }
+  let_it_be(:bootstrap_admin) { Factories.user(admin: true) }
+  let_it_be(:owner) { Factories.user }
+  let_it_be(:repository) { Factories.repository(user: owner, owner: "acme", name: "widgets", default_branch: "main") }
+  let_it_be(:chat) { ChatSession.create!(user: owner, repository: repository, mode: "coding") }
 
   before do
     allow(ChatTurnJob).to receive(:perform_later)

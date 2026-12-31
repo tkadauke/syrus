@@ -8,11 +8,11 @@ require "rails_helper"
 RSpec.describe "ServedPreviewAuthority model conformance" do
   cases = FormalConformance.cases("served_preview_authority")
 
-  let(:user) { Factories.user }
-  let(:repository) { Factories.repository(user: user) }
-  let(:chat_session) { ChatSession.create!(user: user, repository: repository) }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:repository) { Factories.repository(user: user) }
+  let_it_be(:chat_session) { ChatSession.create!(user: user, repository: repository) }
   let(:viewer_id) { SecureRandom.hex(8) }
-  let(:panel) do
+  let_it_be(:panel) do
     PreviewPanel.create!(chat_session: chat_session, title: "Formal preview", visibility: "private").tap do |created|
       created.create_version!("index.html" => "<h1>preview</h1>")
     end

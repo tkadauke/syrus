@@ -25,7 +25,7 @@ RSpec.describe "StackReplayRestore model conformance", :ci_only do
   let(:remote) { tmp.join("remote.git") }
   let(:parent_clone) { tmp.join("parent") }
   let(:child) { tmp.join("child") }
-  let(:workflow) { Workflow.create!(job: Factories.job, trigger_kind: "initial") }
+  let_it_be(:workflow) { Workflow.create!(job: Factories.job, trigger_kind: "initial") }
   let(:parent_ref) { "syrus/parent" }
 
   after { FileUtils.rm_rf(tmp) }

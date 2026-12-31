@@ -12,8 +12,8 @@ require "rails_helper"
 RSpec.describe "ClosedIntent model conformance" do
   cases = FormalConformance.cases("closed_intent")
 
-  let(:user) { Factories.user }
-  let(:repository) { Factories.repository(user: user) }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:repository) { Factories.repository(user: user) }
 
   # One representative reason for each of the model's two cancellations:
   # one in SUPERSEDING_CANCEL_REASONS, and the Epic-conflict victim's, which

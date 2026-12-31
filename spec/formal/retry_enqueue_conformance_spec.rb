@@ -14,7 +14,7 @@ RSpec.describe "Agreement retry enqueue model conformance" do
 
   cases = FormalConformance.cases("retry_enqueue")
 
-  let(:job) { Factories.job }
+  let_it_be(:job) { Factories.job }
   let(:workflow) { job.latest_workflow }
 
   it "covers an accepted and a refused enqueue" do

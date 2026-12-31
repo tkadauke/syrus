@@ -46,9 +46,9 @@ RSpec.describe "RuntimeJobCleanup model conformance", full_chat_access: :all do
 
   cases = FormalConformance.cases("runtime_job_cleanup").select { |c| c["path"] == "runtime_start" }
 
-  let(:user) { Factories.user }
-  let(:repository) { Factories.repository(user: user) }
-  let(:chat_session) { ChatSession.create!(user: user, repository: repository, mode: "coding") }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:repository) { Factories.repository(user: user) }
+  let_it_be(:chat_session) { ChatSession.create!(user: user, repository: repository, mode: "coding") }
   let(:job) { Factories.job(user: user, repository: repository, origin: "coworkers") }
   let(:run) { job.initial_run }
 

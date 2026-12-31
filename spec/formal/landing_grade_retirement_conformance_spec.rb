@@ -3,7 +3,7 @@ require "rails_helper"
 RSpec.describe "LandingGradeRetirement model conformance", :real_landing_validation_gate do
   cases = FormalConformance.cases("landing_grade_retirement")
 
-  let(:job) { Factories.job_record }
+  let_it_be(:job) { Factories.job_record }
 
   def add_step(workflow, kind, position, loop_id:, skippable: true)
     state = skippable ? "queued" : "succeeded"

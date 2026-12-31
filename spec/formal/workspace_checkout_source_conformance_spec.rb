@@ -7,8 +7,8 @@ RSpec.describe "Workflow workspace checkout-source model conformance" do
   cases = FormalConformance.cases("workspace_checkout_source")
   SHA = "a" * 40
 
-  let(:user) { Factories.user }
-  let(:repository) { Factories.repository(user: user) }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:repository) { Factories.repository(user: user) }
 
   def ruby_source(input)
     job = Factories.job(repository: repository, issue_number: SecureRandom.random_number(100_000) + 1)

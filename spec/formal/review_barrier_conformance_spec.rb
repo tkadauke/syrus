@@ -13,7 +13,7 @@ RSpec.describe "ReviewBarrier model conformance" do
   cases = FormalConformance.cases("review_barrier")
   barrier = Workflows::ImmutableReviewHeadBarrier
 
-  let(:step) do
+  let_it_be(:step) do
     workflow = Workflow.create!(job: Factories.job_record, trigger_kind: "initial")
     Step.create!(workflow: workflow, kind: "pr_open", position: 5)
   end

@@ -15,8 +15,8 @@ require "rails_helper"
 RSpec.describe "IntentWaitExclusive model conformance" do
   cases = FormalConformance.cases("intent_wait_exclusive")
 
-  let(:user) { Factories.user }
-  let(:repository) { Factories.repository(user: user) }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:repository) { Factories.repository(user: user) }
 
   def build_intent(example)
     job = Factories.job_record(user: user, repository: repository, state: "queued")

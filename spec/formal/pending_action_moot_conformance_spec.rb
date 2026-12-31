@@ -7,9 +7,9 @@ require "rails_helper"
 RSpec.describe "PendingActionMoot model conformance" do
   cases = FormalConformance.cases("pending_action_moot")
 
-  let(:user) { Factories.user }
-  let(:repository) { Factories.repository(user: user) }
-  let(:chat_session) { ChatSession.create!(user: user, repository: repository) }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:repository) { Factories.repository(user: user) }
+  let_it_be(:chat_session) { ChatSession.create!(user: user, repository: repository) }
 
   it "covers withdrawal, lapse, and supersession" do
     expect(cases.pluck("event")).to match_array(%w[withdraw lapse supersede])

@@ -16,12 +16,12 @@ require "rails_helper"
 RSpec.describe "IsolatedRepro model conformance" do
   cases = FormalConformance.cases("isolated_repro")
 
-  let(:repository) { Factories.repository(isolated_repro_dismissal_enabled: true) }
-  let(:job) { Factories.job(repository: repository) }
-  let(:workflow) { job.workflows.first }
+  let_it_be(:repository) { Factories.repository(isolated_repro_dismissal_enabled: true) }
+  let_it_be(:job) { Factories.job(repository: repository) }
+  let_it_be(:workflow) { job.workflows.first }
   let(:sha) { "c" * 40 }
   let(:failing_test) { { "suite_name" => "spec/models/widget_spec.rb", "name" => "Widget renders" } }
-  let(:grader_step) do
+  let_it_be(:grader_step) do
     workflow.steps.first.tap { |step| step.update!(details: { "name" => "rspec", "required" => true, "exit_code" => 1 }) }
   end
   let(:provider) do

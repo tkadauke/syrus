@@ -19,8 +19,8 @@ require "rails_helper"
 RSpec.describe "RetryTermination landing deferral conformance" do
   cases = FormalConformance.cases("landing_deferral")
 
-  let(:user) { Factories.user(github_token: "ghp_test") }
-  let(:repository) { Factories.repository(user: user, auto_merge_enabled: true) }
+  let_it_be(:user) { Factories.user(github_token: "ghp_test") }
+  let_it_be(:repository) { Factories.repository(user: user, auto_merge_enabled: true) }
   let(:transient_reason) { "Steps::Base::StepFailed: prepare command failed (exit 5): bundle install" }
 
   def history!(job, count:, failed:)
