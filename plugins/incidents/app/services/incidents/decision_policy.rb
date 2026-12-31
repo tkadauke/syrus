@@ -74,6 +74,7 @@ module Incidents
     def replacements(scope) = scope
     def audience_preview(_snapshot) = nil
     def workflow_scope?(repository_id) = repository_ids.include?(repository_id)
+    def restricted_follow_up?(_user) = false
     def requires_incident? = true
     def direct? = false
     def proposable? = true
@@ -243,6 +244,10 @@ module Incidents
           proposal.slice(*CONTENT) == draft.proposal
         raise Decisions::Invalid unless required.all? { |key| proposal[key].present? }
         validate_follow_up! unless incident.planned?
+      end
+
+      def restricted_follow_up?(user)
+        Reviews::Visibility.new([ proposal ], user).restricted?(proposal)
       end
 
       def validate_follow_up!
