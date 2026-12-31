@@ -37,6 +37,8 @@
     "footer_open": "Öffnen",
     "footer_switch_tab": "Tab wechseln",
     "footer_close": "Schließen",
+    "key_ctrl": "Strg",
+    "key_shift": "Umschalt",
     "shortcut_off": "Navigationskürzel ausschalten",
     "shortcut_on": "Navigationskürzel einschalten",
     "sidebar_crumb": "Arbeitsbereich",
