@@ -103,13 +103,23 @@ module Navigation
       pages.map do |page|
         parent = page.parent && titles[page.parent]
         area = page.admin ? "admin" : (page.section == "settings" ? "settings" : "plugin")
-        crumbs = [ group_label(area), parent && title_for(parent) ].compact
+        crumbs = [ group_label(area), admin_group_label(page), parent && title_for(parent) ].compact
         meta = Page.metadata(page.navigation).fetch(:navigation, {})
         aliases = meta.fetch(:aliasKeys, []).filter_map { |key| FrontendText.t(key, plugin: page.plugin) }
         description = meta[:descriptionKey] && FrontendText.t(meta[:descriptionKey], plugin: page.plugin)
         build(PluginPages.id(page), title_for(page), page.path, aliases, description, meta[:icon] || page.icon, crumbs,
           parent && PluginPages.id(parent), 1000 + page.order)
       end
+    end
+
+    # Admin pages sit under the group their registration names, as in the admin
+    # menu. An unknown or missing group is the menu's ungrouped fallback.
+    ADMIN_GROUPS = %w[operations observability users_access system product_data].freeze
+
+    def self.admin_group_label(page)
+      return unless page.admin && ADMIN_GROUPS.include?(page.group_id)
+
+      group_label("admin_#{page.group_id}")
     end
 
     # The registration's localized label key wins; its plain label is the legacy default.
