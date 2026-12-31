@@ -217,7 +217,7 @@ module Repairs
       if workflow&.failed? && workflow.latest_for_job?
         return available(:break_glass) if ManualAgenticRun.requires_fresh_confirmation?(workflow)
 
-        run = workflow.runs.where(state: "failed").reorder(id: :desc).first
+        run = RetryFailedStepEnqueuer.failure_evidence_run(failed_step) if failed_step
         code = WorkEngine::RelaunchCircuit.problem(run) || workflow.problem_code
       end
       if code.blank?

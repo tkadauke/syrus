@@ -88,7 +88,7 @@ models:
   - path: app/services/work_engine/repair_executor.rb
     owner: Base
     method: with_fence
-    sha: cfb962fb54c756ad
+    sha: a53fcf70eabd7747
   - path: app/services/work_engine/repair_executor.rb
     owner: WorkerDeathRetry
     method: execute_fenced

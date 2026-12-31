@@ -90,9 +90,24 @@ module WorkEngine
         end
 
         def with_fence
+          return with_fence_check_only { yield } if fence_check_only?
+
           BreakGlass::Fence.synchronize(BreakGlass::Fence.plan_jobs(plan)) do |active|
             active ? skipped("break-glass repair active") : yield
           end
+        end
+
+        # Policies that launch or resume work take their own row locks in
+        # sequences of transactions (Workflow, then WorkIntent, then Step and
+        # Run). Held inside the fence transaction those sequences would invert
+        # the global lock order, so they only consult the fence: a break-glass
+        # run that starts afterwards holds exclusive WorkUnit locks, which the
+        # launch the policy performs then conflicts with.
+        def fence_check_only? = false
+
+        def with_fence_check_only
+          active = BreakGlass::Fence.synchronize(BreakGlass::Fence.plan_jobs(plan)) { |held| held }
+          active ? skipped("break-glass repair active") : yield
         end
 
         def with_audit
@@ -934,7 +949,9 @@ module WorkEngine
 
         def prepare_for_reclassification!(job)
           original_reason = job.triaging_reason.to_s
-          job.with_lock do
+          # The repair runs inside the fence transaction, so the lock block
+          # needs its own savepoint for a blocked enqueue to roll back.
+          job.with_lock(requires_new: true) do
             job.reload(lock: true)
             return false unless job.triaging?
             return false unless Job::Kind.classifiable?(job.kind)
@@ -1026,6 +1043,8 @@ module WorkEngine
       end
 
       class CancelStarvedGrader < Base
+        def fence_check_only? = true
+
         def perform
           run = target_run
           return skipped("Run no longer exists") unless run
@@ -1151,6 +1170,8 @@ module WorkEngine
       end
 
       class MarkCachedGraderCollectFailed < Base
+        def fence_check_only? = true
+
         def perform
           run = target_run
           return skipped("Run no longer exists") unless run
@@ -1192,6 +1213,8 @@ module WorkEngine
       end
 
       class ReviveCleanupCancelledStep < Base
+        def fence_check_only? = true
+
         def perform
           step = target_step
           return skipped("Step no longer exists") unless step
@@ -1221,6 +1244,8 @@ module WorkEngine
       end
 
       class ResumeQueuedStep < Base
+        def fence_check_only? = true
+
         def perform
           step = target_step
           return skipped("Step no longer exists") unless step
@@ -1414,6 +1439,8 @@ module WorkEngine
       end
 
       class ReleaseLandingSlotForMainRepair < Base
+        def fence_check_only? = true
+
         def perform
           workflow = target_workflow
           return skipped("Workflow no longer exists") unless workflow
@@ -1437,6 +1464,8 @@ module WorkEngine
       end
 
       class ClearStaleStartBlockAndStartWorkflow < Base
+        def fence_check_only? = true
+
         def perform
           workflow = target_workflow
           return skipped("Workflow no longer exists") unless workflow
@@ -1454,6 +1483,8 @@ module WorkEngine
       end
 
       class ResumeDeferredPhase < Base
+        def fence_check_only? = true
+
         def perform
           workflow = target_workflow
           return skipped("Workflow no longer exists") unless workflow
@@ -1615,6 +1646,8 @@ module WorkEngine
       end
 
       class ContinueLoopIterationFromFailedStep < Base
+        def fence_check_only? = true
+
         def perform
           step = target_step
           return skipped("Step no longer exists") unless step
