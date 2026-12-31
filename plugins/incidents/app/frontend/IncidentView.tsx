@@ -1,3 +1,4 @@
+import { NotificationOptions } from "./NotificationOptions"
 import { LinkSource } from "./Work"
 import { GroupChat } from "./GroupChat"
 import { Timeline, useTimelineComposer } from "./Timeline"
@@ -18,6 +19,7 @@ type Summary = {
   display_id: string
   level: "L1" | "L2" | "L3" | "L4"
   title: string
+  overdue?: number
   web_path: string
 }
 
@@ -83,16 +85,37 @@ export function IncidentList({ repositoryId }: { repositoryId?: string }) {
       : undefined
   const [filing, setFiling] = useState(false)
   const before = params.get("before")
+  const overdue = !repositoryId && params.get("overdue") === "1"
   const path = repositoryId ? `repositories/${encodeURIComponent(repositoryId)}/incidents` : "incidents"
-  const { data, isFetching, isError } = useIncidentData<Page>(before ? `${path}?before=${encodeURIComponent(before)}` : path)
+  const { data, isFetching, isError } = useIncidentData<Page>(overdue ? "incidents?overdue=1" : before ? `${path}?before=${encodeURIComponent(before)}` : path)
   if (isFetching && !data) return <Skeleton className="h-16" />
   if (isError || !data) return <p>{t("unavailable")}</p>
+  if (overdue) {
+    return (
+      <section className="mx-auto max-w-3xl space-y-4 p-4">
+        <Link className="text-brand hover:underline" to="/incidents">
+          {t("title")}
+        </Link>
+        <h1 className="text-xl font-semibold">{t("alerts.digest")}</h1>
+        {data.incidents.length === 0 && <p>{t("alerts.clear")}</p>}
+        {data.incidents.map((record) => (
+          <Card key={record.display_id}>
+            <Entry record={record} />
+            <p className="text-sm">
+              {t("prevention.overdue")} · {record.overdue}
+            </p>
+          </Card>
+        ))}
+      </section>
+    )
+  }
   return (
     <section className="mx-auto max-w-3xl space-y-4 p-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-xl font-semibold">{t("title")}</h1>
         {!filing && !source && <Button onClick={() => setFiling(true)}>{t("file")}</Button>}
       </div>
+      {!repositoryId && <NotificationOptions />}
       {source && params.has("link") ? (
         <LinkSource source={source} />
       ) : (

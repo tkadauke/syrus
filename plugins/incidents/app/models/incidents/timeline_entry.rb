@@ -18,7 +18,13 @@ module Incidents
       ids.delete(user_id)
       mentions.where.not(user_id: ids).delete_all
       new_ids = ids - mentions.pluck(:user_id)
-      mentions.insert_all!(new_ids.map { |id| { user_id: id } }) if new_ids.any?
+      return if new_ids.empty?
+
+      mentions.insert_all!(new_ids.map { |id| { user_id: id } })
+      rows = mentions.where(user_id: new_ids).pluck(:id).map do |id|
+        { incident_id: incident_id, actor_id: user_id, mention_id: id, topic: "mention" }
+      end
+      Notice.insert_all!(rows)
     end
   end
 end

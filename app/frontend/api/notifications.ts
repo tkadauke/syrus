@@ -40,6 +40,7 @@ export type NotificationPreferenceKind =
   | "main_inconclusive"
   | "investigation_escalated"
   | "chat_mention"
+  | "incident_activity"
   | "monitor_incident_opened"
   | "monitor_teardown_failed"
   | "monitor_investigation_escalated"
