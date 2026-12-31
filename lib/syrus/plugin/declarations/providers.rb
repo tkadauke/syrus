@@ -134,6 +134,10 @@ module Syrus
               end
 
               define_singleton_method(:record_for) { |id, user:| behavior.record_for(id, user:) }
+              define_singleton_method(:records_for) do |ids, user:|
+                resolver = behavior
+                resolver.records_for(ids, user:) if resolver.respond_to?(:records_for)
+              end
               define_singleton_method(:web_path) { |record| behavior.web_path(record) }
               define_singleton_method(:api_preview_path) do |record|
                 behavior.respond_to?(:api_preview_path) ? behavior.api_preview_path(record) : nil

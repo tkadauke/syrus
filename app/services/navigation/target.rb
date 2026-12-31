@@ -27,8 +27,21 @@ module Navigation
       path, fragment = url.split("#", 2)
       return false unless safe_path?(path) && (!fragment || Catalog::PART.match?(fragment))
 
-      route = path.partition("?").first
-      !route.match?(%r{\A/(?:s(?:/|$)|api$|(?:[A-Z][A-Z0-9_]*-\d+|workflows|epics)/?$)})
+      route = path.partition("?").first.delete_suffix("/")
+      return false if route.empty? || route.include?("//") || route == "/api" || route == "/s" || route.start_with?("/s/")
+      return false if route.start_with?("/admin/") && PluginRouteResolver.guarded_sidebar_route(route)
+
+      # recognize_path skips Rack redirects and can fall through to the SPA
+      # wildcard. Inspect the first matching endpoint without executing it.
+      request = ActionDispatch::Request.new(Rack::MockRequest.env_for(route))
+      Rails.application.reload_routes_unless_loaded
+      Rails.application.routes.router.recognize(request) do |candidate, params|
+        request.path_parameters = params
+        next unless candidate.app.matches?(request)
+
+        return params[:controller] == "spa" && params[:action] == "show"
+      end
+      false
     end
 
     def safe_template?(template)

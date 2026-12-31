@@ -96,6 +96,7 @@ module Navigation
             subtitle: label, category: category(type), url: }
         end
       end
+      context.report_failure.call if response.is_a?(Syrus::PluginInvocation::Failed)
       Syrus::PluginInvocation.value(response) || []
     end
   end
