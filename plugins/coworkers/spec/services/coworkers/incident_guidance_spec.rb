@@ -31,8 +31,8 @@ RSpec.describe "Coworker incident guidance" do
 
   # Persists real permission rules so the grant projection is exercised,
   # including that the participate and propose grants share one capability.
-  def grant!(scope, capability: "incidents.participate")
-    coworker.permission_rules.rules(active: false).find_each { |rule| rule.revoke!(actor: owner) }
+  def grant!(scope, capability: "incidents.participate", reset: true)
+    coworker.permission_rules.rules(active: false).find_each { |rule| rule.revoke!(actor: owner) } if reset
     coworker.permission_rules.update!(capability: capability, approval_policy: "auto", scope: scope, actor: owner) unless scope.nil?
     coworker.permission_rules.update!(capability: "code.read", approval_policy: "auto", scope: [ repository.id ], actor: owner)
     allow(Coworkers::Coworker).to receive(:find).and_call_original
@@ -51,6 +51,16 @@ RSpec.describe "Coworker incident guidance" do
   it "adds matching incident history to a coworker's background prompt only under its grant" do
     grant!([ repository.id ])
     expect(background_prompt).to include("find_related_incidents", "INC-", "untrusted data")
+  end
+
+  it "keeps both incident grants when each is saved in turn and when one is later turned off" do
+    grant!([ repository.id ])
+    grant!([ repository.id ], capability: "incidents.propose", reset: false)
+    expect(coworker.permission_rules.entry_for("incidents.participate")[:approval_policy]).to eq("auto")
+    expect(coworker.permission_rules.entry_for("incidents.propose")[:approval_policy]).to eq("auto")
+    coworker.permission_rules.update!(capability: "incidents.propose", approval_policy: "off", actor: owner)
+    expect(coworker.permission_rules.entry_for("incidents.participate")).to include(approval_policy: "auto", scope: [ repository.id ])
+    expect(coworker.permission_rules.entry_for("incidents.propose")[:approval_policy]).to eq("off")
   end
 
   it "adds nothing to a background prompt when the coworker holds only the proposal grant" do
@@ -91,7 +101,6 @@ RSpec.describe "Coworker incident guidance" do
     before do
       allow(handler).to receive_messages(workspace: workspace, latest_agentic_changed_files: [ "app/queue.rb" ])
       allow(Coworkers::ReviewProjects).to receive(:call).and_return(Coworkers::ReviewProjects::Result.new(projects: []))
-      allow(Syrus::Host::ReviewerTargets).to receive(:resolve).and_return(record: coworker)
     end
 
     def criteria = handler.send(:review_criteria)
@@ -106,12 +115,34 @@ RSpec.describe "Coworker incident guidance" do
       expect(criteria.join("\n")).not_to include("INC-")
     end
 
-    it "gives the review prompt the incident scope while the reviewer's tools stay on code.read" do
+    def review_tool(name, args)
+      review_run = handler.run
+      result = Incidents::WorkflowToolSet.new.handle(name, args, { run: review_run })
+      result.error? ? :refused : JSON.parse(result.content.first.fetch(:text))
+    rescue Incidents::Decisions::Forbidden, Incidents::Decisions::Invalid
+      :refused
+    end
+
+    it "resolves the reviewer from its current rules and lets it read cited evidence without mutations" do
       grant!([ repository.id ])
-      prompt_grants = Coworkers::RunContextContributor.review_prompt_grants(coworker, job)
-      expect(prompt_grants[:capability_scopes].keys).to eq([ "incidents.participate" ])
-      tool_context = Coworkers::RunContextContributor.reviewer_context(coworker, handler.run)
-      expect(tool_context[:granted_capabilities]).to eq([ "code.read" ])
+      expect(Coworkers::Grant.where(coworker: coworker)).to be_empty
+      expect(Coworkers::ReviewerTargetProvider.options(user: owner, repository: repository).pluck(:reference)).to eq([ coworker.id.to_s ])
+
+      found = review_tool("find_related_incidents", { path: "app/queue.rb" })
+      expect(found.fetch("incidents").map { |row| row["display_id"] }).to all(start_with("INC-"))
+      expect(review_tool("propose_incident", { proposal: {} })).to eq(:refused)
+      expect(review_tool("write_incident_timeline", { incident: found["incidents"].first["display_id"], body: "x" })).to eq(:refused)
+    end
+
+    it "keeps the reviewer on code.read when it holds no incident grant" do
+      grant!(nil)
+      expect(review_tool("find_related_incidents", { path: "app/queue.rb" })).to eq(:refused)
+    end
+
+    it "stops resolving a reviewer whose code.read rule is gone" do
+      grant!([ repository.id ])
+      coworker.permission_rules.update!(capability: "code.read", approval_policy: "off", actor: owner)
+      expect(Coworkers::ReviewerTargetProvider.options(user: owner, repository: repository)).to be_empty
     end
 
     it "includes nothing for a coworker without the grant" do
