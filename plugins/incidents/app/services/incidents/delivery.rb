@@ -45,14 +45,16 @@ module Incidents
       return if topics.empty?
 
       body = topics.uniq.map { |key| message(key) }.join(" · ")
-      deliver(incident, "events:#{incident.id}:#{notices.first.batch_id}", body, { incident.display_id => assignments })
+      deliver(incident, "events:#{incident.id}:#{notices.first.batch_id}", body, { assignments: assignments })
     end
 
     def reminder(incident, identity, topic, digest: nil)
       @preference = Preference.for(@user)
       body = digest ? message(topic, total: digest.values.sum(&:size)) : message(topic)
-      scope = digest ? digest.transform_keys(&:display_id) : { incident.display_id => [] }
-      return unless deliver(incident, identity, body, scope, digest: digest.present?)
+      # Resolve one accessible incident to reach the plugin. The digest
+      # projection rechecks all referenced work together across incidents.
+      references = digest ? { digest: identity, items: digest.values.flatten } : { reminder: identity }
+      return unless deliver(incident, identity, body, references, digest: digest.present?)
 
       ReminderReceipt.create_or_find_by!(identity: identity)
     end
@@ -63,14 +65,14 @@ module Incidents
       I18n.t("incidents.notifications.#{topic}", locale: @user.locale, **values)
     end
 
-    def deliver(incident, key, body, scope, digest: false)
+    def deliver(incident, key, body, references, digest: false)
       return unless Incidents.enabled?
 
       repository = @scope.repositories_for(incident).order(:id).first
       return unless repository
 
       Syrus::Host::NotificationService.create_for(user: @user, kind: "incident_activity",
-        repository: repository, dedupe_key: "incidents:#{key}", body: body, delivery_scope: scope,
+        repository: repository, dedupe_key: "incidents:#{key}", body: body, delivery_scope: { incident.display_id => references },
         target_path: digest ? "/incidents?overdue=1" : incident.web_path, channels: @preference&.channels)
       true
     end

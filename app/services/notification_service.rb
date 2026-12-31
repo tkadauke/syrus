@@ -30,9 +30,9 @@ class NotificationService
     )
 
     return nil unless user.notification_preference_for(kind)
-    return nil if duplicate_notification?(user: user, kind: kind, repository: repository, dedupe_key: dedupe_key)
 
-    notification = create_notification!(
+    notification = persist_notification(
+      scoped: delivery_scope.present?,
       user: user,
       kind: kind,
       job: job,
@@ -172,6 +172,25 @@ class NotificationService
     end
   end
   private_class_method :default_dedupe_key
+
+  def self.persist_notification(scoped:, **attributes)
+    user, kind, repository, dedupe_key = attributes.values_at(:user, :kind, :repository, :dedupe_key)
+    if scoped && dedupe_key.present?
+      # A scoped event can still be readable through another repository on
+      # retry. Serialize the check and insert by recipient across those grants.
+      return Notification.transaction do
+        next unless User.where(id: user.id).lock.pick(:id)
+        next if Notification.where(user: user, kind: kind, dedupe_key: dedupe_key).lock.exists?
+
+        create_notification!(**attributes)
+      end
+    end
+
+    return if duplicate_notification?(user:, kind:, repository:, dedupe_key:)
+
+    create_notification!(**attributes)
+  end
+  private_class_method :persist_notification
 
   def self.duplicate_notification?(user:, kind:, repository:, dedupe_key:)
     return false if dedupe_key.blank? || repository.blank?
