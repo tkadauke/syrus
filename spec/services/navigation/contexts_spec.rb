@@ -83,8 +83,27 @@ RSpec.describe Navigation::Contexts do
 
       expect(resolve([ id ], member)).to be_empty
       expect(search("repository settings", member)).to be_empty
+      # `first` is owned by `user`; the global administrator holds no grant on it.
+      expect(resolve([ id ], admin)).to be_empty
+      expect(search("repository settings", admin)).to be_empty
+
+      first.repository_memberships.create!(user: admin, role: "write")
       expect(resolve([ id ], admin)).to contain_exactly(include(id:, url: "/repositories/#{first.id}/edit"))
       expect(search("repository settings", admin).pluck(:id)).to include(id)
+    end
+
+    it "offers the repository root and core views to a global administrator only once they hold a grant" do
+      owner = Factories.user(admin: false)
+      foreign = Factories.repository(user: owner, name: "foreign")
+      ids = [ "repository:#{foreign.id}", view_id("documents", foreign), view_id("settings", foreign) ]
+
+      expect(resolve(ids, admin)).to be_empty
+      expect(search("foreign", admin).pluck(:id)).not_to include("repository:#{foreign.id}")
+      expect(search("documents", admin).pluck(:id)).not_to include(view_id("documents", foreign))
+
+      foreign.repository_memberships.create!(user: admin, role: "write")
+      expect(resolve(ids, admin).pluck(:id)).to match_array(ids)
+      expect(search("foreign", admin).pluck(:id)).to include("repository:#{foreign.id}")
     end
 
     it "never returns another account's repositories" do
