@@ -185,6 +185,15 @@ de:
         epic: Epic
         chat: Chat
         workflow: Workflow
+    admin_navigation:
+      admin: "Administration"
+      users: "Benutzer"
+      teams: "Teams"
+      maintenance_tasks: "Wartungsaufgaben"
+      processes: "Prozesse"
+      plugins: "Plugins"
+      user: "Benutzer #%{id}"
+      process: "Prozess #%{id}"
     proposal_dependencies:
       tracking_disabled: "erfordert deployment_stages im vorgelagerten Repository"
       unknown_stage: "ist im vorgelagerten Repository nicht konfiguriert"

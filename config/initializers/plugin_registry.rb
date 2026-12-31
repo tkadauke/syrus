@@ -11,6 +11,7 @@ Rails.application.config.after_initialize do
   Syrus::PluginRegistry.register_direct(:navigation_provider, Navigation::Pages)
   Syrus::PluginRegistry.register_direct(:navigation_provider, Navigation::Folders)
   Syrus::PluginRegistry.register_direct(:navigation_provider, Navigation::Contexts)
+  Syrus::PluginRegistry.register_direct(:navigation_provider, Navigation::AdminRecords)
 
   Syrus::PluginRegistry.register_direct(:navigation_provider, Navigation::Slugs)
 
