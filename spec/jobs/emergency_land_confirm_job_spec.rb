@@ -67,9 +67,12 @@ RSpec.describe EmergencyLandConfirmJob do
   it "retries a captured Job without recapturing it or creating another Job" do
     captured = Factories.job_record(
       user: owner, repository: repository, kind: "direct", state: "failed",
-      issue_number: nil, branch_name: "syrus/chat-capture", pr_number: 73, emergency_land_source_sha: "d" * 40
+      issue_number: nil, branch_name: "syrus/chat-capture", emergency_land_source_sha: "d" * 40
     )
+    # The earlier landing attempt opened the PR; it is recorded once the
+    # action exists so no rebase repair is offered ahead of break-glass.
     action = existing_action(captured)
+    captured.update!(pr_number: 73)
     allow(CodingHandoffCapture).to receive(:capture!)
     allow(EmergencyLand::Lander).to receive(:land) do |job:, **|
       job.update!(state: "closed", closure_reason: "emergency_landed")

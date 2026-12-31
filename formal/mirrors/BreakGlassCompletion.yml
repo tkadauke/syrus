@@ -77,7 +77,7 @@ models:
   - path: app/services/repairs/availability.rb
     owner: Availability
     method: break_glass
-    sha: 80c0746551544906
+    sha: 73b7e2d411504b09
   - path: app/services/break_glass/validator.rb
     owner: Validator
     method: stale_descendants?
