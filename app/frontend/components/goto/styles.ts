@@ -14,7 +14,7 @@ export const styles = {
   heading:
     "mx-3 mb-1.5 mt-3.5 flex min-h-5 items-center justify-between text-[11px] font-semibold uppercase tracking-[1.1px] text-text-muted max-[620px]:mx-[9px]",
   tool: "rounded-md p-[5px] text-text-muted hover:bg-black/10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand max-[620px]:p-2",
-  footer: "flex items-center gap-[18px] border-t border-border bg-surface-raised px-[21px] py-[13px] text-xs text-text-muted max-[620px]:hidden",
+  footer: "flex items-center gap-[18px] border-t border-border bg-surface-raised px-[21px] py-[13px] text-xs text-text-muted max-[620px]:px-3.5 max-[620px]:py-2",
   optOut:
     "ml-auto rounded px-1 text-xs text-text-muted underline-offset-2 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand",
   footerKey:
