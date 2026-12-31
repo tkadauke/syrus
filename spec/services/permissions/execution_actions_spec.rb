@@ -247,8 +247,8 @@ RSpec.describe Permissions::ExecutionActions do
 end
 
 RSpec.describe "persisted execution deny rules" do
-  let(:user) { Factories.user }
-  let(:chat_session) { ChatSession.create!(user: user, mode: "coding") }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:chat_session) { ChatSession.create!(user: user, mode: "coding") }
   let(:gate) { Permissions::ExecutionGate.new }
 
   def request(**attrs)

@@ -1,8 +1,8 @@
 require "rails_helper"
 
 RSpec.describe WorkIntents::Gates::RunawayProtection do
-  let(:user) { Factories.user }
-  let(:repository) { Factories.repository(user: user) }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:repository) { Factories.repository(user: user) }
 
   def intent_for(kind:, scope_type:, scope_id:)
     WorkIntent.create!(

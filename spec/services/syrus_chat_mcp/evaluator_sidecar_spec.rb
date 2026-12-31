@@ -1,8 +1,8 @@
 require "rails_helper"
 
 RSpec.describe "Mcp::Sidecar evaluator tier" do
-  let(:user) { Factories.user }
-  let(:chat_session) { ChatSession.create!(user: user, chat_provider: "claude") }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:chat_session) { ChatSession.create!(user: user, chat_provider: "claude") }
 
   it "exposes only read-only chat tools to disposable evaluators" do
     names = Mcp::Sidecar.chat_tool_names(chat_session, tier: :evaluator)

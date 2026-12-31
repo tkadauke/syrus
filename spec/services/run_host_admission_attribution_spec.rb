@@ -1,8 +1,8 @@
 require "rails_helper"
 
 RSpec.describe RunHostAdmissionAttribution do
-  let(:job) { Factories.job_with_run }
-  let(:run) { job.runs.sole }
+  let_it_be(:job) { Factories.job_with_run }
+  let_it_be(:run) { job.runs.sole }
   let(:workflow) { run.step.workflow }
   let(:artifact) do
     {

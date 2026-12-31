@@ -4,7 +4,7 @@ RSpec.describe "API: /api/v1/admin/overview", type: :request do
   before(:all) { ensure_solid_queue_test_tables! }
   after(:all) { drop_solid_queue_test_tables! }
 
-  let!(:admin) { Factories.user(admin: true) }
+  let_it_be(:admin) { Factories.user(admin: true) }
   let!(:admin_token) { admin.generate_api_token! }
   def auth = { "Authorization" => "Bearer #{admin_token}" }
   def parse_body = JSON.parse(response.body)
@@ -68,7 +68,7 @@ RSpec.describe "API: /api/v1/admin/overview", type: :request do
     end
 
     it "reports Codex-backed captured sessions under the agent-neutral key" do
-      job = Factories.job(user: admin)
+      job = Factories.job_with_run(user: admin)
       run = job.initial_run
       run.update!(state: "succeeded", agent_provider: "codex", finished_at: Time.current)
       run.step.update!(kind: "implement")
@@ -86,7 +86,7 @@ RSpec.describe "API: /api/v1/admin/overview", type: :request do
     end
 
     it "does not read the stuck cache from the overview hot path" do
-      job = Factories.job(user: admin)
+      job = Factories.job_with_run(user: admin)
       run = job.initial_run
       run.update_columns(state: "running",
                          started_at: 10.minutes.ago,
@@ -159,7 +159,7 @@ RSpec.describe "API: /api/v1/admin/overview", type: :request do
     it "surfaces open provider circuits" do
       repository = Factories.repository(user: admin)
       5.times do |index|
-        job = Factories.job(repository: repository, issue_number: index + 1, agent_provider: "codex")
+        job = Factories.job_with_run(repository: repository, issue_number: index + 1, agent_provider: "codex")
         Run.create!(
           job: job,
           step: job.latest_workflow.first_step,
@@ -269,7 +269,7 @@ RSpec.describe "API: /api/v1/admin/overview", type: :request do
 
   describe "GET /api/v1/admin/stuck" do
     it "returns the same items the overview's stuck array does, but standalone" do
-      job = Factories.job(user: admin)
+      job = Factories.job_with_run(user: admin)
       run = job.initial_run
       run.update_columns(state: "running",
                          started_at: 10.minutes.ago,

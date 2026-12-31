@@ -1,7 +1,7 @@
 require "rails_helper"
 
 RSpec.describe GithubAppInstallationDiagnostic do
-  let(:admin) { Factories.user(admin: true) }
+  let_it_be(:admin) { Factories.user(admin: true) }
 
   before do
     AppSetting.current.update!(

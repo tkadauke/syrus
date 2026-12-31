@@ -111,7 +111,7 @@ module Api
 
         def visual_evidence_thumbnail
           evidence = find_visual_evidence
-          thumbnail = StoredVariant.download!(evidence.image, resize_to_limit: [ 640, 480 ])
+          thumbnail = StoredVariant.download!(evidence.image, WorkflowVisualEvidence::THUMBNAIL)
           send_secure_file(
             thumbnail.data,
             filename: "#{evidence.image.filename.base}-thumbnail#{evidence.image.filename.extension_with_delimiter}",

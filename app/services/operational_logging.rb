@@ -9,7 +9,9 @@ module OperationalLogging
   EXPECTED_JOB_EXCEPTION_CLASSES = [
     "Steps::Base::StepFailed"
   ].freeze
-  INSTANCE_CONFIGURATION_CACHE_TTL = Rails.env.test? ? 0.seconds : 5.seconds
+  # Tests keep this TTL too and reset the cache before each example
+  # (spec/support/process_caches.rb).
+  INSTANCE_CONFIGURATION_CACHE_TTL = 5.seconds
   INSTANCE_CONFIGURATION_CACHE_MUTEX = Mutex.new
   NOTIFICATION_SUBSCRIPTION_MUTEX = Mutex.new
   SECRET_FILTERS = [

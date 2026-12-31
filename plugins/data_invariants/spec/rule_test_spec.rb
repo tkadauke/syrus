@@ -1,7 +1,7 @@
 require "rails_helper"
 
 RSpec.describe DataInvariants::RuleTest do
-  let(:user) { Factories.user(admin: true) }
+  let_it_be(:user) { Factories.user(admin: true) }
   let(:context) { Syrus::Host::ToolContext.new(surface: :admin, role: nil, user: user) }
   let(:credential) do
     CredentialStore::Credential.create!(name: "Reporting", credential_type: "database",

@@ -4,7 +4,7 @@ require "pg"
 require "mysql2"
 
 RSpec.describe DataInvariants::Database do
-  let!(:user) { Factories.user(admin: true) }
+  let_it_be(:user) { Factories.user(admin: true) }
   let(:context) { Syrus::Host::ToolContext.new(surface: :admin, role: nil, user: user) }
   let(:credential) do
     CredentialStore::Credential.create!(name: "Reports", credential_type: "data_invariants.postgresql",

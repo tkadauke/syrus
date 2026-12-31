@@ -1,7 +1,7 @@
 require "rails_helper"
 
 RSpec.describe SyrusMcp::PatchWorkflowTool do
-  let(:run) { Factories.job.initial_run }
+  let_it_be(:run) { Factories.job.initial_run }
 
   def call_tool(step_kinds: [ "adversarial_review" ], reason: "Implementation needs another review", after_kind: "implement")
     described_class.call(

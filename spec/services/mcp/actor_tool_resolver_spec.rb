@@ -5,9 +5,9 @@ require "rails_helper"
 # is absent from the static McpToolRegistry. Request, approval and replay must
 # all resolve it the same way, and fail closed when the plugin goes away.
 RSpec.describe Mcp::ActorToolResolver do
-  let(:user) { Factories.user }
-  let(:repository) { Factories.repository(user:) }
-  let(:chat) { ChatSession.create!(user:, repository:) }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:repository) { Factories.repository(user:) }
+  let_it_be(:chat) { ChatSession.create!(user:, repository:) }
   let(:role) { McpToolContext.from_chat_session(chat).role }
   let(:tool_name) { "plugindb_execute_query" }
   let(:arguments) { { "sql" => "select 1" } }

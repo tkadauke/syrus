@@ -1,10 +1,10 @@
 require "rails_helper"
 
 RSpec.describe Mcp::Tools::OverrideJobPlannedExecutionTool do
-  let(:admin) { Factories.user(admin: true) }
-  let(:repository) { Factories.repository(user: admin) }
-  let(:chat_session) { ChatSession.create!(user: admin) }
-  let(:job) { Factories.job_record(user: admin, repository: repository, state: "backlog", planned_execution_capabilities: ExecutionPlacementProfile.fetch("ios_xcode").capabilities, planned_execution_source: "classifier") }
+  let_it_be(:admin) { Factories.user(admin: true) }
+  let_it_be(:repository) { Factories.repository(user: admin) }
+  let_it_be(:chat_session) { ChatSession.create!(user: admin) }
+  let_it_be(:job) { Factories.job_record(user: admin, repository: repository, state: "backlog", planned_execution_capabilities: ExecutionPlacementProfile.fetch("ios_xcode").capabilities, planned_execution_source: "classifier") }
 
   def call_tool(arguments)
     server = MCP::Server.new(name: "syrus-chat-sidecar", tools: [ described_class ], server_context: { chat_session: chat_session })

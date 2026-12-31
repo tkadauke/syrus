@@ -1,8 +1,8 @@
 require "rails_helper"
 
 RSpec.describe LocalDiffChannel, type: :channel do
-  let(:user) { Factories.user }
-  let(:chat_session) { ChatSession.create!(user: user, mode: "local") }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:chat_session) { ChatSession.create!(user: user, mode: "local") }
 
   before do
     stub_connection current_user: user

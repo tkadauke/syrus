@@ -7,8 +7,8 @@ RSpec.describe "API: /api/v1/app/admin/stuck", type: :request do
 
   before { allow(Rails).to receive(:cache).and_return(ActiveSupport::Cache::MemoryStore.new) }
 
-  let(:admin) { Factories.user }
-  let(:non_admin) do
+  let_it_be(:admin) { Factories.user }
+  let_it_be(:non_admin) do
     admin
     Factories.user
   end

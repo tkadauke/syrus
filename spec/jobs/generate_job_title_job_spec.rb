@@ -1,9 +1,9 @@
 require "rails_helper"
 
 RSpec.describe GenerateJobTitleJob, type: :job do
-  let(:user) { Factories.user(claude_oauth_token: "oat-test") }
-  let(:repository) { Factories.repository(user: user, owner: "acme", name: "widgets") }
-  let(:job) do
+  let_it_be(:user) { Factories.user(claude_oauth_token: "oat-test") }
+  let_it_be(:repository) { Factories.repository(user: user, owner: "acme", name: "widgets") }
+  let_it_be(:job) do
     Factories.job_record(
       user: user,
       repository: repository,
@@ -37,7 +37,7 @@ RSpec.describe GenerateJobTitleJob, type: :job do
     )).at_least(:once)
   end
 
-  it "sets the generated title, clears the pending flag, and broadcasts" do
+  it "sets the generated title, clears the pending flag, and broadcasts", :app_events do
     stub_title_agent(title: "Checkout Flow Repair")
 
     described_class.perform_now(job)
@@ -50,7 +50,7 @@ RSpec.describe GenerateJobTitleJob, type: :job do
     expect(job).not_to be_title_pending
   end
 
-  it "sets a fallback title, clears the pending flag, broadcasts, and re-raises on failure" do
+  it "sets a fallback title, clears the pending flag, broadcasts, and re-raises on failure", :app_events do
     stub_title_agent
 
     expect {

@@ -1,11 +1,11 @@
 require "rails_helper"
 
 RSpec.describe "per-origin Job visibility", type: :request do
-  let!(:_bootstrap_admin) { Factories.user(admin: true) }
-  let(:user) { Factories.user }
-  let(:repository) { Factories.repository(user: user, owner: "acme", name: "private-jobs") }
-  let!(:ordinary_job) { Factories.job_record(repository: repository, issue_number: 40, issue_title: "Ordinary work") }
-  let!(:restricted_job) do
+  let_it_be(:_bootstrap_admin) { Factories.user(admin: true) }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:repository) { Factories.repository(user: user, owner: "acme", name: "private-jobs") }
+  let_it_be(:ordinary_job) { Factories.job_record(repository: repository, issue_number: 40, issue_title: "Ordinary work") }
+  let_it_be(:restricted_job) do
     Factories.job_record(
       repository: repository,
       issue_number: 41,

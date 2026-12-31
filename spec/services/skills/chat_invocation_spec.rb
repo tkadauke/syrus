@@ -1,9 +1,9 @@
 require "rails_helper"
 
 RSpec.describe Skills::ChatInvocation do
-  let(:user) { Factories.user(github_token: "ghp_test") }
-  let(:repository) { Factories.repository(user: user, owner: "acme", name: "widgets", default_branch: "main") }
-  let(:chat) { ChatSession.create!(repository: repository, user: user) }
+  let_it_be(:user) { Factories.user(github_token: "ghp_test") }
+  let_it_be(:repository) { Factories.repository(user: user, owner: "acme", name: "widgets", default_branch: "main") }
+  let_it_be(:chat) { ChatSession.create!(repository: repository, user: user) }
 
   def enable_coding_mode!(enabled: true)
     feature = Feature.find_or_create_by!(slug: "coding_mode") do |record|

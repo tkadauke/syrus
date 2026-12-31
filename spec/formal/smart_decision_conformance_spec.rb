@@ -6,7 +6,7 @@ require "rails_helper"
 RSpec.describe "SmartDecision model conformance" do
   cases = FormalConformance.cases("smart_decision")
 
-  let(:user) { Factories.user }
+  let_it_be(:user) { Factories.user }
 
   def decision_for(input)
     request = ChatPendingAction.new(

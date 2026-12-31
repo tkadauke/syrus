@@ -1,7 +1,7 @@
 require "rails_helper"
 
 RSpec.describe RepositoryConfigIssue do
-  let(:repository) { Factories.job.repository }
+  let_it_be(:repository) { Factories.job.repository }
   let(:now) { Time.zone.parse("2026-12-24 12:00:00") }
 
   def passing(probe) = Probes::Result.new(probe: probe, status: :passed)

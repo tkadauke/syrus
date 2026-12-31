@@ -1,9 +1,9 @@
 require "rails_helper"
 
 RSpec.describe Monitors::SidebarPages, :monitors do
-  let!(:seed_user) { Factories.user(admin: true) }
-  let(:admin) { Factories.user(admin: true) }
-  let(:member) { Factories.user(admin: false) }
+  let_it_be(:seed_user) { Factories.user(admin: true) }
+  let_it_be(:admin) { Factories.user(admin: true) }
+  let_it_be(:member) { Factories.user(admin: false) }
 
   before do
     PluginRecord.find_or_create_by!(name: "credential_store").update!(enabled: true, disableable: true)

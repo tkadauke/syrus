@@ -1,9 +1,9 @@
 require "rails_helper"
 
 RSpec.describe MysqlDbBrowser::ExecuteQueryTool do
-  let(:connection) { Factories.mysql_connection(agentic_access_enabled: true) }
-  let(:user) { Factories.user }
-  let(:repository) { Factories.repository(user: user) }
+  let_it_be(:connection) { Factories.mysql_connection(agentic_access_enabled: true) }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:repository) { Factories.repository(user: user) }
 
   def fake_client(rows: [])
     result = instance_double(Mysql2::Result, fields: rows.first&.keys || [])

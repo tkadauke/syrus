@@ -40,7 +40,7 @@ end
 RSpec.describe "Unified consequential-effect coverage" do
   def self.effects = UnifiedEffectCoverage.effects
 
-  let(:user) { Factories.user }
+  let_it_be(:user) { Factories.user }
   let(:management) { Permissions::Management.new(user) }
 
   def rule_payload(descriptor)

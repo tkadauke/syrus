@@ -3,11 +3,11 @@ require "rails_helper"
 RSpec.describe Mcp::Tools::SendChatMessageTool, :full_chat_access do
   include ActiveJob::TestHelper
 
-  let(:user) { Factories.user }
-  let(:other_user) { Factories.user }
-  let(:origin_chat) { ChatSession.create!(user: user, title: "Origin") }
-  let(:target_chat) { ChatSession.create!(user: user, title: "Target") }
-  let(:other_user_chat) { ChatSession.create!(user: other_user, title: "Other user's chat") }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:other_user) { Factories.user }
+  let_it_be(:origin_chat) { ChatSession.create!(user: user, title: "Origin") }
+  let_it_be(:target_chat) { ChatSession.create!(user: user, title: "Target") }
+  let_it_be(:other_user_chat) { ChatSession.create!(user: other_user, title: "Other user's chat") }
 
   before { clear_enqueued_jobs }
 

@@ -1,9 +1,9 @@
 require "rails_helper"
 
 RSpec.describe Mockups::MediaSource do
-  let(:repo) { Factories.repository }
-  let(:chat) { ChatSession.create!(repository: repo, user: repo.user) }
-  let(:other_chat) { ChatSession.create!(repository: repo, user: repo.user) }
+  let_it_be(:repo) { Factories.repository }
+  let_it_be(:chat) { ChatSession.create!(repository: repo, user: repo.user) }
+  let_it_be(:other_chat) { ChatSession.create!(repository: repo, user: repo.user) }
 
   def version_for(session, filenames: [ "index.html" ])
     panel = session.preview_panels.create!(title: "Mockup", state: "open")

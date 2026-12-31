@@ -1,11 +1,11 @@
 require "rails_helper"
 
 RSpec.describe WorkUnits::Gates::CiRepairSafety do
-  let(:user) { Factories.user }
-  let(:repository) { Factories.repository(user: user) }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:repository) { Factories.repository(user: user) }
   let(:base_sha) { "abc1234567890000000000000000000000000000" }
   let(:head_sha) { "def1234567890000000000000000000000000000" }
-  let(:job) { Factories.job_record(user: user, repository: repository, state: "approved", commits_behind_base: 0) }
+  let_it_be(:job) { Factories.job_record(user: user, repository: repository, state: "approved", commits_behind_base: 0) }
 
   def ci_unit_for(target_job, artifacts: { "head_sha" => head_sha, "base_sha" => base_sha }, state: "queued")
     workflow = Workflow.create!(job: target_job, trigger_kind: "ci_failure", state: state, artifacts: artifacts)

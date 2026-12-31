@@ -1,7 +1,7 @@
 require "rails_helper"
 
 RSpec.describe GithubSource::Issue, :ci_only do
-  let(:repository) { Factories.repository }
+  let_it_be(:repository) { Factories.repository }
 
   def attributes(number: 1, github_id: 101)
     {

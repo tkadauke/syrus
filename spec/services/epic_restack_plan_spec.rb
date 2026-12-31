@@ -1,8 +1,8 @@
 require "rails_helper"
 
 RSpec.describe EpicRestackPlan do
-  let(:user) { Factories.user }
-  let(:repository) { Factories.repository(user: user) }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:repository) { Factories.repository(user: user) }
   let(:epic) { Factories.epic(user: user, repository: repository) }
 
   def child(issue_number:, state: "approved", branch: "syrus/issue-#{issue_number}", pr: issue_number, **attrs)

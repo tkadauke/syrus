@@ -288,4 +288,62 @@ RSpec.describe Syrus::PluginRegistry, :reset_plugin_registry do
       reasons: include(match(/could not load MissingConformanceSpec::Provider: NameError/))
     )
   end
+  # Dispatch asks for a capability's providers several times a request. One
+  # enablement view's answer is kept with that view; a registration, a
+  # changed plugin record or an expired record snapshot makes a new view,
+  # which works the answer out again.
+  describe "capability providers across repeated lookups" do
+    before do
+      stub_const("Syrus::PluginRegistry::PLUGIN_RECORD_CACHE_TTL", 60.seconds)
+      namespace = Object.const_set(:RepeatedLookupSpec, Module.new)
+      %i[First Second].each do |name|
+        namespace.const_set(name, Class.new do
+          def self.key = :provider
+          def self.display_name = "Provider"
+          def self.detect_prepare(context) = context
+        end)
+      end
+      register_provider("first", "RepeatedLookupSpec::First")
+      # The lookups right after a write read the records afresh.
+      2.times { look_up }
+    end
+
+    after { Object.send(:remove_const, :RepeatedLookupSpec) if Object.const_defined?(:RepeatedLookupSpec) }
+
+    def register_provider(name, provider)
+      described_class.register(default_enabled: true, disableable: true, experimental: false, requires_syrus: nil,
+        name:, version: "1", family_provides: [ declaration(provider) ])
+    end
+
+    def look_up = described_class.capability_providers(:ecosystem, :detect_prepare).map(&:provider_name)
+
+    it "answers repeated lookups without building the providers again" do
+      allow(Syrus::Plugin::CapabilityProvider).to receive(:new).and_call_original
+
+      3.times { expect(look_up).to eq(%w[RepeatedLookupSpec::First]) }
+
+      expect(Syrus::Plugin::CapabilityProvider).not_to have_received(:new)
+    end
+
+    it "hands out a plugin registered after an answer was kept" do
+      register_provider("second", "RepeatedLookupSpec::Second")
+
+      expect(look_up).to eq(%w[RepeatedLookupSpec::First RepeatedLookupSpec::Second])
+    end
+
+    it "drops a plugin disabled after an answer was kept" do
+      PluginRecord.find_by!(name: "first").update!(enabled: false)
+
+      expect(look_up).to be_empty
+    end
+
+    # update_columns runs no commit callback: a write from another process
+    # reaches this one only through the expiring snapshot.
+    it "drops a plugin another process disabled once the shared snapshot expires" do
+      PluginRecord.find_by!(name: "first").update_columns(enabled: false)
+      described_class.expire_plugin_records!
+
+      expect(look_up).to be_empty
+    end
+  end
 end

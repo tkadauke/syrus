@@ -1,7 +1,7 @@
 require "rails_helper"
 
 RSpec.describe AgentQuestions::ImplementationObservability do
-  let(:run) { Factories.job.initial_run }
+  let_it_be(:run) { Factories.job.initial_run }
   let(:resolution) do
     AgentQuestions::PolicyResolution::Result.new(
       eagerness: "balanced", eagerness_source: "default",

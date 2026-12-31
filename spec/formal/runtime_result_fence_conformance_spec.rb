@@ -7,10 +7,10 @@ RSpec.describe "RuntimeResultFence model conformance" do
 
   cases = FormalConformance.cases("runtime_result_fence")
 
-  let(:user) { Factories.user }
-  let(:repository) { Factories.repository(user: user) }
-  let(:chat_session) { ChatSession.create!(user: user, repository: repository, mode: "coding") }
-  let(:session) do
+  let_it_be(:user) { Factories.user }
+  let_it_be(:repository) { Factories.repository(user: user) }
+  let_it_be(:chat_session) { ChatSession.create!(user: user, repository: repository, mode: "coding") }
+  let_it_be(:session) do
     RuntimeSession.create!(repository:, chat_session:, workspace_ref: "runtime", provider_key: "stub",
                            display_name: "Runtime", state: "running", primary: true)
   end

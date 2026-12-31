@@ -1,10 +1,10 @@
 require "rails_helper"
 
 RSpec.describe PreviewPanelVersion, type: :model do
-  let(:user) { Factories.user }
-  let(:repository) { Factories.repository(user: user) }
-  let(:chat_session) { ChatSession.create!(user: user, repository: repository) }
-  let(:panel) { PreviewPanel.create!(chat_session: chat_session, title: "Widget preview") }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:repository) { Factories.repository(user: user) }
+  let_it_be(:chat_session) { ChatSession.create!(user: user, repository: repository) }
+  let_it_be(:panel) { PreviewPanel.create!(chat_session: chat_session, title: "Widget preview") }
 
   describe "#file_for" do
     it "attaches files by relative filename" do

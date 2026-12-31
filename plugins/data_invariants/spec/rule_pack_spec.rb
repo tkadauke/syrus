@@ -2,9 +2,9 @@ require "rails_helper"
 require "pg"
 
 RSpec.describe DataInvariants::RulePack do
-  let(:user) { Factories.user(admin: true) }
+  let_it_be(:user) { Factories.user(admin: true) }
   let(:context) { Syrus::Host::ToolContext.new(surface: :admin, role: nil, user: user) }
-  let(:target) { DataInvariants::Target.create!(name: "Local", adapter: "syrus") }
+  let_it_be(:target) { DataInvariants::Target.create!(name: "Local", adapter: "syrus") }
   let(:local) { DataInvariants::Database::LocalMysql }
   let(:primary) { { adapter: "mysql2", host: "db.example.org", database: "primary", username: "writer" } }
   let(:reader) do

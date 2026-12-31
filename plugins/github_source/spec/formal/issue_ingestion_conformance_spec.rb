@@ -10,8 +10,8 @@ RSpec.describe "GitHub source IssueIngestion model conformance" do
 
   cases = FormalConformance.cases("issue_ingestion")
 
-  let(:user) { Factories.user(github_token: "ghp_test_token") }
-  let(:repository) do
+  let_it_be(:user) { Factories.user(github_token: "ghp_test_token") }
+  let_it_be(:repository) do
     Factories.repository(user: user, owner: "acme", name: "widgets", trigger_label: "syrus", polling_enabled: true)
   end
   let(:issue) do

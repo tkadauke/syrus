@@ -1,8 +1,8 @@
 require "rails_helper"
 
 RSpec.describe CiRepair::ManualRerun do
-  let(:user) { Factories.user(admin: true, github_token: "ghp_test_token") }
-  let(:repository) { Factories.repository(user: user, owner: "acme", name: "widgets") }
+  let_it_be(:user) { Factories.user(admin: true, github_token: "ghp_test_token") }
+  let_it_be(:repository) { Factories.repository(user: user, owner: "acme", name: "widgets") }
   let(:job) do
     Factories.job_record(
       user: user,

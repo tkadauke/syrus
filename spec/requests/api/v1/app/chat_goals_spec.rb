@@ -3,9 +3,9 @@ require "rails_helper"
 RSpec.describe "API: /api/v1/app/chats/:id/goal", type: :request do
   include ActiveJob::TestHelper
 
-  let(:user) { Factories.user(claude_oauth_token: "oat-test") }
-  let(:repository) { Factories.repository(user: user, owner: "acme", name: "widgets") }
-  let(:chat) { ChatSession.create!(user: user, repository: repository, mode: "planning") }
+  let_it_be(:user) { Factories.user(claude_oauth_token: "oat-test") }
+  let_it_be(:repository) { Factories.repository(user: user, owner: "acme", name: "widgets") }
+  let_it_be(:chat) { ChatSession.create!(user: user, repository: repository, mode: "planning") }
 
   def parse_body
     JSON.parse(response.body)

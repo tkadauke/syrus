@@ -136,7 +136,7 @@ RSpec.describe Syrus::Plugin::GatedToolSet do
   describe "WorkflowToolSet shape (delegate_to:)" do
     let(:chat_tool_set) { build_chat_tool_set(tool_classes: [ fake_tool_class ]) }
     let(:workflow_tool_set) { build_workflow_tool_set(chat_tool_set) }
-    let(:repository) { Factories.repository }
+    let_it_be(:repository) { Factories.repository }
     let(:implement_context) { McpToolContext.new(surface: :run, user: Factories.user, role: AgentRole::WORKFLOW_IMPLEMENT, repository: repository) }
     let(:other_context) { McpToolContext.new(surface: :run, user: Factories.user, role: AgentRole::WORKFLOW_ADVERSARIAL_REVIEWER, repository: repository) }
 

@@ -5,8 +5,8 @@ require "fileutils"
 RSpec.describe RepositoryBareClone, :ci_only do
   let(:syrus_data_root) { Pathname.new(Dir.mktmpdir("syrus-data")) }
   let(:origin_dir) { Pathname.new(Dir.mktmpdir("syrus-origin")) }
-  let(:user) { Factories.user(github_token: "ghp_test") }
-  let(:repository) { Factories.repository(user: user) }
+  let_it_be(:user) { Factories.user(github_token: "ghp_test") }
+  let_it_be(:repository) { Factories.repository(user: user) }
 
   before do
     ENV["SYRUS_DATA_ROOT"] = syrus_data_root.to_s

@@ -52,11 +52,11 @@ models:
   - path: app/services/merge_train_dispatcher.rb
     owner: MergeTrainDispatcher
     method: try_dispatch!
-    sha: e3a8f86dfb7e7a6e
+    sha: 8758a370e00cffbd
   - path: app/services/merge_train_dispatcher.rb
     owner: MergeTrainDispatcher
     method: blocker_reason
-    sha: 2ae379c46f973790
+    sha: ea9f91a1f49e5d32
   - path: app/services/job_bundle_dispatcher.rb
     owner: JobBundleDispatcher
     method: initialize

@@ -4,7 +4,7 @@ models:
   - path: app/models/workflow.rb
     owner: Workflow
     method: persist_assigned_external_artifacts
-    sha: 0162315a10713976
+    sha: 9788567f997af9d0
   - path: app/models/workflow.rb
     owner: Workflow
     method: staged_artifact_changes

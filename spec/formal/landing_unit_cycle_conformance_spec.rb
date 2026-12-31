@@ -15,8 +15,8 @@ require "rails_helper"
 RSpec.describe "LandingUnitCycle model conformance" do
   cases = FormalConformance.cases("landing_unit_cycle")
 
-  let(:user) { Factories.user }
-  let(:repository) { Factories.repository(user: user) }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:repository) { Factories.repository(user: user) }
 
   # landing_unit_cycle_message's two wordings.
   UNIT_CYCLE_MESSAGE = /an Epic lands as one unit|cycle between Epics that land as units/

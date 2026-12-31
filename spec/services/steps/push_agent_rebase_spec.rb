@@ -1,9 +1,9 @@
 require "rails_helper"
 
 RSpec.describe Steps::PushAgentRebase do
-  let(:user) { Factories.user(github_token: "ghp_test") }
-  let(:repository) { Factories.repository(user: user, owner: "acme", name: "widgets", default_branch: "main") }
-  let(:job) do
+  let_it_be(:user) { Factories.user(github_token: "ghp_test") }
+  let_it_be(:repository) { Factories.repository(user: user, owner: "acme", name: "widgets", default_branch: "main") }
+  let_it_be(:job) do
     Factories.job(
       user: user,
       repository: repository,
@@ -12,9 +12,9 @@ RSpec.describe Steps::PushAgentRebase do
       branch_name: "syrus/issue-42"
     )
   end
-  let(:workflow) { Workflow.create!(job: job, trigger_kind: "pr_comment", agent_provider: "claude") }
-  let(:step) { Step.create!(workflow: workflow, kind: "push_agent_rebase", position: 0) }
-  let(:run) { Run.create!(job: job, step: step, trigger_kind: "pr_comment", agent_provider: "claude") }
+  let_it_be(:workflow) { Workflow.create!(job: job, trigger_kind: "pr_comment", agent_provider: "claude") }
+  let_it_be(:step) { Step.create!(workflow: workflow, kind: "push_agent_rebase", position: 0) }
+  let_it_be(:run) { Run.create!(job: job, step: step, trigger_kind: "pr_comment", agent_provider: "claude") }
   let(:handler) { described_class.new(run) }
   let(:workspace) do
     prepared_step_workspace(workflow, branch_name: "syrus/issue-42",

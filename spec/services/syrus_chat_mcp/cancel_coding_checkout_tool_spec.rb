@@ -1,9 +1,9 @@
 require "rails_helper"
 
 RSpec.describe Mcp::Tools::CancelCodingCheckoutTool, full_chat_access: :all do
-  let(:user) { Factories.user }
-  let(:repository) { Factories.repository(user: user, default_branch: "main") }
-  let(:chat_session) { ChatSession.create!(user: user, repository: repository, mode: "coding", coding_checkout_branch: "syrus/job-42") }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:repository) { Factories.repository(user: user, default_branch: "main") }
+  let_it_be(:chat_session) { ChatSession.create!(user: user, repository: repository, mode: "coding", coding_checkout_branch: "syrus/job-42") }
 
   def enable_coding_mode!(enabled: true)
     feature = Feature.find_or_create_by!(slug: "coding_mode") do |record|

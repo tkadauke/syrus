@@ -1,9 +1,9 @@
 require "rails_helper"
 
 RSpec.describe Mcp::Tools::SubmitScopedEventDecisionTool do
-  let(:user) { Factories.user }
-  let(:chat_session) { ChatSession.create!(user: user, chat_provider: "claude") }
-  let(:event) do
+  let_it_be(:user) { Factories.user }
+  let_it_be(:chat_session) { ChatSession.create!(user: user, chat_provider: "claude") }
+  let_it_be(:event) do
     ChatScopedEvent.create!(
       chat_session: chat_session,
       source_kind: "job_failed",

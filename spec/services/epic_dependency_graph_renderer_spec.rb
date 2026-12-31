@@ -1,8 +1,8 @@
 require "rails_helper"
 
 RSpec.describe EpicDependencyGraphRenderer do
-  let(:user) { Factories.user }
-  let(:repo) { Factories.repository(user: user, owner: "acme", name: "widgets") }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:repo) { Factories.repository(user: user, owner: "acme", name: "widgets") }
 
   def render_graph(epic, jobs: Job.visible_to(user))
     described_class.new(epic, jobs: jobs, epics: Epic.accessible_to(user)).render

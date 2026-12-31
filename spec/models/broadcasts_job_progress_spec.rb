@@ -1,6 +1,6 @@
 require "rails_helper"
 
-RSpec.describe BroadcastsJobProgress do
+RSpec.describe BroadcastsJobProgress, :app_events do
   let(:user) { Factories.user }
   let(:repository) { Factories.repository(user: user) }
   let(:job) { Factories.job_record(user: user, repository: repository, state: "queued") }
@@ -31,6 +31,25 @@ RSpec.describe BroadcastsJobProgress do
       )
     )
     expect(workflow).to be_persisted
+  end
+
+  # Silenced, a progress change has nothing to send, so it does not look up
+  # the Job, the work unit's other members or the chats that track it either.
+  it "sends nothing for a progress change while app events are silenced" do
+    chat_session
+    workflow = Workflow.create!(job: job, trigger_kind: "initial")
+    step = Step.create!(workflow: workflow, kind: "implement", position: 0)
+    allow(ActionCable.server).to receive(:broadcast)
+    RSpec::Mocks.space.proxy_for(AppUserChannel).reset
+    allow(AppUserChannel).to receive(:broadcast_to)
+    AppEvents.silenced = true
+
+    step.start!
+    step.save!
+
+    expect(AppUserChannel).not_to have_received(:broadcast_to)
+    expect(ActionCable.server).not_to have_received(:broadcast)
+    expect(step.reload).to be_running
   end
 
   it "broadcasts a job update when a Step changes progress state" do
@@ -331,7 +350,8 @@ RSpec.describe BroadcastsJobProgress do
     # failed on a UI hint.
     it "does not fail the change it describes when the chat status query raises" do
       job.update!(kind: "direct", issue_number: nil, linked_chat_id: chat_session.id)
-      allow(ChatJobStatusQuery).to receive(:call)
+      # The broadcast reads only the Job items, through `.items`.
+      allow(ChatJobStatusQuery).to receive(:items)
         .and_raise(ActiveRecord::StatementInvalid, "Mysql2::Error: Out of sort memory")
 
       workflow = nil

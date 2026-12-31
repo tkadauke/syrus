@@ -1,10 +1,10 @@
 require "rails_helper"
 
 RSpec.describe Mcp::Tools::RefreshPushCredentialsTool, full_chat_access: :all do
-  let!(:_bootstrap_admin) { Factories.user(admin: true) }
-  let(:user) { Factories.user(github_token: "ghp_replacement") }
-  let(:repository) { Factories.repository(user:) }
-  let(:chat) { ChatSession.create!(user:, repository:, mode: "coding", coding_checkout_branch: "work") }
+  let_it_be(:_bootstrap_admin) { Factories.user(admin: true) }
+  let_it_be(:user) { Factories.user(github_token: "ghp_replacement") }
+  let_it_be(:repository) { Factories.repository(user:) }
+  let_it_be(:chat) { ChatSession.create!(user:, repository:, mode: "coding", coding_checkout_branch: "work") }
   let(:url) { "https://api.github.com/repos/#{repository.slug}" }
 
   def call_tool

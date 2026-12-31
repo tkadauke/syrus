@@ -1,9 +1,9 @@
 require "rails_helper"
 
 RSpec.describe "Chat ingress idempotency", type: :request do
-  let(:user) { Factories.user(claude_oauth_token: "oat-test") }
+  let_it_be(:user) { Factories.user(claude_oauth_token: "oat-test") }
 
-  let(:chat) { ChatSession.create!(user: user) }
+  let_it_be(:chat) { ChatSession.create!(user: user) }
 
   before { sign_in_as(user) }
 

@@ -1,7 +1,7 @@
 require "rails_helper"
 
 RSpec.describe PrCommentClassifier do
-  let(:user) { Factories.user(claude_oauth_token: "oat-test") }
+  let_it_be(:user) { Factories.user(claude_oauth_token: "oat-test") }
 
   def agent_result(text:, timed_out: false, is_error: false, exit_status: 0)
     AgentInvocation::Result.new(

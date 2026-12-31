@@ -4,8 +4,8 @@ require_relative "../../../../support/monitor_runs"
 require_relative "../../../../support/monitor_ui"
 
 RSpec.describe "API: the monitor page, its history and versions", :monitors, type: :request do
-  let!(:admin) { Factories.user(admin: true) }
-  let(:member) { Factories.user(admin: false) }
+  let_it_be(:admin) { Factories.user(admin: true) }
+  let_it_be(:member) { Factories.user(admin: false) }
 
   def parse_body = JSON.parse(response.body)
 

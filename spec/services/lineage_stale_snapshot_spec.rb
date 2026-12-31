@@ -12,7 +12,7 @@ require "rails_helper"
 # (pin_plain_reload), or plain relation reads limited to the rows the
 # snapshot held (with_stale_snapshot, spec/support/stale_snapshot.rb).
 RSpec.describe "Decisions after a row lock read the committed rows" do
-  let(:job) { Factories.job }
+  let_it_be(:job) { Factories.job }
   let(:workflow) { job.latest_workflow }
   let(:step) { workflow.steps.create!(kind: "grader", position: 99, state: "running", started_at: 2.minutes.ago) }
   let!(:run) do

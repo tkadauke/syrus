@@ -13,7 +13,7 @@ RSpec.describe "plugin-contributed kinds after their plugin is disabled" do
     PluginRecord.find_or_create_by!(name: "agent_insights").update!(enabled: enabled, disableable: true)
   end
 
-  let(:job) do
+  let_it_be(:job) do
     set_enabled(true)
     Factories.job_with_run(
       kind: "agent_insight", issue_number: nil,
@@ -23,9 +23,9 @@ RSpec.describe "plugin-contributed kinds after their plugin is disabled" do
       run_attrs: { state: "running" }
     )
   end
-  let(:workflow) { job.workflows.first }
-  let(:step) { workflow.steps.first }
-  let(:run) { step.runs.first }
+  let_it_be(:workflow) { job.workflows.first }
+  let_it_be(:step) { workflow.steps.first }
+  let_it_be(:run) { step.runs.first }
 
   before do
     job

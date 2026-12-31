@@ -3,8 +3,8 @@ require "rails_helper"
 RSpec.describe SyncEnabledForksJob do
   include ActiveJob::TestHelper
 
-  let(:user) { Factories.user }
-  let(:upstream) { Factories.repository(user: user, owner: "upstream-org", name: "project") }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:upstream) { Factories.repository(user: user, owner: "upstream-org", name: "project") }
 
   def fork_repo(name:, auto_sync:, with_upstream: true)
     Factories.repository(

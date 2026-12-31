@@ -1,9 +1,9 @@
 require "rails_helper"
 
 RSpec.describe AgentInsights::StaleBacklogRetirement do
-  let(:user)       { Factories.user }
-  let(:repository) { Factories.repository(user: user) }
-  let(:job)        { Factories.job(user: user, repository: repository) }
+  let_it_be(:user)       { Factories.user }
+  let_it_be(:repository) { Factories.repository(user: user) }
+  let_it_be(:job)        { Factories.job(user: user, repository: repository) }
 
   def insight(**attrs)
     AgentInsights::Suggestion.create!({

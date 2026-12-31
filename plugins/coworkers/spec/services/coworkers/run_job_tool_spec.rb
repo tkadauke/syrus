@@ -1,13 +1,13 @@
 require "rails_helper"
 
 RSpec.describe Coworkers::RunJobTool do
-  let(:owner) { Factories.user }
-  let(:repository) { Factories.repository(user: owner) }
-  let(:coworker) do
+  let_it_be(:owner) { Factories.user }
+  let_it_be(:repository) { Factories.repository(user: owner) }
+  let_it_be(:coworker) do
     Coworkers::Coworker.create!(owner_user: owner, name: "Maya", handle: "maya-one-off", workspace_repo: repository.remote_url)
   end
-  let(:main_chat) { ChatSession.create!(user: owner, repository:, title: "Maya") }
-  let(:side_chat) { ChatSession.create!(user: owner, repository:, title: "Launch") }
+  let_it_be(:main_chat) { ChatSession.create!(user: owner, repository:, title: "Maya") }
+  let_it_be(:side_chat) { ChatSession.create!(user: owner, repository:, title: "Launch") }
 
   before do
     PluginRecord.find_or_create_by!(name: "coworkers").update!(enabled: true, disableable: true)

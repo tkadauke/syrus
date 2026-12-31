@@ -3,9 +3,9 @@ require "rails_helper"
 RSpec.describe SyrusBrowser::Tools::RunVisualReviewTool do
   include ActiveJob::TestHelper
 
-  let(:user) { Factories.user }
-  let(:repository) { Factories.repository(user: user) }
-  let(:chat_session) { ChatSession.create!(user: user, repository: repository) }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:repository) { Factories.repository(user: user) }
+  let_it_be(:chat_session) { ChatSession.create!(user: user, repository: repository) }
 
   def server
     MCP::Server.new(

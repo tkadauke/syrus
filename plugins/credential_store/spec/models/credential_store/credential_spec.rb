@@ -1,8 +1,8 @@
 require "rails_helper"
 
 RSpec.describe CredentialStore::Credential do
-  let(:owner) { Factories.user }
-  let(:repo) { Factories.repository(user: owner) }
+  let_it_be(:owner) { Factories.user }
+  let_it_be(:repo) { Factories.repository(user: owner) }
 
   def build_credential(**attrs)
     described_class.new({

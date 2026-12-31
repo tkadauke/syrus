@@ -7,7 +7,7 @@ require_relative "../../../support/monitor_investigations"
 RSpec.describe Monitors::Investigations::Starter, :monitors do
   include ActiveJob::TestHelper
 
-  let!(:admin) { Factories.user(admin: true) }
+  let_it_be(:admin) { Factories.user(admin: true) }
 
   before { enable_monitors_plugin }
 

@@ -1,8 +1,8 @@
 require "rails_helper"
 
 RSpec.describe RebaseTarget do
-  let(:user) { Factories.user }
-  let(:repository) { Factories.repository(user: user, default_branch: "main") }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:repository) { Factories.repository(user: user, default_branch: "main") }
 
   describe ".branch_for" do
     it "returns the job's effective_base_branch when no workflow artifact is set" do

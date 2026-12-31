@@ -157,7 +157,7 @@ RSpec.describe "App API job lifecycle commands", :ci_only, type: :request do
     writer = Factories.user
     RepositoryMembership.create!(repository: repo, user: writer, role: "write")
     prerequisite = Factories.job_record(user: user, repository: repo, issue_number: 50, state: "queued")
-    direct = Factories.job(
+    direct = Factories.job_with_run(
       user: user,
       repository: repo,
       kind: "direct",
@@ -202,7 +202,7 @@ RSpec.describe "App API job lifecycle commands", :ci_only, type: :request do
   it "rejects release from backlog for read-tier repository members" do
     reader = Factories.user
     RepositoryMembership.create!(repository: repo, user: reader, role: "read")
-    direct = Factories.job(
+    direct = Factories.job_with_run(
       user: user,
       repository: repo,
       kind: "direct",
@@ -249,7 +249,7 @@ RSpec.describe "App API job lifecycle commands", :ci_only, type: :request do
   it "rejects cancel for a backlogged job from a read-tier repository member" do
     reader = Factories.user
     RepositoryMembership.create!(repository: repo, user: reader, role: "read")
-    direct = Factories.job(
+    direct = Factories.job_with_run(
       user: user,
       repository: repo,
       kind: "direct",
@@ -885,7 +885,7 @@ RSpec.describe "App API job lifecycle commands", :ci_only, type: :request do
     expect(job.reload).to be_approved
     expect(job.approved_via).to eq("operator")
     expect(job.approved_by_user).to eq(user)
-    expect(parse_body).to include("message" => I18n.t("api.job_lifecycle.approved"))
+    expect(parse_body["message"]).to include(I18n.t("api.job_lifecycle.approved"), I18n.t("api.job_lifecycle.approval_follow_up"))
     expect(parse_body.dig("job", "approved_by_user_id")).to eq(user.id)
     expect(job.job_approvals.where(user: user).count).to eq(1)
     expect(parse_body).not_to have_key("actions")
@@ -1081,10 +1081,10 @@ RSpec.describe "App API job lifecycle commands", :ci_only, type: :request do
     expect(response).to have_http_status(:ok)
     expect(job.reload).to be_approved
     expect(job.approved_by_user).to eq(user)
-    expect(parse_body).to include("message" => I18n.t("api.job_lifecycle.approved"))
+    expect(parse_body["message"]).to include(I18n.t("api.job_lifecycle.approved"), I18n.t("api.job_lifecycle.approval_follow_up"))
   end
 
-  it "reapproves a landing failure and immediately dispatches landing" do
+  it "reapproves a landing failure and dispatches landing right after the response" do
     repo.update!(approval_propagates_to_github: false)
     job.update!(
       state: "implemented",
@@ -1098,16 +1098,17 @@ RSpec.describe "App API job lifecycle commands", :ci_only, type: :request do
     job.initial_run.update_columns(state: "succeeded")
     finish_work_units_for(job)
 
-    expect {
-      post app_job_path(job, "approve"), params: approval_params(job), as: :json
-    }.to change { job.reload.workflows.where(trigger_kind: "auto_merge").count }.by(1)
-      .and have_enqueued_job(RunJob)
+    post app_job_path(job, "approve"), params: approval_params(job), as: :json
 
     expect(response).to have_http_status(:ok)
+    expect(parse_body.dig("job", "state")).to eq("approved")
+    expect(parse_body["message"]).to include(I18n.t("api.job_lifecycle.approved"), I18n.t("api.job_lifecycle.approval_follow_up"))
+    expect(job.reload.landing_failure_reason).to be_nil
+
+    expect { perform_enqueued_jobs(only: ApprovalFollowUpJob) }
+      .to change { job.reload.workflows.where(trigger_kind: "auto_merge").count }.by(1)
+      .and have_enqueued_job(RunJob)
     expect(job.reload).to be_landing
-    expect(job.landing_failure_reason).to be_nil
-    expect(parse_body["message"]).to include(I18n.t("api.job_lifecycle.approved"), I18n.t("api.job_lifecycle.landing_enqueued"))
-    expect(parse_body.dig("job", "state")).to eq("landing")
   end
 
   it "rejects approval when auto-merge is disabled" do
@@ -1220,7 +1221,7 @@ RSpec.describe "App API job lifecycle commands", :ci_only, type: :request do
     user.update!(global_role: "user")
     other_user = Factories.user
     other_repo = Factories.repository(user: other_user, owner: "globex", name: "private")
-    other_job = Factories.job(repository: other_repo, issue_number: 99)
+    other_job = Factories.job_with_run(repository: other_repo, issue_number: 99)
 
     post app_job_path(other_job, "cancel"), as: :json
 
@@ -1450,7 +1451,7 @@ RSpec.describe "App API job lifecycle commands", :ci_only, type: :request do
     end
 
     it "404s for a workflow that does not belong to the job" do
-      other = Workflow.create!(job: Factories.job(repository: repo, issue_number: 43), trigger_kind: "rebase", state: "blocked")
+      other = Workflow.create!(job: Factories.job_with_run(repository: repo, issue_number: 43), trigger_kind: "rebase", state: "blocked")
 
       post dismiss_path(job, other), as: :json
 

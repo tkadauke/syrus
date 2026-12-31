@@ -22,7 +22,7 @@ class CoworkerDeleteRemoteFake
 end
 
 RSpec.describe "API: coworkers", type: :request do
-  let(:owner) do
+  let_it_be(:owner) do
     Factories.user(admin: true) unless User.exists?
     Factories.user(admin: false)
   end

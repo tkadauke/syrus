@@ -719,136 +719,66 @@ describe("ChatJobStatusPanel pending proposals", () => {
     expect(await screen.findByText("No confirmed proposals yet.")).toBeInTheDocument()
   })
 
-  it("reveals bulk actions after selection and implements selected Jobs and Epics", async () => {
-    const fetchSpy = vi.spyOn(window, "fetch").mockImplementation((_input, init) => {
-      if (init?.method === "POST") return Promise.resolve(jsonResponse({ message: "Proposal confirmed." }))
-      return Promise.resolve(
-        jsonResponse({
-          pending_proposals: [
-            pendingProposal({ id: 1, title: "Survey aqueduct route" }),
-            pendingProposal({ id: 2, kind: "epic", title: "Aqueduct renovation epic", active_children_count: 3 })
-          ],
-          items: []
-        })
-      )
+  it.each(["Implement", "Backlog"])("submits a large mixed selection once for %s and waits for the batch", async (action) => {
+    const cards = Array.from({ length: 30 }, (_, i) =>
+      pendingProposal({ id: i + 1, kind: i % 2 ? "epic" : "job", title: `Work ${i}`, dependency_ids: i === 0 ? [3] : [] })
+    )
+    const posts: unknown[] = []
+    vi.spyOn(window, "fetch").mockImplementation(async (input, init) => {
+      if (init?.method === "POST") {
+        posts.push([String(input), JSON.parse(String(init.body))])
+        return jsonResponse({ id: 7, complete: false, results: [] }, 202)
+      }
+      if (String(input).endsWith("/proposal_batches/7")) {
+        return jsonResponse({ id: 7, complete: true, results: cards.map(({ id }) => ({ proposal_id: id })) })
+      }
+      return jsonResponse({ pending_proposals: cards, items: [] })
     })
 
     renderPanel()
-
-    expect(await screen.findByText("Survey aqueduct route")).toBeInTheDocument()
-    for (const name of ["Implement", "Reject", "Backlog"]) {
-      expect(screen.queryByRole("button", { name })).not.toBeInTheDocument()
-    }
-    fireEvent.click(screen.getByRole("checkbox", { name: "Select all proposals" }))
-    expect(screen.getByRole("button", { name: "Reject" })).toBeEnabled()
-    expect(screen.getByRole("button", { name: "Backlog" })).toBeEnabled()
-
-    fireEvent.click(screen.getByRole("button", { name: "Implement" }))
-
-    await waitFor(() => {
-      expect(proposalPosts(fetchSpy.mock.calls)).toMatchObject([
-        { id: 1, action: "confirm", route_to_backlog: false, start: undefined },
-        { id: 2, action: "confirm", route_to_backlog: false, start: true }
-      ])
-    })
-  })
-
-  it("confirms selected dependencies before their dependents", async () => {
-    const confirmed = new Set<number>()
-    const postOrder: number[] = []
-    vi.spyOn(window, "fetch").mockImplementation((input, init) => {
-      const match = String(input).match(/proposals\/(\d+)\/confirm$/)
-      if (init?.method === "POST" && match) {
-        const proposalId = Number(match[1])
-        postOrder.push(proposalId)
-        if (proposalId === 2 && !confirmed.has(1)) confirmed.add(1)
-        if (confirmed.has(proposalId)) {
-          return Promise.resolve(jsonResponse({ error: { message: "Proposal is already confirmed." } }, 422))
+    const selectAll = await screen.findByRole("checkbox", { name: "Select all proposals" })
+    expect(screen.queryByRole("button", { name: action })).not.toBeInTheDocument()
+    fireEvent.click(selectAll)
+    fireEvent.click(screen.getByRole("button", { name: action }))
+    await waitFor(() => expect(screen.getByRole("button", { name: action })).toBeDisabled())
+    await waitFor(() => expect(screen.queryByRole("button", { name: action })).not.toBeInTheDocument(), { timeout: 3000 })
+    expect(posts).toEqual([
+      [
+        "/api/v1/app/chats/8/proposal_batches",
+        {
+          proposal_ids: cards.map(({ id }) => id),
+          route_to_backlog: action === "Backlog",
+          request_key: expect.any(String)
         }
-        confirmed.add(proposalId)
-        return Promise.resolve(jsonResponse({ message: "Proposal confirmed." }))
-      }
-      return Promise.resolve(
-        jsonResponse({
-          pending_proposals: [
-            pendingProposal({ id: 2, title: "Build on the foundation", dependency_ids: [1] }),
-            pendingProposal({ id: 1, title: "Lay the foundation" })
-          ],
-          items: []
-        })
-      )
-    })
-
-    renderPanel()
-    fireEvent.click(await screen.findByRole("checkbox", { name: "Select all proposals" }))
-    fireEvent.click(screen.getByRole("button", { name: "Implement" }))
-
-    await waitFor(() => expect(postOrder).toEqual([1, 2]))
-    await waitFor(() => {
-      for (const name of ["Implement", "Reject", "Backlog"]) {
-        expect(screen.queryByRole("button", { name })).not.toBeInTheDocument()
-      }
-    })
-    expect(screen.queryByText("Could not update all selected proposals.")).not.toBeInTheDocument()
+      ]
+    ])
   })
 
-  it("routes selected Job proposals to backlog", async () => {
-    const fetchSpy = vi.spyOn(window, "fetch").mockImplementation((_input, init) => {
-      if (init?.method === "POST") return Promise.resolve(jsonResponse({ message: "Proposal confirmed." }))
-      return Promise.resolve(jsonResponse({ pending_proposals: [pendingProposal()], items: [] }))
+  it("retries a lost response with the same key and shows each error beside the proposal title", async () => {
+    const keys: string[] = []
+    const cards = [pendingProposal(), pendingProposal({ id: 2, kind: "epic", title: "Reservoir" }), pendingProposal({ id: 3, title: "Canal" })]
+    vi.spyOn(window, "fetch").mockImplementation(async (_input, init) => {
+      if (init?.method !== "POST") return jsonResponse({ pending_proposals: cards, items: [] })
+      keys.push(JSON.parse(String(init.body)).request_key)
+      if (keys.length === 1) throw new TypeError("Network error")
+      return jsonResponse({
+        id: 7,
+        complete: true,
+        results: [{ proposal_id: 1 }, { proposal_id: 2, error: "Add a child Job." }, { proposal_id: 3, error: "Check permissions." }]
+      })
     })
-
-    renderPanel()
-    fireEvent.click(await screen.findByRole("checkbox", { name: "Select Survey aqueduct route" }))
-    fireEvent.click(screen.getByRole("button", { name: "Backlog" }))
-
-    await waitFor(() => {
-      expect(proposalPosts(fetchSpy.mock.calls)).toMatchObject([{ id: 1, action: "confirm", route_to_backlog: true, start: undefined }])
-    })
-  })
-
-  it.each([
-    ["Epic-only", [pendingProposal({ id: 1, kind: "epic" }), pendingProposal({ id: 2, kind: "epic", title: "Reservoir epic" })]],
-    ["mixed Job and Epic", [pendingProposal({ id: 1 }), pendingProposal({ id: 2, kind: "epic", title: "Reservoir epic" })]]
-  ])("routes a %s selection to backlog", async (_label, pendingProposals) => {
-    const fetchSpy = vi.spyOn(window, "fetch").mockImplementation((_input, init) => {
-      if (init?.method === "POST") return Promise.resolve(jsonResponse({ message: "Proposal confirmed." }))
-      return Promise.resolve(jsonResponse({ pending_proposals: pendingProposals, items: [] }))
-    })
-
     renderPanel()
     fireEvent.click(await screen.findByRole("checkbox", { name: "Select all proposals" }))
     fireEvent.click(screen.getByRole("button", { name: "Backlog" }))
-
-    await waitFor(() => {
-      const posts = proposalPosts(fetchSpy.mock.calls)
-      expect(posts.map((post) => post.id)).toEqual(pendingProposals.map((proposal) => proposal.id).sort((a, b) => a - b))
-      for (const proposal of pendingProposals) {
-        expect(posts.filter((post) => post.id === proposal.id)).toMatchObject([{ action: "confirm", route_to_backlog: true, start: undefined }])
-      }
-    })
-  })
-
-  it("continues backlog routing after a failure and exposes the partial failure inline", async () => {
-    const attempted: number[] = []
-    vi.spyOn(window, "fetch").mockImplementation((input, init) => {
-      const match = String(input).match(/proposals\/(\d+)\/confirm$/)
-      if (init?.method === "POST" && match) {
-        const proposalId = Number(match[1])
-        attempted.push(proposalId)
-        if (proposalId === 1) return Promise.resolve(jsonResponse({ error: { message: "First proposal failed." } }, 422))
-        return Promise.resolve(jsonResponse({ message: "Proposal confirmed." }))
-      }
-      return Promise.resolve(jsonResponse({ pending_proposals: [pendingProposal({ id: 1, kind: "epic" }), pendingProposal({ id: 2 })], items: [] }))
-    })
-
-    renderPanel()
-    fireEvent.click(await screen.findByRole("checkbox", { name: "Select all proposals" }))
+    const alert = await screen.findByRole("alert", {}, { timeout: 3000 })
+    expect(alert).toHaveTextContent("Reservoir — Add a child Job.")
+    expect(alert).toHaveTextContent("Canal — Check permissions.")
+    expect(keys).toEqual([expect.any(String), keys[0]])
+    expect(screen.getByRole("checkbox", { name: "Select Survey aqueduct route" })).not.toBeChecked()
+    expect(screen.getByRole("checkbox", { name: "Select Reservoir" })).toBeChecked()
     fireEvent.click(screen.getByRole("button", { name: "Backlog" }))
-
-    await waitFor(() => expect(attempted).toEqual([1, 2]))
-    expect(await screen.findByRole("alert")).toHaveTextContent("First proposal failed.")
-    expect(screen.getByRole("button", { name: "Backlog" })).toBeEnabled()
+    await waitFor(() => expect(keys).toHaveLength(3))
+    expect(keys[2]).not.toBe(keys[0])
   })
 
   it("rejects every selected proposal", async () => {

@@ -1,7 +1,7 @@
 require "rails_helper"
 
 RSpec.describe Coworkers::RemoteWorkspace, :allow_host_execution do
-  let(:user) { Factories.user }
+  let_it_be(:user) { Factories.user }
 
   around do |example|
     Dir.mktmpdir("coworker-remote-spec-") do |root|

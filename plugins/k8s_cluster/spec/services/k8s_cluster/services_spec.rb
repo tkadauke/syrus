@@ -4,7 +4,7 @@ require_relative "../../support/kube_api_stubs"
 RSpec.describe K8sCluster::Services do
   include KubeApiStubs
 
-  let(:cluster) { Factories.kubernetes_cluster(api_server_url: "https://k8s.example.com:6443") }
+  let_it_be(:cluster) { Factories.kubernetes_cluster(api_server_url: "https://k8s.example.com:6443") }
   let(:base) { "https://k8s.example.com:6443" }
 
   def service(name: "web")

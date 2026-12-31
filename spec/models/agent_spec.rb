@@ -1,10 +1,10 @@
 require "rails_helper"
 
 RSpec.describe Agent do
-  let(:run) { Factories.job.initial_run }
-  let(:chat_user) { Factories.user }
-  let(:chat_repository) { Factories.repository(user: chat_user) }
-  let(:chat_session) { ChatSession.create!(user: chat_user, repository: chat_repository) }
+  let_it_be(:run) { Factories.job.initial_run }
+  let_it_be(:chat_user) { Factories.user }
+  let_it_be(:chat_repository) { Factories.repository(user: chat_user) }
+  let_it_be(:chat_session) { ChatSession.create!(user: chat_user, repository: chat_repository) }
 
   describe ".find_or_create_for!" do
     it "creates the first Agent for a resumable" do

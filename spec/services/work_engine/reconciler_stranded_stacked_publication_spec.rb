@@ -8,13 +8,13 @@ require "rails_helper"
 RSpec.describe WorkEngine::Reconciler do
   include ActiveJob::TestHelper
 
-  let(:repository) { Factories.repository }
-  let(:parent) do
+  let_it_be(:repository) { Factories.repository }
+  let_it_be(:parent) do
     Factories.job_record(repository: repository, issue_number: 41).tap do |job|
       job.update!(branch_name: "syrus/issue-41-#{job.id}", pr_number: 41, state: "approved")
     end
   end
-  let(:child) do
+  let_it_be(:child) do
     Factories.job_record(repository: repository, issue_number: 42).tap do |job|
       job.update!(parent_job: parent, state: "failed")
     end

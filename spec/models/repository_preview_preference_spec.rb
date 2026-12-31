@@ -1,9 +1,9 @@
 require "rails_helper"
 
 RSpec.describe RepositoryPreviewPreference do
-  let(:user) { Factories.user }
+  let_it_be(:user) { Factories.user }
   let(:other) { Factories.user(email_address: "other@example.com") }
-  let(:repository) { Factories.repository(user: user) }
+  let_it_be(:repository) { Factories.repository(user: user) }
 
   it "defaults to asking when the user never configured the repository" do
     expect(described_class.mode_for(user, repository)).to eq("ask")

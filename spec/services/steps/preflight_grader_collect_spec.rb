@@ -2,7 +2,7 @@ require "rails_helper"
 require "tmpdir"
 
 RSpec.describe Steps::PreflightGraderCollect do
-  let(:job)      { Factories.job }
+  let_it_be(:job)      { Factories.job }
   let(:workflow) { job.workflows.last }
 
   let(:step) do

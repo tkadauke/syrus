@@ -8,8 +8,8 @@ require "rails_helper"
 # operator-approval gate resolved descriptors only through McpToolRegistry,
 # where a plugin-provided tool never appears. Ask, do not refuse.
 RSpec.describe "operator approval for a risky SSH command" do
-  let(:user) { Factories.user }
-  let(:chat_session) { ChatSession.create!(user:) }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:chat_session) { ChatSession.create!(user:) }
 
   before do
     PluginRecord.find_by!(name: "credential_store").update!(enabled: true)

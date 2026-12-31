@@ -1,7 +1,7 @@
 require "rails_helper"
 
 RSpec.describe IngestPolicy do
-  let(:repository) { Factories.repository(trigger_label: "syrus") }
+  let_it_be(:repository) { Factories.repository(trigger_label: "syrus") }
 
   issue_struct = Struct.new(:number, :state, :labels, :pull_request, keyword_init: true) do
     def respond_to_missing?(_method, _ = false) = true

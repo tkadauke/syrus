@@ -8,7 +8,7 @@ RSpec.describe McpInvocationContext do
   before { allow(Rails.logger).to receive(:warn).and_call_original }
 
   describe "run surface" do
-    let(:run) { Factories.job(repository: repository).initial_run }
+    let(:run) { Factories.job_with_run(repository: repository).initial_run }
 
     it "resolves the same McpToolContext.from_run would build directly" do
       token = described_class.issue_for_run(run, worker_id: worker_id, provider: "claude")
@@ -279,7 +279,7 @@ RSpec.describe McpInvocationContext do
   end
 
   describe "rejection handling" do
-    let(:run) { Factories.job(repository: repository).initial_run }
+    let(:run) { Factories.job_with_run(repository: repository).initial_run }
 
     it "rejects a blank token as malformed" do
       expect { described_class.resolve("", worker_id: worker_id) }
@@ -358,8 +358,8 @@ RSpec.describe McpInvocationContext do
   end
 
   describe "context isolation between two different invocations" do
-    let(:run_a) { Factories.job(repository: repository).initial_run }
-    let(:run_b) { Factories.job(repository: repository).initial_run }
+    let(:run_a) { Factories.job_with_run(repository: repository).initial_run }
+    let(:run_b) { Factories.job_with_run(repository: repository).initial_run }
     let(:chat_a) { ChatSession.create!(user: user, repository: repository) }
     let(:chat_b) { ChatSession.create!(user: user, repository: repository) }
 

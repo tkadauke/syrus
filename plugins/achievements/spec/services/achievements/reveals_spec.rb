@@ -4,8 +4,8 @@ RSpec.describe Achievements::Reveals do
   let(:user) { Factories.user }
   let(:other_user) { Factories.user }
   let!(:instance_unlock) { Achievements::Unlock.record!("honor.sine_macula", subject: Factories.epic).first }
-  let!(:own_unlock) { Achievements::Unlock.record!("honor.initium", user_id: user.id, subject: Factories.job).first }
-  let!(:other_unlock) { Achievements::Unlock.record!("honor.initium", user_id: other_user.id, subject: Factories.job).first }
+  let!(:own_unlock) { Achievements::Unlock.record!("honor.initium", user_id: user.id, subject: Factories.job_record).first }
+  let!(:other_unlock) { Achievements::Unlock.record!("honor.initium", user_id: other_user.id, subject: Factories.job_record).first }
 
   subject(:reveals) { described_class.new(user) }
 

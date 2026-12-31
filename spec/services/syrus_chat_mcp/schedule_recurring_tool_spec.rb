@@ -1,10 +1,10 @@
 require "rails_helper"
 
 RSpec.describe ScheduledTasks::McpTools::ScheduleRecurringTool do
-  let!(:_bootstrap_admin) { Factories.user(admin: true) }
-  let(:user) { Factories.user }
-  let(:repository) { Factories.repository(user: user) }
-  let(:chat_session) { ChatSession.create!(user: user, repository: repository) }
+  let_it_be(:_bootstrap_admin) { Factories.user(admin: true) }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:repository) { Factories.repository(user: user) }
+  let_it_be(:chat_session) { ChatSession.create!(user: user, repository: repository) }
 
   def server
     MCP::Server.new(

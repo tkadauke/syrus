@@ -1,9 +1,9 @@
 require "rails_helper"
 
 RSpec.describe ForkSyncService do
-  let(:user) { Factories.user(github_token: "ghp_test") }
-  let(:upstream) { Factories.repository(user: user, owner: "upstream-org", name: "project") }
-  let(:fork_repo) do
+  let_it_be(:user) { Factories.user(github_token: "ghp_test") }
+  let_it_be(:upstream) { Factories.repository(user: user, owner: "upstream-org", name: "project") }
+  let_it_be(:fork_repo) do
     Factories.repository(user: user, owner: "fork-user", name: "project", upstream_repository: upstream)
   end
 

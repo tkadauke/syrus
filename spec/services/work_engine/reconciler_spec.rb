@@ -2968,7 +2968,7 @@ RSpec.describe WorkEngine::Reconciler, :ci_only do
       actor: job.user,
       source_type: "spec"
     )
-    # bypass_dedup: `job` (Factories.job) already owns a real active
+    # bypass_dedup: `job` (Factories.job_with_run) already owns a real active
     # "initial" WorkUnit; this deliberately constructs a second one
     # (never attached to a Workflow) to simulate an orphan row, which
     # active_dedup_key uniqueness  would otherwise reject.

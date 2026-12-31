@@ -3,10 +3,10 @@ require "rails_helper"
 RSpec.describe AgentInsights::Tools::ListRecentWorkflowsTool do
   before { PluginRecord.find_or_create_by!(name: "agent_insights").update!(enabled: true, disableable: true) }
 
-  let(:user) { Factories.user }
-  let(:repo) { Factories.repository(user: user) }
-  let(:context_run) { Factories.run(repository: repo, user: user) }
-  let(:target_job) { Factories.job_record(repository: repo, user: user, issue_number: 7) }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:repo) { Factories.repository(user: user) }
+  let_it_be(:context_run) { Factories.run(repository: repo, user: user) }
+  let_it_be(:target_job) { Factories.job_record(repository: repo, user: user, issue_number: 7) }
   let(:target_workflow) do
     Workflow.create!(job: target_job, trigger_kind: "initial", started_at: 1.hour.ago, finished_at: 30.minutes.ago)
   end

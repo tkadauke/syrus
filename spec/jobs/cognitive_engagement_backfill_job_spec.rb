@@ -1,7 +1,7 @@
 require "rails_helper"
 
 RSpec.describe CognitiveEngagementBackfillJob do
-  let(:author) { Factories.user }
+  let_it_be(:author) { Factories.user }
 
   before do
     commit = CognitiveEngagementEvents::HumanCommitSource::Commit.new(

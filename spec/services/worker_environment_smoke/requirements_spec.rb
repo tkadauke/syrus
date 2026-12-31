@@ -1,7 +1,7 @@
 require "rails_helper"
 
 RSpec.describe WorkerEnvironmentSmoke::Requirements do
-  let(:job) { Factories.job }
+  let(:job) { Factories.job_record }
   let(:workflow) { Workflow.create!(job: job, trigger_kind: "initial", agent_provider: "codex") }
 
   def step(kind)
@@ -118,7 +118,7 @@ RSpec.describe WorkerEnvironmentSmoke::RepositoryNeeds do
   end
 
   it "records the needs on the repository only when they changed" do
-    repository = Factories.job.repository
+    repository = Factories.job_with_run.repository
 
     described_class.record!(repository, %w[ruby bundler])
     expect(repository.reload.worker_environment_requirements).to eq(%w[bundler ruby])

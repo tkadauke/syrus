@@ -36,6 +36,17 @@ module StoredVariant
     download_record(process!(variant))
   end
 
+  # Makes the variant ahead of the first request for it, so that request only
+  # downloads it. A variant already recorded with its file is left alone.
+  def prepare!(attachable, transformations)
+    variant = attachable.variant(transformations)
+    record = find_record(variant)
+    return record if record&.image&.attached?
+
+    discard!(record) if record
+    process!(variant)
+  end
+
   def process!(variant)
     blob = variant.blob
     variation = variant.variation

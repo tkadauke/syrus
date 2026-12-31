@@ -2,7 +2,7 @@ require "rails_helper"
 require "tmpdir"
 
 RSpec.describe "API: external plugin frontends", type: :request do
-  let(:user) { Factories.user }
+  let_it_be(:user) { Factories.user }
 
   around do |example|
     Dir.mktmpdir("plugin-frontend") do |dir|

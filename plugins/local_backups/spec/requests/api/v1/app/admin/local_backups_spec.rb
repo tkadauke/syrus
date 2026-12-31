@@ -2,7 +2,7 @@ require "rails_helper"
 require_relative "../../../../../support/resolved_tmpdir"
 
 RSpec.describe "API: local backup inventory", type: :request do
-  let(:admin) { Factories.user(admin: true) }
+  let_it_be(:admin) { Factories.user(admin: true) }
 
   before do
     PluginRecord.find_by!(name: "local_backups").update!(enabled: true)

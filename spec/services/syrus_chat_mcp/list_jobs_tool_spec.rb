@@ -1,11 +1,11 @@
 require "rails_helper"
 
 RSpec.describe Mcp::Tools::ListJobsTool do
-  let!(:_bootstrap_admin) { Factories.user(admin: true) }
+  let_it_be(:_bootstrap_admin) { Factories.user(admin: true) }
 
-  let(:user) { Factories.user }
-  let(:repository) { Factories.repository(user: user, trigger_label: "syrus") }
-  let(:chat_session) { ChatSession.create!(user: user, repository: repository) }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:repository) { Factories.repository(user: user, trigger_label: "syrus") }
+  let_it_be(:chat_session) { ChatSession.create!(user: user, repository: repository) }
 
   def server
     MCP::Server.new(
@@ -25,12 +25,12 @@ RSpec.describe Mcp::Tools::ListJobsTool do
   end
 
   it "defaults to open jobs across the user's repositories with a limit of 20" do
-    open_job = Factories.job(repository: repository, issue_number: 101, issue_title: "Open")
-    closed_job = Factories.job(repository: repository, issue_number: 102, issue_title: "Closed")
+    open_job = Factories.job_record(repository: repository, issue_number: 101, issue_title: "Open")
+    closed_job = Factories.job_record(repository: repository, issue_number: 102, issue_title: "Closed")
     closed_job.close_with_reason!("pr_merged")
     other_repository = Factories.repository(user: user)
-    other_repo_job = Factories.job(repository: other_repository, issue_number: 103)
-    Factories.job(repository: Factories.repository, issue_number: 104)
+    other_repo_job = Factories.job_record(repository: other_repository, issue_number: 103)
+    Factories.job_record(repository: Factories.repository, issue_number: 104)
 
     response = call_tool
     jobs = response_payload(response).fetch(:jobs)
@@ -63,7 +63,7 @@ RSpec.describe Mcp::Tools::ListJobsTool do
 
   it "filters closed jobs and caps the requested limit" do
     2.times do |i|
-      job = Factories.job(repository: repository, issue_number: 200 + i)
+      job = Factories.job_record(repository: repository, issue_number: 200 + i)
       job.close_with_reason!("no_changes")
     end
 
@@ -75,8 +75,8 @@ RSpec.describe Mcp::Tools::ListJobsTool do
   end
 
   it "supports persisted Syrus label filters" do
-    skipped = Factories.job(repository: repository, issue_number: 301, skip_prepare: true)
-    Factories.job(repository: repository, issue_number: 302)
+    skipped = Factories.job_record(repository: repository, issue_number: 301, skip_prepare: true)
+    Factories.job_record(repository: repository, issue_number: 302)
 
     response = call_tool(label: Job::PREPARE_SKIP_LABEL)
     jobs = response_payload(response).fetch(:jobs)
@@ -93,7 +93,7 @@ RSpec.describe Mcp::Tools::ListJobsTool do
 
   it "works without a repository pinned to the chat session" do
     chat_session.update!(repository: nil)
-    job = Factories.job(repository: repository, issue_number: 401)
+    job = Factories.job_record(repository: repository, issue_number: 401)
 
     response = call_tool
     jobs = response_payload(response).fetch(:jobs)
@@ -105,7 +105,7 @@ RSpec.describe Mcp::Tools::ListJobsTool do
   it "allows an admin to list another user's jobs" do
     admin = Factories.user(admin: true)
     other_user = Factories.user
-    other_job = Factories.job(repository: Factories.repository(user: other_user), issue_number: 501)
+    other_job = Factories.job_record(repository: Factories.repository(user: other_user), issue_number: 501)
     admin_session = ChatSession.create!(user: admin)
     admin_server = MCP::Server.new(
       name: "syrus-chat-sidecar",

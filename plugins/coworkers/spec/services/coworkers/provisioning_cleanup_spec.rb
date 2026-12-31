@@ -20,9 +20,9 @@ RSpec.describe Coworkers::ProvisioningCleanup do
     end
   end
 
-  let(:owner) { Factories.user }
+  let_it_be(:owner) { Factories.user }
   let(:remote) { ProvisioningRemote.new.tap { |value| value.sha = "a" * 40 } }
-  let(:attempt) do
+  let_it_be(:attempt) do
     Coworkers::ProvisioningAttempt.create!(owner_user: owner, idempotency_key: SecureRandom.uuid,
       remote_owner: "acme", remote_name: "homes", handle: "maya", branch: "coworkers/maya",
       expected_seeded_commit: "a" * 40, state: "cleanup_pending")

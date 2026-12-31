@@ -1,7 +1,7 @@
 require "rails_helper"
 
 RSpec.describe Mcp::Tools::ReadRunWorkerHealthTool do
-  let(:run) { Factories.job.initial_run }
+  let_it_be(:run) { Factories.job.initial_run }
 
   def payload_from(response)
     JSON.parse(response.content.first[:text])

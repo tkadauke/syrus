@@ -1,7 +1,7 @@
 require "rails_helper"
 
 RSpec.describe MainBranchHealth::McpToolSet do
-  let(:user) { Factories.user }
+  let_it_be(:user) { Factories.user }
 
   def names(context) = described_class.tool_definitions(context: context).map { |tool| tool[:name] }
 

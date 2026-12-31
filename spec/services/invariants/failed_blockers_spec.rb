@@ -2,7 +2,7 @@ require "rails_helper"
 
 RSpec.describe Invariants::FailedBlockers do
   let(:later) { Time.current + 2.hours }
-  let(:repository) { Factories.repository }
+  let_it_be(:repository) { Factories.repository }
 
   def failed_job(**attrs)
     job = Factories.job_with_run(state: "failed", repository: repository,

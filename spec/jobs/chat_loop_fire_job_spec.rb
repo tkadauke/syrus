@@ -3,8 +3,8 @@ require "rails_helper"
 RSpec.describe ChatLoopFireJob do
   include ActiveJob::TestHelper
 
-  let(:user) { Factories.user }
-  let(:chat) { ChatSession.create!(user: user) }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:chat) { ChatSession.create!(user: user) }
   let(:loop_record) do
     chat.chat_loops.create!(
       user: user, prompt: "check again", cadence: "periodic", interval_seconds: 300,

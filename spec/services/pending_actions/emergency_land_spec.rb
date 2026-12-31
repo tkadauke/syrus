@@ -2,10 +2,10 @@ require "rails_helper"
 
 RSpec.describe PendingActions::EmergencyLand do
   include ActiveJob::TestHelper
-  let!(:bootstrap_admin) { Factories.user(admin: true) }
-  let(:owner) { Factories.user }
-  let(:repository) { Factories.repository(user: owner) }
-  let(:chat_session) { ChatSession.create!(user: owner, repository: repository, mode: "coding") }
+  let_it_be(:bootstrap_admin) { Factories.user(admin: true) }
+  let_it_be(:owner) { Factories.user }
+  let_it_be(:repository) { Factories.repository(user: owner) }
+  let_it_be(:chat_session) { ChatSession.create!(user: owner, repository: repository, mode: "coding") }
 
   before do
     Feature.find_or_create_by!(slug: "emergency_land") { |feature| feature.category = "Labs"; feature.name = "Emergency land" }.update!(enabled: true)

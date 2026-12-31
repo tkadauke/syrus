@@ -1,7 +1,7 @@
 require "rails_helper"
 
 RSpec.describe App::UiSlotsPayload do
-  let(:repository) { Factories.repository }
+  let_it_be(:repository) { Factories.repository }
   let(:user) { repository.user }
 
   # Limit only the UI-slot contributions to the plugins registered by this example.

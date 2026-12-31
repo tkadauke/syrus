@@ -2,7 +2,7 @@ require "rails_helper"
 require "rake"
 
 RSpec.describe "API: /api/v1/admin/browser_errors", type: :request do
-  let(:admin) { Factories.user }
+  let_it_be(:admin) { Factories.user }
   let(:admin_token) { admin.generate_api_token! }
 
   def auth = { "Authorization" => "Bearer #{admin_token}" }

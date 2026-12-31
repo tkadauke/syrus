@@ -153,7 +153,96 @@ RSpec.describe Syrus::SpecSupport::BundledPlugins do
     end
   end
 
+  # The snapshot outlives an example. Keeping it saves every example a cold
+  # read of plugin_records and the registry generation every answer keyed on
+  # it, but only a snapshot read from committed rows may be kept.
+  describe "the plugin-record snapshot between examples" do
+    it "keeps a snapshot nothing has read again since it was vouched for" do
+      Syrus::PluginRegistry.all_plugins
+      described_class.trust_plugin_record_snapshot!
+
+      expect { described_class.forget_plugin_records_read_since_trusted }
+        .not_to change(Syrus::PluginRegistry, :generation)
+    end
+
+    it "drops a snapshot read since, which may hold rows the example's rollback undid" do
+      described_class.trust_plugin_record_snapshot!
+      record = PluginRecord.find_by!(name: "codex_agent")
+
+      Syrus::PluginRegistry.with_plugin_record_cache_ttl(1.hour) do
+        record.update_column(:enabled, false)
+        expect(Syrus::PluginRegistry.all_plugins).to include(have_attributes(name: "codex_agent", enabled?: false))
+        # What the rollback does to the row, without a commit callback to drop the snapshot.
+        record.update_column(:enabled, true)
+
+        described_class.forget_plugin_records_read_since_trusted
+
+        expect(Syrus::PluginRegistry.all_plugins).to include(have_attributes(name: "codex_agent", enabled?: true))
+      end
+    end
+
+    it "drops a snapshot read during an example that committed its writes" do
+      record = PluginRecord.find_by!(name: "codex_agent")
+
+      Syrus::PluginRegistry.with_plugin_record_cache_ttl(1.hour) do
+        record.update_column(:enabled, false)
+        expect(Syrus::PluginRegistry.all_plugins).to include(have_attributes(name: "codex_agent", enabled?: false))
+        described_class.trust_plugin_record_snapshot!
+        record.update_column(:enabled, true)
+
+        described_class.distrust_plugin_record_snapshot!
+        described_class.forget_plugin_records_read_since_trusted
+
+        expect(Syrus::PluginRegistry.all_plugins).to include(have_attributes(name: "codex_agent", enabled?: true))
+      end
+    end
+
+    it "counts an example group without transactional tests as one that commits" do
+      group = ->(transactional) { Struct.new(:example_group).new(Class.new { define_singleton_method(:use_transactional_tests) { transactional } }) }
+
+      expect(described_class.transactional?(group.call(true))).to be(true)
+      expect(described_class.transactional?(group.call(false))).to be(false)
+    end
+  end
+
+  # The next group's let_it_be builds its records before that group's first
+  # example begins, so a snapshot read while a rolled-back example hid the
+  # plugin records has to be gone when that example ends.
+  describe "a snapshot read during a rolled-back example", order: :defined do
+    describe "an example that deletes every plugin record in its transaction" do
+      it "finds no chat provider while they are gone" do
+        PluginRecord.delete_all
+        Syrus::PluginRegistry.clear_plugin_record_cache!
+
+        expect(ChatSession.new(user: Factories.user)).not_to be_valid
+      end
+    end
+
+    describe "the next group's shared records" do
+      let_it_be(:chat) { ChatSession.create!(user: Factories.user) }
+
+      it "are built from the plugin records the rollback restored" do
+        expect(chat).to be_persisted
+      end
+    end
+  end
+
   describe ".with_default_beta_mode" do
+    it "loads no settings row around an ordinary example" do
+      AppSetting.current.update!(beta_mode_enabled: true)
+      example = Struct.new(:metadata).new({ file_path: "./spec/models/job_spec.rb" })
+      loaded = []
+      subscriber = ActiveSupport::Notifications.subscribe("instantiation.active_record") do |*, payload|
+        loaded << payload[:class_name]
+      end
+
+      described_class.with_default_beta_mode(example) { nil }
+
+      expect(loaded).not_to include("AppSetting")
+    ensure
+      ActiveSupport::Notifications.unsubscribe(subscriber) if subscriber
+    end
+
     it "does not rewrite the suite default for ordinary core and plugin examples" do
       AppSetting.current.update!(beta_mode_enabled: true)
       example = Struct.new(:metadata).new({ file_path: "./plugins/codex_agent/spec/models/provider_spec.rb" })
@@ -165,15 +254,32 @@ RSpec.describe Syrus::SpecSupport::BundledPlugins do
       end
     end
 
-    it "temporarily restores the non-beta default for specs that test it" do
+    it "sets the non-beta default for specs that test it" do
       AppSetting.current.update!(beta_mode_enabled: true)
       example = Struct.new(:metadata).new({ file_path: "./spec/models/feature_spec.rb" })
 
       described_class.with_default_beta_mode(example) do
         expect(AppSetting.current).not_to be_beta_mode_enabled
       end
+    end
 
-      expect(AppSetting.current).to be_beta_mode_enabled
+    it "writes the flag once for a run of examples of one policy, and again for the next policy" do
+      AppSetting.current.update!(beta_mode_enabled: true)
+      default_policy = Struct.new(:metadata).new({ file_path: "./spec/formal/enablement_read_conformance_spec.rb", reset_plugin_registry: true })
+      ordinary = Struct.new(:metadata).new({ file_path: "./spec/models/job_spec.rb" })
+      writes = 0
+      subscriber = ActiveSupport::Notifications.subscribe("sql.active_record") do |*, payload|
+        writes += 1 if payload[:sql].match?(/\AUPDATE "app_settings"/)
+      end
+
+      seen = [ default_policy, default_policy, default_policy, ordinary ].map do |example|
+        described_class.with_default_beta_mode(example) { AppSetting.current.reload.beta_mode_enabled? }
+      end
+
+      expect(seen).to eq([ false, false, false, true ])
+      expect(writes).to eq(2)
+    ensure
+      ActiveSupport::Notifications.unsubscribe(subscriber) if subscriber
     end
   end
 
@@ -192,6 +298,18 @@ RSpec.describe Syrus::SpecSupport::BundledPlugins do
       expect { described_class.with_default_beta_mode(example) { nil } }
         .to output(%r{\[bundled_plugins\] could not set beta mode for \./spec/models/feature_spec\.rb: ActiveRecord::StatementInvalid}).to_stderr
     end
+  end
+
+  it "reports a flag it cannot read, and still runs the example" do
+    example = Struct.new(:metadata).new({ file_path: "./spec/models/feature_spec.rb" })
+    error = ActiveRecord::StatementInvalid.new("read failed #{SecureRandom.uuid}")
+    allow(AppSetting).to receive(:where).and_call_original
+    allow(AppSetting).to receive(:where).with(singleton_key: AppSetting::SINGLETON_KEY).and_raise(error)
+    ran = false
+
+    expect { described_class.with_default_beta_mode(example) { ran = true } }
+      .to output(%r{could not set beta mode for \./spec/models/feature_spec\.rb: Syrus::PluginRegistry::EnablementUnavailable}).to_stderr
+    expect(ran).to be(true)
   end
 
   describe ".establish_default_beta_mode" do

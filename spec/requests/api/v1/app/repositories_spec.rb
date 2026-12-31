@@ -2125,7 +2125,7 @@ RSpec.describe "API: /api/v1/app/repositories", :ci_only, type: :request do
     travel_to Time.zone.parse("2026-09-28 12:00:00 UTC") do
       sign_in_as(user)
       repository = Factories.repository(user: user, owner: "acme", name: "widgets", default_branch: "main", last_health_checked_sha: "abc123")
-      job = Factories.job(repository: repository, user: user)
+      job = Factories.job_with_run(repository: repository, user: user)
       workflow = job.workflows.first
       allow(LineCoverageSource).to receive(:latest_default_branch_files).and_return(
         LineCoverageSource::FileCoverage.new(sha: "abc123", recorded_at: Time.current, data: {
@@ -2194,7 +2194,7 @@ RSpec.describe "API: /api/v1/app/repositories", :ci_only, type: :request do
     travel_to Time.zone.parse("2026-09-28 12:00:00 UTC") do
       sign_in_as(user)
       repository = Factories.repository(user: user, owner: "acme", name: "widgets", default_branch: "main", last_health_checked_sha: "main-sha")
-      job = Factories.job(repository: repository, user: user)
+      job = Factories.job_with_run(repository: repository, user: user)
       workflow = job.workflows.first
       allow(LineCoverageSource).to receive(:latest_default_branch_files).and_return(
         LineCoverageSource::FileCoverage.new(sha: "main-sha", recorded_at: Time.current, data: {

@@ -4,8 +4,8 @@ require "tmpdir"
 require "fileutils"
 
 RSpec.describe PrProvenanceClassifier do
-  let(:user) { Factories.user }
-  let(:repository) { Factories.repository(user: user, owner: "acme", default_branch: "main") }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:repository) { Factories.repository(user: user, owner: "acme", default_branch: "main") }
 
   around do |example|
     @data_root = Pathname.new(Dir.mktmpdir("syrus-data"))

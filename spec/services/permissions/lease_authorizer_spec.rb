@@ -1,10 +1,10 @@
 require "rails_helper"
 
 RSpec.describe Permissions::LeaseAuthorizer do
-  let(:owner) { Factories.user }
-  let(:repository) { Factories.repository(user: owner) }
-  let(:job) { Factories.job_record(user: owner, repository:, state: "running") }
-  let(:chat_session) { ChatSession.create!(user: owner, title: "Permission lease") }
+  let_it_be(:owner) { Factories.user }
+  let_it_be(:repository) { Factories.repository(user: owner) }
+  let_it_be(:job) { Factories.job_record(user: owner, repository:, state: "running") }
+  let_it_be(:chat_session) { ChatSession.create!(user: owner, title: "Permission lease") }
   let(:schema) do
     Permissions::ResourceScopeSchema.new(
       type: :repository,

@@ -1,11 +1,11 @@
 require "rails_helper"
 
 RSpec.describe PendingActions::ApproveJob do
-  let!(:_bootstrap_admin) { Factories.user(admin: true) }
-  let(:user) { Factories.user }
-  let(:repository) { Factories.repository(user:, auto_merge_enabled: true) }
-  let(:job) { Factories.job_record(user:, repository:, state: "implemented") }
-  let(:action) do
+  let_it_be(:_bootstrap_admin) { Factories.user(admin: true) }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:repository) { Factories.repository(user:, auto_merge_enabled: true) }
+  let_it_be(:job) { Factories.job_record(user:, repository:, state: "implemented") }
+  let_it_be(:action) do
     ChatSession.create!(user:, repository:).pending_actions.create!(
       action: "approve_job", requested_by: "agent", payload: { "job_id" => job.id }
     )
@@ -21,7 +21,7 @@ RSpec.describe PendingActions::ApproveJob do
 
   it "turns a retryable contention receipt into an actionable pending-action failure" do
     result = Jobs::ApprovalCommand::Result.new(
-      status: :retryable, job:, approval_created: false, landing_workflow: nil, github_message: nil
+      status: :retryable, job:, approval_created: false
     )
     allow(Jobs::ApprovalCommand).to receive(:call).and_return(result)
 

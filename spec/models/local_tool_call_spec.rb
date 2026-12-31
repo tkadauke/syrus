@@ -1,9 +1,9 @@
 require "rails_helper"
 
 RSpec.describe LocalToolCall, type: :model do
-  let(:user)    { Factories.user }
-  let(:chat)    { ChatSession.create!(user: user) }
-  let(:session) { LocalDaemonSession.create!(chat_session: chat, user: user) }
+  let_it_be(:user)    { Factories.user }
+  let_it_be(:chat)    { ChatSession.create!(user: user) }
+  let_it_be(:session) { LocalDaemonSession.create!(chat_session: chat, user: user) }
 
   def tool_call(**attrs)
     LocalToolCall.create!({

@@ -15,8 +15,8 @@ require "rails_helper"
 # approval is AutoApprovalRule#apply_after_grader_success! after a
 # repo-committed grader passed.
 RSpec.describe "EvidenceHold model conformance", type: :request do
-  let(:user) { Factories.user }
-  let(:repository) { Factories.repository(user: user, auto_merge_enabled: true, auto_approve_mode: "if_graders_pass") }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:repository) { Factories.repository(user: user, auto_merge_enabled: true, auto_approve_mode: "if_graders_pass") }
 
   def approvable_job
     Factories.job_record(user: user, repository: repository, state: "implemented", pr_number: 101,

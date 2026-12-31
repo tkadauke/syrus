@@ -1,7 +1,7 @@
 require "rails_helper"
 
 RSpec.describe SyrusCoverage::Tools::GetCoverageReportTool do
-  let(:run) { Factories.job.initial_run }
+  let_it_be(:run) { Factories.job.initial_run }
 
   def server_for(run)
     MCP::Server.new(

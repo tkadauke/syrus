@@ -1,7 +1,7 @@
 require "rails_helper"
 
 RSpec.describe ReviewPlanning::Tools::SubmitReviewPlanTool do
-  let(:job) { Factories.job }
+  let(:job) { Factories.job_with_run }
   let(:step) { Step.create!(workflow: job.workflows.last, kind: "review_plan", position: 100) }
   let(:run) { Factories.run(job: job, step: step, trigger_kind: "initial") }
 

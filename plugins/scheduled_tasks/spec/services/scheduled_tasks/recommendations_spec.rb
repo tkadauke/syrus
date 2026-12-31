@@ -4,8 +4,8 @@ require "rails_helper"
 # reaching into this plugin through repository.scheduled_tasks and
 # user.cron_templates.
 RSpec.describe ScheduledTasks::Recommendations do
-  let(:user) { Factories.user }
-  let(:repository) { Factories.repository(user: user) }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:repository) { Factories.repository(user: user) }
 
   def task(attrs = {})
     ScheduledTasks::Task.create!({

@@ -2,7 +2,7 @@ require "rails_helper"
 require "tmpdir"
 
 RSpec.describe Steps::Deploy do
-  let(:job)      { Factories.job }
+  let_it_be(:job)      { Factories.job }
   let(:workflow) { Workflows::Deploy.instantiate(job: job) }
   let(:step)     { workflow.steps.find_by!(kind: "deploy") }
   let(:run)      { step.runs.first || step.runs.create!(job: job, trigger_kind: workflow.trigger_kind) }

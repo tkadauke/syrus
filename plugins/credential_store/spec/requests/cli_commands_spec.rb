@@ -1,7 +1,7 @@
 require "rails_helper"
 
 RSpec.describe "Credential Store CLI commands", type: :request do
-  let!(:user) { Factories.user(admin: false) }
+  let_it_be(:user) { Factories.user(admin: false) }
 
   before do
     PluginRecord.find_by!(name: "credential_store").update!(enabled: true)

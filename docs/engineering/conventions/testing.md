@@ -357,6 +357,21 @@ These prove ordering guarantees, so they must be deterministic:
 - Database-specific specs say which adapter they need and skip cleanly
   elsewhere, as the MySQL locking specs do.
 
+### Broadcasts
+
+Examples run with app events silenced (`AppEvents.silenced?`): no Job rollup,
+chat status, resource event or per-user sequence number is built or sent.
+They are UI hints that nothing reads back, and sending them took about a tenth
+of the suite's time. An example that checks what a change broadcasts asks for
+them with the `:app_events` tag, on the example or its group
+(`spec/support/app_events.rb`).
+
+That includes checking that a change broadcasts *nothing*. Silenced, an
+assertion that `AppUserChannel`, `ActionCable.server` or the
+`user_broadcasts` helper saw no event passes whatever the code does. A stub on
+`AppEvents.broadcast` itself still sees calls made directly, but not those
+that start in a Job, Workflow, Step or Run callback.
+
 ### Frontend tests
 
 - Find elements by role and accessible name
@@ -368,6 +383,42 @@ These prove ordering guarantees, so they must be deterministic:
   tool-card header ones, never as a side assertion in a behavior test.
 - Assert translated copy through the locale key or the English string once,
   in one place.
+
+## Keeping the suite fast
+
+Every review, landing and CI round runs the suite, so a few milliseconds per
+example become minutes per round. Measure wall time before and after a
+change, over several runs: a profile shows where the time goes, not whether a
+rewrite is faster, and some rewrites it suggests come out slower.
+
+- **Share setup the examples only read.** Build the users, repositories and
+  Job records a group reads with `let_it_be` or `before_all`
+  (`spec/support/before_all.rb`); keep anything an example changes in memory
+  in a `let`.
+- **Use the lightest factory that builds the state under test.**
+  `Factories.job` launches the initial Workflow the way the product does,
+  in over two hundred SQL statements. Use `Factories.job_record` when the spec
+  does not read workflows, and `Factories.job_with_run` when it needs one
+  Workflow, Step and Run.
+- **Do not rebuild what the process memoizes.** Registries, tool surfaces and
+  kind indexes are built once per process. A harness hook that resets one
+  after every example makes the next example that reads it build it again.
+  Key a memo on what it is derived from instead (a registry generation, an
+  input's identity, a content digest), so a change or a stub still rebuilds
+  it. A frozen value that is a pure function of its inputs can be shared.
+- **Record once, then copy.** Setup that writes hundreds of rows identical for
+  every example but for ids and times can be recorded on first use and copied
+  afterwards (`spec/support/full_chat_access.rb`), with one spec proving that
+  a copy writes what the real path writes.
+- **Whole-tree scans** read and parse each file once per process, rule out
+  files and lines that cannot match with a literal check before running large
+  patterns, and build an alternation of many literal tokens as a prefix trie
+  (`Admin::PluginSourceBoundaryAudit.token_pattern`) rather than a flat union.
+- **Spawning a process costs milliseconds to seconds.** Stub the process
+  boundary unless the spec exists to exercise it.
+- **Do not pay for instrumentation that is off.** Replay-heavy specs silence
+  debug SQL logging (`Rails.logger.silence`), and disabled performance
+  logging must not read the statements it would have logged.
 
 ## Review checklist
 

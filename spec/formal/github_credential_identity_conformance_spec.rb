@@ -26,7 +26,7 @@ RSpec.describe "GitHub credential identity model conformance" do
         removed_at: app_active ? nil : Time.current
       )
       repository = Factories.repository(user: owner, installation: installation)
-      job = Factories.job(repository: repository, user: owner, credential_mode: mode)
+      job = Factories.job_record(repository: repository, user: owner, credential_mode: mode)
       job.update!(credential_mode: mode)
       allow(repository).to receive(:installation).and_return(installation)
       allow(installation).to receive(:fresh_token).and_raise(Octokit::Unauthorized) if app_active && !app_succeeds

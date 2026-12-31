@@ -3,7 +3,7 @@ require "rails_helper"
 RSpec.describe ProviderRoutingRule do
   let(:user) { Factories.user }
   let(:repository) { Factories.repository(user: user) }
-  let(:job) { Factories.job(repository: repository, user: user, owner_user: user, job_provider_setting: "default") }
+  let(:job) { Factories.job_record(repository: repository, user: user, owner_user: user, job_provider_setting: "default") }
 
   def rule(**attrs)
     described_class.new({

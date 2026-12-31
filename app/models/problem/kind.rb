@@ -401,9 +401,11 @@ class Problem
     end
 
     def alias_index
-      entries.each_with_object({}) do |entry, index|
-        entry.aliases.each { |name| index[name] = entry }
-      end.freeze
+      REGISTRY.derive(:alias_index) do |entries|
+        entries.each_with_object({}) do |entry, index|
+          entry.aliases.each { |name| index[name] = entry }
+        end.freeze
+      end
     end
 
     def scope_for(code) = fetch(code).scope

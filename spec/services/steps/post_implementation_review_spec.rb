@@ -1,7 +1,7 @@
 require "rails_helper"
 
 RSpec.describe Steps::PostImplementationReview do
-  let(:job) { Factories.job_with_run }
+  let_it_be(:job) { Factories.job_with_run }
   let(:workflow) { job.latest_workflow }
   let(:step) { Step.create!(workflow: workflow, kind: "post_implementation_review", position: 100) }
   let(:run) { Run.create!(job: job, step: step, trigger_kind: workflow.trigger_kind) }

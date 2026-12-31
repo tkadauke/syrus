@@ -1,7 +1,7 @@
 require "rails_helper"
 
 RSpec.describe Repository, "#main_health" do
-  let(:repo) { Factories.repository(main_branch_health_enabled: true) }
+  let_it_be(:repo) { Factories.repository(main_branch_health_enabled: true) }
 
   it "is unknown when both ci_health and grader_health are unknown" do
     expect(repo.main_health).to eq("unknown")

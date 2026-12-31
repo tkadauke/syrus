@@ -5,7 +5,7 @@ module Jobs
   class ApprovalCommand
     class AutoMergeDisabled < ArgumentError; end
 
-    Result = Data.define(:status, :job, :approval_created, :landing_workflow, :github_message) do
+    Result = Data.define(:status, :job, :approval_created) do
       def success? = status.in?([ :approved, :already_applied, :approval_recorded ])
       def transitioned? = status == :approved
       def already_applied? = status == :already_applied
@@ -18,6 +18,16 @@ module Jobs
       ActiveRecord::Deadlocked,
       ActiveRecord::ConnectionNotEstablished
     ].freeze
+
+    # A Job reload drops every loaded association, so each later
+    # `job.repository` read the Repository again -- two statements, as its
+    # default scope preloads the main-branch-health state. The reloads after
+    # the approval commits refresh the Job's own row, and keep the Repository
+    # and creator read under the row lock while the row still points at them.
+    # The locked reload keeps nothing: auto-merge eligibility and the
+    # approver's permission are judged on what it reads. Nor is the Epic kept:
+    # landing changes it.
+    CARRIED_PARENTS = %i[repository user].freeze
 
     # expected_revision / expected_head identify what the approver reviewed.
     # Both are checked under the Job row lock, after the idempotent-replay
@@ -52,9 +62,10 @@ module Jobs
       result = persist
       return result unless result.success? && @perform_side_effects
 
-      github_message = Job::ApprovalPropagator.approve(result.job, user: @user).message if result.transitioned?
-      landing_workflow = LandingQueueProcessor.try_land!(result.job) if result.transitioned? && result.job.approved?
-      Result.new(**result.to_h.merge(job: result.job.reload, github_message:, landing_workflow:))
+      # The GitHub review and the landing launch run after the response; the
+      # approver sees the landing start from the Job's own events.
+      ApprovalFollowUpJob.perform_later(result.job, @user) if result.transitioned?
+      result
     rescue *RETRYABLE_DATABASE_ERRORS
       reconcile_after_ambiguous_database_failure
     end
@@ -66,7 +77,11 @@ module Jobs
       approval_created = false
 
       Job.transaction do
+        # Epic before Job (NY40): approving refreshes the Epic's rollup, which
+        # locks the Epic row, so it is locked first and the refresh reuses it.
+        epic = Epic.lock.find_by(id: @job.epic_id) if @job.epic_id
         @job.reload(lock: true)
+        @job.association(:epic).target = epic if epic && @job.epic_id == epic.id
         if applied_to_durable_job?
           status = :already_applied
           next
@@ -104,7 +119,20 @@ module Jobs
       end
 
       Metrics::ProductUsage.record(:job_approved) if approval_created
-      Result.new(status:, job: @job.reload, approval_created:, landing_workflow: nil, github_message: nil)
+      Result.new(status:, job: reload_job(@job), approval_created:)
+    end
+
+    def reload_job(job)
+      parents = CARRIED_PARENTS.filter_map do |name|
+        association = job.association(name)
+        [ name, association.target ] if association.loaded? && association.target
+      end
+      job.reload
+      parents.each do |name, target|
+        association = job.association(name)
+        association.target = target if job[association.reflection.foreign_key] == target.id
+      end
+      job
     end
 
     def applied_to_durable_job?
@@ -124,14 +152,11 @@ module Jobs
 
     def reconcile_after_ambiguous_database_failure
       @job = Job.find(@job.id)
-      return Result.new(status: :already_applied, job: @job, approval_created: false,
-        landing_workflow: nil, github_message: nil) if applied_to_durable_job?
+      return Result.new(status: :already_applied, job: @job, approval_created: false) if applied_to_durable_job?
 
-      Result.new(status: :retryable, job: @job, approval_created: false,
-        landing_workflow: nil, github_message: nil)
+      Result.new(status: :retryable, job: @job, approval_created: false)
     rescue *RETRYABLE_DATABASE_ERRORS
-      Result.new(status: :retryable, job: @job, approval_created: false,
-        landing_workflow: nil, github_message: nil)
+      Result.new(status: :retryable, job: @job, approval_created: false)
     end
   end
 end

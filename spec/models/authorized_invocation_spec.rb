@@ -1,9 +1,9 @@
 require "rails_helper"
 
 RSpec.describe AuthorizedInvocation, :ci_only do
-  let(:user) { Factories.user }
-  let(:repository) { Factories.repository(user:) }
-  let(:job) { Factories.job_record(user:, repository:, state: "running") }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:repository) { Factories.repository(user:) }
+  let_it_be(:job) { Factories.job_record(user:, repository:, state: "running") }
 
   def approved_item(fingerprint: "sha256:exact")
     request = ChatPendingAction.create!(

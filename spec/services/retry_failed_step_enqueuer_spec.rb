@@ -1708,9 +1708,9 @@ RSpec.describe RetryFailedStepEnqueuer do
   end
 
   describe "placement on retry" do
-    let(:user) { Factories.user }
-    let(:repository) { Factories.repository(user: user) }
-    let(:job) { Factories.job_record(user: user, repository: repository, state: "failed", branch_name: "syrus/direct-1") }
+    let_it_be(:user) { Factories.user }
+    let_it_be(:repository) { Factories.repository(user: user) }
+    let_it_be(:job) { Factories.job_record(user: user, repository: repository, state: "failed", branch_name: "syrus/direct-1") }
     let(:linux_default) { { planned_execution_source: "defaulted", planned_execution_capabilities: { "os" => [ "linux" ] } } }
     let(:macos_yml) { "project:\n  label: iOS App\n  capabilities:\n    os: macos\nprepare:\n  - brew install xcodegen\n" }
 

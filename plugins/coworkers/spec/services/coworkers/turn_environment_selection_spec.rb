@@ -4,11 +4,11 @@ require_relative "../../support/active_coworker_environment"
 RSpec.describe Coworkers::TurnEnvironmentSelection do
   include ActiveCoworkerEnvironment
 
-  let(:user) { Factories.user }
-  let(:repository) { Factories.repository(user:) }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:repository) { Factories.repository(user:) }
   let(:chat) { ChatSession.create!(user:, repository:) }
   let(:message) { chat.messages.create!(role: "user", content: { "text" => "hello" }) }
-  let(:coworker) do
+  let_it_be(:coworker) do
     Coworkers::Coworker.create!(owner_user: user, name: "Maya", handle: "turn-image-maya",
                                 workspace_repo: repository.remote_url)
   end

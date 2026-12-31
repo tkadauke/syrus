@@ -11,8 +11,8 @@ require "rails_helper"
 RSpec.describe "GithubFileAnswer model conformance" do
   cases = FormalConformance.cases("github_file_answer")
 
-  let(:user) { Factories.user(github_token: "ghp_test_token") }
-  let(:repository) { Factories.repository(user:, owner: "acme", name: "widgets") }
+  let_it_be(:user) { Factories.user(github_token: "ghp_test_token") }
+  let_it_be(:repository) { Factories.repository(user:, owner: "acme", name: "widgets") }
   let(:client) { GithubClient.for(repository:, user:) }
   let(:json) { { "Content-Type" => "application/json" } }
 

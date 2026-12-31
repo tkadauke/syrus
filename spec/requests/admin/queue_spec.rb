@@ -1,8 +1,8 @@
 require "rails_helper"
 
 RSpec.describe "Admin queue inspector", type: :request do
-  let(:admin) { Factories.user(admin: true) }
-  let(:non_admin) { admin; Factories.user }
+  let_it_be(:admin) { Factories.user(admin: true) }
+  let_it_be(:non_admin) { admin; Factories.user }
 
   describe "GET /admin/queue" do
     it "redirects unauthenticated users" do

@@ -15,7 +15,7 @@ require "rails_helper"
 RSpec.describe "RepairLadder cursor conformance" do
   cases = FormalConformance.cases("repair_ladder")
 
-  let(:job) { Factories.job }
+  let_it_be(:job) { Factories.job }
   let(:workflow) { job.latest_workflow }
 
   def attempt!(code, number)

@@ -1,10 +1,10 @@
 require "rails_helper"
 
 RSpec.describe "insert_after_job_id proposals", :full_chat_access do
-  let!(:_bootstrap_admin) { Factories.user(admin: true) }
-  let(:user) { Factories.user }
-  let(:repository) { Factories.repository(user: user, owner: "acme", name: "widgets") }
-  let(:chat_session) { ChatSession.create!(user: user, repository: repository) }
+  let_it_be(:_bootstrap_admin) { Factories.user(admin: true) }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:repository) { Factories.repository(user: user, owner: "acme", name: "widgets") }
+  let_it_be(:chat_session) { ChatSession.create!(user: user, repository: repository) }
   let(:epic) { Factories.epic(user: user, repository: repository) }
   let!(:a) { Factories.job_record(user: user, repository: repository, epic: epic, issue_number: 1, state: "queued") }
   let!(:b) { Factories.job_record(user: user, repository: repository, epic: epic, issue_number: 2, state: "queued") }

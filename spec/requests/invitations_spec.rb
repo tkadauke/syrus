@@ -1,8 +1,8 @@
 require "rails_helper"
 
 RSpec.describe "Invitations", type: :request do
-  let(:admin) { Factories.user }
-  let(:non_admin) { Factories.user }
+  let_it_be(:admin) { Factories.user }
+  let_it_be(:non_admin) { Factories.user }
 
   it "requires authentication" do
     admin

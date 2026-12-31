@@ -1,8 +1,8 @@
 require "rails_helper"
 
 RSpec.describe App::JobDetailPayload do
-  let(:user) { Factories.user }
-  let(:repository) { Factories.repository(user: user) }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:repository) { Factories.repository(user: user) }
   let(:capabilities) { { "os" => [ "macos" ], "arch" => [ "arm64" ] } }
 
   def placement_job

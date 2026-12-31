@@ -1,10 +1,10 @@
 require "rails_helper"
 
 RSpec.describe Mcp::Tools::RuntimeInputTool, full_chat_access: :all do
-  let(:user) { Factories.user }
-  let(:repository) { Factories.repository(user: user) }
-  let(:chat_session) { ChatSession.create!(user: user, repository: repository, mode: "coding") }
-  let(:session) do
+  let_it_be(:user) { Factories.user }
+  let_it_be(:repository) { Factories.repository(user: user) }
+  let_it_be(:chat_session) { ChatSession.create!(user: user, repository: repository, mode: "coding") }
+  let_it_be(:session) do
     RuntimeSession.create!(repository: repository, chat_session: chat_session, workspace_ref: "a", provider_key: "stub", display_name: "Stub", state: "running", primary: true)
   end
 
@@ -72,7 +72,7 @@ RSpec.describe Mcp::Tools::RuntimeInputTool, full_chat_access: :all do
   end
 
   context "from a visual review Run that started the session" do
-    let(:job) { Factories.job(repository: repository, user: user) }
+    let_it_be(:job) { Factories.job(repository: repository, user: user) }
     let(:run) { job.initial_run.tap { |value| value.step.update_column(:kind, "visual_review") } }
     let(:run_session) do
       RuntimeSession.create!(repository: repository, job: job, workflow: run.workflow, run: run, workspace_ref: "b",

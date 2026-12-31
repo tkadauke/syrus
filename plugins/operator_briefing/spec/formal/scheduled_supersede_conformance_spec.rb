@@ -13,8 +13,8 @@ RSpec.describe "ScheduledSupersede model conformance" do
 
   # Inside the cadence's due window (see the scheduler spec).
   let(:now) { Time.zone.parse("2026-10-05 09:15:00 UTC") }
-  let(:user) { Factories.user }
-  let!(:repository) { Factories.repository(user: user) }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:repository) { Factories.repository(user: user) }
   let(:injected) { Class.new(StandardError) }
 
   before do

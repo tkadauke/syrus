@@ -5,7 +5,7 @@ require "rails_helper"
 # noticed started on the closed Job with a force-push queued, because closing
 # only cancelled active Runs.
 RSpec.describe JobClosure do
-  let(:job) { Factories.job }
+  let_it_be(:job) { Factories.job }
 
   def chain_workflow(trigger_kind: "initial")
     workflow = Workflow.create!(job: job, trigger_kind: trigger_kind, state: "running", started_at: Time.current)

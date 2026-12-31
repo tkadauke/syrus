@@ -1,9 +1,9 @@
 require "rails_helper"
 
 RSpec.describe "App API job source browser", type: :request do
-  let(:user) { Factories.user }
-  let(:repo) { Factories.repository(user: user, owner: "acme", name: "widgets", default_branch: "main") }
-  let(:job) { Factories.job(repository: repo, issue_number: 42, branch_name: "syrus/issue-42") }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:repo) { Factories.repository(user: user, owner: "acme", name: "widgets", default_branch: "main") }
+  let_it_be(:job) { Factories.job(repository: repo, issue_number: 42, branch_name: "syrus/issue-42") }
 
   before { sign_in_as(user) }
 

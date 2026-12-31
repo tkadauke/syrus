@@ -1,10 +1,10 @@
 require "rails_helper"
 
 RSpec.describe "Mcp::Tools ref-movement action tools", full_chat_access: :all do
-  let(:user) { Factories.user }
-  let(:canonical) { Factories.repository(user: user, default_branch: "main") }
-  let(:fork_repo) { Factories.repository(user: user, default_branch: "main", upstream_repository: canonical) }
-  let(:chat_session) { ChatSession.create!(user: user, repository: fork_repo) }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:canonical) { Factories.repository(user: user, default_branch: "main") }
+  let_it_be(:fork_repo) { Factories.repository(user: user, default_branch: "main", upstream_repository: canonical) }
+  let_it_be(:chat_session) { ChatSession.create!(user: user, repository: fork_repo) }
   let(:send_config) { SyrusYml::DeliveryRefMovementAction.new(name: "send_job_upstream", enabled: true, source: nil, target: nil, mode: "manual_pr", grade_phases: []) }
 
   def chat_context = { chat_session: chat_session }

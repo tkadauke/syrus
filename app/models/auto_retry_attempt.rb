@@ -23,12 +23,13 @@ class AutoRetryAttempt < ApplicationRecord
   MAX_WORKER_DIED_ATTEMPTS = RepairLadder::WORKER_DIED_RETRIES
   BACKOFFS = [ 5.minutes, 20.minutes, 1.hour ].freeze
   # Failures that are an external service being down: GitHub's API, the
-  # agent provider, a package registry. Repeating identically is what an
-  # outage looks like, so they are not counted toward the identical-failure
-  # budget (Runs::RepeatedFailure); they are retried on a time-based
-  # backoff while the outage is younger than OUTAGE_RETRY_HORIZON, the
-  # horizon the old three-step ladder covered (5m + 20m + 1h). The attempt
-  # cap only backstops the horizon: the backoffs reach it first.
+  # agent provider, a package registry, artifact storage. Repeating
+  # identically is what an outage looks like, so they are not counted toward
+  # the identical-failure budget (Runs::RepeatedFailure); they are retried on
+  # a time-based backoff while the outage is younger than
+  # OUTAGE_RETRY_HORIZON, the horizon the old three-step ladder covered
+  # (5m + 20m + 1h). The attempt cap only backstops the horizon: the backoffs
+  # reach it first.
   OUTAGE_CLASSIFICATIONS = RepairLadder::OUTAGE_CODES
   OUTAGE_RETRY_HORIZON = 90.minutes
   OUTAGE_BACKOFFS = [ 5.minutes, 10.minutes, 20.minutes ].freeze

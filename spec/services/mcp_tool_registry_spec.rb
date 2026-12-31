@@ -1,9 +1,9 @@
 require "rails_helper"
 
 RSpec.describe McpToolRegistry do
-  let!(:bootstrap_admin) { Factories.user(admin: true) }
-  let(:user) { Factories.user }
-  let(:repository) { Factories.repository(user: user) }
+  let_it_be(:bootstrap_admin) { Factories.user(admin: true) }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:repository) { Factories.repository(user: user) }
 
   def chat_session(session_user: user, session_repository: repository, **attrs)
     ChatSession.create!({ user: session_user, repository: session_repository }.merge(attrs))
@@ -99,6 +99,14 @@ RSpec.describe McpToolRegistry do
       expect(registry.entries(surface: :chat)).to equal(chat)
       expect(registry.entries(surface: :coworker)).not_to equal(coworker)
       expect(registry.entries(surface: :coworker).map(&:tool_name)).to eq(coworker.map(&:tool_name))
+    end
+
+    it "builds the coworker surface from the chat surface it already holds" do
+      described_class.entries(surface: :chat)
+      described_class.reset_coworker_surface!
+      expect(described_class).not_to receive(:chat_entries)
+
+      expect(described_class.entries(surface: :coworker)).to include(have_attributes(surface: :coworker))
     end
 
     it "builds workflow entries without building chat entries" do

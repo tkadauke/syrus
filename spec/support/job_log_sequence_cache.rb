@@ -4,8 +4,6 @@
 # a later example's Run can be assigned the very same id an earlier example
 # already cached a sequence for. Reset before every example so a leaked
 # sequence from one spec doesn't seed the next Run that happens to reuse the id.
-RSpec.configure do |config|
-  config.before do
-    JobLog.clear_sequence_cache!
-  end
-end
+require_relative "spec_world"
+
+SpecWorld.part(:job_log_sequence_cache) { JobLog.clear_sequence_cache! }

@@ -2,8 +2,8 @@ require "rails_helper"
 require_relative "../../support/browser_mcp"
 
 RSpec.describe SyrusBrowser::ChatToolSet do
-  let(:user) { Factories.user }
-  let(:repository) { Factories.repository(user: user) }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:repository) { Factories.repository(user: user) }
 
   it "is shared with coworker chats, including visual review tools" do
     expect(Mcp::ChatToolParity.plugin_exceptions([ described_class ])).to be_empty

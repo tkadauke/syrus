@@ -1,8 +1,8 @@
 require "rails_helper"
 
 RSpec.describe App::DiffReviewCommentsPayload do
-  let(:user) { Factories.user }
-  let(:job) { Factories.job_record(user: user) }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:job) { Factories.job_record(user: user) }
   let!(:version) { create_version(job: job, index: 1) }
 
   def create_version(job:, index:)

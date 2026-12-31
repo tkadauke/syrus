@@ -1,8 +1,8 @@
 require "rails_helper"
 
 RSpec.describe RepositoryExecutionProbeRunner do
-  let(:user) { Factories.user(github_token: "ghp_test") }
-  let(:repository) { Factories.repository(user:) }
+  let_it_be(:user) { Factories.user(github_token: "ghp_test") }
+  let_it_be(:repository) { Factories.repository(user:) }
   let(:probe) { RepositoryExecutionProbe.create!(repository:, requested_by: user, result: {}) }
   let(:git) { GitRunner.new }
   let(:files) { {} }

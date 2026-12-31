@@ -1,7 +1,7 @@
 require "rails_helper"
 
 RSpec.describe JobChannel, type: :channel do
-  let(:user) { Factories.user }
+  let_it_be(:user) { Factories.user }
 
   before do
     stub_connection current_user: user
@@ -67,9 +67,9 @@ RSpec.describe JobChannel, type: :channel do
   # the subscription used (cached briefly), and a subscriber who can no longer
   # see the Job stops receiving it (NY20, formal/SyrusModel/ScopedDelivery.lean).
   describe "delivery after access changes" do
-    let(:job) { Factories.job_record(user: user) }
-    let(:member) { Factories.user }
-    let!(:membership) { RepositoryMembership.create!(user: member, repository: job.repository, role: "read") }
+    let_it_be(:job) { Factories.job_record(user: user) }
+    let_it_be(:member) { Factories.user }
+    let_it_be(:membership) { RepositoryMembership.create!(user: member, repository: job.repository, role: "read") }
     let(:message) { { "type" => "step.updated", "resource" => "step", "id" => 1, "job_id" => job.id } }
 
     let(:streams) { {} }

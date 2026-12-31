@@ -2,8 +2,8 @@ require "rails_helper"
 require "tmpdir"
 
 RSpec.describe ChatCodingRelayRefreshJob do
-  let(:user) { Factories.user }
-  let(:repository) { Factories.repository(user: user, owner: "acme", name: "widgets") }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:repository) { Factories.repository(user: user, owner: "acme", name: "widgets") }
 
   before do
     @previous_data_root = ENV["SYRUS_DATA_ROOT"]

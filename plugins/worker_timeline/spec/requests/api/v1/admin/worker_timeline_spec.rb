@@ -8,12 +8,12 @@ RSpec.describe "API: /api/v1/admin/worker_timeline", type: :request do
   after(:all) { drop_solid_queue_test_tables! }
   before { clear_solid_queue_test_tables! }
 
-  let(:admin) { Factories.user }
+  let_it_be(:admin) { Factories.user }
   let(:admin_token) { admin.generate_api_token! }
   def auth = { "Authorization" => "Bearer #{admin_token}" }
 
-  let(:repository) { Factories.repository(user: admin) }
-  let(:job) { Factories.job_record(user: admin, repository: repository, state: "running") }
+  let_it_be(:repository) { Factories.repository(user: admin) }
+  let_it_be(:job) { Factories.job_record(user: admin, repository: repository, state: "running") }
 
   def enable_plugin!
     PluginRecord.find_by!(name: "worker_timeline").update!(enabled: true)

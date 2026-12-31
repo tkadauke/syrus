@@ -1,7 +1,7 @@
 require "rails_helper"
 
 RSpec.describe AgyCredentialProbe do
-  let(:user) { Factories.user(gemini_api_key: "AIza-secret") }
+  let_it_be(:user) { Factories.user(gemini_api_key: "AIza-secret") }
 
   def runner_result(exit_status: 0, timed_out: false, silent_timed_out: false)
     ProcessRunner::Result.new(

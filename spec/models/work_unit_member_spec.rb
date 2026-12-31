@@ -19,7 +19,7 @@ RSpec.describe WorkUnitMember do
     expect(duplicate.errors[:job_id]).to be_present
   end
 
-  it "touches the WorkUnit and invalidates the member Job when membership changes" do
+  it "touches the WorkUnit and invalidates the member Job when membership changes", :app_events do
     job = Factories.job_record
     work_unit.update_column(:updated_at, 1.day.ago)
     previous_updated_at = work_unit.updated_at

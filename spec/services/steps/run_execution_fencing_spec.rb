@@ -6,7 +6,7 @@ require "rails_helper"
 # carried on (commit, push, call GitHub), because ensure_run_still_active!
 # only refused terminal records and a requeued Run is queued, not terminal.
 RSpec.describe "Run execution fencing" do
-  let(:job) { Factories.job }
+  let_it_be(:job) { Factories.job }
   let(:workflow) { job.latest_workflow }
   let(:step) { workflow.steps.create!(kind: "manual", position: 99, state: "running", started_at: 1.minute.ago) }
   let(:run) do

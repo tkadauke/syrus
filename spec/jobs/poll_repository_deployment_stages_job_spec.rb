@@ -1,7 +1,7 @@
 require "rails_helper"
 
 RSpec.describe PollRepositoryDeploymentStagesJob do
-  let(:repository) { Factories.repository }
+  let_it_be(:repository) { Factories.repository }
   let(:staging) { SyrusYml::DeploymentStage.new(name: "staging", label: "Staging", tag: "staging", tag_pattern: nil) }
   let(:production) { SyrusYml::DeploymentStage.new(name: "production", label: "Production", tag: "production", tag_pattern: nil) }
   let(:plan) { RepoDeploymentStagesReader::Result.new(stages: [ staging, production ], source: ".syrus.yml", note: nil) }

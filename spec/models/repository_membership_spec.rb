@@ -1,9 +1,9 @@
 require "rails_helper"
 
 RSpec.describe RepositoryMembership do
-  let(:repo_owner) { Factories.user }
+  let_it_be(:repo_owner) { Factories.user }
   let(:user) { Factories.user }
-  let(:repo) { Factories.repository(user: repo_owner) }
+  let_it_be(:repo) { Factories.repository(user: repo_owner) }
 
   it "locks the destination repository when adding a grant" do
     repo

@@ -137,7 +137,7 @@ end
 RSpec.describe "LooseningApproval model conformance through the UI controllers", :monitors, type: :request do
   include LooseningConformanceDefinitions
 
-  let!(:admin) { Factories.user(admin: true) }
+  let_it_be(:admin) { Factories.user(admin: true) }
   let(:rules) { service }
   let(:target) { create_target }
 

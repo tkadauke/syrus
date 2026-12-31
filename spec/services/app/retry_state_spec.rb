@@ -3,7 +3,7 @@ require "rails_helper"
 RSpec.describe App::RetryState do
   describe ".for" do
     it "does not report an old failed workflow while a newer workflow is active" do
-      job = Factories.job
+      job = Factories.job_with_run
       failed_workflow = job.latest_workflow
       failed_workflow.update!(
         state: "failed",
@@ -45,7 +45,7 @@ RSpec.describe App::RetryState do
     end
 
     it "does not report an old failed workflow after a newer workflow succeeds" do
-      job = Factories.job
+      job = Factories.job_with_run
       job.latest_workflow.update!(
         state: "failed",
         artifacts: { "failure_classification" => "git_failure" },

@@ -1,8 +1,8 @@
 require "rails_helper"
 
 RSpec.describe TeamRepository do
-  let(:team) { Team.create!(name: "Platform") }
-  let(:repository) { Factories.repository }
+  let_it_be(:team) { Team.create!(name: "Platform") }
+  let_it_be(:repository) { Factories.repository }
 
   it "locks the destination repository when adding a grant" do
     repository

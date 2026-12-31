@@ -3,8 +3,8 @@ require "fileutils"
 require "tmpdir"
 
 RSpec.describe "App API target graph inspection", type: :request do
-  let(:user) { Factories.user }
-  let(:repository) { Factories.repository(user: user, owner: "acme", name: "widgets", default_branch: "main") }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:repository) { Factories.repository(user: user, owner: "acme", name: "widgets", default_branch: "main") }
 
   before do
     sign_in_as(user)

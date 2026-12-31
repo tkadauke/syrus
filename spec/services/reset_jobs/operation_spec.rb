@@ -1,8 +1,8 @@
 require "rails_helper"
 
 RSpec.describe ResetJobs::Operation do
-  let(:user) { Factories.user(admin: true, github_token: "ghp_test") }
-  let(:repository) { Factories.repository(user:) }
+  let_it_be(:user) { Factories.user(admin: true, github_token: "ghp_test") }
+  let_it_be(:repository) { Factories.repository(user:) }
   let(:action) { ChatPendingAction.new(id: 91) }
   let(:api) { "https://api.github.com/repos/#{repository.slug}" }
 

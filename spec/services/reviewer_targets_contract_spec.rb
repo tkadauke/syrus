@@ -1,8 +1,8 @@
 require "rails_helper"
 
 RSpec.describe ReviewerTargets do
-  let(:owner) { Factories.user }
-  let(:repository) { Factories.repository(user: owner) }
+  let_it_be(:owner) { Factories.user }
+  let_it_be(:repository) { Factories.repository(user: owner) }
   let(:provider) do
     Class.new do
       include Syrus::Plugin::ReviewerTargetProvider

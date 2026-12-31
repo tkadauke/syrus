@@ -1,9 +1,9 @@
 require "rails_helper"
 
 RSpec.describe ScheduledTasks::Prompt do
-  let(:user) { Factories.user }
-  let(:repository) { Factories.repository(user: user, owner: "acme", name: "widgets", default_branch: "main") }
-  let(:task) do
+  let_it_be(:user) { Factories.user }
+  let_it_be(:repository) { Factories.repository(user: user, owner: "acme", name: "widgets", default_branch: "main") }
+  let_it_be(:task) do
     ScheduledTasks::Task.create!(
       user: user, repository: repository,
       name: "Sweep dead code",

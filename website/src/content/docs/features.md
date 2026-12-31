@@ -5,6 +5,29 @@ description: Product feature reference for Jobs, Epics, schedules, chats, creden
 
 # Features
 
+## Smart folders in Go to…
+
+Search **All** or **Navigation** for a built-in or personal smart folder from
+any page. The parent shown next to each result distinguishes folders with the
+same name. Type `jobs blocked` or `epics blocked` to narrow the results.
+Repository folders show the repository they open. Only folders you can access
+appear, even when their sidebar section is collapsed or hidden.
+
+## Repository pages and Job views in Go to…
+
+Search **All** or **Navigation** for a repository, its pages and the tabs
+enabled plugins add to it. Equal names stay distinct: `documents` lists the
+Documents page of each repository you can open, with the repository shown next
+to it, and the repository you are viewing comes first. Add part of a name to
+narrow it, for example `documents alpha`. Repository settings appear only for
+repositories you administer.
+
+Name a Job to open one of its views, for example `job 42 runs` for its
+Workflows and Runs, or `job 42 source`. A saved destination stays attached to
+the repository or Job it was saved for; switching repositories never retargets
+it. A page or tab disappears when the plugin that provides it is disabled, the
+parent is deleted or you lose access.
+
 ## Automatic recovery
 
 Syrus chooses repairs from the recorded cause of a failure. For example, after
@@ -3661,6 +3684,11 @@ account whenever their GitHub identity differs from the PR's author; when the
 approver _is_ the PR's own author (a true GitHub self-review, which GitHub
 always rejects from the same identity), Syrus posts the review as the GitHub
 App instead, crediting the real approving human in the review body.
+
+Approving answers as soon as the approval is recorded. The GitHub review and
+the landing launch, including an Epic's merge train, follow in the background
+within seconds: the Job shows as approved first and switches to landing when
+its landing starts.
 
 If a labeled GitHub issue was created by a Syrus user whose GitHub handle
 maps to a `product_owner` account, polling creates the Job in

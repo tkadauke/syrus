@@ -2,8 +2,8 @@ require "rails_helper"
 
 RSpec.describe "workflow agent questions API", type: :request do
   def parse_body = JSON.parse(response.body)
-  let(:user) { Factories.user }
-  let(:repository) { Factories.repository(user:) }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:repository) { Factories.repository(user:) }
   let(:job) do
     started_at = 2.minutes.ago
     Factories.job_with_run(repository:, user:, state: "running",

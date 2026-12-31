@@ -1,7 +1,7 @@
 require "rails_helper"
 
 RSpec.describe BrowserErrorAutoReportJob do
-  let(:user) { Factories.user }
+  let_it_be(:user) { Factories.user }
 
   def set_feature(enabled)
     Feature.find_or_create_by!(slug: "browser_error_auto_reports") do |feature|

@@ -1,9 +1,9 @@
 require "rails_helper"
 
 RSpec.describe ReviewWorkspacePlugin::UiSlots do
-  let!(:instance_admin) { Factories.user }
-  let(:user) { Factories.user(global_role: "user") }
-  let(:repository) { Factories.repository(user:, auto_merge_enabled: true) }
+  let_it_be(:instance_admin) { Factories.user }
+  let_it_be(:user) { Factories.user(global_role: "user") }
+  let_it_be(:repository) { Factories.repository(user:, auto_merge_enabled: true) }
 
   it "advertises the actionable count on Job dashboards" do
     Factories.job_record(user:, repository:, state: "implemented")

@@ -2,7 +2,7 @@ require "rails_helper"
 require Rails.root.join("plugins/connected_accounts/lib/connected_accounts/provider_test_kit").to_s
 
 RSpec.describe ConnectedAccounts::GenericOauth2Provider do
-  let!(:config) do
+  let_it_be(:config) do
     ConnectedAccounts::ProviderConfig.create!(provider_key: "generic_oauth2", authorize_url: "https://oauth.example/authorize",
       token_url: "https://oauth.example/token", revoke_url: "https://oauth.example/revoke", identity_url: "https://api.example/me",
       validate_url: "https://api.example/health", client_id: "client", client_secret: "secret", scope_catalog: %w[read write],

@@ -5,11 +5,11 @@ RSpec.describe "App API terminal sessions", type: :request do
   include TerminalFixtures
   include ActiveJob::TestHelper
 
-  let(:user) { Factories.user }
-  let(:other_user) { Factories.user }
-  let(:repo) { Factories.repository(user: user, owner: "acme", name: "widgets") }
-  let(:job) { Factories.job(user: user, repository: repo, issue_number: 42, issue_title: "Build terminal UI") }
-  let(:workflow) { job.workflows.first }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:other_user) { Factories.user }
+  let_it_be(:repo) { Factories.repository(user: user, owner: "acme", name: "widgets") }
+  let_it_be(:job) { Factories.job(user: user, repository: repo, issue_number: 42, issue_title: "Build terminal UI") }
+  let_it_be(:workflow) { job.workflows.first }
 
   before do
     PluginRecord.find_or_create_by!(name: "terminal").update!(enabled: true, disableable: true)

@@ -1,10 +1,10 @@
 require "rails_helper"
 
 RSpec.describe LandedCommit, type: :model do
-  let(:user) { Factories.user }
-  let(:repository) { Factories.repository(user: user) }
-  let(:job) { Factories.job_record(user: user, repository: repository, issue_number: 1) }
-  let(:epic) { Factories.epic(user: user, repository: repository) }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:repository) { Factories.repository(user: user) }
+  let_it_be(:job) { Factories.job_record(user: user, repository: repository, issue_number: 1) }
+  let_it_be(:epic) { Factories.epic(user: user, repository: repository) }
 
   def valid_attrs(overrides = {})
     { landable: job, sha: "a" * 40, kind: "implementation", position: 0 }.merge(overrides)

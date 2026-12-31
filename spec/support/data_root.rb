@@ -34,6 +34,8 @@ require "tmpdir"
 # again; only the first load counts.
 return if defined?(SPEC_DATA_ROOT)
 
+require_relative "spec_world"
+
 SPEC_DATA_ROOT = Pathname.new(Dir.tmpdir).join(
   "syrus-spec-data-root",
   "worker#{ENV['TEST_ENV_NUMBER'].to_s.empty? ? '1' : ENV['TEST_ENV_NUMBER']}-#{Process.pid}"
@@ -41,18 +43,14 @@ SPEC_DATA_ROOT = Pathname.new(Dir.tmpdir).join(
 
 ENV["SYRUS_DATA_ROOT"] = SPEC_DATA_ROOT.to_s
 
+SpecWorld.part(:data_root, leave: proc { ENV["SYRUS_DATA_ROOT"] ||= SPEC_DATA_ROOT.to_s }) do
+  ENV["SYRUS_DATA_ROOT"] ||= SPEC_DATA_ROOT.to_s
+end
+
 RSpec.configure do |config|
   config.before(:suite) do
     FileUtils.rm_rf(SPEC_DATA_ROOT)
     FileUtils.mkdir_p(SPEC_DATA_ROOT)
-  end
-
-  config.before do
-    ENV["SYRUS_DATA_ROOT"] ||= SPEC_DATA_ROOT.to_s
-  end
-
-  config.after do
-    ENV["SYRUS_DATA_ROOT"] ||= SPEC_DATA_ROOT.to_s
   end
 
   config.after(:suite) do

@@ -127,10 +127,12 @@ module Syrus
       Rails.logger.error("[Syrus::Events] could not resolve subscribers for #{event.name}: #{e.class}: #{e.message}")
     end
 
+    # A home queue is registration data, so read the registered manifest.
+    # all_plugins worked out every plugin's enabled state, once for each
+    # subscriber, to answer a question enablement has no part in.
     def queue_for(provider)
       plugin_name = Syrus::PluginRegistry.plugin_name_for(provider)
-      manifest = Syrus::PluginRegistry.all_plugins.find { |candidate| candidate.name == plugin_name } if plugin_name
-      home = manifest&.home_queue
+      home = Syrus::PluginRegistry.registered_manifest(plugin_name)&.home_queue if plugin_name
       home.nil? || home == :default ? DomainEventJob.queue_name : home.to_s
     end
   end

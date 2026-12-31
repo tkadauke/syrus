@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { postJson } from "../api/client"
 import { registerPluginContribution } from "../pluginContributionRegistry"
+import { withRoutePrefix } from "../lib/routing"
 import { keys, tabs } from "./catalog"
 import { NavigationClient } from "./client"
 import type { Context, Descriptor, Manifest, Provider, Target } from "./types"
@@ -54,6 +55,32 @@ afterEach(() => {
 })
 
 describe("navigation", () => {
+  it("round trips server slug anchors under the app prefix and rejects unsafe routes", async () => {
+    const owner = "core.slugs"
+    const { client, manifest } = setup([{ ...books, id: owner, plugin: "core", local: false, owns: ["slug:WF"], routes: [] }])
+    const workflow = { ...row, id: keys.slug("WF", 9), owner, url: "/jobs/4?tab=workflows#workflow-9" }
+    vi.mocked(postJson).mockResolvedValueOnce({ targets: [workflow], failed: false, scope: manifest.scope })
+    const [saved] = await client.resolve([workflow.id], ctx)
+    expect(withRoutePrefix(saved.url, "/app-shell")).toBe("/app-shell/jobs/4?tab=workflows#workflow-9")
+    for (const url of [
+      "//outside",
+      "/api/jobs",
+      "/s/WF-9",
+      "/jobs/../admin",
+      "/jobs/4#x#y",
+      "/achievements",
+      "/service-worker.js",
+      "/metrics",
+      "/setup",
+      "/repositories/4/memberships",
+      "/app-shell/Setup/?step=2",
+      "/Repositories/4/Memberships/#members"
+    ]) {
+      vi.mocked(postJson).mockResolvedValueOnce({ targets: [{ ...workflow, url }], failed: false, scope: manifest.scope })
+      expect(await client.resolve([workflow.id], ctx)).toEqual([])
+    }
+  })
+
   it("keeps identities independent of display names and scopes", () => {
     expect(keys.folder("jobs", "blocked", "repo.2")).toBe("folder:jobs:repo.2:builtin:blocked")
     expect(keys.personalFolder("jobs", 3)).toBe("folder:jobs:global:personal:3")
@@ -104,6 +131,13 @@ describe("navigation", () => {
       "/items/1.json",
       "/find?q=1"
     ]
+    install({ search: () => urls.map((url) => ({ ...row, url })), resolve: () => [] })
+    expect(await client.search("book", ctx)).toEqual([{ ...row, url: urls[0] }])
+  })
+
+  it("accepts only a single numeric smart folder parameter on declared folder routes", async () => {
+    const { client } = setup([{ ...books, routes: ["/books/:id?smart_folder_id=:folder_id"] }])
+    const urls = ["12", "0", "abc", "12&action=edit", "12&smart_folder_id=3"].map((id) => `/books/1?smart_folder_id=${id}`)
     install({ search: () => urls.map((url) => ({ ...row, url })), resolve: () => [] })
     expect(await client.search("book", ctx)).toEqual([{ ...row, url: urls[0] }])
   })

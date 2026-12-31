@@ -3,7 +3,7 @@ require "rails_helper"
 RSpec.describe "Mcp::Tools job dependency tools", :full_chat_access do
   include ChatMcpDeploymentStages
 
-  let!(:_bootstrap_admin) { Factories.user(admin: true) }
+  let_it_be(:_bootstrap_admin) { Factories.user(admin: true) }
 
   let(:user) { Factories.user }
   let(:repository) { Factories.repository(user: user) }

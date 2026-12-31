@@ -1,7 +1,7 @@
 require "rails_helper"
 
 RSpec.describe ConnectedAccounts::FakeProvider do
-  let(:declaration) do
+  let_it_be(:declaration) do
     manifest = Syrus::PluginRegistry.all_plugins.find { |plugin| plugin.name == "connected_accounts" }
     attributes = Array(manifest.provides.fetch("connected_accounts:provider")).find { |entry| entry[:key] == "fake" }
     ConnectedAccounts::ProviderDeclaration.build(plugin_name: manifest.name, attributes: attributes)

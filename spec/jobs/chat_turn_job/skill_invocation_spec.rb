@@ -3,9 +3,9 @@ require "tmpdir"
 require "fileutils"
 
 RSpec.describe ChatTurnJob do
-  let(:user) { Factories.user(claude_oauth_token: "oat-test", github_token: "ghp-test") }
-  let(:repository) { Factories.repository(user: user, owner: "acme", name: "widgets", default_branch: "main") }
-  let(:chat) { ChatSession.create!(repository: repository, user: user) }
+  let_it_be(:user) { Factories.user(claude_oauth_token: "oat-test", github_token: "ghp-test") }
+  let_it_be(:repository) { Factories.repository(user: user, owner: "acme", name: "widgets", default_branch: "main") }
+  let_it_be(:chat) { ChatSession.create!(repository: repository, user: user) }
   let(:workspace_root) { Pathname.new(Dir.mktmpdir("syrus-chat-workspace")) }
   let(:workspace_path) { workspace_root.join("chat") }
 

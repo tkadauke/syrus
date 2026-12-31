@@ -2,9 +2,9 @@ require "rails_helper"
 require "tmpdir"
 
 RSpec.describe Coworkers::ConflictResolver, :allow_host_execution do
-  let(:owner) { Factories.user }
-  let(:repository) { Factories.repository(user: owner) }
-  let(:coworker) { Coworkers::Coworker.create!(owner_user: owner, name: "Maya", handle: "maya", workspace_repo: repository.remote_url) }
+  let_it_be(:owner) { Factories.user }
+  let_it_be(:repository) { Factories.repository(user: owner) }
+  let_it_be(:coworker) { Coworkers::Coworker.create!(owner_user: owner, name: "Maya", handle: "maya", workspace_repo: repository.remote_url) }
   let(:result_class) { Struct.new(:timed_out, :is_error, :exit_status, :final_text) { def success? = true } }
 
   before do

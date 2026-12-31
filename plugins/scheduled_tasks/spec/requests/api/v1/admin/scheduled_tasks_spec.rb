@@ -1,12 +1,12 @@
 require "rails_helper"
 
 RSpec.describe "API: /api/v1/admin/scheduled_tasks", type: :request do
-  let(:admin) { Factories.user(admin: true) }
-  let(:non_admin) { admin; Factories.user }
+  let_it_be(:admin) { Factories.user(admin: true) }
+  let_it_be(:non_admin) { admin; Factories.user }
   let(:admin_token) { admin.generate_api_token! }
   let(:non_admin_token) { non_admin.generate_api_token! }
 
-  let(:repository) { Factories.repository(user: admin, owner: "acme", name: "widgets") }
+  let_it_be(:repository) { Factories.repository(user: admin, owner: "acme", name: "widgets") }
 
   let(:valid_cron_attrs) do
     {

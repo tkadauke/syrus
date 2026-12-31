@@ -1,8 +1,8 @@
 require "rails_helper"
 
 RSpec.describe CiRepair::FailingCheckComparison do
-  let(:repository) { Factories.repository }
-  let(:job) do
+  let_it_be(:repository) { Factories.repository }
+  let_it_be(:job) do
     Factories.job_record(
       repository: repository,
       pr_checks_failing_names: [ "rspec", { "name" => "frontend" } ]

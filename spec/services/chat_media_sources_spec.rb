@@ -15,7 +15,7 @@ RSpec.describe ChatMediaSources do
     end
   end
 
-  let(:chat_session) { ChatSession.create!(user: Factories.user) }
+  let_it_be(:chat_session) { ChatSession.create!(user: Factories.user) }
   let(:first_source) { media_source(kind: :diagram, panel: { diagrams: [ 1 ], shared: "first" }) }
   let(:second_source) { media_source(kind: "recording", panel: { recordings: [ 2 ], shared: "second" }) }
 

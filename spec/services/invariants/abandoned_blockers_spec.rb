@@ -2,7 +2,7 @@ require "rails_helper"
 
 RSpec.describe Invariants::AbandonedBlockers do
   let(:later) { Time.current + 2.hours }
-  let(:repository) { Factories.repository }
+  let_it_be(:repository) { Factories.repository }
 
   def depend!(dependent, on_job: nil, on_epic: nil, mode: "success")
     JobDependency.insert_all!([ { job_id: dependent.id, depends_on_job_id: on_job&.id, depends_on_epic_id: on_epic&.id,

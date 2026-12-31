@@ -16,9 +16,9 @@ RSpec.describe "runtime_terminal lifecycle through runtime_* MCP tools", full_ch
     Mcp::Tools::RuntimeStopTool
   ].freeze
 
-  let(:user) { Factories.user }
-  let(:repository) { Factories.repository(user: user) }
-  let(:chat_session) { ChatSession.create!(user: user, repository: repository, mode: "coding") }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:repository) { Factories.repository(user: user) }
+  let_it_be(:chat_session) { ChatSession.create!(user: user, repository: repository, mode: "coding") }
 
   before do
     enable_coding_mode!

@@ -6,10 +6,10 @@ require "rails_helper"
 RSpec.describe Jobs::Approvable do
   # The first user created is promoted to admin; take that slot so the
   # owner and the other reviewer are ordinary users.
-  let!(:bootstrap_admin) { Factories.user }
-  let(:owner) { Factories.user }
-  let(:other) { Factories.user }
-  let(:repository) { Factories.repository(user: owner, auto_merge_enabled: true) }
+  let_it_be(:bootstrap_admin) { Factories.user }
+  let_it_be(:owner) { Factories.user }
+  let_it_be(:other) { Factories.user }
+  let_it_be(:repository) { Factories.repository(user: owner, auto_merge_enabled: true) }
 
   def implemented(**attrs)
     Factories.job_record(user: owner, repository:, state: "implemented").tap { |job| job.update_columns(attrs) if attrs.any? }

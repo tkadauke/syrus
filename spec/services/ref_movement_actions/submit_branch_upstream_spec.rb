@@ -1,9 +1,9 @@
 require "rails_helper"
 
 RSpec.describe RefMovementActions::SubmitBranchUpstream do
-  let(:user) { Factories.user }
-  let(:canonical) { Factories.repository(user: user, default_branch: "main") }
-  let(:fork_repo) { Factories.repository(user: user, default_branch: "main", upstream_repository: canonical) }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:canonical) { Factories.repository(user: user, default_branch: "main") }
+  let_it_be(:fork_repo) { Factories.repository(user: user, default_branch: "main", upstream_repository: canonical) }
   include_context "delivery repositories"
 
   def configure_export(repository = fork_repo, enabled: true)

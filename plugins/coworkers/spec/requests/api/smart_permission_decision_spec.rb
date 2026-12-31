@@ -1,10 +1,10 @@
 require "rails_helper"
 
 RSpec.describe "Smart permission decisions", type: :request do
-  let(:owner) { Factories.user(admin: true) }
-  let(:repository) { Factories.repository(user: owner) }
-  let(:coworker) { Coworkers::Coworker.create!(owner_user: owner, name: "Maya", handle: "maya", workspace_repo: repository.remote_url) }
-  let(:chat) { ChatSession.create!(user: owner, repository: repository, title: "Maya") }
+  let_it_be(:owner) { Factories.user(admin: true) }
+  let_it_be(:repository) { Factories.repository(user: owner) }
+  let_it_be(:coworker) { Coworkers::Coworker.create!(owner_user: owner, name: "Maya", handle: "maya", workspace_repo: repository.remote_url) }
+  let_it_be(:chat) { ChatSession.create!(user: owner, repository: repository, title: "Maya") }
   let(:scope) { Syrus::EffectScope.new(label: "smart decision request spec") }
   let(:descriptor) do
     Permissions::CapabilityDescriptor.new(

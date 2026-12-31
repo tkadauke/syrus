@@ -3,8 +3,8 @@ require "rails_helper"
 RSpec.describe "retention policy executors" do
   it "purges only expired draft visual evidence and reports a capped backlog" do
     set_retention(:draft_visual_evidence, 7)
-    first_run = Factories.job.initial_run
-    second_run = Factories.job.initial_run
+    first_run = Factories.job_with_run.initial_run
+    second_run = Factories.job_with_run.initial_run
     old_drafts = [ first_run, second_run ].each_with_index.map do |run, index|
       run.workflow.visual_evidences.create!(
         run:, step: run.step, sequence: 1, status: "draft", captured_at: 8.days.ago,
@@ -67,7 +67,7 @@ RSpec.describe "retention policy executors" do
   end
 
   it "clears old provider payloads before generic row retention" do
-    succeeded_run = Factories.job.initial_run.tap { |run| run.start!; run.succeed!; run.save! }
+    succeeded_run = Factories.job_with_run.initial_run.tap { |run| run.start!; run.succeed!; run.save! }
     session = ProviderSession.create!(
       resumable: succeeded_run,
       session_id: "payload",
@@ -86,7 +86,7 @@ RSpec.describe "retention policy executors" do
   end
 
   it "preserves active provider sessions regardless of age" do
-    active_run = Factories.job.initial_run
+    active_run = Factories.job_with_run.initial_run
     session = ProviderSession.create!(resumable: active_run, session_id: "active", transcript_jsonl: "resume me")
     session.update_columns(updated_at: 1.year.ago)
 
@@ -97,7 +97,7 @@ RSpec.describe "retention policy executors" do
 
   it "keeps provider payloads intact until an archive-enabled row is deleted" do
     set_retention_archive(:provider_session, true)
-    succeeded_run = Factories.job.initial_run.tap { |run| run.start!; run.succeed!; run.save! }
+    succeeded_run = Factories.job_with_run.initial_run.tap { |run| run.start!; run.succeed!; run.save! }
     session = ProviderSession.create!(resumable: succeeded_run, session_id: "archive", transcript_jsonl: "preserve me")
     session.update_columns(updated_at: ProviderSession::PAYLOAD_RETENTION.ago - 1.second)
 
@@ -108,7 +108,7 @@ RSpec.describe "retention policy executors" do
 
   it "archives the complete provider payload atomically with row deletion" do
     set_retention_archive(:provider_session, true)
-    failed_run = Factories.job.initial_run.tap { |run| run.start!; run.fail!; run.save! }
+    failed_run = Factories.job_with_run.initial_run.tap { |run| run.start!; run.fail!; run.save! }
     session = ProviderSession.create!(resumable: failed_run, session_id: "archive", transcript_jsonl: "preserve me")
     session.update_columns(updated_at: ProviderSession.retention_window.ago - 1.second)
 
@@ -124,7 +124,7 @@ RSpec.describe "retention policy executors" do
     stub_const("RetentionPolicyExecutors::ProviderSession::PAYLOAD_BATCH_SIZE", 1)
     stub_const("RetentionPolicyExecutors::ProviderSession::MAX_PAYLOAD_BATCHES", 1)
     sessions = 2.times.map do |index|
-      run = Factories.job.initial_run.tap { |candidate| candidate.start!; candidate.succeed!; candidate.save! }
+      run = Factories.job_with_run.initial_run.tap { |candidate| candidate.start!; candidate.succeed!; candidate.save! }
       ProviderSession.create!(resumable: run, session_id: "payload-#{index}", transcript_jsonl: "payload").tap do |session|
         session.update_columns(updated_at: ProviderSession::PAYLOAD_RETENTION.ago - 1.second)
       end
@@ -161,7 +161,7 @@ RSpec.describe "retention policy executors" do
   end
 
   it "lets the plugin strategy clean dependent and fixed-window rows" do
-    job = Factories.job
+    job = Factories.job_with_run
     test_run = TestInsights::TestRun.create!(
       run: job.initial_run, repository: job.repository, grader_name: "rspec",
       total_count: 0, passed_count: 0, failed_count: 0, skipped_count: 0, error_count: 0
@@ -182,7 +182,7 @@ RSpec.describe "retention policy executors" do
   it "deletes expired cases before empty parents and continues a capped backlog safely" do
     stub_const("RetentionPruner::DEFAULT_BATCH_SIZE", 1)
     stub_const("RetentionPruner::DEFAULT_MAX_BATCHES", 1)
-    job = Factories.job
+    job = Factories.job_with_run
     first_run = create_test_insight_run(job, grader_name: "rspec-first")
     second_run = create_test_insight_run(job, grader_name: "rspec-second")
     first_case = create_test_insight_case(first_run, name: "first")
@@ -201,7 +201,7 @@ RSpec.describe "retention policy executors" do
 
   it "keeps case history at infinite retention while pruning isolated reproductions on their fixed window" do
     set_retention(:test_insight_case, 0)
-    job = Factories.job
+    job = Factories.job_with_run
     test_run = create_test_insight_run(job, grader_name: "rspec")
     test_case = create_test_insight_case(test_run, name: "history")
     attempt = create_isolated_repro_attempt(job.repository, name: "isolated")

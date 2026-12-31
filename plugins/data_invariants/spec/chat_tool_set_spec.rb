@@ -2,12 +2,12 @@ require "rails_helper"
 require_relative "support/external_reader"
 
 RSpec.describe DataInvariants::ChatToolSet do
-  let!(:admin) { Factories.user(admin: true) }
+  let_it_be(:admin) { Factories.user(admin: true) }
   let(:user) { Factories.user(admin: false) }
   let(:chat) { ChatSession.create!(user: user) }
-  let(:target) { DataInvariants::Target.create!(name: "Local", adapter: "syrus") }
-  let(:rule) { target.rules.create!(name: "Owners") }
-  let(:other) { target.rules.create!(name: "Hidden") }
+  let_it_be(:target) { DataInvariants::Target.create!(name: "Local", adapter: "syrus") }
+  let_it_be(:rule) { target.rules.create!(name: "Owners") }
+  let_it_be(:other) { target.rules.create!(name: "Hidden") }
   let(:version) do
     # Historical inventory row with private SQL and cursor settings.
     record = rule.versions.build(number: 1, sql: "SELECT private_sql",

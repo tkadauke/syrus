@@ -1,10 +1,10 @@
 require "rails_helper"
 
 RSpec.describe Coworkers::MessageRateLimiter do
-  let(:owner) { Factories.user }
-  let(:repository) { Factories.repository(user: owner) }
-  let(:maya) { Coworkers::Coworker.create!(owner_user: owner, name: "Maya", handle: "maya-limit", workspace_repo: repository.remote_url) }
-  let(:rin) { Coworkers::Coworker.create!(owner_user: owner, name: "Rin", handle: "rin-limit", workspace_repo: repository.remote_url) }
+  let_it_be(:owner) { Factories.user }
+  let_it_be(:repository) { Factories.repository(user: owner) }
+  let_it_be(:maya) { Coworkers::Coworker.create!(owner_user: owner, name: "Maya", handle: "maya-limit", workspace_repo: repository.remote_url) }
+  let_it_be(:rin) { Coworkers::Coworker.create!(owner_user: owner, name: "Rin", handle: "rin-limit", workspace_repo: repository.remote_url) }
   let(:cache) { ActiveSupport::Cache::MemoryStore.new }
   let(:now) { Time.zone.parse("2026-10-29 10:04:00 UTC") }
 

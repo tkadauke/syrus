@@ -1,7 +1,7 @@
 require "rails_helper"
 
 RSpec.describe RunHealthSnapshot, type: :model do
-  let(:run) { Factories.run }
+  let_it_be(:run) { Factories.run }
 
   def snapshot(created_at: Time.current, **attrs)
     described_class.create!(

@@ -1,8 +1,8 @@
 require "rails_helper"
 
 RSpec.describe RetryWorkflowEnqueuer do
-  let(:user) { Factories.user }
-  let(:repository) { Factories.repository(user: user) }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:repository) { Factories.repository(user: user) }
   let(:job) { Factories.job(repository: repository, agent_provider: "claude") }
 
   def finish_current_run!(state: "succeeded")
@@ -34,7 +34,7 @@ RSpec.describe RetryWorkflowEnqueuer do
   end
 
   def record_provider_transient_failure!(provider: "claude", issue_number:)
-    failed_job = Factories.job(repository: repository, issue_number: issue_number, agent_provider: provider)
+    failed_job = Factories.job_with_run(repository: repository, issue_number: issue_number, agent_provider: provider)
     Run.create!(
       job: failed_job,
       step: failed_job.latest_workflow.first_step,

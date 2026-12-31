@@ -2,9 +2,9 @@ require "rails_helper"
 require "tmpdir"
 
 RSpec.describe PushProtection::Recovery do
-  let(:user) { Factories.user }
-  let(:repository) { Factories.repository(user: user) }
-  let(:job) { Factories.job_record(user: user, repository: repository, state: "running") }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:repository) { Factories.repository(user: user) }
+  let_it_be(:job) { Factories.job_record(user: user, repository: repository, state: "running") }
   let(:workflow) { Workflows::Initial.instantiate(job: job) }
   let(:dir) { Dir.mktmpdir("push-protection") }
   let(:data_root) { Dir.mktmpdir("pp-data") }

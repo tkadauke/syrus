@@ -3,7 +3,7 @@ require "rails_helper"
 RSpec.describe ResumeWorkflowEnqueuer do
   include ActiveJob::TestHelper
 
-  let(:job) { Factories.job(agent_provider: "codex") }
+  let_it_be(:job) { Factories.job(agent_provider: "codex") }
   let(:source_run) { job.initial_run }
 
   def fail_source_run!

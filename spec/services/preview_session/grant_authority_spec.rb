@@ -1,10 +1,10 @@
 require "rails_helper"
 
 RSpec.describe PreviewSession::GrantAuthority do
-  let(:user) { Factories.user }
-  let(:repository) { Factories.repository(user: user) }
-  let(:chat_session) { ChatSession.create!(user: user, repository: repository) }
-  let(:panel) { PreviewPanel.create!(chat_session: chat_session, title: "Sketch") }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:repository) { Factories.repository(user: user) }
+  let_it_be(:chat_session) { ChatSession.create!(user: user, repository: repository) }
+  let_it_be(:panel) { PreviewPanel.create!(chat_session: chat_session, title: "Sketch") }
   let(:viewer_id) { SecureRandom.hex(8) }
   let(:token) { PreviewPanel::AccessToken.issue(panel, mode: "interactive", viewer_id: viewer_id) }
   let(:authority) { described_class.for_token(user: user, token: token) }

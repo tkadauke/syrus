@@ -1,7 +1,7 @@
 require "rails_helper"
 
 RSpec.describe Mcp::Tools::SubmitSecurityReviewTool do
-  let(:run) do
+  let_it_be(:run) do
     job = Factories.job
     workflow = job.latest_workflow
     step = Step.create!(workflow: workflow, kind: "security_review", position: 99)

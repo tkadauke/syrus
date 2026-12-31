@@ -1,8 +1,8 @@
 require "rails_helper"
 
 RSpec.describe PendingActions::ForceStateTransition do
-  let(:admin) { Factories.user(admin: true) }
-  let(:admin_repository) { Factories.repository(user: admin) }
+  let_it_be(:admin) { Factories.user(admin: true) }
+  let_it_be(:admin_repository) { Factories.repository(user: admin) }
 
   def build_job(state, **attrs)
     Factories.job_record(state: state, repository: admin_repository, user: admin, **attrs)

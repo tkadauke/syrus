@@ -1,7 +1,7 @@
 require "rails_helper"
 
 RSpec.describe DiffReviewVersions::FinalReviewVersion do
-  let(:job) { Factories.job_with_run }
+  let_it_be(:job) { Factories.job_with_run }
   let(:workflow) { job.latest_workflow }
   let(:run) { job.initial_run }
 

@@ -1,8 +1,8 @@
 require "rails_helper"
 
 RSpec.describe AgentMemory::Entry do
-  let(:owner) { Factories.user }
-  let(:repo) { Factories.repository(user: owner) }
+  let_it_be(:owner) { Factories.user }
+  let_it_be(:repo) { Factories.repository(user: owner) }
 
   def build_memory(**attrs)
     described_class.new({
@@ -168,8 +168,8 @@ RSpec.describe AgentMemory::Entry do
   end
 
   describe ".visible_to" do
-    let(:other_user) { Factories.user }
-    let(:other_repo) { Factories.repository(user: owner) }
+    let_it_be(:other_user) { Factories.user }
+    let_it_be(:other_repo) { Factories.repository(user: owner) }
 
     it "returns own global, own repo, and published repo memories from other users" do
       own_global = described_class.create!(

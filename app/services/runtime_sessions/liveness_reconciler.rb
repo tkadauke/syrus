@@ -135,6 +135,12 @@ module RuntimeSessions
         sessions
       end
 
+      # Forgets every live verdict this process remembers, so the next
+      # reconcile of any session asks its provider again.
+      def clear_live_cache!
+        @live_cache_lock.synchronize { @live_cache.clear }
+      end
+
       private
 
       # A session owned by a relay daemon is only as reachable as that daemon.

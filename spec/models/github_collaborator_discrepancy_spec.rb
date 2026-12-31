@@ -1,7 +1,7 @@
 require "rails_helper"
 
 RSpec.describe GithubCollaboratorDiscrepancy do
-  let(:repository) { Factories.repository }
+  let_it_be(:repository) { Factories.repository }
 
   it "accepts write and admin permissions" do
     %w[write admin].each do |permission|

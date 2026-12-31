@@ -2,7 +2,7 @@ require "rails_helper"
 require_relative "../../support/monitor_definitions"
 
 RSpec.describe Monitors::MonitorVersion, :monitors do
-  let(:monitor) { Monitors::Monitor.create!(name: "health", target: create_target) }
+  let_it_be(:monitor) { Monitors::Monitor.create!(name: "health", target: create_target) }
 
   def build_version(**attributes)
     monitor.versions.build({ number: 1, definition: definition }.merge(attributes))

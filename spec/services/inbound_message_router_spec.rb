@@ -3,7 +3,7 @@ require "rails_helper"
 RSpec.describe InboundMessageRouter do
   include ActiveJob::TestHelper
 
-  let(:user) { Factories.user }
+  let_it_be(:user) { Factories.user }
   let(:identity) { Factories.platform_identity(user: user, platform: "slack", external_id: "42", external_handle: "@alice") }
 
   before { clear_enqueued_jobs }

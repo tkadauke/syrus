@@ -24,8 +24,13 @@ RSpec.describe "WorkspaceLoss model conformance" do
 
   cases = FormalConformance.cases("workspace_loss")
 
-  let(:job) { Factories.job }
-  let(:workflow) { job.latest_workflow }
+  let(:job) { Factories.job_record }
+  # An initial Workflow its WorkUnit owns, without a launch's Steps and Runs:
+  # each case builds exactly the Runs the recovery classifies.
+  let(:workflow) do
+    Workflow.create!(job: job, user: job.user, trigger_kind: "initial", agent_provider: job.agent_provider,
+      priority: job.priority).tap { |created| attach_work_unit(created) }
+  end
   let(:workspace) { instance_double(WorkflowWorkspace, path: Pathname("/tmp/recovered-workspace")) }
   let(:git) { instance_double(GitRunner) }
   let(:candidate) do
@@ -35,8 +40,6 @@ RSpec.describe "WorkspaceLoss model conformance" do
 
   before do
     workflow.update_columns(state: "running", started_at: 30.minutes.ago)
-    # The factory's initial Run would be one more active Run.
-    job.initial_run.update_columns(state: "succeeded", finished_at: 20.minutes.ago)
     allow(workspace).to receive(:reconstruct_from!).with(candidate.ref)
     allow(git).to receive(:run).with("rev-parse", "HEAD", chdir: workspace.path.to_s).and_return("#{candidate.sha}\n")
     allow(WorkflowWorkspaceLifecycle).to receive(:record_identity!)

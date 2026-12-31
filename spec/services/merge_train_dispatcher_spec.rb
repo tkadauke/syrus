@@ -1,9 +1,9 @@
 require "rails_helper"
 
 RSpec.describe MergeTrainDispatcher do
-  let(:user) { Factories.user(github_token: "ghp_test") }
-  let(:repository) { Factories.repository(user: user, auto_merge_enabled: true) }
-  let(:epic) { Factories.epic(user: user, repository: repository) }
+  let_it_be(:user) { Factories.user(github_token: "ghp_test") }
+  let_it_be(:repository) { Factories.repository(user: user, auto_merge_enabled: true) }
+  let_it_be(:epic) { Factories.epic(user: user, repository: repository) }
 
   def configure_release_track(name)
     clone = RepositoryBareClone.new(repository)

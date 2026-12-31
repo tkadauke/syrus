@@ -1,8 +1,8 @@
 require "rails_helper"
 
 RSpec.describe "Browser comparison repair integration" do
-  let(:admin) { Factories.user(admin: true) }
-  let(:repository) { Factories.repository(user: admin) }
+  let_it_be(:admin) { Factories.user(admin: true) }
+  let_it_be(:repository) { Factories.repository(user: admin) }
 
   def pending_action_for(job, event)
     ChatSession.create!(user: admin, repository: repository).pending_actions.create!(

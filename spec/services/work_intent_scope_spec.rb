@@ -1,8 +1,8 @@
 require "rails_helper"
 
 RSpec.describe WorkIntentScope do
-  let(:user) { Factories.user }
-  let(:repository) { Factories.repository(user: user) }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:repository) { Factories.repository(user: user) }
 
   describe ".for" do
     it "resolves known scope_types to their policy class" do

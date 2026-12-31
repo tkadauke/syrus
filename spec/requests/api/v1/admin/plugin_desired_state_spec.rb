@@ -1,7 +1,7 @@
 require "rails_helper"
 
 RSpec.describe "API: plugin desired state", type: :request do
-  let(:admin) { Factories.user(admin: true) }
+  let_it_be(:admin) { Factories.user(admin: true) }
   let(:headers) { { "Authorization" => "Bearer #{admin.generate_api_token!}" } }
 
   before do

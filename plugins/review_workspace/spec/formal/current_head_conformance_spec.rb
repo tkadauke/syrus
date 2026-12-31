@@ -12,15 +12,15 @@ require "rails_helper"
 RSpec.describe "CurrentHead model conformance" do
   cases = FormalConformance.cases("review_workspace_current_head")
 
-  let(:user) { Factories.user }
-  let(:repository) { Factories.repository(user:) }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:repository) { Factories.repository(user:) }
 
   def sha(head) = head && head.to_s * 40
 
   # Workflows are listed newest first, so the oldest is created first; steps
   # are listed latest first, so the earliest position is created first.
   def build_job(workflows)
-    job = Factories.job(user:, repository:)
+    job = Factories.job_with_run(user:, repository:)
     records = workflows.reverse.each_with_index.map do |steps, w|
       workflow = Workflow.create!(job:, user:, trigger_kind: "pr_comment", agent_provider: job.agent_provider,
         priority: job.priority, state: "succeeded")

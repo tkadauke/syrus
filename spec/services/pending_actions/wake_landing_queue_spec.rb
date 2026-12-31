@@ -3,9 +3,9 @@ require "rails_helper"
 RSpec.describe PendingActions::WakeLandingQueue do
   include ActiveJob::TestHelper
 
-  let(:user) { Factories.user(admin: true) }
-  let(:repository) { Factories.repository(user: user) }
-  let(:chat_session) { ChatSession.create!(user: user, repository: repository) }
+  let_it_be(:user) { Factories.user(admin: true) }
+  let_it_be(:repository) { Factories.repository(user: user) }
+  let_it_be(:chat_session) { ChatSession.create!(user: user, repository: repository) }
 
   def pending_action(reason: "landing queue looks stuck")
     chat_session.pending_actions.create!(

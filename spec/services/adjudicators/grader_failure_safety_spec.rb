@@ -2,7 +2,7 @@ require "rails_helper"
 
 RSpec.describe Adjudicators::GraderFailureSafety do
   describe ".failure_explained_by_tests?" do
-    let(:run) { Factories.run }
+    let_it_be(:run) { Factories.run }
     let(:test_cases) { [ { "suite_name" => "Widget", "name" => "works" } ] }
 
     def grader_step(details)
@@ -68,7 +68,7 @@ RSpec.describe Adjudicators::GraderFailureSafety do
   end
 
   describe ".changed_test_files" do
-    let(:workflow) { Factories.job.workflows.last }
+    let_it_be(:workflow) { Factories.job.workflows.last }
     let(:workspace) { Pathname.new(Dir.mktmpdir) }
     let(:test_cases) do
       [

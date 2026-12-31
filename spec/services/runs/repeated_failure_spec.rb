@@ -6,7 +6,7 @@ require "rails_helper"
 # ladder each spent a budget of their own. They now share one per
 # (Job, step kind, fingerprint).
 RSpec.describe Runs::RepeatedFailure do
-  let(:job) { Factories.job_record(state: "running") }
+  let_it_be(:job) { Factories.job_record(state: "running") }
 
   def workflow
     Workflow.create!(job: job, user: job.user, trigger_kind: "initial", state: "failed", finished_at: Time.current)
@@ -123,6 +123,16 @@ RSpec.describe Runs::RepeatedFailure do
     # has lasted, not by this count.
     it "exempts an external outage from the identical-failure budget" do
       runs = 6.times.map { failed_run(step_in(workflow), message: "502 - Server Error", error_class: "Octokit::BadGateway", classification: "github_api_transient") }
+
+      expect(described_class.budget_exhausted?(runs.last)).to be(false)
+      expect(described_class.stop_in_place?(runs.last)).to be(false)
+    end
+
+    it "exempts an artifact-storage outage from the identical-failure budget" do
+      runs = 6.times.map do
+        failed_run(step_in(workflow), message: "attached file storage is temporarily unavailable",
+                                      error_class: "JobAttachmentContext::StorageUnavailable", classification: "storage_unavailable")
+      end
 
       expect(described_class.budget_exhausted?(runs.last)).to be(false)
       expect(described_class.stop_in_place?(runs.last)).to be(false)

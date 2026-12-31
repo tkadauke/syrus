@@ -12,7 +12,7 @@ RSpec.describe "TrainEvidence model conformance" do
   cases = FormalConformance.cases("train_evidence")
   ancestry = { "ancestor" => :ancestor, "not_ancestor" => :not_ancestor, "indeterminate" => :indeterminate }
 
-  let(:job) { Factories.job_record }
+  let_it_be(:job) { Factories.job_record }
   let(:handler) do
     workflow = Workflow.create!(job: job, trigger_kind: "merge_train")
     step = Step.create!(workflow: workflow, kind: "merge_train_land", position: 0)

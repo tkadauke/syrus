@@ -1,13 +1,13 @@
 require "rails_helper"
 
 RSpec.describe "App API achievements", type: :request do
-  let!(:admin) { Factories.user(admin: true) }
-  let(:user) { Factories.user }
-  let(:other_user) { Factories.user }
+  let_it_be(:admin) { Factories.user(admin: true) }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:other_user) { Factories.user }
   let!(:instance_unlock) { Achievements::Unlock.record!("honor.sine_macula", subject: Factories.epic, evidence: { "secret" => "x" }).first }
-  let(:own_job) { Factories.job(repository: Factories.repository(user: user)) }
+  let_it_be(:own_job) { Factories.job_record(repository: Factories.repository(user: user)) }
   let!(:own_unlock) { Achievements::Unlock.record!("honor.initium", user_id: user.id, subject: own_job).first }
-  let!(:other_unlock) { Achievements::Unlock.record!("honor.initium", user_id: other_user.id, subject: Factories.job).first }
+  let!(:other_unlock) { Achievements::Unlock.record!("honor.initium", user_id: other_user.id, subject: Factories.job_record).first }
 
   def body = JSON.parse(response.body)
 
@@ -203,7 +203,7 @@ RSpec.describe "App API achievements", type: :request do
   end
 
   describe "historical unlocks" do
-    let(:subject_job) { Factories.job }
+    let_it_be(:subject_job) { Factories.job_record }
     let!(:historical_instance) do
       Achievements::Unlock.record!("honor.genesis", subject: subject_job, at: 1.year.ago, award_source: "historical").first
     end

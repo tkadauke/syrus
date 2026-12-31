@@ -88,7 +88,13 @@ class PluginRecord < ApplicationRecord
 
   after_commit :publish_plugin_enabled_event, on: %i[create update]
 
-  after_commit { Syrus::PluginRegistry.clear_plugin_record_cache! if defined?(Syrus::PluginRegistry) }
+  # Until the write commits, the registry's shared snapshot is stale for the
+  # writing thread, which reads the table itself in the meantime.
+  after_save { Syrus::PluginRegistry.note_uncommitted_plugin_record_write! if defined?(Syrus::PluginRegistry) }
+  after_destroy { Syrus::PluginRegistry.note_uncommitted_plugin_record_write! if defined?(Syrus::PluginRegistry) }
+
+  after_commit :clear_plugin_registry_snapshot
+  after_rollback :clear_plugin_registry_snapshot
 
   # Engine registration writes records before all providers are loaded.
   # The boot hook publishes once the full registry is available.
@@ -104,6 +110,13 @@ class PluginRecord < ApplicationRecord
   end
 
   private
+
+  def clear_plugin_registry_snapshot
+    return unless defined?(Syrus::PluginRegistry)
+
+    Syrus::PluginRegistry.clear_uncommitted_plugin_record_write!
+    Syrus::PluginRegistry.clear_plugin_record_cache!
+  end
 
   def publish_plugin_enabled_event
     return unless enabled? && (previously_new_record? || saved_change_to_enabled?)

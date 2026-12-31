@@ -1,3 +1,5 @@
+require_relative "spec_world"
+
 # Every example runs as the canonical Linux/amd64 worker, whatever machine the
 # suite is on.
 #
@@ -21,21 +23,17 @@ module WorkerHostSpecDefaults
   AMBIENT_ENV_KEYS = [ WorkerCapabilities::ENV_KEY, "SYRUS_WORKER_POOL_NAME" ].freeze
 end
 
-RSpec.configure do |config|
-  config.before do |example|
-    next if example.metadata[:real_worker_host]
+SpecWorld.part(:worker_host, leave: proc {
+  next unless @worker_host_saved_env
 
-    allow(WorkerCapabilities).to receive(:os_token).and_return(WorkerHostSpecDefaults::OS)
-    allow(WorkerCapabilities).to receive(:arch_token).and_return(WorkerHostSpecDefaults::ARCH)
-    @worker_host_saved_env = WorkerHostSpecDefaults::AMBIENT_ENV_KEYS.to_h { |key| [ key, ENV.delete(key) ] }
+  @worker_host_saved_env.each do |key, value|
+    value.nil? ? ENV.delete(key) : ENV[key] = value
   end
+  @worker_host_saved_env = nil
+}) do |metadata|
+  next if metadata[:real_worker_host]
 
-  config.after do
-    next unless @worker_host_saved_env
-
-    @worker_host_saved_env.each do |key, value|
-      value.nil? ? ENV.delete(key) : ENV[key] = value
-    end
-    @worker_host_saved_env = nil
-  end
+  allow(WorkerCapabilities).to receive(:os_token).and_return(WorkerHostSpecDefaults::OS)
+  allow(WorkerCapabilities).to receive(:arch_token).and_return(WorkerHostSpecDefaults::ARCH)
+  @worker_host_saved_env = WorkerHostSpecDefaults::AMBIENT_ENV_KEYS.to_h { |key| [ key, ENV.delete(key) ] }
 end

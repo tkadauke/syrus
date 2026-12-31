@@ -4,8 +4,8 @@ RSpec.describe PollDeployPushJob do
   include ActiveJob::TestHelper
   include DeployBranchHead
 
-  let(:user) { Factories.user(github_token: "ghp_test") }
-  let(:repository) { Factories.repository(user: user, default_branch: "main") }
+  let_it_be(:user) { Factories.user(github_token: "ghp_test") }
+  let_it_be(:repository) { Factories.repository(user: user, default_branch: "main") }
   let(:cache) { ActiveSupport::Cache::MemoryStore.new }
 
   def stub_syrus_yml(content)

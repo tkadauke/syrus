@@ -3,12 +3,12 @@ require "tmpdir"
 require "fileutils"
 
 RSpec.describe AutoApprovalRule do
-  let(:user) { Factories.user }
+  let_it_be(:user) { Factories.user }
   # auto_merge_enabled so the landing-queue blockage check passes;
   # otherwise LandingQueueProcessor.try_land! refuses to dispatch
   # the AutoMerge workflow and the Job stays :approved instead of
   # progressing to :landing.
-  let(:repository) { Factories.repository(user: user, auto_merge_enabled: true) }
+  let_it_be(:repository) { Factories.repository(user: user, auto_merge_enabled: true) }
 
   around do |example|
     @data_root = Pathname.new(Dir.mktmpdir("syrus-data"))

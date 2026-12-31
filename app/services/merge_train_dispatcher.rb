@@ -34,6 +34,10 @@ class MergeTrainDispatcher
   end
 
   def try_dispatch!
+    # Most calls come from approving one child while its siblings still wait
+    # for review. A not-ready assembly is always a blocker, so it is checked
+    # before the slot, hold and cooldown reads blocker_reason makes first.
+    return unless assembly_readiness.ready?
     return if blocker_reason
 
     result = @repair&.assembly || LandingBundleAssembler.for_epic(@epic)
@@ -50,6 +54,7 @@ class MergeTrainDispatcher
       raise ActiveRecord::Rollback unless @epic.landing_dependencies_satisfied?
 
       members = result.members.map { |job| job.tap(&:lock!) }
+      share_locked_parents!(members)
       raise ActiveRecord::Rollback if members.any? { |job| job.branch_deletion_claimed_at.present? }
       members.each do |job|
         BranchCleanup::DeletionFence.ensure_present!(job:) if job.branch_deleted_at.present?
@@ -126,7 +131,7 @@ class MergeTrainDispatcher
       return cooldown_reason(failed_train)
     end
 
-    readiness = @repair&.assembly || LandingBundleAssembler.for_epic(@epic)
+    readiness = assembly_readiness
     return readiness.reason unless readiness.ready?
     if (entry = blocked_member_entry(readiness.members))
       return "#{entry.job.slug} is blocked: #{entry.blocked_reason.fetch(:key)}"
@@ -161,6 +166,23 @@ class MergeTrainDispatcher
   end
 
   private
+
+  # The assembly blocker_reason judges, read once per dispatcher.
+  def assembly_readiness
+    @assembly_readiness ||= @repair&.assembly || LandingBundleAssembler.for_epic(@epic)
+  end
+
+  # Every member's landing save validates against, retitles from and refreshes
+  # its Epic, and reads its Repository. lock! reloads a member without them, so
+  # each save read both again, once per member. They are this train's Epic,
+  # locked above, and that Epic's Repository.
+  def share_locked_parents!(members)
+    repository = @epic.repository
+    members.each do |job|
+      job.association(:epic).target = @epic if job.epic_id == @epic.id
+      job.association(:repository).target = repository if job.repository_id == repository&.id
+    end
+  end
 
   # One automatic train attempt per operator consent for a runaway-protected
   # member (MergeTrains::RunawayHold). Not skipped by `bypass_cooldown`: the

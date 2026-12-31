@@ -3,7 +3,7 @@ require "rails_helper"
 RSpec.describe ProviderAdmissionWakeup do
   include ActiveJob::TestHelper
 
-  let(:job) { Factories.job(agent_provider: "claude") }
+  let_it_be(:job) { Factories.job(agent_provider: "claude") }
   let(:workflow) { job.latest_workflow }
   let(:step) { workflow.first_step }
   let(:run) { step.runs.first }

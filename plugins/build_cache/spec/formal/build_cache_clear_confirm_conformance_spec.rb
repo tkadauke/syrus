@@ -13,7 +13,7 @@ require "aws-sdk-s3"
 # request already cancelled must be the model's.
 RSpec.describe "build_cache ClearConfirm model conformance" do
   cases = FormalConformance.cases("build_cache_clear_confirm")
-  let(:user) { Factories.user }
+  let_it_be(:user) { Factories.user }
 
   around do |example|
     old_bucket = ENV["SCCACHE_BUCKET"]

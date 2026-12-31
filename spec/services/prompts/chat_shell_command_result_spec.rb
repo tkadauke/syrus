@@ -1,9 +1,9 @@
 require "rails_helper"
 
 RSpec.describe Prompts::ChatShellCommandResult do
-  let(:user) { Factories.user }
-  let(:repository) { Factories.repository(user: user) }
-  let(:chat_session) { ChatSession.create!(user: user, repository: repository) }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:repository) { Factories.repository(user: user) }
+  let_it_be(:chat_session) { ChatSession.create!(user: user, repository: repository) }
 
   def build_command(**attributes)
     ChatShellCommand.new({ chat_session: chat_session, user: user, started_at: Time.current, command: "git status" }.merge(attributes))

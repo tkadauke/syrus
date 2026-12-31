@@ -1,7 +1,7 @@
 require "rails_helper"
 
 RSpec.describe PlatformIdentity, type: :model do
-  let(:owner) { Factories.user }
+  let_it_be(:owner) { Factories.user }
 
   it "is valid with required attributes" do
     identity = PlatformIdentity.new(
@@ -95,7 +95,7 @@ RSpec.describe PlatformIdentity, type: :model do
     expect { pi.reload }.to raise_error(ActiveRecord::RecordNotFound)
   end
 
-  it "broadcasts the refreshed platform identities payload when linked" do
+  it "broadcasts the refreshed platform identities payload when linked", :app_events do
     allow(AppUserChannel).to receive(:broadcast_to)
 
     identity = Factories.platform_identity(user: owner, platform: "slack", external_handle: "@alice")

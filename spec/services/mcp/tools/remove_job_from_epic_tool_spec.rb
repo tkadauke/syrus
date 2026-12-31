@@ -1,9 +1,9 @@
 require "rails_helper"
 
 RSpec.describe Mcp::Tools::RemoveJobFromEpicTool, :full_chat_access do
-  let(:user)         { Factories.user }
-  let(:repository)   { Factories.repository(user: user) }
-  let(:chat_session) { ChatSession.create!(user: user, repository: repository) }
+  let_it_be(:user)         { Factories.user }
+  let_it_be(:repository)   { Factories.repository(user: user) }
+  let_it_be(:chat_session) { ChatSession.create!(user: user, repository: repository) }
 
   def call(job)
     described_class.call(job_id: job.id, server_context: { chat_session: chat_session })

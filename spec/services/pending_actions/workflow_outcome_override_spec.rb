@@ -1,11 +1,11 @@
 require "rails_helper"
 
 RSpec.describe PendingActions::WorkflowOutcomeOverride do
-  let!(:admin) { Factories.user(admin: true) }
-  let(:user) { Factories.user }
-  let(:repository) { Factories.repository(user:) }
-  let(:job) { Factories.job(user:, repository:) }
-  let(:chat_session) { ChatSession.create!(user:, repository:) }
+  let_it_be(:admin) { Factories.user(admin: true) }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:repository) { Factories.repository(user:) }
+  let_it_be(:job) { Factories.job(user:, repository:) }
+  let_it_be(:chat_session) { ChatSession.create!(user:, repository:) }
 
   def pending_action
     chat_session.pending_actions.create!(

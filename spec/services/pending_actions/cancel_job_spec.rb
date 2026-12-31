@@ -2,10 +2,10 @@ require "rails_helper"
 
 RSpec.describe PendingActions::CancelJob do
   # The first user becomes the instance admin; keep the actors below ordinary.
-  let!(:_bootstrap_admin) { Factories.user(admin: true) }
-  let(:owner) { Factories.user }
-  let(:repository) { Factories.repository(user: owner) }
-  let(:job) { Factories.job(repository: repository, user: owner) }
+  let_it_be(:_bootstrap_admin) { Factories.user(admin: true) }
+  let_it_be(:owner) { Factories.user }
+  let_it_be(:repository) { Factories.repository(user: owner) }
+  let_it_be(:job) { Factories.job(repository: repository, user: owner) }
 
   def cancel_request(by:)
     ChatSession.create!(user: by, repository: repository).pending_actions.create!(

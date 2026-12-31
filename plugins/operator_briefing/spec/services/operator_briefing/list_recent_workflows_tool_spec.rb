@@ -1,9 +1,9 @@
 require "rails_helper"
 
 RSpec.describe OperatorBriefing::Tools::ListRecentWorkflowsTool do
-  let(:user) { Factories.user }
-  let(:repository) { Factories.repository(user: user) }
-  let(:job) { Factories.job_with_run(user: user, repository: repository) }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:repository) { Factories.repository(user: user) }
+  let_it_be(:job) { Factories.job_with_run(user: user, repository: repository) }
   let(:workflow) { job.latest_workflow }
   let(:briefing_run) { workflow.steps.first.runs.first }
   let(:window_start) { 2.days.ago.change(usec: 0) }

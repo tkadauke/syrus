@@ -1,7 +1,7 @@
 require "rails_helper"
 
 RSpec.describe SyrusMcp::SubmitArtifactTool do
-  let(:run) { Factories.job.initial_run }
+  let_it_be(:run) { Factories.job.initial_run }
 
   def call(type: "rails_schema_erd", title: "Schema ERD", payload: { "tables" => 3 }, server_context: { run: run })
     described_class.call(type: type, title: title, payload: payload, server_context: server_context)

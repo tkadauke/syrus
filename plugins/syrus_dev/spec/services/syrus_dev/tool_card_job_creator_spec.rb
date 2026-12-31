@@ -1,14 +1,14 @@
 require "rails_helper"
 
 RSpec.describe SyrusDev::ToolCardJobCreator do
-  let(:user) { Factories.user }
+  let_it_be(:user) { Factories.user }
 
   def png_base64(content: "\x89PNG\r\n\x1A\nscreenshot".b)
     Base64.strict_encode64(content)
   end
 
   context "when the configured report-issue repository exists" do
-    let!(:repository) { Factories.repository(user: user, owner: "tkadauke", name: "syrus") }
+    let_it_be(:repository) { Factories.repository(user: user, owner: "tkadauke", name: "syrus") }
 
     it "creates a direct Job with a pending title, immediately past triage, using the supplied prompt" do
       result = nil

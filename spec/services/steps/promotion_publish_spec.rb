@@ -2,9 +2,9 @@ require "rails_helper"
 require "ostruct"
 
 RSpec.describe Steps::PromotionPublish do
-  let(:user) { Factories.user }
-  let(:repository) { Factories.repository(user: user, default_branch: "main") }
-  let(:job) do
+  let_it_be(:user) { Factories.user }
+  let_it_be(:repository) { Factories.repository(user: user, default_branch: "main") }
+  let_it_be(:job) do
     Job.create!(
       user: user,
       repository: repository,

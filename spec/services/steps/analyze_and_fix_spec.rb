@@ -2,9 +2,9 @@ require "rails_helper"
 require "tmpdir"
 
 RSpec.describe Steps::AnalyzeAndFix, :ci_only do
-  let(:user)       { Factories.user(github_token: "ghp_test_token") }
-  let(:repository) { Factories.repository(user: user) }
-  let(:job)        { Factories.job(repository: repository, pr_number: 17, branch_name: "syrus/issue-42-1") }
+  let_it_be(:user)       { Factories.user(github_token: "ghp_test_token") }
+  let_it_be(:repository) { Factories.repository(user: user) }
+  let_it_be(:job)        { Factories.job(repository: repository, pr_number: 17, branch_name: "syrus/issue-42-1") }
   let(:workflow)   { Workflows::CiFailure.instantiate(job: job, artifacts: artifacts) }
   let(:step)       { workflow.steps.find_by(kind: "analyze_and_fix") }
   let(:run)        { step.runs.create!(job: job, trigger_kind: workflow.trigger_kind, agent_provider: workflow.agent_provider) }

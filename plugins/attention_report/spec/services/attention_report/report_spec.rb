@@ -1,9 +1,9 @@
 require "rails_helper"
 
 RSpec.describe AttentionReport::Report do
-  let(:user) { Factories.user(github_handle: "Ada") }
-  let(:other_user) { Factories.user(github_handle: "Grace") }
-  let(:repository) { Factories.repository(user: user) }
+  let_it_be(:user) { Factories.user(github_handle: "Ada") }
+  let_it_be(:other_user) { Factories.user(github_handle: "Grace") }
+  let_it_be(:repository) { Factories.repository(user: user) }
 
   def diff_version(job:, index:, base_sha:, head_sha:, patch:, created_at:)
     DiffReviewVersion.create!(

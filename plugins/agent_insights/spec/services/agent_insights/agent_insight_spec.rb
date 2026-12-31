@@ -1,8 +1,8 @@
 require "rails_helper"
 
 RSpec.describe AgentInsights::Prompt do
-  let(:user)       { Factories.user }
-  let(:repository) { Factories.repository(user: user, owner: "acme", name: "widgets") }
+  let_it_be(:user)       { Factories.user }
+  let_it_be(:repository) { Factories.repository(user: user, owner: "acme", name: "widgets") }
 
   def prompt(**overrides)
     described_class.new(repository: repository, **overrides).to_s

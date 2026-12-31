@@ -4,8 +4,8 @@ require "tmpdir"
 require "fileutils"
 
 RSpec.describe PollExternalOpenPrsJob do
-  let(:user) { Factories.user(github_token: "ghp_test_token") }
-  let(:repository) do
+  let_it_be(:user) { Factories.user(github_token: "ghp_test_token") }
+  let_it_be(:repository) do
     Factories.repository(user: user, owner: "acme", name: "widgets",
                          external_pr_ingestion_enabled: true)
   end

@@ -1,9 +1,9 @@
 require "rails_helper"
 
 RSpec.describe DeploymentStageDetector do
-  let(:user) { Factories.user(github_token: "ghp_test") }
-  let(:repository) { Factories.repository(user: user, owner: "acme", name: "widgets") }
-  let(:job) { Factories.job_record(repository: repository, landed_sha: "merge-sha", state: "closed") }
+  let_it_be(:user) { Factories.user(github_token: "ghp_test") }
+  let_it_be(:repository) { Factories.repository(user: user, owner: "acme", name: "widgets") }
+  let_it_be(:job) { Factories.job_record(repository: repository, landed_sha: "merge-sha", state: "closed") }
   let(:staging) { SyrusYml::DeploymentStage.new(name: "staging", label: "Staging", tag: "staging", tag_pattern: nil) }
   let(:production) { SyrusYml::DeploymentStage.new(name: "production", label: "Production", tag: nil, tag_pattern: "deploy-prod-*") }
   let(:content) { RepositoryContent.for(repository) }

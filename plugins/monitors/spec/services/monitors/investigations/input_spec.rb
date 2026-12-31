@@ -9,7 +9,7 @@ RSpec.describe Monitors::Investigations::Input, :monitors do
   include MonitorDeploys
   include ActiveSupport::Testing::TimeHelpers
 
-  let!(:admin) { Factories.user(admin: true) }
+  let_it_be(:admin) { Factories.user(admin: true) }
   let(:monitor) { investigated_monitor(alert_policy: "alert_only") }
   let(:incident) { @incident }
 

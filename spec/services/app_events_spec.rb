@@ -1,6 +1,6 @@
 require "rails_helper"
 
-RSpec.describe AppEvents do
+RSpec.describe AppEvents, :app_events do
   it "broadcasts a stable JSON event envelope to the user's app channel" do
     user = Factories.user
     occurred_at = Time.zone.local(2026, 5, 30, 12, 0, 1, 123_000)
@@ -211,6 +211,44 @@ RSpec.describe AppEvents do
 
     it "matches the stream ChatChannel subscribes to" do
       expect(ChatChannel.stream_name(4, 9)).to eq("chat_resource:4:user:9")
+    end
+  end
+
+  # The spec harness silences app events for every example that does not ask
+  # for them (spec/support/app_events.rb). These examples ask, and silence
+  # their own thread explicitly.
+  describe "while its thread is silenced" do
+    let(:user) { Factories.user }
+
+    def channel_broadcasts
+      streams = []
+      subscriber = ->(*, payload) { streams << payload[:broadcasting] }
+      ActiveSupport::Notifications.subscribed(subscriber, "broadcast.action_cable") { yield }
+      streams
+    end
+
+    it "sends nothing on any channel and takes no sequence number" do
+      chat = ChatSession.create!(user: user)
+      described_class.silenced = true
+
+      streams = channel_broadcasts do
+        described_class.broadcast(user: user, type: "job.updated", resource: "job", id: 1)
+        described_class.broadcast_job_resource(job_id: 1, type: "run.updated", resource: "run", id: 2)
+        described_class.broadcast_chat_resource(chat_session_id: chat.id, type: "updated", resource: "chat", id: chat.id)
+      end
+
+      expect(streams).to be_empty
+      expect(user.reload.app_event_sequence).to eq(0)
+    end
+
+    it "leaves another thread's events alone" do
+      described_class.silenced = true
+
+      streams = channel_broadcasts do
+        Thread.new { described_class.broadcast(user: user, type: "job.updated", resource: "job", id: 1) }.join
+      end
+
+      expect(streams).to eq([ AppUserChannel.broadcasting_for(user) ])
     end
   end
 

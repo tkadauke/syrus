@@ -1,15 +1,15 @@
 require "rails_helper"
 
 RSpec.describe RebaseWorkflowSelector do
-  let(:user) { Factories.user }
-  let(:repository) { Factories.repository(user: user) }
-  let(:job) { Factories.job_record(user: user, repository: repository, issue_number: 1, branch_name: "syrus/feat-1") }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:repository) { Factories.repository(user: user) }
+  let_it_be(:job) { Factories.job_record(user: user, repository: repository, issue_number: 1, branch_name: "syrus/feat-1") }
 
   # JobStackResolver#force_main! clears parent_job_id for jobs without
   # dependency records, so we set it via update_columns after creation
   # to bypass that callback.
   def open_child_job(parent:, issue_number:, branch: "syrus/child-#{SecureRandom.hex(4)}")
-    child = Factories.job(
+    child = Factories.job_record(
       user: user,
       repository: repository,
       issue_number: issue_number,

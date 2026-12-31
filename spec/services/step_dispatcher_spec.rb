@@ -1,6 +1,6 @@
 require "rails_helper"
 
-# `Factories.job` (unlike `Factories.job_record`) drives the real
+# `Factories.job_with_run` (unlike `Factories.job_record`) drives the real
 # create_initial_run path, so it already owns one active "initial"
 # WorkUnit before these specs attach a second, manually-controlled
 # Workflow to exercise StepDispatcher in isolation. Since the change that made
@@ -805,7 +805,7 @@ RSpec.describe StepDispatcher, :ci_only do
     end
 
     it "does not create a Run while dependencies are unsatisfied" do
-      prerequisite = Factories.job(repository: job.repository, issue_number: 99)
+      prerequisite = Factories.job_with_run(repository: job.repository, issue_number: 99)
       JobDependency.create!(job: job, depends_on_job: prerequisite, source: "manual")
 
       expect {
@@ -5289,7 +5289,7 @@ RSpec.describe StepDispatcher, "stack_dependencies_not_ready block reason", :ci_
   end
 
   it "records stack_dependencies_not_ready as the block reason on a non-rebase workflow" do
-    prerequisite = Factories.job(repository: job_model.repository, issue_number: 99)
+    prerequisite = Factories.job_with_run(repository: job_model.repository, issue_number: 99)
     JobDependency.create!(job: job_model, depends_on_job: prerequisite, source: "manual")
 
     described_class.start_workflow(workflow)
@@ -5351,7 +5351,7 @@ RSpec.describe StepDispatcher, "stack_dependencies_not_ready block reason", :ci_
 
   it "still preserves dependency blockers when workflow admission control is disabled" do
     AppSetting.current.update!(workflow_admission_control_enabled: false)
-    prerequisite = Factories.job(repository: job_model.repository, issue_number: 99)
+    prerequisite = Factories.job_with_run(repository: job_model.repository, issue_number: 99)
     JobDependency.create!(job: job_model, depends_on_job: prerequisite, source: "manual")
 
     expect {
@@ -5423,8 +5423,8 @@ RSpec.describe StepDispatcher, "stack_dependencies_not_ready block reason", :ci_
   end
 
   it "keeps stack_dependencies_not_ready when another dependency is still unsatisfied" do
-    first = Factories.job(repository: job_model.repository, issue_number: 99)
-    second = Factories.job(repository: job_model.repository, issue_number: 100)
+    first = Factories.job_with_run(repository: job_model.repository, issue_number: 99)
+    second = Factories.job_with_run(repository: job_model.repository, issue_number: 100)
     removed_dependency = JobDependency.create!(job: job_model, depends_on_job: first, source: "manual")
     JobDependency.create!(job: job_model, depends_on_job: second, source: "manual")
 
@@ -5644,7 +5644,7 @@ RSpec.describe StepDispatcher, "landing start refusal", :ci_only do
   include ActiveJob::TestHelper
   include StepDispatcherSpecAttachWorkUnit
 
-  let(:job) { Factories.job }
+  let(:job) { Factories.job_with_run }
 
   def clear_live_worker_queues!
     ensure_solid_queue_test_tables!

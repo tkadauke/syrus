@@ -52,7 +52,7 @@ RSpec.describe "HostAllowlist model conformance", type: :request do
   }
 
   let(:endpoint) { "http://tailscale-service.test:8080" }
-  let!(:admin) { Factories.user }
+  let_it_be(:admin) { Factories.user }
   let!(:admin_token) { admin.generate_api_token! }
 
   before do

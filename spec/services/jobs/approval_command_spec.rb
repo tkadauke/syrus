@@ -1,16 +1,12 @@
 require "rails_helper"
 
 RSpec.describe Jobs::ApprovalCommand do
-  let(:user) { Factories.user }
-  let(:repository) { Factories.repository(user:, auto_merge_enabled: true) }
-  let(:job) { Factories.job_record(user:, repository:, state: "implemented") }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:repository) { Factories.repository(user:, auto_merge_enabled: true) }
+  let_it_be(:job) { Factories.job_record(user:, repository:, state: "implemented") }
 
-  before do
-    allow(Job::ApprovalPropagator).to receive(:approve).and_return(
-      Job::ApprovalPropagator::Result.new(message: nil, status: :skipped)
-    )
-    allow(LandingQueueProcessor).to receive(:try_land!).and_return(nil)
-  end
+  # Service specs share the test adapter's queue across examples.
+  before { ActiveJob::Base.queue_adapter.enqueued_jobs.clear }
 
   it "persists one approval and returns the same durable receipt on retry" do
     first = described_class.call(job:, user:)
@@ -20,8 +16,20 @@ RSpec.describe Jobs::ApprovalCommand do
     expect(second.status).to eq(:already_applied)
     expect(job.reload).to be_approved
     expect(job.job_approvals.where(user:).count).to eq(1)
-    expect(Job::ApprovalPropagator).to have_received(:approve).once
-    expect(LandingQueueProcessor).to have_received(:try_land!).once
+    expect(ApprovalFollowUpJob).to have_been_enqueued.with(job, user).once
+  end
+
+  # Approving refreshes the Epic's rollup, which locks the Epic row, so the
+  # Epic is locked before the Job (NY40). The spec suite raises on the reverse.
+  it "approves an Epic child under the Epic-before-Job lock order" do
+    epic = Factories.epic(user:, repository:)
+    epic.update_columns(state: "in_progress")
+    child = Factories.job_record(user:, repository:, epic:, state: "implemented")
+
+    result = described_class.call(job: child, user:)
+
+    expect(result.status).to eq(:approved)
+    expect(child.reload).to be_approved
   end
 
   it "preserves the established validation error for a Job outside implemented state" do
@@ -57,7 +65,7 @@ RSpec.describe Jobs::ApprovalCommand do
     expect(result.status).to eq(:already_applied)
     expect(result.job).to be_approved
     expect(result.job.job_approvals.where(user:).count).to eq(1)
-    expect(LandingQueueProcessor).not_to have_received(:try_land!)
+    expect(ApprovalFollowUpJob).not_to have_been_enqueued
   end
 
   it "returns a retryable receipt and starts no landing when the row lock times out before commit" do
@@ -70,7 +78,7 @@ RSpec.describe Jobs::ApprovalCommand do
     expect(result).to be_retryable
     expect(Job.find(job.id)).to be_implemented
     expect(job.job_approvals).to be_empty
-    expect(LandingQueueProcessor).not_to have_received(:try_land!)
+    expect(ApprovalFollowUpJob).not_to have_been_enqueued
   end
 
   it "checks auto-merge eligibility after locking and reloading the Job" do
@@ -86,7 +94,7 @@ RSpec.describe Jobs::ApprovalCommand do
       .to raise_error(described_class::AutoMergeDisabled)
     expect(Job.find(job.id)).to be_implemented
     expect(job.job_approvals).to be_empty
-    expect(LandingQueueProcessor).not_to have_received(:try_land!)
+    expect(ApprovalFollowUpJob).not_to have_been_enqueued
   end
 
   # The reviewed revision is checked under the row lock, so a save between the
@@ -108,7 +116,7 @@ RSpec.describe Jobs::ApprovalCommand do
       expect(result).to be_stale
       expect(job.reload).to be_implemented
       expect(job.job_approvals).to be_empty
-      expect(LandingQueueProcessor).not_to have_received(:try_land!)
+      expect(ApprovalFollowUpJob).not_to have_been_enqueued
     end
 
     it "still reports a replay of an applied approval as already applied" do
@@ -178,19 +186,5 @@ RSpec.describe Jobs::ApprovalCommand do
     expect(job.reload).to be_approved
     expect(job.job_approvals.where(user:).count).to eq(1)
     expect(job.job_approvals.find_by!(user:).approved_at).to be > first_approved_at
-  end
-
-  it "reads back landing state when automatic landing races the response" do
-    allow(LandingQueueProcessor).to receive(:try_land!) do |approved_job|
-      approved_job.start_landing!
-      approved_job.save!
-      nil
-    end
-
-    result = described_class.call(job:, user:)
-
-    expect(result.status).to eq(:approved)
-    expect(result.job).to be_landing
-    expect(job.job_approvals.where(user:).count).to eq(1)
   end
 end

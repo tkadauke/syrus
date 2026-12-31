@@ -1,9 +1,9 @@
 require "rails_helper"
 
 RSpec.describe Coworkers::ReviewerTargetProvider do
-  let(:owner) { Factories.user }
-  let(:repository) { Factories.repository(user: owner) }
-  let(:workspace_repository) { Factories.repository(user: owner) }
+  let_it_be(:owner) { Factories.user }
+  let_it_be(:repository) { Factories.repository(user: owner) }
+  let_it_be(:workspace_repository) { Factories.repository(user: owner) }
 
   def coworker(name:, state: "active")
     Coworkers::Coworker.create!(owner_user: owner, name: name, handle: name.downcase,

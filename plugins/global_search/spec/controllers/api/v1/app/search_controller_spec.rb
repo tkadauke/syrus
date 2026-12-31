@@ -1,7 +1,7 @@
 require "rails_helper"
 
 RSpec.describe Api::V1::App::SearchController do
-  let(:user) { Factories.user(claude_oauth_token: "oat-test") }
+  let_it_be(:user) { Factories.user(claude_oauth_token: "oat-test") }
 
   before { Current.api_user = user }
 

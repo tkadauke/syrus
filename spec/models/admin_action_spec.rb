@@ -1,7 +1,7 @@
 require "rails_helper"
 
 RSpec.describe AdminAction do
-  let(:user) { Factories.user }
+  let_it_be(:user) { Factories.user }
 
   describe ".log!" do
     it "creates an append-only audit row with action + JSON params + performed_at" do

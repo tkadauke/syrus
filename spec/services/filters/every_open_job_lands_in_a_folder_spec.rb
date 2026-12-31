@@ -20,8 +20,8 @@ require "rails_helper"
 # "Merged this week" live behind the "More" disclosure, and "All jobs" matches
 # everything by construction, so counting them would make this spec vacuous.
 RSpec.describe "every open Job lands in a visible smart folder" do
-  let(:user) { Factories.user }
-  let(:repo) { Factories.repository(user: user, owner: "acme", name: "widgets") }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:repo) { Factories.repository(user: user, owner: "acme", name: "widgets") }
 
   def visible_folders
     SmartFolder::JOB_BUILTINS.reject { |folder| folder[:visibility] == :on_demand }

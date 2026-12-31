@@ -5,7 +5,7 @@ require_relative "../../../support/monitor_ui"
 require_relative "../../../support/monitor_investigations"
 
 RSpec.describe Monitors::WorkflowToolSet, :monitors do
-  let!(:admin) { Factories.user(admin: true) }
+  let_it_be(:admin) { Factories.user(admin: true) }
   let(:monitor) { investigated_monitor }
   let(:incident) { incident_for(monitor) }
   let(:investigation) { incident.investigation }

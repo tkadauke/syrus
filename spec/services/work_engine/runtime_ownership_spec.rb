@@ -94,8 +94,8 @@ RSpec.describe WorkEngine::RuntimeOwnership do
   # deferred it, the relaunch was refused as "already approved", and teardown
   # then failed every other member out of landing.
   describe ".active_landing_work_for_job? with a preserved merge train" do
-    let(:user) { Factories.user }
-    let(:repository) { Factories.repository(user: user) }
+    let_it_be(:user) { Factories.user }
+    let_it_be(:repository) { Factories.repository(user: user) }
 
     def preserved_train_for(job, attempt_state: :pending, train_state: "landing", scheduled_at: 30.seconds.from_now)
       train = MergeTrain.create!(repository: repository, base_branch: "main", state: train_state, priority: "medium")

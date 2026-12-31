@@ -1,7 +1,7 @@
 require "rails_helper"
 
 RSpec.describe OperatorRetryContext do
-  let(:workflow) { Factories.job.latest_workflow }
+  let_it_be(:workflow) { Factories.job.latest_workflow }
 
   it "appends guidance after any existing operator context" do
     workflow.set_artifact!("replay_context", "Earlier context.")

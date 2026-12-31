@@ -2,7 +2,7 @@ require "rails_helper"
 
 RSpec.describe ProviderQuotaReset do
   let(:now) { Time.zone.parse("2026-08-01 14:00:00 UTC") }
-  let(:job) { Factories.job(agent_provider: "claude") }
+  let_it_be(:job) { Factories.job(agent_provider: "claude") }
   let(:workflow) { job.latest_workflow }
   let(:run) { workflow.first_step.runs.first }
 

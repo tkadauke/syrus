@@ -24,7 +24,7 @@ RSpec.describe "App API chat participants", type: :request do
   end
 
   describe "POST /api/v1/app/chats/:chat_id/participants" do
-    it "adds a member to a group chat and broadcasts the updated participant set" do
+    it "adds a member to a group chat and broadcasts the updated participant set", :app_events do
       sign_in_as(user)
       chat = group_chat(owner: user, members: [ other_user ])
 
@@ -102,7 +102,7 @@ RSpec.describe "App API chat participants", type: :request do
   end
 
   describe "DELETE /api/v1/app/chats/:chat_id/participants/:user_id" do
-    it "removes another participant and broadcasts to the removed user too" do
+    it "removes another participant and broadcasts to the removed user too", :app_events do
       sign_in_as(user)
       chat = group_chat(owner: user, members: [ other_user ])
 

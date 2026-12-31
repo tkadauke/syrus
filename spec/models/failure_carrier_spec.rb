@@ -5,9 +5,9 @@ require "rails_helper"
 # have a richer spec (terminal_workflow_sync, run_completion_reconciler,
 # repair_executor, the dispatcher's barrier) assert the carrier there.
 RSpec.describe "failure carrier" do
-  let(:user) { Factories.user }
-  let(:repository) { Factories.repository(user: user) }
-  let(:job) { Factories.job_record(user: user, repository: repository) }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:repository) { Factories.repository(user: user) }
+  let_it_be(:job) { Factories.job_record(user: user, repository: repository) }
   let(:workflow) { Workflow.create!(job: job, trigger_kind: "initial", state: "running", started_at: 1.minute.ago) }
   let(:step) { Step.create!(workflow: workflow, kind: "implement", position: 0, state: "running") }
 

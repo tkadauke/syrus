@@ -1,7 +1,7 @@
 require "rails_helper"
 
 RSpec.describe TestInsights::RecentStats do
-  let(:repository) { Factories.repository }
+  let_it_be(:repository) { Factories.repository }
 
   def create_identity!(name)
     TestInsights::TestIdentity.create!(

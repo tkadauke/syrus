@@ -1,9 +1,9 @@
 require "rails_helper"
 
 RSpec.describe ChatBookmark do
-  let(:repo) { Factories.repository }
-  let(:session) { ChatSession.create!(repository: repo, user: repo.user) }
-  let(:message) { session.messages.create!(role: "assistant", content: { "text" => "Discuss the aqueduct." }) }
+  let_it_be(:repo) { Factories.repository }
+  let_it_be(:session) { ChatSession.create!(repository: repo, user: repo.user) }
+  let_it_be(:message) { session.messages.create!(role: "assistant", content: { "text" => "Discuss the aqueduct." }) }
 
   it "creates with valid attributes" do
     bookmark = described_class.create!(

@@ -1,9 +1,9 @@
 require "rails_helper"
 
 RSpec.describe "incident fan-out pending tools" do
-  let(:admin) { Factories.user(admin: true) }
-  let(:repository) { Factories.repository(user: admin) }
-  let(:chat_session) { ChatSession.create!(user: admin, repository: repository) }
+  let_it_be(:admin) { Factories.user(admin: true) }
+  let_it_be(:repository) { Factories.repository(user: admin) }
+  let_it_be(:chat_session) { ChatSession.create!(user: admin, repository: repository) }
 
   def call_tool(tool, arguments)
     server = MCP::Server.new(name: "syrus-chat-sidecar", tools: [ tool ], server_context: { chat_session: chat_session })

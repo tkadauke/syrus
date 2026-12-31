@@ -1,7 +1,7 @@
 require "rails_helper"
 
 RSpec.describe Invariants::RetryStorms do
-  let(:job) { Factories.job_record(state: "landing") }
+  let_it_be(:job) { Factories.job_record(state: "landing") }
 
   # One failed attempt: a fresh Workflow whose `kind` step failed with the
   # given error, the way each automatic retry produces one.

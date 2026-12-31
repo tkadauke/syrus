@@ -362,7 +362,7 @@ RSpec.describe PersistentMcpDaemon do
     end
 
     describe "chat tool dispatch over /mcp (PersistentMcpDaemon::ChatToolDispatch)" do
-      let!(:bootstrap_admin) { Factories.user(admin: true) }
+      let_it_be(:bootstrap_admin) { Factories.user(admin: true) }
       let(:user) { Factories.user }
       let(:repository) { Factories.repository(user: user) }
       let(:chat) { ChatSession.create!(user: user, repository: repository) }

@@ -1,9 +1,9 @@
 require "rails_helper"
 
 RSpec.describe Adjudicators::AgenticGraderReview do
-  let(:job) { Factories.job }
-  let(:workflow) { job.workflows.first }
-  let(:grader_step) do
+  let_it_be(:job) { Factories.job }
+  let_it_be(:workflow) { job.workflows.first }
+  let_it_be(:grader_step) do
     workflow.steps.first.tap { |step| step.update!(details: { "name" => "rspec", "output" => "3 failures" }) }
   end
 

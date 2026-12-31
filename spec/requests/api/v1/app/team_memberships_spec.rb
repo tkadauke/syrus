@@ -1,8 +1,8 @@
 require "rails_helper"
 
 RSpec.describe "API: /api/v1/app/teams/:team_id/memberships", type: :request do
-  let(:owner) { Factories.user }
-  let(:team) { Team.create!(name: "Platform").tap { |t| t.team_memberships.create!(user: owner, role: "owner") } }
+  let_it_be(:owner) { Factories.user }
+  let_it_be(:team) { Team.create!(name: "Platform").tap { |t| t.team_memberships.create!(user: owner, role: "owner") } }
 
   def parse_body
     JSON.parse(response.body)

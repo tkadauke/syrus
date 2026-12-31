@@ -3,8 +3,8 @@ require "ostruct"
 require "tmpdir"
 
 RSpec.describe "Steps::MergeTrain*", :ci_only do
-  let(:user) { Factories.user(github_token: "ghp_test") }
-  let(:repository) { Factories.repository(user: user, owner: "acme", name: "widgets", auto_merge_enabled: true) }
+  let_it_be(:user) { Factories.user(github_token: "ghp_test") }
+  let_it_be(:repository) { Factories.repository(user: user, owner: "acme", name: "widgets", auto_merge_enabled: true) }
   let(:epic) { Factories.epic(user: user, repository: repository) }
 
   def member_job(issue_number:, state: "landing", kind: "issue")

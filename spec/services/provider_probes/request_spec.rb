@@ -8,7 +8,7 @@ RSpec.describe ProviderProbes::Request do
     }.merge(overrides))
   end
 
-  let(:user) { Factories.user(admin: true, agent_provider: "codex", codex_api_key: "test-key") }
+  let_it_be(:user) { Factories.user(admin: true, agent_provider: "codex", codex_api_key: "test-key") }
   let(:probe) { ProviderProbe.new(user:, provider: "codex", worker_os: "linux") }
   let(:request) { described_class.new(probe:, runner: ->(**) { }) }
 

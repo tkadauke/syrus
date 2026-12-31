@@ -1,9 +1,9 @@
 require "rails_helper"
 
 RSpec.describe ReviewEvidence::Capture do
-  let(:job) { Factories.job }
-  let(:step) { job.latest_workflow.steps.find_by!(kind: "implement") }
-  let(:run) do
+  let_it_be(:job) { Factories.job }
+  let_it_be(:step) { job.latest_workflow.steps.find_by!(kind: "implement") }
+  let_it_be(:run) do
     step.runs.create!(job: job, trigger_kind: "initial", agent_provider: "codex", model: "gpt-pinned")
   end
 

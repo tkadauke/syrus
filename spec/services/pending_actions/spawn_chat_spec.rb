@@ -1,10 +1,10 @@
 require "rails_helper"
 
 RSpec.describe PendingActions::SpawnChat do
-  let(:user) { Factories.user }
-  let(:repository) { Factories.repository(user: user) }
-  let(:chat_session) { ChatSession.create!(user: user, repository: repository) }
-  let(:action) do
+  let_it_be(:user) { Factories.user }
+  let_it_be(:repository) { Factories.repository(user: user) }
+  let_it_be(:chat_session) { ChatSession.create!(user: user, repository: repository) }
+  let_it_be(:action) do
     chat_session.pending_actions.create!(
       action: "spawn_chat",
       payload: { "prompt" => "Investigate this", "batch_size" => 1 },

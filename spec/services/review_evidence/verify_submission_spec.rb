@@ -1,9 +1,9 @@
 require "rails_helper"
 
 RSpec.describe ReviewEvidence::VerifySubmission do
-  let(:job) { Factories.job }
-  let(:run) { job.latest_workflow.steps.find_by!(kind: "implement").runs.create!(job: job, trigger_kind: "initial") }
-  let(:evidence) do
+  let_it_be(:job) { Factories.job }
+  let_it_be(:run) { job.latest_workflow.steps.find_by!(kind: "implement").runs.create!(job: job, trigger_kind: "initial") }
+  let_it_be(:evidence) do
     ReviewEvidence.create!(
       run: run, workflow: run.workflow, step: run.step, review_kind: "adversarial",
       provider: "codex", model: "gpt-test", reviewed_base_sha: "a" * 40,

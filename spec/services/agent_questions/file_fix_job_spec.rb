@@ -1,9 +1,9 @@
 require "rails_helper"
 
 RSpec.describe AgentQuestions::FileFixJob do
-  let(:user) { Factories.user }
-  let(:repository) { Factories.repository(user: user) }
-  let(:job) { Factories.job(user: user, repository: repository, priority: "high", needs_attention_reason: "agent_cannot_proceed") }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:repository) { Factories.repository(user: user) }
+  let_it_be(:job) { Factories.job(user: user, repository: repository, priority: "high", needs_attention_reason: "agent_cannot_proceed") }
 
   it "files a repair Job and makes the blocked Job wait for it to land" do
     result = described_class.call(job: job, actor: user)

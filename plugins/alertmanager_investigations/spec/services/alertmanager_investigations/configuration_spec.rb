@@ -1,8 +1,8 @@
 require "rails_helper"
 
 RSpec.describe AlertmanagerInvestigations::Configuration do
-  let(:user) { Factories.user }
-  let(:repository) { Factories.repository(user: user, owner: "acme", name: "infra") }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:repository) { Factories.repository(user: user, owner: "acme", name: "infra") }
 
   it "fails closed without an allowlist" do
     configuration = described_class.new(record: nil)

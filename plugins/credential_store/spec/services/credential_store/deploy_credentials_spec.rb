@@ -4,9 +4,9 @@ require "tmpdir"
 # Steps::Deploy leasing `.syrus.yml` deploy.credentials through the
 # Credential Store's :step_environment credential_leases contribution.
 RSpec.describe "deploy credentials through the credential store" do
-  let(:user) { Factories.user }
-  let(:repository) { Factories.repository(user: user) }
-  let(:job) { Factories.job(user: user, repository: repository) }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:repository) { Factories.repository(user: user) }
+  let_it_be(:job) { Factories.job(user: user, repository: repository) }
   let(:workflow) { Workflows::Deploy.instantiate(job: job) }
   let(:step) { workflow.steps.find_by!(kind: "deploy") }
   let(:run) { step.runs.first || Factories.run(step:, job:, trigger_kind: workflow.trigger_kind) }

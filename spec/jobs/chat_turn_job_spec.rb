@@ -2077,6 +2077,89 @@ RSpec.describe ChatTurnJob, :ci_only do
     expect(received[:prompt]).not_to include("irrelevant")
   end
 
+  describe "ambiguous proposal batch dispatch" do
+    include ActiveJob::TestHelper
+
+    it "allows a retry before a reply is saved and keeps identical acknowledgments for separate clicks" do
+      rows = [ { "proposal_id" => 1, "job_id" => 11 } ]
+      ChatProposalOutcomeNotification.deliver_batch!(chat, 1, rows)
+      first = chat.messages.sole
+      ChatTurnJob.agent_runner = ->(**_) { result_fixture(exit_status: 1, is_error: true, outcome: "error") }
+      perform_enqueued_jobs(only: ChatTurnJob)
+      expect(chat.messages.where(role: "assistant")).to be_empty
+
+      acknowledgment = first.content.fetch("acknowledgment")
+      ChatTurnJob.agent_runner = ->(**kwargs) {
+        kwargs.fetch(:log_sink).call(acknowledgment, kind: "assistant_text")
+        result_fixture(session_id: "chat-session-1", transcript_jsonl: "{\"type\":\"system\"}\n")
+      }
+      ChatTurnJob.perform_now(chat.id, first.id)
+      ChatProposalOutcomeNotification.deliver_batch!(chat, 2, [ { "proposal_id" => 2, "job_id" => 12 } ])
+      second = chat.messages.order(:id).last
+      perform_enqueued_jobs(only: ChatTurnJob)
+
+      expect(chat.messages.where(role: "assistant").pluck(:chat_turn_message_id)).to contain_exactly(first.id, second.id)
+    end
+
+    it "acknowledges a notice once when the queue accepts a turn before reporting failure" do
+      card = chat.proposals.create!(slug: "foundation", title: "Foundation", body: "Build it.", repository: repository)
+      batch = chat.proposal_batches.create!(user: user, proposal_ids: [ card.id ], request_key: "replay",
+        route_to_backlog: true, results: [])
+      accepted = false
+      allow(ChatTurnJob.queue_adapter).to receive(:enqueue).and_wrap_original do |enqueue, job|
+        result = enqueue.call(job)
+        if job.is_a?(ChatTurnJob) && !accepted
+          accepted = true
+          raise SolidQueue::Job::EnqueueError, "connection lost after commit"
+        end
+        result
+      end
+
+      ChatProposalBatchJob.perform_now(batch.id, locale: "en")
+      expect(batch.reload.completed_at).to be_nil
+      perform_enqueued_jobs(only: ChatProposalBatchJob)
+      expect(batch.reload.completed_at).to be_present
+      notice = chat.messages.where(role: "system").sole
+      expect(ChatTurnJob).to have_been_enqueued.with(chat.id, notice.id).twice
+      acknowledgment = notice.content.fetch("acknowledgment")
+      prompts = []
+      ChatTurnJob.agent_runner = ->(**kwargs) {
+        prompts << kwargs.fetch(:prompt)
+        kwargs.fetch(:log_sink).call(acknowledgment, kind: "assistant_text")
+        result_fixture(session_id: "chat-session-1", transcript_jsonl: "{\"type\":\"system\"}\n")
+      }
+
+      perform_enqueued_jobs(only: ChatTurnJob)
+
+      expect(prompts.sole).to include(acknowledgment)
+      expect(chat.messages.where(role: "assistant").sole.content).to eq([ { "type" => "text", "text" => acknowledgment } ])
+      expect(chat.reload).not_to be_turn_in_flight
+    end
+  end
+
+  it "acknowledges a promoted bulk confirmation in one turn without listing individual cards" do
+    chat.update!(turn_in_flight: true)
+    rows = Array.new(24) { |i| { "proposal_id" => i + 1, "job_id" => i + 100, "proposal_slug" => "work-#{i}" } }
+    ChatProposalOutcomeNotification.deliver_batch!(chat, 1, rows)
+    chat.reload.update!(turn_in_flight: false)
+    expect { ChatQueuedMessagePromoter.deliver_one_if_idle!(chat) }.to have_enqueued_job(ChatTurnJob).once
+    message = chat.messages.sole
+    acknowledgment = message.content.fetch("acknowledgment")
+    prompts = []
+    ChatTurnJob.agent_runner = ->(**kwargs) {
+      prompts << kwargs.fetch(:prompt)
+      kwargs.fetch(:log_sink).call(acknowledgment, kind: "assistant_text")
+      result_fixture(session_id: "chat-session-1", transcript_jsonl: "{\"type\":\"system\"}\n")
+    }
+
+    described_class.perform_now(chat.id, message.id)
+
+    expect(prompts.sole).to include("reply with exactly:\n#{acknowledgment}")
+    expect(prompts.sole).not_to include("work-23")
+    expect(chat.messages.where(role: "assistant").sole.content).to eq([ { "type" => "text", "text" => acknowledgment } ])
+    expect(chat.queued_messages.reload).to be_empty
+  end
+
   it "runs proposal outcome control turns with a terse acknowledgment prompt" do
     control_message = chat.messages.create!(
       role: "system",
@@ -3030,7 +3113,7 @@ RSpec.describe ChatTurnJob, :ci_only do
   end
 
   it "moves pending action cards from the initiating user message to the producing tool call" do
-    job = Factories.job(repository: repository, pr_number: 17)
+    job = Factories.job_record(repository: repository, pr_number: 17)
     pending_action = chat.pending_actions.create!(
       action: "rebase_job",
       payload: { "job_id" => job.id },
@@ -3066,8 +3149,8 @@ RSpec.describe ChatTurnJob, :ci_only do
   end
 
   it "anchors multiple pending actions in one turn to their own producing tool calls" do
-    rebase_job = Factories.job(repository: repository, pr_number: 17)
-    retry_job = Factories.job(repository: repository, issue_number: 43)
+    rebase_job = Factories.job_record(repository: repository, pr_number: 17)
+    retry_job = Factories.job_record(repository: repository, issue_number: 43)
     rebase_action = chat.pending_actions.create!(
       action: "rebase_job",
       payload: { "job_id" => rebase_job.id },
@@ -3124,7 +3207,7 @@ RSpec.describe ChatTurnJob, :ci_only do
   end
 
   it "anchors pending actions from symbol-keyed hash tool results" do
-    job = Factories.job(repository: repository)
+    job = Factories.job_record(repository: repository)
     pending_action = chat.pending_actions.create!(
       action: "cancel_job",
       payload: { "job_id" => job.id },

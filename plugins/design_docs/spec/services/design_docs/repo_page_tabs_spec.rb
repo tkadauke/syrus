@@ -1,8 +1,8 @@
 require "rails_helper"
 
 RSpec.describe DesignDocs::RepoPageTabs do
-  let(:owner) { Factories.user }
-  let(:repository) { Factories.repository(user: owner) }
+  let_it_be(:owner) { Factories.user }
+  let_it_be(:repository) { Factories.repository(user: owner) }
 
   it "declares the repository design docs tab for accessible repositories" do
     doc = DesignDoc.create!(owner_user: owner, title: "Plan", markdown: "Body", visibility: "private")

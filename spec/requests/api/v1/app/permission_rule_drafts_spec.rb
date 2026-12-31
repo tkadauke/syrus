@@ -1,8 +1,8 @@
 require "rails_helper"
 
 RSpec.describe "API: /api/v1/app/permission_rule_drafts", type: :request do
-  let(:user) { Factories.user }
-  let(:repository) { Factories.repository(user:) }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:repository) { Factories.repository(user:) }
   let(:role) { PermissionRule::SUBJECT_SELECTORS.fetch("interactive_chat").fetch(:role) }
   let(:descriptor) do
     Permissions::CapabilityDescriptor.new(

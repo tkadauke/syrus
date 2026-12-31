@@ -1,8 +1,8 @@
 require "rails_helper"
 
 RSpec.describe Maintenance::ReleaseStuckEpicBlockedJobs do
-  let(:user) { Factories.user }
-  let(:repository) { Factories.repository(user: user) }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:repository) { Factories.repository(user: user) }
 
   it "releases blocked_by_epic jobs whose epic and job deps are both satisfied" do
     epic = Factories.epic(user: user, repository: repository, state: "in_progress")

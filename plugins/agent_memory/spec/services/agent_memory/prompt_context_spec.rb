@@ -1,8 +1,8 @@
 require "rails_helper"
 
 RSpec.describe AgentMemory::PromptContext do
-  let(:user) { Factories.user }
-  let(:repository) { Factories.repository(user: user) }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:repository) { Factories.repository(user: user) }
 
   def create_memory(kind:, content:, scope: "repository", scope_id: repository.id, memory_user: user, published: false)
     AgentMemory::Entry.create!(

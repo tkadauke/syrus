@@ -1,6 +1,6 @@
 # Replays formal/fixtures/evidence_hold.json (formal/SyrusModel/Oracle/BackfillO.lean)
-# on one Job per trace, through the real entry points, and compares every
-# event's outcome and the Job's state after it with the model's answer:
+# on a Job, through the real entry points, and compares every event's outcome
+# and the Job's state after it with the model's answer:
 #
 #   raise           WorkflowWarnings.record! with the visual review's warning
 #                   kind, as the visual review step records it.
@@ -23,16 +23,29 @@
 # through the same blockage decision. The person approval's GitHub review
 # (Job::ApprovalPropagator) is an external service and is stubbed.
 #
+# Traces share their prefixes: the 2401 four-event traces start with one of
+# 343 three-event prefixes, 49 two-event ones and 7 first events. Each prefix
+# is replayed once, in the before_all of a group of its own that is rolled
+# back after the group, and each example replays its trace's last event on
+# top of its prefix. Every trace sharing a prefix has the model's same answer
+# for it, so an example still compares every event of its trace.
+#
 # The including spec is a request spec and defines `user` and
 # `approvable_job` (an implemented Job with a PR and clean mergeability on a
 # repository with auto-merge, which nothing but the hold blocks from landing).
+# The Job is built in before_all, so `user` and what `approvable_job` reads
+# are let_it_be values, not lets.
 RSpec.shared_examples "evidence hold conformance" do |cases, full_fixture: true, part: 1, of: 1|
   raise ArgumentError, "invalid replay partition" unless (1..of).cover?(part)
 
   before do
+    stub_evidence_hold_boundaries
+    sign_in_as(user)
+  end
+
+  def stub_evidence_hold_boundaries
     allow(LandingQueueProcessor).to receive(:try_land!)
     allow(Job::ApprovalPropagator).to receive(:approve).and_return(Struct.new(:message).new(nil))
-    sign_in_as(user)
   end
 
   if full_fixture
@@ -42,6 +55,14 @@ RSpec.shared_examples "evidence hold conformance" do |cases, full_fixture: true,
       expect(events.count { |e| e.size == 8 }).to eq(7**2)
       expect(events.flatten.uniq)
         .to match_array(%w[raise dismiss rule_approve person_approve override land fail_landing])
+    end
+
+    it "replays on a Job built longer ago than mergeability stays fresh as on a new one" do
+      events = %w[person_approve land]
+      trace = cases.find { |c| c.fetch("events").first(events.size) == events }
+
+      travel LandingQueueProcessor::MERGEABILITY_RECHECK_DELAY + 1.second
+      expect(events.map { |event| evidence_hold_step(event) }).to eq(trace.fetch("steps").first(events.size))
     end
   end
 
@@ -115,19 +136,48 @@ RSpec.shared_examples "evidence hold conformance" do |cases, full_fixture: true,
     { "approved" => approved, "pending" => WorkflowWarning.holds_automation?(job), "landed" => job.landing? }
   end
 
-  cases.each_with_index do |example, index|
-    next unless index % of == part - 1
+  # One event on the shared Job: its outcome and the Job's state after it.
+  # The Job outlives LandingQueueProcessor::MERGEABILITY_RECHECK_DELAY, after
+  # which a landing waits for GitHub to check mergeability again, so its
+  # clean check is kept as recent as on a Job built for one trace.
+  def evidence_hold_step(event)
+    Job.where(id: @evidence_hold_job_id).where.not(mergeability_checked_at: nil)
+       .update_all(mergeability_checked_at: Time.current)
+    job = Job.find(@evidence_hold_job_id)
+    step = Step.find(@evidence_hold_grader_step_id)
+    { "event" => event, "outcome" => evidence_hold_event(event, job, step) }.merge(evidence_hold_state(job))
+  end
 
-    events = example.fetch("events")
+  before_all do
+    job = approvable_job
+    @evidence_hold_job_id = job.id
+    @evidence_hold_grader_step_id = evidence_hold_grader_step(job).id
+    @evidence_hold_replayed = []
+  end
 
-    it "replays #{events.join(', ')} as the model does" do
-      job = approvable_job
-      step = evidence_hold_grader_step(job)
-      actual = events.map do |event|
-        { "event" => event, "outcome" => evidence_hold_event(event, job, step) }.merge(evidence_hold_state(job))
+  replay = lambda do |group, traces, depth|
+    traces.group_by { |trace| trace.fetch("events")[depth] }.each do |event, branch|
+      complete, longer = branch.partition { |trace| trace.fetch("events").size == depth + 1 }
+      complete.each do |trace|
+        group.it "replays #{trace.fetch('events').join(', ')} as the model does" do
+          expect(@evidence_hold_replayed + [ evidence_hold_step(event) ]).to eq(trace.fetch("steps"))
+        end
       end
+      next if longer.empty?
 
-      expect(actual).to eq(example.fetch("steps"))
+      group.context "after #{event}" do
+        before_all do
+          stub_evidence_hold_boundaries
+          sign_in_as(user)
+          @evidence_hold_replayed += [ evidence_hold_step(event) ]
+        end
+
+        replay.call(self, longer, depth + 1)
+      end
     end
   end
+
+  # A part replays whole subtrees, so no two parts replay the same prefix.
+  subtrees = cases.group_by { |trace| trace.fetch("events").first(2) }.values
+  replay.call(self, subtrees.select.with_index { |_, index| index % of == part - 1 }.flatten(1), 0)
 end

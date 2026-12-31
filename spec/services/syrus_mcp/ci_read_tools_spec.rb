@@ -2,9 +2,9 @@ require "rails_helper"
 require "webmock/rspec"
 
 RSpec.describe "CI read tools" do
-  let(:user) { Factories.user(github_token: "ghp_test_token") }
-  let(:repository) { Factories.repository(user: user, owner: "acme", name: "widgets") }
-  let(:job) { Factories.job_record(user: user, repository: repository, state: "running", pr_number: 42, branch_name: "syrus/issue-42") }
+  let_it_be(:user) { Factories.user(github_token: "ghp_test_token") }
+  let_it_be(:repository) { Factories.repository(user: user, owner: "acme", name: "widgets") }
+  let_it_be(:job) { Factories.job_record(user: user, repository: repository, state: "running", pr_number: 42, branch_name: "syrus/issue-42") }
   let(:workflow) { Workflows::Initial.instantiate(job: job) }
   let(:run) { workflow.first_step.runs.create!(job: job, trigger_kind: workflow.trigger_kind) }
   let(:api) { "https://api.github.com/repos/acme/widgets" }

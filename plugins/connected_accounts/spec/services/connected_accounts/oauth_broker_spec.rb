@@ -1,8 +1,8 @@
 require "rails_helper"
 
 RSpec.describe ConnectedAccounts::OauthBroker do
-  let(:user) { Factories.user }
-  let!(:config) do
+  let_it_be(:user) { Factories.user }
+  let_it_be(:config) do
     ConnectedAccounts::ProviderConfig.create!(provider_key: "fake", authorize_url: "https://fake.example/authorize",
       token_url: "https://fake.example/token", identity_url: "https://fake.example/me", client_id: "client", client_secret: "secret",
       scope_catalog: %w[fake.read fake.write], api_origins: [ "https://api.fake.example/" ])

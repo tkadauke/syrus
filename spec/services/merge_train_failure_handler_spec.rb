@@ -1,9 +1,9 @@
 require "rails_helper"
 
 RSpec.describe MergeTrainFailureHandler, :ci_only do
-  let(:user) { Factories.user(github_token: "ghp_test") }
-  let(:repository) { Factories.repository(user: user, owner: "acme", name: "widgets") }
-  let(:epic) { Factories.epic(user: user, repository: repository) }
+  let_it_be(:user) { Factories.user(github_token: "ghp_test") }
+  let_it_be(:repository) { Factories.repository(user: user, owner: "acme", name: "widgets") }
+  let_it_be(:epic) { Factories.epic(user: user, repository: repository) }
 
   def member_job(issue_number:, state: "landing")
     Factories.job_record(

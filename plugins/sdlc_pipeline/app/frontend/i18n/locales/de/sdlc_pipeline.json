@@ -1,4 +1,6 @@
 {
+  "smart_folder_sdlc_pipeline_all": "Alle",
+  "smart_folder_sdlc_pipeline_mine": "Meine",
   "tab_pipeline": "Pipeline",
   "aria_pipeline": "SDLC-Pipeline des Repositorys",
   "title": "SDLC-Pipeline",

@@ -123,7 +123,7 @@ module Observability
           @buffer_started_at.clear
           @rate_window_started_at.clear
           @rate_window_count.clear
-          Observability::EventStream.kinds.each { |event_kind| clear_spool(event_kind) }
+          clear_all_spools
         end
       end
     end
@@ -282,8 +282,24 @@ module Observability
       nil
     end
 
+    # A kind's directory exists only once something was spooled for it, and
+    # FileUtils.rm_rf raises and rescues ENOENT for a missing path, so a stat
+    # answers the common case far more cheaply.
     def clear_spool(kind)
-      FileUtils.rm_rf(spool_dir(kind))
+      dir = spool_dir(kind)
+      FileUtils.rm_rf(dir) if dir.exist?
+    rescue StandardError
+      nil
+    end
+
+    def clear_all_spools
+      root = spool_root
+      return unless root.exist?
+
+      Observability::EventStream.kinds.each do |kind|
+        dir = root.join(kind.to_s, spool_host)
+        FileUtils.rm_rf(dir) if dir.exist?
+      end
     rescue StandardError
       nil
     end
@@ -351,8 +367,10 @@ module Observability
     end
 
     def spool_dir(kind)
-      spool_root.join(kind.to_s, SyrusVersion.hostname.to_s.presence || "unknown-host")
+      spool_root.join(kind.to_s, spool_host)
     end
+
+    def spool_host = SyrusVersion.hostname.to_s.presence || "unknown-host"
 
     def spool_root
       Pathname.new(ENV.fetch("SYRUS_OBSERVABILITY_SPOOL_ROOT") {

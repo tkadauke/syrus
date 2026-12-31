@@ -1,8 +1,8 @@
 require "rails_helper"
 
 RSpec.describe Permissions::AuthorizationRequest do
-  let(:user) { Factories.user }
-  let(:chat) { ChatSession.create!(user:, title: "Authorization") }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:chat) { ChatSession.create!(user:, title: "Authorization") }
   let(:context) { McpToolContext.from_chat_session(chat) }
   let(:arguments) { { "document_id" => 42, "token" => "secret-token" } }
   let(:descriptor) do

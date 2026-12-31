@@ -1,10 +1,10 @@
 require "rails_helper"
 
 RSpec.describe ChatMediaAttacher do
-  let(:user) { Factories.user }
-  let(:repository) { Factories.repository(user: user) }
-  let(:chat_session) { ChatSession.create!(user: user, repository: repository) }
-  let(:job) { Factories.job_record(repository: repository, state: "implemented") }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:repository) { Factories.repository(user: user) }
+  let_it_be(:chat_session) { ChatSession.create!(user: user, repository: repository) }
+  let_it_be(:job) { Factories.job_record(repository: repository, state: "implemented") }
 
   def whiteboard_snapshot
     Whiteboard::Snapshot.create!(

@@ -18,7 +18,7 @@ require "rails_helper"
 #      with a test rather than leaving it as an accident of an unimplemented
 #      method.
 RSpec.describe "API: admin plugin services (browser)", type: :request do
-  let(:admin) { Factories.user(admin: true) }
+  let_it_be(:admin) { Factories.user(admin: true) }
   let(:manager) { "http://plugin-runtime:8080" }
 
   before do

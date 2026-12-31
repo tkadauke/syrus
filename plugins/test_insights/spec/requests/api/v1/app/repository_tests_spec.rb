@@ -3,8 +3,8 @@ require "rails_helper"
 RSpec.describe "App API repository tests", type: :request do
   include ActiveJob::TestHelper
 
-  let(:user) { Factories.user }
-  let(:repo) { Factories.repository(user: user) }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:repo) { Factories.repository(user: user) }
 
   before { sign_in_as(user) }
 
@@ -17,7 +17,7 @@ RSpec.describe "App API repository tests", type: :request do
 
   def make_test_run
     @test_run ||= begin
-      run = Factories.job(user: user, repository: repo).initial_run
+      run = Factories.job_with_run(user: user, repository: repo).initial_run
       TestInsights::TestRun.create!(
         run: run,
         repository: repo,

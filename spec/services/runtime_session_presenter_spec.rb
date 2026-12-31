@@ -1,8 +1,8 @@
 require "rails_helper"
 
 RSpec.describe RuntimeSessionPresenter do
-  let(:repository) { Factories.repository }
-  let(:session) do
+  let_it_be(:repository) { Factories.repository }
+  let_it_be(:session) do
     RuntimeSession.create!(
       repository: repository,
       workspace_ref: "workspace-a",

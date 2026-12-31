@@ -15,7 +15,7 @@ RSpec.describe Monitors::Alerts, :monitors do
       end
     end
   end
-  let!(:admin) { Factories.user(admin: true) }
+  let_it_be(:admin) { Factories.user(admin: true) }
   let(:monitor) { create_monitor_with_version(name: "checkout") }
 
   before do

@@ -83,7 +83,7 @@ RSpec.describe LandingAgenticRebase do
   end
 
   describe ".recorded_for" do
-    let(:job) { Factories.job }
+    let_it_be(:job) { Factories.job }
     let(:workflow) { job.workflows.last }
 
     it "returns the record for exactly this head and ignores any other head" do

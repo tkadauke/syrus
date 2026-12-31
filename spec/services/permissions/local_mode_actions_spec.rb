@@ -1,8 +1,8 @@
 require "rails_helper"
 
 RSpec.describe Permissions::LocalModeActions do
-  let(:user) { Factories.user }
-  let(:chat_session) { ChatSession.create!(user: user, mode: "local") }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:chat_session) { ChatSession.create!(user: user, mode: "local") }
   let(:chat_entries) { McpToolRegistry.entries(surface: :chat).index_by(&:tool_name) }
 
   def authorize(tool, arguments, session: chat_session)

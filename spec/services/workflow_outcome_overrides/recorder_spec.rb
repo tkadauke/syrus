@@ -1,8 +1,8 @@
 require "rails_helper"
 
 RSpec.describe WorkflowOutcomeOverrides::Recorder do
-  let(:user) { Factories.user }
-  let(:job) { Factories.job(user:) }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:job) { Factories.job(user:) }
   let(:workflow) { job.workflows.last }
   let!(:grader) do
     Step.create!(workflow:, kind: "grader", position: 10, state: "failed", details: {

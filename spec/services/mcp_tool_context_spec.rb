@@ -1,11 +1,11 @@
 require "rails_helper"
 
 RSpec.describe McpToolContext do
-  let(:user)       { Factories.user }
-  let(:repository) { Factories.repository(user: user) }
+  let_it_be(:user)       { Factories.user }
+  let_it_be(:repository) { Factories.repository(user: user) }
 
   describe ".from_run" do
-    let(:run) { Factories.job.initial_run }
+    let_it_be(:run) { Factories.job.initial_run }
 
     it "sets surface to :run" do
       context = described_class.from_run(run)
@@ -135,7 +135,7 @@ RSpec.describe McpToolContext do
   end
 
   describe ".from_chat_session" do
-    let(:chat_session) { ChatSession.create!(user: user, repository: repository) }
+    let_it_be(:chat_session) { ChatSession.create!(user: user, repository: repository) }
 
     it "sets surface to :chat" do
       context = described_class.from_chat_session(chat_session)

@@ -1,7 +1,7 @@
 require "rails_helper"
 
 RSpec.describe AgentMemory::Tools::WriteMemoryTool do
-  let(:run)        { Factories.job.initial_run }
+  let_it_be(:run)        { Factories.job.initial_run }
   let(:repository) { run.job.repository }
 
   def run_context = { run_id: run.id }

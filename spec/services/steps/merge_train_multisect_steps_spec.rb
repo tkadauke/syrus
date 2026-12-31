@@ -1,10 +1,10 @@
 require "rails_helper"
 
 RSpec.describe "merge train multisect workflow steps", :ci_only do
-  let(:user) { Factories.user(github_token: "ghp_test") }
-  let(:repository) { Factories.repository(user: user, owner: "acme", name: "widgets") }
-  let(:epic) { Factories.epic(user: user, repository: repository) }
-  let(:train) do
+  let_it_be(:user) { Factories.user(github_token: "ghp_test") }
+  let_it_be(:repository) { Factories.repository(user: user, owner: "acme", name: "widgets") }
+  let_it_be(:epic) { Factories.epic(user: user, repository: repository) }
+  let_it_be(:train) do
     MergeTrain.create!(
       epic: epic,
       repository: repository,

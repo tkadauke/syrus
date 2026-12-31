@@ -1,10 +1,10 @@
 require "rails_helper"
 
 RSpec.describe GitHistory::RepoPageTabs do
-  let(:owner) { Factories.user }
-  let(:collaborator) { Factories.user }
-  let(:unrelated_user) { Factories.user }
-  let(:repository) { Factories.repository(user: owner) }
+  let_it_be(:owner) { Factories.user }
+  let_it_be(:collaborator) { Factories.user }
+  let_it_be(:unrelated_user) { Factories.user }
+  let_it_be(:repository) { Factories.repository(user: owner) }
 
   before { repository.repository_memberships.create!(user: collaborator, role: "read") }
 

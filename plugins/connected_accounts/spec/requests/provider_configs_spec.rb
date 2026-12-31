@@ -1,7 +1,7 @@
 require "rails_helper"
 
 RSpec.describe "Connected accounts provider configuration", type: :request do
-  let!(:admin) { Factories.user(global_role: "admin") }
+  let_it_be(:admin) { Factories.user(global_role: "admin") }
 
   before do
     PluginRecord.find_by!(name: "connected_accounts").update!(enabled: true)

@@ -1,9 +1,9 @@
 require "rails_helper"
 
 RSpec.describe "MySQL authorization checkpoint failure recovery", :ci_only do
-  let(:user) { Factories.user(admin: true) }
-  let(:repository) { Factories.repository(user:) }
-  let(:chat) { ChatSession.create!(user:, repository:) }
+  let_it_be(:user) { Factories.user(admin: true) }
+  let_it_be(:repository) { Factories.repository(user:) }
+  let_it_be(:chat) { ChatSession.create!(user:, repository:) }
 
   around do |example|
     original_client_factory = MysqlDbBrowser::QueryExecutor.client_factory

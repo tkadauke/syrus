@@ -1,8 +1,8 @@
 require "rails_helper"
 
 RSpec.describe AgentQuestion do
-  let(:user) { Factories.user }
-  let(:run) { Factories.job(user: user).initial_run }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:run) { Factories.job(user: user).initial_run }
 
   def question
     described_class.create!(

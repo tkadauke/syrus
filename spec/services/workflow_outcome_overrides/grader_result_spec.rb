@@ -2,7 +2,7 @@ require "rails_helper"
 
 RSpec.describe WorkflowOutcomeOverrides::GraderResult do
   let(:user) { Factories.user }
-  let(:job) { Factories.job }
+  let_it_be(:job) { Factories.job }
   let(:workflow) { job.workflows.last }
   let(:grader) do
     Step.create!(

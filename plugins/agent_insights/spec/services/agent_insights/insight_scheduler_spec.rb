@@ -1,8 +1,8 @@
 require "rails_helper"
 
 RSpec.describe AgentInsights::Scheduler do
-  let(:user) { Factories.user }
-  let(:repository) { Factories.repository(user: user) }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:repository) { Factories.repository(user: user) }
 
   before do
     PluginRecord.find_or_create_by!(name: "agent_insights").update!(enabled: true, disableable: true)

@@ -1,8 +1,8 @@
 require "rails_helper"
 
 RSpec.describe "API: POST /api/v1/app/admin/platform_polling/start", type: :request do
-  let!(:admin) { Factories.user(admin: true) }
-  let(:non_admin) { Factories.user(admin: false) }
+  let_it_be(:admin) { Factories.user(admin: true) }
+  let_it_be(:non_admin) { Factories.user(admin: false) }
 
   def parse_body
     JSON.parse(response.body)

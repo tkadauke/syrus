@@ -1,7 +1,7 @@
 require "rails_helper"
 
 RSpec.describe PreviewEnvironment, :ci_only, type: :model do
-  let(:job) { Factories.job }
+  let_it_be(:job) { Factories.job_record }
 
   def build_env(**attrs)
     described_class.new({ job: job, workspace_path: "/tmp/workspace" }.merge(attrs))
@@ -107,7 +107,7 @@ RSpec.describe PreviewEnvironment, :ci_only, type: :model do
     end
 
     it "allows active previews for different jobs" do
-      other_job = Factories.job
+      other_job = Factories.job_record
       create_env
       expect { create_env(job: other_job) }.not_to raise_error
     end
@@ -224,7 +224,7 @@ RSpec.describe PreviewEnvironment, :ci_only, type: :model do
 
     it "fails from any active state" do
       %w[ starting seeding running stopping ].each do |state|
-        env = create_env(state: state, job: Factories.job)
+        env = create_env(state: state, job: Factories.job_record)
         expect(env.may_fail?).to be true
       end
     end
@@ -244,9 +244,9 @@ RSpec.describe PreviewEnvironment, :ci_only, type: :model do
 
   describe "scopes" do
     it ".active returns environments in any active state" do
-      active_envs = described_class::ACTIVE_STATES.map { |s| create_env(state: s, job: Factories.job) }
-      create_env(state: "stopped", job: Factories.job)
-      create_env(state: "failed", job: Factories.job)
+      active_envs = described_class::ACTIVE_STATES.map { |s| create_env(state: s, job: Factories.job_record) }
+      create_env(state: "stopped", job: Factories.job_record)
+      create_env(state: "failed", job: Factories.job_record)
 
       expect(described_class.active).to match_array(active_envs)
     end
@@ -254,8 +254,8 @@ RSpec.describe PreviewEnvironment, :ci_only, type: :model do
     it ".expired returns running environments past their expires_at" do
       expired = create_env(state: "running", expires_at: 1.minute.ago)
       _fresh  = create_env(state: "running", expires_at: 5.minutes.from_now,
-                            job: Factories.job)
-      _no_ttl = create_env(state: "running", expires_at: nil, job: Factories.job)
+                            job: Factories.job_record)
+      _no_ttl = create_env(state: "running", expires_at: nil, job: Factories.job_record)
 
       expect(described_class.expired).to eq([ expired ])
     end

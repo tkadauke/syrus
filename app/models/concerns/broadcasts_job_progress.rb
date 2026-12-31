@@ -48,6 +48,10 @@ module BroadcastsJobProgress
   }.freeze
 
   def broadcast_job_progress_event(action, changed:)
+    # Silenced, there is nothing to send, so finding the Job and the work
+    # unit's other members would be wasted reads.
+    return if AppEvents.silenced?
+
     owner_job = job_for_progress_broadcast
     return unless owner_job&.user
 

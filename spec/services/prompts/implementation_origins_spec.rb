@@ -1,8 +1,8 @@
 require "rails_helper"
 
 RSpec.describe "implementation prompt origins" do
-  let(:user) { Factories.user }
-  let(:repository) { Factories.repository(user: user, owner: "acme", name: "widgets") }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:repository) { Factories.repository(user: user, owner: "acme", name: "widgets") }
 
   it "renders issue, direct, and scheduled context through one canonical contract" do
     issue = Struct.new(:title, :body).new("Issue-specific title", "Issue-specific body")

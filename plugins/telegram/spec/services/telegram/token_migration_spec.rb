@@ -4,7 +4,7 @@ require_relative "../../support/telegram_bot_account"
 RSpec.describe Telegram::TokenMigration do
   let(:token) { "111:legacy-telegram-token-0001" }
   let(:users_me) { "https://api.telegram.org/bot#{token}/getMe" }
-  let!(:admin) { Factories.user(global_role: "admin") }
+  let_it_be(:admin) { Factories.user(global_role: "admin") }
 
   before do
     enable_telegram_plugin!

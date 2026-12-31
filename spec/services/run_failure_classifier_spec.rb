@@ -1,7 +1,7 @@
 require "rails_helper"
 
 RSpec.describe RunFailureClassifier, :ci_only do
-  let(:job) { Factories.job }
+  let_it_be(:job) { Factories.job }
   let(:run) { job.initial_run }
 
   def classification

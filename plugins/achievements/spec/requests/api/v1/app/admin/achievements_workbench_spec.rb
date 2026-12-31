@@ -1,8 +1,8 @@
 require "rails_helper"
 
 RSpec.describe "Achievements workbench", type: :request do
-  let!(:admin) { Factories.user(admin: true) }
-  let(:user) { Factories.user }
+  let_it_be(:admin) { Factories.user(admin: true) }
+  let_it_be(:user) { Factories.user }
 
   def set_enabled(name, value)
     PluginRecord.find_or_create_by!(name: name).update!(enabled: value, disableable: true)

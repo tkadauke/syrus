@@ -167,7 +167,7 @@ RSpec.describe WorkerEnvironmentSmoke::Checks do
       end
     end
 
-    let(:df_shell) do
+    let_it_be(:df_shell) do
       scripted_shell do |argv|
         raise "unexpected #{argv}" unless argv.first == "df"
 

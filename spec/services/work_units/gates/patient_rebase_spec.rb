@@ -1,7 +1,7 @@
 require "rails_helper"
 
 RSpec.describe WorkUnits::Gates::PatientRebase do
-  let(:job) do
+  let_it_be(:job) do
     Factories.job_record(
       state: "running",
       pr_number: 42,

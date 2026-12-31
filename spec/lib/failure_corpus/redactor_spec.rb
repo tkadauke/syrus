@@ -106,7 +106,7 @@ end
 RSpec.describe FailureCorpus::Exporter do
   after { FailureCorpus::Redactor.identifiers = [] }
 
-  let(:job) { Factories.job }
+  let_it_be(:job) { Factories.job }
   let(:run) { job.initial_run }
 
   def fail_run!(message:, logs: [], problem_code: "git_transport_transient")

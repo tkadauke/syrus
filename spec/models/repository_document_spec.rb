@@ -1,8 +1,8 @@
 require "rails_helper"
 
 RSpec.describe Document, type: :model do
-  let(:user) { Factories.user }
-  let(:repo) { Factories.repository(user: user) }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:repo) { Factories.repository(user: user) }
 
   def upload(filename:, content_type:, content: "hello")
     Rack::Test::UploadedFile.new(

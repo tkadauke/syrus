@@ -1,8 +1,8 @@
 require "rails_helper"
 
 RSpec.describe Coworkers::ChatIdentityProvider do
-  let(:owner) { Factories.user }
-  let(:chat) { ChatSession.create!(user: owner, title: "Planning") }
+  let_it_be(:owner) { Factories.user }
+  let_it_be(:chat) { ChatSession.create!(user: owner, title: "Planning") }
   let(:coworker) do
     Coworkers::Coworker.create!(
       owner_user: owner, name: "Maya", handle: "maya-identity",

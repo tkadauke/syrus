@@ -41,6 +41,16 @@ RSpec.describe PerformanceLogging do
     expect(Rails.logger).not_to have_received(:info)
   end
 
+  it "leaves a statement unread once the request knows logging is off" do
+    Feature.create!(slug: "performance_logging", category: "Operations", name: "Performance logging", enabled: false)
+    Current.reset
+    expect(described_class.enabled?).to be(false)
+    unreadable = Object.new.tap { |sql| def sql.to_s = raise("record_sql read a statement it could not log") }
+
+    expect { described_class.record_sql({ name: "Job Load", sql: unreadable }, 500) }.not_to raise_error
+    expect(described_class::Store.recent).to be_empty
+  end
+
   it "records slow SQL events to logs and the recent-event buffer" do
     Feature.create!(slug: "performance_logging", category: "Operations", name: "Performance logging", enabled: true)
     Current.reset

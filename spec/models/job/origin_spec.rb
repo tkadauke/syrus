@@ -8,7 +8,7 @@ require "rails_helper"
 # uninstalled plugin degrades to plain text instead of leaving a dangling
 # reference -- which is what `jobs.scheduled_task_id` can never do.
 RSpec.describe Job::Origin do
-  let(:repo) { Factories.repository }
+  let_it_be(:repo) { Factories.repository }
 
   describe "population on create" do
     it "records a scheduled fire against the task that caused it" do

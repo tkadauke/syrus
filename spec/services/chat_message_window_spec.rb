@@ -1,9 +1,9 @@
 require "rails_helper"
 
 RSpec.describe ChatMessageWindow do
-  let(:owner) { Factories.user }
-  let(:repository) { Factories.repository(user: owner) }
-  let(:chat) { ChatSession.create!(user: owner, repository:) }
+  let_it_be(:owner) { Factories.user }
+  let_it_be(:repository) { Factories.repository(user: owner) }
+  let_it_be(:chat) { ChatSession.create!(user: owner, repository:) }
   let(:scope) { ChatMessage.active.where(chat_session_id: chat.id) }
 
   def say(text, role: "user")

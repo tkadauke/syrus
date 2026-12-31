@@ -9,6 +9,8 @@ description: How Syrus plugins extend UI, tools, prompts, graders, previews, and
 
 Plugins can register read-only destinations through `navigation_provider`. A provider can contribute to All, join a standard category, or declare an ordered, localized tab. The SDK supports local matching and server search without requiring a search index. Saved identities resolve through the enabled owner under current permissions. A search plugin can discover a destination without owning it.
 
+Go to… recognizes enabled slug prefixes automatically. For example, `JOB-123`, `job123` and `job 123` find the same Job. A bare number can match multiple accessible records. Plugins can supply a record-specific path with a query or fragment. Saved destinations use the current authorized path even when Global Search is disabled. Slug resolvers can implement `records_for(ids, user:)` to load authorized records in a batch keyed by numeric ID. Return direct app pages only. Redirects and non-page endpoints are excluded.
+
 Owners resolve their batches independently, so a slow provider can time out while others return results. Query patterns support simple character classes and repetition on the last atom, such as `^BOOK-[0-9]+$`. The host skips registrations with unsupported patterns.
 
 Keep registration metadata quick to load. Providers share a 150 ms allowance on each permission check. Route templates accept `:id` as a complete path segment, as in `/shelves/:id/books/:id`. Query strings must match exactly.

@@ -1,7 +1,7 @@
 require "rails_helper"
 
 RSpec.describe "API: /api/v1/app/permission_rules", type: :request do
-  let(:user) { Factories.user }
+  let_it_be(:user) { Factories.user }
 
   before { sign_in_as(user) unless RSpec.current_example.metadata[:skip_sign_in] }
 

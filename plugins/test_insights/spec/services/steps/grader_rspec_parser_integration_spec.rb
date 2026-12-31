@@ -12,7 +12,7 @@ require "tmpdir"
 # is deliberately parser-agnostic, so it declares no depends_on -- the fixture
 # requirement belongs on the example, not on the manifest.
 RSpec.describe "Steps::Grader real RSpec output ingestion", requires_plugin: "ruby" do
-  let(:job) { Factories.job }
+  let_it_be(:job) { Factories.job }
   let(:workflow) { job.workflows.last }
   let(:fixtures_path) { Rails.root.join("spec/fixtures/rspec") }
 

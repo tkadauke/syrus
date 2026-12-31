@@ -1,8 +1,8 @@
 require "rails_helper"
 
 RSpec.describe "API: /api/v1/app/agent_activity", type: :request do
-  let!(:operator) { Factories.user(admin: false) }
-  let(:repository) { Factories.repository(user: operator) }
+  let_it_be(:operator) { Factories.user(admin: false) }
+  let_it_be(:repository) { Factories.repository(user: operator) }
 
   def parse_body = JSON.parse(response.body)
 

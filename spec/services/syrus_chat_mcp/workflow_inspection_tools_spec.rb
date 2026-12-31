@@ -2,9 +2,9 @@ require "rails_helper"
 require "base64"
 
 RSpec.describe "Mcp::Tools workflow inspection tools", :full_chat_access do
-  let(:user) { Factories.user }
-  let(:repository) { Factories.repository(user: user) }
-  let(:chat_session) { ChatSession.create!(user: user, repository: repository) }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:repository) { Factories.repository(user: user) }
+  let_it_be(:chat_session) { ChatSession.create!(user: user, repository: repository) }
 
   def server
     MCP::Server.new(
@@ -51,7 +51,7 @@ RSpec.describe "Mcp::Tools workflow inspection tools", :full_chat_access do
 
   describe "list_job_workflows" do
     it "returns a newest-first lightweight workflow index for a job" do
-      job = Factories.job(repository: repository)
+      job = Factories.job_with_run(repository: repository)
       job.workflows.update_all(created_at: 3.hours.ago)
       older = build_workflow(job, trigger_kind: "pr_comment", summary: "older summary", created_at: 2.hours.ago)
       newer = build_workflow(job, trigger_kind: "retry", run_summary: "newer run summary", run_count: 2, created_at: 1.hour.ago)
@@ -74,7 +74,7 @@ RSpec.describe "Mcp::Tools workflow inspection tools", :full_chat_access do
     end
 
     it "lists jobs outside the chat repository when they belong to the chat user" do
-      other_job = Factories.job(repository: Factories.repository(user: user))
+      other_job = Factories.job_with_run(repository: Factories.repository(user: user))
 
       response = call_tool("list_job_workflows", job_id: other_job.id)
       payload = response_payload(response)
@@ -85,7 +85,7 @@ RSpec.describe "Mcp::Tools workflow inspection tools", :full_chat_access do
 
     it "allows an admin to list workflows for another user's job" do
       admin = Factories.user(admin: true)
-      other_job = Factories.job(repository: Factories.repository(user: Factories.user))
+      other_job = Factories.job_with_run(repository: Factories.repository(user: Factories.user))
       admin_session = ChatSession.create!(user: admin)
       admin_server = MCP::Server.new(
         name: "syrus-chat-sidecar",
@@ -123,7 +123,7 @@ RSpec.describe "Mcp::Tools workflow inspection tools", :full_chat_access do
     end
 
     it "returns the underlying database error when workflow listing SQL fails" do
-      job = Factories.job(repository: repository)
+      job = Factories.job_with_run(repository: repository)
       allow(Mcp::Tools::ListJobWorkflowsTool).to receive(:workflow_index_for).and_raise(
         ActiveRecord::StatementInvalid, "Out of sort memory, consider increasing server sort buffer size"
       )
@@ -139,7 +139,7 @@ RSpec.describe "Mcp::Tools workflow inspection tools", :full_chat_access do
 
   describe "read_workflow" do
     it "returns workflow metadata with ordered steps and run summaries" do
-      job = Factories.job(repository: repository)
+      job = Factories.job_record(repository: repository)
       workflow = Workflow.create!(job: job, trigger_kind: "pr_comment", state: "running", started_at: 30.minutes.ago)
       first = workflow.steps.create!(kind: "prepare", position: 0, state: "succeeded", started_at: 30.minutes.ago, finished_at: 29.minutes.ago)
       second = workflow.steps.create!(
@@ -187,7 +187,7 @@ RSpec.describe "Mcp::Tools workflow inspection tools", :full_chat_access do
     end
 
     it "returns step details only for the requested step or with include_details" do
-      job = Factories.job(repository: repository)
+      job = Factories.job_record(repository: repository)
       workflow = Workflow.create!(job: job, trigger_kind: "pr_comment", state: "running", started_at: 1.minute.ago)
       first = workflow.steps.create!(kind: "prepare", position: 0, state: "succeeded", details: { "output" => "first" })
       second = workflow.steps.create!(kind: "respond", position: 1, state: "running", details: { "output" => "second" })
@@ -201,7 +201,7 @@ RSpec.describe "Mcp::Tools workflow inspection tools", :full_chat_access do
     end
 
     it "reads workflows outside the chat repository when they belong to the chat user" do
-      other_job = Factories.job(repository: Factories.repository(user: user))
+      other_job = Factories.job_with_run(repository: Factories.repository(user: user))
       workflow = other_job.latest_workflow
 
       response = call_tool("read_workflow", workflow_id: workflow.id)
@@ -214,7 +214,7 @@ RSpec.describe "Mcp::Tools workflow inspection tools", :full_chat_access do
 
   describe "read_run_transcript" do
     it "returns paginated transcript chunks without the agent diff" do
-      job = Factories.job(repository: repository)
+      job = Factories.job_with_run(repository: repository)
       run = job.initial_run
       run.update!(agent_outcome: "success", agent_summary: "changed the code",
         agent_diff: "full diff é\n" * 20, step_agent_diff: "step diff é\n",
@@ -239,7 +239,7 @@ RSpec.describe "Mcp::Tools workflow inspection tools", :full_chat_access do
     end
 
     it "stays small for a run with a large stored diff" do
-      run = Factories.job(repository: repository).initial_run
+      run = Factories.job_with_run(repository: repository).initial_run
       run.update!(agent_diff: "x" * 2.megabytes)
 
       response = call_tool("read_run_transcript", run_id: run.id)
@@ -249,7 +249,7 @@ RSpec.describe "Mcp::Tools workflow inspection tools", :full_chat_access do
     end
 
     it "reads runs outside the chat repository when they belong to the chat user" do
-      other_job = Factories.job(repository: Factories.repository(user: user))
+      other_job = Factories.job_with_run(repository: Factories.repository(user: user))
 
       response = call_tool("read_run_transcript", run_id: other_job.initial_run.id, per: 500)
       payload = response_payload(response)
@@ -259,7 +259,7 @@ RSpec.describe "Mcp::Tools workflow inspection tools", :full_chat_access do
     end
 
     it "caps per-page size at 200 chunks" do
-      job = Factories.job(repository: repository)
+      job = Factories.job_with_run(repository: repository)
       run = job.initial_run
 
       response = call_tool("read_run_transcript", run_id: run.id, page: 0, per: 500)
@@ -281,7 +281,7 @@ RSpec.describe "Mcp::Tools workflow inspection tools", :full_chat_access do
     end
 
     it "lists a visual artifact submitted by a workflow run" do
-      job = Factories.job(repository: repository)
+      job = Factories.job_with_run(repository: repository)
       run = job.initial_run
       submit_screenshot(run)
 
@@ -295,7 +295,7 @@ RSpec.describe "Mcp::Tools workflow inspection tools", :full_chat_access do
     end
 
     it "reads a visual artifact back as image content" do
-      job = Factories.job(repository: repository)
+      job = Factories.job_with_run(repository: repository)
       run = job.initial_run
       stored_type = submit_screenshot(run)
 
@@ -309,7 +309,7 @@ RSpec.describe "Mcp::Tools workflow inspection tools", :full_chat_access do
     end
 
     it "lists and reads artifacts on workflows outside the chat repository when they belong to the chat user" do
-      other_job = Factories.job(repository: Factories.repository(user: user))
+      other_job = Factories.job_with_run(repository: Factories.repository(user: user))
       other_run = other_job.initial_run
       stored_type = submit_screenshot(other_run)
 
@@ -322,7 +322,7 @@ RSpec.describe "Mcp::Tools workflow inspection tools", :full_chat_access do
     end
 
     it "returns an error for an artifact type that was never submitted" do
-      job = Factories.job(repository: repository)
+      job = Factories.job_with_run(repository: repository)
       run = job.initial_run
 
       response = call_tool("read_artifact", workflow_id: run.workflow_id, type: "no_such_type")

@@ -4,8 +4,8 @@ require "rails_helper"
 # the coworker baseline, its comparison rules, exceptions, and reason codes.
 # Core (Mcp::ChatToolParity) is generic and proves the mechanism separately.
 RSpec.describe Coworkers::ChatParity do
-  let(:admin) { Factories.user(admin: true) }
-  let(:member) { Factories.user }
+  let_it_be(:admin) { Factories.user(admin: true) }
+  let_it_be(:member) { Factories.user }
 
   def coworker_names(user)
     context = McpToolContext.new(surface: :chat, role: AgentRole::COWORKER_CHAT, user: user)

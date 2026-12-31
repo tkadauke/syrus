@@ -10,8 +10,8 @@ require "json"
 # commits is about the code as it is.
 RSpec.describe "AutoApproval model conformance" do
   cases = FormalConformance.cases("auto_approval")
-  let(:user) { Factories.user }
-  let(:repository) { Factories.repository(user: user) }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:repository) { Factories.repository(user: user) }
 
   before { allow(LandingQueueProcessor).to receive(:try_land!) }
 

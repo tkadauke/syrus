@@ -1,7 +1,7 @@
 require "rails_helper"
 
 RSpec.describe App::DiffReviewVersionsPayload do
-  let(:job) { Factories.job_with_run }
+  let_it_be(:job) { Factories.job_with_run }
 
   it "lists versions and renders a selected version from the stored snapshot" do
     version = DiffReviewVersions::Creator.call(

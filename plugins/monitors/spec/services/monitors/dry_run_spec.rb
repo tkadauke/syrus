@@ -9,7 +9,7 @@ RSpec.describe Monitors::RuleService, :monitors do
   include ActiveJob::TestHelper
 
   let(:target) { create_target }
-  let(:actor) { Factories.user }
+  let_it_be(:actor) { Factories.user }
   let(:rules) { described_class.new(credential_lookup: found_credentials) }
   let(:candidate) { definition }
   let(:other_definition) { definition(health_step("assertions" => health_step["assertions"] + [ { "id" => "extra", "type" => "body_contains", "value" => "ok" } ])) }

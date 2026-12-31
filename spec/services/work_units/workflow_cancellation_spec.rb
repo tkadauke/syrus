@@ -20,9 +20,9 @@ RSpec.describe WorkUnits::WorkflowCancellation do
     described_class.cancel!(workflow.reload, reason: "provider_changed")
     expect(Notification.where(kind: "chat_feedback_pending", job: job).count).to eq(1)
   end
-  let(:user) { Factories.user }
-  let(:repository) { Factories.repository(user: user) }
-  let(:job) { Factories.job_record(user: user, repository: repository) }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:repository) { Factories.repository(user: user) }
+  let_it_be(:job) { Factories.job_record(user: user, repository: repository) }
 
   it "cancels the workflow and records typed preemption on the owning work unit" do
     workflow = WorkUnits::Launcher.instantiate(kind: "initial", job: job, idempotency_key: "cancel-spec")

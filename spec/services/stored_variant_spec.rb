@@ -21,6 +21,26 @@ RSpec.describe StoredVariant do
     expect(second).to eq(first)
   end
 
+  it "prepares a variant that a later download serves without processing it again" do
+    prepared = described_class.prepare!(blob, transformations)
+
+    expect(prepared.image).to be_attached
+    expect { described_class.prepare!(blob, transformations) }.not_to change(ActiveStorage::Blob, :count)
+    downloaded = nil
+    expect { downloaded = described_class.download!(blob, transformations) }.not_to change(ActiveStorage::Blob, :count)
+    expect(downloaded.key).to eq(prepared.image.key)
+  end
+
+  it "prepares a variant again when its recorded file has no attachment" do
+    stale = described_class.prepare!(blob, transformations)
+    stale.image.detach
+
+    prepared = described_class.prepare!(blob.reload, transformations)
+
+    expect(prepared.image).to be_attached
+    expect(variant_records.count).to eq(1)
+  end
+
   # Regression: VariantWithRecord#processed committed the VariantRecord before
   # uploading its image, so a storage stall mid-upload left a record with no
   # file, and every later thumbnail request answered file_missing.

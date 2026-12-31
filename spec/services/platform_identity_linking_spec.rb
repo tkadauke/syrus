@@ -1,7 +1,7 @@
 require "rails_helper"
 
 RSpec.describe PlatformIdentityLinking do
-  let(:user) { Factories.user }
+  let_it_be(:user) { Factories.user }
 
   around do |example|
     original_cache = Rails.cache

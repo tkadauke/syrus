@@ -2,7 +2,7 @@ require "rails_helper"
 require "tmpdir"
 
 RSpec.describe "Steps::Grader :test_result_parser plugin integration" do
-  let(:job) { Factories.job }
+  let_it_be(:job) { Factories.job }
   let(:workflow) { job.workflows.last }
 
   after { Syrus::PluginRegistry.reset! }

@@ -1,7 +1,7 @@
 require "rails_helper"
 
 RSpec.describe WorkflowWarning do
-  let(:job) { Factories.job }
+  let(:job) { Factories.job_record }
   let(:workflow) { Workflow.create!(job: job, trigger_kind: "initial") }
   let(:step) { Step.create!(workflow: workflow, kind: "grader", position: 0) }
 
@@ -61,7 +61,7 @@ RSpec.describe WorkflowWarning do
   describe "#file_fix_job!" do
     it "stamps the created Job without changing state" do
       warning = build_warning.tap(&:save!)
-      created_job = Factories.job(repository: job.repository)
+      created_job = Factories.job_record(repository: job.repository)
 
       warning.file_fix_job!(created_job)
 
@@ -71,8 +71,8 @@ RSpec.describe WorkflowWarning do
 
     it "does not replace an already-created fix Job" do
       warning = build_warning.tap(&:save!)
-      original_job = Factories.job(repository: job.repository)
-      replacement_job = Factories.job(repository: job.repository)
+      original_job = Factories.job_record(repository: job.repository)
+      replacement_job = Factories.job_record(repository: job.repository)
       warning.update!(created_job: original_job)
 
       expect(warning.file_fix_job!(replacement_job)).to eq(original_job)

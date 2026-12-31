@@ -3,9 +3,9 @@ require "rails_helper"
 RSpec.describe DefaultProviderChangeWakeup do
   include ActiveJob::TestHelper
 
-  let(:user) { Factories.user(agent_provider: "codex", codex_api_key: "ck-test") }
-  let(:repository) { Factories.repository(user: user) }
-  let(:job) { Factories.job(user: user, repository: repository, agent_provider: "claude", job_provider_setting: "default") }
+  let_it_be(:user) { Factories.user(agent_provider: "codex", codex_api_key: "ck-test") }
+  let_it_be(:repository) { Factories.repository(user: user) }
+  let_it_be(:job) { Factories.job(user: user, repository: repository, agent_provider: "claude", job_provider_setting: "default") }
   let(:workflow) { job.latest_workflow }
   let(:step) { workflow.first_step }
   let(:run) { step.runs.first }

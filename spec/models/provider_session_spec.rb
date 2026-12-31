@@ -7,7 +7,7 @@ class ProviderSessionSpecOwner < ApplicationRecord
 end
 
 RSpec.describe ProviderSession do
-  let(:run) { Factories.job.initial_run }
+  let_it_be(:run) { Factories.job_with_run.initial_run }
 
   describe "validations + association" do
     it "requires a session_id" do
@@ -41,7 +41,7 @@ RSpec.describe ProviderSession do
     end
 
     it "allows another model to own a ProviderSession through the same polymorphic interface" do
-      owner = ProviderSessionSpecOwner.find(Factories.job.id)
+      owner = ProviderSessionSpecOwner.find(Factories.job_with_run.id)
       session = owner.create_provider_session!(session_id: "uuid", transcript_jsonl: "x")
 
       expect(owner.reload.provider_session).to eq(session)
@@ -52,21 +52,21 @@ RSpec.describe ProviderSession do
 
   describe ".with_succeeded_transcript" do
     it "includes succeeded Runs that still have a non-nil transcript_jsonl" do
-      succeeded_run = Factories.job.initial_run.tap { |r| r.start!; r.succeed!; r.save! }
+      succeeded_run = Factories.job_with_run.initial_run.tap { |r| r.start!; r.succeed!; r.save! }
       session = described_class.create!(resumable: succeeded_run, session_id: "s", transcript_jsonl: "data")
       expect(described_class.with_succeeded_transcript).to include(session)
       expect(session).not_to be_transcript_pruned
     end
 
     it "excludes succeeded Runs whose transcript_jsonl is already nil" do
-      succeeded_run = Factories.job.initial_run.tap { |r| r.start!; r.succeed!; r.save! }
+      succeeded_run = Factories.job_with_run.initial_run.tap { |r| r.start!; r.succeed!; r.save! }
       session = described_class.create!(resumable: succeeded_run, session_id: "s", transcript_jsonl: nil)
       expect(described_class.with_succeeded_transcript).not_to include(session)
       expect(session).to be_transcript_pruned
     end
 
     it "excludes failed and cancelled Runs regardless of transcript content" do
-      failed_run = Factories.job.initial_run.tap { |r| r.start!; r.fail!; r.save! }
+      failed_run = Factories.job_with_run.initial_run.tap { |r| r.start!; r.fail!; r.save! }
       session = described_class.create!(resumable: failed_run, session_id: "f", transcript_jsonl: "data")
       expect(described_class.with_succeeded_transcript).not_to include(session)
     end
@@ -89,8 +89,8 @@ RSpec.describe ProviderSession do
 
   describe ".prunable" do
     it "includes sessions whose Run is terminal AND older than the configured retention window" do
-      old_run = Factories.job.initial_run.tap { |r| r.start!; r.fail!; r.save! }
-      new_run = Factories.job.initial_run.tap { |r| r.start!; r.fail!; r.save! }
+      old_run = Factories.job_with_run.initial_run.tap { |r| r.start!; r.fail!; r.save! }
+      new_run = Factories.job_with_run.initial_run.tap { |r| r.start!; r.fail!; r.save! }
 
       old_session = described_class.create!(resumable: old_run, session_id: "old", transcript_jsonl: "x")
       new_session = described_class.create!(resumable: new_run, session_id: "new", transcript_jsonl: "x")
@@ -102,7 +102,7 @@ RSpec.describe ProviderSession do
 
     it "keeps a terminal session exactly at the retention boundary" do
       travel_to(Time.zone.parse("2026-10-26 12:00:00")) do
-        terminal_run = Factories.job.initial_run.tap { |r| r.start!; r.fail!; r.save! }
+        terminal_run = Factories.job_with_run.initial_run.tap { |r| r.start!; r.fail!; r.save! }
         session = described_class.create!(resumable: terminal_run, session_id: "boundary", transcript_jsonl: "large payload")
         session.update_columns(updated_at: described_class.retention_window.ago)
 
@@ -112,7 +112,7 @@ RSpec.describe ProviderSession do
 
     it "returns none when retention is set to 0 (infinite)" do
       set_retention(:provider_session, 0)
-      old_run = Factories.job.initial_run.tap { |r| r.start!; r.fail!; r.save! }
+      old_run = Factories.job_with_run.initial_run.tap { |r| r.start!; r.fail!; r.save! }
       old_session = described_class.create!(resumable: old_run, session_id: "old", transcript_jsonl: "x")
       old_session.update_columns(updated_at: 10.years.ago)
 
@@ -137,7 +137,7 @@ RSpec.describe ProviderSession do
     end
 
     it "excludes sessions whose Run is still active even if old" do
-      active_run = Factories.job.initial_run  # state=queued
+      active_run = Factories.job_with_run.initial_run  # state=queued
       session = described_class.create!(resumable: active_run, session_id: "active", transcript_jsonl: "x")
       session.update_columns(updated_at: 1.year.ago)
 
@@ -148,9 +148,9 @@ RSpec.describe ProviderSession do
   describe ".payload_prunable" do
     it "includes terminal Run payloads strictly older than one week" do
       travel_to(Time.zone.parse("2026-10-26 12:00:00")) do
-        stale_run = Factories.job.initial_run.tap { |r| r.start!; r.succeed!; r.save! }
-        boundary_run = Factories.job.initial_run.tap { |r| r.start!; r.fail!; r.save! }
-        active_run = Factories.job.initial_run
+        stale_run = Factories.job_with_run.initial_run.tap { |r| r.start!; r.succeed!; r.save! }
+        boundary_run = Factories.job_with_run.initial_run.tap { |r| r.start!; r.fail!; r.save! }
+        active_run = Factories.job_with_run.initial_run
         stale = described_class.create!(resumable: stale_run, session_id: "stale", transcript_jsonl: "large")
         boundary = described_class.create!(resumable: boundary_run, session_id: "boundary", transcript_jsonl: "large")
         active = described_class.create!(resumable: active_run, session_id: "active", transcript_jsonl: "large")
@@ -164,7 +164,7 @@ RSpec.describe ProviderSession do
     end
 
     it "excludes metadata-only sessions" do
-      terminal_run = Factories.job.initial_run.tap { |r| r.start!; r.fail!; r.save! }
+      terminal_run = Factories.job_with_run.initial_run.tap { |r| r.start!; r.fail!; r.save! }
       session = described_class.create!(resumable: terminal_run, session_id: "metadata", transcript_jsonl: nil)
       session.update_columns(updated_at: 1.year.ago)
 

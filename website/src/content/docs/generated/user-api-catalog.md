@@ -118,6 +118,8 @@ Generated catalog of core `/api/v1/app/*` endpoints, excluding the UI-serving `/
 | core | GET | `/api/v1/app/chats/:id/preview_panels/:panel_id/export` | `api/v1/app/chats#export_preview_panel` |
 | core | GET | `/api/v1/app/chats/:id/preview_panels/:panel_id/files/*path` | `api/v1/app/chats#preview_panel_file` |
 | core | POST | `/api/v1/app/chats/:id/preview_panels/:panel_id/token` | `api/v1/app/chats#preview_panel_token` |
+| core | POST | `/api/v1/app/chats/:id/proposal_batches` | `api/v1/app/chats#create_proposal_batch` |
+| core | GET | `/api/v1/app/chats/:id/proposal_batches/:batch_id` | `api/v1/app/chats#proposal_batch` |
 | core | GET | `/api/v1/app/chats/:id/proposals/:proposal_id` | `api/v1/app/chats#proposal` |
 | core | PATCH | `/api/v1/app/chats/:id/proposals/:proposal_id` | `api/v1/app/chats#update_proposal` |
 | core | POST | `/api/v1/app/chats/:id/proposals/:proposal_id/confirm` | `api/v1/app/chats#confirm_proposal` |

@@ -1,10 +1,10 @@
 require "rails_helper"
 
 RSpec.describe Admin::StuckJobExplainer do
-  let(:user) { Factories.user(github_token: "ghp_test") }
+  let_it_be(:user) { Factories.user(github_token: "ghp_test") }
 
   before { stub_request(:get, %r{\Ahttps://api\.github\.com/repos/}).to_return(status: 404) }
-  let(:repository) { Factories.repository(user: user) }
+  let_it_be(:repository) { Factories.repository(user: user) }
 
   it "includes the tracked pull request URL" do
     job = Factories.job_record(user: user, repository: repository, state: "implemented", pr_number: 37)

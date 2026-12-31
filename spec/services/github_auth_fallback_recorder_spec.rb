@@ -5,9 +5,9 @@ RSpec.describe GithubAuthFallbackRecorder do
     def response_status = 404
   end
 
-  let(:user) { Factories.user }
-  let(:installation) { Factories.installation(user: user, github_installation_id: 1234) }
-  let(:repository) { Factories.repository(user: user, installation: installation) }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:installation) { Factories.installation(user: user, github_installation_id: 1234) }
+  let_it_be(:repository) { Factories.repository(user: user, installation: installation) }
   let(:error) { GithubAuthFallbackRecorderSpecError.new("Not Found") }
 
   it "coalesces identical recent diagnostics to avoid hot diagnostic writes" do

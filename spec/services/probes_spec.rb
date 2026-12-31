@@ -1,7 +1,7 @@
 require "rails_helper"
 
 RSpec.describe Probes do
-  let(:job) { Factories.job }
+  let(:job) { Factories.job_with_run }
   let(:repository) { job.repository }
 
   def circuit(open:, usage_limit: false, retry_after: nil, reason: "degraded")

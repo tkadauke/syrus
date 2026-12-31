@@ -4,7 +4,7 @@ require "pg"
 require "mysql2"
 
 RSpec.describe "Data Invariants credential management", type: :request do
-  let(:user) { Factories.user(admin: true) }
+  let_it_be(:user) { Factories.user(admin: true) }
   let(:context) { Syrus::Host::ToolContext.new(surface: :admin, role: nil, user:) }
   let(:credential) { CredentialStore::Credential.find(profile.credential_store_credential_id) }
   let(:target) { DataInvariants::Target.create!(name: "Reports", adapter: engine, credential_id: credential.id, connection_id: profile.id) }

@@ -17,7 +17,7 @@ RSpec.describe "Git mirror ContentChain model conformance" do
   cases = FormalConformance.cases("git_mirror_content_chain")
 
   let(:endpoint) { "http://git-mirror:8080" }
-  let(:repository) { Factories.repository }
+  let_it_be(:repository) { Factories.repository }
   let(:base) { "#{endpoint}/v1/repositories/#{repository.id}" }
   let(:token) { GitMirror::Configuration.token }
   # A fresh commit per example, so the content cache never answers.

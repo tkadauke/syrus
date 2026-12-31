@@ -1,7 +1,7 @@
 require "rails_helper"
 
 RSpec.describe Steps::Manual, :ci_only do
-  let(:job) { Factories.job }
+  let_it_be(:job) { Factories.job }
   let(:workflow) { Workflows::Manual.instantiate(job: job) }
   let(:step) { workflow.steps.find_by!(kind: "manual") }
   let(:run) { step.runs.create!(job: job, trigger_kind: workflow.trigger_kind, prompt: "Tighten the review UI copy.") }

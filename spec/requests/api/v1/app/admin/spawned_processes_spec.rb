@@ -3,8 +3,8 @@ require "rails_helper"
 RSpec.describe "API: /api/v1/app/admin/processes", type: :request do
   before { SmartFolder.ensure_spawned_process_builtins! }
 
-  let(:admin) { Factories.user }
-  let(:non_admin) do
+  let_it_be(:admin) { Factories.user }
+  let_it_be(:non_admin) do
     admin
     Factories.user
   end

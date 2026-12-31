@@ -345,7 +345,7 @@ RSpec.describe Job, :ci_only do
   end
 
   describe "fork base branch (fork -> upstream)" do
-    let(:repo_owner) { Factories.user }
+    let_it_be(:repo_owner) { Factories.user }
     let(:upstream) { Factories.repository(user: repo_owner, owner: "upstream-org", name: "project", default_branch: "main") }
     let(:fork_repo) do
       Factories.repository(user: repo_owner, owner: "fork-user", name: "project", default_branch: "main", upstream_repository: upstream)
@@ -396,7 +396,7 @@ RSpec.describe Job, :ci_only do
     end
   end
 
-  describe "app events" do
+  describe "app events", :app_events do
     it "broadcasts a compact event when created" do
       repo = Factories.repository
 
@@ -794,17 +794,17 @@ RSpec.describe Job, :ci_only do
 
   describe "thread state machine" do
     it "starts as an open thread" do
-      job = Factories.job
+      job = Factories.job_with_run
       expect(job).to be_open
     end
 
     it "transitions queued → closed via close!" do
-      job = Factories.job
+      job = Factories.job_with_run
       expect { job.close! }.to change(job, :state).from("queued").to("closed")
     end
 
     it "captures finished_at on close" do
-      job = Factories.job
+      job = Factories.job_with_run
       freeze_time do
         job.close!
         expect(job.finished_at).to eq(Time.current)
@@ -812,21 +812,21 @@ RSpec.describe Job, :ci_only do
     end
 
     it "resets commits_behind_base to nil on close" do
-      job = Factories.job
+      job = Factories.job_with_run
       job.update_columns(commits_behind_base: 7)
       job.close!
       expect(job.reload.commits_behind_base).to be_nil
     end
 
     it "stores closure_reason via close_with_reason!" do
-      job = Factories.job
+      job = Factories.job_with_run
       job.close_with_reason!("obsolete")
       expect(job).to be_closed
       expect(job.closure_reason).to eq("obsolete")
     end
 
     it "stores a legacy closure reason under its registered name" do
-      job = Factories.job
+      job = Factories.job_with_run
       job.close_with_reason!("no_changes")
       expect(job.closure_reason).to eq("not_needed")
     end
@@ -854,20 +854,20 @@ RSpec.describe Job, :ci_only do
     end
 
     it "may_close? is false for an already-closed job" do
-      job = Factories.job
+      job = Factories.job_with_run
       job.close!
       expect(job.may_close?).to be false
     end
 
     it "may_reopen? is true only for closed jobs" do
-      job = Factories.job
+      job = Factories.job_with_run
       expect(job.may_reopen?).to be false
       job.close!
       expect(job.may_reopen?).to be true
     end
 
     it "reopen! transitions closed → triaging and clears closure_reason + finished_at" do
-      job = Factories.job
+      job = Factories.job_with_run
       job.close_with_reason!("cancelled")
       expect(job.closure_reason).to eq("cancelled")
       expect(job.finished_at).to be_present
@@ -1333,7 +1333,7 @@ RSpec.describe Job, :ci_only do
     end
 
     it "approves an implemented job with approval metadata" do
-      job = Factories.job
+      job = Factories.job_with_run
       job.update!(state: "implemented")
 
       freeze_time do
@@ -1354,7 +1354,7 @@ RSpec.describe Job, :ci_only do
     end
 
     it "moves an approved job into landing and then closed (post :merged removal)" do
-      job = Factories.job
+      job = Factories.job_with_run
       job.update!(state: "implemented")
       job.approve!(via: "bulk", by_user: job.user)
 
@@ -1367,7 +1367,7 @@ RSpec.describe Job, :ci_only do
     end
 
     it "unapproves an approved job back to implemented and clears metadata" do
-      job = Factories.job
+      job = Factories.job_with_run
       job.update!(state: "implemented")
       job.approve!(via: "operator", by_user: job.user, evidence: { "note" => "ship it" })
 
@@ -1379,7 +1379,7 @@ RSpec.describe Job, :ci_only do
     end
 
     it "does not allow unapproving a landing job" do
-      job = Factories.job
+      job = Factories.job_with_run
       job.update!(state: "implemented")
       job.approve!(via: "operator", by_user: job.user)
       job.start_landing!
@@ -1589,7 +1589,7 @@ RSpec.describe Job, :ci_only do
       end
 
       it "is true when a feedback work unit owns the job" do
-        job = Factories.job
+        job = Factories.job_record
         workflow = Workflow.create!(job: job, trigger_kind: "chat_feedback", state: "running")
         intent = WorkIntent.create!(
           kind: "chat_feedback",
@@ -1615,14 +1615,14 @@ RSpec.describe Job, :ci_only do
       end
 
       it "is false when the only feedback workflow is terminal" do
-        job = Factories.job
+        job = Factories.job_record
         Workflow.create!(job: job, trigger_kind: "chat_feedback", state: "failed")
 
         expect(job.active_feedback_workflow?).to be false
       end
 
       it "is false when there are no feedback workflows at all" do
-        job = Factories.job
+        job = Factories.job_with_run
 
         expect(job.active_feedback_workflow?).to be false
       end
@@ -1759,7 +1759,7 @@ describe "running / failed lifecycle (new in this commit)" do
     end
 
     it "does not allow approving a closed (merged) job" do
-      job = Factories.job
+      job = Factories.job_with_run
       job.update!(state: "closed", closure_reason: "pr_merged")
 
       expect(job.may_approve?).to be false
@@ -1769,7 +1769,7 @@ describe "running / failed lifecycle (new in this commit)" do
 
   describe "auto-create initial Run on commit" do
     it "creates exactly one Run with trigger_kind=initial" do
-      job = Factories.job
+      job = Factories.job_with_run
       expect(job.runs.size).to eq(1)
       expect(job.runs.first.trigger_kind).to eq("initial")
     end
@@ -1778,7 +1778,7 @@ describe "running / failed lifecycle (new in this commit)" do
       user = Factories.user(agent_provider: "codex", codex_api_key: "sk-test")
       repository = Factories.repository(user: user)
 
-      job = Factories.job(repository: repository)
+      job = Factories.job_with_run(repository: repository)
 
       expect(job.agent_provider).to eq("codex")
       expect(job.initial_run.agent_provider).to eq("codex")
@@ -1786,7 +1786,7 @@ describe "running / failed lifecycle (new in this commit)" do
   end
 
   describe "Run helpers" do
-    let(:job) { Factories.job }
+    let(:job) { Factories.job_with_run }
 
     it "current_run is the most recent Run" do
       first = job.initial_run
@@ -1825,7 +1825,7 @@ describe "running / failed lifecycle (new in this commit)" do
       )
     end
     let(:repository) { Factories.repository(user: user) }
-    let(:job) { Factories.job(repository: repository) }
+    let(:job) { Factories.job_with_run(repository: repository) }
 
     def finish_latest_workflow(state:, provider: "claude")
       run = job.initial_run
@@ -1893,7 +1893,7 @@ describe "running / failed lifecycle (new in this commit)" do
 
     it "returns no providers while a WorkUnit-owned workflow is active for the Job" do
       finish_latest_workflow(state: "failed", provider: "claude")
-      attach_active_work_unit(owner_job: Factories.job(repository: repository), member_job: job)
+      attach_active_work_unit(owner_job: Factories.job_with_run(repository: repository), member_job: job)
 
       expect(job.reload.retry_with_agent_providers).to be_empty
     end
@@ -1906,7 +1906,7 @@ describe "running / failed lifecycle (new in this commit)" do
   end
 
   describe "#record_run_failure!" do
-    let(:job) { Factories.job }
+    let(:job) { Factories.job_with_run }
 
     it "increments failure_count" do
       expect { job.record_run_failure! }.to change { job.reload.failure_count }.from(0).to(1)
@@ -1953,7 +1953,7 @@ describe "running / failed lifecycle (new in this commit)" do
   describe "#reopen!" do
     it "resets failure_count to 0 on reopen" do
       AppSetting.current.update!(max_job_failures: 3)
-      job = Factories.job
+      job = Factories.job_with_run
       3.times { job.record_run_failure! }
       expect(job.reload).to be_closed
 
@@ -1965,7 +1965,7 @@ describe "running / failed lifecycle (new in this commit)" do
     end
 
     it "records a reopened_at watermark" do
-      job = Factories.job
+      job = Factories.job_with_run
       job.close_with_reason!("too_many_workflows")
 
       freeze_time do

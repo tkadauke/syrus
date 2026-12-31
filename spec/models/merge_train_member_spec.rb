@@ -1,8 +1,8 @@
 require "rails_helper"
 
 RSpec.describe MergeTrainMember, type: :model do
-  let(:user) { Factories.user }
-  let(:repository) { Factories.repository(user: user) }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:repository) { Factories.repository(user: user) }
   let(:epic) { Factories.epic(user: user, repository: repository) }
   let(:merge_train) { MergeTrain.create!(epic: epic, repository: repository, base_branch: "main") }
   let(:job) { Factories.job_record(user: user, repository: repository, epic: epic, issue_number: 1) }

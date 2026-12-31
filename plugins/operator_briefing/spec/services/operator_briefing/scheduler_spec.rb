@@ -6,8 +6,8 @@ RSpec.describe OperatorBriefing::Scheduler do
   # BriefingSettings::CADENCE_TIMEZONE, not the process's zone -- see the
   # zone-independence example below.
   let(:now) { Time.zone.parse("2026-10-05 09:15:00 UTC") }
-  let(:user) { Factories.user }
-  let!(:repository) { Factories.repository(user: user) }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:repository) { Factories.repository(user: user) }
 
   before do
     travel_to(now - 1.day) { Factories.job_record(user: user, repository: repository) }

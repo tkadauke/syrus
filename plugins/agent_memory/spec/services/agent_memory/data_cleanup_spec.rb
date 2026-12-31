@@ -1,7 +1,7 @@
 require "rails_helper"
 
 RSpec.describe AgentMemory::DataCleanup do
-  let(:user) { Factories.user }
+  let_it_be(:user) { Factories.user }
 
   it "defers user destruction until the durable purge completes" do
     memory = AgentMemory::Entry.create!(user: user, kind: "project_fact", scope: "global", content: "remembered")

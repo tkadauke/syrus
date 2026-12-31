@@ -1,9 +1,9 @@
 require "rails_helper"
 
 RSpec.describe "API: review workspace", type: :request do
-  let!(:instance_admin) { Factories.user }
-  let(:user) { Factories.user(global_role: "user") }
-  let(:repository) { Factories.repository(user:, auto_merge_enabled: true) }
+  let_it_be(:instance_admin) { Factories.user }
+  let_it_be(:user) { Factories.user(global_role: "user") }
+  let_it_be(:repository) { Factories.repository(user:, auto_merge_enabled: true) }
 
   before { sign_in_as(user) unless RSpec.current_example.metadata[:skip_sign_in] }
 

@@ -1,8 +1,8 @@
 require "rails_helper"
 
 RSpec.describe SyrusCoverage::Artifact do
-  let(:job) { Factories.job }
-  let(:workflow) { job.workflows.first }
+  let_it_be(:job) { Factories.job }
+  let_it_be(:workflow) { job.workflows.first }
 
   describe ".read" do
     it "returns nil when the coverage artifact has not been written" do

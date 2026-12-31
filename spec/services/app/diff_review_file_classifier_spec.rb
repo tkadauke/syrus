@@ -1,8 +1,8 @@
 require "rails_helper"
 
 RSpec.describe App::DiffReviewFileClassifier do
-  let(:user) { Factories.user(github_token: "ghp_test_token") }
-  let(:repo) { Factories.repository(user: user, owner: "acme", name: "widgets", default_branch: "main") }
+  let_it_be(:user) { Factories.user(github_token: "ghp_test_token") }
+  let_it_be(:repo) { Factories.repository(user: user, owner: "acme", name: "widgets", default_branch: "main") }
 
   subject(:classifier) { described_class.new(repository: repo, user: user) }
 

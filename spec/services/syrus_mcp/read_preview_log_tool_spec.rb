@@ -1,7 +1,7 @@
 require "rails_helper"
 
 RSpec.describe Mcp::Tools::ReadPreviewLogTool do
-  let(:run)            { Factories.job.initial_run }
+  let_it_be(:run)            { Factories.job.initial_run }
   let(:workspace_path) { WorkflowWorkspace.path_for(run.step.workflow).to_s }
 
   let(:logs) { [ "log/development.log" ] }

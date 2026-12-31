@@ -1,9 +1,9 @@
 require "rails_helper"
 
 RSpec.describe "Landing lanes API", type: :request do
-  let!(:admin) { Factories.user(admin: true) }
-  let(:user) { Factories.user }
-  let!(:repository) { Factories.repository(user:, landing_concurrency: 2) }
+  let_it_be(:admin) { Factories.user(admin: true) }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:repository) { Factories.repository(user:, landing_concurrency: 2) }
 
   before do
     sign_in_as(user)

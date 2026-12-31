@@ -1,11 +1,11 @@
 require "rails_helper"
 
 RSpec.describe JobDetachRepair do
-  let(:owner) { Factories.user(github_token: "ghp_test") }
-  let(:repository) { Factories.repository(user: owner, default_branch: "main") }
-  let(:parent) { Factories.job_record(user: owner, repository: repository, issue_number: 10066, pr_number: 10066, branch_name: "syrus/parent", state: "implemented") }
-  let(:job) { Factories.job_record(user: owner, repository: repository, issue_number: 10068, pr_number: 10068, branch_name: "syrus/child", parent_job: parent, state: "implemented") }
-  let!(:dependency) { JobDependency.create!(job: job, depends_on_job: parent, source: "manual", satisfaction_mode: "success") }
+  let_it_be(:owner) { Factories.user(github_token: "ghp_test") }
+  let_it_be(:repository) { Factories.repository(user: owner, default_branch: "main") }
+  let_it_be(:parent) { Factories.job_record(user: owner, repository: repository, issue_number: 10066, pr_number: 10066, branch_name: "syrus/parent", state: "implemented") }
+  let_it_be(:job) { Factories.job_record(user: owner, repository: repository, issue_number: 10068, pr_number: 10068, branch_name: "syrus/child", parent_job: parent, state: "implemented") }
+  let_it_be(:dependency) { JobDependency.create!(job: job, depends_on_job: parent, source: "manual", satisfaction_mode: "success") }
   let(:head) { "a" * 40 }
   let(:former_parent_head) { "b" * 40 }
   let(:owned_patch_base_sha) { "c" * 40 }

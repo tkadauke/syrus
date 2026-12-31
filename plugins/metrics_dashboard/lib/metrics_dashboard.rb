@@ -46,6 +46,7 @@ module MetricsDashboard
     tick_interval 1.minute
 
     route :get, "/api/v1/app/admin/metrics_dashboard", to: "api/v1/app/admin/metrics_dashboard#show"
+    route :get, "/api/v1/admin/metrics_dashboard/samples", to: "api/v1/admin/metrics_dashboard_samples#index"
 
     frontend routes: {
           "metrics_dashboard/MetricsDashboard" => "app/frontend/routes/MetricsDashboard.tsx"

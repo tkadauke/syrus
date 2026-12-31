@@ -1,12 +1,12 @@
 require "rails_helper"
 
 RSpec.describe Repairs::Train do
-  let(:user) { Factories.user(github_token: "ghp_test") }
-  let(:repository) { Factories.repository(user:, auto_merge_enabled: true) }
-  let(:epic) { Factories.epic(user:, repository:, state: "in_progress") }
-  let(:train) { MergeTrain.create!(repository:, epic:, base_branch: repository.default_branch, state: "failed") }
+  let_it_be(:user) { Factories.user(github_token: "ghp_test") }
+  let_it_be(:repository) { Factories.repository(user:, auto_merge_enabled: true) }
+  let_it_be(:epic) { Factories.epic(user:, repository:, state: "in_progress") }
+  let_it_be(:train) { MergeTrain.create!(repository:, epic:, base_branch: repository.default_branch, state: "failed") }
   let(:client) { GithubClient.for_user(user, repository:) }
-  let(:jobs) do
+  let_it_be(:jobs) do
     [ 3, 1, 2 ].map.with_index do |number, index|
       job = Factories.job_record(user:, repository:, epic:, issue_number: number, state: "approved",
         branch_name: "feature-#{number}", pr_number: number, mergeability_head_sha: number.to_s * 40)

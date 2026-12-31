@@ -2,10 +2,10 @@ require "rails_helper"
 require "ostruct"
 
 RSpec.describe Steps::UpstreamExportPublish do
-  let(:user) { Factories.user }
-  let(:canonical) { Factories.repository(user: user, owner: "acme-canonical", default_branch: "main") }
-  let(:repository) { Factories.repository(user: user, owner: "forker", default_branch: "main", upstream_repository: canonical) }
-  let(:job) { Factories.job_record(user: user, repository: repository, issue_number: 9, state: "approved", branch_name: "syrus/issue-9") }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:canonical) { Factories.repository(user: user, owner: "acme-canonical", default_branch: "main") }
+  let_it_be(:repository) { Factories.repository(user: user, owner: "forker", default_branch: "main", upstream_repository: canonical) }
+  let_it_be(:job) { Factories.job_record(user: user, repository: repository, issue_number: 9, state: "approved", branch_name: "syrus/issue-9") }
   let(:workflow) { Workflows::UpstreamExport.instantiate(job: job) }
   let(:step) { workflow.steps.find_by!(kind: "upstream_export_publish") }
   let(:run) { Run.create!(job: job, step: step, trigger_kind: "upstream_export") }

@@ -2,7 +2,7 @@ require "rails_helper"
 
 RSpec.describe Mcp::Tools::AuthorizationSupport do
   # Consume the first-user admin-promotion slot so the test user is not auto-promoted.
-  let!(:_bootstrap_admin) { Factories.user(admin: true) }
+  let_it_be(:_bootstrap_admin) { Factories.user(admin: true) }
 
   let(:user) { Factories.user }
   let(:repository) { Factories.repository(user: user) }
@@ -19,14 +19,14 @@ RSpec.describe Mcp::Tools::AuthorizationSupport do
   end
 
   it "finds jobs belonging to the current user" do
-    job = Factories.job(repository: repository)
+    job = Factories.job_with_run(repository: repository)
 
     expect(with_context { tool.find_job!(job.id) }).to eq(job)
   end
 
   it "raises AuthorizationError when find_job! sees another user's job" do
     other_user = Factories.user
-    other_job = Factories.job(repository: Factories.repository(user: other_user))
+    other_job = Factories.job_with_run(repository: Factories.repository(user: other_user))
 
     expect { with_context { tool.find_job!(other_job.id) } }
       .to raise_error(described_class::NotAccessible)
@@ -36,7 +36,7 @@ RSpec.describe Mcp::Tools::AuthorizationSupport do
     let(:user) { Factories.user(admin: true) }
 
     it "find_job! can access another user's job" do
-      other_job = Factories.job(repository: Factories.repository(user: Factories.user))
+      other_job = Factories.job_with_run(repository: Factories.repository(user: Factories.user))
 
       expect(with_context { tool.find_job!(other_job.id) }).to eq(other_job)
     end
@@ -48,21 +48,21 @@ RSpec.describe Mcp::Tools::AuthorizationSupport do
     end
 
     it "find_workflow! can access another user's workflow" do
-      other_job = Factories.job(repository: Factories.repository(user: Factories.user))
+      other_job = Factories.job_with_run(repository: Factories.repository(user: Factories.user))
       other_workflow = other_job.latest_workflow
 
       expect(with_context { tool.find_workflow!(other_workflow.id) }).to eq(other_workflow)
     end
 
     it "find_run! can access another user's run" do
-      other_job = Factories.job(repository: Factories.repository(user: Factories.user))
+      other_job = Factories.job_with_run(repository: Factories.repository(user: Factories.user))
       other_run = other_job.initial_run
 
       expect(with_context { tool.find_run!(other_run.id) }).to eq(other_run)
     end
 
     it "authorize_resource! passes any resource through" do
-      other_job = Factories.job(repository: Factories.repository(user: Factories.user))
+      other_job = Factories.job_with_run(repository: Factories.repository(user: Factories.user))
 
       expect(with_context { tool.authorize_resource!(other_job) }).to eq(other_job)
     end
@@ -84,8 +84,8 @@ RSpec.describe Mcp::Tools::AuthorizationSupport do
   end
 
   it "restricts find_job! to allowed_job_ids when the context limits scope" do
-    allowed_job = Factories.job(repository: repository)
-    blocked_job = Factories.job(repository: repository)
+    allowed_job = Factories.job_with_run(repository: repository)
+    blocked_job = Factories.job_with_run(repository: repository)
 
     restricted = McpToolContext.new(
       surface: :chat, role: AgentRole::CHAT_PLANNER, user: user,
@@ -101,27 +101,27 @@ RSpec.describe Mcp::Tools::AuthorizationSupport do
   end
 
   it "finds workflows belonging to the current user" do
-    job = Factories.job(repository: repository)
+    job = Factories.job_with_run(repository: repository)
     workflow = job.latest_workflow
 
     expect(with_context { tool.find_workflow!(workflow.id) }).to eq(workflow)
   end
 
   it "raises AuthorizationError when find_workflow! sees another user's workflow" do
-    other_workflow = Factories.job(repository: Factories.repository(user: Factories.user)).latest_workflow
+    other_workflow = Factories.job_with_run(repository: Factories.repository(user: Factories.user)).latest_workflow
 
     expect { with_context { tool.find_workflow!(other_workflow.id) } }
       .to raise_error(described_class::NotAccessible)
   end
 
   it "finds runs belonging to the current user" do
-    run = Factories.job(repository: repository).initial_run
+    run = Factories.job_with_run(repository: repository).initial_run
 
     expect(with_context { tool.find_run!(run.id) }).to eq(run)
   end
 
   it "raises AuthorizationError when find_run! sees another user's run" do
-    other_run = Factories.job(repository: Factories.repository(user: Factories.user)).initial_run
+    other_run = Factories.job_with_run(repository: Factories.repository(user: Factories.user)).initial_run
 
     expect { with_context { tool.find_run!(other_run.id) } }
       .to raise_error(described_class::NotAccessible)

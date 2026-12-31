@@ -1,0 +1,4 @@
+en:
+  metrics_dashboard:
+    export:
+      invalid_request: "Pass metrics (1 to %{max_metrics} comma-separated names) and integer epoch-second after and before, with after >= 0, before > after and a window of at most %{max_span} seconds."

@@ -3,7 +3,7 @@ require "rails_helper"
 RSpec.describe GraderFanoutAdmission, :ci_only do
   include ActiveJob::TestHelper
 
-  let(:job) { Factories.job }
+  let_it_be(:job) { Factories.job }
   let(:workflow) { job.workflows.last }
 
   before do

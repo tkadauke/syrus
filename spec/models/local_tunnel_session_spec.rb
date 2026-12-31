@@ -1,7 +1,7 @@
 require "rails_helper"
 
 RSpec.describe LocalTunnelSession, type: :model do
-  let(:user) { Factories.user }
+  let_it_be(:user) { Factories.user }
 
   def connected_session
     described_class.create!(user: user, status: "connected", connected_at: Time.current)

@@ -2,8 +2,8 @@ require "rails_helper"
 require_relative "../../support/snapshot_factory"
 
 RSpec.describe SyrusCoverage::Snapshot do
-  let(:job)        { Factories.job }
-  let(:workflow)   { job.workflows.first }
+  let_it_be(:job)        { Factories.job }
+  let_it_be(:workflow)   { job.workflows.first }
   let(:repository) { job.repository }
 
   def build_snapshot(**attrs)

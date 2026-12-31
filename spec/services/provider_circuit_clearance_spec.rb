@@ -1,8 +1,8 @@
 require "rails_helper"
 
 RSpec.describe ProviderCircuitClearance do
-  let!(:admin) { Factories.user(admin: true) }
-  let(:target_user) { Factories.user }
+  let_it_be(:admin) { Factories.user(admin: true) }
+  let_it_be(:target_user) { Factories.user }
 
   def clearance(**overrides)
     described_class.call(**{

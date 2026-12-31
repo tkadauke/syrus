@@ -126,7 +126,7 @@ RSpec.describe AgentInsights::Tools::SubmitInsightTool do
     end
 
     it "accepts evidence referencing jobs owned by the user" do
-      other_job = Factories.job(user: user, repository: repository)
+      other_job = Factories.job_with_run(user: user, repository: repository)
 
       response = call(evidence: [ { "job_id" => other_job.id, "run_id" => nil, "kind" => "issue" } ])
 
@@ -135,7 +135,7 @@ RSpec.describe AgentInsights::Tools::SubmitInsightTool do
     end
 
     it "stores valid job-only evidence" do
-      other_job = Factories.job(user: user, repository: repository)
+      other_job = Factories.job_with_run(user: user, repository: repository)
 
       response = call(evidence: [ { "job_id" => other_job.id, "kind" => "issue" } ])
 
@@ -146,7 +146,7 @@ RSpec.describe AgentInsights::Tools::SubmitInsightTool do
     end
 
     it "stores valid run-backed evidence" do
-      evidence_run = Factories.job(user: user, repository: repository).initial_run
+      evidence_run = Factories.job_with_run(user: user, repository: repository).initial_run
 
       response = call(evidence: [ { "job_id" => evidence_run.job_id, "run_id" => evidence_run.id, "kind" => "grader" } ])
 
@@ -228,7 +228,7 @@ RSpec.describe AgentInsights::Tools::SubmitInsightTool do
 
     it "rejects evidence referencing a job from another user's repository" do
       user.update!(global_role: "user")
-      foreign_job = Factories.job(user: other_user, repository: other_repository)
+      foreign_job = Factories.job_with_run(user: other_user, repository: other_repository)
 
       response = call(
         evidence: [ { "job_id" => foreign_job.id, "kind" => "issue" } ]
@@ -240,7 +240,7 @@ RSpec.describe AgentInsights::Tools::SubmitInsightTool do
 
     it "rejects evidence referencing foreign jobs when user is admin" do
       user.update!(global_role: "admin")
-      foreign_job = Factories.job(user: other_user, repository: other_repository)
+      foreign_job = Factories.job_with_run(user: other_user, repository: other_repository)
 
       response = call(
         evidence: [ { "job_id" => foreign_job.id, "kind" => "issue" } ]
@@ -255,8 +255,8 @@ RSpec.describe AgentInsights::Tools::SubmitInsightTool do
     end
 
     it "rejects evidence when run_id belongs to a different job than job_id" do
-      evidence_job = Factories.job(user: user, repository: repository)
-      evidence_run = Factories.job(user: user, repository: repository).initial_run
+      evidence_job = Factories.job_with_run(user: user, repository: repository)
+      evidence_run = Factories.job_with_run(user: user, repository: repository).initial_run
 
       response = call(evidence: [ { "job_id" => evidence_job.id, "run_id" => evidence_run.id, "kind" => "grader" } ])
 
@@ -265,7 +265,7 @@ RSpec.describe AgentInsights::Tools::SubmitInsightTool do
     end
 
     it "rejects evidence when run_id belongs to another repository" do
-      foreign_run = Factories.job(user: other_user, repository: other_repository).initial_run
+      foreign_run = Factories.job_with_run(user: other_user, repository: other_repository).initial_run
 
       response = call(evidence: [ { "run_id" => foreign_run.id, "kind" => "grader" } ])
 

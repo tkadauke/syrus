@@ -6,7 +6,7 @@ RSpec.describe TestInsights::TestCase do
 
   include ActiveJob::TestHelper
 
-  let(:job)      { Factories.job }
+  let_it_be(:job)      { Factories.job }
   let(:run)      { job.initial_run }
   let(:repo)     { job.repository }
   let(:test_run) do

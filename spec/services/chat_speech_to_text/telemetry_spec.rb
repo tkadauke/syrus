@@ -1,8 +1,8 @@
 require "rails_helper"
 
 RSpec.describe ChatSpeechToText::Telemetry do
-  let(:user) { Factories.user }
-  let!(:repository) { Factories.repository(user: user, owner: "tkadauke", name: "syrus") }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:repository) { Factories.repository(user: user, owner: "tkadauke", name: "syrus") }
 
   before do
     Feature.where(slug: "operational_log_indexing").delete_all

@@ -18,7 +18,12 @@ RSpec.describe "repository content truncation" do
       relative = Pathname(file).relative_path_from(Rails.root).to_s
       next if DISPLAY_PARTIAL_READERS.include?(relative)
 
-      calls = Ripper.lex(File.read(file)).each_cons(2).filter_map do |left, right|
+      source = File.read(file)
+      # A `.partial` call needs the word in the file; lexing the other few
+      # thousand files decided nothing and was nearly all of this spec's time.
+      next unless source.include?("partial")
+
+      calls = Ripper.lex(source).each_cons(2).filter_map do |left, right|
         next unless left[2] == "." && right[2] == "partial"
 
         "#{relative}:#{right[0][0]}"

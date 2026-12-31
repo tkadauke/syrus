@@ -2,9 +2,9 @@ require "rails_helper"
 require "ostruct"
 
 RSpec.describe PollMergeStateJob, :ci_only do
-  let(:user) { Factories.user(github_token: "ghp_test") }
-  let(:repository) { Factories.repository(user: user, owner: "acme", name: "widgets", auto_merge_enabled: true) }
-  let(:job) { Factories.job(user: user, repository: repository, pr_number: 7, branch_name: "syrus/issue-42-1") }
+  let_it_be(:user) { Factories.user(github_token: "ghp_test") }
+  let_it_be(:repository) { Factories.repository(user: user, owner: "acme", name: "widgets", auto_merge_enabled: true) }
+  let_it_be(:job) { Factories.job(user: user, repository: repository, pr_number: 7, branch_name: "syrus/issue-42-1") }
 
   def mark_workflows_succeeded_for_polling!(target)
     target.runs.active.update_all(state: "succeeded", finished_at: Time.current)
@@ -739,8 +739,8 @@ RSpec.describe PollMergeStateJob, :ci_only do
 
   describe "stack rebase churn guard" do
     # A stack job must have open children so RebaseWorkflowSelector.stack_rebase? returns true.
-    let(:parent_job) { Factories.job(user: user, repository: repository, issue_number: 41, pr_number: 6, branch_name: "syrus/issue-41-1") }
-    let(:child_job)  { Factories.job(user: user, repository: repository, issue_number: 43, pr_number: 8, branch_name: "syrus/issue-43-1") }
+    let_it_be(:parent_job) { Factories.job(user: user, repository: repository, issue_number: 41, pr_number: 6, branch_name: "syrus/issue-41-1") }
+    let_it_be(:child_job)  { Factories.job(user: user, repository: repository, issue_number: 43, pr_number: 8, branch_name: "syrus/issue-43-1") }
 
     before do
       job.update!(parent_job: parent_job)

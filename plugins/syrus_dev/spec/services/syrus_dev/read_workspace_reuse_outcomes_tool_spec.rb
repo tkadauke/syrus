@@ -1,9 +1,9 @@
 require "rails_helper"
 
 RSpec.describe SyrusDev::ReadWorkspaceReuseOutcomesTool do
-  let(:user) { Factories.user }
-  let(:repository) { Factories.repository(user: user, owner: "tkadauke", name: "syrus") }
-  let(:job) { Factories.job(repository: repository, user: user) }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:repository) { Factories.repository(user: user, owner: "tkadauke", name: "syrus") }
+  let_it_be(:job) { Factories.job(repository: repository, user: user) }
   let(:run) { job.initial_run }
 
   before do

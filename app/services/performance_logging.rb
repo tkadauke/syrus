@@ -127,8 +127,14 @@ module PerformanceLogging
   end
 
   def record_sql(payload, duration_ms)
-    return if suppressed? || ignored_sql?(payload)
+    # Every statement passes through here. Asking whether logging is on before
+    # classifying the statement -- two regexes over its whole text -- leaves
+    # it unread whenever logging is off, as it is in every spec and on any
+    # instance without the feature. A suppressed write (one that carries
+    # sensitive values) is never sampled, however logging was turned on.
+    return if suppressed?
     return unless enabled?
+    return if ignored_sql?(payload)
 
     Current.performance_sql_count = Current.performance_sql_count.to_i + 1
     Current.performance_sql_duration_ms = Current.performance_sql_duration_ms.to_f + duration_ms.to_f

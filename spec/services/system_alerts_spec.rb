@@ -671,8 +671,8 @@ RSpec.describe SystemAlerts do
 
     describe "stuck main-branch repair with a repair workflow" do
       let(:admin) { Factories.user(admin: true) }
-      let(:owner) { Factories.user }
-      let(:repository) do
+      let_it_be(:owner) { Factories.user }
+      let_it_be(:repository) do
         Factories.repository(
           user: owner,
           main_branch_health_enabled: true,

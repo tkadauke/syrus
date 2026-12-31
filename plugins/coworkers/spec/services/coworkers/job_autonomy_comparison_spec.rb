@@ -1,11 +1,11 @@
 require "rails_helper"
 
 RSpec.describe Coworkers::JobAutonomyComparison do
-  let(:owner) { Factories.user }
-  let(:repository) { Factories.repository(user: owner) }
-  let(:coworker) { Coworkers::Coworker.create!(owner_user: owner, name: "Maya", handle: "maya-shadow", workspace_repo: repository.remote_url) }
-  let(:job) { Factories.job_record(user: owner, repository:, filed_by_coworker_id: coworker.id) }
-  let(:rule) do
+  let_it_be(:owner) { Factories.user }
+  let_it_be(:repository) { Factories.repository(user: owner) }
+  let_it_be(:coworker) { Coworkers::Coworker.create!(owner_user: owner, name: "Maya", handle: "maya-shadow", workspace_repo: repository.remote_url) }
+  let_it_be(:job) { Factories.job_record(user: owner, repository:, filed_by_coworker_id: coworker.id) }
+  let_it_be(:rule) do
     coworker.permission_rules.update!(capability: "coworker.jobs.cancel", approval_policy: "auto", actor: owner,
       scope: repository.id, constraints: Coworkers::JobAutonomy::DEFAULTS).first
   end

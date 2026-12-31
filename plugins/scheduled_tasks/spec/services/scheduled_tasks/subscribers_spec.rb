@@ -6,9 +6,9 @@ require "rails_helper"
 RSpec.describe ScheduledTasks::Subscribers do
   include ActiveJob::TestHelper
 
-  let(:user) { Factories.user }
-  let(:repository) { Factories.repository(user: user) }
-  let(:task) do
+  let_it_be(:user) { Factories.user }
+  let_it_be(:repository) { Factories.repository(user: user) }
+  let_it_be(:task) do
     ScheduledTasks::Task.create!(
       user: user, repository: repository, name: "Nightly sweep", kind: "cron",
       cron_expression: "0 9 * * 1", pr_pileup_policy: "skip", prompt: "survey"

@@ -9,7 +9,7 @@ RSpec.describe SyrusBrowser::VisualReviewStep do
     )
   end
 
-  let(:job) { Factories.job(issue_title: "Add a dashboard banner", issue_body: "Show a banner on the dashboard.") }
+  let_it_be(:job) { Factories.job(issue_title: "Add a dashboard banner", issue_body: "Show a banner on the dashboard.") }
   let(:workflow) { job.workflows.last }
   let(:implement_step) { workflow.steps.find_by!(kind: "implement") }
   let(:implement_run) do
@@ -686,7 +686,7 @@ RSpec.describe SyrusBrowser::VisualReviewStep do
   end
 
   context "in a standalone manual_visual_review workflow (no implement/respond step)" do
-    let(:manual_job) { Factories.job_record(issue_title: "Add a dashboard banner", issue_body: "Show a banner on the dashboard.") }
+    let_it_be(:manual_job) { Factories.job_record(issue_title: "Add a dashboard banner", issue_body: "Show a banner on the dashboard.") }
     let(:manual_workflow) do
       Workflow.create!(job: manual_job, trigger_kind: "manual_visual_review", agent_provider: "claude", chain_template: [])
     end
@@ -1045,9 +1045,9 @@ RSpec.describe SyrusBrowser::VisualReviewStep do
   end
 
   context "in a pr_comment feedback workflow" do
-    let(:user) { Factories.user(github_token: "ghp_test") }
-    let(:repository) { Factories.repository(user: user) }
-    let(:feedback_job) do
+    let_it_be(:user) { Factories.user(github_token: "ghp_test") }
+    let_it_be(:repository) { Factories.repository(user: user) }
+    let_it_be(:feedback_job) do
       Factories.job_record(
         user: user,
         repository: repository,

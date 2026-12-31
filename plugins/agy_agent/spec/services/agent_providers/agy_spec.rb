@@ -49,7 +49,7 @@ RSpec.describe AgentProviders::Agy do
     ENV["SYRUS_AGY_MODEL"] = previous
   end
 
-  let(:user) { Factories.user(gemini_api_key: "AIza-test") }
+  let_it_be(:user) { Factories.user(gemini_api_key: "AIza-test") }
   let(:job) { Factories.job(user: user) }
   let(:run) { job.runs.last }
   let(:workflow) { run.workflow }
@@ -359,7 +359,7 @@ RSpec.describe AgentProviders::Agy do
   end
 
   describe ".invoke_one_shot with a routed provider account" do
-    let(:routed) do
+    let_it_be(:routed) do
       ProviderAccount.create!(
         user: user, provider_key: "agy", authentication_kind: "api_key",
         credential_payload: { "gemini_api_key" => "routed-secret" }, position: 1

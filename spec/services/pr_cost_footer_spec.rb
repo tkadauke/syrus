@@ -1,8 +1,8 @@
 require "rails_helper"
 
 RSpec.describe PrCostFooter do
-  let(:repository) { Factories.repository(pr_cost_footer_enabled: true) }
-  let(:job) { Factories.job(repository: repository, issue_number: 42) }
+  let_it_be(:repository) { Factories.repository(pr_cost_footer_enabled: true) }
+  let_it_be(:job) { Factories.job(repository: repository, issue_number: 42) }
 
   def create_run(cost:)
     workflow = job.workflows.first

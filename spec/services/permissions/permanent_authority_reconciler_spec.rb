@@ -1,9 +1,9 @@
 require "rails_helper"
 
 RSpec.describe Permissions::PermanentAuthorityReconciler, :ci_only do
-  let(:user) { Factories.user }
-  let(:repository) { Factories.repository(user:) }
-  let(:chat_session) { ChatSession.create!(user:, repository:, title: "Permissions") }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:repository) { Factories.repository(user:) }
+  let_it_be(:chat_session) { ChatSession.create!(user:, repository:, title: "Permissions") }
   let(:role) { AgentRole::CHAT_PLANNER }
   let(:schema) { Permissions::ResourceScopeSchema.new(type: :none) }
   let(:send_descriptor) { descriptor("communication.chat/send@v1") }

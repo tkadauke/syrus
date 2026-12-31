@@ -1,7 +1,7 @@
 require "rails_helper"
 
 RSpec.describe "Connected account settings", type: :request do
-  let(:user) { Factories.user }
+  let_it_be(:user) { Factories.user }
   let(:credential) do
     CredentialStore::Credential.create!(name: "settings-account", credential_type: "connected_accounts.oauth",
       scope_type: "user", scope_id: user.id, created_by: user, owner_user: user, payload: { access_token: "secret" }.to_json,

@@ -4,14 +4,14 @@ require "ostruct"
 RSpec.describe StackRebaseCoordinator do
   include ActiveJob::TestHelper
 
-  let(:repository) { Factories.repository }
-  let(:parent) do
+  let_it_be(:repository) { Factories.repository }
+  let_it_be(:parent) do
     Factories.job_record(repository: repository, issue_number: 41).tap do |job|
       job.update!(branch_name: "syrus/issue-41-#{job.id}", pr_number: 41)
       job.runs.create!(trigger_kind: "initial", agent_provider: job.agent_provider, head_sha: "a" * 40)
     end
   end
-  let(:child) do
+  let_it_be(:child) do
     Factories.job_record(repository: repository, issue_number: 42).tap do |job|
       JobDependency.create!(job: job, depends_on_job: parent, source: "manual")
       job.update!(parent_job: parent, branch_name: "syrus/issue-42-#{job.id}", pr_number: 42)

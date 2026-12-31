@@ -1,8 +1,8 @@
 require "rails_helper"
 
 RSpec.describe Invariants::PausedRebaseHolds do
-  let(:user) { Factories.user }
-  let(:repository) { Factories.repository(user: user) }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:repository) { Factories.repository(user: user) }
   let(:later) { Time.current + 2.hours }
 
   def job(state:, **attrs)

@@ -2,9 +2,9 @@ require "rails_helper"
 require "support/request_git_remote"
 
 RSpec.describe "App API job coding mode", type: :request do
-  let(:user) { Factories.user(github_token: "ghp_test") }
-  let(:repo) { Factories.repository(user: user, owner: "acme", name: "widgets") }
-  let(:job) do
+  let_it_be(:user) { Factories.user(github_token: "ghp_test") }
+  let_it_be(:repo) { Factories.repository(user: user, owner: "acme", name: "widgets") }
+  let_it_be(:job) do
     Factories.job_record(user: user, repository: repo, state: "implemented",
                          branch_name: "syrus/fix-login-1")
   end

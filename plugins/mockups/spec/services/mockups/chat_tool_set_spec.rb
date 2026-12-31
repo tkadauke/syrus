@@ -1,9 +1,9 @@
 require "rails_helper"
 
 RSpec.describe Mockups::ChatToolSet do
-  let(:user) { Factories.user }
-  let(:repository) { Factories.repository(user: user) }
-  let(:chat_session) { ChatSession.create!(user: user, repository: repository) }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:repository) { Factories.repository(user: user) }
+  let_it_be(:chat_session) { ChatSession.create!(user: user, repository: repository) }
   let(:workspace_root) { Pathname.new(Dir.mktmpdir("syrus-preview-tools")) }
   let(:tool_set) { described_class.new }
 
@@ -303,7 +303,7 @@ RSpec.describe Mockups::ChatToolSet do
         expect(calls.map(&:first)).not_to include("browser_wait_for")
       end
 
-      it "does not publish, version, or broadcast" do
+      it "does not publish, version, or broadcast", :app_events do
         expect(ActionCable.server).not_to receive(:broadcast)
         panel.reload
 

@@ -5,8 +5,8 @@ require "fileutils"
 RSpec.describe App::JobDetailPayload do
   include AppArtifactReads
 
-  let(:user) { Factories.user }
-  let(:repo) { Factories.repository(user: user) }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:repo) { Factories.repository(user: user) }
 
   def payload_for(job)
     described_class.build(job: job, user: user)

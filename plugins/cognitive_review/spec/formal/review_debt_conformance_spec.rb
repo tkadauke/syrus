@@ -52,10 +52,10 @@ RSpec.describe "ReviewDebt model conformance" do
   let(:path) { note_path }
   let(:patches) { patches }
 
-  let(:job) { Factories.job_with_run }
+  let_it_be(:job) { Factories.job_with_run }
   let(:workflow) { job.latest_workflow }
   let(:run) { workflow.runs.first }
-  let(:user) { Factories.user }
+  let_it_be(:user) { Factories.user }
 
   # A stubbed revision's id; the content stub's diffs are keyed by ref name.
   def revision(name)

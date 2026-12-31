@@ -10,8 +10,8 @@ require "rails_helper"
 RSpec.describe "GitHub host FileAnswer model conformance" do
   cases = FormalConformance.cases("github_host_file_answer")
 
-  let(:user) { Factories.user(github_token: "ghp_test_token") }
-  let(:repository) { Factories.repository(user: user, owner: "acme", name: "widgets") }
+  let_it_be(:user) { Factories.user(github_token: "ghp_test_token") }
+  let_it_be(:repository) { Factories.repository(user: user, owner: "acme", name: "widgets") }
   let(:provider) { GithubHost::ContentProvider.new(repository: repository, user: user) }
   let(:sha) { "c" * 40 }
   let(:json) { { "Content-Type" => "application/json" } }

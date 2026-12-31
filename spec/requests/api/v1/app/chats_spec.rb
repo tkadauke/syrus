@@ -7047,7 +7047,7 @@ RSpec.describe "API: /api/v1/app/chats", :ci_only, type: :request do
     expect(proposal.job).not_to be_backlog
   end
 
-  it "broadcasts update_proposal with the serialized proposal after confirming a proposal" do
+  it "broadcasts update_proposal with the serialized proposal after confirming a proposal", :app_events do
     sign_in_as(user)
     allow(AppUserChannel).to receive(:broadcast_to).and_call_original
     chat = ChatSession.create!(user: user, repository: repository, last_message_at: Time.current)
@@ -7071,7 +7071,7 @@ RSpec.describe "API: /api/v1/app/chats", :ci_only, type: :request do
     )).at_least(:once)
   end
 
-  it "broadcasts update_proposal with the serialized proposal after rejecting a proposal" do
+  it "broadcasts update_proposal with the serialized proposal after rejecting a proposal", :app_events do
     sign_in_as(user)
     allow(AppUserChannel).to receive(:broadcast_to).and_call_original
     chat = ChatSession.create!(user: user, repository: repository, last_message_at: Time.current)
@@ -7181,7 +7181,7 @@ RSpec.describe "API: /api/v1/app/chats", :ci_only, type: :request do
   # Regression: every Workflow, Step and Run save during the confirm
   # recomputed its Job's event fields and chat status, so filing and starting
   # an Epic ran thousands of statements; production took 54 seconds.
-  it "sends each child Job's rollup broadcast once when it confirms and starts an Epic" do
+  it "sends each child Job's rollup broadcast once when it confirms and starts an Epic", :app_events do
     sign_in_as(user)
     chat = ChatSession.create!(user: user, repository: repository, last_message_at: Time.current)
     proposal = chat.proposals.create!(slug: "ship-auth", title: "Ship auth", body: "Group the auth work.", kind: "epic", repository: repository)
@@ -7245,6 +7245,45 @@ RSpec.describe "API: /api/v1/app/chats", :ci_only, type: :request do
     routing_reads = /FROM ["`]?provider_routing_rules\b/i
     expect(small.grep(routing_reads)).not_to be_empty
     expect(large.grep(routing_reads).size).to be <= 2 * small.grep(routing_reads).size
+  end
+
+  # Regression: confirming a Job proposal starts its Job, and the start's
+  # admission check read one artifact row per other recent Workflow still
+  # running, twice per start. Confirming a long chat's proposals one after
+  # another therefore got slower with every Job the earlier confirms started.
+  it "keeps the cost of confirming a Job proposal flat as earlier confirms start Jobs" do
+    sign_in_as(user)
+    chat = ChatSession.create!(user: user, repository: repository, last_message_at: Time.current)
+    proposals = Array.new(18) do |index|
+      chat.proposals.create!(slug: "work-#{index}", title: "Work item #{index}", body: "Do item #{index}.", kind: "job").tap do |proposal|
+        chat.messages.create!(role: "assistant", proposal: proposal, content: { "text" => "Proposed work item #{index}." })
+      end
+    end
+    confirm = lambda do |proposal|
+      metrics = capture_performance_budget { post "/api/v1/app/chats/#{chat.id}/proposals/#{proposal.id}/confirm" }
+      expect(response).to have_http_status(:ok)
+      expect(proposal.reload.job.workflows).to be_present
+      metrics
+    end
+
+    # The first confirm also fills per-process caches; compare later ones.
+    confirm.call(proposals.first)
+    second = confirm.call(proposals.second)
+    proposals[2..-2].each { |proposal| confirm.call(proposal) }
+    last = confirm.call(proposals.last)
+
+    expect(WorkUnit.where(state: WorkUnits::Ownership::RUNNABLE_STATES).count).to be >= proposals.size
+    statements = ->(metrics) { metrics.fetch(:fingerprints).map { |fingerprint| fingerprint.gsub(/\((?:\?, )+\?\)/, "(?...)") }.tally }
+    grown = statements.call(last).filter_map do |statement, count|
+      extra = count - statements.call(second).fetch(statement, 0)
+      "#{extra}x #{statement}" if extra.positive?
+    end
+    # The regression this guards added statements per earlier running Job (16
+    # more by the 18th confirm). A handful of time-based cache refreshes
+    # (features, plugin records) may land in either request, so allow headroom
+    # well below that growth instead of pinning an exact count.
+    expect(last.fetch(:sql_count)).to be <= second.fetch(:sql_count) + 6,
+      "confirming the 18th proposal ran #{last.fetch(:sql_count)} statements, the 2nd #{second.fetch(:sql_count)}; more of:\n#{grown.join("\n")}"
   end
 
   it "rolls proposal filing back when a requested Epic start raises unexpectedly" do
@@ -9080,7 +9119,7 @@ RSpec.describe "API: /api/v1/app/chats", :ci_only, type: :request do
     expect(parse_body.dig("chat", "available_chat_models")).to be_nil
   end
 
-  it "updates chat_model to a valid Claude model and returns it in the payload" do
+  it "updates chat_model to a valid Claude model and returns it in the payload", :app_events do
     sign_in_as(user)
     allow(AppUserChannel).to receive(:broadcast_to).and_call_original
     chat = ChatSession.create!(user: user, repository: repository)

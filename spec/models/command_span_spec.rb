@@ -1,7 +1,7 @@
 require "rails_helper"
 
 RSpec.describe CommandSpan do
-  let(:job) { Factories.job }
+  let_it_be(:job) { Factories.job }
   let(:workflow) { job.workflows.last }
   let(:step) { workflow.steps.first }
   let(:run) { step.runs.first || step.runs.create!(job: job, trigger_kind: workflow.trigger_kind) }

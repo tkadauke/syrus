@@ -1,7 +1,7 @@
 require "rails_helper"
 
 RSpec.describe StepWorkspace, :ci_only do
-  let(:repository) { Factories.repository(distributed_workflow_dag_enabled: true) }
+  let_it_be(:repository) { Factories.repository(distributed_workflow_dag_enabled: true) }
 
   def step_for(**attrs)
     job = Factories.job_with_run(repository: repository, state: "running",

@@ -1,8 +1,8 @@
 require "rails_helper"
 
 RSpec.describe WorkIntents::JobWakeup do
-  let(:user) { Factories.user }
-  let(:repository) { Factories.repository(user: user) }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:repository) { Factories.repository(user: user) }
 
   it "marks current intents waiting instead of starting queued workflows when dependencies are unsatisfied" do
     blocker = Factories.job_record(user: user, repository: repository, state: "queued")

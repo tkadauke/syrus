@@ -1,8 +1,8 @@
 require "rails_helper"
 
 RSpec.describe DirectJobTitleGenerator do
-  let(:user) { Factories.user(claude_oauth_token: "oat-test") }
-  let(:repository) { Factories.repository(user: user, owner: "acme", name: "widgets") }
+  let_it_be(:user) { Factories.user(claude_oauth_token: "oat-test") }
+  let_it_be(:repository) { Factories.repository(user: user, owner: "acme", name: "widgets") }
 
   def result(final_text, **overrides)
     defaults = { turns: 1, exit_status: 0, timed_out: false, is_error: false, outcome: "success", session_id: nil }

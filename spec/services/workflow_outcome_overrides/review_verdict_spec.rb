@@ -1,8 +1,8 @@
 require "rails_helper"
 
 RSpec.describe WorkflowOutcomeOverrides::ReviewVerdict do
-  let(:user) { Factories.user }
-  let(:job) { Factories.job(user:) }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:job) { Factories.job(user:) }
   let(:workflow) { job.workflows.last }
   let(:collector) do
     Step.create!(workflow:, kind: "adversarial_review", position: 10, iteration: 1,

@@ -1,8 +1,8 @@
 # Proposal-editing helpers extracted from Api::V1::App::ChatsController.
 #
 # Backing the update_proposal action: strong params, rebuilding a proposal's
-# dependency edges from a slug list, validating referenced job/epic ids, the
-# compact proposal search JSON, and the app-event broadcast after an edit.
+# dependency edges from a slug list, validating referenced job/epic ids, and the
+# compact proposal search JSON.
 # They operate on the passed chat session / proposal (no per-user scoping of
 # their own), so they mix straight back in with no behavior change. Kept
 # private on include.
@@ -87,19 +87,5 @@ module ChatProposalMutation
       job_target: proposal.direct_job_proposal?,
       state: proposal.state
     }
-  end
-
-  def broadcast_proposal_updated(chat_session, proposal)
-    AppEvents.broadcast(
-      user: chat_session.user,
-      type: "updated",
-      resource: "chat",
-      id: chat_session.id,
-      changed: [ "proposal" ],
-      payload: {
-        action: "update_proposal",
-        proposal_id: proposal.id
-      }
-    )
   end
 end

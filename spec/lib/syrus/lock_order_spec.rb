@@ -39,6 +39,21 @@ RSpec.describe Syrus::LockOrder::Checker do
     }.to raise_error(Syrus::LockOrder::Error, %r{took Job at spec/lib/syrus/lock_order_spec\.rb:\d+ while holding Workflow from spec/lib/syrus/lock_order_spec\.rb:\d+})
   end
 
+  # Once a formal simulator has installed its NOWAIT tap, every relation in
+  # the process runs its queries through it; the tap is not where the lock
+  # was asked for.
+  it "names the spec frame past a support wrapper around the locking query" do
+    tap = FormalSimulators::LockOrder::NowaitTap
+    ActiveRecord::Relation.prepend(tap) unless ActiveRecord::Relation.ancestors.include?(tap)
+
+    expect {
+      ActiveRecord::Base.transaction do
+        workflow.lock!
+        job.lock!
+      end
+    }.to raise_error(Syrus::LockOrder::Error, %r{took Job at spec/lib/syrus/lock_order_spec\.rb:\d+ while holding Workflow from spec/lib/syrus/lock_order_spec\.rb:\d+})
+  end
+
   it "checks locking relation queries as well as lock!" do
     expect {
       ActiveRecord::Base.transaction do
@@ -64,7 +79,7 @@ RSpec.describe Syrus::LockOrder::Checker do
   end
 
   it "allows several locks on one model in any order" do
-    other = Factories.job(repository: job.repository, issue_number: 99)
+    other = Factories.job_record(repository: job.repository, issue_number: 99)
 
     expect {
       ActiveRecord::Base.transaction do
@@ -104,7 +119,7 @@ RSpec.describe Syrus::LockOrder::Checker do
   end
 
   it "still rejects another row of a lower-ranked model after a higher-ranked lock" do
-    other = Factories.job(repository: job.repository, issue_number: 98)
+    other = Factories.job_record(repository: job.repository, issue_number: 98)
 
     expect {
       ActiveRecord::Base.transaction do

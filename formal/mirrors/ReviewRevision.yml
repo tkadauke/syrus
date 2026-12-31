@@ -12,7 +12,7 @@ models:
   - path: app/controllers/api/v1/app/job_lifecycle_controller.rb
     owner: JobLifecycleController
     method: approve
-    sha: 257013bc7ed078b4
+    sha: 7fff2b45e5869778
   - path: app/models/concerns/revisionable.rb
     owner: Revisionable
     method: bump_entity_revision
@@ -24,7 +24,7 @@ models:
   - path: app/services/jobs/approval_command.rb
     owner: ApprovalCommand
     method: persist
-    sha: 93e64c108990e9ab
+    sha: 0036af4467b90490
   - path: app/services/mcp/tools/approve_job_tool.rb
     owner: ApproveJobTool
     method: self.reviewed_head_current?

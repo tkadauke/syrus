@@ -3,8 +3,8 @@ require "tmpdir"
 require "fileutils"
 
 RSpec.describe "App API repository delivery payload", type: :request do
-  let(:user) { Factories.user }
-  let(:repo) { Factories.repository(user: user, default_branch: "main") }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:repo) { Factories.repository(user: user, default_branch: "main") }
 
   before { sign_in_as(user) }
 

@@ -1,7 +1,7 @@
 require "rails_helper"
 
 RSpec.describe WorkflowOutcomeOverrides::CandidateResolver do
-  let(:job) { Factories.job }
+  let_it_be(:job) { Factories.job }
   let(:workflow) { job.workflows.last }
   let!(:grader) do
     Step.create!(workflow:, kind: "grader", position: 10, state: "failed", details: {

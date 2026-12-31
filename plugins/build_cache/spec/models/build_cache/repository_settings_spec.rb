@@ -1,7 +1,7 @@
 require "rails_helper"
 
 RSpec.describe BuildCache::RepositorySettings do
-  let(:repository) { Factories.repository }
+  let_it_be(:repository) { Factories.repository }
 
   describe ".for_repository" do
     it "returns nil when no row exists" do

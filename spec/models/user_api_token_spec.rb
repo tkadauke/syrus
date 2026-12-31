@@ -1,7 +1,7 @@
 require "rails_helper"
 
 RSpec.describe User, "API token" do
-  let(:user) { Factories.user }
+  let_it_be(:user) { Factories.user }
 
   describe "#generate_api_token!" do
     it "returns a fresh token with the syrus_ prefix" do

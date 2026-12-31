@@ -1,9 +1,9 @@
 require "rails_helper"
 
 RSpec.describe Workflows::AutoRetrySupersession do
-  let(:user) { Factories.user }
-  let(:repository) { Factories.repository(user: user) }
-  let(:job) { Factories.job(user: user, repository: repository) }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:repository) { Factories.repository(user: user) }
+  let_it_be(:job) { Factories.job(user: user, repository: repository) }
 
   def workflow(state:, trigger_kind: "retry", created_at:, finished_at: nil)
     Workflow.create!(job: job, user: user, trigger_kind: trigger_kind, state: state,

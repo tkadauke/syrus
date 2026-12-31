@@ -1,7 +1,7 @@
 require "rails_helper"
 
 RSpec.describe ChatParticipant do
-  let(:repo) { Factories.repository }
+  let_it_be(:repo) { Factories.repository }
   let(:owner) { repo.user }
   let(:session) { ChatSession.create!(user: owner) }
   let(:other_user) { Factories.user }

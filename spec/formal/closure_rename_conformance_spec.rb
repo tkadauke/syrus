@@ -13,8 +13,8 @@ require "rails_helper"
 RSpec.describe "ClosureRename model conformance" do
   cases = FormalConformance.cases("closure_rename")
 
-  let(:user) { Factories.user }
-  let(:repository) { Factories.repository(user: user) }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:repository) { Factories.repository(user: user) }
 
   it "covers every reason the model names" do
     aliases = Job::ClosureReason::LEGACY_ALIASES

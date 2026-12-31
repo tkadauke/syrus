@@ -1,9 +1,9 @@
 require "rails_helper"
 
 RSpec.describe Coworkers::WorkspaceBrowser do
-  let(:owner) { Factories.user }
-  let(:repository) { Factories.repository(user: owner, owner: "acme", name: "workspace") }
-  let(:coworker) { Coworkers::Coworker.create!(owner_user: owner, name: "Maya", handle: "maya-browser", workspace_repo: repository.remote_url) }
+  let_it_be(:owner) { Factories.user }
+  let_it_be(:repository) { Factories.repository(user: owner, owner: "acme", name: "workspace") }
+  let_it_be(:coworker) { Coworkers::Coworker.create!(owner_user: owner, name: "Maya", handle: "maya-browser", workspace_repo: repository.remote_url) }
 
   it "drops cached conflict evidence when the recorded chat branch no longer exists" do
     chat = ChatSession.create!(user: owner)

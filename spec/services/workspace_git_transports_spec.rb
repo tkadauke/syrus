@@ -1,7 +1,7 @@
 require "rails_helper"
 
 RSpec.describe WorkspaceGitTransports do
-  let(:repository) { Factories.repository }
+  let_it_be(:repository) { Factories.repository }
   let(:user) { repository.user }
 
   def stub_transport(available:, instance: nil)

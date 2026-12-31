@@ -3,9 +3,9 @@ require Rails.root.join("db/migrate/20261110162838_create_step_detail_values")
 require Rails.root.join("db/migrate/20261230194753_externalize_large_grader_step_details")
 
 RSpec.describe "Step externalized details" do
-  let(:job) { Factories.job }
-  let(:workflow) { job.workflows.first }
-  let(:step) do
+  let_it_be(:job) { Factories.job }
+  let_it_be(:workflow) { job.workflows.first }
+  let_it_be(:step) do
     workflow.steps.create!(kind: "grader", position: 90, state: "queued", details: { "name" => "rspec", "command" => "bin/rspec" })
   end
 

@@ -5,7 +5,7 @@ require "rails_helper"
 # was admitted releases it however the Run ends, so a booking never outlives
 # the RunJob that holds it.
 RSpec.describe RunJob, "releasing host-admission memory bookings" do
-  let(:job) { Factories.job }
+  let_it_be(:job) { Factories.job }
   let(:workflow) { job.latest_workflow }
   let(:step) { workflow.steps.create!(kind: "grader", position: 90, state: "running", started_at: 1.minute.ago) }
   let(:run) do

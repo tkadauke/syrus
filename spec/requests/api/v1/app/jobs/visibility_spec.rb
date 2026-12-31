@@ -1,11 +1,11 @@
 require "rails_helper"
 
 RSpec.describe "App API job visibility follows repository access", type: :request do
-  let(:owner) { Factories.user }
-  let(:repo) { Factories.repository(user: owner, owner: "acme", name: "widgets") }
-  let(:job) { Factories.job_record(user: owner, repository: repo, issue_title: "Repair aqueduct") }
-  let(:member) { Factories.user }
-  let(:outsider) { Factories.user }
+  let_it_be(:owner) { Factories.user }
+  let_it_be(:repo) { Factories.repository(user: owner, owner: "acme", name: "widgets") }
+  let_it_be(:job) { Factories.job_record(user: owner, repository: repo, issue_title: "Repair aqueduct") }
+  let_it_be(:member) { Factories.user }
+  let_it_be(:outsider) { Factories.user }
 
   def parse_body = JSON.parse(response.body)
 

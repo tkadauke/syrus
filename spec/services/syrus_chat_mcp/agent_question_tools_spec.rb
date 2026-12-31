@@ -1,10 +1,10 @@
 require "rails_helper"
 
 RSpec.describe "workflow question chat tools", :full_chat_access do
-  let(:user) { Factories.user }
-  let(:chat) { ChatSession.create!(user: user) }
-  let(:repository) { Factories.repository(user: user) }
-  let(:run) { Factories.job(user: user, repository: repository).initial_run }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:chat) { ChatSession.create!(user: user) }
+  let_it_be(:repository) { Factories.repository(user: user) }
+  let_it_be(:run) { Factories.job(user: user, repository: repository).initial_run }
   let!(:question) do
     AgentQuestion.create!(
       run: run,

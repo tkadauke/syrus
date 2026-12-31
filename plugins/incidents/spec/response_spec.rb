@@ -2,11 +2,11 @@ require "rails_helper"
 require "syrus/plugin/test_kit"
 
 RSpec.describe "Incident response", type: :request do
-  let!(:admin) { Factories.user(admin: true) }
-  let(:user) { Factories.user(admin: false) }
-  let(:peer) { Factories.user(admin: false) }
-  let(:repo) { Factories.repository(user: user) }
-  let(:chat) { ChatSession.create!(user: user, repository: repo) }
+  let_it_be(:admin) { Factories.user(admin: true) }
+  let_it_be(:user) { Factories.user(admin: false) }
+  let_it_be(:peer) { Factories.user(admin: false) }
+  let_it_be(:repo) { Factories.repository(user: user) }
+  let_it_be(:chat) { ChatSession.create!(user: user, repository: repo) }
   let(:incident) do
     Incidents::Incident.create!(title: "Outage", level: "L2", impact: "Slow", lead_user_id: user.id,
       incident_repositories: [ Incidents::IncidentRepository.new(repository: repo) ])

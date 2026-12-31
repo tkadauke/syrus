@@ -2,8 +2,8 @@ require "rails_helper"
 require "ostruct"
 
 RSpec.describe ExternalPrIngestions::SyrusPromotion do
-  let(:user) { Factories.user }
-  let(:repository) { Factories.repository(user: user, owner: "acme") }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:repository) { Factories.repository(user: user, owner: "acme") }
   let(:pr) do
     OpenStruct.new(
       number: 40, title: "Promote develop into main",

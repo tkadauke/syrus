@@ -428,6 +428,75 @@ RSpec.describe Syrus::PluginRegistry, :reset_plugin_registry do
       expect(described_class.providers_for("host_plugin:thing")).to eq([])
     end
 
+    # Health is kept per registry generation. A contributor degraded after
+    # its providers were already looked up has to stop contributing on the
+    # next lookup, not whenever something else happens to move the generation.
+    it "withholds the providers of a contributor degraded after they were looked up" do
+      described_class.register(default_enabled: true, disableable: true, experimental: false, requires_syrus: nil, name: "host_plugin", version: "1.0.0", hosts: [ :thing ])
+      described_class.register(default_enabled: true, disableable: true, experimental: false, requires_syrus: nil,
+        name: "contributor_plugin", version: "1.0.0",
+        provides: { "host_plugin:thing" => test_result_parser_class }
+      )
+      expect(described_class.providers_for("host_plugin:thing")).to eq([ test_result_parser_class ])
+
+      described_class.add_validation_error("contributor_plugin", "invalid thing")
+
+      expect(described_class.providers_for("host_plugin:thing")).to eq([])
+    end
+
+    # A lookup snapshots the registered manifests, then reads plugin records,
+    # then works out health. A contributor degraded in between must not have
+    # the health that lookup worked out from its older snapshot answer the
+    # lookups that come after it.
+    it "keeps no health worked out from manifests a concurrent degradation replaced" do
+      described_class.register(default_enabled: true, disableable: true, experimental: false, requires_syrus: nil, name: "host_plugin", version: "1.0.0", hosts: [ :thing ])
+      described_class.register(default_enabled: true, disableable: true, experimental: false, requires_syrus: nil,
+        name: "contributor_plugin", version: "1.0.0",
+        provides: { "host_plugin:thing" => test_result_parser_class }
+      )
+      described_class.clear_plugin_record_cache!
+      degraded = false
+      subscriber = ActiveSupport::Notifications.subscribe("sql.active_record") do |*, payload|
+        next if degraded || !payload[:sql].to_s.include?("plugin_records")
+
+        degraded = true
+        described_class.add_validation_error("contributor_plugin", "invalid thing")
+      end
+      described_class.providers_for("host_plugin:thing")
+      ActiveSupport::Notifications.unsubscribe(subscriber)
+
+      expect(degraded).to be(true)
+      expect(described_class.providers_for("host_plugin:thing")).to eq([])
+    ensure
+      ActiveSupport::Notifications.unsubscribe(subscriber) if subscriber
+    end
+
+    it "leaves the registry generation alone when a contributor repeats an error it already carries" do
+      described_class.register(default_enabled: true, disableable: true, experimental: false, requires_syrus: nil, name: "contributor_plugin", version: "1.0.0")
+      described_class.add_validation_error("contributor_plugin", "invalid thing")
+
+      expect { described_class.add_validation_error("contributor_plugin", "invalid thing") }
+        .not_to change(described_class, :generation)
+      expect(described_class.health.status("contributor_plugin").reasons).to eq([ "invalid thing" ])
+    end
+
+    it "works out plugin health once for repeated lookups in one generation, and again after it moves" do
+      described_class.register(default_enabled: true, disableable: true, experimental: false, requires_syrus: nil, name: "host_plugin", version: "1.0.0", hosts: [ :thing ])
+      described_class.register(default_enabled: true, disableable: true, experimental: false, requires_syrus: nil,
+        name: "contributor_plugin", version: "1.0.0",
+        provides: { "host_plugin:thing" => test_result_parser_class }
+      )
+      expect(described_class.providers_for("host_plugin:thing")).to eq([ test_result_parser_class ])
+      allow(Syrus::PluginHealth).to receive(:new).and_call_original
+
+      3.times { described_class.providers_for("host_plugin:thing") }
+      expect(Syrus::PluginHealth).not_to have_received(:new)
+
+      described_class.bump_generation!
+      expect(described_class.providers_for("host_plugin:thing")).to eq([ test_result_parser_class ])
+      expect(Syrus::PluginHealth).to have_received(:new).once
+    end
+
     it "withholds every provider of a point whose host is unhealthy" do
       described_class.register(default_enabled: true, disableable: true, experimental: false, requires_syrus: nil, name: "host_plugin", version: "1.0.0", hosts: [ :thing ], depends_on: [ "missing_dependency" ])
       described_class.register(default_enabled: true, disableable: true, experimental: false, requires_syrus: nil,
@@ -601,6 +670,81 @@ RSpec.describe Syrus::PluginRegistry, :reset_plugin_registry do
       ActiveSupport::Notifications.unsubscribe(subscriber) if subscriber
     end
 
+    # The test environment keeps the production TTL. Under a test-only TTL of
+    # zero every lookup re-read the whole table, dozens of times per example.
+    it "answers repeated lookups from one read of plugin records with the default TTL" do
+      described_class.register(default_enabled: true, disableable: true, experimental: false, requires_syrus: nil, name: "default_ttl_plugin", version: "1.0.0", provides: { agent_provider: agent_provider_class })
+      described_class.clear_plugin_record_cache!
+
+      reads = 0
+      subscriber = ActiveSupport::Notifications.subscribe("sql.active_record") do |_name, _started, _finished, _id, payload|
+        reads += 1 if payload[:sql].to_s.match?(/\bFROM [`"]?plugin_records[`"]?/i)
+      end
+
+      3.times { expect(described_class.providers_for(:agent_provider)).to eq([ agent_provider_class ]) }
+      expect(reads).to eq(1)
+    ensure
+      ActiveSupport::Notifications.unsubscribe(subscriber) if subscriber
+    end
+
+    # Registration and a lookup that finds a record missing both write the
+    # manifest mirror. When they disagreed, every boot's registration rewrote
+    # a record the lookup had written since, and bumped every user's
+    # dashboard chrome revision.
+    it "mirrors the same manifest onto a record from registration and from a lookup that creates it" do
+      register = lambda do
+        described_class.register(default_enabled: true, disableable: true, experimental: false, requires_syrus: nil,
+          name: "mirror_plugin", version: "1.0.0", display_name: "Mirror", category: :tooling, nested: { key: :value },
+          provides: { agent_provider: agent_provider_class })
+      end
+      register.call
+      from_registration = PluginRecord.find_by!(name: "mirror_plugin").config.fetch("manifest")
+      PluginRecord.where(name: "mirror_plugin").delete_all
+      described_class.clear_plugin_record_cache!
+
+      described_class.all_plugins
+      record = PluginRecord.find_by!(name: "mirror_plugin")
+
+      expect(record.config.fetch("manifest")).to eq(from_registration)
+      expect { travel(1.minute) { register.call } }.not_to change { record.reload.updated_at }
+    end
+
+    describe "inside a transaction that wrote a plugin record" do
+      before do
+        described_class.register(default_enabled: false, disableable: true, experimental: false, requires_syrus: nil,
+          name: "uncommitted_plugin", version: "1.0.0", provides: { agent_provider: agent_provider_class })
+        described_class.clear_plugin_record_cache!
+      end
+
+      def enabled? = described_class.all_plugins.find { |manifest| manifest.name == "uncommitted_plugin" }.enabled?
+
+      # Enabling a plugin and validating against it in one transaction (as
+      # onboarding's provider connect does) read the snapshot from before the
+      # enable: it is cleared only on commit.
+      it "reads the writing thread's own uncommitted enable" do
+        expect(enabled?).to be(false)
+
+        ActiveRecord::Base.transaction do
+          PluginRecord.find_by!(name: "uncommitted_plugin").update!(enabled: true)
+          expect(enabled?).to be(true)
+        end
+        expect(enabled?).to be(true)
+      end
+
+      it "shares no uncommitted enable once the transaction rolls back" do
+        expect(enabled?).to be(false)
+
+        ActiveRecord::Base.transaction do
+          PluginRecord.find_by!(name: "uncommitted_plugin").update!(enabled: true)
+          expect(enabled?).to be(true)
+          raise ActiveRecord::Rollback
+        end
+
+        expect(enabled?).to be(false)
+        expect(described_class.uncommitted_plugin_record_write?).to be(false)
+      end
+    end
+
     it "clears the cached plugin record snapshot when plugin state changes" do
       stub_const("Syrus::PluginRegistry::PLUGIN_RECORD_CACHE_TTL", 60.seconds)
       described_class.register(default_enabled: true, disableable: true, experimental: false, requires_syrus: nil, name: "toggle_plugin", version: "1.0.0", provides: { agent_provider: agent_provider_class })
@@ -623,6 +767,9 @@ RSpec.describe Syrus::PluginRegistry, :reset_plugin_registry do
         allow(described_class).to receive(:enablement_retry_sleep)
         described_class.register(default_enabled: true, disableable: true, experimental: false, requires_syrus: nil, name: "plugin_a", version: "1.0.0", provides: { agent_provider: agent_provider_class })
         described_class.register(disableable: true, experimental: false, requires_syrus: nil, name: "plugin_off", version: "1.0.0", default_enabled: false, provides: { agent_provider: off_by_default })
+        # Each example's read is the first after the cache expired: a failure
+        # to read is only seen when the registry goes back to the table.
+        described_class.clear_plugin_record_cache!
       end
 
       it "uses the declared defaults when the plugin_records table does not exist yet" do
@@ -776,6 +923,8 @@ RSpec.describe Syrus::PluginRegistry, :reset_plugin_registry do
         credential_type_names: [ "fallback_credential_plugin.kubeconfig" ]
       )
       allow(described_class).to receive(:enablement_retry_sleep)
+      # The read that fails is the first after the cache expired.
+      described_class.clear_plugin_record_cache!
       allow(PluginRecord).to receive(:all).and_raise(ActiveRecord::ConnectionNotEstablished)
 
       expect { described_class.credential_type_names }.to raise_error(described_class::EnablementUnavailable)
@@ -1957,6 +2106,93 @@ RSpec.describe Syrus::PluginRegistry, :reset_plugin_registry do
     end
   end
 
+  # Provider, capability and plugin-list lookups run many times per request
+  # and per Job transition. Which plugins are enabled is worked out once for
+  # the registry generation, plugin-record snapshot and beta-mode answer it
+  # came from, and again as soon as any of them moves.
+  describe "enablement across repeated lookups" do
+    let(:steady_provider) { Class.new { include Syrus::Plugin::Callbacks } }
+    let(:beta_provider) { Class.new { include Syrus::Plugin::Callbacks } }
+
+    before do
+      stub_const("Syrus::PluginRegistry::PLUGIN_RECORD_CACHE_TTL", 60.seconds)
+      AppSetting.current.update!(beta_mode_enabled: true)
+      described_class.register(default_enabled: true, disableable: true, experimental: false, requires_syrus: nil,
+        name: "steady_plugin", version: "1.0.0", provides: { callbacks: steady_provider })
+      described_class.register(default_enabled: false, disableable: true, experimental: true, requires_syrus: nil,
+        name: "beta_plugin", version: "1.0.0", provides: { callbacks: beta_provider })
+      PluginRecord.find_by!(name: "beta_plugin").update!(enabled: true)
+      # The lookups right after a write read the records afresh.
+      2.times { look_up }
+    end
+
+    # What a caller sees: the providers handed out, and the plugins
+    # all_plugins reports enabled.
+    def look_up
+      [ described_class.providers_for(:callbacks), described_class.all_plugins.select(&:enabled?).map(&:name) ]
+    end
+
+    it "answers repeated lookups without working out each plugin's enablement again" do
+      allow(described_class).to receive(:plugin_enabled?).and_call_original
+
+      3.times { expect(look_up).to eq([ [ steady_provider, beta_provider ], %w[steady_plugin beta_plugin] ]) }
+
+      expect(described_class).not_to have_received(:plugin_enabled?)
+    end
+
+    # update_columns runs no commit callback: a write from another process
+    # reaches this one only through the expiring snapshot.
+    it "sees a disable another process wrote once the shared snapshot expires" do
+      PluginRecord.find_by!(name: "steady_plugin").update_columns(enabled: false)
+      described_class.expire_plugin_records!
+
+      expect(look_up).to eq([ [ beta_provider ], %w[beta_plugin] ])
+    end
+
+    it "reports a record field another process changed once the shared snapshot expires" do
+      PluginRecord.find_by!(name: "steady_plugin").update_columns(disableable: false)
+      described_class.expire_plugin_records!
+
+      expect(described_class.all_plugins.find { |manifest| manifest.name == "steady_plugin" }.disableable).to be(false)
+    end
+
+    it "follows beta mode turned off elsewhere" do
+      AppSetting.current.update_columns(beta_mode_enabled: false)
+      # A later request starts without this one's beta-mode answer.
+      described_class.clear_beta_mode_cache!
+
+      expect(look_up).to eq([ [ steady_provider ], %w[steady_plugin] ])
+    end
+
+    it "hands out a plugin registered after the answer was kept" do
+      late_provider = Class.new { include Syrus::Plugin::Callbacks }
+      described_class.register(default_enabled: true, disableable: true, experimental: false, requires_syrus: nil,
+        name: "late_plugin", version: "1.0.0", provides: { callbacks: late_provider })
+
+      expect(look_up).to eq([ [ steady_provider, beta_provider, late_provider ], %w[steady_plugin beta_plugin late_plugin] ])
+    end
+
+    it "reads this thread's own uncommitted disable, and drops it with the rollback" do
+      ActiveRecord::Base.transaction do
+        PluginRecord.find_by!(name: "steady_plugin").update!(enabled: false)
+
+        expect(look_up).to eq([ [ beta_provider ], %w[beta_plugin] ])
+        raise ActiveRecord::Rollback
+      end
+
+      expect(look_up).to eq([ [ steady_provider, beta_provider ], %w[steady_plugin beta_plugin] ])
+    end
+
+    it "still asks plugin health on every lookup" do
+      health = described_class.health
+      allow(described_class).to receive(:health_for).and_return(health)
+      allow(health).to receive(:healthy?).and_call_original
+      allow(health).to receive(:healthy?).with("steady_plugin").and_return(false)
+
+      expect(look_up.first).to eq([ beta_provider ])
+    end
+  end
+
   describe "health-gated providers" do
     let(:provider) do
       Class.new { include Syrus::Plugin::Callbacks }
@@ -2010,10 +2246,11 @@ RSpec.describe Syrus::PluginRegistry, :reset_plugin_registry do
   # on every request and every example. These specs pin the two properties
   # that make caching it safe.
   describe ".beta_mode_enabled?" do
+    # Any read of app_settings: a load of the row or a pick of one column.
     def count_app_setting_loads
       count = 0
       subscriber = ActiveSupport::Notifications.subscribe("sql.active_record") do |*, payload|
-        count += 1 if payload[:name] == "AppSetting Load" && !payload[:cached]
+        count += 1 if payload[:name].to_s.start_with?("AppSetting ") && !payload[:cached]
       end
       yield
       count
@@ -2032,6 +2269,32 @@ RSpec.describe Syrus::PluginRegistry, :reset_plugin_registry do
 
       expect(count_app_setting_loads { described_class.beta_mode_enabled? }).to be_positive
       expect(count_app_setting_loads { 25.times { described_class.beta_mode_enabled? } }).to be_zero
+    end
+
+    # Every experimental manifest in every registry lookup asks; only a miss
+    # needs the schema checks in front of the read.
+    it "answers from the memo without consulting the schema" do
+      AppSetting.current.update!(beta_mode_enabled: true)
+      described_class.clear_beta_mode_cache!
+      expect(described_class.beta_mode_enabled?).to be(true)
+
+      allow(AppSetting).to receive(:table_exists?).and_raise("schema consulted")
+
+      expect(described_class.beta_mode_enabled?).to be(true)
+    end
+
+    it "reads the flag without loading the settings row" do
+      AppSetting.current.update!(beta_mode_enabled: true)
+      described_class.clear_beta_mode_cache!
+      loaded = []
+      subscriber = ActiveSupport::Notifications.subscribe("instantiation.active_record") do |*, payload|
+        loaded << payload[:class_name]
+      end
+
+      expect(described_class.beta_mode_enabled?).to be(true)
+      expect(loaded).not_to include("AppSetting")
+    ensure
+      ActiveSupport::Notifications.unsubscribe(subscriber) if subscriber
     end
 
     it "rechecks a stale negative app settings table lookup" do
@@ -2081,6 +2344,43 @@ RSpec.describe Syrus::PluginRegistry, :reset_plugin_registry do
       described_class.register(disableable: true, requires_syrus: nil, name: "warm_experimental_plugin", version: "1.0.0", experimental: true, default_enabled: false)
 
       expect(PluginRecord.find_by!(name: "warm_experimental_plugin").enabled).to be(false)
+    end
+  end
+
+  describe ".restore" do
+    let(:direct_provider) { Object.new }
+
+    it "moves no generation when the registry already holds the snapshot" do
+      described_class.register(default_enabled: true, disableable: true, experimental: false, requires_syrus: nil, name: "kept_plugin", version: "1.0.0")
+      snapshot = described_class.snapshot
+
+      expect { described_class.restore(snapshot) }.not_to change(described_class, :generation)
+      expect(described_class.registered_names).to eq([ "kept_plugin" ])
+    end
+
+    it "takes the registry back to a snapshot it has moved away from" do
+      described_class.register(default_enabled: true, disableable: true, experimental: false, requires_syrus: nil, name: "kept_plugin", version: "1.0.0")
+      snapshot = described_class.snapshot
+      described_class.register(default_enabled: true, disableable: true, experimental: false, requires_syrus: nil, name: "later_plugin", version: "1.0.0")
+
+      expect { described_class.restore(snapshot) }.to change(described_class, :generation)
+      expect(described_class.registered_names).to eq([ "kept_plugin" ])
+    end
+
+    it "drops a direct provider registered since the snapshot" do
+      snapshot = described_class.snapshot
+      described_class.register_direct(:input_source, direct_provider)
+
+      described_class.restore(snapshot)
+
+      expect(described_class.providers_for(:input_source)).not_to include(direct_provider)
+    end
+
+    it "counts a point read since the snapshot, and so left empty, as unchanged" do
+      snapshot = described_class.snapshot
+      described_class.providers_for(:input_source)
+
+      expect { described_class.restore(snapshot) }.not_to change(described_class, :generation)
     end
   end
 

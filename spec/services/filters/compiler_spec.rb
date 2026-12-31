@@ -1,8 +1,8 @@
 require "rails_helper"
 
 RSpec.describe Filters::Compiler do
-  let(:user) { Factories.user }
-  let(:repo) { Factories.repository(user: user, owner: "acme", name: "widgets") }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:repo) { Factories.repository(user: user, owner: "acme", name: "widgets") }
 
   def compile(tree)
     # Scope to the test's own repo so leakage from prior specs in the
@@ -11,15 +11,15 @@ RSpec.describe Filters::Compiler do
   end
 
   it "returns the base scope for an empty filter" do
-    job = Factories.job(repository: repo, issue_number: 1)
+    job = Factories.job_record(repository: repo, issue_number: 1)
 
     expect(compile({})).to include(job)
   end
 
   it "AND-composes two chips as conjunction" do
     other_repo = Factories.repository(user: user, owner: "acme", name: "api")
-    match = Factories.job(repository: repo, issue_number: 1)
-    Factories.job(repository: other_repo, issue_number: 2)
+    match = Factories.job_record(repository: repo, issue_number: 1)
+    Factories.job_record(repository: other_repo, issue_number: 2)
 
     result = compile("and" => [
       { "field" => "state", "op" => "is", "value" => match.state },
@@ -30,8 +30,8 @@ RSpec.describe Filters::Compiler do
   end
 
   it "OR-group produces the union of branches" do
-    queued_job = Factories.job(repository: repo, issue_number: 1)
-    closed_job = Factories.job(repository: repo, issue_number: 2)
+    queued_job = Factories.job_record(repository: repo, issue_number: 1)
+    closed_job = Factories.job_record(repository: repo, issue_number: 2)
     closed_job.close!; closed_job.save!
 
     result = compile("and" => [
@@ -45,8 +45,8 @@ RSpec.describe Filters::Compiler do
   end
 
   it "compiles compatible OR groups directly instead of materialized ID lists or subqueries" do
-    Factories.job(repository: repo, issue_number: 1)
-    closed_job = Factories.job(repository: repo, issue_number: 2)
+    Factories.job_record(repository: repo, issue_number: 1)
+    closed_job = Factories.job_record(repository: repo, issue_number: 2)
     closed_job.close!; closed_job.save!
 
     result = compile("or" => [
@@ -59,8 +59,8 @@ RSpec.describe Filters::Compiler do
   end
 
   it "NOT chip excludes matched jobs" do
-    open_job = Factories.job(repository: repo, issue_number: 1)
-    closed_job = Factories.job(repository: repo, issue_number: 2)
+    open_job = Factories.job_record(repository: repo, issue_number: 1)
+    closed_job = Factories.job_record(repository: repo, issue_number: 2)
     closed_job.close!; closed_job.save!
 
     result = compile("not" => { "field" => "state", "op" => "is", "value" => "closed" })
@@ -69,8 +69,8 @@ RSpec.describe Filters::Compiler do
   end
 
   it "compiles NOT groups as SQL subqueries instead of materialized ID lists" do
-    Factories.job(repository: repo, issue_number: 1)
-    closed_job = Factories.job(repository: repo, issue_number: 2)
+    Factories.job_record(repository: repo, issue_number: 1)
+    closed_job = Factories.job_record(repository: repo, issue_number: 2)
     closed_job.close!; closed_job.save!
 
     result = compile("not" => { "field" => "state", "op" => "is", "value" => "closed" })
@@ -80,8 +80,8 @@ RSpec.describe Filters::Compiler do
   end
 
   it "NOT around an OR-group excludes the union (NAND)" do
-    open_job = Factories.job(repository: repo, issue_number: 1)
-    closed_job = Factories.job(repository: repo, issue_number: 2)
+    open_job = Factories.job_record(repository: repo, issue_number: 1)
+    closed_job = Factories.job_record(repository: repo, issue_number: 2)
     closed_job.close!; closed_job.save!
 
     result = compile("not" => { "or" => [

@@ -1,7 +1,7 @@
 require "rails_helper"
 
 RSpec.describe WorkflowStepResourceProfile do
-  let(:repository) { Factories.repository }
+  let_it_be(:repository) { Factories.repository }
 
   def profile(sample_count:)
     described_class.new(

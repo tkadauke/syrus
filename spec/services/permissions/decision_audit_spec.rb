@@ -1,7 +1,7 @@
 require "rails_helper"
 
 RSpec.describe Permissions::DecisionAudit do
-  let(:user) { Factories.user }
+  let_it_be(:user) { Factories.user }
   let(:descriptor) do
     Permissions::CapabilityDescriptorAdapter.for_registry_entry(
       tool_name: "read_visible_context", capability: "knowledge.read",

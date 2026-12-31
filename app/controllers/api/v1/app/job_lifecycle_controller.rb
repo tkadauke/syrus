@@ -365,12 +365,14 @@ module Api
 
           message = if result.status == :approval_recorded
             lifecycle_t("approval_recorded")
+          elsif result.already_applied?
+            lifecycle_t("approval_already_applied")
           else
-            landing_note = result.landing_workflow ? lifecycle_t("landing_enqueued") : nil
-            [ lifecycle_t(result.already_applied? ? "approval_already_applied" : "approved"), result.github_message, landing_note ].compact.join(" ")
+            [ lifecycle_t("approved"), lifecycle_t("approval_follow_up") ].join(" ")
           end
-          changed = result.landing_workflow ? [ "state", "approval", "workflows", "runs" ] : [ "state", "approval" ]
-          render_job(result.job.reload, message:, changed:)
+          changed = [ "state", "approval" ]
+          # The command reloads the Job after its last write.
+          render_job(result.job, message:, changed:)
         rescue Jobs::ApprovalCommand::AutoMergeDisabled
           render_error("validation_failed", lifecycle_t("auto_merge_disabled", slug: job.repository.slug), status: :unprocessable_content)
         rescue ArgumentError => e

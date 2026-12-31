@@ -1,8 +1,8 @@
 require "rails_helper"
 
 RSpec.describe Steps::AutoClose do
-  let(:user)       { Factories.user }
-  let(:repository) { Factories.repository(user: user) }
+  let_it_be(:user)       { Factories.user }
+  let_it_be(:repository) { Factories.repository(user: user) }
   # Any infrastructure Job kind exercises this step: it closes the anchor Job
   # with the Job's own kind as the closure reason, whoever owns that kind.
   let(:job) { Factories.job_record(user: user, repository: repository, issue_number: nil, kind: "main_grader", priority: "low") }

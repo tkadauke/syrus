@@ -3,8 +3,8 @@ require "rails_helper"
 RSpec.describe "Parallel landing lanes", :ci_only do
   include ActiveJob::TestHelper
 
-  let(:user) { Factories.user(github_token: "ghp_test") }
-  let(:repository) { Factories.repository(user: user, auto_merge_enabled: true) }
+  let_it_be(:user) { Factories.user(github_token: "ghp_test") }
+  let_it_be(:repository) { Factories.repository(user: user, auto_merge_enabled: true) }
 
   def queue_job(issue_number, repo: repository)
     Factories.job_record(user: user, repository: repo, issue_number: issue_number, pr_number: issue_number, state: "implemented").tap do |job|

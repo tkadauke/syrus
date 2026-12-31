@@ -1,7 +1,7 @@
 require "rails_helper"
 
 RSpec.describe RunDiff do
-  let(:run) { Factories.job(agent_provider: "claude").initial_run }
+  let_it_be(:run) { Factories.job(agent_provider: "claude").initial_run }
 
   it "reads back diffs written through update!, including after reload" do
     run.update!(agent_diff: "full\n", step_agent_diff: "step\n")

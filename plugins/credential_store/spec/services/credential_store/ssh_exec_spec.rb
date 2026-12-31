@@ -1,12 +1,12 @@
 require "rails_helper"
 
 RSpec.describe CredentialStore::SshExec do
-  let(:user) { Factories.user }
-  let(:repository) { Factories.repository(user: user) }
-  let(:job) { Factories.job_with_run(user: user, repository: repository) }
-  let(:run) { job.runs.first }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:repository) { Factories.repository(user: user) }
+  let_it_be(:job) { Factories.job_with_run(user: user, repository: repository) }
+  let_it_be(:run) { job.runs.first }
   let(:context) { McpToolContext.from_run(run) }
-  let(:chat_session) { ChatSession.create!(user: user, repository: repository) }
+  let_it_be(:chat_session) { ChatSession.create!(user: user, repository: repository) }
   let(:chat_context) { McpToolContext.from_chat_session(chat_session) }
   let(:private_key) { "-----BEGIN OPENSSH PRIVATE KEY-----\nsecret-key-material\n-----END OPENSSH PRIVATE KEY-----\n" }
   let(:runner) { double("ssh runner") }

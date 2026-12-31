@@ -10,7 +10,7 @@ RSpec.describe Evals::Verifier do
       diff: "diff --git a/foo b/foo\n", history_intact: true
     )
   end
-  let(:user) { Factories.user(claude_oauth_token: nil) }
+  let_it_be(:user) { Factories.user(claude_oauth_token: nil) }
 
   def fake_runner_returning(text)
     ->(**_) { AgentInvocation::Result.new(turns: 1, exit_status: 0, timed_out: false, is_error: false, outcome: "success", final_text: text, session_id: nil) }

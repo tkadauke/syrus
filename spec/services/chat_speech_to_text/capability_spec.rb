@@ -1,7 +1,7 @@
 require "rails_helper"
 
 RSpec.describe ChatSpeechToText::Capability do
-  let(:user) { Factories.user }
+  let_it_be(:user) { Factories.user }
 
   before do
     stub_no_chat_speech_to_text_backend!

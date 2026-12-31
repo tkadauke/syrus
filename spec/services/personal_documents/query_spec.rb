@@ -1,7 +1,7 @@
 require "rails_helper"
 
 RSpec.describe PersonalDocuments::Query do
-  let(:user) { Factories.user }
+  let_it_be(:user) { Factories.user }
 
   def create_document(filename:, body: "body", **attrs)
     document = user.documents.build({ kind: "file", user: }.merge(attrs))

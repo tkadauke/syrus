@@ -227,12 +227,7 @@ module ProviderRouting
     def candidates
       @candidates ||= if routing_resolution.held?
         []
-      elsif original_candidate && original_candidate.provider == job.workflow_agent_provider && !ProviderRouting::Resolver.rule_configured?(
-        job: job,
-        task_key: task_key,
-        trigger: trigger,
-        workflow_trigger_kind: workflow_trigger_kind
-      )
+      elsif original_candidate && original_candidate.provider == job.workflow_agent_provider && !resolver.rule_configured?
         [ original_candidate ]
       else
         routing_resolution.candidates.presence || ProviderRouting::Resolver::HARDCODED_FALLBACK
@@ -240,7 +235,13 @@ module ProviderRouting
     end
 
     def routing_resolution
-      @routing_resolution ||= ProviderRouting::Resolver.resolve(job: job, task_key: task_key, trigger: trigger, workflow_trigger_kind: workflow_trigger_kind, released_hold_rule_ids: released_hold_rule_ids)
+      @routing_resolution ||= resolver.resolve
+    end
+
+    # The resolution and the rule_configured? check in `candidates` read the
+    # same scopes' routing rules; one resolver reads them once.
+    def resolver
+      @resolver ||= ProviderRouting::Resolver.new(job: job, task_key: task_key, trigger: trigger, workflow_trigger_kind: workflow_trigger_kind, released_hold_rule_ids: released_hold_rule_ids)
     end
 
     def user = job.owner_user || job.user

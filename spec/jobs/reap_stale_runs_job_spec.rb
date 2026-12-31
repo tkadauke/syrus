@@ -3,7 +3,7 @@ require "rails_helper"
 RSpec.describe ReapStaleRunsJob do
   include ActiveJob::TestHelper
 
-  let(:job) { Factories.job }
+  let_it_be(:job) { Factories.job }
 
   describe "#perform" do
     def stale_workflow_run

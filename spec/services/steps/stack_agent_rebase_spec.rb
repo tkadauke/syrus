@@ -1,9 +1,9 @@
 require "rails_helper"
 
 RSpec.describe Steps::StackAgentRebase do
-  let(:user) { Factories.user(github_token: "ghp_test") }
-  let(:repository) { Factories.repository(user: user, owner: "acme", name: "widgets", default_branch: "main") }
-  let(:job) do
+  let_it_be(:user) { Factories.user(github_token: "ghp_test") }
+  let_it_be(:repository) { Factories.repository(user: user, owner: "acme", name: "widgets", default_branch: "main") }
+  let_it_be(:job) do
     Factories.job(
       user: user,
       repository: repository,
@@ -12,7 +12,7 @@ RSpec.describe Steps::StackAgentRebase do
       branch_name: "syrus/issue-42-1"
     )
   end
-  let!(:child) do
+  let_it_be(:child) do
     Factories.job_record(
       user: user,
       repository: repository,

@@ -8,7 +8,7 @@ require "rails_helper"
 # reads MainBranchHealth::HealthCheck#health off the resulting record.
 RSpec.describe "Main branch Verdict model conformance" do
   cases = FormalConformance.cases("main_branch_verdict")
-  let(:repository) { Factories.repository(user: Factories.user) }
+  let_it_be(:repository) { Factories.repository(user: Factories.user) }
 
   it "covers every pair of the repository's CI and grader states" do
     expect(cases.map { |c| c.values_at("ci_health", "grader_health") })

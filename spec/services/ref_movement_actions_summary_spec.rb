@@ -1,8 +1,8 @@
 require "rails_helper"
 
 RSpec.describe RefMovementActionsSummary do
-  let(:user) { Factories.user }
-  let(:repository) { Factories.repository(user: user) }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:repository) { Factories.repository(user: user) }
 
   def configure_export(enabled: true)
     allow_any_instance_of(RepositoryBareClone).to receive(:read_from_default_branch).and_call_original
@@ -19,7 +19,7 @@ RSpec.describe RefMovementActionsSummary do
     YAML
   end
 
-  let(:job) do
+  let_it_be(:job) do
     repository.update!(upstream_repository: Factories.repository(user: user))
     Factories.job_record(repository: repository, state: "approved", branch_name: "feature")
   end

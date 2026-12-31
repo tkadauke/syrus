@@ -1,7 +1,7 @@
 require "rails_helper"
 
 RSpec.describe Invariants::ProviderOutages do
-  let(:job) { Factories.job_record(state: "running") }
+  let_it_be(:job) { Factories.job_record(state: "running") }
 
   def agent_run(provider:, state:, at:, kind: "implement", problem_code: nil, classification: nil, run_job: job)
     workflow = Workflow.create!(job: run_job, user: run_job.user, trigger_kind: "initial", state: state, finished_at: at)

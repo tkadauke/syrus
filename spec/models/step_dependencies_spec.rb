@@ -4,8 +4,8 @@ require "rails_helper"
 # says what a Step is waiting for, which is what turns "find next" into a
 # ready-set query and makes fan-in an edge rather than a sentinel.
 RSpec.describe "Step dependency edges" do
-  let(:job) { Factories.job }
-  let(:workflow) { job.workflows.first }
+  let_it_be(:job) { Factories.job }
+  let_it_be(:workflow) { job.workflows.first }
   let(:steps) { workflow.steps.order(:position).to_a }
 
   it "wires each materialized step to its predecessor" do

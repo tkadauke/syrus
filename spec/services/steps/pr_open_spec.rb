@@ -944,7 +944,7 @@ RSpec.describe Steps::PrOpen, :ci_only do
     let(:repository) do
       Factories.repository(user: repo_owner, owner: "fork-user", name: "project", default_branch: "main", upstream_repository: upstream)
     end
-    let(:job) { Factories.job(repository: repository, issue_number: 42) }
+    let(:job) { Factories.job_with_run(repository: repository, issue_number: 42) }
 
     it "additively writes a role: local JobPrLink alongside pr_number/pr_repository_id" do
       pr_open_run = Run.create!(
@@ -1016,7 +1016,7 @@ RSpec.describe Steps::PrOpen, :ci_only do
   context "when the Job has a cross-fork target_repository (fork review mode)" do
     let(:upstream) { Factories.repository(user: user, owner: "upstream-org", name: "widgets") }
     let(:fork_job) do
-      j = Factories.job(repository: repository, issue_number: 55, target_repository: upstream)
+      j = Factories.job_with_run(repository: repository, issue_number: 55, target_repository: upstream)
       j.update!(state: "running")
       j
     end
@@ -1203,7 +1203,7 @@ RSpec.describe Steps::PrOpen, :ci_only do
   end
 
   it "does not fail pr_open when stack footer refresh hits a transient GitHub server error" do
-    parent = Factories.job(repository: repository, issue_number: 41)
+    parent = Factories.job_with_run(repository: repository, issue_number: 41)
     parent.update!(pr_number: 76)
     job.update!(parent_job: parent, pr_number: 77)
     pr_open_run = Run.create!(
@@ -1740,7 +1740,7 @@ RSpec.describe Steps::PrOpen, :ci_only do
     let(:handler) { described_class.new(run) }
     let(:git) { instance_double(GitRunner) }
     let(:parent) do
-      Factories.job(repository: repository, issue_number: 41).tap do |p|
+      Factories.job_with_run(repository: repository, issue_number: 41).tap do |p|
         p.update!(branch_name: "syrus/issue-41", pr_number: 41)
       end
     end

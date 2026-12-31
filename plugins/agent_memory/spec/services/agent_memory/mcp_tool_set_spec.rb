@@ -1,7 +1,7 @@
 require "rails_helper"
 
 RSpec.describe AgentMemory::McpToolSet do
-  let(:job) { Factories.job }
+  let_it_be(:job) { Factories.job }
 
   before do
     PluginRecord.find_or_create_by!(name: "agent_memory").update!(enabled: true, disableable: true)

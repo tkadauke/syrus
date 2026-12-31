@@ -1,8 +1,8 @@
 require "rails_helper"
 
 RSpec.describe "API: /api/v1/app/admin/retention_archives", type: :request do
-  let!(:admin) { Factories.user(admin: true) }
-  let(:non_admin) { Factories.user }
+  let_it_be(:admin) { Factories.user(admin: true) }
+  let_it_be(:non_admin) { Factories.user }
 
   # Real archivable RetentionPolicyRegistry entry so the payload/download
   # paths exercise a real key without asserting on the full

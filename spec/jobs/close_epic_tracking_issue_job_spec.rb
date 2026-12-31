@@ -1,8 +1,8 @@
 require "rails_helper"
 
 RSpec.describe CloseEpicTrackingIssueJob do
-  let(:user) { Factories.user(github_token: "ghp_test") }
-  let(:repository) { Factories.repository(user: user, owner: "acme", name: "widgets") }
+  let_it_be(:user) { Factories.user(github_token: "ghp_test") }
+  let_it_be(:repository) { Factories.repository(user: user, owner: "acme", name: "widgets") }
 
   def epic(state: "done", issue_url: "https://github.com/acme/widgets/issues/4798")
     Factories.epic(repository: repository, state: state, github_issue_url: issue_url)

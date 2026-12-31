@@ -280,7 +280,7 @@ RSpec.describe Run, :ci_only do
     end
 
     it "rejects a step from another user's workflow" do
-      other_job = Factories.job
+      other_job = Factories.job_record
       other_workflow = Workflow.create!(job: other_job, trigger_kind: "initial")
       other_step = Step.create!(workflow: other_workflow, kind: "implement", position: 0)
 
@@ -404,7 +404,7 @@ RSpec.describe Run, :ci_only do
     end
 
     it "enqueues with the job's SolidQueue priority for a high-priority job" do
-      high_job = Factories.job(priority: "high")
+      high_job = Factories.job_with_run(priority: "high")
       expected_priority = Job::PRIORITY_TO_SQ["high"]
       Run.create!(job: high_job, trigger_kind: "pr_comment")
       run_jobs = ActiveJob::Base.queue_adapter.enqueued_jobs.select { |j| j[:job] == RunJob }
@@ -419,7 +419,7 @@ RSpec.describe Run, :ci_only do
     end
 
     it "enqueues with the job's SolidQueue priority when the workflow priority is left at the default" do
-      high_job = Factories.job(priority: "high")
+      high_job = Factories.job_with_run(priority: "high")
       workflow = Workflows::Initial.instantiate(job: high_job)
       step = workflow.steps.first
       ActiveJob::Base.queue_adapter.enqueued_jobs.clear
@@ -431,7 +431,7 @@ RSpec.describe Run, :ci_only do
     end
 
     it "enqueues at the workflow's own SolidQueue priority when it overrides the job's" do
-      high_job = Factories.job(priority: "high")
+      high_job = Factories.job_with_run(priority: "high")
       workflow = Workflows::Initial.instantiate(job: high_job)
       workflow.update!(priority: "low")
       step = workflow.steps.first
@@ -530,7 +530,7 @@ RSpec.describe Run, :ci_only do
 
     it "enqueues when a RunJob thread creates a Run for a different workflow" do
       current_run = job.initial_run
-      other_job = Factories.job
+      other_job = Factories.job_with_run
       other_workflow = Workflow.create!(
         job: other_job,
         trigger_kind: "rebase",
@@ -931,7 +931,7 @@ RSpec.describe Run, :ci_only do
 
     it "is true for succeeded, failed, cancelled, and skipped" do
       [ ->(r) { r.start!; r.succeed! }, ->(r) { r.fail! }, ->(r) { r.cancel! }, ->(r) { r.skip! } ].each do |drive|
-        run = Run.create!(job: Factories.job, trigger_kind: "pr_comment")
+        run = Run.create!(job: Factories.job_with_run, trigger_kind: "pr_comment")
         drive.call(run)
         expect(run).to be_terminal
       end

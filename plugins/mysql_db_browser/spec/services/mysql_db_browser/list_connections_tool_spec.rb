@@ -1,7 +1,7 @@
 require "rails_helper"
 
 RSpec.describe MysqlDbBrowser::ListConnectionsTool do
-  let(:chat_session) { ChatSession.create!(user: Factories.user(admin: true)) }
+  let_it_be(:chat_session) { ChatSession.create!(user: Factories.user(admin: true)) }
 
   def capture_queries
     queries = []

@@ -46,7 +46,7 @@ RSpec.describe BotIdentity do
   describe "GitHub comment authorship" do
     it "matches the operator login for a PAT-authored Job" do
       user = Factories.user(github_handle: "Octavia")
-      job = Factories.job(user: user, credential_mode: "pat")
+      job = Factories.job_record(user: user, credential_mode: "pat")
       comment = double(user: double(login: "octavia"))
 
       expect(described_class.for(job).authored_github_comment?(comment)).to be true
@@ -54,7 +54,7 @@ RSpec.describe BotIdentity do
 
     it "matches the configured App bot login for an App-authored Job" do
       AppSetting.current.update!(github_app_slug: "syrus-local")
-      job = Factories.job
+      job = Factories.job_record
       job.update!(credential_mode: "app")
       comment = double(user: double(login: "syrus-local[bot]"))
 
@@ -63,7 +63,7 @@ RSpec.describe BotIdentity do
 
     it "rejects a foreign author even when the comment body carries a Syrus marker" do
       user = Factories.user(github_handle: "operator")
-      job = Factories.job(user: user, credential_mode: "pat")
+      job = Factories.job_record(user: user, credential_mode: "pat")
       comment = double(user: double(login: "reviewer"))
 
       expect(described_class.for(job).authored_github_comment?(comment)).to be false
@@ -114,7 +114,7 @@ RSpec.describe BotIdentity do
       user = Factories.user(name: "Human Operator", email_address: "human@example.com", github_token: nil)
       installation = Factories.installation(user: user, account_login: "acme")
       repository = Factories.repository(user: user, owner: "acme", installation: installation)
-      job = Factories.job(repository: repository)
+      job = Factories.job_record(repository: repository)
 
       identity = described_class.for(job)
 
@@ -127,7 +127,7 @@ RSpec.describe BotIdentity do
       user = Factories.user(name: "Human Operator", email_address: "human@example.com")
       installation = Factories.installation(user: user, account_login: "acme", removed_at: Time.current)
       repository = Factories.repository(user: user, owner: "acme", installation: installation)
-      job = Factories.job(repository: repository)
+      job = Factories.job_record(repository: repository)
 
       identity = described_class.for(job)
 
@@ -140,7 +140,7 @@ RSpec.describe BotIdentity do
       user = Factories.user(name: "Human Operator", email_address: "human@example.com", github_token: "ghp_test")
       installation = Factories.installation(user: user, account_login: "acme")
       repository = Factories.repository(user: user, owner: "acme", installation: installation)
-      job = Factories.job(repository: repository, kind: "direct", issue_number: nil)
+      job = Factories.job_record(repository: repository, kind: "direct", issue_number: nil)
 
       identity = described_class.for(job)
 
@@ -208,7 +208,7 @@ RSpec.describe BotIdentity do
       user = Factories.user(name: "Human Operator", email_address: "human@example.com", github_token: nil)
       installation = Factories.installation(user: user, account_login: "acme")
       repository = Factories.repository(user: user, owner: "acme", installation: installation)
-      job = Factories.job(repository: repository)
+      job = Factories.job_record(repository: repository)
       identity = described_class.for(job)
 
       message = identity.append_co_authored_by("Implement the thing\n")
@@ -219,7 +219,7 @@ RSpec.describe BotIdentity do
 
     it "omits the redundant co-author trailer once the owner is the actual commit author" do
       user = Factories.user(name: "Human Operator", email_address: "human@example.com", github_token: "ghp_test")
-      job = Factories.job(repository: Factories.repository(user: user), kind: "direct", issue_number: nil)
+      job = Factories.job_record(repository: Factories.repository(user: user), kind: "direct", issue_number: nil)
       identity = described_class.for(job)
 
       expect(identity.append_co_authored_by("Implement the thing\n")).to eq("Implement the thing\n")

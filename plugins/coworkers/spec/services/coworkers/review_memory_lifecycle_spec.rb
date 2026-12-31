@@ -9,7 +9,7 @@ RSpec.describe Coworkers::ReviewMemoryLifecycle do
     Coworkers::Coworker.create!(owner_user: owner, name: "Maya", handle: "maya", state: "active",
       workspace_repo: workspace_repository.remote_url)
   end
-  let(:job) { Factories.job(user: owner, repository: repository) }
+  let(:job) { Factories.job_with_run(user: owner, repository: repository) }
   let(:step) { Step.create!(workflow: job.latest_workflow, kind: "coworker_review", position: 99) }
   let(:run) { step.runs.create!(job: job, trigger_kind: "initial", agent_provider: "codex", model: "test") }
   let(:evidence) do

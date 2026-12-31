@@ -1,7 +1,7 @@
 require "rails_helper"
 
 RSpec.describe ClassifyIssueJob do
-  let(:repo) { Factories.repository }
+  let_it_be(:repo) { Factories.repository }
   let(:user) { repo.user }
 
   # Build a Job that's still in classifier_pending — we can't use

@@ -3,9 +3,9 @@ require "rails_helper"
 RSpec.describe App::PreviewProjectsSnapshot do
   include ActiveJob::TestHelper
 
-  let(:user) { Factories.user }
-  let(:repository) { Factories.repository(user: user, default_branch: "main") }
-  let(:job) { Factories.job_record(repository: repository, user: user, branch_name: "feature", state: "implemented") }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:repository) { Factories.repository(user: user, default_branch: "main") }
+  let_it_be(:job) { Factories.job_record(repository: repository, user: user, branch_name: "feature", state: "implemented") }
   let(:choice) { App::PreviewProjects::Choice.new(id: "web", label: "Web", path: "web", owner_config_path: "web/.syrus.yml") }
 
   def stub_preview_project

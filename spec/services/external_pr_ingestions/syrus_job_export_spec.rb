@@ -2,8 +2,8 @@ require "rails_helper"
 require "ostruct"
 
 RSpec.describe ExternalPrIngestions::SyrusJobExport do
-  let(:user) { Factories.user }
-  let(:canonical) { Factories.repository(user: user, owner: "acme") }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:canonical) { Factories.repository(user: user, owner: "acme") }
 
   def pr(head_repo:, head_ref: "syrus/direct-999", number: 10)
     OpenStruct.new(
@@ -15,8 +15,8 @@ RSpec.describe ExternalPrIngestions::SyrusJobExport do
   end
 
   describe "#ingest! when the source Job is visible on this instance" do
-    let(:fork) { Factories.repository(user: user, owner: "casey", upstream_repository: canonical) }
-    let(:source_job) { Factories.job_record(user: user, repository: fork, issue_number: 5) }
+    let_it_be(:fork) { Factories.repository(user: user, owner: "casey", upstream_repository: canonical) }
+    let_it_be(:source_job) { Factories.job_record(user: user, repository: fork, issue_number: 5) }
 
     it "attaches an external_ingest JobPrLink to the existing Job instead of creating a new one" do
       exported = pr(head_repo: fork.slug, head_ref: "syrus/direct-#{source_job.id}", number: 20)

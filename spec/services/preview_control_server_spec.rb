@@ -3,7 +3,7 @@ require "rack/mock"
 
 RSpec.describe PreviewControlServer do
   let(:server) { described_class.new }
-  let(:job) { Factories.job }
+  let_it_be(:job) { Factories.job }
   let(:workspace_path) { Dir.mktmpdir }
 
   after { FileUtils.rm_rf(workspace_path) }

@@ -1,8 +1,16 @@
 require "rails_helper"
 
 RSpec.describe "Built-in plugin host surface", :ci_only do
+  # A constant may be served on lookup rather than defined (Step::AGENTIC_KINDS
+  # reads the live kind registry), so resolving it is what counts.
+  def constant_resolves?(constant, name)
+    !constant.const_get(name).nil?
+  rescue NameError
+    false
+  end
+
   def member_exists?(constant, name)
-    return true if name.match?(/\A[A-Z]/) && constant.const_defined?(name)
+    return true if name.match?(/\A[A-Z]/) && constant_resolves?(constant, name)
     return true if constant.respond_to?(name) || constant.method_defined?(name)
     return true if constant.private_method_defined?(name) || constant.protected_method_defined?(name)
     return true if constant.is_a?(Class) && constant.allocate.respond_to?(name)

@@ -1,0 +1,4 @@
+de:
+  test_insights:
+    export:
+      invalid_window: "Gib ganzzahlige Werte für after und before an, mit after >= 0, before > after und einem Fenster von höchstens %{max} IDs."

@@ -8,7 +8,7 @@ RSpec.describe MuseCredentialProbe do
     muse_plugin.update!(enabled: true)
   end
 
-  let(:user) { Factories.user(muse_api_key: "muse-secret") }
+  let_it_be(:user) { Factories.user(muse_api_key: "muse-secret") }
 
   it "is registered as the Muse credential probe" do
     expect(CredentialProbe.probe_handler_for("muse_api_key")).to eq(described_class)

@@ -3,8 +3,8 @@ require "rails_helper"
 RSpec.describe PollHotfixSyncJob do
   include HotfixSyncConfig
 
-  let(:user) { Factories.user }
-  let(:repository) { Factories.repository(user: user, default_branch: "main") }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:repository) { Factories.repository(user: user, default_branch: "main") }
   let(:syncs) { Workflow.joins(:job).where(jobs: { repository_id: repository.id }, trigger_kind: "hotfix_sync") }
   let(:target) { "develop" }
   let(:enabled) { true }

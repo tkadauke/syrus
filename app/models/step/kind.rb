@@ -404,11 +404,11 @@ class Step
     module_function
 
     def values
-      by_kind.keys.freeze
+      REGISTRY.derive(:values) { |entries| entries.map(&:kind).uniq.freeze }
     end
 
     def agentic_values
-      entries.select(&:agentic).map(&:kind).freeze
+      REGISTRY.derive(:agentic_values) { |entries| entries.select(&:agentic).map(&:kind).freeze }
     end
 
     def fetch(kind)

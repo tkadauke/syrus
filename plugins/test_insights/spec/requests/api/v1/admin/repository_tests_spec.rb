@@ -5,12 +5,12 @@ RSpec.describe "Admin API repository tests", type: :request do
   # auto-promoted to admin (User#promote_first_user_to_admin), so `admin`
   # must exist before any other user in this file to keep `non_admin`
   # actually non-admin.
-  let!(:admin)       { Factories.user(admin: true) }
+  let_it_be(:admin)       { Factories.user(admin: true) }
   let(:admin_token)  { admin.generate_api_token! }
-  let(:non_admin)    { Factories.user }
+  let_it_be(:non_admin)    { Factories.user }
   let(:non_admin_token) { non_admin.generate_api_token! }
-  let(:repo_owner)   { Factories.user }
-  let(:repo)         { Factories.repository(user: repo_owner) }
+  let_it_be(:repo_owner)   { Factories.user }
+  let_it_be(:repo)         { Factories.repository(user: repo_owner) }
 
   def auth(token = admin_token) = { "Authorization" => "Bearer #{token}" }
   def parse_body = JSON.parse(response.body)

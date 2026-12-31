@@ -1,10 +1,10 @@
 require "rails_helper"
 
 RSpec.describe JobPrLink do
-  let(:user) { Factories.user }
-  let(:repository) { Factories.repository(user: user) }
-  let(:other_repository) { Factories.repository(user: user, name: "other-repo") }
-  let(:job) { Job.create!(user: user, repository: repository, issue_number: 1) }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:repository) { Factories.repository(user: user) }
+  let_it_be(:other_repository) { Factories.repository(user: user, name: "other-repo") }
+  let_it_be(:job) { Job.create!(user: user, repository: repository, issue_number: 1) }
 
   it "defaults metadata to an empty hash" do
     link = described_class.new(job: job, role: "local")

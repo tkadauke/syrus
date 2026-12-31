@@ -3,7 +3,7 @@ require "rails_helper"
 RSpec.describe DiagnoseRunJob do
   # Build a Run in `running` state with a given heartbeat age.
   def running_run(heartbeat_age: 30.seconds, agent_provider: "claude")
-    run = Run.create!(job: Factories.job, trigger_kind: "initial")
+    run = Run.create!(job: Factories.job_with_run, trigger_kind: "initial")
     run.update_columns(
       state: "running",
       started_at: heartbeat_age.ago,
@@ -179,7 +179,7 @@ RSpec.describe DiagnoseRunJob do
 
     context "owning host not live (cross-pod fallback)" do
       def running_run_with_workflow(worker_hostname:)
-        run = Factories.job.initial_run
+        run = Factories.job_with_run.initial_run
         run.update_columns(state: "running", last_heartbeat_at: Time.current, started_at: Time.current)
         run.workflow.update_column(:worker_hostname, worker_hostname)
         run

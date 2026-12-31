@@ -29,7 +29,7 @@ module App
     end
 
     def job_updated(job, changed:)
-      return unless job
+      return if job.nil? || AppEvents.silenced?
 
       if (pending = Current.job_rollup_broadcasts)
         entry = pending[job.id] ||= { changed: [], chat_status: false }
@@ -40,7 +40,7 @@ module App
     end
 
     def chat_status(job)
-      return unless job
+      return if job.nil? || AppEvents.silenced?
 
       if (pending = Current.job_rollup_broadcasts)
         (pending[job.id] ||= { changed: [], chat_status: false })[:chat_status] = true

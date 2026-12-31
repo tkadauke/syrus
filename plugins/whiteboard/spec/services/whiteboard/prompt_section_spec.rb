@@ -1,8 +1,8 @@
 require "rails_helper"
 
 RSpec.describe Whiteboard::PromptSection do
-  let(:repo) { Factories.repository }
-  let(:chat) { ChatSession.create!(repository: repo, user: repo.user) }
+  let_it_be(:repo) { Factories.repository }
+  let_it_be(:chat) { ChatSession.create!(repository: repo, user: repo.user) }
 
   it "describes the high-level drawing tools rather than raw Excalidraw JSON" do
     section = described_class.chat_prompt_section(chat_session: chat, repository: repo)

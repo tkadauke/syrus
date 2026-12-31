@@ -2,7 +2,7 @@ require "rails_helper"
 
 RSpec.describe "Saved database profile compatibility", type: :request do
   before { Current.api_user = admin }
-  let(:admin) { Factories.user(admin: true) }
+  let_it_be(:admin) { Factories.user(admin: true) }
   let(:context) { McpToolContext.new(surface: :admin, role: nil, user: admin) }
 
   it "keeps scoped credentials and access history after browser removal" do

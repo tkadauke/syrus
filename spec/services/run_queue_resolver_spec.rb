@@ -1,7 +1,7 @@
 require "rails_helper"
 
 RSpec.describe RunQueueResolver, :ci_only do
-  let(:job) { Factories.job }
+  let_it_be(:job) { Factories.job }
 
   def mutable_run_with_storage(storage_key)
     workflow = Workflow.create!(

@@ -143,7 +143,7 @@ RSpec.describe RuntimeRelay do
   end
 
   describe RuntimeRelay::WorkerSelector do
-    let(:repository) { Factories.repository(user: Factories.user) }
+    let_it_be(:repository) { Factories.repository(user: Factories.user) }
 
     def create_session(worker_key, name, state: "running")
       RuntimeSession.create!(repository: repository, workspace_ref: name, provider_key: "stub", display_name: name, state: state,
@@ -220,6 +220,28 @@ RSpec.describe RuntimeRelay do
       expect(RuntimeRelay::ByteChannel.read("a", "s1")[:chunks].map { |c| c[:data] }).to eq(%w[from-a])
       expect(RuntimeRelay::ByteChannel.read("b", "s1")[:chunks].map { |c| c[:data] }).to eq(%w[from-b])
       expect(RuntimeRelay::MediaBus.stream_name("a", "s1")).not_to eq(RuntimeRelay::MediaBus.stream_name("b", "s1"))
+    end
+  end
+
+  describe RuntimeRelay::MediaBus do
+    it "returns a media subscription only once the pub/sub adapter has confirmed it" do
+      registering = Thread::Queue.new
+      # An adapter that registers the subscriber after `subscribe` returns, as
+      # the async one does from its thread pool; it drops frames until then.
+      allow(ActionCable.server.pubsub).to receive(:subscribe).and_wrap_original do |original, *arguments|
+        Thread.new { registering.pop && original.call(*arguments) }
+      end
+      subscribing = Thread.new { RuntimeRelay.for_worker(key).subscribe_media("s1") }
+
+      expect(subscribing.join(0.2)).to be_nil, "subscribe_media returned before the adapter confirmed the subscription"
+      registering << :register
+      subscription = subscribing.value
+      RuntimeRelay::MediaBus.publish(key, "s1", { "codec" => "mjpeg", "seq" => 1, "key" => true, "data" => "x" })
+
+      expect(subscription.next_frame(timeout: 1)).to include("seq" => 1)
+    ensure
+      registering&.push(:register)
+      subscription&.close
     end
   end
 

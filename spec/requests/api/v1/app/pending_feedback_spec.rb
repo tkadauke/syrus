@@ -1,8 +1,8 @@
 require "rails_helper"
 
 RSpec.describe "App API pending feedback", type: :request do
-  let(:user) { Factories.user }
-  let(:repo) { Factories.repository(user: user, owner: "acme", name: "widgets", feedback_policy: "confirm") }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:repo) { Factories.repository(user: user, owner: "acme", name: "widgets", feedback_policy: "confirm") }
   let(:job_state) { "implemented" }
   let(:job) do
     Factories.job(

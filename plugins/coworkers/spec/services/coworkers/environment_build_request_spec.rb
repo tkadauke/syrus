@@ -3,9 +3,9 @@ require "rails_helper"
 RSpec.describe Coworkers::EnvironmentBuildRequest do
   include ActiveJob::TestHelper
 
-  let(:owner) { Factories.user }
-  let(:repository) { Factories.repository(user: owner) }
-  let(:coworker) do
+  let_it_be(:owner) { Factories.user }
+  let_it_be(:repository) { Factories.repository(user: owner) }
+  let_it_be(:coworker) do
     Coworkers::Coworker.create!(owner_user: owner, name: "Builder", handle: "env-builder",
                                 workspace_repo: repository.remote_url)
   end

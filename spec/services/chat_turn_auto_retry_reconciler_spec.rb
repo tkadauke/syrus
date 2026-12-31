@@ -1,7 +1,7 @@
 require "rails_helper"
 
 RSpec.describe ChatTurnAutoRetryReconciler do
-  let(:user) { Factories.user(claude_oauth_token: "oat-test") }
+  let_it_be(:user) { Factories.user(claude_oauth_token: "oat-test") }
 
   def create_stuck_chat(message_created_at: 2.minutes.ago, last_message_at: 2.minutes.ago, workspace_path: "/tmp/chat-turn-auto-retry-#{SecureRandom.hex(4)}")
     chat = ChatSession.create!(

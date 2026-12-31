@@ -1,9 +1,9 @@
 require "rails_helper"
 
 RSpec.describe Admin::Users::Payload do
-  let!(:admin) { Factories.user }
-  let(:non_admin) { Factories.user }
-  let(:target) { Factories.user(role: "developer", scheduling_paused: false) }
+  let_it_be(:admin) { Factories.user }
+  let_it_be(:non_admin) { Factories.user }
+  let_it_be(:target) { Factories.user(role: "developer", scheduling_paused: false) }
   let(:payload) { described_class.new(params: {}, actor: non_admin) }
 
   describe "privileged mutations" do

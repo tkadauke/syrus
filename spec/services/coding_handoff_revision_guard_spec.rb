@@ -1,7 +1,7 @@
 require "rails_helper"
 
 RSpec.describe CodingHandoffRevisionGuard do
-  let(:job) { Factories.job_record(state: "implemented", pr_number: 4676, branch_name: "syrus/issue-1") }
+  let_it_be(:job) { Factories.job_record(state: "implemented", pr_number: 4676, branch_name: "syrus/issue-1") }
   # The fix is recorded on the coding_handoff workflow that produced it; the
   # rebase workflow being verified carries only the rebase result. The guard
   # reaches across from one to the other, which is why both exist here.

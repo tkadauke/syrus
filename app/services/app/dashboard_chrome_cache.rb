@@ -10,10 +10,11 @@ module App
   #   counts. Jobs and Workflows commit constantly -- heartbeats, poll
   #   bookkeeping, `entity_revision` bumps -- so these are written only for
   #   count-relevant changes (see `count_relevant_change?`) and coalesced to
-  #   one write per key per process per `COUNT_REVISION_GRANULARITY`. A
-  #   coalesced write stores the bucket number rather than a fresh UUID, and
-  #   readers fold the current bucket into the key while the revision is
-  #   recent, so a change is visible to readers at most two buckets later.
+  #   one write per key per `COUNT_REVISION_GRANULARITY`: a process skips a
+  #   bucket it, or another process, already stamped. A coalesced write
+  #   stores the bucket number rather than a fresh UUID, and readers fold the
+  #   current bucket into the key while the revision is recent, so a change is
+  #   visible to readers at most two buckets later.
   #
   # Counts additionally carry a coarse wall-clock bucket (`COUNTS_TTL`), so
   # time-driven folders ("stale after 7 days", "merged this week", stuck-run
@@ -71,13 +72,20 @@ module App
         return unless repository_id
 
         bucket = count_bucket(now)
-        Array(subjects).each do |subject|
-          key = count_revision_key(repository_id, subject)
-          # Another commit in this process already stamped this bucket; the
-          # write would store the same value.
-          next if @written_buckets[key] == bucket
+        # Another commit in this process already stamped this bucket; the
+        # write would store the same value.
+        keys = Array(subjects).map { |subject| count_revision_key(repository_id, subject) }
+          .reject { |key| @written_buckets[key] == bucket }
+        return if keys.empty?
 
-          @written_buckets[key] = bucket if write_value(key, bucket)
+        # Every process stamps the same bucket number, so a bucket another
+        # process already stamped needs no second write. Those rewrites were
+        # upserts of one hot row per repository and subject, sent by every
+        # process that committed a Job in the bucket, and they queued on the
+        # row's lock.
+        stored = stored_values(keys)
+        keys.each do |key|
+          @written_buckets[key] = bucket if stored[key] == bucket || write_value(key, bucket)
         end
       end
 
@@ -120,6 +128,17 @@ module App
 
       def write_revision(key)
         write_value(key, SecureRandom.uuid)
+      end
+
+      # What the shared store holds now. A request's local cache would answer
+      # with what this request read earlier, which may since have changed.
+      # Unreadable reads as unstamped, so the caller writes as it always did.
+      def stored_values(keys)
+        read = -> { Rails.cache.read_multi(*keys) }
+        Rails.cache.respond_to?(:with_local_cache) ? Rails.cache.with_local_cache(&read) : read.call
+      rescue StandardError => error
+        Rails.logger.warn("Dashboard chrome cache revision read failed: #{error.class}: #{error.message}")
+        {}
       end
 
       def write_value(key, value)

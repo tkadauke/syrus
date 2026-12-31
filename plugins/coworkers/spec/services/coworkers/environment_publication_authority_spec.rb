@@ -1,10 +1,10 @@
 require "rails_helper"
 
 RSpec.describe Coworkers::EnvironmentPublicationAuthority do
-  let(:owner) { Factories.user }
-  let(:coworker) { Coworkers::Coworker.create!(owner_user: owner, name: "Maya", handle: "maya", workspace_repo: "https://example.test/maya.git") }
-  let(:environment) { Coworkers::Environment.create!(coworker:, state: "candidate") }
-  let(:image) do
+  let_it_be(:owner) { Factories.user }
+  let_it_be(:coworker) { Coworkers::Coworker.create!(owner_user: owner, name: "Maya", handle: "maya", workspace_repo: "https://example.test/maya.git") }
+  let_it_be(:environment) { Coworkers::Environment.create!(coworker:, state: "candidate") }
+  let_it_be(:image) do
     namespace = RuntimeImageNamespace.create!(name: "coworkers/#{coworker.id}", owner_kind: "coworker_environment",
       owner_ref: coworker.id.to_s, provider_key: "synthetic")
     RuntimeImage.create!(runtime_image_namespace: namespace, digest: "sha256:#{"a" * 64}", platform: "linux/amd64",

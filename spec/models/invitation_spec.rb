@@ -1,7 +1,7 @@
 require "rails_helper"
 
 RSpec.describe Invitation do
-  let(:admin) { Factories.user }
+  let_it_be(:admin) { Factories.user }
 
   it "snapshots the inviter locale" do
     inviter = Factories.user(locale: "de")

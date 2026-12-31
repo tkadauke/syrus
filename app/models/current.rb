@@ -1,6 +1,7 @@
 class Current < ActiveSupport::CurrentAttributes
   attribute :session,
             :api_user,
+            :proposal_batch_notice,
             :beta_mode_enabled_cache,
             :feature_enabled_cache,
             :filing_deployment_plans,

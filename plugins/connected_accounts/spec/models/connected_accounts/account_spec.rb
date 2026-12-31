@@ -1,7 +1,7 @@
 require "rails_helper"
 
 RSpec.describe ConnectedAccounts::Account do
-  let(:owner) { Factories.user }
+  let_it_be(:owner) { Factories.user }
   let(:credential) do
     CredentialStore::Credential.create!(
       name: "account-oauth",

@@ -1,7 +1,7 @@
 require "rails_helper"
 
 RSpec.describe "API: admin plugin services", type: :request do
-  let(:admin) { Factories.user(admin: true) }
+  let_it_be(:admin) { Factories.user(admin: true) }
   let(:manager) { "http://plugin-runtime:8080" }
   let(:configuration) { PluginRuntime::Configuration.new("SYRUS_PLUGIN_RUNTIME_URL" => manager, "SYRUS_PLUGIN_RUNTIME_TOKEN" => "t" * 32) }
   let(:provider) do

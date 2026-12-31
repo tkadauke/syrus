@@ -1,10 +1,10 @@
 require "rails_helper"
 
 RSpec.describe Mcp::Tools::DetachRepositoryTool do
-  let(:user) { Factories.user }
-  let(:repository) { Factories.repository(user: user, owner: "tkadauke", name: "syrus", default_branch: "main") }
-  let(:other_repository) { Factories.repository(user: user, owner: "tkadauke", name: "other", default_branch: "main") }
-  let(:chat_session) { ChatSession.create!(user: user) }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:repository) { Factories.repository(user: user, owner: "tkadauke", name: "syrus", default_branch: "main") }
+  let_it_be(:other_repository) { Factories.repository(user: user, owner: "tkadauke", name: "other", default_branch: "main") }
+  let_it_be(:chat_session) { ChatSession.create!(user: user) }
 
   def payload(response)
     JSON.parse(response.content.first[:text])

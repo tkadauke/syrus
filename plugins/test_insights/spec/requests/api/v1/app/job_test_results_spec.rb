@@ -1,8 +1,8 @@
 require "rails_helper"
 
 RSpec.describe "App API job test results", type: :request do
-  let(:user) { Factories.user }
-  let(:repo) { Factories.repository(user: user) }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:repo) { Factories.repository(user: user) }
 
   before { sign_in_as(user) }
 
@@ -39,7 +39,7 @@ RSpec.describe "App API job test results", type: :request do
 
   describe "GET /api/v1/app/jobs/:job_id/test_results" do
     it "returns empty test_runs when no test runs exist for the job" do
-      job = Factories.job(user: user, repository: repo)
+      job = Factories.job_with_run(user: user, repository: repo)
 
       get "/api/v1/app/jobs/#{job.id}/test_results", params: { include_suites: true }
 
@@ -51,7 +51,7 @@ RSpec.describe "App API job test results", type: :request do
     end
 
     it "returns grader summaries without suites by default" do
-      job = Factories.job(user: user, repository: repo)
+      job = Factories.job_with_run(user: user, repository: repo)
       test_run = build_test_run(run: job.initial_run)
       build_test_case(test_run: test_run, status: "failed", failure_message: "large detail")
 
@@ -62,7 +62,7 @@ RSpec.describe "App API job test results", type: :request do
     end
 
     it "returns test runs from the latest workflow that has them" do
-      job = Factories.job(user: user, repository: repo)
+      job = Factories.job_with_run(user: user, repository: repo)
       run = job.initial_run
       test_run = build_test_run(run: run, grader_name: "rspec", total_count: 2, passed_count: 1, failed_count: 1)
       build_test_case(test_run: test_run, name: "passes", suite_name: "FooSpec", status: "passed")
@@ -93,7 +93,7 @@ RSpec.describe "App API job test results", type: :request do
     end
 
     it "groups test cases by suite_name" do
-      job = Factories.job(user: user, repository: repo)
+      job = Factories.job_with_run(user: user, repository: repo)
       run = job.initial_run
       test_run = build_test_run(run: run, total_count: 3, passed_count: 3, failed_count: 0)
       build_test_case(test_run: test_run, name: "a", suite_name: "AlphaSpec", status: "passed")
@@ -112,7 +112,7 @@ RSpec.describe "App API job test results", type: :request do
     end
 
     it "returns multiple test_runs ordered by grader_name" do
-      job = Factories.job(user: user, repository: repo)
+      job = Factories.job_with_run(user: user, repository: repo)
       run = job.initial_run
       build_test_run(run: run, grader_name: "rspec", total_count: 1, passed_count: 1, failed_count: 0)
       build_test_run(run: run, grader_name: "jest", total_count: 1, passed_count: 1, failed_count: 0)
@@ -124,7 +124,7 @@ RSpec.describe "App API job test results", type: :request do
     end
 
     it "includes flakiness fields for test cases" do
-      job = Factories.job(user: user, repository: repo)
+      job = Factories.job_with_run(user: user, repository: repo)
       run = job.initial_run
       test_run = build_test_run(run: run, total_count: 1, passed_count: 1, failed_count: 0)
 
@@ -143,7 +143,7 @@ RSpec.describe "App API job test results", type: :request do
     end
 
     it "returns nil flakiness fields when test has no history beyond itself" do
-      job = Factories.job(user: user, repository: repo)
+      job = Factories.job_with_run(user: user, repository: repo)
       run = job.initial_run
       test_run = build_test_run(run: run, total_count: 1, passed_count: 1, failed_count: 0)
       build_test_case(test_run: test_run, name: "new test", suite_name: "S", status: "passed")
@@ -158,7 +158,7 @@ RSpec.describe "App API job test results", type: :request do
 
     it "returns 404 for a job belonging to another user" do
       other_user = Factories.user
-      job = Factories.job(user: other_user, repository: Factories.repository(user: other_user))
+      job = Factories.job_with_run(user: other_user, repository: Factories.repository(user: other_user))
 
       get "/api/v1/app/jobs/#{job.id}/test_results", params: { include_suites: true }
 
@@ -170,7 +170,7 @@ RSpec.describe "App API job test results", type: :request do
       shared_repo = Factories.repository(user: owner)
       collaborator = Factories.user(email_address: "collaborator@example.com")
       shared_repo.repository_memberships.create!(user: collaborator, role: "read")
-      job = Factories.job(user: owner, repository: shared_repo)
+      job = Factories.job_with_run(user: owner, repository: shared_repo)
       test_run = TestInsights::TestRun.create!(
         run: job.initial_run,
         repository: shared_repo,
@@ -205,7 +205,7 @@ RSpec.describe "App API job test results", type: :request do
       team = Team.create!(name: "Test Insights Readers")
       team.team_memberships.create!(user: teammate, role: "member")
       team.team_repositories.create!(repository: shared_repo, role: "read")
-      job = Factories.job(user: owner, repository: shared_repo)
+      job = Factories.job_with_run(user: owner, repository: shared_repo)
       TestInsights::TestRun.create!(
         run: job.initial_run,
         repository: shared_repo,
@@ -225,7 +225,7 @@ RSpec.describe "App API job test results", type: :request do
     end
 
     it "returns test cases with all expected fields" do
-      job = Factories.job(user: user, repository: repo)
+      job = Factories.job_with_run(user: user, repository: repo)
       run = job.initial_run
       test_run = build_test_run(run: run, duration_ms: 1234)
       build_test_case(
@@ -251,7 +251,7 @@ RSpec.describe "App API job test results", type: :request do
     end
 
     it "bounds returned suite cases using the requested case limit" do
-      job = Factories.job(user: user, repository: repo)
+      job = Factories.job_with_run(user: user, repository: repo)
       test_run = build_test_run(run: job.initial_run, total_count: 3, passed_count: 2, failed_count: 1)
       build_test_case(test_run: test_run, name: "failure", status: "failed")
       build_test_case(test_run: test_run, name: "pass one", status: "passed")
@@ -270,7 +270,7 @@ RSpec.describe "App API job test results", type: :request do
     end
 
     it "returns explicit case pagination and applies search, status, and suite filters" do
-      job = Factories.job(user: user, repository: repo)
+      job = Factories.job_with_run(user: user, repository: repo)
       test_run = build_test_run(run: job.initial_run, total_count: 3, passed_count: 2, failed_count: 1)
       build_test_case(test_run: test_run, name: "ordinary", suite_name: "Alpha", status: "passed")
       build_test_case(test_run: test_run, name: "late needle", suite_name: "Omega", status: "failed")

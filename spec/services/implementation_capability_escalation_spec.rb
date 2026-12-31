@@ -1,10 +1,10 @@
 require "rails_helper"
 
 RSpec.describe ImplementationCapabilityEscalation do
-  let(:user) { Factories.user }
-  let(:repository) { Factories.repository(user: user) }
-  let(:job) { Factories.job_record(user: user, repository: repository) }
-  let(:workflow) { Workflow.create!(job: job, user: user, trigger_kind: "initial", agent_provider: job.agent_provider) }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:repository) { Factories.repository(user: user) }
+  let_it_be(:job) { Factories.job_record(user: user, repository: repository) }
+  let_it_be(:workflow) { Workflow.create!(job: job, user: user, trigger_kind: "initial", agent_provider: job.agent_provider) }
 
   def graph_with_targets
     graph = TargetGraph.new

@@ -1,7 +1,7 @@
 require "rails_helper"
 
 RSpec.describe SourceRef do
-  let(:repo) { Factories.repository(owner: "acme", name: "widgets") }
+  let_it_be(:repo) { Factories.repository(owner: "acme", name: "widgets") }
 
   # external_ref holds the bare issue number and is only unambiguous when also
   # scoped by input_source_id; "42" from two doors is two different things.

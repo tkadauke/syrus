@@ -4,8 +4,8 @@ RSpec.describe "GitHub webhook", type: :request do
   include ActiveJob::TestHelper
 
   let(:secret) { "whsec" }
-  let(:user) { Factories.user }
-  let(:repository) { Factories.repository(user: user, default_branch: "main") }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:repository) { Factories.repository(user: user, default_branch: "main") }
 
   def stub_syrus_yml(content)
     stub_repository_content(repository, files: { SyrusYml::CONFIG_FILE => content })

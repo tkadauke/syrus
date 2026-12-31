@@ -1,8 +1,8 @@
 require "rails_helper"
 
 RSpec.describe WorkflowOutcomeOverrides::Resumer do
-  let(:user) { Factories.user }
-  let(:job) { Factories.job(user:) }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:job) { Factories.job(user:) }
   let(:workflow) { job.workflows.last }
 
   it "does not resume or emit side effects again for a consumed override" do

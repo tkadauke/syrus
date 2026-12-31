@@ -1,8 +1,8 @@
 require "rails_helper"
 
 RSpec.describe DataInvariants::Engine, type: :request do
-  let(:plugin) { PluginRecord.find_by!(name: "data_invariants") }
-  let!(:admin) { Factories.user(admin: true) }
+  let_it_be(:plugin) { PluginRecord.find_by!(name: "data_invariants") }
+  let_it_be(:admin) { Factories.user(admin: true) }
   let(:headers) { { "Authorization" => "Bearer #{admin.generate_api_token!}" } }
   let(:path) { "/api/v1/admin/data_invariants" }
 

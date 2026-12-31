@@ -1,9 +1,9 @@
 require "rails_helper"
 
 RSpec.describe "SyrusChatMcp CI repair tools", :full_chat_access do
-  let(:admin) { Factories.user(admin: true, github_token: "ghp_admin") }
-  let(:repository) { Factories.repository(user: admin, owner: "acme", name: "widgets") }
-  let(:chat_session) { ChatSession.create!(user: admin) }
+  let_it_be(:admin) { Factories.user(admin: true, github_token: "ghp_admin") }
+  let_it_be(:repository) { Factories.repository(user: admin, owner: "acme", name: "widgets") }
+  let_it_be(:chat_session) { ChatSession.create!(user: admin) }
   let(:job) do
     Factories.job_record(
       user: admin,

@@ -1,10 +1,10 @@
 require "rails_helper"
 
 RSpec.describe EmergencyLandConfirmJob do
-  let!(:bootstrap_admin) { Factories.user(admin: true) }
-  let(:owner) { Factories.user }
-  let(:repository) { Factories.repository(user: owner) }
-  let(:chat) { ChatSession.create!(user: owner, repository: repository, mode: "coding") }
+  let_it_be(:bootstrap_admin) { Factories.user(admin: true) }
+  let_it_be(:owner) { Factories.user }
+  let_it_be(:repository) { Factories.repository(user: owner) }
+  let_it_be(:chat) { ChatSession.create!(user: owner, repository: repository, mode: "coding") }
 
   before do
     allow(Feature).to receive(:emergency_land_enabled?).and_return(true)

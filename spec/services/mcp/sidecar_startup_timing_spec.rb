@@ -9,8 +9,8 @@ require "rails_helper"
 # spec/services/syrus_chat_mcp/sidecar_spec.rb use to avoid a real stdio
 # subprocess.
 RSpec.describe Mcp::Sidecar do
-  let(:user) { Factories.user }
-  let(:repository) { Factories.repository(user: user) }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:repository) { Factories.repository(user: user) }
   let(:chat_session) { ChatSession.create!(user: user, repository: repository) }
   let(:message) { chat_session.messages.create!(role: "user", content: { text: "hi" }) }
 

@@ -1,9 +1,9 @@
 require "rails_helper"
 
 RSpec.describe "workflow outcome overrides", type: :request do
-  let(:user) { Factories.user }
-  let(:repository) { Factories.repository(user:) }
-  let(:job) { Factories.job(user:, repository:) }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:repository) { Factories.repository(user:) }
+  let_it_be(:job) { Factories.job(user:, repository:) }
   let(:workflow) { job.workflows.last }
   let!(:grader) do
     Step.create!(workflow:, kind: "grader", position: 10, state: "failed", details: {

@@ -1,9 +1,9 @@
 require "rails_helper"
 
 RSpec.describe "API: /api/v1/admin/settings", type: :request do
-  let!(:admin) { Factories.user }
+  let_it_be(:admin) { Factories.user }
   let(:admin_token) { admin.generate_api_token! }
-  let(:non_admin_token) { Factories.user.generate_api_token! }
+  let_it_be(:non_admin_token) { Factories.user.generate_api_token! }
 
   def auth(token = admin_token) = { "Authorization" => "Bearer #{token}" }
 

@@ -6,10 +6,10 @@ RSpec.describe "App API job ref-movement actions", type: :request do
 
   around { |example| with_local_git { example.run } }
 
-  let(:user) { Factories.user(github_token: "ghp_test") }
-  let(:canonical) { Factories.repository(user: user, default_branch: "main") }
-  let(:fork_repo) { Factories.repository(user: user, default_branch: "main", upstream_repository: canonical) }
-  let(:job) { Factories.job_record(user: user, repository: fork_repo, issue_number: 7, state: "approved", branch_name: "syrus/issue-7") }
+  let_it_be(:user) { Factories.user(github_token: "ghp_test") }
+  let_it_be(:canonical) { Factories.repository(user: user, default_branch: "main") }
+  let_it_be(:fork_repo) { Factories.repository(user: user, default_branch: "main", upstream_repository: canonical) }
+  let_it_be(:job) { Factories.job_record(user: user, repository: fork_repo, issue_number: 7, state: "approved", branch_name: "syrus/issue-7") }
 
   def app_job_path(path) = "/api/v1/app/jobs/#{job.id}#{path}"
 

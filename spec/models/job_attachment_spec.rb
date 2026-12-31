@@ -1,7 +1,7 @@
 require "rails_helper"
 
 RSpec.describe Document, type: :model do
-  let(:job) { Factories.job }
+  let_it_be(:job) { Factories.job }
 
   def uploaded_attachment(filename:, content_type:, content: "hello")
     described_class.new(job: job, attachment_type: "uploaded_file").tap do |attachment|

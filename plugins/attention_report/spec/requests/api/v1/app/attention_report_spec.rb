@@ -1,7 +1,7 @@
 require "rails_helper"
 
 RSpec.describe "Attention Report API", type: :request do
-  let(:user) { Factories.user }
+  let_it_be(:user) { Factories.user }
 
   it "requires authentication" do
     get "/api/v1/app/insights/attention"

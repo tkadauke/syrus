@@ -231,7 +231,7 @@ RSpec.describe MainBranchHealth::HealthCheck do
     end
 
     it "stores the workflow association when provided" do
-      workflow = Factories.job(repository: repository).workflows.first
+      workflow = Factories.job_with_run(repository: repository).workflows.first
       check = MainBranchHealth::HealthCheck.record_grader_workflow(
         repository: repository, sha: "abc", grader_health: "healthy", workflow: workflow
       )
@@ -246,7 +246,7 @@ RSpec.describe MainBranchHealth::HealthCheck do
     end
 
     it "updates the existing record when called again for the same SHA" do
-      workflow = Factories.job(repository: repository).workflows.first
+      workflow = Factories.job_with_run(repository: repository).workflows.first
       first = MainBranchHealth::HealthCheck.record_grader_workflow(
         repository: repository,
         workflow: workflow,
@@ -269,8 +269,8 @@ RSpec.describe MainBranchHealth::HealthCheck do
     end
 
     it "updates grader fields in place when a different workflow runs for the same SHA" do
-      first_workflow = Factories.job(repository: repository).workflows.first
-      second_workflow = Factories.job(repository: repository).workflows.first
+      first_workflow = Factories.job_with_run(repository: repository).workflows.first
+      second_workflow = Factories.job_with_run(repository: repository).workflows.first
       MainBranchHealth::HealthCheck.record_grader_workflow(
         repository: repository,
         workflow: first_workflow,

@@ -1,7 +1,7 @@
 require "rails_helper"
 
 RSpec.describe PollingPersistenceRetry do
-  let(:job) { Factories.job }
+  let_it_be(:job) { Factories.job }
 
   before do
     allow(described_class).to receive(:sleep)

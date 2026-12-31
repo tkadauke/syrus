@@ -1,15 +1,15 @@
 require "rails_helper"
 
 RSpec.describe Mcp::Tools::OperationalDiagnosticsTools do
-  let(:admin) { Factories.user(admin: true) }
-  let(:member) { Factories.user }
-  let(:repository) { Factories.repository(user: admin) }
-  let(:admin_chat) { ChatSession.create!(user: admin, repository: repository, title: "Operations") }
-  let(:member_chat) { ChatSession.create!(user: member, title: "Operations") }
-  let(:coworker) do
+  let_it_be(:admin) { Factories.user(admin: true) }
+  let_it_be(:member) { Factories.user }
+  let_it_be(:repository) { Factories.repository(user: admin) }
+  let_it_be(:admin_chat) { ChatSession.create!(user: admin, repository: repository, title: "Operations") }
+  let_it_be(:member_chat) { ChatSession.create!(user: member, title: "Operations") }
+  let_it_be(:coworker) do
     Coworkers::Coworker.create!(owner_user: admin, name: "Maya", handle: "maya", workspace_repo: repository.remote_url)
   end
-  let(:coworker_chat) { ChatSession.create!(user: admin, repository: repository, title: "Maya") }
+  let_it_be(:coworker_chat) { ChatSession.create!(user: admin, repository: repository, title: "Maya") }
   let(:scope) { Syrus::EffectScope.new(label: "operational diagnostics tools spec") }
 
   let(:tool_names) do
@@ -102,7 +102,7 @@ RSpec.describe Mcp::Tools::OperationalDiagnosticsTools do
 
   it "does not expose a Run outside the granted coworker's repository visibility" do
     hidden_repository = Factories.repository
-    hidden_job = Factories.job(repository: hidden_repository)
+    hidden_job = Factories.job_with_run(repository: hidden_repository)
     hidden_run = Factories.run(job: hidden_job)
     coworker.grants.create!(capability: "ops.read_logs", approval_policy: "auto")
     allow_coworker_diagnostics!
@@ -144,8 +144,8 @@ RSpec.describe Mcp::Tools::OperationalDiagnosticsTools do
   end
 
   it "removes occupancy details and derived counts outside a granted coworker's attached repositories" do
-    visible_job = Factories.job(repository: repository)
-    hidden_job = Factories.job(repository: Factories.repository)
+    visible_job = Factories.job_with_run(repository: repository)
+    hidden_job = Factories.job_with_run(repository: Factories.repository)
     coworker.grants.create!(capability: "ops.read_logs", approval_policy: "auto")
     allow_coworker_diagnostics!
     allow(WorkerTimeline).to receive(:enabled?).and_return(true)
@@ -223,8 +223,8 @@ RSpec.describe Mcp::Tools::OperationalDiagnosticsTools do
   end
 
   it "limits coworker timelines, waterfalls, Runs, and admission rows to attached repositories" do
-    visible_job = Factories.job(repository: repository)
-    hidden_job = Factories.job(repository: Factories.repository)
+    visible_job = Factories.job_with_run(repository: repository)
+    hidden_job = Factories.job_with_run(repository: Factories.repository)
     hidden_workflow = hidden_job.workflows.first
     hidden_run = Factories.run(job: hidden_job)
     coworker.grants.create!(capability: "ops.read_logs", approval_policy: "auto")
@@ -250,7 +250,7 @@ RSpec.describe Mcp::Tools::OperationalDiagnosticsTools do
   end
 
   it "delegates a visible queued Run to the existing queue diagnosis" do
-    job = Factories.job(repository: repository)
+    job = Factories.job_with_run(repository: repository)
     run = Factories.run(job: job)
     allow(RunQueueDiagnosis).to receive(:call).and_call_original
     allow(RunQueueDiagnosis).to receive(:call).with(run).and_return(kind: "ready_waiting_for_slot", details: {})
@@ -262,7 +262,7 @@ RSpec.describe Mcp::Tools::OperationalDiagnosticsTools do
 
   %w[failed cancelled].each do |state|
     it "returns a non-empty waterfall for a #{state} workflow" do
-      job = Factories.job(repository: repository)
+      job = Factories.job_with_run(repository: repository)
       workflow = job.workflows.first
       workflow.update_columns(state: state)
       allow(WorkerTimeline).to receive(:enabled?).and_return(true)

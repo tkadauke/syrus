@@ -2,13 +2,13 @@ require "rails_helper"
 require "tmpdir"
 
 RSpec.describe Steps::PreflightGrader do
-  let(:job) { Factories.job }
-  let(:workflow) { Workflow.create!(job: job, trigger_kind: "main_branch_repair") }
-  let(:step) do
+  let_it_be(:job) { Factories.job }
+  let_it_be(:workflow) { Workflow.create!(job: job, trigger_kind: "main_branch_repair") }
+  let_it_be(:step) do
     Step.create!(workflow: workflow, kind: "preflight_grader", position: 101, iteration: 1,
                  details: { "name" => "rspec", "command" => "bin/rspec" })
   end
-  let(:run) { step.runs.create!(job: job, trigger_kind: workflow.trigger_kind, state: "running", iteration: 1) }
+  let_it_be(:run) { step.runs.create!(job: job, trigger_kind: workflow.trigger_kind, state: "running", iteration: 1) }
   let(:handler) { described_class.new(run) }
 
   around do |example|

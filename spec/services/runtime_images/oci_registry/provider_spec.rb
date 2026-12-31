@@ -14,7 +14,7 @@ RSpec.describe RuntimeImages::OciRegistry::Provider do
     )
   end
   let(:provider) { described_class.new(configuration: configuration) }
-  let(:namespace) { RuntimeImageNamespace.create!(name: "acme/web", owner_kind: "repository_devcontainer", owner_ref: "1", provider_key: "oci_registry") }
+  let_it_be(:namespace) { RuntimeImageNamespace.create!(name: "acme/web", owner_kind: "repository_devcontainer", owner_ref: "1", provider_key: "oci_registry") }
   let(:repo) { "syrus/repository-devcontainer/acme/web" }
   let(:manifest) { { "mediaType" => "application/vnd.oci.image.manifest.v1+json", "layers" => [] }.to_json }
   let(:digest) { "sha256:#{Digest::SHA256.hexdigest(manifest)}" }

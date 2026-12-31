@@ -1,7 +1,7 @@
 require "rails_helper"
 
 RSpec.describe TestInsights::IsolatedReproAttempt do
-  let(:job)  { Factories.job }
+  let_it_be(:job)  { Factories.job }
   let(:repo) { job.repository }
 
   def create_attempt(**attrs)

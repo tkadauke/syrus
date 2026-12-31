@@ -1,8 +1,8 @@
 require "rails_helper"
 
 RSpec.describe "API: repository recommendations", type: :request do
-  let!(:user) { Factories.user(github_token: "ghp_test") }
-  let(:repository) { Factories.repository(user: user, owner: "acme", name: "widgets", ci_health: "not_configured") }
+  let_it_be(:user) { Factories.user(github_token: "ghp_test") }
+  let_it_be(:repository) { Factories.repository(user: user, owner: "acme", name: "widgets", ci_health: "not_configured") }
 
   before do
     allow(App::PreviewAvailability).to receive(:configured?).and_return(false)

@@ -1,7 +1,7 @@
 require "rails_helper"
 
 RSpec.describe Coworkers::ReviewStep do
-  let(:job) { Factories.job(issue_title: "Review the rollout", issue_body: "Check organizational fit.") }
+  let_it_be(:job) { Factories.job(issue_title: "Review the rollout", issue_body: "Check organizational fit.") }
   let(:workflow) { job.latest_workflow }
   let(:implement_step) { workflow.steps.find_by!(kind: "implement") }
   let(:review_step) do

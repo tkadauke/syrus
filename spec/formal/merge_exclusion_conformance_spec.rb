@@ -32,8 +32,8 @@ RSpec.describe "MergeExclusion model conformance" do
     Rails.logger.silence { example.run }
   end
 
-  let(:user) { Factories.user(github_token: "ghp_test") }
-  let(:repository) do
+  let_it_be(:user) { Factories.user(github_token: "ghp_test") }
+  let_it_be(:repository) do
     Factories.repository(user: user, owner: "acme", name: "widgets", default_branch: "main", auto_merge_enabled: true)
   end
   let(:key) { "merge:repository:#{repository.id}" }

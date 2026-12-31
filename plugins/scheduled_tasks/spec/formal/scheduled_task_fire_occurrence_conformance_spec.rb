@@ -14,8 +14,8 @@ require "rails_helper"
 # the task's Jobs must be the model's.
 RSpec.describe "ScheduledTasks FireOccurrence model conformance" do
   cases = FormalConformance.cases("scheduled_task_fire_occurrence")
-  let(:user) { Factories.user }
-  let(:repository) { Factories.repository(user: user) }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:repository) { Factories.repository(user: user) }
   let(:hour) { Time.utc(2026, 11, 4, 3) }
   let(:definition) do
     Class.new(ScheduledTasks::SystemSchedules::Definition) do

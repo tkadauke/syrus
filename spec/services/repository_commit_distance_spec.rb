@@ -1,8 +1,8 @@
 require "rails_helper"
 
 RSpec.describe RepositoryCommitDistance do
-  let(:user) { Factories.user(github_token: "ghp_test") }
-  let(:repository) { Factories.repository(user: user) }
+  let_it_be(:user) { Factories.user(github_token: "ghp_test") }
+  let_it_be(:repository) { Factories.repository(user: user) }
   let(:bare_clone) { RepositoryBareClone.new(repository) }
 
   before do

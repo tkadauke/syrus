@@ -1,10 +1,10 @@
 require "rails_helper"
 
 RSpec.describe JobExecutionOwnership, :ci_only do
-  let(:creator) { Factories.user(agent_provider: "claude") }
-  let(:claimant) { Factories.user(agent_provider: "codex") }
-  let(:repository) { Factories.repository(user: creator) }
-  let(:job) do
+  let_it_be(:creator) { Factories.user(agent_provider: "claude") }
+  let_it_be(:claimant) { Factories.user(agent_provider: "codex") }
+  let_it_be(:repository) { Factories.repository(user: creator) }
+  let_it_be(:job) do
     Factories.job_record(
       user: creator,
       owner_user: creator,

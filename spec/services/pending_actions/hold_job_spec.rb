@@ -1,10 +1,10 @@
 require "rails_helper"
 
 RSpec.describe PendingActions::HoldJob do
-  let!(:admin) { Factories.user(admin: true) }
-  let(:repository) { Factories.repository(user: admin) }
+  let_it_be(:admin) { Factories.user(admin: true) }
+  let_it_be(:repository) { Factories.repository(user: admin) }
   let(:job) { Factories.job_record(state: "running", repository: repository, user: admin, pr_number: 77) }
-  let(:prerequisite) { Factories.job_record(state: "running", repository: repository, user: admin, issue_number: 900) }
+  let_it_be(:prerequisite) { Factories.job_record(state: "running", repository: repository, user: admin, issue_number: 900) }
   let!(:workflow) do
     Workflow.create!(job: job, trigger_kind: "initial", agent_provider: "claude", state: "running").tap do |record|
       attach_work_unit(record, state: "running")
@@ -82,10 +82,10 @@ RSpec.describe PendingActions::HoldJob do
   end
 
   describe "owner authority" do
-    let(:owner) { Factories.user }
-    let(:owner_repository) { Factories.repository(user: owner) }
+    let_it_be(:owner) { Factories.user }
+    let_it_be(:owner_repository) { Factories.repository(user: owner) }
     let(:owned_job) { Factories.job_record(state: "running", repository: owner_repository, user: owner, pr_number: 78, issue_number: 910) }
-    let(:owned_prerequisite) { Factories.job_record(state: "running", repository: owner_repository, user: owner, issue_number: 911) }
+    let_it_be(:owned_prerequisite) { Factories.job_record(state: "running", repository: owner_repository, user: owner, issue_number: 911) }
     let!(:owned_run) do
       Workflow.create!(job: owned_job, trigger_kind: "initial", agent_provider: "claude", state: "running").tap do |record|
         attach_work_unit(record, state: "running")

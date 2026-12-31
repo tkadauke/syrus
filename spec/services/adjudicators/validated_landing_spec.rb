@@ -1,8 +1,8 @@
 require "rails_helper"
 
 RSpec.describe Adjudicators::ValidatedLanding do
-  let(:job) { Factories.job }
-  let(:workflow) { job.workflows.first }
+  let_it_be(:job) { Factories.job }
+  let_it_be(:workflow) { job.workflows.first }
 
   it "declines for a problem that is not a grader failure" do
     expect(described_class.adjudicate(problem: Problem[:timeout], workflow: workflow)).to be_inconclusive

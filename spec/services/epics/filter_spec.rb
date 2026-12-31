@@ -1,8 +1,8 @@
 require "rails_helper"
 
 RSpec.describe Epics::Filter do
-  let(:user) { Factories.user }
-  let(:repo) { Factories.repository(user: user, owner: "acme", name: "widgets") }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:repo) { Factories.repository(user: user, owner: "acme", name: "widgets") }
 
   def filter_for(params, smart_folder: nil)
     described_class.from_params(params, smart_folder: smart_folder, user: user).to_h

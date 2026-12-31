@@ -3,8 +3,8 @@ require "rails_helper"
 RSpec.describe OperationalLogging do
   include ActiveJob::TestHelper
 
-  let(:user) { Factories.user }
-  let!(:repository) { Factories.repository(user: user, owner: "tkadauke", name: "syrus") }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:repository) { Factories.repository(user: user, owner: "tkadauke", name: "syrus") }
 
   before do
     Feature.where(slug: "operational_log_indexing").delete_all
@@ -51,6 +51,32 @@ RSpec.describe OperationalLogging do
     expect {
       described_class.ingest(level: "info", source: "spec", message: "hello")
     }.not_to change(OperationalLogEvent, :count)
+  end
+
+  it "sees a Syrus repository registered in this process at once, inside the cache TTL" do
+    stub_const("OperationalLogging::INSTANCE_CONFIGURATION_CACHE_TTL", 1.minute)
+    repository.update!(archived_at: Time.current)
+    expect(described_class.configured_for_instance?).to be(false)
+
+    repository.update!(archived_at: nil)
+
+    expect(described_class.configured_for_instance?).to be(true)
+  end
+
+  it "keeps the cached registration answer across a repository write that cannot change it" do
+    stub_const("OperationalLogging::INSTANCE_CONFIGURATION_CACHE_TTL", 1.minute)
+    expect(described_class.configured_for_instance?).to be(true)
+    repository_sql = []
+    callback = lambda do |_name, _started, _finished, _id, payload|
+      repository_sql << payload[:sql] if payload[:sql].to_s.include?("FROM \"repositories\"")
+    end
+
+    repository.update!(auto_merge_enabled: !repository.auto_merge_enabled)
+    ActiveSupport::Notifications.subscribed(callback, "sql.active_record") do
+      expect(described_class.configured_for_instance?).to be(true)
+    end
+
+    expect(repository_sql).to be_empty
   end
 
   it "caches the instance repository registration check briefly" do

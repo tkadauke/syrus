@@ -1,11 +1,11 @@
 require "rails_helper"
 
 RSpec.describe "API: /api/v1/app/memories", type: :request do
-  let!(:seed_admin) { Factories.user(admin: true) }
-  let(:user) { Factories.user }
-  let(:other) { Factories.user }
-  let(:repository) { Factories.repository(user: user, owner: "acme", name: "widgets") }
-  let(:other_repository) { Factories.repository(user: other, owner: "other-org", name: "widgets") }
+  let_it_be(:seed_admin) { Factories.user(admin: true) }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:other) { Factories.user }
+  let_it_be(:repository) { Factories.repository(user: user, owner: "acme", name: "widgets") }
+  let_it_be(:other_repository) { Factories.repository(user: other, owner: "other-org", name: "widgets") }
 
   def parse_body = JSON.parse(response.body)
 

@@ -1,8 +1,8 @@
 require "rails_helper"
 
 RSpec.describe RepairClassifiers do
-  let(:repository) { Factories.repository(main_branch_health_enabled: true, last_health_checked_sha: "abc") }
-  let(:workflow) do
+  let_it_be(:repository) { Factories.repository(main_branch_health_enabled: true, last_health_checked_sha: "abc") }
+  let_it_be(:workflow) do
     Factories.job_with_run(
       repository: repository, workflow_attrs: { state: "failed" }, run_attrs: { state: "failed" },
       step_attrs: {

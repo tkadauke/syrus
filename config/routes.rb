@@ -412,6 +412,8 @@ Rails.application.routes.draw do
         get "chats/:id/proposals/search", to: "chats#search_proposals", constraints: { id: /\d+/ }
         get "chats/:id/proposals/:proposal_id", to: "chats#proposal", constraints: { id: /\d+/, proposal_id: /\d+/ }
         patch "chats/:id/proposals/:proposal_id", to: "chats#update_proposal", constraints: { id: /\d+/, proposal_id: /\d+/ }
+        post "chats/:id/proposal_batches", to: "chats#create_proposal_batch", constraints: { id: /\d+/ }
+        get "chats/:id/proposal_batches/:batch_id", to: "chats#proposal_batch", constraints: { id: /\d+/, batch_id: /\d+/ }
         post "chats/:id/proposals/:proposal_id/confirm", to: "chats#confirm_proposal", constraints: { id: /\d+/, proposal_id: /\d+/ }
         post "chats/:id/proposals/:proposal_id/reject", to: "chats#reject_proposal", constraints: { id: /\d+/, proposal_id: /\d+/ }
         post "chats/:id/pending_actions/:pending_action_id/confirm", to: "chats#confirm_pending_action", constraints: { id: /\d+/, pending_action_id: /\d+/ }
@@ -679,6 +681,10 @@ Rails.application.routes.draw do
         # ?state, ?since, ?trigger_kind, ?job_id; default ordering
         # is most-recently-finished first. Pagination via ?page +
         # ?per (max 100).
+        # Read-only, id-windowed bulk export for external delivery-flow
+        # dashboards (see Admin::FlowExport).
+        get "flow_export/:dataset", to: "flow_export#show"
+
         get "runs", to: "runs#index"
         get "runs/:run_id/artifacts", to: "runs#artifacts"
 

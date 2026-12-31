@@ -1,9 +1,9 @@
 require "rails_helper"
 
 RSpec.describe "App API diff review comments", type: :request do
-  let(:user) { Factories.user }
-  let(:repo) { Factories.repository(user: user, owner: "acme", name: "widgets") }
-  let(:job) { Factories.job_record(user: user, repository: repo, issue_number: 42, issue_title: "Review diff") }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:repo) { Factories.repository(user: user, owner: "acme", name: "widgets") }
+  let_it_be(:job) { Factories.job_record(user: user, repository: repo, issue_number: 42, issue_title: "Review diff") }
   let!(:version) { create_version(job: job, base_sha: "base-sha", head_sha: "head-sha", index: 1) }
 
   before { sign_in_as(user) }

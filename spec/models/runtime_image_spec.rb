@@ -1,7 +1,7 @@
 require "rails_helper"
 
 RSpec.describe RuntimeImage do
-  let(:namespace) { RuntimeImageNamespace.create!(name: "ns/a", owner_kind: "k", owner_ref: "1", provider_key: "synthetic") }
+  let_it_be(:namespace) { RuntimeImageNamespace.create!(name: "ns/a", owner_kind: "k", owner_ref: "1", provider_key: "synthetic") }
   let(:attrs) do
     { runtime_image_namespace: namespace, digest: "sha256:#{'c' * 64}", platform: "linux/amd64", source_kind: "k", source_ref: "r" }
   end

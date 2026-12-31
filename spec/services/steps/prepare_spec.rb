@@ -6,7 +6,7 @@ require "tmpdir"
 RSpec.describe Steps::Prepare, requires_plugin: %w[ruby javascript python go] do
   # Build a Run wired to a workflow + step so the handler's
   # `workspace`, `log`, `repository`, `job` accessors all work.
-  let(:job)      { Factories.job }
+  let_it_be(:job)      { Factories.job }
   let(:workflow) { job.workflows.last }
   let(:step)     { workflow.steps.first.tap { |s| s.update!(kind: "prepare") } }
   let(:run)      { step.runs.first || step.runs.create!(job: job, trigger_kind: workflow.trigger_kind) }

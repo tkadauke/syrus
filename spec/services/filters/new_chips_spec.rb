@@ -4,8 +4,8 @@ require "rails_helper"
 # Compiler is exercised via its public entry point so AST parsing
 # is part of every test path.
 RSpec.describe "Filters::Chips (new primitives)" do
-  let(:user) { Factories.user }
-  let(:repo) { Factories.repository(user: user, owner: "acme", name: "widgets") }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:repo) { Factories.repository(user: user, owner: "acme", name: "widgets") }
 
   def run(field:, op:, value:)
     Filters::Compiler.call(
@@ -171,10 +171,10 @@ RSpec.describe "Filters::Chips (new primitives)" do
     end
 
     it "latest_workflow_trigger_kind is_one_of" do
-      job = Factories.job(repository: repo, issue_number: 1)
-      Factories.job(repository: repo, issue_number: 2)
+      job = Factories.job_with_run(repository: repo, issue_number: 1)
+      Factories.job_with_run(repository: repo, issue_number: 2)
 
-      # `Factories.job` triggers the initial workflow, so this job
+      # `Factories.job_with_run` triggers the initial workflow, so this job
       # matches "initial" by default.
       expect(run(field: "latest_workflow_trigger_kind", op: "is_one_of", value: %w[ initial retry ])).to include(job)
     end

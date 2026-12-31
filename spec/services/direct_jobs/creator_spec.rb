@@ -1,8 +1,8 @@
 require "rails_helper"
 
 RSpec.describe DirectJobs::Creator do
-  let(:user) { Factories.user }
-  let(:repository) { Factories.repository(user: user) }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:repository) { Factories.repository(user: user) }
 
   def png_attachment(name: "capture.png", content: "\x89PNG\r\n\x1A\nscreenshot".b)
     described_class::Attachment.new(source_url: "test://#{SecureRandom.uuid}", filename: name, content_type: "image/png", body: content)

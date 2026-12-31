@@ -1,12 +1,12 @@
 require "rails_helper"
 
 RSpec.describe Coworkers::EnvironmentReconciler do
-  let(:owner) { Factories.user }
-  let(:coworker) do
+  let_it_be(:owner) { Factories.user }
+  let_it_be(:coworker) do
     Coworkers::Coworker.create!(owner_user: owner, name: "Builder", handle: "reconcile-builder",
                                 workspace_repo: "https://github.com/acme/widgets.git")
   end
-  let(:environment) { Coworkers::Environment.create!(coworker: coworker, state: "building") }
+  let_it_be(:environment) { Coworkers::Environment.create!(coworker: coworker, state: "building") }
 
   it "rejects a stale build projection with no build request" do
     revision = Coworkers::EnvironmentRevision.create!(environment: environment, number: 1, state: "building",

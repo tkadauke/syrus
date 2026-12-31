@@ -1,7 +1,7 @@
 require "rails_helper"
 
 RSpec.describe Mcp::Tools::SubmitTestPlanTool do
-  let(:run) { Factories.job.initial_run }
+  let_it_be(:run) { Factories.job.initial_run }
 
   def call(steps: [ "Run bin/rspec spec/services/steps/test_plan_spec.rb" ], notes: "Focus on the initial workflow.")
     described_class.call(steps: steps, notes: notes, server_context: { run: run })

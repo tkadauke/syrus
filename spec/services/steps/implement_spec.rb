@@ -2,7 +2,7 @@ require "rails_helper"
 require "tmpdir"
 
 RSpec.describe Steps::Implement do
-  let(:job)      { Factories.job }
+  let_it_be(:job)      { Factories.job }
   let(:workflow) { job.workflows.last }
   let(:step)     { workflow.steps.find_by(kind: "implement") }
   let(:run)      do

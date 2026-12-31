@@ -8,7 +8,7 @@ require "rails_helper"
 # runs through WorkUnit's terminal lifecycle.
 RSpec.describe "Main-health queued-block release model conformance" do
   cases = FormalConformance.cases("queued_main_health_block")
-  let(:user) { Factories.user }
+  let_it_be(:user) { Factories.user }
 
   it "covers every modeled input" do
     expected = [ true, false ].repeated_permutation(3).to_a.product(%w[admission recovery abandonment])

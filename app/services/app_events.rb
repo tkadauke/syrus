@@ -18,6 +18,19 @@ class AppEvents
   end
   declare_metrics!
 
+  # App events are UI hints: nothing reads one back, and the work that sends
+  # one never depends on it being sent (see sequence_or_nil). Work with no UI
+  # waiting on it can silence them on its thread -- the spec harness does,
+  # unless an example asks for them -- and then no entry point builds a
+  # payload, takes a sequence number or broadcasts anything.
+  SILENCED = :syrus_app_events_silenced
+
+  def self.silenced? = Thread.current[SILENCED] == true
+
+  def self.silenced=(value)
+    Thread.current[SILENCED] = value ? true : nil
+  end
+
   # Every event broadcast to a user's app channel is stamped with a
   # per-user monotonically increasing `sequence`, so the frontend can
   # detect a dropped delivery (a sequence gap) and recover with one
@@ -37,6 +50,8 @@ class AppEvents
   # transaction commits instead: immediately when none is open, and never for
   # a change that rolls back.
   def self.broadcast(user:, type:, resource:, id: nil, changed: [], payload: nil, revision: nil, occurred_at: Time.current)
+    return if silenced?
+
     ActiveRecord.after_all_transactions_commit do
       deliver_broadcast(user:, type:, resource:, id:, changed:, payload:, revision:, occurred_at:)
     end
@@ -83,6 +98,8 @@ class AppEvents
   # the JobChannel/ChatChannel subscription itself reconnects (see
   # subscribeToJobResourceEvents/subscribeToChatResourceEvents).
   def self.broadcast_job_resource(job_id:, type:, resource:, id:, changed: [], payload: nil, revision: nil, occurred_at: Time.current)
+    return if silenced?
+
     ActionCable.server.broadcast(
       JobChannel.stream_name(job_id),
       resource_event(type: type, resource: resource, id: id, changed: changed, payload: payload, revision: revision, occurred_at: occurred_at).merge("job_id" => job_id)
@@ -91,6 +108,8 @@ class AppEvents
   end
 
   def self.broadcast_chat_resource(chat_session_id:, type:, resource:, id:, changed: [], payload: nil, revision: nil, occurred_at: Time.current)
+    return if silenced?
+
     event = resource_event(type: type, resource: resource, id: id, changed: changed, payload: payload, revision: revision, occurred_at: occurred_at)
     # Everyone ChatChannel lets subscribe: participants, and users the chat is
     # shared with (read-only viewers, who are never participants). Shared

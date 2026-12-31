@@ -1,7 +1,7 @@
 require "rails_helper"
 
 RSpec.describe JobDependencyParser do
-  let(:repository) { Factories.repository(owner: "acme", name: "widgets") }
+  let_it_be(:repository) { Factories.repository(owner: "acme", name: "widgets") }
 
   def refs(text)
     described_class.parse(text: text, default_repository: repository).map do |ref|

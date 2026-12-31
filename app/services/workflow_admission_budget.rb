@@ -522,18 +522,33 @@ class WorkflowAdmissionBudget
   end
 
   def active_minimum_progress_handoff_count
-    @active_minimum_progress_handoff_count ||= active_workflow_scope
-      .where.not(id: workflow.id)
-      .where.not(job_id: job.id)
-      .where(created_at: (now - ACTIVE_WORKFLOW_WINDOW)..)
-      .where.not(id: workflow_ids_with_agentic_runs)
-      .select { |candidate| minimum_progress_handoff_slot?(candidate) }
-      .size
+    @active_minimum_progress_handoff_count ||= begin
+      candidates = active_workflow_scope
+        .where.not(id: workflow.id)
+        .where.not(job_id: job.id)
+        .where(created_at: (now - ACTIVE_WORKFLOW_WINDOW)..)
+        .where.not(id: workflow_ids_with_agentic_runs)
+        .select { |candidate| admission_controlled_active_workflow?(candidate) }
+      overrides = admission_overrides_by_workflow_id(candidates)
+      candidates.count { |candidate| minimum_progress_handoff_slot?(overrides[candidate.id]) }
+    end
   end
 
-  def minimum_progress_handoff_slot?(candidate)
-    return false unless admission_controlled_active_workflow?(candidate)
-    override = candidate.artifact("workflow_admission_override").to_h
+  # The candidates are every recent active Workflow in the system, so read
+  # their admission overrides in one query rather than one per Workflow: that
+  # read made each Workflow start, and so each confirmed chat proposal, cost
+  # two more queries for every other Workflow already running.
+  def admission_overrides_by_workflow_id(candidates)
+    return {} if candidates.empty?
+
+    WorkflowArtifactValue
+      .where(workflow_id: candidates.map(&:id), key: "workflow_admission_override")
+      .pluck(:workflow_id, :value)
+      .to_h
+  end
+
+  def minimum_progress_handoff_slot?(override)
+    override = override.to_h
 
     (override["reason"] || override[:reason]) == "minimum_progress_floor"
   end

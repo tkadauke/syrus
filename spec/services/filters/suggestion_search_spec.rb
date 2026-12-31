@@ -1,7 +1,7 @@
 require "rails_helper"
 
 RSpec.describe Filters::SuggestionSearch do
-  let(:user) { Factories.user }
+  let_it_be(:user) { Factories.user }
 
   def call(**opts)
     described_class.call(user: user, surface: "dashboard", subject: "job", **opts)
@@ -14,7 +14,7 @@ RSpec.describe Filters::SuggestionSearch do
     # fingerprint(1). Both candidates survive fingerprint-dedup and appear twice.
     # The secondary label-based pass catches this.
     context "when FilterUsage stores a string FK value and the live resolver returns an integer" do
-      let(:epic) { Factories.epic(user:, title: "Syrus Onboarding") }
+      let_it_be(:epic) { Factories.epic(user:, title: "Syrus Onboarding") }
       let(:label) { "Epic is #{Filters::Schema.epic_label(epic)}" }
 
       before do

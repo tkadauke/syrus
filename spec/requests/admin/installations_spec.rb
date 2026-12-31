@@ -1,7 +1,7 @@
 require "rails_helper"
 
 RSpec.describe "Admin installations health", type: :request do
-  let(:admin) { Factories.user }
+  let_it_be(:admin) { Factories.user }
 
   before { sign_in_as(admin) }
 

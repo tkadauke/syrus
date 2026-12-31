@@ -1,7 +1,7 @@
 require "rails_helper"
 
 RSpec.describe "API: /api/v1/admin/mysql", type: :request do
-  let(:admin) { Factories.user }
+  let_it_be(:admin) { Factories.user }
   let(:admin_token) { admin.generate_api_token! }
 
   def auth(token) = { "Authorization" => "Bearer #{token}" }

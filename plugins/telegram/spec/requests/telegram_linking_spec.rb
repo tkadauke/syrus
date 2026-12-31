@@ -2,7 +2,7 @@ require "rails_helper"
 require_relative "../support/telegram_bot_account"
 
 RSpec.describe "Telegram account linking", type: :request do
-  let(:user) { Factories.user }
+  let_it_be(:user) { Factories.user }
 
   def parse_body = JSON.parse(response.body)
 

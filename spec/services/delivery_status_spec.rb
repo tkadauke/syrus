@@ -1,8 +1,8 @@
 require "rails_helper"
 
 RSpec.describe DeliveryStatus do
-  let(:user) { Factories.user }
-  let(:repository) { Factories.repository(user: user) }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:repository) { Factories.repository(user: user) }
 
   def status_for(job, promotion: false, hotfix_sync: false)
     config = <<~YAML

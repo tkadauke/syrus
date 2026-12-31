@@ -1,8 +1,8 @@
 require "rails_helper"
 
 RSpec.describe InvestigationJobs::Creator do
-  let(:user) { Factories.user }
-  let(:repository) { Factories.repository(user: user) }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:repository) { Factories.repository(user: user) }
 
   describe ".call" do
     it "creates a direct Job flagged investigation and dispatches an investigation Workflow" do

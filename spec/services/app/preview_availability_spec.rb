@@ -1,8 +1,8 @@
 require "rails_helper"
 
 RSpec.describe App::PreviewAvailability do
-  let(:user) { Factories.user(github_token: "ghp_test") }
-  let(:repo) { Factories.repository(user: user) }
+  let_it_be(:user) { Factories.user(github_token: "ghp_test") }
+  let_it_be(:repo) { Factories.repository(user: user) }
 
   # `.syrus.yml` is read through RepositoryContent (RepoDefaultBranchSyrusYml),
   # never the repository's local bare clone -- web pods don't mount the

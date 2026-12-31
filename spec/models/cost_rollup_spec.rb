@@ -1,8 +1,8 @@
 require "rails_helper"
 
 RSpec.describe "cost rollups" do
-  let(:repository) { Factories.repository }
-  let(:job) { Factories.job(repository: repository, issue_number: 42) }
+  let_it_be(:repository) { Factories.repository }
+  let_it_be(:job) { Factories.job(repository: repository, issue_number: 42) }
 
   def add_run(workflow, cost:)
     step = workflow.steps.first

@@ -8,14 +8,14 @@ require "support/coworker_base_release_helpers"
 RSpec.describe "Severe coworker base revocation" do
   include CoworkerBaseReleaseHelpers
 
-  let(:owner) { Factories.user }
-  let(:coworker) do
+  let_it_be(:owner) { Factories.user }
+  let_it_be(:coworker) do
     Coworkers::Coworker.create!(owner_user: owner, name: "Builder", handle: "cascade-builder",
                                 workspace_repo: "https://github.com/acme/widgets.git")
   end
   let(:release) { active_base }
   let(:environment_image) { publish_environment(release) }
-  let(:environment) { Coworkers::Environment.create!(coworker: coworker, state: "active") }
+  let_it_be(:environment) { Coworkers::Environment.create!(coworker: coworker, state: "active") }
   let!(:revision) do
     Coworkers::EnvironmentRevision.create!(environment: environment, number: 1, state: "active",
                                            source_digest: "sha256:#{'d' * 64}", runtime_abi: 3,

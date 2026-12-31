@@ -26,7 +26,7 @@ RSpec.describe OperatorBriefing::BriefingRevision do
     allow(AppUserChannel).to receive(:broadcast_to)
   end
 
-  it "appends a block and broadcasts the live briefing event" do
+  it "appends a block and broadcasts the live briefing event", :app_events do
     block = revision.append_block!(
       "kind" => "narrative",
       "payload" => { "text" => "First section" }

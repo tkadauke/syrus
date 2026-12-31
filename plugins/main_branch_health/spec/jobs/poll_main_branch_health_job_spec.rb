@@ -2,8 +2,8 @@ require "rails_helper"
 
 RSpec.describe PollMainBranchHealthJob do
   include ActiveJob::TestHelper
-  let(:user) { Factories.user(github_token: "ghp_test") }
-  let(:repository) { Factories.repository(user: user, main_branch_health_enabled: true) }
+  let_it_be(:user) { Factories.user(github_token: "ghp_test") }
+  let_it_be(:repository) { Factories.repository(user: user, main_branch_health_enabled: true) }
   let(:sha) { "abc123def456" }
 
   let(:repo_url) { "https://api.github.com/repos/#{repository.slug}" }

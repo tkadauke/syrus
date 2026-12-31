@@ -1,9 +1,9 @@
 require "rails_helper"
 
 RSpec.describe "App API job source image", type: :request do
-  let(:user) { Factories.user(github_token: "ghp_test_token") }
-  let(:repo) { Factories.repository(user: user, owner: "acme", name: "widgets", default_branch: "main") }
-  let(:job) { Factories.job(repository: repo, issue_number: 42, branch_name: "syrus/issue-42") }
+  let_it_be(:user) { Factories.user(github_token: "ghp_test_token") }
+  let_it_be(:repo) { Factories.repository(user: user, owner: "acme", name: "widgets", default_branch: "main") }
+  let(:job) { Factories.job_record(repository: repo, issue_number: 42, branch_name: "syrus/issue-42") }
 
   before { sign_in_as(user) }
 
@@ -103,7 +103,7 @@ RSpec.describe "App API job source image", type: :request do
   it "does not expose another user's job" do
     other_user = Factories.user
     other_repo = Factories.repository(user: other_user, owner: "globex", name: "private")
-    other_job = Factories.job(repository: other_repo, issue_number: 99)
+    other_job = Factories.job_record(repository: other_repo, issue_number: 99)
 
     get "/api/v1/app/jobs/#{other_job.id}/source_image", params: { path: "logo.png", ref: "main" }
 

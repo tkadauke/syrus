@@ -1,7 +1,7 @@
 require "rails_helper"
 
 RSpec.describe PreviewLogReader do
-  let(:job) { Factories.job_record }
+  let_it_be(:job) { Factories.job_record }
 
   def configure_logs(paths)
     config = { "preview" => { "start" => "bin/server", "logs" => paths } }

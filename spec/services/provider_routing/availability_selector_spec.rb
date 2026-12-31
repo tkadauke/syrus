@@ -154,6 +154,27 @@ RSpec.describe ProviderRouting::AvailabilitySelector do
       expect(decision).not_to be_exhausted
     end
 
+    # Every Workflow start makes this selection several times, and each one
+    # both resolved the routing rules and separately asked whether any rule is
+    # configured -- reading every scope's rules twice.
+    it "reads each scope's routing rules once while keeping a current candidate no rule overrides" do
+      provider = job.workflow_agent_provider
+      allow(App::ProviderAvailability).to receive(:for_user).with(user, provider, now: anything).and_return(
+        { state: "available" }
+      )
+      rule_reads = []
+      counter = lambda do |_name, _started, _finished, _id, payload|
+        rule_reads << payload[:sql] if payload[:sql].to_s.match?(/FROM [`"]provider_routing_rules[`"]/i) && !payload[:cached]
+      end
+
+      decision = ActiveSupport::Notifications.subscribed(counter, "sql.active_record") do
+        described_class.call(job: job, task_key: "initial", original_candidate: described_class.candidate(provider: provider))
+      end
+
+      expect(decision.candidate.provider).to eq(provider)
+      expect(rule_reads.size).to eq(3), "read routing rules #{rule_reads.size} times for the job, repository and user scopes:\n#{rule_reads.join("\n")}"
+    end
+
     # Production: grader fan-out admission raised NoMethodError (public_id
     # for nil) on every attempt and stopped creating grader Runs.
     it "selects an available provider that has no enabled account rows without raising" do

@@ -3,8 +3,8 @@ require "rails_helper"
 RSpec.describe ChatWorkEvents, type: :service do
   include ActiveJob::TestHelper
 
-  let!(:admin) { Factories.user(admin: true) }
-  let(:repository) { Factories.repository(user: admin) }
+  let_it_be(:admin) { Factories.user(admin: true) }
+  let_it_be(:repository) { Factories.repository(user: admin) }
 
   before do
     clear_enqueued_jobs

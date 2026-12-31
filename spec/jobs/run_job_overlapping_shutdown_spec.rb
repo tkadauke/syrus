@@ -12,7 +12,7 @@ RSpec.describe RunJob, "overlapping jobs when the worker stops" do
   include ActiveJob::TestHelper
   include InlineRunHandlers
 
-  let(:job) { Factories.job }
+  let_it_be(:job) { Factories.job }
   let(:workflow) { job.latest_workflow }
 
   before { workflow.update_columns(state: "running", started_at: 2.minutes.ago) }

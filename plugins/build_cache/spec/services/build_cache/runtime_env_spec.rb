@@ -1,8 +1,8 @@
 require "rails_helper"
 
 RSpec.describe BuildCache::RuntimeEnv do
-  let(:job) { Factories.job }
-  let(:workflow) { job.workflows.first }
+  let_it_be(:job) { Factories.job }
+  let_it_be(:workflow) { job.workflows.first }
   let(:workspace_path) { Pathname.new("/tmp/syrus-workflow-#{workflow.id}") }
   let(:workflow_scope) { PrepareScope.for_workflow(workflow) }
 

@@ -313,7 +313,7 @@ RSpec.describe Mcp::Sidecar do
     # Adversarial review is role-gated: only runs whose step.kind ==
     # "adversarial_review" have this tool in their sidecar tool list.
     let(:review_run) do
-      job = Factories.job
+      job = Factories.job_with_run
       workflow = job.latest_workflow
       step = Step.create!(workflow: workflow, kind: "adversarial_review", position: 99)
       step.runs.create!(job: job, trigger_kind: workflow.trigger_kind)
@@ -416,7 +416,7 @@ RSpec.describe Mcp::Sidecar do
 
     it "role-gates tools via McpToolPolicy — adversarial reviewer cannot call submit_summary" do
       review_run = begin
-        job = Factories.job
+        job = Factories.job_with_run
         workflow = job.latest_workflow
         step = Step.create!(workflow: workflow, kind: "adversarial_review", position: 99)
         step.runs.create!(job: job, trigger_kind: workflow.trigger_kind)
@@ -464,7 +464,7 @@ RSpec.describe Mcp::Sidecar do
 
     it "advertises Syrus Dev diagnostics for Syrus implementation runs when enabled", requires_plugin: "syrus_dev" do
       syrus_repository = Factories.repository(user: run.job.user, owner: "tkadauke", name: "syrus")
-      syrus_run = Factories.job(repository: syrus_repository, user: run.job.user).initial_run
+      syrus_run = Factories.job_with_run(repository: syrus_repository, user: run.job.user).initial_run
 
       PluginRecord.find_by!(name: "syrus_dev").update!(enabled: true)
 
@@ -476,7 +476,7 @@ RSpec.describe Mcp::Sidecar do
 
     it "does not advertise Syrus Dev diagnostics for non-implementation workflow roles", requires_plugin: "syrus_dev" do
       syrus_repository = Factories.repository(user: run.job.user, owner: "tkadauke", name: "syrus")
-      job = Factories.job(repository: syrus_repository, user: run.job.user)
+      job = Factories.job_with_run(repository: syrus_repository, user: run.job.user)
       workflow = job.workflows.first
       review_step = Step.create!(workflow: workflow, kind: "adversarial_review", position: 99)
       review_run = review_step.runs.create!(job: job, trigger_kind: workflow.trigger_kind)

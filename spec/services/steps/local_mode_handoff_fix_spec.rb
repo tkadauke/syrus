@@ -2,9 +2,9 @@ require "rails_helper"
 require "tmpdir"
 
 RSpec.describe Steps::LocalModeHandoffFix do
-  let(:user)       { Factories.user(github_token: "ghp_test_token") }
-  let(:repository) { Factories.repository(user: user, owner: "acme", name: "widgets") }
-  let(:job)        { Factories.job(repository: repository, branch_name: "syrus/local-mode-99") }
+  let_it_be(:user)       { Factories.user(github_token: "ghp_test_token") }
+  let_it_be(:repository) { Factories.repository(user: user, owner: "acme", name: "widgets") }
+  let_it_be(:job)        { Factories.job(repository: repository, branch_name: "syrus/local-mode-99") }
   let(:workflow)   { Workflows::LocalModeHandoff.instantiate(job: job) }
   let(:step)       { local_mode_handoff_fix_step }
   let(:run) do

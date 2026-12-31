@@ -1,7 +1,7 @@
 require "rails_helper"
 
 RSpec.describe Workflows::BaseRefreshRetry do
-  let(:job) { Factories.job_record(state: "running") }
+  let_it_be(:job) { Factories.job_record(state: "running") }
 
   it "records success provenance and uses normal terminal workspace cleanup" do
     workflow = described_class.instantiate(job: job, artifacts: {

@@ -1,14 +1,14 @@
 require "rails_helper"
 
 RSpec.describe ProviderCircuitBreaker do
-  let(:user) { Factories.user }
+  let_it_be(:user) { Factories.user }
   let(:now) { Time.zone.parse("2026-06-02 12:00:00 UTC") }
   let(:codex_model_decode_failure) do
     "failed to refresh available models: stream disconnected before completion: failed to decode models response: unknown variant `max`, expected none/minimal/low/medium/high/xhigh"
   end
 
   def failed_agent_run(provider: "codex", job: nil, outcome: "provider_transient", message: "upstream 503 overloaded", model: nil, provider_account: nil)
-    job ||= Factories.job(repository: Factories.repository(user: user))
+    job ||= Factories.job_with_run(repository: Factories.repository(user: user))
     run = Run.create!(
       job: job,
       step: job.latest_workflow.first_step,
@@ -30,7 +30,7 @@ RSpec.describe ProviderCircuitBreaker do
 
   it "opens when recent transient provider failures span unrelated jobs" do
     5.times do |index|
-      failed_agent_run(job: Factories.job(repository: Factories.repository(user: user), issue_number: index + 1))
+      failed_agent_run(job: Factories.job_with_run(repository: Factories.repository(user: user), issue_number: index + 1))
     end
 
     decision = described_class.call("codex", now: now)
@@ -46,7 +46,7 @@ RSpec.describe ProviderCircuitBreaker do
   # across three Jobs, the circuit stayed closed, and the retries spent the
   # Jobs' budgets.
   it "opens when an outage reports server_error across unrelated jobs" do
-    jobs = 3.times.map { |index| Factories.job(repository: Factories.repository(user: user), issue_number: index + 10) }
+    jobs = 3.times.map { |index| Factories.job_with_run(repository: Factories.repository(user: user), issue_number: index + 10) }
     [ 0, 0, 1, 1, 2, 0 ].each do |index|
       failed_agent_run(provider: "claude", job: jobs[index], outcome: "server_error", message: "agent reported server_error")
     end
@@ -59,7 +59,7 @@ RSpec.describe ProviderCircuitBreaker do
 
   it "does not count a session the provider could not find as an outage" do
     3.times do |index|
-      job = Factories.job(repository: Factories.repository(user: user), issue_number: index + 20)
+      job = Factories.job_with_run(repository: Factories.repository(user: user), issue_number: index + 20)
       2.times { failed_agent_run(provider: "claude", job: job, outcome: "error_during_execution", message: "agent reported error_during_execution") }
     end
 
@@ -68,7 +68,7 @@ RSpec.describe ProviderCircuitBreaker do
 
   it "caches logless read-side decisions briefly" do
     5.times do |index|
-      failed_agent_run(job: Factories.job(repository: Factories.repository(user: user), issue_number: index + 1))
+      failed_agent_run(job: Factories.job_with_run(repository: Factories.repository(user: user), issue_number: index + 1))
     end
 
     first = described_class.call("codex", now: now, include_logs: false)
@@ -82,7 +82,7 @@ RSpec.describe ProviderCircuitBreaker do
   end
 
   it "stays closed when failures are isolated to one job" do
-    job = Factories.job(repository: Factories.repository(user: user))
+    job = Factories.job_with_run(repository: Factories.repository(user: user))
     5.times { failed_agent_run(job: job) }
 
     decision = described_class.call("codex", now: now)
@@ -101,7 +101,7 @@ RSpec.describe ProviderCircuitBreaker do
     )
     5.times do |index|
       failed_agent_run(
-        job: Factories.job(repository: Factories.repository(user: user), issue_number: index + 100),
+        job: Factories.job_with_run(repository: Factories.repository(user: user), issue_number: index + 100),
         provider_account: first
       )
     end
@@ -144,7 +144,7 @@ RSpec.describe ProviderCircuitBreaker do
   it "does not count GitHub rate_limited log rows or agent tool output as provider faults" do
     5.times do |index|
       run = failed_agent_run(
-        job: Factories.job(repository: Factories.repository(user: user), issue_number: index + 1),
+        job: Factories.job_with_run(repository: Factories.repository(user: user), issue_number: index + 1),
         outcome: "error",
         message: "verification failed: test timed out; git push upstream temporarily rejected"
       )
@@ -159,7 +159,7 @@ RSpec.describe ProviderCircuitBreaker do
   it "counts repeated typed server_error outcomes as provider signals" do
     5.times do |index|
       failed_agent_run(
-        job: Factories.job(repository: Factories.repository(user: user), issue_number: index + 1),
+        job: Factories.job_with_run(repository: Factories.repository(user: user), issue_number: index + 1),
         outcome: "server_error",
         message: "boom"
       )
@@ -299,7 +299,7 @@ RSpec.describe ProviderCircuitBreaker do
 
   it "closes transient circuits when newer positive provider evidence exists" do
     5.times do |index|
-      failed_agent_run(job: Factories.job(repository: Factories.repository(user: user), issue_number: index + 1))
+      failed_agent_run(job: Factories.job_with_run(repository: Factories.repository(user: user), issue_number: index + 1))
     end
 
     expect(described_class.call("codex", now: now)).to be_open
@@ -473,7 +473,7 @@ RSpec.describe ProviderCircuitBreaker do
   end
 
   it "does not open usage exhaustion from non-agentic grader output or stale classifications" do
-    job = Factories.job(repository: Factories.repository(user: user))
+    job = Factories.job_record(repository: Factories.repository(user: user))
     workflow = Workflow.create!(job: job, trigger_kind: "auto_merge", agent_provider: "codex")
     step = Step.create!(workflow: workflow, kind: "grader", position: 0)
     run = Run.create!(
@@ -513,7 +513,7 @@ RSpec.describe ProviderCircuitBreaker do
   it "does not open provider circuits from repeated 429 diagnostic prose without explicit rate-limit outcomes" do
     5.times do |index|
       failed_agent_run(
-        job: Factories.job(repository: Factories.repository(user: user), issue_number: index + 1),
+        job: Factories.job_with_run(repository: Factories.repository(user: user), issue_number: index + 1),
         outcome: "turn_failed",
         message: "HTTP 429 too many requests appears in copied logs"
       )
@@ -528,7 +528,7 @@ RSpec.describe ProviderCircuitBreaker do
   it "does not treat worker deaths as provider degradation" do
     5.times do |index|
       failed_agent_run(
-        job: Factories.job(repository: Factories.repository(user: user), issue_number: index + 1),
+        job: Factories.job_with_run(repository: Factories.repository(user: user), issue_number: index + 1),
         outcome: "worker_died",
         message: "worker or agent process disappeared during deploy"
       )
@@ -542,7 +542,7 @@ RSpec.describe ProviderCircuitBreaker do
 
   it "does not count stale rate-limit classifications from non-agentic grader failures" do
     5.times do |index|
-      job = Factories.job(repository: Factories.repository(user: user), issue_number: index + 1)
+      job = Factories.job_record(repository: Factories.repository(user: user), issue_number: index + 1)
       workflow = Workflow.create!(job: job, trigger_kind: "auto_merge", agent_provider: "codex")
       step = Step.create!(workflow: workflow, kind: "grader", position: 0)
       run = Run.create!(
@@ -571,7 +571,7 @@ RSpec.describe ProviderCircuitBreaker do
 
   it "ignores old transient failures outside the rolling window" do
     5.times do |index|
-      run = failed_agent_run(job: Factories.job(repository: Factories.repository(user: user), issue_number: index + 1))
+      run = failed_agent_run(job: Factories.job_with_run(repository: Factories.repository(user: user), issue_number: index + 1))
       run.update!(finished_at: now - 16.minutes, updated_at: now - 16.minutes)
     end
 

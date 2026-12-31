@@ -3,9 +3,9 @@ require "rails_helper"
 # The repository page's Insights tab is contributed through :repo_page_tab, so
 # it appears and disappears with the plugin rather than with a feature flag.
 RSpec.describe "Repository Insights tab", type: :request do
-  let!(:bootstrap_admin) { Factories.user(admin: true) }
-  let(:user) { Factories.user }
-  let(:repository) { Factories.repository(user: user) }
+  let_it_be(:bootstrap_admin) { Factories.user(admin: true) }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:repository) { Factories.repository(user: user) }
 
   def enable!(enabled)
     PluginRecord.find_or_create_by!(name: "agent_insights").update!(enabled: enabled, disableable: true)

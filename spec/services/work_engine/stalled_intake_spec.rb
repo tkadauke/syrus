@@ -7,7 +7,7 @@ require "rails_helper"
 RSpec.describe "Stalled intake reconciliation" do
   include ActiveJob::TestHelper
 
-  let(:job) { Factories.job_record }
+  let_it_be(:job) { Factories.job_record }
 
   def stall!(age: 30.minutes)
     job.update_columns(
@@ -182,7 +182,7 @@ RSpec.describe "Stalled intake reconciliation" do
   end
 
   describe "a main_grader infrastructure Job" do
-    let(:grader) do
+    let_it_be(:grader) do
       Job.create!(user: job.user, repository: job.repository, kind: "main_grader", issue_title: "main_grader: abc123")
     end
 

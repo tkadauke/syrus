@@ -7,6 +7,7 @@ module DesignDocs
         {
           id: "design_docs.index",
           label: "Design Docs",
+          label_key: "design_docs:title",
           path: "/design_docs",
           # The detail path belongs here too. `paths` is what both sides
           # derive from -- React registers a route per entry, and

@@ -4,8 +4,8 @@ require "ostruct"
 RSpec.describe ExternalPrIngestions::ManualHotfix do
   include_context "delivery repositories"
 
-  let(:user) { Factories.user }
-  let(:repository) { Factories.repository(user: user, owner: "acme", default_branch: "main") }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:repository) { Factories.repository(user: user, owner: "acme", default_branch: "main") }
   let(:pr) do
     OpenStruct.new(
       number: 50, title: "Urgent fix",

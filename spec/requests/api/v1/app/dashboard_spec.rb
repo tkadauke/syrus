@@ -1,8 +1,8 @@
 require "rails_helper"
 
 RSpec.describe "App API dashboard commands", :ci_only, type: :request do
-  let(:user) { Factories.user }
-  let(:repo) { Factories.repository(user: user, owner: "acme", name: "widgets") }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:repo) { Factories.repository(user: user, owner: "acme", name: "widgets") }
 
   before { sign_in_as(user) }
 
@@ -2375,7 +2375,7 @@ RSpec.describe "App API dashboard commands", :ci_only, type: :request do
       )
     end
 
-    it "retries eligible jobs" do
+    it "retries eligible jobs", :app_events do
       allow(AppUserChannel).to receive(:broadcast_to).and_call_original
       first = Factories.job(repository: repo, issue_number: 1, agent_provider: "claude")
       second = Factories.job(repository: repo, issue_number: 2, agent_provider: "codex")
@@ -2508,7 +2508,7 @@ RSpec.describe "App API dashboard commands", :ci_only, type: :request do
       expect(JobPolicy.new(reviewer, reviewed_job)).not_to be_manage_execution
     end
 
-    it "accepts selected jobs awaiting triage decisions" do
+    it "accepts selected jobs awaiting triage decisions", :app_events do
       allow(AppUserChannel).to receive(:broadcast_to).and_call_original
       accepted = Factories.job_record(repository: repo, issue_number: 12)
       proposed = Factories.job_record(repository: repo, issue_number: nil, kind: "direct", issue_title: "Proposed from investigation")
@@ -2572,8 +2572,8 @@ RSpec.describe "App API dashboard commands", :ci_only, type: :request do
     end
 
     it "returns review payloads for selected implemented jobs" do
-      first = Factories.job(repository: repo, issue_number: 1, issue_title: "Review the aqueduct")
-      second = Factories.job(repository: repo, issue_number: 2, issue_title: "Review the forum")
+      first = Factories.job_with_run(repository: repo, issue_number: 1, issue_title: "Review the aqueduct")
+      second = Factories.job_with_run(repository: repo, issue_number: 2, issue_title: "Review the forum")
       first.update!(state: "implemented")
       second.update!(state: "implemented")
       first.initial_run.update!(agent_diff: "diff --git a/a.txt b/a.txt\n+first")
@@ -2818,7 +2818,7 @@ RSpec.describe "App API dashboard commands", :ci_only, type: :request do
       expect(parse_body.dig("error", "message")).to eq(I18n.t("api.dashboard.select_epic"))
     end
 
-    it "moves selected ready Epics to In Progress and reports skipped Epics" do
+    it "moves selected ready Epics to In Progress and reports skipped Epics", :app_events do
       allow(AppUserChannel).to receive(:broadcast_to).and_call_original
       # The first user created is the bootstrap admin, who may act on any Epic.
       user.update!(global_role: "user")

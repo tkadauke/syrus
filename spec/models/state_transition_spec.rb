@@ -1,7 +1,7 @@
 require "rails_helper"
 
 RSpec.describe StateTransition do
-  let(:job) { Factories.job_record }
+  let_it_be(:job) { Factories.job_record }
 
   describe "validations" do
     it "requires from_state, to_state, source" do

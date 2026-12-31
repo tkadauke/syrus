@@ -1,10 +1,10 @@
 require "rails_helper"
 
 RSpec.describe Permissions::ScheduledAuthorization, :ci_only do
-  let(:user) { Factories.user }
-  let(:repository) { Factories.repository(user:) }
-  let(:job) { Factories.job_record(user:, repository:, kind: "cron", scheduled_task_id: 41, issue_number: nil) }
-  let(:run) { Factories.run(job:, user:) }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:repository) { Factories.repository(user:) }
+  let_it_be(:job) { Factories.job_record(user:, repository:, kind: "cron", scheduled_task_id: 41, issue_number: nil) }
+  let_it_be(:run) { Factories.run(job:, user:) }
   let(:context) { McpToolContext.from_run(run) }
   let(:descriptor) do
     Permissions::CapabilityDescriptorAdapter.for_registry_entry(

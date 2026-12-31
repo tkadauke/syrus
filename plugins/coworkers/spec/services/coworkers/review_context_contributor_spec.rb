@@ -1,10 +1,10 @@
 require "rails_helper"
 
 RSpec.describe Coworkers::ReviewContextContributor do
-  let(:user) { Factories.user }
-  let(:repository) { Factories.repository(user:) }
-  let(:job) { Factories.job_with_run(user:, owner_user: user, repository:) }
-  let(:run) { job.runs.first }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:repository) { Factories.repository(user:) }
+  let_it_be(:job) { Factories.job_with_run(user:, owner_user: user, repository:) }
+  let_it_be(:run) { job.runs.first }
   let(:context) { double("review context", id: 19, manifest: { "protected_prompt" => { "sha256" => "abc" } }) }
   let(:persisted) { double("persisted context", id: 19, updated_at: Time.zone.parse("2026-11-07 12:00:00"), persisted_commit_sha: nil) }
   let(:coworker) do

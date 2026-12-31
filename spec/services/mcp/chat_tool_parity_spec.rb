@@ -5,7 +5,7 @@ require "rails_helper"
 # that contributes it; this spec proves the mechanism with no participant and
 # with a synthetic one.
 RSpec.describe Mcp::ChatToolParity do
-  let(:admin) { Factories.user(admin: true) }
+  let_it_be(:admin) { Factories.user(admin: true) }
 
   def exception_attributes(overrides = {})
     { reason_code: "requires_coding_checkout", explanation: "Needs a checkout.", owner: "example",
@@ -30,6 +30,20 @@ RSpec.describe Mcp::ChatToolParity do
     expect(described_class.contexts(participants: [])).to eq(described_class::CORE_CONTEXTS)
     expect(described_class.core_exceptions(participants: [])).to eq(described_class::CORE_EXCEPTIONS)
     expect(described_class.reason_codes(participants: [])).to eq(described_class::CORE_REASON_CODES)
+  end
+
+  it "works a participant list's exceptions out once, and again for another list" do
+    declared = exception_attributes(absent_from: %i[probe], tools: [ "list_jobs" ])
+    participants = [ participant(tools: [ declared ]) ]
+    others = [ participant(tools: [ exception_attributes(reason_code: "evaluator_run_bound", tools: [ "read_job" ]) ]) ]
+
+    first = described_class.core_exceptions(participants:)
+
+    expect(described_class.core_exceptions(participants:)).to equal(first)
+    expect(first).to include(have_attributes(reason_code: "requires_coding_checkout", tools: [ "list_jobs" ]))
+    expect(described_class.core_exceptions(participants: others))
+      .to include(have_attributes(reason_code: "evaluator_run_bound", tools: [ "read_job" ]))
+      .and(satisfy { |exceptions| exceptions.none? { |exception| exception.tools == [ "list_jobs" ] } })
   end
 
   it "has no unexplained differences between the core chat contexts" do

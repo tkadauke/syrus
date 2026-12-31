@@ -1,7 +1,7 @@
 require "rails_helper"
 
 RSpec.describe WorkEngine::RelaunchCircuit do
-  let(:job) { Factories.job_record(agent_provider: "claude", state: "failed") }
+  let_it_be(:job) { Factories.job_record(agent_provider: "claude", state: "failed") }
 
   def fail_run(kind, step_kind, code, provider: "claude", job: self.job)
     workflow = Workflow.create!(job:, trigger_kind: kind, state: "failed", agent_provider: provider)

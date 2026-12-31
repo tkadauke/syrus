@@ -1,9 +1,9 @@
 require "rails_helper"
 
 RSpec.describe "App API pull request diff", type: :request do
-  let(:user) { Factories.user(github_token: "ghp_test_token") }
-  let(:repo) { Factories.repository(user: user, owner: "acme", name: "widgets") }
-  let(:job) do
+  let_it_be(:user) { Factories.user(github_token: "ghp_test_token") }
+  let_it_be(:repo) { Factories.repository(user: user, owner: "acme", name: "widgets") }
+  let_it_be(:job) do
     Factories.job_with_run(
       repository: repo,
       issue_number: 42,

@@ -2,8 +2,8 @@ require "rails_helper"
 
 RSpec.describe "workflow lookup tools" do
   let(:user) { Factories.user(github_token: "ghp_test_token") }
-  let(:repository_owner) { Factories.user }
-  let(:repository) { Factories.repository(user: repository_owner, owner: "acme", name: "widgets") }
+  let_it_be(:repository_owner) { Factories.user }
+  let_it_be(:repository) { Factories.repository(user: repository_owner, owner: "acme", name: "widgets") }
   let(:source_job) do
     Job.create!(
       user: user,

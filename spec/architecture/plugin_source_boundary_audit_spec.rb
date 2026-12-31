@@ -70,6 +70,13 @@ RSpec.describe "Plugin source boundaries" do
     expect(reason).to eq("plugin-owned constant Coworkers::Coworker")
   end
 
+  it "puts a token pattern's prefix and suffix around whichever token matched" do
+    pattern = Admin::PluginSourceBoundaryAudit.token_pattern(%w[Gizmo Gizmo::Gear GizmoTools Widget], prefix: /\b/, suffix: /\b/)
+
+    expect([ "Gizmo.call", "Gizmo::Gear.new", "x = GizmoTools", "Outer::Widget" ].grep_v(pattern)).to eq([])
+    expect([ "MyGizmoToolsX", "Widgets.call", "XGizmo", "Gizm.call" ].grep(pattern)).to eq([])
+  end
+
   it "keeps syntax-specific matching for gem, require, and dynamically resolved constant references" do
     manifest = audit.bundled_manifests.find { |candidate| candidate.name == "coworkers" }
     Dir.mktmpdir do |dir|

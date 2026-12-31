@@ -2,7 +2,7 @@ require "rails_helper"
 require "ostruct"
 
 RSpec.describe RebaseLoopGuard do
-  let(:job) { Factories.job(pr_mergeable: false) }
+  let_it_be(:job) { Factories.job(pr_mergeable: false) }
 
   def pr(head_sha: "head", base_sha: nil, base_ref: "main")
     OpenStruct.new(

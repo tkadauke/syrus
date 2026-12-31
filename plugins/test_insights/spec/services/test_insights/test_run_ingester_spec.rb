@@ -5,7 +5,7 @@ RSpec.describe TestInsights::Ingester do
   include TestInsightsExamples
   include ActiveJob::TestHelper
 
-  let(:job)  { Factories.job }
+  let_it_be(:job)  { Factories.job }
   let(:run)  { job.initial_run }
   let(:repo) { job.repository }
 

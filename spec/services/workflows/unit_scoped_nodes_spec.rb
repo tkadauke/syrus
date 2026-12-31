@@ -38,7 +38,7 @@ RSpec.describe "Unit-scoped workflow nodes" do
   end
 
   describe "materialization" do
-    let(:job) { Factories.job }
+    let_it_be(:job) { Factories.job }
 
     def instantiate(nodes)
       klass = Class.new(Workflows::Base) do

@@ -4,9 +4,9 @@ RSpec.describe "API: /api/v1/app/teams", type: :request do
   # The first User created in the process is auto-promoted to admin
   # (User#promote_first_user_to_admin) — create the admin first so the
   # other users are guaranteed non-admin regardless of reference order.
-  let(:admin) { Factories.user(admin: true) }
-  let(:owner) { admin && Factories.user }
-  let(:outsider) { admin && Factories.user }
+  let_it_be(:admin) { Factories.user(admin: true) }
+  let_it_be(:owner) { admin && Factories.user }
+  let_it_be(:outsider) { admin && Factories.user }
 
   def parse_body
     JSON.parse(response.body)

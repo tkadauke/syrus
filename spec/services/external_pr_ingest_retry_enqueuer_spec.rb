@@ -1,8 +1,8 @@
 require "rails_helper"
 
 RSpec.describe ExternalPrIngestRetryEnqueuer do
-  let(:user) { Factories.user }
-  let(:repository) { Factories.repository(user: user) }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:repository) { Factories.repository(user: user) }
 
   def same_repo_job(state: "implemented")
     Factories.job(

@@ -1,15 +1,15 @@
 require "rails_helper"
 
 RSpec.describe Coworkers::SpawnSyrusChatTool do
-  let(:owner) { Factories.user }
-  let(:repository) { Factories.repository(user: owner) }
-  let(:other_repository) { Factories.repository(user: owner) }
-  let(:coworker) do
+  let_it_be(:owner) { Factories.user }
+  let_it_be(:repository) { Factories.repository(user: owner) }
+  let_it_be(:other_repository) { Factories.repository(user: owner) }
+  let_it_be(:coworker) do
     Coworkers::Coworker.create!(owner_user: owner, name: "Maya", handle: "maya-engineering",
       workspace_repo: repository.remote_url)
   end
-  let(:chat) { ChatSession.create!(user: owner, repository:, title: "Maya") }
-  let(:message) { chat.messages.create!(role: "user", content: { "text" => "Start engineering" }, skip_turn_trigger: true) }
+  let_it_be(:chat) { ChatSession.create!(user: owner, repository:, title: "Maya") }
+  let_it_be(:message) { chat.messages.create!(role: "user", content: { "text" => "Start engineering" }, skip_turn_trigger: true) }
   let(:context) { { chat_session: chat, current_message: message } }
   let(:scope) { Syrus::EffectScope.new(label: "spawn Syrus chat spec") }
 

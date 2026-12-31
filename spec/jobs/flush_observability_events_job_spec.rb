@@ -17,6 +17,16 @@ RSpec.describe FlushObservabilityEventsJob do
     expect(PerformanceLogEvent.exists?(fresh.id)).to eq(true)
   end
 
+  it "keeps pruning the remaining tables when one prune loses a lock race" do
+    allow(Observability::EventSink).to receive(:flush!)
+    allow(RetentionPruner).to receive(:call).and_call_original
+    allow(RetentionPruner).to receive(:call).with(hash_including(scope: satisfy { |scope| scope.klass == PerformanceLogEvent }))
+      .and_raise(ActiveRecord::LockWaitTimeout)
+
+    expect { described_class.new.perform }.not_to raise_error
+    expect(RetentionPruner).to have_received(:call).with(hash_including(scope: satisfy { |scope| scope.klass == WorkflowActivityEvent }))
+  end
+
   it "suppresses performance logging while flushing and pruning observability events" do
     suppressed = []
     allow(Observability::EventSink).to receive(:flush!) { suppressed << PerformanceLogging.suppressed? }

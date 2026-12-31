@@ -77,7 +77,7 @@ RSpec.describe Workflow::TriggerKind do
   end
 
   describe ".diff_review_version_label_for" do
-    let(:job) { Factories.job }
+    let_it_be(:job) { Factories.job }
 
     it "returns review-version-specific labels from the trigger registry" do
       expect(described_class.diff_review_version_label_for("initial", job: job)).to eq("Initial implementation")

@@ -1,7 +1,7 @@
 require "rails_helper"
 
 RSpec.describe "Bug reports", type: :request do
-  let(:user) { Factories.user }
+  let_it_be(:user) { Factories.user }
 
   describe "layout entry point" do
     it "serves signed-in app pages through the React shell that owns bug reports" do

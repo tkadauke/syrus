@@ -151,16 +151,29 @@ RSpec.describe "text-matched outcomes" do
   # reader must instead use code, retryability and provenance.
   PROBLEM_EVIDENCE_ALLOWLIST = {}.freeze
 
+  # Every text or consumer match ends in one of TEXT_MATCH_OPS or `=~`, and
+  # every evidence read names `evidence`. Ruling out the lines that hold
+  # neither before the full patterns, which are most of the repository's
+  # lines, took the scans below from seconds to a fraction of one.
+  MATCH_OPERATOR_HINT = /match|include\?|start_with\?|end_with\?|=~/
+
   def self.text_match?(line)
-    !line.match?(/\A\s*#/) && line.match?(TEXT_MATCH)
+    line.match?(MATCH_OPERATOR_HINT) && !line.match?(/\A\s*#/) && line.match?(TEXT_MATCH)
   end
 
   def self.consumer_match?(line)
-    !line.match?(/\A\s*#/) && line.match?(CONSUMER_MATCH)
+    line.match?(MATCH_OPERATOR_HINT) && !line.match?(/\A\s*#/) && line.match?(CONSUMER_MATCH)
   end
 
   def self.problem_evidence_read?(line)
-    !line.match?(/\A\s*#/) && line.match?(PROBLEM_EVIDENCE_READ)
+    line.include?("evidence") && !line.match?(/\A\s*#/) && line.match?(PROBLEM_EVIDENCE_READ)
+  end
+
+  # The repository's sources, read once for the examples that scan them all.
+  def self.repository_sources
+    @repository_sources ||= Dir.glob(Rails.root.join(TEXT_GLOBS)).to_h do |path|
+      [ Pathname(path).relative_path_from(Rails.root).to_s, File.read(path) ]
+    end.freeze
   end
 
   # Every module under failure_problems/ is a source parser and registers.
@@ -194,11 +207,7 @@ RSpec.describe "text-matched outcomes" do
     [ text, consumers ]
   end
 
-  def repository_sources
-    Dir.glob(Rails.root.join(TEXT_GLOBS)).to_h do |path|
-      [ Pathname(path).relative_path_from(Rails.root).to_s, File.read(path) ]
-    end
-  end
+  def repository_sources = self.class.repository_sources
 
   def actual_counts
     count_sites(repository_sources, registered_parser_files).first

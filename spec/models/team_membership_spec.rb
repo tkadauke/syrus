@@ -1,8 +1,8 @@
 require "rails_helper"
 
 RSpec.describe TeamMembership do
-  let(:team) { Team.create!(name: "Platform") }
-  let(:user) { Factories.user }
+  let_it_be(:team) { Team.create!(name: "Platform") }
+  let_it_be(:user) { Factories.user }
 
   it "locks the destination team when adding a grant" do
     team

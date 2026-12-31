@@ -1,7 +1,7 @@
 require "rails_helper"
 
 RSpec.describe "API: /api/v1/app/user_time_zone", type: :request do
-  let(:user) { Factories.user(time_zone: "Etc/UTC", time_zone_mode: "automatic") }
+  let_it_be(:user) { Factories.user(time_zone: "Etc/UTC", time_zone_mode: "automatic") }
 
   it "requires authentication" do
     patch "/api/v1/app/user_time_zone", params: { time_zone: "Europe/Berlin" }

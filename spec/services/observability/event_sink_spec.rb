@@ -136,6 +136,22 @@ RSpec.describe Observability::EventSink do
     expect(OperationalLogEvent.count).to eq(0)
   end
 
+  it "clears what every kind has spooled, and a spool root nothing was spooled to" do
+    spooled = -> { Dir.glob(File.join(ENV.fetch("SYRUS_OBSERVABILITY_SPOOL_ROOT"), "**", "*.jsonl")) }
+    %i[operational workflow_activity].each do |kind|
+      described_class.append(kind:, durable: true, event: { "occurred_at" => Time.current.iso8601(6), "source" => "spec" })
+    end
+    expect(spooled.call.map { |path| path.split("/")[-3] }).to contain_exactly("operational", "workflow_activity")
+
+    described_class.clear!
+
+    expect(spooled.call).to be_empty
+    expect(described_class.recent(kind: :operational, limit: 10)).to be_empty
+    # The around hook restores the variable afterwards.
+    ENV["SYRUS_OBSERVABILITY_SPOOL_ROOT"] = File.join(ENV.fetch("SYRUS_OBSERVABILITY_SPOOL_ROOT"), "never-spooled")
+    expect { described_class.clear! }.not_to raise_error
+  end
+
   it "deduplicates memory and spool copies when flushing durable operational events" do
     event = {
       "occurred_at" => Time.current.iso8601(6),

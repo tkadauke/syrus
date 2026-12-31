@@ -1,10 +1,10 @@
 require "rails_helper"
 
 RSpec.describe JobVisibility do
-  let!(:admin) { Factories.user(admin: true) }
-  let(:owner) { Factories.user }
-  let(:member) { Factories.user }
-  let(:repository) { Factories.repository(user: owner) }
+  let_it_be(:admin) { Factories.user(admin: true) }
+  let_it_be(:owner) { Factories.user }
+  let_it_be(:member) { Factories.user }
+  let_it_be(:repository) { Factories.repository(user: owner) }
 
   before { RepositoryMembership.create!(repository: repository, user: member, role: "read") }
 

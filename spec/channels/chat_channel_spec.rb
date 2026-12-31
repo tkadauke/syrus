@@ -1,7 +1,7 @@
 require "rails_helper"
 
 RSpec.describe ChatChannel, type: :channel do
-  let(:user) { Factories.user }
+  let_it_be(:user) { Factories.user }
 
   before do
     stub_connection current_user: user

@@ -1,9 +1,9 @@
 require "rails_helper"
 
 RSpec.describe Timeline::WorkflowWaterfallQuery do
-  let(:user) { Factories.user }
-  let(:repository) { Factories.repository(user: user) }
-  let(:job) { Factories.job_record(user: user, repository: repository, state: "running") }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:repository) { Factories.repository(user: user) }
+  let_it_be(:job) { Factories.job_record(user: user, repository: repository, state: "running") }
 
   it "returns ordered steps and runs attributed to the parent workflow's worker" do
     workflow = Workflow.create!(

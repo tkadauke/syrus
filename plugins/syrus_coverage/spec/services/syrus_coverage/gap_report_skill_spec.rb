@@ -4,8 +4,8 @@ require "tmpdir"
 require "fileutils"
 
 RSpec.describe SyrusCoverage::GapReportSkill do
-  let(:user) { Factories.user }
-  let(:repository) { Factories.repository(user: user, owner: "acme", name: "widgets") }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:repository) { Factories.repository(user: user, owner: "acme", name: "widgets") }
 
   describe ".definition" do
     it "declares an optional lookback_days integer parameter" do

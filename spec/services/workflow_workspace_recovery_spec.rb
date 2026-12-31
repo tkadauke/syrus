@@ -1,7 +1,7 @@
 require "rails_helper"
 
 RSpec.describe WorkflowWorkspaceRecovery do
-  let(:job) { Factories.job }
+  let_it_be(:job) { Factories.job }
   let(:workflow) { job.latest_workflow }
   let(:workspace) { WorkflowWorkspace.new(workflow, git: git) }
   let(:git) { GitRunner.new }

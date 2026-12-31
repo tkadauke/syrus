@@ -1,9 +1,9 @@
 require "rails_helper"
 
 RSpec.describe Workflows::Filter do
-  let(:user) { Factories.user }
-  let(:repo) { Factories.repository(user: user) }
-  let(:job) { Factories.job_record(repository: repo, issue_number: 1) }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:repo) { Factories.repository(user: user) }
+  let_it_be(:job) { Factories.job_record(repository: repo, issue_number: 1) }
 
   def workflow(**attrs)
     Workflow.create!({

@@ -1,9 +1,9 @@
 require "rails_helper"
 
 RSpec.describe AgentActivity::AdminPages do
-  let!(:seed_user) { Factories.user(admin: true) }
-  let(:admin) { Factories.user(admin: true) }
-  let(:member) { Factories.user(admin: false) }
+  let_it_be(:seed_user) { Factories.user(admin: true) }
+  let_it_be(:admin) { Factories.user(admin: true) }
+  let_it_be(:member) { Factories.user(admin: false) }
 
   it "is empty when there is no current user" do
     expect(described_class.admin_pages).to eq([])

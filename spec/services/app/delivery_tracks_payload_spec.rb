@@ -3,8 +3,8 @@ require "rails_helper"
 RSpec.describe App::DeliveryTracksPayload do
   include_context "delivery repositories"
 
-  let(:user) { Factories.user }
-  let(:repository) { Factories.repository(user: user, default_branch: "main") }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:repository) { Factories.repository(user: user, default_branch: "main") }
 
   it "returns nil for a repository with no delivery config beyond the implicit default track" do
     write_bare_clone(repository)

@@ -7,6 +7,12 @@ Rails.application.config.after_initialize do
   Syrus::PluginRegistry.register_direct(:slug_type, SlugRefs::Types::Workflow)
   Syrus::PluginRegistry.register_direct(:navigation_provider, Navigation::RepositoryDocuments)
   Syrus::PluginRegistry.register_direct(:navigation_provider, Navigation::Runs)
+  # Core pages and the pages enabled plugins already declare are one catalog.
+  Syrus::PluginRegistry.register_direct(:navigation_provider, Navigation::Pages)
+  Syrus::PluginRegistry.register_direct(:navigation_provider, Navigation::Folders)
+  Syrus::PluginRegistry.register_direct(:navigation_provider, Navigation::Contexts)
+
+  Syrus::PluginRegistry.register_direct(:navigation_provider, Navigation::Slugs)
 
   # Plugins self-register via their own engine initializers, which run before
   # this hook - no explicit list is needed here.

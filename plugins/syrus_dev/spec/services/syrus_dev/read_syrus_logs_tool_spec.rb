@@ -1,9 +1,9 @@
 require "rails_helper"
 
 RSpec.describe SyrusDev::ReadSyrusLogsTool do
-  let(:user) { Factories.user }
-  let(:repository) { Factories.repository(user: user, owner: "tkadauke", name: "syrus") }
-  let(:run) { Factories.job(repository: repository, user: user).initial_run }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:repository) { Factories.repository(user: user, owner: "tkadauke", name: "syrus") }
+  let_it_be(:run) { Factories.job(repository: repository, user: user).initial_run }
 
   before do
     PluginRecord.find_by!(name: "syrus_dev").update!(enabled: true)

@@ -40,7 +40,7 @@ RSpec.describe "StackConflictRecovery model conformance", :ci_only do
   let(:parent_clone) { tmp.join("parent") }
   let(:child) { tmp.join("child") }
   let(:parent_ref) { "syrus/parent" }
-  let(:repository) { Factories.repository }
+  let_it_be(:repository) { Factories.repository }
   let(:parent_job) do
     Factories.job(repository: repository, issue_number: 41).tap { |p| p.update!(branch_name: parent_ref, pr_number: 41) }
   end

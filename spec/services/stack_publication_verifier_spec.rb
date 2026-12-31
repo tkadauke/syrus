@@ -1,14 +1,14 @@
 require "rails_helper"
 
 RSpec.describe StackPublicationVerifier do
-  let(:job) do
+  let_it_be(:job) do
     Factories.job_record(
       user: owner, repository: repository, issue_number: 91, pr_number: 91,
       branch_name: "syrus/child", state: "approved"
     )
   end
-  let(:owner) { Factories.user }
-  let(:repository) { Factories.repository(user: owner) }
+  let_it_be(:owner) { Factories.user }
+  let_it_be(:repository) { Factories.repository(user: owner) }
   let(:workflow) { Workflows::StackRebase.instantiate(job: job) }
   let(:client) { GithubClient.new(user: owner, access_token: "ghp_test") }
   let(:head_sha) { "c" * 40 }

@@ -15,7 +15,7 @@ RSpec.describe "VisualReviewEvidence model conformance" do
   # text is never read.
   plain_critique = "The banner looks right on desktop and mobile."
 
-  let(:job) { Factories.job(issue_title: "Settings page", issue_body: "Restyle /settings.") }
+  let(:job) { Factories.job_with_run(issue_title: "Settings page", issue_body: "Restyle /settings.") }
   let(:run) do
     workflow = job.latest_workflow
     step = Step.create!(workflow:, kind: "visual_review", position: 99)

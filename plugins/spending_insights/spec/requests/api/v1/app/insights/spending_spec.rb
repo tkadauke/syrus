@@ -13,8 +13,8 @@ RSpec.describe "API: /api/v1/app/insights/spending", type: :request do
     travel_to Time.zone.parse("2026-06-02 12:00:00") do
       user = Factories.user(email_address: "mine@example.com", chat_provider: "codex")
       repository = Factories.repository(user: user)
-      completed = Factories.job(user: user, repository: repository, issue_number: 301)
-      unfinished = Factories.job(user: user, repository: repository, issue_number: 302)
+      completed = Factories.job_with_run(user: user, repository: repository, issue_number: 301)
+      unfinished = Factories.job_with_run(user: user, repository: repository, issue_number: 302)
       set_run_cost(
         initial_run(completed),
         1.25,
@@ -49,8 +49,8 @@ RSpec.describe "API: /api/v1/app/insights/spending", type: :request do
     travel_to Time.utc(2026, 6, 2, 12) do
       user = Factories.user(time_zone: "America/Los_Angeles")
       repository = Factories.repository(user: user)
-      local_evening = Factories.job(user: user, repository: repository, issue_number: 303)
-      next_local_day = Factories.job(user: user, repository: repository, issue_number: 304)
+      local_evening = Factories.job_with_run(user: user, repository: repository, issue_number: 303)
+      next_local_day = Factories.job_with_run(user: user, repository: repository, issue_number: 304)
       set_run_cost(initial_run(local_evening), 1.25, created_at: Time.utc(2026, 6, 2, 6, 30))
       set_run_cost(initial_run(next_local_day), 9.99, created_at: Time.utc(2026, 6, 2, 7, 30))
 
@@ -65,7 +65,7 @@ RSpec.describe "API: /api/v1/app/insights/spending", type: :request do
     travel_to Time.utc(2026, 6, 2, 12) do
       user = Factories.user(time_zone: "America/Los_Angeles", chat_provider: "codex")
       repository = Factories.repository(user: user)
-      job = Factories.job(user: user, repository: repository, issue_number: 305)
+      job = Factories.job_with_run(user: user, repository: repository, issue_number: 305)
       final_second = Time.utc(2026, 6, 2, 6, 59, 59, 500_000)
       set_run_cost(initial_run(job), 1.25, created_at: final_second)
       chat = ChatSession.create!(user: user, repository: repository, created_at: 2.months.ago)
@@ -118,8 +118,8 @@ RSpec.describe "API: /api/v1/app/insights/spending", type: :request do
       admin_repo = Factories.repository(user: admin, owner: "acme", name: "syrus")
       other_repo = Factories.repository(user: other_user, owner: "rome", name: "ledgers")
       epic = Factories.epic(user: admin, repository: admin_repo, title: "Cost Senate")
-      admin_job = Factories.job(user: admin, repository: admin_repo, issue_number: 101)
-      other_job = Factories.job(user: other_user, repository: other_repo, issue_number: 202)
+      admin_job = Factories.job_with_run(user: admin, repository: admin_repo, issue_number: 101)
+      other_job = Factories.job_with_run(user: other_user, repository: other_repo, issue_number: 202)
       admin_job.update_columns(state: "closed", closure_reason: "pr_merged", epic_id: epic.id)
       set_run_cost(initial_run(admin_job), 1.25, created_at: Time.zone.parse("2026-06-03 12:00:00"))
       set_run_cost(initial_run(other_job), 2.50, created_at: Time.zone.parse("2026-06-04 12:00:00"))
@@ -184,8 +184,8 @@ RSpec.describe "API: /api/v1/app/insights/spending", type: :request do
     Factories.user
     user = Factories.user(email_address: "mine@example.com")
     other_user = Factories.user(email_address: "not-mine@example.com")
-    mine = Factories.job(user: user, repository: Factories.repository(user: user), issue_number: 303)
-    not_mine = Factories.job(user: other_user, repository: Factories.repository(user: other_user), issue_number: 404)
+    mine = Factories.job_with_run(user: user, repository: Factories.repository(user: user), issue_number: 303)
+    not_mine = Factories.job_with_run(user: other_user, repository: Factories.repository(user: other_user), issue_number: 404)
     set_run_cost(initial_run(mine), 0.40, created_at: Time.zone.parse("2026-06-02 12:00:00"))
     set_run_cost(initial_run(not_mine), 9.99, created_at: Time.zone.parse("2026-06-02 12:00:00"))
 
@@ -211,6 +211,9 @@ RSpec.describe "API: /api/v1/app/insights/spending", type: :request do
       set_run_cost(initial_run(job), index + 1, created_at: Time.zone.parse("2026-06-02 12:00:00"))
     end
 
+    # The ETag carries a five-minute time bucket, so the replay below missed
+    # it whenever the two requests straddled a bucket boundary.
+    freeze_time
     sign_in_as(user)
     get "/api/v1/app/insights/spending", params: { start_date: "2026-06-01", end_date: "2026-06-05" }
 
@@ -252,8 +255,8 @@ RSpec.describe "API: /api/v1/app/insights/spending", type: :request do
   it "filters workflow spending by agent provider" do
     user = Factories.user(email_address: "mine@example.com")
     repo = Factories.repository(user: user)
-    claude_job = Factories.job(user: user, repository: repo, issue_number: 303, agent_provider: "claude")
-    codex_job = Factories.job(user: user, repository: repo, issue_number: 404, agent_provider: "codex")
+    claude_job = Factories.job_with_run(user: user, repository: repo, issue_number: 303, agent_provider: "claude")
+    codex_job = Factories.job_with_run(user: user, repository: repo, issue_number: 404, agent_provider: "codex")
     initial_run(codex_job).update!(agent_provider: "codex")
     set_run_cost(initial_run(claude_job), 0.40, created_at: Time.zone.parse("2026-06-02 12:00:00"))
     set_run_cost(initial_run(codex_job), 0.60, created_at: Time.zone.parse("2026-06-03 12:00:00"))
@@ -285,10 +288,10 @@ RSpec.describe "API: /api/v1/app/insights/spending", type: :request do
     other_repo = Factories.repository(user: user, owner: "acme", name: "other")
     epic = Factories.epic(user: user, repository: repo, title: "Cost scoped")
     other_epic = Factories.epic(user: user, repository: other_repo, title: "Other cost")
-    included = Factories.job(user: user, repository: repo, issue_number: 303)
+    included = Factories.job_with_run(user: user, repository: repo, issue_number: 303)
     included.update!(epic: epic)
-    same_repo_no_epic = Factories.job(user: user, repository: repo, issue_number: 304)
-    other_repo_job = Factories.job(user: user, repository: other_repo, issue_number: 305)
+    same_repo_no_epic = Factories.job_with_run(user: user, repository: repo, issue_number: 304)
+    other_repo_job = Factories.job_with_run(user: user, repository: other_repo, issue_number: 305)
     other_repo_job.update!(epic: other_epic)
     set_run_cost(initial_run(included), 0.40, created_at: Time.zone.parse("2026-06-02 12:00:00"))
     set_run_cost(initial_run(same_repo_no_epic), 0.60, created_at: Time.zone.parse("2026-06-03 12:00:00"))
@@ -321,9 +324,9 @@ RSpec.describe "API: /api/v1/app/insights/spending", type: :request do
       excluded_user = Factories.user(email_address: "excluded@example.com")
       repo = Factories.repository(user: included_user, owner: "acme", name: "widgets")
       other_repo = Factories.repository(user: excluded_user, owner: "acme", name: "other")
-      included = Factories.job(user: included_user, repository: repo, issue_number: 303)
-      excluded_repo = Factories.job(user: included_user, repository: other_repo, issue_number: 304)
-      excluded_user_job = Factories.job(user: excluded_user, repository: repo, issue_number: 305)
+      included = Factories.job_with_run(user: included_user, repository: repo, issue_number: 303)
+      excluded_repo = Factories.job_with_run(user: included_user, repository: other_repo, issue_number: 304)
+      excluded_user_job = Factories.job_with_run(user: excluded_user, repository: repo, issue_number: 305)
       initial_run(included).update!(agent_provider: "codex")
       initial_run(excluded_repo).update!(agent_provider: "codex")
       initial_run(excluded_user_job).update!(agent_provider: "codex")
@@ -360,8 +363,8 @@ RSpec.describe "API: /api/v1/app/insights/spending", type: :request do
     travel_to Time.zone.local(2026, 7, 1, 12, 0, 0) do
       user = Factories.user(email_address: "mine@example.com")
       repo = Factories.repository(user: user, owner: "acme", name: "widgets")
-      included = Factories.job(user: user, repository: repo, issue_number: 303)
-      old = Factories.job(user: user, repository: repo, issue_number: 304)
+      included = Factories.job_with_run(user: user, repository: repo, issue_number: 303)
+      old = Factories.job_with_run(user: user, repository: repo, issue_number: 304)
       set_run_cost(initial_run(included), 0.40, created_at: Time.zone.parse("2026-06-02 12:00:00"))
       set_run_cost(initial_run(old), 9.99, created_at: Time.zone.parse("2026-01-02 12:00:00"))
 
@@ -384,8 +387,8 @@ RSpec.describe "API: /api/v1/app/insights/spending", type: :request do
     travel_to Time.zone.local(2026, 7, 1, 12, 0, 0) do
       user = Factories.user(email_address: "mine@example.com")
       repo = Factories.repository(user: user, owner: "acme", name: "widgets")
-      excluded = Factories.job(user: user, repository: repo, issue_number: 303)
-      included = Factories.job(user: user, repository: repo, issue_number: 304)
+      excluded = Factories.job_with_run(user: user, repository: repo, issue_number: 303)
+      included = Factories.job_with_run(user: user, repository: repo, issue_number: 304)
       set_run_cost(initial_run(excluded), 0.40, created_at: Time.zone.parse("2026-06-02 12:00:00"))
       set_run_cost(initial_run(included), 0.60, created_at: Time.zone.parse("2026-06-10 12:00:00"))
 
@@ -419,8 +422,8 @@ RSpec.describe "API: /api/v1/app/insights/spending", type: :request do
     travel_to Time.zone.local(2026, 7, 1, 12, 0, 0) do
       user = Factories.user(email_address: "mine@example.com")
       repo = Factories.repository(user: user)
-      included = Factories.job(user: user, repository: repo, issue_number: 303)
-      excluded = Factories.job(user: user, repository: repo, issue_number: 304)
+      included = Factories.job_with_run(user: user, repository: repo, issue_number: 303)
+      excluded = Factories.job_with_run(user: user, repository: repo, issue_number: 304)
       set_run_cost(initial_run(included), 0.40, created_at: Time.zone.parse("2027-01-10 12:00:00"))
       set_run_cost(initial_run(excluded), 0.60, created_at: Time.zone.parse("2026-12-01 12:00:00"))
 
@@ -443,8 +446,8 @@ RSpec.describe "API: /api/v1/app/insights/spending", type: :request do
     travel_to Time.zone.local(2026, 7, 1, 12, 0, 0) do
       user = Factories.user(email_address: "mine@example.com")
       repo = Factories.repository(user: user)
-      included = Factories.job(user: user, repository: repo, issue_number: 303)
-      excluded = Factories.job(user: user, repository: repo, issue_number: 304)
+      included = Factories.job_with_run(user: user, repository: repo, issue_number: 303)
+      excluded = Factories.job_with_run(user: user, repository: repo, issue_number: 304)
       set_run_cost(initial_run(included), 0.40, created_at: Time.zone.parse("2025-12-01 12:00:00"))
       set_run_cost(initial_run(excluded), 0.60, created_at: Time.zone.parse("2026-02-10 12:00:00"))
 
@@ -464,8 +467,8 @@ RSpec.describe "API: /api/v1/app/insights/spending", type: :request do
     travel_to Time.zone.local(2026, 7, 15, 12, 0, 0) do
       user = Factories.user(email_address: "mine@example.com")
       repo = Factories.repository(user: user)
-      historical = Factories.job(user: user, repository: repo, issue_number: 303)
-      current = Factories.job(user: user, repository: repo, issue_number: 304)
+      historical = Factories.job_with_run(user: user, repository: repo, issue_number: 303)
+      current = Factories.job_with_run(user: user, repository: repo, issue_number: 304)
       set_run_cost(initial_run(historical), 0.40, created_at: Time.zone.parse("2026-05-02 12:00:00"))
       set_run_cost(initial_run(current), 0.60, created_at: Time.zone.parse("2026-07-14 12:00:00"))
       chat = ChatSession.create!(user: user, cumulative_cost_usd: 0.25, created_at: Time.zone.parse("2026-01-01 12:00:00"))
@@ -492,7 +495,7 @@ RSpec.describe "API: /api/v1/app/insights/spending", type: :request do
 
   it "ignores unsupported agent provider filters" do
     user = Factories.user(email_address: "mine@example.com")
-    job = Factories.job(user: user, repository: Factories.repository(user: user), issue_number: 303, agent_provider: "claude")
+    job = Factories.job_with_run(user: user, repository: Factories.repository(user: user), issue_number: 303, agent_provider: "claude")
     set_run_cost(initial_run(job), 0.40, created_at: Time.zone.parse("2026-06-02 12:00:00"))
 
     sign_in_as(user)

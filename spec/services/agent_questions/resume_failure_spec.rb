@@ -6,8 +6,8 @@ require "rails_helper"
 # answer must not be consumed: otherwise the question is no longer active, the
 # Run stays blocked, and the operator has nothing left to answer.
 RSpec.describe "Answering a question whose resume fails" do
-  let(:user) { Factories.user }
-  let(:run) { Factories.job(user: user).initial_run }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:run) { Factories.job(user: user).initial_run }
   let(:workflow) { run.workflow }
 
   before do

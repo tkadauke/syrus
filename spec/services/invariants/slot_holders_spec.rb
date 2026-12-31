@@ -2,7 +2,7 @@ require "rails_helper"
 
 RSpec.describe Invariants::SlotHolders do
   let(:later) { Time.current + 1.hour }
-  let(:job) { Factories.job_record(state: "approved") }
+  let_it_be(:job) { Factories.job_record(state: "approved") }
 
   def rebase_unit(workflow_state:, unit_state: "running", **unit_attrs)
     workflow = Workflow.create!(job: job, user: job.user, trigger_kind: "rebase", state: workflow_state,

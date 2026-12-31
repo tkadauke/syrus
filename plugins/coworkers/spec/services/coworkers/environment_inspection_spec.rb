@@ -1,13 +1,13 @@
 require "rails_helper"
 
 RSpec.describe Coworkers::EnvironmentInspection do
-  let(:owner) { Factories.user }
-  let(:coworker) do
+  let_it_be(:owner) { Factories.user }
+  let_it_be(:coworker) do
     Coworkers::Coworker.create!(owner_user: owner, name: "Inspector", handle: "environment-inspector",
                                 workspace_repo: "https://github.com/acme/widgets.git")
   end
-  let(:environment) { Coworkers::Environment.create!(coworker:, state: "candidate") }
-  let(:namespace) do
+  let_it_be(:environment) { Coworkers::Environment.create!(coworker:, state: "candidate") }
+  let_it_be(:namespace) do
     RuntimeImageNamespace.create!(name: "inspection", owner_kind: "coworker_environment",
                                   owner_ref: coworker.id.to_s, provider_key: "test")
   end

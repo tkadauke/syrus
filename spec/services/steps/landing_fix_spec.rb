@@ -2,9 +2,9 @@ require "rails_helper"
 require "tmpdir"
 
 RSpec.describe Steps::LandingFix, :ci_only do
-  let(:user)       { Factories.user(github_token: "ghp_test_token") }
-  let(:repository) { Factories.repository(user: user, owner: "acme", name: "widgets") }
-  let(:job)        { Factories.job(repository: repository, issue_number: 42, pr_number: 17, branch_name: "syrus/issue-42-1") }
+  let_it_be(:user)       { Factories.user(github_token: "ghp_test_token") }
+  let_it_be(:repository) { Factories.repository(user: user, owner: "acme", name: "widgets") }
+  let_it_be(:job)        { Factories.job(repository: repository, issue_number: 42, pr_number: 17, branch_name: "syrus/issue-42-1") }
   let(:workflow)   { Workflows::AutoMerge.instantiate(job: job) }
   let(:step)       { landing_fix_step }
   let(:run)        { step.runs.create!(job: job, trigger_kind: workflow.trigger_kind, agent_provider: workflow.agent_provider, iteration: step.iteration) }
@@ -322,12 +322,12 @@ RSpec.describe Steps::LandingFix, :ci_only do
   # capacity -- only for the land step to find the moved base, rebase, and
   # grade everything again.
   describe "a merge train whose base moved while it was repairing" do
-    let(:epic) { Factories.epic(user: user, repository: repository) }
-    let(:member) do
+    let_it_be(:epic) { Factories.epic(user: user, repository: repository) }
+    let_it_be(:member) do
       Factories.job_record(user: user, repository: repository, epic: epic, issue_number: 100,
                            pr_number: 600, branch_name: "syrus/issue-100", state: "landing")
     end
-    let(:train) do
+    let_it_be(:train) do
       MergeTrain.create!(epic: epic, repository: repository, base_branch: "master",
                          integration_branch: "syrus/merge-train-epic-#{epic.id}-moved", integration_sha: "integration_sha")
         .tap { |created| MergeTrainMember.create!(merge_train: created, job: member, position: 0) }

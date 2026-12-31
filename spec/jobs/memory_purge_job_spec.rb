@@ -1,8 +1,8 @@
 require "rails_helper"
 
 RSpec.describe MemoryPurgeJob do
-  let(:user) { Factories.user }
-  let(:operation) do
+  let_it_be(:user) { Factories.user }
+  let_it_be(:operation) do
     MemoryPurgeOperation.create!(user:, provider_key: "remote", provider_name: "Remote memory")
   end
 

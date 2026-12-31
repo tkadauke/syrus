@@ -1,8 +1,8 @@
 require "rails_helper"
 
 RSpec.describe RuntimeTerminal::ArtifactSink do
-  let(:user) { Factories.user }
-  let(:repository) { Factories.repository(user: user) }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:repository) { Factories.repository(user: user) }
 
   # A capture used to write its own in-memory copy of the session's metadata
   # back whole. Anything recorded since that copy was loaded -- an active

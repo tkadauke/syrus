@@ -7,7 +7,7 @@ require "rails_helper"
 # read as a transient provider failure. So a declared code must win, and the
 # text must not even be read.
 RSpec.describe RunFailureClassifier do
-  let(:job) { Factories.job }
+  let_it_be(:job) { Factories.job }
   let(:run) { job.initial_run }
 
   # Text that every text branch would happily misread: transient-sounding,

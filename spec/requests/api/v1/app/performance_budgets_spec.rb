@@ -4,8 +4,8 @@ RSpec.describe "App API structural performance budgets", type: :request do
   # SQLite measured 69 and 67 queries for dashboard chrome and rows,
   # 35 for chat and 20 for repository detail. The ceilings leave room for
   # fixed request setup while the duplicate limits guard against per-row reads.
-  let(:user) { Factories.user(admin: true) }
-  let(:repository) { Factories.repository(user: user, owner: "acme", name: "widgets") }
+  let_it_be(:user) { Factories.user(admin: true) }
+  let_it_be(:repository) { Factories.repository(user: user, owner: "acme", name: "widgets") }
 
   before do
     sign_in_as(user)

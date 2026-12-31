@@ -1,12 +1,12 @@
 require "rails_helper"
 
 RSpec.describe "API: /api/v1/admin/jobs/:id", :ci_only, type: :request do
-  let(:admin) { Factories.user(admin: true) }
+  let_it_be(:admin) { Factories.user(admin: true) }
   let(:non_admin) { admin; Factories.user }  # second user → not admin
   let(:admin_token) { admin.generate_api_token! }
   let(:non_admin_token) { non_admin.generate_api_token! }
 
-  let(:job) { Factories.job(user: admin) }
+  let_it_be(:job) { Factories.job(user: admin) }
 
   around do |example|
     old_runner = RunJob.agent_runner
@@ -162,7 +162,7 @@ RSpec.describe "API: /api/v1/admin/jobs/:id", :ci_only, type: :request do
     end
 
     it "resolves a job by its human-readable slug" do
-      slugged = Factories.job(user: admin, issue_title: "Invite the statues to speak")
+      slugged = Factories.job_with_run(user: admin, issue_title: "Invite the statues to speak")
 
       get "/api/v1/admin/jobs/#{slugged[:slug]}", headers: auth(admin_token)
 
@@ -645,7 +645,7 @@ RSpec.describe "API: /api/v1/admin/jobs/:id", :ci_only, type: :request do
       AppSetting.current.update!(github_app_id: "123")
       installation = Factories.installation(user: admin, github_installation_id: 131_743_025, account_login: "acme")
       repo = Factories.repository(user: admin, owner: "acme", name: "app-backed", installation: installation)
-      app_job = Factories.job(user: admin, repository: repo)
+      app_job = Factories.job_with_run(user: admin, repository: repo)
 
       get "/api/v1/admin/jobs/#{app_job.id}", headers: auth(admin_token)
       body = parse_body
@@ -663,7 +663,7 @@ RSpec.describe "API: /api/v1/admin/jobs/:id", :ci_only, type: :request do
     end
 
     it "tolerates a captured agent session whose transcript was pruned post-success (issue surfaced by Job 80)" do
-      job_with = Factories.job(user: admin)
+      job_with = Factories.job_with_run(user: admin)
       run = job_with.initial_run
       run.update!(state: "succeeded")
       ProviderSession.create!(resumable: run, session_id: "pruned-1", transcript_jsonl: nil)
@@ -685,7 +685,7 @@ RSpec.describe "API: /api/v1/admin/jobs/:id", :ci_only, type: :request do
     end
 
     it "swaps in an error envelope when a single Run's serializer raises (others still render)" do
-      job_with = Factories.job(user: admin)
+      job_with = Factories.job_with_run(user: admin)
       good_run = job_with.initial_run
       good_run.update!(state: "succeeded", agent_turns: 5)
 
@@ -725,17 +725,17 @@ RSpec.describe "API: /api/v1/admin/jobs/:id", :ci_only, type: :request do
   end
 
   describe "GET /api/v1/admin/jobs (compact list with filters)" do
-    let!(:repo_a) { Factories.repository(user: admin, owner: "acme", name: "widgets") }
-    let!(:repo_b) { Factories.repository(user: admin, owner: "acme", name: "thingies") }
+    let_it_be(:repo_a) { Factories.repository(user: admin, owner: "acme", name: "widgets") }
+    let_it_be(:repo_b) { Factories.repository(user: admin, owner: "acme", name: "thingies") }
 
-    let!(:job_124) { Factories.job(user: admin, repository: repo_a, issue_number: 124, pr_number: 144) }
-    let!(:job_125) { Factories.job(user: admin, repository: repo_a, issue_number: 125, pr_number: 146) }
+    let_it_be(:job_124) { Factories.job(user: admin, repository: repo_a, issue_number: 124, pr_number: 144) }
+    let_it_be(:job_125) { Factories.job(user: admin, repository: repo_a, issue_number: 125, pr_number: 146) }
     let!(:job_b)   { Factories.job(user: admin, repository: repo_b, issue_number: 124) }  # diff repo, same issue#
 
     it "serializes and filters human and coworker proposers, including nil" do
       human = Factories.user(email_address: "adrian@example.com")
       coworker = Coworkers::Coworker.create!(owner_user: admin, name: "Maya", handle: "maya-proposer", workspace_repo: repo_a.remote_url)
-      issue_job = Factories.job(user: admin, repository: repo_a, issue_number: 126, proposer: nil)
+      issue_job = Factories.job_with_run(user: admin, repository: repo_a, issue_number: 126, proposer: nil)
       job_124.update!(proposer: human)
       job_125.update!(proposer: coworker)
       allow(Syrus::Plugin::ChatIntegration).to receive(:contributions).and_call_original
@@ -870,7 +870,7 @@ RSpec.describe "API: /api/v1/admin/jobs/:id", :ci_only, type: :request do
       let!(:other_user) { Factories.user(email_address: "ophelia@example.com") }
       let!(:other_job) do
         repo = Factories.repository(user: other_user, owner: "globex", name: "stuff")
-        Factories.job(user: other_user, repository: repo, issue_number: 50)
+        Factories.job_with_run(user: other_user, repository: repo, issue_number: 50)
       end
 
       it "narrows to Jobs whose user's email matches the substring" do
@@ -882,7 +882,7 @@ RSpec.describe "API: /api/v1/admin/jobs/:id", :ci_only, type: :request do
 
     describe "?has_active_workflow=true" do
       it "narrows to Jobs with a queued or running workflow" do
-        # job_124 has the auto-created Initial workflow from Factories.job;
+        # job_124 has the auto-created Initial workflow from Factories.job_with_run;
         # mark it terminal so we can tell which Jobs surface.
         job_124.workflows.update_all(state: "succeeded", finished_at: Time.current)
         finish_work_units_for(job_124)

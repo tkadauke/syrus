@@ -1,7 +1,7 @@
 require "rails_helper"
 
 RSpec.describe RepairLadderCursor do
-  let(:job) { Factories.job }
+  let_it_be(:job) { Factories.job }
   let(:workflow) { job.latest_workflow }
 
   def attempt!(overrides = {})

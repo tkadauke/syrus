@@ -133,6 +133,7 @@ RSpec.describe "admin API prefix ownership" do
     POST /api/v1/admin/epics api/v1/admin/epics#create
     GET /api/v1/admin/epics/:id api/v1/admin/epics#show
     POST /api/v1/admin/pending_actions/invoke api/v1/admin/pending_actions#invoke
+    GET /api/v1/admin/flow_export/:dataset api/v1/admin/flow_export#show
     GET /api/v1/admin/runs api/v1/admin/runs#index
     GET /api/v1/admin/runs/:run_id/artifacts api/v1/admin/runs#artifacts
     GET /api/v1/admin/runs/:run_id/transcript api/v1/admin/transcripts#show
@@ -310,6 +311,7 @@ RSpec.describe "admin API prefix ownership" do
     design_docs GET /api/v1/admin/design_docs/:id/versions api/v1/admin/design_docs#versions
     design_docs PATCH /api/v1/admin/design_docs/:id api/v1/admin/design_docs#update
     design_docs POST /api/v1/admin/design_docs api/v1/admin/design_docs#create
+    metrics_dashboard GET /api/v1/admin/metrics_dashboard/samples api/v1/admin/metrics_dashboard_samples#index
     monitors POST /api/v1/admin/monitors/targets/:id/deploys api/v1/admin/monitor_deploys#create
     scheduled_tasks GET /api/v1/admin/cron_templates api/v1/admin/cron_templates#index
     scheduled_tasks GET /api/v1/admin/cron_templates/:id api/v1/admin/cron_templates#show
@@ -329,6 +331,7 @@ RSpec.describe "admin API prefix ownership" do
     test_insights GET /api/v1/admin/jobs/:job_id/test_results api/v1/admin/job_test_results#index
     test_insights GET /api/v1/admin/repositories/:repository_id/tests api/v1/admin/repository_tests#index
     test_insights GET /api/v1/admin/repositories/:repository_id/tests/:id api/v1/admin/repository_tests#show
+    test_insights GET /api/v1/admin/test_insights/runs api/v1/admin/test_runs_export#index
     throughput GET /api/v1/admin/throughput api/v1/admin/throughput#show
     worker_timeline GET /api/v1/admin/worker_timeline/live api/v1/admin/worker_timeline#live
     worker_timeline GET /api/v1/admin/worker_timeline/macro api/v1/admin/worker_timeline#macro

@@ -1,11 +1,11 @@
 require "rails_helper"
 
 RSpec.describe MergeLock do
-  let(:user) { Factories.user(github_token: "ghp_test") }
-  let(:repository) { Factories.repository(user: user, owner: "acme", name: "widgets", auto_merge_enabled: true) }
+  let_it_be(:user) { Factories.user(github_token: "ghp_test") }
+  let_it_be(:repository) { Factories.repository(user: user, owner: "acme", name: "widgets", auto_merge_enabled: true) }
 
   def landing_unit(started_at:, pr_number:)
-    job = Factories.job(user: user, repository: repository, pr_number: pr_number, branch_name: "syrus/issue-#{pr_number}-1")
+    job = Factories.job_with_run(user: user, repository: repository, pr_number: pr_number, branch_name: "syrus/issue-#{pr_number}-1")
     workflow = Workflows::AutoMerge.instantiate(job: job)
     unit = attach_work_unit(workflow, state: "running")
     unit.update!(started_at: started_at)
@@ -14,7 +14,7 @@ RSpec.describe MergeLock do
   end
 
   it "derives a merge key mirroring the landing key" do
-    job = Factories.job(user: user, repository: repository)
+    job = Factories.job_with_run(user: user, repository: repository)
     expect(WorkDefinitions.merge_lock_key_for(job)).to eq("merge:repository:#{repository.id}")
     allow(WorkDefinitions).to receive(:landing_lock_key_for).and_return("landing:repository:#{repository.id}:branch:hotfix")
     expect(WorkDefinitions.merge_lock_key_for(job)).to eq("merge:repository:#{repository.id}:branch:hotfix")

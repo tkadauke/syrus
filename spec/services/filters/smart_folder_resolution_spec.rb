@@ -2,10 +2,10 @@ require "rails_helper"
 
 RSpec.describe Filters::SmartFolderResolution do
   describe "the shared contract" do
-    let(:user) { Factories.user }
-    let(:repository) { Factories.repository(user: user) }
-    let!(:archived) { Factories.epic(user: user, repository: repository, state: "archived") }
-    let!(:open_epic) { Factories.epic(user: user, repository: repository, state: "ready") }
+    let_it_be(:user) { Factories.user }
+    let_it_be(:repository) { Factories.repository(user: user) }
+    let_it_be(:archived) { Factories.epic(user: user, repository: repository, state: "archived") }
+    let_it_be(:open_epic) { Factories.epic(user: user, repository: repository, state: "ready") }
     let(:subject) { "epic" }
     let(:filter_class) { Epics::Filter }
     let(:builtin_key) { "epics_archived" }

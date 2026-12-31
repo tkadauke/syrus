@@ -1,7 +1,7 @@
 require "rails_helper"
 
 RSpec.describe Steps::StackForcePush do
-  let(:job) { Factories.job }
+  let_it_be(:job) { Factories.job }
   let(:workflow) { Workflows::StackRebase.instantiate(job: job) }
   let(:step) { workflow.steps.find_by!(kind: "stack_force_push") }
   let(:run) { Run.create!(job: job, step: step, trigger_kind: "stack_rebase") }
@@ -124,13 +124,13 @@ RSpec.describe Steps::StackForcePush do
   end
 
   context "with a deterministic no-op stack rebase" do
-    let(:parent) do
+    let_it_be(:parent) do
       Factories.job_record(
         user: job.user, repository: job.repository, issue_number: 80, pr_number: 80,
         branch_name: "syrus/parent", state: "approved"
       )
     end
-    let(:child) do
+    let_it_be(:child) do
       Factories.job_record(
         user: job.user, repository: job.repository, issue_number: 81, pr_number: 81,
         branch_name: "syrus/child", state: "approved", parent_job: nil

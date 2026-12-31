@@ -460,7 +460,11 @@ class McpToolRegistry
       # it is first built. Runtime enablement is applied per request instead
       # (Mcp::Sidecar, ChatToolParity.extension_context?).
       participants = Mcp::ChatToolParity.participants
-      shared_chat_entries = chat_entries.select { |entry| Mcp::ChatToolParity.core_entry_in_context?(entry, :coworker, participants:) }
+      # The chat surface this process already holds: building it again here
+      # was two fifths of what every coworker surface build cost.
+      shared_chat_entries = entries_for_surface(:chat).select do |entry|
+        Mcp::ChatToolParity.core_entry_in_context?(entry, :coworker, participants:)
+      end
       family_defaults = shared_chat_entries.group_by { |entry| entry.descriptor.capability }.transform_values do |entries|
         entries.all? do |entry|
           entry.descriptor.defaults.fetch(AgentRole::CHAT_PLANNER, :ask) == :allow &&

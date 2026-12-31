@@ -5,7 +5,7 @@ require "rails_helper"
 # combination of off/confirm/auto below a catalog maximum.
 RSpec.describe "coworker grant escalation model conformance" do
   cases = FormalConformance.cases("coworker_grant_escalation")
-  let(:owner) { Factories.user }
+  let_it_be(:owner) { Factories.user }
   let(:rules) { instance_double(Coworkers::PermissionRules) }
   let(:coworker) do
     instance_double(Coworkers::Coworker, owner_user_id: owner.id, permission_rules: rules)

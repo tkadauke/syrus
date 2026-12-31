@@ -4,8 +4,8 @@ require_relative "../../support/monitor_runs"
 require_relative "../../support/monitor_ui"
 
 RSpec.describe "A target's repository link", :monitors, type: :request do
-  let!(:admin) { Factories.user(admin: true) }
-  let(:repository) { Factories.repository(user: admin) }
+  let_it_be(:admin) { Factories.user(admin: true) }
+  let_it_be(:repository) { Factories.repository(user: admin) }
   let(:rules) { Monitors::RuleService.new(credential_lookup: found_credentials) }
 
   before { enable_monitors_plugin }

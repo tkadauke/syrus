@@ -87,7 +87,10 @@ RSpec.describe PluginRouteResolver do
       request = ActionDispatch::Request.new(Rack::MockRequest.env_for("/api/v1/app/widgets", method: "GET"))
       expect(described_class.match?(request, controller_prefix: "api/v1/app/")).to be(true)
       # Simulate a change before the registry publishes the next generation.
+      # update_all runs no commit callback, so the registry reads this write
+      # the way it reads another process's: once its record snapshot expires.
       PluginRecord.where(name: "widgets").update_all(enabled: false)
+      Syrus::PluginRegistry.expire_plugin_records!
 
       expect(described_class.match?(request, controller_prefix: "api/v1/app/")).to be(true)
 

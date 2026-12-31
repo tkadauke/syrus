@@ -6,8 +6,8 @@ require "rails_helper"
 # stateful ActiveRecord conformance check focused and fast.
 RSpec.describe "EpicTransitions model conformance" do
   cases = FormalConformance.cases("epic_transitions")
-  let(:user) { Factories.user }
-  let(:repository) { Factories.repository(user: user) }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:repository) { Factories.repository(user: user) }
 
   STARTED_RUN_STATES = %w[running succeeded failed].freeze
 

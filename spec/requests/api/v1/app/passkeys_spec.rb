@@ -1,7 +1,7 @@
 require "rails_helper"
 
 RSpec.describe "API: /api/v1/app/passkeys", type: :request do
-  let(:user) { Factories.user }
+  let_it_be(:user) { Factories.user }
 
   def parse_body
     JSON.parse(response.body)

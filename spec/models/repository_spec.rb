@@ -308,11 +308,11 @@ RSpec.describe Repository do
 
   describe "#effective_role_for" do
     let(:repo) { Factories.repository(user: owner) }
-    let(:global_admin) { Factories.user(admin: true) }
-    let(:direct_reader) { Factories.user }
-    let(:team_writer) { Factories.user }
-    let(:both) { Factories.user }
-    let(:stranger) { Factories.user }
+    let_it_be(:global_admin) { Factories.user(admin: true) }
+    let_it_be(:direct_reader) { Factories.user }
+    let_it_be(:team_writer) { Factories.user }
+    let_it_be(:both) { Factories.user }
+    let_it_be(:stranger) { Factories.user }
     let(:team) { Team.create!(name: "Platform") }
 
     before do

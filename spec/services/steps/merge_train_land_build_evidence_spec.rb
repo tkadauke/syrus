@@ -6,13 +6,13 @@ require "rails_helper"
 # that row names the pre-rebase commit, which the rebase can have dropped
 # (formal/SyrusModel/RebasedMembers.lean, indeterminate_build_evidence_counterexample).
 RSpec.describe Steps::MergeTrainLand, "build-time evidence" do
-  let(:job) do
+  let_it_be(:job) do
     Factories.job_with_run(kind: "direct", issue_number: nil, state: "landing", branch_name: nil,
       workflow_attrs: { trigger_kind: "merge_train" }, step_attrs: { kind: "merge_train_land" })
   end
   let(:handler) { described_class.new(job.runs.sole) }
   let(:workflow) { handler.workflow }
-  let(:train) { MergeTrain.create!(repository: job.repository, priority: "medium", base_branch: "main", integration_branch: "syrus/train") }
+  let_it_be(:train) { MergeTrain.create!(repository: job.repository, priority: "medium", base_branch: "main", integration_branch: "syrus/train") }
   let!(:member) { train.members.create!(job: job, position: 0) }
 
   before do

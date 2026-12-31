@@ -3,7 +3,7 @@ require "rails_helper"
 RSpec.describe PrCommentIngester do
   let(:owner) { Factories.user(github_handle: "alice") }
   let(:repo) { Factories.repository(user: owner, feedback_policy: "auto") }
-  let(:job) { Factories.job(user: owner, repository: repo, issue_number: 10) }
+  let(:job) { Factories.job_with_run(user: owner, repository: repo, issue_number: 10) }
 
   CommentStub = Struct.new(
     :id,

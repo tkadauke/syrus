@@ -1,8 +1,8 @@
 require "rails_helper"
 
 RSpec.describe App::LandingLanesPayload do
-  let(:user) { Factories.user(github_token: "ghp_test") }
-  let(:repository) { Factories.repository(user:, auto_merge_enabled: true, landing_concurrency: 2) }
+  let_it_be(:user) { Factories.user(github_token: "ghp_test") }
+  let_it_be(:repository) { Factories.repository(user:, auto_merge_enabled: true, landing_concurrency: 2) }
 
   def approved_job(number)
     Factories.job_record(

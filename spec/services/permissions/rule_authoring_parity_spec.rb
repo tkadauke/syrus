@@ -4,8 +4,8 @@ require "rails_helper"
 # card's Customize path and a confirmed grant_permission tool call must
 # serialize, validate, evaluate, audit and revoke identically.
 RSpec.describe "Permission rule authoring parity" do
-  let(:user) { Factories.user }
-  let(:repository) { Factories.repository(user:) }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:repository) { Factories.repository(user:) }
   let(:chat_role) { PermissionRule::SUBJECT_SELECTORS.fetch("interactive_chat").fetch(:role) }
   let(:schema) do
     Permissions::ResourceScopeSchema.new(

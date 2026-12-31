@@ -1,8 +1,8 @@
 require "rails_helper"
 
 RSpec.describe "resilience flow regressions" do
-  let(:user) { Factories.user }
-  let(:job) { Factories.job(user: user) }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:job) { Factories.job(user: user) }
   let(:workflow) { job.workflows.last }
   let(:step) { workflow.steps.find_by(kind: "implement") }
   let(:run) do

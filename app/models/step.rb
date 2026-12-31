@@ -6,13 +6,25 @@ class Step < ApplicationRecord
   before_destroy(prepend: true) { Lineage.lock_subtree!(workflow || self) }
 
   include AASM
+  include CoalescesJobRollups
   include RecordsStateTransitions
   include Revisionable
   include BroadcastsJobProgress
   include Step::FailureCarrier
 
-  KINDS = Step::Kind.values
-  AGENTIC_KINDS = Step::Kind.agentic_values
+  # The step-kind vocabulary changes while a process runs: a plugin's kinds
+  # are installed when it becomes active and removed when it stops. As
+  # constants assigned when this file loaded, KINDS and AGENTIC_KINDS kept
+  # whichever kinds were installed at that moment -- a plugin enabled later
+  # had its agentic steps counted as non-agentic until a restart. They are
+  # read from the registry instead, under the same names.
+  def self.const_missing(name)
+    case name
+    when :KINDS then Step::Kind.values
+    when :AGENTIC_KINDS then Step::Kind.agentic_values
+    else super
+    end
+  end
 
   belongs_to :workflow
   has_many :workflow_outcome_overrides, dependent: :restrict_with_error
@@ -260,7 +272,7 @@ class Step < ApplicationRecord
   end
 
   def agentic?
-    AGENTIC_KINDS.include?(kind)
+    Step::Kind.agentic_values.include?(kind)
   end
 
   def distributed_workflow_dag_enabled?

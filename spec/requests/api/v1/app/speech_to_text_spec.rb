@@ -1,8 +1,8 @@
 require "rails_helper"
 
 RSpec.describe "API: /api/v1/app speech-to-text", type: :request do
-  let(:user) { Factories.user(claude_oauth_token: "oat-test") }
-  let(:chat) { ChatSession.create!(user: user) }
+  let_it_be(:user) { Factories.user(claude_oauth_token: "oat-test") }
+  let_it_be(:chat) { ChatSession.create!(user: user) }
   let(:provider) do
     ChatSpeechToText::Providers::Base.new.tap do |backend|
       allow(backend).to receive(:batch?).and_return(true)

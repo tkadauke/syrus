@@ -1,7 +1,7 @@
 require "rails_helper"
 
 RSpec.describe "Spending Insights CLI commands", type: :request do
-  let(:user) { Factories.user(admin: true) }
+  let_it_be(:user) { Factories.user(admin: true) }
 
   before do
     PluginRecord.find_by!(name: "spending_insights").update!(enabled: true)

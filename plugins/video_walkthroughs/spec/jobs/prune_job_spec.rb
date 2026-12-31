@@ -5,8 +5,8 @@ RSpec.describe VideoWalkthroughs::PruneJob do
   include WalkthroughHelpers
   include ActiveJob::TestHelper
 
-  let(:user) { Factories.user }
-  let(:chat) { ChatSession.create!(user: user) }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:chat) { ChatSession.create!(user: user) }
 
   def walkthrough_with_blob(state:, age:, byte_size: 10, analysis: { "summary" => "s" })
     walkthrough = stored_walkthrough(chat_session: chat, state: state, byte_size: byte_size, analysis: analysis)

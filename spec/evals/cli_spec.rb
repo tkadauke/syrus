@@ -43,7 +43,7 @@ RSpec.describe Evals::CLI, :ci_only do
   end
 
   describe "a full run against a fake agent" do
-    let(:user) { Factories.user(agent_provider: "claude", claude_oauth_token: "test-token") }
+    let_it_be(:user) { Factories.user(agent_provider: "claude", claude_oauth_token: "test-token") }
 
     # A single fake runner has to stand in for both the scenario agent
     # (asked to fix the bug without touching git history) and the

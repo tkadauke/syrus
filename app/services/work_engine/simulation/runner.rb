@@ -122,7 +122,12 @@ module WorkEngine
         "grader_fanout" => SideEffects::GraderFanout
       }.freeze
 
-      def self.call(...) = new(...).call
+      # The runner writes Solid Queue rows. The test database has no queue
+      # schema of its own, so the runner loads it there, whoever calls it.
+      def self.call(...)
+        SolidQueueBootstrap.ensure! if Rails.env.test?
+        new(...).call
+      end
 
       # Set by a `wedged: true` Run fixture: a thread hung inside a live worker.
       WEDGED_RUN_ARTIFACT = "simulation_wedged"

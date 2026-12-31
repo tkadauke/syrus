@@ -120,16 +120,16 @@ RSpec.describe "Filters::Chips" do
 
   describe "state" do
     it "filters by exact state" do
-      queued_job = Factories.job(repository: repo, issue_number: 1)
-      closed_job = Factories.job(repository: repo, issue_number: 2)
+      queued_job = Factories.job_with_run(repository: repo, issue_number: 1)
+      closed_job = Factories.job_with_run(repository: repo, issue_number: 2)
       closed_job.close!; closed_job.save!
 
       expect(run(field: "state", op: "is", value: queued_job.state)).to contain_exactly(queued_job)
     end
 
     it "supports is_one_of for multi-value matches" do
-      queued_job = Factories.job(repository: repo, issue_number: 1)
-      closed_job = Factories.job(repository: repo, issue_number: 2)
+      queued_job = Factories.job_with_run(repository: repo, issue_number: 1)
+      closed_job = Factories.job_with_run(repository: repo, issue_number: 2)
       closed_job.close!; closed_job.save!
 
       expect(run(field: "state", op: "is_one_of", value: [ queued_job.state, "closed" ])).to contain_exactly(queued_job, closed_job)
@@ -150,8 +150,8 @@ RSpec.describe "Filters::Chips" do
   describe "repository_id" do
     it "filters to one repository" do
       api = Factories.repository(user: user, owner: "acme", name: "api")
-      mine = Factories.job(repository: repo, issue_number: 1)
-      Factories.job(repository: api, issue_number: 2)
+      mine = Factories.job_with_run(repository: repo, issue_number: 1)
+      Factories.job_with_run(repository: api, issue_number: 2)
 
       expect(run(field: "repository_id", op: "is", value: repo.id)).to contain_exactly(mine)
     end
@@ -183,15 +183,15 @@ RSpec.describe "Filters::Chips" do
 
   describe "pr_present" do
     it "matches jobs with a PR when op is is_true" do
-      with_pr = Factories.job(repository: repo, issue_number: 1, pr_number: 42)
-      Factories.job(repository: repo, issue_number: 2)
+      with_pr = Factories.job_with_run(repository: repo, issue_number: 1, pr_number: 42)
+      Factories.job_with_run(repository: repo, issue_number: 2)
 
       expect(run(field: "pr_present", op: "is_true", value: nil)).to contain_exactly(with_pr)
     end
 
     it "matches jobs without a PR when op is is_false" do
-      Factories.job(repository: repo, issue_number: 1, pr_number: 42)
-      without = Factories.job(repository: repo, issue_number: 2)
+      Factories.job_with_run(repository: repo, issue_number: 1, pr_number: 42)
+      without = Factories.job_with_run(repository: repo, issue_number: 2)
 
       expect(run(field: "pr_present", op: "is_false", value: nil)).to contain_exactly(without)
     end
@@ -215,8 +215,8 @@ RSpec.describe "Filters::Chips" do
 
   describe "age" do
     it "filters by created_at within the named window" do
-      fresh = Factories.job(repository: repo, issue_number: 1)
-      old = Factories.job(repository: repo, issue_number: 2)
+      fresh = Factories.job_with_run(repository: repo, issue_number: 1)
+      old = Factories.job_with_run(repository: repo, issue_number: 2)
       old.update!(created_at: 30.days.ago)
 
       expect(run(field: "age", op: "is", value: "1d")).to contain_exactly(fresh)
@@ -247,27 +247,27 @@ RSpec.describe "Filters::Chips" do
     let(:epic) { Factories.tag(user: user, name: "epic") }
 
     it "contains_any returns jobs with at least one of the tags" do
-      tagged = Factories.job(repository: repo, issue_number: 1)
+      tagged = Factories.job_with_run(repository: repo, issue_number: 1)
       tagged.tags << bug
-      Factories.job(repository: repo, issue_number: 2)
+      Factories.job_with_run(repository: repo, issue_number: 2)
 
       expect(run(field: "tags", op: "contains_any", value: [ bug.id ])).to contain_exactly(tagged)
     end
 
     it "contains_all only matches jobs with every listed tag" do
-      both = Factories.job(repository: repo, issue_number: 1)
+      both = Factories.job_with_run(repository: repo, issue_number: 1)
       both.tags << bug
       both.tags << epic
-      one = Factories.job(repository: repo, issue_number: 2)
+      one = Factories.job_with_run(repository: repo, issue_number: 2)
       one.tags << bug
 
       expect(run(field: "tags", op: "contains_all", value: [ bug.id, epic.id ])).to contain_exactly(both)
     end
 
     it "contains_none excludes jobs that have any of the listed tags" do
-      tagged = Factories.job(repository: repo, issue_number: 1)
+      tagged = Factories.job_with_run(repository: repo, issue_number: 1)
       tagged.tags << bug
-      untagged = Factories.job(repository: repo, issue_number: 2)
+      untagged = Factories.job_with_run(repository: repo, issue_number: 2)
 
       expect(run(field: "tags", op: "contains_none", value: [ bug.id ])).to contain_exactly(untagged)
     end
@@ -275,8 +275,8 @@ RSpec.describe "Filters::Chips" do
 
   describe "attention preset" do
     it "pinned: returns only jobs pinned by the operator" do
-      pinned = Factories.job(repository: repo, issue_number: 1)
-      Factories.job(repository: repo, issue_number: 2)
+      pinned = Factories.job_with_run(repository: repo, issue_number: 1)
+      Factories.job_with_run(repository: repo, issue_number: 2)
       Factories.job_pin(user: user, job: pinned)
 
       expect(run(field: "attention", op: "is", value: "pinned")).to contain_exactly(pinned)
@@ -802,7 +802,7 @@ RSpec.describe "Filters::Chips" do
     end
 
     it "just_failed: returns failed jobs that require operator action" do
-      failed = Factories.job(repository: repo, issue_number: 1)
+      failed = Factories.job_with_run(repository: repo, issue_number: 1)
       failed.update!(state: "failed")
       landing_failed = Factories.job_record(
         repository: repo,
@@ -831,7 +831,7 @@ RSpec.describe "Filters::Chips" do
         state: "closed",
         landing_failure_reason: "old landing failure"
       )
-      Factories.job(repository: repo, issue_number: 2)
+      Factories.job_with_run(repository: repo, issue_number: 2)
       create_running_work_unit_for(repair_running, kind: "ci_failure")
       create_blocked_work_unit_for(repair_blocked, kind: "ci_failure")
 
@@ -870,9 +870,9 @@ RSpec.describe "Filters::Chips" do
     end
 
     it "merged_this_week: returns recently-merged closed threads" do
-      merged = Factories.job(repository: repo, issue_number: 1)
+      merged = Factories.job_with_run(repository: repo, issue_number: 1)
       merged.update!(state: "closed", closure_reason: "pr_merged", finished_at: 2.days.ago)
-      Factories.job(repository: repo, issue_number: 2)
+      Factories.job_with_run(repository: repo, issue_number: 2)
 
       expect(run(field: "attention", op: "is", value: "merged_this_week")).to contain_exactly(merged)
     end

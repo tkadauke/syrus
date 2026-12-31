@@ -4,8 +4,8 @@ require "rails_helper"
 # caller of AppSetting.current in one read request re-read the singleton row --
 # 27 times for one dashboard chrome request in production.
 RSpec.describe "AppSetting reads per request", :ci_only, type: :request do
-  let(:user) { Factories.user }
-  let(:repo) { Factories.repository(user: user, owner: "acme", name: "widgets") }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:repo) { Factories.repository(user: user, owner: "acme", name: "widgets") }
 
   before do
     sign_in_as(user)
@@ -24,6 +24,20 @@ RSpec.describe "AppSetting reads per request", :ci_only, type: :request do
     reads = app_setting_reads { get "/api/v1/app/dashboard", params: { subject: "job", section: "chrome" } }
 
     expect(response).to have_http_status(:ok)
+    expect(reads.size).to be <= 1, "app_settings read #{reads.size} times:\n#{reads.uniq.join("\n")}"
+  end
+
+  # Confirming a chat proposal is a write, but it starts the Job inside the
+  # request, through dispatch code that background jobs run with the row
+  # cached; uncached, it re-read the row after each write in the confirm.
+  it "reads the app settings row at most once while confirming a chat proposal" do
+    chat = ChatSession.create!(user: user, repository: repo, last_message_at: Time.current)
+    proposal = chat.proposals.create!(slug: "build-aqueduct", title: "Build aqueduct", body: "Carry water.", kind: "job")
+
+    reads = app_setting_reads { post "/api/v1/app/chats/#{chat.id}/proposals/#{proposal.id}/confirm" }
+
+    expect(response).to have_http_status(:ok)
+    expect(proposal.reload.job.workflows).to be_present
     expect(reads.size).to be <= 1, "app_settings read #{reads.size} times:\n#{reads.uniq.join("\n")}"
   end
 

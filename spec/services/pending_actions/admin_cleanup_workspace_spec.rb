@@ -1,11 +1,11 @@
 require "rails_helper"
 
 RSpec.describe PendingActions::AdminCleanupWorkspace do
-  let(:admin) { Factories.user(admin: true) }
-  let(:repository) { Factories.repository(user: admin) }
-  let(:job) { Factories.job_record(user: admin, repository: repository) }
-  let(:workflow) { Workflow.create!(job: job, trigger_kind: "initial", state: "failed") }
-  let(:chat) { ChatSession.create!(user: admin, repository: repository) }
+  let_it_be(:admin) { Factories.user(admin: true) }
+  let_it_be(:repository) { Factories.repository(user: admin) }
+  let_it_be(:job) { Factories.job_record(user: admin, repository: repository) }
+  let_it_be(:workflow) { Workflow.create!(job: job, trigger_kind: "initial", state: "failed") }
+  let_it_be(:chat) { ChatSession.create!(user: admin, repository: repository) }
 
   def create_action
     chat.pending_actions.create!(

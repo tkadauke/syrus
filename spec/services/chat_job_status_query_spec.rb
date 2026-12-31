@@ -1,9 +1,9 @@
 require "rails_helper"
 
 RSpec.describe ChatJobStatusQuery do
-  let(:user) { Factories.user }
-  let(:repository) { Factories.repository(user: user) }
-  let(:session) { ChatSession.create!(repository: repository, user: user) }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:repository) { Factories.repository(user: user) }
+  let_it_be(:session) { ChatSession.create!(repository: repository, user: user) }
 
   def confirmed_job_proposal(title:, **job_attrs)
     job = Factories.job_record(user: user, repository: repository, **job_attrs)
@@ -319,6 +319,32 @@ RSpec.describe ChatJobStatusQuery do
 
       many = count_sql { expect(items_for(session).size).to eq(12) }
       expect(many).to be <= single
+    end
+  end
+
+  # A Job status broadcast needs one Job's item, and building the pending
+  # proposals and plugin extensions for it was thrown away for every reader.
+  describe ".items" do
+    def proposal_reads
+      reads = []
+      counter = lambda do |_name, _started, _finished, _id, payload|
+        reads << payload[:sql] if payload[:sql].to_s.match?(/FROM [`"]chat_proposals[`"]/i) && !payload[:cached]
+      end
+      ActiveSupport::Notifications.subscribed(counter, "sql.active_record") { yield }
+      reads
+    end
+
+    it "returns the Job items #call returns without reading the pending proposals" do
+      _, job = confirmed_job_proposal(title: "Proposal Job")
+      ChatProposal.create!(chat_session: session, slug: "pending-job", title: "Pending job", body: "Body", kind: "job")
+
+      items = nil
+      items_reads = proposal_reads { items = described_class.items(session) }
+      call_reads = proposal_reads { described_class.call(session) }
+
+      expect(items).to eq(items_for(session))
+      expect(items.sole).to include(kind: "job", job_id: job.id)
+      expect(items_reads.size).to be < call_reads.size
     end
   end
 

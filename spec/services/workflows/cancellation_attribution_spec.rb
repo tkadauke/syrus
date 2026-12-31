@@ -1,10 +1,10 @@
 require "rails_helper"
 
 RSpec.describe Workflows::CancellationAttribution do
-  let(:user) { Factories.user }
-  let(:repository) { Factories.repository(user: user) }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:repository) { Factories.repository(user: user) }
   let(:root_job) { Factories.job_record(user: user, repository: repository) }
-  let(:child_job) { Factories.job_record(user: user, repository: repository) }
+  let_it_be(:child_job) { Factories.job_record(user: user, repository: repository) }
 
   def workflow_with_active_step(job, state:, step_state:, run_state: nil)
     workflow = Workflow.create!(job: job, trigger_kind: "initial", state: state)

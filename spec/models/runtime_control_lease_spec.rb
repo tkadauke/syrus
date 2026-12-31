@@ -1,7 +1,7 @@
 require "rails_helper"
 
 RSpec.describe RuntimeControlLease, type: :model do
-  let(:repository) { Factories.repository }
+  let_it_be(:repository) { Factories.repository }
 
   def build_session(**attrs)
     RuntimeSession.create!({
@@ -479,7 +479,7 @@ RSpec.describe RuntimeControlLease, type: :model do
   end
 
   describe ".ensure_run_input_control!" do
-    let(:job) { Factories.job(repository: repository) }
+    let(:job) { Factories.job_with_run(repository: repository) }
     let(:run) { job.initial_run }
     let(:session) { build_session(job: job, workflow: run.workflow, run: run) }
 
@@ -534,7 +534,7 @@ RSpec.describe RuntimeControlLease, type: :model do
     end
 
     it "grants nothing to a Run that does not own the session" do
-      other_run = Factories.job(repository: repository).initial_run
+      other_run = Factories.job_with_run(repository: repository).initial_run
 
       expect(described_class.ensure_run_input_control!(runtime_session: session, run: other_run)).to be_nil
       expect(described_class.ensure_run_input_control!(runtime_session: build_session, run: run)).to be_nil
@@ -543,7 +543,7 @@ RSpec.describe RuntimeControlLease, type: :model do
   end
 
   describe ".input_rejected_for_run?" do
-    let(:job) { Factories.job(repository: repository) }
+    let(:job) { Factories.job_with_run(repository: repository) }
     let(:run) { job.initial_run }
 
     it "reports refused input on the Run's own sessions only" do
@@ -554,7 +554,7 @@ RSpec.describe RuntimeControlLease, type: :model do
       described_class.audit_input_rejected!(runtime_session: session, event: { tool: "browser_fill" })
 
       expect(described_class.input_rejected_for_run?(run)).to be true
-      expect(described_class.input_rejected_for_run?(Factories.job(repository: repository).initial_run)).to be false
+      expect(described_class.input_rejected_for_run?(Factories.job_with_run(repository: repository).initial_run)).to be false
     end
   end
 end
