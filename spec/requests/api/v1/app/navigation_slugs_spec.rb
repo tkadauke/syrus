@@ -25,10 +25,12 @@ RSpec.describe "Go to slug lookup", type: :request do
 
   it "uses the displayed Epic number and disambiguates bare digits before applying the limit" do
     epic = Factories.epic(user:, repository:, title: "Arches", number: job.id)
-    [ "JOB-#{job.id}", " job#{job.id} ", query ].each do |text|
+    [ "JOB-#{job.id}", " job#{job.id} ", " JoB  #{job.id} ", query ].each do |text|
       expect(search(text)).to contain_exactly(include(id: target_id, title: job.title, category: "jobs", matchKind: "exact"))
     end
-    expect(search(job.id.to_s)).to include(include(id: target_id), include(id: "slug:EPIC:#{epic.number}", url: "/epics/EPIC-#{epic.number}"))
+    [ job.id.to_s, " #{job.id} " ].each do |digits|
+      expect(search(digits)).to include(include(id: target_id), include(id: "slug:EPIC:#{epic.number}", url: "/epics/EPIC-#{epic.number}"))
+    end
     expect(search(job.id.to_s, limit: 1, category: "epics")).to contain_exactly(include(title: epic.title))
     expect(search("job--#{job.id}")).to be_empty
     expect(search("9" * 80)).to be_empty
