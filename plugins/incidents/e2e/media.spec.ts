@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test"
 import { signInAsDemo } from "../../../e2e/support/auth"
 import { waitForPluginEnabled } from "../../../e2e/support/plugins"
 
-test("incident media fits a narrow phone and jumps to the original comment", async ({ page }) => {
+test.beforeEach(async ({ page }) => {
   test.slow()
   await signInAsDemo(page)
   await page.goto("/admin/plugins")
@@ -16,7 +16,42 @@ test("incident media fits a narrow phone and jumps to the original comment", asy
     await enable.click()
     await waitForPluginEnabled(page, "incidents")
   }
+})
 
+test("incident reports keep long affected areas and work links within phone and desktop widths", async ({ page }) => {
+  const unknown = { seconds: null, unknown: 1 }
+  const total = { incidents: 1, episodes: 1, recurrences: 0, detection: unknown, mitigation: unknown, recovery: unknown, impact: null }
+  const name = "repository/" + "component".repeat(30)
+  await page.route("**/api/v1/app/incidents?report=1", (route) =>
+    route.fulfill({
+      json: {
+        group: "outstanding",
+        counts: { outstanding: 1, approvals: 0 },
+        filter: { and: [] },
+        offset: 0,
+        page_size: 25,
+        rows: [{ display_id: "INC-7", title: name, state: "active", level: "L1", status: "pending", job_id: 13 }],
+        impact: { total, areas: [{ ...total, name }], levels: [], months: [] }
+      }
+    })
+  )
+  await page.goto("/incidents?report=1")
+  await page.getByText("Affected areas", { exact: true }).click()
+  const area = page.getByRole("heading", { name })
+  await expect(area).toBeVisible()
+  await expect(page.getByRole("link", { name: "JOB-13", exact: true })).toBeVisible()
+  for (const width of [360, 1280]) {
+    await page.setViewportSize({ width, height: 800 })
+    expect(
+      await area.evaluate((node) => {
+        const report = node.closest("section")!
+        return report.scrollWidth <= report.clientWidth && report.getBoundingClientRect().right <= innerWidth
+      })
+    ).toBe(true)
+  }
+})
+
+test("incident media fits a narrow phone and jumps to the original comment", async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 800 })
   const file = { id: 5, filename: "trace".repeat(32) + ".log", byte_size: 200, content_type: "text/plain" }
   const item = { entry_id: 12, user_id: 4, recorded_at: "2026-01-01T12:00:00Z", actor_kind: "human" }

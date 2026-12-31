@@ -1,3 +1,4 @@
+import { Dashboard, type Report } from "./Dashboard"
 import { NotificationOptions } from "./NotificationOptions"
 import { LinkSource } from "./Work"
 import { GroupChat } from "./GroupChat"
@@ -87,9 +88,13 @@ export function IncidentList({ repositoryId }: { repositoryId?: string }) {
   const before = params.get("before")
   const overdue = !repositoryId && params.get("overdue") === "1"
   const path = repositoryId ? `repositories/${encodeURIComponent(repositoryId)}/incidents` : "incidents"
-  const { data, isFetching, isError } = useIncidentData<Page>(overdue ? "incidents?overdue=1" : before ? `${path}?before=${encodeURIComponent(before)}` : path)
+  const report = params.get("report") === "1"
+  const { data, isFetching, isError } = useIncidentData<Page | Report>(
+    report ? `${path}?${params}` : overdue ? "incidents?overdue=1" : before ? `${path}?before=${encodeURIComponent(before)}` : path
+  )
   if (isFetching && !data) return <Skeleton className="h-16" />
   if (isError || !data) return <p>{t("unavailable")}</p>
+  if ("counts" in data) return <Dashboard data={data} />
   if (overdue) {
     return (
       <section className="mx-auto max-w-3xl space-y-4 p-4">
@@ -115,6 +120,9 @@ export function IncidentList({ repositoryId }: { repositoryId?: string }) {
         <h1 className="text-xl font-semibold">{t("title")}</h1>
         {!filing && !source && <Button onClick={() => setFiling(true)}>{t("file")}</Button>}
       </div>
+      <Link to="?report=1" className="block font-medium text-brand hover:underline">
+        {t("report.title")}
+      </Link>
       {!repositoryId && <NotificationOptions />}
       {source && params.has("link") ? (
         <LinkSource source={source} />
