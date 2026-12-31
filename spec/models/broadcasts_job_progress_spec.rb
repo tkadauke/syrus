@@ -331,7 +331,8 @@ RSpec.describe BroadcastsJobProgress do
     # failed on a UI hint.
     it "does not fail the change it describes when the chat status query raises" do
       job.update!(kind: "direct", issue_number: nil, linked_chat_id: chat_session.id)
-      allow(ChatJobStatusQuery).to receive(:call)
+      # The broadcast reads only the Job items, through `.items`.
+      allow(ChatJobStatusQuery).to receive(:items)
         .and_raise(ActiveRecord::StatementInvalid, "Mysql2::Error: Out of sort memory")
 
       workflow = nil

@@ -6,6 +6,12 @@ class ChatJobStatusQuery
     new(chat_session, user:).call
   end
 
+  # The tracked Jobs' items alone, without the pending proposals and plugin
+  # extensions `call` adds -- for a caller after one Job's item.
+  def self.items(chat_session, user: chat_session.user)
+    new(chat_session, user:).items
+  end
+
   def initialize(chat_session, user:)
     @chat_session = chat_session
     @user = user
@@ -19,6 +25,10 @@ class ChatJobStatusQuery
     extensions = extension_payload
     payload[:extensions] = extensions if extensions.present?
     payload
+  end
+
+  def items
+    job_status_items
   end
 
   private

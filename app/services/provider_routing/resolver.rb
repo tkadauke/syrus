@@ -122,7 +122,7 @@ module ProviderRouting
     end
 
     def self.rule_configured?(job:, task_key:, trigger: nil, workflow_trigger_kind: nil, include_default: true)
-      new(job: job, task_key: task_key, trigger: trigger, workflow_trigger_kind: workflow_trigger_kind).send(:rule_configured?, include_default: include_default)
+      new(job: job, task_key: task_key, trigger: trigger, workflow_trigger_kind: workflow_trigger_kind).rule_configured?(include_default: include_default)
     end
 
     def initialize(job:, task_key:, trigger: nil, workflow_trigger_kind: nil, released_hold_rule_ids: [])
@@ -147,6 +147,22 @@ module ProviderRouting
         raise ReviewerTargets::TargetRequired, "#{invocation_kind} requires a matching valid reviewer routing rule"
       end
       resolution
+    end
+
+    def rule_configured?(include_default: true)
+      scopes = [
+        [ "job", job.id ],
+        [ "repository", repository_id ],
+        [ "user", effective_user&.id ]
+      ].select { |_scope_type, scope_id| scope_id.present? }
+
+      scopes.any? do |scope_type, scope_id|
+        scope_rules(scope_type, scope_id).select(&:enabled?).any? do |rule|
+          next false if !include_default && rule.trigger.to_h["type"] == "default"
+
+          invocations(include_default: include_default).any? { |candidate_invocation| rule.matches?(invocation: candidate_invocation, job: job, workflow_trigger_kind: workflow_trigger_kind) }
+        end
+      end
     end
 
     private
@@ -213,10 +229,7 @@ module ProviderRouting
     def rule_resolution(scope_type:, scope_id:)
       return nil if scope_id.blank?
 
-      match = ProviderRoutingRule
-        .where(scope_type: scope_type, scope_id: scope_id)
-        .order(:position, :id)
-        .then { |rules| matching_rule_from(rules) }
+      match = matching_rule_from(scope_rules(scope_type, scope_id))
       return nil if match.nil?
 
       rule = match.fetch(:rule)
@@ -283,22 +296,15 @@ module ProviderRouting
       Step::Kind.by_kind[invocation_kind]&.reviewer_target_required || false
     end
 
-    def rule_configured?(include_default:)
-      scopes = [
-        [ "job", job.id ],
-        [ "repository", repository_id ],
-        [ "user", effective_user&.id ]
-      ].select { |_scope_type, scope_id| scope_id.present? }
-
-      scopes.any? do |scope_type, scope_id|
-        ProviderRoutingRule
-          .where(scope_type: scope_type, scope_id: scope_id, enabled: true)
-          .any? do |rule|
-            next false if !include_default && rule.trigger.to_h["type"] == "default"
-
-            invocations(include_default: include_default).any? { |candidate_invocation| rule.matches?(invocation: candidate_invocation, job: job, workflow_trigger_kind: workflow_trigger_kind) }
-          end
-      end
+    # One scope's rules in evaluation order, read once per resolver: a caller
+    # that both resolves and asks rule_configured? (AvailabilitySelector does,
+    # on every Workflow start) otherwise reads each scope's rules twice.
+    def scope_rules(scope_type, scope_id)
+      @scope_rules ||= {}
+      @scope_rules[[ scope_type, scope_id ]] ||= ProviderRoutingRule
+        .where(scope_type: scope_type, scope_id: scope_id)
+        .order(:position, :id)
+        .to_a
     end
 
     def invocation

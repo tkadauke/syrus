@@ -1273,11 +1273,17 @@ class Workflow < ApplicationRecord
   # The candidate is built with `workflow_id`, not through the association:
   # pushing it into a loaded `workflow_artifact_values` leaves a rejected
   # record behind for the next save to autosave into the same duplicate.
+  # Its `workflow` is set to this instance directly, which pushes nothing,
+  # so the required-workflow validation does not read this row back once
+  # per key written.
   def write_artifact_value!(key, value)
     existing = workflow_artifact_values.find_by(key: key)
     return existing.tap { |row| row.update_column(:value, value) } if existing
 
-    WorkflowArtifactValue.new(workflow_id: id, key: key, value: value).tap(&:save!)
+    WorkflowArtifactValue.new(workflow_id: id, key: key, value: value).tap do |row|
+      row.association(:workflow).target = self
+      row.save!
+    end
   rescue ActiveRecord::RecordNotUnique, ActiveRecord::RecordInvalid
     adopted = workflow_artifact_values.where(key: key).take!
     # Serialized values may have been read and mutated through another

@@ -579,6 +579,39 @@ RSpec.describe WorkflowAdmissionBudget do
     )
   end
 
+  # Regression: the floor count read each candidate's override artifact on its
+  # own. The candidates are every recent active Workflow, so each Workflow
+  # start -- and each confirmed chat Job proposal, which starts one -- cost
+  # more with every other Workflow already running.
+  it "counts minimum-progress handoff slots with one artifact read however many Workflows are active" do
+    floor = { "action" => "admit_now", "reason" => "minimum_progress_floor", "override" => true }
+    admit = lambda do |override|
+      admitted = workflow_for(state: "running")
+      admitted.update!(artifacts: { "workflow_admission_override" => override }) if override
+    end
+    candidate = workflow_for(trigger_kind: "retry")
+    handoff_count = lambda do
+      reads = []
+      counter = lambda do |_name, _started, _finished, _id, payload|
+        reads << payload[:sql] if payload[:sql].to_s.match?(/FROM [`"]workflow_artifact_values[`"]/i) && !payload[:cached]
+      end
+      count = ActiveSupport::Notifications.subscribed(counter, "sql.active_record") do
+        described_class.new(workflow: candidate).send(:active_minimum_progress_handoff_count)
+      end
+      [ count, reads.size ]
+    end
+
+    admit.call(floor)
+    one_count, one_reads = handoff_count.call
+    admit.call(floor)
+    admit.call(floor.merge("reason" => "urgent_priority"))
+    admit.call(nil)
+    many_count, many_reads = handoff_count.call
+
+    expect([ one_count, many_count ]).to eq([ 1, 2 ])
+    expect(many_reads).to eq(one_reads), "read override artifacts #{many_reads} times for 4 active Workflows, #{one_reads} for 1"
+  end
+
   it "releases a minimum-progress handoff slot once the first agentic run has been created" do
     WorkerHostHealthSample.delete_all
     worker_sample(hostname: "worker-1", cpu: 90.0)

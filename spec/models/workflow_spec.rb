@@ -1452,6 +1452,25 @@ RSpec.describe Workflow, :ci_only do
       expect(wf.reload.artifact("head_sha")).to eq("abc123")
     end
 
+    # Each new row's required-workflow validation read this Workflow back by
+    # id; starting one Job writes about a dozen artifact rows.
+    it "writes new artifact rows without reading the workflow back for each one" do
+      workflow = described_class.find(wf.id)
+      sql = []
+      subscriber = lambda do |_name, _started, _finished, _id, payload|
+        sql << payload[:sql] unless payload[:name] == "SCHEMA" || payload[:cached]
+      end
+
+      ActiveSupport::Notifications.subscribed(subscriber, "sql.active_record") do
+        workflow.update!(artifacts: workflow.artifacts.merge("first" => 1, "second" => [ "two" ], "third" => { "three" => 3 }))
+      end
+
+      expect(sql.grep(/INSERT INTO [`"]workflow_artifact_values[`"]/i).size).to eq(3)
+      expect(sql.grep(/FROM [`"]workflows[`"] WHERE [`"]workflows[`"]\.[`"]id[`"] = /i)).to be_empty,
+        "read the workflow back while writing its artifacts:\n#{sql.grep(/FROM [`"]workflows[`"]/i).join("\n")}"
+      expect(described_class.find(wf.id).artifacts).to include("first" => 1, "second" => [ "two" ], "third" => { "three" => 3 })
+    end
+
     it "is nil-safe for unset keys" do
       expect(wf.artifact("never_set")).to be_nil
     end

@@ -671,6 +671,32 @@ RSpec.describe ChatSession do
       expect(participant_event[:payload]).not_to have_key(:job_id)
     end
 
+    # A Job status change sends each reader that one Job's item; building the
+    # chat's pending proposals as well, for every reader, was thrown away.
+    it "builds a Job status event without reading the chat's pending proposals" do
+      session = described_class.create!(repository: repo, user: repo.user)
+      job = Factories.job_record(user: repo.user, repository: repo, issue_title: "Tracked Job")
+      ChatProposal.create!(
+        chat_session: session, slug: "tracked-job", kind: "job", title: "Tracked Job",
+        body: "Details", state: "confirmed", job: job, repository: repo
+      )
+      ChatProposal.create!(chat_session: session, slug: "pending-job", kind: "job", title: "Pending Job", body: "Details", repository: repo)
+      events = []
+      allow(AppEvents).to receive(:broadcast) { |**args| events << args }
+      pending_reads = []
+      counter = lambda do |_name, _started, _finished, _id, payload|
+        sql = payload[:sql].to_s
+        pending_reads << sql if sql.match?(/FROM [`"]chat_proposals[`"].*[`"]parent_proposal_id[`"] IS NULL/i) && !payload[:cached]
+      end
+
+      ActiveSupport::Notifications.subscribed(counter, "sql.active_record") do
+        session.broadcast_app_job_status_update(job.id)
+      end
+
+      expect(events.sole.dig(:payload, :item)).to include(kind: "job", job_id: job.id, title: "Tracked Job")
+      expect(pending_reads).to be_empty, "read the pending proposals to broadcast one Job's status:\n#{pending_reads.join("\n")}"
+    end
+
     it "broadcasts Job status invalidations to shared readers through their Job visibility" do
       viewer = Factories.user
       session = described_class.create!(repository: repo, user: repo.user, conversation_kind: "group")

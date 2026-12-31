@@ -30,6 +30,13 @@ module Api
         CODING_DIFF_MAX_BYTES = 64.megabytes
         CODING_FILE_MAX_BYTES = 500.kilobytes
 
+        # Confirming a proposal starts its Job inside the request: the same
+        # dispatch code background jobs run, and they run it with the settings
+        # row cached (ApplicationJob). Uncached, every write in the confirm
+        # clears the query cache and the next settings read goes back to the
+        # database. A confirm never writes settings.
+        prepend_around_action :cache_app_setting_for_proposal_confirmation, only: :confirm_proposal
+
         def index
           return unless validate_chat_index_settings
 
@@ -2069,6 +2076,10 @@ module Api
 
         def backlog_routable_proposal?(proposal)
           proposal.parent_proposal_id.nil? && (proposal.direct_job_proposal? || proposal.epic_bundle?)
+        end
+
+        def cache_app_setting_for_proposal_confirmation(&action)
+          AppSetting.with_current_cache(&action)
         end
 
         def proposal_action_payload(chat_session, proposal, system_message, message:)

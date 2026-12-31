@@ -7247,6 +7247,41 @@ RSpec.describe "API: /api/v1/app/chats", :ci_only, type: :request do
     expect(large.grep(routing_reads).size).to be <= 2 * small.grep(routing_reads).size
   end
 
+  # Regression: confirming a Job proposal starts its Job, and the start's
+  # admission check read one artifact row per other recent Workflow still
+  # running, twice per start. Confirming a long chat's proposals one after
+  # another therefore got slower with every Job the earlier confirms started.
+  it "keeps the cost of confirming a Job proposal flat as earlier confirms start Jobs" do
+    sign_in_as(user)
+    chat = ChatSession.create!(user: user, repository: repository, last_message_at: Time.current)
+    proposals = Array.new(18) do |index|
+      chat.proposals.create!(slug: "work-#{index}", title: "Work item #{index}", body: "Do item #{index}.", kind: "job").tap do |proposal|
+        chat.messages.create!(role: "assistant", proposal: proposal, content: { "text" => "Proposed work item #{index}." })
+      end
+    end
+    confirm = lambda do |proposal|
+      metrics = capture_performance_budget { post "/api/v1/app/chats/#{chat.id}/proposals/#{proposal.id}/confirm" }
+      expect(response).to have_http_status(:ok)
+      expect(proposal.reload.job.workflows).to be_present
+      metrics
+    end
+
+    # The first confirm also fills per-process caches; compare later ones.
+    confirm.call(proposals.first)
+    second = confirm.call(proposals.second)
+    proposals[2..-2].each { |proposal| confirm.call(proposal) }
+    last = confirm.call(proposals.last)
+
+    expect(WorkUnit.where(state: WorkUnits::Ownership::RUNNABLE_STATES).count).to be >= proposals.size
+    statements = ->(metrics) { metrics.fetch(:fingerprints).map { |fingerprint| fingerprint.gsub(/\((?:\?, )+\?\)/, "(?...)") }.tally }
+    grown = statements.call(last).filter_map do |statement, count|
+      extra = count - statements.call(second).fetch(statement, 0)
+      "#{extra}x #{statement}" if extra.positive?
+    end
+    expect(last.fetch(:sql_count)).to eq(second.fetch(:sql_count)),
+      "confirming the 18th proposal ran #{last.fetch(:sql_count)} statements, the 2nd #{second.fetch(:sql_count)}; more of:\n#{grown.join("\n")}"
+  end
+
   it "rolls proposal filing back when a requested Epic start raises unexpectedly" do
     sign_in_as(user)
     chat = ChatSession.create!(user: user, repository: repository, last_message_at: Time.current)

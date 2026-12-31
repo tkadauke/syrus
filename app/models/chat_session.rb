@@ -637,7 +637,7 @@ class ChatSession < ApplicationRecord
     app_event_readers.find_each do |recipient|
       visible = Job.visible_to(recipient).exists?(id: job_id)
       status_item = if visible
-        ChatJobStatusQuery.call(self, user: recipient).fetch(:items).find do |item|
+        ChatJobStatusQuery.items(self, user: recipient).find do |item|
           item[:job_id] == job_id || item[:children]&.any? { |child| child[:job_id] == job_id }
         end
       end
