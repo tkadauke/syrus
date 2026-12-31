@@ -1,5 +1,15 @@
 en:
   incidents:
+    notifications:
+      mention: "You were mentioned in an incident"
+      team: "The response team changed"
+      handover: "The incident lead changed"
+      approval: "Incident approval requested"
+      decision: "Incident status or impact changed"
+      assignment: "You have an incident assignment"
+      update: "An incident update is due"
+      review: "An incident review needs sign-off"
+      digest: "Overdue incident follow-ups (%{total})"
     title: Incidents
     last_repository: Link another repository before removing the last repository from an incident.
     retirement_failed: Could not verify incident links. Try deleting the repository again later.
