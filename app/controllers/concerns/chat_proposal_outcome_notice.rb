@@ -17,30 +17,7 @@ module ChatProposalOutcomeNotice
       )
     end
 
-    deferred = false
-
-    ApplicationRecord.transaction do
-      chat = ChatSession.lock.find(chat_session.id)
-
-      if chat.turn_in_flight? || chat.agent_busy?
-        # An agent is actively running — don't interrupt it. Enqueue a deferred
-        # notice that ChatQueuedMessagePromoter will deliver after the turn ends.
-        # The content carries the same proposal_outcome source/acknowledgment fields
-        # that ChatTurnJob uses to detect and render a lightweight acknowledgment.
-        chat.chat_queued_messages.create!(
-          content: message.content.merge(ChatQueuedMessage::INTERNAL_ROLE_KEY => message.role)
-        )
-        deferred = true
-      end
-
-      chat.update!(
-        last_message_at: Time.current,
-        title: chat.title.presence,
-        turn_in_flight: !deferred
-      )
-    end
-
-    enqueue_chat_turn(chat_session, message) unless deferred
+    ChatProposalOutcomeNotification.deliver!(chat_session, message.content, message: message)
   end
 
   def proposal_outcome_control_content(proposal, text:, outcome:)

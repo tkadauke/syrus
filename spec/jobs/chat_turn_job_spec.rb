@@ -2077,6 +2077,29 @@ RSpec.describe ChatTurnJob, :ci_only do
     expect(received[:prompt]).not_to include("irrelevant")
   end
 
+  it "acknowledges a promoted bulk confirmation in one turn without listing individual cards" do
+    chat.update!(turn_in_flight: true)
+    rows = Array.new(24) { |i| { "proposal_id" => i + 1, "job_id" => i + 100, "proposal_slug" => "work-#{i}" } }
+    ChatProposalOutcomeNotification.deliver_batch!(chat, 1, rows)
+    chat.reload.update!(turn_in_flight: false)
+    expect { ChatQueuedMessagePromoter.deliver_one_if_idle!(chat) }.to have_enqueued_job(ChatTurnJob).once
+    message = chat.messages.sole
+    acknowledgment = message.content.fetch("acknowledgment")
+    prompts = []
+    ChatTurnJob.agent_runner = ->(**kwargs) {
+      prompts << kwargs.fetch(:prompt)
+      kwargs.fetch(:log_sink).call(acknowledgment, kind: "assistant_text")
+      result_fixture(session_id: "chat-session-1", transcript_jsonl: "{\"type\":\"system\"}\n")
+    }
+
+    described_class.perform_now(chat.id, message.id)
+
+    expect(prompts.sole).to include("reply with exactly:\n#{acknowledgment}")
+    expect(prompts.sole).not_to include("work-23")
+    expect(chat.messages.where(role: "assistant").sole.content).to eq([ { "type" => "text", "text" => acknowledgment } ])
+    expect(chat.queued_messages.reload).to be_empty
+  end
+
   it "runs proposal outcome control turns with a terse acknowledgment prompt" do
     control_message = chat.messages.create!(
       role: "system",
