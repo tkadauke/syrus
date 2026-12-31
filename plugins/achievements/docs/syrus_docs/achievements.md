@@ -195,8 +195,9 @@ Controls cover replaying the animation phases, a stack of reveals, phone, tablet
 and desktop widths, system, reduced, or full motion, and an opt-in sound toggle
 that is disabled until reveals have sound. The whole view (filters, definition,
 state, viewport, motion, audio) is in the URL for sharing.
-An emblem matrix renders every glyph in every metal, scope, and badge state so
-visual review does not depend on the metals assigned to individual definitions.
+Below the badge sizes, card, and reveal, expand **All emblem variants** to
+compare every glyph in every metal, scope, and badge state. The catalog starts
+collapsed and stays out of preview screenshots even when open.
 
 **Discuss with an agent** captures a screenshot of the preview (which can be
 annotated; if capture fails the discussion still starts, noting that no
