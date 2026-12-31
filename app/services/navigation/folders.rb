@@ -106,9 +106,17 @@ module Navigation
       slugs = {}
       each_folder do |folder, repos|
         name = Pages.normalize(folder.title)
-        text = Pages.normalize([ *folder.parent.breadcrumbs, name ].join(" "))
-        remaining = words.reject { |word| text.include?(word) }
-        kind = if name == needle
+        parent = Pages.normalize(folder.parent.breadcrumbs.join(" "))
+        # A complete title with explicit qualifiers beats a longer partial
+        # title, even when the result limit leaves room for only one folder.
+        qualifiers = if needle.start_with?("#{name} ")
+          needle.delete_prefix("#{name} ").split
+        elsif needle.end_with?(" #{name}")
+          needle.delete_suffix(" #{name}").split
+        end
+        terms = qualifiers || words.reject { |word| name.include?(word) }
+        remaining = terms.reject { |word| parent.include?(word) }
+        kind = if name == needle || qualifiers
           "exact"
         elsif name.start_with?(needle)
           "prefix"
