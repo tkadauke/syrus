@@ -442,6 +442,11 @@ RSpec.describe "App API insight suggestions", type: :request do
     end
 
     it "resolves saved insight links with bounded queries across pages" do
+      # A cold provider timing out only at bootstrap invalidates the scope
+      # before we can measure the queries used to resolve saved links.
+      stub_const("Navigation::Catalog::METADATA_BUDGET", 30.0)
+      stub_const("Navigation::Catalog::PROVIDER_METADATA_LIMIT", 5.0)
+      stub_const("Navigation::Catalog::CORE_METADATA_LIMIT", 5.0)
       suggestions = Array.new(21) { create_suggestion }
       ids = suggestions.values_at(0, 3, 7, 20).map { |record| "slug:INSIGHT:#{record.id}" }
       get "/api/v1/app/bootstrap"
@@ -452,6 +457,7 @@ RSpec.describe "App API insight suggestions", type: :request do
         ActiveSupport::Notifications.subscribed(capture, "sql.active_record") do
           post "/api/v1/app/navigation/resolve", params: { scope:, ids: batch }, as: :json
         end
+        expect(response).to have_http_status(:ok)
         expect(parse_body.fetch("targets").pluck("id")).to eq(batch)
         queries.size
       end
