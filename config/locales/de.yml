@@ -1416,6 +1416,9 @@ de:
       admin_users_access: "Benutzer und Zugriff"
       admin_system: "System"
       admin_product_data: "Produktdaten"
+    folders:
+      builtin: "Smart-Ordner in %{page}."
+      personal: "Dein Smart-Ordner in %{page}."
     pages:
       dashboard:
         title: "Dashboard"

@@ -36,7 +36,7 @@ module Navigation
       deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + METADATA_BUDGET
       @entries = providers.each_with_index.filter_map do |provider, index|
         started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
-        core = provider == Navigation::Pages
+        core = provider.respond_to?(:core_metadata?) && provider.core_metadata?
         remaining = deadline - started
         next if remaining <= 0 && !core
 

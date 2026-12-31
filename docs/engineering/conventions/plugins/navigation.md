@@ -216,3 +216,36 @@ appear in it. The profile destination exists only while some enabled
 registration declares the `/profiles/:id` route. Because building it reads every
 plugin's page registrations, `Navigation::Pages` has its own metadata allowance
 (`Catalog::CORE_METADATA_LIMIT`) outside the plugins' shared budget.
+
+## Smart folder catalog
+
+`Navigation::SmartFolders` (`core.folders`, category Navigation) offers the
+built-in and personal smart folders of every subject the user can open, from
+any page and whichever sidebar parent is active. It reads the subject
+registrations from `SmartFolder` (core subjects plus every registered plugin
+subject) and nothing else: a plugin that registers a subject with
+`SmartFolder.register_subject!` and a page that lists it needs no navigation
+registration of its own.
+
+- Identity is `folder:<subject>:global:builtin:<key>` for a built-in folder
+  and `folder:<subject>:global:personal:<record id>` for a personal one. Folders
+  have no repository binding, so only the `global` scope exists and a scoped
+  identity never resolves. The canonical URL is the subject's listing page plus
+  `?smart_folder_id=<record id>`; a client-supplied title, URL or owner is
+  ignored.
+- A subject is offered only while the page listing it is available to the user:
+  a core page the user may open (admin subjects need the admin role) or an
+  enabled plugin page whose `authorize_path` hook accepts it. Removing the
+  registration or disabling the plugin withdraws its folders. Personal folders
+  are visible to their owner only.
+- Titles are the localized built-in names (`nav:smart_folder.names.<key>`)
+  with the registered name as the default. Equal names stay distinct: each
+  folder carries its page as the breadcrumb and as qualified aliases
+  ("blocked jobs", "jobs blocked"). The folder's own name must match, so a
+  page name alone does not list its folders and no unrelated dashboard answers.
+- No counts or dashboard payloads are read. Queries are constant per request
+  (built-in rows and at most `PERSONAL_LIMIT` personal rows). Built-in rows are
+  created when a subject's folder list is first opened; a read-only navigation
+  request never writes them, so a never-opened subject offers none yet. Creating,
+  renaming or deleting a personal folder changes the provider's access version,
+  so a client holding the old scope is rejected and refreshes.

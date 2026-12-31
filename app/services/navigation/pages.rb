@@ -4,6 +4,8 @@ module Navigation
   # per-user state and never returns records, actions or redirects.
   class Pages
     CATEGORY = "navigation".freeze
+
+    def self.core_metadata? = true
     Row = Data.define(:id, :title, :url, :aliases, :description, :icon, :breadcrumbs, :parent_id, :order, :haystack)
 
     # Namespaces and routes are what the signed-in user may open, never the

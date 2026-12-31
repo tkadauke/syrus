@@ -1416,6 +1416,9 @@ la:
       admin_users_access: "Usores et aditus"
       admin_system: "Systema"
       admin_product_data: "Data producti"
+    folders:
+      builtin: "Fasciculus intellegens in %{page}."
+      personal: "Tuus fasciculus intellegens in %{page}."
     pages:
       dashboard:
         title: "Tabula"
