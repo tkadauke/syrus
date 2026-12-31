@@ -11,6 +11,7 @@ export const styles = {
     "inline-flex h-[21px] min-w-[21px] items-center justify-center rounded-[5px] border border-border bg-surface px-[5px] text-xs text-text-muted shadow-[0_1px_var(--color-border)] max-[620px]:hidden",
   tabs: "flex shrink-0 items-center gap-[23px] overflow-x-auto border-b border-border px-[22px] max-[620px]:justify-between max-[620px]:gap-0 max-[620px]:px-3.5",
   list: "min-h-[235px] flex-1 overflow-auto overscroll-contain px-2.5 pb-2.5 max-[620px]:min-h-[200px] max-[620px]:px-1.5 max-[620px]:pb-2",
+  edit: "rounded py-0.5 text-xs font-medium normal-case tracking-normal text-brand hover:bg-surface-raised focus-visible:outline-2 max-[620px]:p-2",
   heading:
     "mx-3 mb-1.5 mt-3.5 flex min-h-5 items-center justify-between text-[11px] font-semibold uppercase tracking-[1.1px] text-text-muted max-[620px]:mx-[9px]",
   status: "mx-3 mt-2 flex items-center gap-2 text-xs text-text-muted",

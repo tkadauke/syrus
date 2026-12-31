@@ -64,7 +64,14 @@ export function useLiveSearch({ client, manifest, query, category, repositoryId,
     const off = subscribeToPluginContributions(({ kind }) => {
       if (kind === "navigation_provider") setGeneration((value) => value + 1)
     })
-    return () => void off()
+    // Returning from another device or window can change per-record access
+    // without changing the manifest. Discard old hits alongside favorites.
+    const refresh = () => setGeneration((value) => value + 1)
+    window.addEventListener("focus", refresh)
+    return () => {
+      window.removeEventListener("focus", refresh)
+      off()
+    }
   }, [])
 
   // A rejected scope makes everything already received untrustworthy: discard it at once, not after the refresh.
