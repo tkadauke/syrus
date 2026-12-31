@@ -12,6 +12,11 @@ RSpec.describe "Global Search navigation", type: :request do
   let(:canonical_url) { "/jobs/#{job.slug}" }
 
   before do
+    # Metadata budgets are latency guards for production requests. These examples
+    # assert authorization and identity, so a loaded CI worker must not drop the
+    # provider while its code autoloads.
+    stub_const("Navigation::Catalog::METADATA_BUDGET", 30)
+    stub_const("Navigation::Catalog::PROVIDER_METADATA_LIMIT", 30)
     allow(AppEvents).to receive(:broadcast)
     SyrusSearchDatabaseTasks.prepare!
     GlobalSearch::JobIndex.upsert(job)
