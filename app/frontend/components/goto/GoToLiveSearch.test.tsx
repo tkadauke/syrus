@@ -460,4 +460,22 @@ describe("live provider coordination", () => {
     act(() => pending[0].resolve({ targets: [{ id: "slug:JOB:7", owner: "core.slugs", title: "Seven", url: "/jobs/7", category: "jobs", slug: "JOB-7" }] }))
     await waitFor(() => expect(navigate).toHaveBeenCalledWith("/jobs/7"))
   })
+  it("keeps the hovered last row's destination when a best hit arrives in a full list", async () => {
+    handlers["core.slugs"] = () => "hold"
+    const many = Array.from({ length: 50 }, (_, i) => nav(`n${i}`, `Job 7 weak ${String(i).padStart(2, "0")}`, `/n${i}`))
+    setup([slugs], {}, many)
+    const input = screen.getByRole("combobox")
+    type(input, "job 7")
+    await waitFor(() => expect(pending).toHaveLength(1))
+    const last = screen.getAllByRole("option")[49]
+    const lastId = last.getAttribute("data-target-id")
+    fireEvent.mouseEnter(screen.getByRole("listbox"))
+    fireEvent.mouseEnter(last)
+    act(() => pending[0].resolve({ targets: [{ id: "slug:JOB:7", owner: "core.slugs", title: "Seven", url: "/jobs/7", category: "jobs", slug: "JOB-7" }] }))
+    await settle()
+    const rows = screen.getAllByRole("option")
+    expect(rows[49].getAttribute("data-target-id")).toBe(lastId)
+    expect(rows.map((row) => row.getAttribute("data-target-id"))).toContain("slug:JOB:7")
+    expect(rows).toHaveLength(50)
+  })
 })
