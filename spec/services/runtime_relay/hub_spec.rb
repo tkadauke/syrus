@@ -70,6 +70,9 @@ RSpec.describe RuntimeRelay::Hub::Link do
     end
 
     it "publishes media frames to subscribers in any process" do
+      # The test adapter registers subscribers asynchronously. Deliver inline so
+      # the first frame cannot race registration on the event loop.
+      allow(ActionCable.server).to receive(:pubsub).and_return(ActionCable::SubscriptionAdapter::Inline.new(ActionCable.server))
       subscription = RuntimeRelay.for_worker(key).subscribe_media("s1")
       link.receive(RuntimeRelay::Protocol.encode(:media, :frame, session: "s1", codec: "mjpeg", ts: 1, seq: 7, key: true,
         data: Base64.strict_encode64("jpg")))
