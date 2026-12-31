@@ -111,7 +111,7 @@ Supported members:
 
 Since: `0.1.16`
 
-Bases plugin review steps that reuse the adversarial-review loop and raises MemoryPersistenceFailed; the loop internals and overridable hooks beyond call are not promised. Only the listed members are supported.
+Bases plugin review steps that reuse the adversarial-review loop and raises MemoryPersistenceFailed; the loop internals and overridable hooks beyond call are not promised; a delegated reviewer may also override review_agent_grants to return its agent_actor and capability_scopes. Only the listed members are supported.
 
 Supported members:
 
@@ -5286,6 +5286,7 @@ Supported members:
 - `capability_scopes`
 - `chat?`
 - `chat_session`
+- `from_chat_session`
 - `from_run`
 - `from_server_context`
 - `granted_capabilities`
