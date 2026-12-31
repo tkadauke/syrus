@@ -25,4 +25,25 @@ RSpec.describe Coworkers::ReviewerTargetProvider do
     expect { described_class.resolve(reference: unauthorized.id, owner: owner, repository: repository) }
       .to raise_error(ActiveRecord::RecordNotFound)
   end
+
+  it "does not read every coworker's rules to resolve one pinned reviewer or to list options" do
+    authorized = coworker(name: "Maya")
+    authorized.permission_rules.update!(capability: "code.read", approval_policy: "auto", scope: [ repository.id ], actor: owner)
+
+    resolve_queries = count_queries { described_class.resolve(reference: authorized.id, owner: owner, repository: repository) }
+    5.times { |index| coworker(name: "Extra#{index}") }
+    expect(count_queries { described_class.resolve(reference: authorized.id, owner: owner, repository: repository) }).to eq(resolve_queries)
+
+    few = count_queries { described_class.options(user: owner, repository: repository) }
+    5.times { |index| coworker(name: "More#{index}") }
+    expect(count_queries { described_class.options(user: owner, repository: repository) }).to eq(few)
+  end
+
+  # Counts reads of the permission rules table, the per-coworker cost under test.
+  def count_queries(&)
+    count = 0
+    counter = ->(*, payload) { count += 1 if payload[:sql].match?(/FROM "permission_rules"/) && !payload[:cached] }
+    ActiveSupport::Notifications.subscribed(counter, "sql.active_record", &)
+    count
+  end
 end
