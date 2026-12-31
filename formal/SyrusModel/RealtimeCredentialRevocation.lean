@@ -7,6 +7,17 @@ Action Cable hand-off. It exhausts all event sequences of length zero through
 four (781 schedules). The check holds the rows used by revocation until the
 hand-off: a revocation step attempted while the fence is held becomes pending
 and completes when the hand-off releases the fence.
+For bearer authentication, User.authenticate_api_token first looks for the
+encrypted Default value, then the owner of a matching named token digest.
+A miss rejects the connection before the initial state. We assume each secret
+identifies one credential and that revocation selects exactly the requested
+credential under its owner (no ID clears Default, an ID deletes that named row).
+Thus revokeOther leaves the observed credential alone. The model abstracts
+away delays from contention on the shared user lock.
+
+On an established connection, credentialCurrent represents a match for the
+same owner and secret in either store. A missing owner or a miss in both
+stores after revocation makes this false, so the next check refuses delivery.
 Database failures are represented by `unreadable` and fail closed. Network
 buffering after `transmit` returns and credentials issued after revocation are
 outside the domain.
@@ -50,9 +61,8 @@ def step (credentialFence : Bool) (s : State) : Event → State
         revocationComplete := s.revocationComplete || s.revocationPending
         deliveredAfterRevocation := s.deliveredAfterRevocation || s.revocationComplete }
 
-def run (credentialFence : Bool) : List Event → State
-  | [] => {}
-  | e :: es => es.foldl (step credentialFence) (step credentialFence {} e)
+def run (credentialFence : Bool) (schedule : List Event) : State :=
+  schedule.foldl (step credentialFence) {}
 
 def events := [Event.revoke, .revokeOther, .check, .handoff, .unreadable]
 def sequences : Nat → List (List Event)
@@ -62,8 +72,12 @@ def sequences : Nat → List (List Event)
 def safe (credentialFence : Bool) : Bool :=
   (sequences 4).all fun schedule => !(run credentialFence schedule).deliveredAfterRevocation
 
-theorem independent_tokens :
-    (run true [.revokeOther, .check]).deliveryAuthorized = true := by decide
+/-- Inserting a different token's revocation anywhere preserves the entire observed state. -/
+theorem independent_tokens (prefixEvents suffixEvents : List Event) :
+    run true (prefixEvents ++ .revokeOther :: suffixEvents) =
+      run true (prefixEvents ++ suffixEvents) := by
+  simp only [run, List.foldl_append, List.foldl_cons]
+  rfl
 
 theorem revoked_credentials_stop_delivery : safe true = true := by native_decide
 theorem before_digest_only : safe false = false := by native_decide

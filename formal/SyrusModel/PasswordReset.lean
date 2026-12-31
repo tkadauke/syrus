@@ -41,7 +41,9 @@ structure S where
   /-- Which real controller route submitted each reset. -/
   route : Fin 2 → Route
   oldSessionAuthorized : Bool
+  /-- The encrypted Default token on the user. -/
   oldApiTokenAuthorized : Bool
+  /-- Whether any pre-reset named token survives the owner-scoped bulk deletion. -/
   oldNamedTokenAuthorized : Bool
   oldRealtimeAuthorized : Bool
 
