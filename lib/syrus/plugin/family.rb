@@ -90,6 +90,7 @@ module Syrus
       end
       @definitions = {}
       @built_in_definitions = {}
+      @legacy_mappings = {}
       class << self
         def define(name, built_in: false, &block)
           definition = Definition.new(name).tap { |entry| entry.instance_eval(&block) }
@@ -109,24 +110,38 @@ module Syrus
           raise ArgumentError, "Family #{name.inspect} is already defined" if @definitions.key?(definition.name)
           @definitions[definition.name] = definition
           @built_in_definitions[definition.name] = definition if built_in
+          definitions_changed!
           definition
         end
         def fetch(name) = @definitions.fetch(name.to_sym) { raise ArgumentError, "Unknown plugin family #{name.inspect}" }
         def all = @definitions.values.freeze
-        def restore(definition) = @definitions[definition.name] ||= definition
+        def restore(definition) = (@definitions[definition.name] ||= definition).tap { definitions_changed! }
+        # The family that maps a legacy extension point, found once per change
+        # to the definitions. providers_for asks for every registered plugin
+        # on each lookup, and most points belong to no family at all.
         def legacy_mapping(extension_point)
-          matches = all.filter_map { |definition| [ definition, definition.legacy_mappings[extension_point.to_sym] ] if definition.legacy_mappings.key?(extension_point.to_sym) }
-          raise ArgumentError, "Legacy extension point #{extension_point.inspect} is claimed by multiple families" if matches.many?
-          matches.first
+          key = extension_point.to_sym
+          mappings = @legacy_mappings
+          mappings.fetch(key) { mappings[key] = find_legacy_mapping(key) }
         end
-        def reset! = @definitions.clear
-        def restore_built_ins! = @definitions.replace(@built_in_definitions)
+        def reset! = @definitions.clear.tap { definitions_changed! }
+        def restore_built_ins! = @definitions.replace(@built_in_definitions).tap { definitions_changed! }
         # Every definition currently registered, for code that must put the
         # registry back exactly as it found it (test isolation: an example
         # that calls restore_built_ins! otherwise drops the families plugins
         # define at load time for every later example in the process).
         def snapshot = @definitions.dup
-        def restore_snapshot!(definitions) = @definitions.replace(definitions)
+        def restore_snapshot!(definitions) = @definitions.replace(definitions).tap { definitions_changed! }
+
+        private
+
+        def definitions_changed! = @legacy_mappings = {}
+
+        def find_legacy_mapping(key)
+          matches = all.filter_map { |definition| [ definition, definition.legacy_mappings[key] ] if definition.legacy_mappings.key?(key) }
+          raise ArgumentError, "Legacy extension point #{key.inspect} is claimed by multiple families" if matches.many?
+          matches.first
+        end
       end
     end
   end

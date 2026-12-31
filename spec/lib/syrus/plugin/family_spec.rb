@@ -18,6 +18,56 @@ RSpec.describe Syrus::Plugin::Family do
     end
   end
 
+  # Every providers_for lookup asks for the legacy mapping of its extension
+  # point once per registered plugin. The answer is kept until the family
+  # definitions change.
+  describe ".legacy_mapping" do
+    def define_mapped_family(name = :ecosystem, point = :spec_legacy_point)
+      described_class.define(name) do
+        shape :facet
+        capability :detect_prepare, composition: :collect, absent: [], tier: :stable, context: "PrepareContext", returns: Array
+        legacy point, capability: :detect_prepare, adapter: Object.new
+      end
+    end
+
+    it "finds the family that maps a legacy point, from one lookup per change" do
+      family = define_mapped_family
+
+      mapping = described_class.legacy_mapping(:spec_legacy_point)
+
+      expect(mapping.first).to equal(family)
+      expect(mapping.last).to have_attributes(extension_point: :spec_legacy_point, capability: :detect_prepare)
+      expect(described_class.legacy_mapping("spec_legacy_point")).to equal(mapping), "every lookup scanned the families again"
+    end
+
+    it "finds a mapping a family defined after an earlier lookup found none" do
+      expect(described_class.legacy_mapping(:spec_legacy_point)).to be_nil
+
+      family = define_mapped_family
+
+      expect(described_class.legacy_mapping(:spec_legacy_point).first).to equal(family)
+    end
+
+    it "follows the definitions through a reset and a restored snapshot" do
+      family = define_mapped_family
+      snapshot = described_class.snapshot
+      expect(described_class.legacy_mapping(:spec_legacy_point).first).to equal(family)
+
+      described_class.reset!
+      expect(described_class.legacy_mapping(:spec_legacy_point)).to be_nil
+
+      described_class.restore_snapshot!(snapshot)
+      expect(described_class.legacy_mapping(:spec_legacy_point).first).to equal(family)
+    end
+
+    it "still refuses a point two families claim" do
+      define_mapped_family(:ecosystem)
+      define_mapped_family(:other_ecosystem)
+
+      expect { described_class.legacy_mapping(:spec_legacy_point) }.to raise_error(ArgumentError, /claimed by multiple families/)
+    end
+  end
+
   it "records shape, required core, and capability contracts" do
     family = define_family
     expect(family.required_core).to eq(%i[key display_name])
