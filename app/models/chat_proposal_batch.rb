@@ -1,4 +1,6 @@
 class ChatProposalBatch < ApplicationRecord
+  class DispatchFailed < StandardError; end
+
   belongs_to :user
   belongs_to :chat_session
 
@@ -10,26 +12,68 @@ class ChatProposalBatch < ApplicationRecord
     chat = user.accessible_chat_sessions.active.find_by(id: chat_session_id)
     return unless chat
 
+    if pending_turns.nil?
+      file_proposals(chat)
+      prepare_notifications!
+    end
+    dispatch_pending_turns!
+  end
+
+  private
+
+  def file_proposals(chat)
     proposals = chat.proposals.where(id: proposal_ids).in_order_of(:id, proposal_ids).to_a
     # Include intermediate prerequisites in the sort even when only the
     # endpoints of a chain were selected. The filer owns implicit cascades.
     closure = ChatProposal.transitive_upstream_closure(proposals) { |card| card.chat_session_id == chat.id }
     ordered_ids = ChatProposal.topological_sort(proposals | closure.to_a).map(&:id) & proposal_ids
     (ordered_ids | proposal_ids).each { |proposal_id| process_item(chat, proposal_id) }
+  end
+
+  # A nil map means no notices have been created. Commit each idle message
+  # with its dispatch intent before a queue worker can read the message.
+  # Busy chats already have a durable queued notice for the promoter.
+  def prepare_notifications!
     with_lock do
-      return if completed_at
+      return if pending_turns || completed_at
+
+      pending = {}
 
       results.reject { |row| row["error"] }.group_by { |row| row.fetch("destination") }.sort.each do |destination, rows|
         target = user.accessible_chat_sessions.active.find_by(id: destination)
         next unless target
 
-        ChatProposalOutcomeNotification.deliver_batch!(target, id, rows.map { |row| row.except("destination") })
+        ChatProposalOutcomeNotification.deliver_batch!(target, id, rows.map { |row| row.except("destination") }) do |message|
+          pending[destination.to_s] = message.id
+        end
       end
-      update!(completed_at: Time.current)
+      update!(pending_turns: pending, completed_at: pending.empty? ? Time.current : nil)
     end
   end
 
-  private
+  def dispatch_pending_turns!
+    pending_turns.keys.each do |destination|
+      with_lock do
+        message_id = pending_turns[destination]
+        next unless message_id
+
+        target = user.accessible_chat_sessions.active.find_by(id: destination)
+        if target && (message = target.messages.find_by(id: message_id))
+          next unless enqueue_turn(target, message)
+        end
+        remaining = pending_turns.except(destination)
+        update!(pending_turns: remaining, completed_at: remaining.empty? ? Time.current : nil)
+      end
+    end
+    raise DispatchFailed if pending_turns.any?
+  end
+
+  def enqueue_turn(target, message)
+    ChatSessions::Creator.enqueue_turn(target, message)
+  rescue StandardError => error
+    Rails.error.report(error, handled: true)
+    false
+  end
 
   # Save the outcome in the same transaction as the filing. A repeated
   # submission or restarted worker can safely skip every committed item.
@@ -40,9 +84,11 @@ class ChatProposalBatch < ApplicationRecord
 
       proposal = chat.proposals.find(proposal_id)
       confirmation.confirm!(proposal) do |card, result, started|
-        rows = confirmations(card, result, started)
-        update!(results: results + rows)
-        ActiveRecord.after_all_transactions_commit { confirmation.publish!(card, result) }
+        filings = confirmations(card, result, started)
+        update!(results: results + filings.values)
+        ActiveRecord.after_all_transactions_commit do
+          filings.each_key { |filed| confirmation.publish!(filed, result, individual: !card.epic_bundle?) }
+        end
       end
     end
   rescue ActiveRecord::Deadlocked, ActiveRecord::LockWaitTimeout
@@ -65,18 +111,18 @@ class ChatProposalBatch < ApplicationRecord
 
   def confirmations(card, result, started)
     if card.epic_bundle?
-      return [ receipt(card).merge("children" => result.job_proposals.map { |child| mapping(child) }, "started" => started) ]
+      return { card => receipt(card).merge("children" => result.job_proposals.map { |child| mapping(child) }, "started" => started) }
     end
 
     # The filer returns the entire dependency closure, including old filings.
     # Attribute only work actually created in this transaction to the batch.
     jobs = result.jobs.map(&:id).to_set
     epics = result.epics.map(&:id).to_set
-    result.proposals.filter_map do |filed|
+    result.proposals.each_with_object({}) do |filed, filings|
       next unless jobs.include?(filed.job_id) || epics.include?(filed.epic_id)
       raise ArgumentError, I18n.t("services.proposal_dependencies.unavailable", target: filed.slug) if recorded?(filed.id)
 
-      receipt(filed)
+      filings[filed] = receipt(filed)
     end
   end
 

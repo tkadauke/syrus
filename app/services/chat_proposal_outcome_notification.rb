@@ -1,7 +1,7 @@
 class ChatProposalOutcomeNotification
   SOURCE = "proposal_notification".freeze
 
-  def self.deliver_batch!(chat, batch_id, rows)
+  def self.deliver_batch!(chat, batch_id, rows, &on_idle)
     counts = {
       "jobs" => rows.count { |row| row["job_id"] },
       "epics" => rows.count { |row| row["epic_id"] },
@@ -11,7 +11,7 @@ class ChatProposalOutcomeNotification
     deliver!(chat, {
       "source" => SOURCE, "outcome" => "confirmed", "proposal_batch_id" => batch_id,
       "text" => summary, "acknowledgment" => summary, "counts" => counts, "confirmations" => rows
-    })
+    }, &on_idle)
   end
 
   def self.deliver!(chat_session, content, message: nil)
@@ -23,7 +23,11 @@ class ChatProposalOutcomeNotification
       else
         message ||= chat.messages.create!(role: "system", content: content, skip_turn_trigger: true)
         chat.update!(last_message_at: Time.current, turn_in_flight: true)
-        ActiveRecord.after_all_transactions_commit { ChatSessions::Creator.enqueue_turn(chat, message) }
+        if block_given?
+          yield message
+        else
+          ActiveRecord.after_all_transactions_commit { ChatSessions::Creator.enqueue_turn(chat, message) }
+        end
       end
     end
   end
