@@ -3,7 +3,7 @@ require "rails_helper"
 RSpec.describe Runs::LifecyclePropagation, :ci_only do
   it "captures the provider credential generation when a run starts" do
     user = Factories.user(codex_auth_mode: "api_key", codex_api_key: "sk-test")
-    job = Factories.job(user: user, repository: Factories.repository(user: user), agent_provider: "codex")
+    job = Factories.job_with_run(user: user, repository: Factories.repository(user: user), agent_provider: "codex")
     run = job.initial_run
     account = user.default_provider_account("codex")
     run.update!(agent_provider: "codex", provider_account: account)
@@ -14,7 +14,7 @@ RSpec.describe Runs::LifecyclePropagation, :ci_only do
   end
 
   describe ".in_place_retry_classification?" do
-    let_it_be(:job) { Factories.job }
+    let_it_be(:job) { Factories.job_with_run }
     let(:run) { job.initial_run }
     let(:step) { run.step }
 
@@ -80,7 +80,7 @@ RSpec.describe Runs::LifecyclePropagation, :ci_only do
   end
 
   it "clears stale failure evidence when a run is later reconciled to succeeded" do
-    job = Factories.job
+    job = Factories.job_with_run
     run = job.initial_run
     run.update!(state: "succeeded", finished_at: Time.current)
     run.create_run_diagnostic!(error_class: "Steps::Base::StepFailed", error_message: "grader failed")
@@ -100,7 +100,7 @@ RSpec.describe Runs::LifecyclePropagation, :ci_only do
 
   it "records Codex success against the run's provider account" do
     user = Factories.user(codex_auth_mode: "api_key", codex_api_key: "sk-test")
-    job = Factories.job(user: user, repository: Factories.repository(user: user), agent_provider: "codex")
+    job = Factories.job_with_run(user: user, repository: Factories.repository(user: user), agent_provider: "codex")
     run = job.initial_run
     account = user.default_provider_account("codex")
     run.update!(state: "succeeded", step: nil, agent_provider: "codex", provider_account: account, finished_at: Time.current)
@@ -111,7 +111,7 @@ RSpec.describe Runs::LifecyclePropagation, :ci_only do
   end
 
   it "records usage evidence from structured outcome and run model, not diagnostic prose extraction" do
-    job = Factories.job(agent_provider: "codex")
+    job = Factories.job_with_run(agent_provider: "codex")
     run = job.initial_run
     run.update!(
       state: "failed",
@@ -133,7 +133,7 @@ RSpec.describe Runs::LifecyclePropagation, :ci_only do
   # marks the provider unusable and routing keeps sending work into a refusal
   # it cannot recover from. The evidence row is the whole failover trigger.
   it "records refused-model evidence so availability can fail the provider over" do
-    job = Factories.job(agent_provider: "codex")
+    job = Factories.job_with_run(agent_provider: "codex")
     run = job.initial_run
     run.update!(
       state: "failed",
@@ -156,7 +156,7 @@ RSpec.describe Runs::LifecyclePropagation, :ci_only do
   end
 
   it "records refused-model evidence for the provider default without reading the model from prose" do
-    job = Factories.job(agent_provider: "codex")
+    job = Factories.job_with_run(agent_provider: "codex")
     run = job.initial_run
     run.update!(state: "failed", agent_provider: "codex", agent_outcome: ProviderModelUnsupported::OUTCOME, step: nil, finished_at: Time.current)
     record = run.run_failure_classification || run.build_run_failure_classification
@@ -178,7 +178,7 @@ RSpec.describe Runs::LifecyclePropagation, :ci_only do
   end
 
   it "does not record refused-model evidence for an ordinary agent failure" do
-    job = Factories.job(agent_provider: "codex")
+    job = Factories.job_with_run(agent_provider: "codex")
     run = job.initial_run
     run.update!(state: "failed", agent_provider: "codex", agent_outcome: "turn_failed", step: nil, finished_at: Time.current)
     run.create_run_diagnostic!(error_class: "Steps::Base::StepFailed", error_message: "the grader failed")
@@ -189,7 +189,7 @@ RSpec.describe Runs::LifecyclePropagation, :ci_only do
   end
 
   it "does not record usage evidence from generic billing prose without structured provider outcome" do
-    job = Factories.job(agent_provider: "codex")
+    job = Factories.job_with_run(agent_provider: "codex")
     run = job.initial_run
     run.update!(
       state: "failed",
@@ -206,7 +206,7 @@ RSpec.describe Runs::LifecyclePropagation, :ci_only do
   end
 
   it "does not turn ordinary agent log billing words into exhausted provider evidence" do
-    job = Factories.job(agent_provider: "codex")
+    job = Factories.job_with_run(agent_provider: "codex")
     run = job.initial_run
     run.update!(
       state: "failed",
@@ -228,7 +228,7 @@ RSpec.describe Runs::LifecyclePropagation, :ci_only do
   end
 
   it "records rate-limit evidence from explicit provider rate-limit outcomes" do
-    job = Factories.job(agent_provider: "codex")
+    job = Factories.job_with_run(agent_provider: "codex")
     run = job.initial_run
     run.update!(
       state: "failed",
@@ -246,7 +246,7 @@ RSpec.describe Runs::LifecyclePropagation, :ci_only do
   end
 
   it "does not record rate-limit evidence from diagnostic 429 prose without explicit provider outcome" do
-    job = Factories.job(agent_provider: "codex")
+    job = Factories.job_with_run(agent_provider: "codex")
     run = job.initial_run
     run.update!(
       state: "failed",

@@ -25,11 +25,11 @@ RSpec.describe Mcp::Tools::SearchJobsTool do
   end
 
   it "searches jobs across the user's repositories case-insensitively and orders by update time" do
-    older = Factories.job(repository: repository, issue_title: "Repair the Aqueduct", issue_number: 10, updated_at: 2.days.ago)
-    newer = Factories.job(repository: repository, issue_title: "AQUEDUCT inspection", issue_number: 11, updated_at: 1.hour.ago)
+    older = Factories.job_record(repository: repository, issue_title: "Repair the Aqueduct", issue_number: 10, updated_at: 2.days.ago)
+    newer = Factories.job_record(repository: repository, issue_title: "AQUEDUCT inspection", issue_number: 11, updated_at: 1.hour.ago)
     other_repository = Factories.repository(user: user)
-    elsewhere = Factories.job(repository: other_repository, issue_title: "Aqueduct elsewhere", issue_number: 12, updated_at: 30.minutes.ago)
-    Factories.job(repository: Factories.repository, issue_title: "Aqueduct outsider", issue_number: 13)
+    elsewhere = Factories.job_record(repository: other_repository, issue_title: "Aqueduct elsewhere", issue_number: 12, updated_at: 30.minutes.ago)
+    Factories.job_record(repository: Factories.repository, issue_title: "Aqueduct outsider", issue_number: 13)
     older.update_columns(updated_at: 2.days.ago)
     newer.update_columns(updated_at: 1.hour.ago)
     elsewhere.update_columns(updated_at: 30.minutes.ago)
@@ -51,8 +51,8 @@ RSpec.describe Mcp::Tools::SearchJobsTool do
   end
 
   it "searches stored issue body text when present and filters by state" do
-    matching = Factories.job(repository: repository, issue_title: "Unrelated title", issue_number: 20, issue_body: "Hidden forum marble")
-    closed = Factories.job(repository: repository, issue_title: "Forum marble", issue_number: 21)
+    matching = Factories.job_record(repository: repository, issue_title: "Unrelated title", issue_number: 20, issue_body: "Hidden forum marble")
+    closed = Factories.job_record(repository: repository, issue_title: "Forum marble", issue_number: 21)
     closed.close_with_reason!("no_changes")
 
     response = call_tool(query: "marble", state: "queued")
@@ -79,7 +79,7 @@ RSpec.describe Mcp::Tools::SearchJobsTool do
   end
 
   it "returns classified closure outcomes without exposing closure details" do
-    job = Factories.job(repository: repository, issue_title: "Completed aqueduct")
+    job = Factories.job_record(repository: repository, issue_title: "Completed aqueduct")
     job.close_with_reason!("pr_merged")
 
     row = response_payload(call_tool(query: "aqueduct")).fetch(:results).sole
@@ -105,7 +105,7 @@ RSpec.describe Mcp::Tools::SearchJobsTool do
 
   it "works without a repository pinned to the chat session" do
     chat_session.update!(repository: nil)
-    job = Factories.job(repository: repository, issue_title: "Aqueduct inspection", issue_number: 200)
+    job = Factories.job_record(repository: repository, issue_title: "Aqueduct inspection", issue_number: 200)
 
     response = call_tool(query: "aque")
     results = response_payload(response).fetch(:results)

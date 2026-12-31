@@ -5,11 +5,11 @@ RSpec.describe PollAllPullRequestsJob do
   let_it_be(:repo) { Factories.repository(user: user) }
 
   it "fans out to PollPullRequestJob only over open Jobs that have a Syrus PR" do
-    open_with_pr = Factories.job(repository: repo, issue_number: 1).tap do |j|
+    open_with_pr = Factories.job_record(repository: repo, issue_number: 1).tap do |j|
       j.update!(pr_number: 1)
     end
-    Factories.job(repository: repo, issue_number: 2)  # open, no PR
-    closed_with_pr = Factories.job(repository: repo, issue_number: 3).tap do |j|
+    Factories.job_record(repository: repo, issue_number: 2)  # open, no PR
+    closed_with_pr = Factories.job_record(repository: repo, issue_number: 3).tap do |j|
       j.update!(pr_number: 3)
       j.close_with_reason!("cancelled")
     end
@@ -82,7 +82,7 @@ RSpec.describe PollAllPullRequestsJob do
       gh_rate_limit_observed_at: Time.current
     )
     repo.update!(installation: installation)
-    job = Factories.job(repository: repo, issue_number: 10)
+    job = Factories.job_record(repository: repo, issue_number: 10)
     job.update!(pr_number: 10)
 
     expect {
@@ -91,15 +91,15 @@ RSpec.describe PollAllPullRequestsJob do
   end
 
   it "fans out to PollExternalPrJob for open Jobs with only an external PR" do
-    open_external_only = Factories.job(repository: repo, issue_number: 4).tap do |j|
+    open_external_only = Factories.job_record(repository: repo, issue_number: 4).tap do |j|
       j.update!(external_pr_number: 10)
     end
     # Non-external_pr kind with both — PollPullRequestJob owns it, PollExternalPrJob skips it
-    open_both = Factories.job(repository: repo, issue_number: 5).tap do |j|
+    open_both = Factories.job_record(repository: repo, issue_number: 5).tap do |j|
       j.update!(pr_number: 5, external_pr_number: 11)
     end
     # Closed with external PR — must NOT be polled
-    closed_external = Factories.job(repository: repo, issue_number: 6).tap do |j|
+    closed_external = Factories.job_record(repository: repo, issue_number: 6).tap do |j|
       j.update!(external_pr_number: 12)
       j.close_with_reason!("preempted")
     end
@@ -126,9 +126,9 @@ RSpec.describe PollAllPullRequestsJob do
       gh_rate_limit_observed_at: Time.current
     )
     repo.update!(installation: installation)
-    external = Factories.job(repository: repo, issue_number: 11)
+    external = Factories.job_record(repository: repo, issue_number: 11)
     external.update!(external_pr_number: 11)
-    fork = Factories.job(repository: repo, issue_number: 12)
+    fork = Factories.job_record(repository: repo, issue_number: 12)
     fork.update!(fork_review_pr_number: 12)
 
     expect {
@@ -158,15 +158,15 @@ RSpec.describe PollAllPullRequestsJob do
 
   it "fans out to PollForkReviewPrJob for open Jobs in fork review mode (fork_review_pr_number set, no pr_number)" do
     upstream = Factories.repository(user: user)
-    fork_in_review = Factories.job(repository: repo, issue_number: 7, target_repository: upstream).tap do |j|
+    fork_in_review = Factories.job_record(repository: repo, issue_number: 7, target_repository: upstream).tap do |j|
       j.update!(fork_review_pr_number: 20)
     end
     # Upstream PR already created — PollPullRequestJob takes over, not PollForkReviewPrJob
-    fork_upstream_pr_exists = Factories.job(repository: repo, issue_number: 8, target_repository: upstream).tap do |j|
+    fork_upstream_pr_exists = Factories.job_record(repository: repo, issue_number: 8, target_repository: upstream).tap do |j|
       j.update!(fork_review_pr_number: 21, pr_number: 22)
     end
     # Closed — must NOT be polled
-    closed_fork = Factories.job(repository: repo, issue_number: 9, target_repository: upstream).tap do |j|
+    closed_fork = Factories.job_record(repository: repo, issue_number: 9, target_repository: upstream).tap do |j|
       j.update!(fork_review_pr_number: 23)
       j.close_with_reason!("cancelled")
     end

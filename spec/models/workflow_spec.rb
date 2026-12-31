@@ -3,7 +3,7 @@ require "rails_helper"
 RSpec.describe Workflow, :ci_only do
   include ActiveJob::TestHelper
 
-  let(:job) { Factories.job }
+  let(:job) { Factories.job_with_run }
 
   def build_wf(**overrides)
     described_class.new({ job: job, trigger_kind: "initial" }.merge(overrides))
@@ -1943,7 +1943,7 @@ RSpec.describe Workflow, :ci_only do
   end
 
   describe "Workflows::PrFeedback.after_success" do
-    let(:job) { Factories.job }
+    let(:job) { Factories.job_with_run }
     let!(:comment) do
       PrReviewComment.create!(
         job: job,
@@ -2174,7 +2174,7 @@ RSpec.describe Workflow, :ci_only do
   describe "#latest_run" do
     let(:user) { Factories.user }
     let(:repository) { Factories.repository(user: user) }
-    let(:job) { Factories.job(user: user, repository: repository) }
+    let(:job) { Factories.job_record(user: user, repository: repository) }
     let(:workflow) { Workflow.create!(job: job, user: user, trigger_kind: "initial", state: "running") }
 
     def run_on(step, created_at:, state: "succeeded")

@@ -2,7 +2,7 @@ require "rails_helper"
 require "ostruct"
 
 RSpec.describe Workflows do
-  let(:job) { Factories.job }
+  let(:job) { Factories.job_with_run }
 
   before do
     grade_loop_plan = RepoGradeLoopPlan::Result.new(format_configured: true, generate_configured: true, graders_configured: true, source: ".syrus.yml", note: nil)

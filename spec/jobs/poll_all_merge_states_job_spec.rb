@@ -2,8 +2,8 @@ require "rails_helper"
 
 RSpec.describe PollAllMergeStatesJob do
   it "fans out to PollMergeStateJob for Syrus-authored PRs" do
-    syrus_pr = Factories.job(pr_number: 7, branch_name: "syrus/issue-1-1")
-    no_pr = Factories.job
+    syrus_pr = Factories.job_record(pr_number: 7, branch_name: "syrus/issue-1-1")
+    no_pr = Factories.job_record
 
     expect {
       described_class.perform_now
@@ -15,7 +15,7 @@ RSpec.describe PollAllMergeStatesJob do
   end
 
   it "fans out to PollMergeStateJob for superseded external PR trackers" do
-    external = Factories.job
+    external = Factories.job_record
     external.update!(state: "closed", closure_reason: "external_pr_superseded",
                      external_pr_number: 99, finished_at: Time.current)
 
@@ -25,7 +25,7 @@ RSpec.describe PollAllMergeStatesJob do
   end
 
   it "does not treat unrelated superseded reasons as external PR trackers" do
-    unrelated = Factories.job
+    unrelated = Factories.job_record
     unrelated.update!(state: "closed", closure_reason: "briefing_superseded",
                       external_pr_number: 99, finished_at: Time.current)
 
@@ -35,7 +35,7 @@ RSpec.describe PollAllMergeStatesJob do
   end
 
   it "does not fan out for closed Syrus-authored PRs" do
-    closed = Factories.job(pr_number: 7, branch_name: "syrus/issue-1-1")
+    closed = Factories.job_record(pr_number: 7, branch_name: "syrus/issue-1-1")
     closed.close!
     closed.save!
 
@@ -55,7 +55,7 @@ RSpec.describe PollAllMergeStatesJob do
       gh_rate_limit_observed_at: Time.current
     )
     repo.update!(installation: installation)
-    job = Factories.job(repository: repo, pr_number: 17, branch_name: "syrus/issue-17")
+    job = Factories.job_record(repository: repo, pr_number: 17, branch_name: "syrus/issue-17")
 
     expect {
       described_class.perform_now
@@ -65,7 +65,7 @@ RSpec.describe PollAllMergeStatesJob do
   it "skips Jobs whose Repository is archived" do
     archived_repo = Factories.repository
     archived_repo.archive!
-    archived_job = Factories.job(repository: archived_repo, pr_number: 11, branch_name: "syrus/x")
+    archived_job = Factories.job_record(repository: archived_repo, pr_number: 11, branch_name: "syrus/x")
 
     expect {
       described_class.perform_now
@@ -74,7 +74,7 @@ RSpec.describe PollAllMergeStatesJob do
 
   it "is inert when polling is paused" do
     AppSetting.current.update!(polling_paused: true)
-    Factories.job(pr_number: 7, branch_name: "syrus/issue-1-1")
+    Factories.job_record(pr_number: 7, branch_name: "syrus/issue-1-1")
 
     expect { described_class.perform_now }.not_to have_enqueued_job(PollMergeStateJob)
   ensure
@@ -97,7 +97,7 @@ RSpec.describe PollAllMergeStatesJob do
     end
 
     it "does not fan out to a stale running Job outside its low-frequency merge-state rotation slot" do
-      stale_running = Factories.job(pr_number: 21, branch_name: "syrus/issue-21-1")
+      stale_running = Factories.job_record(pr_number: 21, branch_name: "syrus/issue-21-1")
       stale_running.update_columns(state: "running", updated_at: 2.hours.ago)
       travel_target = slot_time_for(stale_running, aligned: false)
 
@@ -109,7 +109,7 @@ RSpec.describe PollAllMergeStatesJob do
     end
 
     it "eventually fans out to a stale running Job once its low-frequency rotation slot comes up" do
-      stale_running = Factories.job(pr_number: 23, branch_name: "syrus/issue-23-1")
+      stale_running = Factories.job_record(pr_number: 23, branch_name: "syrus/issue-23-1")
       stale_running.update_columns(state: "running", updated_at: 2.hours.ago)
       travel_target = slot_time_for(stale_running, aligned: true)
 
@@ -121,7 +121,7 @@ RSpec.describe PollAllMergeStatesJob do
     end
 
     it "still fans out to a stale approved Job (landing-relevant) regardless of rotation slot" do
-      stale_approved = Factories.job(pr_number: 22, branch_name: "syrus/issue-22-1")
+      stale_approved = Factories.job_record(pr_number: 22, branch_name: "syrus/issue-22-1")
       stale_approved.update_columns(state: "approved", updated_at: 2.hours.ago, approved_at: 2.hours.ago)
       travel_target = slot_time_for(stale_approved, aligned: false)
 
@@ -133,7 +133,7 @@ RSpec.describe PollAllMergeStatesJob do
     end
 
     it "fans out to a recently updated non-landing Job via the change-triggered fast path" do
-      recently_failed = Factories.job(pr_number: 24, branch_name: "syrus/issue-24-1")
+      recently_failed = Factories.job_record(pr_number: 24, branch_name: "syrus/issue-24-1")
       recently_failed.update_columns(state: "failed", updated_at: 5.minutes.ago)
       travel_target = slot_time_for(recently_failed, aligned: false)
 

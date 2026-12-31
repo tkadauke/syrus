@@ -9,7 +9,7 @@ RSpec.describe RebaseWorkflowSelector do
   # dependency records, so we set it via update_columns after creation
   # to bypass that callback.
   def open_child_job(parent:, issue_number:, branch: "syrus/child-#{SecureRandom.hex(4)}")
-    child = Factories.job(
+    child = Factories.job_record(
       user: user,
       repository: repository,
       issue_number: issue_number,

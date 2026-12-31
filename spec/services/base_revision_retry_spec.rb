@@ -2,7 +2,7 @@ require "rails_helper"
 require "tmpdir"
 
 RSpec.describe BaseRevisionRetry do
-  let(:job) { Factories.job }
+  let(:job) { Factories.job_with_run }
   let(:workflow) { job.workflows.first }
   let(:grader_step) do
     Step.create!(

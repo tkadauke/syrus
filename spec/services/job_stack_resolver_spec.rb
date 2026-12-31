@@ -1,7 +1,7 @@
 require "rails_helper"
 
 RSpec.describe JobStackResolver, :ci_only do
-  let(:job) { Factories.job }
+  let(:job) { Factories.job_record }
   let(:workflow) { Workflow.create!(job: job, trigger_kind: "initial") }
 
   # Regression for the stack-child git-state-corruption false positive:
@@ -16,7 +16,7 @@ RSpec.describe JobStackResolver, :ci_only do
   # diverge from what the original clone actually fetched.
   describe "#resolve!" do
     it "pins the resolved single stack parent's branch onto the result artifacts" do
-      prerequisite = Factories.job(repository: job.repository, issue_number: 99)
+      prerequisite = Factories.job_with_run(repository: job.repository, issue_number: 99)
       prerequisite.update!(branch_name: "syrus/issue-99-#{prerequisite.id}", pr_number: 99)
       prerequisite.runs.create!(trigger_kind: "initial", agent_provider: prerequisite.agent_provider, head_sha: "c" * 40)
       JobDependency.create!(job: job, depends_on_job: prerequisite, source: "manual")
@@ -29,7 +29,7 @@ RSpec.describe JobStackResolver, :ci_only do
     end
 
     it "pins the branch even when the Job already points at that parent (no-op update path)" do
-      prerequisite = Factories.job(repository: job.repository, issue_number: 99)
+      prerequisite = Factories.job_with_run(repository: job.repository, issue_number: 99)
       prerequisite.update!(branch_name: "syrus/issue-99-#{prerequisite.id}", pr_number: 99)
       prerequisite.runs.create!(trigger_kind: "initial", agent_provider: prerequisite.agent_provider, head_sha: "c" * 40)
       JobDependency.create!(job: job, depends_on_job: prerequisite, source: "manual")

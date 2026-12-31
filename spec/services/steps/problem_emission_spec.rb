@@ -156,7 +156,7 @@ RSpec.describe "Step problem emission" do
   end
 
   describe CaptureRunDiagnostic do
-    let(:job) { Factories.job }
+    let(:job) { Factories.job_with_run }
     let(:run) { job.initial_run }
 
     it "records the declared problem beside the raw exception" do
@@ -184,7 +184,7 @@ RSpec.describe "Step problem emission" do
   end
 
   describe RunFailureClassifier do
-    let(:job) { Factories.job }
+    let(:job) { Factories.job_with_run }
     let(:run) { job.initial_run }
 
     it "prefers the step's own declaration over inferring from the message" do
@@ -235,7 +235,7 @@ RSpec.describe "Step problem emission" do
   end
 
   describe LandingFailureHandler do
-    let(:job) { Factories.job }
+    let(:job) { Factories.job_with_run }
     let(:run) { job.initial_run }
 
     before { job.update_columns(state: "landing") }
@@ -275,7 +275,7 @@ RSpec.describe "Step problem emission" do
   end
 
   describe AutoRetryFailureClassifier do
-    let(:job) { Factories.job }
+    let(:job) { Factories.job_with_run }
     let(:run) { job.initial_run }
 
     it "takes retryability from the declared problem" do
@@ -391,7 +391,7 @@ RSpec.describe "Step problem emission" do
     }.each do |code, messages|
       messages.each do |message|
         it "classifies #{message.truncate(60).inspect} as #{code}" do
-          job = Factories.job
+          job = Factories.job_with_run
           run = job.initial_run
           run.update!(state: "failed")
           run.create_run_diagnostic!(error_class: "Steps::Base::StepFailed",

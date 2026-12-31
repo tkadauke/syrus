@@ -5,7 +5,7 @@ RSpec.describe Workflows::StepPreloader do
   let_it_be(:repository) { Factories.repository(user: user) }
 
   def workflow_with_steps(issue_number, positions)
-    job = Factories.job(user: user, repository: repository, issue_number: issue_number)
+    job = Factories.job_record(user: user, repository: repository, issue_number: issue_number)
     workflow = Workflow.create!(job: job, user: user, trigger_kind: "initial", state: "running")
     positions.each do |position|
       Step.create!(workflow: workflow, kind: "grader", position: position, state: "queued",
@@ -92,7 +92,7 @@ RSpec.describe Workflows::StepPreloader do
   end
 
   it "attaches an empty collection to a Workflow with no Steps" do
-    job = Factories.job(user: user, repository: repository, issue_number: 206)
+    job = Factories.job_record(user: user, repository: repository, issue_number: 206)
     workflow = Workflow.create!(job: job, user: user, trigger_kind: "initial", state: "running")
 
     attached = described_class.attach!([ Workflow.find(workflow.id) ]).first
