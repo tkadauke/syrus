@@ -38,6 +38,7 @@ class User < ApplicationRecord
   has_many :mobile_devices, dependent: :destroy
   has_many :smart_folders, dependent: :destroy
   has_many :navigation_favorites, dependent: :delete_all
+  has_many :navigation_usages, dependent: :delete_all
   has_many :tags, dependent: :destroy
   has_many :cognitive_engagement_events, dependent: :destroy
   has_many :ui_engagement_samples, dependent: :delete_all

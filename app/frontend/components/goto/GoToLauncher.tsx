@@ -9,6 +9,7 @@ import { safePath } from "../../navigation/catalog"
 import { NavigationClient } from "../../navigation/client"
 import { adminDefinitions, sidebarDefinitions, sidebarTargets } from "../../navigation/sidebarAdapter"
 import type { Manifest } from "../../navigation/types"
+import { useNavigationVisits } from "./useNavigationVisits"
 import { GoToDialog } from "./GoToDialog"
 import { useGoToShortcut } from "./shortcut"
 import { useGoToShortcutEnabled } from "./shortcutPreference"
@@ -19,6 +20,7 @@ type Props = {
   prefix: string
   /** The router's current pathname (reactive), so a route change while open re-scopes searches. */
   pathname: string
+  search?: string
   navigate: (to: string) => void
   manifest: Manifest | null | undefined
   /** Every authorized sidebar item, before personal ordering and hiding. */
@@ -33,7 +35,19 @@ type Props = {
  * dialog; destination data comes from the shared sidebar adapter and the
  * navigation manifest, never from the dialog itself.
  */
-export function GoToLauncher({ open, onOpenChange, prefix, pathname, navigate, manifest, sidebarItems, sidebarPages, featureFlags, admin }: Props) {
+export function GoToLauncher({
+  open,
+  onOpenChange,
+  prefix,
+  pathname,
+  search = "",
+  navigate,
+  manifest,
+  sidebarItems,
+  sidebarPages,
+  featureFlags,
+  admin
+}: Props) {
   const { t, i18n } = useTranslation(["nav", "admin"])
   const queryClient = useQueryClient()
   const shortcutEnabled = useGoToShortcutEnabled()
@@ -64,15 +78,17 @@ export function GoToLauncher({ open, onOpenChange, prefix, pathname, navigate, m
     }
   }, [queryClient])
 
+  const localPath = prefix && pathname.startsWith(prefix) ? pathname.slice(prefix.length) || "/" : pathname
+  const onPick = useNavigationVisits(client, manifest, localPath, search)
+
   // Route context for ranking and providers, read when the dialog opens: the repository being
   // viewed is preferred (never exclusive) and the page is the unprefixed path.
   const { page, repositoryId } = useMemo(() => {
     if (!open) return {}
-    const path = pathname
-    const local = prefix && path.startsWith(prefix) ? path.slice(prefix.length) || "/" : path
+    const local = localPath
     const id = /^\/repositories\/(\d+)(?:\/|$)/.exec(local)?.[1]
     return { page: safePath(local) ? local : undefined, repositoryId: id ? Number(id) : undefined }
-  }, [open, prefix, pathname])
+  }, [open, localPath])
 
   const targets = useMemo(() => {
     const translate = (key: string, options?: { defaultValue?: string }) => i18n.t(key, { ...options, ns: key.includes(":") ? undefined : "nav" }) as string
@@ -99,6 +115,7 @@ export function GoToLauncher({ open, onOpenChange, prefix, pathname, navigate, m
   return (
     <GoToDialog
       client={client}
+      onPick={onPick}
       persistFavorites={Boolean(manifest?.providers.length)}
       manifest={manifest}
       navigate={navigate}

@@ -1,10 +1,27 @@
-import type { Context, Target } from "./types"
+import type { Usage } from "./client"
+import type { Context, Manifest, Target } from "./types"
 
 /** Ids of rows a provider returned for this query, so they stay even when local text matching cannot explain them. */
 export type TrustedIds = ReadonlySet<string>
 export type Rank = (targets: readonly Target[], query: string, context?: Context, trusted?: TrustedIds) => Target[]
 /** Per-user scoring hook (favorites, previous selections, visit history). Bounded to 0..100 by the ranker. */
 export type PersonalScore = (target: Target, query: string) => number
+
+// The maximum learned bonus is 39. Manual favorites win a tie even
+// against a saturated destination, without changing the match tier.
+export function usageScore(usage: Usage | undefined, favorites: ReadonlySet<string>, page?: string, manifest?: Manifest | null) {
+  const current = page && manifest?.providers.find((source) => source.pageIds)?.pageIds?.[page]
+  return (target: Target) => {
+    const direct = usage?.[target.id]
+    const parent = target.parentId && usage?.[target.parentId]
+    return (
+      (favorites.has(target.id) ? 60 : 0) +
+      (direct ? 18 * direct.picks + 12 * direct.frequency + 3 * direct.recency : 0) +
+      (parent ? 5 * parent.frequency : 0) +
+      (current && target.parentId === current ? 1 : 0)
+    )
+  }
+}
 
 // DOC-53 ranking tiers, strongest first. Personalization only reorders rows inside a tier.
 export const TIER = {
@@ -67,7 +84,10 @@ export function scoreTarget(target: Target, rawQuery: string): number {
   const aliasList = (target.aliases ?? []).map(fold)
   const detail = fold([target.description, target.excerpt].filter(Boolean).join(" "))
 
-  if (slug && (slug === compact || slug.replace(/^\D+/, "") === compact)) return TIER.identifier
+  if (slug && (slug === compact || slug.replace(/^\D+/, "") === compact)) {
+    // A child view can display its parent's slug, but the record itself owns the identifier.
+    return target.id.startsWith("page:") ? TIER.identifier - 1 : TIER.identifier
+  }
   // Explicit qualifiers ("docs blocked") must be satisfied by the whole path, with at least one
   // word coming from the parents and one from the name, so the qualified folder wins.
   if (words.length > 1) {

@@ -10,6 +10,8 @@ import { ApiError } from "../../api/client"
 export function useFavorites(open: boolean, client?: NavigationClient | null, manifest?: Manifest | null) {
   const { t } = useTranslation("nav")
   const shortcuts = useContext(ShortcutPreference)
+  const visible = useRef(open)
+  visible.current = open
   const preference = useRef(shortcuts)
   preference.current = shortcuts
   const request = useRef<{ controller: AbortController; writing: boolean; recheck: boolean } | null>(null)
@@ -44,7 +46,7 @@ export function useFavorites(open: boolean, client?: NavigationClient | null, ma
       announce("")
       try {
         const initial = preference.current
-        const answer = await client.favorites(controller.signal, change)
+        const answer = await client.favorites(controller.signal, change, !visible.current)
         if (controller.signal.aborted || pending.recheck) return
         // Do not overwrite a local toggle with an older read from another device.
         if (
