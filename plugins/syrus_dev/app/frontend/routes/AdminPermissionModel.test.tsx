@@ -73,7 +73,7 @@ describe("AdminPermissionModel", () => {
     })
   })
 
-  it("labels every supported scope and disables preview until a required id is supplied", () => {
+  it("labels every supported scope and disables preview until a target is selected", () => {
     renderPage()
 
     const scope = screen.getByLabelText("Scope")
@@ -83,11 +83,46 @@ describe("AdminPermissionModel", () => {
       const option = options.find((candidate) => candidate.getAttribute("value") === value)
       expect(option).toHaveAccessibleName()
     }
-    for (const label of ["Chat", "Actor (Global ID)", "User", "Repository", "Whole instance"]) {
+    for (const label of ["Chat", "Actor", "User", "Repository", "Whole instance"]) {
       expect(within(scope).getByRole("option", { name: label })).toBeInTheDocument()
     }
     expect(screen.getByRole("button", { name: "Preview reset" })).toBeDisabled()
-    fireEvent.change(screen.getByLabelText("Scope identifier"), { target: { value: "17" } })
-    expect(screen.getByRole("button", { name: "Preview reset" })).toBeEnabled()
+  })
+
+  it("previews only the selected target and discards the preview when editing", async () => {
+    const endpoint = "/api/v1/app/admin/permission_factory_resets"
+    const target = { id: "17", label: "Ada Lovelace (ada@example.org)" }
+    const fetchSpy = vi.spyOn(window, "fetch").mockImplementation(async (path) => {
+      if (String(path).startsWith(endpoint + "/targets?")) {
+        const params = new URL(String(path), window.location.origin).searchParams
+        return jsonResponse({ targets: params.get("scope_type") === "user" && params.get("q") === "Ada" ? [target] : [] })
+      }
+      return jsonResponse({ ...preview, scope_type: "user", scope_id: target.id, instance_confirmation: null })
+    })
+    renderPage()
+    const search = screen.getByRole("combobox", { name: "Scope identifier" })
+    const button = screen.getByRole("button", { name: "Preview reset" })
+    fireEvent.focus(search)
+    fireEvent.change(search, { target: { value: "Ada" } })
+    expect(button).toBeDisabled()
+    await screen.findByRole("option", { name: target.label })
+    fireEvent.keyDown(search, { key: "ArrowDown" })
+    fireEvent.keyDown(search, { key: "Enter" })
+    expect(search).toHaveValue(target.label)
+    fireEvent.click(button)
+    await screen.findByRole("button", { name: "Apply factory reset" })
+    const request = fetchSpy.mock.calls.find(([path]) => path === endpoint + "/preview")
+    expect(JSON.parse(String(request?.[1]?.body))).toMatchObject({ scope_type: "user", scope_id: "17" })
+
+    fireEvent.change(search, { target: { value: "Ada" } })
+    expect(button).toBeDisabled()
+    expect(screen.queryByRole("button", { name: "Apply factory reset" })).not.toBeInTheDocument()
+    fireEvent.click(await screen.findByRole("option", { name: target.label }))
+    expect(button).toBeEnabled()
+    fireEvent.change(screen.getByLabelText("Scope"), { target: { value: "repository" } })
+    expect(screen.getByRole("combobox", { name: "Scope identifier" })).toHaveValue("")
+    fireEvent.change(screen.getByRole("combobox", { name: "Scope identifier" }), { target: { value: "unknown" } })
+    expect(await screen.findByText("No matches")).toBeVisible()
+    expect(button).toBeDisabled()
   })
 })

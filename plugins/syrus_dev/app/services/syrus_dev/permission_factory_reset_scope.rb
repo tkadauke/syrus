@@ -17,6 +17,19 @@ module SyrusDev
       }.freeze
     end
 
+    TARGET_LIMIT = 20
+
+    def self.targets(_query) = []
+
+    def self.matching(relation, columns, terms)
+      return relation.none if terms.empty?
+
+      condition = columns.map { |column| "#{column} LIKE :term ESCAPE '!'" }.join(" OR ")
+      terms.reduce(relation) do |rows, term|
+        rows.where(condition, term: "%#{ActiveRecord::Base.sanitize_sql_like(term, "!")}%")
+      end.limit(TARGET_LIMIT)
+    end
+
     def initialize(id: nil)
       @id = id.presence
       validate!

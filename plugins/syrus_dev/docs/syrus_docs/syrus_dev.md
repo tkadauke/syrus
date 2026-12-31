@@ -25,7 +25,9 @@ administrator, scope, factory version, counts, and outcome.
 Administrators use **Admin → Syrus Dev → Permission Model**
 (`/admin/permission_model`) to select one of those scopes and inspect the exact
 revocation, cancellation, replacement, and creation counts before applying a
-reset. The preview also identifies retained history and unrelated resources.
+reset. For targeted resets, search by chat title, user name or email, actor name
+or handle, or repository name. Select a match to enable the preview. Changing
+the selection clears the preview. The preview also identifies retained history and unrelated resources.
 Application carries a digest of those counts and fails if the preview has gone
 stale; instance-wide resets additionally require typing `RESET INSTANCE`.
 Successful and already-converged resets show the immutable reset audit ID.

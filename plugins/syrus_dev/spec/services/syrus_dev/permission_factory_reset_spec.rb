@@ -184,6 +184,11 @@ RSpec.describe SyrusDev::PermissionFactoryReset do
       subject_selector_type: "agent", subject_selector_id: owner.id.to_s,
       subject_repository: nil
     )
+    other_owner = Factories.user
+    unrelated = Permissions::Management.new(other_owner).ask!({
+      "subject_selector_type" => "agent", "subject_selector_id" => owner.id.to_s,
+      "capability" => descriptor.capability, "operation" => descriptor.operation
+    }, actor: other_owner)
     service = described_class.new(
       scope_type: "actor", scope_id: owner.to_global_id.to_s, initiated_by: admin
     )
@@ -193,6 +198,7 @@ RSpec.describe SyrusDev::PermissionFactoryReset do
     service.confirm!(confirmation_digest: preview.confirmation_digest)
 
     expect(rule.reload).to have_attributes(revoked_by_user: admin)
+    expect(unrelated.reload.revoked_at).to be_nil
     expect(Permissions::Management.new(owner).current_profile(subject_selector_type: "interactive_chat"))
       .to eq("ask_on_first_use@v1")
   end
