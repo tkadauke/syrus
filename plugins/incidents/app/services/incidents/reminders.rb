@@ -81,19 +81,14 @@ module Incidents
         next if %w[completed reviewed].include?(state)
 
         if state == "resolved"
-          key = review(incident, lead, transition)
+          identity = review_identity(incident, lead, transition)
           topic = "review"
         else
-          key = update(incident, anchors[incident.id] || incident.created_at, explicit.dig(incident.id, "next_update").presence)
+          anchor = anchors[incident.id] || incident.created_at
+          identity = update_identity(incident, lead, anchor, explicit.dig(incident.id, "next_update").presence)
           topic = "update"
         end
-        next unless key
-
-        # Keep existing receipt identities when they fit. An exact fractional
-        # deadline can exceed the notification key limit once prefixed.
-        identity = "#{lead.id}:#{key}"
-        identity = Digest::SHA256.hexdigest(identity) if "incidents:#{identity}".bytesize > 191
-        pending[identity] = [ lead, incident, topic ]
+        pending[identity] = [ lead, incident, topic ] if identity
       end
       pending
     end
@@ -103,17 +98,22 @@ module Incidents
       pending.each { |key, value| yield key, value }
     end
 
-    def update(incident, anchor, explicit)
+    def update_identity(incident, lead, anchor, explicit)
       interval = @intervals[incident.level]
       return unless explicit || interval
 
       due = explicit ? Time.zone.rfc3339(explicit) : anchor + interval.minutes
       return if @now < due
 
-      "update:#{incident.id}:#{due.to_r}"
+      # Keep existing receipts and distinguish deadlines at full precision.
+      # The prefixed notification key must also fit the 191-byte budget.
+      identity = "#{lead.id}:update:#{incident.id}:#{due.to_r}"
+      return identity if Delivery.dedupe_key(identity).bytesize <= 191
+
+      Digest::SHA256.hexdigest(identity)
     end
 
-    def review(incident, lead, resolution)
+    def review_identity(incident, lead, resolution)
       days = @review_days.fetch(incident.level)
       due = resolution.created_at.in_time_zone(lead.time_zone)
       return if days > (@now.in_time_zone(lead.time_zone).to_date - due.to_date).to_i
@@ -124,7 +124,7 @@ module Incidents
       end
       return if @now < due
 
-      "review:#{resolution.id}"
+      "#{lead.id}:review:#{resolution.id}"
     end
 
     def digest_identity(user) = "#{user.id}:digest:#{@now.in_time_zone(user.time_zone).to_date}"
