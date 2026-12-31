@@ -31,6 +31,7 @@ module Monitors
     lifecycle callback_providers: "Monitors::Callbacks"
     toolkit chat_tools: "Monitors::ChatToolSet", permissions: "Monitors::PermissionProvider"
     provides sidebar_pages: "Monitors::SidebarPages",
+             navigation_provider: "Monitors::NavigationProvider",
              system_alert_provider: "Monitors::IncidentAlertProvider"
     worker_capability_probe dimension: "runtime", token: "browser", probe: "Monitors::BrowserProbe"
     surface filter_subjects: { monitors: { model: "Monitors::Monitor", chips: FILTER_CHIPS } }
