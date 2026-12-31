@@ -185,9 +185,26 @@ module Incidents
         end
         raise ArgumentError if nodes > 32 || negations > 4
       end
+      @effective = completed(@ast) || Filters::Ast::EMPTY
     end
 
-    def apply(scope, tree = @ast)
+    # FilterBar sends the empty editor value immediately. Preserve it in
+    # to_h, but omit it even inside alternatives and negated groups.
+    def completed(node)
+      case node
+      when Filters::Ast::Chip
+        node unless (LINK_FILTERS.key?(node.field) || node.field == "responder") && node.value.is_a?(String) && node.value.blank?
+      when Filters::Ast::NotNode
+        child = completed(node.child)
+        node.with(child: child) if child
+      else
+        children = node.children.filter_map { |child| completed(child) }
+        node.with(children: children) if children.any? || node.children.empty?
+      end
+    end
+    private :completed
+
+    def apply(scope, tree = @effective)
       Filters::Compiler.call(tree, scope: scope, user: @facts, subject: :incident)
     end
 
@@ -204,7 +221,7 @@ module Incidents
     # Keep the first required text match for ranking and excerpts. The
     # compiler evaluates all remaining constraints, including OR and NOT.
     def page(scope, offset, size)
-      children = Array(to_h["and"]).dup
+      children = Array(Filters::Ast.serialize(@effective)["and"]).dup
       index = children.index { |chip| chip["field"] == "search" && chip["op"] == "contains" && chip["value"].is_a?(String) }
       unless index
         records = apply(scope.canonical).order(id: :desc).offset(offset).limit(size)
