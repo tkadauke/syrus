@@ -40,6 +40,18 @@ Repeated landing and rebase failures can stop automatic launches. Changing
 providers or seeing different error wording does not reset that limit.
 Reconciler activity records changes in the repair decision and outcome.
 
+## Admin records in Go to…
+
+Admins can find users by name or @handle, teams by name, maintenance tasks
+by title or key, and installed plugins by name. A disabled plugin still has
+its management page while it remains installed. These lookups work without
+Global Search.
+
+Enter a number to find matching users, teams and maintenance tasks, or narrow
+the lookup with `user 42`, `team 42` or `task 42`. For a process, enter
+`process 42` using the record number from Admin → Processes. Ordinary text
+and bare numbers leave processes out.
+
 ## Operator questions
 
 Workflow agents can pause and ask structured single-choice, multiple-choice,
