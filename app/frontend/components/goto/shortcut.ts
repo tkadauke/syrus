@@ -80,7 +80,7 @@ export function useGoToShortcut(onOpen: () => void, enabled: boolean) {
   }, [enabled, onOpen])
 }
 
-/** Only the Go to field can opt into digit shortcuts while typing. */
+/** Only the quick navigation field accepts digit shortcuts while typing. */
 export function favoritePosition(event: KeyboardEvent, open: boolean) {
   if (event.repeat || event.defaultPrevented || event.isComposing || !event.ctrlKey || !event.shiftKey || event.altKey || event.metaKey) return
   const digit = /^Digit([1-9])$/.exec(event.code)?.[1]
