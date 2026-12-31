@@ -30,7 +30,7 @@ class ChatProposalConfirmation
         ChatProposalFiler.new(user: @user, repository: proposal.effective_repository).file!([ proposal ])
       end
       started = maybe_start_confirmed_epic!(proposal, result)
-      yield proposal.reload, result, started
+      yield proposal.reload(lock: true), result, started
     end
   end
 
