@@ -335,6 +335,7 @@ associations:
   - User.live_activities has_many {}
   - User.mcp_bridge_tokens has_many {}
   - User.mobile_devices has_many {}
+  - User.navigation_favorites has_many {}
   - User.notifications has_many {}
   - User.owned_epics has_many {"class_name":"Epic","foreign_key":"owner_id"}
   - User.owned_jobs has_many {"class_name":"Job","foreign_key":"owner_user_id"}
@@ -389,6 +390,10 @@ associations:
   - WorkflowVisualEvidence.image_attachment has_one {"as":"record","class_name":"ActiveStorage::Attachment"}
   - WorkflowVisualEvidence.image_blob has_one {"class_name":"ActiveStorage::Blob","source":"blob","through":"image_attachment"}
 identifiers:
+- owner: Navigation
+  reason: A canonical destination key is resolved by its registered owner and may outlive a disabled provider.
+  items:
+  - navigation_favorites.target_id
 - owner: Syrus
   reason: No declared foreign key or unambiguous Rails parent. Inferring a table from the name could flag historical, scoped or optional plugin references.
   items:

@@ -22,7 +22,7 @@ import { useFavorites } from "./useFavorites"
 import { styles } from "./styles"
 import { GoToIcon, TONE_CLASSES, targetIcon } from "./icons"
 import { useGoToExtensions, type GoToActivation } from "./extensions"
-import { setGoToShortcutEnabled, useGoToShortcutEnabled } from "./shortcut"
+import { favoritePosition, setGoToShortcutEnabled, useGoToShortcutEnabled } from "./shortcut"
 import { REMOTE_LIMIT, useLiveSearch } from "./useLiveSearch"
 
 type Group = { id: string; label: string; rows: Target[] }
@@ -127,6 +127,39 @@ function capKeeping(rows: Target[], limit: number, keepId?: string, protectedIds
 export function GoToDialog(props: GoToDialogProps) {
   const { t } = useTranslation("nav")
   const [editing, setEditing] = useState(false)
+  const shortcutEnabled = useGoToShortcutEnabled()
+  const saved = useFavorites(props.open, props.persistFavorites && (props.open || shortcutEnabled) ? props.client : null, props.manifest)
+  const { open, navigate, prefix, onClose } = props
+  const { list, busy, refresh } = saved
+  const activation = useRef(0)
+  useLayoutEffect(() => {
+    const cancel = () => {
+      activation.current++
+    }
+    return cancel
+  }, [open, editing, prefix, shortcutEnabled])
+  useEffect(() => {
+    if (!shortcutEnabled || editing || busy || !list || list.failed) return
+    function onKeyDown(event: KeyboardEvent) {
+      const position = favoritePosition(event, open)
+      if (!position) return
+      const assigned = list?.targets.find((row) => row.position === position)
+      if (!assigned) return
+      event.preventDefault()
+      const attempt = ++activation.current
+      const location = window.location.href
+      void refresh().then((fresh) => {
+        if (activation.current !== attempt || location !== window.location.href || !fresh || fresh.failed) return
+        // A concurrent reorder must not send the user somewhere unexpected.
+        const current = fresh.targets.find((row) => row.position === position)
+        if (current?.id !== assigned.id || current.owner !== assigned.owner) return
+        if (open) onClose()
+        navigate(withRoutePrefix(current.url, prefix))
+      })
+    }
+    window.addEventListener("keydown", onKeyDown)
+    return () => window.removeEventListener("keydown", onKeyDown)
+  }, [open, editing, busy, list, shortcutEnabled, refresh, navigate, onClose, prefix])
   useEffect(() => {
     if (!props.open) setEditing(false)
   }, [props.open])
@@ -138,12 +171,13 @@ export function GoToDialog(props: GoToDialogProps) {
   const maxHeight = keyboardHeight ? `${keyboardHeight - 24}px` : undefined
   return (
     <Modal open={props.open} backdropClassName={styles.backdrop} className={styles.panel} label={t("nav:go_to.dialog_label")} onClose={close}>
-      <GoToPanel {...props} onClose={close} editing={editing} setEditing={setEditing} maxHeight={maxHeight} />
+      <GoToPanel {...props} saved={saved} onClose={close} editing={editing} setEditing={setEditing} maxHeight={maxHeight} />
     </Modal>
   )
 }
 
 function GoToPanel({
+  saved,
   editing,
   setEditing,
   persistFavorites,
@@ -156,10 +190,10 @@ function GoToPanel({
   page,
   navigate,
   maxHeight
-}: GoToDialogProps & { maxHeight?: string; editing: boolean; setEditing: (value: boolean) => void }) {
+}: GoToDialogProps & { saved: ReturnType<typeof useFavorites>; maxHeight?: string; editing: boolean; setEditing: (value: boolean) => void }) {
   const { t } = useTranslation("nav")
   const extensions = useGoToExtensions()
-  const saved = useFavorites(persistFavorites ? client : null, manifest)
+  const slots = useMemo(() => new Map(saved.list?.targets.map((row) => [row.id, row.position])), [saved.list])
   const favoriteRows = persistFavorites ? saved.list?.targets : extensions.favorites
   const starred = useMemo(() => new Set(favoriteRows?.map((row) => row.id)), [favoriteRows])
   const dragged = useRef<Target | null>(null)
@@ -461,6 +495,7 @@ function GoToPanel({
           }}
           onKeyDown={onInputKeyDown}
           placeholder={t("nav:go_to.placeholder")}
+          data-goto-field
           ref={inputRef}
           role="combobox"
           spellCheck={false}
@@ -550,6 +585,8 @@ function GoToPanel({
               const active = index === activeIndex
               const { name, tone } = targetIcon(target)
               const isSaved = starred.has(target.id)
+              const slot = shortcutEnabled && !editing && !saved.list?.failed ? slots.get(target.id) : undefined
+              const binding = slot && slot <= 9 ? slot : undefined
               const tools = [...(extensions.rowTools?.(target) ?? [])]
               if (saved.enabled && group.id !== "advanced") {
                 tools.push({
@@ -590,6 +627,7 @@ function GoToPanel({
                   {editing && <span aria-hidden="true">⠿</span>}
                   <div
                     role="option"
+                    aria-keyshortcuts={binding ? `Control+Shift+${binding}` : undefined}
                     aria-selected={active}
                     data-target-id={target.id}
                     id={`${listId}-row-${index}`}
@@ -626,6 +664,13 @@ function GoToPanel({
                       </>
                     )}
                   </div>
+                  {binding && (
+                    <span aria-hidden="true" className="flex shrink-0 gap-[3px] max-[620px]:hidden">
+                      <kbd className={styles.footerKey}>Ctrl</kbd>
+                      <kbd className={styles.footerKey}>Shift</kbd>
+                      <kbd className={styles.footerKey}>{binding}</kbd>
+                    </span>
+                  )}
                   {editing &&
                     [-1, 1].map((step) => (
                       <button
