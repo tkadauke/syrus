@@ -682,7 +682,9 @@ investigate an uncertain cause. Include warning signs, affected paths and
 regression tests to guide future changes.
 
 Request sign-off on the saved draft. Any current human responder can
-sign that version in **Decisions**. Edits require a new request. Open and
+sign that version in **Decisions**. If a follow-up is private, confirm
+that your signature covers its decision, which may include accepting risk.
+The private details stay hidden. Edits require a new request. Open and
 overdue work stays visible after signing. Reopening preserves the signed
 review and requires a new resolution and review. Completed L4 plans can
 have an optional debrief.

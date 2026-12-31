@@ -20,6 +20,7 @@
     "merged": "Merged",
     "cancelled": "Cancelled",
     "decision_needed": "Decision needed",
+    "restricted": "Restricted follow-up. Its details are hidden from you.",
     "accepted_risk": "Risk accepted",
     "proposal_pending": "Proposal awaiting confirmation"
   },
@@ -119,6 +120,7 @@
   "reviewed": "Reviewed",
   "file": "File incident",
   "resolve": "Resolve incident",
+  "confirmRestricted": "I understand that my signature also covers the restricted follow-up decision, which may include accepting risk.",
   "sign_off": "Sign off on review",
   "reopen": "Reopen incident",
   "human": "User #{{user}}",

@@ -20,6 +20,7 @@
     "merged": "Coniunctum",
     "cancelled": "Revocatum",
     "decision_needed": "Consilium requiritur",
+    "restricted": "Actio subsequens restricta. Singula tibi celantur.",
     "accepted_risk": "Periculum susceptum",
     "proposal_pending": "Propositum confirmationem exspectat"
   },
@@ -119,6 +120,7 @@
   "reviewed": "Recognitus",
   "file": "Casum referre",
   "resolve": "Casum solvere",
+  "confirmRestricted": "Intellego me etiam consilium restrictum de actione subsequente approbare, quo periculum suscipi possit.",
   "sign_off": "Recognitionem approbare",
   "reopen": "Casum recludere",
   "human": "Usor {{user}}",
