@@ -25,10 +25,10 @@ module Navigation
       return result([]) unless entry && query.is_a?(String) && query.length <= 256 && entry.eligible?(query, @context.category)
 
       hits = invoke(entry, :search, query).select { |row| row.is_a?(Hash) }.index_by { |row| row[:id] }
-      resolve(hits.keys, hits)
+      resolve(hits.keys, hits, query: query)
     end
 
-    def resolve(ids, hits = {})
+    def resolve(ids, hits = {}, query: nil)
       return result([]) unless ids.is_a?(Array)
 
       ids = ids.first(@context.limit).grep(String).uniq
@@ -40,7 +40,7 @@ module Navigation
         budget = (@deadline - now) / (batches.size - index)
         invoke(entry, :resolve, batch.freeze, budget).each do |row|
           next unless row.is_a?(Hash) && batch.include?(row[:id])
-          targets[row[:id]] = Target.render(row, entry, @context, hits[row[:id]])
+          targets[row[:id]] = Target.render(row, entry, @context, hits[row[:id]], query: query)
         end
       end
       result(ids.filter_map { |id| targets[id] })
