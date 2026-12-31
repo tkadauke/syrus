@@ -83,6 +83,10 @@ Rails.application.routes.draw do
         get "sidebar_pages", to: "sidebar_pages#index"
         post "navigation/search", to: "navigation#search"
         post "navigation/resolve", to: "navigation#resolve"
+        post "navigation/favorites", to: "navigation#favorites"
+        post "navigation/favorites/add", to: "navigation#add_favorite"
+        post "navigation/favorites/remove", to: "navigation#remove_favorite"
+        post "navigation/favorites/order", to: "navigation#order_favorites"
         get "ui_slots/profile/:id", to: "ui_slots#profile", constraints: { id: /\d+/ }
         get "ui_slots/instance", to: "ui_slots#instance"
         patch "sidebar_nav_order", to: "sidebar_nav_order#update"
