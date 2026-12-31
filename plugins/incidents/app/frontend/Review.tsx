@@ -21,6 +21,8 @@ type Page = PreventionPage & {
   editable: boolean
   current_id: number | null
   versions: Version[]
+  next_before: number | null
+  current_draft: Version | null
   planned: boolean
   readers: number
   required: string[]
@@ -34,10 +36,12 @@ export function Review({ reference, reveal }: { reference: string; reveal?: (id:
   const { t } = useT("incidents")
   const client = useQueryClient()
   const base = "/api/v1/app/incidents/" + reference
+  const [before, setBefore] = useState<number | null>(null)
+  const url = base + "/review" + (before ? "?before=" + before : "")
   const [editing, setEditing] = useState<{ revision: string; version?: Version }>()
   const { data, isError } = useQuery({
-    queryKey: ["incidents", "review", reference],
-    queryFn: ({ signal }) => getJson<Page>(base + "/review", { signal }),
+    queryKey: ["incidents", "review", reference, before],
+    queryFn: ({ signal }) => getJson<Page>(url, { signal }),
     retry: false,
     gcTime: 0,
     refetchInterval: 15000
@@ -54,7 +58,7 @@ export function Review({ reference, reveal }: { reference: string; reveal?: (id:
   })
   if (isError) return <p role="alert">{t("unavailable")}</p>
   if (!data) return <Skeleton className="h-16" />
-  const current = data.versions.find((v) => v.id === data.current_id)
+  const current = data.current_draft ?? data.versions.find((v) => v.id === data.current_id)
   const missing = data.required.filter((name) => !current?.fields[name]?.trim())
   const analysis = data.required.filter((name) => name !== "lesson" && !prevention.includes(name) && name !== "investigation")
   const stale = editing && editing.revision !== data.revision
@@ -86,7 +90,7 @@ export function Review({ reference, reveal }: { reference: string; reveal?: (id:
       <Card>
         <div className="space-y-3">
           <p>{t(data.planned ? "debrief" : "reviewHelp")}</p>
-          {data.editable && !editing && (
+          {!before && data.editable && !editing && (
             <>
               <Button
                 onClick={() => {
@@ -186,6 +190,20 @@ export function Review({ reference, reveal }: { reference: string; reveal?: (id:
             </form>
           )}
           {(change.isError || stale) && <p role="alert">{t("reviewFailed")}</p>}
+          {!editing && (before || data.next_before) && (
+            <div className="flex flex-wrap gap-2">
+              {before && (
+                <Button variant="secondary" onClick={() => setBefore(null)}>
+                  {t("latest")}
+                </Button>
+              )}
+              {data.next_before && (
+                <Button variant="secondary" onClick={() => setBefore(data.next_before)}>
+                  {t("olderVersions")}
+                </Button>
+              )}
+            </div>
+          )}
           {data.versions.map((version, index) => (
             <details key={version.id} open={index === 0}>
               <summary className="cursor-pointer font-semibold">
