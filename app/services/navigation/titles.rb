@@ -154,7 +154,7 @@ module Navigation
     class Repositories < Base
       def self.key = "repositories"
       def self.category = "all"
-      def self.navigation = super.merge(categories: [], minQueryLength: 1)
+      def self.navigation = super.merge(owns: [], categories: [], minQueryLength: 1)
       def self.namespace = "repository"
       def self.identity(id) = Syrus::Host::Navigation.repository(id)
       def self.visible(context) = repositories(context)
