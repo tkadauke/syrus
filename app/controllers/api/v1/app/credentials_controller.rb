@@ -245,8 +245,27 @@ module Api
           render_error("oauth_exchange_failed", I18n.t("api.credentials.oauth_exchange_failed", error: e.message), status: :unprocessable_content)
         end
 
+        def create_api_token
+          name = params[:name].is_a?(String) ? params[:name].strip : ""
+          secret = Current.user.with_lock do
+            if name.casecmp?("Default") && Current.user.api_token.blank?
+              Current.user.generate_api_token!
+            else
+              Current.user.user_api_tokens.build(name: name).issue!
+            end
+          end
+          render json: credential_state_payload(Current.user.reload).merge(
+            message: I18n.t("api.credentials.api_token_created"), new_api_token: secret
+          ), status: :created
+        rescue ActiveRecord::RecordInvalid, ActiveRecord::RecordNotUnique
+          render_error("invalid_token_name", I18n.t("api.credentials.invalid_token_name"), status: :unprocessable_content)
+        end
+
         def rotate_api_token
-          new_token = Current.user.generate_api_token!
+          id = request.path_parameters[:id]
+          new_token = Current.user.with_lock do
+            id ? Current.user.user_api_tokens.find(id).issue! : Current.user.generate_api_token!
+          end
           render json: credential_state_payload(Current.user.reload).merge(
             message: I18n.t("api.credentials.api_token_rotated"),
             new_api_token: new_token
@@ -254,7 +273,10 @@ module Api
         end
 
         def revoke_api_token
-          Current.user.revoke_api_token!
+          id = request.path_parameters[:id]
+          Current.user.with_lock do
+            id ? Current.user.user_api_tokens.find(id).destroy! : Current.user.revoke_api_token!
+          end
           render json: credential_state_payload(Current.user.reload).merge(message: I18n.t("api.credentials.api_token_revoked"))
         end
 
@@ -426,6 +448,7 @@ module Api
         end
 
         def credential_status_json(user)
+          tokens = user.api_token_summaries
           {
             github_token: user.github_token.present?,
             claude_oauth_token: user.claude_oauth_token.present?,
@@ -433,7 +456,8 @@ module Api
             codex_auth_json: user.codex_auth_json.present?,
             gemini_api_key: user.gemini_api_key.present?,
             muse_api_key: user.muse_api_key.present?,
-            api_token: user.api_token.present?
+            api_token: tokens.any?,
+            api_tokens: tokens
           }
         end
 

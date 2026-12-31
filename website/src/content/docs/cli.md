@@ -111,8 +111,8 @@ Run `syrus login` once:
 syrus login
 ```
 
-Generate or rotate the token from **Credentials** in the Syrus web UI;
-the token is shown once. `syrus login` asks for the Syrus instance URL
+Under **Credentials → API tokens**, enter a name for this device and select
+**Generate token**. Copy the value while it is visible. `syrus login` asks for the Syrus instance URL
 and that API token, then writes
 `~/.syrus/credentials`:
 

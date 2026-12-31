@@ -16,6 +16,7 @@ class User < ApplicationRecord
   include Mentionable
 
   has_secure_password
+  has_many :user_api_tokens, dependent: :delete_all
   has_many :sessions, dependent: :destroy
   has_many :mcp_bridge_tokens, dependent: :destroy
   has_many :repositories, dependent: :destroy
@@ -893,12 +894,20 @@ class User < ApplicationRecord
     gemini_api_key.present?
   end
 
-  # Generate (and persist) a fresh API token. Returns the
-  # plaintext token so the caller can show it to the operator
-  # ONCE — it's stored deterministic-encrypted, so the operator
-  # who doesn't write it down has to rotate. Crypt-quality random:
-  # 32 bytes of urlsafe base64 (~43 chars).
+  # Default remains on the user so desktop setup can recover the same value.
   API_TOKEN_PREFIX = "syrus_".freeze
+
+  def self.authenticate_api_token(secret)
+    return unless secret.is_a?(String) && secret.present?
+
+    find_by(api_token: secret) || UserApiToken.matching(secret).first&.user
+  end
+
+  def api_token_summaries
+    tokens = user_api_tokens.order(:id).pluck(:id, :name).map { |id, name| { id:, name: } }
+    tokens.unshift({ id: nil, name: "Default" }) if api_token.present?
+    tokens
+  end
 
   def generate_api_token!
     token = API_TOKEN_PREFIX + SecureRandom.urlsafe_base64(32)

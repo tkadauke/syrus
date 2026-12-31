@@ -555,7 +555,7 @@ describe("CredentialsRoute (provider cards)", () => {
     mockRoutes(makePayload({ admin: true, credential_status: { api_token: true } }))
     renderCredentials()
 
-    expect(await screen.findByText("API token")).toBeInTheDocument()
+    expect(await screen.findByText("API tokens")).toBeInTheDocument()
     expect(screen.getByRole("button", { name: "Rotate token" })).toBeInTheDocument()
   })
 

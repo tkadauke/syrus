@@ -975,6 +975,8 @@ de:
       claude_oauth_not_started: "Starte zuerst die Claude-Autorisierung."
       chatgpt_oauth_not_started: "Starte zuerst die ChatGPT-Autorisierung."
       oauth_exchange_failed: "OAuth-Austausch fehlgeschlagen: %{error}"
+      api_token_created: "API-Token erstellt. Kopiere es jetzt. Es wird nur einmal angezeigt."
+      invalid_token_name: "Wähle einen eindeutigen Token-Namen mit 1 bis 100 Zeichen."
       api_token_rotated: "API-Token rotiert. Kopiere es jetzt; es wird nicht erneut angezeigt."
       api_token_revoked: "API-Token widerrufen."
       onboarding_only: "Diese Aktion ist nur während des Onboardings verfügbar."

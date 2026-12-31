@@ -1032,6 +1032,82 @@ RSpec.describe "API: /api/v1/app/credentials", type: :request do
     expect(response).to have_http_status(:not_found)
   end
 
+  it "keeps Default and named tokens independent across creation, rotation and revocation" do
+    default = user.generate_api_token!
+    headers = { "Authorization" => "Bearer #{default}" }
+    path = "/api/v1/app/credentials/api_tokens"
+    post path, params: { name: "  Laptop  " }, headers: headers
+    expect(response).to have_http_status(:created)
+    secret = parse_body.fetch("new_api_token")
+    tokens = parse_body.dig("credential_status", "api_tokens")
+    expect(tokens.map { |row| row.fetch("name") }).to eq(%w[Default Laptop])
+    id = tokens.last.fetch("id")
+    get "/api/v1/app/credentials", headers: { "Authorization" => "Bearer #{secret}" }
+    expect(parse_body.dig("credential_status", "api_tokens")).to eq(tokens)
+    expect(response.body).not_to include(secret)
+    expect(response.body).not_to include(default)
+
+    post "#{path}/#{id}/rotate", headers: headers
+    rotated = parse_body.fetch("new_api_token")
+    get "/api/v1/app/credentials", headers: { "Authorization" => "Bearer #{secret}" }
+    expect(response).to have_http_status(:unauthorized)
+    get "/api/v1/app/credentials", headers: { "Authorization" => "Bearer #{rotated}" }
+    expect(response).to have_http_status(:ok)
+
+    delete "#{path}/#{id}", headers: headers
+    expect(parse_body.dig("credential_status", "api_tokens").pluck("name")).to eq([ "Default" ])
+    get "/api/v1/app/credentials", headers: { "Authorization" => "Bearer #{rotated}" }
+    expect(response).to have_http_status(:unauthorized)
+    get "/api/v1/app/credentials", headers: headers
+    expect(response).to have_http_status(:ok)
+  end
+
+  it "honors the owner's current admin access and revokes only the selected credential" do
+    admin_token = user.user_api_tokens.build(name: "Reports").issue!
+    second = user.user_api_tokens.build(name: "Build").issue!
+    member_token = Factories.user.user_api_tokens.build(name: "Reports").issue!
+    user.generate_api_token!
+    delete "/api/v1/app/credentials/revoke_api_token", headers: { "Authorization" => "Bearer #{second}" }
+    expect(parse_body.dig("credential_status", "api_tokens").pluck("name")).to contain_exactly("Reports", "Build")
+    expect(user.reload.api_token).to be_nil
+
+    job = Factories.job(user: user)
+    get "/api/v1/admin/jobs/#{job.id}", headers: { "Authorization" => "Bearer #{member_token}" }
+    expect(response).to have_http_status(:forbidden)
+    get "/api/v1/admin/jobs/#{job.id}", headers: { "Authorization" => "Bearer #{admin_token}" }
+    expect(response).to have_http_status(:ok)
+  end
+
+  it "creates Default only when absent and never overwrites it on a duplicate submission" do
+    sign_in_as(user)
+    path = "/api/v1/app/credentials/api_tokens"
+    post path, params: { name: "Default" }
+    secret = parse_body.fetch("new_api_token")
+    expect(parse_body.dig("credential_status", "api_tokens")).to eq([ { "id" => nil, "name" => "Default" } ])
+
+    post path, params: { name: "default" }
+    expect(response).to have_http_status(:unprocessable_content)
+    expect(user.reload.api_token).to eq(secret)
+  end
+
+  it "rejects ambiguous names and scopes named token changes to the owner" do
+    sign_in_as(user)
+    path = "/api/v1/app/credentials/api_tokens"
+    post path, params: { name: "Build" }
+    expect(response).to have_http_status(:created)
+    id = parse_body.dig("credential_status", "api_tokens").first.fetch("id")
+    [ " ", "build", "x" * 101 ].each do |name|
+      post path, params: { name: name }
+      expect(response).to have_http_status(:unprocessable_content)
+    end
+
+    sign_in_as(Factories.user)
+    post "#{path}/#{id}/rotate"
+    expect(response).to have_http_status(:not_found)
+    delete "#{path}/#{id}"
+    expect(response).to have_http_status(:not_found)
+  end
+
   it "rotates and revokes personal API tokens for non-admins" do
     admin = user
     non_admin = Factories.user

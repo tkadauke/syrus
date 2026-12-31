@@ -31,6 +31,21 @@ RSpec.describe "API: /api/v1/app/admin/users", type: :request do
     expect(parse_body.dig("error", "code")).to eq("forbidden")
   end
 
+  it "includes accounts with only a named API token in the token filter" do
+    sign_in_as(admin)
+    secret = non_admin.user_api_tokens.build(name: "Laptop").issue!
+    get "/api/v1/app/admin/users", params: {
+      q: Filters::QueryParam.encode("and" => [ { "field" => "has_api_token", "op" => "is", "value" => "true" } ])
+    }
+    expect(parse_body.fetch("users")).to include(include("id" => non_admin.id, "has_api_token" => true))
+    expect(response.body).not_to include(secret)
+
+    get "/api/v1/app/admin/users", params: {
+      q: Filters::QueryParam.encode("and" => [ { "field" => "has_api_token", "op" => "is", "value" => "false" } ])
+    }
+    expect(parse_body.fetch("users").pluck("id")).not_to include(non_admin.id)
+  end
+
   it "returns filtered user rows without plaintext tokens" do
     sign_in_as(admin)
     low = Factories.user(email_address: "low@example.com",

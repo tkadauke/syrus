@@ -2702,7 +2702,7 @@ Each user owns their own profile, credentials, defaults, and preferences:
   combines tone and hue controls with five lightness adjustments and a live
   avatar, message, mention, and presence preview. A non-persisted preview is
   available under Agent Settings until coworker profile editing is available.
-- **Credentials** stores integration credentials only: GitHub PAT fallback, Claude credentials, Codex credentials, and the admin API token panel for admins.
+- **Credentials** stores integration credentials only: GitHub PAT fallback, Claude credentials, Codex credentials, and named personal API tokens for each user.
 - **Credential Store** is the management surface for generic scoped credentials
   owned by the bundled `credential_store` plugin. It stores payload material as
   encrypted write-only blobs, exposes only safe metadata and last-used audit

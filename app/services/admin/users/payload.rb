@@ -27,7 +27,7 @@ module Admin
         base_scope = User.all
         filtered = filter.apply(base_scope)
         total = filtered.count
-        users = apply_sort(filtered).offset(offset).limit(per_page).to_a
+        users = apply_sort(filtered).preload(:user_api_tokens).offset(offset).limit(per_page).to_a
         provider_context = provider_context_for(users)
         {
           filters: filter.active_filters,
@@ -179,7 +179,7 @@ module Admin
           has_claude_token: user.claude_oauth_token.present?,
           has_codex_token: user.codex_api_key.present? || user.codex_auth_json.present?,
           has_muse_token: user.muse_api_key.present?,
-          has_api_token: user.api_token.present?,
+          has_api_token: user.api_token.present? || user.user_api_tokens.any?,
           agent_max_turns: user.agent_max_turns,
           github_api_blocked: user.gh_api_blocked?,
           github_api_blocked_at: user.gh_api_blocked_at,
