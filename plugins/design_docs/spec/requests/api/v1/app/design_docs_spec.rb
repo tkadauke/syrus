@@ -38,6 +38,19 @@ RSpec.describe "API: /api/v1/app/design_docs", type: :request do
     ).design_doc
   end
 
+  it "batch resolves only visible saved documents without a query per document" do
+    docs = Array.new(5) { |n| create_design_doc(title: "Checkout #{n}") }
+    hidden = create_design_doc(owner_user: outsider)
+    resolve = lambda do |records|
+      capture_sql do
+        ids = records.map(&:id) + [ hidden.id ]
+        expect(DesignDocs::SlugType.records_for(ids, user: owner)).to eq(records.index_by(&:id))
+      end
+    end
+    single = resolve.call(docs.take(1))
+    expect(resolve.call(docs).size).to be <= single.size + 1
+  end
+
   describe "SmartFolder/FilterBar conformance" do
     let!(:contract_owned) { create_design_doc(title: "Owned") }
     let!(:contract_accepted) { create_design_doc(title: "Accepted", state: "accepted") }

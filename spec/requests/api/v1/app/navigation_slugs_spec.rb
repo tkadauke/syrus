@@ -85,7 +85,8 @@ RSpec.describe "Go to slug lookup", type: :request do
       def self.parse_id(text) = super(text.sub(/\An:/, "NOTE-"))
       def self.record_for(id, user:) = user && id
       def self.web_path(id)
-        { 12 => "/jobs/4?tab=notes&page=#{id / 4}#note-#{id}", 13 => "//outside", 14 => "/s/NOTE-14" }[id]
+        { 12 => "/jobs/4?tab=notes&page=#{id / 4}#note-#{id}", 13 => "//outside", 14 => "/s/NOTE-14",
+          16 => "/achievements", 17 => "/service-worker.js", 18 => "/metrics", 19 => "/workflows" }[id]
       end
     end
     Syrus::PluginRegistry.register(name: "notes_slug_fixture", version: "1.0.0",
@@ -95,10 +96,23 @@ RSpec.describe "Go to slug lookup", type: :request do
       expect(search(text)).to contain_exactly(include(id:, owner: provider_id, url: "/jobs/4?tab=notes&page=3#note-12"))
     end
     expect(search("note1")).to be_empty
-    expect(dispatch.resolve(%w[slug:NOTE:13 slug:NOTE:14 slug:NOTE:15 slug:NOTE:1])[:targets]).to be_empty
+    unsafe = %w[slug:NOTE:13 slug:NOTE:14 slug:NOTE:15 slug:NOTE:1 slug:NOTE:16 slug:NOTE:17 slug:NOTE:18 slug:NOTE:19]
+    expect(dispatch.resolve(unsafe + [ id ])).to include(failed: false, targets: [ include(id:) ])
     PluginRecord.find_by!(name: "notes_slug_fixture").update!(enabled: false)
     expect(search("NOTE-12")).to be_empty
     expect(dispatch.resolve([ id ])[:targets]).to be_empty
+  end
+
+  it "reports a partial batch when a slug resolver fails and retains healthy prefixes" do
+    broken = Class.new do
+      include Syrus::Plugin::SlugType
+      def self.prefix = "BROKEN"
+      def self.record_for(id, user:) = raise("unavailable")
+    end
+    Syrus::PluginRegistry.register_direct(:slug_type, broken)
+    result = dispatch.resolve([ "slug:BROKEN:1", target_id ])
+    expect(result).to include(failed: true, targets: [ include(id: target_id) ])
+    expect(dispatch.resolve([ "slug:JOB:999999999" ])).to eq(failed: false, targets: [])
   end
 
   it "lets an enabled explicit owner resolve direct and indexed hits to the same identity" do

@@ -17,6 +17,13 @@ RSpec.describe VideoWalkthroughs::SlugType do
     expect(described_class.web_path(walkthrough)).to eq("/chats/#{chat.id}#walkthrough-#{walkthrough.id}")
   end
 
+  it "withdraws saved walkthroughs when the participant hides the chat" do
+    ids = [ walkthrough.id ]
+    expect(described_class.records_for(ids, user: owner)).to eq(walkthrough.id => walkthrough)
+    ChatParticipant.find_by!(chat_session: chat, user: owner).update!(hidden_at: Time.current)
+    expect(described_class.records_for(ids, user: owner)).to be_empty
+  end
+
   it "does not expose walkthroughs from inaccessible chats" do
     outsider = Factories.user(email_address: "outsider@example.com")
 
