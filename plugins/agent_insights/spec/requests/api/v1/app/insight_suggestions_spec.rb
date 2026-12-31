@@ -4,7 +4,7 @@ RSpec.describe "App API insight suggestions", type: :request do
   let!(:seed_admin) { Factories.user(admin: true) }
   let(:user)       { Factories.user }
   let(:repository) { Factories.repository(user: user) }
-  let(:job)        { Factories.job(user: user, repository: repository, kind: "agent_insight", issue_number: nil) }
+  let(:job)        { Factories.job_with_run(user: user, repository: repository, kind: "agent_insight", issue_number: nil) }
 
   def parse_body
     JSON.parse(response.body)
@@ -485,7 +485,7 @@ RSpec.describe "App API insight suggestions", type: :request do
     end
 
     it "returns a lightweight preview payload for accessible insights" do
-      created_job = Factories.job(user: user, repository: repository, issue_title: "Fix cache")
+      created_job = Factories.job_with_run(user: user, repository: repository, issue_title: "Fix cache")
       suggestion = create_suggestion(
         title: "Cache misses",
         category: "inefficiency",
@@ -535,7 +535,7 @@ RSpec.describe "App API insight suggestions", type: :request do
     it "returns neutral inaccessible slug and preview payloads for hidden repository insights" do
       other_user = Factories.user
       other_repo = Factories.repository(user: other_user)
-      other_job = Factories.job(user: other_user, repository: other_repo, kind: "agent_insight", issue_number: nil)
+      other_job = Factories.job_with_run(user: other_user, repository: other_repo, kind: "agent_insight", issue_number: nil)
       hidden = AgentInsights::Suggestion.create!(
         job: other_job,
         repository: other_repo,
@@ -672,7 +672,7 @@ RSpec.describe "App API insight suggestions", type: :request do
     it "returns 404 for a suggestion belonging to another user" do
       other_user = Factories.user
       other_repo = Factories.repository(user: other_user)
-      other_job  = Factories.job(user: other_user, repository: other_repo, kind: "agent_insight", issue_number: nil)
+      other_job  = Factories.job_with_run(user: other_user, repository: other_repo, kind: "agent_insight", issue_number: nil)
       other_suggestion = AgentInsights::Suggestion.create!(
         job: other_job, repository: other_repo,
         title: "Other", category: "c", severity: "low", confidence: 0.5
@@ -1017,7 +1017,7 @@ RSpec.describe "App API insight suggestions", type: :request do
     it "returns 404 for a suggestion belonging to another user" do
       other_user = Factories.user
       other_repo = Factories.repository(user: other_user)
-      other_job  = Factories.job(user: other_user, repository: other_repo, kind: "agent_insight", issue_number: nil)
+      other_job  = Factories.job_with_run(user: other_user, repository: other_repo, kind: "agent_insight", issue_number: nil)
       other_suggestion = AgentInsights::Suggestion.create!(
         job: other_job, repository: other_repo,
         title: "Other", category: "c", severity: "low", confidence: 0.5
@@ -1146,7 +1146,7 @@ RSpec.describe "App API insight suggestions", type: :request do
     it "returns 404 for a suggestion belonging to another user's repository" do
       other_user = Factories.user
       other_repo = Factories.repository(user: other_user)
-      other_job = Factories.job(user: other_user, repository: other_repo, kind: "agent_insight", issue_number: nil)
+      other_job = Factories.job_with_run(user: other_user, repository: other_repo, kind: "agent_insight", issue_number: nil)
       other_suggestion = AgentInsights::Suggestion.create!(
         job: other_job,
         repository: other_repo,

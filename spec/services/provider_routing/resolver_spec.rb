@@ -30,7 +30,7 @@ RSpec.describe ProviderRouting::Resolver do
     it "returns a single candidate built from the job's own provider/model/effort_level, ignoring every rule" do
       ProviderRoutingRule.create!(scope_type: "repository", scope_id: repository.id, task_key: "ci_failure", candidates: [ { "provider" => "codex" } ])
 
-      job = Factories.job(
+      job = Factories.job_record(
         repository: repository,
         user: user,
         job_provider_setting: "claude",
@@ -43,7 +43,7 @@ RSpec.describe ProviderRouting::Resolver do
     end
 
     it "does not apply when job_provider_setting is the default sentinel" do
-      job = Factories.job(repository: repository, user: user, job_provider_setting: "default")
+      job = Factories.job_record(repository: repository, user: user, job_provider_setting: "default")
 
       expect(resolve(job)).to eq(described_class::HARDCODED_FALLBACK)
     end
@@ -52,7 +52,7 @@ RSpec.describe ProviderRouting::Resolver do
       # switch_job_provider_setting! keeps the presentation column in sync, but
       # ProviderRouting::Resolver still resolves through workflow_agent_provider
       # so job_provider_setting remains the source of truth for the override.
-      job = Factories.job(
+      job = Factories.job_record(
         repository: repository,
         user: user,
         job_provider_setting: "claude",
@@ -93,7 +93,7 @@ RSpec.describe ProviderRouting::Resolver do
 
   describe "2. repository rule, exact task_key" do
     it "wins over a later repository default-task rule and every user-scoped rule" do
-      job = Factories.job(repository: repository, user: user, job_provider_setting: "default")
+      job = Factories.job_record(repository: repository, user: user, job_provider_setting: "default")
 
       ProviderRoutingRule.create!(scope_type: "repository", scope_id: repository.id, position: 2, task_key: "default", candidates: [ { "provider" => "codex" } ])
       ProviderRoutingRule.create!(scope_type: "user", scope_id: user.id, task_key: "ci_failure", candidates: [ { "provider" => "agy" } ])
@@ -115,7 +115,7 @@ RSpec.describe ProviderRouting::Resolver do
 
   describe "ordered scoped rules" do
     it "returns a distinct panel resolution while preserving ordered members" do
-      job = Factories.job(repository: repository, user: user, job_provider_setting: "default")
+      job = Factories.job_record(repository: repository, user: user, job_provider_setting: "default")
       rule = ProviderRoutingRule.create!(
         scope_type: "repository",
         scope_id: repository.id,
@@ -140,7 +140,7 @@ RSpec.describe ProviderRouting::Resolver do
     end
 
     it "skips disabled rules without changing their positions" do
-      job = Factories.job(repository: repository, user: user, job_provider_setting: "default")
+      job = Factories.job_record(repository: repository, user: user, job_provider_setting: "default")
       disabled = ProviderRoutingRule.create!(scope_type: "repository", scope_id: repository.id, position: 1, enabled: false, task_key: "ci_failure", candidates: [ { "provider" => "codex" } ])
       enabled = ProviderRoutingRule.create!(scope_type: "repository", scope_id: repository.id, position: 2, task_key: "ci_failure", candidates: [ { "provider" => "claude" } ])
 
@@ -152,7 +152,7 @@ RSpec.describe ProviderRouting::Resolver do
     end
 
     it "returns a terminal structured hold decision without falling through to broader scopes" do
-      job = Factories.job(repository: repository, user: user, job_provider_setting: "default")
+      job = Factories.job_record(repository: repository, user: user, job_provider_setting: "default")
       hold = ProviderRoutingRule.create!(scope_type: "repository", scope_id: repository.id, task_key: "ci_failure", candidates: [], action: { type: "hold", reason: "Await capacity" })
       ProviderRoutingRule.create!(scope_type: "user", scope_id: user.id, task_key: "ci_failure", candidates: [ { "provider" => "claude" } ])
 
@@ -168,7 +168,7 @@ RSpec.describe ProviderRouting::Resolver do
     end
 
     it "uses the first matching repository-scoped rule by position" do
-      job = Factories.job(repository: repository, user: user, job_provider_setting: "default")
+      job = Factories.job_record(repository: repository, user: user, job_provider_setting: "default")
 
       ProviderRoutingRule.create!(
         scope_type: "repository",
@@ -190,7 +190,7 @@ RSpec.describe ProviderRouting::Resolver do
     end
 
     it "returns a structured explanation for the first matching rule" do
-      job = Factories.job(repository: repository, user: user, job_provider_setting: "default", priority: "medium")
+      job = Factories.job_record(repository: repository, user: user, job_provider_setting: "default", priority: "medium")
       rule = ProviderRoutingRule.create!(
         scope_type: "repository",
         scope_id: repository.id,
@@ -237,7 +237,7 @@ RSpec.describe ProviderRouting::Resolver do
     end
 
     it "lets job-scoped rules override repository and user rules" do
-      job = Factories.job(repository: repository, user: user, job_provider_setting: "default")
+      job = Factories.job_record(repository: repository, user: user, job_provider_setting: "default")
 
       ProviderRoutingRule.create!(scope_type: "user", scope_id: user.id, task_key: "ci_failure", candidates: [ { "provider" => "claude" } ])
       ProviderRoutingRule.create!(scope_type: "repository", scope_id: repository.id, task_key: "ci_failure", candidates: [ { "provider" => "codex" } ])
@@ -255,7 +255,7 @@ RSpec.describe ProviderRouting::Resolver do
     end
 
     it "matches chat role triggers against the actual invocation role" do
-      job = Factories.job(repository: repository, user: user, job_provider_setting: "default")
+      job = Factories.job_record(repository: repository, user: user, job_provider_setting: "default")
       ProviderRoutingRule.create!(
         scope_type: "user",
         scope_id: user.id,
@@ -279,7 +279,7 @@ RSpec.describe ProviderRouting::Resolver do
           ])
         }
       )
-      job = Factories.job(repository: repository, user: user, job_provider_setting: "default")
+      job = Factories.job_record(repository: repository, user: user, job_provider_setting: "default")
       ProviderRoutingRule.create!(
         scope_type: "repository",
         scope_id: repository.id,
@@ -294,7 +294,7 @@ RSpec.describe ProviderRouting::Resolver do
     end
 
     it "matches structured step triggers and workflow trigger conditions" do
-      job = Factories.job(repository: repository, user: user, job_provider_setting: "default")
+      job = Factories.job_record(repository: repository, user: user, job_provider_setting: "default")
 
       ProviderRoutingRule.create!(
         scope_type: "repository",
@@ -313,7 +313,7 @@ RSpec.describe ProviderRouting::Resolver do
     end
 
     it "lets an earlier default rule beat a later exact rule within the same scope" do
-      job = Factories.job(repository: repository, user: user, job_provider_setting: "default")
+      job = Factories.job_record(repository: repository, user: user, job_provider_setting: "default")
 
       ProviderRoutingRule.create!(
         scope_type: "repository",
@@ -334,7 +334,7 @@ RSpec.describe ProviderRouting::Resolver do
     end
 
     it "does not treat the task key as workflow context for workflow trigger conditions" do
-      job = Factories.job(repository: repository, user: user, job_provider_setting: "default")
+      job = Factories.job_record(repository: repository, user: user, job_provider_setting: "default")
 
       ProviderRoutingRule.create!(
         scope_type: "repository",
@@ -354,7 +354,7 @@ RSpec.describe ProviderRouting::Resolver do
 
   describe "3. repository rule, default task_key" do
     it "is used when no exact-task_key repository rule exists, and wins over user-scoped rules" do
-      job = Factories.job(repository: repository, user: user, job_provider_setting: "default")
+      job = Factories.job_record(repository: repository, user: user, job_provider_setting: "default")
 
       ProviderRoutingRule.create!(scope_type: "user", scope_id: user.id, task_key: "ci_failure", candidates: [ { "provider" => "agy" } ])
       ProviderRoutingRule.create!(scope_type: "user", scope_id: user.id, task_key: "default", candidates: [ { "provider" => "agy" } ])
@@ -366,7 +366,7 @@ RSpec.describe ProviderRouting::Resolver do
 
   describe "4. user rule, exact task_key" do
     it "is used when neither repository rule exists, and wins over the user's default-task rule" do
-      job = Factories.job(repository: repository, user: user, job_provider_setting: "default")
+      job = Factories.job_record(repository: repository, user: user, job_provider_setting: "default")
 
       ProviderRoutingRule.create!(scope_type: "user", scope_id: user.id, position: 2, task_key: "default", candidates: [ { "provider" => "codex" } ])
       ProviderRoutingRule.create!(scope_type: "user", scope_id: user.id, position: 1, task_key: "ci_failure", candidates: [ { "provider" => "agy" } ])
@@ -377,7 +377,7 @@ RSpec.describe ProviderRouting::Resolver do
 
   describe "5. user rule, default task_key" do
     it "is used when no more specific rule exists at any scope" do
-      job = Factories.job(repository: repository, user: user, job_provider_setting: "default")
+      job = Factories.job_record(repository: repository, user: user, job_provider_setting: "default")
 
       ProviderRoutingRule.create!(scope_type: "user", scope_id: user.id, task_key: "default", candidates: [ { "provider" => "agy" } ])
 
@@ -387,7 +387,7 @@ RSpec.describe ProviderRouting::Resolver do
 
   describe "6. hardcoded fallback" do
     it "returns a single claude candidate when no override or rule applies at any scope" do
-      job = Factories.job(repository: repository, user: user, job_provider_setting: "default")
+      job = Factories.job_record(repository: repository, user: user, job_provider_setting: "default")
 
       expect(resolve(job)).to eq([ candidate(provider: "claude") ])
     end
@@ -398,7 +398,7 @@ RSpec.describe ProviderRouting::Resolver do
       ProviderRoutingRule.create!(scope_type: "repository", scope_id: other_repository.id, task_key: "default", candidates: [ { "provider" => "codex" } ])
       ProviderRoutingRule.create!(scope_type: "user", scope_id: other_user.id, task_key: "default", candidates: [ { "provider" => "agy" } ])
 
-      job = Factories.job(repository: repository, user: user, job_provider_setting: "default")
+      job = Factories.job_record(repository: repository, user: user, job_provider_setting: "default")
 
       expect(resolve(job)).to eq(described_class::HARDCODED_FALLBACK)
     end
@@ -406,7 +406,7 @@ RSpec.describe ProviderRouting::Resolver do
 
   describe "task_key scoping" do
     it "is keyed per task -- a rule for one task_key does not leak into a resolve for a different task_key" do
-      job = Factories.job(repository: repository, user: user, job_provider_setting: "default")
+      job = Factories.job_record(repository: repository, user: user, job_provider_setting: "default")
       ProviderRoutingRule.create!(scope_type: "repository", scope_id: repository.id, task_key: "rebase", candidates: [ { "provider" => "codex" } ])
 
       expect(resolve(job, task_key: "pr_comment")).to eq(described_class::HARDCODED_FALLBACK)
@@ -417,7 +417,7 @@ RSpec.describe ProviderRouting::Resolver do
   describe "user scope resolution" do
     it "resolves the user-scoped rule against the job's owner_user, not the creating user, when they differ" do
       owner = Factories.user
-      job = Factories.job(repository: repository, user: user, owner_user: owner, job_provider_setting: "default")
+      job = Factories.job_record(repository: repository, user: user, owner_user: owner, job_provider_setting: "default")
 
       ProviderRoutingRule.create!(scope_type: "user", scope_id: owner.id, task_key: "default", candidates: [ { "provider" => "agy" } ])
       ProviderRoutingRule.create!(scope_type: "user", scope_id: user.id, task_key: "default", candidates: [ { "provider" => "codex" } ])
@@ -428,7 +428,7 @@ RSpec.describe ProviderRouting::Resolver do
 
   describe "repository rules vs. user rules" do
     it "follows the user's rule when the repository has no routing rules" do
-      job = Factories.job(repository: repository, user: user, job_provider_setting: "default")
+      job = Factories.job_record(repository: repository, user: user, job_provider_setting: "default")
 
       ProviderRoutingRule.create!(scope_type: "user", scope_id: user.id, task_key: "default", candidates: [ { "provider" => "claude" }, { "provider" => "codex" } ])
 
@@ -439,7 +439,7 @@ RSpec.describe ProviderRouting::Resolver do
     end
 
     it "puts a repository default rule ahead of a user default rule without merging failover chains" do
-      job = Factories.job(repository: repository, user: user, job_provider_setting: "default")
+      job = Factories.job_record(repository: repository, user: user, job_provider_setting: "default")
 
       ProviderRoutingRule.create!(scope_type: "repository", scope_id: repository.id, task_key: "default", candidates: [ { "provider" => "codex" } ])
       ProviderRoutingRule.create!(scope_type: "user", scope_id: user.id, task_key: "default", candidates: [ { "provider" => "claude" } ])
@@ -448,7 +448,7 @@ RSpec.describe ProviderRouting::Resolver do
     end
 
     it "lets a task-specific repository rule override the user's default rule for that task" do
-      job = Factories.job(repository: repository, user: user, job_provider_setting: "default")
+      job = Factories.job_record(repository: repository, user: user, job_provider_setting: "default")
 
       ProviderRoutingRule.create!(scope_type: "repository", scope_id: repository.id, task_key: "ci_failure", candidates: [ { "provider" => "agy" } ])
       ProviderRoutingRule.create!(scope_type: "user", scope_id: user.id, task_key: "default", candidates: [ { "provider" => "claude" } ])
@@ -457,7 +457,7 @@ RSpec.describe ProviderRouting::Resolver do
     end
 
     it "falls back to the user's default provider when no rule exists at any scope" do
-      job = Factories.job(repository: repository, user: user, job_provider_setting: "default")
+      job = Factories.job_record(repository: repository, user: user, job_provider_setting: "default")
 
       resolution = ProviderRouting::Resolver.resolve(job: job, task_key: "implement")
       expect(resolution.source_scope).to eq("user_default_provider")
@@ -467,7 +467,7 @@ RSpec.describe ProviderRouting::Resolver do
 
   describe "an empty candidates array on the winning rule" do
     it "falls through to the next precedence level instead of returning an empty list" do
-      job = Factories.job(repository: repository, user: user, job_provider_setting: "default")
+      job = Factories.job_record(repository: repository, user: user, job_provider_setting: "default")
 
       ProviderRoutingRule.create!(scope_type: "repository", scope_id: repository.id, task_key: "ci_failure", candidates: [])
       ProviderRoutingRule.create!(scope_type: "user", scope_id: user.id, task_key: "default", candidates: [ { "provider" => "agy" } ])
@@ -496,7 +496,7 @@ RSpec.describe ProviderRouting::Resolver, "dedicated coworker review" do
   it "never falls back to an unnamed provider reviewer" do
     user = Factories.user
     repository = Factories.repository(user: user)
-    job = Factories.job(repository: repository, user: user, owner_user: user, job_provider_setting: "default")
+    job = Factories.job_record(repository: repository, user: user, owner_user: user, job_provider_setting: "default")
 
     expect {
       described_class.resolve(job: job, task_key: "coworker_review", trigger: { type: "step", kind: "coworker_review" })
@@ -512,8 +512,8 @@ RSpec.describe ProviderRoutingRule, "user condition" do
   it "matches only jobs acting for the listed users and rejects a malformed condition" do
     rule = ProviderRoutingRule.create!(scope_type: "repository", scope_id: repository.id, task_key: "default",
       conditions: { "user" => { "ids" => [ member.id ] } }, candidates: [ { "provider" => "codex" } ])
-    mine = Factories.job(repository: repository, user: member)
-    theirs = Factories.job(repository: repository, user: owner)
+    mine = Factories.job_record(repository: repository, user: member)
+    theirs = Factories.job_record(repository: repository, user: owner)
 
     expect(rule.matches?(invocation: { "type" => "default" }, job: mine)).to be(true)
     expect(rule.matches?(invocation: { "type" => "default" }, job: theirs)).to be(false)

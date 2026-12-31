@@ -1,7 +1,7 @@
 require "rails_helper"
 
 RSpec.describe Step do
-  let(:job)      { Factories.job }
+  let(:job)      { Factories.job_record }
   let(:workflow) { Workflow.create!(job: job, trigger_kind: "initial") }
 
   def build_step(**overrides)

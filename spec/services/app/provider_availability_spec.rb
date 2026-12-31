@@ -14,7 +14,7 @@ RSpec.describe App::ProviderAvailability do
   end
 
   def failed_run(provider:, owner: user, outcome: "provider_usage_limit", message: "model gpt-5.5 weekly usage limit exhausted", step_kind: nil, classification: nil, model: nil)
-    job = Factories.job(repository: Factories.repository(user: owner), user: owner, agent_provider: provider)
+    job = Factories.job_with_run(repository: Factories.repository(user: owner), user: owner, agent_provider: provider)
     step = if outcome == "rate_limited" && step_kind.blank?
       nil
     elsif step_kind
@@ -443,7 +443,7 @@ RSpec.describe App::ProviderAvailability do
     )
     expect(status[:message]).to include("until a later Claude Code run completes without a rate-limit failure")
 
-    later_job = Factories.job(repository: Factories.repository(user: user), user: user, agent_provider: "claude")
+    later_job = Factories.job_with_run(repository: Factories.repository(user: user), user: user, agent_provider: "claude")
     Run.create!(
       job: later_job,
       user: user,

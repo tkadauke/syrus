@@ -16,8 +16,8 @@ RSpec.describe Filters::Chips::Jobs::EligibleApprover do
 
   describe "review_policy: self" do
     let(:repo) { Factories.repository(user: user, owner: "acme", name: "self-widgets", review_policy: "self") }
-    let!(:owned_by_me) { Factories.job(user: other_user, repository: repo, owner_user: user) }
-    let!(:owned_by_other) { Factories.job(user: user, repository: repo, owner_user: other_user) }
+    let!(:owned_by_me) { Factories.job_record(user: other_user, repository: repo, owner_user: user) }
+    let!(:owned_by_other) { Factories.job_record(user: user, repository: repo, owner_user: other_user) }
 
     it "only includes jobs the user effectively owns" do
       result = run(op: "is", value: "me", scope: Job.where(repository: repo))
@@ -37,9 +37,9 @@ RSpec.describe Filters::Chips::Jobs::EligibleApprover do
 
   describe "review_policy: two_person" do
     let(:repo) { Factories.repository(user: user, owner: "acme", name: "two-person-widgets", review_policy: "two_person") }
-    let!(:owned_by_me) { Factories.job(user: other_user, repository: repo, owner_user: user) }
-    let!(:created_by_me_owned_by_other) { Factories.job(user: user, repository: repo, owner_user: other_user) }
-    let!(:created_and_owned_by_other) { Factories.job(user: other_user, repository: repo, owner_user: other_user) }
+    let!(:owned_by_me) { Factories.job_record(user: other_user, repository: repo, owner_user: user) }
+    let!(:created_by_me_owned_by_other) { Factories.job_record(user: user, repository: repo, owner_user: other_user) }
+    let!(:created_and_owned_by_other) { Factories.job_record(user: other_user, repository: repo, owner_user: other_user) }
 
     it "includes jobs the user effectively owns" do
       result = run(op: "is", value: "me", scope: Job.where(repository: repo))
@@ -59,9 +59,9 @@ RSpec.describe Filters::Chips::Jobs::EligibleApprover do
 
   describe "review_policy: final_say" do
     let(:repo) { Factories.repository(user: user, owner: "acme", name: "final-say-widgets", review_policy: "final_say") }
-    let!(:owned_by_me) { Factories.job(user: other_user, repository: repo, owner_user: user) }
-    let!(:owned_by_other_no_final_say) { Factories.job(user: user, repository: repo, owner_user: other_user) }
-    let!(:owned_by_third_party) { Factories.job(user: third_user, repository: repo, owner_user: third_user) }
+    let!(:owned_by_me) { Factories.job_record(user: other_user, repository: repo, owner_user: user) }
+    let!(:owned_by_other_no_final_say) { Factories.job_record(user: user, repository: repo, owner_user: other_user) }
+    let!(:owned_by_third_party) { Factories.job_record(user: third_user, repository: repo, owner_user: third_user) }
 
     before do
       RepositoryFinalApprover.create!(repository: repo, user: user)
@@ -85,7 +85,7 @@ RSpec.describe Filters::Chips::Jobs::EligibleApprover do
 
   describe "is a specific user id" do
     let(:repo) { Factories.repository(user: user, owner: "acme", name: "specific-widgets", review_policy: "self") }
-    let!(:owned_by_other) { Factories.job(user: user, repository: repo, owner_user: other_user) }
+    let!(:owned_by_other) { Factories.job_record(user: user, repository: repo, owner_user: other_user) }
 
     it "resolves eligibility for the given user id, not the current user" do
       result = run(op: "is", value: other_user.id.to_s, scope: Job.where(repository: repo))
@@ -100,7 +100,7 @@ RSpec.describe Filters::Chips::Jobs::EligibleApprover do
 
   describe "with no current user" do
     let(:repo) { Factories.repository(user: user, owner: "acme", name: "no-user-widgets", review_policy: "self") }
-    let!(:job) { Factories.job(user: user, repository: repo, owner_user: user) }
+    let!(:job) { Factories.job_record(user: user, repository: repo, owner_user: user) }
 
     it "returns no results for is: me" do
       result = run(op: "is", value: "me", scope: Job.where(repository: repo), current_user: nil)

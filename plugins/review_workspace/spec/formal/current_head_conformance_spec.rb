@@ -20,7 +20,7 @@ RSpec.describe "CurrentHead model conformance" do
   # Workflows are listed newest first, so the oldest is created first; steps
   # are listed latest first, so the earliest position is created first.
   def build_job(workflows)
-    job = Factories.job(user:, repository:)
+    job = Factories.job_with_run(user:, repository:)
     records = workflows.reverse.each_with_index.map do |steps, w|
       workflow = Workflow.create!(job:, user:, trigger_kind: "pr_comment", agent_provider: job.agent_provider,
         priority: job.priority, state: "succeeded")

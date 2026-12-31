@@ -15,7 +15,7 @@ RSpec.describe "Test Insight MCP tools" do
   end
 
   def create_case!(identity:, status:, created_at:, duration_ms: 100, grader_name: "rspec", failure_message: nil, failure_backtrace: nil, output: nil)
-    run = Factories.job(user: identity.repository.user, repository: identity.repository).initial_run
+    run = Factories.job_with_run(user: identity.repository.user, repository: identity.repository).initial_run
     test_run = TestInsights::TestRun.create!(
       run: run,
       repository: identity.repository,
@@ -190,7 +190,7 @@ RSpec.describe "Test Insight MCP tools" do
     end
 
     it "defaults workflow calls to the current run repository" do
-      run = Factories.job(user: user, repository: repository).initial_run
+      run = Factories.job_with_run(user: user, repository: repository).initial_run
       identity = create_identity!(name: "current repo")
       create_case!(identity: identity, status: "passed", created_at: 1.minute.ago)
 
@@ -264,7 +264,7 @@ RSpec.describe "Test Insight MCP tools" do
     end
 
     it "classifies self-repaired grader loop failures separately from scored history" do
-      job = Factories.job(user: user, repository: repository)
+      job = Factories.job_with_run(user: user, repository: repository)
       workflow = job.initial_run.workflow
       identity = create_identity!(name: "wip repair")
       failed_case = create_loop_case!(identity: identity, workflow: workflow, status: "failed", iteration: 1, duration_ms: 40)
@@ -290,7 +290,7 @@ RSpec.describe "Test Insight MCP tools" do
 
   describe TestInsights::Tools::ReadJobTestResultsTool do
     it "returns empty results for a visible job with no ingested tests" do
-      job = Factories.job(user: user, repository: repository)
+      job = Factories.job_with_run(user: user, repository: repository)
 
       response = described_class.call(server_context: { chat_session: chat_session }, job_id: job.slug)
 
@@ -299,7 +299,7 @@ RSpec.describe "Test Insight MCP tools" do
     end
 
     it "returns compact failed cases from the latest workflow with ingested tests" do
-      job = Factories.job(user: user, repository: repository)
+      job = Factories.job_with_run(user: user, repository: repository)
       run = job.initial_run
       test_run = create_test_run!(run: run, total_count: 2, passed_count: 1, failed_count: 1)
       failed_case = create_test_case!(test_run: test_run, name: "fails", status: "failed", failure_message: "bad", output: "x" * 3.kilobytes)
@@ -317,7 +317,7 @@ RSpec.describe "Test Insight MCP tools" do
     end
 
     it "keeps explicit null boolean options compact by default" do
-      job = Factories.job(user: user, repository: repository)
+      job = Factories.job_with_run(user: user, repository: repository)
       run = job.initial_run
       test_run = create_test_run!(run: run, total_count: 1, passed_count: 1)
       create_test_case!(test_run: test_run, name: "passes")
@@ -337,7 +337,7 @@ RSpec.describe "Test Insight MCP tools" do
     end
 
     it "can include slow cases and full suite grouping for multi-grader results" do
-      job = Factories.job(user: user, repository: repository)
+      job = Factories.job_with_run(user: user, repository: repository)
       run = job.initial_run
       rspec = create_test_run!(run: run, grader_name: "rspec", total_count: 1, passed_count: 1)
       jest = create_test_run!(run: run, grader_name: "jest", total_count: 1, passed_count: 1, duration_ms: 500)
@@ -360,7 +360,7 @@ RSpec.describe "Test Insight MCP tools" do
     end
 
     it "rejects jobs outside the caller's visibility" do
-      foreign_job = Factories.job(user: Factories.user, repository: Factories.repository)
+      foreign_job = Factories.job_with_run(user: Factories.user, repository: Factories.repository)
 
       response = described_class.call(server_context: { chat_session: chat_session }, job_id: foreign_job.id)
 
@@ -371,7 +371,7 @@ RSpec.describe "Test Insight MCP tools" do
 
   describe TestInsights::Tools::ReadRunTestResultsTool do
     it "returns only the requested grader for a visible run" do
-      job = Factories.job(user: user, repository: repository)
+      job = Factories.job_with_run(user: user, repository: repository)
       run = job.initial_run
       create_test_run!(run: run, grader_name: "rspec")
       create_test_run!(run: run, grader_name: "jest")
@@ -385,8 +385,8 @@ RSpec.describe "Test Insight MCP tools" do
     end
 
     it "limits workflow agents to runs in their repository" do
-      context_run = Factories.job(user: user, repository: repository).initial_run
-      foreign_run = Factories.job(user: user, repository: Factories.repository(user: user)).initial_run
+      context_run = Factories.job_with_run(user: user, repository: repository).initial_run
+      foreign_run = Factories.job_with_run(user: user, repository: Factories.repository(user: user)).initial_run
 
       response = described_class.call(server_context: { run_id: context_run.id }, run_id: foreign_run.id)
 
@@ -398,8 +398,8 @@ RSpec.describe "Test Insight MCP tools" do
   describe TestInsights::Tools::CompareTestRuntimeTool do
     it "compares selected test runtime through the MCP boundary" do
       identity = create_identity!(name: "runtime example")
-      baseline_run = Factories.job(user: user, repository: repository).initial_run
-      comparison_run = Factories.job(user: user, repository: repository).initial_run
+      baseline_run = Factories.job_with_run(user: user, repository: repository).initial_run
+      comparison_run = Factories.job_with_run(user: user, repository: repository).initial_run
       baseline_test_run = create_test_run!(run: baseline_run, duration_ms: 200)
       comparison_test_run = create_test_run!(run: comparison_run, duration_ms: 100)
       create_test_case!(test_run: baseline_test_run, name: identity.name, suite_name: identity.suite_name, duration_ms: 200).update!(test_identity: identity)
@@ -421,8 +421,8 @@ RSpec.describe "Test Insight MCP tools" do
 
     it "rejects comparison runs outside the caller's visible repository" do
       identity = create_identity!(name: "runtime example")
-      baseline_run = Factories.job(user: user, repository: repository).initial_run
-      foreign_run = Factories.job(user: user, repository: Factories.repository(user: user)).initial_run
+      baseline_run = Factories.job_with_run(user: user, repository: repository).initial_run
+      foreign_run = Factories.job_with_run(user: user, repository: Factories.repository(user: user)).initial_run
 
       response = described_class.call(
         server_context: { chat_session: chat_session },

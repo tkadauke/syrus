@@ -40,7 +40,7 @@ RSpec.describe "Mcp::Tools access control", :full_chat_access do
   end
 
   def other_user_job
-    Factories.job(repository: Factories.repository(user: Factories.user))
+    Factories.job_with_run(repository: Factories.repository(user: Factories.user))
   end
 
   it "cannot attach a repository owned by another user" do
@@ -83,7 +83,7 @@ RSpec.describe "Mcp::Tools access control", :full_chat_access do
     end
 
     it "lists and searches Jobs on the shared repository" do
-      job = Factories.job(repository: shared_repository, issue_title: "Shared planning work")
+      job = Factories.job_with_run(repository: shared_repository, issue_title: "Shared planning work")
 
       list_response = call_tool(Mcp::Tools::ListJobsTool, "list_jobs")
       search_response = call_tool(Mcp::Tools::SearchJobsTool, "search_jobs", query: "Shared planning")
@@ -107,7 +107,7 @@ RSpec.describe "Mcp::Tools access control", :full_chat_access do
     end
 
     it "reads Job, Workflow, and Run resources on the shared repository" do
-      job = Factories.job(repository: shared_repository)
+      job = Factories.job_with_run(repository: shared_repository)
 
       job_response = call_tool(Mcp::Tools::ReadJobTool, "read_job", job_id: job.id)
       workflow_response = call_tool(Mcp::Tools::ReadWorkflowTool, "read_workflow", workflow_id: job.latest_workflow.id)
@@ -303,7 +303,7 @@ RSpec.describe "Mcp::Tools access control", :full_chat_access do
     let(:user) { Factories.user(admin: true) }
 
     def other_user_job
-      Factories.job(repository: Factories.repository(user: Factories.user))
+      Factories.job_with_run(repository: Factories.repository(user: Factories.user))
     end
 
     it "can read a job belonging to another user" do
@@ -325,7 +325,7 @@ RSpec.describe "Mcp::Tools access control", :full_chat_access do
     end
 
     it "lists jobs across all users" do
-      own_job = Factories.job(repository: repository, issue_number: 10)
+      own_job = Factories.job_with_run(repository: repository, issue_number: 10)
       other_job = other_user_job
 
       response = call_tool(Mcp::Tools::ListJobsTool, "list_jobs")
@@ -336,7 +336,7 @@ RSpec.describe "Mcp::Tools access control", :full_chat_access do
     end
 
     it "searches jobs across all users" do
-      other_job = Factories.job(repository: Factories.repository(user: Factories.user), issue_number: 11, issue_title: "Admin search target")
+      other_job = Factories.job_with_run(repository: Factories.repository(user: Factories.user), issue_number: 11, issue_title: "Admin search target")
 
       response = call_tool(Mcp::Tools::SearchJobsTool, "search_jobs", query: "Admin search target")
 

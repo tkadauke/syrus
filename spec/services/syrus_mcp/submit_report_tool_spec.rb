@@ -2,7 +2,7 @@ require "rails_helper"
 
 RSpec.describe Mcp::Tools::SubmitReportTool do
   let(:job) do
-    Factories.job(
+    Factories.job_with_run(
       kind: "direct",
       issue_number: nil,
       issue_title: "Investigation: what's slow?",

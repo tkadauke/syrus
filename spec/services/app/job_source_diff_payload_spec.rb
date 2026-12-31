@@ -3,7 +3,7 @@ require "rails_helper"
 RSpec.describe App::JobSourceDiffPayload do
   let_it_be(:user) { Factories.user(github_token: "ghp_test_token") }
   let_it_be(:repo) { Factories.repository(user: user, owner: "acme", name: "widgets", default_branch: "main") }
-  let(:job) { Factories.job(repository: repo, branch_name: "syrus/issue-42") }
+  let(:job) { Factories.job_with_run(repository: repo, branch_name: "syrus/issue-42") }
 
   # Simulates the branch's tip commit changing between two payload builds:
   # `base_ref` resolves to a stable revision throughout, but `head_ref` is
@@ -328,8 +328,8 @@ RSpec.describe App::JobSourceDiffPayload do
 
   it "diffs a stacked Epic child Job against its parent Job's branch, not the repository default branch" do
     epic = Factories.epic(repository: repo, user: user)
-    parent_job = Factories.job(repository: repo, user: user, epic: epic, branch_name: "syrus/job-41", pr_number: 41)
-    child_job = Factories.job(repository: repo, user: user, epic: epic, parent_job: parent_job, branch_name: "syrus/job-42")
+    parent_job = Factories.job_with_run(repository: repo, user: user, epic: epic, branch_name: "syrus/job-41", pr_number: 41)
+    child_job = Factories.job_with_run(repository: repo, user: user, epic: epic, parent_job: parent_job, branch_name: "syrus/job-42")
 
     stub_repository_history(repo, base: "syrus/job-41", head: "syrus/job-42",
       commits: [ { sha: "cafef00d12345678", message: "Only this Job's change", date: "2026-05-02T12:00:00Z" } ],
@@ -999,7 +999,7 @@ RSpec.describe App::JobSourceDiffPayload do
     it "does not become a generic bypass for jobs without a fixture" do
       other_user = Factories.user
       other_repo = Factories.repository(user: other_user, owner: "acme", name: "no-token-repo", default_branch: "main")
-      other_job = Factories.job(repository: other_repo, branch_name: nil)
+      other_job = Factories.job_with_run(repository: other_repo, branch_name: nil)
       allow(Rails.env).to receive(:development?).and_return(true)
 
       payload = described_class.build(job: other_job, user: other_user)
