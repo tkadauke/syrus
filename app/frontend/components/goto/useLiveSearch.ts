@@ -33,6 +33,17 @@ export type LiveSearchInput = {
   page?: string
 }
 
+/**
+ * A provider can resolve this identifier-shaped query when it declares a pattern that matched, or when
+ * it owns the slug prefix ("INC" in "INC-12") even though it declares no pattern.
+ */
+export function claimsIdentifier(entry: Descriptor, query: string) {
+  if (!IDENTIFIER_SHAPE.test(query)) return false
+  if (entry.pattern !== undefined) return true
+  const prefix = /^[a-z][a-z0-9]*?(?=[\s-]?\d+$)/i.exec(query)?.[0]?.toUpperCase()
+  return Boolean(prefix) && entry.owns.some((owned) => owned.startsWith("slug:") && owned.slice(5).toUpperCase() === prefix)
+}
+
 const isLocal = (entry: Descriptor) => Boolean(entry.local)
 const isRemote = (entry: Descriptor) => !entry.local
 
@@ -44,6 +55,7 @@ const isRemote = (entry: Descriptor) => !entry.local
  */
 export function useLiveSearch({ client, manifest, query, category, repositoryId, page }: LiveSearchInput) {
   const [generation, setGeneration] = useState(0)
+  const [rejections, setRejections] = useState(0)
   const [state, setState] = useState<State>({ key: "", batches: {}, done: false })
   const scope = manifest?.scope ?? ""
   const providerIds = (manifest?.providers ?? []).map((entry) => entry.id).join(",")
@@ -56,9 +68,15 @@ export function useLiveSearch({ client, manifest, query, category, repositoryId,
     return () => void off()
   }, [])
 
-  const key = JSON.stringify([query, category, scope, providerIds, repositoryId ?? null, page ?? null, generation])
-  const expected = useMemo(() => client?.eligible(query, category) ?? [], [client, query, category, providerIds, scope, generation])
-  const identifier = IDENTIFIER_SHAPE.test(query) && expected.some((entry) => entry.pattern !== undefined)
+  // A rejected scope makes everything already received untrustworthy: discard it at once, not after the refresh.
+  useEffect(() => client?.onRejected(() => setRejections((value) => value + 1)), [client])
+
+  const key = JSON.stringify([query, category, scope, providerIds, repositoryId ?? null, page ?? null, generation, rejections])
+  const expected = useMemo(
+    () => client?.eligible(query, category) ?? [],
+    [client, manifest, query, category, providerIds, scope, generation, rejections]
+  )
+  const identifier = expected.some((entry) => claimsIdentifier(entry, query))
 
   useEffect(() => {
     if (!client) return
@@ -89,7 +107,7 @@ export function useLiveSearch({ client, manifest, query, category, repositoryId,
     if (local.length) void run(isLocal)
     let timer: number | undefined
     if (remote.length) {
-      const immediate = !query || (IDENTIFIER_SHAPE.test(query) && remote.some((entry) => entry.pattern !== undefined))
+      const immediate = !query || remote.some((entry) => claimsIdentifier(entry, query))
       if (immediate) void run(isRemote)
       else timer = window.setTimeout(() => void run(isRemote), SEARCH_DEBOUNCE_MS)
     }
@@ -97,7 +115,7 @@ export function useLiveSearch({ client, manifest, query, category, repositoryId,
       controller.abort()
       window.clearTimeout(timer)
     }
-  }, [client, key, query, category, repositoryId, page])
+  }, [client, manifest, key, query, category, repositoryId, page])
 
   return useMemo(() => {
     const current = state.key === key
