@@ -79,3 +79,14 @@ export function useGoToShortcut(onOpen: () => void, enabled: boolean) {
     return () => window.removeEventListener("keydown", onKeyDown)
   }, [enabled, onOpen])
 }
+
+/** Only the Go to field can opt into digit shortcuts while typing. */
+export function favoritePosition(event: KeyboardEvent, open: boolean) {
+  if (event.repeat || event.defaultPrevented || event.isComposing || !event.ctrlKey || !event.shiftKey || event.altKey || event.metaKey) return
+  const digit = /^Digit([1-9])$/.exec(event.code)?.[1]
+  if (!digit) return
+  if (open) {
+    if (!(event.target instanceof HTMLInputElement && event.target.hasAttribute("data-goto-field"))) return
+  } else if (shortcutOwnedBy(event.target) || shortcutOwnedBy(document.activeElement) || modalOpen()) return
+  return Number(digit)
+}

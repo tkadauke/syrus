@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react"
+import { useCallback, useLayoutEffect, useRef, useState } from "react"
 import { useTranslation } from "react-i18next"
 import type { FavoriteChange, FavoriteList, NavigationClient } from "../../navigation/client"
 import type { Manifest, Target } from "../../navigation/types"
@@ -6,9 +6,9 @@ import { subscribeToPluginContributions } from "../../pluginContributionRegistry
 import { reportHandledError } from "../../lib/handledErrorReporting"
 import { ApiError } from "../../api/client"
 
-export function useFavorites(client?: NavigationClient | null, manifest?: Manifest | null) {
+export function useFavorites(open: boolean, client?: NavigationClient | null, manifest?: Manifest | null) {
   const { t } = useTranslation("nav")
-  const request = useRef<AbortController | null>(null)
+  const request = useRef<{ controller: AbortController; writing: boolean; recheck: boolean } | null>(null)
   const [saved, setSaved] = useState<{ scope: string; list: FavoriteList }>()
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState(false)
@@ -18,26 +18,41 @@ export function useFavorites(client?: NavigationClient | null, manifest?: Manife
   const list = enabled && saved?.scope === scope ? saved?.list : undefined
 
   const refresh = useCallback(
-    async (change?: FavoriteChange, message = "") => {
-      if (!client || !scope || client.isRejected() || request.current) return
+    async (change?: FavoriteChange, message = ""): Promise<FavoriteList | undefined> => {
+      if (!client || !scope || client.isRejected()) return
+      if (change && request.current) return
+      if (!change) {
+        setSaved(undefined)
+        announce("")
+        // Reads are disposable. A write may still commit, so re-read only
+        // after it settles and never publish its pre-invalidation response.
+        if (request.current?.writing) {
+          request.current.recheck = true
+          return
+        }
+        request.current?.controller.abort()
+      }
       const controller = new AbortController()
-      request.current = controller
+      const pending = { controller, writing: Boolean(change), recheck: false }
+      request.current = pending
       setBusy(true)
       setError(false)
       announce("")
       try {
         const answer = await client.favorites(controller.signal, change)
-        if (controller.signal.aborted) return
+        if (controller.signal.aborted || pending.recheck) return
         setSaved(answer ? { scope, list: answer } : undefined)
         if (answer) announce(message)
+        return answer
       } catch (failure) {
-        if (controller.signal.aborted) return
+        if (controller.signal.aborted || pending.recheck) return
         if (!(failure instanceof ApiError)) {
           reportHandledError(failure, { surface: "navigation", operation: "favorites", stage: "request", recoverability: "retryable" })
         }
         setError(true)
         setSaved(undefined)
         if (change) {
+          pending.writing = false
           // A lost response can also mean the server committed. Read back once.
           try {
             const answer = await client.favorites(controller.signal)
@@ -48,18 +63,19 @@ export function useFavorites(client?: NavigationClient | null, manifest?: Manife
           }
         }
       } finally {
-        if (request.current === controller) {
+        if (request.current === pending) {
           request.current = null
-          setBusy(false)
+          if (pending.recheck) void refresh()
+          else setBusy(false)
         }
       }
     },
     [client, scope]
   )
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const clear = () => {
-      request.current?.abort()
+      request.current?.controller.abort()
       request.current = null
       setSaved(undefined)
       setBusy(false)
@@ -68,7 +84,6 @@ export function useFavorites(client?: NavigationClient | null, manifest?: Manife
     const reload = () => void refresh()
     const off = subscribeToPluginContributions(({ kind }) => {
       if (kind === "navigation_provider") {
-        clear()
         reload()
       }
     })
@@ -82,6 +97,12 @@ export function useFavorites(client?: NavigationClient | null, manifest?: Manife
       window.removeEventListener("focus", reload)
     }
   }, [client, refresh])
+
+  const wasOpen = useRef(open)
+  useLayoutEffect(() => {
+    if (open && !wasOpen.current) void refresh()
+    wasOpen.current = open
+  }, [open, refresh])
 
   function toggle(target: Target, starred: boolean) {
     if (!list) return
@@ -99,5 +120,5 @@ export function useFavorites(client?: NavigationClient | null, manifest?: Manife
     void refresh({ operation: "order", ids, revision: list.revision }, t("nav:go_to.moved", { title: target.title, position: index + 1 }))
   }
 
-  return { enabled, list, busy, error: error || list?.failed, announcement, toggle, move, retry: () => void refresh() }
+  return { enabled, list, refresh, busy, error: error || list?.failed, announcement, toggle, move, retry: () => void refresh() }
 }
