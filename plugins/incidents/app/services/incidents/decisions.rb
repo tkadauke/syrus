@@ -25,7 +25,7 @@ module Incidents
         incident = lock_incidents(incident_id, attrs[:proposal]) if incident_id
         policy = DecisionPolicy.for(action).new(incident, attrs[:proposal])
         raise Invalid unless policy.requires_incident? == incident.present?
-        raise Invalid unless policy.proposable? || (policy.direct? && response_revision && agent)
+        raise Invalid unless policy.proposable? || (response_revision && agent && policy.revision_write?)
         raise Invalid if response_revision && !agent
         policy.validate_shape! unless incident
         raise Forbidden unless policy.visible?(user)
@@ -63,7 +63,7 @@ module Incidents
           if policy.direct?
             record = policy.apply!(user)
             DecisionEvent.create!(**actor, decision_request: request, outcome: "recorded", terminal: true, result_incident_id: record&.id)
-            supersede!(request, actor)
+            supersede!(request, actor, policy.superseded_by_recording)
           elsif incident && policy.eligible?(user)
             supersede!(request, actor, policy.replacements(DecisionRequest.where(action: action)))
           end
@@ -89,7 +89,7 @@ module Incidents
     private_class_method :supersede!
 
     def self.invalidate_resolution!(request, actor)
-      supersede!(request, actor, DecisionRequest.where(action: "resolve"))
+      supersede!(request, actor, DecisionRequest.where(action: %w[resolve sign_off]))
     end
 
     def self.revision(request, snapshot)
@@ -109,7 +109,7 @@ module Incidents
     end
     private_class_method :lock_incidents
 
-    def self.decide!(id:, revision:, outcome:, reason: nil)
+    def self.decide!(id:, revision:, outcome:, reason: nil, acknowledge_restricted: false)
       raise Invalid unless %w[accepted denied withdrawn superseded].include?(outcome)
       raise Invalid unless reason.nil? || reason.is_a?(String)
       reason = SharedText.redact(reason)
@@ -144,6 +144,8 @@ module Incidents
             reason = nil
           elsif outcome == "accepted"
             policy.validate!
+            raise Invalid if policy.restricted_follow_up?(user) && acknowledge_restricted != true
+
             record = policy.apply!(user)
             supersede!(request, { user_id: user.id, actor_kind: "human" }) if target
           end

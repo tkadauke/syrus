@@ -14,6 +14,32 @@ module Api
           render_error("invalid_request", I18n.t("incidents.invalid"), status: :unprocessable_content)
         end
 
+        def preferences
+          repositories = ::Incidents::Policy.new(@human).repositories.order(:owner, :name).to_a
+          preference = ::Incidents::Preference.for(@human)
+          render json: { repositories: repositories.map { |repo| { id: repo.id, slug: repo.slug } },
+            repository_ids: preference.repository_ids & repositories.map(&:id),
+            levels: preference.levels, channels: preference.channels }
+        end
+
+        def save_preferences
+          ::Incidents::Preference.for(@human).save_choices!(params, ::Incidents::Policy.new(@human).repositories)
+          preferences
+        end
+
+        def review
+          render json: ::Incidents::Reviews.new(params[:id]).read(before: params[:before])
+        end
+
+        def draft_review
+          render json: ::Incidents::Reviews.new(params[:id]).save(fields: review_payload.to_h["fields"], **review_arguments)
+        end
+
+        def request_review
+          render json: ::Incidents::Reviews.new(params[:id]).request(review_revision: review_payload.require(:review_revision),
+            follow_up_id: review_payload[:follow_up_id], **review_arguments)
+        end
+
         def work
           id = Integer(params[:link_id], 10) if params[:link_id]
           render json: ::Incidents::Work.new(params[:id]).list(link_id: id)
@@ -24,6 +50,13 @@ module Api
         def link_work
           args = params.permit(:target_type, :target_ref, :relationship, :certainty, :rationale, :show_recovery).to_h.symbolize_keys
           render json: ::Incidents::Work.new(params[:id]).link(**args)
+        rescue ArgumentError
+          raise ::Incidents::Decisions::Invalid
+        end
+
+        def disposition
+          args = params.permit(:link_id, :follow_up_id, :replacement_job_id, :disposition, :owner_user_id, :due_on, :rationale).to_h.symbolize_keys
+          render json: ::Incidents::FollowUps.new(params[:id]).decide(**args)
         rescue ArgumentError
           raise ::Incidents::Decisions::Invalid
         end
@@ -166,6 +199,7 @@ module Api
           page = ::Incidents::DecisionPage.new(@human, incident: incident, before: params[:before], history: params[:history] == "1")
           ids = page.rows.filter_map { |row| row.proposal["canonical_id"] }
           @destination_titles = ::Incidents::Policy.new(@human).scope.where(id: ids).pluck(:id, :title).to_h
+          @review_visibility = ::Incidents::Reviews::Visibility.new(page.rows.map(&:proposal), @human)
           rows = page.rows.map { |row| serialize(row, eligible: page.eligible?(row), decision: page.decision_for(row)) }
           render json: { decisions: rows, state: incident&.decision_state, next_before: page.next_before }
         end
@@ -178,7 +212,7 @@ module Api
         end
 
         def show
-          row = ::Incidents::DecisionRequest.find_by!(action: %w[file expand_audience merge resolve reopen complete update mitigate reactivate activate], id: params[:id])
+          row = ::Incidents::DecisionRequest.find_by!(action: %w[file expand_audience merge resolve reopen sign_off draft_review complete update mitigate reactivate activate], id: params[:id])
           raise ::Incidents::Decisions::Forbidden unless row.policy.visible?(@human)
 
           decision = serialize(row.filed_revision(@human))
@@ -218,11 +252,19 @@ module Api
 
         def decide
           event = ::Incidents::Decisions.decide!(id: params[:id], revision: params.require(:revision),
-            outcome: params.require(:outcome), reason: params[:reason])
+            outcome: params.require(:outcome), reason: params[:reason], acknowledge_restricted: params[:acknowledge_restricted])
           render json: { event: event.attribution }
         end
 
         private
+
+        def review_payload
+          @review_payload ||= params.expect(payload: {})
+        end
+
+        def review_arguments
+          %i[revision rationale evidence idempotency_key].index_with { |key| review_payload.require(key) }
+        end
 
         def backlink_payload(type, ref, target, incoming)
           links = incoming.map do |row|
@@ -274,6 +316,9 @@ module Api
           preview = row.audience_preview || {}
           data[:proposal] = ::Incidents::SharedText.fields(row.proposal.except("repository_ids", "repository_id", "canonical_id"))
             .merge(::Incidents::SharedText.fields(preview.except("repositories")))
+          if row.action == "sign_off"
+            data[:proposal] = (@review_visibility || ::Incidents::Reviews::Visibility.new([ row.proposal ], @human)).fields(row.proposal)
+          end
           if (destination = row.proposal["canonical_id"])
             title = @destination_titles ? @destination_titles[destination] : ::Incidents::Policy.new(@human).scope.find(destination).title
             raise ActiveRecord::RecordNotFound unless title

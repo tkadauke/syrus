@@ -10,7 +10,7 @@ module Incidents
     def self.for(action)
       { "update" => Update, "mitigate" => Mitigation, "reactivate" => Reactivation,
         "activate" => Activation, "complete" => Completion, "file" => Filing, "attach_evidence" => Attachment, "resolve" => Resolution, "reopen" => Reopening,
-        "sign_off" => Review, "merge" => Merge, "expand_audience" => Expansion }.fetch(action) { raise Decisions::Invalid }
+        "draft_review" => ReviewDraft, "sign_off" => Review, "merge" => Merge, "expand_audience" => Expansion }.fetch(action) { raise Decisions::Invalid }
     end
 
     def self.response_proposal(proposal, _scope) = proposal
@@ -74,9 +74,12 @@ module Incidents
     def replacements(scope) = scope
     def audience_preview(_snapshot) = nil
     def workflow_scope?(repository_id) = repository_ids.include?(repository_id)
+    def restricted_follow_up?(_user) = false
     def requires_incident? = true
     def direct? = false
     def proposable? = true
+    def revision_write? = direct?
+    def superseded_by_recording = DecisionRequest.all
 
     def snapshot
       [ incident.attributes.except("created_at", "updated_at", "merged_into_id").sort,
@@ -126,7 +129,7 @@ module Incidents
       end
     end
 
-    class Mitigation < Direct
+    class Intervention < Direct
       def fields = %w[intervention impact]
       def resulting_state = "mitigated"
 
@@ -141,7 +144,20 @@ module Incidents
       end
     end
 
-    class Reactivation < Mitigation
+    class Mitigation < Intervention
+      def fields = super + proposal.keys.intersection(%w[mitigated_at])
+
+      def validate!
+        super
+        return unless proposal.key?("mitigated_at")
+
+        time = timestamp("mitigated_at")
+        lower = ResponseHistory.lower_bound(incident)
+        raise Decisions::Invalid if time.future? || (lower && time < lower)
+      end
+    end
+
+    class Reactivation < Intervention
       def valid_states = %w[mitigated]
       def resulting_state = "active"
     end
@@ -184,17 +200,17 @@ module Incidents
 
     class Reopening < DecisionPolicy
       def valid_states = %w[resolved reviewed]
-      def fields = %w[impact] + proposal.keys.intersection(%w[started_at])
+      def fields = %w[impact] + proposal.keys.intersection(%w[started_at detected_at])
       def resulting_state = "active"
 
       def validate!
         super
         raise Decisions::Invalid if incident.planned?
-        return unless proposal.key?("started_at")
-
-        start = timestamp("started_at")
         lower = ResponseHistory.lower_bound(incident)
-        raise Decisions::Invalid if start.future? || (lower && start < lower)
+        proposal.keys.intersection(%w[started_at detected_at]).each do |field|
+          time = timestamp(field)
+          raise Decisions::Invalid if time.future? || (lower && time < lower)
+        end
       end
 
       def apply!(user)
@@ -204,14 +220,83 @@ module Incidents
     end
 
     class Review < DecisionPolicy
-      def valid_states = %w[resolved]
-      def fields = %w[review_revision review follow_up]
-      def resulting_state = "reviewed"
+      ANALYSIS = %w[scope duration detection timeline causal_factors contributing_factors uncertainty
+                    recovery_evidence response_analysis safeguards].freeze
+      PREVENTION = %w[components paths failure_conditions warning_signs safeguards regression_tests].freeze
+      CONTENT = (%w[lesson investigation] | ANALYSIS | PREVENTION).freeze
+
+      def resulting_state = incident.planned? ? "completed" : "reviewed"
+      def proposable? = false
+      def revision_write? = true
+      def valid_state? = incident.decision_state == (incident.planned? ? "completed" : "resolved")
+
+      def self.drafts(incident)
+        DecisionRequest.where(incident: incident, action: "draft_review")
+      end
+
+      def current
+        # A recurrence starts with a blank review, even if the prior draft was unsigned.
+        reopening = DecisionEvent.where(result_incident_id: incident.id, outcome: "accepted")
+          .joins(:decision_request).where(incident_decision_requests: { action: "reopen" }).maximum("incident_decision_events.id")
+        self.class.drafts(incident).joins(:decision).where("incident_decision_events.id > ?", reopening || 0)
+          .order(id: :desc).first
+      end
+
+      def required
+        return %w[lesson] unless %w[L1 L2].include?(ResponseHistory.new(incident).payload[:peak_level])
+
+        %w[lesson] + ANALYSIS + (proposal["uncertainty"] == "unknown" ? %w[investigation] : [])
+      end
+
+      def validate!
+        raise Decisions::Invalid unless valid_state?
+        raise Decisions::Conflict if DecisionRequest.pending.exists?(incident: incident, action: "reopen")
+
+        draft = current
+        raise Decisions::Conflict unless draft && proposal["review_revision"] == draft.id.to_s &&
+          proposal.slice(*CONTENT) == draft.proposal
+        raise Decisions::Invalid unless required.all? { |key| proposal[key].present? }
+        validate_follow_up! unless incident.planned?
+      end
+
+      def restricted_follow_up?(user)
+        Reviews::Visibility.new([ proposal ], user).restricted?(proposal)
+      end
+
+      def validate_follow_up!
+        item = FollowUp.where(incident: incident).find_by(id: proposal["follow_up_id"])
+        raise Decisions::Conflict unless item && item.owner_user_id.present? &&
+          Reviews.decision_fields(item).all? { |key, value| proposal[key] == value }
+
+        link = item.work_link
+        raise Decisions::Conflict if link&.removed_at
+        return if FollowUp::DECISIONS.include?(item.disposition) && item.rationale.present?
+
+        raise Decisions::Invalid unless link && item.due_on && !item.disposition
+        job = Syrus::Host::JobRecord.where(id: link.target_ref).lock.first
+        raise Decisions::Conflict unless job && %w[pending merged].include?(FollowUp.outcome(state: job.state, closure_reason: job.closure_reason))
+      end
 
       # A new report of impact invalidates an open review even before a
       # responder accepts it. Withdrawal cannot revive the old signature.
       def snapshot
-        [ super, DecisionRequest.where(incident_id: incident.id, action: "reopen").maximum(:id) ]
+        events = TimelineEntry.where(incident: incident, event: true)
+        edits = TimelineChange.where(timeline_entry_id: events.select(:id))
+        [ super, self.class.drafts(incident).maximum(:id), DecisionRequest.where(incident: incident, action: "reopen").maximum(:id),
+          events.maximum(:id), edits.maximum(:id) ]
+      end
+    end
+
+    class ReviewDraft < Review
+      def direct? = true
+      def superseded_by_recording = DecisionRequest.where(action: "sign_off")
+      def apply!(_user) = nil
+
+      def validate!
+        raise Decisions::Invalid unless valid_state? && proposal.present? && (proposal.keys - CONTENT).empty? &&
+          proposal.values.all? { |value| value.is_a?(String) && value.bytesize <= 16_000 } &&
+          proposal.values.any?(&:present?)
+        raise Decisions::Invalid if proposal.key?("uncertainty") && !%w[known unknown].include?(proposal["uncertainty"])
       end
     end
 

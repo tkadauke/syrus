@@ -113,28 +113,254 @@ RSpec.describe "Incident decisions", type: :request do
     expect(response).to have_http_status(:not_found)
   end
 
-  it "shares a request across responders, signs the exact review, and preserves it on reopening" do
-    Incidents::Responder.create!(user_id: peer.id, incident: incident)
-    row = propose(resolution)
+  let(:review_url) { "/api/v1/app/incidents/#{incident.id}/review" }
+  let(:analysis) do
+    { lesson: "Bound the queue", scope: "All writes", duration: "12 minutes", detection: "Latency alert",
+      timeline: "Alert then rollback", causal_factors: "Saturation", contributing_factors: "No backpressure",
+      uncertainty: "unknown", investigation: "Trace producer retries", recovery_evidence: "Queue drained",
+      response_analysis: "Slow rollback", safeguards: "Limit retries", paths: "app/queue.rb",
+      warning_signs: "Growing backlog", regression_tests: "Replay bursts" }
+  end
+
+  def reviews
+    get review_url
+    expect(response).to be_successful, response.body
+    response.parsed_body
+  end
+
+  def review_args
+    { revision: reviews.fetch("revision"), rationale: "Queue analysis", evidence: "Trace",
+      idempotency_key: SecureRandom.uuid }
+  end
+
+  def draft(fields = analysis)
+    post review_url, params: { payload: review_args.merge(fields: fields) }, as: :json
+    expect(response).to be_successful, response.body
+    response.parsed_body.fetch("request_id")
+  end
+
+  def disposition(**args)
+    post "/api/v1/app/incidents/#{incident.id}/work/disposition", params: args, as: :json
+    expect(response).to be_successful, response.body
+    response.parsed_body.fetch("id")
+  end
+
+  def request_signature(id, follow_up, expected = 200)
+    post "#{review_url}/request", params: { payload: review_args.merge(review_revision: id, follow_up_id: follow_up) }, as: :json
+    expect(response.status).to eq(expected), response.body
+    return unless expected == 200
+
+    get "#{path}/#{response.parsed_body.fetch('request_id')}"
+    response.parsed_body.fetch("decision")
+  end
+
+  it "binds human risk acceptance and another responder's signature to the episode and draft" do
+    [ user, peer ].each { |actor| Incidents::Responder.create!(user_id: actor.id, incident: incident) }
+    decide(propose(resolution))
+    id = draft
+    request_signature(id, nil, 422)
+    risk = disposition(disposition: "accepted_risk", rationale: "Limited exposure")
+    old = request_signature(id, risk)
+    stale = review_args
+    latest = draft(analysis.merge(lesson: "Cap retries"))
+    post review_url, params: { payload: stale.merge(fields: analysis) }, as: :json
+    expect(response).to have_http_status(:conflict)
+    decide(old)
+    expect(response).to have_http_status(:conflict)
+    request_signature(id, risk, 409)
+    row = request_signature(latest, risk)
     sign_in_as(peer)
     decide(row)
-    expect(response).to be_successful, response.body
-    expect(incident.decision_state).to eq("resolved")
-    review = propose(resolution.merge(operation: "sign_off", idempotency_key: "review",
-      proposal: { review_revision: "v2", review: "Capacity exhausted", follow_up: "Add alarms" }))
-    decide(review)
     expect(incident.decision_state).to eq("reviewed")
+    signed = reviews.fetch("versions").find { |v| v["signed"] }
+    expect(signed.dig("actor", "user_id")).to eq(peer.id)
+    expect(signed["fields"]).to include("review_revision" => latest.to_s, "lesson" => "Cap retries",
+      "follow_up" => "accepted_risk", "decision_reason" => "Limited exposure", "owner_user_id" => user.id.to_s)
     decide(propose(resolution.merge(operation: "reopen", idempotency_key: "again", proposal: { impact: "Down" })))
     expect(incident.decision_state).to eq("active")
+    expect(reviews["current_id"]).to be_nil
+    expect(reviews["versions"]).to include(signed)
+    decide(propose(resolution.merge(idempotency_key: "fixed-again")))
+    request_signature(latest, risk, 409)
+    expect(incident.decision_state).to eq("resolved")
+    decide(request_signature(draft, risk))
+    expect(incident.decision_state).to eq("reviewed")
+    expect(reviews["versions"].select { |v| v["signed"] }.map { |v| v["id"] }).to include(signed["id"], be > signed["id"])
+  end
+
+  it "requires full analysis after a downgrade and investigation when the cause is uncertain" do
+    Incidents::Responder.create!(user_id: user.id, incident: incident)
+    get "/api/v1/app/incidents/#{incident.id}"
+    post "/api/v1/app/incidents/#{incident.id}/response", params: {
+      revision: response.parsed_body.dig("incident", "response", "revision"), operation: "update",
+      proposal: { level: "L3" }, evidence: "Partial impact", rationale: "Reduced", idempotency_key: "downgrade"
+    }, as: :json
+    expect(incident.reload.level).to eq("L3")
+    decide(propose(resolution))
+    choice = disposition(disposition: "no_action", rationale: "Already covered")
+    request_signature(draft(lesson: "Check load"), choice, 422)
+    request_signature(draft(analysis.except(:investigation)), choice, 422)
+    request_signature(draft(analysis.merge(uncertainty: "known").except(:investigation)), choice)
+    post path, params: resolution.merge(operation: "sign_off", idempotency_key: "fake",
+      proposal: { review_revision: "v1", review: "Recovered", follow_up: "Monitor" }), as: :json
+    expect(response.status).to eq(422)
+  end
+
+  it "keeps overdue Jobs visible after a lightweight review and shows later cancellation" do
+    incident.update!(level: "L3")
+    Incidents::Responder.create!(user_id: user.id, incident: incident)
+    decide(propose(resolution))
+    job = Factories.job_record(repository: repo)
+    post "/api/v1/app/incidents/#{incident.id}/work", params: {
+      target_type: "job", target_ref: job.id.to_s, relationship: "prevents"
+    }, as: :json
+    choice = disposition(link_id: response.parsed_body.fetch("id"), disposition: "track", owner_user_id: user.id, due_on: Date.yesterday.iso8601)
+    request_signature(draft(paths: "lib/queue.rb"), choice, 422)
+    decide(request_signature(draft(lesson: "Test load"), choice))
+    expect(incident.decision_state).to eq("reviewed")
+    expect(reviews["follow_ups"].sole).to include("overdue" => true, "outstanding" => true)
+    job.update_columns(state: "closed", closure_reason: "cancelled")
+    expect(reviews["follow_ups"].sole).to include("decision_needed" => true)
+  end
+
+  it "protects private decision details in both the signature and review history" do
+    Incidents::Responder.create!(user_id: user.id, incident: incident)
+    decide(propose(resolution))
+    private_job = Factories.job_record(repository: Factories.repository(user: user))
+    post "/api/v1/app/incidents/#{incident.id}/work", params: {
+      target_type: "job", target_ref: private_job.id.to_s, relationship: "prevents"
+    }, as: :json
+    link = response.parsed_body.fetch("id")
+    private_job.diff_review_versions.create!(version_index: 1, base_sha: "a", head_sha: "b", source_key: "final",
+      reason: "source_diff", files_snapshot: [ { "path" => "private/config.rb", "patch" => "private patch" } ])
+    expect(reviews["suggestions"]).to include({ "field" => "paths", "value" => "private/config.rb" })
+    choice = disposition(link_id: link, disposition: "accepted_risk", rationale: "Restricted deployment")
+    signature = request_signature(draft, choice)
+    expect(signature.dig("proposal", "decision_reason")).to eq("Restricted deployment")
+    Incidents::Responder.create!(user_id: peer.id, incident: incident)
+    sign_in_as(peer)
     get path, params: { incident_id: incident.id }
-    expect(response.parsed_body.fetch("decisions").second.dig("proposal", "review_revision")).to eq("v2")
+    pending = response.parsed_body.fetch("decisions").find { |row| row["id"] == signature["id"] }
+    expect(pending["can_decide"]).to be(true)
+    expect(pending["proposal"]).to include("follow_up" => "restricted")
+    expect(pending["proposal"].keys & %w[decision_reason follow_up_job owner_user_id due_on follow_up_id review_job review_repository]).to be_empty
+    decide(pending)
+    expect(response).to have_http_status(:unprocessable_content)
+    expect(incident.decision_state).to eq("resolved")
+    decide(pending, acknowledge_restricted: true)
+    expect(response).to be_successful
+    expect(reviews["suggestions"]).to be_empty
+    signed = reviews.fetch("versions").find { |v| v["signed"] }
+    expect(signed["fields"]).to include("lesson" => analysis[:lesson], "follow_up" => "restricted")
+    expect(signed["fields"]).not_to have_key("decision_reason")
+    get "#{path}/#{signature.fetch('id')}"
+    expect(response.parsed_body.fetch("decision").fetch("proposal")).not_to have_key("decision_reason")
+  end
+
+  it "bounds review history and keeps older drafts accessible across new saves" do
+    Incidents::Responder.create!(user_id: user.id, incident: incident)
+    decide(propose(resolution))
+    ids = Array.new(10) { |n| draft(lesson: "Lesson #{n}") }.reverse
+    page = reviews
+    expect(page.fetch("versions").pluck("id")).to eq(ids.first(8))
+    expect(page.fetch("current_id")).to eq(ids.first)
+
+    latest = draft(lesson: "Another revision")
+    cursor = page.fetch("next_before")
+    get review_url, params: { before: cursor }
+    older = response.parsed_body
+    expect(older.fetch("versions").pluck("id")).to eq(ids.drop(8))
+    expect(older.fetch("next_before")).to be_nil
+    expect(older.dig("current_draft", "id")).to eq(latest)
+
+    context = { chat_session: ChatSession.create!(user: user, repository: repo) }
+    result = Incidents::ChatToolSet.new.handle("read_incident_review", { incident: incident.display_id, before: cursor }, context)
+    expect(JSON.parse(result.content.first.fetch(:text)).fetch("versions").pluck("id")).to eq(ids.drop(8))
+  end
+
+  it "batches Job visibility across signed episodes in both review and decision history" do
+    Incidents::Responder.create!(user_id: user.id, incident: incident)
+    jobs = []
+    reads = lambda do
+      [ [ review_url, "versions", "fields" ], [ path, "decisions", "proposal" ] ].map do |url, collection, fields|
+        queries = []
+        capture = ->(event) { queries << event.payload[:sql] if event.payload[:sql].match?(/FROM ["`]?jobs["`]?\s/i) }
+        ActiveSupport::Notifications.subscribed(capture, "sql.active_record") do
+          get url, params: { incident_id: incident.id }
+        end
+        expect(response.parsed_body.fetch(collection).filter_map { |row| row.dig(fields, "follow_up_job") }).to match_array(jobs)
+        queries.size
+      end
+    end
+    baseline = nil
+    3.times do |index|
+      if index.positive?
+        decide(propose(resolution.merge(operation: "reopen", idempotency_key: "again-#{index}", proposal: { impact: "Down" })))
+      end
+      decide(propose(resolution.merge(idempotency_key: "resolve-#{index}")))
+      job = Factories.job_record(repository: repo)
+      jobs << "JOB-#{job.id}"
+      post "/api/v1/app/incidents/#{incident.id}/work", params: {
+        target_type: "job", target_ref: job.id.to_s, relationship: "prevents"
+      }, as: :json
+      choice = disposition(link_id: response.parsed_body.fetch("id"), disposition: "no_action", rationale: "Covered")
+      decide(request_signature(draft, choice))
+      expect(response).to be_successful
+      baseline ||= reads.call
+    end
+    reads.call.zip(baseline).each { |many, one| expect(many).to be <= one }
+  end
+
+  it "lets an agent prepare a debrief without signing or changing planned completion" do
+    plan = Incidents::Incident.create!(title: "Drill", level: "L4", objective: "Practice rollback",
+      incident_repositories: [ Incidents::IncidentRepository.new(repository: repo) ])
+    Incidents::Responder.create!(user_id: user.id, incident: plan)
+    url = "/api/v1/app/incidents/#{plan.id}"
+    get url
+    post "#{url}/response", params: { operation: "activate", proposal: {}, evidence: "Window open",
+      rationale: "Ready", revision: response.parsed_body.dig("incident", "response", "revision"), idempotency_key: "start" }, as: :json
+    decide(propose(resolution.merge(operation: "complete", incident_id: plan.id,
+      proposal: { outcome: "Success", verification: "Rollback passed" })))
+    expect(plan.decision_state).to eq("completed")
+    tools = Incidents::ChatToolSet.new
+    context = { chat_session: ChatSession.create!(user: user, repository: repo) }
+    read = -> { JSON.parse(tools.handle("read_incident_review", { incident: plan.display_id }, context).content.first.fetch(:text)) }
+    args = { incident: plan.display_id, rationale: "Drill results", evidence: "Trace", revision: read.call.fetch("revision"),
+      fields: { lesson: "Keep a rollback script" }, idempotency_key: "drill" }
+    expect(tools.handle("draft_incident_review", args, context)).not_to be_error
+    version = read.call
+    expect(version["versions"].sole.dig("actor", "actor_kind")).to eq("agent")
+    request = args.except(:fields).merge(revision: version["revision"], review_revision: version["current_id"], idempotency_key: "sign")
+    result = tools.handle("request_incident_review_sign_off", request, context)
+    expect(result).not_to be_error
+    expect(read.call["versions"]).to all(include("signed" => false))
+    get "#{path}/#{JSON.parse(result.content.first.fetch(:text)).fetch('request_id')}"
+    decide(response.parsed_body.fetch("decision"))
+    expect(read.call["versions"].first).to include("signed" => true)
+    expect(plan.decision_state).to eq("completed")
+  end
+
+  it "rechecks the signer and supersedes a signature request after new timeline evidence" do
+    Incidents::Responder.create!(user_id: user.id, incident: incident)
+    role = Incidents::Responder.create!(user_id: peer.id, incident: incident)
+    decide(propose(resolution))
+    signature = request_signature(draft, disposition(disposition: "no_action", rationale: "Covered"))
+    role.destroy!
+    sign_in_as(peer)
+    decide(signature)
+    expect(response).to have_http_status(:forbidden)
+    sign_in_as(user)
+    post "/api/v1/app/incidents/#{incident.id}/timeline", params: { operation: "event", body: "New timeout" }, as: :json
+    expect(response).to be_successful
+    decide(signature)
+    expect(response).to have_http_status(:conflict)
+    expect(incident.decision_state).to eq("resolved")
   end
 
   it "keeps renewed impact actionable when another responder submits an old sign-off" do
     [ user, peer ].each { |actor| Incidents::Responder.create!(user_id: actor.id, incident: incident) }
     decide(propose(resolution))
-    review = propose(resolution.merge(operation: "sign_off", idempotency_key: "review",
-      proposal: { review_revision: "v1", review: "Recovered", follow_up: "Monitor" }))
+    review = request_signature(draft, disposition(disposition: "no_action", rationale: "Covered"))
     sign_in_as(peer)
     reopening = propose(resolution.merge(operation: "reopen", idempotency_key: "recurrence",
       evidence: "New timeout", proposal: { impact: "Unavailable again" }))

@@ -579,6 +579,17 @@ shows it even after it leaves the monitor’s recent history.
 External URLs are shared with the incident audience. From an L4 exercise,
 file real impact as a separate linked incident with its own start time.
 
+In **Work**, link a Job as **Prevention**, then choose **Edit follow-up**
+to assign a responder and due date. In chat, ask for a follow-up Job
+proposal and confirm the usual card. The link appears after filing.
+If the proposer leaves before filing, a responder who can see the Job
+can choose **Link filed Job** in Work. Work shows overdue items and the
+current Job outcome even before you link it. Merges, including
+emergency landings and hotfix syncs, close the follow-up. Cancellation
+returns it to its owner for a replacement or a decision.
+Responders can explain why no action is needed or personally
+accept the risk with a reason, even without a linked Job.
+
 Chat agents, coworkers and workflows can propose, revise, withdraw and
 check drafts within their repository scope. Review the editable chat card
 or open **Filing requests** in Incidents. Both show the same decision.
@@ -662,9 +673,95 @@ card. Passing checks alone never resolve an incident. Reopening also needs human
 approval and starts a separate impact interval. Leave an unknown start blank.
 Earlier resolutions, signed reviews and peak severity remain in the history.
 
+After resolution, open **Review** to draft a lesson and choose a follow-up.
+Use **Older versions** to inspect earlier drafts and signed reviews, then
+**Latest** to return to the current draft.
+Track a preventive Job with an owner and due date, accept a risk with a
+reason, or explain why no action is needed. If impact ever reached L1 or
+L2, also document its scope and duration, detection, timeline, causes,
+recovery evidence, response delays and safeguards. Explain how you’ll
+investigate an uncertain cause. Include warning signs, affected paths and
+regression tests to guide future changes.
+
+Request sign-off on the saved draft. Any current human responder can
+sign that version in **Decisions**. If a follow-up is private, confirm
+that your signature covers its decision, which may include accepting risk.
+The private details stay hidden. Edits require a new request. Open and
+overdue work stays visible after signing. Reopening preserves the signed
+review and requires a new resolution and review. Completed L4 plans can
+have an optional debrief.
+
 L4 plans stay Scheduled until a responder starts them. Request completion with
 the outcome and verification for a human responder to confirm. File an actual
 outage separately so its impact times stay independent of the planned window.
+
+Under **Incident notifications** on the Incidents page, choose repositories,
+levels, or both to receive milestones. Choosing both requires a match in
+each group. Leave both empty to turn off these additional subscriptions.
+You can add email with `mail` or enter the names of linked messaging
+platforms. **Settings → Notifications → Incident updates and reminders**
+controls delivery across channels.
+
+Responders receive team changes, handovers, approval requests, changes to
+impact or level, and decisions. Subscribers receive handovers and confirmed
+milestones. Mentions and follow-up assignments reach the people involved.
+Syrus groups changes between checks, skips your own actions and checks access
+again before sending. Queued mail and mobile alerts also check that you
+still have access to the assigned work. For approval requests, Syrus
+checks that the request is still pending and you can still approve it.
+Removing the mail channel stops queued email. Open the incident to see
+private details.
+
+The lead gets one reminder when an update is due. The default interval from
+filing or the latest response update is 30 minutes for L1 and 120 minutes
+for L2. **Next update** overrides the interval. Clear it to resume the
+default. L3 and L4 require an explicit time. Resolution or completion ends
+update reminders. Before sending queued email or mobile reminders, Syrus
+checks that you still lead the incident and the same update or review
+is still due. Handing over, rescheduling, or signing off cancels obsolete
+reminders.
+
+After resolution, the lead gets a reminder if the review remains unsigned
+after two working days for L1 or L2, or seven for L3. Working days run
+Monday through Friday in the lead’s time zone. Administrators can change
+these intervals in the Incidents plugin settings. Follow-up owners get one
+daily summary of overdue work in their own time zone. Open the summary to
+see which incidents still have overdue work and follow each link to its
+preventive Jobs. Reminders never change incident state or authorize work.
+
+Open **Response duties and impact** from Incidents or a repository’s
+Incidents tab. Choose **My duties** to see incidents you lead or respond
+to, approvals you can act on, your own follow-ups and unassigned work on
+your response teams. Filter by current level, state, affected area or
+linked recurrence. Bookmark the URL to keep the selection.
+
+Choose a count to open its list. Live incidents include mitigated outages.
+Planned events include scheduled and active L4 work. Reviews due shows
+resolved incidents awaiting sign-off. Pending approvals counts requests on
+filed incidents. New filing requests have their own inbox on the index.
+Outstanding work includes cancelled Jobs until someone replaces them or
+records a decision. An item can be both overdue and cancelled. Overdue
+uses your local date. Accepted risks appear separately.
+
+**Unplanned impact** uses the same scope and filters. Each reopening starts
+a separate episode. A recurrence is a distinct incident linked to a readable
+earlier incident with **Recurrence of**. After a merge, the link counts only
+if you can read every incident in the chain and the link leads to a different
+incident.
+
+Areas include visible affected repositories, components and paths.
+An incident may affect several areas,
+so their totals can overlap. Merged duplicates and L4 events contribute no
+outage time. An outage filed during a drill counts independently.
+
+Each episode belongs to its UTC start month. Unknown starts appear separately.
+Known impact combines confirmed start-to-recovery intervals, counting each
+overlapping second once within each group. The averages measure elapsed time
+from episode start to detection, first mitigation and confirmed recovery.
+Enter the time the intervention took effect when marking impact mitigated.
+Missing times stay unknown and are excluded from averages. The original
+detection time applies only to the first episode. When reopening, enter
+the new detection time if you know it.
 
 Choose **Subscribe** on an incident to see recent lead handovers, decision
 requests and outcomes under **Subscription updates** on the Incidents page.

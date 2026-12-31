@@ -1,7 +1,7 @@
 import { highlighterCacheStatsForTest, resetHighlighterCachesForTest } from "@app/lib/highlighter"
 import { Timeline, useTimelineComposer } from "./Timeline"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
-import { fireEvent, render, screen, waitFor } from "@testing-library/react"
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import { Link, MemoryRouter, Route, Routes } from "react-router-dom"
 import { afterEach, expect, it, vi } from "vitest"
 import { stubScrollIntoView } from "@app/test/app/domGlobals"
@@ -64,6 +64,7 @@ it("uses only the scoped preview endpoint and renders title markup as text", asy
 })
 
 it("shows evidence to readers and sends only the displayed revision and decision for eligible humans", async () => {
+  const scroll = stubScrollIntoView()
   const row = {
     id: 8,
     action: "resolve",
@@ -85,8 +86,9 @@ it("shows evidence to readers and sends only the displayed revision and decision
           : { incident: { ...incident, repositories: [] } }
       )
     )
-  visit("/incidents/INC-7")
-  expect(await screen.findByText("Checks passed")).toBeInTheDocument()
+  visit("/incidents/INC-7#incident-decisions")
+  const evidence = await screen.findByText("Checks passed")
+  expect(scroll.mock.contexts).toContain(evidence.closest("section"))
   expect(screen.getByText("Read only")).toBeInTheDocument()
   expect(screen.getAllByRole("button", { name: /^(Accept|Deny)$/ })).toHaveLength(2)
   expect(screen.getByRole("button", { name: "Deny" })).toBeDisabled()
@@ -751,4 +753,232 @@ it("replaces an old slug and keeps an explicit path back to the original history
   })
   visit("/incidents/old-name")
   expect(await screen.findByRole("link", { name: /Earlier report/ })).toHaveAttribute("href", "/incidents/INC-3?source=1")
+})
+
+it("keeps cancelled preventive work visible and accepts a reasoned risk decision", async () => {
+  const fetch = vi.spyOn(window, "fetch").mockImplementation(async (input) => {
+    if (String(input).endsWith("/work"))
+      return jsonResponse({
+        responding: true,
+        relations: { job: ["evidence"] },
+        incoming: [],
+        links: [],
+        owners: [[8, "Dana"]],
+        follow_ups: [{ id: 2, link_id: 42, job_id: 77, owner_user_id: 8, status: "cancelled", due_on: "2026-01-03", overdue: true, decision_needed: true }]
+      })
+    return jsonResponse({ incident: { ...incident, repositories: [] }, decisions: [], items: [] })
+  })
+  visit("/incidents/INC-7?work=1")
+  expect(await screen.findByText("Cancelled")).toBeInTheDocument()
+  expect(screen.getByText(/Overdue/)).toBeInTheDocument()
+  expect(screen.getByText(/Dana/, { selector: "p" })).toHaveTextContent("2026-01-03")
+  fireEvent.click(screen.getByText("Edit follow-up"))
+  const form = screen.getByText("Edit follow-up").parentElement!
+  fireEvent.change(within(form).getByLabelText("Decision"), { target: { value: "accepted_risk" } })
+  fireEvent.change(within(form).getByLabelText("Rationale"), { target: { value: "Limited exposure" } })
+  fireEvent.click(within(form).getByText("Save decision"))
+  await waitFor(() =>
+    expect(fetch.mock.calls.find(([url]) => String(url).endsWith("/work/disposition"))?.[1]?.body).toEqual(
+      JSON.stringify({ link_id: 42, disposition: "accepted_risk", rationale: "Limited exposure" })
+    )
+  )
+})
+
+it("links an already filed preventive Job before offering a replacement", async () => {
+  const fetch = vi.spyOn(window, "fetch").mockImplementation(async (input) => {
+    if (String(input).endsWith("/work"))
+      return jsonResponse({
+        responding: true,
+        relations: { job: ["prevents"] },
+        incoming: [],
+        links: [],
+        owners: [],
+        follow_ups: [{ id: 9, link_id: null, job_id: 77, status: "cancelled", decision_needed: true, needs_attachment: true }]
+      })
+    return jsonResponse({ incident: { ...incident, repositories: [] }, decisions: [], items: [] })
+  })
+  visit("/incidents/INC-7?work=1")
+  const attach = await screen.findByRole("button", { name: "Link filed Job" })
+  expect(screen.queryByText("Edit follow-up")).not.toBeInTheDocument()
+  fireEvent.click(attach)
+  await waitFor(() =>
+    expect(fetch.mock.calls.find(([url]) => String(url).endsWith("/work/disposition"))?.[1]?.body).toEqual(
+      JSON.stringify({ disposition: "attach", follow_up_id: 9 })
+    )
+  )
+})
+
+it("saves a prevention lesson and requests signature for the displayed draft and decision", async () => {
+  const version = {
+    id: 24,
+    signed: false,
+    fields: { lesson: "Exercise every path", safeguards: "Cap retries" },
+    rationale: "Prevent overload",
+    evidence: "Queue trace",
+    actor: { user_id: 8, actor_kind: "human", created_at: "2026-01-01T12:00:00Z" }
+  }
+  let saved = false
+  const fetch = vi.spyOn(window, "fetch").mockImplementation(async (input, init) => {
+    if (String(input).endsWith("/review/request")) return jsonResponse({ request_id: 25 })
+    if (String(input).endsWith("/review")) {
+      if (init?.method === "POST") {
+        saved = true
+        return jsonResponse({ request_id: 24 })
+      }
+      return jsonResponse({
+        revision: saved ? "next" : "first",
+        editable: true,
+        versions: saved ? [version] : [],
+        current_id: saved ? 24 : null,
+        required: ["lesson"],
+        suggestions: [],
+        readers: 2,
+        choices: [4],
+        owners: [],
+        follow_ups: [{ id: 4, status: "no_action", rationale: "Already fixed" }]
+      })
+    }
+    return jsonResponse({ incident: { ...incident, repositories: [] }, decisions: [], items: [] })
+  })
+  visit("/incidents/INC-7?review=1")
+  fireEvent.click(await screen.findByRole("button", { name: "Review draft" }))
+  for (const [name, value] of Object.entries({
+    "Lesson for future changes": version.fields.lesson,
+    Safeguards: version.fields.safeguards,
+    Rationale: version.rationale,
+    Evidence: version.evidence
+  })) {
+    fireEvent.change(screen.getByLabelText(new RegExp(name)), { target: { value } })
+  }
+  fireEvent.click(screen.getByRole("button", { name: "Save draft" }))
+  expect(await screen.findByText(version.fields.lesson)).toBeInTheDocument()
+  const body = (suffix: string) =>
+    JSON.parse(String(fetch.mock.calls.find(([url, init]) => String(url).endsWith(suffix) && init?.method === "POST")?.[1]?.body))
+  expect(body("/review").payload).toMatchObject({ revision: "first", fields: version.fields })
+  fireEvent.change(screen.getByLabelText("Follow-up"), { target: { value: "4" } })
+  fireEvent.click(screen.getByRole("button", { name: "Request sign-off for draft #24" }))
+  await waitFor(() => expect(body("/review/request").payload).toMatchObject({ revision: "next", review_revision: 24, follow_up_id: 4 }))
+})
+
+it("requires acknowledgement of a restricted follow-up before signing the displayed revision", async () => {
+  const row = {
+    id: 84,
+    action: "sign_off",
+    revision: "saved",
+    proposal: { follow_up: "restricted" },
+    requester: { user_id: 8, actor_kind: "human", created_at: "2026-01-01T12:00:00Z" },
+    can_decide: true,
+    decision: null,
+    rationale: "Review complete",
+    evidence: "Trace"
+  }
+  const fetch = vi
+    .spyOn(window, "fetch")
+    .mockImplementation(async () => jsonResponse({ incident: { ...incident, repositories: [] }, decisions: [row], items: [] }))
+  visit("/incidents/INC-7")
+  const sign = await screen.findByRole("button", { name: "Sign off on review" })
+  expect(screen.getByText(/Restricted follow-up\. Its details/)).toBeInTheDocument()
+  expect(sign).toBeDisabled()
+  fireEvent.click(screen.getByRole("checkbox", { name: /my signature also covers/ }))
+  fireEvent.click(sign)
+  await waitFor(() => {
+    const request = fetch.mock.calls.find(([url]) => String(url).endsWith("/84/decide"))
+    expect(JSON.parse(String(request?.[1]?.body))).toMatchObject({ revision: "saved", outcome: "accepted", acknowledge_restricted: true })
+  })
+})
+
+it("opens older review versions on demand and returns to the latest draft", async () => {
+  vi.spyOn(window, "fetch").mockImplementation(async (input) => {
+    const url = String(input)
+    const older = url.endsWith("/review?before=24")
+    if (!older && !url.endsWith("/review")) return jsonResponse({ incident: { ...incident, repositories: [] }, decisions: [], items: [] })
+    return jsonResponse({
+      current_id: 24,
+      next_before: older ? null : 24,
+      versions: [
+        {
+          id: older ? 19 : 24,
+          signed: older,
+          fields: { lesson: older ? "Check the original queue" : "Exercise every path" },
+          actor: { user_id: 8, actor_kind: "human", created_at: "2026-01-01T12:00:00Z" }
+        }
+      ],
+      required: ["lesson"],
+      owners: [],
+      follow_ups: []
+    })
+  })
+  const scroll = stubScrollIntoView()
+  visit("/incidents/INC-7?review=1#timeline")
+  expect(await screen.findByText("Exercise every path")).toBeVisible()
+  expect(scroll.mock.contexts).toContain(screen.getByRole("heading", { name: "Review" }).closest("section"))
+  fireEvent.click(screen.getByRole("button", { name: "Older versions" }))
+  expect(await screen.findByText("Check the original queue")).toBeVisible()
+  expect(screen.queryByRole("button", { name: "Older versions" })).toBeNull()
+  fireEvent.click(screen.getByRole("button", { name: "Latest" }))
+  expect(await screen.findByText("Exercise every path")).toBeVisible()
+})
+
+it("saves opt-in milestones and extra delivery channels from the incident list", async () => {
+  const options = { repositories: [{ id: 3, slug: "org/web" }], levels: [], repository_ids: [], channels: [] }
+  let saved
+  vi.spyOn(window, "fetch").mockImplementation(async (url, init) => {
+    if (String(url).endsWith("/incident_preferences")) {
+      if (init?.method === "POST") saved = JSON.parse(String(init.body))
+      return jsonResponse(options)
+    }
+    return jsonResponse({ incidents: [] })
+  })
+  visit("/incidents")
+  fireEvent.click(await screen.findByText("Incident notifications"))
+  fireEvent.click(await screen.findByLabelText("org/web"))
+  fireEvent.click(screen.getByLabelText("L2"))
+  fireEvent.change(screen.getByLabelText(/Extra channels/), { target: { value: "mail, chat" } })
+  fireEvent.click(screen.getByRole("button", { name: "Save notifications" }))
+  expect(await screen.findByText("Saved")).toBeVisible()
+  expect(saved).toEqual({ repository_ids: [3], levels: ["L2"], channels: ["mail", "chat"] })
+})
+
+it("opens current preventive work from the daily digest", async () => {
+  const work = { ...incident, overdue: 2, web_path: "/incidents/INC-7?work=1#timeline" }
+  vi.spyOn(window, "fetch").mockImplementation(async (url) => jsonResponse({ incidents: String(url).endsWith("?overdue=1") ? [work] : [] }))
+  visit("/incidents?overdue=1")
+  expect(await screen.findByRole("link", { name: incident.title })).toHaveAttribute("href", work.web_path)
+  expect(screen.getByText("Overdue · 2")).toBeVisible()
+})
+
+it("keeps repository filters when switching to personal duties and opening cancelled work", async () => {
+  const unknown = { seconds: null, unknown: 1 }
+  const total = { incidents: 2, episodes: 3, recurrences: 1, impact: null, detection: unknown, recovery: unknown, mitigation: { seconds: 90, unknown: 0 } }
+  vi.spyOn(window, "fetch").mockImplementation(async (input) => {
+    const url = new URL(String(input), location.origin)
+    if (url.pathname !== "/api/v1/app/repositories/3/incidents" || url.searchParams.get("q") !== "saved") return jsonResponse({}, 404)
+    const group = url.searchParams.get("group") ?? "active"
+    const mine = url.searchParams.get("mine") === "1"
+    return jsonResponse({
+      filter: { and: [{ field: "level", op: "is", value: "L2" }] },
+      group,
+      counts: { active: 0, cancelled: mine ? 1 : 2 },
+      page_size: 25,
+      offset: 0,
+      rows: group === "cancelled" ? [{ ...incident, state: "reviewed", status: "cancelled", job_id: 83 }] : [],
+      impact: {
+        total,
+        months: [{ ...total, name: "2026-01", incidents: 1, episodes: 2, mitigation: unknown }],
+        levels: [],
+        areas: [{ ...total, name: "team/queue", incidents: 1, episodes: 1, recurrences: 0, mitigation: unknown }]
+      }
+    })
+  })
+  visit("/repositories/3/plugin/incidents?report=1&q=saved")
+  fireEvent.click(await screen.findByRole("link", { name: "My duties" }))
+  fireEvent.click(await screen.findByRole("link", { name: "Cancelled Jobs 1" }))
+  expect(await screen.findByRole("link", { name: /Delayed builds/ })).toHaveAttribute("href", "/incidents/INC-7?work=1#timeline")
+  expect(screen.getByRole("link", { name: "JOB-83" })).toHaveAttribute("href", "/jobs/83")
+  expect(screen.getByText("1.5 min")).toBeVisible()
+  expect(screen.getByText("2 incidents · 3 episodes · 1 linked recurrence")).toBeVisible()
+  expect(screen.getByText("1 incident · 2 episodes · 1 linked recurrence")).toBeVisible()
+  fireEvent.click(screen.getByText("Affected areas"))
+  expect(screen.getByText("team/queue")).toBeVisible()
+  expect(screen.getByText("1 incident · 1 episode · 0 linked recurrences")).toBeVisible()
 })

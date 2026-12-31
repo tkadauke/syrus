@@ -1,9 +1,10 @@
-import { Evidence } from "./Timeline"
+import { Evidence, scrollToAnchor } from "./Timeline"
 import { useCallback, useRef, useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { Link } from "react-router-dom"
+import { Link, useLocation } from "react-router-dom"
 import { getJson, postJson } from "@app/api/client"
 import { Button } from "@app/components/Button"
+import { Checkbox } from "@app/components/Checkbox"
 import { Card } from "@app/components/Card"
 import { Input } from "@app/components/Input"
 import { useT } from "@app/hooks/useT"
@@ -39,8 +40,17 @@ export function DecisionCard({ row }: { row: Request }) {
   const client = useQueryClient()
   const [editing, setEditing] = useState(false)
   const [reason, setReason] = useState("")
+  const restricted = row.action === "sign_off" && row.proposal.follow_up === "restricted"
+  const [acknowledged, setAcknowledged] = useState<string>()
+  const confirmed = restricted && acknowledged === row.revision
   const decide = useMutation({
-    mutationFn: (outcome: Outcome) => postJson(`${path}/${row.id}/decide`, { outcome, revision: row.revision, reason: reason.trim() || null }),
+    mutationFn: (outcome: Outcome) =>
+      postJson(`${path}/${row.id}/decide`, {
+        outcome,
+        revision: row.revision,
+        reason: reason.trim() || null,
+        ...(confirmed && outcome === "accepted" ? { acknowledge_restricted: true } : {})
+      }),
     retry: false,
     onSuccess: () => client.invalidateQueries({ queryKey: ["incidents"] }),
     onSettled: () => client.invalidateQueries({ queryKey: ["incidentDecisions"] })
@@ -79,6 +89,10 @@ export function DecisionCard({ row }: { row: Request }) {
                   <Link to={`/incidents/${value}`} className="text-brand hover:underline">
                     {value}
                   </Link>
+                ) : field === "uncertainty" ? (
+                  t(value === "known" ? "causeKnown" : "causeUnknown")
+                ) : field === "follow_up" && (restricted || row.proposal.follow_up_id) ? (
+                  t("prevention." + value)
                 ) : field === "template" ? (
                   t(String(value))
                 ) : field === "evidence" && row.action === "update" ? (
@@ -115,13 +129,22 @@ export function DecisionCard({ row }: { row: Request }) {
                 {t("reason")}
                 <Input value={reason} onChange={(e) => setReason(e.target.value)} />
               </label>
+              {restricted && row.can_decide && (
+                <Checkbox
+                  label={t("confirmRestricted")}
+                  checked={confirmed}
+                  onChange={(event) => setAcknowledged(event.target.checked ? row.revision : undefined)}
+                />
+              )}
               <div className="flex flex-wrap gap-2">
                 {row.can_decide && (
                   <>
                     {row.action === "file" ? (
                       <Button onClick={() => setEditing(true)}>{t("review")}</Button>
                     ) : (
-                      <Button onClick={() => decide.mutate("accepted")}>{t(row.action === "merge" ? "confirmMerge" : "accept")}</Button>
+                      <Button disabled={restricted && !confirmed} onClick={() => decide.mutate("accepted")}>
+                        {t(row.action === "merge" ? "confirmMerge" : row.action === "sign_off" ? "sign_off" : "accept")}
+                      </Button>
                     )}
                     <Button variant="danger" disabled={!reason.trim()} onClick={() => decide.mutate("denied")}>
                       {t(row.action === "file" ? "dismiss" : "deny")}
@@ -145,6 +168,7 @@ export function DecisionCard({ row }: { row: Request }) {
 
 export function Decisions({ reference, revealId }: { reference?: string; revealId?: number }) {
   const { t } = useT("incidents")
+  const { hash } = useLocation()
   const [page, setPage] = useState<{ before: number | null; revealId?: number }>({ before: null })
   // A new request belongs on the latest page, even when browsing older decisions.
   const before = page.revealId === revealId ? page.before : null
@@ -174,7 +198,7 @@ export function Decisions({ reference, revealId }: { reference?: string; revealI
   if (isError) return <p role="alert">{t("unavailable")}</p>
   if (!data?.decisions || (reference && !before && !data.decisions.length)) return null
   return (
-    <section id="incident-decisions" className="scroll-mt-16 space-y-3 break-words">
+    <section ref={hash === "#incident-decisions" ? scrollToAnchor : undefined} id="incident-decisions" className="scroll-mt-16 space-y-3 break-words">
       <h2 className="font-semibold">
         {t(reference ? "decisions" : history ? "history" : "inbox")}
         {data.state && ` · ${t(data.state)}`}

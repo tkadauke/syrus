@@ -12,6 +12,7 @@ class NotificationService
     target_path: nil,
     dedupe_key: nil,
     chat_work_event_dedupe_key: nil,
+    delivery_scope: {},
     channels: []
   )
     raise ArgumentError, "unknown notification kind: #{kind}" unless Notification::KINDS.include?(kind)
@@ -29,9 +30,9 @@ class NotificationService
     )
 
     return nil unless user.notification_preference_for(kind)
-    return nil if duplicate_notification?(user: user, kind: kind, repository: repository, dedupe_key: dedupe_key)
 
-    notification = create_notification!(
+    notification = persist_notification(
+      scoped: delivery_scope.present?,
       user: user,
       kind: kind,
       job: job,
@@ -42,6 +43,14 @@ class NotificationService
       dedupe_key: dedupe_key
     )
     return nil unless notification
+
+    # A failed live broadcast leaves the durable notification in place.
+    # Hand off independent transports first, before a retry hits deduplication.
+    enqueue_mobile_push(notification, delivery_scope)
+    if channels.present?
+      NotificationChannels.deliver(user: user, body: body, channels: channels, target_path: target_path,
+        authorization: delivery_scope.any? ? { notification_id: notification.id, scope: delivery_scope } : nil)
+    end
 
     ActionCable.server.broadcast(
       AppUserChannel.broadcasting_for(user),
@@ -56,18 +65,15 @@ class NotificationService
       }
     )
 
-    enqueue_mobile_push(notification)
-    NotificationChannels.deliver(user: user, body: body, channels: channels, target_path: target_path) if channels.present?
-
     notification
   end
 
   # Push is best-effort: a queue hiccup must never fail the caller that
   # merely wanted to record a notification.
-  def self.enqueue_mobile_push(notification)
+  def self.enqueue_mobile_push(notification, delivery_scope)
     return unless user_has_mobile_devices?(notification.user_id)
 
-    MobilePushDeliveryJob.perform_later(notification.id)
+    MobilePushDeliveryJob.perform_later(notification.id, delivery_scope)
   rescue StandardError => e
     Rails.logger.warn("[notifications] mobile push enqueue failed: #{e.class}: #{e.message}")
   end
@@ -166,6 +172,25 @@ class NotificationService
     end
   end
   private_class_method :default_dedupe_key
+
+  def self.persist_notification(scoped:, **attributes)
+    user, kind, repository, dedupe_key = attributes.values_at(:user, :kind, :repository, :dedupe_key)
+    if scoped && dedupe_key.present?
+      # A scoped event can still be readable through another repository on
+      # retry. Serialize the check and insert by recipient across those grants.
+      return Notification.transaction do
+        next unless User.where(id: user.id).lock.pick(:id)
+        next if Notification.where(user: user, kind: kind, dedupe_key: dedupe_key).lock.exists?
+
+        create_notification!(**attributes)
+      end
+    end
+
+    return if duplicate_notification?(user:, kind:, repository:, dedupe_key:)
+
+    create_notification!(**attributes)
+  end
+  private_class_method :persist_notification
 
   def self.duplicate_notification?(user:, kind:, repository:, dedupe_key:)
     return false if dedupe_key.blank? || repository.blank?

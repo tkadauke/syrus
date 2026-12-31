@@ -7,12 +7,24 @@ module Api
         before_action :require_incidents
 
         def index
+          return report(policy.scope) if params[:report] == "1"
+
+          if params[:overdue] == "1"
+            user = Syrus::Host::Current.user
+            overdue = ::Incidents::Work.overdue_by_incident(user, policy, Time.current.in_time_zone(user.time_zone).to_date)
+            rows = overdue.map { |record, ids| summary(record).merge(overdue: ids.size, web_path: "#{record.web_path}?work=1#timeline") }
+            return render json: { incidents: rows, next_before: nil }
+          end
+
           updates = ::Incidents::SubscriptionUpdates.new(Syrus::Host::Current.user, policy).recent unless params[:before].present?
           render_index(policy.scope, updates: updates)
         end
 
         def repository_index
-          render_index(policy.for_repository(params[:repository_id]))
+          scope = policy.for_repository(params[:repository_id])
+          return report(scope) if params[:report] == "1"
+
+          render_index(scope)
         end
 
         def show
@@ -56,6 +68,10 @@ module Api
 
         def policy
           @policy ||= ::Incidents::Policy.new(Syrus::Host::Current.user)
+        end
+
+        def report(scope)
+          render json: ::Incidents::Report.new(Syrus::Host::Current.user, policy, params).call(scope.canonical)
         end
 
         def render_index(scope, updates: nil)

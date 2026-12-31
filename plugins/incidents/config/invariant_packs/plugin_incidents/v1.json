@@ -85,6 +85,26 @@
       }
     },
     {
+      "id": "incident_follow_ups",
+      "sql": "SELECT x.id AS row_id FROM incident_follow_ups x LEFT JOIN incidents p ON p.id = x.incident_id WHERE p.id IS NULL",
+      "identity_columns": [
+        "row_id"
+      ],
+      "consistency": "snapshot",
+      "pagination": {
+        "columns": [
+          "row_id"
+        ],
+        "page_size": 250
+      },
+      "settings": {
+        "evidence_columns": [],
+        "timeout_ms": 5000,
+        "max_rows": 5000,
+        "max_bytes": 2097152
+      }
+    },
+    {
       "id": "incident_media",
       "sql": "SELECT x.id AS row_id FROM incident_media x LEFT JOIN incident_timeline_entries p ON p.id = x.timeline_entry_id WHERE p.id IS NULL",
       "identity_columns": [
@@ -125,8 +145,68 @@
       }
     },
     {
+      "id": "incident_notices",
+      "sql": "SELECT x.id AS row_id FROM incident_notices x LEFT JOIN incidents p ON p.id = x.incident_id WHERE p.id IS NULL",
+      "identity_columns": [
+        "row_id"
+      ],
+      "consistency": "snapshot",
+      "pagination": {
+        "columns": [
+          "row_id"
+        ],
+        "page_size": 250
+      },
+      "settings": {
+        "evidence_columns": [],
+        "timeout_ms": 5000,
+        "max_rows": 5000,
+        "max_bytes": 2097152
+      }
+    },
+    {
       "id": "incident_participation_events",
       "sql": "SELECT x.id AS row_id FROM incident_participation_events x LEFT JOIN incidents p ON p.id = x.incident_id WHERE p.id IS NULL",
+      "identity_columns": [
+        "row_id"
+      ],
+      "consistency": "snapshot",
+      "pagination": {
+        "columns": [
+          "row_id"
+        ],
+        "page_size": 250
+      },
+      "settings": {
+        "evidence_columns": [],
+        "timeout_ms": 5000,
+        "max_rows": 5000,
+        "max_bytes": 2097152
+      }
+    },
+    {
+      "id": "incident_preferences",
+      "sql": "SELECT x.id AS row_id FROM incident_preferences x WHERE x.user_id IS NULL OR x.user_id <= 0",
+      "identity_columns": [
+        "row_id"
+      ],
+      "consistency": "snapshot",
+      "pagination": {
+        "columns": [
+          "row_id"
+        ],
+        "page_size": 250
+      },
+      "settings": {
+        "evidence_columns": [],
+        "timeout_ms": 5000,
+        "max_rows": 5000,
+        "max_bytes": 2097152
+      }
+    },
+    {
+      "id": "incident_reminder_receipts",
+      "sql": "SELECT x.id AS row_id FROM incident_reminder_receipts x WHERE x.identity IS NULL OR TRIM(x.identity) = ''",
       "identity_columns": [
         "row_id"
       ],

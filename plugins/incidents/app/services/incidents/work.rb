@@ -24,7 +24,8 @@ module Incidents
           target: target, rationale: SharedText.redact(row.rationale), show_recovery: row.show_recovery?)
       end
       { links: links, incoming: self.class.backlinks(@scope, "incident", @incident.id.to_s),
-        responding: responding?, relations: targets.relations }
+        responding: responding?, relations: targets.relations, owners: owners,
+        follow_ups: self.class.follow_ups(items, links, targets, @scope, today: Time.current.in_time_zone(@user.time_zone).to_date) }
     end
 
     def link(target_type:, target_ref:, relationship:, certainty: nil, rationale: nil, show_recovery: false)
@@ -91,6 +92,66 @@ module Incidents
     end
 
     private
+
+    def items = FollowUp.where(incident: @incident)
+
+    def owners
+      responders = Responder.where(incident: @incident, user_id: @policy.audience.last)
+      Syrus::Host::UserRecord.where(id: responders.select(:user_id)).order(:name, :id).pluck(:id, :name)
+    end
+
+    # The daily message and its destination share the same live projection.
+    def self.overdue_by_incident(user, scope, today)
+      items = FollowUp.where(owner_user_id: user.id, disposition: nil, due_on: ...today)
+      incidents = scope.scope.canonical.where(id: items.select(:incident_id)).index_by(&:id)
+      by_item = items.where(incident_id: incidents.keys).pluck(:id, :incident_id).to_h
+      visible = outstanding_for(user, scope, incidents.values).pluck(:id) & by_item.keys
+      visible.group_by { |id| incidents.fetch(by_item.fetch(id)) }
+    end
+
+    def self.outstanding_for(user, scope, incident)
+      targets = WorkTargets.new(user, scope)
+      owned = FollowUp.where(incident: incident, owner_user_id: user.id)
+      rows = WorkLink.active.where(incident: incident, target_type: "job", relationship: "prevents", id: owned.select(:work_link_id))
+      jobs = targets.resolve_many("job", rows.map(&:target_ref))
+      links = rows.filter_map do |row|
+        target = jobs[row.target_ref]
+        next unless target
+
+        attribution(row).merge(id: row.id, target: target, target_type: "job", target_ref: row.target_ref)
+      end
+      follow_ups(owned, links, targets, scope, today: Time.current.in_time_zone(user.time_zone).to_date)
+        .select { |item| item[:id] && item[:outstanding] }
+    end
+
+    def self.follow_ups(items, links, targets, scope, today:)
+      assigned, standalone = items.order(:id).partition(&:work_link_id)
+      by_link = assigned.index_by(&:work_link_id)
+      linked = links.filter_map do |link|
+        next unless link[:target_type] == "job" && link[:relationship] == "prevents"
+
+        item = by_link[link[:id]] || FollowUp.new(work_link_id: link[:id])
+        item.project(FollowUp.outcome(link[:target]), today: today).merge(job_id: link[:target_ref].to_i)
+      end
+      proposals = Syrus::Host::ChatProposalRecord.where(id: standalone.filter_map(&:chat_proposal_id),
+        repository_id: scope.repositories.select(:id)).index_by(&:id)
+      filed = targets.resolve_many("job", proposals.values.filter_map(&:job_id).map(&:to_s))
+      linked + standalone.filter_map do |item|
+        next item.project(nil, today: today) unless item.chat_proposal_id
+
+        proposal = proposals[item.chat_proposal_id]
+        next unless proposal && proposal.repository_id == item.repository_id
+        if proposal.job_id
+          target = filed[proposal.job_id.to_s]
+          next unless proposal.state == "confirmed" && proposal.filed_at && target && target[:repository_id] == item.repository_id
+
+          next item.project(FollowUp.outcome(target), today: today).merge(job_id: proposal.job_id, needs_attachment: true)
+        end
+
+        status = %w[withdrawn rejected].include?(proposal.state) ? "decision_needed" : "proposal_pending"
+        item.project(status, today: today)
+      end
+    end
 
     def outgoing = WorkLink.active.where(incident: @incident)
     def targets = @targets ||= WorkTargets.new(@user, @scope, delegated: @agent.present?)

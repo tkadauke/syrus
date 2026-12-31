@@ -1,3 +1,5 @@
+import { Dashboard, type Report } from "./Dashboard"
+import { NotificationOptions } from "./NotificationOptions"
 import { LinkSource } from "./Work"
 import { GroupChat } from "./GroupChat"
 import { Timeline, useTimelineComposer } from "./Timeline"
@@ -18,6 +20,7 @@ type Summary = {
   display_id: string
   level: "L1" | "L2" | "L3" | "L4"
   title: string
+  overdue?: number
   web_path: string
 }
 
@@ -83,16 +86,44 @@ export function IncidentList({ repositoryId }: { repositoryId?: string }) {
       : undefined
   const [filing, setFiling] = useState(false)
   const before = params.get("before")
+  const overdue = !repositoryId && params.get("overdue") === "1"
   const path = repositoryId ? `repositories/${encodeURIComponent(repositoryId)}/incidents` : "incidents"
-  const { data, isFetching, isError } = useIncidentData<Page>(before ? `${path}?before=${encodeURIComponent(before)}` : path)
+  const report = params.get("report") === "1"
+  const { data, isFetching, isError } = useIncidentData<Page | Report>(
+    report ? `${path}?${params}` : overdue ? "incidents?overdue=1" : before ? `${path}?before=${encodeURIComponent(before)}` : path
+  )
   if (isFetching && !data) return <Skeleton className="h-16" />
   if (isError || !data) return <p>{t("unavailable")}</p>
+  if ("counts" in data) return <Dashboard data={data} />
+  if (overdue) {
+    return (
+      <section className="mx-auto max-w-3xl space-y-4 p-4">
+        <Link className="text-brand hover:underline" to="/incidents">
+          {t("title")}
+        </Link>
+        <h1 className="text-xl font-semibold">{t("alerts.digest")}</h1>
+        {data.incidents.length === 0 && <p>{t("alerts.clear")}</p>}
+        {data.incidents.map((record) => (
+          <Card key={record.display_id}>
+            <Entry record={record} />
+            <p className="text-sm">
+              {t("prevention.overdue")} · {record.overdue}
+            </p>
+          </Card>
+        ))}
+      </section>
+    )
+  }
   return (
     <section className="mx-auto max-w-3xl space-y-4 p-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-xl font-semibold">{t("title")}</h1>
         {!filing && !source && <Button onClick={() => setFiling(true)}>{t("file")}</Button>}
       </div>
+      <Link to="?report=1" className="block font-medium text-brand hover:underline">
+        {t("report.title")}
+      </Link>
+      {!repositoryId && <NotificationOptions />}
       {source && params.has("link") ? (
         <LinkSource source={source} />
       ) : (
@@ -154,9 +185,9 @@ export function IncidentList({ repositoryId }: { repositoryId?: string }) {
 export function IncidentDetail({ reference }: { reference: string }) {
   const { t } = useT("incidents")
   const composer = useTimelineComposer()
-  const [mergeRequest, setMergeRequest] = useState<number>()
+  const [decisionRequest, setDecisionRequest] = useState<number>()
   const [params] = useSearchParams()
-  const source = ["source", "entry", "media", "work", "digest", "cursor"].some((key) => params.has(key))
+  const source = ["source", "entry", "media", "work", "review", "digest", "cursor"].some((key) => params.has(key))
   const { data, isFetching, isError } = useIncidentData<{ incident: Detail } | { redirect_to: string }>(
     `incidents/${encodeURIComponent(reference)}${source ? "?source=1" : ""}`
   )
@@ -201,7 +232,7 @@ export function IncidentDetail({ reference }: { reference: string }) {
           ))}
         </Card>
       )}
-      {record.response && <ResponsePanel record={record} live={record.response} onMergeRequested={setMergeRequest} />}
+      {record.response && <ResponsePanel record={record} live={record.response} onMergeRequested={setDecisionRequest} />}
       <details>
         <summary className="cursor-pointer font-semibold">{t("intake")}</summary>
         <dl className="grid gap-3 sm:grid-cols-2">
@@ -215,8 +246,8 @@ export function IncidentDetail({ reference }: { reference: string }) {
         {!record.planned && !record.intake?.cause && <p>{t("unknownCause")}</p>}
       </details>
       <GroupChat key={record.display_id} reference={record.display_id} />
-      <Timeline planned={record.planned} merged={record.merged} reference={record.display_id} composer={composer} />
-      <Decisions reference={record.display_id} revealId={mergeRequest} />
+      <Timeline revealReview={setDecisionRequest} planned={record.planned} merged={record.merged} reference={record.display_id} composer={composer} />
+      <Decisions reference={record.display_id} revealId={decisionRequest} />
       <Participants reference={record.display_id} repositories={record.repositories} />
     </article>
   )

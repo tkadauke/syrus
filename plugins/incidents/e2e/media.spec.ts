@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test"
 import { signInAsDemo } from "../../../e2e/support/auth"
 import { waitForPluginEnabled } from "../../../e2e/support/plugins"
 
-test("incident media fits a narrow phone and jumps to the original comment", async ({ page }) => {
+test.beforeEach(async ({ page }) => {
   test.slow()
   await signInAsDemo(page)
   await page.goto("/admin/plugins")
@@ -16,7 +16,42 @@ test("incident media fits a narrow phone and jumps to the original comment", asy
     await enable.click()
     await waitForPluginEnabled(page, "incidents")
   }
+})
 
+test("incident reports keep long affected areas and work links within phone and desktop widths", async ({ page }) => {
+  const unknown = { seconds: null, unknown: 1 }
+  const total = { incidents: 1, episodes: 1, recurrences: 0, detection: unknown, mitigation: unknown, recovery: unknown, impact: null }
+  const name = "repository/" + "component".repeat(30)
+  await page.route("**/api/v1/app/incidents?report=1", (route) =>
+    route.fulfill({
+      json: {
+        group: "outstanding",
+        counts: { outstanding: 1, approvals: 0 },
+        filter: { and: [] },
+        offset: 0,
+        page_size: 25,
+        rows: [{ display_id: "INC-7", title: name, state: "active", level: "L1", status: "pending", job_id: 13 }],
+        impact: { total, areas: [{ ...total, name }], levels: [], months: [] }
+      }
+    })
+  )
+  await page.goto("/incidents?report=1")
+  await page.getByText("Affected areas", { exact: true }).click()
+  const area = page.getByRole("heading", { name })
+  await expect(area).toBeVisible()
+  await expect(page.getByRole("link", { name: "JOB-13", exact: true })).toBeVisible()
+  for (const width of [360, 1280]) {
+    await page.setViewportSize({ width, height: 800 })
+    expect(
+      await area.evaluate((node) => {
+        const report = node.closest("section")!
+        return report.scrollWidth <= report.clientWidth && report.getBoundingClientRect().right <= innerWidth
+      })
+    ).toBe(true)
+  }
+})
+
+test("incident media fits a narrow phone and jumps to the original comment", async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 800 })
   const file = { id: 5, filename: "trace".repeat(32) + ".log", byte_size: 200, content_type: "text/plain" }
   const item = { entry_id: 12, user_id: 4, recorded_at: "2026-01-01T12:00:00Z", actor_kind: "human" }
@@ -45,4 +80,52 @@ test("incident media fits a narrow phone and jumps to the original comment", asy
   await panel.getByRole("link", { name: "View source entry" }).click()
   await expect(page).toHaveURL(/entry=12#timeline$/)
   await expect(panel.getByText(caption)).toBeInViewport()
+})
+
+test("dashboard duties bring the requested heading into view below the header", async ({ page }) => {
+  const incident = { display_id: "INC-7", title: "Delayed builds", level: "L2", impact: "Slow requests\n".repeat(45), repositories: [] }
+  const unknown = { seconds: null, unknown: 1 }
+  const total = { incidents: 1, episodes: 1, recurrences: 0, detection: unknown, mitigation: unknown, recovery: unknown, impact: null }
+  await page.route("**/api/v1/app/incidents?report=1**", (route) => {
+    const group = new URL(route.request().url()).searchParams.get("group")
+    return route.fulfill({
+      json: {
+        group,
+        counts: { approvals: 1, reviews: 1 },
+        filter: { and: [] },
+        offset: 0,
+        page_size: 25,
+        rows: [{ ...incident, state: group === "reviews" ? "resolved" : "active", action: group === "approvals" ? "resolve" : undefined }],
+        impact: { total, areas: [], levels: [], months: [] }
+      }
+    })
+  })
+  await page.route("**/api/v1/app/incidents/INC-7**", (route) =>
+    route.fulfill({ json: { incident, items: [], versions: [], required: [], owners: [], follow_ups: [], responders: [], handovers: [] } })
+  )
+  await page.route("**/api/v1/app/incident_decisions?**", (route) =>
+    route.fulfill({
+      json: {
+        decisions: [{ id: 8, action: "resolve", proposal: {}, requester: { user_id: 4, created_at: "2026-01-01T00:00:00Z" }, can_decide: true }]
+      }
+    })
+  )
+  for (const [width, group, heading] of [
+    [360, "approvals", "Decisions"],
+    [1280, "reviews", "Review"]
+  ] as const) {
+    await page.setViewportSize({ width, height: 720 })
+    await page.goto("/incidents?report=1&group=" + group)
+    await page.getByRole("link", { name: /Delayed builds/ }).click()
+    const target = page.getByRole("heading", { name: heading, exact: true })
+    await expect(target).toBeInViewport({ ratio: 1 })
+    await expect
+      .poll(() =>
+        target.evaluate((node) => {
+          const rect = node.getBoundingClientRect()
+          return node.contains(document.elementFromPoint(rect.left + 1, rect.top + 1))
+        })
+      )
+      .toBe(true)
+  }
 })
