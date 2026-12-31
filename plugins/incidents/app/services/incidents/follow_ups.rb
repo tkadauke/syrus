@@ -20,7 +20,7 @@ module Incidents
         elsif row.owner_user_id != owner_user_id || row.due_on != attrs[:due_on]
           raise Decisions::Conflict
         end
-        row.project("proposal_pending")
+        row.project("proposal_pending", today: Time.current.in_time_zone(@user.time_zone).to_date)
       end
     rescue ActiveRecord::RecordNotUnique
       raise Decisions::Conflict

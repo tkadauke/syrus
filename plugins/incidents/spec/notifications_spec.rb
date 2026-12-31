@@ -575,6 +575,13 @@ RSpec.describe "Incident notifications", type: :request do
     expect(digests.sole.body).to include("2")
     get "/api/v1/app/incidents", params: { overdue: "1" }
     expect(response.parsed_body.fetch("incidents").sole).to include("display_id" => incident.display_id, "overdue" => 2)
+    get "/api/v1/app/incidents", params: { report: "1", mine: "1", group: "overdue" }
+    expect(response.parsed_body.fetch("rows").pluck("job_id")).to match_array(jobs.map(&:id))
+    %w[work review].each do |panel|
+      get "#{path}/#{panel}"
+      overdue = response.parsed_body.fetch("follow_ups").select { |item| item.fetch("overdue") }
+      expect(overdue.pluck("job_id")).to match_array(jobs.map(&:id))
+    end
     jobs.first.update_columns(state: "closed", closure_reason: "pr_merged")
     travel 1.day
     tick

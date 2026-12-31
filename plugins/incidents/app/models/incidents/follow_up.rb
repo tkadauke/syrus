@@ -21,11 +21,11 @@ module Incidents
       "decision_needed"
     end
 
-    def project(status)
+    def project(status, today:)
       outstanding = !disposition && status != "merged"
       { id: id, link_id: work_link_id, owner_user_id: owner_user_id, due_on: due_on,
         status: disposition || status, rationale: SharedText.redact(rationale),
-        outstanding: outstanding, overdue: outstanding && due_on.present? && due_on.past?,
+        outstanding: outstanding, overdue: outstanding && due_on.present? && due_on < today,
         decision_needed: outstanding && %w[cancelled decision_needed].include?(status) }
     end
   end
