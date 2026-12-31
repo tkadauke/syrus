@@ -230,7 +230,11 @@ function ProposedProposalsSection({
   const bulkAction = useMutation({
     mutationFn: async (action: BulkProposalAction) => {
       if (action !== "reject") {
-        const results = await confirmChatProposalBatch(chatId, selectedProposals.map((proposal) => proposal.id), action === "backlog")
+        const results = await confirmChatProposalBatch(
+          chatId,
+          selectedProposals.map((proposal) => proposal.id),
+          action === "backlog"
+        )
         return results.flatMap(({ proposal_id: id, error }) => {
           const proposal = selectedProposals.find((item) => item.id === id)
           return error ? [{ id, title: proposal?.title ?? String(id), error }] : []
@@ -302,7 +306,9 @@ function ProposedProposalsSection({
       {bulkAction.data?.length ? (
         <ul className="text-xs text-danger-text" role="alert">
           {bulkAction.data.map(({ id, title, error }) => (
-            <li key={id}>{title} — {error}</li>
+            <li key={id}>
+              {title} — {error}
+            </li>
           ))}
         </ul>
       ) : null}
