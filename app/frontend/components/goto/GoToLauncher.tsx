@@ -86,12 +86,19 @@ export function GoToLauncher({ open, onOpenChange, prefix, pathname, navigate, m
       ]
       definitions.push(...adminDefinitions(items, adminPages.data?.pages ?? [], t("nav:go_to.admin_crumb")))
     }
-    return sidebarTargets(definitions, translate)
-  }, [admin, adminPages.data, featureFlags, i18n, sidebarItems, sidebarPages, t])
+    const local = sidebarTargets(definitions, translate)
+    const pages = manifest?.providers.find((provider) => provider.pageIds)
+    if (!pages) return manifest?.providers.length ? [] : local
+    return local.flatMap((target) => {
+      const id = pages.pageIds?.[target.url]
+      return id ? [{ ...target, id, owner: pages.id }] : []
+    })
+  }, [admin, adminPages.data, featureFlags, i18n, manifest, sidebarItems, sidebarPages, t])
 
   return (
     <GoToDialog
       client={client}
+      persistFavorites={Boolean(manifest?.providers.length)}
       manifest={manifest}
       navigate={navigate}
       onClose={() => onOpenChange(false)}

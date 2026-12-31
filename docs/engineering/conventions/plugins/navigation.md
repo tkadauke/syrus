@@ -184,7 +184,7 @@ in an external bundle. Use the returned disposer on unload. Both methods may
 return arrays or promises. Use only already authorized data for that scope,
 return your own owner ID and routes, and honor the abort signal. Use a server
 provider for sensitive lookups or cross-owner discovery. A local owner also
-needs server resolution if an index will discover its records.
+needs server resolution for saved favorites and for records discovered by an index.
 
 The client stores no target cache. Key consumer caches by scope and clear them
 on access, plugin or account changes. Call `invalidate()` on those events and
