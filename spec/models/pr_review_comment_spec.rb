@@ -1,9 +1,9 @@
 require "rails_helper"
 
 RSpec.describe PrReviewComment do
-  let(:user) { Factories.user(github_handle: "alice") }
-  let(:repo) { Factories.repository(user: user) }
-  let(:job) { Factories.job(user: user, repository: repo, issue_number: 10) }
+  let_it_be(:user) { Factories.user(github_handle: "alice") }
+  let_it_be(:repo) { Factories.repository(user: user) }
+  let_it_be(:job) { Factories.job(user: user, repository: repo, issue_number: 10) }
 
   def build_comment(**attrs)
     PrReviewComment.new({

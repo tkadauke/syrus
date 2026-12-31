@@ -1,7 +1,7 @@
 require "rails_helper"
 
 RSpec.describe RuntimeControlLease, type: :model do
-  let(:repository) { Factories.repository }
+  let_it_be(:repository) { Factories.repository }
 
   def build_session(**attrs)
     RuntimeSession.create!({

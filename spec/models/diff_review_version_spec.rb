@@ -1,9 +1,9 @@
 require "rails_helper"
 
 RSpec.describe DiffReviewVersion do
-  let(:job) { Factories.job_with_run }
-  let(:workflow) { job.workflows.first }
-  let(:run) { job.runs.first }
+  let_it_be(:job) { Factories.job_with_run }
+  let_it_be(:workflow) { job.workflows.first }
+  let_it_be(:run) { job.runs.first }
 
   it "requires immutable SHA identity and a per-job version index" do
     version = described_class.create!(

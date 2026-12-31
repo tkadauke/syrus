@@ -9,7 +9,7 @@ require "rails_helper"
 # mechanism tests, and spec/plugins/rails_ruby_dependency_spec.rb for the
 # syrus-rails/ruby equivalent).
 RSpec.describe "django depends_on python plugin cascade", type: :request, requires_plugin: %w[django python] do
-  let(:admin) { Factories.user(admin: true) }
+  let_it_be(:admin) { Factories.user(admin: true) }
   let(:admin_token) { admin.generate_api_token! }
 
   def auth = { "Authorization" => "Bearer #{admin_token}" }

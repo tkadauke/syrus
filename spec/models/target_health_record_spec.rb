@@ -1,7 +1,7 @@
 require "rails_helper"
 
 RSpec.describe TargetHealthRecord do
-  let(:repository) { Factories.repository }
+  let_it_be(:repository) { Factories.repository }
   let(:lookup) do
     {
       repository: repository,

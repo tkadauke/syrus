@@ -1,7 +1,7 @@
 require "rails_helper"
 
 RSpec.describe PlatformIdentity, type: :model do
-  let(:owner) { Factories.user }
+  let_it_be(:owner) { Factories.user }
 
   it "is valid with required attributes" do
     identity = PlatformIdentity.new(

@@ -345,7 +345,7 @@ RSpec.describe Job, :ci_only do
   end
 
   describe "fork base branch (fork -> upstream)" do
-    let(:repo_owner) { Factories.user }
+    let_it_be(:repo_owner) { Factories.user }
     let(:upstream) { Factories.repository(user: repo_owner, owner: "upstream-org", name: "project", default_branch: "main") }
     let(:fork_repo) do
       Factories.repository(user: repo_owner, owner: "fork-user", name: "project", default_branch: "main", upstream_repository: upstream)

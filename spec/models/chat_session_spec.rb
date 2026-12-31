@@ -2,7 +2,7 @@ require "rails_helper"
 require "tmpdir"
 
 RSpec.describe ChatSession do
-  let(:repo) { Factories.repository }
+  let_it_be(:repo) { Factories.repository }
 
   def captured_sql
     queries = []
@@ -83,7 +83,7 @@ RSpec.describe ChatSession do
   end
 
   describe "provider routing at creation" do
-    let(:routed_user) { Factories.user(claude_oauth_token: "oat-test", codex_api_key: "sk-test", chat_provider: "codex") }
+    let_it_be(:routed_user) { Factories.user(claude_oauth_token: "oat-test", codex_api_key: "sk-test", chat_provider: "codex") }
 
     before do
       Factories.user(admin: true)
@@ -838,7 +838,7 @@ RSpec.describe ChatSession do
   end
 
   describe "suggested next step" do
-    let(:session) { described_class.create!(repository: repo, user: repo.user) }
+    let_it_be(:session) { described_class.create!(repository: repo, user: repo.user) }
 
     it "stores a trimmed suggestion and broadcasts a suggestion event" do
       events = []
@@ -968,7 +968,7 @@ RSpec.describe ChatSession do
   end
 
   describe "soft deletion" do
-    let(:actor) { Factories.user }
+    let_it_be(:actor) { Factories.user }
 
     around do |example|
       original = ENV["SYRUS_DATA_ROOT"]

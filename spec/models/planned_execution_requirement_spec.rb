@@ -174,9 +174,9 @@ RSpec.describe PlannedExecutionRequirement do
   end
 
   describe "planning from the Job's published branch" do
-    let(:user) { Factories.user }
-    let(:repository) { Factories.repository(user: user) }
-    let(:job) { Factories.job_record(user: user, repository: repository, branch_name: "syrus/direct-1") }
+    let_it_be(:user) { Factories.user }
+    let_it_be(:repository) { Factories.repository(user: user) }
+    let_it_be(:job) { Factories.job_record(user: user, repository: repository, branch_name: "syrus/direct-1") }
     let(:macos_yml) do
       <<~YAML
         project:

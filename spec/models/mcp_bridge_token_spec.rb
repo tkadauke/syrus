@@ -1,8 +1,8 @@
 require "rails_helper"
 
 RSpec.describe McpBridgeToken do
-  let!(:_bootstrap_admin) { Factories.user(admin: true) }
-  let(:user) { Factories.user }
+  let_it_be(:_bootstrap_admin) { Factories.user(admin: true) }
+  let_it_be(:user) { Factories.user }
 
   it "stores only a digest and authenticates the plaintext" do
     token, plaintext = described_class.issue!(user:, name: "laptop")

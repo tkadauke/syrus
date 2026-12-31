@@ -1,7 +1,7 @@
 require "rails_helper"
 
 RSpec.describe ApprovalProviderDelegation do
-  let(:owner) { Factories.user }
+  let_it_be(:owner) { Factories.user }
   let(:invocation) do
     Permissions::ApprovalProviderRequest.new(owner:, capability: "k8s.workload@v1", operation: "restart@v1",
       resource_type: "cluster", resource_scope: { cluster_id: 7, namespaces: [ "app" ] },

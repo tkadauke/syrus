@@ -14,9 +14,9 @@ RSpec.describe ChatAgentQuestion do
     expect(described_class.active).not_to include(question)
   end
 
-  let(:user) { Factories.user }
-  let(:repository) { Factories.repository(user: user) }
-  let(:chat_session) { ChatSession.create!(user: user, repository: repository) }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:repository) { Factories.repository(user: user) }
+  let_it_be(:chat_session) { ChatSession.create!(user: user, repository: repository) }
 
   def build_question(chat_session, questions)
     chat_session.agent_questions.create!(questions: questions, asked_at: Time.current)

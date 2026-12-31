@@ -1,7 +1,7 @@
 require "rails_helper"
 
 RSpec.describe Passkey do
-  let(:user) { Factories.user }
+  let_it_be(:user) { Factories.user }
 
   def build_passkey(**attrs)
     described_class.new({

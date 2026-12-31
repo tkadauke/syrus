@@ -1,7 +1,7 @@
 require "rails_helper"
 
 RSpec.describe Revisionable do
-  let(:user) { Factories.user }
+  let_it_be(:user) { Factories.user }
 
   it "starts at entity_revision 1 after create and bumps by 1 on every subsequent save" do
     chat = ChatSession.create!(user: user)

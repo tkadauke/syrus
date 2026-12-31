@@ -1,7 +1,7 @@
 require "rails_helper"
 
 RSpec.describe PasskeyChallenge do
-  let(:user) { Factories.user }
+  let_it_be(:user) { Factories.user }
 
   describe ".valid scope" do
     it "includes challenges that have not expired" do

@@ -1,7 +1,7 @@
 require "rails_helper"
 
 RSpec.describe ChatIngressReceipt do
-  let(:user) { Factories.user }
+  let_it_be(:user) { Factories.user }
 
   it "enforces one durable claim per sender and idempotency key" do
     attributes = {

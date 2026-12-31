@@ -1,9 +1,9 @@
 require "rails_helper"
 
 RSpec.describe JobTag, type: :model do
-  let(:user) { Factories.user }
-  let(:job) { Factories.job_record(user: user) }
-  let(:tag) { Factories.tag(user: user) }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:job) { Factories.job_record(user: user) }
+  let_it_be(:tag) { Factories.tag(user: user) }
 
   it "is valid when tag and job belong to the same user" do
     expect(described_class.new(job: job, tag: tag)).to be_valid

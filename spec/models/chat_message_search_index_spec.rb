@@ -1,12 +1,12 @@
 require "rails_helper"
 
 RSpec.describe ChatMessageSearchIndex do
-  let(:user) { Factories.user }
-  let(:other_user) { Factories.user }
-  let(:repo) { Factories.repository(user: user) }
-  let(:other_repo) { Factories.repository(user: other_user) }
-  let(:session) { ChatSession.create!(repository: repo, user: user) }
-  let(:other_session) { ChatSession.create!(repository: other_repo, user: other_user) }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:other_user) { Factories.user }
+  let_it_be(:repo) { Factories.repository(user: user) }
+  let_it_be(:other_repo) { Factories.repository(user: other_user) }
+  let_it_be(:session) { ChatSession.create!(repository: repo, user: user) }
+  let_it_be(:other_session) { ChatSession.create!(repository: other_repo, user: other_user) }
 
   before do
     allow(AppEvents).to receive(:broadcast)

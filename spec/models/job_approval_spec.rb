@@ -1,9 +1,9 @@
 require "rails_helper"
 
 RSpec.describe JobApproval do
-  let(:user) { Factories.user }
-  let(:repo) { Factories.repository(user: user) }
-  let(:job) { Factories.job_record(user: user, repository: repo, state: "implemented") }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:repo) { Factories.repository(user: user) }
+  let_it_be(:job) { Factories.job_record(user: user, repository: repo, state: "implemented") }
 
   it "creates with required attributes" do
     approval = JobApproval.create!(job: job, user: user)

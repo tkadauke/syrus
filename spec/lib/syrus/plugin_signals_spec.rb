@@ -1,7 +1,7 @@
 require "rails_helper"
 
 RSpec.describe Syrus::PluginSignals do
-  let(:user) { Factories.user }
+  let_it_be(:user) { Factories.user }
 
   # SpawnedProcess has no factory: these three columns are all this spec needs
   # and all the model requires.

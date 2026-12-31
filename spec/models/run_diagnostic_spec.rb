@@ -1,7 +1,7 @@
 require "rails_helper"
 
 RSpec.describe RunDiagnostic do
-  let(:run) { Factories.run }
+  let_it_be(:run) { Factories.run }
 
   it "round-trips JSON-serialized hash columns" do
     diag = described_class.create!(

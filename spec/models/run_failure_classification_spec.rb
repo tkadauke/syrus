@@ -1,7 +1,7 @@
 require "rails_helper"
 
 RSpec.describe RunFailureClassification, type: :model do
-  let(:run) { Factories.run }
+  let_it_be(:run) { Factories.run }
 
   def valid_attrs(overrides = {})
     {

@@ -1,7 +1,7 @@
 require "rails_helper"
 
 RSpec.describe WorkflowOutcomeOverride do
-  let(:job) { Factories.job }
+  let_it_be(:job) { Factories.job }
   let(:workflow) { job.latest_workflow }
   let(:step) { workflow.steps.find_by!(kind: "implement") }
   let(:actor) { job.user }

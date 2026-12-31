@@ -7,7 +7,7 @@ class ProviderSessionSpecOwner < ApplicationRecord
 end
 
 RSpec.describe ProviderSession do
-  let(:run) { Factories.job.initial_run }
+  let_it_be(:run) { Factories.job.initial_run }
 
   describe "validations + association" do
     it "requires a session_id" do

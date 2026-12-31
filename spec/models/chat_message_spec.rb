@@ -3,8 +3,8 @@ require "rails_helper"
 RSpec.describe ChatMessage do
   include ActiveJob::TestHelper
 
-  let(:repo) { Factories.repository }
-  let(:session) { ChatSession.create!(repository: repo, user: repo.user) }
+  let_it_be(:repo) { Factories.repository }
+  let_it_be(:session) { ChatSession.create!(repository: repo, user: repo.user) }
 
   before do
     clear_enqueued_jobs
@@ -404,7 +404,7 @@ RSpec.describe ChatMessage do
   end
 
   describe "#sender" do
-    let(:sender) { Factories.user }
+    let_it_be(:sender) { Factories.user }
 
     it "returns the sender_user for user-role messages" do
       message = described_class.create!(
@@ -452,7 +452,7 @@ RSpec.describe ChatMessage do
   end
 
   describe "soft deletion" do
-    let(:actor) { Factories.user }
+    let_it_be(:actor) { Factories.user }
 
     describe ".active and .deleted scopes" do
       it "returns only non-deleted messages from .active and only deleted messages from .deleted" do
@@ -506,7 +506,7 @@ RSpec.describe ChatMessage do
   end
 
   describe "after_create_commit :deliver_to_platform" do
-    let(:platform_session) do
+    let_it_be(:platform_session) do
       ChatSession.create!(user: repo.user, origin_platform: "slack", trigger_policy: "speak_when_spoken_to")
     end
 

@@ -1,7 +1,7 @@
 require "rails_helper"
 
 RSpec.describe PluginInstallation do
-  let(:release) do
+  let_it_be(:release) do
     PluginRelease.create!(name: "weather", version: "1.0.0", content_digest: "a" * 64,
       source: "bundled", trust_label: "official", size_bytes: 0)
   end

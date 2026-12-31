@@ -4,9 +4,9 @@ require "rails_helper"
 # action in `confirming` forever: the card renders from the anchored message,
 # so it kept a spinner, and the dismiss control could not clear it either.
 RSpec.describe ChatPendingAction, "stalled confirmations" do
-  let(:user) { Factories.user }
-  let(:repository) { Factories.repository(user: user) }
-  let(:chat_session) { ChatSession.create!(user: user, repository: repository) }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:repository) { Factories.repository(user: user) }
+  let_it_be(:chat_session) { ChatSession.create!(user: user, repository: repository) }
 
   def confirming_action(step: "Starting CI repair rerun...")
     job = Factories.job(repository: repository)

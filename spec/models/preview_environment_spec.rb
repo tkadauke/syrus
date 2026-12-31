@@ -1,7 +1,7 @@
 require "rails_helper"
 
 RSpec.describe PreviewEnvironment, :ci_only, type: :model do
-  let(:job) { Factories.job }
+  let_it_be(:job) { Factories.job }
 
   def build_env(**attrs)
     described_class.new({ job: job, workspace_path: "/tmp/workspace" }.merge(attrs))

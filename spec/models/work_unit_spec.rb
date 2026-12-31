@@ -443,7 +443,7 @@ RSpec.describe WorkUnit do
   # each time. A parent that did not land now ends its children with it; a
   # landed parent keeps its validation prefetch, which the next landing reuses.
   describe "children of a parent that ends without landing" do
-    let(:target) { Factories.job_record }
+    let_it_be(:target) { Factories.job_record }
 
     def unit_with_validation_child
       parent_intent = WorkIntent.create!(kind: "auto_merge", state: "requested", repository: target.repository,

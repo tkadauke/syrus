@@ -1,7 +1,7 @@
 require "rails_helper"
 
 RSpec.describe UiEngagementSample do
-  let(:user) { Factories.user }
+  let_it_be(:user) { Factories.user }
 
   it "accepts a bounded allowlisted sample" do
     sample = described_class.new(

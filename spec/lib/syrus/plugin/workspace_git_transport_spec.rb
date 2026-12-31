@@ -1,8 +1,8 @@
 require "rails_helper"
 
 RSpec.describe Syrus::Plugin::WorkspaceGitTransport do
-  let(:user) { Factories.user }
-  let(:repository) { Factories.repository(user:) }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:repository) { Factories.repository(user:) }
   let(:provider) { Class.new { include Syrus::Plugin::WorkspaceGitTransport } }
 
   it "raises NotImplementedError for .available_for? by default" do

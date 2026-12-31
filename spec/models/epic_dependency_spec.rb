@@ -1,7 +1,7 @@
 require "rails_helper"
 
 RSpec.describe EpicDependency do
-  let(:user) { Factories.user }
+  let_it_be(:user) { Factories.user }
 
   it "accepts depends_on_job as a single target" do
     epic = Factories.epic(user: user)

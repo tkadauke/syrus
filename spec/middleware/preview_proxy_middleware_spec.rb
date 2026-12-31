@@ -6,7 +6,7 @@ require "zlib"
 RSpec.describe PreviewProxyMiddleware do
   let(:inner_app) { ->(_env) { [200, { "Content-Type" => "text/plain" }, ["upstream"]] } }
   let(:middleware) { described_class.new(inner_app) }
-  let(:job) { Factories.job }
+  let_it_be(:job) { Factories.job }
 
   def session_host(panel, token)
     "preview-panel-#{panel.id}-#{PreviewPanel::AccessToken.session_id_for(token)}.lvh.me"

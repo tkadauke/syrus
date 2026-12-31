@@ -1,10 +1,10 @@
 require "rails_helper"
 
 RSpec.describe ChatShare do
-  let(:owner) { Factories.user(name: "Owner") }
-  let(:recipient) { Factories.user(name: "Recipient") }
-  let(:outsider) { Factories.user(name: "Outsider") }
-  let(:chat) { ChatSession.create!(user: owner, title: "Shared plans") }
+  let_it_be(:owner) { Factories.user(name: "Owner") }
+  let_it_be(:recipient) { Factories.user(name: "Recipient") }
+  let_it_be(:outsider) { Factories.user(name: "Outsider") }
+  let_it_be(:chat) { ChatSession.create!(user: owner, title: "Shared plans") }
 
   it "grants live read access only to the target and revokes it immediately" do
     share = described_class.create!(chat_session: chat, target: recipient, shared_by_user: owner)

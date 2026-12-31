@@ -1,7 +1,7 @@
 require "rails_helper"
 
 RSpec.describe BrowserErrorAutoReport do
-  let(:user) { Factories.user }
+  let_it_be(:user) { Factories.user }
 
   def browser_error(fingerprint: "abc123", revision: "sha-one")
     BrowserErrorEvent.create!(
