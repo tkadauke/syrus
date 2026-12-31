@@ -884,3 +884,33 @@ it("requires acknowledgement of a restricted follow-up before signing the displa
     expect(JSON.parse(String(request?.[1]?.body))).toMatchObject({ revision: "saved", outcome: "accepted", acknowledge_restricted: true })
   })
 })
+
+it("opens older review versions on demand and returns to the latest draft", async () => {
+  vi.spyOn(window, "fetch").mockImplementation(async (input) => {
+    const url = String(input)
+    const older = url.endsWith("/review?before=24")
+    if (!older && !url.endsWith("/review")) return jsonResponse({ incident: { ...incident, repositories: [] }, decisions: [], items: [] })
+    return jsonResponse({
+      current_id: 24,
+      next_before: older ? null : 24,
+      versions: [
+        {
+          id: older ? 19 : 24,
+          signed: older,
+          fields: { lesson: older ? "Check the original queue" : "Exercise every path" },
+          actor: { user_id: 8, actor_kind: "human", created_at: "2026-01-01T12:00:00Z" }
+        }
+      ],
+      required: ["lesson"],
+      owners: [],
+      follow_ups: []
+    })
+  })
+  visit("/incidents/INC-7?review=1")
+  expect(await screen.findByText("Exercise every path")).toBeVisible()
+  fireEvent.click(screen.getByRole("button", { name: "Older versions" }))
+  expect(await screen.findByText("Check the original queue")).toBeVisible()
+  expect(screen.queryByRole("button", { name: "Older versions" })).toBeNull()
+  fireEvent.click(screen.getByRole("button", { name: "Latest" }))
+  expect(await screen.findByText("Exercise every path")).toBeVisible()
+})

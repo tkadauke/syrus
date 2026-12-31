@@ -257,6 +257,27 @@ RSpec.describe "Incident decisions", type: :request do
     expect(response.parsed_body.fetch("decision").fetch("proposal")).not_to have_key("decision_reason")
   end
 
+  it "bounds review history and keeps older drafts accessible across new saves" do
+    Incidents::Responder.create!(user_id: user.id, incident: incident)
+    decide(propose(resolution))
+    ids = Array.new(10) { |n| draft(lesson: "Lesson #{n}") }.reverse
+    page = reviews
+    expect(page.fetch("versions").pluck("id")).to eq(ids.first(8))
+    expect(page.fetch("current_id")).to eq(ids.first)
+
+    latest = draft(lesson: "Another revision")
+    cursor = page.fetch("next_before")
+    get review_url, params: { before: cursor }
+    older = response.parsed_body
+    expect(older.fetch("versions").pluck("id")).to eq(ids.drop(8))
+    expect(older.fetch("next_before")).to be_nil
+    expect(older.dig("current_draft", "id")).to eq(latest)
+
+    context = { chat_session: ChatSession.create!(user: user, repository: repo) }
+    result = Incidents::ChatToolSet.new.handle("read_incident_review", { incident: incident.display_id, before: cursor }, context)
+    expect(JSON.parse(result.content.first.fetch(:text)).fetch("versions").pluck("id")).to eq(ids.drop(8))
+  end
+
   it "batches Job visibility across signed episodes in both review and decision history" do
     Incidents::Responder.create!(user_id: user.id, incident: incident)
     jobs = []
