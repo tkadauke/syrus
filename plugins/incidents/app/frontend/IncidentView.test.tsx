@@ -942,3 +942,31 @@ it("opens current preventive work from the daily digest", async () => {
   expect(await screen.findByRole("link", { name: incident.title })).toHaveAttribute("href", work.web_path)
   expect(screen.getByText("Overdue · 2")).toBeVisible()
 })
+
+it("keeps repository filters when switching to personal duties and opening cancelled work", async () => {
+  const unknown = { seconds: null, unknown: 1 }
+  const total = { incidents: 1, episodes: 1, recurrences: 0, impact: null, detection: unknown, recovery: unknown, mitigation: { seconds: 90, unknown: 0 } }
+  vi.spyOn(window, "fetch").mockImplementation(async (input) => {
+    const url = new URL(String(input), location.origin)
+    if (url.pathname !== "/api/v1/app/repositories/3/incidents" || url.searchParams.get("q") !== "saved") return jsonResponse({}, 404)
+    const group = url.searchParams.get("group") ?? "active"
+    const mine = url.searchParams.get("mine") === "1"
+    return jsonResponse({
+      filter: { and: [{ field: "level", op: "is", value: "L2" }] },
+      group,
+      counts: { active: 0, cancelled: mine ? 1 : 2 },
+      page_size: 25,
+      offset: 0,
+      rows: group === "cancelled" ? [{ ...incident, state: "reviewed", status: "cancelled", job_id: 83 }] : [],
+      impact: { total, months: [], levels: [], areas: [{ ...total, name: "team/queue", mitigation: unknown }] }
+    })
+  })
+  visit("/repositories/3/plugin/incidents?report=1&q=saved")
+  fireEvent.click(await screen.findByRole("link", { name: "My duties" }))
+  fireEvent.click(await screen.findByRole("link", { name: "Cancelled Jobs 1" }))
+  expect(await screen.findByRole("link", { name: /Delayed builds/ })).toHaveAttribute("href", "/incidents/INC-7?work=1#timeline")
+  expect(screen.getByRole("link", { name: "JOB-83" })).toHaveAttribute("href", "/jobs/83")
+  expect(screen.getByText("1.5 min")).toBeVisible()
+  fireEvent.click(screen.getByText("Affected areas"))
+  expect(screen.getByText("team/queue")).toBeVisible()
+})
