@@ -32,7 +32,7 @@ models:
   - path: app/services/work_engine/repair_executor.rb
     owner: Base
     method: schedule_auto_retry!
-    sha: ae19867bbe7d3e4c
+    sha: b0f7a4d75dd1dcfc
   - path: app/services/work_engine/repair_executor.rb
     owner: Base
     method: retry_cancelled_workflow
@@ -296,7 +296,7 @@ models:
   - path: app/services/steps/push.rb
     owner: Push
     method: call
-    sha: 18ca843270036e21
+    sha: b61df9d363272a58
   - path: app/services/steps/push.rb
     owner: Push
     method: verify_manual_break_glass_outcomes!

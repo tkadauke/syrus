@@ -107,7 +107,7 @@ models:
   - path: app/services/pending_actions/base.rb
     owner: Base
     method: execution_repair_job!
-    sha: 153932645cda6569
+    sha: f7ef787472b114a5
   - path: app/services/pending_actions/hold_job_relaunches.rb
     owner: HoldJobRelaunches
     method: repair_action_job_or_nil
@@ -403,7 +403,7 @@ models:
   - path: app/services/repairs/availability.rb
     owner: Availability
     method: retry_gates
-    sha: a5735670b2146e1d
+    sha: 240afc35eb984768
   - path: app/services/repairs/availability.rb
     owner: Availability
     method: workspace_unusable?
@@ -531,7 +531,7 @@ models:
   - path: app/services/repairs/job_operation.rb
     owner: JobOperation
     method: call
-    sha: 306be2764807ba51
+    sha: c617eedd0fe9f2a4
   - path: app/services/repairs/job_operation.rb
     owner: JobOperation
     method: release_lock
@@ -567,7 +567,7 @@ models:
   - path: app/services/mcp/tools/close_job_tool.rb
     owner: CloseJobTool
     method: call
-    sha: e23a3b28c26f7f16
+    sha: 0008c6320b102035
   - path: app/services/mcp/tools/hold_job_relaunches_tool.rb
     owner: HoldJobRelaunchesTool
     method: self.call
@@ -575,7 +575,7 @@ models:
   - path: app/services/pending_actions/close_job.rb
     owner: CloseJob
     method: execute
-    sha: de1727797c4c0d32
+    sha: 5ce6f4738fe711a7
   - path: app/services/pending_actions/close_job.rb
     owner: CloseJob
     method: validate_payload
@@ -611,11 +611,11 @@ models:
   - path: app/services/repairs/availability.rb
     owner: Availability
     method: resumable_run
-    sha: 1a9beae0e8f8aa36
+    sha: c66c6bbb221f997d
   - path: app/services/repairs/availability.rb
     owner: Availability
     method: resume_session
-    sha: 0cb0af3adc0551c9
+    sha: a5bef9c5849e07d3
   - path: app/services/repairs/availability.rb
     owner: Availability
     method: answer_question
