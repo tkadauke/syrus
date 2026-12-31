@@ -19,6 +19,10 @@ RSpec.describe Navigation::CorePages do
     /settings /credentials/edit /admin/github_app/confirm /admin/*
   ].freeze
 
+  # The SPA registers this route unconditionally, but the page is the
+  # Plugin Runtime plugin's: its admin registration is the only catalog source.
+  PLUGIN_OWNED = %w[/admin/plugin_services].freeze
+
   it "covers every admin menu entry" do
     menu = admin_nav.scan(/\bto: "(\/[^"]*)"/).flatten
 
@@ -45,7 +49,7 @@ RSpec.describe Navigation::CorePages do
 
   it "covers every fixed route the SPA registers unless it is a known non-destination" do
     registered = routes.scan(/\bpath: "(\/[^"]*)"/).flatten.uniq.reject { |path| path.match?(%r{[:*]|/plugin/}) }
-    expected = registered - NOT_DESTINATIONS
+    expected = registered - NOT_DESTINATIONS - PLUGIN_OWNED
 
     expect(expected).not_to be_empty
     expect(paths).to include(*expected)
@@ -70,6 +74,10 @@ RSpec.describe Navigation::CorePages do
 
     expect(registered).to include("/admin/queue/:tab")
     expect(paths - registered - queue_tabs).to be_empty
+  end
+
+  it "leaves plugin-owned destinations to their registrations" do
+    expect(paths).not_to include(*PLUGIN_OWNED)
   end
 
   it "keeps every parent defined" do
