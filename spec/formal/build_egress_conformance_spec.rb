@@ -52,8 +52,8 @@ RSpec.describe "BuildEgress model conformance" do
     expect_input_coverage(resolutions, flags: %w[allow_private], addresses: %w[empty public private never mixed])
   end
 
-  cases.each_with_index do |example, index|
-    it "agrees with policy and resolution case #{index}" do
+  it "agrees with the policy and resolver for every modeled request" do
+    cases.each do |example|
       source = source_rule(example.fetch("source_class"))
       rules = [ source ]
       rules << mirror_rule(example.fetch("mirror"), source.ecosystem) unless example.fetch("mirror") == "none"
@@ -69,7 +69,7 @@ RSpec.describe "BuildEgress model conformance" do
       else
         "denied"
       end
-      expect(actual_decision).to eq(example.fetch("decision"))
+      expect(actual_decision).to eq(example.fetch("decision")), -> { "Policy returned #{actual_decision} for #{example.inspect}" }
 
       resolver = RuntimeImages::BuildNetwork::Resolver.new(lookup: ->(_) { addresses(example.fetch("addresses")) })
       resolved = begin
@@ -78,7 +78,7 @@ RSpec.describe "BuildEgress model conformance" do
       rescue RuntimeImages::BuildNetwork::Resolver::Blocked
         false
       end
-      expect(resolved).to eq(example.fetch("resolves"))
+      expect(resolved).to eq(example.fetch("resolves")), -> { "Resolver returned #{resolved} for #{example.inspect}" }
     end
   end
 end
