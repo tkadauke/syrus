@@ -55,6 +55,7 @@ const KIND_LABEL_KEYS: Record<string, string> = {
   external_pr_feedback: "external_pr_feedback",
   investigation_escalated: "investigation_escalated",
   agent_question_asked: "agent_question_asked",
+  incident_activity: "incident_activity",
   monitor_incident_opened: "monitor_incident_opened",
   monitor_teardown_failed: "monitor_teardown_failed",
   monitor_investigation_escalated: "monitor_investigation_escalated"

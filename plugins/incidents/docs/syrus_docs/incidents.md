@@ -447,3 +447,32 @@ new `revision`, `current_id` as `review_revision`, and a `follow_up_id` from
 `choices` for L1–L3. Both writes require responder access, `incident`,
 `rationale`, `evidence` and an `idempotency_key`. Reuse a key only for retries.
 Agents can request a signature. A human must confirm it.
+
+## Notifications and reminders
+
+Under **Incident notifications** on the Incidents page, choose repositories,
+levels, or both to receive milestones. Choosing both requires a match in
+each group. Leave both empty to turn off these additional subscriptions.
+You can add email with `mail` or enter the names of linked messaging
+platforms. **Settings → Notifications → Incident updates and reminders**
+controls delivery across channels.
+
+Responders receive team changes, handovers, approval requests, changes to
+impact or level, and decisions. Subscribers receive handovers and confirmed
+milestones. Mentions and follow-up assignments reach the people involved.
+Syrus groups changes between checks, skips your own actions and checks access
+again before sending. Open the incident to see private details.
+
+The lead gets one reminder when an update is due. The default interval from
+filing or the latest response update is 30 minutes for L1 and 120 minutes
+for L2. **Next update** overrides the interval. Clear it to resume the
+default. L3 and L4 require an explicit time. Resolution or completion ends
+update reminders.
+
+After resolution, the lead gets a reminder if the review remains unsigned
+after two working days for L1 or L2, or seven for L3. Working days run
+Monday through Friday in the lead’s time zone. Administrators can change
+these intervals in the Incidents plugin settings. Follow-up owners get one
+daily summary of overdue work in their own time zone. Open the summary to
+see which incidents still have overdue work and follow each link to its
+preventive Jobs. Reminders never change incident state or authorize work.
