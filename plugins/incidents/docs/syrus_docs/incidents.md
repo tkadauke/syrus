@@ -469,7 +469,10 @@ The lead gets one reminder when an update is due. The default interval from
 filing or the latest response update is 30 minutes for L1 and 120 minutes
 for L2. **Next update** overrides the interval. Clear it to resume the
 default. L3 and L4 require an explicit time. Resolution or completion ends
-update reminders.
+update reminders. Before sending queued email or mobile reminders, Syrus
+checks that you still lead the incident and the same update or review
+is still due. Handing over, rescheduling, or signing off cancels obsolete
+reminders.
 
 After resolution, the lead gets a reminder if the review remains unsigned
 after two working days for L1 or L2, or seven for L3. Working days run
