@@ -17,6 +17,9 @@ de:
         missing_credentials: "Stelle die Zugangsdaten wieder her. Teste und aktiviere dann die Regel."
         invalid_query: "Korrigiere das SQL und veröffentliche eine neue Version. Teste und aktiviere sie."
   data_invariants:
+    navigation:
+      title: "Dateninvarianten"
+      rules: "Regeln"
     monitor:
       title: "Dateninvarianten"
       summary: "Offene Verstöße in der Syrus-Datenbank: %{count}"
