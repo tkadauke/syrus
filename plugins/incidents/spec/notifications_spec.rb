@@ -346,6 +346,29 @@ RSpec.describe "Incident notifications", type: :request do
     expect(alerts(reader).where(target_path: "/incidents?overdue=1").sole).to be_present
   end
 
+  it "distinguishes precise replacement deadlines during retries and queued delivery" do
+    fraction = "1" * 99
+    prefix = "#{Time.current.utc.strftime("%FT%T")}.#{fraction}"
+    respond_to_incident("update", { next_update: "#{prefix}1Z" })
+    travel 1.minute
+    device = queue_lead_reminder
+    first = alerts(lead).sole
+    expect(first.dedupe_key.bytesize).to be <= 191
+
+    respond_to_incident("update", { next_update: "#{prefix}2Z" })
+    expect_suppressed(device)
+    2.times { tick }
+    replacement = alerts(lead).where.not(id: first.id).sole
+    expect(replacement.dedupe_key).not_to eq(first.dedupe_key)
+    expect { deliver_queued }.to change(ActionMailer::Base.deliveries, :size).by(1)
+    expect(device.reload.last_delivered_at).to be_present
+
+    # Expiring the notification must leave the reminder receipt effective.
+    replacement.destroy!
+    travel 1.minute
+    expect { tick }.not_to change { alerts(lead).count }
+  end
+
   def queue_approval
     set_mail(true)
     device = register_push(reader)
