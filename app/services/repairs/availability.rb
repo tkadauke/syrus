@@ -202,6 +202,14 @@ module Repairs
     # Reconciliation checks its payload-specific preconditions at execution.
     def reconcile = available(:reconcile)
 
+    # Emergency landing confirms a specific branch head independently of the repair ladder.
+    def emergency_land
+      return hidden(:emergency_land, :not_applicable) unless EmergencyLand::Lander.eligible_state?(job)
+      return disabled(:emergency_land, :active_work_lock) if WorkUnits::Ownership.active_for_job_kind?(job, Workflows::BreakGlassRepair.trigger_kind)
+
+      available(:emergency_land)
+    end
+
     # Without a typed ladder, check applicable recovery actions directly.
     # Abandon and hold stop work. Reconcile needs a specific diagnosis and
     # CI repair's lock preflight alone does not establish a CI failure.
