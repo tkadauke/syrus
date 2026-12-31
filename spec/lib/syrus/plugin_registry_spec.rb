@@ -2260,6 +2260,43 @@ RSpec.describe Syrus::PluginRegistry, :reset_plugin_registry do
     end
   end
 
+  describe ".restore" do
+    let(:direct_provider) { Object.new }
+
+    it "moves no generation when the registry already holds the snapshot" do
+      described_class.register(default_enabled: true, disableable: true, experimental: false, requires_syrus: nil, name: "kept_plugin", version: "1.0.0")
+      snapshot = described_class.snapshot
+
+      expect { described_class.restore(snapshot) }.not_to change(described_class, :generation)
+      expect(described_class.registered_names).to eq([ "kept_plugin" ])
+    end
+
+    it "takes the registry back to a snapshot it has moved away from" do
+      described_class.register(default_enabled: true, disableable: true, experimental: false, requires_syrus: nil, name: "kept_plugin", version: "1.0.0")
+      snapshot = described_class.snapshot
+      described_class.register(default_enabled: true, disableable: true, experimental: false, requires_syrus: nil, name: "later_plugin", version: "1.0.0")
+
+      expect { described_class.restore(snapshot) }.to change(described_class, :generation)
+      expect(described_class.registered_names).to eq([ "kept_plugin" ])
+    end
+
+    it "drops a direct provider registered since the snapshot" do
+      snapshot = described_class.snapshot
+      described_class.register_direct(:input_source, direct_provider)
+
+      described_class.restore(snapshot)
+
+      expect(described_class.providers_for(:input_source)).not_to include(direct_provider)
+    end
+
+    it "counts a point read since the snapshot, and so left empty, as unchanged" do
+      snapshot = described_class.snapshot
+      described_class.providers_for(:input_source)
+
+      expect { described_class.restore(snapshot) }.not_to change(described_class, :generation)
+    end
+  end
+
   describe ".eager_load_skippable_plugin_names" do
     it "withholds app code for a quarantined manifest even when its record cannot be disabled" do
       described_class.record_load_failure(

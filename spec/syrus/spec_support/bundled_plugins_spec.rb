@@ -153,6 +153,58 @@ RSpec.describe Syrus::SpecSupport::BundledPlugins do
     end
   end
 
+  # The snapshot outlives an example. Keeping it saves every example a cold
+  # read of plugin_records and the registry generation every answer keyed on
+  # it, but only a snapshot read from committed rows may be kept.
+  describe "the plugin-record snapshot between examples" do
+    it "keeps a snapshot nothing has read again since it was vouched for" do
+      Syrus::PluginRegistry.all_plugins
+      described_class.trust_plugin_record_snapshot!
+
+      expect { described_class.forget_plugin_records_read_since_trusted }
+        .not_to change(Syrus::PluginRegistry, :generation)
+    end
+
+    it "drops a snapshot read since, which may hold rows the example's rollback undid" do
+      described_class.trust_plugin_record_snapshot!
+      record = PluginRecord.find_by!(name: "codex_agent")
+
+      Syrus::PluginRegistry.with_plugin_record_cache_ttl(1.hour) do
+        record.update_column(:enabled, false)
+        expect(Syrus::PluginRegistry.all_plugins).to include(have_attributes(name: "codex_agent", enabled?: false))
+        # What the rollback does to the row, without a commit callback to drop the snapshot.
+        record.update_column(:enabled, true)
+
+        described_class.forget_plugin_records_read_since_trusted
+
+        expect(Syrus::PluginRegistry.all_plugins).to include(have_attributes(name: "codex_agent", enabled?: true))
+      end
+    end
+
+    it "drops a snapshot read during an example that committed its writes" do
+      record = PluginRecord.find_by!(name: "codex_agent")
+
+      Syrus::PluginRegistry.with_plugin_record_cache_ttl(1.hour) do
+        record.update_column(:enabled, false)
+        expect(Syrus::PluginRegistry.all_plugins).to include(have_attributes(name: "codex_agent", enabled?: false))
+        described_class.trust_plugin_record_snapshot!
+        record.update_column(:enabled, true)
+
+        described_class.distrust_plugin_record_snapshot!
+        described_class.forget_plugin_records_read_since_trusted
+
+        expect(Syrus::PluginRegistry.all_plugins).to include(have_attributes(name: "codex_agent", enabled?: true))
+      end
+    end
+
+    it "counts an example group without transactional tests as one that commits" do
+      group = ->(transactional) { Struct.new(:example_group).new(Class.new { define_singleton_method(:use_transactional_tests) { transactional } }) }
+
+      expect(described_class.transactional?(group.call(true))).to be(true)
+      expect(described_class.transactional?(group.call(false))).to be(false)
+    end
+  end
+
   describe ".with_default_beta_mode" do
     it "does not rewrite the suite default for ordinary core and plugin examples" do
       AppSetting.current.update!(beta_mode_enabled: true)

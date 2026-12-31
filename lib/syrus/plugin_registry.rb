@@ -216,8 +216,8 @@ module Syrus
     # out. The test environment keeps the same TTL: a zero TTL there re-read
     # the whole table on every registry lookup, dozens of times per example,
     # and hid the staleness every other process sees in production. The spec
-    # harness clears the cache before each example instead, because rolling an
-    # example's transaction back runs no commit callback.
+    # harness instead drops a copy an example read for itself, because rolling
+    # the example's transaction back runs no commit callback.
     PLUGIN_RECORD_CACHE_TTL = 5.seconds
 
     # Plugin enablement could not be read. Raised instead of guessing: treating
@@ -239,6 +239,7 @@ module Syrus
     @conformance_cache = {}
     @health_cache = {}
     @plugin_record_cache_mutex = Mutex.new
+    @plugin_record_cache_builds = 0
 
     class << self
       # Called by plugin gem engine initializers. Release posture is deliberately
@@ -899,16 +900,37 @@ module Syrus
         end
       end
 
+      # Restoring what the registry already holds changes nothing, so it moves
+      # no generation and drops no cache. The spec harness restores around
+      # every example, and a generation bump each time threw away every
+      # generation-keyed answer -- kinds, work definitions, routes, health,
+      # conformance -- after examples that had left the registry alone.
       def restore(snapshot)
-        @mutex.synchronize do
+        restored = @mutex.synchronize do
+          next false if holds?(snapshot)
+
           @generation += 1
           @plugins = snapshot.plugins.dup
           @direct_providers = Hash.new { |h, k| h[k] = [] }
           @plugin_name_cache.clear
           snapshot.direct_providers.each { |ep, providers| @direct_providers[ep] = providers.dup }
+          true
         end
-        clear_plugin_record_cache!
+        clear_plugin_record_cache! if restored
       end
+
+      # The same manifests in the same order, and the same direct providers.
+      # Reading a point's direct providers adds an empty entry for it, so an
+      # absent point and an empty one count as equal. Called inside @mutex.
+      def holds?(snapshot)
+        return false unless @plugins.size == snapshot.plugins.size
+        return false unless @plugins.each_with_index.all? { |manifest, index| manifest.equal?(snapshot.plugins[index]) }
+
+        (@direct_providers.keys | snapshot.direct_providers.keys).all? do |extension_point|
+          @direct_providers.fetch(extension_point, []) == snapshot.direct_providers.fetch(extension_point, [])
+        end
+      end
+      private :holds?
 
       # PluginRecord marks a thread that saved a record in a transaction it has
       # not committed, and clears the mark when it commits or rolls back.
@@ -917,6 +939,12 @@ module Syrus
       def clear_uncommitted_plugin_record_write! = Thread.current[:syrus_uncommitted_plugin_record_write] = nil
 
       def uncommitted_plugin_record_write? = Thread.current[:syrus_uncommitted_plugin_record_write] == true
+
+      # How many times this process has read plugin_records into the shared
+      # snapshot. The spec harness compares it across an example: a snapshot
+      # read before the example began came from committed rows, while one read
+      # during it may hold writes that the example's rollback then undid.
+      def plugin_record_cache_builds = @plugin_record_cache_mutex.synchronize { @plugin_record_cache_builds }
 
       def clear_plugin_record_cache!
         @mutex.synchronize { @generation += 1 }
@@ -1206,6 +1234,7 @@ module Syrus
           previous = @plugin_record_cache_by_name
           @plugin_record_cache_by_name = PluginRecord.all.index_by(&:name)
           @plugin_record_cache_expires_at = now + plugin_record_cache_ttl.to_f
+          @plugin_record_cache_builds += 1
 
           # A disable performed in another process reaches this one only here,
           # when the TTL expires and we re-read the table. Bumping the

@@ -87,11 +87,9 @@ module Syrus
         # 1.1-1.4s in production.
         #
         # Verifying the state costs one query. Do that, and only fall through to
-        # the restore when something actually has to change. The cache is still
-        # cleared either way, so an example that rolled back a PluginRecord
-        # write cannot leave a stale cache behind for the next one.
+        # the restore when something actually has to change.
         if required_records_already_enabled?
-          Syrus::PluginRegistry.clear_plugin_record_cache!
+          forget_plugin_records_read_since_trusted
           return true
         end
 
@@ -124,6 +122,43 @@ module Syrus
         # Match that behavior here so database maintenance failures surface in
         # the example that needs the database, not in this global support hook.
         false
+      end
+
+      # The registry's plugin-record snapshot is process memory that outlives
+      # an example. One read from committed rows -- before the example began --
+      # is still right afterwards. One read during the example may hold rows
+      # it wrote and then rolled back, and the rollback runs no commit
+      # callback to drop it. So the snapshot is kept unless it was read again
+      # after trust_plugin_record_snapshot! last vouched for it.
+      #
+      # Clearing it unconditionally cost every example a cold read of
+      # plugin_records and, through the generation bump, every answer keyed on
+      # the registry generation (kinds, work definitions, routes, health).
+      def forget_plugin_records_read_since_trusted
+        builds = Syrus::PluginRegistry.plugin_record_cache_builds
+        return if @trusted_plugin_record_cache_builds == builds
+
+        Syrus::PluginRegistry.clear_plugin_record_cache!
+        # Nothing is cached now, so nothing unvouched-for is either.
+        @trusted_plugin_record_cache_builds = builds
+      end
+
+      # Called with the database at the committed state the next example starts
+      # from: whatever snapshot the registry holds now was read from it.
+      def trust_plugin_record_snapshot!
+        @trusted_plugin_record_cache_builds = Syrus::PluginRegistry.plugin_record_cache_builds
+      end
+
+      # An example without a transaction commits what it writes, including
+      # writes that bypass PluginRecord's callbacks (update_all), so nothing
+      # read during it is vouched for.
+      def distrust_plugin_record_snapshot!
+        @trusted_plugin_record_cache_builds = nil
+      end
+
+      def transactional?(example)
+        group = example.example_group
+        group.respond_to?(:use_transactional_tests) && group.use_transactional_tests
       end
 
       # Returns the plugins this example's path switches on.
@@ -272,6 +307,7 @@ RSpec.configure do |config|
   config.around do |example|
     snapshot = Syrus::PluginRegistry.boot_snapshot
     family_snapshot = Syrus::Plugin::Family.snapshot
+    Syrus::SpecSupport::BundledPlugins.forget_plugin_records_read_since_trusted
     # Plugin circuit breakers live in process memory. An example that makes a
     # plugin raise enough times opens its circuit for the cooldown, and every
     # later example in the process then silently loses that plugin's
@@ -284,9 +320,11 @@ RSpec.configure do |config|
         Syrus::PluginRegistry.restore(snapshot) if snapshot
         Syrus::SpecSupport::BundledPlugins.sync_installed_effects(baseline:, example_plugin_names:)
       end
+      Syrus::SpecSupport::BundledPlugins.trust_plugin_record_snapshot!
       example.run
     end
   ensure
+    Syrus::SpecSupport::BundledPlugins.distrust_plugin_record_snapshot! unless Syrus::SpecSupport::BundledPlugins.transactional?(example)
     # Local after hooks commonly reset the registry. Restore after they finish
     # as well so teardown and process-level hooks cannot observe an empty
     # provider list between examples.
