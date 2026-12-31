@@ -1245,52 +1245,41 @@ class Workflow < ApplicationRecord
     # after_save runs inside Active Record's save transaction. Keep the side
     # table replacement in that transaction so a failed artifact write rolls
     # back the workflows row too.
-    workflow_artifact_values.where(key: Array(@assigned_external_artifact_deletions)).delete_all
-    assigned.each do |key, value|
-      if value.nil?
-        workflow_artifact_values.where(key: key).delete_all
-      else
-        write_artifact_value!(key, value)
-      end
-    end
+    removed = Array(@assigned_external_artifact_deletions) | assigned.filter_map { |key, value| key if value.nil? }
+    workflow_artifact_values.where(key: removed).delete_all if removed.any?
+    write_artifact_values!(assigned.compact)
     workflow_artifact_values.reset
     @assigned_external_artifacts = nil
     @assigned_external_artifact_deletions = nil
   end
 
+  # One statement for every key, however many there are: starting a Job
+  # writes about a dozen, and a lookup, a uniqueness check and an insert per
+  # key were a tenth of what starting one cost.
+  #
   # `(workflow_id, key)` is uniquely indexed, and two saves of the same
-  # Workflow raced here: both looked, both saw no row for the key, and both
-  # inserted, so the loser raised out of an after_save and failed the Run that
-  # was saving. Unlike set_artifact!, this path holds no row lock to serialize
-  # behind -- an assignment that leaves the workflows row unchanged performs no
-  # UPDATE, so there is no lock to inherit.
-  #
-  # Adopt the winner's row instead of trusting the lookup. Both failure shapes
-  # have to be caught: the model validates key uniqueness, so a contended
-  # insert usually raises RecordInvalid from a validation SELECT that lost the
-  # same race, and only reaches the index -- RecordNotUnique -- when the two
-  # inserts are closer together than that.
-  #
-  # The candidate is built with `workflow_id`, not through the association:
-  # pushing it into a loaded `workflow_artifact_values` leaves a rejected
-  # record behind for the next save to autosave into the same duplicate.
-  # Its `workflow` is set to this instance directly, which pushes nothing,
-  # so the required-workflow validation does not read this row back once
-  # per key written.
-  def write_artifact_value!(key, value)
-    existing = workflow_artifact_values.find_by(key: key)
-    return existing.tap { |row| row.update_column(:value, value) } if existing
+  # Workflow used to race here: both looked, both saw no row for the key, and
+  # both inserted, so the loser raised out of an after_save and failed the Run
+  # that was saving. This path holds no row lock to serialize behind -- an
+  # assignment that leaves the workflows row unchanged performs no UPDATE, so
+  # there is no lock to inherit -- so the write itself resolves the race: a
+  # key another save inserted first is overwritten, as a later save would.
+  def write_artifact_values!(values)
+    return if values.empty?
+    raise ArgumentError, "Workflow artifact keys must be present" if values.each_key.any?(&:blank?)
 
-    WorkflowArtifactValue.new(workflow_id: id, key: key, value: value).tap do |row|
-      row.association(:workflow).target = self
-      row.save!
-    end
-  rescue ActiveRecord::RecordNotUnique, ActiveRecord::RecordInvalid
-    adopted = workflow_artifact_values.where(key: key).take!
-    # Serialized values may have been read and mutated through another
-    # instance, so force the write rather than trusting dirty tracking --
-    # matching set_artifact!'s reasoning for the same column.
-    adopted.tap { |row| row.update_column(:value, value) }
+    WorkflowArtifactValue.upsert_all(
+      values.map { |key, value| { workflow_id: id, key: key, value: value } },
+      **artifact_upsert_options
+    )
+  end
+
+  def artifact_upsert_options
+    options = { update_only: %i[value], record_timestamps: true }
+    # MySQL has no conflict target: any unique index decides, and
+    # (workflow_id, key) is the only one besides the primary key.
+    options[:unique_by] = %i[workflow_id key] if WorkflowArtifactValue.connection.supports_insert_conflict_target?
+    options
   end
 
   def retry_until_barrier_step?(step)

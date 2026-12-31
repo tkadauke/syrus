@@ -1417,19 +1417,15 @@ RSpec.describe Workflow, :ci_only do
     # path cannot inherit a lock, because an assignment that leaves the
     # workflows row unchanged performs no UPDATE to take one.
     #
-    # Reproducing the real interleaving needs two connections and the suite
-    # runs on one, so the winner's row is committed up front and only the
-    # artifact lookup is blinded -- which is the state the losing save sees.
-    it "adopts a value another save inserted between the lookup and the write" do
-      wf.set_artifact!("failure_reason", "written by the winner")
-      original = ActiveRecord::FinderMethods.instance_method(:find_by)
-      blind = true
-      allow_any_instance_of(ActiveRecord::Relation).to receive(:find_by) do |relation, *args|
-        blind && relation.klass == WorkflowArtifactValue ? nil : original.bind(relation).call(*args)
-      end
+    # The suite runs on one connection, so the winner commits first, through
+    # another instance, after the loser loaded its artifacts without the key:
+    # the state the losing save is in.
+    it "overwrites a key another save inserted after this instance loaded its artifacts" do
+      loser = described_class.find(wf.id)
+      loaded = loser.artifacts
+      described_class.find(wf.id).set_artifact!("failure_reason", "written by the winner")
 
-      expect { wf.update!(artifacts: { "failure_reason" => "written by the loser" }) }.not_to raise_error
-      blind = false
+      expect { loser.update!(artifacts: loaded.merge("failure_reason" => "written by the loser")) }.not_to raise_error
 
       expect(wf.workflow_artifact_values.reload.where(key: "failure_reason").count).to eq(1)
       expect(described_class.find(wf.id).artifact("failure_reason")).to eq("written by the loser")
@@ -1452,23 +1448,37 @@ RSpec.describe Workflow, :ci_only do
       expect(wf.reload.artifact("head_sha")).to eq("abc123")
     end
 
-    # Each new row's required-workflow validation read this Workflow back by
-    # id; starting one Job writes about a dozen artifact rows.
-    it "writes new artifact rows without reading the workflow back for each one" do
-      workflow = described_class.find(wf.id)
-      sql = []
-      subscriber = lambda do |_name, _started, _finished, _id, payload|
-        sql << payload[:sql] unless payload[:name] == "SCHEMA" || payload[:cached]
+    # Starting one Job writes about a dozen artifact rows. Each new row's
+    # required-workflow validation read this Workflow back by id, and each key
+    # took a lookup, a uniqueness check and an insert of its own.
+    it "writes new artifact rows in statements that do not grow with the number of keys" do
+      write = lambda do |count|
+        workflow = described_class.find(wf.id)
+        added = (1..count).to_h { |index| [ "key_#{count}_#{index}", { "index" => index } ] }
+        merged = workflow.artifacts.merge(added)
+        sql = []
+        subscriber = lambda do |_name, _started, _finished, _id, payload|
+          sql << payload[:sql] unless payload[:name] == "SCHEMA" || payload[:cached]
+        end
+        ActiveSupport::Notifications.subscribed(subscriber, "sql.active_record") do
+          workflow.update!(artifacts: merged)
+        end
+        expect(described_class.find(wf.id).artifacts).to include(added)
+        sql
       end
 
-      ActiveSupport::Notifications.subscribed(subscriber, "sql.active_record") do
-        workflow.update!(artifacts: workflow.artifacts.merge("first" => 1, "second" => [ "two" ], "third" => { "three" => 3 }))
-      end
+      one = write.call(1)
+      six = write.call(6)
 
-      expect(sql.grep(/INSERT INTO [`"]workflow_artifact_values[`"]/i).size).to eq(3)
-      expect(sql.grep(/FROM [`"]workflows[`"] WHERE [`"]workflows[`"]\.[`"]id[`"] = /i)).to be_empty,
-        "read the workflow back while writing its artifacts:\n#{sql.grep(/FROM [`"]workflows[`"]/i).join("\n")}"
-      expect(described_class.find(wf.id).artifacts).to include("first" => 1, "second" => [ "two" ], "third" => { "three" => 3 })
+      expect(six.size).to eq(one.size),
+        "writing six new keys took #{six.size} statements and one took #{one.size}:\n#{six.join("\n")}"
+      expect(six.grep(/FROM [`"]workflows[`"] WHERE [`"]workflows[`"]\.[`"]id[`"] = /i)).to be_empty,
+        "read the workflow back while writing its artifacts:\n#{six.grep(/FROM [`"]workflows[`"]/i).join("\n")}"
+    end
+
+    it "rejects a blank artifact key instead of storing it" do
+      expect { wf.update!(artifacts: { "" => "value" }) }.to raise_error(ArgumentError)
+      expect(wf.workflow_artifact_values.reload).to be_empty
     end
 
     it "is nil-safe for unset keys" do

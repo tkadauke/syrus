@@ -194,7 +194,6 @@ RSpec.describe "Steps::Grader JUnit XML ingestion" do
       step = make_step(junit_output: "tmp/react-tests-focused-junit.xml")
       @ws_path.join("tmp").mkpath
       @ws_path.join("tmp/react-tests-focused-junit.xml").write(passing_vitest_xml)
-      allow(TestInsights::RuntimeSummary.connection).to receive(:supports_insert_conflict_target?).and_return(false)
 
       handler, run = handler_for(step)
 
@@ -208,6 +207,13 @@ RSpec.describe "Steps::Grader JUnit XML ingestion" do
       # Summary refresh moved off the grader's landing slot into
       # RefreshTestRuntimeSummariesJob, so it no longer happens inline with
       # ingestion -- drain the queue before asserting on derived rows.
+      #
+      # Only that refresh pretends to run on an adapter without conflict
+      # targets, as on MySQL. The stub is on the connection every model
+      # shares, and SQLite cannot upsert on a unique key other than the
+      # primary key without naming it, so a Workflow artifact write made under
+      # the stub would fail here where MySQL would succeed.
+      allow(TestInsights::RuntimeSummary.connection).to receive(:supports_insert_conflict_target?).and_return(false)
       perform_enqueued_jobs(only: RefreshTestRuntimeSummariesJob)
       expect(TestInsights::RuntimeSummary.where(repository: job.repository).count).to eq(4)
     end
