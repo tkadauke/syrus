@@ -7,6 +7,7 @@ Rails.application.config.after_initialize do
   Syrus::PluginRegistry.register_direct(:slug_type, SlugRefs::Types::Workflow)
   Syrus::PluginRegistry.register_direct(:navigation_provider, Navigation::RepositoryDocuments)
   Syrus::PluginRegistry.register_direct(:navigation_provider, Navigation::Runs)
+  Syrus::PluginRegistry.register_direct(:navigation_provider, Navigation::AdminRecords)
 
   # Plugins self-register via their own engine initializers, which run before
   # this hook - no explicit list is needed here.
