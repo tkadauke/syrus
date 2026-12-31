@@ -37,6 +37,8 @@
     "footer_open": "Open",
     "footer_switch_tab": "Switch tab",
     "footer_close": "Close",
+    "key_ctrl": "Ctrl",
+    "key_shift": "Shift",
     "shortcut_off": "Turn off Go to shortcuts",
     "shortcut_on": "Turn on Go to shortcuts",
     "sidebar_crumb": "Workspace",

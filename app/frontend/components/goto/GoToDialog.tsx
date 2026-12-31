@@ -674,8 +674,8 @@ function GoToPanel({
                   </div>
                   {binding && (
                     <span aria-hidden="true" className="flex shrink-0 gap-[3px] max-[620px]:hidden">
-                      <kbd className={styles.footerKey}>Ctrl</kbd>
-                      <kbd className={styles.footerKey}>Shift</kbd>
+                      <kbd className={styles.footerKey}>{t("nav:go_to.key_ctrl")}</kbd>
+                      <kbd className={styles.footerKey}>{t("nav:go_to.key_shift")}</kbd>
                       <kbd className={styles.footerKey}>{binding}</kbd>
                     </span>
                   )}
@@ -758,7 +758,7 @@ function GoToPanel({
         </div>
       )}
       <div className={styles.footer}>
-        <FooterKeys keys={editing ? ["Shift", "↑", "↓"] : ["↑", "↓"]} label={t("nav:go_to.footer_move")} />
+        <FooterKeys keys={editing ? [t("nav:go_to.key_shift"), "↑", "↓"] : ["↑", "↓"]} label={t("nav:go_to.footer_move")} />
         {!editing && <FooterKeys keys={["↵"]} label={t("nav:go_to.footer_open")} />}
         <FooterKeys keys={["Tab"]} label={t("nav:go_to.footer_switch_tab")} />
         <FooterKeys keys={["Esc"]} label={t(editing ? "nav:go_to.done" : "nav:go_to.footer_close")} />
