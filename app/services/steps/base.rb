@@ -1105,7 +1105,10 @@ module Steps
     end
 
     def collect_injected_context
-      context = Syrus::Plugin::Context::JobContext.new(repository:, job:)
+      tool = McpToolContext.from_run(run)
+      context = Syrus::Plugin::Context::JobContext.new(
+        repository:, job:, agent_actor: tool.agent_actor, capability_scopes: tool.capability_scopes
+      )
       Syrus::Plugin::Dispatch.call(:ecosystem, :prompt_context, context)
     end
 

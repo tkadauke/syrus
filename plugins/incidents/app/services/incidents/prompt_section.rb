@@ -15,10 +15,12 @@ module Incidents
     TEXT
 
     def self.chat_prompt_section(chat_session:, repository:, message: nil)
-      user = chat_session&.user
-      return unless Incidents.enabled? && user && Policy.new(user).scope.exists?
+      return unless Incidents.enabled? && chat_session&.user
 
-      TEXT
+      caller_context = Syrus::Host::ToolContext.from_chat_session(chat_session)
+      guidance = Guidance.new(caller_context.user, repository, agent_actor: caller_context.agent_actor,
+        capability_scopes: caller_context.capability_scopes)
+      TEXT if guidance.available?
     end
   end
 end

@@ -4097,7 +4097,10 @@ end
 The four immutable shapes are `RepoContext` (repository checkout and config),
 `WorkspaceContext` (mutable workspace, changed files, and artifact input),
 `GraderContext` (grader configuration, failure evidence, and operation input),
-and `JobContext` (repository and Job). Fields are additive. Do not destructure
+and `JobContext` (repository and Job). `RepoContext` and `JobContext` also carry
+`agent_actor` and `capability_scopes` when a delegated agent such as a coworker
+runs or reviews the Job; a provider that surfaces shared records must then
+honor those grants instead of the Job owner's access. Fields are additive. Do not destructure
 the context or reject unknown fields; keep accepting the context and read only
 the accessors the provider needs.
 

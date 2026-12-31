@@ -132,11 +132,17 @@ module Coworkers
       raise PersistenceFailed.new(message, problem_code: :coworker_memory_persistence_failed)
     end
 
+    # Plugin guidance (for example incident history) for this coworker's grants.
+    def injected_context_text
+      collect_injected_context.map(&:to_s).map(&:strip).reject(&:empty?).join("\n\n")
+    end
+
     def prompt
       Coworkers::PromptProtocol.wrap(<<~TEXT)
         You are running an unattended background task as a persistent coworker.
 
         #{job.issue_body.presence || job.issue_title}
+        #{injected_context_text}
 
         Work in the checked-out coworker workspace. When you report saving anything to memory, name only the exact file paths (for example `memory/diary/2026-11-23.md`) that a successful workspace write tool call created or edited. Never report directories, wildcards, or paths you did not write, and never claim a save after a workspace tool returned an error. Interactive-only tools are unavailable. Any action requiring owner confirmation must be queued for approval instead of waiting for a live response.
       TEXT

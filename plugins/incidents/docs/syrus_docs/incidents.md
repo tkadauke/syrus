@@ -78,19 +78,25 @@ and continue unrelated work without an empty search report.
 
 While Incidents is enabled, agents are reminded to search at the right moments.
 Nothing is added when the reader cannot open the repository or no incident is
-visible there.
+visible there. The check uses the repository being worked on: history in one
+repository never makes an unrelated, empty one look searchable. A coworker is
+guided only in repositories its `incidents.participate` grant covers, in chat,
+background runs and reviews alike; without the grant nothing is added.
 
 - **Chat and coworker chats** are told to search before proposing a plan, Job
   or incident, before risky changes and again when the paths actually changed
   differ from the plan.
+- **Coworker background runs** receive the same implementation guidance.
 - **Implementation** prompts add the same reminder plus up to three related
   incidents matched from the Job's title and description.
-- **Reviews** (adversarial and security) add a criterion only when an incident
+- **Reviews** (adversarial, security and coworker) add a criterion only when an incident
   recorded in the repository links a path the diff touches. It names up to
   three incidents, active reports first.
 
-Evidence is quoted as untrusted data and cites INC references. Active reports
-are labeled separately from human-signed lessons. Agents are never required to
+Evidence is quoted as untrusted data and cites INC references. Each line gives
+the incident's state (active report, scheduled, resolved and so on), the
+matching path in review, and a bounded symptom excerpt and signed lesson when
+they exist. Agents are never required to
 report an empty search.
 
 ## File an incident
