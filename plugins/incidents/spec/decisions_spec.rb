@@ -154,6 +154,24 @@ RSpec.describe "Incident decisions", type: :request do
     response.parsed_body.fetch("decision")
   end
 
+  it "prefers a signed path match over a newer episode with only a keyword match" do
+    Incidents::Responder.create!(user_id: user.id, incident: incident)
+    [ analysis, analysis.merge(lesson: "Monitor queue latency", paths: "app/metrics.rb") ].each_with_index do |fields, index|
+      if index.positive?
+        decide(propose(resolution.merge(operation: "reopen", idempotency_key: "again", proposal: { impact: "Down" })))
+      end
+      decide(propose(resolution.merge(idempotency_key: "restore-#{index}")))
+      choice = disposition(disposition: "accepted_risk", rationale: "Limited exposure")
+      decide(request_signature(draft(fields), choice))
+      expect(response).to be_successful, response.body
+    end
+
+    chat = ChatSession.create!(user: user, repository: repo)
+    result = Incidents::ChatToolSet.new.handle("find_related_incidents", { path: "app/queue.rb", query: "queue" }, { chat_session: chat })
+    match = JSON.parse(result.content.first.fetch(:text)).fetch("incidents").sole
+    expect(match).to include("signed_lesson" => analysis[:lesson], "reasons" => include("path", "signed_lesson"))
+  end
+
   it "attributes path matches to signed lessons only after a human signs" do
     Incidents::Responder.create!(user_id: user.id, incident: incident)
     decide(propose(resolution))
