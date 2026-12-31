@@ -49,6 +49,10 @@ RSpec.describe "Global search provider access scopes", type: :request do
   }.freeze
 
   before do
+    # A metadata timeout can omit an entire source and look like access loss.
+    # Allow cold providers time to load while exercising real authorization.
+    stub_const("Navigation::Catalog::METADATA_BUDGET", 30)
+    stub_const("Navigation::Catalog::PROVIDER_METADATA_LIMIT", 30)
     allow(AppEvents).to receive(:broadcast)
     SyrusSearchDatabaseTasks.prepare!
   end
@@ -71,10 +75,12 @@ RSpec.describe "Global search provider access scopes", type: :request do
     scope = Navigation::Catalog.new(user).as_json[:scope]
     post "/api/v1/app/navigation/search", params: { scope:, provider: "global_search.index", query: "scoped" }, as: :json
     expect(response).to have_http_status(:ok)
+    expect(response.parsed_body.fetch("failed")).to be(false)
     hits = response.parsed_body.fetch("targets").reject { |hit| hit["viewAll"] }
     expect(hits.pluck("id", "url")).to match_array(expected)
     post "/api/v1/app/navigation/resolve", params: { scope:, ids: hits.pluck("id") }, as: :json
     expect(response).to have_http_status(:ok)
+    expect(response.parsed_body.fetch("failed")).to be(false)
     expect(response.parsed_body.fetch("targets").pluck("id", "url", "owner")).to eq(hits.pluck("id", "url", "owner"))
 
     sources.each do |source|
@@ -93,7 +99,9 @@ RSpec.describe "Global search provider access scopes", type: :request do
       .reject { |hit| hit[:viewAll] }.pluck(:id)
     expect(ids).not_to be_empty if fixtures.any?
     fixtures.each { |fixture| fixture.revoke.call }
-    expect(Navigation::Dispatch.new(Navigation::Catalog.new(user), {}).resolve(ids)[:targets]).to be_empty
+    catalog = Navigation::Catalog.new(user)
+    expect(catalog).not_to be_incomplete
+    expect(Navigation::Dispatch.new(catalog, {}).resolve(ids)).to include(failed: false, targets: [])
   end
 
   it "returns only policy-visible records from every registered result provider" do
