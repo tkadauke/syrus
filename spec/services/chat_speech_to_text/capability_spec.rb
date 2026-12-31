@@ -73,7 +73,10 @@ RSpec.describe ChatSpeechToText::Capability do
       feature.category = "Labs"
       feature.name = "Chat speech-to-text"
     end.update!(enabled: true)
-    provider = instance_double(ChatSpeechToText::Providers::Base, batch?: true, streaming?: false)
+    provider = Class.new(ChatSpeechToText::Providers::Base) do
+      def batch? = true
+    end.new
+    allow(ChatSpeechToText::Providers).to receive(:configured).and_call_original
     allow(ChatSpeechToText::Providers).to receive(:configured).with(user: user).and_return(provider)
 
     expect(Kernel).not_to receive(:system)

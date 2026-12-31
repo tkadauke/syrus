@@ -11,6 +11,45 @@ RSpec.describe SdlcPipeline::History do
       .with(repository).and_return(double(stages: [ SyrusYml::DeploymentStage.new(name: "production", label: "Production", tag: nil, tag_pattern: nil) ]))
   end
 
+  it "replays status within a stage without splitting dwell time or borrowing the current closure" do
+    job = Factories.job_record(repository: repository, user: user, state: "closed", created_at: now - 4.days)
+    job.update_columns(closure_reason: "cancelled", landed_sha: "abc", finished_at: now - 1.day)
+    expect(Syrus::Host::Jobs).not_to receive(:work_statuses_by_id)
+    StateTransition.create!(subject: job, from_state: "approved", to_state: "landing", source: "aasm", created_at: now - 2.days)
+    StateTransition.create!(subject: job, from_state: "landing", to_state: "closed", source: "aasm", created_at: now - 1.day,
+      metadata: { closure_reason: "pr_merged" })
+
+    payload = described_class.new(repository:, user:, filter:, from: (now - 3.days).iso8601, now:).call
+
+    expect(payload.dig(:checkpoint, :placements, 0, :item)).to include(state: "approved")
+    expect(payload[:deltas].map { |delta| delta.dig(:item, :item) }).to match([
+      include(state: "landing"), include(state: "closed", closure_reason: "pr_merged")
+    ])
+    expect(payload.dig(:traces, 0, :segments)).to match([
+      include(stage: "landing", dwell_seconds: 2.days.to_i), include(stage: "landed")
+    ])
+  end
+
+  it "records failure and recovery without resetting the implementing duration" do
+    job = Factories.job_record(repository:, user:, state: "running", created_at: now - 4.days)
+    StateTransition.create!(subject: job, from_state: "running", to_state: "failed", source: "aasm", created_at: now - 2.days)
+    StateTransition.create!(subject: job, from_state: "failed", to_state: "running", source: "aasm", created_at: now - 1.day)
+
+    payload = described_class.new(repository:, user:, filter:, from: (now - 3.days).iso8601, now:).call
+
+    expect(payload[:deltas].map { |delta| delta.dig(:item, :item, :state) }).to eq(%w[failed running])
+    expect(payload.dig(:traces, 0, :segments)).to match([ include(stage: "implementing", dwell_seconds: 3.days.to_i) ])
+  end
+
+  it "leaves legacy placements without lifecycle evidence unknown" do
+    job = Factories.job_record(repository:, user:, state: "closed", created_at: now - 4.days)
+    job.update_columns(closure_reason: "pr_merged", finished_at: now - 2.days)
+    payload = described_class.new(repository:, user:, filter:, from: (now - 1.day).iso8601, now:).call
+    item = payload.dig(:checkpoint, :placements, 0, :item)
+    expect(item).to include(state: "unknown")
+    expect(item).not_to have_key(:closure_reason)
+  end
+
   it "returns a checkpoint and ordered deltas reconstructed from durable facts" do
     job = Factories.job_record(repository: repository, user: user, state: "running", created_at: now - 3.days)
     job.update_columns(created_at: now - 3.days)
@@ -72,6 +111,7 @@ RSpec.describe SdlcPipeline::History do
     payload = described_class.new(repository: repository, user: user, filter: filter, from: (now - 60.hours).iso8601, to: now.iso8601, now: now).call
 
     expect(payload[:deltas].last).to include(to_stage: "deployment:production", at: (now - 12.hours).iso8601(6))
+    expect(payload[:deltas].last.dig(:item, :item)).to include(state: "closed", closure_reason: nil)
   end
 
   # Regression: History's lifecycle columns left out needs_triage and

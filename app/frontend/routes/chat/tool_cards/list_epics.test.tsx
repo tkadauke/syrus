@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react"
+import { render, screen, within } from "@testing-library/react"
 import { describe, expect, it } from "vitest"
 import type { ToolCardContext } from "@app/pluginToolCards"
 import { pluginToolCardRendererFor } from "@app/pluginToolCards"
@@ -55,9 +55,11 @@ describe("list_epics tool card", () => {
     expect(screen.getByText("rich descriptions", { exact: false })).toBeInTheDocument()
     expect(screen.queryByText(/syrus-epic/)).not.toBeInTheDocument()
     expect(screen.getByText("3/4 closed")).toBeInTheDocument()
-    expect(screen.getAllByText("Created")).toHaveLength(2)
-    expect(screen.getByText(/2026/)).toBeInTheDocument()
-    expect(screen.getAllByText("running")).toHaveLength(2)
+    expect(screen.getByRole("columnheader", { name: "Created" })).toBeInTheDocument()
+    const created = screen.getByRole("cell", { name: /2026/ })
+    expect(within(created).getByText("Created")).toBeInTheDocument()
+    expect(screen.getByText("State:")).toHaveTextContent("running")
+    expect(screen.getByRole("cell", { name: /running/ })).toBeInTheDocument()
     expect(screen.getByText("10")).toBeInTheDocument()
   })
 

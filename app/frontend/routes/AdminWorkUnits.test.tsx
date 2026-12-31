@@ -31,7 +31,7 @@ function payload(overrides: Record<string, unknown> = {}) {
         source_repository: null,
         target_repository: null,
         actor: { id: 1, display_name: "Thomas Kadauke", email_address: "thomas@example.com" },
-        jobs: [ { id: 3578, slug: "JOB-478", title: "Fix CI", state: "running", path: "/jobs/3578" } ],
+        jobs: [{ id: 3578, slug: "JOB-478", title: "Fix CI", state: "running", path: "/jobs/3578" }],
         units: [
           {
             id: 8,
@@ -56,7 +56,7 @@ function payload(overrides: Record<string, unknown> = {}) {
             target_repository: null,
             workflow: { id: 20041, slug: "WF-141", trigger_kind: "ci_failure", state: "running", path: "/jobs/3578?tab=workflows#workflow-20041" },
             provider_availability: null,
-            members: [ { role: "primary", job: { id: 3578, slug: "JOB-478", title: "Fix CI", state: "running", path: "/jobs/3578" } } ]
+            members: [{ role: "primary", job: { id: 3578, slug: "JOB-478", title: "Fix CI", state: "running", path: "/jobs/3578" } }]
           }
         ]
       }
@@ -72,8 +72,8 @@ function payload(overrides: Record<string, unknown> = {}) {
       next_path: null
     },
     filter_schema: [
-      { field: "intent_state", label: "Intent state", bucket: "enum", operators: [ "is" ], values: [ { value: "requested", label: "requested" } ] },
-      { field: "job_id", label: "Job ID", bucket: "number", operators: [ "is" ] }
+      { field: "intent_state", label: "Intent state", bucket: "enum", operators: ["is"], values: [{ value: "requested", label: "requested" }] },
+      { field: "job_id", label: "Job ID", bucket: "number", operators: ["is"] }
     ],
     filter: { and: [] },
     filters: { sort: "requested", direction: "desc" },
@@ -86,7 +86,7 @@ function renderRoute() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   render(
     <QueryClientProvider client={client}>
-      <MemoryRouter initialEntries={[ "/admin/work_units" ]}>
+      <MemoryRouter initialEntries={["/admin/work_units"]}>
         <AdminWorkUnits />
       </MemoryRouter>
     </QueryClientProvider>
@@ -107,7 +107,9 @@ describe("AdminWorkUnits", () => {
     renderRoute()
 
     expect(await screen.findByRole("heading", { name: "Work Units" })).toBeInTheDocument()
-    expect((await screen.findAllByRole("link", { name: "JOB-478" }))[0]).toHaveAttribute("href", "/jobs/3578")
+    for (const link of await screen.findAllByRole("link", { name: "JOB-478" })) {
+      expect(link).toHaveAttribute("href", "/jobs/3578")
+    }
     expect(screen.getByRole("link", { name: "WF-141" })).toHaveAttribute("href", "/jobs/3578?tab=workflows#workflow-20041")
 
     fireEvent.click(screen.getByRole("button", { name: "+ Add filter" }))
@@ -123,39 +125,43 @@ describe("AdminWorkUnits", () => {
   })
 
   it("renders provider credential state on provider availability blocks", async () => {
-    vi.spyOn(window, "fetch").mockResolvedValue(jsonResponse(payload({
-      intents: [
-        {
-          ...payload().intents[0],
-          units: [
+    vi.spyOn(window, "fetch").mockResolvedValue(
+      jsonResponse(
+        payload({
+          intents: [
             {
-              ...payload().intents[0].units[0],
-              state: "blocked",
-              blocked_reason: "provider_availability",
-              provider_availability: {
-                provider: "claude",
-                label: "Claude",
-                model: null,
-                state: "auth_error",
-                open: true,
-                usage_exhausted: false,
-                retry_after: null,
-                reason: "Provider authentication expired.",
-                message: "Claude credentials need reauthorization.",
-                evidence: {
-                  current: {
-                    status: "auth_error",
-                    source: "usage_probe",
-                    observed_at: "2026-08-23T16:30:00Z",
-                    http_status: 401
+              ...payload().intents[0],
+              units: [
+                {
+                  ...payload().intents[0].units[0],
+                  state: "blocked",
+                  blocked_reason: "provider_availability",
+                  provider_availability: {
+                    provider: "claude",
+                    label: "Claude",
+                    model: null,
+                    state: "auth_error",
+                    open: true,
+                    usage_exhausted: false,
+                    retry_after: null,
+                    reason: "Provider authentication expired.",
+                    message: "Claude credentials need reauthorization.",
+                    evidence: {
+                      current: {
+                        status: "auth_error",
+                        source: "usage_probe",
+                        observed_at: "2026-08-23T16:30:00Z",
+                        http_status: 401
+                      }
+                    }
                   }
                 }
-              }
+              ]
             }
           ]
-        }
-      ]
-    })))
+        })
+      )
+    )
 
     renderRoute()
 
@@ -164,16 +170,17 @@ describe("AdminWorkUnits", () => {
   })
 
   it("shows debug visibility update failures", async () => {
-    const fetchSpy = vi.spyOn(window, "fetch")
-      .mockResolvedValueOnce(jsonResponse(payload()))
-      .mockResolvedValueOnce(jsonResponse({ error: { message: "Debug setting rejected" } }, 422))
-      .mockResolvedValue(jsonResponse(payload()))
+    vi.spyOn(window, "fetch").mockImplementation(async (input, init) => {
+      if (String(input) === "/api/v1/app/admin/settings" && init?.method === "PATCH") {
+        return jsonResponse({ error: { message: "Debug setting rejected" } }, 422)
+      }
+      return jsonResponse(payload())
+    })
 
     renderRoute()
     await screen.findByText("Showing 1-1 of 1 intents")
     fireEvent.click(screen.getByRole("button", { name: "Show on job pages" }))
 
-    await waitFor(() => expect(fetchSpy.mock.calls.length).toBeGreaterThan(1))
     expect(await screen.findByRole("alert")).toHaveTextContent("Debug setting rejected")
   })
 })

@@ -69,7 +69,7 @@ describe("EpicPreviewCard", () => {
     renderCard(7)
     await waitFor(() => expect(screen.getByText("Onboarding flow")).toBeInTheDocument())
     expect(screen.getByRole("button", { name: "Copy EPIC-7 to clipboard" })).toBeInTheDocument()
-    expect(screen.getByText("in progress")).toBeInTheDocument()
+    expect(screen.getByText("In progress")).toBeInTheDocument()
     expect(fetchSpy).toHaveBeenCalledWith("/api/v1/app/epics/7/preview", expect.anything())
   })
 
@@ -77,8 +77,24 @@ describe("EpicPreviewCard", () => {
     vi.spyOn(window, "fetch").mockResolvedValue(jsonResponse(epicPayload({ landing: true })))
     renderCard(7)
     await waitFor(() => expect(screen.getByText("Onboarding flow")).toBeInTheDocument())
-    expect(screen.getByText("landing")).toBeInTheDocument()
-    expect(screen.queryByText("in progress")).not.toBeInTheDocument()
+    expect(screen.getByText("Landing")).toBeInTheDocument()
+    expect(screen.queryByText("In progress")).not.toBeInTheDocument()
+  })
+
+  it("uses normalized outcomes for member Jobs with the same raw state", async () => {
+    vi.spyOn(window, "fetch").mockResolvedValue(
+      jsonResponse({
+        ...epicPayload({ jobs_count: 2 }),
+        jobs: [
+          { id: 1, title: "Shipped", state: "closed", work_status: { state: "closed", effective_state: "merged", outcome: "merged" } },
+          { id: 2, title: "Unconfirmed", state: "closed" }
+        ],
+        work_status_counts: { merged: 1, closed: 1 }
+      })
+    )
+    renderCard(7)
+    expect((await screen.findByText("Shipped")).closest("a")).toHaveTextContent("Merged")
+    expect(screen.getByText("Unconfirmed").closest("a")).toHaveTextContent("Closed")
   })
 
   it("renders the epic description", async () => {
@@ -122,7 +138,7 @@ describe("EpicPreviewCard", () => {
   it("renders a progress bar when jobs_count > 0", async () => {
     vi.spyOn(window, "fetch").mockResolvedValue(jsonResponse(epicPayload()))
     renderCard(7)
-    await waitFor(() => expect(screen.getByRole("progressbar")).toBeInTheDocument())
+    await waitFor(() => expect(screen.getByLabelText(/Merged · 1 of 3/)).toBeInTheDocument())
   })
 
   it("uses aggregate state counts for progress when only five jobs are returned", async () => {
@@ -130,20 +146,20 @@ describe("EpicPreviewCard", () => {
       jsonResponse({
         ...epicPayload({ jobs_count: 10 }),
         jobs: [job("failed"), job("open"), job("open"), job("open"), job("open")],
-        state_counts: { merged: 3, implemented: 2, open: 4, failed: 1 }
+        work_status_counts: { merged: 3, implemented: 2, queued: 4, failed: 1 }
       })
     )
     renderCard(7)
-    const progress = await screen.findByRole("progressbar")
-    expect(progress.querySelector(".bg-emerald-700")).toHaveStyle({ width: "30%" })
-    expect(progress.querySelector(".bg-cyan-500")).toHaveStyle({ width: "20%" })
+    const progress = await screen.findByLabelText("Merged · 3 of 10, Awaiting review · 2 of 10, Queued · 4 of 10, Failed · 1 of 10")
+    expect(progress.firstElementChild?.children[0]).toHaveStyle({ width: "30%" })
+    expect(progress.firstElementChild?.children[1]).toHaveStyle({ width: "20%" })
   })
 
   it("omits the progress bar when jobs_count is 0", async () => {
     vi.spyOn(window, "fetch").mockResolvedValue(jsonResponse(epicPayload({ jobs_count: 0 })))
     renderCard(7)
     await waitFor(() => expect(screen.getByText("Onboarding flow")).toBeInTheDocument())
-    expect(screen.queryByRole("progressbar")).not.toBeInTheDocument()
+    expect(document.querySelector(".work-progress")).not.toBeInTheDocument()
   })
 
   it("shows up to 5 child jobs with state badges and titles", async () => {
@@ -179,10 +195,11 @@ describe("EpicPreviewCard", () => {
       })
     )
     renderCard(7)
-    await waitFor(() => expect(screen.getAllByRole("listitem")).toHaveLength(3))
+    for (const child of manyJobs) expect(await screen.findByText(child.title)).toBeVisible()
     const items = screen.getAllByRole("listitem").map((li) => li.textContent ?? "")
     expect(items[0]).toContain("Failed job")
     expect(items[items.length - 1]).toContain("Merged job")
+    expect(items).toHaveLength(manyJobs.length)
   })
 
   it("renders the epic title as a link to the epic detail page", async () => {
@@ -249,14 +266,14 @@ describe("EpicPreviewCard", () => {
     await waitFor(() => expect(screen.getByText("Onboarding flow")).toBeInTheDocument())
     const titleLink = screen.getByRole("link", { name: "Onboarding flow" })
     expect(titleLink.className).toContain("line-clamp-1")
-    expect(screen.queryByRole("progressbar")).not.toBeInTheDocument()
+    expect(document.querySelector(".work-progress")).not.toBeInTheDocument()
     expect(screen.queryByText("Make onboarding easy.")).not.toBeInTheDocument()
     expect(screen.queryByRole("listitem")).not.toBeInTheDocument()
     expect(screen.queryByRole("link", { name: "See more" })).not.toBeInTheDocument()
   })
 
   it("compact: still shows display number and state badge", async () => {
-    vi.spyOn(window, "fetch").mockResolvedValue(jsonResponse(epicPayload()))
+    vi.spyOn(window, "fetch").mockResolvedValue(jsonResponse(epicPayload({ landing: true })))
     render(
       <QueryClientProvider client={client()}>
         <MemoryRouter>
@@ -265,7 +282,7 @@ describe("EpicPreviewCard", () => {
       </QueryClientProvider>
     )
     await waitFor(() => expect(screen.getByRole("button", { name: "Copy EPIC-7 to clipboard" })).toBeInTheDocument())
-    expect(screen.getByText("in progress")).toBeInTheDocument()
+    expect(screen.getByText("Landing").closest(".shadow-lg")).toHaveClass("w-40")
   })
 
   it("renders aggregate deployment stage row for done epics with deployment_stages", async () => {
@@ -341,14 +358,11 @@ describe("EpicPreviewCard", () => {
       })
     )
     renderCard(7)
-    await waitFor(() => expect(screen.getByTestId("epic-deployment-stage-pipeline")).toBeInTheDocument())
-    const cardRoot = screen.getByTestId("epic-deployment-stage-pipeline").closest(".shadow-lg")!
-    const children = Array.from(cardRoot.children)
-    const slugRow = children.findIndex((el) => el.querySelector("[aria-label='Copy EPIC-7 to clipboard']"))
-    const titleLink = children.findIndex((el) => el.matches("a") && el.textContent === "My epic")
-    const pipeline = children.findIndex((el) => el.querySelector("[data-testid='epic-deployment-stage-pipeline']"))
-    expect(slugRow).toBeLessThan(titleLink)
-    expect(titleLink).toBeLessThan(pipeline)
+    const stage = await screen.findByText("On Staging")
+    const slug = screen.getByRole("button", { name: "Copy EPIC-7 to clipboard" })
+    const title = screen.getByRole("link", { name: "My epic" })
+    expect(slug.compareDocumentPosition(title) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(title.compareDocumentPosition(stage) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   })
 
   it("compact: does not render deployment stage row even when deployment_stages are present", async () => {
@@ -385,8 +399,8 @@ describe("EpicCompactCard", () => {
   })
 
   it("renders the state pill", () => {
-    render(<EpicCompactCard label="EPIC-1 Title" state="merged" />)
-    expect(screen.getByText("merged")).toBeInTheDocument()
+    render(<EpicCompactCard label="EPIC-1 Title" state="done" />)
+    expect(screen.getByText("Done")).toBeInTheDocument()
   })
 
   it("applies focal ring styling when isFocal is true", () => {
@@ -402,7 +416,7 @@ describe("EpicCompactCard", () => {
   it("calls onClick when the card is clicked", () => {
     const onClick = vi.fn()
     render(<EpicCompactCard label="EPIC-1 Title" onClick={onClick} state="open" />)
-    fireEvent.click(screen.getByTestId("epic-compact-card"))
+    fireEvent.click(screen.getByRole("link", { name: "EPIC-1 Title" }))
     expect(onClick).toHaveBeenCalledOnce()
   })
 

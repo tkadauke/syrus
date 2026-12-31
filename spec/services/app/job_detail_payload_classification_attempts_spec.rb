@@ -4,7 +4,7 @@ RSpec.describe "Job detail classification attempts" do
   it "exposes attempt history with in-flight state and process links" do
     user = Factories.user
     repository = Factories.repository(user: user)
-    job = Job.create!(user: user, repository: repository, issue_number: 42)
+    job = Factories.job_record(user: user, repository: repository, issue_number: 42)
     finished_process = SpawnedProcess.create!(
       kind: "agent",
       command: "codex",

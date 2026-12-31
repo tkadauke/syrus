@@ -1,7 +1,9 @@
+import { latestJsonRequest } from "../../../spec/support/jsonRequest"
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { describe, expect, it, vi } from "vitest"
 import { MemoryRouter } from "react-router-dom"
+import { jsonResponse } from "../testSupport"
 import { App } from "./App"
 // Load the route during collection so Vite transforms don't consume the first render timeout.
 import "./Chat"
@@ -63,12 +65,9 @@ describe("App shell and navigation", () => {
     expect(within(alerts).getByRole("link", { name: "Open admin overview" })).toHaveAttribute("href", "/app-shell/admin")
 
     const dismissButton = within(alerts).getByRole("button", { name: "Dismiss system alert" })
-    const article = dismissButton.closest("article")
-    expect(article).not.toBeNull()
-    if (!article) throw new Error("Expected system alert dismiss button to be inside an alert article")
-
-    const content = article.querySelector("[data-testid='system-alert-content']")
-    const dismissContainer = article.querySelector("[data-testid='system-alert-dismiss-container']")
+    const article = within(alerts).getByRole("article")
+    const content = within(article).getByTestId("system-alert-content")
+    const dismissContainer = within(article).getByTestId("system-alert-dismiss-container")
     expect(content).toContainElement(within(alerts).getByRole("heading", { name: "Worker data volume usage is critical." }))
     expect(content).not.toContainElement(dismissButton)
     expect(dismissContainer).toContainElement(dismissButton)
@@ -232,18 +231,14 @@ describe("App shell and navigation", () => {
 
       expect(document.documentElement).not.toHaveClass("dark")
       await waitFor(() => {
-        expect(fetchSpy).toHaveBeenCalledWith(
-          "/api/v1/app/theme",
-          expect.objectContaining({
-            method: "PATCH",
-            credentials: "same-origin",
-            headers: expect.objectContaining({
-              Accept: "application/json",
-              "Content-Type": "application/json"
-            }),
-            body: JSON.stringify({ theme: "light" })
-          })
-        )
+        expect(latestJsonRequest(fetchSpy, "PATCH", "/api/v1/app/theme")).toMatchObject({
+          credentials: "same-origin",
+          headers: {
+            Accept: "application/json",
+            "Content-Type": "application/json"
+          },
+          body: { theme: "light" }
+        })
       })
       expect(within(accountNav).getByRole("button", { name: "Light" })).toHaveAttribute("aria-pressed", "true")
     } finally {
@@ -260,7 +255,7 @@ describe("App shell and navigation", () => {
     document.body.appendChild(script)
     const fetchSpy = vi
       .spyOn(window, "fetch")
-      .mockImplementation(async () => new Response(JSON.stringify({}), { status: 200, headers: { "Content-Type": "application/json" } }))
+      .mockImplementation(async (input) => jsonResponse(String(input) === "/api/v1/app/auth/status" ? { sign_in_providers: [] } : {}))
 
     try {
       render(
@@ -354,6 +349,7 @@ describe("App shell and navigation", () => {
     document.body.appendChild(script)
     const fetchSpy = vi.spyOn(window, "fetch").mockImplementation((input, init) => {
       const path = String(input)
+      if (path === "/api/v1/app/auth/status") return Promise.resolve(jsonResponse({ sign_in_providers: [] }))
       if (path === "/api/v1/app/theme" && (init as RequestInit)?.method === "PATCH") {
         return Promise.resolve(new Response(JSON.stringify({ theme: "dark" }), { status: 200, headers: { "Content-Type": "application/json" } }))
       }
@@ -403,13 +399,7 @@ describe("App shell and navigation", () => {
 
       fireEvent.click(screen.getByRole("button", { name: "Dark" }))
       await waitFor(() => {
-        expect(fetchSpy).toHaveBeenCalledWith(
-          "/api/v1/app/theme",
-          expect.objectContaining({
-            method: "PATCH",
-            body: JSON.stringify({ theme: "dark" })
-          })
-        )
+        expect(latestJsonRequest(fetchSpy, "PATCH", "/api/v1/app/theme").body).toMatchObject({ theme: "dark" })
       })
 
       fireEvent.click(screen.getByRole("button", { name: "New Chat" }))
@@ -545,6 +535,7 @@ describe("App shell and navigation", () => {
     document.body.appendChild(script)
     const fetchSpy = vi.spyOn(window, "fetch").mockImplementation((input) => {
       const path = String(input)
+      if (path === "/api/v1/app/auth/status") return Promise.resolve(jsonResponse({ sign_in_providers: [] }))
       if (path === "/api/v1/app/chats") {
         return Promise.resolve(new Response(JSON.stringify({ groups: [], repositories: [] }), { status: 200, headers: { "Content-Type": "application/json" } }))
       }
@@ -611,6 +602,7 @@ describe("App shell and navigation", () => {
     document.body.appendChild(script)
     const fetchSpy = vi.spyOn(window, "fetch").mockImplementation((input) => {
       const path = String(input)
+      if (path === "/api/v1/app/auth/status") return Promise.resolve(jsonResponse({ sign_in_providers: [] }))
       if (path === "/api/v1/app/chats") {
         return Promise.resolve(new Response(JSON.stringify({ groups: [], repositories: [] }), { status: 200, headers: { "Content-Type": "application/json" } }))
       }
@@ -629,15 +621,12 @@ describe("App shell and navigation", () => {
 
       await screen.findByRole("navigation", { name: "Primary" })
       const anchoredTrigger = screen.getByRole("button", { name: "Open sidebar" })
-      // The brand button is grouped with the TEST-channel badge in an inner
-      // flex wrapper; the mobile top bar is the outer w-full row that also
-      // holds the Notifications bell.
-      const mobileTopBar = anchoredTrigger.closest("div.w-full")
-      if (!(mobileTopBar instanceof HTMLElement)) throw new Error("Expected mobile top bar to render")
+      const mobileTopBar = screen.getByTestId("mobile-app-header")
+      expect(mobileTopBar).toContainElement(anchoredTrigger)
       expect(mobileTopBar).toHaveClass("w-full")
       expect(anchoredTrigger).not.toHaveClass("fixed")
       expect(within(anchoredTrigger).getByText("Syrus")).toBeInTheDocument()
-      expect(anchoredTrigger.querySelector('[data-testid="syrus-mark"]')).not.toBeNull()
+      expect(within(anchoredTrigger).getByTestId("syrus-mark")).toBeInTheDocument()
       // On mobile the bell opens the shared Activity shell instead of navigating.
       expect(within(mobileTopBar).getByRole("button", { name: "Notifications" })).toBeInTheDocument()
       expect(screen.queryByRole("button", { name: "Open settings" })).not.toBeInTheDocument()
@@ -660,7 +649,7 @@ describe("App shell and navigation", () => {
       expect(notificationLinks.some((link) => link.parentElement?.classList.contains("fixed"))).toBe(false)
 
       fireEvent.click(anchoredTrigger)
-      const drawerPrimaryNav = screen.getAllByRole("navigation", { name: "Primary" }).at(-1) as HTMLElement | undefined
+      const drawerPrimaryNav = screen.getAllByRole("navigation", { name: "Primary" }).find((nav) => !screen.queryByTestId("desktop-sidebar")?.contains(nav))
       if (!(drawerPrimaryNav instanceof HTMLElement)) throw new Error("Expected drawer primary navigation to render")
       expect(within(drawerPrimaryNav).getByRole("link", { name: "Dashboard" })).toHaveAttribute("href", "/app-shell/dashboard/jobs")
       expect(screen.getAllByRole("button", { name: "Close sidebar" }).length).toBeGreaterThan(0)
@@ -731,7 +720,7 @@ describe("App shell and navigation", () => {
 
       await screen.findByLabelText("Dashboard smart folders panel")
       fireEvent.click(screen.getByRole("button", { name: "Open sidebar" }))
-      const drawerPrimaryNav = screen.getAllByRole("navigation", { name: "Primary" }).at(-1) as HTMLElement | undefined
+      const drawerPrimaryNav = screen.getAllByRole("navigation", { name: "Primary" }).find((nav) => !screen.queryByTestId("desktop-sidebar")?.contains(nav))
       if (!(drawerPrimaryNav instanceof HTMLElement)) throw new Error("Expected drawer primary navigation to render")
 
       expect(within(drawerPrimaryNav).getByRole("link", { name: "Dashboard" })).toHaveAttribute("href", "/app-shell/dashboard/jobs")

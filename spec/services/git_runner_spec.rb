@@ -54,18 +54,15 @@ RSpec.describe GitRunner, :allow_host_execution do
       operator_killed: false, aliveness_failed: false, duration_s: 0.1,
       spawned_process_id: nil
     )
-    allow(ProcessRunner).to receive(:new) do |on_output_line:, on_output_line_fragment:, **|
-      3.times do
-        on_output_line_fragment.call(chunk)
-        streamed += chunk.bytesize
-      end
+    allow(ProcessRunner).to receive(:new).and_wrap_original do |build, on_output_line:, on_output_line_fragment:, **options|
+      3.times { on_output_line_fragment.call(chunk) }
       on_output_line.call(final)
-      streamed += final.bytesize
-      instance_double(ProcessRunner, run: result)
+      build.call(**options, on_output_line:, on_output_line_fragment:)
     end
+    allow(ProcessRunner.backend).to receive(:run).and_return(result)
 
     expect {
-      described_class.new(log_sink: ->(_line) { }).run("status")
+      described_class.new(log_sink: ->(line) { streamed += line.bytesize }).run("status")
     }.to raise_error(GitRunner::GitError) do |error|
       expect(error.output.bytesize).to eq(described_class::OUTPUT_TAIL_BYTES)
       expect(error.output).to end_with(final)
@@ -88,9 +85,9 @@ RSpec.describe GitRunner, :allow_host_execution do
     allow(GitRunner::OutputTail).to receive(:new).and_wrap_original do |original, *args|
       original.call(*args).tap { |tail| tails << tail }
     end
-    allow(ProcessRunner).to receive(:new) do |on_output_line:, **|
-      line_count.times { |i| on_output_line.call(i == line_count - 1 ? "last line\n" : line) }
-      instance_double(ProcessRunner, run: result)
+    allow(ProcessRunner.backend).to receive(:run) do |request|
+      line_count.times { |i| request.on_output_line.call(i == line_count - 1 ? "last line\n" : line) }
+      result
     end
 
     output = described_class.new.run("diff")
@@ -182,11 +179,11 @@ RSpec.describe GitRunner, :allow_host_execution do
       duration_s: 0.1,
       spawned_process_id: nil
     )
-    runner = instance_double(ProcessRunner, run: result)
-
-    expect(ProcessRunner).to receive(:new).with(hash_including(workflow: workflow)).and_return(runner)
+    allow(ProcessRunner.backend).to receive(:run).and_return(result)
 
     described_class.new(workflow: workflow).run("--version", chdir: WorkflowWorkspace.data_root.join("workflows").to_s)
+
+    expect(ProcessRunner.backend).to have_received(:run).with(have_attributes(workflow: workflow))
   end
 
   it "declares git remote commands with the git_fetch network profile" do
@@ -200,11 +197,11 @@ RSpec.describe GitRunner, :allow_host_execution do
       duration_s: 0.1,
       spawned_process_id: nil
     )
-    runner = instance_double(ProcessRunner, run: result)
-
-    expect(ProcessRunner).to receive(:new).with(hash_including(network: "git_fetch")).and_return(runner)
+    allow(ProcessRunner.backend).to receive(:run).and_return(result)
 
     described_class.new.run("fetch", "https://github.com/acme/widgets.git", "main")
+
+    expect(ProcessRunner.backend).to have_received(:run).with(have_attributes(network: "git_fetch"))
   end
 
   describe ".redact" do
@@ -321,9 +318,9 @@ RSpec.describe GitRunner, :allow_host_execution do
         duration_s: 0.1,
         spawned_process_id: nil
       )
-      allow(ProcessRunner).to receive(:new) do |on_output_line:, **|
-        on_output_line.call("● git output\n".b)
-        instance_double(ProcessRunner, run: result)
+      allow(ProcessRunner.backend).to receive(:run) do |request|
+        request.on_output_line.call("● git output\n".b)
+        result
       end
 
       lines = []
@@ -339,13 +336,15 @@ RSpec.describe GitRunner, :allow_host_execution do
   describe "#configure_author" do
     it "sets local user.name and user.email from the identity" do
       git = described_class.new
-      allow(git).to receive(:run)
-      identity = instance_double("BotIdentity", git_name: "Syrus", git_email: "syrus@noreply.invalid")
+      identity = BotIdentity.for(Factories.job_record)
 
-      git.configure_author(identity, chdir: "/tmp/checkout")
+      Dir.mktmpdir do |directory|
+        git.run("init", "-q", chdir: directory)
+        git.configure_author(identity, chdir: directory)
 
-      expect(git).to have_received(:run).with("config", "--local", "user.name", "Syrus", chdir: "/tmp/checkout")
-      expect(git).to have_received(:run).with("config", "--local", "user.email", "syrus@noreply.invalid", chdir: "/tmp/checkout")
+        expect(git.run("config", "--local", "user.name", chdir: directory).strip).to eq(identity.git_name)
+        expect(git.run("config", "--local", "user.email", chdir: directory).strip).to eq(identity.git_email)
+      end
     end
   end
 end

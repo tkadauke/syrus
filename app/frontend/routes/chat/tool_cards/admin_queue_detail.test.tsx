@@ -53,7 +53,7 @@ describe("admin_queue_detail tool card", () => {
     render(<>{adminQueueDetailToolCard.renderExpanded(context({ parsedResult }))}</>)
     expect(screen.getByText("RunJob")).toBeInTheDocument()
     expect(screen.getByText("runs")).toBeInTheDocument()
-    expect(screen.getAllByTestId("text-preview-content").some((element) => element.textContent?.includes('"RUN-1"'))).toBe(true)
+    expect(screen.getByText(/"RUN-1"/)).toBeInTheDocument()
     expect(screen.getByText("2026-09-01T00:00:01Z")).toBeInTheDocument()
   })
 
@@ -113,8 +113,9 @@ describe("admin_queue_detail tool card", () => {
 
     render(<>{adminQueueDetailToolCard.renderExpanded(context({ parsedResult }))}</>)
     expect(screen.getByText("Showing first 1 of 740; this tool returns the first 100 only.")).toBeInTheDocument()
-    expect(screen.getAllByText("Ready")).toHaveLength(2)
-    expect(screen.getByText("2026-09-01T00:00:05Z")).toBeInTheDocument()
+    expect(screen.getByRole("columnheader", { name: "Ready" })).toBeInTheDocument()
+    const ready = screen.getByRole("cell", { name: /2026-09-01T00:00:05Z/ })
+    expect(within(ready).getByText("Ready")).toBeInTheDocument()
   })
 
   it("redacts secrets in arguments before display", () => {
@@ -257,12 +258,15 @@ describe("admin_queue_detail tool card", () => {
     expect(adminQueueDetailToolCard.collapsedSummary?.(context({ parsedResult }))).toBe("1 worker, 1 process")
 
     render(<>{adminQueueDetailToolCard.renderExpanded(context({ parsedResult }))}</>)
-    expect(screen.getAllByText("stale")).toHaveLength(2)
-    expect(screen.getAllByText("os: linux")).toHaveLength(2)
-    expect(screen.getAllByText("arch: x86_64")).toHaveLength(2)
-    expect(screen.getAllByText("updating · newsha")).toHaveLength(2)
-    expect(screen.getAllByRole("link", { name: "worker-1" })).toHaveLength(2)
-    expect(screen.getByText(/"docker": true/)).toBeInTheDocument()
+    const worker = screen.getByRole("row", { name: /worker-1.*runs/ })
+    const process = screen.getByRole("row", { name: /Worker.*worker-1/ })
+    for (const row of [worker, process]) {
+      expect(within(row).getByRole("link", { name: "worker-1" })).toHaveAttribute("href", "/admin/queue/workers")
+      for (const value of ["stale", "os: linux", "arch: x86_64", "updating · newsha"]) {
+        expect(within(row).getByText(value)).toBeInTheDocument()
+      }
+    }
+    expect(within(process).getByText(/"docker": true/)).toBeInTheDocument()
   })
 
   it("falls back to null for an unknown tab", () => {

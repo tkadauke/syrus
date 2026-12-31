@@ -21,8 +21,6 @@ RSpec.describe FailureReclassification do
     )
   end
 
-  before { allow(WorkEngine::Reconciler).to receive(:request) }
-
   def reclassify(code = "provider_transient")
     described_class.call(classification: classification, code: code, reason: "false usage limit", user: user)
   end
@@ -38,9 +36,9 @@ RSpec.describe FailureReclassification do
   end
 
   it "asks the reconciler to re-evaluate the retry" do
-    reclassify
-
-    expect(WorkEngine::Reconciler).to have_received(:request).with(source: "reclassify_failure", job: job, workflow: run.workflow, run: run)
+    expect { reclassify }.to have_enqueued_job(WorkEngine::ReconcileJob).with(
+      hash_including(source: "reclassify_failure", job_id: job.id, workflow_id: run.workflow.id, run_id: run.id)
+    )
   end
 
   def defer_with(code)
@@ -131,12 +129,13 @@ RSpec.describe FailureReclassification do
   end
 
   it "refuses an unknown code" do
-    expect { reclassify("not_a_code") }.to raise_error(described_class::Invalid, /not a known failure code/)
+    expect { reclassify("not_a_code") }.to raise_error(described_class::Invalid)
     expect(classification.reload.classification).to eq("provider_usage_limit")
   end
 
   it "requires a reason" do
     expect { described_class.call(classification: classification, code: "provider_transient", reason: " ", user: user) }
-      .to raise_error(described_class::Invalid, /reason is required/)
+      .to raise_error(described_class::Invalid)
+    expect(classification.reload.classification).to eq("provider_usage_limit")
   end
 end

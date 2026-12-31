@@ -74,6 +74,8 @@ module App
         end
       elsif entry&.category == "gave_up"
         %w[gave_up gave_up]
+      elsif entry&.category == "cancelled"
+        %w[neutral cancelled]
       else
         [ "neutral", reason.to_s == "preempted" ? "preempted" : "closed" ]
       end

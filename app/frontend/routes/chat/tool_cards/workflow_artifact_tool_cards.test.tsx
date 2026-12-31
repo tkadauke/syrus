@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react"
+import { fireEvent, render, screen, within } from "@testing-library/react"
 import { describe, expect, it } from "vitest"
 import type { ToolCardContext } from "@app/pluginToolCards"
 import listArtifactsToolCard from "./list_artifacts"
@@ -73,23 +73,21 @@ describe("workflow artifact tool cards", () => {
     expect(screen.getAllByText("Homepage after fix")).not.toHaveLength(0)
     expect(screen.getAllByText("image/png")).not.toHaveLength(0)
     expect(screen.getAllByText("200.0 KB")).not.toHaveLength(0)
-    expect(screen.getAllByRole("link", { name: "RUN-144524" })[0]).toHaveAttribute("href", "/jobs/7706?tab=workflows#workflow-28622")
-    expect(screen.getAllByRole("link", { name: "STEP-223959" })[0]).toHaveAttribute("href", "/jobs/7706?tab=workflows#workflow-28622")
+    for (const link of screen.getAllByRole("link", { name: "RUN-144524" })) expect(link).toHaveAttribute("href", "/jobs/7706?tab=workflows#workflow-28622")
+    for (const link of screen.getAllByRole("link", { name: "STEP-223959" })) expect(link).toHaveAttribute("href", "/jobs/7706?tab=workflows#workflow-28622")
     expect(screen.getAllByText("playwright")).not.toHaveLength(0)
     expect(screen.getAllByText("2026-10-18T12:30:00Z")).not.toHaveLength(0)
-    expect(screen.getAllByRole("link", { name: "Dashboard · /dashboard · https://example.test/dashboard" })[0]).toHaveAttribute(
-      "href",
-      "https://example.test/dashboard"
-    )
+    for (const link of screen.getAllByRole("link", { name: "Dashboard · /dashboard · https://example.test/dashboard" }))
+      expect(link).toHaveAttribute("href", "https://example.test/dashboard")
     expect(screen.getAllByText("1280×720 @ 2x")).not.toHaveLength(0)
     expect(screen.getAllByText("rails_schema_erd")).not.toHaveLength(0)
     expect(screen.getAllByText("Schema ERD")).not.toHaveLength(0)
 
     const thumbnails = screen.getAllByRole("button", { name: "Open Homepage after fix" })
-    expect(thumbnails[0]).toHaveClass("min-w-24")
+    for (const thumbnail of thumbnails) expect(thumbnail).toHaveClass("min-w-24")
     fireEvent.click(thumbnails[0])
-    expect(screen.getByRole("dialog", { name: "Homepage after fix" })).toBeInTheDocument()
-    expect(screen.getAllByRole("link", { name: "Open" })[0]).toHaveAttribute("href", parsedResult.artifacts[0].image_url)
+    const dialog = screen.getByRole("dialog", { name: "Homepage after fix" })
+    expect(within(dialog).getByRole("link", { name: "Open" })).toHaveAttribute("href", parsedResult.artifacts[0].image_url)
   })
 
   it("renders pending and error states", () => {
@@ -137,8 +135,8 @@ describe("workflow artifact tool cards", () => {
     render(<>{readArtifactToolCard.renderExpanded(toolContext)}</>)
     expect(screen.getByRole("img", { name: "visual_review_screenshot_1" })).toHaveAttribute("src", "data:image/png;base64,abc123")
     expect(screen.getAllByText("visual_review_screenshot_1").length).toBeGreaterThan(0)
-    const workflowLinks = screen.getAllByText("WF-28622")
-    expect(workflowLinks.some((link) => link.closest("a")?.getAttribute("href") === "/jobs/7705?tab=workflows#workflow-28622")).toBe(true)
+    const workflowLinks = screen.getAllByRole("link", { name: "WF-28622" })
+    expect(workflowLinks.some((link) => link.getAttribute("href") === "/jobs/7705?tab=workflows#workflow-28622")).toBe(true)
 
     fireEvent.click(screen.getByRole("button", { name: "Open visual_review_screenshot_1" }))
     expect(screen.getByRole("dialog", { name: "visual_review_screenshot_1" })).toBeInTheDocument()

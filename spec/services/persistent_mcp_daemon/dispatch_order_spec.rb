@@ -21,18 +21,18 @@ RSpec.describe "persistent daemon dispatch wrapper order" do
   end
 
   it "lets a workflow-route call through the chat wrapper when the chat wrapper is outermost" do
-    # Only the two route wrappers are under test; the capability authorization
-    # layer ChatToolDispatch.wrap also installs needs a real Run context.
-    allow(Mcp::Sidecar).to receive(:authorize_tool) { |wrapped| wrapped }
+    run = Factories.job.initial_run
+    token = McpInvocationContext.issue_for_run(run, worker_id: "w1", provider: "codex")
+    allow(Mcp::Sidecar).to receive(:plugin_workflow_tools_for).and_wrap_original do |tools, context|
+      tools.call(context) + [ tool ]
+    end
     PersistentMcpDaemon::WorkflowToolDispatch.wrap(tool)
     PersistentMcpDaemon::ChatToolDispatch.wrap(tool)
-    allow(PersistentMcpDaemon::WorkflowContextResolver).to receive(:resolve).and_return(
-      double(tool_context: double(run: nil), provider: "codex", allowed_tool_names: [ "dispatch_order_probe" ], server_context: {})
-    )
-    allow(McpToolRegistry).to receive(:tool_name_for).and_call_original
-    allow(McpToolRegistry).to receive(:tool_name_for).with(tool).and_return("dispatch_order_probe")
 
-    response = tool.call(server_context: { identity: { worker_id: "w1" }, workflow_role: AgentRole::COWORKER })
+    response = tool.call(server_context: {
+      identity: { worker_id: "w1" }, workflow_role: AgentRole::COWORKER,
+      _meta: { PersistentMcpDaemon::INVOCATION_CONTEXT_META_KEY => token }
+    })
 
     expect(response.content.first[:text]).to eq("served")
   end

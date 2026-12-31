@@ -1,13 +1,8 @@
-import { render, screen, waitFor } from "@testing-library/react"
-import { beforeAll, describe, expect, it, vi } from "vitest"
-import { loadPluginModule } from "./i18n"
+import { render, screen } from "@testing-library/react"
+import { beforeAll, describe, expect, it } from "vitest"
+import i18n from "./i18n"
 import { matchingReviewContribution, renderReviewContribution, reviewContributionComponentFor, type ReviewContribution } from "./pluginReviewContributions"
 import { registerPluginContribution } from "./pluginContributionRegistry"
-
-vi.mock("./i18n", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("./i18n")>()
-  return { ...actual, loadPluginModule: vi.fn(actual.loadPluginModule) }
-})
 
 beforeAll(async () => {
   await import("./builtInPluginContributions")
@@ -46,17 +41,24 @@ describe("plugin review contributions", () => {
   })
 
   it("loads plugin locales with a runtime review contribution", async () => {
-    vi.mocked(loadPluginModule).mockClear()
-    registerPluginContribution("review_contribution", "localized_review", "Evidence", async () => ({ default: () => <span>Localized evidence</span> }))
-    const contribution: ReviewContribution = {
-      key: "localized.evidence",
-      component: "localized_review/Evidence",
-      kind: "evidence"
+    const namespace = "git_history"
+    const bundle = i18n.getResourceBundle("en", namespace)
+    i18n.removeResourceBundle("en", namespace)
+    try {
+      registerPluginContribution("review_contribution", namespace, "RuntimeEvidence", async () => ({
+        default: () => <span>{i18n.t("title", { ns: namespace })}</span>
+      }))
+      const contribution: ReviewContribution = {
+        key: "localized.evidence",
+        component: "git_history/RuntimeEvidence",
+        kind: "evidence"
+      }
+
+      render(renderReviewContribution(contribution, {}))
+
+      expect(await screen.findByText(bundle.title)).toBeInTheDocument()
+    } finally {
+      i18n.addResourceBundle("en", namespace, bundle, true, true)
     }
-
-    render(renderReviewContribution(contribution, {}))
-
-    expect(await screen.findByText("Localized evidence")).toBeInTheDocument()
-    await waitFor(() => expect(loadPluginModule).toHaveBeenCalledWith("localized_review", expect.any(Function)))
   })
 })

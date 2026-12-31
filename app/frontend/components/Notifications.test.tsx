@@ -60,7 +60,7 @@ describe("Notifications", () => {
     expect(screen.queryByText("Job failed")).not.toBeInTheDocument()
 
     fireEvent.click(bell)
-    const panel = screen.getByRole("heading", { name: "Notifications" }).closest("div")
+    const panel = screen.getByRole("heading", { name: "Notifications" })
     const popup = screen.getByText("Job failed").closest(".w-80")
     expect(screen.getByText("Job failed")).toBeInTheDocument()
     expect(screen.getByText("PR merged")).toBeInTheDocument()
@@ -144,7 +144,7 @@ describe("Notifications", () => {
     expect(open).toHaveBeenCalledWith("https://github.com/acme/widgets/pull/73", "_blank", "noopener")
     expect(screen.queryByText("Job detail")).not.toBeInTheDocument()
 
-    fireEvent.click(within(main).getByText("Syrus opened PR #73 for JOB-528: Add dark mode toggle"))
+    fireEvent.click(within(main).getByRole("button", { name: /Syrus opened PR #73 for JOB-528: Add dark mode toggle/ }))
 
     expect(await screen.findByText("Job detail")).toBeInTheDocument()
   })

@@ -53,11 +53,11 @@ describe("classify_pull_request tool card", () => {
     render(<>{classifyPullRequestToolCard.renderExpanded(context({ parsedResult }))}</>)
 
     expect(screen.getByText("PR #42")).toBeInTheDocument()
-    expect(screen.getByText("PR #42").closest("a")).toHaveAttribute("href", "https://github.com/tkadauke/syrus/pull/42")
+    expect(screen.getByRole("link", { name: "PR #42" })).toHaveAttribute("href", "https://github.com/tkadauke/syrus/pull/42")
     expect(screen.getByText("syrus_job_export")).toBeInTheDocument()
     expect(screen.getByText("same repository")).toBeInTheDocument()
     expect(screen.getByText("marker: syrus_job_export")).toBeInTheDocument()
-    expect(screen.getAllByText("tkadauke/syrus")[0].closest("a")).toHaveAttribute("href", "https://github.com/tkadauke/syrus")
+    for (const link of screen.getAllByRole("link", { name: "tkadauke/syrus" })) expect(link).toHaveAttribute("href", "https://github.com/tkadauke/syrus")
     expect(screen.getByText("syrus/direct-325")).toHaveAttribute("href", "https://github.com/tkadauke/syrus/tree/syrus%2Fdirect-325")
     expect(screen.getByText("main")).toHaveAttribute("href", "https://github.com/tkadauke/syrus/tree/main")
     expect(screen.getByText("Marker details")).toBeInTheDocument()

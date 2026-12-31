@@ -64,7 +64,7 @@ RSpec.describe Repositories::Filter do
   describe ".from_params" do
     it "ANDs a given smart folder's tree in unconditionally" do
       folder_tree = { "and" => [ { "field" => "github_owner", "op" => "is", "value" => "acme" } ] }
-      smart_folder = instance_double(SmartFolder, filter: folder_tree)
+      smart_folder = SmartFolder.new(filter: folder_tree)
 
       combined = described_class.from_params({}, smart_folder: smart_folder, user: user).to_h
       expect(combined["and"]).to contain_exactly(a_hash_including("field" => "github_owner", "value" => "acme"))
@@ -75,7 +75,7 @@ RSpec.describe Repositories::Filter do
     # smart_folder it's given.
     it "combines with explicit legacy params instead of replacing them" do
       folder_tree = { "and" => [ { "field" => "archived", "op" => "is", "value" => true } ] }
-      smart_folder = instance_double(SmartFolder, filter: folder_tree)
+      smart_folder = SmartFolder.new(filter: folder_tree)
 
       combined = described_class.from_params({ github_owner: "bob" }, smart_folder: smart_folder, user: user).to_h
       expect(combined["and"]).to contain_exactly(
@@ -91,13 +91,13 @@ RSpec.describe Repositories::Filter do
     end
 
     it "keeps the smart folder as the floor when no legacy param overrides it" do
-      smart_folder = instance_double(SmartFolder, filter: { "and" => [] })
+      smart_folder = SmartFolder.new(filter: { "and" => [] })
 
       expect(described_class.smart_folder_floor({}, smart_folder, user: user)).to eq(smart_folder)
     end
 
     it "drops the floor once an explicit legacy param is present" do
-      smart_folder = instance_double(SmartFolder, filter: { "and" => [] })
+      smart_folder = SmartFolder.new(filter: { "and" => [] })
 
       expect(described_class.smart_folder_floor({ health: "broken" }, smart_folder, user: user)).to be_nil
     end

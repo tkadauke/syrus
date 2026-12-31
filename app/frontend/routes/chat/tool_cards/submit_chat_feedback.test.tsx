@@ -1,3 +1,4 @@
+import { exampleById, expectCatalogExamples, expectExpandedPreviews } from "../../../../../spec/support/toolCardAssertions"
 import { render, screen } from "@testing-library/react"
 import { afterEach, describe, expect, it } from "vitest"
 import { toolCardContextForExample, type ToolCardContext } from "@app/pluginToolCards"
@@ -36,17 +37,26 @@ describe("submit_chat_feedback tool card", () => {
   })
 
   it("registers catalog fixtures for pending media, queued, and error states", () => {
-    expect(examples.map((example) => example.id)).toEqual(["pending_with_feedback_and_media", "queued_feedback", "feedback_error"])
+    expectCatalogExamples(examples, ["pending_with_feedback_and_media", "queued_feedback", "feedback_error"])
 
     for (const example of examples) {
       const exampleContext = toolCardContextForExample(submitChatFeedbackToolCard.toolName, example)
       expect(submitChatFeedbackToolCard.renderExpanded(exampleContext), example.id).not.toBeNull()
     }
 
-    render(<>{submitChatFeedbackToolCard.renderExpanded(toolCardContextForExample(submitChatFeedbackToolCard.toolName, examples[0]))}</>)
+    render(
+      <>
+        {submitChatFeedbackToolCard.renderExpanded(
+          toolCardContextForExample(submitChatFeedbackToolCard.toolName, exampleById(examples, "pending_with_feedback_and_media"))
+        )}
+      </>
+    )
     expect(screen.getByRole("img", { name: "Mobile header" })).toHaveAttribute("src", expect.stringMatching(/^data:image\/svg\+xml/))
     expect(screen.getByRole("button", { name: "Open Header hierarchy" })).toBeInTheDocument()
-    expect(screen.getAllByRole("button", { name: "Show more" })).toHaveLength(2)
+    expectExpandedPreviews({
+      "Full feedback": "mobile header",
+      "Pending action message": "review feedback"
+    })
   })
 
   it("registers under the exact MCP tool name", () => {
@@ -92,7 +102,10 @@ describe("submit_chat_feedback tool card", () => {
     expect(screen.getByRole("link", { name: "Pending action #501" })).toHaveAttribute("href", "/chats/12#pending-action-501")
     expect(screen.getByText("header", { selector: "strong" })).toBeInTheDocument()
     expect(screen.getByText("Chat feedback", { selector: "strong" })).toBeInTheDocument()
-    expect(screen.getAllByRole("button", { name: "Show more" })).toHaveLength(2)
+    expectExpandedPreviews({
+      "Full feedback": "compact mobile layout",
+      "Pending action message": "Chat feedback"
+    })
     expect(screen.getByText("snapshot:42")).toBeInTheDocument()
     expect(screen.getByRole("img", { name: "chat_image:7" })).toHaveAttribute("src", "/api/v1/app/chats/12/media/chat_images/7/file")
     expect(screen.getByText("Confirming this will start a new chat_feedback workflow.")).toBeInTheDocument()

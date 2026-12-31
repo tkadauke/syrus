@@ -1,4 +1,4 @@
-import { fireEvent, render as testingRender, screen, waitFor } from "@testing-library/react"
+import { fireEvent, render as testingRender, screen, waitFor, within } from "@testing-library/react"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { MemoryRouter } from "react-router-dom"
 import { afterEach, describe, expect, it, vi } from "vitest"
@@ -441,8 +441,10 @@ describe("WorkflowsTab", () => {
       </MemoryRouter>
     )
 
-    expect(screen.getAllByText("succeeded")).toHaveLength(2)
-    expect(screen.getByRole("button", { name: /Pushsucceeded/i })).toBeInTheDocument()
+    const push = screen.getByRole("button", { name: /Pushsucceeded/i })
+    const workflowStatus = screen.getAllByText("succeeded").find((status) => !push.contains(status))
+    expect(workflowStatus).toBeVisible()
+    expect(push).toBeVisible()
     expect(screen.getByRole("button", { name: /^2\.Publish summary$/ })).toBeInTheDocument()
   })
 
@@ -490,7 +492,7 @@ describe("WorkflowsTab", () => {
     })
   })
 
-  it("passes the Step agentic metadata to the transcript renderer", async () => {
+  it("combines adjacent output into a compact transcript for a non-agentic step", async () => {
     const workflow = workflowWithDiffRun()
     workflow.steps[0].agentic = false
     workflow.steps[0].runs[0].job_log_count = 2
@@ -521,7 +523,7 @@ describe("WorkflowsTab", () => {
     fireEvent.click(screen.getByRole("button", { name: /Implement/ }))
     fireEvent.click(screen.getByRole("button", { name: "Transcript" }))
 
-    expect(await screen.findAllByTestId("run-transcript-log-compact")).toHaveLength(1)
+    expect(await screen.findByTestId("run-transcript-log-compact")).toHaveTextContent("first second")
     expect(screen.queryByTestId("run-transcript-log-system")).not.toBeInTheDocument()
   })
 
@@ -613,10 +615,12 @@ describe("WorkflowsTab", () => {
   })
 
   it("offers the complete diff only after an explicit request for a truncated preview", async () => {
-    const requests: string[] = []
+    const requests: URLSearchParams[] = []
     vi.spyOn(window, "fetch").mockImplementation((input) => {
-      const path = String(input)
-      requests.push(path)
+      const url = new URL(String(input), window.location.origin)
+      if (url.pathname !== "/api/v1/app/jobs/42/runs/51/artifacts") return Promise.resolve(new Response("{}"))
+      requests.push(url.searchParams)
+      const full = url.searchParams.get("full") === "true"
       return Promise.resolve(
         new Response(
           JSON.stringify({
@@ -624,9 +628,9 @@ describe("WorkflowsTab", () => {
             workflow_id: 10,
             run_id: 51,
             artifact: "agent_diff",
-            agent_diff: "diff --git a/a.rb b/a.rb\n+preview",
+            agent_diff: full ? "diff --git a/a.rb b/a.rb\n+complete" : "diff --git a/a.rb b/a.rb\n+preview",
             agent_diff_bytes: 3_000_000,
-            agent_diff_truncated: !path.includes("full=true")
+            agent_diff_truncated: !full
           }),
           { status: 200, headers: { "Content-Type": "application/json" } }
         )
@@ -645,12 +649,14 @@ describe("WorkflowsTab", () => {
     fireEvent.click(screen.getByRole("button", { name: "Diff" }))
 
     expect(await screen.findByText("This diff is larger than 2 MB. Showing the first 2 MB.")).toBeInTheDocument()
-    expect(requests).toEqual(["/api/v1/app/jobs/42/runs/51/artifacts?artifact=agent_diff&page=1"])
+    const requestedDiffs = () => requests.filter((query) => query.get("artifact") === "agent_diff" && query.get("page") === "1")
+    expect(requestedDiffs().length).toBeGreaterThan(0)
+    expect(requests.some((query) => query.get("full") === "true")).toBe(false)
 
     fireEvent.click(screen.getByRole("button", { name: "Load full diff" }))
 
-    expect(await screen.findByText("preview")).toBeInTheDocument()
-    expect(requests).toContain("/api/v1/app/jobs/42/runs/51/artifacts?artifact=agent_diff&page=1&full=true")
+    expect(await screen.findByText("complete")).toBeInTheDocument()
+    expect(requestedDiffs().some((query) => query.get("full") === "true")).toBe(true)
   })
 
   it("requests and merges transcript deltas after the initial page", async () => {
@@ -1523,7 +1529,7 @@ describe("WorkflowsTab", () => {
     )
 
     fireEvent.click(screen.getByRole("button", { name: /Visual review3 iterations/ }))
-    fireEvent.click(screen.getAllByRole("button", { name: /Visual review/ })[1])
+    fireEvent.click(screen.getByRole("button", { name: /Visual review 1/ }))
     fireEvent.click(screen.getByRole("button", { name: "Review" }))
 
     expect(screen.getByText("First visual pass")).toBeInTheDocument()
@@ -1541,7 +1547,7 @@ describe("WorkflowsTab", () => {
     )
 
     fireEvent.click(screen.getByRole("button", { name: /Visual review3 iterations/ }))
-    fireEvent.click(screen.getAllByRole("button", { name: /Visual review/ })[3])
+    fireEvent.click(screen.getByRole("button", { name: /Visual review 3/ }))
     fireEvent.click(screen.getByRole("button", { name: "Review" }))
 
     expect(screen.getByText("Third visual pass")).toBeInTheDocument()
@@ -1907,7 +1913,9 @@ describe("WorkflowsTab", () => {
     expect(screen.getByText(/no matching files changed/)).toBeInTheDocument()
     // The selected grader already has its own sibling grader Step in the
     // group, so it's not re-listed here — only the skipped one is.
-    expect(screen.getAllByRole("listitem")).toHaveLength(1)
+    const skipped = screen.getByRole("listitem")
+    expect(skipped).toHaveTextContent("Plugins Rails Eslint")
+    expect(skipped).not.toHaveTextContent(/rspec/i)
     expect(screen.queryByText(/grader_target_selections/)).not.toBeInTheDocument()
 
     fireEvent.click(screen.getByRole("button", { name: "Hide details for 1 skipped grader" }))
@@ -2009,13 +2017,15 @@ describe("WorkflowsTab", () => {
     fireEvent.click(screen.getByRole("button", { name: /Grade/ }))
     fireEvent.click(screen.getByRole("button", { name: /Setup/ }))
 
-    expect(screen.getByText("125 graders skipped")).toBeInTheDocument()
-    expect(screen.queryByText("Skipped Grader 125")).not.toBeInTheDocument()
-    expect(screen.queryAllByRole("listitem")).toHaveLength(0)
+    expect(screen.getByText(`${skippedGraders.length} graders skipped`)).toBeInTheDocument()
+    expect(screen.queryByText(/^Skipped Grader \d+$/)).not.toBeInTheDocument()
+    expect(screen.queryByRole("listitem")).not.toBeInTheDocument()
 
-    fireEvent.click(screen.getByRole("button", { name: "Show details for 125 skipped graders" }))
-    expect(screen.getByText("Skipped Grader 125")).toBeInTheDocument()
-    expect(screen.getAllByRole("listitem")).toHaveLength(125)
+    fireEvent.click(screen.getByRole("button", { name: `Show details for ${skippedGraders.length} skipped graders` }))
+    const rows = screen.getAllByRole("listitem")
+    const labels = rows.map((row) => within(row).getByText(/^Skipped Grader \d+$/).textContent)
+    expect(labels.sort()).toEqual(skippedGraders.map((_, index) => `Skipped Grader ${index + 1}`).sort())
+    for (const row of rows) expect(row).toHaveTextContent("no matching files changed")
   })
 
   it("omits body for grader_collect since the result is already shown on the sibling grader Steps", () => {
@@ -2507,15 +2517,16 @@ describe("WorkflowsTab", () => {
 
     fireEvent.click(screen.getByRole("button", { name: /Prepare workspace/ }))
 
-    const toggle = screen.getByText("Execution details")
-    const details = toggle.closest("details")!
+    const details = screen.getByRole("group")
+    const toggle = within(details).getByText("Execution details")
     expect(details).not.toHaveAttribute("open")
     // Debug metadata stays reachable inside the (collapsed) disclosure rather
     // than being deleted outright.
     expect(details).toHaveTextContent("claude")
     expect(details).toHaveTextContent(" -")
     expect(details).not.toHaveTextContent("$0.00")
-    expect(details.querySelector("button")).toHaveTextContent("Transcript")
+    fireEvent.click(toggle)
+    expect(within(details).getByRole("button", { name: "Transcript" })).toBeVisible()
     // ...and the Transcript action is not duplicated as a top-level button.
     expect(screen.getAllByRole("button", { name: "Transcript" })).toHaveLength(1)
   })

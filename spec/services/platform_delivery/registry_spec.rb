@@ -32,21 +32,18 @@ RSpec.describe PlatformDelivery::Registry do
       end
     end
 
-    after do
-      # Reset runtime adapters after each example so tests don't bleed
-      described_class.instance_variable_set(:@runtime_adapters, {})
-    end
+    let(:registry) { described_class.dup }
 
     it "registers an adapter for a platform and returns it via .for" do
-      described_class.register("test_platform", custom_adapter_class)
-      expect(described_class.for("test_platform")).to be_a(custom_adapter_class)
-      expect(described_class.registered?("test_platform")).to be true
+      registry.register("test_platform", custom_adapter_class)
+      expect(registry.for("test_platform")).to be_a(custom_adapter_class)
+      expect(registry.registered?("test_platform")).to be true
     end
 
     it "registered adapters take precedence over ADAPTERS defaults" do
       custom = Class.new(PlatformDelivery::BaseAdapter)
-      described_class.register("web", custom)
-      expect(described_class.for("web")).to be_a(custom)
+      registry.register("web", custom)
+      expect(registry.for("web")).to be_a(custom)
     end
   end
 

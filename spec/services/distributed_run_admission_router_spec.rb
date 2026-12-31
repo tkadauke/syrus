@@ -54,6 +54,7 @@ RSpec.describe DistributedRunAdmissionRouter do
       queue_name: "runs", requirements: { "os" => [ "linux" ] }, sticky_resume: false,
       blocked_reason: nil, details: { "live_workers" => workers }
     )
+    allow(RunQueueResolver).to receive(:resolve).and_call_original
     allow(RunQueueResolver).to receive(:resolve).with(run: run).and_return(decision)
   end
 
@@ -381,10 +382,15 @@ RSpec.describe DistributedRunAdmissionRouter do
       sibling_run = sibling.runs.create!(job: job, trigger_kind: workflow.trigger_kind, state: "running")
       sibling_run.spawned_processes.create!(workflow: workflow, kind: "grader", command: "bin/rspec",
                                             hostname: "worker-b", started_at: 1.minute.ago)
-      router = described_class.new(run: run, admission: admission)
+      resolver_with(worker("worker-a", "storage-a"), worker("worker-b", "storage-b"))
+      sample("worker-b")
+      dispatch_depths({})
 
-      expect(router.send(:active_compute_runs, "worker-a")).to eq(0)
-      expect(router.send(:active_compute_runs, "worker-b")).to eq(1)
+      decision = described_class.call(run: run, admission: admission)
+      candidates = decision.details.fetch("healthy_alternatives_considered").index_by { |candidate| candidate.fetch("hostname") }
+
+      expect(candidates.fetch("worker-a").fetch("active_compute_runs")).to eq(0)
+      expect(candidates.fetch("worker-b").fetch("active_compute_runs")).to eq(1)
     end
   end
 end

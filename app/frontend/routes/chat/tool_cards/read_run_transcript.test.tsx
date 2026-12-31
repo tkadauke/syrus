@@ -1,3 +1,4 @@
+import { expectCatalogExamples } from "../../../../../spec/support/toolCardAssertions"
 import { fireEvent, render, screen } from "@testing-library/react"
 import { describe, expect, it } from "vitest"
 import type { ToolCardContext } from "@app/pluginToolCards"
@@ -18,7 +19,7 @@ describe("read_run_transcript tool card", () => {
   it("registers under the exact MCP tool name", () => {
     expect(readRunTranscriptToolCard.toolName).toBe("read_run_transcript")
     expect(normalizedToolName("mcp__syrus-chat-sidecar__read_run_transcript")).toBe("read_run_transcript")
-    expect(examples.map(({ id }) => id)).toEqual(["completed_with_markdown_and_diff", "empty_page", "failed_run", "long_chunk"])
+    expectCatalogExamples(examples, ["completed_with_markdown_and_diff", "empty_page", "failed_run", "long_chunk"])
   })
 
   it.each([
@@ -55,10 +56,10 @@ describe("read_run_transcript tool card", () => {
     expect(screen.getByRole("button", { name: "Copy RUN-9 to clipboard" })).toBeInTheDocument()
     expect(screen.getByText("succeeded")).toBeInTheDocument()
     expect(screen.getByText("success")).toBeInTheDocument()
-    expect(screen.getByTestId("markdown-preview-content")).toHaveTextContent("changed the code")
+    expect(screen.getByText("changed the code")).toBeInTheDocument()
     expect(screen.getByText("5")).toBeInTheDocument()
     expect(screen.getByText("2 of 3")).toBeInTheDocument()
-    expect(screen.getByText("2", { selector: "div[title='2']" })).toBeInTheDocument()
+    expect(screen.getByTitle("2")).toHaveTextContent("2")
     expect(screen.getByText("#2")).toBeInTheDocument()
     expect(screen.getByText("system")).toBeInTheDocument()
     expect(screen.getByText("hello world")).toBeInTheDocument()
@@ -78,7 +79,7 @@ describe("read_run_transcript tool card", () => {
   it("opens the complete text of an overly long chunk", () => {
     const parsedResult = { run_id: 9, run_state: "succeeded", chunks: [{ sequence: 1, chunk: "x".repeat(500) }] }
     render(<>{readRunTranscriptToolCard.renderExpanded(context({ parsedResult }))}</>)
-    expect(screen.getByTestId("text-preview-content")).toHaveTextContent("x".repeat(400))
+    expect(screen.getByText("x".repeat(400), { exact: false })).toBeInTheDocument()
     fireEvent.click(screen.getByRole("button", { name: "Show more" }))
     expect(screen.getByRole("dialog")).toHaveTextContent("x".repeat(500))
   })
@@ -95,8 +96,8 @@ describe("read_run_transcript tool card", () => {
       chunks: []
     }
     render(<>{readRunTranscriptToolCard.renderExpanded(context({ parsedResult }))}</>)
-    expect(screen.getByTestId("markdown-preview-content")).toHaveTextContent("Progress")
-    expect(screen.getByText("3", { selector: "div[title='3']" })).toBeInTheDocument()
+    expect(screen.getByText("Progress")).toBeInTheDocument()
+    expect(screen.getByTitle("3")).toHaveTextContent("3")
     expect(screen.queryByText("3 of 2")).not.toBeInTheDocument()
     expect(screen.getByText("No transcript chunks were returned for this page.")).toBeInTheDocument()
     expect(screen.getByRole("link", { name: "Previous page" })).toHaveAttribute("href", "/admin/runs/9/transcript?page=2&per=4")
@@ -106,7 +107,7 @@ describe("read_run_transcript tool card", () => {
     const parsedResult = { run_id: 9, run_state: "failed", error: "token=super-secret-value", total_chunks: 0, page: 1, per: 50, total_pages: 0, chunks: [] }
     render(<>{readRunTranscriptToolCard.renderExpanded(context({ parsedResult, resultError: true }))}</>)
     expect(screen.getByText("This Run has no transcript chunks.")).toBeInTheDocument()
-    expect(screen.getByText("1", { selector: "div[title='1']" })).toBeInTheDocument()
+    expect(screen.getByTitle("1")).toHaveTextContent("1")
     expect(screen.queryByText("1 of 0")).not.toBeInTheDocument()
     expect(screen.queryByText(/super-secret-value/)).not.toBeInTheDocument()
   })

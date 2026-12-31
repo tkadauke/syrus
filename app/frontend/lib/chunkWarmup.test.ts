@@ -31,7 +31,15 @@ function fakeEnvironment(overrides: Partial<{ hidden: boolean; automated: boolea
   // nothing is left to schedule, without advancing the clock.
   async function runIdle() {
     for (let round = 0; round < 50; round += 1) {
-      await new Promise((resolve) => setTimeout(resolve, 0))
+      await new Promise<void>((resolve) => {
+        const { port1, port2 } = new MessageChannel()
+        port1.onmessage = () => {
+          port1.close()
+          port2.close()
+          resolve()
+        }
+        port2.postMessage(null)
+      })
       const callbacks = idle.splice(0)
       if (callbacks.length === 0) return
       callbacks.forEach((callback) => callback())

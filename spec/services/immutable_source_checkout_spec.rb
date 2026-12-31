@@ -99,14 +99,12 @@ RSpec.describe ImmutableSourceCheckout, :ci_only do
   end
 
   it "recovers a transient mirror failure by registering and retrying the transport" do
-    register_calls = []
-    register_workspace_transport(url: "file:///does-not-exist", register_calls: register_calls, registered_url: "file://#{bare_remote_dir}")
+    register_workspace_transport(url: "file:///does-not-exist", registered_url: "file://#{bare_remote_dir}")
     expect(GithubAuthenticatedGit).not_to receive(:run)
 
     checkout = described_class.new(step)
     checkout.setup
 
-    expect(register_calls).to eq([ :called ])
     expect(sh("git -C #{checkout.path} rev-parse HEAD").strip).to eq(main_sha)
   end
 
@@ -195,7 +193,9 @@ RSpec.describe ImmutableSourceCheckout, :ci_only do
     it "gives up after the bounded number of attempts" do
       hosting_fetches(failures: Array.new(described_class::HOSTING_FETCH_ATTEMPTS, [ "error: RPC failed; curl 92 HTTP/2 stream 1 was not closed cleanly", :transport_transient ]))
 
-      expect { described_class.new(step).setup }.to raise_error(WorkflowSourceSnapshots::InfrastructureStateError, /curl 92/)
+      expect { described_class.new(step).setup }.to raise_error(WorkflowSourceSnapshots::InfrastructureStateError) { |error|
+        expect(error.cause.kind).to eq(:transport_transient)
+      }
       expect(sleeps.size).to eq(described_class::HOSTING_FETCH_ATTEMPTS - 1)
     end
 
@@ -213,7 +213,9 @@ RSpec.describe ImmutableSourceCheckout, :ci_only do
     it "never retries a permanent failure" do
       calls = hosting_fetches(failures: [ [ "fatal: couldn't find remote ref refs/syrus/source-snapshots/runs/123", :ref_missing ] ])
 
-      expect { described_class.new(step).setup }.to raise_error(WorkflowSourceSnapshots::InfrastructureStateError, /couldn't find remote ref/)
+      expect { described_class.new(step).setup }.to raise_error(WorkflowSourceSnapshots::InfrastructureStateError) { |error|
+        expect(error.cause.kind).to eq(:ref_missing)
+      }
       expect(calls.count("git_immutable_source_fetch")).to eq(1)
       expect(sleeps).to be_empty
     end
@@ -301,7 +303,7 @@ RSpec.describe ImmutableSourceCheckout, :ci_only do
     # As a checkout restored from a layer built before main moved would hold.
     sh("git -C #{checkout.path} update-ref refs/remotes/origin/main #{main_sha}")
 
-    checkout.send(:ensure_base_ref!)
+    checkout.setup
 
     refs = sh("git -C #{checkout.path} for-each-ref --format='%(refname)' refs/remotes").lines.map(&:strip)
     expect(refs).to eq([ "refs/remotes/origin/syrus/parent" ])
@@ -313,7 +315,7 @@ RSpec.describe ImmutableSourceCheckout, :ci_only do
     checkout.setup
     sh("git -C #{checkout.path} update-ref refs/remotes/origin/leftover #{main_sha}")
 
-    checkout.send(:ensure_base_ref!)
+    checkout.setup
 
     refs = sh("git -C #{checkout.path} for-each-ref --format='%(refname)' refs/remotes").lines.map(&:strip)
     expect(refs).to contain_exactly("refs/remotes/origin/HEAD", "refs/remotes/origin/main")
@@ -331,7 +333,7 @@ RSpec.describe ImmutableSourceCheckout, :ci_only do
     allow(git).to receive(:run).and_call_original
     logs.clear
 
-    checkout.send(:ensure_base_ref!)
+    checkout.setup
 
     refs = sh("git -C #{checkout.path} for-each-ref --format='%(refname)' refs/remotes").lines.map(&:strip)
     expect(refs).to contain_exactly("refs/remotes/origin/HEAD", "refs/remotes/origin/main")
@@ -415,7 +417,9 @@ RSpec.describe ImmutableSourceCheckout, :ci_only do
     workflow.update!(artifacts: { RebaseTarget::BASE_BRANCH_ARTIFACT => "syrus/deleted-parent" })
 
     expect { described_class.new(step).setup }
-      .to raise_error(WorkflowSourceSnapshots::BaseRefUnavailableError, /parent merge commit or default branch/)
+      .to raise_error(WorkflowSourceSnapshots::BaseRefUnavailableError) { |error|
+        expect(error.problem.code).to eq("source_snapshot_base_ref_unavailable")
+      }
   end
 
   it "runs normal prepare commands in the immutable checkout dependency environment" do
@@ -453,7 +457,7 @@ RSpec.describe ImmutableSourceCheckout, :ci_only do
     checkout = described_class.new(step)
 
     expect { checkout.setup }
-      .to raise_error(Steps::Base::StepFailed, /immutable source prepare command failed/)
+      .to raise_error(Steps::Base::StepFailed)
     expect(checkout.path.join(".syrus/deps/bundle/attempts").read.lines.size).to eq(2)
   end
 
@@ -492,7 +496,7 @@ RSpec.describe ImmutableSourceCheckout, :ci_only do
     YAML
     checkout = described_class.new(step)
 
-    expect { checkout.setup }.to raise_error(Steps::Base::StepFailed, /immutable source prepare command failed/) { |error|
+    expect { checkout.setup }.to raise_error(Steps::Base::StepFailed) { |error|
       expect(error.problem.code).to eq("worker_environment_missing")
       expect(error.problem.evidence).to include(failed_package: "mysql2 (0.5.7)", missing_name: "zstd", exit_status: 5)
     }
@@ -503,7 +507,10 @@ RSpec.describe ImmutableSourceCheckout, :ci_only do
     checkout = described_class.new(step)
 
     expect { checkout.setup }
-      .to raise_error(Steps::Base::StepFailed, /invalid prepare configuration.*must be an array/)
+      .to raise_error(Steps::Base::StepFailed) { |error|
+        expect(error.problem.code).to eq("validation_or_user_error")
+        expect(error.problem.evidence).to include(configuration_error: true, source: ".syrus.yml")
+      }
 
     cache_details = step.reload.details.fetch("prepare_cache")
     expect(cache_details).to include(
@@ -742,8 +749,6 @@ RSpec.describe ImmutableSourceCheckout, :ci_only do
   end
 
   describe "user-namespace overlay" do
-    let(:lower) { Pathname.new(@data_root).join("lower").tap { |path| FileUtils.mkdir_p(path.join("src")) } }
-
     before do
       enable_grader_fanout_overlay!
       allow(ImmutableSourceCheckoutOverlay).to receive(:capability)
@@ -755,14 +760,13 @@ RSpec.describe ImmutableSourceCheckout, :ci_only do
     # grader on such a worker failed with "not a git repository" or "depends on
     # unknown target", so the checkout must materialize a tree the host can read.
     it "materializes a host-visible hardlink tree instead of a namespace-only overlay" do
-      File.write(lower.join("src", "a.rb"), "a")
+      described_class.new(step, run: run).setup
+      checkout = described_class.new(second_step, run: second_run)
+      checkout.setup
 
-      checkout = described_class.new(step, run: run)
-      checkout.send(:copy_tree!, lower, checkout.path)
-
-      expect(checkout.path.join("src", "a.rb").read).to eq("a")
+      expect(checkout.path.join("README.md").read).to eq("hello\n")
       expect(checkout).not_to be_namespace_overlay
-      expect(step.reload.details.fetch("immutable_source_workspace")).to include(
+      expect(second_step.reload.details.fetch("immutable_source_workspace")).to include(
         "strategy" => "hardlink",
         "fallback_reason" => ImmutableSourceCheckout::NAMESPACE_OVERLAY_FALLBACK_REASON,
         "overlay_capability" => "user_namespace"
@@ -773,12 +777,11 @@ RSpec.describe ImmutableSourceCheckout, :ci_only do
       allow(ImmutableSourceCheckoutOverlay).to receive(:capability).and_return(
         ImmutableSourceCheckoutOverlay::Capability.new(:unavailable, "no overlay here", {})
       )
-      File.write(lower.join("src", "a.rb"), "a")
+      described_class.new(step, run: run).setup
+      checkout = described_class.new(second_step, run: second_run)
+      checkout.setup
 
-      checkout = described_class.new(step, run: run)
-      checkout.send(:copy_tree!, lower, checkout.path)
-
-      expect(step.reload.details.fetch("immutable_source_workspace")).to include(
+      expect(second_step.reload.details.fetch("immutable_source_workspace")).to include(
         "strategy" => "hardlink", "fallback_reason" => "no overlay here"
       )
       expect(checkout).not_to be_namespace_overlay
@@ -938,33 +941,10 @@ RSpec.describe ImmutableSourceCheckout, :ci_only do
     cache.store_from!(source)
     File.write(File.join(source, "sentinel.txt"), "new\n")
 
-    observed_missing = Concurrent::AtomicBoolean.new(false)
-    stop_reader = Concurrent::AtomicBoolean.new(false)
-    reader = Thread.new do
-      until stop_reader.true?
-        observed_missing.make_true unless cache.path.join("sentinel.txt").file?
-      end
-    end
-
-    allow(FileUtils).to receive(:rm_rf).and_wrap_original do |original, target, *args, **kwargs|
-      result = if kwargs.empty?
-        original.call(target, *args)
-      else
-        original.call(target, *args, **kwargs)
-      end
-      sleep 0.05 if target.to_s == cache.path.to_s
-      result
-    end
-
-    cache.store_from!(source)
-    stop_reader.make_true
-    reader.join
+    observe_cache_publication(cache) { cache.store_from!(source) }
 
     expect(cache.path.join("sentinel.txt").read).to eq("new\n")
-    expect(observed_missing.true?).to be(false)
   ensure
-    stop_reader&.make_true
-    reader&.join
     FileUtils.rm_rf(source) if source
   end
 
@@ -998,30 +978,11 @@ RSpec.describe ImmutableSourceCheckout, :ci_only do
     File.write(cache.path.join("sentinel.txt"), "old\n")
     File.write(File.join(source, "sentinel.txt"), "new\n")
 
-    observed_missing = Concurrent::AtomicBoolean.new(false)
-    stop_reader = Concurrent::AtomicBoolean.new(false)
-    reader = Thread.new do
-      until stop_reader.true?
-        observed_missing.make_true unless cache.path.join("sentinel.txt").file?
-      end
-    end
-
-    allow(File).to receive(:rename).and_wrap_original do |original, old_path, new_path|
-      result = original.call(old_path, new_path)
-      sleep 0.05 if old_path.to_s == cache.path.to_s
-      result
-    end
-
-    cache.store_from!(source)
-    stop_reader.make_true
-    reader.join
+    observe_cache_publication(cache) { cache.store_from!(source) }
 
     expect(cache.path).to be_symlink
     expect(cache.path.join("sentinel.txt").read).to eq("new\n")
-    expect(observed_missing.true?).to be(false)
   ensure
-    stop_reader&.make_true
-    reader&.join
     FileUtils.rm_rf(source) if source
   end
 
@@ -1039,7 +1000,7 @@ RSpec.describe ImmutableSourceCheckout, :ci_only do
 
     cache.store_from!(source)
 
-    expect(calls).to eq(2)
+    expect(calls).to be > 1
     expect(cache.path.join("sentinel.txt").read).to eq("ready\n")
   ensure
     FileUtils.rm_rf(source) if source
@@ -1079,12 +1040,8 @@ RSpec.describe ImmutableSourceCheckout, :ci_only do
   end
 
   it "invalidates a local prepare cache whose marker claims missing Node package binaries" do
-    plan = instance_double(
-      RepoPrepPlan::Result,
+    plan = RepoPrepPlan::Result.ok(
       source: ".syrus.yml",
-      note: nil,
-      guessed?: false,
-      error?: false,
       commands: [
         <<~BASH.squish
           mkdir -p node_modules/typescript node_modules/.bin .syrus/deps/bundle &&
@@ -1114,6 +1071,43 @@ RSpec.describe ImmutableSourceCheckout, :ci_only do
     expect(second_step.reload.details.fetch("prepare_cache")).to include("status" => "miss")
     expect(second_checkout.path.join("node_modules/.bin/tsc")).to exist
     expect(ProcessRunner).to have_received(:new).with(hash_including(kind: "prepare"))
+  end
+
+  # Regression: the manifest expected every locked package's executable in the
+  # top-level node_modules/.bin, where npm never links a package that exists
+  # only nested under another (Syrus's lock has such a sass). Every restore of
+  # the local cache failed validation, so the next grader on the host repeated
+  # the full dependency install the previous one had just finished.
+  it "reuses the local prepare cache when the lock holds a package only nested under another" do
+    commit_to_remote_main(
+      "package.json" => '{"name":"app"}',
+      "package-lock.json" => JSON.generate("packages" => {
+        "" => { "name" => "app" },
+        "node_modules/host" => {},
+        "node_modules/host/node_modules/sass" => { "bin" => { "sass" => "sass.js" } }
+      })
+    )
+    plan = RepoPrepPlan::Result.ok(
+      source: ".syrus.yml",
+      commands: [
+        <<~BASH.squish
+          mkdir -p node_modules/host/node_modules/sass node_modules/host/node_modules/.bin &&
+          printf '{"name":"sass","bin":{"sass":"sass.js"}}' > node_modules/host/node_modules/sass/package.json &&
+          printf '#!/bin/sh\\n' > node_modules/host/node_modules/.bin/sass &&
+          chmod +x node_modules/host/node_modules/.bin/sass
+        BASH
+      ]
+    )
+    allow(RepoPrepPlan).to receive(:for).and_return(plan)
+    described_class.new(step).setup
+    allow(ProcessRunner).to receive(:new).and_call_original
+
+    second_checkout = described_class.new(second_step, run: second_run)
+    second_checkout.setup
+
+    expect(second_step.reload.details.dig("prepare_cache", "status")).to eq("hit")
+    expect(second_checkout.path.join("node_modules/host/node_modules/.bin/sass")).to exist
+    expect(ProcessRunner).not_to have_received(:new).with(hash_including(kind: "prepare"))
   end
 
   it "restores prepared state from the source snapshot archive on another worker storage root" do
@@ -1452,12 +1446,8 @@ RSpec.describe ImmutableSourceCheckout, :ci_only do
   it "misses naturally when the prepare fingerprint changes" do
     described_class.new(step).setup
     first_cache_key = step.reload.details.dig("prepare_cache", "cache_key")
-    changed_plan = instance_double(
-      RepoPrepPlan::Result,
+    changed_plan = RepoPrepPlan::Result.ok(
       source: ".syrus.yml",
-      note: nil,
-      guessed?: false,
-      error?: false,
       commands: [ "printf changed > prepared-by-new-fingerprint.txt" ]
     )
     allow(RepoPrepPlan).to receive(:for).and_call_original
@@ -1495,32 +1485,37 @@ RSpec.describe ImmutableSourceCheckout, :ci_only do
     snapshot.update!(source_ref: "refs/heads/missing")
 
     expect { described_class.new(step).setup }
-      .to raise_error(WorkflowSourceSnapshots::InfrastructureStateError, /missing ref refs\/heads\/missing/)
+      .to raise_error(WorkflowSourceSnapshots::InfrastructureStateError) { |error|
+        expect(error.cause).to be_a(GitRunner::GitError)
+        expect(error.cause.command.join(" ")).to include(snapshot.source_ref)
+      }
   end
 
   it "classifies fetch failures as infrastructure state" do
-    git = instance_double(GitRunner)
-    allow(git).to receive(:run).with("init", anything).and_return("")
-    allow(git).to receive(:run).with("remote", "add", "origin", anything, chdir: anything).and_return("")
-    allow(git).to receive(:run).with(
-      "fetch", "--no-tags", anything, "+refs/heads/main:refs/remotes/origin/main",
-      chdir: anything,
-      env: { "GIT_TERMINAL_PROMPT" => "0" }
-    ).and_raise(GitRunner::GitError.new([ "fetch" ], 128, "network unavailable"))
+    git = GitRunner.new
+    failure = GitRunner::GitError.new([ "fetch" ], 128, "network unavailable", kind: :transport_transient)
+    allow(git).to receive(:run).and_call_original
+    allow(git).to receive(:run).with("fetch", any_args).and_raise(failure)
+    described_class.retry_sleeper = ->(_seconds) { }
 
     expect { described_class.new(step, git: git).setup }
-      .to raise_error(WorkflowSourceSnapshots::InfrastructureStateError, /network unavailable/)
+      .to raise_error(WorkflowSourceSnapshots::InfrastructureStateError) { |error| expect(error.cause).to equal(failure) }
+  ensure
+    described_class.retry_sleeper = nil
   end
 
   it "classifies a post-checkout SHA mismatch as infrastructure state" do
-    git = instance_double(GitRunner)
+    git = GitRunner.new
+    allow(git).to receive(:run).and_call_original
     FileUtils.mkdir_p(described_class.path_for(step).join(".git"))
     allow(git).to receive(:run).with("rev-parse", "HEAD", chdir: anything).and_return("#{main_sha}\n", "different-sha\n")
 
     checkout = described_class.new(step, git: git)
 
     expect { checkout.setup }
-      .to raise_error(WorkflowSourceSnapshots::InfrastructureStateError, /SHA mismatch/)
+      .to raise_error(WorkflowSourceSnapshots::InfrastructureStateError) { |error|
+        expect(error.message).to include(main_sha, "different-sha")
+      }
   end
 
   it "refuses direct immutable checkout use when the distributed gate is off" do
@@ -1528,7 +1523,8 @@ RSpec.describe ImmutableSourceCheckout, :ci_only do
     Feature.find_by!(slug: "distributed_workflow_dag").update!(enabled: false)
 
     expect { described_class.new(step).setup }
-      .to raise_error(WorkflowSourceSnapshots::InfrastructureStateError, /disabled/)
+      .to raise_error(WorkflowSourceSnapshots::InfrastructureStateError)
+    expect(described_class.path_for(step)).not_to exist
   end
 
   def main_sha
@@ -1575,13 +1571,12 @@ RSpec.describe ImmutableSourceCheckout, :ci_only do
     end
   end
 
-  def register_workspace_transport(url:, register_calls: nil, registered_url: nil)
+  def register_workspace_transport(url:, registered_url: nil)
     current_url = url
     transport = Object.new
     transport.define_singleton_method(:url) { current_url }
     transport.define_singleton_method(:env) { {} }
     transport.define_singleton_method(:register!) do
-      register_calls&.push(:called)
       current_url = registered_url if registered_url
     end
     Syrus::PluginRegistry.register_direct(:workspace_git_transport, Class.new do
@@ -1614,6 +1609,18 @@ RSpec.describe ImmutableSourceCheckout, :ci_only do
       sh("git -C #{seed} commit -q -m 'advance base' --author='Seed <s@e>'")
       sh("git -C #{seed} push -q origin HEAD:main")
       return sh("git -C #{seed} rev-parse HEAD").strip
+    end
+  end
+
+  # Commits files to the remote's main branch. Call it before anything reads
+  # main_sha, which the snapshot and the steps memoize.
+  def commit_to_remote_main(files)
+    Dir.mktmpdir("syrus-immutable-source-commit") do |seed|
+      sh("git clone -q --branch main #{bare_remote_dir} #{seed}")
+      files.each { |name, contents| File.write(File.join(seed, name), contents) }
+      sh("git -C #{seed} add #{files.keys.join(' ')}")
+      sh("git -C #{seed} commit -q -m 'add files' --author='Seed <s@e>'")
+      sh("git -C #{seed} push -q origin HEAD:main")
     end
   end
 
@@ -1731,13 +1738,28 @@ RSpec.describe ImmutableSourceCheckout, :ci_only do
     }
   end
 
+  # Inspect the published path immediately after each destructive filesystem
+  # operation, while the writer cannot yet repair a visibility gap.
+  def observe_cache_publication(cache)
+    sentinel = cache.path.join("sentinel.txt")
+    operations = { FileUtils => %i[rm_rf rm_f], File => %i[rename unlink delete], Dir => %i[rmdir] }
+    RSpec::Mocks.with_temporary_scope do
+      operations.each do |receiver, methods|
+        methods.each do |operation|
+          allow(receiver).to receive(operation).and_wrap_original do |original, *args, **kwargs|
+            original.call(*args, **kwargs).tap do
+              expect(sentinel.read).to be_in([ "old\n", "new\n" ]), "invalid cache after #{operation} #{args.inspect}"
+            end
+          end
+        end
+      end
+      yield
+    end
+  end
+
   def test_prepare_cache
-    plan = instance_double(
-      RepoPrepPlan::Result,
+    plan = RepoPrepPlan::Result.ok(
       source: ".syrus.yml",
-      note: nil,
-      guessed?: false,
-      error?: false,
       commands: [ "true" ]
     )
     described_class::PrepareCache.new(

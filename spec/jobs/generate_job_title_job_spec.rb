@@ -1,12 +1,13 @@
 require "rails_helper"
 
 RSpec.describe GenerateJobTitleJob, type: :job do
-  let(:user) { Factories.user }
+  let(:user) { Factories.user(claude_oauth_token: "oat-test") }
   let(:repository) { Factories.repository(user: user, owner: "acme", name: "widgets") }
   let(:job) do
     Factories.job_record(
       user: user,
       repository: repository,
+      agent_provider: "claude",
       kind: "direct",
       issue_number: nil,
       issue_title: GenerateJobTitleJob::PENDING_TITLE,
@@ -15,24 +16,34 @@ RSpec.describe GenerateJobTitleJob, type: :job do
     )
   end
 
+  let(:requests) { [] }
+
+  def stub_title_agent(title: nil)
+    allow(RunJob).to receive(:agent_runner).and_return(lambda do |**request|
+      requests << request
+      AgentInvocation::Result.new(
+        session_id: nil, final_text: { title: title }.to_json, turns: 1, exit_status: title ? 0 : 1,
+        timed_out: false, is_error: title.nil?, outcome: title ? "success" : "error"
+      )
+    end)
+  end
+
+  before { allow(AppEvents).to receive(:broadcast).and_call_original }
+
+  def expect_title_update
+    expect(AppEvents).to have_received(:broadcast).with(hash_including(
+      user: user, type: "job.updated", resource: "job", id: job.id, revision: kind_of(Integer),
+      changed: include("issue_title", "title_pending")
+    )).at_least(:once)
+  end
+
   it "sets the generated title, clears the pending flag, and broadcasts" do
-    expect(DirectJobTitleGenerator).to receive(:generate).with(
-      "Repair the checkout flow.",
-      user: user,
-      repository: repository,
-      agent_provider: job.agent_provider
-    ).and_return(DirectJobTitleGenerator::Result.new(title: "Checkout Flow Repair", error: nil))
-    expect(AppEvents).to receive(:broadcast).with(hash_including(
-      user: user,
-      type: "job.updated",
-      resource: "job",
-      id: job.id,
-      revision: kind_of(Integer)
-    )) do |event|
-      expect(event[:changed]).to include("issue_title", "title_pending")
-    end
+    stub_title_agent(title: "Checkout Flow Repair")
 
     described_class.perform_now(job)
+
+    expect(requests).to include(hash_including(prompt: include(job.issue_body, repository.slug)))
+    expect_title_update
 
     job.reload
     expect(job.issue_title).to eq("Checkout Flow Repair")
@@ -40,46 +51,37 @@ RSpec.describe GenerateJobTitleJob, type: :job do
   end
 
   it "sets a fallback title, clears the pending flag, broadcasts, and re-raises on failure" do
-    expect(DirectJobTitleGenerator).to receive(:generate).and_return(
-      DirectJobTitleGenerator::Result.new(title: nil, error: "provider unavailable")
-    )
-    expect(AppEvents).to receive(:broadcast).with(hash_including(
-      user: user,
-      type: "job.updated",
-      resource: "job",
-      id: job.id,
-      revision: kind_of(Integer)
-    )) do |event|
-      expect(event[:changed]).to include("issue_title", "title_pending")
-    end
+    stub_title_agent
 
     expect {
       described_class.perform_now(job)
-    }.to raise_error(GenerateJobTitleJob::TitleGenerationFailed, "provider unavailable")
+    }.to raise_error(GenerateJobTitleJob::TitleGenerationFailed)
+    expect(requests).not_to be_empty
+    expect_title_update
 
     job.reload
-    expect(job.issue_title).to eq("Untitled job")
+    expect(job.issue_title).to eq(described_class::FALLBACK_TITLE)
     expect(job).not_to be_title_pending
   end
 
   it "does nothing when the title is no longer pending" do
     job.update!(issue_title: "Already named", title_pending: false)
 
-    expect(DirectJobTitleGenerator).not_to receive(:generate)
+    stub_title_agent(title: "Unwanted title")
 
     described_class.perform_now(job)
 
+    expect(requests).to be_empty
     expect(job.reload.issue_title).to eq("Already named")
   end
 
   it "does not replace a pending title after execution starts" do
     job.update!(state: "running")
-    expect(DirectJobTitleGenerator).to receive(:generate).and_return(
-      DirectJobTitleGenerator::Result.new(title: "Late generated title", error: nil)
-    )
+    stub_title_agent(title: "Late generated title")
 
     described_class.perform_now(job)
 
+    expect(requests).not_to be_empty
     expect(job.reload).to have_attributes(
       issue_title: GenerateJobTitleJob::PENDING_TITLE,
       title_pending: false

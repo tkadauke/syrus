@@ -81,16 +81,14 @@ RSpec.describe AuthorizationContinuations::Coordinator, :ci_only do
     chat = ChatSession.create!(user:, repository:)
     request = request_for(chat)
     clear_enqueued_jobs
-    adapter = instance_double(AuthorizationContinuations::ChatOrigin, resumable?: true, complete_on_delivery?: true)
+    adapter = AuthorizationContinuations::ChatOrigin.new(chat)
     allow(AuthorizationContinuations::Origin).to receive(:for).and_return(adapter)
-    allow(adapter).to receive(:deliver!).and_raise("queue unavailable")
-    allow(adapter).to receive(:rollback_delivery!)
+    allow(adapter).to receive(:deliver!).and_raise(ActiveJob::EnqueueError, "queue unavailable")
 
-    expect { described_class.call(request:, outcome: :denied) }.to raise_error("queue unavailable")
+    expect { described_class.call(request:, outcome: :denied) }.to raise_error(ActiveJob::EnqueueError)
     expect(request.reload).to have_attributes(checkpoint_state: "resume_failed", resume_attempts: 1)
 
-    allow(adapter).to receive(:deliver!)
-    allow(adapter).to receive(:dispatch!)
+    allow(adapter).to receive(:deliver!).and_call_original
     expect(described_class.call(request: request.reload, outcome: :denied).status).to eq(:delivered)
     expect(request.reload).to have_attributes(checkpoint_state: "resumed", resume_attempts: 2)
   end
@@ -140,15 +138,19 @@ RSpec.describe AuthorizationContinuations::Coordinator, :ci_only do
     request = request_for(run)
     described_class.call(request:, outcome: :denied)
 
-    runner = RunJob.new
-    runner.instance_variable_set(:@run, run.reload)
-
-    expect(runner.send(:pending_authorization_continuation?)).to be(true)
     expect(request.reload.checkpoint_state).to eq("resuming")
-    expect(runner.send(:claim_authorization_continuation!)).to be(true)
+    handler = Steps.handler_for(run.step.kind)
+    claims = []
+    allow_any_instance_of(handler).to receive(:call) do
+      claims << request.reload.checkpoint_state
+      raise Steps::Base::AuthorizationCheckpointReached
+    end
+
+    RunJob.perform_now(run.id)
     expect(request.reload.checkpoint_state).to eq("resumed")
-    expect(runner.send(:pending_authorization_continuation?)).to be(false)
-    expect(runner.send(:claim_authorization_continuation!)).to be(false)
+    expect(request.complete_authorization_resume!).to be(false)
+    RunJob.perform_now(run.id)
+    expect(claims).to eq([ "resumed" ])
   end
 
   it "restores the Run prompt when continuation dispatch fails" do
@@ -159,11 +161,11 @@ RSpec.describe AuthorizationContinuations::Coordinator, :ci_only do
     run.step.update!(state: "running")
     run.update!(state: "running", started_at: Time.current, prompt: "original prompt", parent_session_id: "original-session")
     request = request_for(run)
-    allow(RunJob).to receive(:set).and_raise("queue unavailable")
+    allow(RunJob).to receive(:set).and_raise(ActiveJob::EnqueueError, "queue unavailable")
 
     expect do
       described_class.call(request:, outcome: :approved, tool_result: { "value" => 7 })
-    end.to raise_error("queue unavailable")
+    end.to raise_error(ActiveJob::EnqueueError)
 
     expect(run.reload).to have_attributes(prompt: "original prompt", parent_session_id: "original-session")
     expect(request.reload).to have_attributes(checkpoint_state: "resume_failed", resume_attempts: 1)
@@ -179,21 +181,11 @@ RSpec.describe AuthorizationContinuations::Coordinator, :ci_only do
     request = request_for(run)
     described_class.call(request:, outcome: :denied)
 
-    runner = RunJob.new
-    runner.instance_variable_set(:@run, run.reload)
-    runner.instance_variable_set(:@step, run.step)
-    runner.instance_variable_set(:@workflow, workflow)
-    runner.instance_variable_set(:@job, job)
-    allow(runner).to receive(:execution_owner_consistent?).and_return(true)
-    allow(runner).to receive(:cancel_ineligible_retry_workflow!).and_return(false)
-    allow(runner).to receive(:defer_until_step_dependencies_settle).and_return(false)
-    allow(runner).to receive(:workflow_starting?).and_return(false)
-    allow(runner).to receive(:complete_pre_admission_skip?).and_return(false)
-    allow(runner).to receive(:defer_for_host_admission?).and_return(true)
-    expect(runner).not_to receive(:claim_authorization_continuation!)
-
-    runner.send(:perform_step)
-
+    decision = RunHostAdmission::Decision.new(action: "defer", reason: "local_worker_pressure_critical",
+      delay: 30.seconds, details: { "hostname" => "worker-a" })
+    allow(RunHostAdmission).to receive(:call).and_return(decision)
+    expect { RunJob.perform_now(run.id) }.to have_enqueued_job(RunJob).with(run.id)
+    expect(workflow.reload.artifact("run_host_admission")).to include("action" => "defer")
     expect(request.reload.checkpoint_state).to eq("resuming")
   end
 end

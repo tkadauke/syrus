@@ -1,3 +1,4 @@
+import { expectCatalogExamples } from "../../../../../spec/support/toolCardAssertions"
 import { fireEvent, render, screen, within } from "@testing-library/react"
 import { describe, expect, it } from "vitest"
 import { toolCardContextForExample, type ToolCardContext } from "@app/pluginToolCards"
@@ -59,7 +60,7 @@ describe("cancel_coding_checkout tool card", () => {
   })
 
   it("provides review catalog examples for released-job, no-job, and error states", () => {
-    expect(examples.map((example) => example.id)).toEqual(["released_job", "checkout_only", "error"])
+    expectCatalogExamples(examples, ["released_job", "checkout_only", "error"])
     for (const example of examples) {
       const exampleContext = toolCardContextForExample("cancel_coding_checkout", example)
       expect(cancelCodingCheckoutCard.renderExpanded(exampleContext)).not.toBeNull()

@@ -17,7 +17,7 @@ RSpec.describe BranchDivergenceRecoveryJob do
 
   it "records force-push failures from the worker" do
     allow(BranchDivergenceRecovery).to receive(:force_push!)
-      .with(workflow: workflow, user: user)
+      .with(hash_including(workflow: workflow, user: user))
       .and_return(BranchDivergenceRecovery::Result.new(error: "workspace unavailable"))
 
     described_class.perform_now(workflow.id, user.id)
@@ -26,29 +26,29 @@ RSpec.describe BranchDivergenceRecoveryJob do
       "message" => "workspace unavailable",
       "user_id" => user.id
     )
-    expect(AppEvents).to have_received(:broadcast).with(
+    expect(AppEvents).to have_received(:broadcast).with(hash_including(
       user: job.user,
       type: "updated",
       resource: "job",
       id: job.id,
-      changed: [ "workflows", "runs", "state" ]
-    )
+      changed: include("workflows", "runs", "state")
+    )).at_least(:once)
   end
 
   it "broadcasts after successful recovery" do
     allow(BranchDivergenceRecovery).to receive(:force_push!)
-      .with(workflow: workflow, user: user)
+      .with(hash_including(workflow: workflow, user: user))
       .and_return(BranchDivergenceRecovery::Result.new(error: nil))
 
     described_class.perform_now(workflow.id, user.id)
 
     expect(workflow.reload.artifact("branch_divergence_recovery_error")).to be_nil
-    expect(AppEvents).to have_received(:broadcast).with(
+    expect(AppEvents).to have_received(:broadcast).with(hash_including(
       user: job.user,
       type: "updated",
       resource: "job",
       id: job.id,
-      changed: [ "workflows", "runs", "state" ]
-    )
+      changed: include("workflows", "runs", "state")
+    )).at_least(:once)
   end
 end

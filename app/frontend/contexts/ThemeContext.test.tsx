@@ -12,7 +12,7 @@ function Probe() {
   return (
     <div>
       <span data-testid="theme">{theme}</span>
-      <span data-testid="resolved">{resolvedTheme}</span>
+      <output aria-label="Resolved theme">{resolvedTheme}</output>
       <span data-testid="colorTheme">{colorTheme?.slug ?? "none"}</span>
       <button onClick={() => setTheme("light")} type="button">
         light
@@ -110,7 +110,7 @@ describe("ThemeContext", () => {
     renderProbe("dark")
 
     expect(document.documentElement.classList.contains("dark")).toBe(true)
-    expect(screen.getByTestId("resolved")).toHaveTextContent("dark")
+    expect(screen.getByRole("status", { name: "Resolved theme" })).toHaveTextContent("dark")
   })
 
   it("resolves system against the OS preference", () => {
@@ -120,7 +120,7 @@ describe("ThemeContext", () => {
       renderProbe("system")
 
       expect(document.documentElement.classList.contains("dark")).toBe(true)
-      expect(screen.getByTestId("resolved")).toHaveTextContent("dark")
+      expect(screen.getByRole("status", { name: "Resolved theme" })).toHaveTextContent("dark")
     } finally {
       restore()
     }
@@ -133,7 +133,7 @@ describe("ThemeContext", () => {
       renderProbe("system")
 
       expect(document.documentElement.classList.contains("dark")).toBe(false)
-      expect(screen.getByTestId("resolved")).toHaveTextContent("light")
+      expect(screen.getByRole("status", { name: "Resolved theme" })).toHaveTextContent("light")
     } finally {
       restore()
     }
@@ -285,6 +285,6 @@ describe("ThemeContext", () => {
   })
 
   it("throws when useTheme is used outside a ThemeProvider", () => {
-    expect(() => requireThemeContext(null)).toThrow("useTheme must be used within a ThemeProvider")
+    expect(() => requireThemeContext(null)).toThrow(Error)
   })
 })

@@ -88,7 +88,7 @@ describe("read_queue tool card", () => {
     expect(screen.getByText("Warteschlangenübersicht nicht verfügbar")).toBeInTheDocument()
     expect(screen.getByText("SolidQueue tables unreachable.")).toBeInTheDocument()
     expect(screen.getByRole("button", { name: "Mehr anzeigen" })).toBeInTheDocument()
-    expect(screen.getByTestId("markdown-preview-content").closest(".break-all")).toBeInTheDocument()
+    expect(screen.getByText("SolidQueue tables unreachable.").closest(".break-all")).toBeInTheDocument()
   })
 
   it("renders an explicit localized unauthorized state", async () => {

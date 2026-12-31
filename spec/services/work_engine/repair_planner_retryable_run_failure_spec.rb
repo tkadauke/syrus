@@ -2,11 +2,12 @@ require "rails_helper"
 
 RSpec.describe WorkEngine::RepairPlanner::Policies::RetryableRunFailure do
   def recovery_plan(recommended_action, automatic: true)
-    instance_double(
-      Recovery::Plan::Result,
-      recommended_action:,
-      automatic?: automatic
-    )
+    job = Factories.job_with_run(state: "failed",
+      workflow_attrs: { state: "failed" }, step_attrs: { state: "failed" }, run_attrs: { state: "failed" })
+    plan = Recovery::Plan.for(job.latest_workflow)
+    declaration = Steps::Base::Declaration.new(code: "provider_transient",
+      with: Recovery::Plan::ACTIONS.key(recommended_action), automatic:, session: :fresh, target: :self, guidance: :none)
+    plan.with(recommended_action:, declared: true, declaration:)
   end
 
   def action_for(plan, **overrides)
@@ -24,10 +25,12 @@ RSpec.describe WorkEngine::RepairPlanner::Policies::RetryableRunFailure do
 
   it "rebuilds a retryable merge-train build from the real recovery plan without consuming the run retry budget" do
     expect(Steps::MergeTrainBuild.recovery_for("provider_transient")).to have_attributes(with: :rebuild_unit, automatic: true)
-    job = Factories.job_record(state: "failed")
-    workflow = Workflow.create!(job:, trigger_kind: "merge_train", state: "failed")
-    step = workflow.steps.create!(kind: "merge_train_build", position: 0, state: "failed")
-    run = step.runs.create!(job:, trigger_kind: "merge_train", state: "failed")
+    job = Factories.job_with_run(state: "failed",
+      workflow_attrs: { trigger_kind: "merge_train", state: "failed" },
+      step_attrs: { kind: "merge_train_build", state: "failed" }, run_attrs: { state: "failed" })
+    workflow = job.latest_workflow
+    step = workflow.first_step
+    run = step.runs.sole
     run.create_run_failure_classification!(
       classification: "provider_transient", retryable: true, confidence: 1.0,
       reason: "provider failed transiently", classified_at: Time.current

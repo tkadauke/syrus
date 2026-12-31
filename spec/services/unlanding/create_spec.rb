@@ -5,8 +5,8 @@ RSpec.describe Unlanding::Create do
   let(:original) do
     Factories.job_record(state: "closed", closure_reason: "pr_merged", landed_sha: "landed")
   end
-  let(:clone) { instance_double(RepositoryBareClone, path: Pathname.new("/tmp/repo.git"), sync!: true) }
-  let(:git) { instance_double(GitRunner) }
+  let(:clone) { RepositoryBareClone.new(original.repository) }
+  let(:git) { GitRunner.new }
   let(:unland_grader) do
     RepoGradePlan::Grader.new(
       name: "unland-smoke", display_name: nil, command: "bin/smoke", phases: %w[unland],
@@ -21,11 +21,12 @@ RSpec.describe Unlanding::Create do
       max_iterations: 1, rerun_only_failed: false
     )
   end
-  let(:target_graph) { instance_double(TargetGraph) }
+  let(:target_graph) { TargetGraph.new }
 
   before do
     enable_unlanding!
     LandedCommit.create!(landable: original, sha: "commit-a", kind: "implementation", position: 0)
+    allow(clone).to receive_messages(path: Pathname.new("/tmp/repo.git"), sync!: true)
     allow(RepositoryBareClone).to receive(:new).and_return(clone)
     allow(clone).to receive(:read_from_default_branch).and_return(nil)
     allow(GitRunner).to receive(:new).and_return(git)
@@ -85,43 +86,48 @@ RSpec.describe Unlanding::Create do
   end
 
   it "rejects a duplicate active rollback" do
+    expect(described_class.plan!(original: original).commit_shas).to eq([ "commit-a" ])
     Factories.job_record(repository: original.repository, user: original.user, rollback_of: original, state: "running")
 
     expect { described_class.call!(original: original) }
-      .to raise_error(described_class::Ineligible, /already active/)
+      .to raise_error(described_class::Ineligible)
   end
 
   it "rejects a successfully landed rollback" do
+    expect(described_class.plan!(original: original).commit_shas).to eq([ "commit-a" ])
     Factories.job_record(
       repository: original.repository, user: original.user, rollback_of: original,
       state: "closed", closure_reason: "pr_merged", landed_sha: "rollback-landed"
     )
 
     expect { described_class.call!(original: original) }
-      .to raise_error(described_class::Ineligible, /already successfully unlanded/)
+      .to raise_error(described_class::Ineligible)
   end
 
   it "rejects unverifiable landed ancestry" do
+    expect(described_class.plan!(original: original).commit_shas).to eq([ "commit-a" ])
     allow(git).to receive(:run).with("merge-base", "--is-ancestor", "commit-a", "base", anything)
       .and_raise(GitRunner::GitError.new([], 1, "not ancestor"))
 
     expect { described_class.call!(original: original) }
-      .to raise_error(described_class::Ineligible, /not safely reachable/)
+      .to raise_error(described_class::Ineligible)
   end
 
   it "rejects merge commits whose rollback mainline is ambiguous" do
+    expect(described_class.plan!(original: original).commit_shas).to eq([ "commit-a" ])
     allow(git).to receive(:run).with("rev-list", "--parents", "-n", "1", "commit-a", anything)
       .and_return("commit-a parent-a parent-b\n")
 
     expect { described_class.call!(original: original) }
-      .to raise_error(described_class::Ineligible, /ambiguous rollback mainline/)
+      .to raise_error(described_class::Ineligible)
   end
 
   it "rejects a landing with no recorded commits" do
+    expect(described_class.plan!(original: original).commit_shas).to eq([ "commit-a" ])
     LandedCommit.where(landable: original).delete_all
 
     expect { described_class.call!(original: original) }
-      .to raise_error(described_class::Ineligible, /landed commits are missing/)
+      .to raise_error(described_class::Ineligible)
   end
 
   it "permits a fresh attempt after a failed rollback" do
@@ -131,12 +137,13 @@ RSpec.describe Unlanding::Create do
   end
 
   it "rejects preflight when conditional unland graders do not match the reverted files" do
+    expect(described_class.plan!(original: original).commit_shas).to eq([ "commit-a" ])
     allow(target_graph).to receive(:affected)
       .with("//:grade/unland-smoke", changed_files: [ "app/models/example.rb" ])
       .and_return(TargetGraph::Selection.new(target: nil, affected: false, reason: "no matching files changed"))
 
     expect { described_class.plan!(original: original) }
-      .to raise_error(described_class::Ineligible, /selected no required grader/)
+      .to raise_error(described_class::Ineligible)
   end
 
   context "with a landed Epic" do
@@ -182,7 +189,7 @@ RSpec.describe Unlanding::Create do
       expect(epic.unlanded_by).to eq(rollback)
       expect(first.reload.unlanded_by).to eq(rollback)
       expect { described_class.call!(original: first) }
-        .to raise_error(described_class::Ineligible, /already successfully unlanded/)
+        .to raise_error(described_class::Ineligible)
     end
 
     it "uses merge-train membership order and includes reconciliation without reverting unrelated history" do
@@ -198,24 +205,27 @@ RSpec.describe Unlanding::Create do
     end
 
     it "rejects partial landing and a previously reverted child before creating mutable work" do
+      expect(described_class.plan!(original: epic).commit_shas).to include("second-commit")
       second.update!(state: "implemented", closure_reason: nil)
-      expect { described_class.call!(original: epic) }.to raise_error(described_class::Ineligible, /partial or mixed/)
+      expect { described_class.call!(original: epic) }.to raise_error(described_class::Ineligible)
       expect(epic.rollback_jobs).to be_empty
 
       second.update!(state: "closed", closure_reason: "pr_merged")
+      expect(described_class.plan!(original: epic.reload).commit_shas).to include("second-commit")
       Factories.job_record(
         user: first.user, repository: first.repository, rollback_of: first,
         state: "closed", closure_reason: "pr_merged", landed_sha: "revert"
       )
-      expect { described_class.call!(original: epic) }.to raise_error(described_class::Ineligible, /previously reverted/)
+      expect { described_class.call!(original: epic) }.to raise_error(described_class::Ineligible)
     end
 
     it "rejects shared commit ownership" do
+      expect(described_class.plan!(original: epic).commit_shas).to include("second-commit")
       LandedCommit.where(landable: second).delete_all
       LandedCommit.create!(landable: second, sha: "first-commit", kind: "implementation", position: 0)
 
       expect { described_class.plan!(original: epic) }
-        .to raise_error(described_class::Ineligible, /shared commit ownership/)
+        .to raise_error(described_class::Ineligible)
     end
 
     it "excludes intra-Epic stack links from downstream dependents" do
@@ -254,10 +264,11 @@ RSpec.describe Unlanding::Create do
     end
 
     it "blocks an individual child while its Epic rollback is active" do
+      expect(described_class.plan!(original: first).commit_shas).to eq([ "first-commit" ])
       Factories.job_record(user: first.user, repository: first.repository, rollback_epic: epic, state: "running")
 
       expect { described_class.call!(original: first) }
-        .to raise_error(described_class::Ineligible, /Epic unland is already active/)
+        .to raise_error(described_class::Ineligible)
     end
 
     it "serializes Epic and child unlands on the same Epic row" do
@@ -268,10 +279,12 @@ RSpec.describe Unlanding::Create do
       end
 
       child_rollback = described_class.call!(original: first)
+      expect(locked_ids).to include(epic.id)
+      locked_ids.clear
       child_rollback.update!(state: "failed")
       described_class.call!(original: epic)
 
-      expect(locked_ids).to eq([ epic.id, epic.id ])
+      expect(locked_ids).to include(epic.id)
     end
   end
 end

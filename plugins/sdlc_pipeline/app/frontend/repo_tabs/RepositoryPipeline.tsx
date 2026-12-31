@@ -1,10 +1,12 @@
 import { useQuery } from "@tanstack/react-query"
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react"
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom"
-import { Button, Input, Modal, Notice, PageHeading, Section, Select, Text } from "@app/components/ui"
+import { Button, Input, Modal, Notice, PageHeading, Pill, Section, Select, Text } from "@app/components/ui"
 import { CloseIcon } from "@app/components/CloseIcon"
 import { FilterBar } from "@app/components/FilterBar"
 import { RepositoryPageShell } from "@app/components/RepositoryPageShell"
+import { WorkStatusPill, WorkStatusStripe } from "@app/components/WorkStatus"
+import { resolveJobStatus } from "@app/lib/workStatus"
 import { TonePill } from "@app/components/StatusPill"
 import { useT } from "@app/hooks/useT"
 import { routePrefix } from "@app/lib/routing"
@@ -22,7 +24,7 @@ import { layoutRail, railLabels } from "./historyRailScale"
 
 const POLL_INTERVAL_MS = 30_000
 const ITEM_CARD_CLASSES =
-  "block rounded-[var(--radius-control)] border border-border bg-surface p-2.5 shadow-sm transition-colors hover:border-brand focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+  "relative shrink-0 overflow-hidden rounded-[var(--radius-control)] border border-border bg-surface p-2.5 ps-3.5 [overflow-wrap:anywhere] shadow-sm transition-colors hover:border-brand focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
 const STAGE_HEADER_CLASSES =
   "w-full border-b border-border bg-surface/95 p-3 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand"
 const SHOW_ALL_CLASSES =
@@ -31,7 +33,7 @@ const RAIL_LABEL_CLASSES =
   "pointer-events-none absolute left-0 w-11 -translate-y-1/2 whitespace-nowrap pr-1 sm:w-14 sm:pr-1.5 text-right text-[10px] leading-none"
 const RAIL_TICK_CLASSES =
   "absolute left-[3rem] z-20 flex h-3.5 w-6 sm:left-[4rem] sm:w-8 -translate-y-1/2 items-center justify-center rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
-const TICK_TONE = { attention: "text-danger-text", deployment: "text-info", movement: "text-text-muted" } as const
+const TICK_TONE = { status: "text-text-muted", attention: "text-danger-text", deployment: "text-info", movement: "text-text-muted" } as const
 const SELECTED_CHIP_CLASSES = "mb-1 shrink-0 break-words rounded bg-surface-raised px-1 py-0.5 text-center text-2xs font-semibold leading-tight text-brand"
 const STAGE_SCROLLER_CLASSES =
   "flex min-h-0 flex-1 snap-x gap-3 overflow-x-auto px-3 pb-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
@@ -39,12 +41,19 @@ const PRESENTATION_LINK_CLASSES =
   "shrink-0 rounded border border-border px-3 py-2 text-sm font-medium text-text-primary hover:bg-surface-raised focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
 type Translate = (key: string, options?: Record<string, unknown>) => string
 
-type HistoryEventKind = "attention" | "deployment" | "movement"
+type HistoryEventKind = keyof typeof TICK_TONE
 
-function historyEventKind(stages: Array<string | null>): HistoryEventKind {
-  if (stages.some((stage) => stage === "failed" || stage === "blocked")) return "attention"
+function historyEventKind(deltas: PipelineHistory["deltas"]): HistoryEventKind {
+  const movement = deltas.filter((delta) => delta.from_stage !== delta.to_stage)
+  const stages = movement.flatMap((delta) => [delta.from_stage, delta.to_stage])
+  const failedOrBlocked = deltas.some(({ item }) => {
+    if (!item) return false
+    const status = resolveJobStatus(item.item)
+    return status.tone === "danger" || status.key === "blocked_by_epic" || status.key === "paused"
+  })
+  if (failedOrBlocked || stages.some((stage) => stage === "failed" || stage === "blocked")) return "attention"
   if (stages.some((stage) => stage?.startsWith("deployment:") || stage === "released")) return "deployment"
-  return "movement"
+  return movement.length || !deltas.length ? "movement" : "status"
 }
 
 function duration(seconds: number | null, t: Translate) {
@@ -56,18 +65,29 @@ function duration(seconds: number | null, t: Translate) {
 
 function ItemCard({ item, onTrace, releaseTail = false }: { item: PipelineItem; onTrace?: () => void; releaseTail?: boolean }) {
   const { t } = useT("sdlc_pipeline")
-  const opacity = releaseTail ? Math.max(0.68, 1 - (item.age_seconds / (30 * 86_400)) * 0.32) : 1
+  const status = resolveJobStatus(item)
+  const ageFade = releaseTail ? Math.max(0.68, 1 - (item.age_seconds / (30 * 86_400)) * 0.32) : 1
   return (
-    <div className={`${ITEM_CARD_CLASSES} ${item.needs_attention ? "border-l-4 border-l-danger" : ""}`} style={{ opacity }}>
-      <div className="flex items-center gap-2">
+    <div className={ITEM_CARD_CLASSES}>
+      <WorkStatusStripe status={status} />
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <span className="font-mono text-2xs font-semibold text-text-secondary">{item.slug}</span>
-        {item.pinned ? <TonePill tone="blue">{t("pinned")}</TonePill> : null}
-        <span className="ml-auto text-2xs text-text-subtle">{duration(item.age_seconds, t)}</span>
+        <WorkStatusPill status={status} striped />
       </div>
-      <div className="mt-1 text-[length:var(--text-caption)] font-semibold leading-5 text-text-primary">{item.title}</div>
+      <div className="mt-1 text-[length:var(--text-caption)] font-semibold leading-5 text-text-primary" style={{ opacity: ageFade }}>
+        {item.title}
+      </div>
       <div className="mt-2 flex flex-wrap items-center gap-1.5 text-2xs text-text-muted">
-        {item.needs_attention ? <TonePill tone="amber">{item.attention_reason || t("attention")}</TonePill> : null}
+        {item.pinned ? <TonePill tone="blue">{t("pinned")}</TonePill> : null}
+        {status.attention ? (
+          <Pill tone="warning" wrap className="max-w-full">
+            <span aria-hidden="true">⚠ </span>
+            {t("attention")}
+            {item.attention_reason && <span className="ml-1">{item.attention_reason}</span>}
+          </Pill>
+        ) : null}
         <span>{t(`evidence_${item.evidence.type}`)}</span>
+        <span className="ml-auto">{duration(item.age_seconds, t)}</span>
       </div>
       <div className="mt-2 flex flex-wrap gap-2 text-2xs font-medium">
         {onTrace ? (
@@ -246,6 +266,7 @@ function DrillDown({ onClose, repositoryId, search, stage }: { onClose: () => vo
 type EventMark = { tick: string; index: number; kind: HistoryEventKind; count: number }
 
 function EventGlyph({ kind }: { kind: HistoryEventKind }) {
+  if (kind === "status") return <span className="size-2 rounded-full border border-current" />
   if (kind === "attention") return <span className="text-[10px] font-bold leading-none">!</span>
   if (kind === "deployment") return <span className="h-1.5 w-1.5 rotate-45 bg-current" />
   return <span className="h-px w-3 bg-current" />
@@ -344,7 +365,7 @@ function HistoryTrack({
               const label = t("event_mark", { time: new Date(mark.tick).toLocaleString(), type: t(`event_type_${mark.kind}`), count: mark.count })
               return (
                 <button
-                  aria-label={active ? t("event_marker", { time: new Date(mark.tick).toLocaleString() }) : label}
+                  aria-label={active ? `${t("event_marker", { time: new Date(mark.tick).toLocaleString() })} · ${t(`event_type_${mark.kind}`)}` : label}
                   aria-pressed={active}
                   className={`${RAIL_TICK_CLASSES} ${active ? "bg-brand/15 text-brand ring-1 ring-brand" : TICK_TONE[mark.kind]}`}
                   data-event-kind={mark.kind}
@@ -631,10 +652,15 @@ function PipelineOverview({
     history.deltas.forEach((delta) => deltasByTick.set(delta.at, [...(deltasByTick.get(delta.at) || []), delta]))
     return history.ticks.map((tick, index) => {
       const deltas = deltasByTick.get(tick) || []
-      const kind = historyEventKind(deltas.flatMap((delta) => [delta.from_stage, delta.to_stage]))
+      const kind = historyEventKind(deltas)
       return { tick, index, kind, count: deltas.length }
     })
   }, [history.deltas, history.ticks])
+  const frameItems = useMemo(() => new Map(stages.flatMap((stage) => stage.highlighted_items.map((item) => [item.id, item] as const))), [stages])
+  function traceStatus(id: number) {
+    const item = frameItems.get(id)
+    return historical && item ? <WorkStatusPill status={resolveJobStatus(item)} /> : null
+  }
   const trace = history.traces.find((candidate) => candidate.job_id === traceJobId)
   const tracedItem =
     history.checkpoint.placements.find((placement) => placement.job_id === traceJobId)?.item ||
@@ -683,8 +709,9 @@ function PipelineOverview({
         <div className="py-2">
           {trace && tracedItem ? (
             <Section.Root className="mt-3 p-3">
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <Section.Title>{t("trace_heading", { job: tracedItem.slug })}</Section.Title>
+                {traceStatus(trace.job_id)}
                 <Button className="ml-auto" onClick={() => setTraceJobId(null)} size="sm" variant="secondary">
                   {t("close")}
                 </Button>
@@ -711,7 +738,10 @@ function PipelineOverview({
               </div>
               {epicTraceJobs.map((jobTrace) => (
                 <div className="mt-2" key={jobTrace.job_id}>
-                  <Text variant="caption">{t("job_trace_heading", { job: jobTrace.job_id })}</Text>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Text variant="caption">{t("job_trace_heading", { job: jobTrace.job_id })}</Text>
+                    {traceStatus(jobTrace.job_id)}
+                  </div>
                   {jobTrace.segments.map((segment) => (
                     <Text className="mt-1" key={`${segment.stage}-${segment.entered_at}`} variant="caption" tone="muted">
                       {t("trace_segment", {

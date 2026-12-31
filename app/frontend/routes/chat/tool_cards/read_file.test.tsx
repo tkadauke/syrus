@@ -1,3 +1,4 @@
+import { expectCatalogExamples } from "../../../../../spec/support/toolCardAssertions"
 import { fireEvent, render, screen, within } from "@testing-library/react"
 import { describe, expect, it } from "vitest"
 import type { ToolCardContext } from "@app/pluginToolCards"
@@ -10,7 +11,7 @@ function context(overrides: Partial<ToolCardContext> = {}): ToolCardContext {
 describe("read_file tool card", () => {
   it("registers under the normalized MCP tool name and supplies catalog examples", () => {
     expect(readFileToolCard.toolName).toBe("read_file")
-    expect(examples.map((example) => example.id)).toEqual(["markdown", "paged_text", "read_error"])
+    expectCatalogExamples(examples, ["markdown", "paged_text", "read_error"])
   })
 
   it("summarizes the collapsed row with a line count", () => {
@@ -43,11 +44,11 @@ describe("read_file tool card", () => {
   it("renders text through the code preview and opens the full file", () => {
     const content = Array.from({ length: 500 }, (_, i) => `line ${i}`).join("\n")
     render(<>{readFileToolCard.renderExpanded(context({ parsedResult: { content }, input: { path: "app/models/job.rb" } }))}</>)
-    const previewCode = document.querySelector("code")
+    const previewCode = screen.getByRole("code")
     expect(previewCode).toHaveTextContent("line 0")
     expect(previewCode).not.toHaveTextContent("line 499")
     fireEvent.click(screen.getByRole("button", { name: "Show more" }))
-    expect(screen.getByRole("dialog").querySelector("code")).toHaveTextContent("line 499")
+    expect(within(screen.getByRole("dialog")).getByRole("code")).toHaveTextContent("line 499")
   })
 
   it("shows range and total metadata from a wrapped result envelope", () => {

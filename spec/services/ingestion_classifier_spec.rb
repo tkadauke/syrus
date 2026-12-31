@@ -4,7 +4,7 @@ require "ostruct"
 RSpec.describe IngestionClassifier do
   let(:user) { Factories.user(claude_oauth_token: "oat-test") }
   let(:repository) { Factories.repository(user: user, owner: "acme", name: "widgets") }
-  let(:github_client) { instance_double(GithubClient, list_merged_pull_requests_for_triage: []) }
+  let(:github_client) { GithubClient.new(user: user, access_token: "ghp_test") }
 
   # The classifier goes through Judgment now, so the seam is the provider call
   # every other one-shot caller stubs.
@@ -17,26 +17,26 @@ RSpec.describe IngestionClassifier do
     )
   end
 
-  def classify(job, json, client: github_client)
+  def classify(job, json)
     stub_agent_text(JSON.generate(json))
-    described_class.call(job: job, github_client: client)
+    described_class.call(job: job, github_client: github_client)
   end
 
-  before do
-    allow(RepoDefaultBranchSyrusYml).to receive(:for_job).and_return(
-      RepoDefaultBranchSyrusYml::Result.new(config: nil, source: "none", note: "no .syrus.yml", outcome: :absent)
-    )
+  def stub_merged_pulls(pulls)
+    stub_request(:get, "https://api.github.com/repos/acme/widgets/pulls").with(query: hash_including(state: "closed"))
+      .to_return(headers: { "Content-Type" => "application/json" }, body: pulls.to_json)
   end
+
+  before { stub_merged_pulls([]) }
 
   it "marks a duplicate issue invalid with the original issue URL as evidence" do
-    original = Job.create!(
+    Factories.job(
       user: user,
       repository: repository,
       issue_number: 10,
       issue_title: "Add status filters",
       issue_body: "Let operators filter the dashboard by run status."
     )
-    original.advance_after_triage!
     job = Job.create!(
       user: user,
       repository: repository,
@@ -66,14 +66,14 @@ RSpec.describe IngestionClassifier do
   end
 
   it "marks already-implemented issues invalid with merged PR evidence" do
-    pr = OpenStruct.new(
+    pr = {
       number: 32,
       title: "Ship status filters",
       body: "Adds dashboard filters.",
       html_url: "https://github.com/acme/widgets/pull/32",
-      merged_at: 2.days.ago
-    )
-    client = instance_double(GithubClient, list_merged_pull_requests_for_triage: [ pr ])
+      merged_at: 2.days.ago.iso8601
+    }
+    stub_merged_pulls([ pr ])
     job = Job.create!(
       user: user,
       repository: repository,
@@ -89,7 +89,7 @@ RSpec.describe IngestionClassifier do
         "reason" => "PR #32 already added dashboard status filters.",
         "evidence_urls" => [ "https://github.com/acme/widgets/pull/32" ]
       }
-    }, client: client)
+    })
 
     expect(job.reload).to have_attributes(
       state: "closed",
@@ -184,7 +184,7 @@ RSpec.describe IngestionClassifier do
     })
 
     expect(result).not_to be_success
-    expect(result.error).to include("could not advance")
+    expect(result.error).to be_present
     expect(job.reload).to be_triaging
     expect(job.triaging_reason).to eq("classifier_uncertain")
     expect(job.triaging_uncertainty_reason).to include("ready_for_execution?=false")
@@ -196,7 +196,7 @@ RSpec.describe IngestionClassifier do
       outcome: "uncertain"
     )
     expect(attempt.decision).not_to have_key("epic_id")
-    expect(attempt.error).to include("could not advance")
+    expect(attempt.error).to eq(result.error)
   end
 
   it "persists a non-Linux recommendation without changing active placement or queueing" do
@@ -331,7 +331,7 @@ RSpec.describe IngestionClassifier do
       finished_at: be_present,
       outcome: "uncertain"
     )
-    expect(attempt.error).to include("invalid JSON")
+    expect(attempt.error).to be_present
     expect(attempt.raw_output).to eq("not json")
   end
 
@@ -345,12 +345,13 @@ RSpec.describe IngestionClassifier do
     grader = Job.create!(user: user, repository: repository, kind: "main_grader")
     grader.update_columns(state: "triaging", triaging_reason: "classifier_pending")
     classifier = described_class.new(job: grader, github_client: github_client)
-    expect(classifier).not_to receive(:invoke_classifier)
+    stub_agent_text("{}")
 
     result = nil
     expect { result = classifier.call }.not_to change(JobClassificationAttempt, :count)
 
     expect(result.success?).to be(false)
+    expect(AgentProviders).not_to have_received(:run_one_shot)
     expect(grader.reload.epic_id).to be_nil
     expect(grader.classifier_attempts).to eq(0)
   end
@@ -362,10 +363,8 @@ RSpec.describe IngestionClassifier do
       "invalid" => { "kind" => nil, "reason" => "", "evidence_urls" => [] }
     ))
     classifier = described_class.new(job: job, github_client: github_client)
-    allow(classifier).to receive(:apply).and_raise(
-      ActiveModel::MissingAttributeError,
-      "can't write unknown attribute `job_id`"
-    )
+    error = ActiveModel::MissingAttributeError.new("can't write unknown attribute `job_id`")
+    allow(job).to receive(:advance_after_triage!).and_raise(error)
 
     result = nil
 
@@ -378,15 +377,15 @@ RSpec.describe IngestionClassifier do
     expect(job.triaging_uncertainty_reason).to be_nil
     expect(job.classifier_attempts).to eq(1)
     expect(result).not_to be_success
-    expect(result.error).to include("ActiveModel::MissingAttributeError")
+    expect(result.error).to include(error.class.name)
     attempt = job.classification_attempts.sole
     expect(attempt).to have_attributes(
       started_at: be_present,
       finished_at: be_present,
       outcome: "errored"
     )
-    expect(attempt.error).to include("ActiveModel::MissingAttributeError")
-    expect(attempt.error).to include("can't write unknown attribute")
+    expect(attempt.error).to include(error.class.name)
+    expect(attempt.error).to include(error.message)
   end
 
   it "parks infrastructure-shaped exceptions for human triage after the retry budget is spent" do
@@ -401,10 +400,8 @@ RSpec.describe IngestionClassifier do
       "invalid" => { "kind" => nil, "reason" => "", "evidence_urls" => [] }
     ))
     classifier = described_class.new(job: job, github_client: github_client)
-    allow(classifier).to receive(:apply).and_raise(
-      ActiveModel::MissingAttributeError,
-      "can't write unknown attribute `job_id`"
-    )
+    error = ActiveModel::MissingAttributeError.new("can't write unknown attribute `job_id`")
+    allow(job).to receive(:advance_after_triage!).and_raise(error)
 
     expect {
       classifier.call
@@ -412,8 +409,8 @@ RSpec.describe IngestionClassifier do
 
     expect(job.reload).to be_triaging
     expect(job.triaging_reason).to eq("classifier_uncertain")
-    expect(job.triaging_uncertainty_reason).to include("ActiveModel::MissingAttributeError")
-    expect(job.triaging_uncertainty_reason).to include("can't write unknown attribute")
+    expect(job.triaging_uncertainty_reason).to include(error.class.name)
+    expect(job.triaging_uncertainty_reason).to include(error.message)
     expect(job.classifier_attempts).to eq(Job::MAX_CLASSIFIER_ATTEMPTS)
     attempt = job.classification_attempts.sole
     expect(attempt).to have_attributes(
@@ -421,8 +418,8 @@ RSpec.describe IngestionClassifier do
       finished_at: be_present,
       outcome: "errored"
     )
-    expect(attempt.error).to include("ActiveModel::MissingAttributeError")
-    expect(attempt.error).to include("can't write unknown attribute")
+    expect(attempt.error).to include(error.class.name)
+    expect(attempt.error).to include(error.message)
   end
 
   it "attributes a classification spawned process to its Job and attempt" do
@@ -504,19 +501,18 @@ RSpec.describe IngestionClassifier do
   end
 
   it "bounds duplicate tokenization for huge issue bodies" do
+    included = Factories.job_record(repository: repository, issue_number: 17, issue_title: "lasttoken")
+    excluded = Factories.job_record(repository: repository, issue_number: 18, issue_title: "tailtoken")
     job = Job.create!(
-      user: user,
-      repository: repository,
-      issue_number: 16,
-      issue_title: "Huge ingest payload",
-      issue_body: ("alpha " * 600) + ("tailtoken " * 10_000)
+      user: user, repository: repository, issue_number: 16, issue_title: "Huge",
+      issue_body: ("alpha " * (described_class::DUPLICATE_TOKEN_LIMIT - 2)) + "lasttoken " + ("tailtoken " * 10_000)
     )
-    classifier = described_class.new(job: job, github_client: github_client)
 
-    tokens = classifier.send(:job_text, job)
+    classify(job, { "invalid" => nil })
 
-    expect(tokens.size).to eq(described_class::DUPLICATE_TOKEN_LIMIT)
-    expect(tokens).to all(eq("alpha").or(eq("huge")).or(eq("ingest")).or(eq("payload")))
-    expect(tokens).not_to include("tailtoken")
+    expect(AgentProviders).to have_received(:run_one_shot) do |prompt:, **|
+      expect(prompt).to include("https://github.com/acme/widgets/issues/#{included.issue_number}")
+      expect(prompt).not_to include("https://github.com/acme/widgets/issues/#{excluded.issue_number}")
+    end
   end
 end

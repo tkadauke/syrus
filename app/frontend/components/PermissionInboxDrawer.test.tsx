@@ -2,33 +2,38 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import { MemoryRouter } from "react-router-dom"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import * as api from "../api/permissionRequests"
+import { jsonResponse } from "../testSupport"
 import type { PermissionRequestsPayload } from "../api/permissionRequests"
 import { PermissionInboxDrawer } from "./PermissionInboxDrawer"
 
-vi.mock("../api/permissionRequests", async () => {
-  const actual = await vi.importActual<typeof import("../api/permissionRequests")>("../api/permissionRequests")
-  return {
-    ...actual,
-    fetchPermissionRequests: vi.fn(),
-    fetchPermissionRequestCount: vi.fn(),
-    fetchPermissionRequest: vi.fn(),
-    decidePermissionRequest: vi.fn()
-  }
-})
-
 describe("PermissionInboxDrawer", () => {
+  let inbox: PermissionRequestsPayload
   beforeEach(() => {
-    vi.mocked(api.fetchPermissionRequestCount).mockResolvedValue({ summary: { pending_count: 0, blocked_agent_count: 0 } })
-  })
-  afterEach(() => vi.useRealTimers())
-
-  it("renders the open drawer in a body portal above the app chrome", async () => {
-    vi.mocked(api.fetchPermissionRequests).mockResolvedValue({
+    inbox = {
       requests: [],
       summary: { pending_count: 0, blocked_agent_count: 0 },
-      pagination: { page: 1, per_page: 50, total: 0, total_pages: 1 }
+      pagination: { page: 1, per_page: 50, total: 0, total_pages: 0 }
+    }
+    vi.spyOn(window, "fetch").mockImplementation(async (url, init) => {
+      const path = String(url).split("?")[0]
+      if (path === "/api/v1/app/permission_requests/count") return jsonResponse({ summary: inbox.summary })
+      if (path === "/api/v1/app/permission_requests") return jsonResponse(inbox)
+      if (path === "/api/v1/app/permission_requests/12") return jsonResponse({ request: inbox.requests[0] })
+      if (path === "/api/v1/app/permission_requests/12/decide" && JSON.parse(String(init?.body)).decision === "denied") {
+        const request = { ...inbox.requests[0], state: "rejected", actionable: false, checkpoint_state: "denied" }
+        inbox.requests = []
+        inbox.summary = { pending_count: 0, blocked_agent_count: 0 }
+        return jsonResponse({ request })
+      }
+      return jsonResponse({})
     })
+  })
+  afterEach(() => {
+    vi.restoreAllMocks()
+    vi.useRealTimers()
+  })
+
+  it("renders the open drawer in a body portal above the app chrome", async () => {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     const { container } = render(
       <QueryClientProvider client={client}>
@@ -37,7 +42,7 @@ describe("PermissionInboxDrawer", () => {
         </MemoryRouter>
       </QueryClientProvider>
     )
-    fireEvent.click(screen.getByRole("button", { name: /./ }))
+    fireEvent.click(screen.getByRole("button", { name: "Open approval inbox" }))
     const drawer = await screen.findByRole("complementary")
     expect(drawer.parentElement).toBe(document.body)
     expect(container.contains(drawer)).toBe(false)
@@ -45,8 +50,7 @@ describe("PermissionInboxDrawer", () => {
   })
 
   it("shows plain-English context on compact request cards", async () => {
-    vi.mocked(api.fetchPermissionRequestCount).mockResolvedValue({ summary: { pending_count: 1, blocked_agent_count: 1 } })
-    vi.mocked(api.fetchPermissionRequests).mockResolvedValue({
+    inbox = {
       requests: [
         {
           presentation: { statement: "Publish the release note", agent: "Release agent", scope: "Release channel", consequences: ["send a message"] },
@@ -87,16 +91,7 @@ describe("PermissionInboxDrawer", () => {
       ],
       summary: { pending_count: 1, blocked_agent_count: 1 },
       pagination: { page: 1, per_page: 50, total: 1, total_pages: 1 }
-    })
-    vi.mocked(api.decidePermissionRequest).mockResolvedValue({
-      request: {
-        ...(await api.fetchPermissionRequests()).requests[0],
-        state: "rejected",
-        actionable: false,
-        checkpoint_state: "denied"
-      }
-    })
-    vi.mocked(api.fetchPermissionRequest).mockResolvedValue({ request: (await api.fetchPermissionRequests()).requests[0] })
+    }
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     render(
       <QueryClientProvider client={client}>
@@ -115,28 +110,18 @@ describe("PermissionInboxDrawer", () => {
     )
     fireEvent.click(control)
 
-    expect(screen.getByText("Release channel")).toBeInTheDocument()
+    expect(await screen.findByText("Release channel")).toBeInTheDocument()
     // Arguments and capability names exist only inside the collapsed Technical details.
     const card = screen.getByTestId("permission-request-12")
     expect((within(card).getByTestId("permission-technical-details") as HTMLDetailsElement).open).toBe(false)
     const visible = card.cloneNode(true) as HTMLElement
     visible.querySelector("details")?.remove()
     expect(visible.textContent).not.toMatch(/Drawer must show this argument|Arguments|communication\.chat|send@v1|role_default|\{/)
-    vi.mocked(api.fetchPermissionRequests).mockResolvedValue({
-      requests: [],
-      summary: { pending_count: 0, blocked_agent_count: 0 },
-      pagination: { page: 1, per_page: 50, total: 1, total_pages: 1 }
-    })
     fireEvent.click(screen.getByRole("button", { name: "Deny" }))
     await waitFor(() => expect(screen.queryByTestId("approval-waiting-halo")).not.toBeInTheDocument())
   })
 
   it("has no waiting halo when no agent is blocked", async () => {
-    vi.mocked(api.fetchPermissionRequests).mockResolvedValue({
-      requests: [],
-      summary: { pending_count: 0, blocked_agent_count: 0 },
-      pagination: { page: 1, per_page: 50, total: 0, total_pages: 0 }
-    })
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     render(
       <QueryClientProvider client={client}>
@@ -172,13 +157,7 @@ describe("PermissionInboxDrawer", () => {
       repository: null,
       items: []
     }))
-    vi.mocked(api.fetchPermissionRequests)
-      .mockResolvedValueOnce(empty)
-      .mockResolvedValue({
-        requests: pending,
-        summary: { pending_count: 8, blocked_agent_count: 0 },
-        pagination: { page: 1, per_page: 5, total: 8, total_pages: 2 }
-      })
+    inbox = empty
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     render(
       <QueryClientProvider client={client}>
@@ -189,15 +168,21 @@ describe("PermissionInboxDrawer", () => {
     )
     await screen.findByRole("button", { name: "Open approval inbox" })
 
+    const summaryKey = ["permission_requests", "summary"]
+    await waitFor(() => expect(client.getQueryData(summaryKey)).toEqual(empty))
+    inbox = {
+      requests: pending,
+      summary: { pending_count: 8, blocked_agent_count: 0 },
+      pagination: { page: 1, per_page: 5, total: 8, total_pages: 2 }
+    }
     act(() => {
-      client.setQueryData(["permission_requests", "count"], { summary: { pending_count: 8, blocked_agent_count: 0 } })
+      client.setQueryData(["permission_requests", "count"], { summary: inbox.summary })
     })
 
     const control = await screen.findByRole("button", { name: "Approvals, 8 pending" })
-    await waitFor(() => expect(api.fetchPermissionRequests).toHaveBeenCalledTimes(2))
+    await waitFor(() => expect(client.getQueryData(summaryKey)).toMatchObject({ requests: pending }))
     fireEvent.click(control)
-    expect(await screen.findByText("Allow: Approve deployment 1?")).toBeInTheDocument()
-    expect(screen.getAllByTestId(/permission-request-/)).toHaveLength(5)
+    for (const request of pending) expect(await screen.findByText(`Allow: ${request.purpose}?`)).toBeVisible()
   })
 
   it("stops the newly-blocked ping after one pulse and immediately on resolution", async () => {
@@ -206,7 +191,7 @@ describe("PermissionInboxDrawer", () => {
       summary: { pending_count: 0, blocked_agent_count: 0 },
       pagination: { page: 1, per_page: 50, total: 0, total_pages: 0 }
     }
-    vi.mocked(api.fetchPermissionRequests).mockResolvedValue(empty)
+    inbox = empty
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     render(
       <QueryClientProvider client={client}>

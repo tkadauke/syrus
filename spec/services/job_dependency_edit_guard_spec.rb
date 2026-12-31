@@ -16,7 +16,7 @@ RSpec.describe JobDependencyEditGuard do
 
   it "does nothing when the start gate is met" do
     start_workflow
-    Run.create!(job: job, user: user, trigger_kind: "initial", agent_provider: "claude", state: "running")
+    Factories.run(job: job, user: user, trigger_kind: "initial", agent_provider: "claude", state: "running")
 
     expect(described_class.enforce!(job)).to eq(:ok)
     expect(job.reload).to be_running
@@ -24,16 +24,16 @@ RSpec.describe JobDependencyEditGuard do
 
   it "rejects, naming the active Run, when the gate is unmet and a Run is active" do
     start_workflow
-    run = Run.create!(job: job, user: user, trigger_kind: "initial", agent_provider: "claude", state: "running")
+    run = Factories.run(job: job, user: user, trigger_kind: "initial", agent_provider: "claude", state: "running")
     add_dependency
 
     expect { described_class.enforce!(job) }
-      .to raise_error(described_class::ActiveRunRejection, /#{run.slug}/)
+      .to raise_error(described_class::ActiveRunRejection) { |error| expect(error.message).to include(run.slug) }
   end
 
   it "lets a confirmed hold apply the edit to a still-running Job" do
     start_workflow
-    Run.create!(job: job, user: user, trigger_kind: "initial", agent_provider: "claude", state: "running")
+    Factories.run(job: job, user: user, trigger_kind: "initial", agent_provider: "claude", state: "running")
     add_dependency
 
     expect(described_class.deferring_to_hold(job) { described_class.enforce!(job) }).to eq(:deferred)

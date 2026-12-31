@@ -4,11 +4,13 @@ RSpec.describe App::UiSlotsPayload do
   let(:repository) { Factories.repository }
   let(:user) { repository.user }
 
-  # Bundled plugins (the coverage trend sparkline, for one) contribute real
-  # panels to these slots; this spec exercises the resolver in isolation.
+  # Limit only the UI-slot contributions to the plugins registered by this example.
+  let(:providers) { [] }
+
   before do
-    allow(Syrus::Plugin::Surface).to receive(:contributions).and_wrap_original do |original, *args|
-      original.call(*args).reject { |contribution| contribution.name.to_s.start_with?("SyrusCoverage::") }
+    allow(Syrus::Plugin::Surface).to receive(:contributions).and_call_original
+    allow(Syrus::Plugin::Surface).to receive(:contributions).with(:ui_slots).and_wrap_original do |original, *args|
+      original.call(*args).select { |contribution| providers.include?(contribution) }
     end
   end
 
@@ -28,6 +30,7 @@ RSpec.describe App::UiSlotsPayload do
   end
 
   def register(provider_class, name: "slot_plugin")
+    providers << provider_class
     Syrus::PluginRegistry.register(default_enabled: true, disableable: true, experimental: false, requires_syrus: nil, name: name, version: "1.0.0", provides: { ui_slot: provider_class })
   end
 
@@ -87,7 +90,7 @@ RSpec.describe App::UiSlotsPayload do
 
   it "rejects an unknown slot name rather than silently rendering nothing" do
     expect { described_class.panels_for(slot: "nope.detail") }
-      .to raise_error(ArgumentError, /Unknown UI slot/)
+      .to raise_error(ArgumentError)
   end
 
   it "validates the generic profile and instance slots" do

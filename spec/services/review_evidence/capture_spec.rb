@@ -75,8 +75,7 @@ RSpec.describe ReviewEvidence::Capture do
   it "leaves the model for the CLI to report when nothing pinned one" do
     run.update!(model: nil)
     run.workflow.update!(model: nil)
-    provider = class_double(AgentProviders::Base, resolve_model: nil)
-    allow(AgentProviders).to receive(:for).with("codex").and_return(provider)
+    allow(AgentProviders.for(run.agent_provider)).to receive(:default_model).and_return(nil)
     allow(ReviewEvidence::CanonicalDiff).to receive(:resolve).and_return("a" * 40)
     allow(ReviewEvidence::CanonicalDiff).to receive(:snapshot).and_return(head_sha: "b" * 40, sha256: "c" * 64)
 

@@ -86,28 +86,34 @@ RSpec.describe PluginDesiredState::Convergence do
 
   it "loads process and plugin data in a fixed number of queries for a cohort" do
     state = PluginDesiredState.current
-    state.update!(revision: 0, apply_processes: 4.times.map { |index| { "hostname" => "recorded-#{index}", "role" => "web" } })
-    4.times do |index|
-      process = create_process("recorded-#{index}", 1, now)
-      process.update!(finished_at: now - 1.minute)
-    end
+    created = []
+    query_counts = [ 1, 4 ].map do |size|
+      cohort = size.times.map { |index| { "hostname" => "recorded-#{index}", "role" => "web" } }
+      state.update!(revision: 0, apply_processes: cohort)
+      (cohort - created).each do |member|
+        created << member
+        create_process(member.fetch("hostname"), 1, now).update!(finished_at: now - 1.minute)
+      end
 
-    queries = []
-    result = nil
-    callback = lambda do |_name, _started, _finished, _id, payload|
-      queries << payload[:sql].to_s if payload[:sql].to_s.match?(/\ASELECT/i)
-    end
+      queries = []
+      callback = lambda do |event|
+        sql = event.payload[:sql].to_s
+        queries << sql if sql.match?(/\ASELECT/i)
+      end
+      result = ActiveRecord::Base.uncached do
+        ActiveSupport::Notifications.subscribed(callback, "sql.active_record") do
+          described_class.new(state:, now:).as_json
+        end
+      end
 
-    ActiveRecord::Base.uncached do
-      ActiveSupport::Notifications.subscribed(callback, "sql.active_record") do
-        result = described_class.new(state:, now:).as_json
+      rows = result.fetch(:processes)
+      expect(rows.pluck(:hostname)).to match_array(cohort.pluck("hostname"))
+      expect(rows.pluck(:state)).to all(eq("ahead"))
+      %w[instance_versions plugin_installations plugin_releases].to_h do |table|
+        [ table, queries.grep(/\b#{table}\b/i).size ]
       end
     end
-
-    expect(result.fetch(:processes).pluck(:state)).to contain_exactly(*([ "ahead" ] * 4))
-    expect(queries.grep(/\binstance_versions\b/i).size).to eq(2)
-    expect(queries.grep(/\bplugin_installations\b/i).size).to eq(1)
-    expect(queries.grep(/\bplugin_releases\b/i).size).to eq(1)
+    expect(query_counts.last).to eq(query_counts.first)
   end
 
   it "emits the existing operational alert record when divergence persists" do

@@ -307,13 +307,14 @@ RSpec.describe AutoRetryJob do
 
   it "releases a pending attempt when retry execution crashes" do
     attempt = failed_attempt!(retry_kind: "failed_step")
-    allow(RetryFailedStepEnqueuer).to receive(:call).and_raise(ArgumentError, "broken retry")
+    failure = ArgumentError.new("broken retry")
+    allow(RetryFailedStepEnqueuer).to receive(:call).and_raise(failure)
 
     expect {
       described_class.perform_now(attempt.id)
-    }.to raise_error(ArgumentError, "broken retry")
+    }.to raise_error(ArgumentError) { |error| expect(error).to equal(failure) }
 
-    expect(attempt.reload.skipped_reason).to eq("auto-retry execution failed: ArgumentError: broken retry")
+    expect(attempt.reload.skipped_reason).to include(failure.class.name, failure.message)
   end
 
   it "disables provider resume for agent-resume-unavailable failed-step attempts" do
@@ -1189,8 +1190,7 @@ RSpec.describe AutoRetryJob do
     it "tears the train down when the preserved workspace has been swept" do
       attempt, train, train_workflow, = preserved_train_attempt!
       train_workflow.update_columns(cleaned_up_at: Time.current)
-      client = instance_double(GithubClient, delete_branch: true)
-      allow(GithubClient).to receive(:for).and_return(client)
+      stub_request(:delete, %r{https://api.github.com/repos/#{job.repository.slug}/git/refs/heads/}).to_return(status: 204)
 
       described_class.perform_now(attempt.id)
 

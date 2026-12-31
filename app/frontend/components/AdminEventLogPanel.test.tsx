@@ -281,7 +281,7 @@ describe("AdminEventLogTable", () => {
 
     fireEvent.click(screen.getByRole("button", { name: /Time/ }))
     expect(onNavigate).toHaveBeenCalledTimes(1)
-    expect((onNavigate.mock.calls[0][0] as URLSearchParams).toString()).toBe("sort=time&direction=asc")
+    expect(Object.fromEntries(onNavigate.mock.calls[0][0])).toEqual({ sort: "time", direction: "asc" })
 
     fireEvent.click(screen.getByRole("button", { name: "Show details" }))
     expect(screen.getByText("Details for 7")).toBeInTheDocument()
@@ -376,7 +376,7 @@ describe("AdminEventLogTable", () => {
     expect(within(footer).getByRole("button", { name: "Next" })).toBeInTheDocument()
 
     fireEvent.click(within(topHeader as HTMLElement).getByRole("button", { name: "Next" }))
-    expect((onNavigate.mock.calls[0][0] as URLSearchParams).toString()).toBe("q=active&page=3")
+    expect(Object.fromEntries(onNavigate.mock.calls[0][0])).toEqual({ q: "active", page: "3" })
   })
 
   it("omits top and bottom pagination controls when there is only one page", () => {
@@ -481,6 +481,7 @@ describe("AdminEventLogTable", () => {
 
     // Required columns never appear in the picker -- only "time" and "owner" do.
     fireEvent.click(screen.getByRole("button", { name: "Columns" }))
-    expect(screen.getAllByRole("checkbox")).toHaveLength(2)
+    for (const name of ["Time", "Owner"]) expect(screen.getByRole("checkbox", { name })).toBeInTheDocument()
+    for (const name of ["Summary", "Actions"]) expect(screen.queryByRole("checkbox", { name })).not.toBeInTheDocument()
   })
 })

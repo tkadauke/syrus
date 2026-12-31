@@ -22,11 +22,6 @@ RSpec.describe "Inbound message router concurrency" do
   it "creates and triggers exactly one message for concurrent duplicate delivery" do
     ready = Queue.new
     start = Queue.new
-    session_lookups = Queue.new
-    allow(ChatSession).to receive(:for_platform).and_wrap_original do |original, **arguments|
-      session_lookups << true
-      original.call(**arguments)
-    end
     threads = Array.new(2) do
       Thread.new do
         ActiveRecord::Base.connection_pool.with_connection do
@@ -43,13 +38,19 @@ RSpec.describe "Inbound message router concurrency" do
         end
       end
     end
-    threads.size.times { ready.pop }
+    threads.each_index { |index| raise "delivery #{index} never became ready" unless ready.pop(timeout: 60) }
     threads.size.times { start << true }
-    results = threads.map(&:value)
+    results = threads.map.with_index do |thread, index|
+      thread.join(60) || raise("delivery #{index} never completed")
+      thread.value
+    end
 
-    expect(session_lookups.size).to eq(1)
-    expect(results.map(&:session).map(&:id).uniq.one?).to be(true)
+    session = ChatSession.where(user: @user, origin_platform: "slack").sole
+    expect(results.map(&:session)).to all(eq(session))
     expect(ChatMessage.where(sender_user: @user, content: { "text" => "Only once" }).count).to eq(1)
     expect(enqueued_jobs.count { |job| job.fetch(:job) == ChatTurnJob }).to eq(1)
+  ensure
+    threads&.each { start << true }
+    threads&.each { |thread| thread.join(60) }
   end
 end

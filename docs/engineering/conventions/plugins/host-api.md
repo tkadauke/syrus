@@ -2617,11 +2617,12 @@ Declarative plugin point a plugin includes to contribute; the contribution hooks
 
 Since: `0.1.16`
 
-Queries Jobs by visibility, state, closure metadata, and ranking and creates them; every method returns a relation or plain value, and Job transitions, persistence, and callbacks are not promised.
+Queries and creates Jobs. Pass viewer-scoped Jobs and a workflows: map of latest workflows by Job ID to work_statuses_by_id for live presentation data. Transitions, persistence, and callbacks are outside this contract.
 
 Supported members:
 
 - `all`
+- `awaiting_approval_by`
 - `closure_reasons`
 - `create!`
 - `find`
@@ -2635,6 +2636,7 @@ Supported members:
 - `user_facing_kinds`
 - `visible_to`
 - `where`
+- `work_statuses_by_id`
 
 ### `Syrus::Host::JunitXmlParser`
 
@@ -4613,6 +4615,17 @@ Supported members:
 - `ensure!`
 - `release!`
 - `sweep!`
+
+### `Syrus::Host::RuntimeWorkerUnavailable`
+
+Since: `0.1.16`
+
+Raised when starting a runtime session finds no connected worker able to host it; callers treat the runtime as unavailable rather than failed to start. Only the listed members are supported.
+
+Supported members:
+
+- `message`
+- `new`
 
 ### `Syrus::Host::SearchDatabaseTasks`
 

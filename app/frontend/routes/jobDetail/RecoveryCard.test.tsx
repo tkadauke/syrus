@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react"
+import { fireEvent, render, screen, within } from "@testing-library/react"
 import { describe, expect, it, vi } from "vitest"
 import type { JobDetailPayload } from "../../api/jobs"
 import { jobDetailPayload } from "../../test/app/jobPayloads"
@@ -257,7 +257,7 @@ describe("RecoveryCard", () => {
     )
     expect(screen.getByRole("button", { name: "Rerun check" })).toBeEnabled()
     fireEvent.click(screen.getByRole("button", { name: "Rerun check" }))
-    fireEvent.click(screen.getAllByRole("button", { name: "Rerun check" }).at(-1)!)
+    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Rerun check" }))
     expect(recoveryCommand.mutate).toHaveBeenCalledWith({ method: "post", path: "/retry", body: { recovery_action: "rerun_unchanged" } }, expect.any(Object))
   })
 
@@ -288,7 +288,7 @@ describe("RecoveryCard", () => {
     fireEvent.click(screen.getByRole("button", { name: "Answer question" }))
     expect(screen.queryByLabelText("Agent provider")).not.toBeInTheDocument()
     fireEvent.change(screen.getByLabelText("Feedback"), { target: { value: "Use PostgreSQL." } })
-    fireEvent.click(screen.getAllByRole("button", { name: "Answer question" }).at(-1)!)
+    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Answer question" }))
 
     expect(recoveryCommand.mutate).toHaveBeenCalledWith(
       {
@@ -379,9 +379,9 @@ describe("RecoveryCard", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Retry with ..." }))
     expect(screen.getByText("Pick a provider and add the feedback required for this retry prompt.")).toBeVisible()
-    expect(screen.getAllByRole("button", { name: "Retry with ..." }).at(-1)).toBeDisabled()
+    expect(within(screen.getByRole("dialog")).getByRole("button", { name: "Retry with ..." })).toBeDisabled()
     fireEvent.change(screen.getByLabelText("Feedback"), { target: { value: "Try a fresh implementation." } })
-    fireEvent.click(screen.getAllByRole("button", { name: "Retry with ..." }).at(-1)!)
+    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Retry with ..." }))
     expect(recoveryCommand.mutate).toHaveBeenCalledWith(
       { method: "post", path: "/restart", body: { retry_context: "Try a fresh implementation." } },
       expect.any(Object)
@@ -516,9 +516,10 @@ describe("RecoveryCard", () => {
     expect(control.mutate).toHaveBeenCalledWith({ method: "post", path })
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
 
+    vi.mocked(control.mutate).mockClear()
     fireEvent.click(screen.getByRole("button", { name: "Restart implementation" }))
     expect(screen.getByRole("dialog")).toBeVisible()
-    expect(control.mutate).toHaveBeenCalledTimes(1)
+    expect(control.mutate).not.toHaveBeenCalled()
   })
 
   it("offers the snapshot rerun alone without claiming a retained workspace was removed", () => {

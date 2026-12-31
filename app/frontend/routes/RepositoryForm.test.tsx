@@ -2,9 +2,8 @@ import { jsonResponse } from "../testSupport"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import { MemoryRouter, Route, Routes } from "react-router-dom"
-import { describe, expect, it, vi, afterEach, beforeEach } from "vitest"
+import { describe, expect, it, vi, afterEach } from "vitest"
 import { RepositoryFormRoute } from "./RepositoryForm"
-import * as useConfirmModule from "../hooks/useConfirm"
 
 function editPayload(overrides: Record<string, unknown> = {}) {
   return {
@@ -209,7 +208,9 @@ describe("RepositoryForm plugin input-source decoupling", () => {
     renderRoute()
 
     await screen.findByLabelText("Trigger label")
-    const input = document.querySelector<HTMLInputElement>('input[type="number"][max="5"][min="1"]')!
+    const input = screen.getByRole("spinbutton", { name: /Concurrent landing units/ })
+    expect(input).toHaveAttribute("min", "1")
+    expect(input).toHaveAttribute("max", "5")
 
     fireEvent.change(input, { target: { value: "" } })
     expect(input).toHaveValue(null)
@@ -284,7 +285,8 @@ describe("RepositoryForm plugin input-source decoupling", () => {
     mockFetch()
     renderRoute()
 
-    const polling = (await screen.findAllByLabelText("Polling enabled"))[0]
+    const trigger = await screen.findByLabelText<HTMLInputElement>("Trigger label")
+    const polling = within(trigger.form!).getByLabelText("Polling enabled")
     const prepare = screen.getByLabelText("Run prepare step on this repository's Workflows")
     const autoMerge = screen.getByLabelText("Auto-merge approved Syrus PRs")
     const distributedDag = screen.getByLabelText("Use distributed workflow DAG execution for eligible steps")
@@ -471,9 +473,10 @@ describe("RepositoryForm plugin input-source decoupling", () => {
 
     await screen.findByRole("heading", { name: "Linear" })
 
-    fireEvent.change(screen.getByLabelText("Trigger label"), { target: { value: "delegate" } })
+    const trigger = screen.getByLabelText<HTMLInputElement>("Trigger label")
+    fireEvent.change(trigger, { target: { value: "delegate" } })
     fireEvent.change(screen.getByLabelText("Auto-approval fallback"), { target: { value: "manual" } })
-    fireEvent.click(screen.getAllByLabelText("Polling enabled")[0])
+    fireEvent.click(within(trigger.form!).getByLabelText("Polling enabled"))
     fireEvent.change(screen.getByLabelText("When pull request CI checks hold a Job out of the landing queue"), { target: { value: "own_only" } })
     fireEvent.click(screen.getByLabelText("Ingest externally-filed pull requests as Jobs"))
     fireEvent.click(screen.getByRole("button", { name: "Save Repository" }))
@@ -568,7 +571,7 @@ describe("RepositoryForm plugin input-source decoupling", () => {
 
     expect(fetchSpy).not.toHaveBeenCalledWith(expect.stringContaining("/api/v1/app/linear/teams?"), expect.anything())
 
-    await new Promise((resolve) => window.setTimeout(resolve, 450))
+    expect(fetchSpy).not.toHaveBeenCalledWith("/api/v1/app/linear/teams", expect.objectContaining({ method: "POST" }))
 
     await waitFor(() => {
       expect(fetchSpy).toHaveBeenCalledWith(
@@ -709,8 +712,9 @@ describe("RepositoryForm plugin input-source decoupling", () => {
       // members-list section -- no final approvers section renders for the
       // default "self" review policy, so the Email field is unambiguous here.
       await screen.findByRole("heading", { name: "Members" })
-      fireEvent.change(screen.getByLabelText("Email"), { target: { value: "writer@example.com" } })
-      fireEvent.click(screen.getAllByRole("button", { name: "Add" })[0])
+      const email = screen.getByLabelText<HTMLInputElement>("Email")
+      fireEvent.change(email, { target: { value: "writer@example.com" } })
+      fireEvent.click(within(email.form!).getByRole("button", { name: "Add" }))
 
       await waitFor(() => {
         expect(fetchSpy).toHaveBeenCalledWith("/api/v1/app/repositories/1/memberships", expect.objectContaining({ method: "POST" }))
@@ -721,13 +725,6 @@ describe("RepositoryForm plugin input-source decoupling", () => {
 })
 
 describe("RepositoryForm danger zone", () => {
-  let mockConfirm: ReturnType<typeof vi.fn>
-
-  beforeEach(() => {
-    mockConfirm = vi.fn().mockResolvedValue(true)
-    vi.spyOn(useConfirmModule, "useConfirm").mockReturnValue({ confirm: mockConfirm as any, dialog: <></> })
-  })
-
   afterEach(() => vi.restoreAllMocks())
 
   it("exposes Archive in the edit form but not on the index -- index has no such control", async () => {
@@ -744,9 +741,8 @@ describe("RepositoryForm danger zone", () => {
 
     fireEvent.click(await screen.findByRole("button", { name: "Archive" }))
 
-    await waitFor(() => {
-      expect(mockConfirm).toHaveBeenCalledWith(expect.objectContaining({ destructive: true }))
-    })
+    const dialog = await screen.findByRole("dialog")
+    expect(within(dialog).getByRole("button", { name: "Archive" })).toHaveClass("bg-danger")
   })
 
   it("calls the archive API when the user confirms, using the slug in the confirm message", async () => {
@@ -755,24 +751,21 @@ describe("RepositoryForm danger zone", () => {
 
     fireEvent.click(await screen.findByRole("button", { name: "Archive" }))
 
-    await waitFor(() => {
-      expect(mockConfirm).toHaveBeenCalledWith(expect.objectContaining({ message: expect.stringContaining("acme/widgets") }))
-    })
+    const dialog = await screen.findByRole("dialog", { name: /acme\/widgets/ })
+    fireEvent.click(within(dialog).getByRole("button", { name: "Archive" }))
     await waitFor(() => {
       expect(fetchSpy).toHaveBeenCalledWith("/api/v1/app/repositories/1/archive", expect.objectContaining({ method: "POST" }))
     })
   })
 
   it("does not call the archive API when the user cancels", async () => {
-    mockConfirm.mockResolvedValue(false)
     const fetchSpy = mockFetch()
     renderRoute()
 
     fireEvent.click(await screen.findByRole("button", { name: "Archive" }))
 
-    await waitFor(() => {
-      expect(mockConfirm).toHaveBeenCalled()
-    })
+    fireEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Cancel" }))
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument())
     expect(fetchSpy).not.toHaveBeenCalledWith("/api/v1/app/repositories/1/archive", expect.objectContaining({ method: "POST" }))
   })
 

@@ -53,6 +53,18 @@ RSpec.describe ChatShellCommandExecutor::Local do
   end
 
   describe "#run!" do
+    def respond_to_dispatch(&response)
+      allow(ActionCable.server).to receive(:broadcast).and_wrap_original do |broadcast, stream, payload, **options|
+        if payload.is_a?(Hash) && payload[:type] == "dispatch" && payload[:tool_call_id]
+          call = LocalToolCall.where(chat_session: chat_session).find(payload.fetch(:tool_call_id))
+          expect(call.tool_name).to eq("run_command")
+          response.call(call)
+        else
+          broadcast.call(stream, payload, **options)
+        end
+      end
+    end
+
     it "returns an error result when no daemon is connected" do
       command = command_record
       result = executor.run!(command)
@@ -77,9 +89,7 @@ RSpec.describe ChatShellCommandExecutor::Local do
       connected_daemon_session
       command = command_record(command: "echo hi")
 
-      Thread.new do
-        sleep 0.05
-        call = LocalToolCall.find_by(chat_session: chat_session, tool_name: "run_command")
+      respond_to_dispatch do |call|
         call.complete!(result: { "stdout" => "hi\n", "stderr" => "", "exit_code" => 0 })
       end
 
@@ -97,9 +107,8 @@ RSpec.describe ChatShellCommandExecutor::Local do
       connected_daemon_session
       command = command_record
 
-      Thread.new do
-        sleep 0.05
-        LocalToolCall.find_by(chat_session: chat_session).complete!(result: { "stdout" => "", "stderr" => "boom", "exit_code" => 1 })
+      respond_to_dispatch do |call|
+        call.complete!(result: { "stdout" => "", "stderr" => "boom", "exit_code" => 1 })
       end
 
       result = executor.run!(command)
@@ -113,9 +122,8 @@ RSpec.describe ChatShellCommandExecutor::Local do
       connected_daemon_session
       command = command_record
 
-      Thread.new do
-        sleep 0.05
-        LocalToolCall.find_by(chat_session: chat_session).complete!(result: { "stdout" => "partial", "stderr" => "", "exit_code" => -1, "killed" => true })
+      respond_to_dispatch do |call|
+        call.complete!(result: { "stdout" => "partial", "stderr" => "", "exit_code" => -1, "killed" => true })
       end
 
       result = executor.run!(command)
@@ -128,9 +136,8 @@ RSpec.describe ChatShellCommandExecutor::Local do
       connected_daemon_session
       command = command_record
 
-      Thread.new do
-        sleep 0.05
-        LocalToolCall.find_by(chat_session: chat_session).fail!(error: "daemon exploded")
+      respond_to_dispatch do |call|
+        call.fail!(error: "daemon exploded")
       end
 
       result = executor.run!(command)
@@ -144,9 +151,8 @@ RSpec.describe ChatShellCommandExecutor::Local do
       command = command_record
       huge_stdout = "a" * (ChatShellCommand::MAX_OUTPUT_BYTES + 10)
 
-      Thread.new do
-        sleep 0.05
-        LocalToolCall.find_by(chat_session: chat_session).complete!(result: { "stdout" => huge_stdout, "stderr" => "", "exit_code" => 0 })
+      respond_to_dispatch do |call|
+        call.complete!(result: { "stdout" => huge_stdout, "stderr" => "", "exit_code" => 0 })
       end
 
       result = executor.run!(command)

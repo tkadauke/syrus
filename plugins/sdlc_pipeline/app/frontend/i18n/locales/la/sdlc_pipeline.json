@@ -86,6 +86,7 @@
   "history_window": "Spatium historiae",
   "history_options": "Optiones",
   "event_mark": "{{time}}: {{type}}, {{count}} mutationes",
+  "event_type_status": "mutatio status operis",
   "event_type_movement": "motus gradus",
   "event_type_deployment": "dispositio",
   "event_type_attention": "defectus aut opus impeditum",

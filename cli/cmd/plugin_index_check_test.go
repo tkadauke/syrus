@@ -93,6 +93,7 @@ func TestIndexResourceURLRejectsPrivateAndReservedDestinations(t *testing.T) {
 }
 
 func TestIndexResourceDownloadValidatesRedirectDestinations(t *testing.T) {
+	unsafeRedirect := errors.New("unsafe redirect destination")
 	server := httptest.NewTLSServer(http.HandlerFunc(func(response http.ResponseWriter, request *http.Request) {
 		http.Redirect(response, request, "https://169.254.169.254/latest/meta-data", http.StatusFound)
 	}))
@@ -103,7 +104,7 @@ func TestIndexResourceDownloadValidatesRedirectDestinations(t *testing.T) {
 		if host == "127.0.0.1" {
 			return []net.IPAddr{{IP: net.ParseIP("93.184.216.34")}}, nil
 		}
-		return nil, errors.New("unsafe redirect destination")
+		return nil, unsafeRedirect
 	}
 	pluginIndexCheckDialContext = func(ctx context.Context, network, _ string) (net.Conn, error) {
 		return (&net.Dialer{}).DialContext(ctx, network, server.Listener.Addr().String())
@@ -113,7 +114,7 @@ func TestIndexResourceDownloadValidatesRedirectDestinations(t *testing.T) {
 	})
 	command := &cobra.Command{}
 	command.SetContext(t.Context())
-	if _, err := downloadIndexResource(command, server.URL); err == nil || !strings.Contains(err.Error(), "unsafe redirect destination") {
+	if _, err := downloadIndexResource(command, server.URL); !errors.Is(err, unsafeRedirect) {
 		t.Fatalf("redirect validation error: %v", err)
 	}
 }
@@ -233,13 +234,13 @@ func TestPluginIndexCheckEndToEndAndFailureClasses(t *testing.T) {
 		t.Fatalf("cross-publisher key: %v", err)
 	}
 	os.WriteFile(trustPath, trust, 0644)
-	runner.runErrors = map[string]error{"package-validate": os.ErrInvalid}
-	if err := run(entry); err == nil || !strings.Contains(err.Error(), "package validator failed") {
+	runner.runErrors = map[string]error{"package-validate": errors.New("package validator failed")}
+	if err := run(entry); !errors.Is(err, runner.runErrors["package-validate"]) {
 		t.Fatalf("invalid canonical package: %v", err)
 	}
 	runner.runErrors = nil
-	runner.runErrors = map[string]error{"test": os.ErrInvalid}
-	if err := run(entry); err == nil || !strings.Contains(err.Error(), "contract tests") {
+	runner.runErrors = map[string]error{"test": errors.New("contract tests")}
+	if err := run(entry); !errors.Is(err, runner.runErrors["test"]) {
 		t.Fatalf("failing tests: %v", err)
 	}
 }

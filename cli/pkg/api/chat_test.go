@@ -196,12 +196,12 @@ func TestStreamTurnPostsContentAndRendersTextChunks(t *testing.T) {
 		if got := r.Header.Get("Accept"); got != "text/event-stream" {
 			t.Fatalf("Accept = %q", got)
 		}
-		body := new(bytes.Buffer)
-		body.ReadFrom(r.Body)
-		if got := body.String(); got != `{"content":"Map **Rome**"}` {
-			t.Fatalf("body = %q", got)
+		var body struct {
+			Content string `json:"content"`
 		}
-
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body.Content != "Map **Rome**" {
+			t.Errorf("unexpected chat content: %v, %v", body, err)
+		}
 		w.Header().Set("Content-Type", "text/event-stream")
 		w.Write([]byte("event: text_chunk\ndata: {\"content\":\"**Done**\"}\n\n"))
 		w.Write([]byte("event: turn_complete\ndata: {}\n\n"))

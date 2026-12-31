@@ -2372,9 +2372,10 @@ RSpec.describe "API: /api/v1/app/repositories", :ci_only, type: :request do
 
       get "/api/v1/app/repositories/#{repository.id}/jobs"
 
-      rows = parse_body.fetch("jobs").sort_by { |row| row.fetch("issue_number") }
-      expect(rows.map { |row| row.dig("work_status", "effective_state") }).to eq(%w[merged closed])
-      expect(rows.map(&:keys).flatten).not_to include("closure_reason")
+      rows = parse_body.fetch("jobs").index_by { |row| row.fetch("issue_number") }
+      expect(rows.fetch(1).fetch("work_status")).to include("effective_state" => "merged", "outcome" => "merged")
+      expect(rows.fetch(2).fetch("work_status")).to include("effective_state" => "cancelled", "outcome" => "neutral")
+      rows.each_value { |row| expect(row).not_to have_key("closure_reason") }
     end
 
     it "paginates jobs independently" do

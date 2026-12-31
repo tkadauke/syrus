@@ -178,7 +178,7 @@ RSpec.describe SyrusBrowser::VisualReviewStep do
     # retryable capture failure, so every retry of the Job failed the same way.
     it "skips an optional review with a warning instead of failing it" do
       expect { handler.send(:start_runtime_sessions!) }
-        .to raise_error(Steps::Base::StepSkipped, /runtime unavailable/)
+        .to raise_error(Steps::Base::StepSkipped, /no connected runtime relay worker/)
 
       expect(workflow.reload.artifact("visual_review_runtime_failure")).to include("reason" => "runtime_worker_unavailable")
       expect(workflow.artifact("visual_review_iterations").sole).to include("verdict" => "skipped")
@@ -189,7 +189,7 @@ RSpec.describe SyrusBrowser::VisualReviewStep do
       allow(handler).to receive(:visual_review_config).and_return(double(required: true))
 
       expect { handler.send(:start_runtime_sessions!) }
-        .to raise_error(Steps::Base::StepFailed, /visual_review review could not execute: runtime unavailable/) { |error|
+        .to raise_error(Steps::Base::StepFailed, /visual_review review could not execute: no connected runtime relay worker/) { |error|
           expect(error.problem.code).to eq("review_execution_unavailable")
         }
     end

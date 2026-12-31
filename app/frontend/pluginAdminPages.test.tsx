@@ -2,7 +2,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { render, screen } from "@testing-library/react"
 import { MemoryRouter } from "react-router-dom"
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest"
-import * as adminPluginPagesApi from "./api/adminPluginPages"
+import { jsonResponse } from "./testSupport"
 import type { AdminPluginPage } from "./api/adminPluginPages"
 import { ThemeProvider } from "./contexts/ThemeContext"
 import { PluginAdminPageRoute, pluginAdminComponentFor, pluginAdminComponentKeys, usePluginAdminPage } from "./pluginAdminPages"
@@ -11,8 +11,6 @@ beforeAll(async () => {
   await import("./builtInPluginContributions")
 })
 import i18n from "./i18n"
-
-vi.mock("./api/adminPluginPages", () => ({ fetchAdminPluginPages: vi.fn() }))
 
 describe("plugin admin page registry", () => {
   it("discovers installed plugin admin route components by component key", () => {
@@ -34,6 +32,15 @@ describe("plugin admin page registry", () => {
   })
 })
 
+function servePages(pages: Array<Partial<AdminPluginPage> & { id: string; paths: string[] }>) {
+  vi.spyOn(window, "fetch").mockImplementation(async (url) => {
+    if (String(url).endsWith("/api/v1/app/admin/plugin_pages")) {
+      return jsonResponse({ pages: pages.map((page) => ({ label: page.id, path: page.paths[0], order: 0, ...page })) })
+    }
+    return jsonResponse({})
+  })
+}
+
 describe("usePluginAdminPage", () => {
   afterEach(() => vi.restoreAllMocks())
 
@@ -44,9 +51,7 @@ describe("usePluginAdminPage", () => {
   }
 
   function renderAt(path: string, pages: Array<Partial<AdminPluginPage> & { id: string; paths: string[] }>) {
-    vi.mocked(adminPluginPagesApi.fetchAdminPluginPages).mockResolvedValue({
-      pages: pages.map((page) => ({ label: page.id, path: page.paths[0], order: 0, ...page }))
-    })
+    servePages(pages)
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     return render(
       <QueryClientProvider client={queryClient}>
@@ -83,14 +88,7 @@ describe("PluginAdminPageRoute", () => {
   afterEach(() => vi.restoreAllMocks())
 
   function renderRoute(path: string, pages: Array<Partial<AdminPluginPage> & { id: string; paths: string[]; component: string }>) {
-    vi.mocked(adminPluginPagesApi.fetchAdminPluginPages).mockResolvedValue({
-      pages: pages.map((page) => ({ label: page.id, path: page.paths[0], order: 0, ...page }))
-    })
-    // The matched plugin page's own data query is irrelevant to the chrome
-    // contract under test here, so it is left to fail fast rather than
-    // stubbed with a full payload -- the header renders unconditionally
-    // either way.
-    vi.spyOn(window, "fetch").mockRejectedValue(new Error("not stubbed in this test"))
+    servePages(pages)
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     return render(
       <QueryClientProvider client={queryClient}>

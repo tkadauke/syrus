@@ -1,10 +1,10 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react"
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { MemoryRouter, Route, Routes } from "react-router-dom"
 import { I18nextProvider } from "react-i18next"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import i18n from "../i18n"
-import * as credentialsApi from "../api/credentials"
+import { jsonResponse } from "../testSupport"
 import type { CredentialsPayload } from "../api/credentials"
 import { PreferencesRoute } from "./AccountSettings"
 import { PUBLIC_LOCALE_STORAGE_KEY } from "../i18n/publicLocale"
@@ -67,9 +67,12 @@ function makePayload(locale = "en"): CredentialsPayload {
 }
 
 function renderPreferences(payload: CredentialsPayload) {
-  vi.spyOn(credentialsApi, "fetchCredentials").mockResolvedValue(payload)
-  vi.spyOn(credentialsApi, "fetchCredentialOptions").mockResolvedValue({ options: payload.options })
-  vi.spyOn(credentialsApi, "fetchAccountProviderRoutingRules").mockResolvedValue({ provider_routing_rules: payload.provider_routing_rules })
+  vi.spyOn(window, "fetch").mockImplementation(async (input, init) => {
+    if (init?.method === "PATCH") return jsonResponse({ ...makePayload("la"), message: "Credentials updated." })
+    if (String(input).endsWith("/options")) return jsonResponse({ options: payload.options })
+    if (String(input).endsWith("/provider_routing_rules")) return jsonResponse({ provider_routing_rules: payload.provider_routing_rules })
+    return jsonResponse(payload)
+  })
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   return render(
     <I18nextProvider i18n={i18n}>
@@ -85,7 +88,8 @@ function renderPreferences(payload: CredentialsPayload) {
 }
 
 describe("Language switcher", () => {
-  afterEach(() => {
+  afterEach(async () => {
+    await i18n.changeLanguage("en")
     vi.restoreAllMocks()
     localStorage.clear()
   })
@@ -96,10 +100,9 @@ describe("Language switcher", () => {
     const select = await screen.findByRole("combobox", { name: /language/i })
     expect(select).toBeInTheDocument()
 
-    const options = Array.from(select.querySelectorAll("option")).map((o) => o.textContent)
-    expect(options).toContain("English")
-    expect(options).toContain("Deutsch")
-    expect(options).toContain("Latina")
+    for (const name of ["English", "Deutsch", "Latina"]) {
+      expect(within(select).getByRole("option", { name })).toBeInTheDocument()
+    }
   })
 
   it("shows the user's stored locale as the selected value", async () => {
@@ -109,36 +112,28 @@ describe("Language switcher", () => {
     expect((select as HTMLSelectElement).value).toBe("de")
   })
 
-  it("calls i18next.changeLanguage when the locale is changed", async () => {
-    const changeLanguage = vi
-      .spyOn(i18n, "changeLanguage")
-      .mockResolvedValue(undefined as unknown as ReturnType<typeof i18n.changeLanguage> extends Promise<infer T> ? T : never)
+  it("updates the language of the preferences page immediately", async () => {
     renderPreferences(makePayload("en"))
 
     const select = await screen.findByRole("combobox", { name: /language/i })
     fireEvent.change(select, { target: { value: "la" } })
 
-    await waitFor(() => {
-      expect(changeLanguage).toHaveBeenCalledWith("la")
-    })
+    expect(await screen.findByRole("combobox", { name: "Lingua" })).toHaveValue("la")
+    expect(document.documentElement.lang).toBe("la")
   })
 
   it("sends the updated locale to the API when saving", async () => {
-    const updateCredentials = vi.spyOn(credentialsApi, "updateCredentials").mockResolvedValue({
-      ...makePayload("la"),
-      message: "Credentials updated."
-    })
-    vi.spyOn(i18n, "changeLanguage").mockResolvedValue(undefined as unknown as ReturnType<typeof i18n.changeLanguage> extends Promise<infer T> ? T : never)
     renderPreferences(makePayload("en"))
 
     const select = await screen.findByRole("combobox", { name: /language/i })
     fireEvent.change(select, { target: { value: "la" } })
 
-    fireEvent.click(screen.getByRole("button", { name: "Save" }))
+    fireEvent.click(await screen.findByRole("button", { name: "Serva" }))
 
     await waitFor(() => {
-      expect(updateCredentials).toHaveBeenCalledWith(expect.objectContaining({ locale: "la" }))
+      const save = vi.mocked(window.fetch).mock.calls.find(([url, init]) => url === "/api/v1/app/credentials" && init?.method === "PATCH")
+      expect(JSON.parse(String(save?.[1]?.body))).toMatchObject({ user: { locale: "la" } })
+      expect(JSON.parse(localStorage.getItem(PUBLIC_LOCALE_STORAGE_KEY) ?? "null")).toEqual({ locale: "la", pending: false })
     })
-    expect(JSON.parse(localStorage.getItem(PUBLIC_LOCALE_STORAGE_KEY) ?? "null")).toEqual({ locale: "la", pending: false })
   })
 })

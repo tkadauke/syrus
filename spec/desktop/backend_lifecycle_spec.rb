@@ -48,7 +48,10 @@ RSpec.describe "desktop backend lifecycle" do
   end
 
   it "gates every action on local mode so remote instances are untouched" do
-    expect(lifecycle.scan(/getBackendMode\(\) !== "local"/).length).to be >= 3
+    %w[startBackend stopBackend updateBackend ensureRunning startWatchdog].each do |action|
+      body = lifecycle[/export const #{action} = .*?^\}/m]
+      expect(body).to include('getBackendMode() !== "local"'), "#{action} must leave remote backends alone"
+    end
   end
 
   it "supervises on launch: ensure running plus a transition-only watchdog" do
@@ -200,8 +203,8 @@ RSpec.describe "desktop backend lifecycle" do
     # image an update kept for rollback (F114). That one only runs once an
     # update wrote a retention record, so first installs (which never call
     # updateBackend) remove nothing.
-    expect(lifecycle.scan(/removeSupersededSyrusImages\(/).length).to eq(2)
     retire_fn = lifecycle[/const retireExpiredRetainedImage[\s\S]*?\n\}/]
+    expect(lifecycle.sub(update_fn, "").sub(retire_fn, "")).not_to include("removeSupersededSyrusImages(")
     expect(retire_fn).to match(/if \(!retention \|\| activeRetention\(retention\)\) \{\s*return/)
     expect(retire_fn.index("readImageRetention")).to be < retire_fn.index("removeSupersededSyrusImages")
   end
