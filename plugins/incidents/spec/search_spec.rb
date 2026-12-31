@@ -47,6 +47,23 @@ RSpec.describe "Incident history search", type: :request do
       "web_path" => "#{incident.web_path}?entry=#{entry.id}#timeline", "snippet" => "Latency recovered"))
   end
 
+  it "keeps incident titles and comments on one safe terminal row in CLI search" do
+    PluginRecord.find_or_create_by!(name: "global_search").update!(enabled: true, disableable: true)
+    Syrus::Host::SearchDatabaseTasks.prepare!
+    incident.update!(title: "Connection\tstalls")
+    comment("Nightprobe\x1b[31m\r\nrecovered\a\u009b\u2028today")
+
+    post "/api/v1/app/cli_commands/execute", params: {
+      plugin: "global_search", path: %w[search], args: [ "Nightprobe" ], flags: {}
+    }, as: :json
+
+    expect(response).to have_http_status(:ok)
+    output = response.parsed_body.fetch("result").fetch("text")
+    expect(output.delete("\n")).not_to match(/[\p{Cc}\p{Zl}\p{Zp}]/)
+    row = output.lines.find { |line| line.include?(incident.display_id) }
+    expect(row).to include("Connection stalls", "Nightprobe", "recovered", "today")
+  end
+
   it "applies the global level filter before taking the highest ranked hit" do
     PluginRecord.find_or_create_by!(name: "global_search").update!(enabled: true, disableable: true)
     incident.update!(level: "L1")

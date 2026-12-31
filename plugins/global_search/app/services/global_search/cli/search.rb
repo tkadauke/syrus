@@ -43,9 +43,13 @@ module GlobalSearch
           table = [ [ "  ID", "STATE", "TITLE", "REPO", "MATCH" ] ]
           rows.each do |row|
             identifier = row[:slug].presence || "##{row.fetch(:id)}"
-            table << [ "  #{identifier}", value_or_dash(row[:state]), truncate(row.fetch(:title), 40), value_or_dash(row[:repository_slug]), truncate(row.fetch(:snippet).gsub(%r{</?mark>}, ""), 60) ]
+            table << [
+              "  #{terminal_cell(identifier)}", terminal_cell(row[:state]),
+              terminal_cell(row.fetch(:title), 40), terminal_cell(row[:repository_slug]),
+              terminal_cell(row.fetch(:snippet).gsub(%r{</?mark>}, ""), 60)
+            ]
           end
-          [ "#{type.upcase} (#{rows.length})", format_table(table) ].join("\n")
+          [ "#{terminal_cell(type).upcase} (#{rows.length})", format_table(table) ].join("\n")
         end.join("\n\n")
       end
 
@@ -54,11 +58,10 @@ module GlobalSearch
         rows.map { |row| row.each_with_index.map { |cell, index| index == row.length - 1 ? cell : cell.ljust(widths.fetch(index) + 2) }.join.rstrip }.join("\n")
       end
 
-      def value_or_dash(value) = value.to_s.strip.presence || "-"
-
-      def truncate(value, width)
-        text = value.to_s.strip
-        return value_or_dash(text) if text.length <= width
+      def terminal_cell(value, width = nil)
+        # The CLI prints text verbatim. Only the table layout may introduce newlines.
+        text = value.to_s.gsub(/[\p{Cc}\p{Zl}\p{Zp}]+/, " ").strip.presence || "-"
+        return text unless width && text.length > width
 
         "#{text.each_char.take(width - 1).join}…"
       end
