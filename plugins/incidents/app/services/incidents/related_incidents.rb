@@ -75,6 +75,13 @@ module Incidents
       end.max_by { |_, areas, overlap| [ area_score(areas), overlap ] }
     end
 
+    # The text that overlaps the query; for a path, component or work match,
+    # which has no query terms to overlap, the report's own symptoms instead.
+    def snippet(symptoms, impact, linked)
+      texts = [ symptoms, impact ]
+      (texts.find { |text| @terms.intersect?(words(text)) } || (texts.find(&:present?) if linked))&.truncate(180)
+    end
+
     def match(record, links, lessons)
       reasons = []
       title = SharedText.redact(record.title)
@@ -100,7 +107,7 @@ module Incidents
       suffix = work_link ? "?work=1#timeline" : ("?review=1#timeline" if lesson)
       { id: record.id, display_id: record.display_id, title: title, level: record.level,
         web_path: "#{record.web_path}#{suffix}", reasons: reasons.uniq, score: score,
-        snippet: [ symptoms, impact ].find { |text| @terms.intersect?(words(text)) }&.truncate(180),
+        snippet: snippet(symptoms, impact, work_link),
         signed_lesson: lesson&.dig("lesson")&.truncate(240),
         review_path: ("#{record.web_path}?review=1#timeline" if lesson) }.compact
     end
