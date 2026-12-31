@@ -1,5 +1,5 @@
 import { createContext, useContext, type ReactNode } from "react"
-import type { Rank } from "../../navigation/ranking"
+import type { PersonalScore, Rank } from "../../navigation/ranking"
 import type { Target } from "../../navigation/types"
 import type { VisitObserver } from "../../navigation/visits"
 
@@ -23,6 +23,8 @@ export type GoToExtensions = {
   favorites?: readonly Target[]
   recents?: readonly Target[]
   rank?: Rank
+  /** Per-user scoring (0..100) for the default ranking; only orders rows that match equally well. */
+  personalScore?: PersonalScore
   rowTools?: (target: Target) => readonly GoToRowTool[]
   /** Replace the title/meta area of a row. Return null/undefined for the default rendering. */
   renderResult?: (target: Target, state: { active: boolean; query: string }) => ReactNode

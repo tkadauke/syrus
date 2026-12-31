@@ -51,8 +51,12 @@ export type Target = Metadata & {
   repositoryId?: number
   deepLink?: string
 }
+/** A provider-supplied link to its own advanced search for the same query. */
+export type AdvancedLink = { url: string; title?: string }
 export type Provider = {
   search(query: string, context: Context): Target[] | Promise<Target[]>
   resolve(ids: string[], context: Context): Target[] | Promise<Target[]>
+  /** Optional: where the provider's own advanced search for this query lives. */
+  advancedSearch?(query: string, context: Context): AdvancedLink | undefined | Promise<AdvancedLink | undefined>
 }
-export type Batch = { targets: Target[]; failed: boolean; source: string }
+export type Batch = { targets: Target[]; failed: boolean; source: string; advanced?: AdvancedLink }
