@@ -1,4 +1,7 @@
 {
+  "searchHint": "Add a filter to search incident IDs, symptoms, comments and reviews.",
+  "firstResults": "First results",
+  "moreResults": "More results",
   "alerts": {
     "digest": "My overdue follow-ups",
     "clear": "You have no overdue follow-ups.",

@@ -243,6 +243,7 @@ RSpec.describe "Incident intake", type: :request do
       expect(Incidents::Incident.sole.decision_state).to eq("active")
       expect(Incidents::Responder.sole.user_id).to eq(user.id)
       expect(Incidents::DecisionRequest.where(incident: target).sole.evidence).to eq("Selected excerpt")
+      expect(Incidents::SearchIndex.search("excerpt", user: peer)).to include(include(incident_id: target.id))
       get path
       expect(response.parsed_body["decisions"]).to be_empty
       get "#{path}/#{original.id}"

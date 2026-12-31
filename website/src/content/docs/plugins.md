@@ -542,6 +542,20 @@ can access. L1–L3 describe impact, while L4 describes planned work such as a
 migration or drill. The reference and previous readable addresses survive
 renames. Disabling the plugin preserves these records.
 
+On the Incidents page or a repository’s Incidents tab, choose **Add filter**,
+type at least two characters and select **Search for**. Try an exact reference
+such as `INC-42`, a current or previous slug, or a symptom. Put a phrase in
+double quotes to match consecutive words. Combine the search with a level,
+repository or date filter. Open a result to read the matching entry or review.
+
+Search covers shared summaries, impact, symptoms, timeline entries, comments,
+media captions, mitigation, causes, lessons and prevention details. It excludes
+linked resources and private chat history. Readers can find excerpts that
+responders explicitly shared on the timeline. Edits and redactions update the
+index. Search works with Global Search off. With both plugins enabled, the same
+incidents also appear in Global Search. Disabling Incidents hides its results,
+and re-enabling it rebuilds the index.
+
 Choose **File incident** from Incidents or a repository’s Incidents tab.
 Record impact and any known historical times, or choose an L4 migration
 or exercise and specify its window, success criteria, abort conditions and

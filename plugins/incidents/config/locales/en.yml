@@ -1,5 +1,8 @@
 en:
   incidents:
+    level: Level
+    indexed: "Indexed %{count} incident records."
+    search: "Search incident history"
     notifications:
       mention: "You were mentioned in an incident"
       team: "The response team changed"
