@@ -5,6 +5,14 @@ Schedules, Team, plus pages contributed by enabled plugins). Each user can
 customize it; preferences are stored per user and only affect the sidebar, not
 routes.
 
+## Go to… lookup
+
+Search Jobs, Epics and visible Chats by title, or find a repository in All
+by name or `owner/name`. The current repository gets preference among equal
+matches. Other accessible repositories remain in scope. Empty Jobs, Epics
+and Chats tabs offer recently updated records. These lookups work without
+Global Search and do not search prompts, descriptions or messages.
+
 ## Order
 
 `sidebar_nav_order` is the user's preferred ordering of nav item ids. Items
