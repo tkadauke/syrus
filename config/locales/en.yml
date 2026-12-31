@@ -1712,10 +1712,6 @@ en:
         title: "Plugins"
         description: "Enable, disable and inspect plugins."
         aliases: ["extensions", "integrations", "add-ons"]
-      admin_plugin_services:
-        title: "Plugin services"
-        description: "Background services started by plugins."
-        aliases: ["plugin runtime", "sidecars", "containers"]
       admin_scoped_chat_events:
         title: "Scoped chat events"
         description: "Chat events recorded per scope for diagnostics."

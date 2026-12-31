@@ -1652,10 +1652,6 @@ la:
         title: "Plugina"
         description: "Plugina activa, inactiva et inspice."
         aliases: ["extensiones", "integrationes"]
-      admin_plugin_services:
-        title: "Servitia pluginorum"
-        description: "Servitia fundi a pluginis incepta."
-        aliases: ["tempus plugin", "sidecars"]
       admin_scoped_chat_events:
         title: "Eventus colloquii circumscripti"
         description: "Eventus colloquii per ambitum ad diagnosin notati."

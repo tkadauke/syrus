@@ -161,10 +161,38 @@ RSpec.describe "Navigation pages catalog", type: :request do
       expect(offered).to include(*admin_page_paths.select { |path| Navigation::Target.safe_path?(path) })
     end
 
-    it "lists a path registered by core and by a plugin once" do
+    it "offers Plugin Services once from its enabled registration, in the registered group" do
+      plugin = PluginRecord.find_or_create_by!(name: "plugin_runtime")
+      plugin.update!(enabled: true)
+      scope = sign_in_and_scope(admin)
+
+      hits = search(scope, "plugin services").select { |target| target["url"] == "/admin/plugin_services" }
+      expect(hits.size).to eq(1)
+      expect(hits.first["id"]).to start_with("page:core.plugin:")
+      expect(Navigation::Pages.navigation_for(admin)[:routes]).to include("/admin/plugin_services")
+    ensure
+      plugin&.update!(enabled: false)
+    end
+
+    it "withdraws Plugin Services everywhere once Plugin Runtime is disabled" do
+      plugin = PluginRecord.find_or_create_by!(name: "plugin_runtime")
+      plugin.update!(enabled: true)
+      id = Navigation::Pages.rows(admin).find { |row| row.url == "/admin/plugin_services" }&.id
+      expect(id).to be_present
+
+      plugin.update!(enabled: false)
+      scope = sign_in_and_scope(admin)
+      expect(Navigation::Pages.rows(admin).map(&:url)).not_to include("/admin/plugin_services")
+      expect(targets(:resolve, scope, ids: [ id ])).to be_empty
+      expect(search(scope, "plugin services").pluck("url")).not_to include("/admin/plugin_services")
+      expect(Navigation::Pages.navigation_for(admin)[:routes]).not_to include("/admin/plugin_services")
+    ensure
+      plugin&.update!(enabled: false)
+    end
+
+    it "lists every destination once" do
       urls = Navigation::Pages.rows(admin).map(&:url)
 
-      expect(urls.count("/admin/plugin_services")).to eq(1)
       expect(urls).to eq(urls.uniq)
     end
 
@@ -190,6 +218,24 @@ RSpec.describe "Navigation pages catalog", type: :request do
       allow(Navigation::PluginPages).to receive(:all).and_return([])
       scope = sign_in_and_scope(member)
 
+      expect(targets(:resolve, scope, ids: [ core_id("profile") ])).to be_empty
+      expect(Navigation::Pages.navigation_for(member)[:routes]).not_to include("/profiles/#{member.id}")
+    end
+
+    it "asks the registration about the concrete profile URL, not its index path" do
+      allow(Syrus::Plugin::Surface).to receive(:contributions).and_call_original
+      hook = ->(path) { path == "/profiles" }
+      provider = Class.new do
+        define_singleton_method(:sidebar_pages) do
+          [ { id: "dir.index", label: "Team", path: "/profiles", paths: [ "/profiles", "/profiles/:id" ],
+              component: "dir/Page", authorize_path: hook } ]
+        end
+      end
+      allow(Syrus::Plugin::Surface).to receive(:contributions).with(:sidebar_pages).and_return([ provider ])
+      scope = sign_in_and_scope(member)
+
+      expect(Navigation::Pages.rows(member).map(&:url)).to include("/profiles")
+      expect(Navigation::Pages.rows(member).map(&:url)).not_to include("/profiles/#{member.id}")
       expect(targets(:resolve, scope, ids: [ core_id("profile") ])).to be_empty
       expect(Navigation::Pages.navigation_for(member)[:routes]).not_to include("/profiles/#{member.id}")
     end
