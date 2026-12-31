@@ -321,6 +321,48 @@ RSpec.describe ProviderAvailabilityPause do
         workflow.update!(artifacts: workflow.artifacts.to_h.merge("agent_provider_selection" => "explicit"))
         expect(described_class.for_step(step)).to be_pause
       end
+
+      # Regression: a review panel's member Step was judged by the Workflow's
+      # provider and, with that provider under its pause threshold, asked the
+      # single-provider selector for a failover. A panel route has none, so
+      # the selector raised, the dispatcher's handoff died with it, and the
+      # member sat queued with no Run.
+      describe "for a review panel member" do
+        before do
+          ProviderRoutingRule.create!(
+            scope_type: "repository", scope_id: job.repository_id,
+            trigger: { type: "step", kind: "adversarial_review" },
+            action: {
+              strategy: "panel", candidates: [ { provider: "claude" }, { provider: "codex" } ],
+              consensus: "majority", on_unavailable: "drop", min_members: 1
+            }
+          )
+        end
+
+        def member_on(provider)
+          Step.create!(
+            workflow: workflow, kind: "adversarial_review", position: workflow.steps.maximum(:position).to_i + 1,
+            details: { "panel_member" => true, "panel_id" => "routing-rule-1", "provider" => provider }
+          )
+        end
+
+        it "holds a member whose own provider is under its pause threshold" do
+          member = member_on("claude")
+
+          decision = described_class.for_step(member)
+
+          expect(decision).to have_attributes(pause?: true, provider: "claude", reason: "provider_usage_low")
+          expect(decision).not_to be_failover
+        end
+
+        it "judges a member by its own provider, not the workflow's" do
+          member = member_on("codex")
+
+          decision = described_class.for_step(member)
+
+          expect(decision).to have_attributes(pause?: false, provider: "codex")
+        end
+      end
     end
 
     it "does not pause a healthy account when a sibling account is exhausted" do

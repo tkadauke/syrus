@@ -73,10 +73,24 @@ class ProviderAvailabilityPause
       task_key: step_specific ? step.kind : workflow.trigger_kind,
       trigger: step_specific ? StepDispatcher.provider_invocation_for(step) : nil,
       workflow_trigger_kind: workflow.trigger_kind,
-      candidate: candidate,
+      candidate: candidate || panel_member_candidate(step),
       step: step
     )
   end
+
+  # A review panel member runs on the provider its panel assigned it, not the
+  # Workflow's (StepDispatcher.run_provider_candidate_for), so that provider is
+  # the one whose usage it would spend.
+  def self.panel_member_candidate(step)
+    details = step.details.to_h
+    return unless details["panel_member"] && details["provider"].present?
+
+    ProviderRouting::AvailabilitySelector.candidate(
+      provider: details["provider"], model: details["model"],
+      effort_level: details["effort_level"], account_id: details["account_id"]
+    )
+  end
+  private_class_method :panel_member_candidate
 
   # Whether a provider pause holds `step`: it gates the Step, and routing has
   # no available provider to send it to instead. A provider_availability
@@ -189,17 +203,25 @@ class ProviderAvailabilityPause
       workflow_trigger_kind: workflow_trigger_kind
     )
 
-    failover = ProviderRouting::AvailabilitySelector.call(
-      job: workflow.job,
-      task_key: task_key,
-      trigger: trigger,
-      workflow_trigger_kind: workflow_trigger_kind,
-      original_candidate: current_candidate,
-      reason: reason,
-      availability: availability,
-      now: now,
-      workflow: workflow
-    )
+    failover = begin
+      ProviderRouting::AvailabilitySelector.call(
+        job: workflow.job,
+        task_key: task_key,
+        trigger: trigger,
+        workflow_trigger_kind: workflow_trigger_kind,
+        original_candidate: current_candidate,
+        reason: reason,
+        availability: availability,
+        now: now,
+        workflow: workflow
+      )
+    rescue ProviderRouting::Resolver::PanelResolutionRequired
+      # A panel route names each member's provider and no single fallback,
+      # so the member waits for its own provider (see #routed_step_failover).
+      # Raising here killed the dispatcher's handoff and left the member
+      # queued with no Run.
+      return pause(reason, availability)
+    end
     return Decision.new(
       pause: false,
       reason: reason,

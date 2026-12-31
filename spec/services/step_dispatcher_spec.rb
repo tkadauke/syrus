@@ -100,6 +100,70 @@ RSpec.describe StepDispatcher, :ci_only do
     end
   end
 
+  # Regression: with the Workflow's provider under its pause threshold, the
+  # WorkUnit provider gate judged a review panel member by that provider and
+  # asked the single-provider selector for a failover. A panel route has
+  # none, so the selector raised out of the dispatcher's success handoff and
+  # the member sat queued with no Run -- the reconciler's resume hit the same
+  # exception.
+  describe ".create_run_and_enqueue for a review panel member" do
+    let(:owner) { job.owner_user || job.user }
+    let!(:unit) { attach_work_unit(workflow, state: "running") }
+
+    before do
+      owner.update!(claude_oauth_token: "oat-test", codex_api_key: "sk-test",
+                    provider_availability_pause_thresholds: { "claude" => 10 })
+      workflow.update!(state: "running", started_at: 2.minutes.ago, agent_provider: "claude")
+      s1.runs.create!(job: job, trigger_kind: workflow.trigger_kind, agent_provider: "claude",
+                      state: "succeeded", started_at: 2.minutes.ago, finished_at: 1.minute.ago)
+      s1.update_columns(state: "succeeded", started_at: 2.minutes.ago, finished_at: 1.minute.ago)
+      ProviderRoutingRule.create!(
+        scope_type: "repository", scope_id: job.repository_id,
+        trigger: { type: "step", kind: "adversarial_review" },
+        action: {
+          strategy: "panel", candidates: [ { provider: "claude" }, { provider: "codex" } ],
+          consensus: "majority", on_unavailable: "drop", min_members: 1
+        }
+      )
+      # Usage probes would reach the providers' APIs.
+      allow(AgentProviders::Claude).to receive(:refresh_stale_usage!)
+      allow(AgentProviders::Codex).to receive(:refresh_stale_usage!)
+      allow(App::ProviderAvailability).to receive(:for_user) do |_user, provider, **|
+        if provider == "claude"
+          { provider: "claude", state: "available", usage: { remaining_percent: 4.0 } }
+        else
+          { provider: provider, state: "available" }
+        end
+      end
+    end
+
+    def member_on(provider)
+      Step.create!(
+        workflow: workflow, kind: "adversarial_review", position: workflow.steps.maximum(:position).to_i + 1,
+        details: { "panel_member" => true, "panel_id" => "routing-rule-1", "provider" => provider }
+      )
+    end
+
+    it "starts a member whose own provider is available" do
+      member = member_on("codex")
+
+      run = described_class.create_run_and_enqueue(member, workflow)
+
+      expect(run).to have_attributes(step_id: member.id, agent_provider: "codex")
+      expect(unit.reload.blocked_reason).to be_nil
+    end
+
+    it "holds a member whose own provider is under its pause threshold" do
+      member = member_on("claude")
+
+      expect(described_class.create_run_and_enqueue(member, workflow)).to be_nil
+
+      expect(member.runs).to be_empty
+      expect(unit.reload).to have_attributes(state: "blocked", blocked_reason: "provider_availability")
+      expect(unit.blocked_details).to include("provider" => "claude", "phase_step_id" => member.id)
+    end
+  end
+
   describe ".fail_from" do
     it "expands a retry_until failure branch after the bounded grader loop exhausts" do
       train_workflow = Workflows::MergeTrain.instantiate(
