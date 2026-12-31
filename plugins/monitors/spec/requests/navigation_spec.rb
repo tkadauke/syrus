@@ -16,6 +16,14 @@ RSpec.describe "Monitors navigation", :monitors, type: :request do
   let(:target_id) { "entity:monitors.monitor:#{monitor.id}" }
   let(:canonical_url) { "/monitors/#{monitor.id}" }
 
+  # The catalog bounds each provider's metadata call to ~100 ms. A cold first
+  # build can exceed that, recording a "-" version the next request disagrees
+  # with. These examples are not about that budget, so give it ample room.
+  before do
+    stub_const("Navigation::Catalog::METADATA_BUDGET", 10.0)
+    stub_const("Navigation::Catalog::PROVIDER_METADATA_LIMIT", 5.0)
+  end
+
   before do
     enable_monitors_plugin
     sign_in_as(user)
