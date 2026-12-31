@@ -24,11 +24,23 @@ module Navigation
       entry = @catalog.entries.find { |candidate| candidate.id == provider }
       return result([]) unless entry && query.is_a?(String) && query.length <= 256 && entry.eligible?(query, @context.category)
 
-      hits = invoke(entry, :search, query).select { |row| row.is_a?(Hash) }.index_by { |row| row[:id] }
-      resolve(hits.keys, hits, query: query)
+      # Only the originating adapter's indexed owners may reuse authorized
+      # results, and only during this search. Saved IDs always resolve afresh.
+      discovered = {}
+      if entry.provider.respond_to?(:indexed_sources)
+        collect = ->(source, id, result) { discovered[[ source, id ]] ||= result }
+      end
+      hits = invoke(entry, :search, query, &collect).select { |row| row.is_a?(Hash) }.index_by { |row| row[:id] }
+      resolve_targets(hits.keys, hits, query:) do |adapter, source, id|
+        discovered[[ source, id ]] if adapter.equal?(entry.provider)
+      end
     end
 
-    def resolve(ids, hits = {}, query: nil)
+    def resolve(ids) = resolve_targets(ids, {})
+
+    private
+
+    def resolve_targets(ids, hits, query: nil, &lookup)
       return result([]) unless ids.is_a?(Array)
 
       ids = ids.first(@context.limit).grep(String).uniq
@@ -38,7 +50,8 @@ module Navigation
         # Mixed-owner index hits share this request. Reserve a slice for every
         # remaining owner and redistribute unused time after fast responses.
         budget = (@deadline - now) / (batches.size - index)
-        invoke(entry, :resolve, batch.freeze, budget).each do |row|
+        reuse = entry.descriptor[:indexed] ? lookup : nil
+        invoke(entry, :resolve, batch.freeze, budget, &reuse).each do |row|
           next unless row.is_a?(Hash) && batch.include?(row[:id])
           targets[row[:id]] = Target.render(row, entry, @context, hits[row[:id]], query: query)
         end
@@ -46,12 +59,10 @@ module Navigation
       result(ids.filter_map { |id| targets[id] })
     end
 
-    private
-
     def result(targets) = { targets:, failed: @failed }
     def now = Process.clock_gettime(Process::CLOCK_MONOTONIC)
 
-    def invoke(entry, operation, input, budget = PROVIDER_BUDGET)
+    def invoke(entry, operation, input, budget = PROVIDER_BUDGET, &block)
       deadline = [ @deadline, now + PROVIDER_BUDGET, now + budget ].min
       context = @context.with(deadline:)
       remaining = deadline - now
@@ -61,7 +72,7 @@ module Navigation
       end
       provider = entry.provider
       response = Syrus::PluginInvocation.call(extension_point: :navigation_provider, provider:, operation:, timeout: remaining) do
-        rows = provider.public_send(operation, input, context)
+        rows = provider.public_send(operation, input, context, &block)
         rows.is_a?(Array) ? rows.first(context.limit) : rows
       end
       @failed = true if response.is_a?(Syrus::PluginInvocation::Failed)
