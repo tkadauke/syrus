@@ -15,6 +15,12 @@ module Incidents
     validates :actor_kind, inclusion: { in: %w[human] }, if: -> { %w[accepted attached denied].include?(outcome) }
     validates :reason, presence: true, if: -> { outcome == "denied" }
 
+    def self.latest_transitions(ids)
+      transitions = where(result_incident_id: ids, outcome: %w[accepted recorded])
+        .group(:result_incident_id).maximum(:id)
+      where(id: transitions.values).preload(:decision_request).index_by(&:result_incident_id)
+    end
+
     def agent_origin
       return unless actor_kind == "agent"
 
