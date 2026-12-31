@@ -48,7 +48,10 @@ function Metrics({ row }: { row: Stats }) {
   return (
     <div className="min-w-0 space-y-2 py-3 text-sm">
       <h3 className="font-semibold">{row.name === undefined ? t("report.total") : (row.name ?? t("unknownTime"))}</h3>
-      <p>{t("report.volume", { incidents: row.incidents, episodes: row.episodes, recurrences: row.recurrences })}</p>
+      <p>
+        {t("report.incidents", { count: row.incidents })} · {t("report.episodes", { count: row.episodes })} ·{" "}
+        {t("report.recurrences", { count: row.recurrences })}
+      </p>
       <dl className="grid grid-cols-2 gap-3 sm:grid-cols-4">
         {(["impact", "detection", "mitigation", "recovery"] as const).map((key) => (
           <div key={key} className="min-w-0">
