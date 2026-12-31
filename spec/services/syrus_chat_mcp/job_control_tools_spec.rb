@@ -1,7 +1,10 @@
 require "rails_helper"
 require "support/unlanding_feature"
 
-RSpec.describe "Mcp::Tools job control tools", :full_chat_access do
+# Not :full_chat_access: grant_tool_access below applies a profile plan, which
+# revokes every rule the account holds for the selector before it writes the
+# ones it keeps, so a full grant first was only written to be revoked.
+RSpec.describe "Mcp::Tools job control tools" do
   let!(:_bootstrap_admin) { Factories.user(admin: true) }
 
   let(:user) { Factories.user }
