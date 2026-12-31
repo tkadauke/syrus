@@ -2,3 +2,5 @@ de:
   api:
     agent_insights:
       suggestion_not_found: "Insight-Vorschlag nicht gefunden."
+      navigation_label: "Einblicke"
+      navigation_page: "Seite %{page}"
