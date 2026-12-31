@@ -47,14 +47,46 @@ Exception message from the latest failed installation sync attempt, cleared afte
 Entries live in `$SYRUS_DATA_ROOT/prepared-layers/<worker storage key>/<prepare
 fingerprint>/`, outside any workflow workspace. The fingerprint already covers
 the prepare plan *and* the worker capability environment, so entries that share
-one are interchangeable; the storage key stays in the path because a data root
-is not always private to one host.
+one are interchangeable within a repository; the storage key stays in the path
+because a data root is not always private to one host.
+
+The fingerprint does not cover the repository. A fork shares its upstream's
+lockfiles and therefore its fingerprints, while an entry is a whole checkout --
+objects, refs and `origin` included. A grader links an entry only when the
+entry's `origin` is its own repository's remote URL, where every checkout Syrus
+clones from the repository points it, and unpacks an archive into an entry only
+when the archive's metadata names a workflow of its own repository. An entry
+that fails the check is left alone and the grader prepares from scratch -- as
+for an entry built from a manual rerun's clone of a retained failed workspace,
+whose `origin` is that local directory.
 
 Publication is deduplicated the same way: when an archive carrying this
-prepare fingerprint has already been published, the snapshot attaches that
-blob instead of uploading a second ~526 MB copy of the same dependency
-closure, and `WorkflowSourceSnapshot#purge_prepared_workspace_archive!`
-detaches rather than purges while other snapshots still point at the blob.
+prepare fingerprint has already been published for the repository, the
+snapshot attaches that blob instead of uploading a second ~526 MB copy of the
+same dependency closure, and
+`WorkflowSourceSnapshot#purge_prepared_workspace_archive!` detaches rather than
+purges while other snapshots still point at the blob. The blob's metadata keeps
+naming the snapshot that built it, so the overlay restore accepts an attached
+archive whose metadata names another snapshot when its prepare fingerprint,
+cache format version and worker environment match the fingerprint recorded for
+the restoring snapshot: the restore moves the checkout to that snapshot
+itself.
+
+The first grader on a host for a new snapshot finds no local prepare cache
+entry for the snapshot, and usually no archive attached to it yet. With
+`grader_fanout_overlay` on, it still does not prepare from scratch while the
+same closure exists: it links this host's entry for the fingerprint or, when
+the host has none, unpacks into a new entry an archive another snapshot of the
+repository published for the fingerprint. It then moves the checkout to its
+snapshot, stores it as the snapshot's local prepare cache entry -- which the
+round's other graders on the host, waiting on the prepare lock, then hit --
+and attaches the archive published for the fingerprint to its snapshot,
+publishing one from its checkout when there is none. The Step records
+`prepare_cache.status` `fingerprint_hit`, with `reused_from` set to
+`prepared_layer` or `prepared_archive`. Its safeguards are the archive restore's: a
+checkout missing tracked files, or whose install artifacts fail the recorded
+manifest, falls back to a full prepare, and relocated install artifacts are
+rebuilt in the private checkout. The shared entry is never rebuilt or written.
 
 The source revision is deliberately **not** part of the key. An entry is a
 dependency carrier whose source sits at whichever revision built it, and a

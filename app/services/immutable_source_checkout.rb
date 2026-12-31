@@ -522,9 +522,104 @@ class ImmutableSourceCheckout
         return
       end
 
+      return if restore_from_prepare_fingerprint!(snapshot, prepare_cache)
+
       record_prepare_cache!(prepare_cache, "miss")
       prepare!(snapshot, prepare_cache)
     end
+  end
+
+  # Nothing on this host was prepared for this snapshot and no archive is
+  # attached to it, which is where every round's first grader on a host for a
+  # new snapshot ends up. It used to run the full prepare here -- `bundle
+  # install`, `npm ci`, three to four minutes the round's other graders on the
+  # host spend waiting on this lock -- although what that prepare builds is
+  # named by the prepare fingerprint, not by the revision: in a production
+  # sample, 126 of 175 full installs found on finishing that an archive with
+  # the same fingerprint had already been published.
+  #
+  # So look for that dependency closure first: this host's prepared layer for
+  # the fingerprint, or else an archive another snapshot of this repository
+  # published for it. Restore it the way the archive overlay path does -- link
+  # the layer, move this private checkout to the snapshot -- then record and
+  # store the checkout as this snapshot's prepare cache entry, which the
+  # graders waiting on the lock hit.
+  def restore_from_prepare_fingerprint!(snapshot, prepare_cache)
+    return false unless overlay_restore_enabled?
+
+    plan = prepare_cache.plan
+    # Nothing to reuse for an empty plan, and an invalid one must still fail
+    # loudly in prepare! rather than be papered over by a restored tree.
+    return false if plan.error? || plan.commands.empty?
+
+    fingerprint = prepare_cache.prepare_fingerprint
+    archive = nil
+    restored = restore_checkout_from_prepared_layer(snapshot, fingerprint) do
+      archive = reusable_prepared_archive(fingerprint)
+    end
+    return false unless restored
+
+    if @relocated_install_artifacts.present?
+      rebuild_relocated_install_artifacts!(snapshot, prepare_cache)
+      return true
+    end
+
+    record_prepared!(snapshot, plan, prepare_cache)
+    prepare_cache.store_from!(path)
+    record_prepare_cache!(
+      prepare_cache,
+      "fingerprint_hit",
+      reused_from: archive ? "prepared_archive" : "prepared_layer",
+      bytes: archive&.blob&.byte_size
+    )
+    origin = archive ? "the archive published for snapshot ##{archive.blob.metadata.to_h['source_snapshot_id']}" : "this host's prepared layer"
+    log("[immutable_source_checkout] prepare fingerprint hit: restored #{fingerprint.first(12)} from #{origin} instead of running prepare")
+    # Other hosts' first graders find the archive attached to this snapshot.
+    publish_prepared_archive!(snapshot, prepare_cache) unless snapshot.prepared_workspace_archive.attached?
+    true
+  end
+
+  # Links this step's checkout from the host's prepared layer for the
+  # fingerprint -- extracting the archive the block returns into the layer
+  # first when the host has none -- and moves it to the snapshot. Returns
+  # false with the materialized checkout untouched when there is nothing to
+  # restore from, and false with a freshly materialized checkout when the
+  # restore failed partway.
+  def restore_checkout_from_prepared_layer(snapshot, fingerprint, &archive)
+    layer_path = PreparedLayerCache.path_for(storage_key: sanitized_worker_storage_key, fingerprint: fingerprint)
+    return false unless link_prepared_layer!(layer_path, archive_prefix: "fingerprint-restore", &archive)
+
+    move_checkout_to_snapshot!(snapshot)
+    verify_head!(snapshot)
+    ensure_base_ref!
+    ensure_exclude_entry
+    detect_relocated_install_artifacts!
+    verify_restored_layer_checkout! if @relocated_install_artifacts.empty?
+    true
+  rescue StandardError => e
+    log("[immutable_source_checkout] prepared layer restore failed; falling back to local prepare: #{e.class}: #{e.message}")
+    @relocated_install_artifacts = nil
+    release_step_state!
+    FileUtils.rm_rf(path.to_s)
+    materialize!(snapshot)
+    verify_head!(snapshot)
+    ensure_base_ref!
+    ensure_exclude_entry
+    false
+  end
+
+  # A finished layer is complete, but the grader runs in this private tree,
+  # so check the tree it got: every tracked file present, and -- where the
+  # layer records them -- the install artifacts its lockfiles promise. (A
+  # layer unpacked from an archive the mutable workspace published carries no
+  # manifest; this step's record_prepared! writes one.)
+  def verify_restored_layer_checkout!
+    missing = @git.run("ls-files", "--deleted", chdir: path.to_s).lines.map(&:strip).reject(&:empty?)
+    raise "restored checkout is missing tracked files: #{missing.first(3).join(', ')}" if missing.any?
+    return unless prepared_marker.file?
+    return if InstallArtifactManifest.from_marker(path).matches?
+
+    raise "restored prepared layer artifacts failed validation"
   end
 
   def prepare!(snapshot, prepare_cache)
@@ -870,8 +965,13 @@ class ImmutableSourceCheckout
   def restore_prepared_archive_checkout!(snapshot)
     attachment = snapshot.prepared_workspace_archive
     return false unless attachment.attached?
+
+    if overlay_restore_enabled?
+      return false unless prepared_archive_restorable_by_overlay?(attachment.blob.metadata, snapshot)
+
+      return restore_prepared_archive_overlay_checkout!(attachment, snapshot)
+    end
     return false unless prepared_archive_snapshot_metadata_matches?(attachment.blob.metadata, snapshot)
-    return restore_prepared_archive_overlay_checkout!(attachment, snapshot) if overlay_restore_enabled?
 
     archive_path = temporary_archive_path("checkout-restore")
     WorkerIoGate.synchronize do
@@ -899,24 +999,8 @@ class ImmutableSourceCheckout
 
   def restore_prepared_archive_overlay_checkout!(attachment, snapshot)
     lower_path = prepared_archive_restore_path(snapshot, attachment.blob.metadata)
-    archive_path = temporary_archive_path("checkout-overlay-restore")
-    WorkerIoGate.synchronize do
-      if valid_layer_at?(lower_path)
-        log("[immutable_source_checkout] prepared layer cache hit: #{lower_path.basename}")
-      else
-        FileUtils.rm_rf(lower_path.to_s)
-        FileUtils.mkdir_p(lower_path)
-        File.open(archive_path, "wb") do |file|
-          attachment.download { |chunk| file.write(chunk) }
-        end
-        run_tar!("tar", "-xzf", archive_path.to_s, "-C", lower_path.to_s)
-        PreparedLayerCache.mark_ready!(lower_path)
-      end
-      PreparedLayerCache.record_use!(lower_path)
-      PreparedLayerCache.evict_over_budget!(keep: lower_path, log: ->(message) { log(message) })
-
-      FileUtils.rm_rf(path.to_s)
-      copy_tree!(lower_path, path)
+    unless link_prepared_layer!(lower_path, archive_prefix: "checkout-overlay-restore") { attachment }
+      raise "prepared layer #{lower_path.basename} was built from another repository"
     end
     move_checkout_to_snapshot!(snapshot)
     verify_head!(snapshot)
@@ -930,8 +1014,66 @@ class ImmutableSourceCheckout
     release_step_state!
     FileUtils.rm_rf(path.to_s)
     false
+  end
+
+  # Links this step's checkout from the host's prepared layer at layer_path,
+  # first extracting the archive the block returns into the layer unless a
+  # finished one is already there. Returns false, linking nothing, when there
+  # is no finished layer and no archive to build one from -- and when the
+  # finished layer was built from another repository: a prepare fingerprint
+  # names a plan and its lockfiles, which a fork shares with its upstream,
+  # while a layer is a whole checkout, objects, refs and origin included.
+  #
+  # A finished layer is only ever read here, never rebuilt or written: every
+  # grader on this host links against it.
+  def link_prepared_layer!(layer_path, archive_prefix:)
+    archive_path = nil
+    WorkerIoGate.synchronize do
+      if valid_layer_at?(layer_path)
+        log("[immutable_source_checkout] prepared layer cache hit: #{layer_path.basename}")
+      else
+        attachment = yield
+        return false unless attachment
+
+        archive_path = temporary_archive_path(archive_prefix)
+        FileUtils.rm_rf(layer_path.to_s)
+        FileUtils.mkdir_p(layer_path)
+        File.open(archive_path, "wb") do |file|
+          attachment.download { |chunk| file.write(chunk) }
+        end
+        run_tar!("tar", "-xzf", archive_path.to_s, "-C", layer_path.to_s)
+        PreparedLayerCache.mark_ready!(layer_path)
+      end
+      return false unless prepared_layer_from_repository?(layer_path)
+
+      PreparedLayerCache.record_use!(layer_path)
+      PreparedLayerCache.evict_over_budget!(keep: layer_path, log: ->(message) { log(message) })
+
+      FileUtils.rm_rf(path.to_s)
+      copy_tree!(layer_path, path)
+    end
+    true
   ensure
     FileUtils.rm_f(archive_path.to_s) if archive_path
+  end
+
+  # Every checkout Syrus clones from the repository -- this one and the mutable
+  # workflow workspace whose archives the fanout publishes -- points origin at
+  # the repository's remote URL, so the layer's origin says whose checkout it
+  # is. A manual rerun's clone of a retained failed workspace points origin at
+  # that directory instead; its layers are not linked, and the grader prepares
+  # from scratch.
+  def prepared_layer_from_repository?(layer_path)
+    origin = begin
+      @git.run("config", "--get", "remote.origin.url", chdir: layer_path.to_s).strip
+    rescue GitRunner::GitError
+      nil
+    end
+    return true if origin == @repository.remote_url
+
+    # The origin itself stays out of the log: a clone URL can carry a token.
+    log("[immutable_source_checkout] prepared layer #{layer_path.basename} was not built from #{@repository.slug}; not linking it")
+    false
   end
 
   def finalize_restored_prepared_archive!(snapshot, prepare_cache)
@@ -956,7 +1098,13 @@ class ImmutableSourceCheckout
   end
 
   def prepared_archive_matches_prepare_cache?(snapshot, prepare_cache)
-    prepared_archive_metadata_matches?(snapshot.prepared_workspace_archive.blob.metadata, snapshot, prepare_cache)
+    metadata = snapshot.prepared_workspace_archive.blob.metadata
+    # The overlay restore moved the checkout to this snapshot itself, so what
+    # has to hold is that the archive carries the closure this checkout's own
+    # prepare would build, whichever snapshot it was published for.
+    return prepared_archive_reusable_for?(metadata, prepare_cache.prepare_fingerprint) if overlay_restore_enabled?
+
+    prepared_archive_metadata_matches?(metadata, snapshot, prepare_cache)
   end
 
   # The fingerprint is a property of the prepare plan and this worker's
@@ -985,7 +1133,7 @@ class ImmutableSourceCheckout
   def publish_prepared_archive!(snapshot, prepare_cache)
     fingerprint = record_prepare_fingerprint!(snapshot, prepare_cache)
 
-    reusable = WorkflowSourceSnapshot.reusable_prepared_archive_for(fingerprint)
+    reusable = reusable_prepared_archive(fingerprint)
     if reusable && !snapshot.prepared_workspace_archive.attached?
       if snapshot.attach_prepared_workspace_archive(reusable.blob)
         log("[immutable_source_checkout] prepared archive already published for #{fingerprint.first(12)}; reusing it instead of uploading")
@@ -1028,7 +1176,7 @@ class ImmutableSourceCheckout
     matches
   end
 
-  def prepared_archive_snapshot_metadata_matches?(metadata, snapshot)
+  def prepared_archive_snapshot_metadata_matches?(metadata, snapshot, log_mismatch: true)
     metadata = metadata.to_h
     expected = {
       "workflow_id" => @workflow.id,
@@ -1044,8 +1192,60 @@ class ImmutableSourceCheckout
       "prepare_cache_format_version",
       "worker_environment"
     ) == expected
-    log_metadata_mismatch("prepared archive", metadata, expected) unless matches
+    log_metadata_mismatch("prepared archive", metadata, expected) if log_mismatch && !matches
     matches
+  end
+
+  # The overlay path moves the checkout to this snapshot after linking the
+  # layer, so the revision an archive was built at does not matter to it --
+  # only the dependency closure does. The publish dedupe attaches one
+  # snapshot's archive to every later snapshot with the same prepare
+  # fingerprint, and the blob's metadata keeps naming the snapshot that built
+  # it, so demanding that the metadata name this snapshot rejected exactly the
+  # archives the dedupe attached: in a production sample, 28 of 184 full
+  # installs followed such a rejection.
+  def prepared_archive_restorable_by_overlay?(metadata, snapshot)
+    prepared_archive_snapshot_metadata_matches?(metadata, snapshot, log_mismatch: false) ||
+      prepared_archive_reusable_for?(metadata, snapshot.prepare_fingerprint)
+  end
+
+  # Whether an archive can stand in for one built from `fingerprint`: the same
+  # dependency closure, for this cache format and worker environment -- and
+  # published by this repository. A fingerprint covers the prepare plan and
+  # the lockfiles, which a fork shares with its upstream; the archive is a
+  # whole checkout, objects, refs and origin included.
+  def prepared_archive_reusable_for?(metadata, fingerprint, source: "prepared archive")
+    metadata = metadata.to_h
+    expected = {
+      "prepare_fingerprint" => fingerprint,
+      "prepare_cache_format_version" => PreparedWorkspaceArchive::PREPARE_CACHE_FORMAT_VERSION,
+      "worker_environment" => WorkerCapabilities.environment_fingerprint_metadata
+    }
+    unless fingerprint.present? && metadata.slice(*expected.keys) == expected
+      log_metadata_mismatch(source, metadata, expected)
+      return false
+    end
+    return true if published_by_repository?(metadata["workflow_id"])
+
+    log("[immutable_source_checkout] rejected #{source} hit: published by another repository")
+    false
+  end
+
+  def published_by_repository?(workflow_id)
+    return false if workflow_id.blank?
+    return true if workflow_id.to_s == @workflow.id.to_s
+
+    Workflow.joins(:job).where(id: workflow_id, jobs: { repository_id: @repository.id }).exists?
+  end
+
+  # An archive this repository already published for the fingerprint, from
+  # any of its snapshots. The snapshot's fingerprint column is what the lookup
+  # is indexed by, but the blob's own metadata says what was archived, so that
+  # is checked too before anything unpacks it into a layer that every grader
+  # on the host shares.
+  def reusable_prepared_archive(fingerprint)
+    archive = WorkflowSourceSnapshot.reusable_prepared_archive_for(fingerprint, repository: @repository)
+    archive if archive && prepared_archive_reusable_for?(archive.blob.metadata, fingerprint, source: "reusable prepared archive")
   end
 
   def prepared_marker_snapshot_metadata_matches?(marker_path, snapshot)
@@ -1277,9 +1477,13 @@ class ImmutableSourceCheckout
     )
   end
 
-  def record_prepare_cache!(prepare_cache, status)
+  # `reused_from` says where a fingerprint hit came from (this host's
+  # prepared layer, or an archive another snapshot published); `bytes` is
+  # what that hit downloaded.
+  def record_prepare_cache!(prepare_cache, status, reused_from: nil, bytes: nil)
     details = prepare_cache.details(status)
     details["relocated_artifacts"] = @relocated_install_artifacts if status == "relocation_rebuild"
+    details["reused_from"] = reused_from if reused_from
     @step.update!(details: @step.details.to_h.merge(
       "prepare_cache" => details
     ))
@@ -1300,7 +1504,7 @@ class ImmutableSourceCheckout
       {
         prepare_fingerprint: prepare_cache.prepare_fingerprint,
         storage_key: prepare_cache.cache_key,
-        bytes: status == "archive_hit" && archive.attached? ? archive.blob.byte_size : nil,
+        bytes: bytes || (status == "archive_hit" && archive.attached? ? archive.blob.byte_size : nil),
         duration_seconds: @setup_started_at && Process.clock_gettime(Process::CLOCK_MONOTONIC) - @setup_started_at
       }
     end

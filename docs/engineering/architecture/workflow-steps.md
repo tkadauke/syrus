@@ -131,8 +131,15 @@ declared capability probes, runtime identifiers, and relevant toolchain
 versions. Prepared archives and local prepare caches from a different
 capability class are rejected before restore, with a log line naming the
 metadata mismatch, so macOS-native dependency artifacts are not reused by Linux
-graders or vice versa. Each immutable-source Step records its cache hit or miss
-in `steps.details["prepare_cache"]`, including
+graders or vice versa. Each immutable-source Step records how its checkout was
+prepared in `steps.details["prepare_cache"]["status"]`: `hit` (this worker's
+prepare cache entry for the snapshot), `archive_hit` (the archive attached to
+the snapshot), `fingerprint_hit` (this worker's prepared layer, or an archive
+another snapshot of the repository published, for the same prepare fingerprint
+-- `reused_from` says which; see
+[prepared-layer cache mechanics](app-settings.md#prepared-layer-cache-mechanics)),
+`relocation_rebuild` (a restored tree whose relocated install artifacts were
+rebuilt locally) or `miss` (a full prepare). The same details carry
 `worker_storage_key`, `workflow_id`, `source_snapshot_sha`,
 `prepare_fingerprint`, worker environment metadata, `cache_key`, `cache_path`,
 `prepare_source`, and `command_count`. Target-specific prepare is intentionally
