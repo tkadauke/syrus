@@ -24,7 +24,9 @@ module GlobalSearch
         identity = if source.respond_to?(:navigation_hit)
           source.navigation_hit(row, result)
         else
-          { id: Syrus::Host::Navigation.indexed_id(source, row, canonical_slug: result[:slug]) }
+          id = Syrus::Host::Navigation.indexed_id(source, row, canonical_slug: result[:slug])
+          yield(source, id, result) if block_given?
+          { id: }
         end
         identity.merge(matchKind: row[:priority].negative? ? "exact" : "content",
           excerptParts: excerpt_parts(result[:snippet]))
@@ -47,7 +49,8 @@ module GlobalSearch
         next unless key.match?(/\A[1-9]\d{0,18}\z/)
 
         row = { source.row_id_key => key.to_i, rank: 0, snippet: "" }
-        result = source.result_json(row:, user: context.user)
+        result = yield(id) if block_given?
+        result ||= source.result_json(row:, user: context.user)
         next unless result && Syrus::Host::Navigation.indexed_id(source, row, canonical_slug: result[:slug]) == id
 
         { id:, category: "all", title: result[:title], url: result[:path], slug: result[:slug],
