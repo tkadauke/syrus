@@ -5,6 +5,7 @@ import { fetchAdminPluginPages } from "../../api/adminPluginPages"
 import type { SidebarPluginPage } from "../../api/sidebarPages"
 import { buildAdminNavItems } from "../../routes/appChromeV2/adminNav"
 import type { MergedNavItem } from "../../routes/appChromeV2/sidebarNav"
+import { safePath } from "../../navigation/catalog"
 import { NavigationClient } from "../../navigation/client"
 import { adminDefinitions, sidebarDefinitions, sidebarTargets } from "../../navigation/sidebarAdapter"
 import type { Manifest } from "../../navigation/types"
@@ -60,6 +61,16 @@ export function GoToLauncher({ open, onOpenChange, prefix, navigate, manifest, s
     }
   }, [queryClient])
 
+  // Route context for ranking and providers, read when the dialog opens: the repository being
+  // viewed is preferred (never exclusive) and the page is the unprefixed path.
+  const { page, repositoryId } = useMemo(() => {
+    if (!open) return {}
+    const path = window.location.pathname
+    const local = prefix && path.startsWith(prefix) ? path.slice(prefix.length) || "/" : path
+    const id = /^\/repositories\/(\d+)(?:\/|$)/.exec(local)?.[1]
+    return { page: safePath(local) ? local : undefined, repositoryId: id ? Number(id) : undefined }
+  }, [open, prefix])
+
   const targets = useMemo(() => {
     const translate = (key: string, options?: { defaultValue?: string }) => i18n.t(key, { ...options, ns: key.includes(":") ? undefined : "nav" }) as string
     const adminTranslate = (key: string, options?: { defaultValue?: string }) => i18n.t(key, { ...options, ns: "admin" }) as string
@@ -77,6 +88,16 @@ export function GoToLauncher({ open, onOpenChange, prefix, navigate, manifest, s
   }, [admin, adminPages.data, featureFlags, i18n, sidebarItems, sidebarPages, t])
 
   return (
-    <GoToDialog client={client} manifest={manifest} navigate={navigate} onClose={() => onOpenChange(false)} open={open} prefix={prefix} targets={targets} />
+    <GoToDialog
+      client={client}
+      manifest={manifest}
+      navigate={navigate}
+      onClose={() => onOpenChange(false)}
+      open={open}
+      page={page}
+      prefix={prefix}
+      repositoryId={repositoryId}
+      targets={targets}
+    />
   )
 }
