@@ -9,8 +9,7 @@ module Incidents
     def initialize(user, policy, params)
       @user = user
       @policy = policy
-      @targets = WorkTargets.new(user, policy)
-      @today = Time.current.in_time_zone(user.time_zone).to_date
+      @facts = SearchFacts.new(user, policy)
       @mine = params[:mine] == "1"
       @group = GROUPS.include?(params[:group]) ? params[:group] : "active"
       @offset = [ params[:page].to_s.to_i - 1, 0 ].max * PAGE_SIZE
@@ -53,7 +52,7 @@ module Incidents
       approvals = pending_approvals(ids, responders)
       events = DecisionEvent.where(result_incident_id: ids, outcome: %w[accepted recorded])
         .order(:id).preload(:decision_request).group_by(&:result_incident_id)
-      areas, recurring, work = targets_for(ids)
+      areas, recurring, work = @facts.targets_for(ids)
       batch.each do |record|
         responding = responders.include?(record.id) || record.lead_user_id == @user.id
         items = work.fetch(record.id, [])
@@ -77,7 +76,7 @@ module Incidents
 
     def project(record, history, names, recurrence, responding, approvals, items)
       last = history.last
-      state = last ? DecisionPolicy.for(last.action).new(record, last.proposal).resulting_state : (record.planned? ? "scheduled" : "active")
+      state = record.state_after(last)
       return unless matches?(@filter, "level" => record.level, "state" => state, "area" => names, "recurring" => recurrence.to_s)
 
       unless record.planned?
@@ -94,40 +93,6 @@ module Incidents
       end
       approvals&.each { |row| add("approvals", action: row.action) }
       items.each { |item| classify(item) }
-    end
-
-    def targets_for(ids)
-      areas = Hash.new { |hash, id| hash[id] = [] }
-      memberships = IncidentRepository.where(incident_id: ids, repository_id: @policy.repositories.select(:id))
-      slugs = @policy.repositories.where(id: memberships.select(:repository_id)).to_h { |repo| [ repo.id, repo.slug ] }
-      memberships.pluck(:incident_id, :repository_id).each { |id, repo| areas[id] << slugs.fetch(repo) }
-      recurrence_links = WorkLink.active.where(incident_id: ids, relationship: "recurred_from", target_type: "incident")
-        .pluck(:incident_id, :target_ref)
-      canonical = @policy.canonical_ids_for(recurrence_links.map(&:last).uniq)
-      recurring = recurrence_links.filter_map do |source, ref|
-        destination = canonical[ref.to_i]
-        source if destination && destination != source
-      end.to_set
-      jobs = []
-      by_link = {}
-      links = WorkLink.active.where(incident_id: ids, relationship: %w[affected prevents],
-        target_type: %w[repository component path job])
-      links.group_by(&:target_type).each do |type, rows|
-        targets = @targets.resolve_many(type, rows.map(&:target_ref))
-        rows.each do |row|
-          target = targets[row.target_ref] || next
-          areas[row.incident_id] << target[:title] if row.relationship == "affected"
-          next unless type == "job" && row.relationship == "prevents"
-
-          by_link[row.id] = row.incident_id
-          jobs << { id: row.id, relationship: row.relationship, target_type: type, target_ref: row.target_ref, target: target }
-        end
-      end
-      items = FollowUp.where(incident_id: ids)
-      standalone = items.where(work_link_id: nil).pluck(:id, :incident_id).to_h
-      projected = Work.follow_ups(items, jobs, @targets, @policy, today: @today)
-      work = projected.group_by { |item| item[:link_id] ? by_link[item[:link_id]] : standalone[item[:id]] }
-      [ areas, recurring, work ]
     end
 
     def classify(item)

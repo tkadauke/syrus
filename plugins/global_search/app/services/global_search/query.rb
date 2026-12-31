@@ -30,9 +30,21 @@ module GlobalSearch
       @search_result_rows = ranked.sort_by do |row|
         row.values_at(:priority, :rank, :type_order, :ordinal)
       end.first(limit)
+      # Reauthorize a page per source while preserving mixed-type ranking.
+      groups = @search_result_rows.group_by { |row| row.fetch(:type) }
+      sources = groups.keys.index_with { |type| source_for(type) }
+      batches = {}
       @search_result_rows.filter_map do |row|
-        source = source_for(row.fetch(:type))
-        result = source&.result_json(row: row, user: user)
+        type = row.fetch(:type)
+        source = sources[type]
+        next unless source
+
+        result = if source.respond_to?(:results_by_id)
+          batches[type] ||= source.results_by_id(rows: groups.fetch(type), user: user)
+          batches[type][row.fetch(source.row_id_key)]
+        else
+          source.result_json(row: row, user: user)
+        end
         next unless result
 
         block_given? ? yield(source, row, result) : result
@@ -118,6 +130,11 @@ module GlobalSearch
     def search_rows(type, query, limit)
       source = source_for(type)
       return [] unless source
+
+      if source.respond_to?(:filtered_search_rows) && active_filter_tree.present?
+        tree = filter_tree_for_subject(active_filter_tree, source.filter_subject)
+        return Array(source.filtered_search_rows(query: query, user: user, limit: limit, tree: tree)).first(limit) if tree
+      end
 
       apply_filter_to_rows(type, Array(source.search_rows(query: query, user: user, limit: limit)).first(limit), source.row_id_key)
     end

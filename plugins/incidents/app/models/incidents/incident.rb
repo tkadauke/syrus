@@ -1,6 +1,7 @@
 module Incidents
   class Incident < Syrus::Host::Record
     self.table_name = "incidents"
+    after_commit { SearchIndex.refresh(id) }
 
     SLUG_FORMAT = /\A(?!inc-\d+(?:-|\z))(?!\d+\z)[a-z0-9]+(?:-[a-z0-9]+)*\z/
 
@@ -75,6 +76,12 @@ module Incidents
     end
 
     def decision_state = self.class.decision_states([ self ]).fetch(id)
+
+    def state_after(request)
+      return planned? ? "scheduled" : "active" unless request
+
+      DecisionPolicy.for(request.action).new(self, request.proposal).resulting_state
+    end
 
     def display_id = "INC-#{id}"
     def planned? = level == "L4"

@@ -59,6 +59,17 @@
       }
     }
   },
+  "incident_fts": {
+    "valid": {
+      "body": "INC-101"
+    },
+    "invalid": {
+      "body": null
+    },
+    "additional_invalid": [
+      { "body": "" }
+    ]
+  },
   "incident_media": {
     "valid": {
       "timeline_entry_id": 2

@@ -117,7 +117,21 @@ it("preselects the repository, previews matches, edits and files only the review
   const fetch = vi.spyOn(window, "fetch").mockImplementation(async (url) => {
     if (String(url).endsWith("/options")) return jsonResponse({ user_id: 4, repositories: [{ id: 3, slug: "team/app" }] })
     if (String(url).endsWith("/preview"))
-      return jsonResponse({ revision: "checked", audience: { repositories: ["team/app"], readers: 8 }, matches: [incident] })
+      return jsonResponse({
+        revision: "checked",
+        audience: { repositories: ["team/app"], readers: 8 },
+        matches: [
+          {
+            ...incident,
+            state: "active",
+            active_report: true,
+            reasons: ["symptom", "signed_lesson"],
+            snippet: "Delayed runners",
+            signed_lesson: "Check queue depth",
+            review_path: incident.web_path + "?review=1#timeline"
+          }
+        ]
+      })
     if (String(url).endsWith("/file")) return jsonResponse({ event: { result_incident_id: 7 } })
     return jsonResponse({ incidents: [], incident: { ...incident, repositories: [] } })
   })
@@ -128,6 +142,10 @@ it("preselects the repository, previews matches, edits and files only the review
   fireEvent.change(screen.getByLabelText(/Impact \*/), { target: { value: "Blocked" } })
   fireEvent.click(await screen.findByRole("button", { name: "Preview filing" }))
   expect(await screen.findByRole("link", { name: /INC-7/ })).toHaveAttribute("href", incident.web_path)
+  expect(screen.getByText("Active report · Similar symptoms")).toBeVisible()
+  expect(screen.getByText("Delayed runners")).toBeVisible()
+  expect(screen.getByRole("link", { name: "Signed lesson" })).toHaveAttribute("href", incident.web_path + "?review=1#timeline")
+  expect(screen.getByText(/Check queue depth/)).toBeVisible()
   expect(fetch.mock.calls.some(([url]) => String(url).endsWith("/file"))).toBe(false)
   fireEvent.click(screen.getByRole("button", { name: "Edit" }))
   fireEvent.change(screen.getByLabelText(/Title/), { target: { value: "Build queue stalled" } })
@@ -981,4 +999,46 @@ it("keeps repository filters when switching to personal duties and opening cance
   fireEvent.click(screen.getByText("Affected areas"))
   expect(screen.getByText("team/queue")).toBeVisible()
   expect(screen.getByText("1 incident · 1 episode · 0 linked recurrences")).toBeVisible()
+})
+
+it("searches the repository history with FilterBar and links the matching comment", async () => {
+  const schema = [{ field: "search", label: "Search", bucket: "string", operators: ["contains"], values: [], free_text_search: true }]
+  const path = incident.web_path + "?entry=12#timeline"
+  vi.spyOn(window, "fetch").mockImplementation(async (url) => {
+    const query = new URL(String(url), location.origin).searchParams.get("q")
+    return jsonResponse({
+      filter_schema: schema,
+      filter: query ? { and: [{ field: "search", op: "contains", value: "backlog" }] } : { and: [] },
+      incidents: query ? [{ ...incident, web_path: path, snippet: "Backlog cleared" }] : []
+    })
+  })
+  visit("/repositories/3/plugin/incidents")
+  fireEvent.click(await screen.findByRole("button", { name: "+ Add filter" }))
+  fireEvent.change(screen.getByPlaceholderText("Search filters..."), { target: { value: "backlog" } })
+  fireEvent.click(screen.getByText("Search for backlog"))
+  expect(await screen.findByText("Backlog cleared")).toBeInTheDocument()
+  expect(screen.getByRole("link", { name: incident.title })).toHaveAttribute("href", path)
+})
+
+it("keeps the path editor open while the blank filter loads and then shows the matching work", async () => {
+  const schema = [{ field: "path", label: "File path", bucket: "string", operators: ["contains"], values: [] }]
+  vi.spyOn(window, "fetch").mockImplementation(async (url) => {
+    const query = new URL(String(url), location.origin).searchParams.get("q")
+    const filter = query ? JSON.parse(atob(query.replace(/-/g, "+").replace(/_/g, "/"))) : { and: [] }
+    const filled = filter.and[0]?.value === "app/jobs"
+    return jsonResponse({
+      filter_schema: schema,
+      filter,
+      incidents: filled ? [{ ...incident, snippet: "app/jobs/send.rb", web_path: incident.web_path + "?work=1#timeline" }] : query ? [incident] : []
+    })
+  })
+  visit("/repositories/3/plugin/incidents")
+  fireEvent.click(await screen.findByRole("button", { name: "+ Add filter" }))
+  fireEvent.click(screen.getByRole("button", { name: /File path/ }))
+  expect(await screen.findByRole("link", { name: incident.title })).toBeVisible()
+  const editor = screen.getByRole("textbox", { name: "Value" })
+  fireEvent.change(editor, { target: { value: "app/jobs" } })
+  fireEvent.keyDown(editor, { key: "Enter" })
+  expect(await screen.findByText("app/jobs/send.rb")).toBeVisible()
+  expect(screen.getByRole("link", { name: incident.title })).toHaveAttribute("href", incident.web_path + "?work=1#timeline")
 })

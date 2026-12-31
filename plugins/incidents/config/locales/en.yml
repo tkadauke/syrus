@@ -1,5 +1,27 @@
 en:
   incidents:
+    filters:
+      "component": "Component"
+      "path": "File path"
+      "responder": "Responder (user-ID or coworker-ID)"
+      "work": "Linked work (e.g. JOB-123)"
+      "open_follow_up": "Open follow-up"
+      "repository_id": "Repository"
+      "created_at": "Created"
+      "updated_at": "Updated"
+      "scheduled": "Scheduled"
+      "active": "Active"
+      "mitigated": "Mitigated"
+      "resolved": "Resolved"
+      "reviewed": "Reviewed"
+      "completed": "Completed"
+      "state": "State"
+      "recurring": "Linked recurrence"
+      "true": "Yes"
+      "false": "No"
+    level: Level
+    indexed: "Indexed %{count} incident records."
+    search: "Search incident history"
     notifications:
       mention: "You were mentioned in an incident"
       team: "The response team changed"

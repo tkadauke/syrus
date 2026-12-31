@@ -2,21 +2,18 @@ require "rails_helper"
 require Rails.root.join("spec/support/shared_examples/navigation_provider")
 
 RSpec.describe "Global Search navigation", type: :request do
+  include_context "navigation metadata for functional requests"
+
   let(:user) { Factories.user }
   let(:repository) { Factories.repository(user: user) }
   let(:provider_id) { "global_search.index" }
   let(:query) { "cobalt" }
   let(:job) { Factories.job_record(user:, repository:, issue_title: "Ship", issue_body: "prepare cobalt tomorrow") }
   let(:target_id) { "slug:JOB:#{job.id}" }
-  let(:owner_id) { "core.records" }
+  let(:owner_id) { Navigation::Catalog.new(user).owner(target_id).id }
   let(:canonical_url) { "/jobs/#{job.slug}" }
 
   before do
-    # Metadata budgets are latency guards for production requests. These examples
-    # assert authorization and identity, so a loaded CI worker must not drop the
-    # provider while its code autoloads.
-    stub_const("Navigation::Catalog::METADATA_BUDGET", 30)
-    stub_const("Navigation::Catalog::PROVIDER_METADATA_LIMIT", 30)
     allow(AppEvents).to receive(:broadcast)
     SyrusSearchDatabaseTasks.prepare!
     GlobalSearch::JobIndex.upsert(job)
@@ -77,8 +74,8 @@ RSpec.describe "Global Search navigation", type: :request do
     post "/api/v1/app/navigation/resolve", params: { scope:, ids: [ id, target_id ] }, as: :json
     expect(response).to have_http_status(:ok)
     expect(response.parsed_body.fetch("targets")).to match([
-      include("id" => id, "title" => repository.slug),
-      include("id" => target_id, "owner" => owner_id, "breadcrumbs" => include(repository.slug))
+      include("id" => id, "repository" => repository.slug),
+      include("id" => target_id, "url" => canonical_url, "breadcrumbs" => include(repository.slug))
     ])
   end
 

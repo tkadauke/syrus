@@ -2,6 +2,8 @@ require "rails_helper"
 require Rails.root.join("spec/support/shared_examples/navigation_provider")
 
 RSpec.describe "Team Directory navigation", type: :request do
+  include_context "navigation metadata for functional requests"
+
   let(:user) { Factories.user(global_role: "user", locale: "la") }
   let!(:person) do
     Factories.user(first_name: "Ada", last_name: "Lovelace", github_handle: "@analyst",
@@ -15,7 +17,11 @@ RSpec.describe "Team Directory navigation", type: :request do
 
   before { sign_in_as(user) }
 
-  def manifest = Navigation::Catalog.new(user).as_json
+  def manifest
+    # Use the viewer's localized scope and refresh it after plugin changes.
+    get api_v1_app_bootstrap_path
+    response.parsed_body.fetch("go_to").deep_symbolize_keys
+  end
 
   def targets(action, **params)
     post "/api/v1/app/navigation/#{action}", params: { scope: manifest[:scope], **params }, as: :json

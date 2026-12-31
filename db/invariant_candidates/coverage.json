@@ -5684,6 +5684,12 @@
       "reason": "Abstract record base"
     },
     {
+      "model": "Incidents::SearchIndex",
+      "classification": "external",
+      "owner": "Search",
+      "reason": "Separate search database"
+    },
+    {
       "model": "OperationalLogIndex",
       "classification": "external",
       "owner": "Search",

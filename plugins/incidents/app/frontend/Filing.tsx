@@ -18,7 +18,17 @@ type Draft = { proposal: Record<string, string | number | number[]>; rationale: 
 type Preview = {
   revision: string
   audience: { repositories: string[]; readers: number }
-  matches: { display_id: string; title: string; web_path: string }[]
+  matches: {
+    display_id: string
+    title: string
+    web_path: string
+    state: string
+    active_report: boolean
+    reasons: string[]
+    snippet?: string
+    signed_lesson?: string
+    review_path?: string
+  }[]
 }
 
 type Attachment = { incident_id: string; evidence: string }
@@ -237,7 +247,7 @@ export function Filing({ row, repositoryId, close, origin }: { origin?: Source; 
                   </div>
                 ))}
             </dl>
-            <h4 className="font-semibold">{t("matches")}</h4>
+            <h4 className="font-semibold">{t("related.heading")}</h4>
             {preview.data.matches.length === 0 && <p>{t("empty")}</p>}
             <label>
               {t("destination")}
@@ -258,20 +268,40 @@ export function Filing({ row, repositoryId, close, origin }: { origin?: Source; 
             )}
             {preview.data.matches.map((match) => (
               <div key={match.display_id} className="flex flex-wrap items-center justify-between gap-2">
-                <Link className="min-w-0 text-brand" target="_blank" rel="noopener noreferrer" to={match.web_path}>
-                  {match.display_id} · {match.title}
-                </Link>
-                <Button
-                  variant="secondary"
-                  disabled={file.isPending}
-                  onClick={() => {
-                    setTarget(match.display_id)
-                    setExcerpt(preview.variables?.evidence ?? "")
-                    file.reset()
-                  }}
-                >
-                  {t("selectEvidence", { id: match.display_id })}
-                </Button>
+                <div className="min-w-0 flex-1 basis-60 space-y-1 [overflow-wrap:anywhere]">
+                  <Link className="font-medium text-brand hover:underline" target="_blank" rel="noopener noreferrer" to={match.web_path}>
+                    {match.display_id} · {match.title}
+                  </Link>
+                  <p className="text-sm text-text-secondary">
+                    {[
+                      match.active_report ? t("related.live") : t(match.state),
+                      ...match.reasons.filter((reason) => reason !== "signed_lesson").map((reason) => t("related." + reason))
+                    ].join(" · ")}
+                  </p>
+                  {match.snippet && <p className="text-sm">{match.snippet}</p>}
+                  {match.review_path && (
+                    <p className="border-l-2 border-border pl-2 text-sm">
+                      <Link to={match.review_path} target="_blank" rel="noopener noreferrer" className="font-medium text-brand hover:underline">
+                        {t("related.signed_lesson")}
+                      </Link>
+                      {" · "}
+                      {match.signed_lesson}
+                    </p>
+                  )}
+                </div>
+                {match.active_report && (
+                  <Button
+                    variant="secondary"
+                    disabled={file.isPending}
+                    onClick={() => {
+                      setTarget(match.display_id)
+                      setExcerpt(preview.variables?.evidence ?? "")
+                      file.reset()
+                    }}
+                  >
+                    {t("selectEvidence", { id: match.display_id })}
+                  </Button>
+                )}
               </div>
             ))}
             <div className="flex flex-wrap gap-2">

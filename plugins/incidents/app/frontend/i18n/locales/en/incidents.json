@@ -1,4 +1,7 @@
 {
+  "searchHint": "Search by INC reference or text. Combine filters to narrow results. Use user-ID or coworker-ID for responders and a reference such as JOB-123 for linked work.",
+  "firstResults": "First results",
+  "moreResults": "More results",
   "alerts": {
     "digest": "My overdue follow-ups",
     "clear": "You have no overdue follow-ups.",
@@ -375,5 +378,16 @@
     "missing": "Unknown for {{n}}",
     "months": "By start month",
     "levels": "By level"
+  },
+  "related": {
+    "heading": "Related incidents",
+    "live": "Active report",
+    "signed_lesson": "Signed lesson",
+    "exact": "Same reference or title",
+    "title": "Similar title",
+    "symptom": "Similar symptoms",
+    "path": "Matching path",
+    "component": "Matching component",
+    "work": "Same linked work"
   }
 }
