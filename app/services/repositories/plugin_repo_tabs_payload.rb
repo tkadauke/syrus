@@ -26,12 +26,22 @@ module Repositories
       { id: id, key: id, label: label, label_key: nil, path: path, paths: [ path ], component: nil, order: order, badge: badge }
     end
 
-    def self.tabs_from_provider(provider, repository:, user:)
+    # `navigation: true` is for callers that already hold a repository the user
+    # may open and only need where each tab lives (Go to…): providers that
+    # accept the keyword then skip their own access re-check and badge counts,
+    # so listing tabs costs no SQL per repository. Providers without the
+    # keyword are called as before.
+    def self.tabs_from_provider(provider, repository:, user:, navigation: false)
+      options = navigation && accepts_navigation?(provider) ? { navigation: true } : {}
       Syrus::PluginInvocation.value(Syrus::PluginInvocation.call(
         extension_point: :repo_page_tab, provider:, operation: :repo_page_tabs, on_decline: []
       ) do
-        Array(provider.repo_page_tabs(repository: repository, user: user)).map { |tab| tab_payload(tab) }
+        Array(provider.repo_page_tabs(repository: repository, user: user, **options)).map { |tab| tab_payload(tab) }
       end)
+    end
+
+    def self.accepts_navigation?(provider)
+      provider.method(:repo_page_tabs).parameters.any? { |kind, name| name == :navigation || kind == :keyrest }
     end
 
     def self.tab_payload(tab)

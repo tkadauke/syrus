@@ -57,6 +57,7 @@ module Navigation
       JobView.new("source", nil, "/source", false)
     ].freeze
 
+    CORE_SEGMENTS = (REPOSITORY_VIEWS.map { |view| view.suffix.delete_prefix("/") } + %w[memberships skills]).freeze
     TAB_NAMESPACE = "page:core.repository_tab".freeze
     JOB_REFERENCE = /\bjob ?(\d{1,12})\b/
     PART = Syrus::Host::Navigation::PART
@@ -258,7 +259,7 @@ module Navigation
           "/repositories/#{repository.id}#{view.suffix}", view.aliases, view.description, view.icon, crumbs,
           root.id, scope, repository:, admin: view.admin, order: view.order)
       end
-      [ root, *views, *(plugin_tabs ? tab_rows(repository, root, views.map(&:url)) : []) ]
+      [ root, *views, *(plugin_tabs ? tab_rows(repository, root) : []) ]
     end
 
     def root_row(repository)
@@ -269,22 +270,34 @@ module Navigation
         scope, repository:, order: 0)
     end
 
+    # Enabled providers and their plugin names, looked up once per request.
+    def tab_providers
+      @tab_providers ||= Syrus::Plugin::Surface.contributions(:repo_page_tabs).filter_map do |provider|
+        plugin = Syrus::PluginRegistry.plugin_name_for(provider)
+        [ provider, plugin ] if plugin
+      end
+    end
+
     # Registered `repo_page_tabs`, per repository and user, so enablement and
     # each plugin's own access rules apply exactly as on the repository page.
-    def tab_rows(repository, root, taken)
+    def tab_rows(repository, root)
       prefix = "/repositories/#{repository.id}/"
-      Syrus::Plugin::Surface.contributions(:repo_page_tabs).flat_map do |provider|
-        plugin = Syrus::PluginRegistry.plugin_name_for(provider) or next []
-
-        Repositories::PluginRepoTabsPayload.tabs_from_provider(provider, repository:, user: @user).flat_map do |tab|
+      tab_providers.flat_map do |provider, plugin|
+        Repositories::PluginRepoTabsPayload.tabs_from_provider(provider, repository:, user: @user, navigation: true).flat_map do |tab|
           path = tab[:path]
           # The repository page opens a tab only through an exact `paths` entry.
           next [] unless path.is_a?(String) && path.start_with?(prefix) && Target.safe_path?(path) &&
-            !taken.include?(path) && tab[:paths].include?(path)
+            !core_path?(prefix, path) && tab[:paths].include?(path)
 
           Array(tab_row(repository, root, plugin, tab))
         end
       end.uniq(&:id)
+    end
+
+    # Core repository routes, with or without anything below them. A plugin
+    # path never reaches them, so permission checks stay with the core page.
+    def core_path?(prefix, path)
+      CORE_SEGMENTS.include?(path.delete_prefix(prefix).split(%r{[/?#]}, 2).first)
     end
 
     def tab_row(repository, root, plugin, tab)
@@ -309,8 +322,11 @@ module Navigation
       Array(meta[:children]).filter_map do |child|
         scope = "repository.#{repository.id}.#{key}.#{child[:id]}"
         title = FrontendText.t(child[:labelKey], plugin:)
-        next unless title && paths.include?(child[:path]) && child[:path].start_with?("/repositories/#{repository.id}/") &&
-          child[:path] != parent.url && PART.match?(scope)
+        path = child[:path]
+        # Core pages (settings included) keep their own permission checks and
+        # are never reachable through a plugin's nested view.
+        next unless title && path.is_a?(String) && paths.include?(path) && path.start_with?("/repositories/#{repository.id}/") &&
+          Target.safe_path?(path) && !core_path?("/repositories/#{repository.id}/", path) && path != parent.url && PART.match?(scope)
 
         aliases = Array(child[:aliasKeys]).filter_map { |ref| FrontendText.t(ref, plugin:) }
         description = child[:descriptionKey] && FrontendText.t(child[:descriptionKey], plugin:)
