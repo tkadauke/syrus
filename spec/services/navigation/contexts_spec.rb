@@ -123,30 +123,108 @@ RSpec.describe Navigation::Contexts do
       end
     end
 
-    it "emits nested views and enrichment a tab declares and drops unusable ones" do
+    def register_tabs(plugin, provider)
+      allow(Syrus::Plugin::Surface).to receive(:contributions).and_call_original
+      allow(Syrus::Plugin::Surface).to receive(:contributions).with(:repo_page_tabs).and_return([ provider ])
+      allow(Syrus::PluginRegistry).to receive(:plugin_name_for).and_call_original
+      allow(Syrus::PluginRegistry).to receive(:plugin_name_for).with(provider).and_return(plugin)
+    end
+
+    it "emits only nested views the tab itself declares in its paths and drops unusable ones" do
       provider = Class.new do
         include Syrus::Host::RepoPageTab
 
         def self.repo_page_tabs(repository:, user:)
           path = "/repositories/#{repository.id}/plugin/library"
-          [ { id: "library.shelf", label: "Shelf", path:, paths: [ path ], component: "library/Shelf", order: 5,
+          [ { id: "library.shelf", label: "Shelf", path:, paths: [ path, "#{path}/recent" ], component: "library/Shelf", order: 5,
               navigation: { aliasKeys: [], children: [
-                { id: "recent", labelKey: "nav:missing_label", path: "#{path}/recent" },
-                { id: "elsewhere", labelKey: "nav:missing_label", path: "/repositories/1/plugin/library/elsewhere" }
+                { id: "recent", labelKey: "library:recent", path: "#{path}/recent" },
+                { id: "unregistered", labelKey: "library:unregistered", path: "#{path}/unregistered" },
+                { id: "elsewhere", labelKey: "library:elsewhere", path: "/repositories/1/plugin/library/elsewhere" }
               ] } },
             { id: "library.foreign", label: "Foreign", path: "/repositories/#{repository.id + 1}/plugin/library", order: 6 } ]
         end
       end
-      allow(Syrus::Plugin::Surface).to receive(:contributions).and_call_original
-      allow(Syrus::Plugin::Surface).to receive(:contributions).with(:repo_page_tabs).and_return([ provider ])
-      allow(Syrus::PluginRegistry).to receive(:plugin_name_for).and_call_original
-      allow(Syrus::PluginRegistry).to receive(:plugin_name_for).with(provider).and_return("library")
+      register_tabs("library", provider)
+      allow(Navigation::FrontendText).to receive(:t).and_call_original
+      { "library:recent" => "Recent", "library:unregistered" => "Unregistered", "library:elsewhere" => "Elsewhere" }
+        .each { |ref, text| allow(Navigation::FrontendText).to receive(:t).with(ref, plugin: "library").and_return(text) }
 
-      expect(search("shelf").pluck(:id)).to contain_exactly(
-        "page:core.repository_tab:repository.#{first.id}.library.shelf", "page:core.repository_tab:repository.#{second.id}.library.shelf"
-      )
+      shelf = "page:core.repository_tab:repository.#{first.id}.library.shelf"
+      expect(search("shelf").pluck(:id)).to contain_exactly(shelf, "page:core.repository_tab:repository.#{second.id}.library.shelf")
       expect(search("foreign")).to be_empty
-      expect(search("recent")).to be_empty
+      expect(search("recent beta")).to contain_exactly(
+        include(id: "#{shelf.sub(first.id.to_s, second.id.to_s)}.recent", url: "/repositories/#{second.id}/plugin/library/recent",
+          parentId: "page:core.repository_tab:repository.#{second.id}.library.shelf")
+      )
+      expect(search("unregistered")).to be_empty
+      expect(search("elsewhere")).to be_empty
+    end
+
+    it "opens a registered tab whose route lives outside /plugin/ and follows its enablement" do
+      provider = Class.new do
+        include Syrus::Host::RepoPageTab
+
+        def self.repo_page_tabs(repository:, user:)
+          path = "/repositories/#{repository.id}/ledger"
+          [ { id: "ledger.repository", label: "Ledger", path:, paths: [ path, "#{path}/new" ], component: "ledger/Ledger", order: 6 } ]
+        end
+      end
+      register_tabs("ledger", provider)
+
+      expect(search("ledger", repositoryId: first.id).first).to include(
+        id: "page:core.repository_tab:repository.#{first.id}.ledger.repository", url: "/repositories/#{first.id}/ledger"
+      )
+      expect(resolve([ "page:core.repository_tab:repository.#{second.id}.ledger.repository" ]).pluck(:url))
+        .to eq([ "/repositories/#{second.id}/ledger" ])
+
+      allow(Syrus::Plugin::Surface).to receive(:contributions).with(:repo_page_tabs).and_return([])
+      expect(search("ledger")).to be_empty
+    end
+
+    it "does not offer a tab path the registration does not declare" do
+      provider = Class.new do
+        include Syrus::Host::RepoPageTab
+
+        def self.repo_page_tabs(repository:, user:)
+          [ { id: "ghost.repository", label: "Ghost", path: "/repositories/#{repository.id}/plugin/ghost",
+              paths: [ "/repositories/#{repository.id}/plugin/other" ], component: "ghost/Ghost", order: 6 } ]
+        end
+      end
+      register_tabs("ghost", provider)
+
+      expect(search("ghost")).to be_empty
+    end
+  end
+
+  describe "search across many repositories" do
+    it "finds a registered tab in every accessible repository, beyond a dozen" do
+      repositories = Array.new(14) { |index| Factories.repository(user:, name: "repo#{index}") }
+      with_plugin("sdlc_pipeline", true) do
+        expect(search("pipeline").pluck(:id)).to match_array(
+          repositories.map { |repo| "page:core.repository_tab:repository.#{repo.id}.sdlc_pipeline.repository" }
+        )
+      end
+    end
+
+    it "checks repository administration in a bounded number of queries" do
+      # Plugin tab providers query per repository by design; isolate the admin check.
+      allow(Syrus::Plugin::Surface).to receive(:contributions).and_call_original
+      allow(Syrus::Plugin::Surface).to receive(:contributions).with(:repo_page_tabs).and_return([])
+      batch = 0
+      repositories = ->(count) { batch += 1; Array.new(count) { |index| Factories.repository(user: admin, name: "set#{batch}x#{index}") } }
+      member = Factories.user(admin: false)
+      count_queries = lambda do
+        queries = 0
+        counter = ->(*, payload) { queries += 1 unless payload[:name] == "SCHEMA" || payload[:cached] }
+        ActiveSupport::Notifications.subscribed(counter, "sql.active_record") { search("repository settings", member) }
+        queries
+      end
+      repositories.call(3).each { |repo| repo.repository_memberships.create!(user: member, role: "admin") }
+      few = count_queries.call
+      repositories.call(8).each { |repo| repo.repository_memberships.create!(user: member, role: "admin") }
+
+      expect(count_queries.call).to be <= few + 2
     end
   end
 
