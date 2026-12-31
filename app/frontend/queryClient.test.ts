@@ -1,20 +1,23 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
 
-vi.mock("./api/browserErrors", async (importOriginal) => {
-  const original = await importOriginal<typeof import("./api/browserErrors")>()
-  return { ...original, recordBrowserError: vi.fn().mockResolvedValue({ id: 1, fingerprint: "fp", occurrence_count: 1 }) }
-})
-
-import { recordBrowserError } from "./api/browserErrors"
+import type { BrowserErrorPayload } from "./api/browserErrors"
+import { jsonResponse } from "./testSupport"
 import { reportHandledError } from "./lib/handledErrorReporting"
 import { createQueryClient } from "./queryClient"
 import { announceAppUpdate, resetAppUpdateForTests } from "./lib/appUpdate"
 
-const mockRecordBrowserError = vi.mocked(recordBrowserError)
+function captureReports() {
+  const reports: BrowserErrorPayload[] = []
+  vi.spyOn(window, "fetch").mockImplementation(async (url, init) => {
+    if (url === "/api/v1/app/browser_errors") reports.push(JSON.parse(String(init?.body)).browser_error)
+    return jsonResponse({ id: 1, fingerprint: "fp", occurrence_count: 1 })
+  })
+  return reports
+}
 
 afterEach(() => {
   vi.useRealTimers()
-  mockRecordBrowserError.mockClear()
+  vi.restoreAllMocks()
   resetAppUpdateForTests()
 })
 
@@ -33,25 +36,31 @@ describe("createQueryClient", () => {
   })
 
   it("reports terminal query and mutation failures with central fallback context", async () => {
+    const reports = captureReports()
     vi.useFakeTimers()
     const client = createQueryClient()
 
-    await expect(
-      client.fetchQuery({ queryKey: ["private", "query", "values"], queryFn: () => Promise.reject(new Error("query failed")), retry: false })
-    ).rejects.toThrow("query failed")
-    const mutation = client.getMutationCache().build(client, { mutationFn: () => Promise.reject(new Error("mutation failed")) })
-    await expect(mutation.execute(undefined)).rejects.toThrow("mutation failed")
+    const queryError = new Error("query failed")
+    const mutationError = new Error("mutation failed")
+    await expect(client.fetchQuery({ queryKey: ["private", "query", "values"], queryFn: () => Promise.reject(queryError), retry: false })).rejects.toBe(
+      queryError
+    )
+    const mutation = client.getMutationCache().build(client, { mutationFn: () => Promise.reject(mutationError) })
+    await expect(mutation.execute(undefined)).rejects.toBe(mutationError)
     await vi.runAllTimersAsync()
 
-    expect(mockRecordBrowserError).toHaveBeenCalledTimes(2)
-    expect(mockRecordBrowserError.mock.calls.map(([payload]) => payload.metadata.handled_error)).toEqual([
-      { surface: "react_query", operation: "query", stage: "terminal", recoverability: "unknown" },
-      { surface: "react_query", operation: "mutation", stage: "terminal", recoverability: "unknown" }
-    ])
-    expect(JSON.stringify(mockRecordBrowserError.mock.calls)).not.toContain("private")
+    expect(reports).toHaveLength(2)
+    expect(reports.map((payload) => payload.metadata.handled_error)).toEqual(
+      expect.arrayContaining([
+        { surface: "react_query", operation: "query", stage: "terminal", recoverability: "unknown" },
+        { surface: "react_query", operation: "mutation", stage: "terminal", recoverability: "unknown" }
+      ])
+    )
+    expect(JSON.stringify(reports)).not.toContain("private")
   })
 
   it("does not duplicate a terminal failure explicitly reported by its surface", async () => {
+    const reports = captureReports()
     vi.useFakeTimers()
     const client = createQueryClient()
     const error = new Error("save failed")
@@ -61,7 +70,7 @@ describe("createQueryClient", () => {
     reportHandledError(error, { surface: "job_editor", operation: "save", stage: "request", recoverability: "retryable" })
     await vi.runAllTimersAsync()
 
-    expect(mockRecordBrowserError).toHaveBeenCalledTimes(1)
-    expect(mockRecordBrowserError.mock.calls[0][0].metadata.handled_error).toMatchObject({ surface: "job_editor", stage: "request" })
+    expect(reports).toHaveLength(1)
+    expect(reports[0].metadata.handled_error).toMatchObject({ surface: "job_editor", stage: "request" })
   })
 })

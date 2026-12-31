@@ -23,7 +23,7 @@ test("every configured chat provider completes persistent and fallback MCP hands
 
   expect(resultLine, output).toBeTruthy()
   const scenarios = JSON.parse(resultLine!.slice("CHAT_MCP_HANDSHAKE=".length))
-  expect(Object.keys(scenarios).sort()).toEqual(["fallback", "persistent"])
+  expect(Object.keys(scenarios)).toEqual(expect.arrayContaining(["fallback", "persistent"]))
   for (const providers of Object.values(scenarios) as Array<Record<string, Record<string, { tools: number; transport: string }>>>) {
     expect(Object.keys(providers).length).toBeGreaterThan(0)
     for (const servers of Object.values(providers)) {

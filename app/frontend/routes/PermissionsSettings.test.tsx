@@ -135,9 +135,9 @@ describe("PermissionsSettingsRoute", () => {
     vi.spyOn(globalThis, "fetch").mockImplementation(() => Promise.resolve(jsonResponse(payload())))
     renderRoute()
 
-    const inherited = (await screen.findByRole("heading", { name: "Inherited policy" })).parentElement!
-    expect(within(inherited).getAllByText("Read only")).toHaveLength(2)
-    expect(within(inherited).getAllByText(/are decisive/)).toHaveLength(2)
+    const inherited = (await screen.findByRole("heading", { name: "Inherited policy" })).closest("section")!
+    expect(within(inherited).getAllByText("Read only")).toHaveLength(payload().inherited.length)
+    expect(within(inherited).getAllByText(/are decisive/)).toHaveLength(payload().inherited.length)
     expect(within(inherited).getByText(/Syrus Jobs — Cancel Job/)).toBeInTheDocument()
     expect(within(inherited).getByText(/Permits an agent to cancel a job/)).toBeInTheDocument()
 
@@ -235,6 +235,7 @@ describe("PermissionsSettingsRoute", () => {
   it("never saves one rule's fields while replacing another when Edit is clicked on a second rule", async () => {
     const fetchSpy = mockHub()
     const data = payload()
+    Object.assign(data.rules[0], { rationale: "first rule" })
     data.rules.push({ ...data.rules[0], id: 5, rationale: "second" } as unknown as (typeof data.rules)[number])
     fetchSpy.mockImplementation((input) => {
       const path = String(input)
@@ -254,10 +255,11 @@ describe("PermissionsSettingsRoute", () => {
     })
     renderRoute()
     fireEvent.click(await screen.findByRole("button", { name: "Rules" }))
-    const edits = await screen.findAllByRole("button", { name: "Edit" })
-    fireEvent.click(edits[0])
+    const first = (await screen.findByText(/· first rule/)).closest("article")!
+    fireEvent.click(within(first).getByRole("button", { name: "Edit" }))
     fireEvent.change(await screen.findByLabelText("Rationale (optional)"), { target: { value: "typed for rule 4" } })
-    fireEvent.click(screen.getAllByRole("button", { name: "Edit" })[1])
+    const second = screen.getByText(/· second/).closest("article")!
+    fireEvent.click(within(second).getByRole("button", { name: "Edit" }))
 
     expect(await screen.findByLabelText("Rationale (optional)")).toHaveValue("second")
     await screen.findByLabelText("Applies to")

@@ -86,6 +86,9 @@ RSpec.describe "desktop settings and credentials modules" do
   end
 
   it "tolerates a missing credentials file on read and delete" do
-    expect(credentials_module.scan(/ENOENT/).length).to eq(2)
+    read = credentials_module[/export const readCredentialsFile .*?^\}/m]
+    delete = credentials_module[/export const deleteCredentialsFile .*?^\}/m]
+    expect(read).to match(/\.code === "ENOENT"\) \{\s*return null\s*\}\s*throw error/)
+    expect(delete).to match(/\.code !== "ENOENT"\) \{\s*throw error/)
   end
 end

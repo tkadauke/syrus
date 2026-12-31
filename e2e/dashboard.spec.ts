@@ -80,7 +80,7 @@ test("shows the system readiness panel for a user who has not finished setup", a
 test("retries a failed job in bulk from the dashboard and reflects it in the dashboard", async ({ page }) => {
   skipWhenRemote()
   const title = `E2E bulk retry ${Date.now()}`
-  createFailedFixtureJob(title)
+  const jobId = createFailedFixtureJob(title)
 
   await signInAsDemo(page)
   const row = await jobsListRow(page, title)
@@ -95,7 +95,7 @@ test("retries a failed job in bulk from the dashboard and reflects it in the das
   await page.getByRole("button", { name: "Retry", exact: true }).click()
   const retryResponse = await retryResponsePromise
   expect(retryResponse.ok()).toBe(true)
-  expect((await retryResponse.json()).message).toBe("Retry enqueued for 1 job.")
+  expect(await retryResponse.json()).toMatchObject({ action: "retry", affected_job_ids: [jobId], skipped_job_ids: [] })
 
   await expect(row).toContainText("running")
 })
@@ -126,8 +126,11 @@ function createReadinessFixtureUser(): { email: string; password: string } {
 
 function readinessFixtureUserScript(email: string, password: string): string {
   return `
-    user = User.new(email_address: ${JSON.stringify(email)})
-    user.assign_attributes(
+    require "rspec/core"
+    require Rails.root.join("spec/support/factories")
+    user = Factories.user(
+      email_address: ${JSON.stringify(email)},
+      password: ${JSON.stringify(password)},
       name: "E2E Readiness",
       first_name: "E2E",
       last_name: "Readiness",
@@ -135,11 +138,8 @@ function readinessFixtureUserScript(email: string, password: string): string {
       agent_provider: "codex",
       chat_provider: "codex"
     )
-    user.password = ${JSON.stringify(password)}
-    user.save!
 
-    ChatSession.create!(
-      user: user,
+    user.chat_sessions.create!(
       title: "Onboarding",
       mode: "planning",
       pinned: true,
@@ -149,20 +149,14 @@ function readinessFixtureUserScript(email: string, password: string): string {
   `
 }
 
-// Creates a standalone failed Job with a real failed Workflow/Step/Run chain
-// (mirroring db/seeds.rb's "Repair seeded background workflow" fixture) so
-// the bulk-retry test has a deterministic, uniquely-titled target instead of
-// reaching for a seeded Job another spec file might be mutating concurrently
-// (job-lifecycle.spec.ts already retries/approves/cancels the seeded ones).
-// Each run leaves another failed Job behind otherwise. They accumulate across
-// local runs until the newest one is no longer on the first page of the
-// dashboard, and then this spec fails looking for its own row -- green on CI's
-// fresh database, broken on a developer's machine.
+// Only clean up the target created by this test. Other workers may have
+// their own bulk retries in progress.
+let bulkRetryJobId: number | undefined
 test.afterAll(() => {
-  if (process.env.E2E_BASE_URL) return
+  if (!bulkRetryJobId || process.env.E2E_BASE_URL) return
 
   execFileSync("bin/rails", ["runner", `
-    Job.where("issue_title LIKE ?", "E2E bulk retry %").find_each(&:destroy)
+    Job.find_by(id: ${bulkRetryJobId})&.destroy!
   `], { env: process.env, stdio: "inherit" })
 })
 
@@ -171,18 +165,21 @@ function createFailedFixtureJob(title: string) {
     throw new Error("The dashboard bulk-retry E2E fixture can only be created against the local test database.")
   }
 
-  execFileSync("bin/rails", ["runner", failedFixtureJobScript(title)], {
-    env: process.env,
-    stdio: "inherit"
-  })
+  const output = execFileSync("bin/rails", ["runner", failedFixtureJobScript(title)], { env: process.env, encoding: "utf8" })
+  bulkRetryJobId = Number(output.trim().split(/\r?\n/).at(-1))
+  expect(bulkRetryJobId, "bulk retry fixture id").toBeGreaterThan(0)
+  return bulkRetryJobId
 }
 
 function failedFixtureJobScript(title: string): string {
   return `
+    require "rspec/core"
+    require Rails.root.join("spec/support/factories")
     user = User.find_by!(email_address: ${JSON.stringify(DEMO_USER.email)})
     repository = Repository.find_by!(owner: "demo", name: "syrus-preview")
 
-    job = Job.create!(
+    job = Factories.job_with_run(
+      issue_number: nil,
       repository: repository,
       kind: "direct",
       issue_title: ${JSON.stringify(title)},
@@ -196,25 +193,16 @@ function failedFixtureJobScript(title: string): string {
       job_provider_setting: "default",
       stack_base: "auto",
       validity: "valid",
-      triaging_reason: "classifier_pending"
+      triaging_reason: "classifier_pending",
+      workflow_attrs: { state: "failed", started_at: 10.minutes.ago, finished_at: 5.minutes.ago, failure_reason: "grader_failed" },
+      step_attrs: { kind: "prepare", state: "succeeded", iteration: 1, started_at: 10.minutes.ago, finished_at: 9.minutes.ago },
+      run_attrs: { user: user, state: "succeeded", iteration: 1, started_at: 10.minutes.ago, finished_at: 9.minutes.ago }
     )
 
-    workflow = Workflow.create!(
-      job: job,
-      user: user,
-      trigger_kind: "initial",
-      agent_provider: "codex",
-      state: "failed",
-      started_at: 10.minutes.ago,
-      finished_at: 5.minutes.ago,
-      failure_reason: "grader_failed"
-    )
-
-    prepare_step = Step.create!(workflow: workflow, kind: "prepare", position: 0, iteration: 1, state: "succeeded", started_at: 10.minutes.ago, finished_at: 9.minutes.ago)
-    implement_step = Step.create!(workflow: workflow, kind: "implement", position: 1, iteration: 1, state: "failed", started_at: 8.minutes.ago, finished_at: 5.minutes.ago)
+    prepare_step = job.runs.first.step
+    implement_step = prepare_step.workflow.steps.create!(kind: "implement", position: 1, iteration: 1, state: "failed", started_at: 8.minutes.ago, finished_at: 5.minutes.ago)
     prepare_step.update!(next_step_id: implement_step.id)
-
-    Run.create!(job: job, user: user, step: prepare_step, trigger_kind: "initial", agent_provider: "codex", state: "succeeded", iteration: 1, started_at: prepare_step.started_at, finished_at: prepare_step.finished_at)
-    Run.create!(job: job, user: user, step: implement_step, trigger_kind: "initial", agent_provider: "codex", state: "failed", iteration: 1, started_at: implement_step.started_at, finished_at: implement_step.finished_at, prompt: "E2E fixture retry target.")
+    Factories.run(job: job, user: user, step: implement_step, agent_provider: "codex", state: "failed", iteration: 1, started_at: implement_step.started_at, finished_at: implement_step.finished_at, prompt: "E2E fixture retry target.")
+    puts job.id
   `
 }

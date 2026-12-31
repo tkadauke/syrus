@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react"
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import { describe, expect, it, vi } from "vitest"
 import { ImageDiffThumbnails, renderedFileKind } from "./ImageDiffThumbnails"
 
@@ -22,7 +22,7 @@ describe("ImageDiffThumbnails", () => {
       "/api/v1/app/jobs/42/source_image?ref=head-sha&path=app%2Fassets%2Fimages%2Flogo.png"
     )
 
-    fireEvent.click(screen.getAllByRole("button", { name: "Expand" })[1])
+    fireEvent.click(within(screen.getByText("After")).getByRole("button", { name: "Expand" }))
     expect(screen.queryByRole("img", { name: "Before: app/assets/images/logo.png" })).not.toBeInTheDocument()
     fireEvent.click(screen.getByRole("button", { name: "Restore comparison" }))
     expect(screen.getByRole("img", { name: "Before: app/assets/images/logo.png" })).toBeInTheDocument()
@@ -109,12 +109,14 @@ describe("ImageDiffThumbnails", () => {
     )
 
     await screen.findByRole("heading", { name: "Old head" })
+    expect(screen.getByRole("heading", { name: "Old base" })).toBeVisible()
     rerender(<ImageDiffThumbnails baseRef="base-two" file={file} headRef="head-two" jobId={42} kind="markdown" loadContents={nextLoader} />)
 
     expect(screen.getAllByText("Loading...")).toHaveLength(2)
     await screen.findByRole("heading", { name: "New base" })
     expect(screen.getByRole("heading", { name: "New head" })).toBeInTheDocument()
     expect(screen.queryByRole("heading", { name: "Old base" })).not.toBeInTheDocument()
+    expect(screen.queryByRole("heading", { name: "Old head" })).not.toBeInTheDocument()
     expect(initialLoader).toHaveBeenCalledTimes(1)
     expect(nextLoader).toHaveBeenCalledTimes(1)
   })

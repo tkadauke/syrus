@@ -1,3 +1,4 @@
+import { expectCatalogExamples } from "../../../../../spec/support/toolCardAssertions"
 import { render, screen } from "@testing-library/react"
 import { describe, expect, it } from "vitest"
 import type { ToolCardContext } from "@app/pluginToolCards"
@@ -55,10 +56,12 @@ describe("restack_epic tool card", () => {
     expect(restackEpicToolCard.collapsedSummary?.(cardContext)).toBe("Restack EPIC-91 (stack-repair) · dry-run plan · 1 branches · 1 skipped")
     render(<>{restackEpicToolCard.renderExpanded(cardContext)}</>)
     expect(screen.getByRole("link", { name: /EPIC-91 \(stack-repair\)/ })).toHaveAttribute("href", "/epics/91")
-    expect(screen.getAllByRole("link", { name: /JOB-101 \(stack-root\)/ })[0]).toHaveAttribute("href", "/jobs/101")
+    for (const link of screen.getAllByRole("link", { name: /JOB-101 \(stack-root\)/ })) expect(link).toHaveAttribute("href", "/jobs/101")
     expect(screen.getByRole("link", { name: "JOB-100" })).toHaveAttribute("href", "/jobs/100")
-    expect(screen.getAllByRole("link", { name: "PR #501" })[0]).toHaveAttribute("href", "https://github.com/tkadauke/syrus/pull/501")
-    expect(screen.getAllByRole("link", { name: "syrus/a-very-long-stack-root-branch-name" })[0]).toHaveClass("break-all", "min-h-11")
+    for (const link of screen.getAllByRole("link", { name: "PR #501" })) expect(link).toHaveAttribute("href", "https://github.com/tkadauke/syrus/pull/501")
+    for (const link of screen.getAllByRole("link", { name: "syrus/a-very-long-stack-root-branch-name" })) {
+      expect(link).toHaveClass("break-all", "min-h-11")
+    }
     expect(screen.getByText("main → syrus/parent")).toBeInTheDocument()
     expect(screen.getByText("Commits behind").closest("dl")).toHaveClass("grid-cols-1", "min-w-0")
     expect(screen.getAllByText("behind_base").length).toBeGreaterThan(0)
@@ -115,6 +118,6 @@ describe("restack_epic tool card", () => {
   })
 
   it("provides catalog examples for all required states", () => {
-    expect(examples.map(({ id }) => id)).toEqual(["dry_run", "no_op", "pending", "live_confirmed", "error"])
+    expectCatalogExamples(examples, ["dry_run", "no_op", "pending", "live_confirmed", "error"])
   })
 })

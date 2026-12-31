@@ -36,7 +36,10 @@ function setup(props: Partial<React.ComponentProps<typeof SmartPermissionActions
 }
 
 const remember = (label: string) => fireEvent.change(screen.getByLabelText("Remember this decision"), { target: { value: label } })
-const rememberOptions = () => Array.from(screen.getByLabelText("Remember this decision").querySelectorAll("option")).map((item) => item.textContent)
+const rememberOptions = () =>
+  within(screen.getByRole("combobox", { name: "Remember this decision" }))
+    .getAllByRole("option")
+    .map((item) => item.textContent)
 
 describe("SmartPermissionActions", () => {
   it("keeps Allow once first and primary, Deny secondary, and one scope control", () => {

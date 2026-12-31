@@ -20,9 +20,12 @@ RSpec.describe ChatScopedEventEvaluatorJob do
     ChatEventEvaluator.runner = original_runner
   end
 
-  def successful_evaluator_runner
-    lambda do |**|
-      Struct.new(:final_text).new(JSON.generate(decision: "no_op", reason: "not actionable", urgency: 0.0, confidence: 1.0))
+  let(:evaluations) { [] }
+
+  def successful_evaluator_runner(reason: "not actionable")
+    lambda do |**request|
+      evaluations << request
+      JSON.generate(decision: "no_op", reason: reason, urgency: 0.0, confidence: 1.0)
     end
   end
 
@@ -44,9 +47,11 @@ RSpec.describe ChatScopedEventEvaluatorJob do
       source_kind: "insight_created",
       payload: { "summary" => "New insight" }
     )
-    relation = instance_double(ActiveRecord::Relation, find_by: legacy_event)
-    allow(ChatScopedEvent).to receive(:includes).with(:chat_session).and_return(relation)
-    allow(legacy_chat).to receive(:chat_provider).and_return(nil)
+    # The current schema rejects null providers. Simulate the legacy value
+    # on reads while keeping the real eager-loaded event and chat.
+    allow_any_instance_of(ChatSession).to receive(:chat_provider).and_wrap_original do |original|
+      original.call unless original.receiver.id == legacy_chat.id
+    end
     ChatEventEvaluator.runner = successful_evaluator_runner
 
     expect(legacy_chat.chat_provider).to be_nil
@@ -54,6 +59,7 @@ RSpec.describe ChatScopedEventEvaluatorJob do
 
     described_class.perform_now(legacy_event.id, legacy_chat.id)
 
+    expect(evaluations).to include(hash_including(provider: "claude", chat_session: legacy_chat))
     expect(legacy_event.reload).to be_evaluator_completed
     expect(legacy_event.evaluator_result).to include("decision" => "no_op")
     expect(legacy_event.evaluator_result).not_to have_key("failure")
@@ -128,14 +134,12 @@ RSpec.describe ChatScopedEventEvaluatorJob do
   end
 
   it "evaluates the scoped event for the target chat" do
-    evaluator = instance_double(ChatEventEvaluator, call: { "decision" => "no_op" })
-    allow(ChatEventEvaluator).to receive(:new)
-      .with(event: event, chat_session: chat_session)
-      .and_return(evaluator)
+    ChatEventEvaluator.runner = successful_evaluator_runner
 
     described_class.perform_now(event.id, chat_session.id)
 
-    expect(evaluator).to have_received(:call)
+    expect(evaluations).to include(hash_including(event: event, chat_session: chat_session))
+    expect(event.reload).to be_evaluator_completed
   end
 
   it "records no-op decisions without creating a visible wakeup turn" do
@@ -143,8 +147,7 @@ RSpec.describe ChatScopedEventEvaluatorJob do
       source_kind: "pull_request_merged",
       payload: { "kind" => "pull_request_merged", "severity" => "info", "summary" => "PR merged cleanly" }
     )
-    evaluator = instance_double(ChatEventEvaluator, call: { "decision" => "no_op", "reason" => "harmless merge event" })
-    allow(ChatEventEvaluator).to receive(:new).and_return(evaluator)
+    ChatEventEvaluator.runner = successful_evaluator_runner(reason: "harmless merge event")
 
     expect {
       described_class.perform_now(event.id, chat_session.id)
@@ -163,8 +166,7 @@ RSpec.describe ChatScopedEventEvaluatorJob do
       "confidence" => 0.9,
       "handoff_prompt" => "Inspect the failed workflow and propose the next action."
     }
-    evaluator = instance_double(ChatEventEvaluator, call: result)
-    allow(ChatEventEvaluator).to receive(:new).and_return(evaluator)
+    ChatEventEvaluator.runner = ->(**) { result.to_json }
 
     described_class.perform_now(event.id, chat_session.id)
 
@@ -177,7 +179,7 @@ RSpec.describe ChatScopedEventEvaluatorJob do
       "kind" => "scoped_event_evaluator_handoff",
       "scoped_event_wakeup" => true,
       "scoped_event_id" => event.id,
-      "evaluator_decision" => result
+      "evaluator_decision" => include(result)
     )
     expect(wakeup.metadata).not_to have_key("supervisor_event")
     expect(wakeup.metadata["scoped_event"]).to include("summary" => "New insight", "scoped_event_id" => event.id)
@@ -230,33 +232,31 @@ RSpec.describe ChatScopedEventEvaluatorJob do
 
   it "ignores a mismatched target chat" do
     other_chat = ChatSession.create!(user: user, chat_provider: "claude")
-    allow(ChatEventEvaluator).to receive(:new)
+    ChatEventEvaluator.runner = successful_evaluator_runner
 
     described_class.perform_now(event.id, other_chat.id)
 
-    expect(ChatEventEvaluator).not_to have_received(:new)
+    expect(evaluations).to be_empty
   end
 
   it "does not evaluate events for a soft-deleted chat" do
     event
     chat_session.update_column(:deleted_at, Time.current)
-    allow(ChatEventEvaluator).to receive(:new)
+    ChatEventEvaluator.runner = successful_evaluator_runner
 
     described_class.perform_now(event.id, chat_session.id)
 
-    expect(ChatEventEvaluator).not_to have_received(:new)
+    expect(evaluations).to be_empty
   end
 
   it "retries failed evaluator events" do
     event.record_evaluator_failure!("JSON::ParserError: evaluator did not return JSON")
-    evaluator = instance_double(ChatEventEvaluator, call: { "decision" => "no_op", "reason" => "handled on retry" })
-    allow(ChatEventEvaluator).to receive(:new)
-      .with(event: event, chat_session: chat_session)
-      .and_return(evaluator)
+    ChatEventEvaluator.runner = successful_evaluator_runner(reason: "handled on retry")
 
     described_class.perform_now(event.id, chat_session.id)
 
-    expect(evaluator).to have_received(:call)
+    expect(event.reload).to be_evaluator_completed
+    expect(event.evaluator_result).to include("decision" => "no_op", "reason" => "handled on retry")
   end
 
   it "does not duplicate visible wakeups when an actionable completed event is retried" do
@@ -281,10 +281,10 @@ RSpec.describe ChatScopedEventEvaluatorJob do
       evaluator_state: "completed",
       evaluator_result: { "decision" => "act" }
     )
-    allow(ChatEventEvaluator).to receive(:new)
+    ChatEventEvaluator.runner = successful_evaluator_runner
 
     described_class.perform_now(event.id, chat_session.id)
 
-    expect(ChatEventEvaluator).not_to have_received(:new)
+    expect(evaluations).to be_empty
   end
 end

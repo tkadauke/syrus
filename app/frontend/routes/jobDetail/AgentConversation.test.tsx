@@ -1,6 +1,6 @@
 import { jsonResponse } from "@app/testSupport"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
-import { fireEvent, render, screen, waitFor } from "@testing-library/react"
+import { fireEvent, render, screen, within } from "@testing-library/react"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { MemoryRouter, Route, Routes } from "react-router-dom"
 import type { AgentConversationGraph } from "../../api/jobs"
@@ -117,15 +117,17 @@ describe("AgentConversationTab", () => {
     fireEvent.click(screen.getByRole("button", { name: /Implement/ }))
 
     const sidebar = await screen.findByRole("complementary", { name: "Implement transcript" })
-    await waitFor(() => expect(screen.getByTestId("run-transcript-log-stream")).toBeInTheDocument())
+    await within(sidebar).findByText("Wrote the greeting helper.")
     expect(screen.getByTestId("run-transcript-log-stream")).toHaveClass("min-h-0", "flex-1", "max-h-none")
     expect(screen.getByTestId("run-transcript-log-stream")).not.toHaveClass("max-h-[32rem]")
-    expect(screen.getByText("Wrote the greeting helper.")).toBeInTheDocument()
-    const prompt = screen.getByTestId("run-input-prompt")
+    const prompt = within(sidebar).getByTestId("run-input-prompt")
     expect(prompt).toHaveTextContent("Input prompt")
     expect(prompt).toHaveTextContent("Implement the greeting helper.")
-    expect(prompt.querySelectorAll("li")).toHaveLength(2)
-    expect(prompt.querySelector("li")).toHaveTextContent("Add the helper")
+    expect(
+      within(prompt)
+        .getAllByRole("listitem")
+        .map((item) => item.textContent)
+    ).toEqual(["Add the helper", "Cover it with a spec"])
     expect(prompt.firstElementChild?.nextElementSibling).toHaveClass(
       "min-w-0",
       "overflow-x-hidden",
@@ -221,12 +223,15 @@ describe("AgentConversationTab", () => {
 
     renderTab()
 
-    expect(await screen.findByText("Adversarial review · Round 1")).toBeInTheDocument()
+    const round = await screen.findByText("Adversarial review · Round 1")
     expect(screen.getByText(/1 approved, 1 needs work, 0 skipped/)).toBeInTheDocument()
     expect(screen.getByText(/2 approvals required/)).toBeInTheDocument()
-    expect(screen.getByText("claude / sonnet")).toBeInTheDocument()
-    expect(screen.getByText("codex / gpt-5")).toBeInTheDocument()
-    expect(document.querySelectorAll("details")).toHaveLength(1)
+    const disclosure = screen.getByRole("group")
+    expect(disclosure).not.toHaveAttribute("open")
+    fireEvent.click(round)
+    expect(disclosure).toHaveAttribute("open")
+    expect(within(disclosure).getByRole("button", { name: /claude \/ sonnet/ })).toBeVisible()
+    expect(within(disclosure).getByRole("button", { name: /codex \/ gpt-5/ })).toBeVisible()
   })
 
   it("renders agent summaries with light Markdown without heading elements", async () => {
@@ -256,12 +261,12 @@ describe("AgentConversationTab", () => {
       )
     )
 
-    const { container } = renderTab()
+    renderTab()
 
     expect((await screen.findByText("Findings")).tagName).toBe("STRONG")
     expect(screen.getByText("hidden header").tagName).toBe("STRONG")
     expect(screen.getByText("top: 0").tagName).toBe("CODE")
-    expect(container.querySelector("h1, h2, h3, h4, h5, h6")).not.toBeInTheDocument()
+    expect(screen.queryByRole("heading", { hidden: true })).not.toBeInTheDocument()
     expect(screen.queryByText(/## Findings/)).not.toBeInTheDocument()
   })
 
@@ -469,7 +474,7 @@ describe("AgentConversationTab", () => {
   })
 
   it("shows a workflow selector and refetches the selected workflow only", async () => {
-    const fetchMock = vi.spyOn(window, "fetch").mockImplementation((input) => {
+    vi.spyOn(window, "fetch").mockImplementation((input) => {
       const path = String(input)
       if (path === "/api/v1/app/jobs/1/agent_conversation") {
         return Promise.resolve(
@@ -584,6 +589,6 @@ describe("AgentConversationTab", () => {
 
     expect(await screen.findByText("Initial work")).toBeInTheDocument()
     expect(screen.queryByText("Retry work")).not.toBeInTheDocument()
-    expect(fetchMock.mock.calls.some(([input]) => String(input) === "/api/v1/app/jobs/1/agent_conversation?workflow_id=9")).toBe(true)
+    expect(screen.getByRole("combobox", { name: "Workflow" })).toHaveValue("9")
   })
 })

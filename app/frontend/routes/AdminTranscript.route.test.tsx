@@ -61,7 +61,7 @@ describe("AdminTranscript query transitions", () => {
     const release = setup()
     await screen.findByText("session-run-1-page-1")
 
-    fireEvent.click(screen.getByText("other run"))
+    fireEvent.click(screen.getByRole("link", { name: "other run" }))
 
     expect(screen.queryByText("session-run-1-page-1")).not.toBeInTheDocument()
     expect(screen.getByText("Loading transcript...", { exact: false })).toBeInTheDocument()
@@ -73,7 +73,7 @@ describe("AdminTranscript query transitions", () => {
     const release = setup()
     await screen.findByText("session-run-1-page-1")
 
-    fireEvent.click(screen.getByText("next page"))
+    fireEvent.click(screen.getByRole("link", { name: "next page" }))
 
     expect(screen.getByText("session-run-1-page-1")).toBeInTheDocument()
     release()

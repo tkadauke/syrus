@@ -49,7 +49,7 @@ for (const theme of ["light", "dark"] as const) {
       await applyTheme(page, theme)
 
       await expectNoHorizontalOverflow(page)
-      const mainBackground = await page.locator("main").evaluate((element) => getComputedStyle(element).backgroundColor)
+      const mainBackground = await page.getByRole("main").evaluate((element) => getComputedStyle(element).backgroundColor)
       expect(mainBackground).not.toBe(theme === "dark" ? "rgb(255, 255, 255)" : "rgb(17, 24, 39)")
 
       const screenshot = await page.screenshot({ fullPage: false })

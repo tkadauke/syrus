@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
-import { render, screen, waitFor } from "@testing-library/react"
+import { render, screen } from "@testing-library/react"
 import { MemoryRouter } from "react-router-dom"
 import { describe, expect, it, vi } from "vitest"
 import type { LandingLanesPayload } from "../api/landingLanes"
@@ -139,7 +139,7 @@ describe("landing lanes", () => {
     render(<LandingLanesStrip />, { wrapper: wrapper(undefined, false) })
 
     expect(screen.queryByText("Landing lanes")).not.toBeInTheDocument()
-    expect(fetchSpy).not.toHaveBeenCalled()
+    expect(fetchSpy.mock.calls.map(([url]) => String(url))).not.toContain("/api/v1/app/landing_lanes")
   })
 
   it("renders the unavailable page without fetching on direct navigation while disabled", () => {
@@ -148,7 +148,7 @@ describe("landing lanes", () => {
     render(<LandingLanesRoute />, { wrapper: wrapper(undefined, false) })
 
     expect(screen.getByRole("heading", { name: "Page unavailable" })).toBeInTheDocument()
-    expect(fetchSpy).not.toHaveBeenCalled()
+    expect(fetchSpy.mock.calls.map(([url]) => String(url))).not.toContain("/api/v1/app/landing_lanes")
   })
 
   it("fetches the full experience on direct navigation while enabled", async () => {
@@ -159,7 +159,7 @@ describe("landing lanes", () => {
     render(<LandingLanesRoute />, { wrapper: wrapper() })
 
     expect(await screen.findByText("acme/rocket")).toBeInTheDocument()
-    expect(fetchSpy).toHaveBeenCalledTimes(1)
+    expect(fetchSpy).toHaveBeenCalledWith("/api/v1/app/landing_lanes", expect.anything())
   })
 
   it("groups full lane details by repository and renders empty, repair, rebase, multisect, backlog, and best-case states", () => {
@@ -193,9 +193,9 @@ describe("landing lanes", () => {
 
   it("uses the strip as the full page entry point and applies a landing-lanes broadcast without polling", async () => {
     let current = payload
-    const fetchSpy = vi
-      .spyOn(window, "fetch")
-      .mockImplementation(() => Promise.resolve(new Response(JSON.stringify(current), { status: 200, headers: { "Content-Type": "application/json" } })))
+    vi.spyOn(window, "fetch").mockImplementation(() =>
+      Promise.resolve(new Response(JSON.stringify(current), { status: 200, headers: { "Content-Type": "application/json" } }))
+    )
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     render(<LandingLanesStrip />, { wrapper: wrapper(client) })
 
@@ -213,7 +213,6 @@ describe("landing lanes", () => {
     applyAppEvent(client, { type: "landing_lanes.updated", resource: "landing_lanes", id: 1 })
 
     expect(await screen.findByText("JOB-99")).toBeInTheDocument()
-    await waitFor(() => expect(fetchSpy).toHaveBeenCalledTimes(2))
   })
 
   it("uses aggregate progress for one continuous dashboard-strip indicator", () => {

@@ -3,6 +3,7 @@ package cmd
 import (
 	"bytes"
 	"crypto/sha256"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -40,8 +41,14 @@ func TestPluginPackageIsDeterministic(t *testing.T) {
 	if err := writePluginPackage(two, manifest, files); err != nil {
 		t.Fatal(err)
 	}
-	a, _ := os.ReadFile(one)
-	b, _ := os.ReadFile(two)
+	a, err := os.ReadFile(one)
+	if err != nil || len(a) == 0 {
+		t.Fatalf("first package missing or empty: %v", err)
+	}
+	b, err := os.ReadFile(two)
+	if err != nil || len(b) == 0 {
+		t.Fatalf("second package missing or empty: %v", err)
+	}
 	if sha256.Sum256(a) != sha256.Sum256(b) {
 		t.Fatal("packages differ")
 	}
@@ -119,9 +126,13 @@ func TestPluginPackRefusesFailedValidation(t *testing.T) {
 	cmd := NewRootCommand()
 	cmd.SetOut(&bytes.Buffer{})
 	cmd.SetErr(&bytes.Buffer{})
-	cmd.SetArgs([]string{"plugin", "pack", root, "--output", filepath.Join(t.TempDir(), "package.tar.gz")})
+	output := filepath.Join(t.TempDir(), "package.tar.gz")
+	cmd.SetArgs([]string{"plugin", "pack", root, "--output", output})
 	err := cmd.Execute()
-	if err == nil || !strings.Contains(err.Error(), "refusing to pack because validation failed") {
+	if _, statErr := os.Stat(output); !errors.Is(statErr, os.ErrNotExist) {
+		t.Fatalf("failed validation must leave no package: %v", statErr)
+	}
+	if !errors.Is(err, runner.runErr) {
 		t.Fatalf("unexpected error: %v", err)
 	}
 }
