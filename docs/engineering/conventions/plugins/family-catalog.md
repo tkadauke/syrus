@@ -47,6 +47,7 @@ For keyed capabilities, absent behavior applies when no provider matches the req
 | Plugin | Provider | Key | Stable capabilities | Provisional capabilities |
 |---|---|---|---|---|
 | `coworkers` | `Coworkers::ChatIntegration` | - | - | `mentionables`, `identity_providers`, `prompt_injectors`, `queue_promotion_gates`, `turn_orientations`, `workspace_lifecycles`, `turn_lifecycles`, `payload_contributors`, `turn_finalizers` |
+| `incidents` | `Incidents::ChatIntegration` | - | - | `prompt_injectors` |
 | `mockups` | `Mockups::ChatIntegration` | - | - | `media_sources`, `payload_contributors`, `prompt_injectors` |
 | `sdlc_pipeline` | `SdlcPipeline::ChatIntegration` | - | - | `job_status_extensions` |
 | `video_walkthroughs` | `VideoWalkthroughs::ChatIntegration` | - | - | `payload_contributors`, `turn_orientations` |
@@ -110,6 +111,7 @@ For keyed capabilities, absent behavior applies when no provider matches the req
 | `credential_store` | `CredentialStore::DeployCredentialEcosystem` | `credential_store` | - | `deploy_credential`, `list_credentials`, `database_connections` |
 | `go` | `Go::Ecosystem` | - | `detect_prepare`, `review_criteria`, `autofix`, `dependency_audit`, `analyze_coverage` | - |
 | `go` | `Go::TestEcosystem` | `go-test` | `grader_types` | - |
+| `incidents` | `Incidents::Ecosystem` | - | `prompt_context`, `review_criteria` | - |
 | `ios` | `Ios::Ecosystem` | - | `detect_prepare` | - |
 | `ios` | `Ios::IosBetaEcosystem` | `ios_beta` | - | `deploy_types` |
 | `ios` | `Ios::SwiftpmEcosystem` | `swiftpm` | `grader_types` | - |
