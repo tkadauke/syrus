@@ -16,7 +16,7 @@ models:
   - path: lib/syrus/plugin_registry.rb
     owner: PluginRegistry
     method: providers_for
-    sha: 66c12e7ad942e13c
+    sha: 719863ae7df72d3e
   conformance:
     mode: pending
     note: A pure decision over (dependency graph, enabled set, broken set); a fixture

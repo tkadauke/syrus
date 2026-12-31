@@ -2106,6 +2106,93 @@ RSpec.describe Syrus::PluginRegistry, :reset_plugin_registry do
     end
   end
 
+  # Provider, capability and plugin-list lookups run many times per request
+  # and per Job transition. Which plugins are enabled is worked out once for
+  # the registry generation, plugin-record snapshot and beta-mode answer it
+  # came from, and again as soon as any of them moves.
+  describe "enablement across repeated lookups" do
+    let(:steady_provider) { Class.new { include Syrus::Plugin::Callbacks } }
+    let(:beta_provider) { Class.new { include Syrus::Plugin::Callbacks } }
+
+    before do
+      stub_const("Syrus::PluginRegistry::PLUGIN_RECORD_CACHE_TTL", 60.seconds)
+      AppSetting.current.update!(beta_mode_enabled: true)
+      described_class.register(default_enabled: true, disableable: true, experimental: false, requires_syrus: nil,
+        name: "steady_plugin", version: "1.0.0", provides: { callbacks: steady_provider })
+      described_class.register(default_enabled: false, disableable: true, experimental: true, requires_syrus: nil,
+        name: "beta_plugin", version: "1.0.0", provides: { callbacks: beta_provider })
+      PluginRecord.find_by!(name: "beta_plugin").update!(enabled: true)
+      # The lookups right after a write read the records afresh.
+      2.times { look_up }
+    end
+
+    # What a caller sees: the providers handed out, and the plugins
+    # all_plugins reports enabled.
+    def look_up
+      [ described_class.providers_for(:callbacks), described_class.all_plugins.select(&:enabled?).map(&:name) ]
+    end
+
+    it "answers repeated lookups without working out each plugin's enablement again" do
+      allow(described_class).to receive(:plugin_enabled?).and_call_original
+
+      3.times { expect(look_up).to eq([ [ steady_provider, beta_provider ], %w[steady_plugin beta_plugin] ]) }
+
+      expect(described_class).not_to have_received(:plugin_enabled?)
+    end
+
+    # update_columns runs no commit callback: a write from another process
+    # reaches this one only through the expiring snapshot.
+    it "sees a disable another process wrote once the shared snapshot expires" do
+      PluginRecord.find_by!(name: "steady_plugin").update_columns(enabled: false)
+      described_class.expire_plugin_records!
+
+      expect(look_up).to eq([ [ beta_provider ], %w[beta_plugin] ])
+    end
+
+    it "reports a record field another process changed once the shared snapshot expires" do
+      PluginRecord.find_by!(name: "steady_plugin").update_columns(disableable: false)
+      described_class.expire_plugin_records!
+
+      expect(described_class.all_plugins.find { |manifest| manifest.name == "steady_plugin" }.disableable).to be(false)
+    end
+
+    it "follows beta mode turned off elsewhere" do
+      AppSetting.current.update_columns(beta_mode_enabled: false)
+      # A later request starts without this one's beta-mode answer.
+      described_class.clear_beta_mode_cache!
+
+      expect(look_up).to eq([ [ steady_provider ], %w[steady_plugin] ])
+    end
+
+    it "hands out a plugin registered after the answer was kept" do
+      late_provider = Class.new { include Syrus::Plugin::Callbacks }
+      described_class.register(default_enabled: true, disableable: true, experimental: false, requires_syrus: nil,
+        name: "late_plugin", version: "1.0.0", provides: { callbacks: late_provider })
+
+      expect(look_up).to eq([ [ steady_provider, beta_provider, late_provider ], %w[steady_plugin beta_plugin late_plugin] ])
+    end
+
+    it "reads this thread's own uncommitted disable, and drops it with the rollback" do
+      ActiveRecord::Base.transaction do
+        PluginRecord.find_by!(name: "steady_plugin").update!(enabled: false)
+
+        expect(look_up).to eq([ [ beta_provider ], %w[beta_plugin] ])
+        raise ActiveRecord::Rollback
+      end
+
+      expect(look_up).to eq([ [ steady_provider, beta_provider ], %w[steady_plugin beta_plugin] ])
+    end
+
+    it "still asks plugin health on every lookup" do
+      health = described_class.health
+      allow(described_class).to receive(:health_for).and_return(health)
+      allow(health).to receive(:healthy?).and_call_original
+      allow(health).to receive(:healthy?).with("steady_plugin").and_return(false)
+
+      expect(look_up.first).to eq([ beta_provider ])
+    end
+  end
+
   describe "health-gated providers" do
     let(:provider) do
       Class.new { include Syrus::Plugin::Callbacks }

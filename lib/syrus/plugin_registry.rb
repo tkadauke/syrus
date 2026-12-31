@@ -238,8 +238,18 @@ module Syrus
     @direct_providers = Hash.new { |h, k| h[k] = [] }
     @conformance_cache = {}
     @health_cache = {}
+    @enablement_view = nil
     @plugin_record_cache_mutex = Mutex.new
     @plugin_record_cache_builds = 0
+
+    # Which registered plugins one lookup found enabled, and the registry
+    # generation, plugin-record snapshot and beta-mode answer it read to find
+    # out. See enablement_view.
+    EnablementView = Struct.new(
+      :generation, :snapshot, :reads_beta_mode, :beta_mode, :plugins, :records,
+      :enabled, :enabled_names, :by_priority, :annotated
+    )
+    private_constant :EnablementView
 
     class << self
       # Called by plugin gem engine initializers. Release posture is deliberately
@@ -493,10 +503,10 @@ module Syrus
             registered_snapshot
           end
 
-          records = performance_phase("plugin_registry.providers_for.records", extension_point: ep, plugin_count: plugins.size) do
-            enablement_records(plugins)
+          view = performance_phase("plugin_registry.providers_for.records", extension_point: ep, plugin_count: plugins.size) do
+            enablement_view(plugins, snapshot_generation)
           end
-          if records.nil?
+          if view.nil?
             conformance = conformance_for(plugins) if Syrus::Plugin::LegacyBridge.mapping_for(ep)
             sort_by_prepare_priority(plugins).flat_map do |manifest|
               Array(manifest.provides[ep]) +
@@ -505,19 +515,15 @@ module Syrus
             end
           else
             performance_phase("plugin_registry.providers_for.filter", extension_point: ep, plugin_count: plugins.size) do
-              enabled = plugins.select { |m| plugin_enabled?(m, records[m.name]) }
-              health = health_for(plugins, enabled_names: enabled.map(&:name), generation: snapshot_generation)
               bridge_mapping = Syrus::Plugin::LegacyBridge.mapping_for(ep)
-              conformance = conformance_for(enabled) if bridge_mapping
+              conformance = conformance_for(view.enabled) if bridge_mapping
 
-              enabled
-                .select { |m| health.registrations_healthy?(m.name) }
-                .then { |ms| sort_by_prepare_priority(ms) }
-                .flat_map do |manifest|
-                  Array(manifest.provides[ep]) +
-                    Syrus::Plugin::LegacyBridge.providers_for_manifest(manifest, ep, conformance:) +
-                    Syrus::Plugin::Declarations.providers_for_manifest(manifest, ep)
-                end
+              # Enabled and healthy, in prepare-priority order.
+              live_manifests(view).flat_map do |manifest|
+                Array(manifest.provides[ep]) +
+                  Syrus::Plugin::LegacyBridge.providers_for_manifest(manifest, ep, conformance:) +
+                  Syrus::Plugin::Declarations.providers_for_manifest(manifest, ep)
+              end
             end
           end
         end
@@ -602,13 +608,8 @@ module Syrus
         # The same enablement read as providers_for: declared defaults before
         # the table exists, retried and then raised on any other read error,
         # never "every installed plugin" (formal/SyrusModel/EnablementRead.lean).
-        records = enablement_records(plugins)
-        unless records.nil?
-          enabled = plugins.select { |manifest| plugin_enabled?(manifest, records[manifest.name]) }
-          health = health_for(plugins, enabled_names: enabled.map(&:name), generation: snapshot_generation)
-          plugins = enabled.select { |manifest| health.registrations_healthy?(manifest.name) }
-        end
-        sort_by_prepare_priority(plugins)
+        view = enablement_view(plugins, snapshot_generation)
+        view ? live_manifests(view) : sort_by_prepare_priority(plugins)
       end
       private :available_capability_plugins
 
@@ -689,21 +690,18 @@ module Syrus
       # missing table, an asset build, and a database error.
       def all_plugins
         performance_phase("plugin_registry.all_plugins") do
-          plugins = performance_phase("plugin_registry.all_plugins.snapshot") do
-            @mutex.synchronize { @plugins.dup }
+          plugins, snapshot_generation = performance_phase("plugin_registry.all_plugins.snapshot") do
+            registered_snapshot
           end
 
-          records = performance_phase("plugin_registry.all_plugins.records", plugin_count: plugins.size) do
-            enablement_records(plugins)
+          view = performance_phase("plugin_registry.all_plugins.records", plugin_count: plugins.size) do
+            enablement_view(plugins, snapshot_generation)
           end
-          if records.nil?
+          if view.nil?
             plugins
           else
             performance_phase("plugin_registry.all_plugins.annotate", plugin_count: plugins.size) do
-              plugins.map do |m|
-                record = records[m.name]
-                record ? manifest_with_record(m, record) : m.with(enabled: plugin_enabled?(m, nil))
-              end
+              annotated_manifests(view).dup
             end
           end
         end
@@ -794,6 +792,82 @@ module Syrus
       # together.
       def registered_snapshot = @mutex.synchronize { [ @plugins.dup, @generation ] }
       private :registered_snapshot
+
+      # Which of one generation's manifests are enabled, worked out through
+      # enablement_records -- or nil before the database exists, when a
+      # lookup uses every plugin. Provider, capability and plugin-list lookups
+      # run many times per request, and each one checked every plugin's
+      # record again, so the answer is kept for the registry generation,
+      # plugin-record snapshot and beta-mode answer it was worked out from:
+      # everything plugin_enabled? reads. Health is not part of it: it is
+      # asked on every lookup, as before.
+      #
+      # A lookup reuses it only where it would read nothing new: the shared
+      # snapshot is still cached and unexpired, this thread holds no
+      # uncommitted plugin record write, and beta mode, if any plugin is
+      # experimental, reads the same. Otherwise it reads, as before.
+      def enablement_view(plugins, snapshot_generation)
+        cached = @mutex.synchronize { @enablement_view }
+        return cached if cached && cached.generation == snapshot_generation && enablement_view_current?(cached)
+
+        snapshot = readable_plugin_record_snapshot
+        records = enablement_records(plugins)
+        return nil if records.nil?
+
+        # The answer plugin_enabled? reads for every experimental plugin.
+        reads_beta_mode = plugins.any?(&:experimental?)
+        beta_mode = beta_mode_enabled? if reads_beta_mode
+        enabled = plugins.select { |manifest| plugin_enabled?(manifest, records[manifest.name]) }.freeze
+        view = EnablementView.new(
+          generation: snapshot_generation, snapshot:, reads_beta_mode:, beta_mode:,
+          plugins: plugins.freeze, records: records.freeze, enabled:,
+          enabled_names: enabled.map(&:name).freeze, by_priority: sort_by_prepare_priority(enabled).freeze
+        )
+        # Kept only if the records came from the snapshot this lookup found
+        # cached: one that expired or was cleared meanwhile was read afresh.
+        if snapshot && readable_plugin_record_snapshot.equal?(snapshot)
+          @mutex.synchronize { @enablement_view = view if @generation == snapshot_generation }
+        end
+        view
+      end
+      private :enablement_view
+
+      def enablement_view_current?(view)
+        return false unless view.snapshot.equal?(readable_plugin_record_snapshot)
+
+        !view.reads_beta_mode || view.beta_mode == beta_mode_enabled?
+      end
+      private :enablement_view_current?
+
+      # The shared plugin-record snapshot while answering from it needs no
+      # read; nil when the next enablement read would query the table.
+      def readable_plugin_record_snapshot
+        return nil if uncommitted_plugin_record_write?
+
+        now = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+        @plugin_record_cache_mutex.synchronize do
+          @plugin_record_cache_by_name if @plugin_record_cache_expires_at.to_f > now
+        end
+      end
+      private :readable_plugin_record_snapshot
+
+      # A view's enabled manifests that are also healthy, in prepare-priority
+      # order: what providers_for and capability lookups hand out.
+      def live_manifests(view)
+        health = health_for(view.plugins, enabled_names: view.enabled_names, generation: view.generation)
+        view.by_priority.select { |manifest| health.registrations_healthy?(manifest.name) }
+      end
+      private :live_manifests
+
+      # Every manifest of a view carrying its enabled state, as all_plugins
+      # answers.
+      def annotated_manifests(view)
+        view.annotated ||= view.plugins.map do |manifest|
+          record = view.records[manifest.name]
+          record ? manifest_with_record(manifest, record) : manifest.with(enabled: plugin_enabled?(manifest, nil))
+        end.freeze
+      end
+      private :annotated_manifests
 
       def conformance_for(manifests)
         key = [ generation, manifests.map(&:name).sort ]
