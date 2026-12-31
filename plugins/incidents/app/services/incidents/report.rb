@@ -77,7 +77,7 @@ module Incidents
 
     def project(record, history, names, recurrence, responding, approvals, items)
       last = history.last
-      state = last ? DecisionPolicy.for(last.action).new(record, last.proposal).resulting_state : (record.planned? ? "scheduled" : "active")
+      state = record.state_after(last)
       return unless matches?(@filter, "level" => record.level, "state" => state, "area" => names, "recurring" => recurrence.to_s)
 
       unless record.planned?
