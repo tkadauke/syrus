@@ -35,6 +35,18 @@ RSpec.describe "Incident navigation", type: :request do
 
   include_examples "a navigation provider"
 
+  it "ranks an exact Unicode title ahead of newer partial matches regardless of case" do
+    incident.update!(title: "Überlastung")
+    file_incident(repo, title: "überlastung im Netzwerk")
+    file_incident(repo, title: "Warnung vor Überlastung")
+
+    [ "Überlastung", "überlastung" ].each do |term|
+      expect(search(term, limit: 1)).to contain_exactly(
+        include(id: target_id, title: "Überlastung", matchKind: "exact")
+      )
+    end
+  end
+
   it "resolves localized current states together without making evidence searchable" do
     sign_in_as(user)
     Incidents::Responder.create!(incident:, user_id: user.id)
