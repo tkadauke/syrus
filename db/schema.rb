@@ -3767,6 +3767,17 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_31_205141) do
     t.index ["user_id"], name: "index_mysql_query_audits_on_user_id"
   end
 
+  create_table "navigation_favorites", force: :cascade do |t|
+    t.integer "user_id", null: false
+    t.string "owner", null: false
+    t.string "target_id", limit: 400, null: false
+    t.integer "position", null: false
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["user_id", "position"], name: "index_navigation_favorites_on_user_id_and_position", unique: true
+    t.index ["user_id", "target_id"], name: "index_navigation_favorites_on_user_id_and_target_id", unique: true
+  end
+
   create_table "notifications", force: :cascade do |t|
     t.integer "user_id", null: false
     t.string "kind", null: false
