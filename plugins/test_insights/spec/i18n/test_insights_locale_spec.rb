@@ -17,7 +17,7 @@ RSpec.describe "Test Insights frontend locales", type: :unit do
 
     %w[de la].each do |name|
       translated = locale(name)
-      expect(translated.keys).to eq(english.keys)
+      expect(translated.keys).to match_array(english.keys), "#{name}/test_insights.json must have the same keys as English"
 
       english.each do |key, value|
         expect(interpolation_tokens(translated.fetch(key))).to eq(interpolation_tokens(value)),

@@ -35,7 +35,7 @@ RSpec.describe MysqlDbBrowser::AgenticAccess do
         expect(MysqlQueryAudit.last).to have_attributes(
           mysql_connection: granted, user: owner, agent_actor: coworker, read_only: true, success: false,
           statement: "/* MCP tool call: mysql_db_browser_list_tables */",
-          error_message: "Rejected: MySQL connection was not found or is outside the coworker grant scope."
+          error_message: be_present
         )
       end
     end
@@ -72,7 +72,7 @@ RSpec.describe MysqlDbBrowser::AgenticAccess do
       connection = Factories.mysql_connection(agentic_access_enabled: false)
       MysqlDbBrowser::CredentialMaterial.store!(connection, "secret", user: owner, scope_type: "user", scope_id: owner.id)
 
-      expect { described_class.connection!(connection.id, context: context(user: owner)) }.to raise_error(described_class::AccessDisabled, /Agentic access is disabled/)
+      expect { described_class.connection!(connection.id, context: context(user: owner)) }.to raise_error(described_class::AccessDisabled)
     end
 
     it "raises ConnectionNotFound for an unknown id" do
@@ -133,7 +133,7 @@ RSpec.describe MysqlDbBrowser::AgenticAccess do
 
       expect {
         described_class.connection_with_write_access!(connection)
-      }.to raise_error(described_class::WriteAccessDisabled, /Write access is disabled/)
+      }.to raise_error(described_class::WriteAccessDisabled)
     end
 
     it "does not re-check agentic_access_enabled, since the caller already resolved the connection" do

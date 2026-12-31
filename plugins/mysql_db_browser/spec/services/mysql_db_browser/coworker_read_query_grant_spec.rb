@@ -22,17 +22,17 @@ RSpec.describe "MySQL queries by a coworker" do
     PluginRecord.find_by!(name: "mysql_db_browser").update!(enabled: true)
     Syrus::PluginRegistry.clear_plugin_record_cache!
     # The rule an approval of the coworker's mysql.read request writes.
-    agent_rule!(capability: "mysql.read@v1", operation: nil, resource_scope: { "kind" => "connection" })
+    agent_rule!(capability: "mysql.read@v1", operation: "mysql.connection/list@v1", breadth: "family")
   end
 
-  def agent_rule!(capability:, operation:, resource_scope:)
-    PermissionRule.create!(
-      owner_user: owner, created_by_user: owner, updated_by_user: owner,
-      subject_selector_type: "agent", subject_selector_id: coworker.id.to_s, subject_role_keys: [],
-      capability:, operation:, resource_type: resource_scope["kind"], resource_scope:, constraints: {},
-      policy: "allow", policy_layer: "agent", source: "permission_request",
-      provenance: { authority_duration: "permanent" }
-    )
+  def agent_rule!(capability:, operation:, resource_scope: {}, breadth: "resource")
+    draft = Permissions::RuleDraft.new(user: owner, attributes: {
+      capability:, operation:, resource_scope:, breadth:, role: AgentRole::COWORKER_CHAT, policy: "allow", duration: "permanent",
+      subject_selector_type: "agent", subject_selector_id: coworker.id.to_s, subject_type: coworker.class.name
+    })
+    preview = draft.preview
+    expect(preview).to be_valid, preview.errors.inspect
+    draft.apply!(digest: preview.digest, actor: owner)
   end
 
   def authorize(sql)

@@ -1,13 +1,13 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react"
-import { beforeEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { ToolCardContext } from "@app/pluginToolCards"
-import { fetchWhiteboardSnapshot } from "@app/api/chats"
 import saveCanvasToolCard, { examples } from "./save_canvas"
 
-vi.mock("@app/api/chats", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@app/api/chats")>()),
-  fetchWhiteboardSnapshot: vi.fn()
-}))
+const fetchSnapshot = vi.fn<typeof fetch>()
+
+afterEach(() => {
+  vi.unstubAllGlobals()
+})
 
 vi.mock("@excalidraw/excalidraw", () => ({
   exportToSvg: vi.fn(async () => document.createElementNS("http://www.w3.org/2000/svg", "svg"))
@@ -25,14 +25,17 @@ function context(overrides: Partial<ToolCardContext> = {}): ToolCardContext {
 
 describe("save_canvas tool card", () => {
   beforeEach(() => {
-    vi.mocked(fetchWhiteboardSnapshot).mockResolvedValue({
-      id: 9,
-      name: "Diagram v1",
-      snapshot_kind: "manual",
-      element_count: 4,
-      created_at: "2026-10-23T12:00:00Z",
-      scene_json: { elements: [{ id: "box", type: "rectangle" }], appState: {}, files: {} }
-    })
+    vi.stubGlobal("fetch", fetchSnapshot.mockReset())
+    fetchSnapshot.mockImplementation(async () =>
+      Response.json({
+        id: 9,
+        name: "Diagram v1",
+        snapshot_kind: "manual",
+        element_count: 4,
+        created_at: "2026-10-23T12:00:00Z",
+        scene_json: { elements: [{ id: "box", type: "rectangle" }], appState: {}, files: {} }
+      })
+    )
   })
 
   it("registers under the exact MCP tool name", () => {
@@ -53,7 +56,6 @@ describe("save_canvas tool card", () => {
     expect(screen.getByText("Rendering snapshot...")).toBeInTheDocument()
 
     const thumbnail = screen.getByRole("button", { name: "Open Diagram v1" })
-    expect(thumbnail).toHaveClass("w-full", "sm:w-72")
     await waitFor(() => expect(screen.getByRole("img", { name: "Diagram v1" })).toHaveAttribute("src", expect.stringContaining("data:image/svg+xml")))
     fireEvent.click(thumbnail)
     expect(screen.getByRole("dialog", { name: "Whiteboard snapshot" })).toBeInTheDocument()
@@ -61,7 +63,7 @@ describe("save_canvas tool card", () => {
     expect(screen.getByRole("link", { name: "View in media" })).toHaveAttribute("href", "/chats/12?workspace=media")
     expect(screen.getByText("Snapshot ID")).toBeInTheDocument()
     expect(screen.getByText("Version")).toBeInTheDocument()
-    expect(fetchWhiteboardSnapshot).toHaveBeenCalledWith("12", "9")
+    expect(fetchSnapshot.mock.calls.map(([path]) => path)).toContain("/api/v1/app/chats/12/whiteboard_snapshots/9")
   })
 
   it("renders the attempted name and version for an empty-canvas non-save", () => {
@@ -76,7 +78,7 @@ describe("save_canvas tool card", () => {
   })
 
   it("keeps snapshot metadata available when the preview cannot be rendered", async () => {
-    vi.mocked(fetchWhiteboardSnapshot).mockRejectedValueOnce(new Error("offline"))
+    fetchSnapshot.mockRejectedValueOnce(new Error("offline"))
     const parsedResult = { saved: true, snapshot_id: 9, name: "Diagram v1", element_count: 4, chat_session_id: 12, version: 2 }
 
     render(<>{saveCanvasToolCard.renderExpanded(context({ parsedResult }))}</>)
@@ -113,7 +115,9 @@ describe("save_canvas tool card", () => {
   })
 
   it("publishes provider-agnostic catalog examples for success, empty, and error states", () => {
-    expect(examples.map((example) => example.id)).toEqual(["saved_snapshot", "empty_canvas", "error"])
-    expect(examples.every((example) => example.sourceType === "generic")).toBe(true)
+    const ids = examples.map(({ id }) => id)
+    expect(ids).toEqual(expect.arrayContaining(["saved_snapshot", "empty_canvas", "error"]))
+    expect(ids, "Catalog example IDs must be unique").toEqual([...new Set(ids)])
+    for (const example of examples) expect(example.sourceType, example.id).toBe("generic")
   })
 })

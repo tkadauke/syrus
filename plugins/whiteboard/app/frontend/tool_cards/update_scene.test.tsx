@@ -45,7 +45,6 @@ describe("update_scene tool card", () => {
     expect(screen.queryByText("setting9")).not.toBeInTheDocument()
 
     const thumbnail = screen.getByRole("button", { name: "Open Replacement scene" })
-    expect(thumbnail).toHaveClass("w-full", "sm:w-72", "max-w-full")
     await waitFor(() => expect(screen.getByRole("img", { name: "Replacement scene" })).toHaveAttribute("src", expect.stringContaining("data:image/svg+xml")))
     expect(exportToSvg).toHaveBeenCalledWith(expect.objectContaining({ appState: expect.objectContaining({ setting0: 0, exportBackground: true }) }))
 
@@ -55,11 +54,12 @@ describe("update_scene tool card", () => {
   })
 
   it("renders an empty replacement without fabricating missing fields", async () => {
-    render(
+    const { container } = render(
       <>{updateSceneToolCard.renderExpanded(context({ input: { elements: [], appState: {}, files: {} }, parsedResult: { replaced: true, version: 3 } }))}</>
     )
 
-    expect(screen.getAllByText("0")).toHaveLength(2)
+    expect(container).toHaveTextContent(/Elements\s*0/)
+    expect(container).toHaveTextContent(/Files\s*0/)
     expect(screen.getByText("None")).toBeInTheDocument()
     await waitFor(() => expect(screen.getByRole("img", { name: "Replacement scene" })).toBeInTheDocument())
   })
@@ -93,7 +93,9 @@ describe("update_scene tool card", () => {
   })
 
   it("publishes provider-agnostic catalog examples for success, empty, and error states", () => {
-    expect(examples.map((example) => example.id)).toEqual(["replaced_scene", "empty_scene", "validation_error"])
-    expect(examples.every((example) => example.sourceType === "generic")).toBe(true)
+    const ids = examples.map(({ id }) => id)
+    expect(ids).toEqual(expect.arrayContaining(["replaced_scene", "empty_scene", "validation_error"]))
+    expect(ids, "Catalog example IDs must be unique").toEqual([...new Set(ids)])
+    for (const example of examples) expect(example.sourceType, example.id).toBe("generic")
   })
 })

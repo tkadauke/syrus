@@ -4,7 +4,6 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import { MemoryRouter, Route, Routes } from "react-router-dom"
 import { describe, expect, it, vi, afterEach, beforeEach } from "vitest"
 import { ScheduledTaskDetailRoute, ScheduledTaskFormRoute, ScheduledTasksIndex } from "./ScheduledTasks"
-import * as useConfirmModule from "@app/hooks/useConfirm"
 import i18n from "@app/i18n"
 import { TimeZoneProvider } from "@app/contexts/TimeZoneContext"
 
@@ -64,7 +63,7 @@ function scheduledTaskRow(overrides: Record<string, unknown> = {}) {
 }
 
 function renderRoute(payload: ReturnType<typeof taskDetail> = taskDetail()) {
-  vi.spyOn(window, "fetch").mockResolvedValue(jsonResponse(payload))
+  const fetchSpy = vi.spyOn(window, "fetch").mockResolvedValue(jsonResponse(payload))
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   render(
     <QueryClientProvider client={client}>
@@ -75,6 +74,7 @@ function renderRoute(payload: ReturnType<typeof taskDetail> = taskDetail()) {
       </MemoryRouter>
     </QueryClientProvider>
   )
+  return fetchSpy
 }
 
 function renderIndexRoute(
@@ -114,20 +114,21 @@ describe("ScheduledTasksIndex", () => {
       options: taskDetail().options
     })
 
-    const activePanel = (await screen.findByText("Active")).closest("section") as HTMLElement
-    expect(within(activePanel).getByRole("button", { name: "Columns" })).toBeInTheDocument()
+    expect(await screen.findByText("Active")).toBeVisible()
+    const table = screen.getByRole("table")
+    expect(screen.getByRole("button", { name: "Columns" })).toBeInTheDocument()
 
-    fireEvent.click(within(activePanel).getByRole("button", { name: "Task" }))
+    fireEvent.click(screen.getByRole("button", { name: "Task" }))
 
     await waitFor(() => {
-      const rows = within(activePanel).getAllByRole("row")
+      const rows = within(table).getAllByRole("row")
       expect(rows[1]).toHaveTextContent("Daily sync")
       expect(rows[2]).toHaveTextContent("Weekly check")
     })
 
-    fireEvent.click(within(activePanel).getByRole("button", { name: "Columns" }))
-    expect(within(activePanel).getByLabelText("Repository")).toBeChecked()
-    expect(within(activePanel).getByRole("button", { name: "Move Repository down" })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole("button", { name: "Columns" }))
+    expect(screen.getByLabelText("Repository")).toBeChecked()
+    expect(screen.getByRole("button", { name: "Move Repository down" })).toBeInTheDocument()
   })
 
   it("shows the cadence and relative next run in the viewer time zone", async () => {
@@ -139,8 +140,8 @@ describe("ScheduledTasksIndex", () => {
       options: taskDetail().options
     })
 
-    const cadence = await screen.findByText("Every Monday at 9:00 AM Europe/Berlin")
-    const scheduleCell = cadence.closest("td") as HTMLElement
+    const scheduleCell = await screen.findByRole("cell", { name: /Every Monday at 9:00 AM Europe/ })
+    const cadence = within(scheduleCell).getByText("Every Monday at 9:00 AM Europe/Berlin")
     expect(scheduleCell).toHaveClass("min-w-72")
     expect(cadence).toHaveClass("whitespace-nowrap")
     expect(scheduleCell).toHaveTextContent("Next run: in 2 hours")
@@ -160,14 +161,16 @@ describe("ScheduledTasksIndex", () => {
       options: taskDetail().options
     })
 
-    const activePanel = (await screen.findByText("Active")).closest("section") as HTMLElement
-    const fallbacks = within(activePanel).getAllByText("No upcoming run")
-    expect(fallbacks).toHaveLength(2)
-    fallbacks.forEach((fallback) => expect(fallback).toHaveClass("whitespace-nowrap"))
+    expect(await screen.findByText("Active")).toBeVisible()
+    const table = screen.getByRole("table")
+    for (const name of [/Earlier cadence/, /Later cadence/]) {
+      const row = within(table).getByRole("row", { name })
+      expect(within(row).getByText("No upcoming run")).toHaveClass("whitespace-nowrap")
+    }
 
-    fireEvent.click(within(activePanel).getByRole("button", { name: "Schedule" }))
+    fireEvent.click(screen.getByRole("button", { name: "Schedule" }))
     await waitFor(() => {
-      const rows = within(activePanel).getAllByRole("row")
+      const rows = within(table).getAllByRole("row")
       expect(rows[1]).toHaveTextContent("Earlier cadence")
       expect(rows[1]).toHaveTextContent("Daily")
       expect(rows[2]).toHaveTextContent("Later cadence")
@@ -177,13 +180,6 @@ describe("ScheduledTasksIndex", () => {
 })
 
 describe("ScheduledTaskDetailRoute archive", () => {
-  let mockConfirm: ReturnType<typeof vi.fn>
-
-  beforeEach(() => {
-    mockConfirm = vi.fn().mockResolvedValue(true)
-    vi.spyOn(useConfirmModule, "useConfirm").mockReturnValue({ confirm: mockConfirm as any, dialog: <></> })
-  })
-
   afterEach(() => vi.restoreAllMocks())
 
   it("opens confirm dialog instead of window.confirm when archiving a task", async () => {
@@ -192,24 +188,18 @@ describe("ScheduledTaskDetailRoute archive", () => {
     const archiveButton = await screen.findByRole("button", { name: "Archive" })
     fireEvent.click(archiveButton)
 
-    await waitFor(() => {
-      expect(mockConfirm).toHaveBeenCalledWith(expect.objectContaining({ destructive: true }))
-    })
+    const dialog = await screen.findByRole("dialog", { name: /Archive/i })
+    expect(within(dialog).getByRole("button", { name: "Confirm" })).toHaveClass("bg-danger")
+    expect(within(dialog).getByRole("button", { name: "Cancel" })).toBeVisible()
   })
 
   it("calls the delete API when the user confirms", async () => {
-    const fetchSpy = vi.spyOn(window, "fetch").mockImplementation((input, init) => {
-      const url = String(input)
-      if (url === "/api/v1/app/scheduled_tasks/7" && init?.method === "DELETE") {
-        return Promise.resolve(jsonResponse({ task: { ...taskDetail().task, archived: true }, message: "Scheduled task archived." }))
-      }
-      return Promise.resolve(jsonResponse(taskDetail()))
-    })
-
-    renderRoute()
+    const fetchSpy = renderRoute()
 
     const archiveButton = await screen.findByRole("button", { name: "Archive" })
     fireEvent.click(archiveButton)
+
+    fireEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Confirm" }))
 
     await waitFor(() => {
       expect(fetchSpy).toHaveBeenCalledWith("/api/v1/app/scheduled_tasks/7", expect.objectContaining({ method: "DELETE" }))
@@ -217,19 +207,16 @@ describe("ScheduledTaskDetailRoute archive", () => {
   })
 
   it("does not call the delete API when the user cancels", async () => {
-    mockConfirm.mockResolvedValue(false)
-    const fetchSpy = vi.spyOn(window, "fetch").mockResolvedValue(jsonResponse(taskDetail()))
-
-    renderRoute()
+    const fetchSpy = renderRoute()
 
     const archiveButton = await screen.findByRole("button", { name: "Archive" })
     await act(async () => {
       fireEvent.click(archiveButton)
     })
 
-    await waitFor(() => {
-      expect(mockConfirm).toHaveBeenCalled()
-    })
+    const dialog = await screen.findByRole("dialog")
+    await act(async () => fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" })))
+    expect(dialog).not.toBeInTheDocument()
     expect(fetchSpy).not.toHaveBeenCalledWith("/api/v1/app/scheduled_tasks/7", expect.objectContaining({ method: "DELETE" }))
   })
 })
@@ -333,7 +320,13 @@ function renderNewForm(path = "/app-shell/repositories/1/scheduled_tasks/new", r
 }
 
 function renderEditForm() {
-  vi.spyOn(window, "fetch").mockResolvedValue(jsonResponse(taskDetail()))
+  let refreshed = false
+  vi.spyOn(window, "fetch").mockImplementation(() => {
+    const payload = taskDetail()
+    if (refreshed) payload.task.name = "Changed on server"
+    else payload.options.pr_pileup_policies = ["skip"]
+    return Promise.resolve(jsonResponse(payload))
+  })
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   render(
     <QueryClientProvider client={client}>
@@ -344,7 +337,10 @@ function renderEditForm() {
       </MemoryRouter>
     </QueryClientProvider>
   )
-  return client
+  return async () => {
+    refreshed = true
+    await client.refetchQueries({ type: "active" })
+  }
 }
 
 describe("ScheduledTaskFormRoute cadence preview", () => {
@@ -378,13 +374,15 @@ describe("ScheduledTaskFormRoute cadence preview", () => {
   })
 
   it("preserves an edited draft when background data refreshes", async () => {
-    const client = renderEditForm()
+    const refresh = renderEditForm()
     const name = await screen.findByLabelText("Name")
 
     fireEvent.change(name, { target: { value: "My unsaved schedule" } })
-    act(() => client.setQueryData(["scheduled_tasks", "7"], taskDetail()))
+    expect(screen.queryByRole("option", { name: "replace" })).not.toBeInTheDocument()
+    await act(refresh)
 
-    expect(name).toHaveValue("My unsaved schedule")
+    expect(await screen.findByRole("option", { name: "replace" })).toBeInTheDocument()
+    expect(screen.getByLabelText("Name")).toHaveValue("My unsaved schedule")
   })
 
   it("round-trips a one-shot time as the same instant outside UTC", async () => {

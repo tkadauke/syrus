@@ -1,21 +1,12 @@
 require "rails_helper"
+require_relative "../../support/walkthrough_helpers"
 
 RSpec.describe VideoWalkthroughs::SlugType do
+  include WalkthroughHelpers
+
   let(:owner) { Factories.user }
   let(:chat) { ChatSession.create!(user: owner) }
-  let(:walkthrough) do
-    VideoWalkthroughs::Walkthrough.new(
-      chat_session: chat,
-      user: owner,
-      state: "analyzed",
-      byte_size: 12,
-      content_type: "video/mp4",
-      duration_seconds: 5
-    ).tap do |record|
-      record.file.attach(io: StringIO.new("video"), filename: "walkthrough.mp4", content_type: "video/mp4")
-      record.save!
-    end
-  end
+  let(:walkthrough) { stored_walkthrough(chat_session: chat, format: "mp4", state: "analyzed", duration_seconds: 5) }
 
   it "resolves an accessible walkthrough to its anchored chat media entry" do
     expect(described_class.record_for(walkthrough.id, user: owner)).to eq(walkthrough)

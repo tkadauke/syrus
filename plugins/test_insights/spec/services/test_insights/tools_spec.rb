@@ -186,7 +186,7 @@ RSpec.describe "Test Insight MCP tools" do
       )
 
       expect(response).to be_error
-      expect(response.content.first[:text]).to include("not_authorized")
+      expect(payload_from(response).fetch(:error)).to eq("not_authorized")
     end
 
     it "defaults workflow calls to the current run repository" do
@@ -260,7 +260,7 @@ RSpec.describe "Test Insight MCP tools" do
       )
 
       expect(response).to be_error
-      expect(response.content.first[:text]).to include("not_authorized")
+      expect(payload_from(response).fetch(:error)).to eq("not_authorized")
     end
 
     it "classifies self-repaired grader loop failures separately from scored history" do
@@ -365,7 +365,7 @@ RSpec.describe "Test Insight MCP tools" do
       response = described_class.call(server_context: { chat_session: chat_session }, job_id: foreign_job.id)
 
       expect(response).to be_error
-      expect(response.content.first[:text]).to include("not_authorized")
+      expect(payload_from(response).fetch(:error)).to eq("not_authorized")
     end
   end
 
@@ -391,7 +391,7 @@ RSpec.describe "Test Insight MCP tools" do
       response = described_class.call(server_context: { run_id: context_run.id }, run_id: foreign_run.id)
 
       expect(response).to be_error
-      expect(response.content.first[:text]).to include("not_authorized")
+      expect(payload_from(response).fetch(:error)).to eq("not_authorized")
     end
   end
 
@@ -433,7 +433,7 @@ RSpec.describe "Test Insight MCP tools" do
       )
 
       expect(response).to be_error
-      expect(response.content.first[:text]).to include("not_authorized")
+      expect(payload_from(response).fetch(:error)).to eq("not_authorized")
     end
   end
 end

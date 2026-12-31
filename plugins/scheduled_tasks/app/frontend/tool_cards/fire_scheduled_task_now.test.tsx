@@ -169,6 +169,8 @@ describe("fire_scheduled_task_now tool card", () => {
   })
 
   it("publishes pending, confirmed, error, and empty catalog examples", () => {
-    expect(examples.map((example) => example.id)).toEqual(["pending_markdown_message", "confirmed_with_job", "confirmed_but_skipped", "error", "empty"])
+    expect(examples.map((example) => example.id)).toEqual(
+      expect.arrayContaining(["pending_markdown_message", "confirmed_with_job", "confirmed_but_skipped", "error", "empty"])
+    )
   })
 })

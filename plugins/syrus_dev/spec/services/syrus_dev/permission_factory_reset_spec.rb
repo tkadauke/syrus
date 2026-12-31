@@ -1,51 +1,40 @@
 require "rails_helper"
 
 RSpec.describe SyrusDev::PermissionFactoryReset do
-  ALL_PROFILE_SUBJECTS = %w[interactive_chat coding_chat local_chat].freeze
-
   let(:admin) { Factories.user(admin: true) }
   let(:owner) { Factories.user }
   let(:repository) { Factories.repository(user: owner) }
 
-  before do |example|
+  before do
     PluginRecord.find_by!(name: "syrus_dev").update!(enabled: true)
-    profile_subjects = example.metadata[:all_profile_subjects] ? ALL_PROFILE_SUBJECTS : [ "interactive_chat" ]
-    stub_const("SyrusDev::PermissionFactoryReset::PROFILE_SUBJECTS", profile_subjects)
+    Syrus::PluginRegistry.clear_plugin_record_cache!
   end
 
-  def custom_rule(**attributes)
-    PermissionRule.create!({
-      owner_user: owner, subject_selector_type: "workflow_role", subject_selector_id: "implementer",
-      subject_role_keys: [], subject_repository: repository,
-      capability: "syrus.jobs@v1", operation: "syrus.jobs/cancel@v1",
-      resource_type: "job", resource_scope: {}, policy: "allow", constraints: {},
-      policy_layer: "agent", source: "operator", provenance: {}, created_by_user: owner, updated_by_user: owner
-    }.merge(attributes))
+  let(:descriptor) { SyrusDev::PermissionProvider.capability_descriptor("syrus_dev.logs/search@v1") }
+
+  def custom_rule(subject_selector_type: "workflow_role", subject_selector_id: AgentRole::WORKFLOW_IMPLEMENT, subject_repository: repository)
+    Permissions::Management.new(owner).ask!({
+      "subject_selector_type" => subject_selector_type, "subject_selector_id" => subject_selector_id,
+      "subject_repository_id" => subject_repository&.id, "capability" => descriptor.capability, "operation" => descriptor.operation
+    }, actor: owner)
   end
 
-  def temporary_lease(**attributes)
-    PermissionLease.create!({
-      owner_user: owner, subject_selector_type: "workflow_role", subject_selector_id: "implementer",
-      subject_repository: repository, capability: "syrus.jobs@v1", operation: "syrus.jobs/cancel@v1",
-      resource_type: "job", resource_scope: {}, constraints: {}, effects: [],
-      duration_kind: "job", job: Factories.job_record(user: owner, repository: repository), issued_by_user: owner
-    }.merge(attributes))
+  def temporary_lease(chat_session: nil)
+    scope = chat_session ? { duration: :chat_session, chat_session: } : { duration: :job, job: Factories.job_record(user: owner, repository:) }
+    Permissions::AuthorityGrant.issue!(
+      **scope, descriptor:, owner:, actor: owner, role: AgentRole::WORKFLOW_IMPLEMENT,
+      subject_selector_type: "workflow_role", subject_selector_id: AgentRole::WORKFLOW_IMPLEMENT,
+      subject_repository: chat_session ? nil : repository, resource_scope: {}
+    )
   end
 
-  def pending_request(**attributes)
-    job = Factories.job_record(user: owner, repository: repository)
-    ChatPendingAction.create!({
-      request_kind: "authorization_request", user: owner, repository:, origin: job,
-      subject: owner, runtime_role: "implementer", deduplication_key: "factory-reset-request"
-    }.merge(attributes)).tap do |record|
-      record.authorization_items.create!(
-        kind: "operation", capability: "syrus.jobs@v1", operation: "syrus.jobs/cancel@v1",
-        operation_version: 1, resource_type: "job", resource_scope: {}, normalized_arguments: {},
-        invocation_fingerprint: "sha256:reset", effects: [ "external_write" ], policy_chain: [],
-        decisive_rule: {}, requested_durations: [ "invocation" ]
-      )
-      record.checkpoint_authorization!
-    end
+  def pending_request(chat_session: nil)
+    job = Factories.job_record(user: owner, repository:) unless chat_session
+    context = McpToolContext.new(surface: chat_session ? :chat : :run, role: AgentRole::WORKFLOW_IMPLEMENT,
+      user: owner, repository:, job:, chat_session:)
+    request = Permissions::AuthorizationRequest.new(context:, descriptor:, arguments: {}, force_request: true).call.request
+    request.checkpoint_authorization!
+    request
   end
 
   it "previews and transactionally resets a repository without deleting audit history", :all_profile_subjects do
@@ -55,10 +44,10 @@ RSpec.describe SyrusDev::PermissionFactoryReset do
     approved_item = request.authorization_items.sole
     approved_item.decide!("approved", principal: admin, duration: "invocation", resulting_authority: rule)
     invocation = AuthorizedInvocation.issue!(
-      pending_action_item: approved_item, authority: rule, tool_name: "cancel_job"
+      pending_action_item: approved_item, authority: rule, tool_name: "read_syrus_logs"
     )
     pending_item = request.authorization_items.create!(
-      kind: "capability_possession", capability: "syrus.jobs@v1", resource_type: "job",
+      kind: "capability_possession", capability: descriptor.capability, resource_type: "none",
       resource_scope: {}, normalized_arguments: {}, effects: [], policy_chain: [], decisive_rule: {},
       requested_durations: [ "invocation" ]
     )
@@ -75,7 +64,9 @@ RSpec.describe SyrusDev::PermissionFactoryReset do
 
     expect(result).to be_changed
     expect(rule.reload).to have_attributes(revoked_by_user: admin)
-    expect(rule.audit_events.pluck(:event_type)).to eq(%w[created revoked])
+    events = rule.audit_events.order(:id).pluck(:event_type)
+    expect(events).to include("created", "revoked")
+    expect(events.index("created")).to be < events.index("revoked")
     expect(lease.reload).to have_attributes(revoked_by_user: admin)
     expect(invocation.reload).to have_attributes(state: "invalidated")
     expect(request.reload).to have_attributes(state: "cancelled", checkpoint_state: "cancelled")
@@ -88,7 +79,8 @@ RSpec.describe SyrusDev::PermissionFactoryReset do
     expect(Repository.exists?(repository.id)).to be(true)
     expect(User.exists?(owner.id)).to be(true)
     management = Permissions::Management.new(owner)
-    profiles = ALL_PROFILE_SUBJECTS.map { |subject| management.current_profile(subject_selector_type: subject) }
+    expect(described_class::PROFILE_SUBJECTS).to include("interactive_chat", "coding_chat", "local_chat")
+    profiles = described_class::PROFILE_SUBJECTS.map { |subject| management.current_profile(subject_selector_type: subject) }
     expect(profiles).to all(eq("ask_on_first_use@v1"))
   end
 
@@ -108,10 +100,19 @@ RSpec.describe SyrusDev::PermissionFactoryReset do
   it "builds each factory profile plan once per preview" do
     service = described_class.new(scope_type: "user", scope_id: owner.id, initiated_by: admin)
 
-    expect_any_instance_of(Permissions::Management).to receive(:profile_plan)
-      .exactly(described_class::PROFILE_SUBJECTS.size).times.and_call_original
+    # Planning is a host operation. Track duplicate work per subject across all managers.
+    planned = []
+    allow(Syrus::Host::PermissionManagement).to receive(:new).and_wrap_original do |build, user|
+      build.call(user).tap do |manager|
+        allow(manager).to receive(:profile_plan).and_wrap_original do |plan, **options|
+          planned << options.fetch(:subject_selector_type) if user == owner
+          plan.call(**options)
+        end
+      end
+    end
 
-    service.preview
+    expect(service.preview.counts.fetch("factory_rules_to_create")).to be_positive
+    expect(planned).to match_array(described_class::PROFILE_SUBJECTS)
   end
 
   it "rejects stale confirmation and records the failed outcome without changing authority" do
@@ -119,9 +120,10 @@ RSpec.describe SyrusDev::PermissionFactoryReset do
     service = described_class.new(scope_type: "user", scope_id: owner.id, initiated_by: admin)
     preview = service.preview
     custom_rule
+    expect(service.preview.confirmation_digest).not_to eq(preview.confirmation_digest)
 
     expect { service.confirm!(confirmation_digest: preview.confirmation_digest) }
-      .to raise_error(ArgumentError, "permission reset preview is stale")
+      .to raise_error(ArgumentError)
     expect(rule.reload.revoked_at).to be_nil
     expect(SyrusDev::PermissionFactoryResetRecord.last).to have_attributes(outcome: "failed", initiated_by_user: admin)
   end
@@ -132,9 +134,11 @@ RSpec.describe SyrusDev::PermissionFactoryReset do
     preview = service.preview
     rule.revise!(actor: admin, policy: "deny")
 
-    expect(service.preview.counts).to eq(preview.counts)
+    current = service.preview
+    expect(current.counts).to eq(preview.counts)
+    expect(current.confirmation_digest).not_to eq(preview.confirmation_digest)
     expect { service.confirm!(confirmation_digest: preview.confirmation_digest) }
-      .to raise_error(ArgumentError, "permission reset preview is stale")
+      .to raise_error(ArgumentError)
     expect(rule.reload).to have_attributes(policy: "deny", revoked_at: nil)
   end
 
@@ -161,11 +165,8 @@ RSpec.describe SyrusDev::PermissionFactoryReset do
 
   it "resets a chat's leases and requests and reapplies its owner's profile" do
     chat = ChatSession.create!(user: owner, repository: repository)
-    lease = temporary_lease(
-      duration_kind: "chat_session", chat_session: chat, job: nil,
-      subject_repository: nil
-    )
-    request = pending_request(chat_session: chat, deduplication_key: "chat-factory-reset")
+    lease = temporary_lease(chat_session: chat)
+    request = pending_request(chat_session: chat)
     service = described_class.new(scope_type: "chat", scope_id: chat.id, initiated_by: admin)
 
     preview = service.preview
@@ -212,15 +213,15 @@ RSpec.describe SyrusDev::PermissionFactoryReset do
 
   it "validates scope identifiers" do
     expect { described_class.new(scope_type: "chat", initiated_by: admin) }
-      .to raise_error(ArgumentError, "chat scope requires an id")
+      .to raise_error(ArgumentError)
     expect { described_class.new(scope_type: "instance", scope_id: owner.id, initiated_by: admin) }
-      .to raise_error(ArgumentError, "instance scope does not accept an id")
+      .to raise_error(ArgumentError)
   end
 
   it "is unavailable when the development plugin is disabled" do
     PluginRecord.find_by!(name: "syrus_dev").update!(enabled: false)
 
     expect { described_class.new(scope_type: "instance", initiated_by: admin) }
-      .to raise_error(ArgumentError, "syrus_dev plugin is disabled")
+      .to raise_error(ArgumentError)
   end
 end

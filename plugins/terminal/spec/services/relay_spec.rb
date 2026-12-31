@@ -1,17 +1,19 @@
 require "rails_helper"
+require_relative "../support/terminal_fixtures"
 require "socket"
 require "timeout"
 require "base64"
 
 RSpec.describe Terminal::Relay, :ci_only do
-  RELAY_READY_TIMEOUT = 15
+  include TerminalFixtures
+  HANG_GUARD = 60
 
   class FakePtyInput
-    attr_reader :winsize_calls
+    attr_reader :winsize, :sizes
 
     def initialize(io)
       @io = io
-      @winsize_calls = []
+      @sizes = Queue.new
     end
 
     def write(data)
@@ -19,7 +21,8 @@ RSpec.describe Terminal::Relay, :ci_only do
     end
 
     def winsize=(value)
-      @winsize_calls << value
+      @winsize = value
+      @sizes << value
     end
 
     def close
@@ -32,16 +35,10 @@ RSpec.describe Terminal::Relay, :ci_only do
   end
 
   let(:user) { Factories.user }
-  let(:session) do
-    Terminal::Session.create!(
-      user: user,
-      name: "scratch",
-      working_directory: Rails.root.to_s,
-      started_at: Time.current,
-      auth_token: "token-123"
-    )
-  end
+  let(:session) { terminal_session(auth_token: "token-123") }
   let(:pid) { 987_654_321 }
+  let(:ready) { Queue.new }
+  let(:pipes) { [] }
 
   def build_relay
     pty_out_read, child_output_write = IO.pipe
@@ -49,7 +46,9 @@ RSpec.describe Terminal::Relay, :ci_only do
     pty_in = FakePtyInput.new(pty_input_write)
     relay = described_class.new(session: session, command: [ "bash" ], env: { "TERM" => "xterm" })
 
-    allow(relay).to receive(:spawn_pty) do |&block|
+    pipes.push(pty_out_read, child_output_write, pty_input_read, pty_input_write)
+    allow(PTY).to receive(:spawn) do |&block|
+      ready << :started
       block.call(pty_out_read, pty_in, pid)
     end
 
@@ -59,14 +58,18 @@ RSpec.describe Terminal::Relay, :ci_only do
   def run_relay(relay)
     thread = Thread.new { relay.run }
     thread[:terminal_relay_spec] = true
-    Timeout.timeout(RELAY_READY_TIMEOUT) do
-      until session.relay_ready?
-        raise "Terminal::Relay exited before recording relay_address" unless thread.alive?
-
-        sleep 0.01
-      end
-    end
+    expect(ready.pop(timeout: HANG_GUARD)).to eq(:started), "relay did not reach PTY startup"
+    expect(session.reload).to be_relay_ready
     thread
+  end
+
+  def await_exit(thread)
+    expect(thread.join(HANG_GUARD)).to eq(thread), "relay did not exit"
+  end
+
+  def simulate_child(&alive)
+    allow(Process).to receive(:waitpid).and_call_original
+    allow(Process).to receive(:waitpid).with(pid, Process::WNOHANG) { alive.call ? nil : pid }
   end
 
   def connect_and_auth(token = session.auth_token)
@@ -78,28 +81,17 @@ RSpec.describe Terminal::Relay, :ci_only do
   end
 
   def read_available(io)
-    Timeout.timeout(2) do
-      loop do
-        ready = IO.select([ io ], nil, nil, 0.05)
-        return io.read_nonblock(16 * 1024) if ready
-      end
-    end
+    Timeout.timeout(HANG_GUARD, Timeout::Error, "PTY did not receive input") { io.readpartial(16 * 1024) }
   end
 
   def read_json_frame(io)
-    buffer = +""
-    Timeout.timeout(2) do
-      loop do
-        ready = IO.select([ io ], nil, nil, 0.05)
-        if ready
-          chunk = io.read_nonblock(16 * 1024)
-          buffer << chunk
-          if (idx = buffer.index("\n"))
-            return JSON.parse(buffer[0..idx])
-          end
-        end
-      end
-    end
+    line = Timeout.timeout(HANG_GUARD, Timeout::Error, "relay did not send a frame") { io.gets }
+    JSON.parse(line)
+  end
+
+  def sync_input(socket, input)
+    socket.puts({ type: "input", data: "ready" }.to_json)
+    expect(read_available(input)).to eq("ready")
   end
 
   def relay_for_host
@@ -120,19 +112,17 @@ RSpec.describe Terminal::Relay, :ci_only do
       next unless thread[:terminal_relay_spec]
 
       thread.kill
-      thread.join
+      await_exit(thread)
     end
+    pipes.each(&:close)
   end
 
   it "accepts the auth token and relays output as JSON frames" do
     relay, child_output_write, pty_input_read, = build_relay
     thread = run_relay(relay)
-    thread[:terminal_relay_spec] = true
     socket = connect_and_auth
 
-    # Sync: send input and wait for it to reach pty_input_read, confirming
-    # the connection thread has joined @connections and any subsequent PTY
-    # output will arrive as a live "output" frame rather than a replay frame.
+    # Wait for live input before testing live output.
     socket.write({ type: "input", data: "from tcp" }.to_json)
     socket.write("\n")
     expect(read_available(pty_input_read)).to eq("from tcp")
@@ -143,7 +133,7 @@ RSpec.describe Terminal::Relay, :ci_only do
     expect(Base64.decode64(frame["data"])).to eq("from pty")
 
     socket.close
-    thread.join(2)
+    await_exit(thread)
     expect(session.reload).to be_finished
     expect(session.outcome).to eq("exited")
   ensure
@@ -155,11 +145,10 @@ RSpec.describe Terminal::Relay, :ci_only do
   it "rejects an invalid auth token and closes the connection" do
     relay, child_output_write, pty_input_read, = build_relay
     thread = run_relay(relay)
-    thread[:terminal_relay_spec] = true
     socket = connect_and_auth("wrong-token")
 
-    expect { socket.readpartial(1) }.to raise_error(EOFError)
-    thread.join(2)
+    expect { Timeout.timeout(HANG_GUARD, Timeout::Error, "invalid client remained connected") { socket.readpartial(1) } }.to raise_error(EOFError)
+    await_exit(thread)
     expect(session.reload).to be_finished
   ensure
     socket&.close unless socket&.closed?
@@ -170,12 +159,20 @@ RSpec.describe Terminal::Relay, :ci_only do
   it "allows a second client to reconnect after the first disconnects" do
     relay, child_output_write, pty_input_read, = build_relay
     pty_alive = true
-    allow(relay).to receive(:pty_alive?).with(pid) { pty_alive }
+    idle_polls = Queue.new
+    simulate_child do
+      idle_polls << :idle
+      pty_alive
+    end
     thread = run_relay(relay)
-    thread[:terminal_relay_spec] = true
     first_socket = connect_and_auth
 
+    sync_input(first_socket, pty_input_read)
+    # Discard any poll from before authentication. The next child check
+    # confirms the relay has observed an empty client list.
+    idle_polls.clear
     first_socket.close
+    expect(idle_polls.pop(timeout: HANG_GUARD)).to eq(:idle), "relay never observed the first client's disconnect"
     second_socket = connect_and_auth
 
     expect(session.reload).to be_running
@@ -191,7 +188,7 @@ RSpec.describe Terminal::Relay, :ci_only do
 
     pty_alive = false
     second_socket.close
-    thread.join(2)
+    await_exit(thread)
     expect(session.reload).to be_finished
     expect(session.outcome).to eq("exited")
   ensure
@@ -202,16 +199,16 @@ RSpec.describe Terminal::Relay, :ci_only do
   end
 
   it "finalizes the session when the reconnect timeout expires" do
-    stub_const("#{described_class}::RECONNECT_TIMEOUT", 0.05)
     relay, child_output_write, pty_input_read, = build_relay
-    allow(relay).to receive(:pty_alive?).with(pid).and_return(true)
+    simulate_child { true }
     thread = run_relay(relay)
-    thread[:terminal_relay_spec] = true
     socket = connect_and_auth
 
+    sync_input(socket, pty_input_read)
+    stub_const("#{described_class}::RECONNECT_TIMEOUT", 0)
     socket.close
 
-    thread.join(2)
+    await_exit(thread)
     expect(thread).not_to be_alive
     expect(session.reload).to be_finished
     expect(session.outcome).to eq("exited")
@@ -222,16 +219,16 @@ RSpec.describe Terminal::Relay, :ci_only do
   end
 
   it "finalizes immediately when the PTY exits between connections" do
-    stub_const("#{described_class}::RECONNECT_TIMEOUT", 60)
     relay, child_output_write, pty_input_read, = build_relay
-    allow(relay).to receive(:pty_alive?).with(pid).and_return(false)
+    stub_const("#{described_class}::RECONNECT_TIMEOUT", HANG_GUARD * 2)
+    simulate_child { false }
     thread = run_relay(relay)
-    thread[:terminal_relay_spec] = true
     socket = connect_and_auth
+    sync_input(socket, pty_input_read)
 
     socket.close
 
-    thread.join(2)
+    await_exit(thread)
     expect(thread).not_to be_alive
     expect(session.reload).to be_finished
     expect(session.outcome).to eq("exited")
@@ -244,18 +241,16 @@ RSpec.describe Terminal::Relay, :ci_only do
   it "applies resize frames without forwarding them to the PTY input" do
     relay, child_output_write, pty_input_read, pty_in = build_relay
     thread = run_relay(relay)
-    thread[:terminal_relay_spec] = true
     socket = connect_and_auth
 
     socket.write({ type: "resize", cols: 220, rows: 50 }.to_json)
     socket.write("\n")
 
-    Timeout.timeout(2) { sleep 0.01 until pty_in.winsize_calls.any? }
-    expect(pty_in.winsize_calls).to include([ 50, 220 ])
-    expect(IO.select([ pty_input_read ], nil, nil, 0.05)).to be_nil
+    sync_input(socket, pty_input_read)
+    expect(pty_in.winsize).to eq([ 50, 220 ])
 
     socket.close
-    thread.join(2)
+    await_exit(thread)
   ensure
     socket&.close unless socket&.closed?
     child_output_write&.close unless child_output_write&.closed?
@@ -265,22 +260,19 @@ RSpec.describe Terminal::Relay, :ci_only do
   it "polls finished_at, terminates the PTY pid, and finalizes the session" do
     stub_const("#{described_class}::KILL_POLL_INTERVAL_SECONDS", 0.05)
     relay, child_output_write, pty_input_read, = build_relay
-    finished = false
-    allow(session).to receive(:reload) do
-      finished ? instance_double(Terminal::Session, finished_at: Time.current) : session
-    end
-    expect(Process).to receive(:kill).with("TERM", pid).at_least(:once).and_return(1)
+    signals = Queue.new
+    allow(Process).to receive(:kill).and_call_original
+    allow(Process).to receive(:kill).with("TERM", pid) { signals << :term }
 
     thread = run_relay(relay)
-    thread[:terminal_relay_spec] = true
     socket = connect_and_auth
-    finished = true
+    sync_input(socket, pty_input_read)
+    Terminal::KillSession.call(Terminal::Session.find(session.id))
 
-    thread.join(2)
-    expect(thread).not_to be_alive
-    allow(session).to receive(:reload).and_call_original
+    expect(signals.pop(timeout: HANG_GUARD)).to eq(:term), "relay did not terminate the PTY"
+    await_exit(thread)
     expect(session.reload).to be_finished
-    expect(session.outcome).to eq("exited")
+    expect(session.outcome).to eq("killed")
   ensure
     socket&.close unless socket&.closed?
     child_output_write&.close unless child_output_write&.closed?
@@ -290,23 +282,14 @@ RSpec.describe Terminal::Relay, :ci_only do
   it "broadcasts PTY output to all simultaneous clients" do
     relay, child_output_write, pty_input_read, = build_relay
     pty_alive = true
-    allow(relay).to receive(:pty_alive?).with(pid) { pty_alive }
+    simulate_child { pty_alive }
     thread = run_relay(relay)
-    thread[:terminal_relay_spec] = true
     socket1 = connect_and_auth
     socket2 = connect_and_auth
 
-    # Sync: confirm both sockets are in @connections before writing PTY output,
-    # so both receive "output" frames rather than replay frames.
-    socket1.write({ type: "input", data: "s1" }.to_json + "\n")
-    socket2.write({ type: "input", data: "s2" }.to_json + "\n")
-    Timeout.timeout(2) do
-      buf = +""
-      until buf.include?("s1") && buf.include?("s2")
-        ready = IO.select([ pty_input_read ], nil, nil, 0.05)
-        buf << pty_input_read.read_nonblock(16 * 1024) if ready
-      end
-    end
+    # Both clients must be live before the broadcast.
+    sync_input(socket1, pty_input_read)
+    sync_input(socket2, pty_input_read)
 
     child_output_write.write("broadcast")
     frame1 = read_json_frame(socket1)
@@ -320,7 +303,7 @@ RSpec.describe Terminal::Relay, :ci_only do
     pty_alive = false
     socket1.close
     socket2.close
-    thread.join(2)
+    await_exit(thread)
   ensure
     socket1&.close unless socket1&.closed?
     socket2&.close unless socket2&.closed?
@@ -329,27 +312,40 @@ RSpec.describe Terminal::Relay, :ci_only do
   end
 
   it "truncates the scrollback on a UTF-8 boundary so no multibyte char is split" do
-    relay = described_class.new(session: session, command: [ "bash" ], env: {})
-    size = Terminal::Relay::SCROLLBACK_SIZE
-    # "a€" + a*(size-1) = size+3 bytes; the excess-3 cut lands inside "€",
-    # which plain byteslice would leave as a dangling invalid continuation byte.
-    relay.send(:append_scrollback, "a€" + ("a" * (size - 1)))
+    stub_const("#{described_class}::SCROLLBACK_SIZE", 64)
+    relay, output, input, = build_relay
+    thread = run_relay(relay)
+    first = connect_and_auth
+    sync_input(first, input)
+    # The excess three bytes end inside the euro sign.
+    suffix = "a" * (described_class::SCROLLBACK_SIZE - 1)
+    output.write("a€" + suffix)
+    expect(read_json_frame(first)["type"]).to eq("output")
 
-    scrollback = relay.instance_variable_get(:@scrollback)
-    expect(scrollback.bytesize).to be <= size
-    expect(scrollback.valid_encoding?).to be(true)
+    late = connect_and_auth
+    frame = read_json_frame(late)
+    expect(frame["type"]).to eq("replay")
+    scrollback = Base64.strict_decode64(frame.fetch("data")).force_encoding("UTF-8")
+    expect(scrollback).to be_valid_encoding
+    expect(scrollback).to eq(suffix)
+    output.close
+    await_exit(thread)
+  ensure
+    first&.close
+    late&.close
   end
 
   it "exports a conservative TERM by default for PTY child processes" do
     relay = described_class.new(session: session, command: [ "bash" ], env: {})
 
-    expect(PTY).to receive(:spawn).with(
-      { "TERM" => "dumb" },
-      "bash",
-      chdir: session.working_directory
-    )
+    allow(PTY).to receive(:spawn)
+    relay.run
 
-    relay.send(:spawn_pty)
+    expect(PTY).to have_received(:spawn).with(
+      hash_including("TERM" => "dumb"),
+      "bash",
+      hash_including(chdir: session.working_directory)
+    )
   end
 
   it "allows callers to override the default PTY TERM" do
@@ -359,23 +355,24 @@ RSpec.describe Terminal::Relay, :ci_only do
       env: { "TERM" => "xterm-256color", "VISIBLE" => "yes" }
     )
 
-    expect(PTY).to receive(:spawn).with(
-      { "TERM" => "xterm-256color", "VISIBLE" => "yes" },
-      "bash",
-      chdir: session.working_directory
-    )
+    allow(PTY).to receive(:spawn)
+    relay.run
 
-    relay.send(:spawn_pty)
+    expect(PTY).to have_received(:spawn).with(
+      hash_including("TERM" => "xterm-256color", "VISIBLE" => "yes"),
+      "bash",
+      hash_including(chdir: session.working_directory)
+    )
   end
 
   it "sends the scrollback buffer as a replay frame to a late-joining client" do
-    relay, child_output_write, _, = build_relay
+    relay, child_output_write, input, = build_relay
     pty_alive = true
-    allow(relay).to receive(:pty_alive?).with(pid) { pty_alive }
+    simulate_child { pty_alive }
     thread = run_relay(relay)
-    thread[:terminal_relay_spec] = true
     socket1 = connect_and_auth
 
+    sync_input(socket1, input)
     child_output_write.write("scrollback data")
     read_json_frame(socket1)  # Drain socket1 so scrollback is appended
 
@@ -388,7 +385,7 @@ RSpec.describe Terminal::Relay, :ci_only do
     pty_alive = false
     socket1.close
     socket2.close
-    thread.join(2)
+    await_exit(thread)
   ensure
     socket1&.close unless socket1&.closed?
     socket2&.close unless socket2&.closed?
@@ -398,9 +395,8 @@ RSpec.describe Terminal::Relay, :ci_only do
   it "routes input from any connected client to the PTY" do
     relay, _, pty_input_read, = build_relay
     pty_alive = true
-    allow(relay).to receive(:pty_alive?).with(pid) { pty_alive }
+    simulate_child { pty_alive }
     thread = run_relay(relay)
-    thread[:terminal_relay_spec] = true
     socket1 = connect_and_auth
     socket2 = connect_and_auth
 
@@ -415,7 +411,7 @@ RSpec.describe Terminal::Relay, :ci_only do
     pty_alive = false
     socket1.close
     socket2.close
-    thread.join(2)
+    await_exit(thread)
   ensure
     socket1&.close unless socket1&.closed?
     socket2&.close unless socket2&.closed?
@@ -423,51 +419,52 @@ RSpec.describe Terminal::Relay, :ci_only do
   end
 
   it "applies the minimum of all connected clients' sizes when resizing" do
-    relay, _, _, pty_in = build_relay
+    relay, _, input, pty_in = build_relay
     pty_alive = true
-    allow(relay).to receive(:pty_alive?).with(pid) { pty_alive }
+    simulate_child { pty_alive }
     thread = run_relay(relay)
-    thread[:terminal_relay_spec] = true
     socket1 = connect_and_auth
     socket2 = connect_and_auth
 
     socket1.write({ type: "resize", cols: 100, rows: 30 }.to_json)
     socket1.write("\n")
-    Timeout.timeout(2) { sleep 0.01 until pty_in.winsize_calls.any? }
-    expect(pty_in.winsize_calls.last).to eq([ 30, 100 ])
+    sync_input(socket1, input)
+    expect(pty_in.winsize).to eq([ 30, 100 ])
 
     socket2.write({ type: "resize", cols: 80, rows: 24 }.to_json)
     socket2.write("\n")
-    Timeout.timeout(2) { sleep 0.01 until pty_in.winsize_calls.size >= 2 }
-    expect(pty_in.winsize_calls.last).to eq([ 24, 80 ])
+    sync_input(socket2, input)
+    expect(pty_in.winsize).to eq([ 24, 80 ])
 
     pty_alive = false
     socket1.close
     socket2.close
-    thread.join(2)
+    await_exit(thread)
   ensure
     socket1&.close unless socket1&.closed?
     socket2&.close unless socket2&.closed?
   end
 
   it "recomputes minimum terminal size when a client disconnects" do
-    relay, child_output_write, _, pty_in = build_relay
+    relay, child_output_write, input, pty_in = build_relay
     pty_alive = true
-    allow(relay).to receive(:pty_alive?).with(pid) { pty_alive }
+    simulate_child { pty_alive }
     thread = run_relay(relay)
-    thread[:terminal_relay_spec] = true
     socket1 = connect_and_auth
     socket2 = connect_and_auth
 
     socket1.write({ type: "resize", cols: 80, rows: 24 }.to_json)
     socket1.write("\n")
+    sync_input(socket1, input)
     socket2.write({ type: "resize", cols: 100, rows: 30 }.to_json)
     socket2.write("\n")
-    Timeout.timeout(2) { sleep 0.01 until pty_in.winsize_calls.size >= 2 }
+    sync_input(socket2, input)
 
+    expect(pty_in.winsize).to eq([ 24, 80 ])
+    pty_in.sizes.clear
     socket1.close
-    Timeout.timeout(2) { sleep 0.01 until pty_in.winsize_calls.size >= 3 }
-    expect(pty_in.winsize_calls.last).to eq([ 30, 100 ])
+    expect(pty_in.sizes.pop(timeout: HANG_GUARD)).to eq([ 30, 100 ])
+    expect(pty_in.winsize).to eq([ 30, 100 ])
 
     child_output_write.write("after disconnect")
     frame = read_json_frame(socket2)
@@ -476,7 +473,7 @@ RSpec.describe Terminal::Relay, :ci_only do
 
     pty_alive = false
     socket2.close
-    thread.join(2)
+    await_exit(thread)
     expect(session.reload).to be_finished
   ensure
     socket1&.close unless socket1&.closed?
@@ -485,20 +482,27 @@ RSpec.describe Terminal::Relay, :ci_only do
   end
 
   it "waits for all clients to disconnect before applying the reconnect timeout" do
-    stub_const("#{described_class}::RECONNECT_TIMEOUT", 0.1)
-    relay, _, _, = build_relay
-    allow(relay).to receive(:pty_alive?).with(pid).and_return(true)
+    relay, _, input, pty_in = build_relay
+    simulate_child { true }
     thread = run_relay(relay)
-    thread[:terminal_relay_spec] = true
     socket1 = connect_and_auth
     socket2 = connect_and_auth
 
+    socket1.puts({ type: "resize", cols: 60, rows: 20 }.to_json)
+    sync_input(socket1, input)
+    socket2.puts({ type: "resize", cols: 80, rows: 24 }.to_json)
+    sync_input(socket2, input)
+    expect(pty_in.winsize).to eq([ 20, 60 ])
+    pty_in.sizes.clear
+    stub_const("#{described_class}::RECONNECT_TIMEOUT", 0)
     socket1.close
-    sleep 0.05
+    # Recomputing the remaining client's size confirms the disconnect was processed.
+    expect(pty_in.sizes.pop(timeout: HANG_GUARD)).to eq([ 24, 80 ])
+    sync_input(socket2, input)
     expect(thread).to be_alive
 
     socket2.close
-    thread.join(2)
+    await_exit(thread)
     expect(thread).not_to be_alive
     expect(session.reload).to be_finished
     expect(session.outcome).to eq("exited")

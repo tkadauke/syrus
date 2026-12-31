@@ -86,7 +86,7 @@ describe("update_scheduled_task tool card", () => {
     expect(screen.getByText("main")).toBeInTheDocument()
     expect(screen.getByText("Previous prompt")).toBeInTheDocument()
     expect(screen.getByText("Check main and repair it.")).toBeInTheDocument()
-    expect(screen.getAllByTestId("markdown-preview-content").at(-1)).toHaveTextContent("JOB-42")
+    expect(screen.getByText(/JOB-42/)).toBeVisible()
     expect(screen.getByRole("link", { name: "https://example.test/runbook" })).toHaveAttribute("href", "https://example.test/runbook")
   })
 

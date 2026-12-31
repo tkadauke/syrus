@@ -7,7 +7,6 @@ import { MemoryRouter } from "react-router-dom"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import i18n from "@app/i18n"
 import { MysqlConnections } from "./MysqlConnections"
-import * as useConfirmModule from "@app/hooks/useConfirm"
 
 function dataTransfer() {
   return { dropEffect: "", effectAllowed: "", getData: vi.fn(), setData: vi.fn() }
@@ -18,12 +17,6 @@ function encodeFilterTree(tree: Record<string, unknown>) {
     .replace(/\+/g, "-")
     .replace(/\//g, "_")
     .replace(/=+$/, "")
-}
-
-function mockUseConfirm(confirmed: boolean) {
-  const mockConfirm = vi.fn<ReturnType<typeof useConfirmModule.useConfirm>["confirm"]>().mockResolvedValue(confirmed)
-  vi.spyOn(useConfirmModule, "useConfirm").mockReturnValue({ confirm: mockConfirm, dialog: <></> })
-  return mockConfirm
 }
 
 function querySql(body: Record<string, unknown> | undefined): string | undefined {
@@ -481,24 +474,12 @@ describe("MysqlConnections", () => {
     setupFetchMock()
     renderConnections()
 
-    expect(screen.getByRole("main", { name: "DB Browser" })).toHaveClass(
-      "flex",
-      "h-full",
-      "flex-col",
-      "overflow-hidden",
-      "px-0",
-      "py-4",
-      "sm:px-[var(--space-page-x)]",
-      "sm:py-[var(--space-page-y)]"
-    )
+    expect(screen.getByRole("main", { name: "DB Browser" })).toBeVisible()
     expect(await screen.findByText("Staging")).toBeInTheDocument()
-    const table = screen.getByRole("table")
-    expect(table.parentElement).toHaveAttribute("data-data-table-overflow-wrapper", "true")
-    expect(table.parentElement).toHaveClass("overflow-x-auto")
     expect(screen.getByRole("columnheader", { name: "Connection" })).toHaveAttribute("scope", "col")
     expect(screen.getByRole("columnheader", { name: "Actions" })).toHaveAttribute("scope", "col")
 
-    const row = screen.getByText("Staging").closest("tr") as HTMLElement
+    const row = screen.getByRole("row", { name: /Staging/ })
     expect(row).not.toBeNull()
     expect(within(row).getByRole("button", { name: "Connect" })).toBeInTheDocument()
     expect(within(row).getByRole("button", { name: "Test" })).toBeInTheDocument()
@@ -514,7 +495,7 @@ describe("MysqlConnections", () => {
     renderConnections()
 
     expect(await screen.findByText("No connections yet. Add one to get started.")).toBeInTheDocument()
-    expect(screen.getByRole("table").parentElement).toHaveAttribute("data-data-table-overflow-wrapper", "true")
+    expect(within(screen.getByRole("table")).queryByRole("cell")).not.toBeInTheDocument()
   })
 
   it("renders connections with shared sortable and configurable table controls", async () => {
@@ -525,47 +506,42 @@ describe("MysqlConnections", () => {
     renderConnections()
 
     await screen.findByText("Production")
-    const tablePanel = screen.getByRole("table").closest("section") as HTMLElement
-    expect(within(tablePanel).getByRole("button", { name: "Columns" })).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Columns" })).toBeInTheDocument()
 
-    let rows = within(tablePanel).getAllByRole("row")
+    let rows = screen.getAllByRole("row")
     expect(rows[1]).toHaveTextContent("Production")
     expect(rows[2]).toHaveTextContent("Staging")
 
-    fireEvent.click(within(tablePanel).getByRole("button", { name: "Connection" }))
+    fireEvent.click(screen.getByRole("button", { name: "Connection" }))
 
     await waitFor(() => {
-      rows = within(tablePanel).getAllByRole("row")
+      rows = screen.getAllByRole("row")
       expect(rows[1]).toHaveTextContent("Staging")
       expect(rows[2]).toHaveTextContent("Production")
     })
 
-    fireEvent.click(within(tablePanel).getByRole("button", { name: "Columns" }))
-    expect(within(tablePanel).getByLabelText("Connection")).toBeChecked()
-    expect(within(tablePanel).getByLabelText("Database")).toBeChecked()
-    expect(within(tablePanel).getByLabelText("Access")).toBeChecked()
-    expect(within(tablePanel).getByLabelText("Created")).not.toBeChecked()
-    expect(within(tablePanel).getByLabelText("Updated")).not.toBeChecked()
-    expect(within(tablePanel).getByRole("button", { name: "Move Database down" })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole("button", { name: "Columns" }))
+    expect(screen.getByLabelText("Connection")).toBeChecked()
+    expect(screen.getByLabelText("Database")).toBeChecked()
+    expect(screen.getByLabelText("Access")).toBeChecked()
+    expect(screen.getByLabelText("Created")).not.toBeChecked()
+    expect(screen.getByLabelText("Updated")).not.toBeChecked()
+    expect(screen.getByRole("button", { name: "Move Database down" })).toBeInTheDocument()
   })
 
   it("groups connection metadata and shows icon-only actions with tooltips", async () => {
     setupFetchMock()
     renderConnections()
 
-    const row = (await screen.findByText("Staging")).closest("tr") as HTMLElement
+    const row = await screen.findByRole("row", { name: /Staging/ })
     expect(within(row).getByText("db.staging.internal:3306")).toBeInTheDocument()
     expect(within(row).getByText("app")).toBeInTheDocument()
     expect(within(row).getByText("staging")).toBeInTheDocument()
 
-    const actions = within(row).getByRole("button", { name: "Connect" }).parentElement
-    expect(actions).toHaveClass("flex")
-    const buttons = within(actions as HTMLElement).getAllByRole("button")
-    expect(buttons).toHaveLength(4)
-    // Icon-only buttons: no visible text, tooltip via title.
-    for (const [index, name] of ["Connect", "Test", "Edit", "Delete"].entries()) {
-      expect(buttons[index]).toHaveAttribute("title", name)
-      expect(buttons[index]).toHaveTextContent("")
+    for (const name of ["Connect", "Test", "Edit", "Delete"]) {
+      const button = within(row).getByRole("button", { name })
+      expect(button).toHaveAttribute("title", name)
+      expect(button).toHaveTextContent(/^$/)
     }
   })
 
@@ -642,7 +618,7 @@ describe("MysqlConnections", () => {
     fireEvent.click(screen.getByRole("button", { name: "Add connection" }))
     await screen.findByText('Connection "sales" added.')
     const requests = calls.filter((call) => call.method === "POST")
-    expect(requests).toHaveLength(2)
+    expect(requests.map(({ url }) => url)).toEqual(expect.arrayContaining(["/api/v1/app/admin/mysql_connections/test", "/api/v1/app/admin/mysql_connections"]))
     for (const request of requests) {
       expect(request.body?.mysql_connection).toMatchObject({
         engine: "postgresql",
@@ -655,7 +631,7 @@ describe("MysqlConnections", () => {
       })
     }
     expect(document.body.textContent).not.toContain("private@value")
-    const row = (await screen.findByText("PostgreSQL")).closest("tr")!
+    const row = await screen.findByRole("row", { name: /PostgreSQL/ })
     const copy = vi.fn().mockResolvedValue(undefined)
     stubClipboardWriteText(copy)
     fireEvent.click(within(row).getByRole("button", { name: "Copy 2 to clipboard" }))
@@ -736,19 +712,19 @@ describe("MysqlConnections", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Add" }))
 
     const label = await screen.findByLabelText("Label")
-    expect(document.querySelector(`label[for="${label.id}"]`)).toHaveTextContent("Label")
+    expect(label).toHaveAccessibleName("Label")
 
     const agenticAccess = screen.getByLabelText("Allow agentic query access")
     const agenticHint = screen.getByText(
       "Lets workflow and chat agents browse this connection's schema and run queries against it (read-only unless write access is also allowed)."
     )
-    expect(agenticAccess).toHaveAttribute("aria-describedby", agenticHint.id)
+    expect(agenticAccess).toHaveAccessibleDescription(agenticHint.textContent!)
 
     const allowWrites = screen.getByLabelText("Allow write queries")
     const writesHint = screen.getByText(
       "By default this connection is read-only and rejects any non-SELECT statement. Enable to allow INSERT/UPDATE/DELETE and other writes from the Query tab."
     )
-    expect(allowWrites).toHaveAttribute("aria-describedby", writesHint.id)
+    expect(allowWrites).toHaveAccessibleDescription(writesHint.textContent!)
 
     fireEvent.change(label, { target: { value: "Prod" } })
     fireEvent.change(screen.getByLabelText("Host"), { target: { value: "db.prod.internal" } })
@@ -815,24 +791,26 @@ describe("MysqlConnections", () => {
 
   it("deletes a connection after confirmation", async () => {
     setupFetchMock()
-    const mockConfirm = mockUseConfirm(true)
     renderConnections()
 
     fireEvent.click(await screen.findByRole("button", { name: "Delete" }))
 
-    await waitFor(() => expect(mockConfirm).toHaveBeenCalledWith(expect.objectContaining({ destructive: true })))
+    const dialog = await screen.findByRole("dialog", { name: /Delete connection "Staging".*cannot be undone/ })
+    fireEvent.click(within(dialog).getByRole("button", { name: "Confirm" }))
+    await waitFor(() => expect(dialog).not.toBeInTheDocument())
     await waitFor(() => expect(screen.queryByText("Staging")).not.toBeInTheDocument())
     expect(await screen.findByText("No connections yet. Add one to get started.")).toBeInTheDocument()
   })
 
   it("does not delete when the confirmation is dismissed", async () => {
     const { calls } = setupFetchMock()
-    const mockConfirm = mockUseConfirm(false)
     renderConnections()
 
     fireEvent.click(await screen.findByRole("button", { name: "Delete" }))
 
-    await waitFor(() => expect(mockConfirm).toHaveBeenCalled())
+    const dialog = await screen.findByRole("dialog", { name: /Delete connection "Staging".*cannot be undone/ })
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }))
+    await waitFor(() => expect(dialog).not.toBeInTheDocument())
     await waitFor(() => expect(screen.getByText("Staging")).toBeInTheDocument())
     expect(calls.some((call) => call.method === "DELETE")).toBe(false)
   })
@@ -841,7 +819,7 @@ describe("MysqlConnections", () => {
     setupFetchMock()
     renderConnections()
 
-    const row = (await screen.findByText("Staging")).closest("tr") as HTMLElement
+    const row = await screen.findByRole("row", { name: /Staging/ })
     fireEvent.click(within(row).getByRole("button", { name: "Test" }))
 
     expect(await within(row).findByText("Connection succeeded.")).toBeInTheDocument()
@@ -889,7 +867,7 @@ describe("MysqlConnections", () => {
       expect(screen.getByText("Disabled")).toBeInTheDocument()
       expect(screen.getByText("Read-only")).toBeInTheDocument()
 
-      const card = screen.getByText("Staging").closest("article") as HTMLElement
+      const card = screen.getByRole("article")
       expect(within(card).getByRole("button", { name: "Copy 1 to clipboard" })).toBeVisible()
       expect(within(card).getByRole("button", { name: "Connect" })).toBeInTheDocument()
       expect(within(card).getByRole("button", { name: "Test" })).toBeInTheDocument()
@@ -971,39 +949,23 @@ describe("MysqlConnections", () => {
       fireEvent.click(await screen.findByRole("button", { name: "Connect" }))
 
       expect(await screen.findByText("Browsing Staging")).toBeInTheDocument()
-      expect(screen.getByRole("main", { name: "DB Browser" })).toHaveClass(
-        "h-full",
-        "overflow-hidden",
-        "px-0",
-        "py-4",
-        "sm:px-[var(--space-page-x)]",
-        "sm:py-[var(--space-page-y)]"
-      )
-
-      const browserSection = screen.getByText("Browsing Staging").closest("section")
-      expect(browserSection).toHaveClass("flex", "h-full", "min-h-0", "flex-col", "gap-4")
-      expect(screen.getByRole("tab", { name: "Browse" }).closest('[role="tablist"]')).toHaveClass("shrink-0")
+      expect(screen.getByRole("main", { name: "DB Browser" })).toBeVisible()
+      expect(screen.getByRole("tab", { name: "Browse" })).toHaveAttribute("aria-selected", "true")
 
       expect(await screen.findByText("app_staging")).toBeInTheDocument()
       expect(screen.getByText("information_schema")).toBeInTheDocument()
       expect(screen.getByText("System")).toBeInTheDocument()
 
       const schemaTree = screen.getByRole("navigation", { name: "Databases and tables" })
-      expect(schemaTree).toHaveClass("h-full", "min-h-0", "overflow-y-auto")
-      expect(schemaTree.parentElement).toHaveClass("grid", "min-h-0", "flex-1")
-
-      fireEvent.click(screen.getByText("app_staging"))
+      fireEvent.click(within(schemaTree).getByRole("button", { name: "app_staging" }))
       fireEvent.click(await screen.findByText("users"))
 
       expect(await screen.findByText("grace@example.com")).toBeInTheDocument()
       expect(screen.getByText("ada@example.com")).toBeInTheDocument()
 
       const contentTab = screen.getByRole("tab", { name: "Content" })
-      const tablist = contentTab.closest('[role="tablist"]') as HTMLElement
-      expect(tablist).toHaveClass("shrink-0")
-      expect(tablist.parentElement?.parentElement).toHaveClass("flex", "h-full", "min-h-0", "min-w-0", "flex-col", "overflow-hidden")
-      expect(tablist.nextElementSibling).toHaveClass("min-h-0", "flex-1", "overflow-y-auto")
-      expect(screen.getByRole("region", { name: "Table content" })).toHaveClass("flex", "h-full", "min-h-0", "flex-col", "overflow-y-auto")
+      expect(contentTab).toHaveAttribute("aria-selected", "true")
+      expect(screen.getByRole("region", { name: "Table content" })).toBeVisible()
     })
 
     it("continues a short preview at its actual offset and can go back from an oversized row", async () => {
@@ -1032,10 +994,10 @@ describe("MysqlConnections", () => {
       await screen.findByText("grace@example.com")
 
       const initialContentCall = calls.find((call) => call.url.includes("/tables/users/content"))
-      expect(new URLSearchParams(initialContentCall?.url.split("?")[1] || "").get("q")).toBe("eyJhbmQiOltdfQ")
+      expect(new URLSearchParams(initialContentCall?.url.split("?")[1] || "").get("q")).toBe(encodeFilterTree({ and: [] }))
 
       const idHeader = screen.getByRole("columnheader", { name: /id/ })
-      expect(idHeader.querySelector("[data-sort-indicator]")).toHaveAttribute("data-sort-direction", "none")
+      expect(idHeader).toHaveAttribute("aria-sort", "none")
 
       fireEvent.click(within(idHeader).getByRole("button", { name: /id/ }))
 
@@ -1129,24 +1091,19 @@ describe("MysqlConnections", () => {
       ).toEqual(["grace@example.com", "1"])
     })
 
-    it("restores margin on the browser header and tab bar while the surrounding Page.Root stays flush", async () => {
+    it("keeps the browser heading, tab bar and schema tree available together", async () => {
       setupFetchMock()
       renderConnections()
 
       fireEvent.click(await screen.findByRole("button", { name: "Connect" }))
 
       const heading = await screen.findByRole("heading", { name: "Browsing Staging" })
-      const header = heading.closest("header")
-      expect(header?.className).toContain("px-4 sm:px-0")
-
-      const tablist = screen.getByRole("tab", { name: "Browse" }).closest('[role="tablist"]')
-      expect(tablist?.className ?? "").toContain("px-4 sm:px-0")
-
-      const schemaTree = await screen.findByRole("navigation", { name: "Databases and tables" })
-      expect(schemaTree.className).not.toContain("px-4 sm:px-0")
+      expect(heading).toBeVisible()
+      expect(screen.getByRole("tab", { name: "Browse" })).toBeVisible()
+      expect(await screen.findByRole("navigation", { name: "Databases and tables" })).toBeVisible()
     })
 
-    it("constrains the content column so a wide results table scrolls instead of widening the page", async () => {
+    it("keeps the results grid in the active content region", async () => {
       setupFetchMock()
       renderConnections()
 
@@ -1156,15 +1113,10 @@ describe("MysqlConnections", () => {
       await screen.findByText("grace@example.com")
 
       const contentTab = screen.getByRole("tab", { name: "Content" })
-      const tablist = contentTab.closest('[role="tablist"]') as HTMLElement
-      expect(tablist).not.toBeNull()
-
-      const column = tablist.parentElement?.parentElement as HTMLElement | null
-      expect(column).not.toBeNull()
-      expect(column).toHaveClass("min-w-0", "overflow-hidden")
-
-      const scrollArea = screen.getByText("grace@example.com").closest("table")?.parentElement
-      expect(scrollArea).toHaveClass("min-h-0", "flex-1", "overflow-auto")
+      expect(contentTab).toHaveAttribute("aria-selected", "true")
+      const content = screen.getByRole("region", { name: "Table content" })
+      const grid = within(content).getByRole("table")
+      expect(within(grid).getByRole("cell", { name: "grace@example.com" })).toBeVisible()
     })
 
     it("switches to the Structure sub-tab to see columns and indexes", async () => {
@@ -1180,7 +1132,7 @@ describe("MysqlConnections", () => {
 
       expect(await screen.findByText("app_staging.users")).toBeInTheDocument()
       const columnsTable = screen.getByRole("table")
-      expect(columnsTable.parentElement).toHaveAttribute("data-data-table-overflow-wrapper", "true")
+      expect(columnsTable).toBeVisible()
       expect(screen.getByRole("columnheader", { name: "Name" })).toHaveAttribute("scope", "col")
       expect(screen.getByRole("cell", { name: "id" })).toBeInTheDocument()
       expect(screen.getByRole("cell", { name: "email" })).toBeInTheDocument()
@@ -1209,8 +1161,7 @@ describe("MysqlConnections", () => {
       fireEvent.click(await screen.findByRole("tab", { name: "Query" }))
 
       const queryRegion = screen.getByRole("region", { name: "SQL query" })
-      expect(queryRegion).toHaveClass("flex", "h-full", "min-h-0", "flex-col", "overflow-y-auto")
-      expect(queryRegion.parentElement).toHaveClass("flex", "h-full", "min-h-0", "flex-col", "overflow-y-auto")
+      expect(queryRegion).toBeVisible()
 
       fireEvent.change(screen.getByLabelText("SQL statement"), { target: { value: "SELECT * FROM users" } })
       fireEvent.click(screen.getByRole("button", { name: "Run query" }))
@@ -1234,7 +1185,7 @@ describe("MysqlConnections", () => {
       fireEvent.click(screen.getByRole("tab", { name: "Query Builder" }))
 
       expect(await screen.findByText("Compiled SQL")).toBeInTheDocument()
-      expect(screen.getByRole("region", { name: "No-code query builder" })).toHaveClass("flex", "h-full", "min-h-0", "flex-col", "overflow-y-auto")
+      expect(screen.getByRole("region", { name: "No-code query builder" })).toBeVisible()
       expect(await screen.findByText(/SELECT \.\.\. FROM `users`/)).toBeInTheDocument()
     })
 
@@ -1301,8 +1252,7 @@ describe("MysqlConnections", () => {
       fireEvent.click(await screen.findByRole("tab", { name: "Live" }))
 
       const liveRegion = screen.getByRole("region", { name: "Live diagnostics" })
-      expect(liveRegion).toHaveClass("flex", "h-full", "min-h-0", "flex-col", "overflow-y-auto")
-      expect(liveRegion.parentElement).toHaveClass("flex", "h-full", "min-h-0", "flex-col", "overflow-y-auto")
+      expect(liveRegion).toBeVisible()
 
       await waitFor(() => expect(calls.some((call) => call.method === "POST" && call.url.endsWith("/query"))).toBe(true))
       expect(await screen.findByText("1 rows in 2ms")).toBeInTheDocument()

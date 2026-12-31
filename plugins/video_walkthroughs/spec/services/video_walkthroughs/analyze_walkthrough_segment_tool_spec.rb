@@ -1,90 +1,28 @@
 require "rails_helper"
-
-# Fake Gemini client for the segment tool: records analyze_segment / upload
-# calls and returns a canned result, so no Net::HTTP stubbing is needed.
-# Swapped in through the tool's client_factory seam (mirrors
-# VideoWalkthroughs::AnalysisJob.client_factory).
-class FakeSegmentClient
-  attr_reader :analyze_calls, :upload_calls, :wait_calls, :resolve_calls
-
-  # `raise_on_analyze` raises on analyze_segment. Pass a single error to raise on
-  # every call, or an array to raise per-call in order (nil entries succeed) —
-  # this models the tool's full-res → low-res retry ladder, where the first call
-  # is RateLimited and the second (low-res) may succeed or re-fail.
-  def initialize(result: { "findings" => "The banner reads: Save failed (E_TIMEOUT)." }, raise_on_analyze: nil)
-    @result = result
-    @raise_on_analyze = raise_on_analyze
-    @analyze_calls = []
-    @upload_calls = []
-    @wait_calls = []
-    @resolve_calls = 0
-  end
-
-  def resolve_video_model!
-    @resolve_calls += 1
-    "gemini-3.5-flash"
-  end
-
-  def analyze_segment(file_uri:, mime_type:, start_seconds:, end_seconds:, prompt:, response_schema:, media_resolution: :default)
-    @analyze_calls << {
-      file_uri: file_uri, mime_type: mime_type, start_seconds: start_seconds,
-      end_seconds: end_seconds, prompt: prompt, response_schema: response_schema,
-      media_resolution: media_resolution
-    }
-
-    if @raise_on_analyze.is_a?(Array)
-      error = @raise_on_analyze[@analyze_calls.size - 1]
-      raise error if error
-    elsif @raise_on_analyze
-      raise @raise_on_analyze
-    end
-
-    @result
-  end
-
-  def upload_file(io:, byte_size:, content_type:, display_name:)
-    @upload_calls << { byte_size: byte_size, content_type: content_type, display_name: display_name, read: io.read }
-    { "name" => "files/reup", "uri" => "https://generativelanguage.googleapis.com/v1beta/files/reup", "state" => "PROCESSING" }
-  end
-
-  def wait_until_active(name)
-    @wait_calls << name
-    { "name" => name, "uri" => "https://generativelanguage.googleapis.com/v1beta/files/reup", "state" => "ACTIVE" }
-  end
-end
+require_relative "../../support/walkthrough_helpers"
 
 RSpec.describe VideoWalkthroughs::AnalyzeWalkthroughSegmentTool do
+  include WalkthroughHelpers
+
   let(:user) { Factories.user(gemini_api_key: "gk-test") }
   let(:chat_session) { ChatSession.create!(user: user) }
-  let(:fake_client) { FakeSegmentClient.new }
-
-  let(:analysis) do
-    { "summary" => "s", "issues" => [ { "title" => "Save fails", "severity" => "high" } ], "open_questions" => [] }
-  end
-
-  around do |example|
-    original = described_class.client_factory
-    begin
-      example.run
-    ensure
-      described_class.client_factory = original
-    end
-  end
+  let(:findings) { { "findings" => "The banner reads: Save failed (E_TIMEOUT)." } }
 
   before do
-    described_class.client_factory = ->(api_key:) { @factory_key = api_key; fake_client }
+    stub_analysis(findings)
+    stub_video_upload("reup")
   end
 
   def create_walkthrough(**attrs)
-    VideoWalkthroughs::Walkthrough.new({
-      chat_session: chat_session, user: user, content_type: "video/webm",
-      byte_size: 10, duration_seconds: 95, title: "Checkout run", state: "analyzed",
-      analysis: analysis, gemini_file_uri: "https://generativelanguage.googleapis.com/v1beta/files/orig",
-      gemini_file_active_at: Time.current
-    }.merge(attrs)).tap do |w|
-      w.file.attach(io: StringIO.new("webm-bytes"), filename: "walkthrough.webm", content_type: "video/webm")
-      w.save!
-    end
+    stored_walkthrough(
+      chat_session: chat_session, state: "analyzed", analysis: { "summary" => "s" },
+      gemini_file_uri: "https://generativelanguage.googleapis.com/v1beta/files/orig",
+      gemini_file_active_at: Time.current, **attrs
+    )
+  end
+
+  def window(body)
+    video_part(body).fetch("video_metadata")
   end
 
   def server
@@ -110,18 +48,14 @@ RSpec.describe VideoWalkthroughs::AnalyzeWalkthroughSegmentTool do
       body = payload(response)
       expect(body[:walkthrough_id]).to eq(walkthrough.id)
       expect(body[:range]).to eq("1:12–1:30")
-      expect(body[:analysis]).to eq(fake_client.instance_variable_get(:@result).transform_keys(&:to_sym))
-
-      # Full resolution, correct window, retained file reused (no re-upload).
-      expect(fake_client.upload_calls).to be_empty
-      expect(fake_client.resolve_calls).to eq(1)
-      call = fake_client.analyze_calls.first
-      expect(call).to include(
-        file_uri: "https://generativelanguage.googleapis.com/v1beta/files/orig",
-        mime_type: "video/webm", start_seconds: 72, end_seconds: 90, media_resolution: :default
+      expect(body[:analysis]).to eq(findings.symbolize_keys)
+      expect(WebMock).not_to have_requested(:post, upload_url)
+      expect(resolutions).to eq([ "default" ])
+      expect(video_part(generations.first)).to include(
+        "file_data" => a_hash_including("file_uri" => walkthrough.gemini_file_uri, "mime_type" => "video/webm"),
+        "video_metadata" => a_hash_including("start_offset" => "72s", "end_offset" => "90s")
       )
-      expect(call[:prompt]).to include("the exact error text")
-      expect(@factory_key).to eq("gk-test")
+      expect(parts(generations.first)).to include(a_hash_including("text" => include("the exact error text")))
     end
 
     it "sends the mime of the UPLOADED file on the retained path, not the drifted post-transcode content_type" do
@@ -134,10 +68,9 @@ RSpec.describe VideoWalkthroughs::AnalyzeWalkthroughSegmentTool do
       response = call_tool(walkthrough_id: walkthrough.id, start: "00:10", end: "00:40", focus: "the exact error text")
 
       expect(response[:result][:isError]).to be_falsey
-      expect(fake_client.upload_calls).to be_empty
-      expect(fake_client.analyze_calls.first).to include(
-        file_uri: "https://generativelanguage.googleapis.com/v1beta/files/orig",
-        mime_type: "video/webm"
+      expect(WebMock).not_to have_requested(:post, upload_url)
+      expect(video_part(generations.first).fetch("file_data")).to include(
+        "file_uri" => walkthrough.gemini_file_uri, "mime_type" => "video/webm"
       )
     end
   end
@@ -148,9 +81,7 @@ RSpec.describe VideoWalkthroughs::AnalyzeWalkthroughSegmentTool do
 
       call_tool(walkthrough_id: walkthrough.id, start: "01:00", end: "05:00", focus: "clicks")
 
-      call = fake_client.analyze_calls.first
-      expect(call[:start_seconds]).to eq(60)
-      expect(call[:end_seconds]).to eq(95)
+      expect(window(generations.first)).to include("start_offset" => "60s", "end_offset" => "95s")
     end
 
     it "caps an over-long window to the segment length limit and notes the truncation" do
@@ -161,10 +92,7 @@ RSpec.describe VideoWalkthroughs::AnalyzeWalkthroughSegmentTool do
       response = call_tool(walkthrough_id: walkthrough.id, start: "00:00", end: "15:00", focus: "everything")
 
       expect(response[:result][:isError]).to be_falsey
-      call = fake_client.analyze_calls.first
-      expect(call[:start_seconds]).to eq(0)
-      expect(call[:end_seconds]).to eq(described_class::MAX_SEGMENT_SECONDS)
-      expect(call[:end_seconds]).to eq(240)
+      expect(window(generations.first)).to include("start_offset" => "0s", "end_offset" => "240s")
 
       body = payload(response)
       expect(body[:range]).to eq("0:00–4:00")
@@ -177,9 +105,7 @@ RSpec.describe VideoWalkthroughs::AnalyzeWalkthroughSegmentTool do
 
       response = call_tool(walkthrough_id: walkthrough.id, start: "01:00", end: "03:00", focus: "clicks")
 
-      call = fake_client.analyze_calls.first
-      expect(call[:start_seconds]).to eq(60)
-      expect(call[:end_seconds]).to eq(180)
+      expect(window(generations.first)).to include("start_offset" => "60s", "end_offset" => "180s")
       expect(payload(response)).not_to have_key(:note)
     end
 
@@ -190,7 +116,7 @@ RSpec.describe VideoWalkthroughs::AnalyzeWalkthroughSegmentTool do
 
       expect(response[:result][:isError]).to be(true)
       expect(response[:result][:content].first[:text]).to include("end must be after start")
-      expect(fake_client.analyze_calls).to be_empty
+      expect(generations).to be_empty
     end
 
     it "rejects unparseable timestamps" do
@@ -210,11 +136,11 @@ RSpec.describe VideoWalkthroughs::AnalyzeWalkthroughSegmentTool do
       response = call_tool(walkthrough_id: walkthrough.id, start: "00:10", end: "00:40", focus: "the sequence of clicks")
 
       expect(response[:result][:isError]).to be_falsey
-      expect(fake_client.upload_calls.size).to eq(1)
-      expect(fake_client.upload_calls.first).to include(content_type: "video/webm", read: "webm-bytes")
+      expect(WebMock).to have_requested(:post, upload_url).with(headers: { "X-Goog-Upload-Header-Content-Type" => "video/webm" })
+      expect(WebMock).to have_requested(:post, "#{upload_url}?upload_id=test").with(body: "webm-bytes")
       # The tool persists the fresh upload and analyzes against it.
       expect(walkthrough.reload.gemini_file_uri).to eq("https://generativelanguage.googleapis.com/v1beta/files/reup")
-      expect(fake_client.analyze_calls.first[:file_uri]).to eq("https://generativelanguage.googleapis.com/v1beta/files/reup")
+      expect(video_part(generations.first).dig("file_data", "file_uri")).to eq("https://generativelanguage.googleapis.com/v1beta/files/reup")
     end
 
     it "re-uploads with the STORED BLOB's content_type, not the row's drifted content_type" do
@@ -226,8 +152,8 @@ RSpec.describe VideoWalkthroughs::AnalyzeWalkthroughSegmentTool do
       response = call_tool(walkthrough_id: walkthrough.id, start: "00:10", end: "00:40", focus: "clicks")
 
       expect(response[:result][:isError]).to be_falsey
-      expect(fake_client.upload_calls.first).to include(content_type: "video/webm")
-      expect(fake_client.analyze_calls.first[:mime_type]).to eq("video/webm")
+      expect(WebMock).to have_requested(:post, upload_url).with(headers: { "X-Goog-Upload-Header-Content-Type" => "video/webm" })
+      expect(video_part(generations.first).dig("file_data", "mime_type")).to eq("video/webm")
       # The re-uploaded mime is stamped for any later retained-file pass.
       expect(walkthrough.reload.gemini_file_content_type).to eq("video/webm")
     end
@@ -243,8 +169,8 @@ RSpec.describe VideoWalkthroughs::AnalyzeWalkthroughSegmentTool do
 
       expect(response[:result][:isError]).to be(true)
       expect(response[:result][:content].first[:text]).to include("Could not read the stored video")
-      expect(fake_client.upload_calls).to be_empty
-      expect(fake_client.analyze_calls).to be_empty
+      expect(WebMock).not_to have_requested(:post, upload_url)
+      expect(generations).to be_empty
     end
 
     it "reports the video expired when past retention and the blob is gone (unattached)" do
@@ -255,7 +181,7 @@ RSpec.describe VideoWalkthroughs::AnalyzeWalkthroughSegmentTool do
 
       expect(response[:result][:isError]).to be(true)
       expect(response[:result][:content].first[:text]).to include("expired")
-      expect(fake_client.analyze_calls).to be_empty
+      expect(generations).to be_empty
     end
   end
 
@@ -280,7 +206,7 @@ RSpec.describe VideoWalkthroughs::AnalyzeWalkthroughSegmentTool do
     end
 
     it "maps Gemini rate limiting to a retry-friendly tool error" do
-      allow(fake_client).to receive(:analyze_segment).and_raise(VideoWalkthroughs::Gemini::Client::RateLimited.new("429"))
+      stub_analysis(findings, quota: :always)
       walkthrough = create_walkthrough
 
       response = call_tool(walkthrough_id: walkthrough.id, start: "00:10", end: "00:40", focus: "clicks")
@@ -296,37 +222,26 @@ RSpec.describe VideoWalkthroughs::AnalyzeWalkthroughSegmentTool do
   # (LOW garbles small text — the whole point of the zoom).
   describe "rate-limit low-resolution fallback" do
     it "retries the segment once at low resolution when the full-res pass is rate-limited" do
-      low_res_client = FakeSegmentClient.new(
-        result: { "findings" => "low-res answer" },
-        raise_on_analyze: [ VideoWalkthroughs::Gemini::Client::RateLimited.new("429"), nil ]
-      )
-      described_class.client_factory = ->(api_key:) { low_res_client }
+      stub_analysis({ "findings" => "low-res answer" }, quota: :full)
       walkthrough = create_walkthrough
 
       response = call_tool(walkthrough_id: walkthrough.id, start: "00:10", end: "00:40", focus: "clicks")
 
       expect(response[:result][:isError]).to be_falsey
-      expect(low_res_client.analyze_calls.size).to eq(2)
-      expect(low_res_client.analyze_calls[0][:media_resolution]).to eq(:default)
-      expect(low_res_client.analyze_calls[1][:media_resolution]).to eq(:low)
-      # Same window on both attempts — only the resolution degrades.
-      expect(low_res_client.analyze_calls[1]).to include(start_seconds: 10, end_seconds: 40)
+      expect(resolutions).to eq(%w[default MEDIA_RESOLUTION_LOW])
+      expect(generations.map { |body| window(body) }).to all(include("start_offset" => "10s", "end_offset" => "40s"))
       expect(payload(response)[:analysis]).to eq(findings: "low-res answer")
     end
 
     it "surfaces the quota error only after the low-res retry also rate-limits" do
-      exhausted_client = FakeSegmentClient.new(
-        raise_on_analyze: [ VideoWalkthroughs::Gemini::Client::RateLimited.new("429"), VideoWalkthroughs::Gemini::Client::RateLimited.new("429") ]
-      )
-      described_class.client_factory = ->(api_key:) { exhausted_client }
+      stub_analysis(findings, quota: :always)
       walkthrough = create_walkthrough
 
       response = call_tool(walkthrough_id: walkthrough.id, start: "00:10", end: "00:40", focus: "clicks")
 
       expect(response[:result][:isError]).to be(true)
       expect(response[:result][:content].first[:text]).to include("quota")
-      expect(exhausted_client.analyze_calls.size).to eq(2)
-      expect(exhausted_client.analyze_calls[1][:media_resolution]).to eq(:low)
+      expect(resolutions).to eq(%w[default MEDIA_RESOLUTION_LOW])
     end
   end
 

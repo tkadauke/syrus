@@ -25,12 +25,13 @@ RSpec.describe SyrusCoverage::HitMap do
   end
 
   it "purges the record and its blob" do
-    described_class.store!(workflow, data)
+    record = described_class.store!(workflow, data)
+    attachment = record.blob.attachment
 
     described_class.purge_for!(workflow)
 
     expect(described_class.where(workflow_id: workflow.id)).to be_empty
-    expect(ActiveStorage::Attachment.where(record_type: "SyrusCoverage::HitMap")).to be_empty
+    expect(ActiveStorage::Attachment.exists?(attachment.id)).to be(false)
   end
 
   it "still reads a hit map attached to the Workflow before this plugin owned storage" do

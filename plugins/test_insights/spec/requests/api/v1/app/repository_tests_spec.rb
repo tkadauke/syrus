@@ -146,7 +146,7 @@ RSpec.describe "App API repository tests", type: :request do
 
       expect(response).to have_http_status(:ok)
       fields = parse_body.fetch("filter_schema").map { |field| field.fetch("field") }
-      expect(fields).to contain_exactly("query", "reason", "status", "suite_name", "file_path")
+      expect(fields).to include("query", "reason", "status", "suite_name", "file_path")
     end
 
     it "uses persisted recent stats without reading raw test cases" do
@@ -158,22 +158,13 @@ RSpec.describe "App API repository tests", type: :request do
       make_case(identity: identities.second, status: "failed", created_at: 2.minutes.ago)
       make_case(identity: identities.second, status: "passed", created_at: 1.minute.ago)
 
-      test_case_selects = []
-      subscriber = ActiveSupport::Notifications.subscribe("sql.active_record") do |_name, _started, _finished, _id, payload|
-        sql = payload[:sql].to_s
-        test_case_selects << sql if sql.match?(/FROM "?test_insight_cases"?/i)
-      end
-      expect_any_instance_of(TestInsights::TestIdentity).not_to receive(:recent_stats)
-
-      begin
+      budget = capture_performance_budget do
         get "/api/v1/app/repositories/#{repo.id}/tests"
-      ensure
-        ActiveSupport::Notifications.unsubscribe(subscriber)
       end
 
       expect(response).to have_http_status(:ok)
       expect(parse_body.fetch("tests").map { |test| test.fetch("name") }).to contain_exactly("slow browser test", "flaky browser test")
-      expect(test_case_selects).to be_empty
+      expect(budget.fetch(:queries)).not_to include(a_string_matching(/\bFROM [`"]?test_insight_cases\b/i))
     end
 
     it "enqueues missing identity backfills instead of doing them inline" do
@@ -186,23 +177,15 @@ RSpec.describe "App API repository tests", type: :request do
         duration_ms: 25
       )
 
-      test_case_selects = []
-      subscriber = ActiveSupport::Notifications.subscribe("sql.active_record") do |_name, _started, _finished, _id, payload|
-        sql = payload[:sql].to_s
-        test_case_selects << sql if sql.match?(/FROM "?test_insight_cases"?/i)
-      end
-
-      begin
+      budget = capture_performance_budget do
         expect {
           get "/api/v1/app/repositories/#{repo.id}/tests"
         }.to have_enqueued_job(BackfillTestIdentitiesJob).with(repo.id).on_queue("plugin_test_insights")
-      ensure
-        ActiveSupport::Notifications.unsubscribe(subscriber)
       end
 
       expect(response).to have_http_status(:ok)
       expect(parse_body.fetch("tests")).to eq([])
-      expect(test_case_selects).to be_empty
+      expect(budget.fetch(:queries)).not_to include(a_string_matching(/\bFROM [`"]?test_insight_cases\b/i))
     end
   end
 

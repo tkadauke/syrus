@@ -15,15 +15,15 @@ test("signed-in user can view failing, flaky, and slow tests on a repository's T
   await expect(page.getByRole("heading", { name: "demo/syrus-preview", level: 1 })).toBeVisible()
   await expectNativePluginSurface(page, "demo/syrus-preview")
 
-  const failingRow = page.locator("tr").filter({ has: page.getByRole("link", { name: "raises when the discount exceeds the order total" }) })
+  const failingRow = page.getByRole("row").filter({ has: page.getByRole("link", { name: "raises when the discount exceeds the order total" }) })
   await expect(failingRow).toBeVisible()
   await expect(failingRow.getByText("failing", { exact: true })).toBeVisible()
 
-  const flakyRow = page.locator("tr").filter({ has: page.getByRole("link", { name: "retries once before giving up on a flaky webhook delivery" }) })
+  const flakyRow = page.getByRole("row").filter({ has: page.getByRole("link", { name: "retries once before giving up on a flaky webhook delivery" }) })
   await expect(flakyRow).toBeVisible()
   await expect(flakyRow.getByText("flaky", { exact: true })).toBeVisible()
 
-  const slowRow = page.locator("tr").filter({ has: page.getByRole("link", { name: "renders the full dashboard summary payload" }) })
+  const slowRow = page.getByRole("row").filter({ has: page.getByRole("link", { name: "renders the full dashboard summary payload" }) })
   await expect(slowRow).toBeVisible()
   await expect(slowRow.getByText("slow", { exact: true })).toBeVisible()
 

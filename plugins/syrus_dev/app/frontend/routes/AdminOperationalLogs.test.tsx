@@ -9,17 +9,19 @@ import { AdminOperationalLogs } from "./AdminOperationalLogs"
 
 describe("AdminOperationalLogs", () => {
   it("renders filters, log rows, and paginates", async () => {
-    const fetchSpy = vi.spyOn(window, "fetch").mockResolvedValue(jsonResponse(logsPayload()))
+    const firstPage = logsPayload({
+      filter_schema: [
+        { field: "since", label: "Since", bucket: "text", operators: ["is"] },
+        { field: "revision_scope", label: "Revision", bucket: "enum", operators: ["is"] },
+        { field: "per_page", label: "Per page", bucket: "enum", operators: ["is"] }
+      ]
+    })
+    const fetchSpy = vi.spyOn(window, "fetch").mockResolvedValue(jsonResponse(firstPage))
 
     renderRoute(<AdminOperationalLogs />)
 
     expect(await screen.findByRole("heading", { name: "Operational Logs" })).toBeInTheDocument()
-    expect(fetchSpy).toHaveBeenCalledWith(
-      "/api/v1/app/admin/operational_logs?since=1h&revision_scope=current&per_page=50",
-      expect.objectContaining({
-        credentials: "same-origin"
-      })
-    )
+    await expectLogRequest(fetchSpy.mock.calls, "since=1h&revision_scope=current&per_page=50")
     expect(screen.getByRole("button", { name: "Since is 1h" })).toBeInTheDocument()
     expect(screen.getByRole("button", { name: "Revision is Current SHA" })).toBeInTheDocument()
     expect(screen.getByRole("button", { name: "Per page is 50" })).toBeInTheDocument()
@@ -31,19 +33,20 @@ describe("AdminOperationalLogs", () => {
     expect(within(table).queryByText("abcdef1234567890".slice(0, 12))).not.toBeInTheDocument()
     expect(within(table).getByText("JOB-331 · WF-200 · RUN-892 · REQ req-1")).toBeInTheDocument()
     const message = within(table).getByText("failed token=[REDACTED] migration")
-    expect(message).toHaveClass("break-words")
+    expect(message).toBeVisible()
     expect(within(table).getByText("path=/jobs api_key=api_key=[REDACTED]")).toBeInTheDocument()
 
-    expect(screen.getAllByRole("button", { name: "Next" })).toHaveLength(2)
-    fireEvent.click(screen.getAllByRole("button", { name: "Next" })[0])
-    await waitFor(() =>
-      expect(fetchSpy).toHaveBeenLastCalledWith(
-        "/api/v1/app/admin/operational_logs?since=1h&revision_scope=current&per_page=50&page=2",
-        expect.objectContaining({
-          credentials: "same-origin"
-        })
-      )
-    )
+    const nextButtons = screen.getAllByRole("button", { name: "Next" })
+    const beforeTable = nextButtons.find((button) => button.compareDocumentPosition(table) & Node.DOCUMENT_POSITION_FOLLOWING)
+    expect(beforeTable).toBeEnabled()
+    expect(nextButtons.some((button) => button.compareDocumentPosition(table) & Node.DOCUMENT_POSITION_PRECEDING)).toBe(true)
+    fireEvent.click(beforeTable!)
+    const requests = await expectLogRequest(fetchSpy.mock.calls, "since=1h&revision_scope=current&per_page=50&page=2")
+    for (const request of requests) {
+      if (request.path === "/api/v1/app/admin/operational_logs" && request.params.page === "2") {
+        expect(request.params, "Pagination should reuse the first page’s filter schema").not.toHaveProperty("include_filter_schema")
+      }
+    }
   })
 
   it("sorts log rows through the shared event table headers", async () => {
@@ -54,14 +57,7 @@ describe("AdminOperationalLogs", () => {
 
     fireEvent.click(screen.getByRole("button", { name: /Message/i }))
 
-    await waitFor(() =>
-      expect(fetchSpy).toHaveBeenLastCalledWith(
-        "/api/v1/app/admin/operational_logs?since=1h&revision_scope=current&per_page=50&sort=message&direction=asc",
-        expect.objectContaining({
-          credentials: "same-origin"
-        })
-      )
-    )
+    await expectLogRequest(fetchSpy.mock.calls, "since=1h&revision_scope=current&per_page=50&sort=message&direction=asc")
   })
 
   it("applies search filters from the URL", async () => {
@@ -77,13 +73,9 @@ describe("AdminOperationalLogs", () => {
     expect(screen.getByRole("button", { name: "Level is error" })).toBeInTheDocument()
     expect(screen.getByRole("button", { name: "Role is worker" })).toBeInTheDocument()
 
-    await waitFor(() =>
-      expect(fetchSpy).toHaveBeenLastCalledWith(
-        "/api/v1/app/admin/operational_logs?query=migration&since=2h&until=2026-08-05T10%3A00%3A00Z&level=error&role=worker&hostname=worker-a&revision_scope=all&per_page=100",
-        expect.objectContaining({
-          credentials: "same-origin"
-        })
-      )
+    await expectLogRequest(
+      fetchSpy.mock.calls,
+      "query=migration&since=2h&until=2026-08-05T10%3A00%3A00Z&level=error&role=worker&hostname=worker-a&revision_scope=all&per_page=100"
     )
   })
 
@@ -107,12 +99,7 @@ describe("AdminOperationalLogs", () => {
     renderRoute(<AdminOperationalLogs />, "/app-shell/admin/operational_logs?page=2")
 
     expect(await screen.findByRole("heading", { name: "Operational Logs" })).toBeInTheDocument()
-    expect(fetchSpy).toHaveBeenCalledWith(
-      "/api/v1/app/admin/operational_logs?page=2&include_filter_schema=true",
-      expect.objectContaining({
-        credentials: "same-origin"
-      })
-    )
+    await expectLogRequest(fetchSpy.mock.calls, "page=2&include_filter_schema=true")
     expect(screen.getByRole("button", { name: "+ Add filter" })).toBeInTheDocument()
   })
 
@@ -185,6 +172,22 @@ describe("AdminOperationalLogs", () => {
   })
 })
 
+async function expectLogRequest(calls: Parameters<typeof fetch>[], search: string) {
+  const expected = Object.fromEntries(new URLSearchParams(search))
+  return waitFor(() => {
+    const requests = calls.map(([path, options]) => {
+      const url = new URL(String(path), window.location.origin)
+      return { path: url.pathname, params: Object.fromEntries(url.searchParams), credentials: options?.credentials }
+    })
+    expect(requests).toContainEqual({
+      path: "/api/v1/app/admin/operational_logs",
+      params: expect.objectContaining(expected),
+      credentials: "same-origin"
+    })
+    return requests
+  })
+}
+
 function renderRoute(children: ReactNode, initialEntry = "/app-shell/admin/operational_logs") {
   render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
@@ -204,7 +207,6 @@ function logsPayload(overrides: Partial<OperationalLogsPayload> = {}) {
 function logsPayloadBase(): OperationalLogsPayload {
   return {
     enabled: true,
-    filter_schema: [],
     retention_seconds: 21600,
     current_revision: "abcdef1234567890",
     revision_scope: "current",

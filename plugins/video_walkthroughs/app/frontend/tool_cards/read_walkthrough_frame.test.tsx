@@ -48,14 +48,15 @@ afterEach(async () => {
 
 describe("read_walkthrough_frame tool card", () => {
   it("updates catalog example metadata after a live locale change", async () => {
-    expect(examples[0].label).toBe("Captured frame")
-    expect(examples[0].description).toMatch(/real MCP image/)
+    const normalFrame = examples.find((example) => example.id === "normal_frame")
+    expect(normalFrame?.label).toBe("Captured frame")
+    expect(normalFrame?.description).toMatch(/real MCP image/)
 
     await i18n.changeLanguage("de")
 
-    expect(examples[0].label).toBe("Erfasster Frame")
-    expect(examples[0].description).toMatch(/echte MCP-Inhaltsumschlag/)
-    expect(examples[1].label).toBe("Fehlendes Frame-Bild")
+    expect(normalFrame?.label).toBe("Erfasster Frame")
+    expect(normalFrame?.description).toMatch(/echte MCP-Inhaltsumschlag/)
+    expect(examples.find((example) => example.id === "missing_frame")?.label).toBe("Fehlendes Frame-Bild")
   })
 
   it("localizes frame summaries, metadata, state, and empty copy", async () => {
@@ -104,7 +105,7 @@ describe("read_walkthrough_frame tool card", () => {
 
     render(<MemoryRouter>{readWalkthroughFrameToolCard.renderExpanded(context({ parsedResult }))}</MemoryRouter>)
 
-    expect(screen.getByText("Save").tagName).toBe("STRONG")
+    expect(screen.getAllByRole("strong").map((element) => element.textContent)).toContain("Save")
     expect(screen.getByRole("link", { name: "JOB-123" })).toHaveAttribute("href", "/jobs/123")
     expect(screen.getByRole("link", { name: "https://example.com/checkout" })).toHaveAttribute("href", "https://example.com/checkout")
     expect(screen.getByRole("link", { name: "Source video" })).toHaveAttribute("href", "/api/v1/app/video_walkthroughs/42")
@@ -139,7 +140,8 @@ describe("read_walkthrough_frame tool card", () => {
   })
 
   it("exports catalog examples using the real content envelope", () => {
-    expect(examples.map((example) => example.id)).toEqual(["normal_frame", "missing_frame", "capture_error"])
-    expect(examples[0].parsedResult).toEqual(expect.arrayContaining([expect.objectContaining({ type: "image" }), expect.objectContaining({ type: "text" })]))
+    expect(examples.map((example) => example.id)).toEqual(expect.arrayContaining(["normal_frame", "missing_frame", "capture_error"]))
+    const normalFrame = examples.find((example) => example.id === "normal_frame")
+    expect(normalFrame?.parsedResult).toEqual(expect.arrayContaining([expect.objectContaining({ type: "image" }), expect.objectContaining({ type: "text" })]))
   })
 })

@@ -24,11 +24,16 @@ describe("mysql_db_browser_list_databases tool card", () => {
   })
 
   it("registers populated, empty, and error states for catalog review", () => {
-    expect(examples.map((example) => example.id)).toEqual(["databases_with_system_schemas", "no_visible_databases", "database_list_error"])
+    expect(examples.map((example) => example.id)).toEqual(
+      expect.arrayContaining(["databases_with_system_schemas", "no_visible_databases", "database_list_error"])
+    )
   })
 
   it("resolves the connection label from the populated catalog example's prior calls", () => {
-    const exampleContext = toolCardContextForExample(listDatabasesToolCard.toolName, examples[0]!)
+    const exampleContext = toolCardContextForExample(
+      listDatabasesToolCard.toolName,
+      examples.find((example) => example.id === "databases_with_system_schemas")!
+    )
 
     render(<>{listDatabasesToolCard.renderExpanded(exampleContext)}</>)
 
@@ -56,9 +61,9 @@ describe("mysql_db_browser_list_databases tool card", () => {
     expect(screen.getByText("2026-10-23T10:00:00Z")).toBeInTheDocument()
     expect(screen.getByText("syrus_production")).toBeInTheDocument()
     expect(screen.getByText("utf8mb4")).toBeInTheDocument()
-    expect(screen.getByText("information_schema").closest("details")).not.toHaveAttribute("open")
+    expect(screen.getByText("information_schema")).not.toBeVisible()
     fireEvent.click(screen.getByText("1 system schema"))
-    expect(screen.getByText("information_schema").closest("details")).toHaveAttribute("open")
+    expect(screen.getByText("information_schema")).toBeVisible()
 
     fireEvent.change(screen.getByRole("searchbox", { name: "Filter databases" }), { target: { value: "missing" } })
     expect(screen.getByText("No matching databases.")).toBeInTheDocument()

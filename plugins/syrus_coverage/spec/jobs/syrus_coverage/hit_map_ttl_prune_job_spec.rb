@@ -1,10 +1,11 @@
 require "rails_helper"
 
 RSpec.describe SyrusCoverage::HitMapTtlPruneJob do
+  include ActiveSupport::Testing::TimeHelpers
+
   def workflow_with_hit_map(age:)
     workflow = Factories.job.workflows.first
-    record = SyrusCoverage::HitMap.store!(workflow, { "app/a.rb" => { "1" => 1 } })
-    record.update_columns(created_at: age.ago)
+    travel_to(age.ago) { SyrusCoverage::HitMap.store!(workflow, { "app/a.rb" => { "1" => 1 } }) }
     workflow
   end
 
@@ -18,13 +19,20 @@ RSpec.describe SyrusCoverage::HitMapTtlPruneJob do
     expect(SyrusCoverage::HitMap.attached_for?(fresh)).to be(true)
   end
 
-  it "also expires a hit map attached to the Workflow itself before the plugin owned storage" do
+  # Legacy attachments predate the plugin storage API.
+  def expired_legacy_map
     workflow = Factories.job.workflows.first
     blob = ActiveStorage::Blob.create_and_upload!(io: StringIO.new("x"), filename: "coverage_hit_map.json.gz")
     ActiveStorage::Attachment.create!(
       name: "coverage_hit_map", record_type: "Workflow", record_id: workflow.id, blob: blob,
       created_at: (described_class::TTL_DAYS + 1).days.ago
     )
+
+    [ workflow, blob ]
+  end
+
+  it "also expires a hit map attached to the Workflow itself before the plugin owned storage" do
+    workflow, = expired_legacy_map
 
     described_class.perform_now
 
@@ -40,12 +48,22 @@ RSpec.describe SyrusCoverage::HitMapTtlPruneJob do
   end
 
   it "logs a warning and continues when a purge raises" do
-    old = workflow_with_hit_map(age: (described_class::TTL_DAYS + 1).days)
-    allow(SyrusCoverage::HitMap).to receive(:purge_for!).and_raise(StandardError, "S3 error")
-    allow(Rails.logger).to receive(:warn)
+    maps = 2.times.map { expired_legacy_map }
+    failed_key = nil
+    service = ActiveStorage::Blob.service
+    allow(service).to receive(:delete).and_wrap_original do |original, key|
+      if !failed_key && maps.any? { |_, blob| blob.key == key }
+        failed_key = key
+        raise Errno::ECONNREFUSED
+      end
+      original.call(key)
+    end
+    allow(Rails.logger).to receive(:warn).and_call_original
 
-    expect { described_class.perform_now }.not_to raise_error
-    expect(Rails.logger).to have_received(:warn).with(a_string_including("SyrusCoverage::HitMapTtlPruneJob"))
-    expect(old).to be_present
+    described_class.perform_now
+
+    failed, purged = maps.partition { |_, blob| blob.key == failed_key }
+    expect(Rails.logger).to have_received(:warn).with(a_string_including(described_class.name, failed.sole.first.id.to_s))
+    expect(service.exist?(purged.sole.last.key)).to be(false)
   end
 end

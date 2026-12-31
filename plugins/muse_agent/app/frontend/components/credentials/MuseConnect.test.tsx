@@ -5,13 +5,19 @@ import { afterEach, describe, expect, it, vi } from "vitest"
 import { MuseConnect } from "./MuseConnect"
 import type { CredentialTestResult } from "@app/api/credentials"
 
-function renderConnect(props: { deferBootstrapRefresh?: boolean; onConnected?: (result: CredentialTestResult) => void; secondaryAction?: React.ReactNode } = {}) {
+function renderConnect(
+  props: { deferBootstrapRefresh?: boolean; onConnected?: (result: CredentialTestResult) => void; secondaryAction?: React.ReactNode } = {}
+) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   return {
     client,
     ...render(
       <QueryClientProvider client={client}>
-        <MuseConnect deferBootstrapRefresh={props.deferBootstrapRefresh} onConnected={props.onConnected ?? (() => {})} secondaryAction={props.secondaryAction} />
+        <MuseConnect
+          deferBootstrapRefresh={props.deferBootstrapRefresh}
+          onConnected={props.onConnected ?? (() => {})}
+          secondaryAction={props.secondaryAction}
+        />
       </QueryClientProvider>
     )
   }
@@ -44,8 +50,8 @@ describe("MuseConnect", () => {
     fireEvent.click(save)
 
     await waitFor(() => expect(onConnected).toHaveBeenCalledWith(museValid))
-    const patchCall = fetchSpy.mock.calls.find(([url]) => String(url).endsWith("/credentials"))
-    expect(JSON.parse(patchCall?.[1]?.body as string)).toEqual({ user: { muse_api_key: "LLM|abc123" } })
+    const patchCall = fetchSpy.mock.calls.find(([url, init]) => init?.method === "PATCH" && String(url).endsWith("/credentials"))
+    expect(JSON.parse(patchCall?.[1]?.body as string)).toMatchObject({ user: { muse_api_key: "LLM|abc123" } })
   })
 
   it("auto-connects when a key is pasted", async () => {
@@ -64,14 +70,15 @@ describe("MuseConnect", () => {
     mockRoutes()
     const onConnected = vi.fn()
     const { client } = renderConnect({ deferBootstrapRefresh: true, onConnected })
-    const invalidateSpy = vi.spyOn(client, "invalidateQueries")
+    client.setQueryData(["bootstrap"], {})
+    client.setQueryData(["credentials"], {})
 
     fireEvent.change(screen.getByLabelText("Muse API key"), { target: { value: "LLM|abc123" } })
     fireEvent.click(screen.getByRole("button", { name: "Connect" }))
 
     await waitFor(() => expect(onConnected).toHaveBeenCalledWith(museValid))
-    expect(invalidateSpy).not.toHaveBeenCalledWith({ queryKey: ["bootstrap"] })
-    expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ["credentials"] })
+    expect(client.getQueryState(["bootstrap"])?.isInvalidated).toBe(false)
+    expect(client.getQueryState(["credentials"])?.isInvalidated).toBe(true)
   })
 
   it("surfaces a failed validation without calling onConnected", async () => {

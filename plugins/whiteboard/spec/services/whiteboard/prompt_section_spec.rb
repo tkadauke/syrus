@@ -15,7 +15,8 @@ RSpec.describe Whiteboard::PromptSection do
   end
 
   it "reaches the chat system prompt through the injection point" do
+    section = described_class.chat_prompt_section(chat_session: chat, repository: repo)
     expect(Prompts::ChatSystem.new(repository: repo, chat_session: chat).to_s)
-      .to include("You have access to a shared whiteboard alongside this chat")
+      .to include(section)
   end
 end

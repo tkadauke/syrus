@@ -18,57 +18,52 @@ const fullCoverage: CoverageArtifact = {
 
 describe("CoverageCard", () => {
   it("renders the coverage summary badges when summary data is present", () => {
-    render(<CoverageCard coverage={fullCoverage} />)
+    const { container } = render(<CoverageCard coverage={fullCoverage} />)
 
-    const badges = screen.getByTestId("coverage-summary").querySelectorAll("[data-status-pill]")
-    expect(badges).toHaveLength(3)
-    expect(badges[0]).toHaveTextContent("85.2%")
-    expect(badges[1]).toHaveTextContent("72.1%")
-    expect(badges[2]).toHaveTextContent("91.0%")
+    expect(container).toHaveTextContent(/Lines\s*85\.2%/)
+    expect(container).toHaveTextContent(/Branches\s*72\.1%/)
+    expect(container).toHaveTextContent(/Functions\s*91\.0%/)
   })
 
   it("renders coverage-unavailable message instead of summary when coverage_unavailable is true", () => {
-    render(<CoverageCard coverage={{ coverage_unavailable: true }} />)
+    render(<CoverageCard coverage={{ ...fullCoverage, coverage_unavailable: true }} />)
 
-    expect(screen.queryByTestId("coverage-card")).not.toBeInTheDocument()
-    expect(screen.queryByTestId("coverage-summary")).not.toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: /show .*files/i })).not.toBeInTheDocument()
+    expect(screen.queryByText("Lines")).not.toBeInTheDocument()
     expect(screen.getByText(/not available/i)).toBeInTheDocument()
   })
 
   it("renders the PR delta row when pr_delta.total > 0", () => {
     render(<CoverageCard coverage={fullCoverage} />)
 
-    expect(screen.getByTestId("coverage-pr-delta")).toBeInTheDocument()
-    expect(screen.getByTestId("coverage-pr-delta")).toHaveTextContent("45")
-    expect(screen.getByTestId("coverage-pr-delta")).toHaveTextContent("50")
+    expect(screen.getByText(/PR delta/i)).toBeVisible()
+    expect(screen.getByText(/45\/50 changed lines covered/)).toBeVisible()
   })
 
   it("omits the PR delta row when pr_delta.total is 0", () => {
     render(<CoverageCard coverage={{ ...fullCoverage, pr_delta: { covered: 0, total: 0, pct: null, uncovered_files: [] } }} />)
 
-    expect(screen.queryByTestId("coverage-pr-delta")).not.toBeInTheDocument()
+    expect(screen.queryByText(/PR delta/i)).not.toBeInTheDocument()
   })
 
   it("omits the PR delta row when pr_delta is absent", () => {
     render(<CoverageCard coverage={{ ...fullCoverage, pr_delta: undefined }} />)
 
-    expect(screen.queryByTestId("coverage-pr-delta")).not.toBeInTheDocument()
+    expect(screen.queryByText(/PR delta/i)).not.toBeInTheDocument()
   })
 
   it("shows green threshold status when threshold_miss is false and summary is present", () => {
     render(<CoverageCard coverage={fullCoverage} />)
 
-    const statusEl = screen.getByTestId("coverage-threshold-status")
-    expect(statusEl).toHaveTextContent("✓")
-    expect(within(statusEl).getByText(/thresholds met/i)).toBeInTheDocument()
+    expect(screen.getByText("✓")).toBeVisible()
+    expect(screen.getByText(/thresholds met/i)).toBeInTheDocument()
   })
 
   it("shows red threshold status when threshold_miss is true", () => {
     render(<CoverageCard coverage={{ ...fullCoverage, threshold_miss: true }} />)
 
-    const statusEl = screen.getByTestId("coverage-threshold-status")
-    expect(statusEl).toHaveTextContent("✗")
-    expect(within(statusEl).getByText(/below threshold/i)).toBeInTheDocument()
+    expect(screen.getByText("✗")).toBeVisible()
+    expect(screen.getByText(/below threshold/i)).toBeInTheDocument()
   })
 
   it("shows threshold detail rows when threshold_miss_details is present", () => {
@@ -87,8 +82,8 @@ describe("CoverageCard", () => {
       />
     )
 
-    expect(screen.getByTestId("coverage-threshold-status")).toHaveTextContent("75.0%")
-    expect(screen.getByTestId("coverage-threshold-status")).toHaveTextContent("threshold: 80%")
+    expect(screen.getByRole("definition")).toHaveTextContent("75.0%")
+    expect(screen.getByRole("definition")).toHaveTextContent("threshold: 80%")
   })
 
   it("shows the hit map available hint when hit_map_attached is true", () => {
@@ -106,40 +101,41 @@ describe("CoverageCard", () => {
   it("shows a file count button that expands to the file table", () => {
     render(<CoverageCard coverage={fullCoverage} />)
 
-    expect(screen.queryByTestId("coverage-file-table")).not.toBeInTheDocument()
-    fireEvent.click(screen.getByRole("button", { name: /3/ }))
-    expect(screen.getByTestId("coverage-file-table")).toBeInTheDocument()
+    expect(screen.queryByRole("table")).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole("button", { name: /show 3 files/i }))
+    expect(screen.getByRole("table")).toBeInTheDocument()
   })
 
   it("sorts files ascending by lines_pct in the expanded table", () => {
     render(<CoverageCard coverage={fullCoverage} />)
 
-    fireEvent.click(screen.getByRole("button", { name: /3/ }))
+    fireEvent.click(screen.getByRole("button", { name: /show 3 files/i }))
 
-    const rows = within(screen.getByTestId("coverage-file-table")).getAllByRole("row")
-    const rowTexts = rows.slice(1).map((r) => r.textContent || "")
-    expect(rowTexts[0]).toContain("post.rb")
-    expect(rowTexts[1]).toContain("runner.rb")
-    expect(rowTexts[2]).toContain("user.rb")
+    const rows = within(screen.getByRole("table")).getAllByRole("row", { name: /\.rb/ })
+    expect(rows.map((row) => within(row).getByRole("cell", { name: /\.rb/ }).textContent)).toEqual([
+      "app/models/post.rb",
+      "app/services/runner.rb",
+      "app/models/user.rb"
+    ])
   })
 
   it("collapses the file table when the button is clicked again", () => {
     render(<CoverageCard coverage={fullCoverage} />)
 
-    const btn = screen.getByRole("button", { name: /3/ })
+    const btn = screen.getByRole("button", { name: /show 3 files/i })
     fireEvent.click(btn)
-    expect(screen.getByTestId("coverage-file-table")).toBeInTheDocument()
-    fireEvent.click(screen.getByRole("button"))
-    expect(screen.queryByTestId("coverage-file-table")).not.toBeInTheDocument()
+    expect(screen.getByRole("table")).toBeInTheDocument()
+    fireEvent.click(screen.getByRole("button", { name: /hide files/i }))
+    expect(screen.queryByRole("table")).not.toBeInTheDocument()
   })
 
   it("omits the file table toggle when there are no files", () => {
     render(<CoverageCard coverage={{ summary: { lines_pct: 90, branches_pct: null, functions_pct: null }, files: {} }} />)
 
-    expect(screen.queryByRole("button")).not.toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: /show .*files/i })).not.toBeInTheDocument()
   })
 
-  it("renders per-project coverage rows when multiple projects are present", () => {
+  function renderProjects() {
     render(
       <CoverageCard
         coverage={{
@@ -161,20 +157,30 @@ describe("CoverageCard", () => {
         }}
       />
     )
+  }
 
+  it("renders per-project coverage rows when multiple projects are present", () => {
+    renderProjects()
+
+    const table = within(screen.getByRole("table"))
+    expect(table.getByRole("row", { name: /Rails.*thresholds met/i })).toBeVisible()
+    expect(table.getByRole("row", { name: /Desktop desktop.*Below threshold/ })).toBeVisible()
+  })
+
+  it("allows horizontal scrolling for wide project tables", () => {
+    renderProjects()
+
+    // JSDOM has no layout engine, so check the overflow policy separately.
     const table = screen.getByTestId("coverage-project-table")
     expect(table).toHaveClass("overflow-x-auto")
     expect(table).not.toHaveClass("overflow-hidden")
-    expect(within(table).getByText("Rails")).toBeInTheDocument()
-    expect(within(table).getByText("Desktop")).toBeInTheDocument()
-    expect(within(table).getByText("desktop")).toBeInTheDocument()
-    expect(within(table).getAllByText(/below threshold/i)).toHaveLength(1)
   })
 
   it("uses a dash for null summary values", () => {
-    render(<CoverageCard coverage={{ summary: { lines_pct: null, branches_pct: null, functions_pct: null } }} />)
+    const { container } = render(<CoverageCard coverage={{ summary: { lines_pct: null, branches_pct: null, functions_pct: null } }} />)
 
-    const badges = screen.getByTestId("coverage-summary").querySelectorAll("[data-status-pill]")
-    badges.forEach((badge) => expect(badge).toHaveTextContent("—"))
+    expect(container).toHaveTextContent(/Lines\s*—/)
+    expect(container).toHaveTextContent(/Branches\s*—/)
+    expect(container).toHaveTextContent(/Functions\s*—/)
   })
 })

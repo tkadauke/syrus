@@ -1,139 +1,104 @@
 require "rails_helper"
+require_relative "../support/test_insights_examples"
 
 RSpec.describe RefreshTestRuntimeSummariesJob do
+  include TestInsightsExamples
+
+  let(:all_graders) { TestInsights::RuntimeSummary::ALL_GRADERS }
+
+  def summaries(ids)
+    TestInsights::RuntimeSummary.where(test_identity_id: ids)
+  end
+
+  def expect_refreshed(ids, samples: 1)
+    expect(summaries(ids).pluck(:test_identity_id, :grader_name)).to match_array(ids.product([ "rspec", all_graders ]))
+    expect(summaries(ids)).to all(have_attributes(sample_count: samples, avg_duration_ms: 100))
+  end
+
   it "refreshes the requested identities for the grader" do
-    result = TestInsights::RuntimeSummary::RefreshResult.new(identity_count: 2, sample_count: 20, summary_count: 4)
-    allow(TestInsights::RuntimeSummary).to receive(:refresh_many!).and_return(result)
+    first, second, other = ingest_identities(3)
 
-    described_class.perform_now([ 3, 3, 7 ], "rspec")
+    described_class.perform_now([ first, first, second ], "rspec")
 
-    expect(TestInsights::RuntimeSummary).to have_received(:refresh_many!)
-      .with([ 3, 7 ], grader_names: [ "rspec" ])
+    expect_refreshed([ first, second ])
+    expect(summaries(other)).to be_empty
   end
 
   it "refreshes in bounded batches and reports batch workload telemetry" do
-    ids = (1..(described_class::BATCH_SIZE + 2)).to_a
+    samples = 3
+    ids = ingest_identities(described_class::BATCH_SIZE + 2, samples: samples)
     phases = []
-    allow(TestInsights::RuntimeSummary).to receive(:identity_ids_due_for_refresh) do |candidate_ids|
-      candidate_ids
-    end
-    allow(TestInsights::RuntimeSummary).to receive(:refresh_many!) do |batch|
-      TestInsights::RuntimeSummary::RefreshResult.new(
-        identity_count: batch.size,
-        sample_count: batch.size * 10,
-        summary_count: batch.size * 2
-      )
-    end
-    allow(Syrus::Host::PerformanceLogging).to receive(:phase) do |name, metadata, &block|
-      block.call.tap { phases << [ name, metadata.dup ] }
+    allow(Syrus::Host::PerformanceLogging).to receive(:phase).and_wrap_original do |original, name, metadata = {}, &block|
+      original.call(name, metadata, &block).tap { phases << [ name, metadata.dup ] }
     end
 
     described_class.perform_now(ids, "rspec")
 
-    expect(TestInsights::RuntimeSummary).to have_received(:refresh_many!).twice
-    expect(TestInsights::RuntimeSummary).to have_received(:refresh_many!)
-      .with(ids.first(described_class::BATCH_SIZE), grader_names: [ "rspec" ])
-    expect(TestInsights::RuntimeSummary).to have_received(:refresh_many!)
-      .with(ids.last(2), grader_names: [ "rspec" ])
-    overall = phases.find { |name, _metadata| name == "test_insights.runtime_summary_refresh" }.last
+    expect_refreshed(ids, samples: samples)
+    overall = phases.to_h.fetch("test_insights.runtime_summary_refresh")
+    batches = phases.filter_map { |name, metadata| metadata if name == "test_insights.runtime_summary_refresh.batch" }
     expect(overall).to include(
       requested_identity_count: ids.size,
       due_identity_count: ids.size,
       processed_identity_count: ids.size,
-      processed_sample_count: ids.size * 10,
-      summary_count: ids.size * 2,
-      batch_count: 2,
+      processed_sample_count: ids.size * samples,
+      summary_count: summaries(ids).count,
+      batch_count: batches.size,
       batch_size: described_class::BATCH_SIZE
     )
-    expect(phases.filter_map { |name, metadata| metadata if name.end_with?(".batch") }).to contain_exactly(
-      include(batch_number: 1, batch_size: described_class::BATCH_SIZE, processed_sample_count: described_class::BATCH_SIZE * 10),
-      include(batch_number: 2, batch_size: 2, processed_sample_count: 20)
-    )
+    expect(batches.sum { |batch| batch.fetch(:batch_size) }).to eq(ids.size)
+    batches.each.with_index(1) do |batch, number|
+      size = batch.fetch(:batch_size)
+      expect(size).to be_between(1, described_class::BATCH_SIZE)
+      expect(batch).to include(batch_number: number, processed_identity_count: size, processed_sample_count: size * samples, summary_count: size * 2)
+    end
   end
 
   it "rechecks each batch so work refreshed by another job is not repeated" do
-    ids = (1..(described_class::BATCH_SIZE + 1)).to_a
-    calls = 0
-    allow(TestInsights::RuntimeSummary).to receive(:identity_ids_due_for_refresh) do |candidate_ids|
-      calls += 1
-      calls == 3 ? [] : candidate_ids
+    ids = ingest_identities(described_class::BATCH_SIZE + 1)
+    refreshed_elsewhere = nil
+    allow(Syrus::Host::PerformanceLogging).to receive(:phase).and_wrap_original do |original, name, metadata = {}, &block|
+      original.call(name, metadata, &block).tap do
+        next unless name == "test_insights.runtime_summary_refresh.batch" && refreshed_elsewhere.nil?
+
+        refreshed_elsewhere = (ids - summaries(ids).pluck(:test_identity_id)).sole
+        TestInsights::RuntimeSummary.refresh_many!([ refreshed_elsewhere ], grader_names: [ "rspec" ])
+        # A new measurement would change the average if the waiting job repeated the work.
+        TestInsights::TestCase.where(test_identity_id: refreshed_elsewhere).update_all(duration_ms: 500)
+      end
     end
-    result = TestInsights::RuntimeSummary::RefreshResult.new(
-      identity_count: described_class::BATCH_SIZE,
-      sample_count: 0,
-      summary_count: 0
-    )
-    allow(TestInsights::RuntimeSummary).to receive(:refresh_many!).and_return(result)
 
     described_class.perform_now(ids, "rspec")
 
-    expect(TestInsights::RuntimeSummary).to have_received(:identity_ids_due_for_refresh).exactly(3).times
-    expect(TestInsights::RuntimeSummary).to have_received(:refresh_many!).once
-      .with(ids.first(described_class::BATCH_SIZE), grader_names: [ "rspec" ])
+    expect_refreshed(ids)
+    expect(refreshed_elsewhere).to be_present
   end
 
   it "does nothing without identities" do
-    allow(TestInsights::RuntimeSummary).to receive(:refresh_many!)
-
-    described_class.perform_now([], "rspec")
-
-    expect(TestInsights::RuntimeSummary).not_to have_received(:refresh_many!)
+    expect(insight_queries { described_class.perform_now([], "rspec") }).to be_empty
   end
 
-  # Recomputing every identity's 100-sample window after every grader run
-  # was the largest consumer of production MySQL time; one more sample barely
-  # moves the window, so recently refreshed identities are skipped.
   describe "refresh throttling" do
-    let(:job) { Factories.job }
-    let(:repository) { job.repository }
-
-    def identity!(name)
-      TestInsights::TestIdentity.create!(
-        repository: repository,
-        fingerprint: TestInsights::TestIdentity.fingerprint_for(suite_name: "Suite", name: name),
-        suite_name: "Suite",
-        name: name
-      )
-    end
-
-    def summary!(identity, grader_name, updated_at)
-      TestInsights::RuntimeSummary.create!(
-        repository: repository, test_identity: identity, grader_name: grader_name,
-        window: TestInsights::RuntimeSummary::RECENT_100_WINDOW, sample_count: 1, avg_duration_ms: 10,
-        p50_duration_ms: 10, p95_duration_ms: 10, min_duration_ms: 10, max_duration_ms: 10,
-        created_at: updated_at, updated_at: updated_at
-      )
-    end
-
     it "skips identities whose grader and all-grader summaries are fresh" do
-      all = TestInsights::RuntimeSummary::ALL_GRADERS
-      fresh = identity!("fresh")
-      stale = identity!("stale")
-      partial = identity!("partial")
-      unseen = identity!("unseen")
-      summary!(fresh, "rspec", 1.hour.ago)
-      summary!(fresh, all, 1.hour.ago)
-      summary!(stale, "rspec", 7.hours.ago)
-      summary!(stale, all, 1.hour.ago)
-      summary!(partial, all, 1.hour.ago)
-      result = TestInsights::RuntimeSummary::RefreshResult.new(identity_count: 3, sample_count: 0, summary_count: 0)
-      allow(TestInsights::RuntimeSummary).to receive(:refresh_many!).and_return(result)
+      ids = ingest_identities(4)
+      fresh, stale, partial = ids
+      described_class.perform_now([ fresh, stale, partial ], "rspec")
+      summaries(stale).where(grader_name: "rspec").update_all(updated_at: (TestInsights::RuntimeSummary::REFRESH_INTERVAL + 1.hour).ago)
+      summaries(partial).where(grader_name: "rspec").delete_all
+      TestInsights::TestCase.where(test_identity_id: fresh).update_all(duration_ms: 500)
 
-      described_class.perform_now([ fresh.id, stale.id, partial.id, unseen.id ], "rspec")
+      described_class.perform_now(ids, "rspec")
 
-      expect(TestInsights::RuntimeSummary).to have_received(:refresh_many!)
-        .with([ stale.id, partial.id, unseen.id ], grader_names: [ "rspec" ])
+      expect_refreshed(ids)
+      expect(summaries(stale).where(grader_name: "rspec").sole.updated_at).to be > 1.hour.ago
     end
 
     it "does not refresh at all when every identity is fresh" do
-      identity = identity!("fresh")
-      summary!(identity, "rspec", 5.minutes.ago)
-      summary!(identity, TestInsights::RuntimeSummary::ALL_GRADERS, 5.minutes.ago)
-      allow(TestInsights::RuntimeSummary).to receive(:refresh_many!)
+      ids = ingest_identities(1)
+      described_class.perform_now(ids, "rspec")
 
-      described_class.perform_now([ identity.id ], "rspec")
-
-      expect(TestInsights::RuntimeSummary).not_to have_received(:refresh_many!)
+      expect(insight_queries { described_class.perform_now(ids, "rspec") }).to be_empty
+      expect_refreshed(ids)
     end
   end
 end

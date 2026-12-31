@@ -1,6 +1,9 @@
 require "rails_helper"
+require_relative "../support/walkthrough_helpers"
 
 RSpec.describe "API: /api/v1/app video walkthroughs", type: :request do
+  include WalkthroughHelpers
+
   let(:user) { Factories.user(gemini_api_key: "gk-test") }
   let(:chat) { ChatSession.create!(user: user) }
 
@@ -17,17 +20,7 @@ RSpec.describe "API: /api/v1/app video walkthroughs", type: :request do
   end
 
   def create_walkthrough(chat:, state: "uploaded", **attrs)
-    VideoWalkthroughs::Walkthrough.new({
-      chat_session: chat,
-      user: chat.user,
-      content_type: "video/webm",
-      byte_size: 10,
-      duration_seconds: 60,
-      state: state
-    }.merge(attrs)).tap do |walkthrough|
-      walkthrough.file.attach(io: StringIO.new("webm-bytes"), filename: "walkthrough.webm", content_type: "video/webm")
-      walkthrough.save!
-    end
+    stored_walkthrough(chat_session: chat, duration_seconds: 60, state: state, **attrs)
   end
 
   # The plugin is its own feature flag now: it ships default_enabled false, so
@@ -59,12 +52,13 @@ RSpec.describe "API: /api/v1/app video walkthroughs", type: :request do
       other_chat = ChatSession.create!(user: user)
       token = McpInvocationContext.issue_for_app_chat(chat)
 
-      post "/api/v1/app/chats/#{other_chat.id}/video_walkthroughs",
-           params: { file: upload_file },
-           headers: { "Authorization" => "Bearer #{token}" }
+      expect {
+        post "/api/v1/app/chats/#{other_chat.id}/video_walkthroughs",
+             params: { file: upload_file },
+             headers: { "Authorization" => "Bearer #{token}" }
+      }.not_to change(VideoWalkthroughs::Walkthrough, :count)
 
       expect(response).to have_http_status(:forbidden)
-      expect(VideoWalkthroughs::Walkthrough.count).to eq(0)
     end
 
     it "creates the walkthrough, persists the note on the row, and enqueues analysis with just the id" do
@@ -78,7 +72,7 @@ RSpec.describe "API: /api/v1/app video walkthroughs", type: :request do
       }
 
       expect(response).to have_http_status(:created)
-      walkthrough = VideoWalkthroughs::Walkthrough.last
+      walkthrough = VideoWalkthroughs::Walkthrough.find(parse_body.dig("video_walkthrough", "id"))
       expect(walkthrough.chat_session).to eq(chat)
       expect(walkthrough.user).to eq(user)
       expect(walkthrough.state).to eq("uploaded")
@@ -100,10 +94,7 @@ RSpec.describe "API: /api/v1/app video walkthroughs", type: :request do
         "duration_seconds" => 95
       )
 
-      enqueued = ActiveJob::Base.queue_adapter.enqueued_jobs.select { |j| j[:job] == VideoWalkthroughs::AnalysisJob }
-      expect(enqueued.size).to eq(1)
-      # The job now takes only the id; the note comes from the persisted column.
-      expect(enqueued.first[:args]).to eq([ walkthrough.id ])
+      expect(VideoWalkthroughs::AnalysisJob).to have_been_enqueued.with(walkthrough.id).once
     end
 
     it "422s with gemini_not_configured when the user has no Gemini key" do
@@ -111,12 +102,13 @@ RSpec.describe "API: /api/v1/app video walkthroughs", type: :request do
       keyless_chat = ChatSession.create!(user: keyless)
       sign_in_as(keyless)
 
-      post "/api/v1/app/chats/#{keyless_chat.id}/video_walkthroughs", params: { file: upload_file }
+      expect {
+        post "/api/v1/app/chats/#{keyless_chat.id}/video_walkthroughs", params: { file: upload_file }
+      }.not_to change(VideoWalkthroughs::Walkthrough, :count)
 
       expect(response).to have_http_status(:unprocessable_content)
       expect(parse_body.dig("error", "code")).to eq("gemini_not_configured")
-      expect(VideoWalkthroughs::Walkthrough.count).to eq(0)
-      expect(ActiveJob::Base.queue_adapter.enqueued_jobs.map { |j| j[:job] }).not_to include(VideoWalkthroughs::AnalysisJob)
+      expect(VideoWalkthroughs::AnalysisJob).not_to have_been_enqueued
     end
 
     def expect_rejected_upload(**params)
@@ -129,7 +121,7 @@ RSpec.describe "API: /api/v1/app video walkthroughs", type: :request do
       expect(response).to have_http_status(:unprocessable_content)
       expect(parse_body.dig("error", "code")).to eq("validation_failed")
       expect(VideoWalkthroughs::Walkthrough.count).to eq(0)
-      expect(ActiveJob::Base.queue_adapter.enqueued_jobs.map { |j| j[:job] }).not_to include(VideoWalkthroughs::AnalysisJob)
+      expect(VideoWalkthroughs::AnalysisJob).not_to have_been_enqueued
     end
 
     it "rejects a non-video content type before storage" do
@@ -151,21 +143,23 @@ RSpec.describe "API: /api/v1/app video walkthroughs", type: :request do
     it "422s with missing_file when no file is attached" do
       sign_in_as(user)
 
-      post "/api/v1/app/chats/#{chat.id}/video_walkthroughs", params: { title: "No video here" }
+      expect {
+        post "/api/v1/app/chats/#{chat.id}/video_walkthroughs", params: { title: "No video here" }
+      }.not_to change(VideoWalkthroughs::Walkthrough, :count)
 
       expect(response).to have_http_status(:unprocessable_content)
       expect(parse_body.dig("error", "code")).to eq("missing_file")
-      expect(VideoWalkthroughs::Walkthrough.count).to eq(0)
     end
 
     it "404s for another user's chat" do
       other = Factories.user(gemini_api_key: "gk-other")
       sign_in_as(other)
 
-      post "/api/v1/app/chats/#{chat.id}/video_walkthroughs", params: { file: upload_file }
+      expect {
+        post "/api/v1/app/chats/#{chat.id}/video_walkthroughs", params: { file: upload_file }
+      }.not_to change(VideoWalkthroughs::Walkthrough, :count)
 
       expect(response).to have_http_status(:not_found)
-      expect(VideoWalkthroughs::Walkthrough.count).to eq(0)
     end
   end
 
@@ -182,11 +176,7 @@ RSpec.describe "API: /api/v1/app video walkthroughs", type: :request do
       expect(walkthrough.error_message).to be_nil
       expect(parse_body["video_walkthrough"]).to include("id" => walkthrough.id, "state" => "uploaded")
 
-      enqueued = ActiveJob::Base.queue_adapter.enqueued_jobs.select { |j| j[:job] == VideoWalkthroughs::AnalysisJob }
-      expect(enqueued.size).to eq(1)
-      # Regression: retry re-enqueues with just the id (no user_note kwarg);
-      # the note rides along on the persisted row.
-      expect(enqueued.first[:args]).to eq([ walkthrough.id ])
+      expect(VideoWalkthroughs::AnalysisJob).to have_been_enqueued.with(walkthrough.id).once
     end
 
     it "422s with not_retryable for an analyzed walkthrough" do
@@ -198,7 +188,7 @@ RSpec.describe "API: /api/v1/app video walkthroughs", type: :request do
       expect(response).to have_http_status(:unprocessable_content)
       expect(parse_body.dig("error", "code")).to eq("not_retryable")
       expect(walkthrough.reload.state).to eq("analyzed")
-      expect(ActiveJob::Base.queue_adapter.enqueued_jobs.map { |j| j[:job] }).not_to include(VideoWalkthroughs::AnalysisJob)
+      expect(VideoWalkthroughs::AnalysisJob).not_to have_been_enqueued
     end
 
     it "404s for another user's walkthrough" do
@@ -221,7 +211,7 @@ RSpec.describe "API: /api/v1/app video walkthroughs", type: :request do
 
       expect(response).to have_http_status(:not_found)
       expect(walkthrough.reload.state).to eq("failed")
-      expect(ActiveJob::Base.queue_adapter.enqueued_jobs.map { |j| j[:job] }).not_to include(VideoWalkthroughs::AnalysisJob)
+      expect(VideoWalkthroughs::AnalysisJob).not_to have_been_enqueued
     end
 
     # The blob is the only thing enabling re-analysis; once the prune job
@@ -238,7 +228,7 @@ RSpec.describe "API: /api/v1/app video walkthroughs", type: :request do
       expect(response).to have_http_status(:unprocessable_content)
       expect(parse_body.dig("error", "code")).to eq("video_expired")
       expect(walkthrough.reload.state).to eq("failed")
-      expect(ActiveJob::Base.queue_adapter.enqueued_jobs.map { |j| j[:job] }).not_to include(VideoWalkthroughs::AnalysisJob)
+      expect(VideoWalkthroughs::AnalysisJob).not_to have_been_enqueued
     end
 
     # Re-delivery path: the earlier failure was in chat delivery, so the
@@ -260,43 +250,26 @@ RSpec.describe "API: /api/v1/app video walkthroughs", type: :request do
       walkthrough.reload
       expect(walkthrough.state).to eq("uploaded")
       expect(walkthrough.error_message).to be_nil
-      enqueued = ActiveJob::Base.queue_adapter.enqueued_jobs.select { |j| j[:job] == VideoWalkthroughs::AnalysisJob }
-      expect(enqueued.size).to eq(1)
+      expect(VideoWalkthroughs::AnalysisJob).to have_been_enqueued.with(walkthrough.id).once
     end
   end
 
   describe "POST /api/v1/app/credentials/test_gemini_key" do
     it "returns an ok credential_test payload when the key lists a video-capable flash model" do
-      fake_client = Class.new do
-        def list_models
-          [ "gemini-3.5-flash", "gemini-embedding-001" ]
-        end
-      end.new
-      seen_api_keys = []
-      original = VideoWalkthroughs::CredentialProbe.client_factory
-      VideoWalkthroughs::CredentialProbe.client_factory = lambda do |api_key:|
-        seen_api_keys << api_key
-        fake_client
-      end
+      stub_models_for("gk-candidate", "gemini-3.5-flash", "gemini-embedding-001")
+      sign_in_as(user)
 
-      begin
-        sign_in_as(user)
+      post "/api/v1/app/credentials/test_gemini_key", params: { gemini_api_key: "gk-candidate" }
 
-        post "/api/v1/app/credentials/test_gemini_key", params: { gemini_api_key: "gk-candidate" }
-
-        expect(response).to have_http_status(:ok)
-        body = parse_body
-        expect(body["credential_test"]).to include(
-          "credential" => "gemini_api_key",
-          "ok" => true
-        )
-        expect(body["credential_test"]["message"]).to include("gemini-3.5-flash")
-        expect(body["credential_test"]["details"]).to include("model" => "gemini-3.5-flash", "models_available" => 2)
-        expect(body["message"]).to eq(body["credential_test"]["message"])
-        expect(seen_api_keys).to eq([ "gk-candidate" ])
-      ensure
-        VideoWalkthroughs::CredentialProbe.client_factory = original
-      end
+      expect(response).to have_http_status(:ok)
+      body = parse_body
+      expect(body["credential_test"]).to include(
+        "credential" => "gemini_api_key",
+        "ok" => true
+      )
+      expect(body["credential_test"]["message"]).to include("gemini-3.5-flash")
+      expect(body["credential_test"]["details"]).to include("model" => "gemini-3.5-flash", "models_available" => 2)
+      expect(body["message"]).to eq(body["credential_test"]["message"])
     end
   end
 end

@@ -1,6 +1,9 @@
 require "rails_helper"
+require Rails.root.join("plugins/mysql_db_browser/spec/support/mysql_schema_client")
 
 RSpec.describe MysqlDbBrowser::DescribeTableTool do
+  include MysqlSchemaClient
+
   let(:connection) { Factories.mysql_connection(agentic_access_enabled: true) }
   let(:chat_session) { ChatSession.create!(user: Factories.user(admin: true)) }
 
@@ -9,21 +12,21 @@ RSpec.describe MysqlDbBrowser::DescribeTableTool do
   end
 
   it "returns the table's detail payload" do
-    payload = { database: "app_prod", table: "users", columns: { available: true, rows: [] } }
-    inspector = instance_double(MysqlDbBrowser::SchemaInspector, table: payload)
-    allow(MysqlDbBrowser::SchemaInspector).to receive(:new).with(connection, hash_including(:context, :tool_name)).and_return(inspector)
+    MysqlDbBrowser::CredentialMaterial.store!(connection, "secret", user: chat_session.user)
+    stub_schema_client
 
     response = call(mysql_connection_id: connection.id, database: "app_prod", table: "users")
 
     expect(response.error?).to be(false)
-    expect(inspector).to have_received(:table).with("app_prod", "users")
-    expect(JSON.parse(response.content.first[:text], symbolize_names: true)).to eq(payload)
+    expect(JSON.parse(response.content.first[:text], symbolize_names: true)).to include(
+      database: "app_prod", table: "users", columns: include(available: true, rows: [ include(name: "id") ])
+    )
+    expect(MysqlQueryAudit.last).to have_attributes(mysql_connection: connection, user: chat_session.user, success: true)
   end
 
   it "returns an error response when the table does not exist" do
-    inspector = instance_double(MysqlDbBrowser::SchemaInspector)
-    allow(inspector).to receive(:table).and_raise(MysqlDbBrowser::SchemaInspector::NotFound, "Table app_prod.missing was not found")
-    allow(MysqlDbBrowser::SchemaInspector).to receive(:new).with(connection, hash_including(:context, :tool_name)).and_return(inspector)
+    MysqlDbBrowser::CredentialMaterial.store!(connection, "secret", user: chat_session.user)
+    stub_schema_client
 
     response = call(mysql_connection_id: connection.id, database: "app_prod", table: "missing")
 

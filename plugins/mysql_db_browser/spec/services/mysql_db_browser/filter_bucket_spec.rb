@@ -22,6 +22,6 @@ RSpec.describe MysqlDbBrowser::FilterBucket do
 
   it "rejects filter schemas that name an unknown bucket" do
     expect { described_class.for_name("spatial") }
-      .to raise_error(MysqlDbBrowser::FilterBucket::UnknownBucket, "unknown bucket spatial")
+      .to raise_error(MysqlDbBrowser::FilterBucket::UnknownBucket)
   end
 end

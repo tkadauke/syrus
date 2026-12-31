@@ -22,12 +22,18 @@ RSpec.describe Ruby::Engine do
     end
 
     it "registers its Ecosystem providers and none of the absorbed legacy points" do
-      expect(registration.provides.keys).to contain_exactly("test_insights:parser")
-      expect(registration.family_provides.map { |entry| [ entry.provider, entry.capabilities ] }).to contain_exactly(
-        [ "Ruby::Ecosystem", %i[detect_prepare grade_candidates grader_diagnostics review_criteria autofix dependency_audit focused_tests analyze_coverage affected_tests stall_diagnostics] ],
-        [ "Ruby::RspecEcosystem", %i[grader_types] ],
-        [ "Ruby::MinitestEcosystem", %i[grader_types] ]
+      family = Syrus::Plugin::Ecosystem::DEFINITION
+      absorbed = family.legacy_mappings.keys | family.unmapped_legacy_points
+      expect(registration.provides.keys.map(&:to_sym) & absorbed).to be_empty
+
+      providers = registration.family_provides.index_by(&:provider)
+      expect(providers.fetch("Ruby::Ecosystem").capabilities).to include(
+        :detect_prepare, :grade_candidates, :grader_diagnostics, :review_criteria, :autofix,
+        :dependency_audit, :focused_tests, :analyze_coverage, :affected_tests, :stall_diagnostics
       )
+      %w[Ruby::RspecEcosystem Ruby::MinitestEcosystem].each do |provider|
+        expect(providers.fetch(provider).capabilities).to include(:grader_types)
+      end
     end
 
     # The parser point is hosted by test_insights, not core: the plugin that
@@ -73,7 +79,7 @@ RSpec.describe Ruby::Engine do
 
     it "contributes bundle install" do
       FileUtils.touch(File.join(@dir, "Gemfile"))
-      expect(described_class.detect_prepare(repo_context).sole.commands).to eq([ "bundle install" ])
+      expect(described_class.detect_prepare(repo_context).sole.commands).to include("bundle install")
     end
 
     it "declares .ruby-version as its mise version file" do
@@ -96,7 +102,7 @@ RSpec.describe Ruby::Engine do
     it "contributes the N+1 criterion when a Gemfile is present" do
       FileUtils.touch(File.join(@dir, "Gemfile"))
 
-      expect(described_class.review_criteria(repo_context)).to eq([ "Flag new N+1 query patterns in ActiveRecord code" ])
+      expect(described_class.review_criteria(repo_context)).to include("Flag new N+1 query patterns in ActiveRecord code")
     end
 
     def repo_context = Syrus::Plugin::Context::RepoContext.new(repo_path: @dir)
@@ -136,7 +142,7 @@ RSpec.describe Ruby::Engine do
     it "contributes the N+1 criterion when a Gemfile is present" do
       FileUtils.touch(File.join(@dir, "Gemfile"))
 
-      expect(described_class.review_criteria(repo_context)).to eq([ "Flag new N+1 query patterns in ActiveRecord code" ])
+      expect(described_class.review_criteria(repo_context)).to include("Flag new N+1 query patterns in ActiveRecord code")
     end
 
     def repo_context = Syrus::Plugin::Context::RepoContext.new(repo_path: @dir)

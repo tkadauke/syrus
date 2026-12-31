@@ -178,7 +178,6 @@ RSpec.describe TestInsights::WipRepairFailureBackfill do
       expect(negative_case.reload.wip_repair_failure).to be(false)
       expect(definition.estimate_total_units).to eq(0)
 
-      allow(MaintenanceTasks::Registry).to receive(:all).and_return([ definition ])
       expect { MaintenanceTasks::Discovery.call }.not_to change { task.reload.state }
       expect(task.reload.state).to eq("succeeded")
 
@@ -224,7 +223,6 @@ RSpec.describe TestInsights::WipRepairFailureBackfill do
       _, later_failure = create_grader_case(identity: later_identity, status: "failed", iteration: 4)
       create_grader_case(identity: later_identity, status: "passed", iteration: 5)
 
-      allow(MaintenanceTasks::Registry).to receive(:all).and_return([ definition ])
       MaintenanceTasks::Discovery.call
 
       expect(task.reload).to have_attributes(state: "pending", completed_units: 0, total_units: 2)

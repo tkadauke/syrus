@@ -9,9 +9,9 @@ RSpec.describe Whiteboard::Snapshot do
     snapshot = described_class.new(chat_session: chat_session)
 
     expect(snapshot).not_to be_valid
-    expect(snapshot.errors[:scene_json]).to include("can't be blank")
-    expect(snapshot.errors[:snapshot_kind]).to include("can't be blank")
-    expect(snapshot.errors[:element_count]).to include("can't be blank")
+    expect(snapshot.errors.of_kind?(:scene_json, :blank)).to be(true)
+    expect(snapshot.errors.of_kind?(:snapshot_kind, :blank)).to be(true)
+    expect(snapshot.errors.of_kind?(:element_count, :blank)).to be(true)
   end
 
   it "validates snapshot kind" do
@@ -23,26 +23,14 @@ RSpec.describe Whiteboard::Snapshot do
     )
 
     expect(snapshot).not_to be_valid
-    expect(snapshot.errors[:snapshot_kind]).to include("is not included in the list")
+    expect(snapshot.errors.of_kind?(:snapshot_kind, :inclusion)).to be(true)
   end
 
   it "orders newest snapshots first by default" do
-    older = described_class.create!(
-      chat_session: chat_session,
-      scene_json: { "elements" => [] },
-      snapshot_kind: "manual",
-      element_count: 0,
-      created_at: 2.hours.ago
-    )
-    newer = described_class.create!(
-      chat_session: chat_session,
-      scene_json: { "elements" => [] },
-      snapshot_kind: "manual",
-      element_count: 0,
-      created_at: 1.hour.ago
-    )
+    older = travel_to(2.hours.ago) { described_class.create_from_scene!(chat_session:, scene: { "elements" => [] }, kind: "manual") }
+    newer = travel_to(1.hour.ago) { described_class.create_from_scene!(chat_session:, scene: { "elements" => [] }, kind: "manual") }
 
-    expect(described_class.limit(2)).to eq([ newer, older ])
+    expect(described_class.where(chat_session: chat_session)).to eq([ newer, older ])
   end
 
   it "creates a snapshot from an Excalidraw scene" do
@@ -101,12 +89,7 @@ RSpec.describe Whiteboard::Snapshot do
   end
 
   it "is destroyed with its chat session" do
-    snapshot = described_class.create!(
-      chat_session: chat_session,
-      scene_json: { "elements" => [] },
-      snapshot_kind: "manual",
-      element_count: 0
-    )
+    snapshot = described_class.create_from_scene!(chat_session:, scene: { "elements" => [] }, kind: "manual")
 
     expect { chat_session.destroy }.to change { described_class.where(id: snapshot.id).count }.by(-1)
   end

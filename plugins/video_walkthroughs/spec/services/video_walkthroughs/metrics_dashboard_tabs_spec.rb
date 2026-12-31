@@ -1,12 +1,21 @@
 require "rails_helper"
 
 RSpec.describe VideoWalkthroughs::MetricsDashboardTabs do
-  it "declares one tab with a panel per metric it actually exports" do
-    tab = described_class.metrics_dashboard_tabs.sole
+  let(:manifest) { Syrus::PluginRegistry.all_plugins.find { |plugin| plugin.name == "video_walkthroughs" } }
 
-    expect(tab[:id]).to eq("video_walkthroughs")
+  it "includes a labeled walkthrough tab and charts each exported metric" do
+    tabs = described_class.metrics_dashboard_tabs
+    tab = tabs.find { |entry| entry[:id] == "video_walkthroughs" }
+
+    expect(tab).to be_present
     expect(tab[:label]).to be_present
-    expect(tab[:panels].map { |panel| panel[:key] }).to match_array(%w[storage_bytes])
+    expect(tab[:panels]).to include(a_hash_including(key: "storage_bytes", metric: "syrus_video_walkthroughs_storage_bytes"))
+
+    charted = tabs.flat_map { |entry| entry.fetch(:panels).pluck(:metric) }
+    expect(manifest.metrics).to be_present
+    manifest.metrics.each do |metric|
+      expect(charted).to include(metric.fetch("name"))
+    end
   end
 
   # A panel pointed at a metric name this plugin doesn't actually declare
@@ -25,8 +34,6 @@ RSpec.describe VideoWalkthroughs::MetricsDashboardTabs do
   end
 
   it "is registered under the metrics_dashboard:tab point" do
-    manifest = Syrus::PluginRegistry.all_plugins.find { |plugin| plugin.name == "video_walkthroughs" }
-
     expect(manifest.provides["metrics_dashboard:tab"]).to eq(described_class)
   end
 

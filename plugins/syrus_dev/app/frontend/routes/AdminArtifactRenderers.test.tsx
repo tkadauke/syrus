@@ -2,7 +2,7 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import html2canvasModule from "html2canvas-pro"
 import type { ReactElement } from "react"
-import { MemoryRouter, Route, Routes } from "react-router-dom"
+import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import * as chatsApi from "@app/api/chats"
 import type { ArtifactRendererEntry } from "@app/artifactRendererRegistry"
@@ -14,13 +14,6 @@ import {
   payloadSummary,
   type ArtifactRendererFeedbackMetadata
 } from "./AdminArtifactRenderers"
-
-const { mockNavigate } = vi.hoisted(() => ({ mockNavigate: vi.fn() }))
-
-vi.mock("react-router-dom", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("react-router-dom")>()
-  return { ...actual, useNavigate: () => mockNavigate }
-})
 
 vi.mock("@app/api/chats", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@app/api/chats")>()
@@ -117,7 +110,6 @@ describe("artifact renderer feedback metadata", () => {
 
 describe("AdminArtifactRenderers", () => {
   beforeEach(() => {
-    mockNavigate.mockClear()
     mockCreateEmptyChat.mockReset()
     mockSendChatMessage.mockReset()
     mockUploadChatAttachment.mockReset()
@@ -180,7 +172,7 @@ describe("AdminArtifactRenderers", () => {
     renderRoute("/admin/artifact_renderers?renderer_type=erd_diagram")
 
     const region = screen.getByRole("region", { name: "Rails schema ERD" })
-    expect(within(region).getAllByText("plugin · rails").length).toBeGreaterThanOrEqual(2)
+    expect(region).toHaveTextContent(/plugin · rails.*Owner\s*plugin · rails/)
     expect(within(region).getByText("users")).toBeInTheDocument()
     expect(within(region).getByText("accounts")).toBeInTheDocument()
   })
@@ -189,7 +181,7 @@ describe("AdminArtifactRenderers", () => {
     renderRoute("/admin/artifact_renderers?renderer_type=migration_diff")
 
     const region = screen.getByRole("region", { name: "Rails migration diff" })
-    expect(within(region).getAllByText("plugin · rails").length).toBeGreaterThanOrEqual(2)
+    expect(region).toHaveTextContent(/plugin · rails.*Owner\s*plugin · rails/)
     expect(within(region).getByText("AddEmailToUsers")).toBeInTheDocument()
   })
 
@@ -277,7 +269,9 @@ describe("AdminArtifactRenderers", () => {
     fireEvent.change(screen.getByLabelText("What should the assistant know?"), { target: { value: "The schema labels crowd each other." } })
     fireEvent.click(screen.getByRole("button", { name: "Open chat" }))
 
-    await waitFor(() => expect(mockCreateEmptyChat).toHaveBeenCalledTimes(1))
+    expect(await screen.findByText("/chats/99")).toBeInTheDocument()
+    expect(mockCreateEmptyChat).toHaveBeenCalledTimes(1)
+    expect(mockSendChatMessage.mock.calls[0][0]).toBe("/api/v1/app/chats/99/message")
     expect(mockUploadChatAttachment).toHaveBeenCalledWith(99, expect.objectContaining({ name: "erd_diagram-artifact-renderer.png", type: "image/png" }))
     const [, text, attachments] = mockSendChatMessage.mock.calls[0]
     expect(text).toContain("The schema labels crowd each other.")
@@ -290,7 +284,6 @@ describe("AdminArtifactRenderers", () => {
     expect(text).toContain('"full_artifact"')
     expect(text).toContain('"catalog_deep_link"')
     expect(attachments).toEqual([{ id: 9, name: "erd_diagram-artifact-renderer.png", mimeType: "image/png", size: 10, url: "/attachment/9" }])
-    await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith("/chats/99"))
   })
 
   it("keeps raw artifact metadata available when screenshot capture fails", async () => {
@@ -308,7 +301,9 @@ describe("AdminArtifactRenderers", () => {
     expect(screen.getByText(/"renderer_type": "erd_diagram"/)).toBeInTheDocument()
 
     fireEvent.click(screen.getByRole("button", { name: "Open chat" }))
-    await waitFor(() => expect(mockCreateEmptyChat).toHaveBeenCalledTimes(1))
+    expect(await screen.findByText("/chats/100")).toBeInTheDocument()
+    expect(mockCreateEmptyChat).toHaveBeenCalledTimes(1)
+    expect(mockSendChatMessage.mock.calls[0][0]).toBe("/api/v1/app/chats/100/message")
     expect(mockUploadChatAttachment).not.toHaveBeenCalled()
     expect(mockSendChatMessage.mock.calls[0][2]).toEqual([])
   })
@@ -426,12 +421,17 @@ const noProvenanceEntry: ArtifactRendererEntry = {
   ]
 }
 
+function ChatDestination() {
+  return <output>{useLocation().pathname}</output>
+}
+
 function renderRoute(initialEntry = "/admin/artifact_renderers") {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })
   return render(
     <QueryClientProvider client={client}>
       <MemoryRouter initialEntries={[initialEntry]}>
         <Routes>
+          <Route element={<ChatDestination />} path="/chats/:id" />
           <Route element={<AdminArtifactRenderers />} path="/admin/artifact_renderers" />
         </Routes>
       </MemoryRouter>

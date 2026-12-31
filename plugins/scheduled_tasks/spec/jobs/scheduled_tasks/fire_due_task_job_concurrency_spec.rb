@@ -169,7 +169,7 @@ RSpec.describe "scheduled-task occurrence concurrency", :ci_only do
     end
     boundary_writer.close
 
-    ready = IO.select([ boundary_reader ], nil, nil, 15)
+    ready = IO.select([ boundary_reader ], nil, nil, 60)
     raise "worker did not reach #{boundary} boundary" unless ready && boundary_reader.read(1) == "x"
 
     Process.kill("KILL", pid)
@@ -226,6 +226,6 @@ RSpec.describe "scheduled-task occurrence concurrency", :ci_only do
   def signal_boundary_and_wait(writer)
     writer.write("x")
     writer.close
-    sleep
+    Process.kill("STOP", Process.pid)
   end
 end

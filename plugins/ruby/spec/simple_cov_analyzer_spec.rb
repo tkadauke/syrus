@@ -1,5 +1,5 @@
 require "rails_helper"
-require "tempfile"
+require "tmpdir"
 
 RSpec.describe Ruby::SimpleCovAnalyzer do
   let(:fixtures_path) { Rails.root.join("spec/fixtures/simplecov") }
@@ -15,12 +15,10 @@ RSpec.describe Ruby::SimpleCovAnalyzer do
     end
 
     it "returns true when file is named .resultset.json and contains SimpleCov structure" do
-      Tempfile.create([".resultset", ".json"]) do |f|
-        f.write(File.read(fixture("resultset.json")))
-        f.flush
-        # Tempfile uses a random prefix; force the basename check via can_parse? directly
-        allow(File).to receive(:basename).with(f.path).and_return(".resultset.json")
-        expect(described_class.can_parse?(output_path: f.path)).to be true
+      Dir.mktmpdir do |dir|
+        path = File.join(dir, ".resultset.json")
+        File.write(path, fixture("resultset.json").read)
+        expect(described_class.can_parse?(output_path: path)).to be true
       end
     end
 
@@ -34,11 +32,10 @@ RSpec.describe Ruby::SimpleCovAnalyzer do
     end
 
     it "returns false for files that are not valid JSON" do
-      Tempfile.create([".resultset", ".json"]) do |f|
-        f.write("not json content")
-        f.flush
-        allow(File).to receive(:basename).with(f.path).and_return(".resultset.json")
-        expect(described_class.can_parse?(output_path: f.path)).to be false
+      Dir.mktmpdir do |dir|
+        path = File.join(dir, ".resultset.json")
+        File.write(path, "not json content")
+        expect(described_class.can_parse?(output_path: path)).to be false
       end
     end
   end

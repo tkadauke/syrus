@@ -71,7 +71,7 @@ RSpec.describe ScheduledTasks::Prompt do
     end
 
     it "shows the last PR number and 'open' state when the job is open" do
-      task.jobs.create!(
+      Factories.job(
         user: user, repository: repository,
         kind: "cron", scheduled_task_id: task.id, issue_number: nil, pr_number: 42
       )
@@ -80,9 +80,9 @@ RSpec.describe ScheduledTasks::Prompt do
     end
 
     it "shows an external PR number when the latest job tracks an external PR" do
-      task.jobs.create!(
+      Factories.job(
         user: user, repository: repository,
-        kind: "external_pr", state: "implemented",
+        kind: "external_pr", issue_number: nil, state: "implemented",
         scheduled_task_id: task.id, external_pr_number: 43
       )
       output = described_class.new(scheduled_task: task, fired_at: fired_at).to_s
@@ -90,7 +90,7 @@ RSpec.describe ScheduledTasks::Prompt do
     end
 
     it "shows 'merged' when the last PR job was closed with pr_merged" do
-      job = task.jobs.create!(
+      job = Factories.job(
         user: user, repository: repository,
         kind: "cron", scheduled_task_id: task.id, issue_number: nil, pr_number: 42
       )
@@ -100,7 +100,7 @@ RSpec.describe ScheduledTasks::Prompt do
     end
 
     it "shows 'closed' when the last PR job was closed with pr_closed" do
-      job = task.jobs.create!(
+      job = Factories.job(
         user: user, repository: repository,
         kind: "cron", scheduled_task_id: task.id, issue_number: nil, pr_number: 17
       )
@@ -110,7 +110,7 @@ RSpec.describe ScheduledTasks::Prompt do
     end
 
     it "reads the canonical not-needed result from the closure registry" do
-      job = task.jobs.create!(
+      job = Factories.job(
         user: user, repository: repository,
         kind: "cron", scheduled_task_id: task.id, issue_number: nil, pr_number: 18
       )
@@ -122,11 +122,11 @@ RSpec.describe ScheduledTasks::Prompt do
     end
 
     it "picks the newest PR job when multiple exist" do
-      task.jobs.create!(
+      Factories.job(
         user: user, repository: repository,
         kind: "cron", scheduled_task_id: task.id, issue_number: nil, pr_number: 10
       ).tap { |j| j.close_with_reason!("pr_merged") }
-      task.jobs.create!(
+      Factories.job(
         user: user, repository: repository,
         kind: "cron", scheduled_task_id: task.id, issue_number: nil, pr_number: 20
       )
@@ -144,7 +144,7 @@ RSpec.describe ScheduledTasks::Prompt do
     end
 
     it "renders the PR number when a PR job exists" do
-      task.jobs.create!(
+      Factories.job(
         user: user, repository: repository,
         kind: "cron", scheduled_task_id: task.id, issue_number: nil, pr_number: 55
       )
@@ -154,9 +154,9 @@ RSpec.describe ScheduledTasks::Prompt do
     end
 
     it "renders the external PR number when an external PR job exists" do
-      task.jobs.create!(
+      Factories.job(
         user: user, repository: repository,
-        kind: "external_pr", state: "implemented",
+        kind: "external_pr", issue_number: nil, state: "implemented",
         scheduled_task_id: task.id, external_pr_number: 56
       )
       task.update!(prompt: "Last PR: {{last_pr_number}}.")
@@ -190,7 +190,7 @@ RSpec.describe ScheduledTasks::Prompt do
     end
 
     it "renders 'open' for a job with no closure_reason" do
-      task.jobs.create!(
+      Factories.job(
         user: user, repository: repository,
         kind: "cron", scheduled_task_id: task.id, issue_number: nil, pr_number: 55
       )
@@ -200,7 +200,7 @@ RSpec.describe ScheduledTasks::Prompt do
     end
 
     it "renders 'merged' for a pr_merged closure" do
-      job = task.jobs.create!(
+      job = Factories.job(
         user: user, repository: repository,
         kind: "cron", scheduled_task_id: task.id, issue_number: nil, pr_number: 55
       )

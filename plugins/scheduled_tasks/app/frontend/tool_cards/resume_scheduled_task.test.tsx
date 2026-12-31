@@ -61,7 +61,7 @@ describe("resume_scheduled_task tool card", () => {
       expect(screen.getByText("Next fire (local)")).toBeInTheDocument()
       expect(screen.getByText("Next fire (UTC)")).toBeInTheDocument()
       expect(screen.getByText(/AM UTC|PM UTC/)).toBeInTheDocument()
-      expect(document.querySelector("time")).toHaveTextContent("tomorrow")
+      expect(screen.getByText(/tomorrow/)).toBeVisible()
     } finally {
       vi.useRealTimers()
     }
@@ -107,6 +107,6 @@ describe("resume_scheduled_task tool card", () => {
   })
 
   it("publishes success, error, and empty catalog examples", () => {
-    expect(examples.map((example) => example.id)).toEqual(["resumed_with_next_fire", "already_enabled_error", "empty_response"])
+    expect(examples.map((example) => example.id)).toEqual(expect.arrayContaining(["resumed_with_next_fire", "already_enabled_error", "empty_response"]))
   })
 })

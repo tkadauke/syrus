@@ -1,21 +1,12 @@
 require "rails_helper"
+require_relative "../support/terminal_fixtures"
 
 RSpec.describe Terminal::KillSession do
+  include TerminalFixtures
   let(:user) { Factories.user }
 
-  def build_session(**attrs)
-    Terminal::Session.create!(
-      user: user,
-      name: "Shell",
-      working_directory: "/tmp/shell",
-      auth_token: SecureRandom.hex(32),
-      started_at: Time.current,
-      **attrs
-    )
-  end
-
   it "marks a running session finished with outcome killed" do
-    session = build_session
+    session = terminal_session
 
     described_class.call(session)
 
@@ -26,7 +17,7 @@ RSpec.describe Terminal::KillSession do
 
   it "is a no-op for an already-finished session" do
     finished_at = 1.hour.ago
-    session = build_session(finished_at: finished_at, outcome: "exited")
+    session = terminal_session(finished_at: finished_at, outcome: "exited")
 
     described_class.call(session)
 
@@ -35,7 +26,7 @@ RSpec.describe Terminal::KillSession do
   end
 
   it "returns the session" do
-    session = build_session
+    session = terminal_session
 
     expect(described_class.call(session)).to eq(session)
   end

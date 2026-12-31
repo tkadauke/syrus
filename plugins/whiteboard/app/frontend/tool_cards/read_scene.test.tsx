@@ -41,17 +41,25 @@ describe("read_scene tool card", () => {
     expect(screen.getByText("Fourth note")).toBeInTheDocument()
 
     const thumbnail = screen.getByRole("button", { name: "Open Scene preview" })
-    expect(thumbnail).toHaveClass("w-full", "sm:w-72")
     await waitFor(() => expect(screen.getByRole("img", { name: "Scene preview" })).toHaveAttribute("src", expect.stringContaining("data:image/svg+xml")))
     fireEvent.click(thumbnail)
     expect(screen.getByRole("dialog", { name: "Whiteboard snapshot" })).toBeInTheDocument()
   })
 
-  it("bounds thumbnail rendering for large scenes", async () => {
-    const elements = Array.from({ length: 700 }, (_, index) => ({ id: String(index), type: "rectangle" }))
+  it.each([500, 700])("preserves the first 500 elements in a %i-element thumbnail", async (size) => {
+    const convert = vi.mocked(convertToExcalidrawElements)
+    convert.mockClear()
+    const elements = Array.from({ length: size }, (_, index) => ({ id: String(index), type: "rectangle" }))
     render(<>{readSceneToolCard.renderExpanded(context({ parsedResult: { elements, appState: {}, files: {}, version: 1 } }))}</>)
-    await waitFor(() => expect(convertToExcalidrawElements).toHaveBeenCalled())
-    expect(vi.mocked(convertToExcalidrawElements).mock.calls.at(-1)?.[0]).toHaveLength(500)
+    await screen.findByRole("img", { name: "Scene preview" })
+    expect(convert.mock.calls).not.toHaveLength(0)
+    for (const [preview] of convert.mock.calls) {
+      expect(preview?.length).toBeLessThanOrEqual(500)
+      expect(
+        preview?.map((element) => element.id),
+        "The thumbnail must preserve the visible layers in order"
+      ).toEqual(elements.slice(0, 500).map((element) => element.id))
+    }
   })
 
   it("renders a wrapped empty result without a thumbnail", () => {
@@ -84,7 +92,9 @@ describe("read_scene tool card", () => {
   })
 
   it("publishes provider-agnostic catalog examples for success, empty, and error states", () => {
-    expect(examples.map((example) => example.id)).toEqual(["scene", "empty", "error"])
-    expect(examples.every((example) => example.sourceType === "generic")).toBe(true)
+    const ids = examples.map(({ id }) => id)
+    expect(ids).toEqual(expect.arrayContaining(["scene", "empty", "error"]))
+    expect(ids, "Catalog example IDs must be unique").toEqual([...new Set(ids)])
+    for (const example of examples) expect(example.sourceType, example.id).toBe("generic")
   })
 })

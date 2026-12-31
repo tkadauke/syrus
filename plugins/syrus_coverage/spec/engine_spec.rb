@@ -5,7 +5,7 @@ RSpec.describe SyrusCoverage::Engine do
   def manifest = Syrus::PluginRegistry.all_plugins.find { |plugin| plugin.name == "syrus_coverage" }
 
   it "is a Rails::Engine" do
-    expect(described_class.superclass).to eq(Rails::Engine)
+    expect(described_class).to be < Rails::Engine
   end
 
   it "contributes at the post_implementation and post_pr anchors and registers its step kinds" do
@@ -41,9 +41,12 @@ RSpec.describe SyrusCoverage::Engine do
     PluginRecord.find_or_create_by!(name: "syrus_coverage").update!(enabled: false)
     Syrus::PluginRegistry.clear_plugin_record_cache!
 
-    expect(Syrus::PluginRegistry.providers_for(:mcp_tool_set)).not_to include(SyrusCoverage::McpToolSet)
-    expect(Syrus::PluginRegistry.providers_with_owner_for("workflow:post_implementation").map(&:first)).not_to include("syrus_coverage")
-    expect(Syrus::PluginRegistry.providers_for(:line_coverage_provider)).not_to include(SyrusCoverage::LineCoverageProvider)
+    manifest.provides.each do |point, providers|
+      active = Syrus::PluginRegistry.providers_for(point)
+      Array(providers).each do |provider|
+        expect(active).not_to include(provider), "disabled coverage provider #{provider} still active at #{point}"
+      end
+    end
     expect(SyrusCoverage::Snapshot.find_by(id: snapshot.id)).to be_present
   ensure
     PluginRecord.find_by(name: "syrus_coverage")&.update!(enabled: true)

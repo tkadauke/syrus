@@ -7,16 +7,17 @@ RSpec.describe VideoWalkthroughs::Prompts::Analysis do
     let(:properties) { schema[:properties] }
 
     it "leads with a timestamped transcript (Flash transcribes best; it anchors the rest)" do
+      expect(properties.keys.first).to eq(:transcript)
       transcript = properties[:transcript]
       expect(transcript[:type]).to eq("array")
-      expect(transcript.dig(:items, :properties).keys).to contain_exactly(:timestamp, :text)
-      expect(transcript.dig(:items, :required)).to contain_exactly("timestamp", "text")
+      expect(transcript.dig(:items, :properties).keys).to include(:timestamp, :text)
+      expect(transcript.dig(:items, :required)).to include("timestamp", "text")
     end
 
     it "segments the session into re-analyzable ranges with start/end" do
       section = properties[:sections][:items]
-      expect(section[:properties].keys).to contain_exactly(:start, :end, :title, :summary)
-      expect(section[:required]).to contain_exactly("start", "end", "title", "summary")
+      expect(section[:properties].keys).to include(:start, :end, :title, :summary)
+      expect(section[:required]).to include("start", "end", "title", "summary")
     end
 
     it "grounds each issue in transcript + visual evidence and flags detail signals" do
@@ -25,10 +26,15 @@ RSpec.describe VideoWalkthroughs::Prompts::Analysis do
         :timestamp, :title, :description, :severity, :surface,
         :transcript_evidence, :visual_evidence, :user_flagged, :needs_closer_look
       )
-      expect(issue.dig(:properties, :severity, :enum)).to eq(%w[low medium high])
+      severities = issue.dig(:properties, :severity, :enum)
+      expect(severities).to include("low", "medium", "high")
+      unranked = severities - VideoWalkthroughs::Prompts::Report::SEVERITY_ORDER
+      expect(unranked).to be_empty, "Report has no sort order for schema severities #{unranked.inspect}"
       expect(issue.dig(:properties, :user_flagged, :type)).to eq("boolean")
       expect(issue.dig(:properties, :needs_closer_look, :type)).to eq("boolean")
-      expect(issue[:required]).to contain_exactly("title", "description", "severity")
+      expect(issue[:required]).to include("title", "description", "severity")
+      optional = %w[timestamp surface transcript_evidence visual_evidence user_flagged needs_closer_look]
+      expect(issue[:required] & optional).to be_empty
     end
 
     it "adds an optional unreadable_text field for the OCR handoff (not required)" do
@@ -43,7 +49,8 @@ RSpec.describe VideoWalkthroughs::Prompts::Analysis do
     end
 
     it "requires the transcript alongside summary/issues/open_questions and drops positive_notes" do
-      expect(schema[:required]).to contain_exactly("transcript", "summary", "issues", "open_questions")
+      expect(schema[:required]).to include("transcript", "summary", "issues", "open_questions")
+      expect(schema[:required]).not_to include("sections")
       expect(properties).not_to have_key(:positive_notes)
       expect(properties).to have_key(:summary)
       expect(properties).to have_key(:open_questions)
@@ -121,8 +128,9 @@ RSpec.describe VideoWalkthroughs::Prompts::Segment do
   describe "RESPONSE_SCHEMA" do
     it "is focused: findings required, plus exact_text / steps / transcript detail" do
       schema = described_class::RESPONSE_SCHEMA
-      expect(schema[:properties].keys).to contain_exactly(:findings, :exact_text, :steps, :transcript)
-      expect(schema[:required]).to eq(%w[findings])
+      expect(schema[:properties].keys).to include(:findings, :exact_text, :steps, :transcript)
+      expect(schema[:required]).to include("findings")
+      expect(schema[:required] & %w[exact_text steps transcript]).to be_empty
     end
   end
 

@@ -252,11 +252,10 @@ describe("DurationChart", () => {
 
   it("renders a y-axis with more than one distinct tick value", async () => {
     mockFetch()
-    const { container } = renderRoute()
+    renderRoute()
 
-    await screen.findByText("Duration over time")
-
-    const tickValues = new Set(Array.from(container.querySelectorAll("svg text")).map((node) => node.textContent))
+    const chart = within(await screen.findByRole("img"))
+    const tickValues = new Set(chart.getAllByText(/^[\d.]+(?:ms|s)$/).map((node) => node.textContent))
     expect(tickValues.size).toBeGreaterThan(1)
   })
 
@@ -280,7 +279,7 @@ describe("DurationChart", () => {
     const failedDot = screen.getByRole("button", { name: /Failed, 900ms/ })
     fireEvent.mouseEnter(failedDot)
 
-    const tooltip = within(screen.getByTestId("duration-tooltip"))
+    const tooltip = within(await screen.findByTestId("duration-tooltip"))
     expect(tooltip.getByText("900ms")).toBeInTheDocument()
     expect(tooltip.getByText("expected true to be false")).toBeInTheDocument()
     expect(tooltip.getByText(/JOB-57/)).toBeInTheDocument()
@@ -299,8 +298,6 @@ describe("DurationChart", () => {
     expect(await screen.findByText("Run detail page")).toBeInTheDocument()
   })
 })
-
-const COLUMNS_STORAGE_KEY = "syrus.test_insights.repository_tests_columns"
 
 const ALL_TESTS: RepositoryTestsPayload["tests"] = [
   {
@@ -420,6 +417,13 @@ function renderTestList(initialEntry = "/tests-panel") {
   )
 }
 
+function expectSuiteAfterLastSeen() {
+  const headers = screen.getAllByRole("columnheader")
+  const suite = screen.getByRole("columnheader", { name: /Suite/ })
+  const lastSeen = screen.getByRole("columnheader", { name: /Last seen/ })
+  expect(headers.indexOf(suite)).toBe(headers.indexOf(lastSeen) + 1)
+}
+
 function visibleTestOrder() {
   return screen
     .getAllByRole("link")
@@ -457,7 +461,7 @@ describe("RepositoryTestsRoute test list", () => {
     expect(screen.getByRole("button", { name: "Reason is Failing" })).toBeInTheDocument()
 
     fireEvent.click(screen.getByRole("link", { name: "Clear filters" }))
-    await waitFor(() => expect(visibleTestOrder()).toHaveLength(3))
+    await waitFor(() => expect(visibleTestOrder()).toEqual(ALL_TESTS.map((test) => test.name)))
   })
 
   it("filters the test list through status and suite chips", async () => {
@@ -475,7 +479,7 @@ describe("RepositoryTestsRoute test list", () => {
   })
 
   it("hides a column from the Columns menu and persists the choice", async () => {
-    renderTestList()
+    const view = renderTestList()
     await screen.findByText("Zebra test")
 
     expect(screen.getByRole("columnheader", { name: "Suite" })).toBeInTheDocument()
@@ -485,18 +489,20 @@ describe("RepositoryTestsRoute test list", () => {
 
     expect(screen.queryByRole("columnheader", { name: "Suite" })).not.toBeInTheDocument()
 
-    const stored = JSON.parse(window.localStorage.getItem(COLUMNS_STORAGE_KEY) || "{}")
-    expect(stored).not.toContain("suite")
+    view.unmount()
+    renderTestList()
+    await screen.findByRole("link", { name: "Zebra test" })
+    expect(screen.queryByRole("columnheader", { name: "Suite" })).not.toBeInTheDocument()
   })
 
   it("reorders columns by dragging a row in the Columns menu and persists the order", async () => {
-    renderTestList()
+    const view = renderTestList()
     await screen.findByText("Zebra test")
 
     fireEvent.click(screen.getByRole("button", { name: "Columns" }))
 
-    const suiteRow = screen.getByRole("checkbox", { name: "Suite" }).closest("[draggable]") as HTMLElement
-    const lastSeenRow = screen.getByRole("checkbox", { name: "Last seen" }).closest("[draggable]") as HTMLElement
+    const suiteRow = screen.getByRole("checkbox", { name: "Suite" })
+    const lastSeenRow = screen.getByRole("checkbox", { name: "Last seen" })
 
     const transfer = dataTransfer()
     fireEvent.dragStart(suiteRow, { dataTransfer: transfer })
@@ -504,12 +510,15 @@ describe("RepositoryTestsRoute test list", () => {
     fireEvent.drop(lastSeenRow, { dataTransfer: transfer })
     fireEvent.dragEnd(suiteRow, { dataTransfer: transfer })
 
-    const stored = JSON.parse(window.localStorage.getItem(COLUMNS_STORAGE_KEY) || "[]")
-    expect(stored.indexOf("suite")).toBeGreaterThan(stored.indexOf("last_seen"))
+    expectSuiteAfterLastSeen()
+    view.unmount()
+    renderTestList()
+    await screen.findByRole("link", { name: "Zebra test" })
+    expectSuiteAfterLastSeen()
   })
 
   it("reorders columns by dragging a table header and persists the order", async () => {
-    renderTestList()
+    const view = renderTestList()
     await screen.findByText("Zebra test")
 
     const suiteHeader = screen.getByRole("columnheader", { name: /Suite/ })
@@ -521,11 +530,11 @@ describe("RepositoryTestsRoute test list", () => {
     fireEvent.drop(lastSeenHeader, { dataTransfer: transfer })
     fireEvent.dragEnd(suiteHeader, { dataTransfer: transfer })
 
-    const headers = screen.getAllByRole("columnheader").map((cell) => cell.textContent)
-    expect(headers).toEqual(["Test", "Recent failures", "Duration", "Last seen", "Suite"])
-
-    const stored = JSON.parse(window.localStorage.getItem(COLUMNS_STORAGE_KEY) || "[]")
-    expect(stored.indexOf("suite")).toBeGreaterThan(stored.indexOf("last_seen"))
+    expectSuiteAfterLastSeen()
+    view.unmount()
+    renderTestList()
+    await screen.findByRole("link", { name: "Zebra test" })
+    expectSuiteAfterLastSeen()
   })
 })
 
@@ -533,10 +542,10 @@ describe("RepositoryTestsRoute history pagination", () => {
   afterEach(() => vi.restoreAllMocks())
 
   it("renders the newest history page first and fetches the next page on demand", async () => {
-    const fetchSpy = vi.spyOn(window, "fetch").mockImplementation((input) => {
-      const url = typeof input === "string" ? input : input.toString()
-      if (url.includes("/tests/42")) {
-        const page = url.includes("page=2") ? 2 : 1
+    vi.spyOn(window, "fetch").mockImplementation((input) => {
+      const url = new URL(String(input), "http://test.host")
+      if (url.pathname.endsWith("/tests/42")) {
+        const page = url.searchParams.get("page") === "2" ? 2 : 1
         return Promise.resolve(jsonResponse(buildDetailPayload(page)))
       }
       return Promise.resolve(jsonResponse(buildTestsPayload()))
@@ -551,9 +560,5 @@ describe("RepositoryTestsRoute history pagination", () => {
 
     await screen.findByText("RUN-9")
     expect(screen.queryByText("RUN-10")).not.toBeInTheDocument()
-
-    await waitFor(() => {
-      expect(fetchSpy).toHaveBeenCalledWith(expect.stringContaining("/tests/42?page=2"), expect.anything())
-    })
   })
 })

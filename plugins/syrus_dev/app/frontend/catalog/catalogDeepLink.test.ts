@@ -10,7 +10,11 @@ describe("catalogAnchorId", () => {
 })
 
 describe("useCatalogDeepLinkScroll", () => {
+  const originalScroll = Object.getOwnPropertyDescriptor(Element.prototype, "scrollIntoView")
+
   afterEach(() => {
+    if (originalScroll) Object.defineProperty(Element.prototype, "scrollIntoView", originalScroll)
+    else Reflect.deleteProperty(Element.prototype, "scrollIntoView")
     document.body.innerHTML = ""
     vi.restoreAllMocks()
   })
@@ -24,7 +28,7 @@ describe("useCatalogDeepLinkScroll", () => {
 
     renderHook(() => useCatalogDeepLinkScroll("renderer-erd_diagram", null))
 
-    expect(scrollIntoView).toHaveBeenCalledWith({ block: "start" })
+    expect(scrollIntoView).toHaveBeenCalledWith(expect.objectContaining({ block: "start" }))
   })
 
   it("does nothing when elementId is null", () => {

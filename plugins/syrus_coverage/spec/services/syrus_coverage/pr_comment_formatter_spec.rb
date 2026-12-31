@@ -3,7 +3,7 @@ require "rails_helper"
 RSpec.describe SyrusCoverage::PrCommentFormatter do
   let(:threshold) { nil }
   let(:plan) do
-    instance_double(SyrusCoverage::Plan, threshold: threshold)
+    SyrusCoverage::Plan.new(sources: [], threshold: threshold, on_miss: "warn", hitmap_ttl_days: 7, pr_comment: true, schedule_prompt: nil)
   end
 
   def formatter(artifact_overrides = {})
@@ -47,7 +47,7 @@ RSpec.describe SyrusCoverage::PrCommentFormatter do
     end
 
     context "with a threshold configured" do
-      let(:threshold) { instance_double(SyrusCoverage::Plan::Threshold, lines: 80.0, pr_lines: 90.0) }
+      let(:threshold) { SyrusCoverage::Plan::Threshold.new(branches: nil, lines: 80.0, pr_lines: 90.0) }
 
       it "shows ✅ when lines_pct meets threshold" do
         result = formatter.format

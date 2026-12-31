@@ -1,6 +1,9 @@
 require "rails_helper"
+require_relative "../../support/test_insights_examples"
 
 RSpec.describe TestInsights::RunResults do
+  include TestInsightsExamples
+
   let(:user) { Factories.user }
   let(:repository) { Factories.repository(user: user) }
 
@@ -153,25 +156,58 @@ RSpec.describe TestInsights::RunResults do
 
   it "batch-loads cases and suite counts across test runs" do
     job = Factories.job(user: user, repository: repository)
-    5.times do |index|
+    add_run = lambda do |index|
       test_run = build_test_run(run: job.initial_run, grader_name: "grader #{index}", total_count: 2, passed_count: 1, failed_count: 1)
       build_test_case(test_run: test_run, name: "failure #{index}", status: "failed")
       build_test_case(test_run: test_run, name: "pass #{index}")
     end
 
-    case_selects = []
-    subscriber = ActiveSupport::Notifications.subscribe("sql.active_record") do |_name, _started, _finished, _id, data|
-      sql = data[:sql].to_s
-      case_selects << sql if sql.start_with?("SELECT") && sql.include?("test_insight_cases")
+    add_run.call(0)
+    one = insight_queries { described_class.for_job(job: job, include_suites: true) }
+    (1..4).each { |index| add_run.call(index) }
+    many = insight_queries do
+      payload = described_class.for_job(job: job, include_suites: true)
+      runs = payload.fetch(:test_runs)
+      expect(runs.pluck(:grader_name)).to match_array(5.times.map { |index| "grader #{index}" })
+      runs.each do |run|
+        expect(run.fetch(:suites).sole).to include(total_count: 2, passed_count: 1, failed_count: 1)
+      end
     end
 
-    payload = described_class.for_job(job: job, include_suites: true)
+    expect(many.size).to be <= one.size
+  end
 
-    expect(payload.fetch(:test_runs).size).to eq(5)
-    expect(case_selects.count { |sql| sql.include?("syrus_run_case_rank") }).to eq(1)
-    expect(case_selects.count { |sql| sql.include?("GROUP BY") && sql.include?("suite_name") }).to eq(1)
-  ensure
-    ActiveSupport::Notifications.unsubscribe(subscriber) if subscriber
+  it "bounds the case records loaded per run as more cases fall outside the suite limit" do
+    job = Factories.job(user: user, repository: repository)
+    limit = 2
+    runs = %w[rspec jest].map do |grader|
+      build_test_run(run: job.initial_run, grader_name: grader, total_count: 3, passed_count: 3)
+    end
+
+    measure = lambda do |total|
+      loaded = 0
+      count_cases = lambda do |*, event|
+        loaded += event.fetch(:record_count) if event[:class_name] == TestInsights::TestCase.name
+      end
+      payload = ActiveSupport::Notifications.subscribed(count_cases, "instantiation.active_record") do
+        described_class.for_job(job: job, include_suites: true, case_limit: limit)
+      end
+      expect(payload.fetch(:test_runs).pluck(:id)).to match_array(runs.map(&:id))
+      payload.fetch(:test_runs).each do |run|
+        suite = run.fetch(:suites).sole
+        expect(suite).to include(total_count: total, passed_count: total)
+        expect(suite.fetch(:test_cases).size).to eq(limit)
+      end
+      loaded
+    end
+
+    runs.each { |run| 3.times { |i| build_test_case(test_run: run, name: "case #{i}") } }
+    small = measure.call(3)
+    runs.each do |run|
+      (3...30).each { |i| build_test_case(test_run: run, name: "case #{i}") }
+      run.update!(total_count: 30, passed_count: 30)
+    end
+    expect(measure.call(30)).to be <= small
   end
 
   it "paginates and filters all cases while preserving complete run aggregates" do
@@ -212,19 +248,17 @@ RSpec.describe TestInsights::RunResults do
     job = Factories.job(user: user, repository: repository)
     test_run = build_test_run(run: job.initial_run, total_count: 120, passed_count: 120)
     120.times { |index| build_test_case(test_run: test_run, name: "case #{index}", suite_name: "Suite #{index / 20}") }
-    case_queries = []
-    subscriber = ActiveSupport::Notifications.subscribe("sql.active_record") do |_name, _started, _finished, _id, data|
-      sql = data[:sql].to_s
-      case_queries << sql if sql.start_with?("SELECT") && sql.include?("test_insight_cases")
+    page_queries = lambda do |size|
+      insight_queries do
+        payload = described_class.for_job(job: job, paginate_cases: true, per_page: size)
+        expect(payload.fetch(:suites).sum { |suite| suite.fetch(:test_cases).size }).to eq(size)
+      end
     end
 
-    payload = described_class.for_job(job: job, paginate_cases: true, per_page: 50)
-
-    expect(payload.fetch(:suites).sum { |suite| suite.fetch(:test_cases).size }).to eq(50)
-    expect(case_queries.grep(/LIMIT/)).not_to be_empty
-    expect(case_queries.count).to be <= 6
-  ensure
-    ActiveSupport::Notifications.unsubscribe(subscriber) if subscriber
+    small = page_queries.call(10)
+    large = page_queries.call(50)
+    expect(large.grep(/LIMIT/)).not_to be_empty
+    expect(large.size).to be <= small.size
   end
 
   it "degrades a malformed test run instead of failing the whole payload" do

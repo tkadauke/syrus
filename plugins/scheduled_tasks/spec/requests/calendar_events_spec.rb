@@ -7,7 +7,8 @@ RSpec.describe "Scheduled Tasks Calendar integration", type: :request do
     ScheduledTasks::Task.create!(user:, repository:, name: "Repository sweep", prompt: "Inspect it.",
       kind: "cron", cron_expression: "0 9 * * *", schedule_timezone: "UTC", pr_pileup_policy: "skip")
     sign_in_as(user)
-    allow(Calendar).to receive(:enabled?).and_return(true)
+    PluginRecord.find_by!(name: "calendar").update!(enabled: true)
+    Syrus::Host::Installer.sync!
     starts_at = 1.day.from_now.beginning_of_day
 
     get "/api/v1/app/calendar/events", params: { starts_at: starts_at.iso8601, ends_at: (starts_at + 1.day).iso8601 }

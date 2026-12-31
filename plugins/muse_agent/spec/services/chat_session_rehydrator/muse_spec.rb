@@ -1,31 +1,24 @@
 require "rails_helper"
+require_relative "../../support/muse_spec_support"
 
 RSpec.describe ChatSessionRehydrator::Muse do
+  include MuseSpecSupport
+
   before do
-    PluginRecord.find_or_create_by!(name: "muse_agent").update!(enabled: true, default_enabled: false, disableable: true)
+    muse_plugin.update!(enabled: true)
   end
 
   let(:user) { Factories.user }
-  let(:chat) { ChatSession.create!(user: user, chat_provider: "muse") }
+  let(:prompt) { "hello" }
+  let(:chat) { ChatSessions::Creator.new(user:, provider: "muse", prompt:).call.chat_session }
 
   it "rehydrates canonical chat messages into Muse event JSONL" do
-    chat.messages.create!(role: "user", content: { "text" => "hello" })
-    chat.messages.create!(role: "assistant", content: [
+    muse_message(chat:, role: "assistant", content: [
       { "type" => "text", "text" => "I'll check." },
       { "type" => "thinking", "thinking" => "private" }
     ])
-    chat.messages.create!(
-      role: "tool_use",
-      content: { "type" => "tool_use", "id" => "toolu_1", "name" => "syrus-chat-sidecar.read_job", "input" => { "job_id" => 123 } },
-      tool_use_id: "toolu_1",
-      tool_name: "syrus-chat-sidecar.read_job"
-    )
-    chat.messages.create!(
-      role: "tool_result",
-      content: { "type" => "tool_result", "tool_use_id" => "toolu_1", "content" => { "state" => "open" }, "is_error" => false },
-      tool_use_id: "toolu_1",
-      tool_name: "syrus-chat-sidecar.read_job"
-    )
+    muse_tool_exchange(chat:, id: "toolu_1", name: "syrus-chat-sidecar.read_job",
+      input: { "job_id" => 123 }, result: { "state" => "open" })
 
     jsonl = described_class.new(chat, session_id: "muse-session", cwd: "/tmp/workspace").call
     lines = jsonl.lines.map { |line| JSON.parse(line) }
@@ -50,12 +43,12 @@ RSpec.describe ChatSessionRehydrator::Muse do
   end
 
   it "does not rehydrate deleted messages" do
-    chat.messages.create!(role: "user", content: { "text" => "keep me" })
-    chat.messages.create!(role: "user", content: { "text" => "deleted secret" }, deleted_at: Time.current)
+    message = muse_message(chat:, role: "user", content: { "text" => "deleted secret" })
+    message.soft_delete_by!(user)
 
     jsonl = described_class.new(chat, session_id: "muse-session", cwd: "/tmp/workspace").call
 
-    expect(jsonl).to include("keep me")
+    expect(jsonl).to include(prompt)
     expect(jsonl).not_to include("deleted secret")
   end
 end

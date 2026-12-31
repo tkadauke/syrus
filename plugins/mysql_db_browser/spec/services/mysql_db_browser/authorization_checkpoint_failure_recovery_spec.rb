@@ -19,17 +19,13 @@ RSpec.describe "MySQL authorization checkpoint failure recovery", :ci_only do
   end
 
   def approved_invocation
-    request = ChatPendingAction.create!(
-      request_kind: "authorization_request", user:, repository:, origin: chat, subject: user,
-      runtime_role: "interactive_chat", deduplication_key: "mysql-checkpoint-#{SecureRandom.hex(4)}",
-      purpose: "Exercise a protected query"
-    )
-    item = request.authorization_items.create!(
-      kind: "operation", capability: "mysql.data@v1", operation: "mysql.data/read@v1",
-      operation_version: 1, resource_type: "mysql_connection",
-      resource_scope: { resource_id: connection.id }, normalized_arguments: { sql: "SELECT 1" },
-      invocation_fingerprint: "sha256:mysql-read-#{SecureRandom.hex(4)}", effects: %w[network_read]
-    )
+    descriptor = Permissions::Catalog.find!(capability: "mysql.query@v1", operation: "mysql.query/execute@v1")
+    request = Permissions::AuthorizationRequest.new(
+      context: McpToolContext.from_server_context(chat_session: chat), descriptor:,
+      arguments: { mysql_connection_id: connection.id, sql: "SELECT 1" },
+      purpose: "Exercise a protected query", force_request: true
+    ).call.request
+    item = request.authorization_items.sole
     item.decide!("approved", principal: user, duration: "invocation")
     AuthorizedInvocation.issue!(pending_action_item: item, tool_name: "mysql_db_browser_execute_query")
   end

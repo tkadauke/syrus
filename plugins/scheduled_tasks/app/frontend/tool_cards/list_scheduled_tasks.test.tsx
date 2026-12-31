@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react"
+import { fireEvent, render, screen, within } from "@testing-library/react"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import type { ToolCardContext } from "@app/pluginToolCards"
 import listScheduledTasksToolCard from "./list_scheduled_tasks"
@@ -73,8 +73,10 @@ describe("list_scheduled_tasks tool card", () => {
   it("renders every task field with linked labels and repositories", () => {
     render(<>{listScheduledTasksToolCard.renderExpanded(context({ parsedResult: { tasks: [cronTask, oneShotTask] } }))}</>)
 
-    expect(screen.getAllByRole("link", { name: "Nightly main-branch health check" })[0]).toHaveAttribute("href", "/scheduled_tasks/12")
-    fireEvent.click(screen.getAllByRole("button", { name: "Copy TASK-12 to clipboard" })[0])
+    for (const link of screen.getAllByRole("link", { name: "Nightly main-branch health check" })) {
+      expect(link).toHaveAttribute("href", "/scheduled_tasks/12")
+    }
+    fireEvent.click(within(screen.getByRole("table")).getByRole("button", { name: "Copy TASK-12 to clipboard" }))
     expect(navigator.clipboard.writeText).toHaveBeenCalledWith("TASK-12")
     expect(screen.getAllByText("scheduled").length).toBeGreaterThan(0)
     expect(screen.getAllByText("cron").length).toBeGreaterThan(0)
@@ -85,7 +87,9 @@ describe("list_scheduled_tasks tool card", () => {
     expect(screen.getAllByText("UTC").length).toBeGreaterThan(0)
     expect(screen.getAllByText("2026-09-06T03:00:00Z").length).toBeGreaterThan(0)
     expect(screen.getAllByText(/2026-09-06T02:55:00Z/).length).toBeGreaterThan(0)
-    expect(screen.getAllByRole("link", { name: "tkadauke/syrus" })[0]).toHaveAttribute("href", "https://github.com/tkadauke/syrus")
+    for (const link of screen.getAllByRole("link", { name: "tkadauke/syrus" })) {
+      expect(link).toHaveAttribute("href", "https://github.com/tkadauke/syrus")
+    }
     expect(screen.getAllByText("2026-09-05T03:00:00Z").length).toBeGreaterThan(0)
     expect(screen.getAllByText(/2026-09-04T03:00:00Z/).length).toBeGreaterThan(0)
     expect(screen.getAllByText(/2026-08-01T00:00:00Z/).length).toBeGreaterThan(0)

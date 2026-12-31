@@ -23,7 +23,9 @@ describe("viewportPresetFromSearch", () => {
 
 describe("viewportLink", () => {
   it("sets the viewport param while preserving other params", () => {
-    expect(viewportLink("/admin/things", "?tool_name=Bash", "phone")).toBe("/admin/things?tool_name=Bash&viewport=phone")
+    const url = new URL(viewportLink("/admin/things", "?tool_name=Bash", "phone"), window.location.origin)
+    expect(url.pathname).toBe("/admin/things")
+    expect(Object.fromEntries(url.searchParams)).toEqual({ tool_name: "Bash", viewport: "phone" })
   })
 })
 
@@ -46,7 +48,9 @@ describe("CatalogViewportSwitcher", () => {
     renderSwitcher("?viewport=phone")
 
     const switcher = screen.getByRole("tablist", { name: "Preview viewport" })
-    expect(within(switcher).getAllByRole("tab")).toHaveLength(CATALOG_VIEWPORT_PRESETS.length)
+    for (const { id, width } of CATALOG_VIEWPORT_PRESETS) {
+      expect(within(switcher).getByRole("tab", { name: `${id} (${width}px)`, selected: id === "phone" })).toBeInTheDocument()
+    }
     expect(within(switcher).getByRole("tab", { name: "phone (390px)", selected: true })).toBeInTheDocument()
     expect(within(switcher).getByRole("tab", { name: "desktop (1280px)", selected: false })).toBeInTheDocument()
   })
@@ -54,8 +58,11 @@ describe("CatalogViewportSwitcher", () => {
   it("links each preset to a URL carrying its own viewport param plus the existing search", () => {
     renderSwitcher("?tool_name=Bash")
 
-    const wideTab = screen.getByRole("tab", { name: "wide (1600px)" })
-    expect(wideTab).toHaveAttribute("href", expect.stringContaining("tool_name=Bash"))
-    expect(wideTab).toHaveAttribute("href", expect.stringContaining("viewport=wide"))
+    for (const { id, width } of CATALOG_VIEWPORT_PRESETS) {
+      const tab = screen.getByRole("tab", { name: `${id} (${width}px)` })
+      const url = new URL(tab.getAttribute("href")!, window.location.origin)
+      expect(url.searchParams.get("tool_name")).toBe("Bash")
+      expect(url.searchParams.get("viewport")).toBe(id)
+    }
   })
 })

@@ -1,11 +1,14 @@
 require "rails_helper"
 require "tmpdir"
+require_relative "../../support/test_insights_examples"
 
 # Core's Steps::GraderCollect asks :grader_failure_summarizer providers what
 # failed; it never reaches into this plugin's models directly. These examples
 # drive that through core's real step and this plugin's real provider and
 # data, so they live here rather than in core's GraderCollect spec.
 RSpec.describe TestInsights::GraderFailureSummarizer do
+  include TestInsightsExamples
+
   let(:job) { Factories.job }
   let(:workflow) { job.workflows.last }
   let(:loop_id) { SecureRandom.uuid }
@@ -33,10 +36,7 @@ RSpec.describe TestInsights::GraderFailureSummarizer do
       state: "failed",
       details: { "name" => "rspec", "required" => true, "command" => "bin/rspec", "exit_code" => 1 }
     )
-    fake_ws = instance_double(WorkflowWorkspace, path: @ws_path, base_ref: "origin/main")
-    git = instance_double(GitRunner, run: "abc123\n")
-    allow(handler).to receive(:workspace).and_return(fake_ws)
-    allow(GitRunner).to receive(:new).and_return(git)
+    prepare_grader_checkout(workflow, @ws_path)
   end
 
   def seed_results!(grader_name: "rspec", total: 100, failures: [])

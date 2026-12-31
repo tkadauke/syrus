@@ -1,11 +1,9 @@
 require "rails_helper"
+require_relative "../support/terminal_fixtures"
 
 RSpec.describe Terminal::OrphanReaper do
+  include TerminalFixtures
   let(:user) { Factories.user }
-
-  def terminal_session(**attrs)
-    Terminal::Session.create!({ user: user, name: "scratch", working_directory: Rails.root.to_s, started_at: Time.current }.merge(attrs))
-  end
 
   it "marks a started session whose relay never appeared as orphaned" do
     session = terminal_session(relay_started_at: 2.minutes.ago)
@@ -25,19 +23,22 @@ RSpec.describe Terminal::OrphanReaper do
 
   it "does not orphan a session when its relay is published during the sweep" do
     session = terminal_session(relay_started_at: 2.minutes.ago)
-    allow_any_instance_of(described_class).to receive(:orphaned?).with(session) do
-      session.update!(relay_address: "127.0.0.1:4444")
-      true
+    publish = lambda do |event|
+      session.update!(relay_address: "127.0.0.1:4444") if event.payload[:class_name] == Terminal::Session.name
     end
 
-    described_class.run!
+    ActiveSupport::Notifications.subscribed(publish, "instantiation.active_record") do
+      described_class.run!
+    end
 
+    expect(session.reload.relay_address).to eq("127.0.0.1:4444")
     expect(session.reload).to be_running
   end
 
   it "marks sessions with unreachable relays as orphaned" do
     session = terminal_session(relay_started_at: 1.minute.ago, relay_address: "127.0.0.1:4444")
-    allow(Socket).to receive(:tcp).and_raise(Errno::ECONNREFUSED)
+    allow(Socket).to receive(:tcp).and_call_original
+    allow(Socket).to receive(:tcp).with("127.0.0.1", 4444, any_args).and_raise(Errno::ECONNREFUSED)
 
     described_class.run!
 
@@ -48,7 +49,8 @@ RSpec.describe Terminal::OrphanReaper do
     reachable = terminal_session(relay_started_at: 1.minute.ago, relay_address: "127.0.0.1:4444")
     starting = terminal_session(relay_started_at: 30.seconds.ago)
     socket = instance_double(Socket, close: nil)
-    allow(Socket).to receive(:tcp).and_yield(socket)
+    allow(Socket).to receive(:tcp).and_call_original
+    allow(Socket).to receive(:tcp).with("127.0.0.1", 4444, any_args).and_yield(socket)
 
     described_class.run!
 

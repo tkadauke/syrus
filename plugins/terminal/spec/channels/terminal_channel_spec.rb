@@ -1,9 +1,22 @@
 require "rails_helper"
+require_relative "../support/terminal_fixtures"
 
 RSpec.describe TerminalChannel, type: :channel do
+  include TerminalFixtures
   let(:user) { Factories.user }
   let(:relay_address) { "127.0.0.1:4444" }
-  let(:socket) { double("relay socket", puts: nil, write: nil, close: nil) }
+  let(:pair) { Socket.pair(:UNIX, :STREAM, 0) }
+  let(:socket) { pair.first }
+  let(:peer) { pair.last }
+
+  after do
+    unsubscribe if subscription&.confirmed? && !socket.closed?
+    pair.each(&:close)
+  end
+
+  def connected_session(**attrs)
+    terminal_session(relay_address: relay_address, **attrs)
+  end
 
   before do
     stub_connection current_user: user
@@ -13,28 +26,22 @@ RSpec.describe TerminalChannel, type: :channel do
     PluginRecord.find_or_create_by!(name: "terminal").update!(enabled: true, disableable: true)
   end
 
-  def terminal_session(**attrs)
-    Terminal::Session.create!(
-      {
-        user: user,
-        name: "scratch",
-        working_directory: Rails.root.to_s,
-        relay_address: relay_address,
-        auth_token: "terminal-token",
-        started_at: Time.current
-      }.merge(attrs)
-    )
+  def connect(session)
+    allow(Socket).to receive(:tcp).and_call_original
+    allow(Socket).to receive(:tcp).with("127.0.0.1", 4444, any_args).and_return(socket)
+    subscribe(session_id: session.id)
+    expect(subscription).to be_confirmed
+    read_frame
   end
 
-  def subscribe_without_reader(session)
-    allow(Socket).to receive(:tcp).and_return(socket)
-    allow_any_instance_of(described_class).to receive(:stream_from_relay)
-
-    subscribe(session_id: session.id)
+  def read_frame
+    line = Timeout.timeout(60, Timeout::Error, "channel did not send a relay frame") { peer.gets }
+    expect(line).to end_with("\n")
+    JSON.parse(line)
   end
 
   it "rejects subscriptions when the terminal feature is disabled" do
-    session = terminal_session
+    session = connected_session
 
     subscribe(session_id: session.id)
 
@@ -51,7 +58,7 @@ RSpec.describe TerminalChannel, type: :channel do
 
   it "rejects subscriptions for sessions owned by another user" do
     enable_terminal
-    session = terminal_session(user: Factories.user)
+    session = connected_session(user: Factories.user)
 
     subscribe(session_id: session.id)
 
@@ -60,7 +67,7 @@ RSpec.describe TerminalChannel, type: :channel do
 
   it "rejects subscriptions for finished sessions" do
     enable_terminal
-    session = terminal_session(finished_at: Time.current, outcome: "exited")
+    session = connected_session(finished_at: Time.current, outcome: "exited")
 
     subscribe(session_id: session.id)
 
@@ -69,23 +76,19 @@ RSpec.describe TerminalChannel, type: :channel do
 
   it "polls until the relay address is ready before connecting" do
     enable_terminal
-    session = terminal_session(relay_address: nil)
+    session = connected_session(relay_address: nil)
 
-    allow_any_instance_of(described_class).to receive(:sleep) do
-      session.update!(relay_address: relay_address)
+    publish = lambda do |event|
+      session.update!(relay_address: relay_address) if event.payload[:class_name] == Terminal::Session.name && !session.relay_ready?
     end
-    allow(Socket).to receive(:tcp).and_return(socket)
-    allow_any_instance_of(described_class).to receive(:stream_from_relay)
-
-    subscribe(session_id: session.id)
-
-    expect(subscription).to be_confirmed
-    expect(Socket).to have_received(:tcp).with("127.0.0.1", 4444, connect_timeout: 1.second)
+    ActiveSupport::Notifications.subscribed(publish, "instantiation.active_record") do
+      expect(connect(session)).to include("token" => session.auth_token)
+    end
   end
 
   it "rejects when the relay address is not ready before the timeout" do
     enable_terminal
-    session = terminal_session(relay_address: nil)
+    session = connected_session(relay_address: nil)
     stub_const("#{described_class}::RELAY_ADDRESS_TIMEOUT", 0.seconds)
 
     subscribe(session_id: session.id)
@@ -95,31 +98,28 @@ RSpec.describe TerminalChannel, type: :channel do
 
   it "sends the auth token to the relay after connecting" do
     enable_terminal
-    session = terminal_session
+    session = connected_session
 
-    subscribe_without_reader(session)
-
-    expect(subscription).to be_confirmed
-    expect(socket).to have_received(:puts).with({ token: "terminal-token" }.to_json)
+    expect(connect(session)).to include("token" => session.auth_token)
   end
 
   it "forwards browser messages as newline-delimited JSON frames" do
     enable_terminal
-    session = terminal_session
-    subscribe_without_reader(session)
+    session = connected_session
+    connect(session)
 
     perform :receive, { "type" => "input", "data" => "ls\n" }
     perform :receive, { "type" => "resize", "cols" => 120, "rows" => 40 }
 
-    expect(socket).to have_received(:write).with({ "type" => "input", "data" => "ls\n" }.to_json + "\n")
-    expect(socket).to have_received(:write).with({ "type" => "resize", "cols" => 120, "rows" => 40 }.to_json + "\n")
+    expect(read_frame).to eq({ "type" => "input", "data" => "ls\n" })
+    expect(read_frame).to eq({ "type" => "resize", "cols" => 120, "rows" => 40 })
   end
 
   it "transmits a disconnect frame when forwarding to the relay fails" do
     enable_terminal
-    session = terminal_session
-    allow(socket).to receive(:write).and_raise(Errno::EPIPE)
-    subscribe_without_reader(session)
+    session = connected_session
+    connect(session)
+    peer.close_read
 
     perform :receive, { "type" => "input", "data" => "ls\n" }
 
@@ -128,64 +128,41 @@ RSpec.describe TerminalChannel, type: :channel do
 
   it "forwards output frames from the relay to the browser" do
     enable_terminal
-    session = terminal_session
-    reader_socket = double("reader socket", puts: nil, close: nil)
-
-    frame = { type: "output", data: Base64.strict_encode64("hello\x00".b) }.to_json + "\n"
-    reads = 0
-    allow(reader_socket).to receive(:read_nonblock).with(4096) do
-      reads += 1
-      raise EOFError if reads > 1
-
-      frame
-    end
-    allow(Socket).to receive(:tcp).and_return(reader_socket)
-
-    subscribe(session_id: session.id)
-    subscription.instance_variable_get(:@relay_thread).join(1)
-
-    expect(transmissions).to include(
-      { "type" => "output", "data" => Base64.strict_encode64("hello\x00".b) },
-      { "type" => "disconnected" }
-    )
+    session = connected_session
+    forward_frame(session, "output", "hello\x00".b)
   end
 
   it "forwards replay frames from the relay to the browser" do
     enable_terminal
-    session = terminal_session
-    reader_socket = double("reader socket", puts: nil, close: nil)
+    forward_frame(connected_session, "replay", "scrollback".b)
+  end
 
-    frame = { type: "replay", data: Base64.strict_encode64("scrollback".b) }.to_json + "\n"
-    reads = 0
-    allow(reader_socket).to receive(:read_nonblock).with(4096) do
-      reads += 1
-      raise EOFError if reads > 1
+  def forward_frame(session, type, data)
+    connect(session)
+    frame = { "type" => type, "data" => Base64.strict_encode64(data) }
+    peer.puts(frame.to_json)
+    peer.close_write
 
-      frame
+    Timeout.timeout(60, Timeout::Error, "channel did not report relay EOF") do
+      Thread.pass until transmissions.include?({ "type" => "disconnected" })
     end
-    allow(Socket).to receive(:tcp).and_return(reader_socket)
-
-    subscribe(session_id: session.id)
-    subscription.instance_variable_get(:@relay_thread).join(1)
-
-    expect(transmissions).to include(
-      { "type" => "replay", "data" => Base64.strict_encode64("scrollback".b) },
-      { "type" => "disconnected" }
-    )
+    expect(transmissions).to include(frame, { "type" => "disconnected" })
   end
 
   it "closes the relay socket and kills the reader thread when unsubscribed" do
     enable_terminal
-    session = terminal_session
-    thread = instance_double(Thread, kill: nil)
+    readers = Queue.new
+    allow(socket).to receive(:read_nonblock).and_wrap_original do |read, *args|
+      readers << Thread.current
+      read.call(*args)
+    end
+    connect(connected_session)
+    reader = readers.pop(timeout: 60)
+    expect(reader).to be_a(Thread)
 
-    allow(Socket).to receive(:tcp).and_return(socket)
-    allow(Thread).to receive(:new).and_return(thread)
-
-    subscribe(session_id: session.id)
     unsubscribe
 
-    expect(socket).to have_received(:close)
-    expect(thread).to have_received(:kill)
+    expect(socket).to be_closed
+    expect(reader.join(60)).to eq(reader)
   end
 end

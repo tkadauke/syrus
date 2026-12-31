@@ -44,6 +44,11 @@ async function mockSchemaBrowsing(page: Page) {
       return
     }
 
+    if (rest[2] === "query_builder") {
+      await route.fulfill({ json: { available: true, columns: ["id"], rows: [[1]], row_count: 1, statement: "SELECT id FROM users", filter_schema: [] } })
+      return
+    }
+
     if (rest.length === 3 && rest[2] === "tables") {
       await route.fulfill({
         json: {
@@ -165,24 +170,7 @@ test("DB Browser lists connections, databases, and tables read-only with no writ
   await signInAsDemo(page)
   await mockSchemaBrowsing(page)
 
-  await page.goto("/admin/plugins")
-  // By heading, not by any text in the card: a plugin's card lists the
-  // plugins that depend on it ("Required by: tailscale, git_mirror"), so a
-  // loose text match now resolves to two cards.
-  const pluginCard = page.getByRole("region", { name: "Registered plugins" })
-    .locator("article")
-    .filter({ has: page.getByRole("heading", { name: "DB Browser", exact: true }) })
-  await expect(pluginCard).toBeVisible()
-  const enableButton = pluginCard.getByRole("button", { name: "Enable" })
-  if (await enableButton.isVisible()) {
-    await enableButton.click()
-    await page.waitForLoadState("load")
-    // Enabling navigates to the plugin's own page (/admin/plugins/<name>); it
-    // does not reload the list. So the card locator above cannot resolve any
-    // more -- assert on the page we actually land on. `pluginCard` is not used
-    // past this block.
-    await waitForPluginEnabled(page, "mysql_db_browser")
-  }
+  await enablePlugin(page, "DB Browser", "mysql_db_browser")
 
   await page.goto("/db_browser")
   await expect(page.getByRole("heading", { name: "DB Browser" })).toBeVisible()
@@ -193,9 +181,9 @@ test("DB Browser lists connections, databases, and tables read-only with no writ
   await expect(formDialog.getByRole("heading", { name: "Add connection" })).toBeVisible()
 
   const labelInput = formDialog.getByLabel("Label", { exact: true })
-  await expect(labelInput).toHaveAttribute("id", /.+/)
-  const labelInputId = await labelInput.getAttribute("id")
-  await expect(page.locator(`label[for="${labelInputId}"]`)).toHaveText("Label")
+  await expect(labelInput).toHaveAccessibleName("Label")
+  await formDialog.getByText("Label", { exact: true }).click()
+  await expect(labelInput).toBeFocused()
   await expect(formDialog.getByLabel("Allow agentic query access")).toBeVisible()
   await expect(formDialog.getByText("Lets workflow and chat agents browse this connection's schema and run queries against it")).toBeVisible()
 
@@ -227,9 +215,19 @@ test("DB Browser lists connections, databases, and tables read-only with no writ
   const connectionRow = page.getByRole("row", { name: new RegExp(connectionLabel) })
   await expect(connectionRow).toBeVisible()
   await expect(connectionRow.getByText("Read-only")).toBeVisible()
-  await expectDataTableWithOverflow(page.getByRole("table").first())
+  await expectDataTableWithOverflow(page.getByRole("table").filter({ has: connectionRow }))
   await expect(page.getByRole("columnheader", { name: "Connection" })).toBeVisible()
   await expect(page.getByRole("columnheader", { name: "Actions" })).toBeVisible()
+
+  await test.step("the confirmation carries the Delete button's danger color", async () => {
+    const remove = connectionRow.getByRole("button", { name: "Delete" })
+    const danger = await remove.evaluate((button) => getComputedStyle(button).backgroundColor)
+    await remove.click()
+    const dialog = page.getByRole("dialog", { name: new RegExp(connectionLabel) })
+    await expect(dialog.getByRole("button", { name: "Confirm" })).toHaveCSS("background-color", danger)
+    await dialog.getByRole("button", { name: "Cancel" }).click()
+    await expect(dialog).toBeHidden()
+  })
 
   await connectionRow.getByRole("button", { name: "Connect" }).click()
   await expect(page.getByRole("heading", { name: `Browsing ${connectionLabel}` })).toBeVisible()
@@ -239,6 +237,17 @@ test("DB Browser lists connections, databases, and tables read-only with no writ
   await expect(schemaTree.getByText("information_schema")).toBeVisible()
   await expect(schemaTree.getByText("System")).toBeVisible()
 
+  await test.step("mobile headings and tabs are inset while the schema tree stays flush", async () => {
+    const desktop = page.viewportSize()!
+    await page.setViewportSize({ width: 390, height: 844 })
+    const main = page.getByRole("main", { name: "DB Browser" })
+    const left = (locator: Locator) => locator.evaluate((element) => element.getBoundingClientRect().left)
+    await expect.poll(async () => (await left(schemaTree)) - (await left(main))).toBe(0)
+    expect(await left(page.getByRole("heading", { name: `Browsing ${connectionLabel}` }))).toBeGreaterThan(await left(schemaTree))
+    expect(await left(page.getByRole("tab", { name: "Browse" }))).toBeGreaterThan(await left(schemaTree))
+    await page.setViewportSize(desktop)
+  })
+
   await schemaTree.getByRole("button", { name: DATABASE_NAME, exact: true }).click()
   await schemaTree.getByRole("button", { name: TABLE_NAME }).click()
 
@@ -247,14 +256,46 @@ test("DB Browser lists connections, databases, and tables read-only with no writ
   await expect(page.getByRole("cell", { name: "demo@syrus.local" })).toBeVisible()
   await expect(page.getByRole("button", { name: /insert row|delete row|update row|save changes/i })).toHaveCount(0)
 
+  await test.step("wide and tall results scroll inside the grid without displacing navigation", async () => {
+    const content = page.getByRole("region", { name: "Table content" })
+    const table = content.getByRole("table")
+    const tabs = page.getByRole("tab", { name: "Content" })
+    const before = await tabs.boundingBox()
+    // Force overflow independently of the sample values and font metrics.
+    await table.evaluate((element) => {
+      element.style.minWidth = "200vw"
+      element.style.minHeight = "200vh"
+    })
+    await expect.poll(() => table.evaluate((element) => {
+      for (let box = element.parentElement; box && box !== document.body; box = box.parentElement) {
+        if (!/auto|scroll/.test(getComputedStyle(box).overflowX)) continue
+        box.scrollTo(100, 100)
+        return box.scrollLeft > 0 && box.scrollTop > 0 && box.getBoundingClientRect().right <= window.innerWidth
+      }
+      return false
+    })).toBe(true)
+    await expect(tabs).toBeInViewport()
+    expect(await tabs.boundingBox()).toEqual(before)
+    await expect(schemaTree).toBeInViewport()
+    await expect(schemaTree).toHaveCSS("overflow-y", /auto|scroll/)
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
+  })
+
   await page.getByRole("tab", { name: "Structure" }).click()
-  await expectDataTableWithOverflow(page.getByRole("table").first())
+  await expectDataTableWithOverflow(page.getByRole("table").filter({ has: page.getByRole("cell", { name: "UNI", exact: true }) }))
   await expect(page.getByRole("columnheader", { name: "Name" })).toBeVisible()
   await expect(page.getByRole("cell", { name: "email", exact: true })).toBeVisible()
   await expect(page.getByRole("cell", { name: "UNI", exact: true })).toBeVisible()
   await expect(page.getByRole("button", { name: /insert row|delete row|update row|save changes/i })).toHaveCount(0)
 
-  await page.getByRole("tab", { name: "Query", exact: true }).click()
+  await test.step("each query panel can scroll within the browser", async () => {
+    for (const [tab, region] of [["Query Builder", "No-code query builder"], ["Live", "Live diagnostics"], ["Query", "SQL query"]]) {
+      await page.getByRole("tab", { name: tab, exact: true }).click()
+      const panel = page.getByRole("region", { name: region })
+      await expect(panel).toBeInViewport()
+      await expect(panel).toHaveCSS("overflow-y", /auto|scroll/)
+    }
+  })
   await expect(page.getByText("This connection is read-only by default; non-SELECT statements are rejected unless write access is enabled.")).toBeVisible()
   await expect(page.getByRole("button", { name: /insert row|delete row|update row|save changes/i })).toHaveCount(0)
 
@@ -274,6 +315,93 @@ test("DB Browser lists connections, databases, and tables read-only with no writ
 
 async function expectDataTableWithOverflow(table: Locator) {
   await expect(table).toBeVisible()
-  await expect(table.locator("xpath=..")).toHaveAttribute("data-data-table-overflow-wrapper", "true")
-  await expect(table.locator("xpath=..")).toHaveCSS("overflow-x", "auto")
+  await expect.poll(() => table.evaluate((element) => {
+    for (let box = element.parentElement; box && box !== document.body; box = box.parentElement) {
+      if (/auto|scroll/.test(getComputedStyle(box).overflowX)) return true
+    }
+    return false
+  })).toBe(true)
+}
+
+async function enablePlugin(page: Page, heading: string, plugin: string) {
+  await page.goto("/admin/plugins")
+  // By heading, not by any text in the card: a plugin's card lists the
+  // plugins that depend on it ("Required by: tailscale, git_mirror"), so a
+  // loose text match now resolves to two cards.
+  const pluginCard = page.getByRole("region", { name: "Registered plugins" })
+    .getByRole("article")
+    .filter({ has: page.getByRole("heading", { name: heading, exact: true }) })
+  await expect(pluginCard).toBeVisible()
+  const enableButton = pluginCard.getByRole("button", { name: "Enable" })
+  if (await enableButton.isVisible()) {
+    await enableButton.click()
+    // Enabling navigates to the plugin's own page (/admin/plugins/<name>); it
+    // does not reload the list. So the card locator above cannot resolve any
+    // more -- assert on the page we actually land on. `pluginCard` is not used
+    // past this block.
+    await waitForPluginEnabled(page, plugin)
+    return true
+  }
+  return false
+}
+
+test("expanded DB Browser cards adapt the metadata grid and reveal cell controls on hover and focus", async ({ page }) => {
+  await signInAsDemo(page)
+  await enablePlugin(page, "DB Browser", "mysql_db_browser")
+  const enabledCatalog = await enablePlugin(page, "Syrus Dev", "syrus_dev")
+  try {
+    await checkExpandedCards(page)
+  } finally {
+    if (enabledCatalog) {
+      await page.goto("/admin/plugins/syrus_dev")
+      await page.getByRole("button", { name: "Disable", exact: true }).click()
+      await expect(page.getByRole("button", { name: "Enable", exact: true })).toBeVisible()
+    }
+  }
+})
+
+async function checkExpandedCards(page: Page) {
+  await page.goto("/admin/tool_cards?tool_name=mysql_db_browser_list_connections&tool=mysql_db_browser_list_connections&example=connections_with_access_modes")
+  const connections = page.getByRole("region", { name: /mysql db browser list connections/i })
+  await expect(connections).toBeVisible()
+  await connections.getByRole("group").getByText(/mysql db browser list connections/i).click()
+  const id = connections.getByText("Connection ID", { exact: true }).first()
+  const database = connections.getByText("Default database", { exact: true }).first()
+  await expect(id).toBeVisible()
+  await expect(database).toBeVisible()
+  const top = (locator: Locator) => locator.evaluate((element) => element.getBoundingClientRect().top)
+  await expect.poll(async () => (await top(database)) - (await top(id))).toBe(0)
+  await page.setViewportSize({ width: 390, height: 844 })
+  await expect.poll(async () => (await top(database)) - (await top(id))).toBeGreaterThan(0)
+
+  await page.setViewportSize({ width: 1280, height: 800 })
+  await page.goto("/admin/tool_cards?tool_name=mysql_db_browser_execute_query&tool=mysql_db_browser_execute_query&example=select_rows")
+  const query = page.getByRole("region", { name: /mysql db browser execute query/i })
+  await expect(query).toBeVisible()
+  await query.getByRole("group").getByText(/mysql db browser execute query/i).click()
+  const cell = query.getByRole("cell", { name: /high/ })
+  const copy = cell.getByRole("button", { name: "Copy code" })
+  await expect(copy).toBeAttached()
+  const opacity = () => copy.evaluate((button) => {
+    let value = 1
+    for (let node: Element | null = button; node; node = node.parentElement) value *= Number(getComputedStyle(node).opacity)
+    return value
+  })
+  await page.mouse.move(0, 0)
+  await expect.poll(opacity).toBe(0)
+  await cell.hover()
+  await expect.poll(opacity).toBe(1)
+  await page.mouse.move(0, 0)
+  await expect.poll(opacity).toBe(0)
+  await copy.focus()
+  await expect.poll(opacity).toBe(1)
+  await expect(cell).toHaveCSS("border-bottom-style", "solid")
+  await expect(cell).not.toHaveCSS("border-bottom-width", "0px")
+  expect(await cell.getByText("high", { exact: true }).evaluate((value) => {
+    for (let node = value.parentElement; node && node.tagName !== "TD"; node = node.parentElement) {
+      const style = getComputedStyle(node)
+      if (style.borderWidth !== "0px" || style.borderRadius !== "0px" || style.backgroundColor !== "rgba(0, 0, 0, 0)") return false
+    }
+    return true
+  })).toBe(true)
 }

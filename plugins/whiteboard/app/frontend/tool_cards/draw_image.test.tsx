@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react"
+import { fireEvent, render, screen, within } from "@testing-library/react"
 import i18n from "i18next"
 import { describe, expect, it } from "vitest"
 import type { ToolCardContext } from "@app/pluginToolCards"
@@ -26,8 +26,8 @@ describe("draw_image tool card", () => {
       expect(screen.getAllByText(value).length).toBeGreaterThan(0)
     fireEvent.click(screen.getByRole("button", { name: "Open result-file" }))
     const dialog = screen.getByRole("dialog", { name: "Whiteboard image" })
-    expect(dialog).toHaveClass("h-full", "max-h-full", "w-full", "sm:h-auto", "sm:w-[min(960px,100vw-2rem)]")
-    expect(screen.getAllByRole("img", { name: "Whiteboard image" })).toHaveLength(2)
+    expect(within(dialog).getByRole("img", { name: "Whiteboard image" })).toHaveAttribute("src", dataUrl)
+    expect(within(screen.getByRole("button", { name: "Open result-file" })).getByRole("img")).toHaveAttribute("src", dataUrl)
     expect(screen.getByRole("link", { name: "Download" })).toHaveAttribute("href", dataUrl)
     expect(screen.getByRole("link", { name: "Download" })).toHaveAttribute("download")
   })
@@ -50,7 +50,8 @@ describe("draw_image tool card", () => {
     const { container } = render(
       <>{drawImageCard.renderExpanded(context({ input: { data_url: dataUrl }, parsedResult: { id: "large-image", version: 1 } }))}</>
     )
-    expect(screen.getAllByText("≈1.0 MB")).toHaveLength(2)
+    expect(screen.getByRole("definition")).toHaveTextContent("≈1.0 MB")
+    expect(screen.getByRole("button", { name: /Open/ })).toHaveTextContent("≈1.0 MB")
     expect(container.textContent).not.toContain("A".repeat(100))
   })
 
@@ -62,7 +63,9 @@ describe("draw_image tool card", () => {
     unmount()
     render(<>{drawImageCard.renderExpanded(context())}</>)
     expect(screen.getByText("Waiting for a result")).toBeInTheDocument()
-    expect(examples.map((example) => example.id)).toEqual(["image_preview", "pending", "failure"])
+    const ids = examples.map(({ id }) => id)
+    expect(ids).toEqual(expect.arrayContaining(["image_preview", "pending", "failure"]))
+    expect(ids, "Catalog example IDs must be unique").toEqual([...new Set(ids)])
   })
 
   it("localizes image metadata and actions", async () => {

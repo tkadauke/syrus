@@ -1,6 +1,9 @@
 require "rails_helper"
+require_relative "../../support/test_insights_examples"
 
 RSpec.describe TestInsights::RuntimeComparison do
+  include TestInsightsExamples
+
   let(:user) { Factories.user }
   let(:repository) { Factories.repository(user: user, owner: "acme", name: "widgets") }
 
@@ -115,36 +118,33 @@ RSpec.describe TestInsights::RuntimeComparison do
       p95_duration_ms: 600
     )
 
-    test_case_selects = []
-    subscriber = ActiveSupport::Notifications.subscribe("sql.active_record") do |_name, _started, _finished, _id, payload|
-      sql = payload[:sql].to_s
-      test_case_selects << sql if sql.match?(/FROM "?test_insight_cases"?/i)
+    reads = insight_queries do
+      payload = described_class.call(
+        user: user,
+        repository: repository,
+        baseline_window: { starts_at: 2.days.ago.iso8601, ends_at: 1.day.ago.iso8601 },
+        comparison_window: { starts_at: 1.day.ago.iso8601, ends_at: Time.current.iso8601 }
+      )
+      expect(payload.fetch(:tests).map { |test| test.dig(:test, :id) }).to eq([ identity.id ])
     end
-
-    payload = described_class.call(
-      user: user,
-      repository: repository,
-      baseline_window: { starts_at: 2.days.ago.iso8601, ends_at: 1.day.ago.iso8601 },
-      comparison_window: { starts_at: 1.day.ago.iso8601, ends_at: Time.current.iso8601 }
-    )
-  ensure
-    ActiveSupport::Notifications.unsubscribe(subscriber) if subscriber
-
-    expect(payload.fetch(:tests).map { |test| test.dig(:test, :id) }).to eq([ identity.id ])
-    expect(test_case_selects).to all(match(/"test_identity_id"|`test_identity_id`/))
+    expect(reads).to all(match(/\btest_identity_id\b/))
   end
 
   it "rejects multiple baseline sources" do
     run = create_run!
 
-    expect {
+    window = { starts_at: 2.days.ago.iso8601, ends_at: 1.day.ago.iso8601 }
+    compare = lambda do |**baseline|
       described_class.call(
         user: user,
         repository: repository,
-        baseline_run_id: run.id,
-        baseline_window: { starts_at: 2.days.ago.iso8601, ends_at: 1.day.ago.iso8601 },
+        **baseline,
         comparison_window: { starts_at: 1.day.ago.iso8601, ends_at: Time.current.iso8601 }
       )
-    }.to raise_error(ArgumentError, /baseline must specify exactly one/)
+    end
+
+    expect { compare.call(baseline_run_id: run.id) }.not_to raise_error
+    expect { compare.call(baseline_window: window) }.not_to raise_error
+    expect { compare.call(baseline_run_id: run.id, baseline_window: window) }.to raise_error(ArgumentError)
   end
 end

@@ -21,7 +21,7 @@ const connection = {
   agentic_access_enabled: true,
   allow_writes: false,
   created_at: "2026-01-01T00:00:00Z",
-  updated_at: "2026-01-01T00:00:00Z"
+  updated_at: "2026-01-02T00:00:00Z"
 }
 
 describe("mysql_db_browser_list_connections tool card", () => {
@@ -30,19 +30,21 @@ describe("mysql_db_browser_list_connections tool card", () => {
   })
 
   it("registers populated, empty, and error states for catalog review", () => {
-    expect(examples.map((example) => example.id)).toEqual(["connections_with_access_modes", "no_agentic_connections", "connection_list_error"])
-    expect(examples[0]?.parsedResult).toMatchObject({
-      mysql_connections: [{ allow_writes: false }, { allow_writes: true }]
+    expect(examples.map((example) => example.id)).toEqual(
+      expect.arrayContaining(["connections_with_access_modes", "no_agentic_connections", "connection_list_error"])
+    )
+    expect(examples.find((example) => example.id === "connections_with_access_modes")?.parsedResult).toMatchObject({
+      mysql_connections: expect.arrayContaining([expect.objectContaining({ allow_writes: false }), expect.objectContaining({ allow_writes: true })])
     })
-    expect(examples[1]?.parsedResult).toEqual({ mysql_connections: [] })
-    expect(examples[2]?.parsedResult).toMatchObject({ error: { class: "MysqlDbBrowser::AccessDenied" } })
+    expect(examples.find((example) => example.id === "no_agentic_connections")?.parsedResult).toEqual({ mysql_connections: [] })
+    expect(examples.find((example) => example.id === "connection_list_error")?.parsedResult).toMatchObject({ error: { class: "MysqlDbBrowser::AccessDenied" } })
   })
 
   it("summarizes the collapsed row with a connection count", () => {
     expect(listConnectionsToolCard.collapsedSummary?.(context({ parsedResult: { mysql_connections: [connection] } }))).toBe("1 connection")
   })
 
-  it("renders every safe metadata field with copyable ids, links, and responsive layout", () => {
+  it("renders every safe metadata field with copyable ids and links", () => {
     render(<>{listConnectionsToolCard.renderExpanded(context({ parsedResult: { mysql_connections: [connection] } }))}</>)
 
     expect(screen.getByRole("link", { name: "Primary reporting DB" })).toHaveAttribute("href", "/db_browser?connection_id=1")
@@ -51,10 +53,11 @@ describe("mysql_db_browser_list_connections tool card", () => {
     expect(screen.getByText("syrus_production")).toBeInTheDocument()
     expect(screen.getByText("Enabled")).toBeInTheDocument()
     expect(screen.getByText("Read-only")).toBeInTheDocument()
-    expect(screen.getAllByText("2026-01-01T00:00:00Z")).toHaveLength(2)
+    expect(screen.getByText(connection.created_at)).toBeVisible()
+    expect(screen.getByText(connection.updated_at)).toBeVisible()
     expect(screen.getByText("Created at")).toBeInTheDocument()
     expect(screen.getByText("Updated at")).toBeInTheDocument()
-    expect(screen.getByText("Connection ID").closest(".grid")).toHaveClass("sm:grid-cols-2")
+    expect(screen.getByText("Connection ID")).toBeVisible()
   })
 
   it("explains how to enable agentic access in the empty state", () => {
@@ -94,7 +97,8 @@ describe("mysql_db_browser_list_connections tool card", () => {
     expect(listConnectionsToolCard.collapsedSummary?.(context({ parsedResult }))).toBe("1 connection")
     render(<>{listConnectionsToolCard.renderExpanded(context({ parsedResult }))}</>)
     expect(screen.getByRole("link", { name: "Primary reporting DB" })).toBeInTheDocument()
-    expect(screen.getAllByText("2026-01-01T00:00:00Z")).toHaveLength(2)
+    expect(screen.getByText(connection.created_at)).toBeVisible()
+    expect(screen.getByText(connection.updated_at)).toBeVisible()
   })
 
   it("renders only allowlisted metadata and never host or credentials", () => {

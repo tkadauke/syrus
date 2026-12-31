@@ -1,6 +1,8 @@
 require "rails_helper"
+require_relative "../../../../support/terminal_fixtures"
 
 RSpec.describe "API: /api/v1/admin/terminal_sessions", type: :request do
+  include TerminalFixtures
   let!(:admin)        { Factories.user }
   let!(:admin_token)  { admin.generate_api_token! }
   let(:non_admin)     { Factories.user }
@@ -12,17 +14,6 @@ RSpec.describe "API: /api/v1/admin/terminal_sessions", type: :request do
 
   before do
     PluginRecord.find_or_create_by!(name: "terminal").update!(enabled: true, disableable: true)
-  end
-
-  def build_terminal_session(user:, **attrs)
-    Terminal::Session.create!(
-      user: user,
-      name: "Shell",
-      working_directory: "/tmp/shell",
-      auth_token: SecureRandom.hex(32),
-      started_at: Time.current,
-      **attrs
-    )
   end
 
   describe "auth" do
@@ -38,7 +29,7 @@ RSpec.describe "API: /api/v1/admin/terminal_sessions", type: :request do
   end
 
   it "returns plugin_disabled for every endpoint when the terminal plugin is disabled" do
-    session = build_terminal_session(user: owner)
+    session = terminal_session(user: owner)
     PluginRecord.find_by!(name: "terminal").update!(enabled: false)
 
     get "/api/v1/admin/terminal_sessions", headers: auth
@@ -56,8 +47,8 @@ RSpec.describe "API: /api/v1/admin/terminal_sessions", type: :request do
 
   describe "GET /api/v1/admin/terminal_sessions" do
     it "lists sessions across every user with relay_address, hostname, and age" do
-      running = build_terminal_session(user: owner, relay_address: "10.0.0.5:41000", started_at: 90.seconds.ago)
-      build_terminal_session(user: owner, relay_address: "10.0.0.5:41001", started_at: 2.hours.ago, finished_at: 1.hour.ago, outcome: "exited")
+      running = terminal_session(user: owner, relay_address: "10.0.0.5:41000", started_at: 90.seconds.ago)
+      finished = terminal_session(user: non_admin, relay_address: "10.0.0.5:41001", started_at: 2.hours.ago, finished_at: 1.hour.ago, outcome: "exited")
 
       get "/api/v1/admin/terminal_sessions", headers: auth
 
@@ -67,16 +58,18 @@ RSpec.describe "API: /api/v1/admin/terminal_sessions", type: :request do
         "relay_address" => "10.0.0.5:41000",
         "hostname" => "10.0.0.5",
         "state" => "running",
-        "user" => { "id" => owner.id, "email_address" => owner.email_address }
+        "user" => hash_including("id" => owner.id, "email_address" => owner.email_address)
       )
       expect(row["age_s"]).to be >= 90
-      expect(row).not_to have_key("auth_token")
-      expect(parse_body["total"]).to eq(2)
+      rows = parse_body.fetch("sessions")
+      expect(rows).to include(hash_including("id" => finished.id, "state" => "finished"))
+      rows.each { |session| expect(session).not_to have_key("auth_token") }
+      expect(parse_body["total"]).to eq(Terminal::Session.count)
     end
 
     it "filters by state" do
-      running = build_terminal_session(user: owner)
-      finished = build_terminal_session(user: owner, finished_at: Time.current, outcome: "exited")
+      running = terminal_session(user: owner)
+      finished = terminal_session(user: owner, finished_at: Time.current, outcome: "exited")
 
       get "/api/v1/admin/terminal_sessions", params: { state: "running" }, headers: auth
       ids = parse_body["sessions"].map { |s| s["id"] }
@@ -85,38 +78,40 @@ RSpec.describe "API: /api/v1/admin/terminal_sessions", type: :request do
     end
 
     it "filters by user" do
-      mine = build_terminal_session(user: owner)
-      build_terminal_session(user: non_admin)
+      mine = terminal_session(user: owner)
+      terminal_session(user: non_admin)
 
       get "/api/v1/admin/terminal_sessions", params: { user: owner.email_address }, headers: auth
       ids = parse_body["sessions"].map { |s| s["id"] }
-      expect(ids).to eq([ mine.id ])
+      expect(ids).to include(mine.id)
+      expect(parse_body["sessions"]).to all(include("user" => hash_including("id" => owner.id)))
     end
 
     it "filters by hostname" do
-      matching = build_terminal_session(user: owner, relay_address: "10.0.0.5:41000")
-      build_terminal_session(user: owner, relay_address: "10.0.0.9:41000")
+      matching = terminal_session(user: owner, relay_address: "10.0.0.5:41000")
+      terminal_session(user: owner, relay_address: "10.0.0.9:41000")
 
       get "/api/v1/admin/terminal_sessions", params: { hostname: "10.0.0.5" }, headers: auth
       ids = parse_body["sessions"].map { |s| s["id"] }
-      expect(ids).to eq([ matching.id ])
+      expect(ids).to include(matching.id)
+      expect(parse_body["sessions"]).to all(include("hostname" => "10.0.0.5"))
     end
   end
 
   describe "GET /api/v1/admin/terminal_sessions/:id" do
     it "returns one session regardless of owning user" do
-      session = build_terminal_session(user: owner)
+      session = terminal_session(user: owner)
 
       get "/api/v1/admin/terminal_sessions/#{session.id}", headers: auth
 
       expect(response).to have_http_status(:ok)
-      expect(parse_body).to include("id" => session.id, "user" => { "id" => owner.id, "email_address" => owner.email_address })
+      expect(parse_body).to include("id" => session.id, "user" => hash_including("id" => owner.id, "email_address" => owner.email_address))
     end
   end
 
   describe "POST /api/v1/admin/terminal_sessions/:id/kill" do
     it "kills another user's session the same way the app path does" do
-      session = build_terminal_session(user: owner)
+      session = terminal_session(user: owner)
 
       post "/api/v1/admin/terminal_sessions/#{session.id}/kill", headers: auth
 
@@ -128,7 +123,7 @@ RSpec.describe "API: /api/v1/admin/terminal_sessions", type: :request do
     end
 
     it "is a no-op on an already-finished session" do
-      session = build_terminal_session(user: owner, finished_at: 1.hour.ago, outcome: "exited")
+      session = terminal_session(user: owner, finished_at: 1.hour.ago, outcome: "exited")
 
       post "/api/v1/admin/terminal_sessions/#{session.id}/kill", headers: auth
 

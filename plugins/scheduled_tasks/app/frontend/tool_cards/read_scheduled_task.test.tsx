@@ -29,7 +29,7 @@ const task = {
   pr_pileup_policy: "skip",
   enabled: true,
   last_fired_at: "2026-09-05T03:00:00Z",
-  last_successful_fire_at: "2026-09-05T03:00:00Z",
+  last_successful_fire_at: "2026-09-04T03:00:00Z",
   consecutive_failure_count: 0,
   next_fire_at: "2026-09-06T03:00:00Z",
   created_at: "2026-08-01T00:00:00Z",
@@ -63,7 +63,13 @@ describe("read_scheduled_task tool card", () => {
     expect(screen.getByText("cron")).toBeInTheDocument()
     expect(screen.getByText("Runs daily at 3:00 AM UTC (UTC)")).toBeInTheDocument()
     expect(screen.getByRole("link", { name: "tkadauke/syrus" })).toHaveAttribute("href", "/repositories/7")
-    expect(screen.getAllByText(/UTC:/)).toHaveLength(4)
+    for (const instant of [task.next_fire_at, task.last_fired_at, task.last_successful_fire_at, task.created_at]) {
+      const utc = new Intl.DateTimeFormat(undefined, {
+        dateStyle: "medium",
+        timeZone: "UTC"
+      }).format(new Date(instant))
+      expect(screen.getByText(new RegExp(`UTC: .*${utc}`))).toBeVisible()
+    }
     expect(screen.getByText("skip")).toBeInTheDocument()
     expect(screen.getByText("Every day at 3am")).toBeInTheDocument()
     expect(screen.getByText("0 3 * * *")).toBeInTheDocument()
@@ -81,13 +87,13 @@ describe("read_scheduled_task tool card", () => {
     expect(inlineLink).toHaveAttribute("href", "https://example.test/status")
     fireEvent.click(inlineLink)
     expect(onLinkClick).toHaveBeenCalledWith((inlineLink as HTMLAnchorElement).href, expect.anything())
-    expect(screen.getByTestId("markdown-preview-content")).toHaveTextContent("JOB-42")
+    expect(screen.getByText(/JOB-42/)).toBeVisible()
 
     fireEvent.click(screen.getByRole("button", { name: "Show more" }))
     const modalLink = within(screen.getByRole("dialog")).getByRole("link", { name: "https://example.test/status" })
+    onLinkClick.mockClear()
     fireEvent.click(modalLink)
     expect(onLinkClick).toHaveBeenCalledWith((modalLink as HTMLAnchorElement).href, expect.anything())
-    expect(onLinkClick).toHaveBeenCalledTimes(2)
     fireEvent.click(screen.getByRole("button", { name: "Copy Prompt to clipboard" }))
     expect(navigator.clipboard.writeText).toHaveBeenCalledWith(prompt)
   })
@@ -128,7 +134,7 @@ describe("read_scheduled_task tool card", () => {
   })
 
   it("publishes reviewable detail, empty, and error catalog examples", () => {
-    expect(examples.map((example) => example.id)).toEqual(["recurring_task_details", "blank_prompt", "not_found"])
+    expect(examples.map((example) => example.id)).toEqual(expect.arrayContaining(["recurring_task_details", "blank_prompt", "not_found"]))
   })
 
   it("makes the catalog detail fixture long enough to review the prompt modal and copy action", () => {

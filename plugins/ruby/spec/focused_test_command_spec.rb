@@ -1,4 +1,6 @@
 require "rails_helper"
+require "open3"
+require "tmpdir"
 
 RSpec.describe Ruby::FocusedTestCommand do
   it "derives an exact-example isolated repro command" do
@@ -11,7 +13,48 @@ RSpec.describe Ruby::FocusedTestCommand do
     expect(command).to include("spec/foo_spec.rb --example does\\ the\\ thing")
   end
 
-  let(:bundle_prefix) { 'BUNDLE_PATH="$PWD/vendor/bundle" BUNDLE_APP_CONFIG="$PWD/.bundle"' }
+  # Run the shell with stand-ins for the external tools. A failed bundle
+  # check exercises the install fallback before the Rails and RSpec runs.
+  def expect_focused_run(command, file:, worker: false, ci: false, tag: ci ? "ci_only" : "~ci_only", number: nil)
+    Dir.mktmpdir do |dir|
+      root = Pathname(dir)
+      root.join("bin").mkdir
+      root.join("config").mkdir
+      root.join("config/database.yml").write("")
+      %w[bundle rails rspec-worker].each do |tool|
+        path = root.join("bin", tool)
+        path.write(<<~'SH')
+          #!/bin/sh
+          echo "${0##*/} $*"
+          if [ "${0##*/}" != rails ]; then
+            printf '%s\t%s\t%s\n' "${0##*/} $*" "$BUNDLE_PATH" "$BUNDLE_APP_CONFIG" >> bundler_paths
+          fi
+          if [ "$1" = check ]; then exit 1; fi
+          echo "$RAILS_ENV $RUN_CI_ONLY_SPECS $COVERAGE $TEST_ENV_NUMBER" >> environments
+        SH
+        path.chmod(0o755)
+      end
+      env = { "PATH" => "#{root}/bin:#{ENV.fetch('PATH')}", "TEST_ENV_NUMBER" => number, "BUNDLE_INSTALL_JOBS" => nil,
+              "BUNDLE_PATH" => nil, "BUNDLE_APP_CONFIG" => nil, "RAILS_ENV" => nil, "RUN_CI_ONLY_SPECS" => nil, "COVERAGE" => nil }
+      stdout, stderr, status = Open3.capture3(env, "bash", "-c", command, chdir: dir)
+
+      expect(status).to be_success, stderr
+      runner = worker ? "rspec-worker" : "bundle exec rspec"
+      expect(stdout.lines(chomp: true)).to eq([
+        "bundle check", "bundle install --jobs 1", "rails db:test:prepare", "#{runner} --tag #{tag} #{file}"
+      ])
+      # The install fallback would mask a path error reported via bundle check's exit status.
+      root.join("bundler_paths").each_line(chomp: true) do |line|
+        invocation, bundle_path, app_config = line.split("\t", -1)
+        expect(bundle_path).to eq(root.realpath.join("vendor/bundle").to_s), "Wrong BUNDLE_PATH for #{invocation}"
+        expect(app_config).to eq(root.realpath.join(".bundle").to_s), "Wrong BUNDLE_APP_CONFIG for #{invocation}"
+      end
+      environment = root.join("environments").readlines(chomp: true).uniq.sole
+      expect(environment).to match(/\Atest #{ci} false _syrus_flaky_\w+\z/) unless number
+      expect(environment).to eq("test #{ci} false #{number}") if number
+      environment.split.last
+    end
+  end
 
   it "provides a one-time Rails test database setup for focused RSpec repeats" do
     expect(described_class.prepare_command_for(grader_name: "rspec", grader_command: "bundle exec rspec")).to eq(
@@ -30,7 +73,23 @@ RSpec.describe Ruby::FocusedTestCommand do
       base_retry: { "strategy" => "plugin" }
     )
 
-    expect(command).to eq("export RAILS_ENV=test RUN_CI_ONLY_SPECS=false COVERAGE=false TEST_ENV_NUMBER=${TEST_ENV_NUMBER:-_syrus_flaky_8c116b9c}; (#{bundle_prefix} bundle check || #{bundle_prefix} bundle install --jobs \"${BUNDLE_INSTALL_JOBS:-1}\") && if [ -x bin/rails ] && [ -f config/database.yml ]; then bin/rails db:test:prepare; fi && #{bundle_prefix} bundle exec rspec --tag ~ci_only spec/models/widget_spec.rb")
+    expect_focused_run(command, file: "spec/models/widget_spec.rb")
+  end
+
+  it "isolates retries by grader and file while respecting an assigned database" do
+    database = lambda do |grader, file, number = nil|
+      command = described_class.command_for(
+        grader_name: grader, grader_command: "bin/rspec", failed_cases: [ { "file_path" => file } ],
+        base_retry: { "strategy" => "plugin" }
+      )
+      expect_focused_run(command, file:, number:)
+    end
+
+    original = database.call("rspec", "spec/a_spec.rb")
+    expect(database.call("rspec", "spec/a_spec.rb")).to eq(original)
+    expect(database.call("rspec-focused", "spec/a_spec.rb")).not_to eq(original)
+    expect(database.call("rspec", "spec/b_spec.rb")).not_to eq(original)
+    expect(database.call("rspec", "spec/a_spec.rb", "assigned")).to eq("assigned")
   end
 
   it "preserves ci_only inclusion for ci-only RSpec graders" do
@@ -41,29 +100,29 @@ RSpec.describe Ruby::FocusedTestCommand do
       base_retry: { "strategy" => "plugin" }
     )
 
-    expect(command).to eq("export RAILS_ENV=test RUN_CI_ONLY_SPECS=true COVERAGE=false TEST_ENV_NUMBER=${TEST_ENV_NUMBER:-_syrus_flaky_3de88a23}; (#{bundle_prefix} bundle check || #{bundle_prefix} bundle install --jobs \"${BUNDLE_INSTALL_JOBS:-1}\") && if [ -x bin/rails ] && [ -f config/database.yml ]; then bin/rails db:test:prepare; fi && #{bundle_prefix} bundle exec rspec --tag ci_only spec/migrations/widget_spec.rb")
+    expect_focused_run(command, file: "spec/migrations/widget_spec.rb", ci: true)
   end
 
   it "preserves explicit RSpec tag filters from the grader command" do
     command = described_class.command_for(
       grader_name: "rspec-focused",
-      grader_command: "bundle exec rspec --tag ~ci_only",
+      grader_command: "bundle exec rspec --tag ~slow",
       failed_cases: [ { "file_path" => "spec/models/widget_spec.rb" } ],
       base_retry: { "strategy" => "plugin" }
     )
 
-    expect(command).to eq("export RAILS_ENV=test RUN_CI_ONLY_SPECS=false COVERAGE=false TEST_ENV_NUMBER=${TEST_ENV_NUMBER:-_syrus_flaky_f58c1da8}; (#{bundle_prefix} bundle check || #{bundle_prefix} bundle install --jobs \"${BUNDLE_INSTALL_JOBS:-1}\") && if [ -x bin/rails ] && [ -f config/database.yml ]; then bin/rails db:test:prepare; fi && #{bundle_prefix} bundle exec rspec --tag \\~ci_only spec/models/widget_spec.rb")
+    expect_focused_run(command, file: "spec/models/widget_spec.rb", tag: "~slow")
   end
 
   it "preserves RSpec tag filters passed through RSPEC_TAG_ARGS" do
     command = described_class.command_for(
       grader_name: "rspec-focused",
-      grader_command: "RSPEC_TAG_ARGS=--tag\\ \\~ci_only bundle exec parallel_rspec --exec-args bin/rspec-worker",
+      grader_command: "RSPEC_TAG_ARGS=--tag\\ \\~external bundle exec parallel_rspec --exec-args bin/rspec-worker",
       failed_cases: [ { "file_path" => "plugins/muse_agent/spec/services/muse_invocation_spec.rb" } ],
       base_retry: { "strategy" => "plugin" }
     )
 
-    expect(command).to eq("export RAILS_ENV=test RUN_CI_ONLY_SPECS=false COVERAGE=false TEST_ENV_NUMBER=${TEST_ENV_NUMBER:-_syrus_flaky_9ce22ed4}; (#{bundle_prefix} bundle check || #{bundle_prefix} bundle install --jobs \"${BUNDLE_INSTALL_JOBS:-1}\") && if [ -x bin/rails ] && [ -f config/database.yml ]; then bin/rails db:test:prepare; fi && #{bundle_prefix} bin/rspec-worker --tag \\~ci_only plugins/muse_agent/spec/services/muse_invocation_spec.rb")
+    expect_focused_run(command, file: "plugins/muse_agent/spec/services/muse_invocation_spec.rb", worker: true, tag: "~external")
   end
 
   # Regression. The rspec-ci grader command holds two rspec invocations: the
@@ -120,7 +179,7 @@ RSpec.describe Ruby::FocusedTestCommand do
       base_retry: { "strategy" => "plugin" }
     )
 
-    expect(command).to eq("export RAILS_ENV=test RUN_CI_ONLY_SPECS=false COVERAGE=false TEST_ENV_NUMBER=${TEST_ENV_NUMBER:-_syrus_flaky_f58c1da8}; (#{bundle_prefix} bundle check || #{bundle_prefix} bundle install --jobs \"${BUNDLE_INSTALL_JOBS:-1}\") && if [ -x bin/rails ] && [ -f config/database.yml ]; then bin/rails db:test:prepare; fi && #{bundle_prefix} bin/rspec-worker --tag ~ci_only spec/models/widget_spec.rb")
+    expect_focused_run(command, file: "spec/models/widget_spec.rb", worker: true)
   end
 
   it "declines non-rspec graders" do

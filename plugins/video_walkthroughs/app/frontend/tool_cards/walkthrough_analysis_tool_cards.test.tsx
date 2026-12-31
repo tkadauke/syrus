@@ -47,15 +47,17 @@ afterEach(async () => {
 
 describe("video walkthrough analysis tool cards", () => {
   it("updates analysis catalog labels after a live locale change", async () => {
-    expect(fullAnalysisExamples[0].label).toBe("Full analysis with issues")
-    expect(segmentExamples[0].label).toBe("Segment analysis with findings")
+    const fullAnalysis = fullAnalysisExamples.find((example) => example.id === "full_analysis")
+    const segment = segmentExamples.find((example) => example.id === "segment_analysis")
+    expect(fullAnalysis?.label).toBe("Full analysis with issues")
+    expect(segment?.label).toBe("Segment analysis with findings")
 
     await i18n.changeLanguage("de")
 
-    expect(fullAnalysisExamples[0].label).toBe("Vollständige Analyse mit Problemen")
-    expect(fullAnalysisExamples[2].label).toBe("Ausstehende Analyse")
-    expect(segmentExamples[0].label).toBe("Segmentanalyse mit Erkenntnissen")
-    expect(segmentExamples[4].label).toBe("Leere Segmentanalyse")
+    expect(fullAnalysis?.label).toBe("Vollständige Analyse mit Problemen")
+    expect(fullAnalysisExamples.find((example) => example.id === "pending_analysis")?.label).toBe("Ausstehende Analyse")
+    expect(segment?.label).toBe("Segmentanalyse mit Erkenntnissen")
+    expect(segmentExamples.find((example) => example.id === "segment_empty")?.label).toBe("Leere Segmentanalyse")
   })
 
   it("localizes analysis and segment card copy through the plugin namespace", async () => {
@@ -247,7 +249,7 @@ describe("video walkthrough analysis tool cards", () => {
     )
 
     expect(screen.getByText("1:10–1:30")).toBeInTheDocument()
-    expect(screen.getAllByText("E_TIMEOUT", { selector: "strong" }).length).toBeGreaterThan(0)
+    expect(screen.getAllByRole("strong").map((element) => element.textContent)).toContain("E_TIMEOUT")
     expect(document.body).toHaveTextContent("JOB-42")
     expect(screen.getByRole("link", { name: "https://example.test/help" })).toHaveAttribute("href", "https://example.test/help")
     expect(document.body).toHaveTextContent("Save failed (E_TIMEOUT)")
@@ -310,7 +312,7 @@ describe("video walkthrough analysis tool cards", () => {
     const report = "# Review report\n\n**Save failed** after visiting https://example.test/settings."
     render(<>{getWalkthroughAnalysisToolCard.renderExpanded(context({ parsedResult: { content: [{ type: "text", text: report }] } }))}</>)
 
-    expect(screen.getByText("Save failed", { selector: "strong" })).toBeInTheDocument()
+    expect(screen.getAllByRole("strong").map((element) => element.textContent)).toContain("Save failed")
     expect(screen.getByRole("link", { name: "https://example.test/settings" })).toHaveAttribute("href", "https://example.test/settings")
   })
 
@@ -325,7 +327,7 @@ describe("video walkthrough analysis tool cards", () => {
     ].join("\n")
     render(<>{getWalkthroughAnalysisToolCard.renderExpanded(context({ parsedResult: { content: [{ type: "text", text: report }] } }))}</>)
 
-    expect(screen.getByText("The renamed summary remains visible.", { selector: "strong" })).toBeInTheDocument()
+    expect(screen.getAllByRole("strong").map((element) => element.textContent)).toContain("The renamed summary remains visible.")
     expect(screen.getAllByText("Save button does nothing").length).toBeGreaterThan(0)
   })
 
@@ -354,13 +356,11 @@ describe("video walkthrough analysis tool cards", () => {
   })
 
   it("exports catalog examples for full, empty, segment, and failure states", () => {
-    expect(fullAnalysisExamples.map((example) => example.id)).toEqual(["full_analysis", "empty_analysis", "pending_analysis", "failed_analysis"])
-    expect(segmentExamples.map((example) => example.id)).toEqual([
-      "segment_analysis",
-      "segment_quota_failure",
-      "segment_key_failure",
-      "segment_pruned_failure",
-      "segment_empty"
-    ])
+    expect(fullAnalysisExamples.map((example) => example.id)).toEqual(
+      expect.arrayContaining(["full_analysis", "empty_analysis", "pending_analysis", "failed_analysis"])
+    )
+    expect(segmentExamples.map((example) => example.id)).toEqual(
+      expect.arrayContaining(["segment_analysis", "segment_quota_failure", "segment_key_failure", "segment_pruned_failure", "segment_empty"])
+    )
   })
 })

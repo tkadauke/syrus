@@ -1,6 +1,9 @@
 require "rails_helper"
+require_relative "../../../../support/whiteboard_events"
 
 RSpec.describe "App API chat whiteboards", type: :request do
+  include WhiteboardEvents
+
   let(:user) { Factories.user }
   let(:repo) { Factories.repository(user: user, owner: "acme", name: "widgets") }
   let(:chat) { ChatSession.create!(repository: repo, user: user) }
@@ -94,20 +97,17 @@ RSpec.describe "App API chat whiteboards", type: :request do
       app_state = { "viewBackgroundColor" => "#ffffff" }
       files = { "file-1" => { "id" => "file-1", "dataURL" => "data:image/png;base64,abc" } }
 
-      expect(AppEvents).to receive(:broadcast).with(
-        user: user,
-        type: "updated",
-        resource: "chat",
-        id: chat.id,
-        changed: [ "whiteboard" ],
-        payload: { "elements" => elements, "appState" => app_state, "files" => files, "version" => 1 }
-      )
-
-      expect {
-        patch whiteboard_path(chat),
-              params: { elements: elements, appState: app_state, files: files, expected_version: 0 },
-              as: :json
-      }.to change(Whiteboard::Board, :count).by(1)
+      events = whiteboard_events(chat) do
+        expect {
+          patch whiteboard_path(chat),
+                params: { elements: elements, appState: app_state, files: files, expected_version: 0 },
+                as: :json
+        }.to change(Whiteboard::Board, :count).by(1)
+      end
+      expect(events).to contain_exactly(include(
+        "type" => "updated",
+        "payload" => include("elements" => elements, "appState" => app_state, "files" => files, "version" => 1)
+      ))
 
       whiteboard = Whiteboard::Board.for(chat.reload)
       expect(response).to have_http_status(:ok)
@@ -120,13 +120,14 @@ RSpec.describe "App API chat whiteboards", type: :request do
     it "rejects updates beyond the element limit with a structured error" do
       elements = Array.new(Whiteboard::Board::MAX_ELEMENTS + 1) { |index| element("shape-#{index}") }
 
-      expect(AppEvents).not_to receive(:broadcast)
-
-      expect {
-        patch whiteboard_path(chat),
-              params: { elements: elements, expected_version: 0 },
-              as: :json
-      }.not_to change(Whiteboard::Board, :count)
+      events = whiteboard_events(chat) do
+        expect {
+          patch whiteboard_path(chat),
+                params: { elements: elements, expected_version: 0 },
+                as: :json
+        }.not_to change(Whiteboard::Board, :count)
+      end
+      expect(events).to be_empty
 
       expect(response).to have_http_status(:unprocessable_content)
       expect(parse_body).to eq(
@@ -144,11 +145,12 @@ RSpec.describe "App API chat whiteboards", type: :request do
         version: 3
       )
 
-      expect(AppEvents).not_to receive(:broadcast)
-
-      patch whiteboard_path(chat),
-            params: { elements: [ { "id" => "stale" } ], expected_version: 2 },
-            as: :json
+      events = whiteboard_events(chat) do
+        patch whiteboard_path(chat),
+              params: { elements: [ { "id" => "stale" } ], expected_version: 2 },
+              as: :json
+      end
+      expect(events).to be_empty
 
       expect(response).to have_http_status(:conflict)
       expect(parse_body).to eq("v" => ApiVersion::CURRENT, "scene_json" => { "elements" => [ { "id" => "current" } ], "appState" => {}, "files" => {} }, "version" => 3)
@@ -162,14 +164,21 @@ RSpec.describe "App API chat whiteboards", type: :request do
     # compared against the old version and then overwrote the agent's shape.
     it "does not overwrite an agent edit committed after the save read the board" do
       board = Whiteboard::Board.create!(chat_session: chat, scene_json: { "elements" => [ element("first") ] }, version: 1)
-      stale = Whiteboard::Board.find(board.id)
-      Whiteboard::Canvas.mutate(chat, "draw_shape", {}) do |elements, _scene|
-        elements << element("agent-shape")
-        {}
-      end
-      allow(Whiteboard::Board).to receive(:for!).and_return(stale)
+      # Commit the agent edit after the request materializes its first board.
+      edited = false
+      after_read = lambda do |event|
+        next if edited || event.payload[:class_name] != Whiteboard::Board.name
 
-      patch whiteboard_path(chat), params: { elements: [ element("first"), element("user-shape") ], expected_version: 1 }, as: :json
+        edited = true
+        Whiteboard::Canvas.mutate(chat, "draw_shape", {}) do |elements, _scene|
+          elements << element("agent-shape")
+          {}
+        end
+      end
+
+      ActiveSupport::Notifications.subscribed(after_read, "instantiation.active_record") do
+        patch whiteboard_path(chat), params: { elements: [ element("first"), element("user-shape") ], expected_version: 1 }, as: :json
+      end
 
       expect(response).to have_http_status(:conflict)
       expect(board.reload.elements.map { |e| e["id"] }).to include("agent-shape")
