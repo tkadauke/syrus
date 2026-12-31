@@ -109,7 +109,7 @@ module Incidents
     end
     private_class_method :lock_incidents
 
-    def self.decide!(id:, revision:, outcome:, reason: nil)
+    def self.decide!(id:, revision:, outcome:, reason: nil, acknowledge_restricted: false)
       raise Invalid unless %w[accepted denied withdrawn superseded].include?(outcome)
       raise Invalid unless reason.nil? || reason.is_a?(String)
       reason = SharedText.redact(reason)
@@ -144,6 +144,8 @@ module Incidents
             reason = nil
           elsif outcome == "accepted"
             policy.validate!
+            raise Invalid if policy.restricted_follow_up?(user) && acknowledge_restricted != true
+
             record = policy.apply!(user)
             supersede!(request, { user_id: user.id, actor_kind: "human" }) if target
           end

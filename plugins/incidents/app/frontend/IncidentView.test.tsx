@@ -857,3 +857,30 @@ it("saves a prevention lesson and requests signature for the displayed draft and
   fireEvent.click(screen.getByRole("button", { name: "Request sign-off for draft #24" }))
   await waitFor(() => expect(body("/review/request").payload).toMatchObject({ revision: "next", review_revision: 24, follow_up_id: 4 }))
 })
+
+it("requires acknowledgement of a restricted follow-up before signing the displayed revision", async () => {
+  const row = {
+    id: 84,
+    action: "sign_off",
+    revision: "saved",
+    proposal: { follow_up: "restricted" },
+    requester: { user_id: 8, actor_kind: "human", created_at: "2026-01-01T12:00:00Z" },
+    can_decide: true,
+    decision: null,
+    rationale: "Review complete",
+    evidence: "Trace"
+  }
+  const fetch = vi
+    .spyOn(window, "fetch")
+    .mockImplementation(async () => jsonResponse({ incident: { ...incident, repositories: [] }, decisions: [row], items: [] }))
+  visit("/incidents/INC-7")
+  const sign = await screen.findByRole("button", { name: "Sign off on review" })
+  expect(screen.getByText(/Restricted follow-up\. Its details/)).toBeInTheDocument()
+  expect(sign).toBeDisabled()
+  fireEvent.click(screen.getByRole("checkbox", { name: /my signature also covers/ }))
+  fireEvent.click(sign)
+  await waitFor(() => {
+    const request = fetch.mock.calls.find(([url]) => String(url).endsWith("/84/decide"))
+    expect(JSON.parse(String(request?.[1]?.body))).toMatchObject({ revision: "saved", outcome: "accepted", acknowledge_restricted: true })
+  })
+})

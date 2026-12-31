@@ -421,7 +421,10 @@ stopped. Record failure conditions, warning signs and regression tests in
 **Prevention** so future responders know what to check.
 
 Choose **Request sign-off** and inspect the saved revision in **Decisions**.
-Any current human responder can sign. A new draft invalidates the previous
+Any current human responder can sign. If you see a restricted follow-up,
+its details are private. Confirm that your signature covers the hidden
+decision, which may include accepting risk. Ask the requester for clarification
+before signing if you are unsure. A new draft invalidates the previous
 request. Reopening preserves signed versions and starts a new episode that
 needs its own resolution, draft and signature. A completed L4 exercise or
 migration can have an optional debrief and stays completed.
