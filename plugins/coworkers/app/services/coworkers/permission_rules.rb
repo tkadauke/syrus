@@ -52,7 +52,12 @@ module Coworkers
       raise ArgumentError, "no canonical permission descriptors for #{capability}" if descriptors.empty?
 
       Syrus::Host::PermissionRules.transaction do
-        rules.where(capability: descriptors.map(&:capability)).find_each { |rule| rule.revoke!(actor:) }
+        # Grants that share a capability differ by operation, so saving one
+        # must not revoke the rules another grant stored under that capability.
+        affected = descriptors.map { |descriptor| [ descriptor.capability, descriptor.operation ] }
+        rules.where(capability: affected.map(&:first).uniq, operation: affected.map(&:last).uniq)
+          .select { |rule| affected.include?([ rule.capability, rule.operation ]) }
+          .each { |rule| rule.revoke!(actor:) }
         return nil if approval_policy.to_s == "off" && !preserve_denial
 
         policy = POLICY.fetch(approval_policy.to_s)
