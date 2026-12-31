@@ -1430,6 +1430,48 @@ la:
       admin_users_access: "Usores et aditus"
       admin_system: "Systema"
       admin_product_data: "Data producti"
+    contexts:
+      repository:
+        overview:
+          description: "Conspectus repositorii, Job et actio."
+        settings:
+          title: "Optiones repositorii"
+          description: "Optiones, aditus et automatio huius repositorii."
+          aliases: ["repositorium recensere", "configuratio repositorii"]
+        cognitive_debt:
+          description: "Debitum cognitivum huius repositorii mensum."
+          aliases: ["intellectus", "intellectus codicis"]
+        target_graph:
+          description: "Fines aedificandi et probandi huius repositorii."
+          aliases: ["fines", "monorepositorium"]
+        documents:
+          description: "Documenta huic repositorio adnexa."
+          aliases: ["scripta", "tabulae"]
+      job:
+        workflows:
+          title: "Workflows et Runs"
+          description: "Omnes conatus Workflow huius Job et Runs gradus eorum."
+          aliases: ["runs", "conatus", "gradus", "workflows"]
+        review:
+          title: "Recensio"
+          description: "Diff pull request et commentaria recensionis huius Job."
+          aliases: ["diff", "pull request", "recensio codicis"]
+        conversation:
+          title: "Colloquium agentis"
+          description: "Quid agens in hoc Job dixerit et fecerit."
+          aliases: ["transcriptum", "colloquium agentis"]
+        target_graph:
+          title: "Graphus finium"
+          description: "Fines ab hoc Job tacti."
+          aliases: ["fines"]
+        attachments:
+          title: "Adnexa"
+          description: "Tabulae huic Job adnexae."
+          aliases: ["tabulae", "onera", "exempla"]
+        source:
+          title: "Fons"
+          description: "Tabulas repositorii in recensione huius Job perlustrare."
+          aliases: ["codex", "tabulae", "perlustrare"]
     pages:
       dashboard:
         title: "Tabula"

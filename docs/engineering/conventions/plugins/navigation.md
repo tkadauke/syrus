@@ -195,6 +195,51 @@ registry snapshot harness and add plugin-specific visibility and deletion
 examples. The frontend client tests exercise the same contract with local
 and delayed providers.
 
+## Contextual destinations
+
+`Navigation::Contexts` (`core.contexts`, category Navigation) owns destinations
+that exist only inside a concrete parent. The parent is part of the identity, so
+a saved destination keeps its original repository or Job. The request's current
+page and repository only order results; `resolve` never substitutes them.
+
+| Destination | ID | Source |
+| --- | --- | --- |
+| Repository | `repository:7` | accessible repositories |
+| Core repository page | `page:core.repository.documents:repository.7` | `Contexts::REPOSITORY_VIEWS` |
+| Repository settings | `page:core.repository.settings:repository.7` | same, repository administrators only |
+| Plugin repository tab | `page:core.repository_tab:repository.7.<plugin>.<tab id>` | enabled `repo_page_tabs` |
+| Nested tab view | `page:core.repository_tab:repository.7.<plugin>.<tab id>.<child id>` | the tab's `navigation.children` |
+| Job view | `page:core.job.workflows:job.12` | `Contexts::JOB_VIEWS`, visible Jobs only |
+
+Plugin tabs come from the same `Repositories::PluginRepoTabsPayload` the
+repository page renders, once per repository and user. A disabled plugin, a
+tab its own access check withholds, a deleted repository and an inaccessible
+repository are all absent, never replaced. Search evaluates plugin tabs for a
+bounded number of repositories (the current one and name matches first); resolve
+evaluates exactly the repositories in the saved IDs. A tab must live under its
+own repository (`/repositories/<id>/plugin/<slug>`). To enrich it, add
+`navigation: { aliasKeys:, descriptionKey:, icon:, children: }` to the tab, as
+for sidebar pages. A child must be a `/repositories/<id>/plugin/<slug>[/<slug>]`
+path with a label key that resolves; it is listed under its tab.
+
+Smart folders bound to a repository keep their `repo.<id>` scope in
+`Navigation::Folders`; register them with `navigation:` as above. The contract
+fixtures for Agent Activity, Agent Insights, Worker Timeline and SDLC Pipeline
+live in `spec/services/navigation/registered_destinations_contract_spec.rb`.
+
+### Adding a route or tab
+
+- A new SPA route under `/repositories/:repositoryId/` or a new Job tab with a
+  stable URL must be added to `REPOSITORY_VIEWS` or `JOB_VIEWS`, or deliberately
+  listed as a non-destination (an action or redirect) in the completeness spec.
+  The spec reads `App.tsx` and `jobDetail/queryKeys.ts` and fails otherwise.
+- A new smart folder subject needs a row in `FOLDER_FIXTURES` stating where it
+  opens, globally and per repository.
+- A new repository tab needs no core change. The completeness spec proves each
+  enabled tab is reachable. Add `navigation` metadata for aliases or nested views.
+- Job plugin tabs and the administrator-only timeline tab are not listed:
+  their availability depends on the loaded Job.
+
 ## Core page catalog
 
 `Navigation::Pages` (`core.pages`, category Navigation) is the core provider

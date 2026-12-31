@@ -1430,6 +1430,48 @@ de:
       admin_users_access: "Benutzer und Zugriff"
       admin_system: "System"
       admin_product_data: "Produktdaten"
+    contexts:
+      repository:
+        overview:
+          description: "Übersicht, Jobs und Aktivität des Repositorys."
+        settings:
+          title: "Repository-Einstellungen"
+          description: "Einstellungen, Zugriff und Automatisierung dieses Repositorys."
+          aliases: ["Repository bearbeiten", "Repository-Konfiguration", "Repo-Einstellungen"]
+        cognitive_debt:
+          description: "Für dieses Repository gemessene Cognitive Debt."
+          aliases: ["Verständnis", "Codeverständnis"]
+        target_graph:
+          description: "Build- und Test-Targets dieses Repositorys."
+          aliases: ["Targets", "Monorepo"]
+        documents:
+          description: "Diesem Repository zugeordnete Dokumente."
+          aliases: ["Dokus", "Dateien"]
+      job:
+        workflows:
+          title: "Workflows und Runs"
+          description: "Alle Workflow-Versuche dieses Jobs und die Runs ihrer Schritte."
+          aliases: ["Runs", "Versuche", "Schritte", "Workflows"]
+        review:
+          title: "Review"
+          description: "Pull-Request-Diff und Review-Kommentare dieses Jobs."
+          aliases: ["Diff", "Pull Request", "Code-Review"]
+        conversation:
+          title: "Agent-Unterhaltung"
+          description: "Was der Agent bei der Arbeit an diesem Job gesagt und getan hat."
+          aliases: ["Transkript", "Agent-Chat"]
+        target_graph:
+          title: "Target-Graph"
+          description: "Von diesem Job berührte Targets."
+          aliases: ["Targets"]
+        attachments:
+          title: "Anhänge"
+          description: "An diesen Job angehängte Dateien."
+          aliases: ["Dateien", "Uploads", "Mockups"]
+        source:
+          title: "Quelltext"
+          description: "Repository-Dateien in der Revision dieses Jobs durchsuchen."
+          aliases: ["Code", "Dateien", "durchsuchen"]
     pages:
       dashboard:
         title: "Dashboard"
