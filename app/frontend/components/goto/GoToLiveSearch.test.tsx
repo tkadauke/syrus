@@ -447,4 +447,17 @@ describe("live provider coordination", () => {
     await findRow(/^Plan\b(?! notes)/)
     expect(rowTitles()).toEqual(["Plan", "Plan notes"])
   })
+
+  it("opens the exact slug hit even when a hovered list is already full", async () => {
+    handlers["core.slugs"] = () => "hold"
+    const many = Array.from({ length: 50 }, (_, i) => nav(`n${i}`, `Job 7 weak ${String(i).padStart(2, "0")}`, `/n${i}`))
+    const { input, navigate } = setup([slugs], {}, many)
+    type(input, "job 7")
+    await waitFor(() => expect(pending).toHaveLength(1))
+    fireEvent.mouseEnter(screen.getByRole("listbox"))
+    fireEvent.keyDown(input, { key: "Enter" })
+    expect(navigate).not.toHaveBeenCalled()
+    act(() => pending[0].resolve({ targets: [{ id: "slug:JOB:7", owner: "core.slugs", title: "Seven", url: "/jobs/7", category: "jobs", slug: "JOB-7" }] }))
+    await waitFor(() => expect(navigate).toHaveBeenCalledWith("/jobs/7"))
+  })
 })
