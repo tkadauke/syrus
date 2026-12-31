@@ -13,6 +13,7 @@ export type Descriptor = {
   owns: string[]
   routes: string[]
   anchorParam?: string
+  pageIds?: Record<string, string>
 }
 export type Manifest = { providers: Descriptor[]; tabs: Tab[]; scope: string }
 export type Context = {
