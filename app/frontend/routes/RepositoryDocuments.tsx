@@ -64,9 +64,7 @@ export function RepositoryDocumentsRoute() {
     >
       {valid && loading ? <PanelMessage>{t("repository_documents.loading")}</PanelMessage> : null}
       {!valid || documents.isError ? (
-        <PanelMessage tone="error">
-          {documentId ? t("repository_documents.unavailable") : t("repository_documents.unable_to_load")}
-        </PanelMessage>
+        <PanelMessage tone="error">{documentId ? t("repository_documents.unavailable") : t("repository_documents.unable_to_load")}</PanelMessage>
       ) : null}
       {payload ? <RepositoryDocumentsView key={`${repositoryId}:${documentId ?? ""}`} payload={payload} prefix={prefix} /> : null}
     </RepositoryPageShell>
