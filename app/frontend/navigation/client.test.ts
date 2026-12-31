@@ -81,6 +81,26 @@ describe("navigation", () => {
     }
   })
 
+  it("keeps structured text and a final query link only for the declared route and exact input", async () => {
+    const query = "books & ?ä=+"
+    const more = { ...row, id: keys.entity("library.book", 2), url: "/find", viewAll: true, deepLink: "/find?query=books+%26+%3F%C3%A4%3D%2B" }
+    const match = { ...row, excerpt: "books", excerptParts: [{ text: "books", highlight: true }] }
+    const { client } = setup([{ ...books, routes: [...books.routes, "/find"], queryRoute: "/find" }])
+    install({
+      search: () => [
+        { ...more, deepLink: more.deepLink + "&next=other" },
+        { ...more, deepLink: "/find?query=other" },
+        { ...more, url: row.url, deepLink: more.deepLink.replace("/find", row.url) },
+        { ...match, excerpt: "unrelated" },
+        more,
+        match
+      ],
+      resolve: () => [more]
+    })
+    expect(await client.search(query, ctx)).toEqual([match, more])
+    expect(await client.resolve([more.id], ctx)).toEqual([])
+  })
+
   it("keeps identities independent of display names and scopes", () => {
     expect(keys.folder("jobs", "blocked", "repo.2")).toBe("folder:jobs:repo.2:builtin:blocked")
     expect(keys.personalFolder("jobs", 3)).toBe("folder:jobs:global:personal:3")
@@ -117,6 +137,19 @@ describe("navigation", () => {
     await vi.advanceTimersByTimeAsync(1600)
     expect(await result).toEqual([row])
     expect(publish).toHaveBeenCalledWith(expect.objectContaining({ source: "remote.index", failed: true }))
+  })
+
+  it("only resolves server-owned tab selections with a single matching record ID", async () => {
+    const { client } = setup([{ ...books, local: false, indexed: true, resolveOnly: true, routes: [] }])
+    expect(await client.search("book", ctx)).toEqual([])
+    expect(postJson).not.toHaveBeenCalled()
+    const match = { ...row, url: "/repositories/7/plugin/books?book_id=1" }
+    vi.mocked(postJson).mockResolvedValueOnce({
+      scope: "user-a",
+      failed: false,
+      targets: [match, { ...row, url: match.url + "&other=1" }, { ...row, url: match.url + "2" }, { ...row, url: "/admin?book_id=1" }]
+    })
+    expect(await client.resolve([row.id], ctx)).toEqual([match])
   })
 
   it("matches whole route segments with exact queries and ignores malformed templates", async () => {

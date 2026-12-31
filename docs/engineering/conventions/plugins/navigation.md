@@ -123,6 +123,17 @@ The owner may declare `anchorParam: "message_id"` to use a query parameter inste
 Only save owner and ID. Never persist a discovery source, excerpt or anchor
 as the identity. Resolve again before using a saved shortcut.
 
+For highlighted excerpts, return `excerptParts` with up to 64 segments
+and 320 characters total. Each segment has plain `text` and a boolean
+`highlight`. The server derives `excerpt` by joining the segments.
+Render highlighted text inside a mark element and escape all text.
+
+To link to full results, declare a literal path in both `routes` and
+`queryRoute`. Return a discovery hit with `viewAll: true` for that page.
+The host builds `deepLink` by encoding the current input as the single
+`query` parameter. The client verifies the exact link and puts it last.
+Resolving the page alone returns the canonical URL without the query.
+
 Use `Syrus::Host::Navigation` in Ruby or `navigationKeys` from
 `@syrus/plugin-sdk` in TypeScript. Components are 1–80 ASCII letters,
 digits, dots, underscores or hyphens. Scope defaults to `global`. Bind a
@@ -156,10 +167,34 @@ indexed records, use the enabled source registration and
 `source.search_type` and `row.fetch(source.row_id_key)`. The originating
 plugin registers that entity namespace and batch-loads records by those IDs.
 When an indexed record already has a registered canonical slug, the adapter
-should emit the same slug key as direct lookup instead. Never infer ownership
+can pass `canonical_slug: result[:slug]` to `indexed_id`. It uses the slug
+only when the same plugin registers that prefix. Never infer ownership
 from indexed URLs, supplied owner fields or result titles. The server groups
 hits by enabled owner, calls resolve once per batch and accepts only requested
 IDs. An index can disappear without taking saved destinations with it.
+
+A provider with `resolveOnly: true` handles saved identities and other
+providers’ hits without participating in discovery. Core resolves Jobs,
+Epics and Chats this way even when search is disabled. The context provider
+owns repository destinations for both direct and indexed matches.
+
+An index adapter can expose `.indexed_sources` and
+`.resolve_indexed(source, ids, context)`. The host checks each source
+against the adapter’s enabled `:source` contributions and derives a
+resolve-only owner for the contributing plugin. Explicit owners take
+precedence. Rehydrate each numeric row key under the current user and
+verify the returned identity. During discovery, `.search` may yield
+`source, id, result` after authorizing a row. Inside `.resolve_indexed`,
+`yield(id)` retrieves that result for the same adapter and source during
+this search only. Check `block_given?` and load the record under the
+current user on a miss. Saved identities always require fresh resolution.
+
+Supported destinations include the source plugin’s slug routes, registered
+sidebar detail routes such as `/notes/:id`, and visible repository tabs
+with one numeric `*_id` selection matching the record key. Sidebar details
+must use a numeric ID or a slug in each placeholder and pass the page’s
+`authorize_path` check when present. Disabling a contributor removes its
+fallback owner.
 
 ## Frontend and lifecycle
 

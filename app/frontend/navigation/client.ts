@@ -24,16 +24,33 @@ function ownerFor(id: string, providers: Descriptor[]) {
   return matches.length === 1 ? matches[0] : undefined
 }
 
-function validAnchor(row: Target, owner: Descriptor) {
+function validAnchor(row: Target, owner: Descriptor, query?: string) {
+  if (row.viewAll) {
+    return (
+      row.viewAll === true &&
+      !!query &&
+      row.url === owner.queryRoute &&
+      !row.url.includes("?") &&
+      row.deepLink === row.url + "?" + new URLSearchParams({ query }).toString()
+    )
+  }
   if (!row.deepLink) return true
   const separator = row.url.includes("?") ? "&" : "?"
   const prefix = row.url + (owner.anchorParam ? separator + owner.anchorParam + "=" : "#")
   return row.deepLink.startsWith(prefix) && /^[\w.-]{1,80}$/.test(row.deepLink.slice(prefix.length))
 }
 
-function authorizedRoute(url: string, routes: string[]) {
+function authorizedRoute({ url, id }: Target, owner: Descriptor) {
   if (!safePath(url)) return false
   const [path, query] = url.split("?")
+  if (owner.indexed && !owner.local && id.startsWith("entity:") && /^\/repositories\/[1-9]\d{0,18}\/plugin\/[\w.-]+$/.test(path)) {
+    const selection = query?.match(/^[a-z][a-z0-9_]*_id=([1-9]\d{0,18})$/)
+    if (selection && id.endsWith(":" + selection[1])) return true
+  }
+  return matchesRoute(path, query, owner.routes)
+}
+
+function matchesRoute(path: string, query: string | undefined, routes: string[]) {
   const segments = path.split("/")
   return routes.some((template) => {
     if (typeof template !== "string" || template.length > 1024) return false
@@ -71,8 +88,10 @@ function validAdvanced(link: unknown, owner: Descriptor): AdvancedLink | undefin
   const [path, query, extra] = url.split("?")
   if (extra !== undefined || !/^[\w=&.~%+-]{0,512}$/.test(query ?? "")) return
   if (
-    !authorizedRoute(
+    !safePath(path) ||
+    !matchesRoute(
       path,
+      undefined,
       owner.routes.map((route) => route.split("?")[0])
     )
   )
@@ -84,6 +103,7 @@ function validAdvanced(link: unknown, owner: Descriptor): AdvancedLink | undefin
 function eligibleProviders(manifest: Manifest, query: string, category: Context["category"], filter?: Filter) {
   if (query.length > 256) return []
   return manifest.providers.filter((entry) => {
+    if (entry.resolveOnly) return false
     if (filter && !filter(entry)) return false
     if (category !== "all" && !entry.categories.includes(category)) return false
     if (query.length < entry.minQueryLength) return false
@@ -98,9 +118,20 @@ function eligibleProviders(manifest: Manifest, query: string, category: Context[
   })
 }
 
-function validTarget(row: Target, manifest: Manifest, context: Context, local?: Descriptor) {
+function validTarget(row: Target, manifest: Manifest, context: Context, local?: Descriptor, query?: string) {
   if (!row || typeof row.title !== "string" || !row.title.trim()) return false
   if (Object.values(row).some((value) => typeof value === "function") || "action" in row || "method" in row) return false
+  const parts = row.excerptParts
+  if (
+    parts !== undefined &&
+    (!Array.isArray(parts) ||
+      !parts.length ||
+      parts.length > 64 ||
+      !parts.every((part) => part && typeof part.text === "string" && part.text.length && typeof part.highlight === "boolean") ||
+      parts.map((part) => part.text).join("") !== row.excerpt ||
+      Array.from(row.excerpt).length > 320)
+  )
+    return false
   const owner = ownerFor(row.id, manifest.providers)
   return (
     owner &&
@@ -108,8 +139,8 @@ function validTarget(row: Target, manifest: Manifest, context: Context, local?: 
     row.owner === owner.id &&
     (context.category === "all" || row.category === context.category) &&
     (row.category === "all" || owner.categories.includes(row.category)) &&
-    (owner.id === "core.slugs" && !local ? validSlugPath(row.url) : authorizedRoute(row.url, owner.routes)) &&
-    validAnchor(row, owner)
+    (owner.id === "core.slugs" && !local ? validSlugPath(row.url) : authorizedRoute(row, owner)) &&
+    validAnchor(row, owner, query)
   )
 }
 
@@ -203,7 +234,11 @@ export class NavigationClient {
         }
         const targets = response.targets
           .slice(0, limit)
-          .filter((row) => (!("ids" in body) || body.ids.includes(row.id)) && validTarget(row, manifest, context, local ? entry : undefined))
+          .filter(
+            (row) =>
+              (!("ids" in body) || body.ids.includes(row.id)) &&
+              validTarget(row, manifest, context, local ? entry : undefined, "query" in body ? body.query : undefined)
+          )
         return { source, targets, failed: response.failed, advanced: validAdvanced(response.advancedSearch, entry) }
       }
       const cancelled = new Promise<Batch>((resolve) => {
@@ -244,7 +279,11 @@ export class NavigationClient {
     const batches = await Promise.all(tasks)
     if (!active()) return []
     const targets = batches.flatMap((batch) => batch.targets)
-    if ("query" in input) return targets.slice(0, limit)
+    if ("query" in input) {
+      const more = targets.find((row) => row.viewAll)
+      const matches = targets.filter((row) => !row.viewAll)
+      return more && (limit > 1 || !matches.length) ? [...matches.slice(0, limit - 1), more] : matches.slice(0, limit)
+    }
     const byId = new Map(targets.map((target) => [target.id, target]))
     return [...new Set(input.ids.slice(0, limit))].flatMap((id) => byId.get(id) ?? [])
   }

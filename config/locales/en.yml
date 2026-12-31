@@ -28,6 +28,10 @@
 #       enabled: "ON"
 
 en:
+  navigation_records:
+    jobs: Jobs
+    epics: Epics
+    chats: Chats
   chat_loops:
     errors:
       owner_mismatch: "must own the chat session"

@@ -4,6 +4,20 @@ The V2 sidebar search opens `/search` and sends the full-text term as
 `query=`. The legacy plain-text `q=` form is still accepted when `query=` is
 absent, so old links keep working.
 
+In Go to…, Global Search contributes indexed matches after two characters.
+All includes enabled search sources and a **View all search results** link
+that opens the full search page with the same query. Jobs, Epics and Chats
+restrict matches to that category. A chat appears once, with a link to its
+best matching message. Only destinations with an enabled navigation owner
+that can confirm your access appear. Saving a destination keeps its identity
+independent of the search query and matching message.
+
+Saved Jobs, Epics, chats and repositories still open when Search is off.
+With Search enabled, matches can also open a plugin’s sidebar detail page,
+open a Design Doc or select a test on its repository’s Tests tab.
+Removing access or disabling the contributing plugin removes those matches
+and prevents saved links from resolving.
+
 The global search API (`/api/v1/app/search`) returns `results` and `filter`.
 Pass `controls=1` when the caller also needs `controls.types` and
 `controls.filter_schema`, or `controls=only` for a controls-only response that

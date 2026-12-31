@@ -9,10 +9,13 @@ export type Descriptor = {
   order: number
   minQueryLength: number
   pattern?: string
+  indexed?: boolean
+  resolveOnly?: boolean
   local?: boolean
   owns: string[]
   routes: string[]
   anchorParam?: string
+  queryRoute?: string
 }
 export type Manifest = { providers: Descriptor[]; tabs: Tab[]; scope: string }
 export type Context = {
@@ -45,6 +48,8 @@ export type Target = Metadata & {
   slug?: string
   subtitle?: string
   excerpt?: string
+  excerptParts?: { text: string; highlight: boolean }[]
+  viewAll?: boolean
   matchKind?: "exact" | "prefix" | "fuzzy" | "content"
   status?: string
   repository?: string

@@ -1,4 +1,8 @@
 de:
+  navigation_records:
+    jobs: Jobs
+    epics: Epics
+    chats: Chats
   chat_loops:
     errors:
       owner_mismatch: "muss Eigentum der Chat-Sitzung sein"

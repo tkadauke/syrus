@@ -13,6 +13,10 @@ RSpec.describe "Briefing topic navigation", type: :request do
   let(:canonical_url) { "/briefing/topics/#{topic.id}" }
 
   before do
+    # A provider timing out only during bootstrap changes the scope before
+    # resolution, masking the membership change these examples exercise.
+    stub_const("Navigation::Catalog::METADATA_BUDGET", 30.0)
+    stub_const("Navigation::Catalog::PROVIDER_METADATA_LIMIT", 5.0)
     stub_const("Navigation::Catalog::CORE_METADATA_LIMIT", 5.0)
     stub_const("Navigation::Dispatch::PROVIDER_BUDGET", 5.0)
     stub_const("Navigation::Dispatch::BUDGET", 10.0)

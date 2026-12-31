@@ -9,9 +9,9 @@ import {
   applyPermissionFactoryReset,
   permissionResetScopes,
   previewPermissionFactoryReset,
-  type PermissionResetPreview,
   type PermissionResetScope
 } from "../api/adminPermissionFactoryReset"
+import { ResetTargetPicker } from "./ResetTargetPicker"
 
 export function AdminPermissionModel() {
   const { t } = useT("syrus_dev")
@@ -19,24 +19,26 @@ export function AdminPermissionModel() {
   const [scopeType, setScopeType] = useState<PermissionResetScope>("user")
   const [scopeId, setScopeId] = useState("")
   const [typedConfirmation, setTypedConfirmation] = useState("")
-  const [preview, setPreview] = useState<PermissionResetPreview | null>(null)
-
   const previewMutation = useMutation({
-    mutationFn: () => previewPermissionFactoryReset(scopeType, scopeId.trim()),
-    onSuccess: (nextPreview) => {
-      setPreview(nextPreview)
-      setTypedConfirmation("")
-    }
+    mutationFn: () => previewPermissionFactoryReset(scopeType, scopeId),
+    onSuccess: () => setTypedConfirmation("")
   })
+  const preview = previewMutation.data
   const applyMutation = useMutation({
     mutationFn: () => applyPermissionFactoryReset(preview!, typedConfirmation),
-    onSuccess: () => setPreview(null)
+    onSuccess: () => previewMutation.reset()
   })
+
+  function changeTarget(id: string) {
+    setScopeId(id)
+    previewMutation.reset()
+    applyMutation.reset()
+    setTypedConfirmation("")
+  }
 
   function changeScope(next: PermissionResetScope) {
     setScopeType(next)
-    setPreview(null)
-    setTypedConfirmation("")
+    changeTarget("")
   }
 
   const requiresId = scopeType !== "instance"
@@ -53,7 +55,7 @@ export function AdminPermissionModel() {
         <h2 className="text-base font-semibold text-text-primary" id="permission-reset-scope">
           {t("permission_model.scope_heading")}
         </h2>
-        <div className="mt-4 grid gap-4 sm:grid-cols-2">
+        <fieldset disabled={applyMutation.isPending} className="mt-4 grid min-w-0 gap-4 sm:grid-cols-2">
           <label className="text-sm font-medium text-text-secondary">
             {t("permission_model.scope_label")}
             <Select className="mt-1" value={scopeType} onChange={(event) => changeScope(event.target.value as PermissionResetScope)}>
@@ -64,24 +66,12 @@ export function AdminPermissionModel() {
               ))}
             </Select>
           </label>
-          {requiresId ? (
-            <label className="text-sm font-medium text-text-secondary">
-              {t("permission_model.scope_id")}
-              <Input
-                className="mt-1"
-                value={scopeId}
-                onChange={(event) => {
-                  setScopeId(event.target.value)
-                  setPreview(null)
-                }}
-              />
-            </label>
-          ) : null}
-        </div>
+          {requiresId && <ResetTargetPicker key={scopeType} scope={scopeType} selected={!!scopeId} onChange={changeTarget} />}
+        </fieldset>
         <Button
           className="mt-4"
           variant="secondary"
-          disabled={(requiresId && !scopeId.trim()) || previewMutation.isPending}
+          disabled={(requiresId && !scopeId) || previewMutation.isPending || applyMutation.isPending}
           onClick={() => previewMutation.mutate()}
         >
           {previewMutation.isPending ? t("permission_model.previewing") : t("permission_model.preview")}
