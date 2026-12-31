@@ -855,6 +855,14 @@ module Syrus
         clear_plugin_record_cache!
       end
 
+      # PluginRecord marks a thread that saved a record in a transaction it has
+      # not committed, and clears the mark when it commits or rolls back.
+      def note_uncommitted_plugin_record_write! = (Thread.current[:syrus_uncommitted_plugin_record_write] = true)
+
+      def clear_uncommitted_plugin_record_write! = Thread.current[:syrus_uncommitted_plugin_record_write] = nil
+
+      def uncommitted_plugin_record_write? = Thread.current[:syrus_uncommitted_plugin_record_write] == true
+
       def clear_plugin_record_cache!
         @mutex.synchronize { @generation += 1 }
         @plugin_record_cache_mutex.synchronize do
@@ -1120,6 +1128,13 @@ module Syrus
       end
 
       def plugin_records_by_name
+        # The snapshot is cleared when a write commits. Until then, the thread
+        # that wrote reads the table itself -- enabling a plugin and then
+        # validating against it in one transaction must see the enable --
+        # and keeps its uncommitted view out of the snapshot every other
+        # thread shares.
+        return PluginRecord.all.index_by(&:name) if uncommitted_plugin_record_write?
+
         now = Process.clock_gettime(Process::CLOCK_MONOTONIC)
 
         @plugin_record_cache_mutex.synchronize do

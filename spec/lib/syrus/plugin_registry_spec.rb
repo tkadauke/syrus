@@ -640,6 +640,42 @@ RSpec.describe Syrus::PluginRegistry, :reset_plugin_registry do
       expect { travel(1.minute) { register.call } }.not_to change { record.reload.updated_at }
     end
 
+    describe "inside a transaction that wrote a plugin record" do
+      before do
+        described_class.register(default_enabled: false, disableable: true, experimental: false, requires_syrus: nil,
+          name: "uncommitted_plugin", version: "1.0.0", provides: { agent_provider: agent_provider_class })
+        described_class.clear_plugin_record_cache!
+      end
+
+      def enabled? = described_class.all_plugins.find { |manifest| manifest.name == "uncommitted_plugin" }.enabled?
+
+      # Enabling a plugin and validating against it in one transaction (as
+      # onboarding's provider connect does) read the snapshot from before the
+      # enable: it is cleared only on commit.
+      it "reads the writing thread's own uncommitted enable" do
+        expect(enabled?).to be(false)
+
+        ActiveRecord::Base.transaction do
+          PluginRecord.find_by!(name: "uncommitted_plugin").update!(enabled: true)
+          expect(enabled?).to be(true)
+        end
+        expect(enabled?).to be(true)
+      end
+
+      it "shares no uncommitted enable once the transaction rolls back" do
+        expect(enabled?).to be(false)
+
+        ActiveRecord::Base.transaction do
+          PluginRecord.find_by!(name: "uncommitted_plugin").update!(enabled: true)
+          expect(enabled?).to be(true)
+          raise ActiveRecord::Rollback
+        end
+
+        expect(enabled?).to be(false)
+        expect(described_class.uncommitted_plugin_record_write?).to be(false)
+      end
+    end
+
     it "clears the cached plugin record snapshot when plugin state changes" do
       stub_const("Syrus::PluginRegistry::PLUGIN_RECORD_CACHE_TTL", 60.seconds)
       described_class.register(default_enabled: true, disableable: true, experimental: false, requires_syrus: nil, name: "toggle_plugin", version: "1.0.0", provides: { agent_provider: agent_provider_class })
