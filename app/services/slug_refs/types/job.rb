@@ -8,12 +8,18 @@ module SlugRefs
       def self.preview_available? = true
       def self.client_path(id) = "/jobs/#{canonical_slug(id)}"
 
-      def self.record_for(id, user:)
-        record = ::Job.find_by(id: id)
-        return nil unless record
-        return record if ::JobPolicy.new(user, record).show?
+      def self.navigation_category = "jobs"
+      def self.navigation_title(record) = record.title
 
-        nil
+      def self.record_for(id, user:)
+        records_for([ id ], user:)[id]
+      end
+
+      def self.records_for(ids, user:)
+        return {} unless user
+
+        scope = user.admin? ? ::Job.all : ::Job.visible_to(user)
+        scope.where(id: ids).index_by(&:id)
       end
 
       def self.web_path(record)

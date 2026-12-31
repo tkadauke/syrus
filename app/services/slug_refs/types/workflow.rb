@@ -7,12 +7,18 @@ module SlugRefs
       def self.type_key = "workflow"
       def self.display_label = "Workflow"
       def self.preview_available? = true
-      def self.record_for(id, user:)
-        workflow = ::Workflow.includes(:job).find_by(id: id)
-        return nil unless workflow
-        return workflow if ::JobPolicy.new(user, workflow.job).show?
+      def self.navigation_category = "all"
+      def self.navigation_title(record) = record.job.title
 
-        nil
+      def self.record_for(id, user:)
+        records_for([ id ], user:)[id]
+      end
+
+      def self.records_for(ids, user:)
+        return {} unless user
+
+        scope = user.admin? ? ::Workflow.all : ::Workflow.where(job_id: ::Job.visible_to(user).select(:id))
+        scope.where(id: ids).includes(:job).index_by(&:id)
       end
 
       def self.web_path(record)
