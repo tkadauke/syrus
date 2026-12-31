@@ -29,6 +29,11 @@ RSpec.describe "Agent Insights navigation", type: :request do
   include_examples "a navigation provider"
 
   it "finds archived titles across accessible repositories and follows each repository's current order" do
+    # Allow cold provider lookups on loaded workers while testing search results.
+    stub_const("Navigation::Catalog::METADATA_BUDGET", 5.0)
+    stub_const("Navigation::Catalog::PROVIDER_METADATA_LIMIT", 5.0)
+    stub_const("Navigation::Dispatch::PROVIDER_BUDGET", 5.0)
+    stub_const("Navigation::Dispatch::BUDGET", 10.0)
     sign_in_as(user)
     other = Factories.repository(user:)
     retired = insight(other, "Old cache", state: "retired", retired_reason: "Fixed")

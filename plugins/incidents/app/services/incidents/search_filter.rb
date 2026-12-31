@@ -111,7 +111,7 @@ module Incidents
         reviews = review_matches(ids, needle)
         ids.each_with_object({}) do |id, hits|
           review = reviews[id]
-          target = links[id].map { |row| reference(row) }.find { |text| text.downcase.include?(needle) }
+          target = links[id].map { |row| reference(row) }.find { |ref| ref.downcase.include?(needle) }
           next unless review || target
 
           hits[id] = { reason: filter_name, signed: review.present?,
