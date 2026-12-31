@@ -2,10 +2,10 @@ module AgentInsights
   class RepoPageTabs
     include Syrus::Host::RepoPageTab
 
-    def self.repo_page_tabs(repository:, user:)
+    def self.repo_page_tabs(repository:, user:, navigation: false)
       return [] if repository.blank?
 
-      pending = Suggestion.where(repository_id: repository.id, state: "pending").count
+      pending = navigation ? 0 : Suggestion.where(repository_id: repository.id, state: "pending").count
 
       [
         {
