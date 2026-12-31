@@ -13,8 +13,16 @@ RSpec.describe "RetryOffer model conformance" do
     ])
   end
 
-  cases.each_with_index do |example, number|
-    it "case #{number}: agrees with RetryState and the executor gates" do
+  it "agrees with RetryState and the executor gates for every input" do
+    cases.each do |example|
+      aggregate_failures(example.inspect) { check_offer(example) }
+    end
+  end
+
+  def check_offer(example)
+    # Each row supplies its own executor answers. Discard the stubs before
+    # evaluating the next workflow, including rows without a failed step.
+    RSpec::Mocks.with_temporary_scope do
       job = Job.new(state: example.fetch("job_open") ? "failed" : "closed")
       if example.fetch("failed_workflow")
         workflow = Workflow.new(job:, state: "failed")

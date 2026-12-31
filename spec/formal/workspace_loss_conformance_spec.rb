@@ -20,6 +20,8 @@ require "rails_helper"
 #   the recovery itself only reports that it must;
 # - left alone after a recovered result: `lost_storage`, the F207 outcome.
 RSpec.describe "WorkspaceLoss model conformance" do
+  include_context "stable plugin enablement during replay"
+
   cases = FormalConformance.cases("workspace_loss")
 
   let(:job) { Factories.job }
