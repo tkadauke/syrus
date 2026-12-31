@@ -72,6 +72,8 @@ RSpec.describe "Incident group chats", type: :request do
   it "keeps history, membership and incident context separate for mismatched audiences" do
     message("Private")
     submit(link)
+    Incidents::SearchIndex.rebuild!
+    expect(Incidents::SearchIndex.search("Private", user: user)).to be_empty
     expect(Incidents::TimelineEntry.count).to eq(0)
     expect(chat.participants).to contain_exactly(user, outsider)
     [ user, member, outsider ].each do |viewer|

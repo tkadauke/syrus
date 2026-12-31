@@ -29,6 +29,22 @@ Deleting a repository removes its links. If it is the only repository on an
 incident, deletion is blocked until the incident has another repository.
 Deletion also stops if no human responder would retain access.
 
+## Search incident history
+
+On the Incidents page or a repository’s Incidents tab, choose **Add filter**,
+type at least two characters and select **Search for**. Try an exact reference
+such as `INC-42`, a current or previous slug, or a symptom. Put a phrase in
+double quotes to match consecutive words. Combine the search with a level,
+repository or date filter. Open a result to read the matching entry or review.
+
+Search covers shared summaries, impact, symptoms, timeline entries, comments,
+media captions, mitigation, causes, lessons and prevention details. It excludes
+linked resources and private chat history. Readers can find excerpts that
+responders explicitly shared on the timeline. Edits and redactions update the
+index. Search works with Global Search off. With both plugins enabled, the same
+incidents also appear in Global Search. Disabling Incidents hides its results,
+and re-enabling it rebuilds the index.
+
 ## File an incident
 
 Choose **File incident** in the sidebar’s Incidents page or on a repository’s

@@ -253,6 +253,11 @@ RSpec.describe "Incident decisions", type: :request do
     signed = reviews.fetch("versions").find { |v| v["signed"] }
     expect(signed["fields"]).to include("lesson" => analysis[:lesson], "follow_up" => "restricted")
     expect(signed["fields"]).not_to have_key("decision_reason")
+    [ "saturation", "backpressure", "bursts", "app/queue.rb" ].each do |query|
+      expect(Incidents::SearchIndex.search(query, user: peer)).to include(include(incident_id: incident.id, suffix: "?review=1#timeline"))
+    end
+    body = Incidents::SearchIndex.connection.select_value("SELECT body FROM incident_fts WHERE rowid = #{incident.id}")
+    expect(body).not_to match(/Restricted deployment|private.patch|private.config/)
     get "#{path}/#{signature.fetch('id')}"
     expect(response.parsed_body.fetch("decision").fetch("proposal")).not_to have_key("decision_reason")
   end

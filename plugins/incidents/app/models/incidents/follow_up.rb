@@ -3,6 +3,7 @@ module Incidents
     self.table_name = "incident_follow_ups"
     belongs_to :incident
     belongs_to :work_link, optional: true
+    after_commit { SearchIndex.refresh(incident_id) }
     after_save do
       if saved_change_to_owner_user_id? && owner_user_id && !disposition
         Notice.create!(incident: incident, follow_up: self, actor_id: author.fetch("user_id"), topic: "assignment")

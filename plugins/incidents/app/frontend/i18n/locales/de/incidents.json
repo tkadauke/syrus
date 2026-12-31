@@ -1,4 +1,7 @@
 {
+  "searchHint": "Füge einen Filter hinzu, um Vorfall-IDs, Symptome, Kommentare und Rückblicke zu durchsuchen.",
+  "firstResults": "Erste Treffer",
+  "moreResults": "Weitere Treffer",
   "alerts": {
     "digest": "Meine überfälligen Folgeaufgaben",
     "clear": "Du hast keine überfälligen Folgeaufgaben.",
