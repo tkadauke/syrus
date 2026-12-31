@@ -419,4 +419,32 @@ describe("live provider coordination", () => {
     await settle()
     expect(navigate).not.toHaveBeenCalled()
   })
+
+  it("opens the best ranked hit, not the frozen first row, when Enter is queued over a hovered list", async () => {
+    handlers["core.slugs"] = () => "hold"
+    handlers["core.jobs"] = () => ({ targets: [job(1, "Job 7 notes")] })
+    const { input, navigate } = setup([slugs, jobs], {}, [])
+    type(input, "job 7")
+    await findRow(/Job 7 notes/)
+    await waitFor(() => expect(pending).toHaveLength(1))
+    fireEvent.mouseEnter(screen.getByRole("listbox"))
+    fireEvent.keyDown(input, { key: "Enter" })
+    expect(navigate).not.toHaveBeenCalled()
+    act(() => pending[0].resolve({ targets: [{ id: "slug:JOB:7", owner: "core.slugs", title: "Seven", url: "/jobs/7", category: "jobs", slug: "JOB-7" }] }))
+    await waitFor(() => expect(navigate).toHaveBeenCalledTimes(1))
+    expect(navigate).toHaveBeenCalledWith("/jobs/7")
+  })
+
+  it("stops freezing row order once the touch ends", async () => {
+    handlers["core.jobs"] = () => "hold"
+    const { input } = setup([jobs], {}, [nav("a", "Plan notes", "/a")])
+    type(input, "plan")
+    const list = screen.getByRole("listbox")
+    fireEvent.touchStart(list)
+    fireEvent.touchEnd(list)
+    await waitFor(() => expect(pending).toHaveLength(1))
+    act(() => pending[0].resolve({ targets: [job(1, "Plan")] }))
+    await findRow(/^Plan\b(?! notes)/)
+    expect(rowTitles()).toEqual(["Plan", "Plan notes"])
+  })
 })
