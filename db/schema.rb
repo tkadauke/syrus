@@ -14,7 +14,7 @@
 # MySQL schema authority is the migration history; do not load this SQLite
 # snapshot into MySQL.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_31_182717) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_31_190401) do
 
   create_table "achievements_acknowledgments", force: :cascade do |t|
     t.bigint "unlock_id", null: false
@@ -3719,6 +3719,17 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_31_182717) do
     t.index ["mysql_connection_id", "created_at"], name: "index_mysql_query_audits_on_mysql_connection_id_and_created_at"
     t.index ["mysql_connection_id"], name: "index_mysql_query_audits_on_mysql_connection_id"
     t.index ["user_id"], name: "index_mysql_query_audits_on_user_id"
+  end
+
+  create_table "navigation_favorites", force: :cascade do |t|
+    t.integer "user_id", null: false
+    t.string "owner", null: false
+    t.string "target_id", limit: 400, null: false
+    t.integer "position", null: false
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["user_id", "position"], name: "index_navigation_favorites_on_user_id_and_position", unique: true
+    t.index ["user_id", "target_id"], name: "index_navigation_favorites_on_user_id_and_target_id", unique: true
   end
 
   create_table "notifications", force: :cascade do |t|

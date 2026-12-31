@@ -10,7 +10,35 @@ module Api
           dispatch_navigation { |service| service.resolve(params[:ids]) }
         end
 
+        def favorites
+          with_favorites
+        end
+
+        def add_favorite
+          with_favorites { |list| list.add(params[:id], params[:owner]) }
+        end
+
+        def remove_favorite
+          with_favorites { |list| list.remove(params[:id], params[:revision]) }
+        end
+
+        def order_favorites
+          with_favorites { |list| list.order(params[:ids], params[:revision]) }
+        end
+
         private
+
+        def with_favorites
+          dispatch_navigation do |_service, catalog|
+            list = ::Navigation::Favorites.new(catalog)
+            yield list if block_given?
+            list.snapshot
+          end
+        rescue ::Navigation::Favorites::Conflict, ActiveRecord::RecordNotUnique, ActiveRecord::Deadlocked
+          head :precondition_failed
+        rescue ::Navigation::Favorites::Unavailable
+          head :not_found
+        end
 
         def dispatch_navigation(source: nil)
           response.headers["Cache-Control"] = "private, no-store"
@@ -22,7 +50,7 @@ module Api
           scope = params[:scope]
           return head :conflict unless catalog.matches_scope?(scope)
 
-          result = yield ::Navigation::Dispatch.new(catalog, params)
+          result = yield ::Navigation::Dispatch.new(catalog, params), catalog
           fresh = ActiveRecord::Base.uncached { ::Navigation::Catalog.new(Current.user.reload) }
           return head :conflict unless fresh.matches_scope?(scope)
 
