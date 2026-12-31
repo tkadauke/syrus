@@ -12,13 +12,14 @@ module Navigation
       core = CorePages.visible_to(user)
       plugin = pages.select { |page| PluginPages.authorized?(page, user) }.reject { |page| core.any? { |d| d.path == page.path } }.uniq(&:path)
       owns = core.map { |definition| namespace(definition.id) }
-      urls = core.map(&:path) + plugin.map(&:path)
+      identities = core.to_h { |definition| [ definition.path, definition.id ] }
+      plugin.each { |page| identities[page.path] = PluginPages.id(page) }
       owns << "page:core.plugin" if plugin.any?
       if profile_available?(user, pages)
         owns << namespace(Syrus::Host::Navigation.page("core.#{CorePages::PROFILE_KEY}"))
-        urls << "/profiles/#{user.id}"
+        identities["/profiles/#{user.id}"] = Syrus::Host::Navigation.page("core.#{CorePages::PROFILE_KEY}")
       end
-      { key: "pages", owns: owns.uniq, routes: urls.uniq, categories: [ CATEGORY ], minQueryLength: 1, order: 0 }
+      { key: "pages", owns: owns.uniq, routes: identities.keys, pageIds: identities, categories: [ CATEGORY ], minQueryLength: 1, order: 0 }
     end
 
     # Without a user nothing is authorized, so nothing is declared.

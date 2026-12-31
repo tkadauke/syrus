@@ -146,6 +146,7 @@ module Navigation
       end
       routes = Array(options[:routes]).select { |route| Target.safe_template?(route) }
       descriptor.merge!(owns: namespaces, routes:)
+      descriptor[:pageIds] = options[:pageIds].slice(*routes) if provider == Pages
       anchor_param = options[:anchorParam]
       descriptor[:anchorParam] = anchor_param if anchor_param.is_a?(String) && anchor_param.match?(/\A[a-z][a-z0-9_]{0,39}\z/)
       Entry.new(provider:, descriptor:, namespaces:, routes:, access_version:,
