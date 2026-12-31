@@ -27,6 +27,18 @@ RSpec.describe FlushObservabilityEventsJob do
     expect(suppressed).to all(be(true))
   end
 
+  it "claims expired performance rows through the same pruner as the retention sweep" do
+    allow(Observability::EventSink).to receive(:flush!)
+    allow(RetentionPruner).to receive(:call).and_call_original
+    expect(RetentionPruner).to receive(:call).with(
+      scope: satisfy { |scope| scope.klass == PerformanceLogEvent },
+      batch_size: described_class::DELETE_BATCH_SIZE,
+      max_batches: described_class::MAX_DELETE_BATCHES
+    ).and_call_original
+
+    described_class.new.perform
+  end
+
   it "bounds expired log deletes per run" do
     stub_const("FlushObservabilityEventsJob::DELETE_BATCH_SIZE", 2)
     stub_const("FlushObservabilityEventsJob::MAX_DELETE_BATCHES", 1)

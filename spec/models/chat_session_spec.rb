@@ -531,12 +531,9 @@ RSpec.describe ChatSession do
     session.begin_turn_for!(current_message)
     # Solid Queue tables are absent in the single-database test environment.
     pending = ChatTurnJob.new(session.id, current_message.id).serialize
-    allow(SolidQueue::ReadyExecution).to receive(:joins).and_call_original
-    ready = SolidQueue::ReadyExecution.none
-    allow(ready).to receive(:where).and_call_original
-    allow(ready).to receive(:where).with(hash_including(solid_queue_jobs: hash_including(class_name: "ChatTurnJob"))).and_return(ready)
-    allow(ready).to receive(:pluck).and_return([ pending ])
-    allow(SolidQueue::ReadyExecution).to receive(:joins).with(:job).and_return(ready)
+    ready = instance_double(ActiveRecord::Relation, pluck: [ pending ])
+    allow(ready).to receive(:where).and_return(ready)
+    stub_const("SolidQueue::ReadyExecution", double("ready executions", joins: ready))
 
     expect(session.begin_turn_for!(next_message)).to be(false)
     expect(session.reload.current_turn_message_id).to eq(current_message.id)

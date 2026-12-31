@@ -22,6 +22,7 @@ export type SystemAlertAction =
     }
 
 export type BootstrapPayload = {
+  go_to?: import("../navigation/types").Manifest | null
   v: number
   current_user: {
     id: number

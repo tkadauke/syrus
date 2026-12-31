@@ -1,0 +1,15 @@
+{
+  "format": 1,
+  "owner": "incidents",
+  "tables": {
+    "incident_coworker_responders": "plugin_incidents/v1/incident_coworker_responders",
+    "incident_decision_events": "plugin_incidents/v1/incident_decision_events",
+    "incident_decision_requests": "plugin_incidents/v1/incident_decision_requests",
+    "incident_participation_events": "plugin_incidents/v1/incident_participation_events",
+    "incident_repositories": "plugin_incidents/v1/incident_repositories",
+    "incident_responders": "plugin_incidents/v1/incident_responders",
+    "incident_slugs": "plugin_incidents/v1/incident_slugs",
+    "incident_subscriptions": "plugin_incidents/v1/incident_subscriptions",
+    "incidents": "plugin_incidents/v1/incidents"
+  }
+}

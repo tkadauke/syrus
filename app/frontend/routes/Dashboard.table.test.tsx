@@ -4,6 +4,7 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { describe, expect, it, vi } from "vitest"
 import { MemoryRouter } from "react-router-dom"
+import { registerPluginContribution } from "../pluginContributionRegistry"
 import { App } from "./App"
 import { bootstrapPayload, setupStatus, setupStatusPayload } from "../test/app/bootstrap"
 import {
@@ -1253,6 +1254,11 @@ describe("App dashboard tables", () => {
       )
 
       expect(await screen.findByText("Repair aqueduct")).toBeInTheDocument()
+      fireEvent.click(screen.getByRole("button", { name: "+ New" }))
+      const dialog = screen.getByRole("dialog", { name: "Create" })
+      expect(within(dialog).getByRole("link", { name: "New Job" })).toHaveAttribute("href", "/app-shell/jobs/new")
+      expect(within(dialog).getByRole("link", { name: "New Epic" })).toHaveAttribute("href", "/app-shell/epics/new")
+      fireEvent.click(within(dialog).getByRole("button", { name: "Close" }))
       const controls = screen.getByRole("group", { name: "Dashboard controls" })
       expect(controls).toHaveClass("justify-between")
       expect(within(controls).getByRole("navigation", { name: "Dashboard subjects" })).toBeInTheDocument()
@@ -1260,14 +1266,42 @@ describe("App dashboard tables", () => {
       expect(within(controls).getByRole("navigation", { name: "Dashboard view" })).toBeInTheDocument()
       expect(within(controls).queryByRole("button", { name: "Columns" })).not.toBeInTheDocument()
 
-      const disclosureLabel = screen.getByText("My work", { selector: "summary > span" })
-      const disclosure = disclosureLabel.closest("details")
-      expect(disclosure).not.toHaveAttribute("open")
-      expect(screen.queryByText("Folders and filters")).not.toBeInTheDocument()
-      fireEvent.click(disclosureLabel)
-      expect(disclosure).toHaveAttribute("open")
+      const disclosure = screen.getByRole("button", { name: "My work" })
+      expect(disclosure).toHaveAttribute("aria-expanded", "false")
+      expect(screen.queryByRole("region", { name: "Dashboard notices" })).toBeNull()
+      fireEvent.click(disclosure)
+      expect(disclosure).toHaveAttribute("aria-expanded", "true")
       expect(screen.getByRole("button", { name: "+ Add filter" })).toBeInTheDocument()
       expect(screen.getByRole("link", { name: "My work 1" })).toHaveAttribute("href", "/app-shell/dashboard/jobs?smart_folder_id=7")
+    } finally {
+      restoreMedia()
+    }
+  })
+
+  it.each([false, true])("shows an opted-in notice once and keeps carousel access with extra panels (%s)", async (multiple) => {
+    const restoreMedia = mockMediaQuery(false)
+    const component = "dashboard_fixture/Notice"
+    registerPluginContribution("ui_slot", "dashboard_fixture", "Notice", async () => ({
+      default: ({ compact, name }: Record<string, unknown>) => (
+        <span>
+          {compact ? "Compact" : "Full"} {String(name)}
+        </span>
+      )
+    }))
+    const panels = [{ id: "one", order: 1, component, props: { name: "first", supports_compact: true } }]
+    if (multiple) panels.push({ id: "two", order: 2, component, props: { name: "second", supports_compact: false } })
+    mockDashboardFetch(dashboardPayload({ subject: "job", view: "list", items: [dashboardJobItem()], ui_panels: panels }))
+    try {
+      renderAppAt("/app-shell/dashboard/jobs?view=list")
+      expect(await screen.findByText(multiple ? "Full first" : "Compact first")).toBeVisible()
+      expect(screen.getByRole("region", { name: "Dashboard notices" })).toBeVisible()
+      if (multiple) {
+        fireEvent.click(await screen.findByRole("button", { name: "Next notice" }))
+        expect(screen.getByRole("status")).toHaveTextContent("Notice 2 of 2")
+        expect(screen.getByText("Full second")).toBeVisible()
+      } else {
+        expect(screen.queryByText("Full first")).toBeNull()
+      }
     } finally {
       restoreMedia()
     }
@@ -1301,6 +1335,12 @@ describe("App dashboard tables", () => {
       expect(within(row).getByLabelText("Select Repair aqueduct")).toBeInTheDocument()
       expect(within(row).getByRole("link", { name: "Repair aqueduct" })).toHaveAttribute("href", "/app-shell/jobs/42")
       expect(within(row).getByText("Awaiting review")).toBeInTheDocument()
+      const clipboardWrite = mockClipboardWrite()
+      fireEvent.click(within(row).getByRole("button", { name: "Copy JOB-42 to clipboard" }))
+      await waitFor(() => expect(clipboardWrite).toHaveBeenCalledWith("JOB-42"))
+      expect(within(row).getByRole("checkbox")).not.toBeChecked()
+      expect(within(row).queryByText("$0.1234")).toBeNull()
+      fireEvent.click(within(row).getByRole("button", { name: "Details for JOB-42" }))
       expect(within(row).getByText("$0.1234")).toBeInTheDocument()
       expect(within(row).getByText("acme/widgets")).toBeInTheDocument()
       expect(within(row).getByRole("link", { name: "#12" })).toHaveAttribute("href", "https://github.com/acme/widgets/issues/12")

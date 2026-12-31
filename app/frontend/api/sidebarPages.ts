@@ -2,6 +2,7 @@ import { getJson } from "./client"
 
 export type SidebarPluginPage = {
   id: string
+  navigation?: import("../navigation/types").PageMetadata
   label: string
   label_key?: string | null
   path: string

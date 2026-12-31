@@ -1,4 +1,10 @@
 {
+  "new_action": "+ New",
+  "create": "Create",
+  "list_view": "List",
+  "kanban_view": "Kanban",
+  "job_details": "Details for {{slug}}",
+  "clear_selection": "Clear selection",
   "progress": {
     "done": "{{completed}}/{{total}} done",
     "remaining": "{{completed}} completed · {{remaining}} remaining including the current step",
@@ -87,6 +93,7 @@
     "bundle_members": "Bundle members:",
     "waiting_backlog": "Waiting backlog",
     "no_waiting": "No approved jobs are waiting.",
+    "elapsed": "{{minutes}} min elapsed",
     "best_case": "~{{minutes}} min best case",
     "progress": "{{context}} landing progress",
     "repair_round": "repair round {{round}}",

@@ -16,10 +16,23 @@ describe("ReviewDashboardNotice", () => {
     expect(screen.getByRole("link", { name: "Start review" })).toHaveAttribute("href", "/review")
   })
 
-  it("renders nothing without actionable Jobs", () => {
+  it.each([
+    [1, "Review 1 Job"],
+    [10, "Review 10 Jobs"]
+  ] as const)("links the compact count of %i once", (count, label) => {
+    render(
+      <MemoryRouter>
+        <ReviewDashboardNotice compact count={count} prefix="/app-shell" />
+      </MemoryRouter>
+    )
+    expect(screen.getByRole("link", { name: label })).toHaveAttribute("href", "/app-shell/review")
+    expect(screen.queryByRole("link", { name: "Start review" })).toBeNull()
+  })
+
+  it.each([true, false])("renders nothing without actionable Jobs (compact %s)", (compact) => {
     const { container } = render(
       <MemoryRouter>
-        <ReviewDashboardNotice count={0} />
+        <ReviewDashboardNotice compact={compact} count={0} />
       </MemoryRouter>
     )
 

@@ -1,0 +1,135 @@
+module Navigation
+  class Catalog
+    CATEGORIES = %w[all navigation epics jobs chats].freeze
+    # Two metadata passes plus one second of dispatch leave 200 ms for
+    # request overhead within the client's 1.5 second timeout.
+    METADATA_BUDGET = 0.15
+    PROVIDER_METADATA_LIMIT = 0.1
+    PART = Syrus::Host::Navigation::PART
+    # Keep in sync with the client. Only the final atom may repeat.
+    QUERY_PATTERN = /\A\^?(?:[A-Za-z0-9_ .-]|\\[dws]|\[[A-Za-z0-9_ -]+\])+[+*]?\$?\z/
+    Entry = Data.define(:provider, :descriptor, :routes, :pattern, :namespaces, :access_version) do
+      def id = descriptor.fetch(:id)
+      def eligible?(query, category)
+        (category == "all" || descriptor[:categories].include?(category)) &&
+          query.length >= descriptor[:minQueryLength] && (!pattern || pattern.match?(query))
+      rescue Regexp::TimeoutError
+        false
+      end
+    end
+
+    attr_reader :entries, :repository_ids, :user
+
+    def initialize(user)
+      Syrus::PluginRegistry.expire_plugin_records!
+      @user = user
+      @repository_ids = (user.admin? ? Repository.all : Repository.accessible_to(user)).order(:id).pluck(:id).freeze
+      providers = Syrus::PluginRegistry.providers_for(:navigation_provider)
+      registrations = providers.map do |provider|
+        [ Syrus::PluginRegistry.plugin_name_for(provider), (provider.is_a?(Module) ? provider : provider.class).name ]
+      end
+      @account_scope = account_digest(registrations)
+      @versions = Array.new(providers.size)
+      deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + METADATA_BUDGET
+      @entries = providers.each_with_index.filter_map do |provider, index|
+        remaining = deadline - Process.clock_gettime(Process::CLOCK_MONOTONIC)
+        next if remaining <= 0
+
+        # Share unused time while reserving a slice for later registrations.
+        timeout = [ remaining / (providers.size - index), PROVIDER_METADATA_LIMIT ].min
+        response = Syrus::PluginInvocation.call(
+          extension_point: :navigation_provider, provider:, operation: :navigation, timeout:
+        ) do
+          entry = build(provider)
+          # Fingerprint before filtering other plugins' tabs. Explicit denials
+          # have a digest too. Only a failed lookup leaves a missing version.
+          version = Digest::SHA256.hexdigest([ entry&.descriptor, entry&.access_version ].to_json)
+          [ entry, version ]
+        end
+        entry, version = Syrus::PluginInvocation.value(response)
+        @versions[index] = version
+        entry
+      end.sort_by { |entry| [ entry.descriptor[:order], entry.id ] }
+      @entries = @entries.group_by(&:id).values.filter_map { |group| group.first if group.one? }
+      categories = CATEGORIES.drop(1) + entries.filter_map { |entry| entry.id if entry.descriptor[:tab] }
+      entries.each { |entry| entry.descriptor[:categories] &= categories }
+    end
+
+    def owner(id)
+      return unless id.is_a?(String) && id.bytesize <= 400
+      parts = id.split(":", -1)
+      return unless parts.all? { |part| PART.match?(part) }
+      return unless parts.size == { "page" => 3, "folder" => 5, "repository" => 2, "slug" => 3, "entity" => 3 }[parts.first]
+      return if parts.first == "folder" && !%w[builtin personal].include?(parts[3])
+
+      namespace = parts.first == "repository" ? "repository" : parts.first(2).join(":")
+      matches = entries.select { |entry| entry.namespaces.include?(namespace) }
+      matches.first if matches.one?
+    end
+
+    def as_json(*)
+      descriptors = entries.map(&:descriptor)
+      tabs = descriptors.filter_map { |d| d[:tab] }.sort_by { |tab| [ tab[:order], tab[:id] ] }
+      { providers: descriptors, tabs:, scope: [ @account_scope, *@versions.map { |version| version || "-" } ].join(".") }
+    end
+
+    def incomplete? = @versions.include?(nil)
+
+    def matches_scope?(scope)
+      return false unless scope.is_a?(String) && scope.bytesize <= 65 * (@versions.size + 1)
+
+      account, *versions = scope.split(".", -1)
+      account == @account_scope && versions.size == @versions.size &&
+        @versions.each_with_index.all? { |version, index| version ? versions[index] == version : versions[index].match?(/\A(?:-|[a-f0-9]{64})\z/) }
+    end
+
+    private
+
+    def account_digest(registrations)
+      Digest::SHA256.hexdigest([
+        user.id, user.global_role, user.locale, repository_ids, Current.delegated_repository_ids,
+        RepositoryMembership.where(user:).order(:repository_id).pluck(:repository_id, :role),
+        TeamMembership.where(user:).order(:team_id).pluck(:team_id, :role),
+        TeamRepository.where(team_id: TeamMembership.where(user:).select(:team_id)).order(:id).pluck(:repository_id, :role),
+        Syrus::PluginRegistry.all_plugins.select(&:enabled?).map(&:name).sort, registrations
+      ].to_json)
+    end
+
+    def build(provider)
+      plugin = Syrus::PluginRegistry.plugin_name_for(provider) || "core"
+      return if provider.respond_to?(:available?) && !provider.available?(user)
+      access_version = provider.access_version(user).to_s if provider.respond_to?(:access_version)
+      options = provider.navigation
+      key = options.fetch(:key).to_s
+      return unless PART.match?(key)
+      id = "#{plugin}.#{key}"
+      tab = options[:tab]
+      if tab
+        label = tab.fetch(:labelKey)
+        return unless label.is_a?(String) && label.present?
+        tab = { id:, labelKey: label, order: tab[:order].to_i }
+      end
+      categories = Array(options[:categories]).grep(String).dup
+      categories << id if tab
+      pattern = options[:pattern]
+      return if pattern && (!pattern.is_a?(String) || pattern.bytesize > 128 || !QUERY_PATTERN.match?(pattern))
+      descriptor = {
+        id:, plugin:, categories:, tab:, local: options[:local] == true, order: options[:order].to_i,
+        minQueryLength: options[:minQueryLength].to_i.clamp(0, 256), pattern:
+      }.compact
+      namespaces = Array(options[:owns]).select do |namespace|
+        next true if plugin == "core"
+        next true if namespace.match?(/\A(?:entity|page|folder):#{Regexp.escape(plugin)}[.][\w.-]+\z/)
+        Syrus::PluginRegistry.providers_for(:slug_type).any? do |type|
+          Syrus::PluginRegistry.plugin_name_for(type) == plugin && namespace == "slug:#{type.prefix}"
+        end
+      end
+      routes = Array(options[:routes]).select { |route| Target.safe_template?(route) }
+      descriptor.merge!(owns: namespaces, routes:)
+      anchor_param = options[:anchorParam]
+      descriptor[:anchorParam] = anchor_param if anchor_param.is_a?(String) && anchor_param.match?(/\A[a-z][a-z0-9_]{0,39}\z/)
+      Entry.new(provider:, descriptor:, namespaces:, routes:, access_version:,
+        pattern: pattern && Regexp.new(pattern, timeout: 0.01))
+    end
+  end
+end

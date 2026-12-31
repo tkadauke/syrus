@@ -99,6 +99,7 @@ RSpec.describe "bin/check-thread-budget" do
       "HOME" => ENV.fetch("HOME"),
       "PATH" => ENV.fetch("PATH"),
       "RAILS_MAX_THREADS" => "10",
+      "MERGE_CONCURRENCY" => "6",
       "SYRUS_SQLITE" => "1"
     )
 

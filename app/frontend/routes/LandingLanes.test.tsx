@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
-import { render, screen } from "@testing-library/react"
+import { act, fireEvent, render, screen } from "@testing-library/react"
 import { MemoryRouter } from "react-router-dom"
 import { describe, expect, it, vi } from "vitest"
 import type { LandingLanesPayload } from "../api/landingLanes"
@@ -21,6 +21,7 @@ const payload: LandingLanesPayload = {
           number: 1,
           empty: false,
           draining: false,
+          epic: { number: 72, slug: "EPIC-72", app_path: "/epics/7" },
           anchor_job: { id: 10, slug: "JOB-10", app_path: "/jobs/10" },
           member_jobs: [{ id: 11, slug: "JOB-11", app_path: "/jobs/11" }],
           workflow: { id: 12, slug: "WF-12", app_path: "/jobs/10?tab=workflows#workflow-12" },
@@ -127,6 +128,7 @@ describe("landing lanes", () => {
       </QueryClientProvider>
     )
 
+    expect(screen.getByRole("link", { name: "EPIC-72" })).toHaveAttribute("href", "/app-shell/epics/7")
     expect(screen.getByRole("link", { name: "JOB-10" })).toHaveAttribute("href", "/app-shell/jobs/10")
     expect(screen.getByRole("link", { name: "JOB-11" })).toHaveAttribute("href", "/app-shell/jobs/11")
     expect(screen.getByRole("link", { name: "WF-12" })).toHaveAttribute("href", "/app-shell/jobs/10?tab=workflows#workflow-12")
@@ -215,6 +217,70 @@ describe("landing lanes", () => {
     expect(await screen.findByText("JOB-99")).toBeInTheDocument()
   })
 
+  it("links, copies and previews both the Epic and the landing owner", async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { enabled: false } } })
+    client.setQueryData(["landing_lanes"], payload)
+    const writeText = vi.fn().mockResolvedValue(undefined)
+    vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText } })
+    try {
+      render(<LandingLanesStrip />, { wrapper: wrapper(client) })
+      for (const [slug, href] of [
+        ["EPIC-72", "/epics/7"],
+        ["JOB-10", "/jobs/10"]
+      ]) {
+        const link = screen.getByRole("link", { name: slug })
+        expect(link).toHaveAttribute("href", href)
+        const copy = screen.getByRole("button", { name: "Copy " + slug + " to clipboard" })
+        // jsdom leaves the native button click to the test after an uncancelled keydown.
+        expect(fireEvent.keyDown(copy, { key: "Enter" })).toBe(true)
+        expect(fireEvent.keyDown(copy, { key: " " })).toBe(true)
+        fireEvent.click(copy)
+        expect(writeText).toHaveBeenCalledWith(slug)
+        expect(screen.queryByRole("dialog", { name: "Actions for " + slug })).not.toBeInTheDocument()
+        fireEvent.keyDown(link, { key: "Enter" })
+        expect(await screen.findByRole("dialog", { name: "Actions for " + slug })).toBeInTheDocument()
+        fireEvent.keyDown(document, { key: "Escape" })
+      }
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it("copies directly on touch while tapping the lane slug still opens actions", async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined)
+    vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText } })
+    vi.stubGlobal("matchMedia", (query: string) => ({ matches: query.includes("pointer: coarse") }))
+    try {
+      render(<LandingLanesPage payload={payload} />, { wrapper: wrapper() })
+      for (const slug of ["JOB-10", "EPIC-72", "JOB-11"]) {
+        fireEvent.click(screen.getByRole("button", { name: "Copy " + slug + " to clipboard" }))
+        expect(writeText).toHaveBeenCalledWith(slug)
+        expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
+      }
+      fireEvent.click(screen.getByRole("link", { name: "JOB-10" }))
+      expect(await screen.findByRole("dialog", { name: "Actions for JOB-10" })).toBeInTheDocument()
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it("updates elapsed lane time without waiting for a broadcast", () => {
+    vi.useFakeTimers()
+    try {
+      const client = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity } } })
+      const repo = payload.repositories[0]
+      const lane = { ...repo.lanes[0], started_at: new Date(Date.now() - 125_000).toISOString() }
+      client.setQueryData(["landing_lanes"], { ...payload, repositories: [{ ...repo, lanes: [lane] }] })
+      render(<LandingLanesStrip />, { wrapper: wrapper(client) })
+      expect(screen.getByText("2 min elapsed")).toBeInTheDocument()
+      act(() => vi.advanceTimersByTime(60_000))
+      expect(screen.getByText("3 min elapsed")).toBeInTheDocument()
+      expect(screen.getByText("~3 min best case")).toBeInTheDocument()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it("uses aggregate progress for one continuous dashboard-strip indicator", () => {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     client.setQueryData(["landing_lanes"], payload)
@@ -262,10 +328,10 @@ describe("landing lanes", () => {
 
     const job = screen.getByRole("link", { name: "JOB-10" })
     const row = job.closest(".grid")
-    expect(row?.closest(".max-w-3xl")).toBeInTheDocument()
+    expect(row?.closest(".max-w-5xl")).toBeInTheDocument()
     expect(row?.closest("[class*='container-type']")).toHaveClass("[container-type:inline-size]")
-    expect(row).toHaveClass("grid-cols-[auto_minmax(0,1fr)]", "@[40rem]:grid-cols-[4rem_minmax(6rem,10rem)_minmax(6rem,9rem)_minmax(8rem,14rem)_auto]")
-    expect(job.parentElement).toHaveClass("min-w-0", "break-words")
+    expect(row).toHaveClass("grid-cols-[auto_minmax(0,1fr)]", "@[52rem]:grid-cols-[4rem_15rem_minmax(6rem,9rem)_minmax(7rem,14rem)_auto]")
+    expect(job.closest(".flex-wrap")).toBeInTheDocument()
     expect(screen.getByText("grading")).toBeInTheDocument()
     expect(screen.getByText("~3 min best case")).toBeInTheDocument()
     expect(screen.getByRole("link", { name: "View all lanes" })).toHaveAttribute("href", "/landing_lanes")
@@ -354,6 +420,7 @@ describe("landing lanes", () => {
       </QueryClientProvider>
     )
 
+    expect(screen.getByRole("link", { name: "EPIC-72" })).toHaveAttribute("href", "/app-shell/epics/7")
     expect(screen.getByRole("link", { name: "JOB-10" })).toHaveAttribute("href", "/app-shell/jobs/10")
     expect(screen.getByRole("link", { name: "View all lanes" })).toHaveAttribute("href", "/app-shell/landing_lanes")
   })
