@@ -93,6 +93,15 @@ the repository or Job it was saved for; switching repositories never retargets
 it. A page or tab disappears when the plugin that provides it is disabled, the
 parent is deleted or you lose access.
 
+## Admin destinations in Go to…
+
+Only admins can look up admin records through Go to…. Search by user name,
+Syrus or GitHub handle, team name, maintenance task title or key, or installed
+plugin name. A bare number checks user, team and maintenance task IDs.
+Use `process 42` for a process record ID. Saved destinations are checked
+again for access and availability. Disabling a plugin removes its own
+destinations while keeping its core management page available to admins.
+
 ## Order
 
 `sidebar_nav_order` is the user's preferred ordering of nav item ids. Items
