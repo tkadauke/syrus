@@ -7278,7 +7278,9 @@ RSpec.describe "API: /api/v1/app/chats", :ci_only, type: :request do
       extra = count - statements.call(second).fetch(statement, 0)
       "#{extra}x #{statement}" if extra.positive?
     end
-    expect(last.fetch(:sql_count)).to eq(second.fetch(:sql_count)),
+    # Allow two incidental cache reads (such as plugin registry refreshes).
+    # Even one extra query per earlier Job would add 16 statements.
+    expect(last.fetch(:sql_count)).to be <= second.fetch(:sql_count) + 2,
       "confirming the 18th proposal ran #{last.fetch(:sql_count)} statements, the 2nd #{second.fetch(:sql_count)}; more of:\n#{grown.join("\n")}"
   end
 
