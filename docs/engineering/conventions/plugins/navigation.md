@@ -174,3 +174,36 @@ define `user`, `provider_id`, `owner_id`, `query`, `target_id`, and
 registry snapshot harness and add plugin-specific visibility and deletion
 examples. The frontend client tests exercise the same contract with local
 and delayed providers.
+
+## Live coordination in the dialog
+
+`useLiveSearch` (`app/frontend/components/goto/useLiveSearch.ts`) drives the
+dialog. It asks `client.eligible(query, category, filter?)` which providers
+apply, runs `local: true` providers on every keystroke and remote providers
+after `SEARCH_DEBOUNCE_MS` (150 ms). A query shaped like a slug or number is
+dispatched at once when an eligible provider declares a `pattern`. Each
+provider's batch is published as it settles and is discarded unless it still
+matches the exact query, category, scope, provider set, repository and plugin
+generation that asked. Failed batches are counted, so the dialog can tell
+loading, partial, unavailable and empty apart.
+
+- **Merging.** `navigation/merge.ts` collapses one canonical `id` found by
+  several sources: the stronger `matchKind` supplies the display, the owner's
+  `url` is kept, and an excerpt or anchor from the weaker copy is adopted only
+  when it points into the same page. Per-source and total result counts are
+  bounded (`PER_SOURCE_LIMIT`, `TOTAL_LIMIT`).
+- **Ranking.** `navigation/ranking.ts` implements the tiers in DOC-53 (see
+  `TIER`). Personalization may only reorder rows inside one tier: pass a
+  `personalScore(target, query)` (0..100) through `GoToExtensions`, or replace
+  the whole ranker with `rank`. Rows a provider returned stay visible even if
+  local text matching cannot explain them (`trusted`). Ties fall back to input
+  order, then canonical id, so ordering is deterministic.
+- **Selection.** Before the user moves, the best row is selected and may
+  change. After arrow keys the selection is held by `id`, and while the
+  pointer or a touch is on the list, rows already shown keep their order and
+  new rows are appended. `Enter` only opens a row that is currently displayed.
+- **Advanced search.** A provider may return `advancedSearch: { url, title? }`
+  (or implement `advancedSearch(query, context)` locally). The client accepts
+  it only when its path is one of the provider's `routes`; it is shown last.
+- **Text safety.** Titles, breadcrumbs and excerpts are rendered as plain text
+  through React; `safeText` also strips control and bidi-override characters.

@@ -15,17 +15,16 @@ import { withRoutePrefix } from "../../lib/routing"
 import { keyboardVisualViewport } from "../../lib/visualViewport"
 import { tabs as manifestTabs } from "../../navigation/catalog"
 import type { NavigationClient } from "../../navigation/client"
-import { defaultRank, highlightParts } from "../../navigation/ranking"
+import { mergeSources, TOTAL_LIMIT } from "../../navigation/merge"
+import { excerptWindow, highlightParts, rankTargets, safeText, type Rank } from "../../navigation/ranking"
 import { standardCategories, type Category, type Manifest, type Tab, type Target } from "../../navigation/types"
 import { styles } from "./styles"
 import { GoToIcon, TONE_CLASSES, targetIcon } from "./icons"
 import { useGoToExtensions, type GoToActivation } from "./extensions"
 import { setGoToShortcutEnabled, useGoToShortcutEnabled } from "./shortcut"
+import { REMOTE_LIMIT, useLiveSearch } from "./useLiveSearch"
 
 type Group = { id: string; label: string; rows: Target[] }
-
-const REMOTE_LIMIT = 20
-const SEARCH_DEBOUNCE_MS = 150
 
 function categoryTabs(manifest: Manifest | null | undefined): Tab[] {
   if (manifest) return manifestTabs(manifest)
@@ -45,8 +44,20 @@ function dedupe(targets: readonly Target[], seen: Set<string>) {
   })
 }
 
+// A scoped tab shows exactly its own category. A Jobs *folder* is navigation; only Jobs are "jobs".
 function inCategory(target: Target, category: Category) {
-  return category === "all" || target.category === category || target.category === "all"
+  return category === "all" || target.category === category
+}
+
+/**
+ * While the user is steering (arrowed, or the pointer is over the list) rows that are already on
+ * screen keep their order and late arrivals are appended, so nothing moves under the pointer.
+ */
+function stabilize(rows: Target[], previous: readonly string[] | undefined, frozen: boolean) {
+  if (!frozen || !previous?.length) return rows
+  const rank = new Map(previous.map((id, index) => [id, index]))
+  const known = rows.filter((row) => rank.has(row.id)).sort((a, b) => (rank.get(a.id) ?? 0) - (rank.get(b.id) ?? 0))
+  return [...known, ...rows.filter((row) => !rank.has(row.id))]
 }
 
 function Marked({ text, query }: { text: string; query: string }) {
@@ -86,6 +97,9 @@ export type GoToDialogProps = {
   targets: readonly Target[]
   manifest?: Manifest | null
   client?: NavigationClient | null
+  /** Current route context: the repository being viewed gets a modest preference, never exclusivity. */
+  repositoryId?: number
+  page?: string
   navigate: (to: string) => void
 }
 
@@ -100,7 +114,7 @@ export function GoToDialog(props: GoToDialogProps) {
   )
 }
 
-function GoToPanel({ onClose, prefix, targets, manifest, client, navigate, maxHeight }: GoToDialogProps & { maxHeight?: string }) {
+function GoToPanel({ onClose, prefix, targets, manifest, client, repositoryId, page, navigate, maxHeight }: GoToDialogProps & { maxHeight?: string }) {
   const { t } = useTranslation("nav")
   const extensions = useGoToExtensions()
   const shortcutEnabled = useGoToShortcutEnabled()
@@ -110,73 +124,105 @@ function GoToPanel({ onClose, prefix, targets, manifest, client, navigate, maxHe
   const tabRefs = useRef<Array<HTMLButtonElement | null>>([])
   const [query, setQuery] = useState("")
   const [category, setCategory] = useState<Category>("all")
-  const [selected, setSelected] = useState(0)
-  // Remote rows are only ever shown for the exact query, category and manifest
-  // scope that produced them, so a stale destination is never selectable.
-  const [remoteResult, setRemoteResult] = useState<{ key: string; rows: Target[] }>({ key: "", rows: [] })
-  const [pending, setPending] = useState(false)
-  const scope = manifest?.scope ?? ""
+  // Until the user moves, the best row is the default and may change as better results arrive.
+  // After that the choice is held by identity and never follows the ordering.
+  const [selection, setSelection] = useState<{ id: string | null; moved: boolean }>({ id: null, moved: false })
+  const pointerInside = useRef(false)
+  const queuedEnter = useRef<GoToActivation | null>(null)
+  const orderRef = useRef<{ key: string; ids: string[] }>({ key: "", ids: [] })
+  const previousIndex = useRef(0)
 
   const allTabs = useMemo(() => categoryTabs(manifest), [manifest])
   const tabLabel = useCallback((tab: Tab) => t(tab.labelKey, { defaultValue: tab.labelKey, ns: "nav" }), [t])
   const trimmed = query.trim()
-  const searchKey = JSON.stringify([trimmed, category, scope])
-  const remote = useMemo(() => (remoteResult.key === searchKey ? remoteResult.rows : []), [remoteResult, searchKey])
+  const scope = manifest?.scope ?? ""
+  const live = useLiveSearch({ client, manifest, query: trimmed, category, repositoryId, page })
+  const { loading, failed, expected, identifier } = live.status
 
-  // Remote providers (Epics, Jobs, Chats, plugin tabs). Local matching never waits on them.
+  const resetSelection = useCallback(() => {
+    setSelection({ id: null, moved: false })
+    queuedEnter.current = null
+  }, [])
+
+  // A tab owned by a plugin that was just disabled cannot stay selected.
   useEffect(() => {
-    if (!client) return
-    const controller = new AbortController()
-    const key = searchKey
-    setPending(true)
-    const timer = window.setTimeout(
-      async () => {
-        const rows = await client.search(trimmed, { category, limit: REMOTE_LIMIT, signal: controller.signal })
-        if (controller.signal.aborted) return
-        setRemoteResult({ key, rows })
-        setPending(false)
-      },
-      trimmed ? SEARCH_DEBOUNCE_MS : 0
-    )
-    return () => {
-      controller.abort()
-      window.clearTimeout(timer)
+    if (!allTabs.some((tab) => tab.id === category)) {
+      setCategory("all")
+      resetSelection()
     }
-  }, [client, trimmed, category, searchKey])
+  }, [allTabs, category, resetSelection])
+
+  const orderKey = JSON.stringify([trimmed, category, scope])
+  const frozen = selection.moved || pointerInside.current
 
   const groups = useMemo<Group[]>(() => {
-    const rank = extensions.rank ?? defaultRank
-    const context = { category, limit: REMOTE_LIMIT, signal: new AbortController().signal }
+    const context = { category, repositoryId, limit: REMOTE_LIMIT, signal: new AbortController().signal }
+    const favorites = (extensions.favorites ?? []).filter((target) => inCategory(target, category))
+    const recents = (extensions.recents ?? []).filter((target) => inCategory(target, category))
     const local = targets.filter((target) => inCategory(target, category))
-    const seen = new Set<string>()
-    const remoteRows = remote.filter((target) => inCategory(target, category))
+    const remoteRows = live.rows.filter((target) => inCategory(target, category))
+    const previous = orderRef.current.key === orderKey ? orderRef.current.ids : undefined
+    let groups: Group[]
     if (trimmed) {
-      const pool = [...(extensions.favorites ?? []), ...(extensions.recents ?? []), ...local].filter((target) => inCategory(target, category))
-      const ranked = dedupe(rank(dedupe(pool, new Set()), trimmed, context), seen)
-      const rows = [...ranked, ...dedupe(remoteRows, seen)]
-      return rows.length ? [{ id: "results", label: t("nav:go_to.results"), rows }] : []
+      const favoriteIds = new Set(favorites.map((target) => target.id))
+      const recentIds = new Set(recents.map((target) => target.id))
+      const rank: Rank =
+        extensions.rank ??
+        ((rows, text, ctx, trusted) =>
+          rankTargets(rows, text, ctx, {
+            trusted,
+            personal: (target, text) =>
+              (favoriteIds.has(target.id) ? 60 : 0) + (recentIds.has(target.id) ? 20 : 0) + (extensions.personalScore?.(target, text) ?? 0)
+          }))
+      // Local rows come first so an equally good local match keeps its place; the same canonical
+      // id found by several sources collapses into one row carrying the best match.
+      const pool = mergeSources([favorites, recents, local, remoteRows], Infinity)
+      const ranked = stabilize(rank(pool, trimmed, context, live.trusted).slice(0, TOTAL_LIMIT), previous, frozen)
+      groups = ranked.length ? [{ id: "results", label: t("nav:go_to.results"), rows: ranked }] : []
+      if (live.advanced) {
+        const link = live.advanced
+        const advanced: Target = {
+          id: `advanced:${link.source}`,
+          owner: link.source,
+          title: safeText(link.title) || t("nav:go_to.view_all", { query: trimmed }),
+          url: link.url,
+          category: "all",
+          icon: "search"
+        }
+        groups.push({ id: "advanced", label: "", rows: [advanced] })
+      }
+      return groups
     }
-    const favorites = dedupe(
-      (extensions.favorites ?? []).filter((target) => inCategory(target, category)),
-      seen
-    )
-    const recents = dedupe(
-      (extensions.recents ?? []).filter((target) => inCategory(target, category)),
-      seen
-    )
-    const rest = dedupe([...local, ...remoteRows], seen)
+    const seen = new Set<string>()
     const tab = allTabs.find((entry) => entry.id === category)
     const restLabel = category === "all" ? t("nav:go_to.navigation") : tab ? tabLabel(tab) : t("nav:go_to.results")
+    const shownFavorites = dedupe(favorites, seen)
+    const shownRecents = dedupe(recents, seen)
+    const rest = stabilize(dedupe(mergeSources([local, remoteRows], Infinity), seen), previous, frozen).slice(0, TOTAL_LIMIT)
     return [
-      { id: "favorites", label: t("nav:go_to.favorites"), rows: favorites },
-      { id: "recent", label: t("nav:go_to.recent"), rows: recents },
+      { id: "favorites", label: t("nav:go_to.favorites"), rows: shownFavorites },
+      { id: "recent", label: t("nav:go_to.recent"), rows: shownRecents },
       { id: "rest", label: restLabel, rows: category === "all" ? rest.filter((target) => target.category === "navigation") : rest }
     ].filter((group) => group.rows.length > 0)
-  }, [allTabs, category, extensions, remote, t, tabLabel, targets, trimmed])
+  }, [allTabs, category, extensions, frozen, live.advanced, live.rows, live.trusted, orderKey, repositoryId, t, tabLabel, targets, trimmed])
 
   const rows = useMemo(() => groups.flatMap((group) => group.rows), [groups])
-  const activeIndex = Math.min(selected, Math.max(rows.length - 1, 0))
+  const found = rows.filter((row) => !row.id.startsWith("advanced:")).length
+  let activeIndex = 0
+  if (selection.moved && selection.id) {
+    const at = rows.findIndex((row) => row.id === selection.id)
+    activeIndex = at >= 0 ? at : Math.min(previousIndex.current, rows.length - 1)
+  }
+  activeIndex = Math.max(activeIndex, 0)
   const activeId = rows.length ? `${listId}-row-${activeIndex}` : undefined
+  const rowsRef = useRef(rows)
+  const activeRef = useRef(activeIndex)
+  useEffect(() => {
+    rowsRef.current = rows
+    activeRef.current = activeIndex
+    previousIndex.current = activeIndex
+    orderRef.current = { key: orderKey, ids: rows.map((row) => row.id) }
+  })
 
   useLayoutEffect(() => {
     if (!activeId) return
@@ -187,7 +233,8 @@ function GoToPanel({ onClose, prefix, targets, manifest, client, navigate, maxHe
 
   const activate = useCallback(
     (target: Target | undefined, mode: GoToActivation) => {
-      if (!target) return
+      // Only a row that is on screen for the current query can be opened.
+      if (!target || !rowsRef.current.some((row) => row.id === target.id)) return
       const href = withRoutePrefix(target.deepLink ?? target.url, prefix)
       onClose()
       if (extensions.onActivate?.(target, mode) === false) return
@@ -196,20 +243,29 @@ function GoToPanel({ onClose, prefix, targets, manifest, client, navigate, maxHe
         return
       }
       navigate(href)
-      extensions.onVisit?.({ id: target.id, owner: target.owner, parentId: target.parentId }, true)
+      if (!target.id.startsWith("advanced:")) extensions.onVisit?.({ id: target.id, owner: target.owner, parentId: target.parentId }, true)
     },
     [extensions, navigate, onClose, prefix]
   )
+
+  // Enter pressed while a slug lookup is still in flight waits for that answer instead of opening
+  // whatever local row happened to be first a moment ago.
+  useEffect(() => {
+    const mode = queuedEnter.current
+    if (!mode || loading) return
+    queuedEnter.current = null
+    activate(rowsRef.current[activeRef.current], mode)
+  }, [activate, loading, rows])
 
   const switchTab = useCallback(
     (index: number, focus: "input" | "tab" = "input") => {
       const next = allTabs[(index + allTabs.length) % allTabs.length]
       if (!next) return
       setCategory(next.id)
-      setSelected(0)
+      resetSelection()
       window.requestAnimationFrame(() => (focus === "tab" ? tabRefs.current[allTabs.indexOf(next)] : inputRef.current)?.focus())
     },
-    [allTabs]
+    [allTabs, resetSelection]
   )
   const tabIndex = Math.max(
     allTabs.findIndex((tab) => tab.id === category),
@@ -234,10 +290,16 @@ function GoToPanel({ onClose, prefix, targets, manifest, client, navigate, maxHe
       switchTab(tabIndex + (event.shiftKey ? -1 : 1))
     } else if (key === "ArrowDown" || key === "ArrowUp") {
       event.preventDefault()
-      if (rows.length) setSelected(Math.max(0, Math.min(rows.length - 1, activeIndex + (key === "ArrowDown" ? 1 : -1))))
+      if (rows.length) {
+        const next = Math.max(0, Math.min(rows.length - 1, activeIndex + (key === "ArrowDown" ? 1 : -1)))
+        setSelection({ id: rows[next].id, moved: true })
+        queuedEnter.current = null
+      }
     } else if (key === "Enter") {
       event.preventDefault()
-      activate(rows[activeIndex], event.ctrlKey || event.metaKey ? "new_tab" : "same_tab")
+      const mode = event.ctrlKey || event.metaKey ? "new_tab" : "same_tab"
+      if (loading && identifier && !selection.moved) queuedEnter.current = mode
+      else activate(rows[activeIndex], mode)
     }
   }
 
@@ -255,8 +317,16 @@ function GoToPanel({ onClose, prefix, targets, manifest, client, navigate, maxHe
     activate(target, event.ctrlKey || event.metaKey ? "new_tab" : "same_tab")
   }
 
-  const count = rows.length
-  const announcement = pending && !count ? t("nav:go_to.searching") : t("nav:go_to.result_count", { count })
+  const unavailable = !loading && expected > 0 && failed >= expected
+  const partial = !loading && failed > 0 && !unavailable
+  const announcement =
+    loading && !found
+      ? t("nav:go_to.searching")
+      : unavailable
+        ? t("nav:go_to.unavailable_title")
+        : partial
+          ? t("nav:go_to.partial", { count: found })
+          : t("nav:go_to.result_count", { count: found })
   let rowIndex = -1
 
   return (
@@ -278,7 +348,7 @@ function GoToPanel({ onClose, prefix, targets, manifest, client, navigate, maxHe
           enterKeyHint="go"
           onChange={(event) => {
             setQuery(event.target.value)
-            setSelected(0)
+            resetSelection()
           }}
           onKeyDown={onInputKeyDown}
           placeholder={t("nav:go_to.placeholder")}
@@ -317,12 +387,29 @@ function GoToPanel({ onClose, prefix, targets, manifest, client, navigate, maxHe
         ))}
       </div>
 
-      <div aria-label={t("nav:go_to.list_label")} className={styles.list} id={listId} ref={listRef} role="listbox">
+      <div
+        aria-busy={loading}
+        aria-label={t("nav:go_to.list_label")}
+        className={styles.list}
+        id={listId}
+        onMouseEnter={() => (pointerInside.current = true)}
+        onMouseLeave={() => (pointerInside.current = false)}
+        onTouchStart={() => (pointerInside.current = true)}
+        ref={listRef}
+        role="listbox"
+      >
         {groups.map((group) => (
-          <div aria-labelledby={`${listId}-${group.id}`} key={group.id} role="group">
-            <div className={styles.heading} id={`${listId}-${group.id}`} role="presentation">
-              {group.label}
-            </div>
+          <div
+            aria-labelledby={group.label ? `${listId}-${group.id}` : undefined}
+            aria-label={group.label ? undefined : t("nav:go_to.advanced_label")}
+            key={group.id}
+            role="group"
+          >
+            {group.label ? (
+              <div className={styles.heading} id={`${listId}-${group.id}`} role="presentation">
+                {group.label}
+              </div>
+            ) : null}
             {group.rows.map((target) => {
               rowIndex += 1
               const index = rowIndex
@@ -330,14 +417,17 @@ function GoToPanel({ onClose, prefix, targets, manifest, client, navigate, maxHe
               const { name, tone } = targetIcon(target)
               const tools = extensions.rowTools?.(target) ?? []
               const custom = extensions.renderResult?.(target, { active, query: trimmed })
-              const where = crumb(target)
-              const detail = trimmed && target.slug && target.excerpt ? target.excerpt : (target.subtitle ?? target.description)
+              const title = safeText(target.title)
+              const where = safeText(crumb(target))
+              const excerpt = trimmed && target.excerpt ? excerptWindow(target.excerpt, trimmed) : ""
+              const detail = excerpt || safeText(target.subtitle ?? target.description)
               return (
                 <div
                   aria-selected={active}
                   className={`${styles.rowBase} ${active ? styles.rowActive : styles.rowIdle}`}
+                  data-target-id={target.id}
                   id={`${listId}-row-${index}`}
-                  key={`${target.id}:${index}`}
+                  key={target.id}
                   onClick={(event) => onRowClick(event, target)}
                   onMouseDown={(event) => event.preventDefault()}
                   role="option"
@@ -351,7 +441,7 @@ function GoToPanel({ onClose, prefix, targets, manifest, client, navigate, maxHe
                     <>
                       <div className="min-w-0 flex-1">
                         <b className="block truncate text-sm font-medium">
-                          <Marked query={trimmed} text={target.title} />
+                          <Marked query={trimmed} text={title} />
                         </b>
                         {detail || (!target.slug && where) ? (
                           <small className={`${styles.detail} ${target.slug || detail ? "" : "hidden max-[620px]:block"}`}>
@@ -361,7 +451,7 @@ function GoToPanel({ onClose, prefix, targets, manifest, client, navigate, maxHe
                       </div>
                       {target.slug ? (
                         <span className={styles.slug}>
-                          <Marked query={trimmed} text={target.slug} />
+                          <Marked query={trimmed} text={safeText(target.slug)} />
                         </span>
                       ) : where ? (
                         <span className={styles.crumb}>{where}</span>
@@ -391,10 +481,22 @@ function GoToPanel({ onClose, prefix, targets, manifest, client, navigate, maxHe
             })}
           </div>
         ))}
-        {!rows.length && !pending ? (
-          <div className="px-3 py-[65px] text-center text-text-muted">
-            <b className="mb-[7px] block text-text">{t("nav:go_to.empty_title")}</b>
-            {t("nav:go_to.empty_body")}
+        {!found && !loading ? (
+          <div className="px-3 py-[65px] text-center text-text-muted" data-testid="goto-empty">
+            <b className="mb-[7px] block text-text">{unavailable ? t("nav:go_to.unavailable_title") : t("nav:go_to.empty_title")}</b>
+            {unavailable ? t("nav:go_to.unavailable_body") : t("nav:go_to.empty_body")}
+          </div>
+        ) : !found && loading ? (
+          <div className="px-3 py-[65px] text-center text-text-muted" data-testid="goto-loading">
+            {t("nav:go_to.searching")}
+          </div>
+        ) : loading ? (
+          <div className={styles.status} data-testid="goto-status">
+            {t("nav:go_to.searching_more")}
+          </div>
+        ) : unavailable || partial ? (
+          <div className={styles.status} data-testid="goto-status">
+            {unavailable ? t("nav:go_to.unavailable_some") : t("nav:go_to.partial_note")}
           </div>
         ) : null}
       </div>

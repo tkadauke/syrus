@@ -29,7 +29,16 @@
     "shortcut_off": "Notam G exstinguere",
     "shortcut_on": "Notam G accendere",
     "sidebar_crumb": "Spatium laboris",
-    "admin_crumb": "Admin"
+    "admin_crumb": "Admin",
+    "view_all": "Omnes eventus quaestionis “{{query}}” ostende",
+    "advanced_label": "Quaestio provecta",
+    "searching_more": "Plures fontes quaeruntur…",
+    "partial_note": "Quidam eventus onerari non potuerunt. Quod praesto est ostenditur.",
+    "unavailable_title": "Quaestio ad tempus non praesto est",
+    "unavailable_body": "Paginae quas aperire potes et recentia tua adhuc valent.",
+    "unavailable_some": "Quaestio ad tempus non praesto est. Paginae apertae ostenduntur.",
+    "partial_one": "{{count}} destinatio; quidam eventus onerari non potuerunt",
+    "partial_other": "{{count}} destinationes; quidam eventus onerari non potuerunt"
   },
   "dashboard": "Tabula",
   "setup": "Constitutio",

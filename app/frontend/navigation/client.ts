@@ -3,9 +3,10 @@ import { ApiError, postJson } from "../api/client"
 import { subscribeToPluginContributions } from "../pluginContributionRegistry"
 import { safePath } from "./catalog"
 import { localProvider } from "./local"
-import type { Batch, Context, Descriptor, Manifest, Target } from "./types"
+import type { AdvancedLink, Batch, Context, Descriptor, Manifest, Target } from "./types"
 
-type Response = Omit<Batch, "source"> & { scope: string }
+type Response = { targets: Target[]; failed: boolean; scope: string; advancedSearch?: AdvancedLink }
+type Filter = (entry: Descriptor) => boolean
 type Publish = (batch: Batch) => void
 
 // Same fixed-width atoms and optional final repetition as Navigation::Catalog.
@@ -40,6 +41,42 @@ function authorizedRoute(url: string, routes: string[]) {
     if (extra !== undefined || literalQuery !== query) return false
     const parts = route.split("/")
     return parts.length === segments.length && parts.every((part, index) => (part === ":id" ? segments[index] !== "" : part === segments[index]))
+  })
+}
+
+function validAdvanced(link: unknown, owner: Descriptor): AdvancedLink | undefined {
+  if (!link || typeof link !== "object") return
+  const { url, title } = link as AdvancedLink
+  if (typeof url !== "string" || url.length > 1024) return
+  // The query string carries the user's search text, so unlike a destination it cannot be a fixed literal:
+  // the path must be one of the provider's routes and the query limited to URL-encoded characters.
+  const [path, query, extra] = url.split("?")
+  if (extra !== undefined || !/^[\w=&.~%+-]{0,512}$/.test(query ?? "")) return
+  if (
+    !authorizedRoute(
+      path,
+      owner.routes.map((route) => route.split("?")[0])
+    )
+  )
+    return
+  return { url, title: typeof title === "string" && title.trim() && title.length <= 120 ? title : undefined }
+}
+
+/** Providers asked about this query, in manifest order. Shared by search and the dialog's loading state. */
+function eligibleProviders(manifest: Manifest, query: string, category: Context["category"], filter?: Filter) {
+  if (query.length > 256) return []
+  return manifest.providers.filter((entry) => {
+    if (filter && !filter(entry)) return false
+    if (category !== "all" && !entry.categories.includes(category)) return false
+    if (query.length < entry.minQueryLength) return false
+    const pattern = entry.pattern
+    if (pattern === undefined) return true
+    try {
+      return pattern.length <= 128 && queryPattern.test(pattern) && new RegExp(pattern).test(query)
+    } catch (error) {
+      reportHandledError(error, { surface: "navigation", operation: "provider", stage: "pattern", recoverability: "non_retryable" })
+      return false
+    }
   })
 }
 
@@ -80,15 +117,22 @@ export class NavigationClient {
     this.epoch.abort()
   }
 
-  search(query: string, context: Context, publish?: Publish) {
-    return this.run({ query }, context, publish)
+  /** Providers a search for this query would reach (patterns, minimum length and category applied). */
+  eligible(query: string, category: Context["category"], filter?: Filter): Descriptor[] {
+    const manifest = this.current()
+    return manifest && manifest !== this.rejected ? eligibleProviders(manifest, query, category, filter) : []
+  }
+
+  /** `publish` receives each provider's batch as it settles; `filter` narrows which providers are asked. */
+  search(query: string, context: Context, publish?: Publish, filter?: Filter) {
+    return this.run({ query }, context, publish, filter)
   }
 
   resolve(ids: string[], context: Context, publish?: Publish) {
     return this.run({ ids }, context, publish)
   }
 
-  private async run(input: { query: string } | { ids: string[] }, context: Context, publish?: Publish) {
+  private async run(input: { query: string } | { ids: string[] }, context: Context, publish?: Publish, filter?: Filter) {
     const manifest = this.current()
     if (!manifest || manifest === this.rejected || context.signal.aborted || this.epoch.signal.aborted) return []
     const rejectScope = () => {
@@ -112,8 +156,13 @@ export class NavigationClient {
       const request = async (): Promise<Batch> => {
         const local = entry.local ? localProvider(entry) : undefined
         if (entry.local && !local) return { source, targets: [], failed: true }
-        const response = local
-          ? { targets: await ("query" in body ? local.search(body.query, ctx) : local.resolve(body.ids, ctx)), failed: false, scope: manifest.scope }
+        const response: Response = local
+          ? {
+              targets: await ("query" in body ? local.search(body.query, ctx) : local.resolve(body.ids, ctx)),
+              failed: false,
+              scope: manifest.scope,
+              advancedSearch: "query" in body ? await local.advancedSearch?.(body.query, ctx) : undefined
+            }
           : await postJson<Response>("/api/v1/app/navigation/" + ("query" in body ? "search" : "resolve"), { ...params, ...body, provider: entry.id }, child)
         if (!active() || child.aborted) return { source, targets: [], failed: true }
         if (response.scope !== scope) {
@@ -123,7 +172,7 @@ export class NavigationClient {
         const targets = response.targets
           .slice(0, limit)
           .filter((row) => (!("ids" in body) || body.ids.includes(row.id)) && validTarget(row, manifest, context, local ? entry : undefined))
-        return { source, targets, failed: response.failed }
+        return { source, targets, failed: response.failed, advanced: validAdvanced(response.advancedSearch, entry) }
       }
       const cancelled = new Promise<Batch>((resolve) => {
         child.addEventListener("abort", () => resolve({ source, targets: [], failed: true }), { once: true })
@@ -149,18 +198,7 @@ export class NavigationClient {
     if ("query" in input) {
       const query = input.query
       if (query.length > 256) return []
-      for (const entry of manifest.providers) {
-        if (category !== "all" && !entry.categories.includes(category)) continue
-        if (query.length < entry.minQueryLength) continue
-        try {
-          const pattern = entry.pattern
-          if (pattern !== undefined && (pattern.length > 128 || !queryPattern.test(pattern) || !new RegExp(pattern).test(query))) continue
-        } catch (error) {
-          reportHandledError(error, { surface: "navigation", operation: "provider", stage: "pattern", recoverability: "non_retryable" })
-          continue
-        }
-        schedule(entry, { query })
-      }
+      for (const entry of eligibleProviders(manifest, query, category, filter)) schedule(entry, { query })
     } else {
       const groups = new Map<Descriptor, string[]>()
       for (const id of new Set(input.ids.slice(0, limit))) {

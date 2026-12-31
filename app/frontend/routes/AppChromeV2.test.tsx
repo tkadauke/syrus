@@ -2780,6 +2780,73 @@ describe("AppChromeV2 Go to… dialog", () => {
     expect(screen.getByTestId("location")).toHaveTextContent("/dashboard")
   })
 
+  describe("with live providers", () => {
+    const provider = (id: string, extra: Record<string, unknown> = {}) => ({
+      id,
+      plugin: id.split(".")[0],
+      categories: ["jobs"],
+      minQueryLength: 1,
+      order: 1,
+      owns: ["entity:job"],
+      routes: ["/jobs/:id"],
+      ...extra
+    })
+    const row = (n: number, title: string, extra: Record<string, unknown> = {}) => ({
+      id: `entity:job:${n}`,
+      owner: "core.jobs",
+      title,
+      url: `/jobs/${n}`,
+      category: "jobs",
+      ...extra
+    })
+    const shell = (providers: unknown[], answers: Record<string, () => Promise<unknown> | unknown>) => {
+      const base = bootstrapPayload()
+      vi.spyOn(window, "fetch").mockImplementation(async (input, init) => {
+        const url = String(input instanceof Request ? input.url : input)
+        if (!url.includes("/api/v1/app/navigation/search")) return jsonResponse({})
+        const body = JSON.parse(String(init?.body)) as { provider: string; scope: string }
+        const answer = await answers[body.provider]?.()
+        return jsonResponse({ failed: false, scope: body.scope, targets: [], ...(answer as object) })
+      })
+      renderAppChrome(<LocationProbe />, { bootstrap: { ...base, go_to: { scope: "user-a", tabs: [], providers } } as typeof base })
+      fireEvent.keyDown(document.body, { key: "g" })
+      return screen.getByRole("combobox", { name: "Search destinations" })
+    }
+
+    it("shows fast results first, isolates a failing provider, and opens a late result's canonical URL", async () => {
+      let release!: (value: unknown) => void
+      const input = shell(
+        [
+          provider("core.jobs", { owns: ["entity:job"] }),
+          provider("slow.jobs", { owns: ["entity:slow"] }),
+          provider("broken.jobs", { owns: ["entity:broken"] })
+        ],
+        {
+          "core.jobs": () => ({ targets: [row(1, "Landing fix")] }),
+          "slow.jobs": () => new Promise((resolve) => (release = resolve)),
+          "broken.jobs": () => Promise.reject(new Error("down"))
+        }
+      )
+      fireEvent.change(input, { target: { value: "landing" } })
+      const hasRow = (text: string) => screen.queryAllByRole("option").some((option) => option.textContent?.includes(text))
+      await waitFor(() => expect(hasRow("Landing fix")).toBe(true), { timeout: 3000 })
+      expect(screen.getByTestId("goto-dialog")).toBeInTheDocument()
+      release({ targets: [{ id: "entity:slow:2", owner: "slow.jobs", title: "Landing slow", url: "/jobs/2", category: "jobs" }] })
+      await waitFor(() => expect(hasRow("Landing slow")).toBe(true), { timeout: 3000 })
+      fireEvent.keyDown(input, { key: "Enter" })
+      expect(screen.getByTestId("location")).toHaveTextContent("/jobs/")
+      expect(screen.queryByRole("dialog", { name: "Go to" })).not.toBeInTheDocument()
+    })
+
+    it("does not query a plugin whose provider is absent from the manifest and keeps pages searchable", async () => {
+      const input = shell([], {})
+      fireEvent.change(input, { target: { value: "dashboard" } })
+      expect(await screen.findByRole("option", { name: /Dashboard/ })).toBeInTheDocument()
+      const calls = vi.mocked(window.fetch).mock.calls.filter(([url]) => String(url).includes("/navigation/"))
+      expect(calls).toHaveLength(0)
+    })
+  })
+
   it("keeps the G shortcut quiet after the opt-out while the trigger still works", () => {
     window.localStorage.setItem("syrus.goto.shortcut", "off")
     renderAppChrome()
