@@ -1,0 +1,15 @@
+en:
+  k8s_cluster:
+    navigation:
+      parent: K8s Clusters
+      cluster: "Cluster #%{id}"
+de:
+  k8s_cluster:
+    navigation:
+      parent: K8s-Cluster
+      cluster: "Cluster Nr. %{id}"
+la:
+  k8s_cluster:
+    navigation:
+      parent: Acervi K8s
+      cluster: "Acervus %{id}"
