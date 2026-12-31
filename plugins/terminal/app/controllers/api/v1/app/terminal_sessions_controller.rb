@@ -7,7 +7,7 @@ module Api
         # Sessions only: the 5s poll must not carry the workspace picker's
         # candidates. Those come from #workspaces when the picker opens.
         def index
-          scope = ::Terminal::Session.where(user: Syrus::Host::Current.user).running
+          scope = ::Terminal::Session.running_for(Syrus::Host::Current.user)
           sessions = scope.order(started_at: :desc).to_a
           return unless stale?(etag: [ "terminal-sessions", Syrus::Host::Current.user.id, sessions.map { |s| [ s.id, s.updated_at.to_f ] } ])
 
@@ -45,7 +45,7 @@ module Api
 
         # Polled by the chrome to badge the nav entry (badge_api_path).
         def open_count
-          render json: { count: ::Terminal::Session.where(user: Syrus::Host::Current.user).running.count }
+          render json: { count: ::Terminal::Session.running_for(Syrus::Host::Current.user).count }
         end
 
         def destroy
