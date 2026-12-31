@@ -185,6 +185,15 @@ la:
         epic: Epos
         chat: Colloquium
         workflow: Fluxus operis
+    admin_navigation:
+      admin: "Administratio"
+      users: "Utentes"
+      teams: "Societates"
+      maintenance_tasks: "Opera Curae"
+      processes: "Processus"
+      plugins: "Plugin"
+      user: "Utens #%{id}"
+      process: "Processus #%{id}"
     proposal_dependencies:
       tracking_disabled: "requirit ut deployment_stages in repositorio priore definiantur"
       unknown_stage: "in repositorio priore definitus non est"
