@@ -20,10 +20,15 @@ module Incidents
       end
       DecisionRequest.where(incident_id: docs.keys, action: ACTIONS).joins(:decision)
         .where(incident_decision_events: { outcome: %w[accepted recorded attached] })
-        .order(:id).pluck(:incident_id, :action, :proposal, :evidence).each do |id, action, proposal, evidence|
+        .order(:id).pluck(:incident_id, :action, :proposal, :evidence, "incident_decision_events.outcome").each do |id, action, proposal, evidence, outcome|
         review = %w[draft_review sign_off].include?(action)
         fields = review ? DecisionPolicy::Review::CONTENT : RESPONSE
-        docs.fetch(id).add(review ? "?review=1#timeline" : "#timeline", *proposal.values_at(*fields), evidence)
+        path = review ? "?review=1#timeline" : "#timeline"
+        fields.each do |key|
+          signed = outcome == "accepted" && action == "sign_off" && key == "lesson"
+          docs.fetch(id).add(path, proposal[key], reason: ("signed_lesson" if signed))
+        end
+        docs.fetch(id).add(path, evidence)
       end
       FollowUp.where(incident_id: docs.keys, work_link_id: nil, chat_proposal_id: nil, repository_id: nil)
         .order(:id).pluck(:incident_id, :rationale).each do |id, rationale|
@@ -44,16 +49,19 @@ module Incidents
     def initialize(record)
       @record = record
       @sections = []
-      add("", record.display_id, record.title, record.impact, record.objective, *record.intake.to_h.values_at(*INTAKE))
+      add("", record.display_id, record.title)
+      add("", record.impact, reason: "symptom")
+      add("", record.objective)
+      INTAKE.each { |key| add("", record.intake.to_h[key], reason: ("symptom" if key == "symptoms")) }
     end
 
-    def add(path, *values)
+    def add(path, *values, reason: nil)
       values.compact_blank.each do |value|
-        sections << [ path, SharedText.redact(value).tr("\x00\x01\x02\x1e", " ") ]
+        sections << [ path, SharedText.redact(value).tr("\x00\x01\x02\x1e", " "), reason ]
       end
     end
 
-    def body = sections.map(&:last).join(SEPARATOR)
+    def body = sections.map { |_, text| text }.join(SEPARATOR)
     def revision = Digest::SHA256.hexdigest(sections.to_json)
 
     # Compare the actual indexed text, including section boundaries, before
@@ -62,15 +70,17 @@ module Incidents
       return unless highlighted.delete(START + FINISH) == body
 
       parts = highlighted.split(SEPARATOR)
-      position = parts.index { |part| part.include?(START) }
+      positions = parts.each_index.select { |index| parts[index].include?(START) }
+      position = positions.find { |index| sections[index][1].casecmp?(query) && sections[index][0].empty? } ||
+        positions.find { |index| sections[index][2] == "signed_lesson" } || positions.first
       return unless position
 
-      path, text = sections.fetch(position)
+      path, text, reason = sections.fetch(position)
       offset = parts[position].index(START)
       left = [ offset - 60, 0 ].max
       excerpt = text[left, 180]
       exact = sections.any? { |suffix, value| suffix.empty? && value.casecmp?(query) }
-      { incident_id: record.id, revision: revision, suffix: path,
+      { incident_id: record.id, revision: revision, suffix: path, reason: reason,
         snippet: "#{left.positive? ? '…' : ''}#{excerpt}#{left + excerpt.size < text.size ? '…' : ''}",
         priority: exact ? -1 : 0, rank: -highlighted.count(START) }
     end
