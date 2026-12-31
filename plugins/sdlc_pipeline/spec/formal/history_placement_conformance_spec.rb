@@ -20,6 +20,8 @@ require "rails_helper"
 # that reach a stage after the reopen are driven: the stage poller records
 # statuses for a reopened Job that kept its landed commit.
 RSpec.describe "HistoryPlacement model conformance" do
+  include AppRepositoryConfig
+
   cases = FormalConformance.cases("history_placement")
   reachable = cases.select do |c|
     deployments = c.fetch("events").grep(/\Adeployed:/)
@@ -33,13 +35,7 @@ RSpec.describe "HistoryPlacement model conformance" do
   let(:created_at) { now - 10.days }
 
   before do
-    stub_repository_content(repository, files: { ".syrus.yml" => <<~YAML })
-      deployment_stages:
-        - name: staging
-          tag: staging
-        - name: production
-          tag: production
-    YAML
+    stub_deployment_stages(repository, staging: "Staging", production: "Production")
   end
 
   def job_in(state, issue_number)

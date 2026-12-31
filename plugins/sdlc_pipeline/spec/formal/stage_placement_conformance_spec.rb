@@ -16,6 +16,8 @@ require "rails_helper"
 # pass also gives every Job a status for a stage the repository does not
 # configure, which no column may read.
 RSpec.describe "StagePlacement model conformance" do
+  include AppRepositoryConfig
+
   cases = FormalConformance.cases("stage_placement")
   states = Job.aasm.states.map { |state| state.name.to_s }
   # [successful reason, unsuccessful reason, unconfigured deployment status]
@@ -25,13 +27,7 @@ RSpec.describe "StagePlacement model conformance" do
   let(:repository) { Factories.repository(user:) }
 
   before do
-    stub_repository_content(repository, files: { ".syrus.yml" => <<~YAML })
-      deployment_stages:
-        - name: staging
-          tag: staging
-        - name: production
-          tag: production
-    YAML
+    stub_deployment_stages(repository, staging: "Staging", production: "Production")
   end
 
   it "covers every state, landed commit, closure outcome and pair of deployment statuses" do
