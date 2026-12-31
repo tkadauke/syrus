@@ -26,6 +26,25 @@ RSpec.describe "Navigation favorites", type: :request do
     response.parsed_body if status == :ok
   end
 
+  it "persists shortcut changes for only the signed-in user and reports them on verification and reload" do
+    stranger = Factories.user
+    user.update_sidebar_nav_hidden!([ "repositories" ])
+    path = "/api/v1/app/navigation/shortcuts"
+    expect(request_list["shortcutsEnabled"]).to be(true)
+    patch path, params: { enabled: false, user_id: stranger.id }, as: :json
+    expect(response).to have_http_status(:ok)
+    expect(request_list["shortcutsEnabled"]).to be(false)
+    get api_v1_app_bootstrap_path
+    expect(response.parsed_body.dig("current_user", "go_to_shortcuts_enabled")).to be(false)
+    expect(user.reload.sidebar_nav_hidden).to eq([ "repositories" ])
+    expect(stranger.reload.go_to_shortcuts_enabled?).to be(true)
+    patch path, params: { enabled: "yes" }, as: :json
+    expect(response).to have_http_status(:bad_request)
+    expect(user.reload.go_to_shortcuts_enabled?).to be(false)
+    patch path, params: { enabled: true }, as: :json
+    expect(request_list["shortcutsEnabled"]).to be(true)
+  end
+
   def add(id, **options)
     request_list("/add", id:, owner: "library.books", **options)
   end

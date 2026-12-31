@@ -83,6 +83,7 @@ Rails.application.routes.draw do
         get "sidebar_pages", to: "sidebar_pages#index"
         post "navigation/search", to: "navigation#search"
         post "navigation/resolve", to: "navigation#resolve"
+        patch "navigation/shortcuts", to: "navigation#shortcuts"
         post "navigation/favorites", to: "navigation#favorites"
         post "navigation/favorites/add", to: "navigation#add_favorite"
         post "navigation/favorites/remove", to: "navigation#remove_favorite"

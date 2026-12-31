@@ -145,7 +145,7 @@ function validTarget(row: Target, manifest: Manifest, context: Context, local?: 
 }
 
 export type Favorite = Target & { position: number }
-export type FavoriteList = { targets: Favorite[]; revision: string; failed: boolean }
+export type FavoriteList = { shortcutsEnabled: boolean; targets: Favorite[]; revision: string; failed: boolean }
 export type FavoriteChange =
   | { operation: "add"; id: string; owner: string }
   | { operation: "remove"; id: string; revision: string }
@@ -223,7 +223,13 @@ export class NavigationClient {
       }
       const context = { category: "all" as const, limit: result.targets.length, signal }
       const targets = result.targets.filter((row) => validTarget(row, manifest, context) && Number.isInteger(row.position) && row.position > 0)
-      return { targets, revision: result.revision, failed: result.failed || targets.length !== result.targets.length }
+      const unique = new Set(targets.map((row) => row.position)).size === targets.length && new Set(targets.map((row) => row.id)).size === targets.length
+      return {
+        targets,
+        shortcutsEnabled: result.shortcutsEnabled,
+        revision: result.revision,
+        failed: result.failed !== false || !unique || targets.length !== result.targets.length
+      }
     } catch (error) {
       if (!active()) return
       if (error instanceof ApiError && [401, 403, 409].includes(error.status)) {

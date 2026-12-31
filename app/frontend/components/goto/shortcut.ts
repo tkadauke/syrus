@@ -1,41 +1,4 @@
-import { useEffect, useSyncExternalStore } from "react"
-
-const STORAGE_KEY = "syrus.goto.shortcut"
-const EVENT = "syrus:goto-shortcut"
-
-export function goToShortcutEnabled() {
-  try {
-    return window.localStorage.getItem(STORAGE_KEY) !== "off"
-  } catch {
-    // handled-error-expected: Storage may be blocked; the shortcut then stays on by default.
-    return true
-  }
-}
-
-export function setGoToShortcutEnabled(enabled: boolean) {
-  try {
-    if (enabled) window.localStorage.removeItem(STORAGE_KEY)
-    else window.localStorage.setItem(STORAGE_KEY, "off")
-  } catch {
-    // handled-error-expected: Storage may be blocked; the preference then lasts for this page only.
-  }
-  window.dispatchEvent(new Event(EVENT))
-}
-
-export function useGoToShortcutEnabled() {
-  return useSyncExternalStore(
-    (listener) => {
-      window.addEventListener(EVENT, listener)
-      window.addEventListener("storage", listener)
-      return () => {
-        window.removeEventListener(EVENT, listener)
-        window.removeEventListener("storage", listener)
-      }
-    },
-    goToShortcutEnabled,
-    () => true
-  )
-}
+import { useEffect } from "react"
 
 // Surfaces that own their keyboard: text entry, IME composition, terminals and
 // code editors. `data-goto-shortcut="off"` lets any surface opt itself out.
@@ -47,6 +10,9 @@ const OWNED_SELECTOR = [
   "[role='textbox']",
   "[role='combobox']",
   "[role='searchbox']",
+  "[data-navigation-shortcuts='ignore']",
+  ".CodeMirror",
+  ".ace_editor",
   ".xterm",
   ".cm-editor",
   ".monaco-editor",
@@ -69,7 +35,7 @@ export function useGoToShortcut(onOpen: () => void, enabled: boolean) {
   useEffect(() => {
     if (!enabled) return
     function onKeyDown(event: KeyboardEvent) {
-      if (event.key !== "g" || event.repeat || event.isComposing || event.defaultPrevented) return
+      if (event.key !== "g" || event.repeat || event.isComposing || event.keyCode === 229 || event.defaultPrevented) return
       if (event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return
       if (shortcutOwnedBy(event.target) || shortcutOwnedBy(document.activeElement) || modalOpen()) return
       event.preventDefault()
@@ -80,13 +46,19 @@ export function useGoToShortcut(onOpen: () => void, enabled: boolean) {
   }, [enabled, onOpen])
 }
 
-/** Only the quick navigation field accepts digit shortcuts while typing. */
+export function favoriteSurface(open: boolean, target: EventTarget | null) {
+  if (!open) return !shortcutOwnedBy(target) && !shortcutOwnedBy(document.activeElement) && !modalOpen()
+  const modals = document.querySelectorAll(MODAL_SELECTOR)
+  if (modals.length !== 1 || !(target instanceof Element) || !modals[0].contains(target)) return false
+  const field = modals[0].querySelector("[data-goto-field]")
+  return Boolean(field && [target, document.activeElement].every((element) => element === field || !shortcutOwnedBy(element)))
+}
+
+/** Shift produces different symbols across layouts. Only the physical number row binds. */
 export function favoritePosition(event: KeyboardEvent, open: boolean) {
-  if (event.repeat || event.defaultPrevented || event.isComposing || !event.ctrlKey || !event.shiftKey || event.altKey || event.metaKey) return
+  if (event.repeat || event.defaultPrevented || event.isComposing || event.keyCode === 229 || event.key === "Dead" || event.key === "Process") return
+  if (!event.ctrlKey || !event.shiftKey || event.altKey || event.metaKey || event.getModifierState("AltGraph")) return
   const digit = /^Digit([1-9])$/.exec(event.code)?.[1]
-  if (!digit) return
-  if (open) {
-    if (!(event.target instanceof HTMLInputElement && event.target.hasAttribute("data-goto-field"))) return
-  } else if (shortcutOwnedBy(event.target) || shortcutOwnedBy(document.activeElement) || modalOpen()) return
+  if (!digit || !favoriteSurface(open, event.target) || event.composedPath().some((node) => node !== event.target && shortcutOwnedBy(node))) return
   return Number(digit)
 }
