@@ -1,0 +1,77 @@
+import { useQuery, useQueryClient } from "@tanstack/react-query"
+import { useEffect, useMemo, useRef } from "react"
+import { useTranslation } from "react-i18next"
+import { fetchAdminPluginPages } from "../../api/adminPluginPages"
+import type { SidebarPluginPage } from "../../api/sidebarPages"
+import { buildAdminNavItems } from "../../routes/appChromeV2/adminNav"
+import type { MergedNavItem } from "../../routes/appChromeV2/sidebarNav"
+import { NavigationClient } from "../../navigation/client"
+import { adminDefinitions, sidebarDefinitions, sidebarTargets } from "../../navigation/sidebarAdapter"
+import type { Manifest } from "../../navigation/types"
+import { GoToDialog } from "./GoToDialog"
+import { useGoToShortcut, useGoToShortcutEnabled } from "./shortcut"
+
+type Props = {
+  open: boolean
+  onOpenChange: (open: boolean) => void
+  prefix: string
+  navigate: (to: string) => void
+  manifest: Manifest | null | undefined
+  /** Every authorized sidebar item, before personal ordering and hiding. */
+  sidebarItems: readonly MergedNavItem[]
+  sidebarPages: readonly SidebarPluginPage[]
+  featureFlags: Record<string, boolean>
+  admin: boolean
+}
+
+/**
+ * Mounted once in the signed-in app chrome. Owns the `g` shortcut and the
+ * dialog; destination data comes from the shared sidebar adapter and the
+ * navigation manifest, never from the dialog itself.
+ */
+export function GoToLauncher({ open, onOpenChange, prefix, navigate, manifest, sidebarItems, sidebarPages, featureFlags, admin }: Props) {
+  const { t, i18n } = useTranslation(["nav", "admin"])
+  const queryClient = useQueryClient()
+  const shortcutEnabled = useGoToShortcutEnabled()
+  const adminPages = useQuery({
+    queryKey: ["admin", "plugin_pages"],
+    queryFn: fetchAdminPluginPages,
+    staleTime: 5 * 60_000,
+    refetchOnWindowFocus: false,
+    enabled: admin && open
+  })
+
+  useGoToShortcut(() => onOpenChange(true), shortcutEnabled && !open)
+
+  const manifestRef = useRef(manifest)
+  manifestRef.current = manifest
+  const client = useMemo(
+    () =>
+      new NavigationClient(
+        () => manifestRef.current,
+        () => void queryClient.invalidateQueries({ queryKey: ["bootstrap"] })
+      ),
+    [queryClient]
+  )
+  useEffect(() => () => client.dispose(), [client])
+
+  const targets = useMemo(() => {
+    const translate = (key: string, options?: { defaultValue?: string }) => i18n.t(key, { ...options, ns: key.includes(":") ? undefined : "nav" }) as string
+    const adminTranslate = (key: string, options?: { defaultValue?: string }) => i18n.t(key, { ...options, ns: "admin" }) as string
+    const definitions = sidebarDefinitions(sidebarItems, sidebarPages, t("nav:go_to.sidebar_crumb"))
+    if (admin) {
+      const nav = buildAdminNavItems(featureFlags, adminPages.data?.pages ?? [], adminTranslate)
+      const items = [
+        ...(nav.overviewItem ? [nav.overviewItem] : []),
+        ...nav.groups.flatMap(({ group, items }) => items.map((item) => ({ ...item, groupLabel: adminTranslate(group.labelKey) }))),
+        ...nav.ungroupedExtensions
+      ]
+      definitions.push(...adminDefinitions(items, adminPages.data?.pages ?? [], t("nav:go_to.admin_crumb")))
+    }
+    return sidebarTargets(definitions, translate)
+  }, [admin, adminPages.data, featureFlags, i18n, sidebarItems, sidebarPages, t])
+
+  return (
+    <GoToDialog client={client} manifest={manifest} navigate={navigate} onClose={() => onOpenChange(false)} open={open} prefix={prefix} targets={targets} />
+  )
+}
