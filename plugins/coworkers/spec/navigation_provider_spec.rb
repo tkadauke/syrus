@@ -18,6 +18,8 @@ RSpec.describe "Coworker navigation", type: :request do
     Coworkers::Coworker.create!(owner_user: owner, name:, handle:, workspace_repo: "https://github.com/private/workspace.git")
   end
 
+  include_context "navigation provider requests"
+
   def dispatch(**options) = Navigation::Dispatch.new(Navigation::Catalog.new(user), options)
   def search(text, **options) = dispatch(**options).search(provider_id, text).fetch(:targets)
   def resolve(*ids) = dispatch.resolve(ids).fetch(:targets)
@@ -28,13 +30,15 @@ RSpec.describe "Coworker navigation", type: :request do
     user.update!(locale: "la")
     sign_in_as(user)
     profile.update!(name: "Ada Lovelace")
-    post "/api/v1/app/navigation/search", params: {
-      scope: Navigation::Catalog.new(user).as_json[:scope], provider: provider_id, query: "LOVE"
-    }, as: :json
+    scope = navigation_manifest.fetch("scope")
+    post "/api/v1/app/navigation/search", params: { scope:, provider: provider_id, query: "LOVE" }, as: :json
     expect(response).to have_http_status(:ok)
     expect(response.parsed_body.fetch("targets")).to contain_exactly(
       include("id" => target_id, "title" => "Ada Lovelace", "breadcrumbs" => [ "Collegae" ])
     )
+    post "/api/v1/app/navigation/resolve", params: { scope:, ids: [ target_id ] }, as: :json
+    expect(response).to have_http_status(:ok)
+    expect(response.parsed_body.fetch("targets")).to contain_exactly(include("id" => target_id, "breadcrumbs" => [ "Collegae" ]))
     expect(search("@love")).to be_empty
   end
 
@@ -105,9 +109,10 @@ RSpec.describe "Coworker navigation", type: :request do
   end
 
   it "rejects delegated invocation credentials for saved profiles" do
+    sign_in_as(user)
     job = Factories.job_with_run(user:, issue_number: 101, run_attrs: { state: "running" })
     token = McpInvocationContext.issue_for_app_run(job.runs.first, expires_in: 5.minutes)
-    post "/api/v1/app/navigation/resolve", params: { scope: Navigation::Catalog.new(user).as_json[:scope], ids: [ target_id ] },
+    post "/api/v1/app/navigation/resolve", params: { scope: navigation_manifest.fetch("scope"), ids: [ target_id ] },
       headers: { "Authorization" => "Bearer #{token}" }, as: :json
     expect(response).to have_http_status(:forbidden)
   end

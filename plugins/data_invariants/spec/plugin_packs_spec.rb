@@ -211,7 +211,7 @@ RSpec.describe DataInvariants::RulePack, "plugin contributions" do
       expect(fixtures.keys).to match_array(links.keys)
     end
 
-    it "rejects disabled and deleted #{owner} releases, including a previously loaded copy" do
+    it "rejects disabled, unloaded and deleted #{owner} releases, including a previously loaded copy" do
       id = releases.first.parent.basename.to_s
       original = installed.dup
       pack = described_class.load(id, version: 1)
@@ -220,6 +220,7 @@ RSpec.describe DataInvariants::RulePack, "plugin contributions" do
       expect { pack.install!(target: nil, context: nil) }.to raise_error(described_class::Invalid)
       installed.map! { |plugin| plugin.name == owner ? plugin.with(enabled: true, loaded: false) : plugin }
       expect { described_class.load(id, version: 1) }.to raise_error(described_class::Invalid)
+      expect { pack.install!(target: nil, context: nil) }.to raise_error(described_class::Invalid)
       installed.reject! { |plugin| plugin.name == owner }
       expect { described_class.load(id, version: 1) }.to raise_error(described_class::Invalid)
       installed.replace(original)
