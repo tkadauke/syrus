@@ -39,6 +39,7 @@ class ChatMessage < ApplicationRecord
 
   before_validation :resolve_mentions_once, on: :create
   before_validation :bound_tool_result_content, if: -> { role == "tool_result" }
+  before_create :link_batch_acknowledgment, if: -> { role == "assistant" && Current.proposal_batch_notice }
   after_create :record_chat_turn_state
   after_create :anchor_pending_action_from_tool_result, if: -> { role == "tool_result" }
   after_create_commit :broadcast_app_event
@@ -171,6 +172,15 @@ class ChatMessage < ApplicationRecord
   end
 
   private
+
+  # Persist the receipt with the reply so a crash before output still
+  # permits retry, and a crash after output cannot repeat the acknowledgment.
+  def link_batch_acknowledgment
+    notice = Current.proposal_batch_notice
+    return unless chat_session_id == notice.chat_session_id && chat_session.current_turn_message_id == notice.id
+
+    self.chat_turn_message = notice
+  end
 
   def anchor_pending_action_from_tool_result
     result = content.is_a?(Hash) ? (content["content"] || content["result"]) : content

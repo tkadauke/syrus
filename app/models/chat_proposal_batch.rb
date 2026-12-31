@@ -39,10 +39,10 @@ class ChatProposalBatch < ApplicationRecord
 
       pending = {}
 
-      results.reject { |row| row["error"] }.group_by { |row| row.fetch("destination") }.sort.each do |destination, rows|
-        target = user.accessible_chat_sessions.active.find_by(id: destination)
-        next unless target
-
+      groups = results.reject { |row| row["error"] }.group_by { |row| row.fetch("destination") }
+      user.accessible_chat_sessions.active.where(id: groups.keys).order(:id).each do |target|
+        destination = target.id
+        rows = groups.fetch(destination)
         ChatProposalOutcomeNotification.deliver_batch!(target, id, rows.map { |row| row.except("destination") }) do |message|
           pending[destination.to_s] = message.id
         end
@@ -52,13 +52,18 @@ class ChatProposalBatch < ApplicationRecord
   end
 
   def dispatch_pending_turns!
+    return if pending_turns.empty?
+
+    targets = user.accessible_chat_sessions.active.where(id: pending_turns.keys).index_by { |chat| chat.id.to_s }
+    messages = ChatMessage.where(chat_session_id: targets.keys, id: pending_turns.values).index_by(&:id)
     pending_turns.keys.each do |destination|
       with_lock do
         message_id = pending_turns[destination]
         next unless message_id
 
-        target = user.accessible_chat_sessions.active.find_by(id: destination)
-        if target && (message = target.messages.find_by(id: message_id))
+        target = targets[destination]
+        message = messages[message_id]
+        if target && message && message.chat_session_id == target.id
           next unless enqueue_turn(target, message)
         end
         remaining = pending_turns.except(destination)
