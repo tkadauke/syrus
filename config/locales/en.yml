@@ -491,6 +491,9 @@ en:
       stacked_children: "Live stacked children depend on this branch: %{slugs}; reset or land them first."
       state: "%{slug} cannot be reset from %{state}; retry or reopen it first."
   api:
+    navigation:
+      repository_documents: "Repository documents"
+      run: "Run #%{id}"
     account_security:
       sudo_required: "Confirm your identity before making this change."
       rate_limited: "Try again later."

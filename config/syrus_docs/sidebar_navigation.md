@@ -5,6 +5,18 @@ Schedules, Team, plus pages contributed by enabled plugins). Each user can
 customize it; preferences are stored per user and only affect the sidebar, not
 routes.
 
+## Go to… documents and Runs
+
+In **All**, enter part of a repository document title or filename to open
+that file’s read-only details. The link still works when newer uploads move
+the file to another page. In **All** or **Jobs**, enter a Run ID such as
+`RUN-123` to see its status, parent Job and Workflow. The Job link opens
+the full Job. Transcript access remains separate.
+
+These lookups work without Global Search and skip file contents and
+transcripts. Saved destinations are checked against your current access.
+If a record disappears, its link never opens a different file or Run.
+
 ## Order
 
 `sidebar_nav_order` is the user's preferred ordering of nav item ids. Items
