@@ -326,6 +326,10 @@ RSpec.configure do |config|
     # as well so teardown and process-level hooks cannot observe an empty
     # provider list between examples.
     Syrus::PluginRegistry.restore(snapshot) if snapshot
+    # The example's rollback is done. A snapshot it read may hold rows that
+    # rollback undid, and the next group's before_all reads the registry
+    # before that group's first example could drop it.
+    Syrus::SpecSupport::BundledPlugins.forget_plugin_records_read_since_trusted
     # The memoized coworker tool surface depends on plugin enablement; don't
     # let one example's plugin state leak into the next.
     McpToolRegistry.reset_coworker_surface! if defined?(McpToolRegistry)

@@ -205,6 +205,28 @@ RSpec.describe Syrus::SpecSupport::BundledPlugins do
     end
   end
 
+  # The next group's let_it_be builds its records before that group's first
+  # example begins, so a snapshot read while a rolled-back example hid the
+  # plugin records has to be gone when that example ends.
+  describe "a snapshot read during a rolled-back example", order: :defined do
+    describe "an example that deletes every plugin record in its transaction" do
+      it "finds no chat provider while they are gone" do
+        PluginRecord.delete_all
+        Syrus::PluginRegistry.clear_plugin_record_cache!
+
+        expect(ChatSession.new(user: Factories.user)).not_to be_valid
+      end
+    end
+
+    describe "the next group's shared records" do
+      let_it_be(:chat) { ChatSession.create!(user: Factories.user) }
+
+      it "are built from the plugin records the rollback restored" do
+        expect(chat).to be_persisted
+      end
+    end
+  end
+
   describe ".with_default_beta_mode" do
     it "loads no settings row around an ordinary example" do
       AppSetting.current.update!(beta_mode_enabled: true)
