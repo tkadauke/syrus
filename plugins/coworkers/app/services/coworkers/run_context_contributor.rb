@@ -42,6 +42,13 @@ module Coworkers
       { granted_capabilities: [ "code.read" ], capability_scopes: { "code.read" => [ run.job.repository_id ] }, agent_actor: coworker }
     end
 
+    # A coworker's own grants, for contexts that act on its behalf without
+    # being one of its MCP runs (a review of its work, a background prompt).
+    def self.grants_for(coworker)
+      entries = coworker.permission_rules.entries
+      { agent_actor: coworker, capability_scopes: capability_scopes(entries, Coworkers::GrantCatalog.allowed_capabilities(entries)) }
+    end
+
     def self.capability_scopes(entries, allowed)
       entries.filter_map do |entry|
         [ entry[:capability], entry[:scope] ] if allowed.include?(entry[:capability])
