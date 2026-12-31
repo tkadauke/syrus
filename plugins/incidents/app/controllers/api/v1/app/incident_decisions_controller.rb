@@ -14,6 +14,19 @@ module Api
           render_error("invalid_request", I18n.t("incidents.invalid"), status: :unprocessable_content)
         end
 
+        def preferences
+          repositories = ::Incidents::Policy.new(@human).repositories.order(:owner, :name).to_a
+          preference = ::Incidents::Preference.for(@human)
+          render json: { repositories: repositories.map { |repo| { id: repo.id, slug: repo.slug } },
+            repository_ids: preference.repository_ids & repositories.map(&:id),
+            levels: preference.levels, channels: preference.channels }
+        end
+
+        def save_preferences
+          ::Incidents::Preference.for(@human).save_choices!(params, ::Incidents::Policy.new(@human).repositories)
+          preferences
+        end
+
         def review
           render json: ::Incidents::Reviews.new(params[:id]).read(before: params[:before])
         end

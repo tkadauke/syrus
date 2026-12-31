@@ -710,6 +710,7 @@
     "external_pr_feedback": "External PR feedback",
     "chat_feedback_pending": "Chat feedback pending",
     "investigation_escalated": "Investigation escalated",
+    "incident_activity": "Incident updates and reminders",
     "monitor_incident_opened": "Monitor failure alert",
     "monitor_teardown_failed": "Monitor teardown failed",
     "monitor_investigation_escalated": "Monitor investigation needs a decision"

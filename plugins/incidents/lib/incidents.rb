@@ -21,7 +21,17 @@ module Incidents
     provides navigation_provider: "Incidents::NavigationProvider"
     slug_type prefix: "INC", display_label: "Incident", preview_available: true,
               client_path: "/incidents/INC-:id", resolver: "Incidents::SlugType"
-    lifecycle domain_subscribers: "Incidents::FollowUpFiling"
+    tick_interval 1.minute
+    home_queue :control_plane
+    lifecycle domain_subscribers: "Incidents::FollowUpFiling", callback_providers: "Incidents::Callbacks"
+    config_schema [
+      { key: "l1_minutes", label: "L1 update interval (minutes)", type: :integer, default: 30 },
+      { key: "l2_minutes", label: "L2 update interval (minutes)", type: :integer, default: 120 },
+      { key: "urgent_review_days", label: "L1 and L2 review (working days)", type: :integer, default: 2 },
+      { key: "l3_review_days", label: "L3 review (working days)", type: :integer, default: 7 }
+    ]
+    route :get, "/api/v1/app/incident_preferences", to: "api/v1/app/incident_decisions#preferences"
+    route :post, "/api/v1/app/incident_preferences", to: "api/v1/app/incident_decisions#save_preferences"
     private_transcript_tools "read_incident_review", "draft_incident_review", "request_incident_review_sign_off", "list_outstanding_incident_work", "propose_incident_follow_up", "set_incident_disposition", "list_incident_links", "link_incident_resource", "unlink_incident_resource", "connect_incident_chat", "preview_incident_chat", "read_incident_timeline", "write_incident_timeline", "list_incident_media", "attach_incident_media", "read_incident_media"
     toolkit chat_tools: "Incidents::ChatToolSet", workflow_tools: "Incidents::WorkflowToolSet", permissions: "Incidents::PermissionProvider"
     route :get, "/api/v1/app/incident_decisions", to: "api/v1/app/incident_decisions#index"

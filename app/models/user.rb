@@ -192,6 +192,7 @@ class User < ApplicationRecord
     "investigation_escalated" => true,
     "chat_mention" => true,
     "approval_request" => true,
+    "incident_activity" => true,
     "monitor_incident_opened" => true,
     "monitor_teardown_failed" => true,
     "monitor_investigation_escalated" => true

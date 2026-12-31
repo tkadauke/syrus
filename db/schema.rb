@@ -2375,6 +2375,18 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_31_051449) do
     t.index ["user_id", "timeline_entry_id"], name: "index_incident_mentions_on_user_id_and_timeline_entry_id", unique: true
   end
 
+  create_table "incident_notices", force: :cascade do |t|
+    t.bigint "incident_id", null: false
+    t.bigint "actor_id", null: false
+    t.bigint "decision_request_id"
+    t.bigint "mention_id"
+    t.bigint "follow_up_id"
+    t.string "topic", null: false
+    t.boolean "milestone", default: false, null: false
+    t.datetime "created_at", null: false
+    t.index ["incident_id"], name: "index_incident_notices_on_incident_id"
+  end
+
   create_table "incident_participation_events", force: :cascade do |t|
     t.integer "incident_id", null: false
     t.string "operation", null: false
@@ -2388,6 +2400,22 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_31_051449) do
     t.text "reason"
     t.datetime "created_at", null: false
     t.index ["incident_id"], name: "index_incident_participation_events_on_incident_id"
+  end
+
+  create_table "incident_preferences", force: :cascade do |t|
+    t.bigint "user_id", null: false
+    t.json "repository_ids", null: false
+    t.json "levels", null: false
+    t.json "channels", null: false
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["user_id"], name: "index_incident_preferences_on_user_id", unique: true
+  end
+
+  create_table "incident_reminder_receipts", force: :cascade do |t|
+    t.string "identity", limit: 191, null: false
+    t.datetime "created_at", null: false
+    t.index ["identity"], name: "index_incident_reminder_receipts_on_identity", unique: true
   end
 
   create_table "incident_repositories", force: :cascade do |t|
