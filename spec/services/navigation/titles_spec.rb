@@ -45,7 +45,7 @@ RSpec.describe "Go to title providers" do
       expect(hit).to include(id:, matchKind: "exact", repository: repository.slug,
         repositoryId: repository.id, status: be_present, slug: be_present, url: "/#{key}/#{ref}")
       expect(Rails.application.routes.recognize_path(hit[:url])).to include(controller: "spa", action: "show", id: ref)
-      expect(hit[:title]).to eq(record == repository ? repository.name : record.title)
+      expect(hit[:title]).to eq(record == repository ? repository.slug : record.title)
       next if record == repository
 
       expect(hit[:parentId]).to eq("repository:#{repository.id}")
@@ -83,7 +83,9 @@ RSpec.describe "Go to title providers" do
     expect(search(:repositories, "ACME/ATLAS")).to contain_exactly(include(slug: repository.slug, matchKind: "exact"))
     expect(search(:repositories, "at")).to contain_exactly(include(slug: repository.slug, matchKind: "prefix"))
     expect(search(:repositories, "me/at")).to contain_exactly(include(matchKind: "fuzzy"))
-    expect(search(:repositories, category: "navigation")).to be_empty
+    expect(search(:repositories, category: "navigation")).to contain_exactly(
+      include(id: "repository:#{repository.id}", aliases: include(repository.name), category: "navigation")
+    )
   end
 
   it "fills only the selected empty entity tab and respects category during re-resolution" do

@@ -52,7 +52,10 @@ RSpec.describe Navigation::Contexts do
 
     it "narrows a view to the repository named in the query" do
       expect(search("documents alpha")).to contain_exactly(include(id: view_id("documents", first)))
-      expect(search("alpha").pluck(:id)).to eq([ "repository:#{first.id}" ])
+      expect(search("alpha")).to be_empty
+      expect(dispatch.search("core.repositories", "alpha").fetch(:targets)).to contain_exactly(
+        include(id: "repository:#{first.id}", category: "navigation")
+      )
     end
 
     it "resolves a saved destination against its own repository whatever the current context" do
@@ -98,12 +101,12 @@ RSpec.describe Navigation::Contexts do
       ids = [ "repository:#{foreign.id}", view_id("documents", foreign), view_id("settings", foreign) ]
 
       expect(resolve(ids, admin)).to be_empty
-      expect(search("foreign", admin).pluck(:id)).not_to include("repository:#{foreign.id}")
+      expect(dispatch(admin).search("core.repositories", "foreign").fetch(:targets).pluck(:id)).not_to include("repository:#{foreign.id}")
       expect(search("documents", admin).pluck(:id)).not_to include(view_id("documents", foreign))
 
       foreign.repository_memberships.create!(user: admin, role: "write")
       expect(resolve(ids, admin).pluck(:id)).to match_array(ids)
-      expect(search("foreign", admin).pluck(:id)).to include("repository:#{foreign.id}")
+      expect(dispatch(admin).search("core.repositories", "foreign").fetch(:targets).pluck(:id)).to include("repository:#{foreign.id}")
     end
 
     it "never returns another account's repositories" do

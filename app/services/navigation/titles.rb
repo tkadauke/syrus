@@ -153,15 +153,22 @@ module Navigation
 
     class Repositories < Base
       def self.key = "repositories"
-      def self.category = "all"
-      def self.navigation = super.merge(categories: [], minQueryLength: 1)
+      def self.category = "navigation"
+      def self.navigation = super.merge(minQueryLength: 1)
       def self.namespace = "repository"
       def self.identity(id) = Syrus::Host::Navigation.repository(id)
       def self.visible(context) = repositories(context)
       def self.title_column = :name
       def self.columns = %i[id owner name archived_at]
       def self.display_slug(row) = row.slug
-      def self.aliases(slug, _title, _parent) = [ slug ]
+
+      def self.target(row, parent)
+        super.merge(title: row.slug, aliases: [ row.name ], icon: "repository",
+          description: I18n.t("navigation.contexts.repository.overview.description"),
+          parentId: Syrus::Host::Navigation.page("core.repositories"), scope: "repository.#{row.id}",
+          breadcrumbs: [ I18n.t("navigation.pages.repositories.title") ])
+      end
+
       def self.url(row) = "/repositories/#{row.id}"
       def self.state(row) = row.archived? ? "archived" : "active"
       def self.repositories_for(rows, _) = rows.index_by(&:id)

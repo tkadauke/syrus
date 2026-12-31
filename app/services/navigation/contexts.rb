@@ -1,7 +1,6 @@
 module Navigation
-  # Destinations that only exist inside a concrete parent: a repository, the
-  # pages and registered plugin tabs of that repository, and the views of one
-  # Job. The parent is part of every identity (`...:repository.7`, `...:job.12`),
+  # Repository pages, registered repository tabs and Job views all require
+  # a concrete parent. Its ID is part of every identity (`...:repository.7`, `...:job.12`),
   # so a saved destination keeps pointing at the repository or Job it was saved
   # for. The current page and repository in the request context are ranking
   # hints only; resolution never substitutes them for the parent in the ID.
@@ -19,7 +18,7 @@ module Navigation
     TAB_ROUTE_DEPTH = 4
 
     Row = Data.define(:id, :title, :url, :aliases, :description, :icon, :breadcrumbs, :parent_id, :scope,
-      :subtitle, :slug, :repository, :admin, :order, :haystack)
+      :subtitle, :slug, :repository, :admin, :order)
 
     # Static repository pages: SPA routes registered next to the plugin tab
     # route in app/frontend/routes/App.tsx. Overview is the repository itself.
@@ -63,7 +62,7 @@ module Navigation
     PART = Syrus::Host::Navigation::PART
 
     def self.namespaces
-      [ "repository", TAB_NAMESPACE ] +
+      [ TAB_NAMESPACE ] +
         REPOSITORY_VIEWS.map { |view| "page:core.repository.#{view.key}" } +
         JOB_VIEWS.map { |view| "page:core.job.#{view.key}" }
     end
@@ -74,7 +73,7 @@ module Navigation
     # (enabled plugin, tab access, exact `paths` ownership), never sampled here,
     # so a tab that only one repository shows is authorized like any other.
     def self.routes(_user = nil)
-      repository = [ "/repositories/:id", *REPOSITORY_VIEWS.map { |view| "/repositories/:id#{view.suffix}" } ]
+      repository = REPOSITORY_VIEWS.map { |view| "/repositories/:id#{view.suffix}" }
       tabs = (1..TAB_ROUTE_DEPTH).map { |depth| "/repositories/:id#{'/:id' * depth}" }
       jobs = JOB_VIEWS.map { |view| "/jobs/:id#{view.suffix}#{view.query && "?tab=#{view.query}"}" }
       (repository + tabs + jobs).uniq
@@ -129,16 +128,11 @@ module Navigation
         slug = Pages.normalize(repository.slug)
         qualifiers = words.select { |word| slug.include?(word) }
         remaining = (words - qualifiers).join(" ")
-        # A query made only of the repository's own name finds the repository.
-        # Anything else is a view, matched on its own names. Plugin tabs are
-        # read for every accessible repository, current one and name matches
-        # first, so the request deadline cuts off the least relevant ones.
-        rows = repository_rows(repository, plugin_tabs: remaining.present?)
-        rows.each do |row|
-          root = row.id == Syrus::Host::Navigation.repository(repository.id)
-          next unless root || remaining.present?
+        # Titles::Repositories owns the root. A name alone must not match every view.
+        next if remaining.empty?
 
-          kind = root ? Pages.match_kind(row, needle) : view_kind(row, remaining)
+        repository_rows(repository, plugin_tabs: true).each do |row|
+          kind = view_kind(row, remaining)
           next unless kind
           next if row.admin && !administrator?(repository)
 
@@ -220,8 +214,7 @@ module Navigation
     end
 
     def repository_id_of(id)
-      id[/\Arepository:([1-9]\d*)\z/, 1]&.to_i ||
-        id[/\Apage:core\.repository(?:_tab|\.[\w-]+)?:repository\.([1-9]\d*)(?:\.[\w.-]+)?\z/, 1]&.to_i
+      id[/\Apage:core\.repository(?:_tab|\.[\w-]+)?:repository\.([1-9]\d*)(?:\.[\w.-]+)?\z/, 1]&.to_i
     end
 
     def tab_repository?(id, repository_id) = id.start_with?("#{TAB_NAMESPACE}:repository.#{repository_id}.")
@@ -253,23 +246,15 @@ module Navigation
     end
 
     def repository_rows(repository, plugin_tabs:)
-      root = root_row(repository)
+      parent_id = Syrus::Host::Navigation.repository(repository.id)
       scope = "repository.#{repository.id}"
-      crumbs = root.breadcrumbs + [ repository.slug ]
+      crumbs = [ I18n.t("navigation.pages.repositories.title"), repository.slug ]
       views = REPOSITORY_VIEWS.map do |view|
         build(Syrus::Host::Navigation.page("core.repository.#{view.key}", scope:), view.title,
           "/repositories/#{repository.id}#{view.suffix}", view.aliases, view.description, view.icon, crumbs,
-          root.id, scope, repository:, admin: view.admin, order: view.order)
+          parent_id, scope, repository:, admin: view.admin, order: view.order)
       end
-      [ root, *views, *(plugin_tabs ? tab_rows(repository, root) : []) ]
-    end
-
-    def root_row(repository)
-      scope = "repository.#{repository.id}"
-      build(Syrus::Host::Navigation.repository(repository.id), repository.slug, "/repositories/#{repository.id}",
-        [ repository.name ], I18n.t("navigation.contexts.repository.overview.description"), "repository",
-        [ I18n.t("navigation.pages.repositories.title") ], Syrus::Host::Navigation.page("core.repositories"),
-        scope, repository:, order: 0)
+      plugin_tabs ? views + tab_rows(repository, parent_id, crumbs) : views
     end
 
     # Enabled providers and their plugin names, looked up once per request.
@@ -282,7 +267,7 @@ module Navigation
 
     # Registered `repo_page_tabs`, per repository and user, so enablement and
     # each plugin's own access rules apply exactly as on the repository page.
-    def tab_rows(repository, root)
+    def tab_rows(repository, parent_id, crumbs)
       prefix = "/repositories/#{repository.id}/"
       tab_providers.flat_map do |provider, plugin|
         Repositories::PluginRepoTabsPayload.tabs_from_provider(provider, repository:, user: @user, navigation: true).flat_map do |tab|
@@ -291,7 +276,7 @@ module Navigation
           next [] unless path.is_a?(String) && path.start_with?(prefix) && Target.safe_path?(path) &&
             !core_path?(prefix, path) && tab[:paths].include?(path)
 
-          Array(tab_row(repository, root, plugin, tab))
+          Array(tab_row(repository, parent_id, crumbs, plugin, tab))
         end
       end.uniq(&:id)
     end
@@ -302,7 +287,7 @@ module Navigation
       CORE_SEGMENTS.include?(path.delete_prefix(prefix).split(%r{[/?#]}, 2).first)
     end
 
-    def tab_row(repository, root, plugin, tab)
+    def tab_row(repository, parent_id, crumbs, plugin, tab)
       key = PluginPages.qualified(plugin, tab[:id])
       scope = "repository.#{repository.id}.#{key}"
       return unless PART.match?(scope)
@@ -312,7 +297,7 @@ module Navigation
       aliases = Array(meta[:aliasKeys]).filter_map { |ref| FrontendText.t(ref, plugin:) }
       description = meta[:descriptionKey] && FrontendText.t(meta[:descriptionKey], plugin:)
       row = build(Syrus::Host::Navigation.page("core.repository_tab", scope:), title, tab[:path], aliases, description,
-        meta[:icon] || "repository", root.breadcrumbs + [ repository.slug ], root.id, scope, repository:,
+        meta[:icon] || "repository", crumbs, parent_id, scope, repository:,
         order: 100 + tab[:order].to_i)
       [ row, *child_rows(repository, row, plugin, meta, key, tab[:paths]) ]
     end
@@ -350,11 +335,8 @@ module Navigation
 
     def build(id, title, url, aliases, description, icon, breadcrumbs, parent_id, scope, repository:, order:,
       admin: false, subtitle: nil, slug: nil)
-      # Parents are not searchable text of their children: a repository name
-      # must not match every one of its pages.
-      haystack = Pages.normalize([ title, *aliases ].join(" "))
       Row.new(id:, title:, url:, aliases:, description: description.presence, icon:, breadcrumbs:, parent_id:, scope:,
-        subtitle:, slug:, repository:, admin:, order:, haystack:)
+        subtitle:, slug:, repository:, admin:, order:)
     end
 
     def target(row)
