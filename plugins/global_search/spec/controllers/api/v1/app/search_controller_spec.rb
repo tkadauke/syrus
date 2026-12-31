@@ -7,10 +7,10 @@ RSpec.describe Api::V1::App::SearchController do
 
   describe ".source_for" do
     it "wraps each built-in type in the common source interface" do
-      controller_instance = described_class.new
+      engine = GlobalSearch::Query.new(user: user)
 
-      described_class::BUILT_IN_TYPES.each do |type|
-        source = described_class.source_for(type, controller: controller_instance)
+      GlobalSearch::Query::BUILT_IN_TYPES.each do |type|
+        source = GlobalSearch::Query.source_for(type, engine: engine)
 
         expect(source).to respond_to(:search_rows)
         expect(source).to respond_to(:row_id_key)

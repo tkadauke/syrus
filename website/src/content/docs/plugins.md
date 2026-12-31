@@ -13,6 +13,8 @@ Owners resolve their batches independently, so a slow provider can time out whil
 
 Keep registration metadata quick to load. Providers share a 150 ms allowance on each permission check. Route templates accept `:id` as a complete path segment, as in `/shelves/:id/books/:id`. Query strings must match exactly.
 
+Providers can supply highlighted text segments with `excerptParts`. A provider that declares a fixed `queryRoute` can also offer a final link to full results. Syrus adds the current search text as the single `query` parameter and keeps it out of saved identities.
+
 ## Prebuilt frontend bundles
 
 An externally installed plugin may ship its UI as a prebuilt ESM bundle and

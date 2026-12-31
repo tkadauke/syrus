@@ -23,7 +23,16 @@ function ownerFor(id: string, providers: Descriptor[]) {
   return matches.length === 1 ? matches[0] : undefined
 }
 
-function validAnchor(row: Target, owner: Descriptor) {
+function validAnchor(row: Target, owner: Descriptor, query?: string) {
+  if (row.viewAll) {
+    return (
+      row.viewAll === true &&
+      !!query &&
+      row.url === owner.queryRoute &&
+      !row.url.includes("?") &&
+      row.deepLink === row.url + "?" + new URLSearchParams({ query }).toString()
+    )
+  }
   if (!row.deepLink) return true
   const separator = row.url.includes("?") ? "&" : "?"
   const prefix = row.url + (owner.anchorParam ? separator + owner.anchorParam + "=" : "#")
@@ -43,9 +52,20 @@ function authorizedRoute(url: string, routes: string[]) {
   })
 }
 
-function validTarget(row: Target, manifest: Manifest, context: Context, local?: Descriptor) {
+function validTarget(row: Target, manifest: Manifest, context: Context, local?: Descriptor, query?: string) {
   if (!row || typeof row.title !== "string" || !row.title.trim()) return false
   if (Object.values(row).some((value) => typeof value === "function") || "action" in row || "method" in row) return false
+  const parts = row.excerptParts
+  if (
+    parts !== undefined &&
+    (!Array.isArray(parts) ||
+      !parts.length ||
+      parts.length > 64 ||
+      !parts.every((part) => part && typeof part.text === "string" && part.text.length && typeof part.highlight === "boolean") ||
+      parts.map((part) => part.text).join("") !== row.excerpt ||
+      Array.from(row.excerpt).length > 320)
+  )
+    return false
   const owner = ownerFor(row.id, manifest.providers)
   return (
     owner &&
@@ -54,7 +74,7 @@ function validTarget(row: Target, manifest: Manifest, context: Context, local?: 
     (context.category === "all" || row.category === context.category) &&
     (row.category === "all" || owner.categories.includes(row.category)) &&
     authorizedRoute(row.url, owner.routes) &&
-    validAnchor(row, owner)
+    validAnchor(row, owner, query)
   )
 }
 
@@ -122,7 +142,11 @@ export class NavigationClient {
         }
         const targets = response.targets
           .slice(0, limit)
-          .filter((row) => (!("ids" in body) || body.ids.includes(row.id)) && validTarget(row, manifest, context, local ? entry : undefined))
+          .filter(
+            (row) =>
+              (!("ids" in body) || body.ids.includes(row.id)) &&
+              validTarget(row, manifest, context, local ? entry : undefined, "query" in body ? body.query : undefined)
+          )
         return { source, targets, failed: response.failed }
       }
       const cancelled = new Promise<Batch>((resolve) => {
@@ -174,7 +198,11 @@ export class NavigationClient {
     const batches = await Promise.all(tasks)
     if (!active()) return []
     const targets = batches.flatMap((batch) => batch.targets)
-    if ("query" in input) return targets.slice(0, limit)
+    if ("query" in input) {
+      const more = targets.find((row) => row.viewAll)
+      const matches = targets.filter((row) => !row.viewAll)
+      return more && (limit > 1 || !matches.length) ? [...matches.slice(0, limit - 1), more] : matches.slice(0, limit)
+    }
     const byId = new Map(targets.map((target) => [target.id, target]))
     return [...new Set(input.ids.slice(0, limit))].flatMap((id) => byId.get(id) ?? [])
   }

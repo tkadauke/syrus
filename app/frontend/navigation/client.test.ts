@@ -54,6 +54,26 @@ afterEach(() => {
 })
 
 describe("navigation", () => {
+  it("keeps structured text and a final query link only for the declared route and exact input", async () => {
+    const query = "books & ?ä=+"
+    const more = { ...row, id: keys.entity("library.book", 2), url: "/find", viewAll: true, deepLink: "/find?query=books+%26+%3F%C3%A4%3D%2B" }
+    const match = { ...row, excerpt: "books", excerptParts: [{ text: "books", highlight: true }] }
+    const { client } = setup([{ ...books, routes: [...books.routes, "/find"], queryRoute: "/find" }])
+    install({
+      search: () => [
+        { ...more, deepLink: more.deepLink + "&next=other" },
+        { ...more, deepLink: "/find?query=other" },
+        { ...more, url: row.url, deepLink: more.deepLink.replace("/find", row.url) },
+        { ...match, excerpt: "unrelated" },
+        more,
+        match
+      ],
+      resolve: () => [more]
+    })
+    expect(await client.search(query, ctx)).toEqual([match, more])
+    expect(await client.resolve([more.id], ctx)).toEqual([])
+  })
+
   it("keeps identities independent of display names and scopes", () => {
     expect(keys.folder("jobs", "blocked", "repo.2")).toBe("folder:jobs:repo.2:builtin:blocked")
     expect(keys.personalFolder("jobs", 3)).toBe("folder:jobs:global:personal:3")

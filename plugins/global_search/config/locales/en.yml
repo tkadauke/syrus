@@ -1,0 +1,5 @@
+en:
+  global_search:
+    navigation:
+      parent: "Search"
+      view_all: "View all search results"
