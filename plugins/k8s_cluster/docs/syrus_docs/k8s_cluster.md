@@ -9,6 +9,17 @@ installed but disabled by default (`default_enabled: false`,
 `mysql_db_browser`. There is no separate `Feature` flag. Every controller
 action checks `K8sCluster.enabled?` and `Current.user.admin?`.
 
+With the plugin enabled, admins can search **Go to… → All** by cluster
+label. Use the cluster number to distinguish identical names. Selecting a
+result opens the bookmarkable `/k8s_clusters/:id` page. Delegated sessions
+cannot look up clusters, and saved results disappear if the cluster is
+removed or you lose access.
+
+Use a descriptive label such as `East Coast`. Keep credentials out of labels.
+Go to… skips labels that resemble connection URLs, IP addresses, command
+options or recognizable tokens. Search and saved-result lookup read only
+cluster IDs and labels and never contact the cluster.
+
 The foundation Jobs scaffolded connection management (register a cluster
 from a pasted kubeconfig, test the connection, edit, and delete), the
 read-only Kubernetes API client - one service object per resource kind, and

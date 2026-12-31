@@ -3141,6 +3141,11 @@ Kubernetes/k3s clusters and browse them read-only from **Admin → K8s
 Clusters**. Like Tailscale and DB Browser, it ships installed but
 disabled by default from **Admin → Plugins**.
 
+With the plugin enabled, admins can find a cluster by its display name in
+**Go to… → All**. The cluster number distinguishes duplicate names. Search
+skips labels that look like connection details, command options or tokens.
+Looking up a name never contacts the cluster.
+
 Register a cluster by pasting its kubeconfig — Syrus resolves the
 current-context's cluster and user, then stores only the API server URL and
 non-secret connection metadata on the cluster record. The kubeconfig is
