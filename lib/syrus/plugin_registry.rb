@@ -247,7 +247,7 @@ module Syrus
     # out. See enablement_view.
     EnablementView = Struct.new(
       :generation, :snapshot, :reads_beta_mode, :beta_mode, :plugins, :records,
-      :enabled, :enabled_names, :by_priority, :annotated
+      :enabled, :enabled_names, :by_priority, :annotated, :capability_providers
     )
     private_constant :EnablementView
 
@@ -559,7 +559,21 @@ module Syrus
         capability = capability.to_sym
         raise ArgumentError, "Unknown capability #{capability.inspect} for family #{family.inspect}" unless definition.capabilities.key?(capability)
 
-        plugins = available_capability_plugins
+        plugins, snapshot_generation = registered_snapshot
+        view = enablement_view(plugins, snapshot_generation)
+        return capability_providers_among(sort_by_prepare_priority(plugins), definition, capability) unless view
+
+        # One view's answer for a capability cannot change: its generation
+        # fixes the manifests, direct providers and conformance, and its
+        # enabled set the health the answer is filtered by. Dispatch asks for
+        # it several times a request, so it is kept with the view and goes
+        # when the view does.
+        answers = (view.capability_providers ||= {}.compare_by_identity)
+        (answers[definition] ||= {})[capability] ||=
+          capability_providers_among(live_manifests(view), definition, capability).freeze
+      end
+
+      def capability_providers_among(plugins, definition, capability)
         family_providers = capability_providers_from(plugins, definition, capability)
         mapping = definition.legacy_mappings.values.find { |entry| entry.capability == capability }
         return family_providers unless mapping
@@ -578,6 +592,7 @@ module Syrus
         end
         family_providers + legacy_providers
       end
+      private :capability_providers_among
 
       def capability_catalog(family = nil)
         definitions = family ? [ Syrus::Plugin::Family.fetch(family) ] : Syrus::Plugin::Family.all
