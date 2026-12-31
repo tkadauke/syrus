@@ -1,0 +1,171 @@
+module Navigation
+  module AdminRecords
+    MATCHES = %w[exact prefix fuzzy].freeze
+    NUMBER = /\A[1-9]\d{0,18}\z/
+
+    # The SPA shell requires an admin even when a backing API (teams)
+    # also serves ordinary members. Delegated sessions cannot enter it.
+    def self.available?(user) = user.admin? && Current.delegated_repository_ids.nil?
+
+    class Records
+      attr_reader :namespace, :route
+
+      def initialize(type, path, prefix, scope, columns = [], &presentation)
+        @type = "core.admin.#{type}"
+        @namespace = "entity:#{@type}"
+        @route = "/admin/#{path}/:id"
+        @path, @prefix, @scope, @columns, @presentation = path, prefix, scope, columns, presentation
+      end
+
+      def explicit?(term) = @prefix.match?(term)
+
+      def search(term, context)
+        return [] unless context.category == "all"
+        number = term[@prefix, 1]
+        number ||= term if @columns.any? && NUMBER.match?(term)
+        if number
+          return [] unless valid_id?(number)
+          return relation(context).where(id: number).ids.map { |id| hit(id, 0) }
+        end
+        return [] if @columns.empty?
+
+        matching(term, context, @columns)
+      end
+
+      def matching(term, context, columns)
+        return [] unless context.category == "all"
+
+        # Rank before LIMIT so an exact handle can't be crowded out by
+        # substring matches. INSTR treats wildcard characters literally.
+        fields = columns.map { |column| "LOWER(#{column})" }
+        exact = fields.map { |field| "#{field} = :term" }.join(" OR ")
+        positions = fields.map { |field| "INSTR(#{field}, :term)" }
+        prefix = positions.map { |pos| "#{pos} = 1" }.join(" OR ")
+        matches = positions.map { |pos| "#{pos} > 0" }.join(" OR ")
+        rank = Arel.sql("CASE WHEN #{exact} THEN 0 WHEN #{prefix} THEN 1 ELSE 2 END", term:)
+        scope = relation(context)
+        id = scope.arel_table[:id]
+        scope.where(matches, term:).order(rank, id).limit(context.limit).pluck(id, rank).map do |key, priority|
+          hit(key, priority)
+        end
+      end
+
+      def resolve(keys, context)
+        return [] unless context.category == "all"
+        numbers = keys.select { |key| valid_id?(key) }
+        return [] if numbers.empty?
+
+        scope = relation(context).where(id: numbers)
+        scope.pluck(scope.arel_table[:id], *@columns.map { |field| Arel.sql(field) }).map do |id, *values|
+          title, subtitle = @presentation.call(id, *values)
+          { id: identity(id), category: "all", title:, subtitle:, url: "/admin/#{@path}/#{id}",
+            breadcrumbs: AdminRecords.breadcrumbs(@path) }
+        end
+      end
+
+      private
+
+      def valid_id?(key) = NUMBER.match?(key) && key.to_i <= 2**63 - 1
+      def relation(context) = @scope.call(context.user)
+      def identity(id) = Syrus::Host::Navigation.entity(@type, id)
+      def hit(id, rank) = { id: identity(id), matchKind: MATCHES.fetch(rank) }
+    end
+
+    # The management page is owned by core. Like Admin::PluginsPayload#show,
+    # it needs a registered manifest, regardless of runtime enablement.
+    module Plugins
+      def self.namespace = "entity:core.admin.plugin"
+      def self.route = "/admin/plugins/:id"
+
+      def self.installed
+        Syrus::PluginRegistry.all_plugins.select { |plugin| plugin.name.match?(/\A[a-zA-Z0-9_-]{1,80}\z/) }
+      end
+
+      def self.title(plugin)
+        plugin.display_name.presence || plugin.metadata.with_indifferent_access[:display_name].presence || plugin.name.titleize
+      end
+
+      def self.identity(plugin) = Syrus::Host::Navigation.entity("core.admin.plugin", plugin.name)
+
+      def self.search(term, context)
+        installed.filter_map do |plugin|
+          labels = [ plugin.name, title(plugin) ].map(&:downcase)
+          next unless labels.any? { |label| label.include?(term) }
+          kind = if labels.include?(term)
+            "exact"
+          elsif labels.any? { |label| label.start_with?(term) }
+            "prefix"
+          else
+            "fuzzy"
+          end
+          { id: identity(plugin), matchKind: kind }
+        end.min_by(context.limit) { |hit| AdminRecords.rank(hit) }
+      end
+
+      def self.resolve(keys, _context)
+        installed.filter_map do |plugin|
+          next unless keys.include?(plugin.name)
+          { id: identity(plugin), title: title(plugin), category: "navigation",
+            url: "/admin/plugins/#{plugin.name}", breadcrumbs: AdminRecords.breadcrumbs("plugins") }
+        end
+      end
+    end
+
+    HANDLES = %w[handles.handle users.github_handle].freeze
+    USERS = Records.new("user", "users", /\Auser[ #:-]*(\d+)\z/, ->(_) { User.left_joins(:handle_record) },
+      [ "CONCAT_WS(' ', users.first_name, users.last_name)", "users.name", *HANDLES ]) do |id, profile, name, handle, github|
+      label = profile.presence || name.presence
+      tag = "@#{handle || github}" if handle || github
+      [ label || tag || I18n.t("services.admin_navigation.user", id:), (tag if label) ]
+    end
+
+    RECORDS = [
+      USERS,
+      Records.new("team", "teams", /\Ateam[ #:-]*(\d+)\z/, ->(user) { TeamPolicy::Scope.new(user, Team).resolve },
+        [ "teams.name" ]) { |_, name| name },
+      Records.new("task", "maintenance_tasks", /\A(?:maintenance[ _-]?)?task[ #:-]*(\d+)\z/, ->(_) { MaintenanceTask.all },
+        %w[title task_key definition_key]) { |id, title| [ title, "##{id}" ] },
+      Records.new("process", "processes", /\A(?:process|proc)[ #:-]*(\d+)\z/, ->(_) { SpawnedProcess.all }) do |id|
+        I18n.t("services.admin_navigation.process", id:)
+      end
+    ].freeze
+    SOURCES = (RECORDS + [ Plugins ]).freeze
+
+    def self.navigation
+      { key: "admin", owns: SOURCES.map(&:namespace), routes: SOURCES.map(&:route),
+        categories: [ "navigation" ], minQueryLength: 1 }
+    end
+
+    def self.breadcrumbs(path)
+      [ I18n.t("services.admin_navigation.admin"), I18n.t("services.admin_navigation.#{path}") ]
+    end
+
+    def self.rank(hit) = [ MATCHES.index(hit[:matchKind]), hit[:id] ]
+
+    def self.search(query, context)
+      term = query.strip.downcase
+      return [] if term.blank? || !available?(context.user) || context.cancelled?
+
+      # A qualified lookup should use just the requested primary key.
+      explicit = RECORDS.find { |source| source.explicit?(term) }
+      return explicit.search(term, context) if explicit
+      return [] if term == "@"
+      return USERS.matching(term.delete_prefix("@"), context, HANDLES) if term.start_with?("@")
+
+      SOURCES.flat_map do |source|
+        context.cancelled? ? [] : source.search(term, context)
+      end.min_by(context.limit) { |hit| rank(hit) }
+    end
+
+    def self.resolve(ids, context)
+      return [] unless available?(context.user)
+
+      batches = ids.first(context.limit).group_by { |id| id.rpartition(":").first }
+      SOURCES.flat_map do |source|
+        batch = batches[source.namespace]
+        next [] unless batch && !context.cancelled?
+        source.resolve(batch.map { |id| id.rpartition(":").last }, context)
+      end
+    end
+  end
+end

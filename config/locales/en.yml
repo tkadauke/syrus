@@ -215,6 +215,15 @@ en:
         epic: Epic
         chat: Chat
         workflow: Workflow
+    admin_navigation:
+      admin: "Admin"
+      users: "Users"
+      teams: "Teams"
+      maintenance_tasks: "Maintenance tasks"
+      processes: "Processes"
+      plugins: "Plugins"
+      user: "User #%{id}"
+      process: "Process #%{id}"
     proposal_dependencies:
       tracking_disabled: "requires deployment_stages to be configured for the upstream repository"
       unknown_stage: "is not configured for the upstream repository"
