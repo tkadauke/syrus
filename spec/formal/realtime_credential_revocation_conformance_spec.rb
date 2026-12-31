@@ -102,6 +102,17 @@ RSpec.describe "Realtime credential revocation model conformance", :ci_only do
     end
   end
 
+  it "serializes named token destruction between the credential check and hand-off" do
+    user = create_user
+    token = user.user_api_tokens.build(name: "Laptop")
+
+    assert_revocation_waits_for_handoff(
+      user:,
+      credential: ApplicationCable::Connection::ApiTokenCredential.new(token.issue!),
+      blocked_sql: /DELETE FROM [`"]user_api_tokens[`"]/
+    ) { token.destroy! }
+  end
+
   it "serializes session destruction between the credential check and hand-off" do
     user = create_user
     session = user.sessions.create!

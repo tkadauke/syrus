@@ -63,7 +63,12 @@ function credentialsPayload(overrides: Record<string, unknown> = {}) {
 }
 
 function renderRoute(payload = credentialsPayload(), route: ReactElement = <CredentialsRoute />) {
-  const fetchSpy = vi.spyOn(window, "fetch").mockImplementation(() => Promise.resolve(jsonResponse(payload)))
+  const fetchSpy = vi.spyOn(window, "fetch").mockImplementation((url) => {
+    if (String(url).endsWith("/credentials/options")) return Promise.resolve(jsonResponse({ options: payload.options }))
+    if (String(url).endsWith("/credentials/provider_routing_rules"))
+      return Promise.resolve(jsonResponse({ provider_routing_rules: payload.provider_routing_rules }))
+    return Promise.resolve(jsonResponse(payload))
+  })
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   render(
     <QueryClientProvider client={client}>
@@ -75,6 +80,47 @@ function renderRoute(payload = credentialsPayload(), route: ReactElement = <Cred
 
 describe("AccountSettings ApiTokenPanel", () => {
   afterEach(() => vi.restoreAllMocks())
+
+  it("lets a non-admin create and revoke a named token while keeping Default", async () => {
+    const initial = credentialsPayload()
+    initial.user.admin = false
+    const fetchSpy = renderRoute(initial)
+    const panel = await screen.findByRole("region", { name: "API tokens" })
+    const input = within(panel).getByRole("textbox", { name: "Token name" })
+    const generate = within(panel).getByRole("button", { name: "Generate token" })
+    expect(generate).toBeDisabled()
+    fireEvent.change(input, { target: { value: "Laptop" } })
+    fetchSpy.mockImplementation((url, init) => {
+      if (String(url) === "/api/v1/app/credentials/api_tokens" && init?.method === "POST") {
+        return Promise.resolve(
+          jsonResponse({
+            credential_status: {
+              ...initial.credential_status,
+              api_tokens: [
+                { id: null, name: "Default" },
+                { id: 42, name: JSON.parse(String(init.body)).name }
+              ]
+            },
+            new_api_token: "syrus_laptop"
+          })
+        )
+      }
+      if (String(url) === "/api/v1/app/credentials/api_tokens/42" && init?.method === "DELETE") {
+        return Promise.resolve(jsonResponse({ credential_status: { ...initial.credential_status, api_tokens: [{ id: null, name: "Default" }] } }))
+      }
+      return Promise.resolve(jsonResponse({ options: initial.options }))
+    })
+    fireEvent.click(generate)
+    expect(await within(panel).findByText("syrus_laptop")).toBeVisible()
+    expect(input).toHaveValue("")
+    const row = (await within(panel).findByText("Laptop")).closest("li")!
+    fireEvent.click(within(row).getByRole("button", { name: "Revoke" }))
+    const dialog = await screen.findByRole("dialog", { name: /Laptop/ })
+    fireEvent.click(within(dialog).getByRole("button", { name: "Confirm" }))
+    await waitFor(() => expect(within(panel).queryByText("Laptop")).not.toBeInTheDocument())
+    expect(within(panel).queryByText("syrus_laptop")).not.toBeInTheDocument()
+    expect(within(panel).getByText("Default")).toBeVisible()
+  })
 
   it("opens confirm dialog instead of window.confirm when rotating a token", async () => {
     renderRoute()

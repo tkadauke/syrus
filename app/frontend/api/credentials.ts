@@ -41,6 +41,7 @@ export type CredentialStatus = {
   codex_auth_json: boolean
   muse_api_key?: boolean
   api_token: boolean | null
+  api_tokens?: Array<{ id: number | null; name: string }>
 }
 
 export type GithubRateLimit = {
@@ -359,12 +360,18 @@ export function exchangeCodexOauth(code: string, target: ProviderAccountOauthTar
   })
 }
 
-export function rotateApiToken() {
-  return postJson<CredentialsMutationPayload>("/api/v1/app/credentials/rotate_api_token")
+const tokenPath = "/api/v1/app/credentials/api_tokens"
+
+export function createApiToken(name: string) {
+  return postJson<CredentialsMutationPayload>(tokenPath, { name })
 }
 
-export function revokeApiToken() {
-  return deleteJson<CredentialsMutationPayload>("/api/v1/app/credentials/revoke_api_token")
+export function rotateApiToken(id: number | null) {
+  return postJson<CredentialsMutationPayload>(id === null ? "/api/v1/app/credentials/rotate_api_token" : `${tokenPath}/${id}/rotate`)
+}
+
+export function revokeApiToken(id: number | null) {
+  return deleteJson<CredentialsMutationPayload>(id === null ? "/api/v1/app/credentials/revoke_api_token" : `${tokenPath}/${id}`)
 }
 
 export function addCredentialDocuments(files: File[]) {

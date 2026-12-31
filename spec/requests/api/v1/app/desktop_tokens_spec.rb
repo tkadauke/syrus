@@ -26,6 +26,19 @@ RSpec.describe "API: /api/v1/app/desktop/api_token", type: :request do
     expect(member.reload.api_token).to eq(body["api_token"])
   end
 
+  it "provisions Default independently of named tokens" do
+    member = Factories.user
+    secret = member.user_api_tokens.build(name: "Build").issue!
+    sign_in_as(member)
+
+    post "/api/v1/app/desktop/api_token"
+
+    expect(response).to have_http_status(:created)
+    expect(parse_body.fetch("api_token")).not_to eq(secret)
+    expect(User.authenticate_api_token(secret)).to eq(member)
+    expect(member.reload.api_token_summaries.pluck(:name)).to contain_exactly("Default", "Build")
+  end
+
   it "returns the existing token without rotating it" do
     Factories.user
     member = Factories.user

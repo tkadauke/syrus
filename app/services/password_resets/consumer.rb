@@ -19,6 +19,7 @@ module PasswordResets
 
         user.sessions.destroy_all
         user.revoke_api_token!
+        user.user_api_tokens.delete_all
         success = true
       end
 

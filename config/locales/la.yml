@@ -975,6 +975,8 @@ la:
       claude_oauth_not_started: "Auctoritatem Claude prius incipe."
       chatgpt_oauth_not_started: "Auctoritatem ChatGPT prius incipe."
       oauth_exchange_failed: "Commutatio OAuth defecit: %{error}"
+      api_token_created: "Signum API creatum est. Nunc exscribe. Iterum non ostendetur."
+      invalid_token_name: "Elige nomen unicum ab uno ad centum characteres."
       api_token_rotated: "Signum API rotatum est. Nunc exscribe; iterum non ostendetur."
       api_token_revoked: "Signum API revocatum est."
       onboarding_only: "Haec actio tantum inter primam institutionem praesto est."

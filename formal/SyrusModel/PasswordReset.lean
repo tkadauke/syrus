@@ -4,7 +4,7 @@
 Both `PasswordsController#update` and `AuthController#update_password` delegate
 to `PasswordResets::Consumer.call`. A caller first resolves the token, then the
 consumer takes the user's row lock, resolves the token again, changes the
-password, destroys every old session, clears the API token and disconnects
+password, destroys every old session, revokes all API tokens and disconnects
 every realtime connection authenticated as that user. Changing the password
 salt invalidates the presented reset token.
 
@@ -42,6 +42,7 @@ structure S where
   route : Fin 2 → Route
   oldSessionAuthorized : Bool
   oldApiTokenAuthorized : Bool
+  oldNamedTokenAuthorized : Bool
   oldRealtimeAuthorized : Bool
 
 def valid (s : S) : Bool := s.generation == 0
@@ -58,6 +59,7 @@ def consume (recheck revoke socketFence disconnectSucceeds : Bool) (s : S) : Rou
         changes := s.changes + 1
         oldSessionAuthorized := if revoke then false else s.oldSessionAuthorized
         oldApiTokenAuthorized := if revoke then false else s.oldApiTokenAuthorized
+        oldNamedTokenAuthorized := if revoke then false else s.oldNamedTokenAuthorized
         oldRealtimeAuthorized :=
           if revoke && (socketFence || disconnectSucceeds) then false else s.oldRealtimeAuthorized }
 
@@ -95,13 +97,13 @@ def routeAssignments : List (Fin 2 → Route) :=
     fun i => if i = 0 then .api else .html,
     fun _ => .api ]
 
-def initFor (routes : Fin 2 → Route) : S := ⟨0, 0, fun _ => false, routes, true, true, true⟩
+def initFor (routes : Fin 2 → Route) : S := ⟨0, 0, fun _ => false, routes, true, true, true, true⟩
 
 /-- Retained for the executable oracle, whose requests are API requests. -/
 def init : S := initFor fun _ => .api
 
 def credentialsRevoked (s : S) : Bool :=
-  !s.oldSessionAuthorized && !s.oldApiTokenAuthorized && !s.oldRealtimeAuthorized
+  !s.oldSessionAuthorized && !s.oldApiTokenAuthorized && !s.oldNamedTokenAuthorized && !s.oldRealtimeAuthorized
 
 def safetyHolds (recheck revoke socketFence : Bool) : Bool := routeAssignments.all fun routes =>
   resetOrders.all fun events =>
