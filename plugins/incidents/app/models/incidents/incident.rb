@@ -45,6 +45,15 @@ module Incidents
       end
     end
 
+    def notification_allowed?(user, channel, follow_up_ids)
+      return false unless Incidents.enabled?
+      return false unless channel == :push || Preference.for(user).channels.include?(channel)
+      return true if follow_up_ids.empty?
+
+      current = Work.outstanding_for(user, Policy.new(user), self)
+      (follow_up_ids - current.pluck(:id)).empty?
+    end
+
     def decision_state = self.class.decision_states([ self ]).fetch(id)
 
     def display_id = "INC-#{id}"

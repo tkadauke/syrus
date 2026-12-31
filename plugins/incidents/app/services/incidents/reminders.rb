@@ -15,10 +15,11 @@ module Incidents
         deadlines(batch)
       end
       overdue = FollowUp.where(disposition: nil, due_on: ...(@now.utc.to_date + 1))
-      Syrus::Host::Users.where(id: overdue.select(:owner_user_id)).find_each do |user|
+      Syrus::Host::Users.where(id: overdue.select(:owner_user_id)).find_in_batches(batch_size: 200) do |users|
         return unless Incidents.enabled?
 
-        digest(user)
+        pending = users.index_by { |user| "#{user.id}:digest:#{@now.in_time_zone(user.time_zone).to_date}" }
+        without_receipts(pending) { |identity, user| digest(user, identity) }
       end
     end
 
@@ -50,6 +51,7 @@ module Incidents
         [ record.id, record.lead_user_id || coworkers[[ record.id, record.lead_coworker_id ]]&.user_id ]
       end
       users = Syrus::Host::Users.where(id: leads.values.compact.uniq).index_by(&:id)
+      pending = {}
       batch.each do |incident|
         lead = users[leads[incident.id]]
         next unless lead
@@ -60,21 +62,32 @@ module Incidents
         next if %w[completed reviewed].include?(state)
 
         if state == "resolved"
-          review(incident, lead, transition)
+          key = review(incident, lead, transition)
+          topic = "review"
         else
-          update(incident, lead, anchors[incident.id] || incident.created_at, explicit.dig(incident.id, "next_update").presence)
+          key = update(incident, anchors[incident.id] || incident.created_at, explicit.dig(incident.id, "next_update").presence)
+          topic = "update"
         end
+        pending["#{lead.id}:#{key}"] = [ lead, incident, topic ] if key
+      end
+      without_receipts(pending) do |identity, (lead, incident, topic)|
+        Delivery.new(lead).reminder(incident, identity, topic)
       end
     end
 
-    def update(incident, lead, anchor, explicit)
+    def without_receipts(pending)
+      ReminderReceipt.where(identity: pending.keys).pluck(:identity).each { |key| pending.delete(key) }
+      pending.each { |key, value| yield key, value }
+    end
+
+    def update(incident, anchor, explicit)
       interval = @intervals[incident.level]
       return unless explicit || interval
 
       due = explicit ? Time.zone.rfc3339(explicit) : anchor + interval.minutes
       return if @now < due
 
-      Delivery.new(lead).reminder(incident, "update:#{incident.id}:#{due.to_r}", "update")
+      "update:#{incident.id}:#{due.to_r}"
     end
 
     def review(incident, lead, resolution)
@@ -88,20 +101,17 @@ module Incidents
       end
       return if @now < due
 
-      Delivery.new(lead).reminder(incident, "review:#{resolution.id}", "review")
+      "review:#{resolution.id}"
     end
 
-    def digest(user)
+    def digest(user, identity)
       today = @now.in_time_zone(user.time_zone).to_date
-      key = "digest:#{today}"
-      return if ReminderReceipt.exists?(identity: "#{user.id}:#{key}")
 
       scope = Policy.new(user, delegated_repository_ids: nil)
       overdue = Work.overdue_by_incident(user, scope, today)
       return if overdue.empty?
 
-      Delivery.new(user).reminder(overdue.keys.first, key, "digest", total: overdue.values.sum,
-        digest_slugs: overdue.keys.map(&:display_id))
+      Delivery.new(user).reminder(overdue.keys.first, identity, "digest", digest: overdue)
     end
   end
 end

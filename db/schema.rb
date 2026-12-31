@@ -2413,6 +2413,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_31_071035) do
     t.bigint "decision_request_id"
     t.bigint "mention_id"
     t.bigint "follow_up_id"
+    t.string "batch_id", limit: 36
     t.string "topic", null: false
     t.boolean "milestone", default: false, null: false
     t.datetime "created_at", null: false
