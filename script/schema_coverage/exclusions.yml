@@ -355,6 +355,7 @@ associations:
   - User.team_memberships has_many {}
   - User.teams has_many {"through":"team_memberships"}
   - User.ui_engagement_samples has_many {}
+  - User.user_api_tokens has_many {}
   - User.workflows has_many {"through":"jobs"}
   - VideoWalkthroughs::Walkthrough.file_attachment has_one {"as":"record","class_name":"ActiveStorage::Attachment"}
   - VideoWalkthroughs::Walkthrough.file_blob has_one {"class_name":"ActiveStorage::Blob","source":"blob","through":"file_attachment"}
