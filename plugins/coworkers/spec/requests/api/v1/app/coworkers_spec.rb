@@ -251,7 +251,7 @@ RSpec.describe "API: coworkers", type: :request do
     receiver = Coworkers::Coworker.create!(owner_user: owner, name: "Rin", handle: "rin-payload", workspace_repo: "https://github.com/acme/rin.git", avatar_key: "prism")
     chat = ChatSession.create!(user: owner, title: "Maya main")
     Coworkers::Chat.create!(coworker: sender, chat_session: chat, role: "main")
-    3.times do
+    add_message = lambda do
       chat.messages.create!(role: "user", content: {
         "text" => "Message from @maya-payload\n\nHello",
         "source" => "coworker_message",
@@ -265,24 +265,22 @@ RSpec.describe "API: coworkers", type: :request do
     }, skip_turn_trigger: true)
     sender.update!(state: "archived")
     sign_in_as(owner)
-    queries = []
-    callback = lambda do |_name, _started, _finished, _id, payload|
-      queries << payload[:sql] if payload[:sql].match?(/FROM [\"`]?coworkers[\"`]?/i)
+    measure = lambda do
+      capture_performance_budget do
+        get "/api/v1/app/chats/#{chat.id}"
+        expect(response).to have_http_status(:ok)
+      end.fetch(:queries).grep(/FROM ["`]?coworkers["`]?/i).size
     end
 
-    ActiveSupport::Notifications.subscribed(callback, "sql.active_record") do
-      get "/api/v1/app/chats/#{chat.id}"
-    end
-
-    expect(response).to have_http_status(:ok)
+    one = measure.call
+    3.times { add_message.call }
+    expect(measure.call).to be <= one
     messages = response.parsed_body.fetch("messages")
-    expect(messages.first.dig("plugin_message", "data", "appearance")).to include(
+    expect(messages.last.dig("plugin_message", "data", "appearance")).to include(
       "id" => sender.id, "name" => "Maya", "handle" => "maya-payload",
       "accent_hex" => sender.accent_hex, "avatar_key" => "comet", "avatar_url" => nil
     )
-    expect(messages.last.dig("plugin_message", "data", "appearance")).to include("id" => receiver.id, "name" => "Rin", "handle" => "rin-payload")
-    appearance_queries = queries.grep(/WHERE [\"`]?coworkers[\"`]?\.[\"`]?id[\"`]? IN/i)
-    expect(appearance_queries.size).to eq(1)
+    expect(messages.first.dig("plugin_message", "data", "appearance")).to include("id" => receiver.id, "name" => "Rin", "handle" => "rin-payload")
   end
 
   it "does not disclose a foreign coworker's appearance from forged message metadata" do
@@ -482,25 +480,26 @@ RSpec.describe "API: coworkers", type: :request do
   end
 
   it "loads weekly card spend with collection-wide aggregates" do
-    3.times do |index|
-      Coworkers::Coworker.create!(
-        owner_user: owner, name: "Coworker #{index}", handle: "card-spend-#{index}",
-        workspace_repo: "https://github.com/acme/workspace.git"
-      )
-    end
     sign_in_as(owner)
-
-    queries = []
-    callback = lambda do |_name, _started, _finished, _id, payload|
-      queries << payload[:sql] unless payload[:cached] || payload[:name] == "SCHEMA"
+    ids = []
+    one, many = [ 1, 2 ].map do |additional|
+      additional.times do
+        ids << Coworkers::Coworker.create!(
+          owner_user: owner, name: "Coworker #{ids.size}", handle: "card-spend-#{ids.size}",
+          workspace_repo: "https://github.com/acme/workspace.git"
+        ).id
+      end
+      capture_performance_budget do
+        get "/api/v1/app/coworkers"
+        expect(response).to have_http_status(:ok)
+        expect(response.parsed_body.fetch("coworkers").pluck("id")).to include(*ids)
+      end.fetch(:queries)
     end
-    ActiveSupport::Notifications.subscribed(callback, "sql.active_record") do
-      get "/api/v1/app/coworkers"
-    end
 
-    expect(response).to have_http_status(:ok)
-    expect(queries.grep(/FROM ["`]chat_spend_entries["`]/i).size).to eq(1)
-    expect(queries.grep(/FROM ["`]runs["`]/i).size).to eq(1)
+    %w[chat_spend_entries runs].each do |table|
+      reads = /FROM ["`]#{table}["`]/i
+      expect(many.grep(reads).size).to be <= one.grep(reads).size
+    end
   end
 
   it "groups coworker chats and includes their appearance in the chat list" do

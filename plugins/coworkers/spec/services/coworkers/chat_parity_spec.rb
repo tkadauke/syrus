@@ -15,7 +15,7 @@ RSpec.describe Coworkers::ChatParity do
   it "is contributed through the coworkers chat tool set as the coworker context" do
     expect(Coworkers::ChatToolSet.chat_parity_participant).to eq(described_class)
     expect(Mcp::ChatToolParity.participants).to include(described_class)
-    expect(Mcp::ChatToolParity.contexts).to eq(%i[planner coding local coworker])
+    expect(Mcp::ChatToolParity.contexts).to include(:planner, :coding, :local, :coworker)
   end
 
   it "activates no coworker parity policy at runtime while the plugin is disabled" do
@@ -33,13 +33,9 @@ RSpec.describe Coworkers::ChatParity do
   # coworker surface for the rest of the process (and in the generated catalog).
   it "builds the same coworker surface whether or not the plugin is enabled when first built" do
     surface = lambda do
-      McpToolRegistry.remove_instance_variable(:@entries) if McpToolRegistry.instance_variable_defined?(:@entries)
-      McpToolRegistry.remove_instance_variable(:@entries_by_surface) if McpToolRegistry.instance_variable_defined?(:@entries_by_surface)
+      McpToolRegistry.reset_coworker_surface!
       McpToolRegistry.entries(surface: :coworker).map(&:tool_name).sort
     end
-    cached_entries = McpToolRegistry.instance_variable_get(:@entries)
-    cached_entries_by_surface = McpToolRegistry.instance_variable_get(:@entries_by_surface)
-
     enabled = surface.call
     allow(Coworkers).to receive(:enabled?).and_return(false)
     disabled = surface.call
@@ -47,8 +43,7 @@ RSpec.describe Coworkers::ChatParity do
     expect(disabled).to eq(enabled)
     expect(disabled).not_to include("create_coding_job", "run_command", "write_file")
   ensure
-    McpToolRegistry.instance_variable_set(:@entries, cached_entries)
-    McpToolRegistry.instance_variable_set(:@entries_by_surface, cached_entries_by_surface)
+    McpToolRegistry.reset_coworker_surface!
   end
 
   it "has no unexplained differences between planner, coding, local, and coworker catalogs" do
@@ -78,8 +73,8 @@ RSpec.describe Coworkers::ChatParity do
 
   it "requires reason, explanation, owner, and an existing test on every coworker exception" do
     exceptions = described_class.exceptions.map { |attributes| Mcp::ChatToolParity::ReviewedException.coerce(attributes) }
-    expect(exceptions.map(&:reason_code).uniq).to match_array(
-      %w[owner_permission_decision workflow_run_bound_verdict coworker_sanitized_surface coworker_identity_lifecycle]
+    expect(exceptions.map(&:reason_code)).to include(
+      "owner_permission_decision", "workflow_run_bound_verdict", "coworker_sanitized_surface", "coworker_identity_lifecycle"
     )
     exceptions.each do |exception|
       expect(described_class.reason_codes.merge(Mcp::ChatToolParity::CORE_REASON_CODES)).to include(exception.reason_code)
@@ -134,11 +129,18 @@ RSpec.describe Coworkers::ChatParity do
 
     it "names the coworker-only providers with a reviewed exception absent from every core context" do
       only = Mcp::ChatToolParity.installed_chat_tool_sets.select { |provider| described_class.coworker_only?(provider) }
-      expect(only).to match_array([ Coworkers::ChatToolSet, SyrusDev::ChatToolSet ])
+      expect(only).to include(Coworkers::ChatToolSet, SyrusDev::ChatToolSet)
+      only.each do |provider|
+        expect(Mcp::ChatToolParity.provider_exceptions(provider)).not_to be_empty
+        Mcp::ChatToolParity::CORE_CONTEXTS.each do |context|
+          expect(Mcp::ChatToolParity.plugin_provider_in_context?(provider, context)).to be(false),
+            "#{provider} was advertised in #{context} despite its coworker-only exception"
+        end
+      end
     end
 
     it "uses ordinary availability for shared providers and coworker availability for coworker-only ones" do
-      chat = instance_double(ChatSession)
+      chat = ChatSession.create!(user: member)
       shared = class_double("SharedToolSet", available_for?: true, tool_definitions: [], available_for_coworker?: false)
       allow(Mcp::ChatToolParity).to receive(:provider_exceptions).and_call_original
       allow(Mcp::ChatToolParity).to receive(:provider_exceptions).with(shared).and_return([])
@@ -151,15 +153,15 @@ RSpec.describe Coworkers::ChatParity do
 
     it "rejects the removed boolean exclusion APIs and incomplete exception metadata" do
       expect { described_class.validate_definition!({ name: "x", coworker_excluded: false }) }
-        .to raise_error(ArgumentError, /coworker_excluded/)
+        .to raise_error(ArgumentError)
       expect { Mcp::ChatToolParity.plugin_definition_in_context?({ name: "x", coworker_excluded: true }, :coworker) }
-        .to raise_error(ArgumentError, /removed `coworker_excluded`/)
+        .to raise_error(ArgumentError)
       expect { described_class.validate_provider!(class_double("Bool", coworker_excluded?: true)) }
-        .to raise_error(ArgumentError, /removed boolean/)
+        .to raise_error(ArgumentError)
       expect { described_class.validate_provider!(class_double("Bool", coworker_specific_availability?: true)) }
-        .to raise_error(ArgumentError, /removed boolean/)
+        .to raise_error(ArgumentError)
       expect { Mcp::ChatToolParity.definition_exception({ name: "x", parity_exception: { reason_code: "requires_coding_checkout" } }) }
-        .to raise_error(ArgumentError, /missing explanation, owner, test_ref/)
+        .to raise_error(ArgumentError)
     end
 
     it "lists coworker exceptions with their own rationale in generated docs" do

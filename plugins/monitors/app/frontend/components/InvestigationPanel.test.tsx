@@ -26,10 +26,7 @@ describe("InvestigationPanel", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Investigate" }))
 
-    await waitFor(() => expect(fetchMock).toHaveBeenCalled())
-    const [url, init] = fetchMock.mock.calls[0]
-    expect(String(url)).toBe("/api/v1/app/monitors/1/failures/7/investigate")
-    expect(init?.method).toBe("POST")
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith("/api/v1/app/monitors/1/failures/7/investigate", expect.objectContaining({ method: "POST" })))
   })
 
   it("shows the typed refusal when the investigation cannot start", async () => {
@@ -90,8 +87,9 @@ describe("InvestigationPanel", () => {
 
     fireEvent.click(within(region).getByRole("button", { name: "Accept" }))
 
-    await waitFor(() => expect(fetchMock).toHaveBeenCalled())
-    expect(String(fetchMock.mock.calls[0][0])).toBe("/api/v1/app/monitors/1/failures/7/investigation/accept")
+    await waitFor(() =>
+      expect(fetchMock).toHaveBeenCalledWith("/api/v1/app/monitors/1/failures/7/investigation/accept", expect.objectContaining({ method: "POST" }))
+    )
   })
 
   it("rejects a proposal", async () => {
@@ -100,8 +98,9 @@ describe("InvestigationPanel", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Reject" }))
 
-    await waitFor(() => expect(fetchMock).toHaveBeenCalled())
-    expect(String(fetchMock.mock.calls[0][0])).toBe("/api/v1/app/monitors/1/failures/7/investigation/reject")
+    await waitFor(() =>
+      expect(fetchMock).toHaveBeenCalledWith("/api/v1/app/monitors/1/failures/7/investigation/reject", expect.objectContaining({ method: "POST" }))
+    )
   })
 
   it("shows a rollback proposal as something the operator performs", () => {

@@ -17,7 +17,8 @@ RSpec.describe DataInvariants::Violation do
 
   before do
     %w[credential_store data_invariants].each { |name| PluginRecord.find_by!(name: name).update!(enabled: true) }
-    allow(DataInvariants::Database).to receive(:for).and_return(database)
+    allow(DataInvariants::Database).to receive(:for).and_call_original
+    allow(DataInvariants::Database).to receive(:for).with(target, any_args).and_return(database)
     # Reuse the driver's two-pass fixture for the activation preview.
     allow(database).to receive(:preview) do |sql, binds:, timeout_ms:, on_columns:, **, &block|
       database.verify(sql, binds: binds, timeout_ms: timeout_ms, on_columns: on_columns, &block)
@@ -41,6 +42,21 @@ RSpec.describe DataInvariants::Violation do
     DataInvariants::RuleVersions.publish!(**options, expected_number: 0)
     DataInvariants::RuleActivation.new(rule, context).activate!(version_id: rule.current_version.id, operation: "full_reset")
     rule.reload
+  end
+
+  # Reject writes on this SQLite connection regardless of how the page or link is saved.
+  def with_failed_insert(model)
+    connection = model.connection
+    table = connection.quote_table_name(model.table_name)
+    connection.execute(<<~SQL)
+      CREATE TEMP TRIGGER reject_invariant_write BEFORE INSERT ON #{table}
+      BEGIN SELECT RAISE(ABORT, 'simulated write failure'); END
+    SQL
+    begin
+      yield
+    ensure
+      connection.execute("DROP TRIGGER reject_invariant_write")
+    end
   end
 
   def scan
@@ -139,8 +155,9 @@ RSpec.describe DataInvariants::Violation do
   it "rolls back episode changes and progress together on occurrence failure and resolves only after a complete check" do
     scan
     episode = rule.violations.sole
-    allow(DataInvariants::Occurrence).to receive(:insert_all!).and_raise(ActiveRecord::StatementInvalid)
-    expect(scan).to have_attributes(state: "failed", pages_completed: 0, violation_count: 0)
+    with_failed_insert(DataInvariants::Occurrence) do
+      expect(scan).to have_attributes(state: "failed", pages_completed: 0, violation_count: 0)
+    end
     expect(episode.reload).to have_attributes(detection_count: 1, resolved_at: nil)
     rows.clear
     complete = scan
@@ -278,10 +295,10 @@ RSpec.describe DataInvariants::Violation do
       expect(rule.reload.automatic_job_filing_eligible?).to be(false)
       visibility = rule.view_grants.create!(user_id: operator.id, resource: "violations")
       expect(rule.automatic_job_filing_eligible?).to be(true)
-      allow(DataInvariants::JobLink).to receive(:new).and_raise(DataInvariants::JobFiling::Failed)
-      scan
-      expect(rule.reload.pending_filing_check_id).to be_present
-      allow(DataInvariants::JobLink).to receive(:new).and_call_original
+      with_failed_insert(DataInvariants::JobLink) do
+        scan
+        expect(rule.reload.pending_filing_check_id).to be_present
+      end
       visibility.destroy!
       expect { DataInvariants::JobFiling.process(rule) }.not_to change(Job, :count)
       expect(rule.reload.pending_filing_check_id).to be_nil
@@ -359,21 +376,21 @@ RSpec.describe DataInvariants::Violation do
     end
 
     it "rechecks the reader grant when retrying deferred filing" do
-      allow(DataInvariants::JobLink).to receive(:new).and_raise(DataInvariants::JobFiling::Failed)
-      expect(scan.state).to eq("completed")
-      expect(rule.reload.pending_filing_check_id).to be_present
-      allow(DataInvariants::JobLink).to receive(:new).and_call_original
+      with_failed_insert(DataInvariants::JobLink) do
+        expect(scan.state).to eq("completed")
+        expect(rule.reload.pending_filing_check_id).to be_present
+      end
       credential.update!(revoked_at: Time.current)
       expect { DataInvariants::JobFiling.process(rule) }.not_to change(Job, :count)
       expect(rule.violations.sole.job_links).to be_empty
     end
 
     it "keeps completed evidence and rolls back a Job if the link fails, then retries once" do
-      allow(DataInvariants::JobLink).to receive(:new).and_raise(DataInvariants::JobFiling::Failed)
-      expect { expect(scan.state).to eq("completed") }.not_to change(Job, :count)
-      expect(rule.reload.pending_filing_check_id).to be_present
-      expect(DataInvariants::Filing.count).to be_zero
-      allow(DataInvariants::JobLink).to receive(:new).and_call_original
+      with_failed_insert(DataInvariants::JobLink) do
+        expect { expect(scan.state).to eq("completed") }.not_to change(Job, :count)
+        expect(rule.reload.pending_filing_check_id).to be_present
+        expect(DataInvariants::Filing.count).to be_zero
+      end
       expect { 2.times { DataInvariants::JobFiling.process(rule) } }.to change(Job, :count).by(1)
       expect(rule.reload.pending_filing_check_id).to be_nil
     end

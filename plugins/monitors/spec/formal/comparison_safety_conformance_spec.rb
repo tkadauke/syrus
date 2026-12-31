@@ -13,9 +13,17 @@ RSpec.describe "Comparison safety model conformance", :monitors do
   cases = FormalConformance.cases("comparison_safety")
 
   it "covers every comparison pair over missing, null, numbers, strings, arrays and objects" do
-    comparison_count = Math.sqrt(cases.size).to_i
-    expect(comparison_count * comparison_count).to eq(cases.size)
-    expect(cases.first.fetch("old_accepts").size).to eq(10)
+    pairs = cases.map do |item|
+      [ item.values_at("old_operator", "old_expected"), item.values_at("new_operator", "new_expected") ]
+    end
+    comparisons = pairs.flatten(1).uniq
+    expect(comparisons).not_to be_empty
+    expect(pairs).to match_array(comparisons.product(comparisons))
+    # The runner observes missing and every sample except the range operand.
+    observations = [ "missing" ] + (VALUES.keys - [ "zero_one" ])
+    cases.each do |item|
+      expect(item.values_at("old_accepts", "new_accepts").map(&:size)).to all(eq(observations.size))
+    end
   end
 
   it "matches the real Ruby classifier and real JavaScript runner" do

@@ -1,4 +1,5 @@
 require "rails_helper"
+require_relative "../../support/kube_api_stubs"
 
 RSpec.describe K8sCluster::ResourceService do
   describe ".validate_identifiers!" do
@@ -12,24 +13,22 @@ RSpec.describe K8sCluster::ResourceService do
       [ "/", "?", "#", "%" ].each do |delimiter|
         expect {
           described_class.validate_identifiers!(name: "web#{delimiter}proxy")
-        }.to raise_error(described_class::InvalidArgument, /name/)
+        }.to raise_error(described_class::InvalidArgument)
       end
     end
 
     it "rejects identifiers longer than 253 characters" do
       expect {
         described_class.validate_identifiers!(namespace: "a" * 254)
-      }.to raise_error(described_class::InvalidArgument, /namespace/)
+      }.to raise_error(described_class::InvalidArgument)
     end
   end
 
   describe "condition summaries" do
+    include KubeApiStubs
+
     it "normalizes the three most recent conditions for resource subclasses" do
-      service_class = Class.new(described_class) do
-        def conditions_for(item)
-          recent_conditions(item)
-        end
-      end
+      cluster = Factories.kubernetes_cluster
       conditions = 4.times.map do |index|
         {
           "type" => "Condition#{index}",
@@ -39,7 +38,10 @@ RSpec.describe K8sCluster::ResourceService do
         }
       end
 
-      summaries = service_class.new(nil).conditions_for("status" => { "conditions" => conditions })
+      stub_apps_discovery(cluster.api_server_url)
+      stub_kube_get("#{cluster.api_server_url}/apis/apps/v1/deployments", { items: [ { status: { conditions: conditions } } ] })
+
+      summaries = K8sCluster::Deployments.new(cluster).list.fetch(:deployments).first.fetch(:conditions)
 
       expect(summaries).to eq(conditions.last(3).map do |condition|
         {

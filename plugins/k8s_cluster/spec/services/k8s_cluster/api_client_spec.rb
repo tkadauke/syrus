@@ -1,6 +1,9 @@
 require "rails_helper"
+require_relative "../../support/kube_tool_examples"
 
 RSpec.describe K8sCluster::ApiClient do
+  include KubeToolExamples
+
   def stub_client_factory
     received = []
     original = described_class.client_factory
@@ -61,12 +64,10 @@ RSpec.describe K8sCluster::ApiClient do
     cluster = Factories.kubernetes_cluster
     api_client = described_class.new(cluster)
 
-    stub_client_factory do |received|
-      2.times { api_client.core }
-      api_client.apps
-
-      expect(received.count { |call| call[:version] == "v1" && call[:uri] == cluster.api_server_url }).to eq(1)
-    end
+    core = api_client.core
+    expect(api_client.apps).not_to equal(core)
+    expect(api_client.core).to equal(core)
+    expect(described_class.new(cluster).core).not_to equal(core)
   end
 
   it "passes the bearer token as an auth option" do
@@ -87,13 +88,10 @@ RSpec.describe K8sCluster::ApiClient do
     job = Factories.job_with_run(user: user, repository: repository)
     run = job.runs.first
     cluster = Factories.kubernetes_cluster(api_server_url: "https://k8s.example.com:6443")
-    credential = CredentialStore::Credential.create!(
-      name: "api-client-kubeconfig",
-      credential_type: "k8s_cluster.kubeconfig",
+    credential = kube_credential(
+      user:,
       scope_type: "repository",
       scope_id: repository.id,
-      created_by: user,
-      owner_user: user,
       payload: <<~YAML,
         current-context: default
         clusters:
@@ -123,7 +121,7 @@ RSpec.describe K8sCluster::ApiClient do
 
       expect(received.first[:options][:auth_options]).to eq(bearer_token: "broker-token")
     end
-    expect(CredentialStore::CredentialAccessEvent.last).to have_attributes(
+    expect(credential.access_events.find_by!(tool_name: "k8s_cluster_namespaces", result: "allowed")).to have_attributes(
       credential: credential,
       run: run,
       surface: "workflow",

@@ -8,9 +8,15 @@ RSpec.describe CredentialStore::SshHostKeyEnrollment do
   after { described_class.runner = nil }
 
   it "probes with bounded, option-safe arguments and derives the SHA-256 fingerprint" do
-    runner = class_double(CredentialStore::SshRunner)
-    described_class.runner = runner
-    expect(runner).to receive(:call).with(env: {}, argv: [ "ssh-keyscan", "-T", "5", "-p", "22", "--", "example.test" ], timeout: 10).and_return(result)
+    described_class.runner = lambda do |env:, argv:, timeout:, **|
+      expect(env).to be_empty
+      expect(argv.first).to eq("ssh-keyscan")
+      expect(argv.last(2)).to eq([ "--", "example.test" ])
+      expect(argv.fetch(argv.index("-T") + 1)).to eq("5")
+      expect(argv.fetch(argv.index("-p") + 1)).to eq("22")
+      expect(timeout).to eq(10)
+      result
+    end
 
     key = described_class.probe!(host: "example.test", port: 22)
 
@@ -21,9 +27,9 @@ RSpec.describe CredentialStore::SshHostKeyEnrollment do
   it "rejects option injection, invalid ports, mismatched manual lines, and timeouts" do
     expect { described_class.probe!(host: "-oProxyCommand=bad", port: 22) }.to raise_error(CredentialStore::SshExec::InvalidTarget)
     expect { described_class.manual!(host: "example.test", port: 0, known_host: "example.test ssh-ed25519 #{key_data}") }.to raise_error(CredentialStore::SshExec::InvalidTarget)
-    expect { described_class.manual!(host: "example.test", port: 22, known_host: "other.test ssh-ed25519 #{key_data}") }.to raise_error(CredentialStore::SshExec::InvalidTarget, /does not match/)
+    expect { described_class.manual!(host: "example.test", port: 22, known_host: "other.test ssh-ed25519 #{key_data}") }.to raise_error(CredentialStore::SshExec::InvalidTarget)
 
-    described_class.runner = class_double(CredentialStore::SshRunner, call: CredentialStore::SshRunner::Result.new(stdout: "", stderr: "", status: 124))
+    described_class.runner = ->(**) { CredentialStore::SshRunner::Result.new(stdout: "", stderr: "", status: 124) }
     expect { described_class.probe!(host: "example.test", port: 22) }.to raise_error(described_class::ProbeTimedOut)
   end
 

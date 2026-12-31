@@ -1,6 +1,9 @@
 require "rails_helper"
+require_relative "../../../../support/review_fixtures"
 
 RSpec.describe "App API review notes", type: :request do
+  include CognitiveReviewFixtures
+
   let(:user) { Factories.user }
   let(:repo) { Factories.repository(user: user, owner: "acme", name: "widgets") }
   let(:job) { Factories.job_with_run(user: user, repository: repo, step_attrs: { kind: "post_implementation_review" }) }
@@ -20,7 +23,6 @@ RSpec.describe "App API review notes", type: :request do
   before do
     PluginRecord.find_or_create_by!(name: "cognitive_review").update!(enabled: true, default_enabled: false, disableable: true)
     Syrus::PluginRegistry.clear_plugin_record_cache!
-    allow(User).to receive(:chat_providers).and_return(%w[claude])
     sign_in_as(user)
   end
 
@@ -30,9 +32,7 @@ RSpec.describe "App API review notes", type: :request do
   def note_path(note, record = job) = "#{notes_path(record)}/#{note.id}"
 
   def create_note(**attrs)
-    CognitiveReview::Note.create!({
-      job: job,
-      workflow: workflow,
+    submit_note(**{
       run: run,
       diff_review_version: version,
       path: "app/models/widget.rb",
@@ -113,19 +113,18 @@ RSpec.describe "App API review notes", type: :request do
 
   it "starts an agent discussion chat for a note without writing a discussion entry" do
     note = create_note
-    discussion_entry_count = CognitiveReview::DiscussionEntry.count
 
     expect {
       post "#{note_path(note)}/start_discussion", params: { message: "Please inspect the lifecycle edge before changing this." }, as: :json
     }.to change(ChatSession, :count).by(1)
       .and change(ChatMessage, :count).by(1)
-      .and have_enqueued_job(ChatTurnJob).with(kind_of(Integer), kind_of(Integer))
 
     expect(response).to have_http_status(:ok)
-    expect(CognitiveReview::DiscussionEntry.count).to eq(discussion_entry_count)
+    expect(note.discussion_entries.reload).to be_empty
     expect(note.reload).to have_attributes(state: "discussed", discussion_started_by_user: user, last_discussed_by_user: user)
     chat = job.reload.discussion_chat
     expect(parse_body["redirect_to"]).to eq("/chats/#{chat.id}")
+    expect(ChatTurnJob).to have_been_enqueued.with(chat.id, chat.messages.sole.id)
     expect(chat.messages.sole.content["text"]).to include(
       "Discuss this Review Note with the operator.",
       "Location: #{note.path}:#{note.start_line}-#{note.end_line} (#{note.side}).",
@@ -140,18 +139,20 @@ RSpec.describe "App API review notes", type: :request do
 
   it "reopens an already-discussed note chat without creating a duplicate message or turn" do
     note = create_note
-    chat = ChatSession.create!(user: user, repository: repo)
-    job.chat_attachments.create!(chat_session: chat)
-    note.start_discussion!(user: user)
+    post "#{note_path(note)}/start_discussion", params: { message: "First discussion." }, as: :json
+    expect(response).to have_http_status(:ok)
+    chat = job.reload.discussion_chat
+    note.reload
     discussed_at = note.last_discussed_at
 
     expect {
       post "#{note_path(note)}/start_discussion", params: { message: "Do not send this twice." }, as: :json
-    }.not_to change(ChatMessage, :count)
+    }.to change(ChatMessage, :count).by(0)
+      .and change(ChatSession, :count).by(0)
+      .and change { enqueued_jobs.count { |entry| entry[:job] == ChatTurnJob } }.by(0)
 
     expect(response).to have_http_status(:ok)
-    expect(ChatSession.count).to eq(1)
-    expect(ChatTurnJob).not_to have_been_enqueued
+    expect(job.reload.discussion_chat).to eq(chat)
     expect(note.reload).to have_attributes(state: "discussed", last_discussed_at: discussed_at)
     expect(parse_body["redirect_to"]).to eq("/chats/#{chat.id}")
   end
@@ -159,26 +160,25 @@ RSpec.describe "App API review notes", type: :request do
   it "reuses the chat attached by a concurrent discussion winner" do
     note = create_note
     winning_chat = nil
-    allow_any_instance_of(CognitiveReview::Note).to receive(:start_discussion!) do |record, user:|
-      record.update!(
-        state: "discussed",
-        discussion_started_at: Time.current,
-        discussion_started_by_user: user,
-        last_discussed_at: Time.current,
-        last_discussed_by_user: user
-      )
-      winning_chat = ChatSession.create!(user: user, repository: repo)
+    # Let the winner commit after the request reads the open note, before
+    # the losing request acquires the note lock and reloads its state.
+    winner = lambda do |event|
+      next unless event.payload[:class_name] == CognitiveReview::Note.name && !winning_chat
+
+      winning_chat = Syrus::Host::ChatSessions.create!(user: user, repository: repo)
+      expect(note.start_discussion!(user: user)).to be(true)
       job.chat_attachments.create!(chat_session: winning_chat)
-      false
     end
-    message_count = ChatMessage.count
 
     expect {
-      post "#{note_path(note)}/start_discussion", params: { message: "Please inspect this." }, as: :json
+      ActiveSupport::Notifications.subscribed(winner, "instantiation.active_record") do
+        post "#{note_path(note)}/start_discussion", params: { message: "Please inspect this." }, as: :json
+      end
     }.to change(ChatSession, :count).by(1)
+      .and change(ChatMessage, :count).by(0)
 
     expect(response).to have_http_status(:ok)
-    expect(ChatMessage.count).to eq(message_count)
+    expect(winning_chat).to be_present
     expect(job.reload.discussion_chat).to eq(winning_chat)
     expect(parse_body["redirect_to"]).to eq("/chats/#{winning_chat.id}")
     expect(ChatTurnJob).not_to have_been_enqueued

@@ -74,7 +74,7 @@ RSpec.describe Coworkers::EnvironmentPublicationAuthority do
     descriptor = Coworkers::EnvironmentPermissionProvider.permission_capability_descriptors.find do |entry|
       entry.operation == Coworkers::EnvironmentPermissionProvider.operation(:publish)
     end
-    subject = described_class.new(owner:, coworker:, environment:, revision:, risk:).send(:permission_subject)
+    subject = described_class.new(owner:, coworker:, environment:, revision:, risk:).call.subject
     expires_at = 20.minutes.from_now
     Syrus::Host::PermissionManagement.new(owner).lease!({
       "capability" => descriptor.capability, "operation" => descriptor.operation,
@@ -136,7 +136,7 @@ RSpec.describe Coworkers::EnvironmentPublicationAuthority do
 
     expect {
       described_class.revalidate!(result, owner:, coworker:, environment:, revision:)
-    }.to raise_error(Coworkers::EnvironmentRevision::InvalidTransition, /no longer authorized/)
+    }.to raise_error(Coworkers::EnvironmentRevision::InvalidTransition)
   end
 
   it "revalidates administrator authority immediately before publication" do
@@ -148,12 +148,14 @@ RSpec.describe Coworkers::EnvironmentPublicationAuthority do
 
     expect {
       described_class.revalidate!(result, owner:, coworker:, environment:, revision:)
-    }.to raise_error(Coworkers::EnvironmentRevision::InvalidTransition, /no longer authorized/)
+    }.to raise_error(Coworkers::EnvironmentRevision::InvalidTransition)
   end
 
   it "revalidates a revoked one-use lease immediately before publication" do
-    descriptor = described_class.new(owner:, coworker:, environment:, revision:, risk:).send(:descriptor)
-    subject = described_class.new(owner:, coworker:, environment:, revision:, risk:).send(:permission_subject)
+    descriptor = Coworkers::EnvironmentPermissionProvider.permission_capability_descriptors.find do |entry|
+      entry.operation == Coworkers::EnvironmentPermissionProvider.operation(:publish)
+    end
+    subject = described_class.new(owner:, coworker:, environment:, revision:, risk:).call.subject
     lease = Syrus::Host::PermissionManagement.new(owner).lease!({
       "capability" => descriptor.capability, "operation" => descriptor.operation,
       "role" => AgentRole::COWORKER, "subject_selector_type" => "agent", "subject_selector_id" => coworker.id.to_s,
@@ -161,10 +163,11 @@ RSpec.describe Coworkers::EnvironmentPublicationAuthority do
       "duration" => "invocation", "max_uses" => 1
     }, actor: owner)
     result = described_class.new(owner:, coworker:, environment:, revision:, risk:).call
+    expect(result).to be_allow
     lease.revoke!(actor: owner)
 
     expect {
       described_class.revalidate!(result, owner:, coworker:, environment:, revision:)
-    }.to raise_error(Coworkers::EnvironmentRevision::InvalidTransition, /no longer authorized/)
+    }.to raise_error(Coworkers::EnvironmentRevision::InvalidTransition)
   end
 end

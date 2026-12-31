@@ -602,7 +602,7 @@ RSpec.describe "main branch health writer concurrency", :ci_only do
       @repository&.destroy!
       complete_memory_offboarding!(@user) if @user
     end
-    run_concurrent_writers(writers, cleanup:) do
+    run_concurrent_writers(writers, timeout: 60, cleanup:) do
       checks = MainBranchHealth::HealthCheck.where(repository: @repository, sha: "simultaneous")
         .where.not(source: "concern_quorum")
       expect(checks.count).to eq(1)

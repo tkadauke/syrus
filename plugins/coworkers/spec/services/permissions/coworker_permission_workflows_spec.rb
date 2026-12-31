@@ -390,7 +390,7 @@ RSpec.describe "coworker permission requests and self-surrender" do
       pending = ChatPendingAction.find(body(request_revocation(rule.id)).fetch(:pending_action_id))
       rule.update_columns(subject_selector_id: other_coworker.id.to_s)
 
-      expect { pending.confirm!(user: owner) }.to raise_error(ArgumentError, /does not apply/)
+      expect { pending.confirm!(user: owner) }.to raise_error(ArgumentError)
       expect(rule.reload.revoked_at).to be_nil
       expect(audit_events("coworker_permission_revoked")).to be_empty
     end

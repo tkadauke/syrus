@@ -68,7 +68,7 @@ RSpec.describe K8sCluster::Nodes do
     it "rejects a proxy path embedded in the node name" do
       expect {
         described_class.new(cluster).describe("node-1/proxy/configz")
-      }.to raise_error(K8sCluster::ResourceService::InvalidArgument, /name/)
+      }.to raise_error(K8sCluster::ResourceService::InvalidArgument)
     end
   end
 

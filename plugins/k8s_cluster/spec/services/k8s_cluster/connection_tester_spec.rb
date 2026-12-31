@@ -15,8 +15,7 @@ RSpec.describe K8sCluster::ConnectionTester do
   end
 
   it "reports success when the API server responds successfully" do
-    response = instance_double(Faraday::Response, success?: true)
-    described_class.connection_factory = ->(*) { fake_connection(response) }
+    stub_request(:get, "https://k8s.example.com:6443/version").to_return(status: 200)
 
     result = described_class.test_params(api_server_url: "https://k8s.example.com:6443", token: "abc123")
 
@@ -24,12 +23,11 @@ RSpec.describe K8sCluster::ConnectionTester do
   end
 
   it "reports failure with the HTTP status when the API server returns an error" do
-    response = instance_double(Faraday::Response, success?: false, status: 403)
-    described_class.connection_factory = ->(*) { fake_connection(response) }
+    stub_request(:get, "https://k8s.example.com:6443/version").to_return(status: 403)
 
     result = described_class.test_params(api_server_url: "https://k8s.example.com:6443", token: "wrong")
 
-    expect(result).to eq(success: false, error: "Kubernetes API returned HTTP 403")
+    expect(result).to include(success: false, error: a_string_including("403"))
   end
 
   it "reports failure with the driver's error message and does not raise" do
@@ -41,15 +39,11 @@ RSpec.describe K8sCluster::ConnectionTester do
   end
 
   it "sets the Authorization header from the bearer token" do
-    response = instance_double(Faraday::Response, success?: true)
-    connection = fake_connection(response)
-    headers = {}
-    allow(connection).to receive(:headers).and_return(headers)
-    described_class.connection_factory = ->(*) { connection }
+    request = stub_request(:get, "https://k8s.example.com:6443/version").with(headers: { "Authorization" => "Bearer abc123" })
 
     described_class.test_params(api_server_url: "https://k8s.example.com:6443", token: "abc123")
 
-    expect(headers["Authorization"]).to eq("Bearer abc123")
+    expect(request).to have_been_requested
   end
 
   it "builds SSL client-cert options from decoded certificate and key data" do
@@ -90,16 +84,11 @@ RSpec.describe K8sCluster::ConnectionTester do
     cluster = Factories.kubernetes_cluster(api_server_url: "https://cluster.internal:6443")
     cluster.token = "s3cret-token"
     cluster.save!
-    response = instance_double(Faraday::Response, success?: true)
-    received_url = nil
-    described_class.connection_factory = lambda { |url, _ssl_options|
-      received_url = url
-      fake_connection(response)
-    }
+    request = stub_request(:get, "#{cluster.api_server_url}/version").with(headers: { "Authorization" => "Bearer s3cret-token" })
 
-    described_class.test(cluster)
+    described_class.test(cluster.reload)
 
-    expect(received_url).to eq("https://cluster.internal:6443")
+    expect(request).to have_been_requested
   end
 
   def build_self_signed_cert_with(key)

@@ -132,11 +132,14 @@ RSpec.describe "Coworker custom environment conformance" do
     activate!(incompatible)
 
     expect { resolve_and_persist(turn("incompatible")) }
-      .to raise_error(Coworkers::TurnEnvironmentSelection::Unavailable, /incompatible with runtime ABI/)
+      .to raise_error(Coworkers::TurnEnvironmentSelection::Unavailable)
 
-    incompatible_image.mark_revoked!(reason: "scanner finding")
+    image = publish_environment(base, payload: "compatible")
+    activate!(revision(number: 2, state: "active", image:))
+    expect(resolve_and_persist(turn("before revocation")).runtime_image).to eq(image)
+    image.mark_revoked!(reason: "scanner finding")
 
     expect { resolve_and_persist(turn("revoked")) }
-      .to raise_error(Coworkers::TurnEnvironmentSelection::Unavailable, /immutable activation/)
+      .to raise_error(Coworkers::TurnEnvironmentSelection::Unavailable)
   end
 end

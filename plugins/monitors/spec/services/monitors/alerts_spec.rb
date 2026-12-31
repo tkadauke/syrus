@@ -19,15 +19,16 @@ RSpec.describe Monitors::Alerts, :monitors do
   let(:monitor) { create_monitor_with_version(name: "checkout") }
 
   before do
-    @registered = PlatformDelivery::Registry.instance_variable_get(:@runtime_adapters)
+    allow(PlatformDelivery::Registry).to receive(:for).and_call_original
+    allow(PlatformDelivery::Registry).to receive(:registered?).and_call_original
+    allow(PlatformIdentity).to receive(:available_platforms).and_wrap_original { |original| original.call | %w[telegram discord] }
     %w[telegram discord].each do |platform|
-      PlatformDelivery::Registry.register(platform, adapter_for.call(platform))
-      PlatformIdentity.new(user: admin, platform: platform, external_id: "#{platform}-1", linked_at: Time.current).save!(validate: false)
+      allow(PlatformDelivery::Registry).to receive(:registered?).with(platform).and_return(true)
+      allow(PlatformDelivery::Registry).to receive(:for).with(platform).and_return(adapter_for.call(platform).new)
+      Factories.platform_identity(user: admin, platform: platform, external_id: "#{platform}-1")
     end
     monitor.update!(notification_channels: %w[telegram discord mail], alert_policy: "alert_only")
   end
-
-  after { PlatformDelivery::Registry.instance_variable_set(:@runtime_adapters, @registered) }
 
   def notifications(kind) = Notification.where(kind: kind)
   def mails = enqueued_jobs.select { |job| job["job_class"] == "ActionMailer::MailDeliveryJob" }
@@ -95,7 +96,6 @@ RSpec.describe Monitors::Alerts, :monitors do
 
     it "keeps trying the other channels when one fails" do
       allow(PlatformDelivery::Registry).to receive(:for).with("telegram").and_raise("down")
-      allow(PlatformDelivery::Registry).to receive(:for).with("discord").and_call_original
 
       confirm_failure(monitor)
 

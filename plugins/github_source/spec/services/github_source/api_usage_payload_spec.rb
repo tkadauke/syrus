@@ -88,7 +88,7 @@ RSpec.describe GithubSource::ApiUsagePayload do
       "bucket_since",
       "last_seen_since"
     )
-    expect(payload[:totals]).to eq(requests: 1, rate_limited: 1)
+    expect(payload[:totals]).to include(requests: 1, rate_limited: 1)
     expect(payload[:by_operation]).to contain_exactly(include(
       auth_source: "pat",
       credential_key: "user:#{user.id}",

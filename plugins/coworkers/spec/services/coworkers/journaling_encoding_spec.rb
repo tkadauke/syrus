@@ -22,25 +22,27 @@ RSpec.describe "Coworker journaling with mixed encodings" do
                           created_at: Time.utc(2026, 11, 5, 12))
   end
 
-  def stub_daily_memory(raw)
-    reader = instance_double(RepositoryContent::Reader)
-    allow(RepositoryContent).to receive(:for).and_return(reader)
-    allow(reader).to receive(:resolve).and_return("rev")
-    allow(reader).to receive(:read).and_return(double(text: raw))
+  after { FileUtils.remove_entry(@workspace) if @workspace }
+
+  def write_daily_memory(raw)
+    # Repository blobs scrub invalid UTF-8. Pending workspace files expose the original bytes.
+    @workspace = Pathname(Dir.mktmpdir("journal"))
+    allow(Syrus::Host::ChatWorkspaces).to receive(:repo_path_for).and_call_original
+    allow(Syrus::Host::ChatWorkspaces).to receive(:repo_path_for).with(chat, repository).and_return(@workspace)
+    daily = @workspace.join("memory/daily")
+    daily.mkpath
+    [ date.yesterday, date ].each { |day| daily.join("#{day.iso8601}.md").binwrite(raw) }
   end
 
   def reconciled_schedule
-    allow(ScheduledTasks::SystemSchedules).to receive(:fetch).with("journaling").and_return(Coworkers::Prompts::Journaling)
-    Coworkers::SystemSchedules.reconcile!(coworker).tap do |task|
-      allow(task).to receive(:system_schedule_definition).and_return(Coworkers::Prompts::Journaling.new)
-    end
+    Coworkers::SystemSchedules.reconcile!(coworker)
   end
 
   def material = Coworkers::JournalingActivity.new(coworker:, date:).material
 
   it "joins binary daily memory with non-ASCII UTF-8 messages (the production raise)" do
     add_message("Café über alles ✓")
-    stub_daily_memory("Notiz \xC3\xBCber Caf\xC3\xA9".b)
+    write_daily_memory("Notiz \xC3\xBCber Caf\xC3\xA9".b)
 
     result = nil
     expect { result = material }.not_to raise_error
@@ -56,15 +58,13 @@ RSpec.describe "Coworker journaling with mixed encodings" do
     chat.messages.create!(role: "user", content: [ { "type" => "text", "text" => "second" } ], skip_turn_trigger: true,
                           created_at: Time.utc(2026, 11, 5, 13))
     add_message("first")
-    stub_daily_memory("")
+    write_daily_memory("")
     statements = []
-    subscriber = ActiveSupport::Notifications.subscribe("sql.active_record") do |*, payload|
+    subscriber = lambda do |*, payload|
       statements << payload[:sql]
     end
 
-    result = material
-
-    ActiveSupport::Notifications.unsubscribe(subscriber)
+    result = ActiveSupport::Notifications.subscribed(subscriber, "sql.active_record") { material }
     expect(result.index("first")).to be < result.index("second")
     sorted_full_rows = statements.grep(/chat_messages["`]?\.\*.*ORDER BY/i)
     expect(sorted_full_rows).to be_empty
@@ -72,7 +72,7 @@ RSpec.describe "Coworker journaling with mixed encodings" do
 
   it "replaces invalid UTF-8 and notes that content was undecodable" do
     add_message("ok")
-    stub_daily_memory("bad \xFF\xFE bytes".b)
+    write_daily_memory("bad \xFF\xFE bytes".b)
 
     result = material
 
@@ -82,7 +82,7 @@ RSpec.describe "Coworker journaling with mixed encodings" do
 
   it "summarizes true binary blobs by size instead of injecting them" do
     add_message("ok")
-    stub_daily_memory("\x89PNG\r\n\x00\x00\xFF".b)
+    write_daily_memory("\x89PNG\r\n\x00\x00\xFF".b)
 
     result = material
 
@@ -92,14 +92,14 @@ RSpec.describe "Coworker journaling with mixed encodings" do
 
   it "tolerates empty strings" do
     add_message("")
-    stub_daily_memory("")
+    write_daily_memory("")
 
     expect(material).to be_valid_encoding
   end
 
   it "builds the journaling prompt for a binary-containing day" do
     add_message("Grüße")
-    stub_daily_memory("Gr\xC3\xBC\xC3\x9Fe".b)
+    write_daily_memory("Gr\xC3\xBC\xC3\x9Fe".b)
     journaling = reconciled_schedule
 
     prompt = nil
@@ -109,20 +109,18 @@ RSpec.describe "Coworker journaling with mixed encodings" do
 
   it "journals missed days in order through the real fire path and clears the failed state" do
     add_message("Café")
-    stub_daily_memory("Caf\xC3\xA9".b)
+    write_daily_memory("Caf\xC3\xA9".b)
     journaling = reconciled_schedule
     journaling.update_columns(created_at: Time.utc(2026, 11, 3, 9), last_journaled_on: Date.new(2026, 11, 3))
     journaling.record_system_result!(date: Date.new(2026, 11, 4), result: "failed", reason: "Encoding::CompatibilityError: x")
     journaling.update_columns(last_journaled_on: Date.new(2026, 11, 3))
-    workflow = instance_double(Workflow, set_artifact!: nil)
-    allow(WorkUnits::Launcher).to receive(:instantiate).and_return(workflow)
-    allow(WorkUnits::Launcher).to receive(:start!)
 
     travel_to(Time.utc(2026, 11, 6, 3, 15)) do
       handler = Coworkers::ScheduledTaskFireHandler.new(journaling)
       job = handler.fire_journaling_catch_up!(now: Time.current, remaining: 7)
       expect(job.issue_title).to include("for 2026-11-04")
       expect(job.issue_body).to be_valid_encoding
+      expect(job.runs.sole.prompt).to include("Café")
       journaling.record_system_result!(date: Date.new(2026, 11, 4), result: "journaled")
     end
 

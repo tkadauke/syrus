@@ -98,7 +98,7 @@ RSpec.describe "iOS simulator input translation" do
     it "issues a new token on every inspect and invalidates the old refs" do
       first = inspect!
       ref = find_ref(first["elements"], "General")
-      inspect!
+      expect(inspect!["snapshot_token"]).not_to eq(first["snapshot_token"])
       error = error_for { input!({ "type" => "tap", "ref" => ref, "snapshot" => first["snapshot_token"] }) }
       expect(error.code).to eq("stale_ref")
     end
@@ -127,7 +127,7 @@ RSpec.describe "iOS simulator input translation" do
     it "keeps refs valid when only a field's value changes" do
       ref = find_ref(inspect!["elements"], "Search")
       driver.elements = elements.map { |e| e.with(value: "changed") }
-      expect { input!({ "type" => "tap", "ref" => ref }) }.not_to raise_error
+      expect(input!({ "type" => "tap", "ref" => ref })).to include("delivered" => true)
     end
 
     it "rejects a ref without any snapshot, an unknown ref, and a mismatched token" do
@@ -143,94 +143,78 @@ RSpec.describe "iOS simulator input translation" do
     it "never issues the same ref to concurrent records for one session" do
       snapshots = Ios::Simulator::Snapshots.new
       screen = Ios::Simulator::Screen.new(width: 393, height: 852, scale: 3.0, pixel_width: 1179, pixel_height: 2556)
-      refs = 8.times.map { Thread.new { snapshots.record(udid, elements, screen, now: 0.0)[1].map { |n| n["ref"] } } }.flat_map(&:value)
-      expect(refs.uniq.size).to eq(refs.size)
+      results = Queue.new
+      callers = Array.new(8) do
+        lambda do |barrier|
+          barrier.wait(:record)
+          results << snapshots.record(udid, elements, screen, now: 0.0)[1].pluck("ref")
+        end
+      end
+      run_concurrent_writers(callers, timeout: 60, barrier_timeout: 60, checkout_connections: false)
+      refs = callers.flat_map { results.pop(true) }
+      expect(refs).not_to be_empty
+      expect(refs).to eq(refs.uniq)
     end
 
     it "does not let an older inspect observation replace the screen read by input", :ci_only do
       snapshot = inspect!
       generation = snapshot["generation"]
       ref = find_ref(snapshot["elements"], "Search")
-      snapshots = handler.instance_variable_get(:@snapshots)
       inspect_result = nil
       input_error = nil
-      changed = elements.first(2)
-
-      allow(driver).to receive(:describe_ui).and_wrap_original do |method, *args|
-        barrier = Thread.current[:ios_snapshot_barrier]
-        if Thread.current[:ios_snapshot_caller] == :input
-          barrier.wait(:tree_captured)
-          driver.elements = changed
-          method.call(*args)
-        else
-          observed = method.call(*args)
-          barrier.wait(:tree_captured)
-          observed
+      captured = Queue.new
+      updated = Queue.new
+      # The screenshot follows the tree read. Hold just the first one while
+      # input observes a newer screen, then let inspect retry normally.
+      allow(driver).to receive(:screenshot).and_wrap_original do |original, *args|
+        if driver.elements == elements
+          captured << true
+          updated.pop
         end
+        original.call(*args)
       end
-
-      allow(snapshots).to receive(:track).and_wrap_original do |method, *args, **kwargs|
-        if Thread.current[:ios_snapshot_caller] == :input
-          Thread.current[:ios_snapshot_barrier].wait(:old_observed)
-          result = method.call(*args, **kwargs)
-          Thread.current[:ios_snapshot_barrier].wait(:new_observed)
-          result
-        else
-          result = method.call(*args, **kwargs)
-          Thread.current[:ios_snapshot_barrier].wait(:old_observed)
-          Thread.current[:ios_snapshot_barrier].wait(:new_observed)
-          result
-        end
-      end
-
       callers = [
-        lambda do |barrier|
-          Thread.current[:ios_snapshot_caller] = :inspect
-          Thread.current[:ios_snapshot_barrier] = barrier
-          inspect_result = inspect!
-        end,
-        lambda do |barrier|
-          Thread.current[:ios_snapshot_caller] = :input
-          Thread.current[:ios_snapshot_barrier] = barrier
+        ->(_) { inspect_result = inspect! },
+        lambda do |_|
+          captured.pop
+          driver.elements = elements.first(2)
           input_error = error_for { input!({ "type" => "tap", "ref" => ref }) }
+          updated << true
         end
       ]
 
-      run_concurrent_writers(callers, checkout_connections: false)
+      run_concurrent_writers(callers, timeout: 60, checkout_connections: false)
 
-      expect(input_error.code).to eq("stale_ref")
+      expect(input_error).to have_attributes(code: "stale_ref")
       expect(driver.calls.map(&:first)).not_to include(:tap)
       expect(inspect_result["generation"]).to eq(generation + 1)
-      expect(inspect_result["element_count"]).to eq(2)
+      expect(inspect_result["elements"].pluck("label")).to eq(driver.elements.map(&:label))
+      expect(inspect_result["element_count"]).to eq(driver.elements.size)
+    end
+
+    def contend_during_capture
+      allow(driver).to receive(:screenshot).and_wrap_original do |original, *args|
+        # A point tap reads the current surface, superseding the pending tree.
+        input!({ "type" => "tap", "x" => 10, "y" => 20 })
+        yield if block_given?
+        original.call(*args)
+      end
     end
 
     it "bounds retries when concurrent observations keep replacing the inspect snapshot" do
-      snapshots = handler.instance_variable_get(:@snapshots)
-      attempts = 0
-      allow(snapshots).to receive(:record) do
-        attempts += 1
-        nil
-      end
+      contend_during_capture
+      error = Timeout.timeout(60) { error_for { inspect! } }
 
-      error = error_for { inspect! }
-
-      expect(error.code).to eq("timeout")
-      expect(attempts).to eq(Ios::Simulator::RelayHandler::MAX_SNAPSHOT_RECORD_ATTEMPTS)
+      expect(error).to have_attributes(code: "timeout")
+      expect(driver.calls.count { |action, *| action == :tap }).to be_between(2, Ios::Simulator::RelayHandler::MAX_SNAPSHOT_RECORD_ATTEMPTS)
     end
 
     it "stops snapshot contention retries as soon as the relay call is cancelled" do
-      snapshots = handler.instance_variable_get(:@snapshots)
-      attempts = 0
-      context.cancelled = true
-      allow(snapshots).to receive(:record) do
-        attempts += 1
-        nil
-      end
+      contend_during_capture { context.cancelled = true }
+      error = Timeout.timeout(60) { error_for { inspect! } }
 
-      error = error_for { inspect! }
-
-      expect(error.code).to eq("timeout")
-      expect(attempts).to eq(1)
+      expect(error).to have_attributes(code: "timeout")
+      expect(driver.calls.count { |action, *| action == :tap }).to eq(1)
     end
 
     it "invalidates refs even when delivery fails" do
@@ -244,8 +228,10 @@ RSpec.describe "iOS simulator input translation" do
 
   describe "tap / click / long_press" do
     it "taps points, treating click and touch as aliases" do
-      %w[tap click touch].each { |type| input!({ "type" => type, "x" => 100, "y" => "200.5" }) }
-      expect(driver.calls.count([ :tap, udid, 100.0, 200.5 ])).to eq(3)
+      %w[tap click touch].each do |type|
+        expect { input!({ "type" => type, "x" => 100, "y" => "200.5" }) }
+          .to change { driver.calls.count([ :tap, udid, 100.0, 200.5 ]) }.by(1)
+      end
     end
 
     it "converts pixels with the device scale and normalized coordinates with the point size" do
@@ -280,26 +266,27 @@ RSpec.describe "iOS simulator input translation" do
   describe "swipe / scroll" do
     it "swipes between explicit points in points or normalized space" do
       input!({ "type" => "swipe", "from" => { "x" => 200, "y" => 700 }, "to" => { "normalized_x" => 0.5, "normalized_y" => 0.2 } })
-      expect(driver.calls.last).to eq([ :swipe, udid, 200.0, 700.0, 196.5, 170.4, 0.3 ])
+      expect(driver.calls).to include([ :swipe, udid, 200.0, 700.0, 196.5, 170.4, 0.3 ])
     end
 
     it "swipes by direction and distance from the center, in the finger's direction" do
       input!({ "type" => "swipe", "direction" => "up", "distance" => 300 })
-      expect(driver.calls.last).to eq([ :swipe, udid, 196.5, 426.0, 196.5, 126.0, 0.3 ])
+      expect(driver.calls).to include([ :swipe, udid, 196.5, 426.0, 196.5, 126.0, 0.3 ])
     end
 
     it "scrolls in the content's direction, so the finger moves the other way" do
       input!({ "type" => "scroll", "direction" => "down" })
-      from_y, to_y = driver.calls.last.values_at(3, 5)
+      from_y, to_y = driver.calls.reverse.assoc(:swipe).values_at(3, 5)
       expect(to_y).to be < from_y
       input!({ "type" => "scroll", "direction" => "left", "distance" => 100 })
-      expect(driver.calls.last[4]).to be > driver.calls.last[2]
+      from_x, to_x = driver.calls.reverse.assoc(:swipe).values_at(2, 4)
+      expect(to_x).to be > from_x
     end
 
     it "starts from a ref and clamps the end to the screen" do
       ref = find_ref(inspect!["elements"], "Search")
       input!({ "type" => "swipe", "direction" => "right", "ref" => ref, "distance" => 5000 })
-      expect(driver.calls.last).to eq([ :swipe, udid, 196.5, 142.0, 392.0, 142.0, 0.3 ])
+      expect(driver.calls).to include([ :swipe, udid, 196.5, 142.0, 392.0, 142.0, 0.3 ])
     end
 
     it "rejects a swipe with neither points nor a valid direction, or a bad distance" do
@@ -313,7 +300,7 @@ RSpec.describe "iOS simulator input translation" do
   describe "type / text" do
     it "types text, never recording it in the result" do
       result = input!({ "type" => "text", "text" => "hello world" })
-      expect(driver.calls.last).to eq([ :type_text, udid, "hello world" ])
+      expect(driver.calls).to include([ :type_text, udid, "hello world" ])
       expect(result).to include("length" => 11)
       expect(result.to_s).not_to include("hello")
     end
@@ -321,7 +308,7 @@ RSpec.describe "iOS simulator input translation" do
     it "taps a ref to focus it first" do
       ref = find_ref(inspect!["elements"], "Search")
       input!({ "type" => "type", "ref" => ref, "text" => "abc" })
-      expect(driver.calls.last(2).map(&:first)).to eq(%i[tap type_text])
+      expect(driver.calls.map(&:first).select { |action| %i[tap type_text].include?(action) }).to eq(%i[tap type_text])
     end
 
     it "rejects missing, empty, non-string and oversized text" do
@@ -348,7 +335,7 @@ RSpec.describe "iOS simulator input translation" do
 
     it "treats back as the left-edge swipe" do
       input!({ "type" => "button", "button" => "back" })
-      call = driver.calls.last
+      call = driver.calls.assoc(:swipe)
       expect(call.values_at(0, 2, 3, 5, 6)).to eq([ :swipe, 1, 426.0, 426.0, 0.25 ])
       expect(call[4]).to be_within(0.01).of(235.8)
     end
@@ -356,7 +343,7 @@ RSpec.describe "iOS simulator input translation" do
     it "sends volume keys as keyboard-page usage codes and rejects unknown keys" do
       { "volume_up" => 128, "volume_down" => 129, "mute" => 127 }.each do |name, code|
         input!({ "type" => "button", "button" => name })
-        expect(driver.calls.last).to eq([ :press_key, udid, code ])
+        expect(driver.calls.reverse.assoc(:press_key)).to eq([ :press_key, udid, code ])
       end
       expect(error_for { input!({ "type" => "key", "key" => "banana" }) }.code).to eq("invalid_input_event")
       expect(error_for { input!({ "type" => "key" }) }.code).to eq("invalid_input_event")
@@ -394,7 +381,7 @@ RSpec.describe "iOS simulator input translation" do
 
     it "returns at once when nothing is awaited" do
       expect(inspect!).not_to have_key("wait")
-      expect(driver.calls.count { |c| c[0] == :describe_ui }).to eq(1)
+      expect(now.first).to eq(0.0)
     end
 
     it "waits for visible text to appear" do
@@ -402,7 +389,7 @@ RSpec.describe "iOS simulator input translation" do
       driver.on_describe = ->(d) { d.elements = elements.map { |e| e.with(label: e.label == "General" ? "Wi-Fi Ready" : e.label) } if (polls += 1) == 4 }
       result = inspect!("wait_for_text" => "wi-fi ready", "timeout_ms" => 5000)
       expect(result["wait"]).to include("satisfied" => true, "timed_out" => false)
-      expect(polls).to eq(4)
+      expect(result["elements"]).to include(a_hash_including("label" => "Wi-Fi Ready"))
     end
 
     it "does not count text on an off-screen element as visible" do

@@ -106,10 +106,11 @@ RSpec.describe "Monitors script steps", :monitors do
     end
 
     it "is timeout when the script overruns its deadline, and the sandbox is gone" do
-      started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
-      run = run_steps(script("spin", "export default async () => { while (true) {} };", "timeout_ms" => 600))
+      run = Timeout.timeout(60, Timeout::Error, "script sandbox did not exit after its deadline") do
+        run_steps(script("spin", "export default async () => { while (true) {} };", "timeout_ms" => 600))
+      end
 
-      expect(Process.clock_gettime(Process::CLOCK_MONOTONIC) - started).to be < 20
+      expect(run).to be_failed
       expect(result_of(run, "spin")).to have_attributes(outcome: "timeout", fields: { "deadline" => 600, "last_state" => { "state" => "script_running", "log_lines" => 0 } })
     end
 

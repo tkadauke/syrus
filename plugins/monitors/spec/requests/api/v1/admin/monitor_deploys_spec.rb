@@ -26,7 +26,9 @@ RSpec.describe "Operator API: announcing a deploy of a target", :monitors, type:
     announce("r1")
     expect(response).to have_http_status(:created)
     # The first deploy's run is done, so the next deploy can start another.
-    Monitors::Run.update_all(state: "passed", in_flight_monitor_id: nil)
+    first_run = monitor.runs.sole
+    first_run.begin_execution!
+    first_run.record_pass!
 
     expect { announce("r2") }.to have_enqueued_job(Monitors::ExecuteRunJob)
 

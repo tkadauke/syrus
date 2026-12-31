@@ -102,15 +102,14 @@ RSpec.describe Monitors::RunLauncher, :monitors do
     end
 
     it "settles a race through the database when the pre-check saw no run" do
-      allow(Monitors::Run).to receive(:in_flight).and_wrap_original do |original|
-        scope = original.call
-        @calls = @calls.to_i + 1
-        @calls == 1 ? Monitors::Run.none : scope
+      winner = create_run(monitor)
+      # Hide the competing row from reads while leaving its unique slot
+      # occupied, just as it is when the other writer wins after the check.
+      outcome = Monitors::Run.where.not(id: winner.id).scoping do
+        launcher.call(monitor, trigger: "schedule")
       end
-      create_run(monitor)
 
-      outcome = launcher.call(monitor, trigger: "schedule")
-
+      expect(monitor.runs.reload).to contain_exactly(winner)
       expect(outcome.value.skipped).to be(true)
       expect(monitor.reload.skipped_runs_count).to eq(1)
     end

@@ -95,12 +95,12 @@ RSpec.describe DataInvariants::ChatToolSet do
     expect(following.fetch("violations").first.fetch("id")).to eq(ids.reverse[rows.size])
   end
 
-  it "registers seven confidential, invocation-only tools and discovers only granted resources" do
+  it "registers confidential, invocation-only tools and discovers only granted resources" do
     definitions = Syrus::PluginRegistry.all_tool_definitions(described_class)
-    expect(definitions.size).to eq(17)
-    definitions = definitions.select { |entry| DataInvariants::PermissionProvider::VIEW_OPERATIONS.key?(entry[:name]) }
-    expect(definitions.size).to eq(7)
-    definitions.each do |definition|
+    views = DataInvariants::PermissionProvider::VIEW_OPERATIONS
+    actions = DataInvariants::PermissionProvider::ACTION_OPERATIONS
+    expect(definitions.pluck(:name)).to match_array(views.keys + actions.keys)
+    definitions.select { |entry| views.key?(entry[:name]) }.each do |definition|
       descriptor = definition.fetch(:capability_descriptor)
       expect(descriptor.effects).to eq([ :confidential_read ])
       expect(descriptor.tool_set_bundle).to eq("knowledge@v1")
@@ -113,11 +113,11 @@ RSpec.describe DataInvariants::ChatToolSet do
     grant("rules")
     tools = Mcp::Sidecar.chat_tools(chat, tier: :deferred)
     names = tools.map(&:tool_name)
-    expect(names.grep(/data_invariant/)).to contain_exactly("list_data_invariant_rules", "read_data_invariant_rule")
+    expect(names & definitions.pluck(:name)).to match_array(views.select { |_, resource| resource == "rules" }.keys)
     tool = tools.find { |candidate| candidate.tool_name == "read_data_invariant_rule" }
     expect(tool.capability_descriptor.resource_scope_for(rule_id: rule.id)).to eq("rule_id" => rule.id)
     response = tool.call(server_context: { chat_session: chat }, rule_id: rule.id)
-    expect(response.content.first[:text]).to include("waiting")
+    expect(JSON.parse(response.content.first[:text]).fetch("authorization_status")).to eq("waiting")
     expect(response.content.first[:text]).not_to include(rule.name)
     PluginRecord.find_by!(name: "data_invariants").update!(enabled: false)
     expect(described_class.available_for?(chat, tier: :deferred)).to be(false)
@@ -207,6 +207,7 @@ RSpec.describe DataInvariants::ChatToolSet do
 
     before do
       adapter = database
+      allow(DataInvariants::Database).to receive(:for).and_call_original
       allow(DataInvariants::Database).to receive(:for).with(target, context: satisfy(&:chat?)).and_return(adapter)
       allow(adapter).to receive(:source_current?).with(source).and_return(true)
       @preview_count = 0
@@ -411,20 +412,28 @@ RSpec.describe DataInvariants::ChatToolSet do
         expect(call_tool(name, target_id: target.id).error?).to be(true)
       end
 
-      it "loads action grants once per discovery and reflects revocations on the next pass" do
-        grant = target.action_grants.create!(user_id: user.id, action: "edit")
+      it "batches action grants during discovery and reflects revocations on the next pass" do
+        discover = lambda do |*actions|
+          reads = []
+          capture = lambda do |*, payload|
+            reads << payload[:sql] if payload[:sql].match?(/SELECT .*data_invariants_action_grants/i)
+          end
+          allowed = DataInvariants::PermissionProvider::ACTION_OPERATIONS.select { |_, (action, _)| actions.include?(action) }
+          ActiveSupport::Notifications.subscribed(capture, "sql.active_record") do
+            names = described_class.tool_definitions(tier: :deferred, chat_session: chat).pluck(:name)
+            expect(names).to match_array(allowed.keys)
+          end
+          # Discovery normally needs one bulk read. Allow a second authorization
+          # lookup, but never a separate grant lookup for every candidate tool.
+          expect(reads.size).to be <= 2
+          reads.size
+        end
         target.action_grants.create!(user_id: user.id, action: "test")
-        reads = []
-        capture = lambda do |*, payload|
-          reads << payload[:sql] if payload[:sql].match?(/SELECT .*data_invariants_action_grants/i)
-        end
-        discover = -> { described_class.tool_definitions(tier: :deferred, chat_session: chat).pluck(:name) }
-        ActiveSupport::Notifications.subscribed(capture, "sql.active_record") do
-          expect(discover.call).to contain_exactly("create_data_invariant_rule", "update_data_invariant_rule", "test_data_invariant_rule")
-        end
-        expect(reads.size).to eq(1)
+        baseline = discover.call(:test)
+        grant = target.action_grants.create!(user_id: user.id, action: "edit")
+        expect(discover.call(:test, :edit)).to be <= baseline
         grant.destroy!
-        expect(discover.call).to eq([ "test_data_invariant_rule" ])
+        discover.call(:test)
       end
 
       it "limits test, edit, activation, cursor and execution grants to their target and rechecks queued authority" do

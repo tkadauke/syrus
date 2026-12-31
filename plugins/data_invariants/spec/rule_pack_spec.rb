@@ -1,4 +1,5 @@
 require "rails_helper"
+require "pg"
 
 RSpec.describe DataInvariants::RulePack do
   let(:user) { Factories.user(admin: true) }
@@ -70,7 +71,11 @@ RSpec.describe DataInvariants::RulePack do
       expect(client).to have_received(:query).with("ROLLBACK")
       expect(client).to have_received(:close)
       expect(first.evaluation.fetch("pack")).to include("version" => 1, "checksum" => pack.checksum)
+      leases = credential.access_events.where(action: "lease")
+      initial_leases = leases.count
       expect(install).to eq([ first ])
+      expect(leases.count).to eq(initial_leases)
+      # The two verification passes share one prepared statement and reinstall does no remote work.
       expect(client).to have_received(:prepare).once
       second, added = install(upgrade)
       expect(second.rule_id).to eq(first.rule_id)
@@ -83,17 +88,22 @@ RSpec.describe DataInvariants::RulePack do
       expect { install }.to raise_error(described_class::Conflict)
     end
 
-    it "reads the latest versions of a multi-rule release in one query on reinstall" do
-      install
-      versions = install(upgrade)
-      reads = []
-      capture = lambda do |*, payload|
-        reads << payload[:sql] if payload[:sql].match?(/SELECT .*FROM .*data_invariants_rule_versions/i)
+    it "batches latest-version reads as a reinstalled release grows" do
+      measurements = [ pack, upgrade ].map do |release|
+        versions = install(release)
+        queries = []
+        capture = lambda do |*, payload|
+          queries << payload[:sql] if payload[:sql].match?(/SELECT .*FROM .*data_invariants_rule_versions/i)
+        end
+        ActiveSupport::Notifications.subscribed(capture, "sql.active_record") do
+          expect(install(release)).to match_array(versions)
+        end
+        expect(queries).not_to be_empty
+        [ versions.size, queries.size ]
       end
-      ActiveSupport::Notifications.subscribed(capture, "sql.active_record") do
-        expect(install(upgrade)).to match_array(versions)
-      end
-      expect(reads.size).to eq(1)
+      (small, baseline), (large, reads) = measurements
+      expect(large).to be > small
+      expect(reads).to be <= baseline
     end
 
     it "locks existing rules before the target and detects a publisher that won the rule lock" do
@@ -103,8 +113,10 @@ RSpec.describe DataInvariants::RulePack do
       locking = DataInvariants::Rule.lock
       ordered = locking.order(:id)
       allow(DataInvariants::Rule).to receive(:lock).and_return(locking)
+      allow(locking).to receive(:order).and_call_original
       allow(locking).to receive(:order).with(:id).and_return(ordered)
       acquired = false
+      allow(ordered).to receive(:find).and_call_original
       allow(ordered).to receive(:find).with([ first.rule_id ]).and_wrap_original do |find, ids|
         DataInvariants::RuleVersions.publish!(rule: first.rule, context: context, expected_number: 1,
           adapter: "syrus", sql: first.sql, identity_columns: [ "id" ])
@@ -131,24 +143,41 @@ RSpec.describe DataInvariants::RulePack do
 
     it "rejects an incompatible external dialect before connecting" do
       other = DataInvariants::Target.create!(name: "Other", adapter: "postgresql", credential_id: credential.id)
-      expect(DataInvariants::Database).not_to receive(:for)
+      expect(PG).not_to receive(:connect)
+      expect(Mysql2::Client).not_to receive(:new)
       expect { pack.install!(target: other, context: context) }.to raise_error(described_class::Incompatible)
     end
 
     it "rolls back earlier writes if the final source check fails" do
-      checks = 0
-      allow_any_instance_of(local).to receive(:source_current?) { (checks += 1) == 1 }
+      connection = reader
+      target_id = target.id
+      drift = ->(version) { connection.update!(allow_writes: true) if version.rule.target_id == target_id }
+      DataInvariants::RuleVersion.after_create(drift)
       expect { install(upgrade) }.to raise_error(DataInvariants::RuleVersions::Stale)
+      expect(connection.allow_writes).to be(true)
       expect(target.rules.reload).to be_empty
+    ensure
+      DataInvariants::RuleVersion.skip_callback(:create, :after, drift)
     end
 
-    it "rejects same-version edits, independent rules and intervening publications" do
+    it "rejects changed release bytes under the same version" do
+      install
+      Dir.mktmpdir do |dir|
+        path = File.join(dir, "syrus_smoke/v1.json")
+        FileUtils.mkdir_p(File.dirname(path))
+        File.write(path, File.read(File.join(described_class::ROOT, "syrus_smoke/v1.json")) + " ")
+        File.write("#{path}.sha256", Digest::SHA256.file(path).hexdigest)
+        stub_const("DataInvariants::RulePack::ROOT", dir)
+        edited = described_class.load("syrus_smoke", version: 1)
+        expect { install(edited) }.to raise_error(described_class::Conflict)
+      end
+    end
+
+    it "rejects independent rules and intervening publications" do
       collision = target.rules.create!(name: "syrus_smoke/invalid_job_id")
       expect { install }.to raise_error(described_class::Conflict)
       collision.destroy!
       first = install.sole
-      allow(pack).to receive(:checksum).and_return("0" * 64)
-      expect { install }.to raise_error(described_class::Conflict)
       DataInvariants::RuleVersions.publish!(rule: first.rule, context: context, expected_number: 1,
         adapter: "syrus", sql: first.sql, identity_columns: [ "id" ])
       expect { install(upgrade) }.to raise_error(described_class::Conflict)

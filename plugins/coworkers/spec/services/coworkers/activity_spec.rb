@@ -48,14 +48,24 @@ RSpec.describe Coworkers::Activity do
     )
   end
 
-  it "loads tool-call counts in one grouped query for the run collection" do
-    runs = 3.times.map { coworker_run(cost: 0.25, finished_at: 1.day.ago) }
-    runs.each { |run| JobLog.append!(run: run, chunk: "tool", kind: "tool_call") }
+  it "loads tool-call counts without per-run queries" do
+    runs = []
+    counts = [ 1, 2 ].map do |additional|
+      additional.times do
+        run = coworker_run(cost: 0.25, finished_at: 1.day.ago)
+        JobLog.append!(run: run, chunk: "tool", kind: "tool_call")
+        runs << run
+      end
 
-    queries = sql_queries { described_class.new(coworker: coworker, user: owner).call }
-    tool_call_queries = queries.grep(/FROM ["`]job_logs["`].*kind.*GROUP BY/i)
+      queries = sql_queries do
+        jobs = described_class.new(coworker: coworker, user: owner).call.fetch(:jobs)
+        expect(jobs.pluck(:id)).to match_array(runs.map(&:job_id))
+        expect(jobs).to all(include(tool_calls_count: 1))
+      end
+      queries.grep(/FROM ["`]job_logs["`]/i).size
+    end
 
-    expect(tool_call_queries.size).to eq(1)
+    expect(counts.last).to be <= counts.first
   end
 
   it "keeps the query count bounded across Jobs, Workflows, Runs, and JobLogs" do
@@ -68,7 +78,7 @@ RSpec.describe Coworkers::Activity do
     expect(three_job_queries).to be <= one_job_queries + 1
   end
 
-  it "loads weekly spend for a coworker collection with two aggregate queries" do
+  it "loads weekly spend for a coworker collection without per-coworker queries" do
     coworkers = 3.times.map do |index|
       Coworkers::Coworker.create!(
         owner_user: owner, name: "Coworker #{index}", handle: "activity-#{index}",
@@ -76,12 +86,17 @@ RSpec.describe Coworkers::Activity do
       )
     end
 
-    queries = sql_queries do
-      described_class.weekly_spend_by_coworker(coworkers: coworkers, user: owner)
+    one, many = [ coworkers.take(1), coworkers ].map do |members|
+      sql_queries do
+        totals = described_class.weekly_spend_by_coworker(coworkers: members, user: owner)
+        expect(totals).to eq(members.map(&:id).index_with(0.0))
+      end
     end
 
-    expect(queries.grep(/FROM ["`]chat_spend_entries["`]/i).size).to eq(1)
-    expect(queries.grep(/FROM ["`]runs["`]/i).size).to eq(1)
+    %w[chat_spend_entries runs].each do |table|
+      reads = /FROM ["`]#{table}["`]/i
+      expect(many.grep(reads).size).to be <= one.grep(reads).size
+    end
   end
 
   it "paginates jobs and side chats with bounded opaque cursors" do

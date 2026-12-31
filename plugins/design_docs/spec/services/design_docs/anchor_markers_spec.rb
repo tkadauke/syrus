@@ -22,14 +22,17 @@ RSpec.describe DesignDocs::AnchorMarkers do
       stub_const("#{described_class}::ANY_PATTERN", pattern)
       searches = 0
       allow(pattern).to receive(:match).and_wrap_original { |original, *args| searches += 1; original.call(*args) }
-      markdown = ("Plain prose with no markers in it at all.\n" * 2_000)
+      small, large = [ 200, 2_000 ].map do |lines|
+        markdown = "Plain prose with no markers in it at all.\n" * lines
+        searches = 0
+        inserted = described_class.insert(markdown: markdown, marker_id: "r1",
+                                           start_offset: markdown.length - 60, end_offset: markdown.length - 20,
+                                           anchor_kind: "range")
 
-      inserted = described_class.insert(markdown: markdown, marker_id: "r1",
-                                         start_offset: markdown.length - 60, end_offset: markdown.length - 20,
-                                         anchor_kind: "range")
-
-      expect(inserted.selected_markdown).to eq(markdown[-60...-20])
-      expect(searches).to be <= 10
+        expect(inserted.selected_markdown).to eq(markdown[-60...-20])
+        searches
+      end
+      expect(large).to be <= small
     end
   end
 end

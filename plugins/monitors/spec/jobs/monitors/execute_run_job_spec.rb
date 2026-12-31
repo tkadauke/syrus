@@ -1,16 +1,21 @@
 require "rails_helper"
 require_relative "../../support/monitor_definitions"
 require_relative "../../support/monitor_runs"
+require_relative "../../support/monitor_process"
 
 RSpec.describe Monitors::ExecuteRunJob, :monitors do
+  include MonitorProcess
   include ActiveJob::TestHelper
 
   let(:monitor) { create_monitor_with_version }
   let(:run) { create_run(monitor) }
-  let(:channel) { instance_double(Monitors::RunChannel, call: nil) }
+  let(:claims) { [] }
 
   before do
-    allow(Monitors::RunChannel).to receive(:new).and_return(channel)
+    stub_monitor_process do |options|
+      claims << Monitors::Run.where(state: "queued").pluck(:id, :worker_hostname)
+      start_monitor_process(options)
+    end
     register_worker("worker-1")
   end
 
@@ -27,8 +32,7 @@ RSpec.describe Monitors::ExecuteRunJob, :monitors do
   it "hands a queued run to the runner on a worker that can take it" do
     perform(run)
 
-    expect(Monitors::RunChannel).to have_received(:new).with(run, worker_hostname: "worker-1")
-    expect(channel).to have_received(:call)
+    expect(run.reload).to have_attributes(worker_hostname: "worker-1", interruption_reason: "runner_exited", started_at: be_present)
   end
 
   it "ignores a run that is gone or no longer queued" do
@@ -37,7 +41,7 @@ RSpec.describe Monitors::ExecuteRunJob, :monitors do
     perform(run)
     described_class.perform_now(0, hostname: "worker-1")
 
-    expect(channel).not_to have_received(:call)
+    expect(claims).to be_empty
   end
 
   it "offers the run again when this worker lacks a needed capability" do
@@ -45,18 +49,18 @@ RSpec.describe Monitors::ExecuteRunJob, :monitors do
     needy = create_run(needy_monitor, required_capabilities: { "runtime" => [ "browser" ] })
 
     expect { perform(needy) }.to have_enqueued_job(described_class).with(needy.id)
-    expect(channel).not_to have_received(:call)
+    expect(claims).to be_empty
     expect(needy.reload).to be_queued
   end
 
   it "runs a run on a worker that has the capability" do
-    InstanceVersion.where(hostname: "worker-1").update_all(capabilities: { "runtime" => [ "browser" ] }.to_json)
+    register_worker("browser-worker", capabilities: { "runtime" => [ "browser" ] })
     needy_monitor = create_monitor_with_version(name: "needy", definition: definition(health_step, browser_step))
     needy = create_run(needy_monitor, required_capabilities: { "runtime" => [ "browser" ] })
 
-    perform(needy)
+    described_class.perform_now(needy.id, hostname: "browser-worker")
 
-    expect(channel).to have_received(:call)
+    expect(needy.reload).to have_attributes(worker_hostname: "browser-worker", interruption_reason: "runner_exited", started_at: be_present)
   end
 
   it "rechecks capabilities when a temporary disable expires before execution" do
@@ -73,7 +77,7 @@ RSpec.describe Monitors::ExecuteRunJob, :monitors do
       expect { perform(needy) }.to have_enqueued_job(described_class).with(needy.id)
     end
 
-    expect(channel).not_to have_received(:call)
+    expect(claims).to be_empty
     expect(needy.reload).to be_queued
   end
 
@@ -91,7 +95,7 @@ RSpec.describe Monitors::ExecuteRunJob, :monitors do
       expect { perform(needy) }.to have_enqueued_job(described_class).with(needy.id)
     end
 
-    expect(channel).not_to have_received(:call)
+    expect(claims).to be_empty
     expect(needy.reload).to be_queued
   end
 
@@ -116,7 +120,7 @@ RSpec.describe Monitors::ExecuteRunJob, :monitors do
       create_run(create_monitor_with_version(name: "busy"), state: "running", worker_hostname: "worker-1")
 
       expect { perform(run) }.to have_enqueued_job(described_class).with(run.id)
-      expect(channel).not_to have_received(:call)
+      expect(claims).to be_empty
     end
 
     it "does not count runs on other workers against this one" do
@@ -126,17 +130,16 @@ RSpec.describe Monitors::ExecuteRunJob, :monitors do
 
       perform(run)
 
-      expect(channel).to have_received(:call)
+      expect(run.reload).to have_attributes(worker_hostname: "worker-1", interruption_reason: "runner_exited", started_at: be_present)
     end
 
     it "counts a claimed queued run against the pool so concurrent claims cannot exceed it" do
       configure_pool(1)
-      other = create_run(create_monitor_with_version(name: "claimed"))
-      other.update_columns(worker_hostname: "worker-1")
+      create_run(create_monitor_with_version(name: "claimed"), worker_hostname: "worker-1")
 
       expect { perform(run) }.to have_enqueued_job(described_class).with(run.id)
       expect(run.reload.worker_hostname).to be_nil
-      expect(channel).not_to have_received(:call)
+      expect(claims).to be_empty
     end
 
     it "claims the slot for the run before handing it to the runner" do
@@ -144,7 +147,7 @@ RSpec.describe Monitors::ExecuteRunJob, :monitors do
 
       perform(run)
 
-      expect(run.reload.worker_hostname).to eq("worker-1")
+      expect(claims.first).to include([ run.id, "worker-1" ])
     end
 
     it "takes a slot again once a run ended" do
@@ -153,16 +156,16 @@ RSpec.describe Monitors::ExecuteRunJob, :monitors do
 
       perform(run)
 
-      expect(channel).to have_received(:call)
+      expect(run.reload).to have_attributes(worker_hostname: "worker-1", interruption_reason: "runner_exited", started_at: be_present)
     end
   end
 
   it "does not start a run the sweep just interrupted" do
-    run.update_columns(queued_at: 1.hour.ago)
+    run = create_run(monitor, queued_at: 1.hour.ago)
 
     perform(run)
 
     expect(run.reload).to be_interrupted
-    expect(channel).not_to have_received(:call)
+    expect(claims).to be_empty
   end
 end

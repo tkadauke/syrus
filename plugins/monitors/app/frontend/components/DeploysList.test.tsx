@@ -6,7 +6,7 @@ describe("DeploysList", () => {
   it("renders nothing without deploys", () => {
     render(<DeploysList deploys={[]} label="Deploys" />)
 
-    expect(screen.queryByTestId("deploys-list")).not.toBeInTheDocument()
+    expect(screen.queryByRole("list", { name: "Deploys" })).not.toBeInTheDocument()
   })
 
   it("shows each deploy's revision change and how it was learned, and a first revision alone", () => {

@@ -22,8 +22,11 @@ RSpec.describe Monitors::Investigations::Starter, :monitors do
 
       expect(investigation).to have_attributes(state: "started", started_by: "alert_policy", incident_id: incident.id)
       expect(investigation.job).to have_attributes(investigation: true, kind: "direct", repository_id: investigation_repository.id)
-      expect(investigation.job.issue_body).to include("submit_monitor_investigation", "\"failure_id\": #{incident.id}", "Each failed run is evidence")
-      expect(investigation.job.issue_body).not_to include('"incident"')
+      prompt = investigation.job.issue_body
+      expect(prompt).to include("submit_monitor_investigation", "Each failed run is evidence")
+      overview = JSON.parse(prompt[/\{.*\}/m])
+      expect(overview).to include("failure_id" => incident.id)
+      expect(overview).not_to have_key("incident")
     end
 
     it "starts nothing when the policy only alerts" do

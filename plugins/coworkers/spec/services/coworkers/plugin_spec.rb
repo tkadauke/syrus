@@ -1,14 +1,15 @@
 require "rails_helper"
 
 RSpec.describe "Coworkers plugin" do
-  let(:owner) { User.create!(email_address: "owner@example.com", password: "password123") }
+  let(:owner) { Factories.user }
 
   it "declares presentation copy for every permission descriptor" do
-    body = Rails.root.join("plugins/coworkers/app/services/permissions/coworker_actions.rb").read
-    declarations = body.scan(/CapabilityDescriptor\.new\((.*?)\n\s*\)/m)
-
-    expect(declarations).not_to be_empty
-    expect(declarations.flatten).to all(include("presentation:"))
+    actions = Permissions::CoworkerActions
+    names = McpToolRegistry.entries(surface: :coworker).map(&:tool_name).select { |name| actions.covers?(name) }
+    expect(names).not_to be_empty
+    names.each do |name|
+      expect(actions.descriptor_for(name).presentation).to be_present, "Declare permission presentation for #{name}"
+    end
   end
 
   it "owns its adapters outside core except for actor-neutral permission policy" do
@@ -22,10 +23,14 @@ RSpec.describe "Coworkers plugin" do
       app/services/pending_actions/coworker_*.rb
     ].flat_map { |pattern| Rails.root.glob(pattern) }
 
-    expect(core_paths.map { |path| path.relative_path_from(Rails.root).to_s }).to contain_exactly(
-      "app/services/permissions/coworker_default_policy.rb",
-      "app/services/mcp/tools/coworker_observability_authorization.rb"
-    )
+    exceptions = %w[
+      app/services/permissions/coworker_default_policy.rb
+      app/services/mcp/tools/coworker_observability_authorization.rb
+    ]
+    core_paths.each do |path|
+      relative = path.relative_path_from(Rails.root).to_s
+      expect(exceptions).to include(relative), "Move #{relative} into the Coworkers plugin"
+    end
     expect(Rails.root.glob("plugins/coworkers/app/services/coworkers/chat_parity.rb")).not_to be_empty
     expect(Rails.root.glob("plugins/coworkers/app/services/permissions/coworker_*.rb")).not_to be_empty
     expect(Rails.root.glob("plugins/coworkers/app/services/pending_actions/coworker_*.rb")).not_to be_empty
@@ -41,7 +46,7 @@ RSpec.describe "Coworkers plugin" do
     owned_pattern = /\b(?:#{owned.map { |name| Regexp.escape(name) }.join("|")})\b/
     core_migrations = Rails.root.glob("db/migrate/*.rb").select { |path| path.read.match?(owned_pattern) }
 
-    expect(core_migrations).to be_empty
+    expect(core_migrations).to be_empty, "Move migrations using coworker data into the plugin: #{core_migrations.join(", ")}"
     expect(Rails.root.glob("plugins/coworkers/db/migrate/*.rb").map { |path| path.basename.to_s }).to include(
       "20261031162746_add_coworker_wake_fields.rb",
       "20261101193036_reset_coworker_legacy_authority.rb",
@@ -58,30 +63,28 @@ RSpec.describe "Coworkers plugin" do
   it "reports only plugin-owned tables for an explicit purge" do
     report = Syrus::PluginPurge.new("coworkers").report
 
-    expect(report.tables).to contain_exactly(
-      "coworker_base_releases",
-      "coworker_chats",
-      "coworker_environment_activations",
-      "coworker_environment_revisions",
-      "coworker_environments",
-      "coworker_grants",
-      "coworker_job_autonomy_shadow_decisions",
-      "coworker_provisioning_attempts",
-      "coworker_review_contexts",
-      "coworker_turn_environment_bindings",
-      "coworker_workspace_conflicts",
-      "coworker_workspace_repositories",
-      "coworkers",
-      "coworkers_chat_agents"
-    )
+    owned_tables = ActiveRecord::Base.connection_pool.with_connection do |connection|
+      connection.tables.grep(/\Acoworkers?(?:_|\z)/)
+    end
+    expect(owned_tables).to include("coworkers")
+    expect(report.tables).to match_array(owned_tables)
     expect(report.tables).not_to include("review_evidences", "runs", "scheduled_tasks")
-    expect(report.inline_fields).to contain_exactly(
-      have_attributes(table: "app_settings", column: "coworker_environment_launch_failure_threshold"),
-      have_attributes(table: "app_settings", column: "coworker_environment_rollback_retention_count"),
-      have_attributes(table: "scheduled_tasks", column: "coworker_id"),
-      have_attributes(table: "scheduled_tasks", column: "after_run"),
-      have_attributes(table: "runs", column: "coworker_wake_enqueued_at")
-    )
+
+    # Only plugin migrations establish ownership. Core also adds coworker-prefixed
+    # columns, and the plugin adds scheduled_tasks.after_run without a prefix.
+    additions = /\badd_(column|reference)\s*\(?\s*[:'"](\w+)['"]?\s*,\s*[:'"](\w+)/
+    fields = Rails.root.glob("plugins/coworkers/db/migrate/*.rb").flat_map do |migration|
+      migration.read.scan(additions).filter_map do |kind, table, name|
+        next if owned_tables.include?(table)
+
+        [ table, kind == "reference" ? "#{name}_id" : name ]
+      end
+    end.uniq
+    ActiveRecord::Base.connection_pool.with_connection do |connection|
+      fields.select! { |table, column| connection.column_exists?(table, column) }
+    end
+    expect(fields).to include([ "scheduled_tasks", "after_run" ])
+    expect(report.inline_fields.map { |field| [ field.table, field.column ] }).to match_array(fields)
   end
 
   it "deletes coworker environment projections without deleting generic runtime image evidence" do
@@ -154,10 +157,14 @@ RSpec.describe "Coworkers plugin" do
   end
 
   it "keeps its capability compatibility baseline aligned with its chat tool inventory" do
-    registrations = Permissions::CapabilityRegistryValidator.send(
-      :plugin_registrations, Coworkers::ChatToolSet, :chat_mcp_tool_set
-    )
+    allow(Syrus::Plugin::Toolkit).to receive(:chat_tool_sets).and_wrap_original do |original, *args|
+      original.call(*args) | [ Coworkers::ChatToolSet ]
+    end
+    registrations = Permissions::CapabilityRegistryValidator.for_application.registrations.select do |entry|
+      entry.surface == :chat_mcp_tool_set && entry.source == Coworkers::ChatToolSet.name
+    end
 
+    expect(registrations).not_to be_empty
     expect(Permissions::CapabilityRegistryValidator.new(registrations).findings).to be_empty
   end
 

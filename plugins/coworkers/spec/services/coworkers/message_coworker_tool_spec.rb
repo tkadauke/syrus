@@ -68,8 +68,11 @@ RSpec.describe Coworkers::MessageCoworkerTool do
 
   it "refuses a pair after its delivery rate limit is reached" do
     receiver = Coworkers::Coworker.create!(owner_user: owner, name: "Rin", handle: "rin", workspace_repo: repository.remote_url)
-    refusal = Coworkers::MessageRateLimiter::Result.new(allowed: false, retry_after_seconds: 37)
-    expect(Coworkers::MessageRateLimiter).to receive(:reserve).with(sender: sender, receiver: receiver).and_return(refusal)
+    travel_to(Time.utc(2026, 11, 1, 10, 9, 23))
+    allow(Rails).to receive(:cache).and_return(ActiveSupport::Cache::MemoryStore.new)
+    Coworkers::MessageRateLimiter::LIMIT.times do
+      expect(Coworkers::MessageRateLimiter.reserve(sender:, receiver:)).to be_allowed
+    end
 
     response = nil
     expect { response = call("rin") }.not_to have_enqueued_job(Coworkers::MessageDeliveryJob)
@@ -84,7 +87,7 @@ RSpec.describe Coworkers::MessageCoworkerTool do
 
   it "stops a two-party ping-pong after three delivered hops" do
     rin, rin_chat = create_coworker_with_main_chat(name: "Rin", handle: "rin")
-    allow(Coworkers::MessageRateLimiter).to receive(:reserve).and_return(allowed_rate_limit)
+    allow(Rails).to receive(:cache).and_return(ActiveSupport::Cache::MemoryStore.new)
 
     expect(deliver(from_chat: chat, to: rin, current_message: current_message)).not_to be_error
     first = rin_chat.messages.last
@@ -106,7 +109,7 @@ RSpec.describe Coworkers::MessageCoworkerTool do
   it "stops a three-party cycle after three delivered hops" do
     rin, rin_chat = create_coworker_with_main_chat(name: "Rin", handle: "rin")
     sol, sol_chat = create_coworker_with_main_chat(name: "Sol", handle: "sol")
-    allow(Coworkers::MessageRateLimiter).to receive(:reserve).and_return(allowed_rate_limit)
+    allow(Rails).to receive(:cache).and_return(ActiveSupport::Cache::MemoryStore.new)
 
     deliver(from_chat: chat, to: rin, current_message: current_message)
     first = rin_chat.messages.last
@@ -165,9 +168,5 @@ RSpec.describe Coworkers::MessageCoworkerTool do
     }
     Coworkers::MessageDeliveryJob.perform_now(from.id, to.id, "Continue", context)
     response
-  end
-
-  def allowed_rate_limit
-    Coworkers::MessageRateLimiter::Result.new(allowed: true, retry_after_seconds: 0)
   end
 end

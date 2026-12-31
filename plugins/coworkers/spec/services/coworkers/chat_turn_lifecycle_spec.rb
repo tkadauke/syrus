@@ -1,6 +1,24 @@
 require "rails_helper"
+require_relative "../../support/active_coworker_environment"
 
 RSpec.describe Coworkers::ChatTurnLifecycle do
+  include ActiveCoworkerEnvironment
+
+  let(:base) { active_base }
+  let(:environment) { Coworkers::Environment.create!(coworker:, state: "active") }
+
+  def publish_revision(number)
+    image = publish_environment(base)
+    revision = environment.revisions.create!(number:, state: "active", runtime_image: image, base_release: base,
+      source_digest: "sha256:#{Digest::SHA256.hexdigest(image.source_ref)}", runtime_abi: base.runtime_abi, compat_min: base.runtime_abi, compat_max: base.runtime_abi)
+    activate_environment_revision(environment, revision)
+  end
+
+  def failed_result(process_id)
+    AgentInvocation::Result.new(turns: 0, exit_status: 1, timed_out: false, is_error: true,
+      outcome: "error", final_text: nil, session_id: nil, spawned_process_id: process_id)
+  end
+
   let(:user) { Factories.user }
   let(:repository) { Factories.repository(user:) }
   let(:chat) { ChatSession.create!(user:, repository:) }
@@ -13,14 +31,10 @@ RSpec.describe Coworkers::ChatTurnLifecycle do
   before do
     Coworkers::ChatExtension.install_into(scope)
     Coworkers::Chat.create!(coworker:, chat_session: chat, role: "main")
-    selection = Coworkers::TurnEnvironmentSelection::Selection.new(
-      kind: "standard", feature_gate_enabled: false, activation_id: nil, revision_id: nil,
-      base_release_id: 1, runtime_image_id: 31, image_digest: "sha256:#{'1' * 64}",
-      base_digest: "sha256:#{'1' * 64}", runtime_abi: 1, revocation_state: "available",
-      runtime_image: instance_double(RuntimeImage)
-    )
-    @environment_resolver = instance_double(Coworkers::TurnEnvironmentSelection, resolve: selection, persist!: nil)
-    allow(Coworkers::TurnEnvironmentSelection).to receive(:new).and_return(@environment_resolver)
+    Feature.create!(slug: "coworker_custom_environments", category: "Labs", name: "Custom environments",
+      enabled: true, experimental: true)
+    allow(AppSetting).to receive(:beta_mode_enabled?).and_return(true)
+    allow(Syrus::Host::RuntimeImages).to receive(:current_launch_contract?).and_return(true)
   end
 
   after { scope.dispose }
@@ -28,7 +42,6 @@ RSpec.describe Coworkers::ChatTurnLifecycle do
   it "rejects a turn after archival wins the operation lock" do
     coworker.update!(state: "archived")
     lifecycle = described_class.new(chat_session: chat, user_message: message)
-    expect(Coworkers::TurnEnvironmentSelection).not_to receive(:new)
 
     expect(lifecycle.admission).to eq(
       outcome: "coworker_inactive",
@@ -37,7 +50,8 @@ RSpec.describe Coworkers::ChatTurnLifecycle do
   end
 
   it "owns the coworker turn context, admission, workspace isolation, and lock" do
-    expect(Coworkers::OperationLock).to receive(:with).with(coworker, wait: 30.minutes.to_i).and_yield
+    base
+    allow(Coworkers::OperationLock).to receive(:with).and_call_original
 
     lifecycle = described_class.new(chat_session: chat, user_message: message)
 
@@ -46,6 +60,7 @@ RSpec.describe Coworkers::ChatTurnLifecycle do
     expect(lifecycle.context).to eq(chat)
     expect(lifecycle).to be_isolated_workspace
     expect(lifecycle.synchronize { :ran }).to eq(:ran)
+    expect(Coworkers::OperationLock).to have_received(:with).with(coworker, hash_including(wait: 30.minutes.to_i))
   end
 
   # Regression: a coworker holding a MySQL or Kubernetes grant could only run
@@ -54,6 +69,7 @@ RSpec.describe Coworkers::ChatTurnLifecycle do
   # worker. A coworker uses tools exactly as any chat does, under its own
   # permission rules.
   it "admits a turn for a coworker holding a database grant with no confined worker online" do
+    base
     PermissionRule.create!(
       owner_user: user, created_by_user: user, updated_by_user: user,
       subject_selector_type: "agent", subject_selector_id: coworker.id.to_s, subject_role_keys: [],
@@ -65,95 +81,67 @@ RSpec.describe Coworkers::ChatTurnLifecycle do
     lifecycle = described_class.new(chat_session: chat, user_message: message)
 
     expect(lifecycle.admission).to eq({})
-    expect(@environment_resolver).to have_received(:resolve)
+    expect(lifecycle.execution_workload_policy(nil).runtime_image_digest).to eq(base.digest)
   end
 
   it "pins one immutable activation at admission even when publication advances concurrently" do
-    first_image = instance_double(RuntimeImage, id: 31, digest: "sha256:#{'1' * 64}")
-    first = Coworkers::TurnEnvironmentSelection::Selection.new(
-      kind: "custom", feature_gate_enabled: true, activation_id: 11, revision_id: 21,
-      base_release_id: 1, runtime_image_id: 31, image_digest: first_image.digest,
-      base_digest: "sha256:#{'3' * 64}", runtime_abi: 3, revocation_state: "available",
-      runtime_image: first_image
-    )
-    resolver = instance_double(Coworkers::TurnEnvironmentSelection, resolve: first, persist!: nil)
-    allow(Coworkers::TurnEnvironmentSelection).to receive(:new).and_return(resolver)
+    first = publish_revision(1)
     lifecycle = described_class.new(chat_session: chat, user_message: message)
 
-    lifecycle.admission
+    expect(lifecycle.admission).to eq({})
+    replacement = publish_revision(2)
+    expect(replacement.image_digest).not_to eq(first.image_digest)
     policy = lifecycle.execution_workload_policy(nil)
 
-    expect(policy.runtime_image).to eq(first_image)
+    expect(policy.runtime_image).to eq(first.runtime_image)
     expect(policy.runtime_image_digest).to eq(first.image_digest)
     expect(policy).to be_fail_closed
-    expect(resolver).to have_received(:resolve).once
+    lifecycle.turn_started!
+    expect(Coworkers::TurnEnvironmentBinding.find_by!(user_message: message).environment_activation_id).to eq(first.id)
   end
 
   it "records the resolved environment after the turn is claimed" do
     lifecycle = described_class.new(chat_session: chat, user_message: message)
 
-    lifecycle.admission
+    base
+    expect(lifecycle.admission).to eq({})
+    expect(Coworkers::TurnEnvironmentBinding.where(user_message: message)).to be_empty
     lifecycle.turn_started!
 
-    expect(@environment_resolver).to have_received(:persist!).with(chat_session: chat)
+    expect(Coworkers::TurnEnvironmentBinding.find_by!(user_message: message)).to have_attributes(chat_session: chat, image_digest: base.digest)
   end
 
   it "does not persist when environment admission is unavailable" do
-    allow(@environment_resolver).to receive(:resolve)
-      .and_raise(Coworkers::TurnEnvironmentSelection::Unavailable, "revoked")
     lifecycle = described_class.new(chat_session: chat, user_message: message)
 
     expect(lifecycle.admission).to include(outcome: "environment_incompatible")
     expect { lifecycle.turn_started! }.not_to raise_error
-    expect(@environment_resolver).not_to have_received(:persist!)
+    expect(Coworkers::TurnEnvironmentBinding.where(user_message: message)).to be_empty
   end
 
   it "counts only failures that occur before the agent process starts" do
-    Feature.create!(slug: "coworker_custom_environments", category: "Labs", name: "x", enabled: true, experimental: true)
-    environment = Coworkers::Environment.create!(coworker:, state: "active")
-    selection = Coworkers::TurnEnvironmentSelection::Selection.new(
-      kind: "custom", feature_gate_enabled: true, activation_id: 11, revision_id: 21,
-      base_release_id: 1, runtime_image_id: 31, image_digest: "sha256:#{'1' * 64}",
-      base_digest: "sha256:#{'2' * 64}", runtime_abi: 3, revocation_state: "available",
-      runtime_image: instance_double(RuntimeImage)
-    )
-    recovery = instance_double(Coworkers::EnvironmentRecovery, record_launch_failure!: nil)
-    resolver = instance_double(Coworkers::TurnEnvironmentSelection, resolve: selection, persist!: nil)
-    allow(Coworkers::TurnEnvironmentSelection).to receive(:new).and_return(resolver)
-    allow(Coworkers::EnvironmentRecovery).to receive(:new).with(environment).and_return(recovery)
+    activation = publish_revision(1)
     lifecycle = described_class.new(chat_session: chat, user_message: message)
-    lifecycle.admission
+    expect(lifecycle.admission).to eq({})
 
-    lifecycle.after_execution(result: instance_double(AgentInvocation::Result, success?: false,
-      spawned_process_id: nil))
-    lifecycle.after_execution(result: instance_double(AgentInvocation::Result, success?: false,
-      spawned_process_id: 99))
+    lifecycle.after_execution(result: failed_result(nil))
+    lifecycle.after_execution(result: failed_result(99))
     lifecycle.after_execution(exception: ActiveRecord::Deadlocked.new("late persistence failure"))
 
-    expect(recovery).to have_received(:record_launch_failure!).once
-      .with(11, reason: "agent_process_not_started")
+    expect(activation.reload.launch_failure_count).to eq(1)
+    audit = RuntimeImageAuditEvent.where(event_type: "coworker_environment.launch_failed", runtime_image_id: activation.runtime_image_id).sole
+    expect(audit.details).to include("code" => "agent_process_not_started")
   end
 
   it "does not count a late exception after an agent process started" do
-    Feature.create!(slug: "coworker_custom_environments", category: "Labs", name: "x", enabled: true, experimental: true)
-    environment = Coworkers::Environment.create!(coworker:, state: "active")
-    selection = Coworkers::TurnEnvironmentSelection::Selection.new(
-      kind: "custom", feature_gate_enabled: true, activation_id: 11, revision_id: 21,
-      base_release_id: 1, runtime_image_id: 31, image_digest: "sha256:#{'1' * 64}",
-      base_digest: "sha256:#{'2' * 64}", runtime_abi: 3, revocation_state: "available",
-      runtime_image: instance_double(RuntimeImage)
-    )
-    recovery = instance_double(Coworkers::EnvironmentRecovery, record_launch_failure!: nil)
-    resolver = instance_double(Coworkers::TurnEnvironmentSelection, resolve: selection, persist!: nil)
-    allow(Coworkers::TurnEnvironmentSelection).to receive(:new).and_return(resolver)
-    allow(Coworkers::EnvironmentRecovery).to receive(:new).with(environment).and_return(recovery)
+    activation = publish_revision(1)
     lifecycle = described_class.new(chat_session: chat, user_message: message)
-    lifecycle.admission
-    result = instance_double(AgentInvocation::Result, success?: false, spawned_process_id: 99)
+    expect(lifecycle.admission).to eq({})
+    result = failed_result(99)
 
     lifecycle.after_execution(result: result)
     lifecycle.after_execution(result: result, exception: ActiveRecord::Deadlocked.new("late persistence failure"))
 
-    expect(recovery).not_to have_received(:record_launch_failure!)
+    expect(activation.reload.launch_failure_count).to eq(0)
   end
 end

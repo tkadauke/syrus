@@ -16,8 +16,7 @@ RSpec.describe Coworkers::ReviewContextRetentionExecutor do
       canonical_diff_sha256: "c" * 64, prompt_version: "1", checklist_version: "d" * 64, tool_policy_version: "1")
   end
   let(:definition) do
-    instance_double(RetentionPolicyRegistry::Definition, retention_window: 30.days,
-      model_class: Coworkers::ReviewContext, scope_name: :retention_candidates)
+    Coworkers::ReviewContextRetentionPolicy.retention_definitions.find { |policy| policy.key == :coworker_review_context }
   end
 
   around do |example|
@@ -93,7 +92,7 @@ RSpec.describe Coworkers::ReviewContextRetentionExecutor do
     File.symlink(outside, workspace)
     context = create_context(workspace)
 
-    expect { described_class.new(definition).call }.to raise_error(Coworkers::ReviewWorkspace::UnsafePath, /symlink/)
+    expect { described_class.new(definition).call }.to raise_error(Coworkers::ReviewWorkspace::UnsafePath)
     expect(outside.join("keep.txt")).to exist
     expect(context.reload.persistence_state).to eq("prepared")
   end

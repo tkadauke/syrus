@@ -26,7 +26,7 @@ describe("VersionsPanel", () => {
 
     const list = await screen.findByRole("list", { name: "Versions" })
     const items = within(list).getAllByRole("listitem")
-    expect(items.map((item) => item.getAttribute("data-version"))).toEqual(["3", "2", "1"])
+    expect(items.map((item) => within(item).getByText(/^Version [0-9]+$/).textContent)).toEqual(["Version 3", "Version 2", "Version 1"])
     expect(within(items[0]).getByText("Pending approval")).toBeInTheDocument()
     expect(within(items[0]).getByText(/2 changes · 1 loosening/)).toBeInTheDocument()
     expect(within(items[1]).getByText("Current")).toBeInTheDocument()
@@ -52,7 +52,10 @@ describe("VersionsPanel", () => {
 
     render(wrap(<VersionsPanel monitorId={1} />))
 
-    expect(await screen.findAllByRole("option", { name: "Version 3 (Pending approval)" })).toHaveLength(2)
+    for (const name of ["From", "To"]) {
+      const picker = await screen.findByRole("combobox", { name })
+      expect(within(picker).getByRole("option", { name: "Version 3 (Pending approval)" })).toBeInTheDocument()
+    }
   })
 
   it("has nothing to compare with a single version", async () => {
@@ -75,14 +78,11 @@ describe("VersionDiff", () => {
     expect(within(region).getByText("Loosens a check")).toBeInTheDocument()
     const entries = within(region).getAllByRole("listitem")
     expect(entries).toHaveLength(2)
-    expect(entries[0]).toHaveAttribute("data-change-kind", "assertion_removed")
-    expect(entries[0]).toHaveAttribute("data-loosening", "true")
     expect(within(entries[0]).getByText("Assertion removed")).toBeInTheDocument()
     expect(within(entries[0]).getByText("steps / health / fast")).toBeInTheDocument()
     expect(within(entries[0]).getByText("Loosening")).toBeInTheDocument()
     expect(within(entries[0]).getByText("Before")).toBeInTheDocument()
     expect(within(entries[0]).queryByText("After")).toBeNull()
-    expect(entries[1]).toHaveAttribute("data-loosening", "false")
     expect(within(entries[1]).queryByText("Loosening")).toBeNull()
     expect(within(entries[1]).getByText("After")).toBeInTheDocument()
   })

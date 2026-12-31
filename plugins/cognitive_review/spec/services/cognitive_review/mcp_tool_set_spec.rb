@@ -1,7 +1,10 @@
 require "rails_helper"
+require_relative "../../support/review_fixtures"
 require "rack/mock"
 
 RSpec.describe CognitiveReview::McpToolSet do
+  include CognitiveReviewFixtures
+
   let(:run) { Factories.job_with_run(step_attrs: { kind: "post_implementation_review" }).initial_run }
   let(:context) { McpToolContext.from_run(run) }
 
@@ -12,7 +15,7 @@ RSpec.describe CognitiveReview::McpToolSet do
 
   it "exposes submit_review_notes to post-implementation review runs" do
     expect(described_class.available_for_context?(context)).to be(true)
-    expect(described_class.tool_definitions(context: context).pluck(:name)).to eq([ "submit_review_notes" ])
+    expect(described_class.tool_definitions(context: context).pluck(:name)).to include("submit_review_notes")
   end
 
   it "advertises submit_review_notes through the real workflow MCP sidecar for review runs" do
@@ -104,22 +107,18 @@ RSpec.describe CognitiveReview::McpToolSet do
       ],
       reason: "initial"
     )
-    DiffReviewVersion.create!(
+    DiffReviewVersions::Creator.call(
       job: job,
-      version_index: DiffReviewVersion.next_index_for(job),
       base_sha: "main",
       head_sha: "main",
       source_key: "legacy-empty-all-changes",
       label: "All changes",
       reason: "source_diff",
-      files_snapshot: [],
+      files: [],
       metadata: { "range_kind" => "all_changes" }
     )
-    retry_workflow = Workflow.create!(job: job, trigger_kind: "retry", agent_provider: job.agent_provider)
-    Step.create!(workflow: retry_workflow, kind: "prepare", position: 0)
-    Step.create!(workflow: retry_workflow, kind: "pr_open", position: 1)
-    review_step = Step.create!(workflow: retry_workflow, kind: "post_implementation_review", position: 2)
-    review_run = Run.create!(job: job, step: review_step, trigger_kind: "retry", agent_provider: job.agent_provider)
+    review_run = retry_review_run(job)
+    retry_workflow = review_run.workflow
 
     response = described_class.new.handle(
       "submit_review_notes",
@@ -172,10 +171,9 @@ RSpec.describe CognitiveReview::McpToolSet do
       ]
     }
 
-    2.times { described_class.new.handle("submit_review_notes", params, { run: run }) }
+    2.times { expect(described_class.new.handle("submit_review_notes", params, { run: run })).not_to be_error }
 
-    expect(CognitiveReview::Note.where(run: run).count).to eq(1)
-    expect(CognitiveReview::Note.last).to have_attributes(explanation: "Initial explanation.", priority: "high")
+    expect(CognitiveReview::Note.where(run: run).sole).to have_attributes(explanation: "Initial explanation.", priority: "high")
   end
 
   it "stores an empty no-debt submission as durable evidence for the current diff version" do
@@ -202,12 +200,14 @@ RSpec.describe CognitiveReview::McpToolSet do
     response = described_class.new.handle("submit_review_notes", { notes: [] }, { run: run })
 
     expect(response).to be_error
-    expect(response.content.first[:text]).to include("No diff review version is available")
+    # MCP exposes the validation reason only in text. Unexpected exceptions also set the error flag.
+    expect(response.content).to include(hash_including(text: a_string_including("No diff review version is available")))
+    expect(CognitiveReview::Note.where(run: run)).to be_empty
     expect(run.workflow.reload.artifact(CognitiveReview::Artifact::KEY)).to be_nil
   end
 
   it "accepts the legacy cognitive-review tool name for compatibility" do
-    DiffReviewVersions::Creator.call(
+    version = DiffReviewVersions::Creator.call(
       job: run.job,
       workflow: run.workflow,
       run: run,
@@ -219,7 +219,9 @@ RSpec.describe CognitiveReview::McpToolSet do
     response = described_class.new.handle("submit_cognitive_review_notes", { notes: [] }, { run: run })
 
     expect(response).not_to be_error
-    expect(response.content.first[:text]).to include("Saved 0 review note")
+    entries = run.workflow.reload.artifact(CognitiveReview::Artifact::KEY)
+    expect(entries).to include(hash_including("diff_review_version_id" => version.id, "notes" => [])),
+      "Expected the legacy tool to record an empty submission for diff version #{version.id}"
   end
 
   it "rejects malformed ranges without creating notes" do
@@ -249,10 +251,11 @@ RSpec.describe CognitiveReview::McpToolSet do
     )
 
     expect(response).to be_error
-    expect(CognitiveReview::Note.count).to eq(0)
+    expect(CognitiveReview::Note.where(run: run)).to be_empty
   end
 
-  it "returns a structured validation error for non-object note entries" do
+  it "identifies the note entry that must be an object" do
+    DiffReviewVersions::Creator.call(job: run.job, workflow: run.workflow, run: run, base_sha: "base", head_sha: "head", files: [])
     response = described_class.new.handle(
       "submit_review_notes",
       { notes: [ "not an object" ] },
@@ -260,8 +263,9 @@ RSpec.describe CognitiveReview::McpToolSet do
     )
 
     expect(response).to be_error
-    expect(response.content.first[:text]).to include("notes[0] must be an object")
-    expect(CognitiveReview::Note.count).to eq(0)
+    expect(response.content).to include(hash_including(text: a_string_including("notes[0] must be an object")))
+    expect(run.workflow.reload.artifact(CognitiveReview::Artifact::KEY)).to be_nil
+    expect(CognitiveReview::Note.where(run: run)).to be_empty
   end
 
   it "withholds the tool while the plugin is disabled" do

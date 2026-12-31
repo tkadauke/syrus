@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react"
+import { render, screen, within } from "@testing-library/react"
 import { MemoryRouter } from "react-router-dom"
 import { describe, expect, it, vi } from "vitest"
 import { pluginChatMessageComponentFor } from "@app/pluginChatMessageRenderers"
@@ -58,9 +58,18 @@ describe("Coworkers chat message contribution", () => {
       </MemoryRouter>
     )
 
-    expect(screen.getByText("Maya")).toBeInTheDocument()
-    expect(screen.getByText("Rin")).toBeInTheDocument()
-    expect(screen.getAllByText("View working session").map((link) => link.getAttribute("href"))).toEqual(["/chats/101", "/chats/102"])
-    expect(screen.getAllByTestId("coworker-incoming-message")).toHaveLength(2)
+    // The incoming bubbles have no accessible role. Scope each author's text and link together.
+    const bubbles = screen.getAllByTestId("coworker-incoming-message")
+    const replies = [
+      { author: "Maya", href: "/chats/101" },
+      { author: "Rin", href: "/chats/102" }
+    ]
+    expect(bubbles).toHaveLength(replies.length)
+    replies.forEach(({ author, href }, index) => {
+      const bubble = within(bubbles[index])
+      expect(bubble.getByText(author)).toBeVisible()
+      expect(bubble.getByText(`${author} answered`)).toBeVisible()
+      expect(bubble.getByRole("link", { name: "View working session" })).toHaveAttribute("href", href)
+    })
   })
 })

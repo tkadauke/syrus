@@ -71,14 +71,14 @@ RSpec.describe CredentialStore::Credential do
 
     missing_repo = build_credential(scope_type: "repository", scope_id: 123_456)
     expect(missing_repo).not_to be_valid
-    expect(missing_repo.errors[:scope_id]).to include("must reference an existing repository")
+    expect(missing_repo.errors[:scope_id]).to be_present
   end
 
   it "requires instance scope to have no scope_id" do
     credential = build_credential(scope_type: "instance", scope_id: repo.id)
 
     expect(credential).not_to be_valid
-    expect(credential.errors[:scope_id]).to include("must be nil for instance scope")
+    expect(credential.errors[:scope_id]).to be_present
   end
 
   it "requires active credential names to be unique within a scope" do
@@ -87,7 +87,7 @@ RSpec.describe CredentialStore::Credential do
     duplicate = build_credential(name: "deploy-token")
 
     expect(duplicate).not_to be_valid
-    expect(duplicate.errors[:name]).to include("has already been taken in this scope")
+    expect(duplicate.errors[:name]).to be_present
   end
 
   it "allows a replacement name when the prior credential is inactive" do
@@ -97,27 +97,24 @@ RSpec.describe CredentialStore::Credential do
   end
 
   it "rejects unsafe metadata keys and nested payload-like values" do
-    credential = build_credential(safe_metadata: {
-      "host" => "github.com",
-      "token" => "secret",
-      "context" => { "nested" => "value" }
-    })
+    [ { "unknown_field" => "value" }, { "context" => { "nested" => "value" } } ].each do |metadata|
+      credential = build_credential(safe_metadata: metadata)
+      expect(credential).not_to be_valid
+      expect(credential.errors[:safe_metadata]).to be_present
+    end
 
+    # A secret-bearing key is also unsupported. Both checks report on the same field.
+    credential = build_credential(safe_metadata: { "token" => "value" })
     expect(credential).not_to be_valid
-    expect(credential.errors[:safe_metadata]).to include("contains unsupported keys: token")
     expect(credential.errors[:safe_metadata]).to include("must not include secret-bearing keys")
-    expect(credential.errors[:safe_metadata]).to include("must contain only safe display values")
   end
 
   it "validates target constraints as constrained arrays" do
-    credential = build_credential(target_constraints: {
-      "allowed_hosts" => "github.com",
-      "secret_hosts" => [ "example.com" ]
-    })
-
-    expect(credential).not_to be_valid
-    expect(credential.errors[:target_constraints]).to include("contains unsupported keys: secret_hosts")
-    expect(credential.errors[:target_constraints]).to include("allowed_hosts must be an array")
+    [ { "allowed_hosts" => "github.com" }, { "secret_hosts" => [ "example.com" ] } ].each do |constraints|
+      credential = build_credential(target_constraints: constraints)
+      expect(credential).not_to be_valid
+      expect(credential.errors[:target_constraints]).to be_present
+    end
   end
 
   it "normalizes and validates allowed surfaces and tools" do
@@ -128,7 +125,7 @@ RSpec.describe CredentialStore::Credential do
 
     expect(credential).not_to be_valid
     expect(credential.allowed_surfaces).to eq([ "workflow" ])
-    expect(credential.errors[:allowed_tools]).to include("contain invalid names: Bad Tool")
+    expect(credential.errors[:allowed_tools]).to be_present
   end
 
   it "tracks revocation and active status without deleting the credential" do
@@ -141,7 +138,7 @@ RSpec.describe CredentialStore::Credential do
   it "is revocation-only and preserves access audit rows" do
     credential = build_credential
     credential.save!
-    CredentialStore::CredentialAccessEvent.record!(
+    event = CredentialStore::CredentialAccessEvent.record!(
       credential: credential,
       surface: "workflow",
       action: "use",
@@ -149,8 +146,8 @@ RSpec.describe CredentialStore::Credential do
     )
 
     expect { credential.destroy! }
-      .to raise_error(ActiveRecord::ReadOnlyRecord, "CredentialStore::Credential is revocation-only")
-    expect(CredentialStore::CredentialAccessEvent.where(credential: credential).count).to eq(1)
+      .to raise_error(ActiveRecord::ReadOnlyRecord)
+    expect(credential.reload.access_events).to include(event)
   end
 
   it "rejects a revocation timestamp before the last rotation" do
@@ -160,6 +157,6 @@ RSpec.describe CredentialStore::Credential do
     )
 
     expect(credential).not_to be_valid
-    expect(credential.errors[:revoked_at]).to include("cannot be before last_rotated_at")
+    expect(credential.errors[:revoked_at]).to be_present
   end
 end

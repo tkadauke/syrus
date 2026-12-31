@@ -1,7 +1,11 @@
 require "rails_helper"
+require_relative "../../support/kube_tool_examples"
 
 RSpec.describe K8sCluster::IngressesTool do
-  let(:chat_session) { ChatSession.create!(user: Factories.user(admin: true)) }
+  include KubeToolExamples
+
+  let!(:audits) { capture_cluster_audits }
+  let(:chat_session) { cluster_chat }
 
   let(:cluster) { Factories.kubernetes_cluster(agentic_access_enabled: true) }
 
@@ -10,32 +14,31 @@ RSpec.describe K8sCluster::IngressesTool do
   end
 
   it "lists ingresses" do
-    payload = { available: true, ingresses: [] }
-    service = instance_double(K8sCluster::Ingresses, list: payload)
-    allow(K8sCluster::Ingresses).to receive(:new).with(cluster).and_return(service)
+    stub_networking_discovery(cluster.api_server_url)
+    stub_resource_list("apis/networking.k8s.io/v1/namespaces/default/ingresses", "example")
 
     response = call(cluster_id: cluster.id, namespace: "default")
 
     expect(response.error?).to be(false)
-    expect(service).to have_received(:list).with(namespace: "default")
+    payload = JSON.parse(response.content.first[:text])
+    expect(payload.fetch("ingresses")).to include(hash_including("name" => "example"))
   end
 
   it "describes a single ingress when name and namespace are given" do
-    payload = { available: true, ingress: { "metadata" => { "name" => "web" } } }
-    service = instance_double(K8sCluster::Ingresses, describe: payload)
-    allow(K8sCluster::Ingresses).to receive(:new).with(cluster).and_return(service)
+    stub_networking_discovery(cluster.api_server_url)
+    stub_kube_get("#{cluster.api_server_url}/apis/networking.k8s.io/v1/namespaces/default/ingresses/web", { metadata: { name: "web" } })
 
     response = call(cluster_id: cluster.id, namespace: "default", name: "web")
 
     expect(response.error?).to be(false)
-    expect(service).to have_received(:describe).with("web", namespace: "default")
+    payload = JSON.parse(response.content.first[:text])
+    expect(payload.dig("ingress", "metadata", "name")).to eq("web")
   end
 
   it "refuses to describe without a namespace" do
     response = call(cluster_id: cluster.id, name: "web")
 
-    expect(response.error?).to be(true)
-    expect(response.content.first[:text]).to include("namespace is required")
+    expect_tool_error(response, K8sCluster::AgenticToolResponse::MissingNamespace)
   end
 
   it "refuses when the cluster has agentic access disabled" do
@@ -43,7 +46,6 @@ RSpec.describe K8sCluster::IngressesTool do
 
     response = call(cluster_id: disabled.id)
 
-    expect(response.error?).to be(true)
-    expect(response.content.first[:text]).to include("Agentic access is disabled")
+    expect_tool_error(response, K8sCluster::AgenticAccess::AccessDisabled)
   end
 end

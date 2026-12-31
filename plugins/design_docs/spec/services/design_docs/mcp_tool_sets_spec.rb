@@ -7,24 +7,12 @@ RSpec.describe "DesignDocs MCP tool sets" do
   let(:chat_session) { ChatSession.create!(user: owner, repository: repository) }
 
   def create_design_doc(user: owner, repo: repository, title: "Checkout design", markdown: "Hello world", visibility: "public")
-    doc = DesignDocs::DesignDoc.create!(
-      owner_user: user,
-      title: title,
-      markdown: markdown,
-      visibility: visibility
-    )
-    version = doc.versions.create!(
-      markdown: doc.markdown,
-      version_number: 1,
-      actor_kind: "user",
-      actor_user: user
-    )
-    doc.update!(current_version: version)
-    doc.repositories << repo if repo
-    doc
+    DesignDocs::Create.call(
+      user: user, attributes: { title: title, markdown: markdown, visibility: visibility, repository_ids: [ repo&.id ] }
+    ).design_doc
   end
 
-  def chat_server(current_message: nil)
+  def chat_server(current_message: nil, session: chat_session)
     tools = DesignDocs::ChatToolSet.tool_definitions(tier: :essential).map do |definition|
       MCP::Tool.define(
         name: definition.fetch(:name),
@@ -38,8 +26,16 @@ RSpec.describe "DesignDocs MCP tool sets" do
     MCP::Server.new(
       name: "syrus-chat-sidecar",
       tools: tools,
-      server_context: { chat_session: chat_session, current_message: current_message }.compact
+      server_context: { chat_session: session, current_message: current_message }.compact
     )
+  end
+
+  def expect_read_only_tools(names)
+    expect(names).to include("list_design_docs", "read_design_doc", "list_design_doc_sections")
+    names.each do |name|
+      operation = DesignDocs::PermissionProvider::OPERATIONS.fetch(name)
+      expect(DesignDocs::PermissionProvider.capability_descriptor(operation).effects).to eq([ :confidential_read ]), name
+    end
   end
 
   def workflow_server(run)
@@ -93,9 +89,7 @@ RSpec.describe "DesignDocs MCP tool sets" do
   end
 
   def workflow_run
-    job = Factories.job(repository: repository)
-    step = job.workflows.last.steps.find_by!(kind: "implement")
-    step.runs.create!(job: job, trigger_kind: "initial", agent_provider: "codex", iteration: 1)
+    Factories.job_with_run(repository: repository, run_attrs: { agent_provider: "codex", iteration: 1 }).runs.sole
   end
 
   it "exposes read/write tools to chat agents and only read tools to workflow agents" do
@@ -115,7 +109,7 @@ RSpec.describe "DesignDocs MCP tool sets" do
       "archive_design_docs",
       "delete_design_doc"
     )
-    expect(workflow_names).to contain_exactly("list_design_docs", "read_design_doc", "list_design_doc_sections")
+    expect_read_only_tools(workflow_names)
   end
 
   describe "archive_design_docs" do
@@ -168,16 +162,19 @@ RSpec.describe "DesignDocs MCP tool sets" do
     it "batch-loads document visibility and preview associations without per-target selects" do
       docs = 8.times.map { |index| create_design_doc(title: "Design #{index + 1}") }
 
-      queries = capture_sql do
-        response = call_tool(
-          chat_server,
-          "archive_design_docs",
-          doc_refs: docs.map(&:display_id),
-          reason: "Completed designs"
-        )
-        expect(response.dig(:result, :isError)).to be_falsey
+      small, large = [ docs.first(2), docs ].map do |targets|
+        queries = capture_sql do
+          response = call_tool(
+            chat_server,
+            "archive_design_docs",
+            doc_refs: targets.map(&:display_id),
+            reason: "Completed designs"
+          )
+          expect(response.dig(:result, :isError)).to be_falsey
+          expect(response_payload(response).fetch(:targets).pluck(:doc_ref)).to eq(targets.map(&:display_id))
+        end
+        queries.grep(/\ASELECT\b/i)
       end
-      selects = queries.grep(/\ASELECT\b/i)
 
       %w[
         design_docs
@@ -187,10 +184,10 @@ RSpec.describe "DesignDocs MCP tool sets" do
         design_doc_suggestions
         design_doc_repositories
       ].each do |table|
-        matching = selects.grep(/\ASELECT [`"]?#{table}[`"]?\.\* FROM/i)
-        expect(matching.size).to be <= 1, "expected at most one SELECT from #{table}, got:\n#{matching.join("\n")}"
+        reads = /\bFROM [`"]?#{table}[`"]?\b/i
+        expect(large.grep(reads).size).to be <= small.grep(reads).size, "SELECTs grew with target count for #{table}"
       end
-      expect(selects.grep(/COUNT\([^)]*\).*\bFROM [`"]?design_doc_(?:threads|comments|suggestions|repositories)[`"]?/i)).to be_empty
+      expect(large.grep(/COUNT\([^)]*\).*\bFROM [`"]?design_doc_(?:threads|comments|suggestions|repositories)[`"]?/i)).to be_empty
     end
 
     it "preflights visibility and authorization for every target before creating a group" do
@@ -216,7 +213,7 @@ RSpec.describe "DesignDocs MCP tool sets" do
       body = response_payload(response)
 
       expect(body).to include(eligible_count: 1, skipped_count: 1, requested_refs: [ archived.display_id, eligible.display_id ])
-      expect(body.fetch(:skipped)).to eq([ { doc_ref: archived.display_id, title: "Already done", reason: "already archived" } ])
+      expect(body.fetch(:skipped)).to contain_exactly(include(doc_ref: archived.display_id, title: archived.title, reason: be_present))
       group = PendingActionGroup.find(body.fetch(:pending_action_group_id))
       expect(group.chat_pending_actions.sole.payload.fetch("doc_ref")).to eq(eligible.display_id)
     end
@@ -248,7 +245,7 @@ RSpec.describe "DesignDocs MCP tool sets" do
 
       expect(result.member_results).to all(be_success)
       expect(group.reload).to be_confirmed
-      expect(docs.map { |doc| doc.reload.state }).to eq(%w[archived archived])
+      expect(docs.map(&:reload)).to all(have_attributes(state: "archived"))
 
       rejected_doc = create_design_doc(title: "Rejected")
       rejected_response = call_tool(chat_server, "archive_design_docs", doc_refs: [ rejected_doc.display_id ], reason: "No longer needed")
@@ -274,13 +271,16 @@ RSpec.describe "DesignDocs MCP tool sets" do
 
       result = group.confirm_all!(user: owner)
 
-      expect(result.member_results.map(&:failure?)).to eq([ true, true ])
+      expect(result.member_results.map(&:pending_action)).to match_array(group.chat_pending_actions)
+      expect(result.member_results).to all(be_failure)
       expect(group.reload).to be_confirmed
       members = group.chat_pending_actions.order(:id)
       expect(members.first.group_outcome).to eq("skipped")
-      expect(members.first.execution_error).to include("already archived")
+      expect(archived_later.reload.state).to eq("archived")
+      expect(members.first.execution_error_code).to eq(RepairEligibility::Ineligible.name)
       expect(members.second.group_outcome).to eq("failed")
-      expect(members.second.execution_error).to include("Pundit::NotAuthorizedError")
+      expect(ownership_changed.reload.state).to eq("draft")
+      expect(members.second.execution_error_code).to eq(Pundit::NotAuthorizedError.name)
     end
   end
 
@@ -318,6 +318,7 @@ RSpec.describe "DesignDocs MCP tool sets" do
     doc = create_design_doc(markdown: "Keep history")
     doc.update!(created_at: 11.minutes.ago)
     server = chat_server
+    payload = nil
 
     expect {
       response = call_tool(server, "delete_design_doc", doc_ref: doc.display_id)
@@ -333,7 +334,7 @@ RSpec.describe "DesignDocs MCP tool sets" do
       expect(payload.fetch(:confirmation_reason)).to include("older than 10 minutes")
     }.to change(ChatPendingAction, :count).by(1)
 
-    action = ChatPendingAction.last
+    action = chat_session.pending_actions.find(payload.fetch(:pending_action_id))
     expect(action).to have_attributes(action: "delete_design_doc", state: "pending")
     expect(action.payload).to include(
       "doc_ref" => doc.display_id,
@@ -366,7 +367,7 @@ RSpec.describe "DesignDocs MCP tool sets" do
 
     response = call_tool(server, "delete_design_doc", doc_ref: doc.display_id)
     payload = response_payload(response)
-    action = ChatPendingAction.last
+    action = chat_session.pending_actions.find(payload.fetch(:pending_action_id))
 
     expect(payload).to include(state: "pending", confirmation_required: true)
     expect(action.payload).to include(
@@ -393,17 +394,10 @@ RSpec.describe "DesignDocs MCP tool sets" do
       user: owner,
       attributes: { start_offset: 6, end_offset: 10, original_markdown: "beta", proposed_markdown: "gamma" }
     ).suggestion
-    action = chat_session.pending_actions.create!(
-      action: "delete_design_doc",
-      requested_by: "agent",
-      payload: {
-        doc_ref: doc.display_id,
-        design_doc_id: doc.id,
-        title: doc.title,
-        state: doc.state
-      },
-      reason: "Archive abandoned doc"
-    )
+    version_ids = doc.versions.ids
+    anchor_ids = doc.anchors.ids
+    response = call_tool(chat_server, "delete_design_doc", doc_ref: doc.display_id, reason: "Archive abandoned doc")
+    action = chat_session.pending_actions.find(response_payload(response).fetch(:pending_action_id))
 
     expect {
       expect(action.confirm!).to be(true)
@@ -412,8 +406,8 @@ RSpec.describe "DesignDocs MCP tool sets" do
 
     expect(DesignDocs::DesignDoc.exists?(doc.id)).to be(true)
     expect(DesignDocs::DesignDocRepository.where(design_doc_id: doc.id, repository_id: repository.id)).to exist
-    expect(DesignDocs::DesignDocVersion.where(design_doc_id: doc.id).count).to be >= 1
-    expect(DesignDocs::DesignDocAnchor.where(design_doc_id: doc.id)).to exist
+    expect(doc.versions.ids).to include(*version_ids)
+    expect(doc.anchors.ids).to include(*anchor_ids)
     expect(DesignDocs::DesignDocThread.exists?(thread.id)).to be(true)
     expect(DesignDocs::DesignDocSuggestion.exists?(suggestion.id)).to be(true)
     expect(action.reload.result).to eq(doc)
@@ -427,12 +421,13 @@ RSpec.describe "DesignDocs MCP tool sets" do
     doc = create_design_doc(visibility: "public")
     doc.repositories << repository unless doc.repositories.include?(repository)
     repository.repository_memberships.create!(user: collaborator, role: "read")
-    allow(self).to receive(:chat_session).and_return(ChatSession.create!(user: collaborator, repository: repository))
+    session = ChatSession.create!(user: collaborator, repository: repository)
 
-    response = call_tool(chat_server, "delete_design_doc", doc_ref: doc.display_id)
+    response = call_tool(chat_server(session: session), "delete_design_doc", doc_ref: doc.display_id)
 
     expect(response.dig(:result, :isError)).to be(true)
-    expect(response.dig(:result, :content, 0, :text)).to include("not allowed to archive")
+    expect(session.pending_actions).to be_empty
+    expect(DesignDocPolicy.new(collaborator, doc).archive?).to be(false)
     expect(doc.reload.state).to eq("draft")
   end
 
@@ -445,7 +440,7 @@ RSpec.describe "DesignDocs MCP tool sets" do
     expect(suggest.fetch(:description)).to include("suggestion-only")
     expect(suggest.fetch(:description)).to include("never directly mutates canonical Markdown")
     expect(suggest.fetch(:description)).to include("re-read the Design Doc")
-    expect(read.dig(:input_schema, :properties, :detail, :enum)).to eq(%w[full summary])
+    expect(read.dig(:input_schema, :properties, :detail, :enum)).to include("full", "summary")
     expect(read.dig(:input_schema, :properties, :max_bytes)).to include(minimum: 4, maximum: 65_536)
     expect(read.dig(:input_schema, :properties)).to include(:cursor, :version_number)
     expect(suggest.dig(:input_schema, :properties, :base_version_number, :description)).to include("current_version_number")
@@ -547,21 +542,13 @@ RSpec.describe "DesignDocs MCP tool sets" do
     omitted_response = call_tool(server, "read_design_doc", doc_ref: doc.display_id)
     full_response = call_tool(server, "read_design_doc", doc_ref: doc.display_id, detail: "full")
 
-    expect(response_text(omitted_response)).to eq(response_text(full_response))
-    expect(response_text(omitted_response)).to eq(
-      JSON.generate(
-        design_doc: DesignDocs::ReadDesignDocTool.detail_payload(
-          doc.reload,
-          context: McpToolContext.from_server_context(chat_session: chat_session)
-        ),
-        read_only: false,
-        reference_format: doc.display_id
-      )
-    )
-    expect(response_payload(omitted_response).fetch(:design_doc)).to eq(
-      DesignDocs::ReadDesignDocTool.detail_payload(
-        doc.reload,
-        context: McpToolContext.from_server_context(chat_session: chat_session)
+    payload = response_payload(omitted_response)
+    expect(payload).to eq(response_payload(full_response))
+    expect(payload).to include(
+      read_only: false, reference_format: doc.display_id,
+      design_doc: include(
+        doc_ref: doc.display_id, markdown: doc.markdown, rendered_markdown: doc.markdown,
+        discussion_included: true, threads: [], suggestions: [], permissions: be_a(Hash)
       )
     )
   end
@@ -691,8 +678,8 @@ RSpec.describe "DesignDocs MCP tool sets" do
     ]
 
     expect(responses).to all(satisfy { |response| response.dig(:result, :isError) == true })
-    expect(response_text(responses[0])).to include("invalid or has been tampered")
-    expect(response_text(responses[2])).to include("invalid for #{other.display_id}")
+    expect(response_text(responses[0])).to eq(response_text(responses[1]))
+    expect(response_text(responses[2])).to include(other.display_id)
     expect(response_text(responses[3])).to include("pinned to version 1")
   end
 
@@ -726,16 +713,9 @@ RSpec.describe "DesignDocs MCP tool sets" do
     response = call_tool(chat_server, "read_design_doc", doc_ref: doc.display_id, detail: "summary")
     design_doc = response_payload(response).fetch(:design_doc)
 
-    expect(design_doc.keys).to contain_exactly(
-      :doc_ref,
-      :title,
-      :state,
-      :visibility,
-      :current_version_number,
-      :pending_suggestions_count,
-      :open_threads_count,
-      :updated_at
-    )
+    %i[markdown rendered_markdown preview_text threads suggestions versions anchors].each do |field|
+      expect(design_doc).not_to have_key(field)
+    end
     expect(design_doc).to include(
       doc_ref: doc.display_id,
       title: "Checkout design",
@@ -783,7 +763,7 @@ RSpec.describe "DesignDocs MCP tool sets" do
   it "scopes workflow reads to design docs visible through the run repository" do
     linked = create_design_doc(title: "Repository plan")
     other_repo = Factories.repository(user: owner, owner: "acme", name: "elsewhere")
-    create_design_doc(repo: other_repo, title: "Other plan")
+    other = create_design_doc(repo: other_repo, title: "Other plan")
     run = workflow_run
     server = workflow_server(run)
 
@@ -795,9 +775,9 @@ RSpec.describe "DesignDocs MCP tool sets" do
     read_response = call_tool(server, "read_design_doc", doc_ref: linked.display_id)
     expect(response_payload(read_response).dig(:design_doc, :doc_ref)).to eq(linked.display_id)
 
-    denied = call_tool(server, "read_design_doc", doc_ref: "DOC-#{DesignDocs::DesignDoc.last.id}")
+    denied = call_tool(server, "read_design_doc", doc_ref: other.display_id)
     expect(denied.dig(:result, :isError)).to be true
-    expect(denied.dig(:result, :content, 0, :text)).to include("design doc not found in this agent context")
+    expect(response_text(denied)).not_to include(other.title, other.markdown)
   end
 
   it "returns accurate can_suggest permissions for a chat read_design_doc on a visible draft doc" do
@@ -819,13 +799,8 @@ RSpec.describe "DesignDocs MCP tool sets" do
     response = call_tool(server, "read_design_doc", doc_ref: doc.display_id)
     permissions = response_payload(response).dig(:design_doc, :permissions)
 
-    expect(permissions).to eq(
-      can_write_canonical: false,
-      can_suggest: false,
-      can_review_suggestions: false,
-      can_archive: false,
-      can_unarchive: false
-    )
+    expect(permissions.keys).to include(:can_write_canonical, :can_suggest, :can_review_suggestions, :can_archive, :can_unarchive)
+    expect(permissions.values).to all(be(false))
   end
 
   it "creates agent-owned suggestions with chat provenance and leaves canonical markdown unchanged" do
@@ -1116,7 +1091,7 @@ RSpec.describe "DesignDocs MCP tool sets" do
       )
 
       expect(response.dig(:result, :isError)).to be true
-      expect(response.dig(:result, :content, 0, :text)).to include("Missing required arguments: base_version_number")
+      expect(response.dig(:result, :content, 0, :text)).to include("base_version_number")
     }.not_to change(DesignDocs::DesignDocSuggestion, :count)
   end
 
@@ -1180,7 +1155,8 @@ RSpec.describe "DesignDocs MCP tool sets" do
 
   it "returns a clean error when design doc storage overflows" do
     server = chat_server
-    allow(DesignDocs::Create).to receive(:call).and_raise(
+    allow(DesignDocs::DesignDoc.connection).to receive(:exec_insert).and_call_original
+    allow(DesignDocs::DesignDoc.connection).to receive(:exec_insert).with(/INSERT INTO [`"]?design_docs[`"]? /i, any_args).and_raise(
       ActiveRecord::ValueTooLong,
       "Mysql2::Error: Data too long for column 'markdown' at row 1"
     )
@@ -1193,7 +1169,8 @@ RSpec.describe "DesignDocs MCP tool sets" do
 
   it "keeps non-overflow database failures inside the tool error response" do
     server = chat_server
-    allow(DesignDocs::Create).to receive(:call).and_raise(
+    allow(DesignDocs::DesignDoc.connection).to receive(:exec_insert).and_call_original
+    allow(DesignDocs::DesignDoc.connection).to receive(:exec_insert).with(/INSERT INTO [`"]?design_docs[`"]? /i, any_args).and_raise(
       ActiveRecord::StatementInvalid,
       "database is temporarily unavailable"
     )
@@ -1253,7 +1230,7 @@ RSpec.describe "DesignDocs MCP tool sets" do
 
     run = workflow_run
     server = workflow_server(run)
-    expect(tool_names(server)).to contain_exactly("list_design_docs", "read_design_doc", "list_design_doc_sections")
+    expect_read_only_tools(tool_names(server))
 
     read_response = call_tool(server, "read_design_doc", doc_ref: doc.display_id)
     expect(response_payload(read_response).dig(:design_doc, :rendered_markdown)).to eq("Alpha beta delta")

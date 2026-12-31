@@ -133,6 +133,14 @@ function dataTransfer() {
   }
 }
 
+function issuePosts(calls: Parameters<typeof fetch>[], action: string) {
+  return calls.flatMap(([input, init]) => {
+    const url = new URL(String(input), "http://test.host")
+    if (url.pathname !== `/api/v1/app/repositories/1/issues/${action}` || init?.method !== "POST") return []
+    return [JSON.parse(String(init.body))]
+  })
+}
+
 function findRowContaining(text: string) {
   const rows = screen.getAllByRole("row")
   const match = rows.find((row) => row.textContent?.includes(text))
@@ -144,6 +152,7 @@ describe("RepositoryIssuesTab", () => {
   afterEach(() => {
     restoreViewport?.()
     restoreViewport = undefined
+    window.localStorage.removeItem("syrus.github_source.repository_issues.visible_columns")
     vi.restoreAllMocks()
   })
 
@@ -159,10 +168,9 @@ describe("RepositoryIssuesTab", () => {
     )
     renderRoute()
 
-    const list = await screen.findByTestId("mobile-issue-list")
-    expect(list.className).toContain("min-w-0")
-    expect(within(list).getByRole("link", { name: /A very long issue title/ })).toHaveClass("break-words")
-    expect(within(list).getByText(longLabel)).toHaveClass("break-all", "max-w-full")
+    const card = await screen.findByRole("article")
+    expect(within(card).getByRole("link", { name: /A very long issue title/ })).toBeVisible()
+    expect(within(card).getByText(longLabel)).toBeVisible()
     expect(screen.queryByRole("table")).not.toBeInTheDocument()
     expect(screen.getByRole("button", { name: "Select issues" })).toBeInTheDocument()
   })
@@ -184,10 +192,7 @@ describe("RepositoryIssuesTab", () => {
     fireEvent.click(screen.getByRole("button", { name: "Delegate selected" }))
 
     await screen.findByText("2 issues delegated to Syrus.")
-    expect(fetchSpy).toHaveBeenCalledWith(
-      "/api/v1/app/repositories/1/issues/bulk",
-      expect.objectContaining({ body: expect.stringContaining('"issue_numbers":[7,8]') })
-    )
+    expect(issuePosts(fetchSpy.mock.calls, "bulk")).toContainEqual(expect.objectContaining({ issue_numbers: [7, 8], bulk_action: "delegate" }))
   })
 
   it("summarizes the mobile folder, count, and active filter state", async () => {
@@ -202,15 +207,13 @@ describe("RepositoryIssuesTab", () => {
     expect(await screen.findByText("Open · 12 issues · Filters active")).toBeInTheDocument()
   })
 
-  it("stacks pagination status and controls without allowing them to shrink on mobile", async () => {
+  it("shows pagination status and controls on mobile", async () => {
     restoreViewport = mockViewportWidth(320)
     vi.spyOn(window, "fetch").mockResolvedValue(jsonResponse(issuesPayload({ issue_count: 120, page: 1, per_page: 50, total_pages: 3 })))
     renderRoute()
 
-    const status = await screen.findByText("Showing 1–50 of 120")
-    const pagination = status.parentElement
-    expect(pagination).toHaveClass("flex-col", "min-w-0")
-    expect(screen.getByText("Previous").parentElement).toHaveClass("shrink-0")
+    expect(await screen.findByText("Showing 1–50 of 120")).toBeVisible()
+    expect(screen.getByText("Previous")).toBeVisible()
     expect(screen.getByRole("button", { name: "Next" })).toBeInTheDocument()
   })
 
@@ -221,22 +224,17 @@ describe("RepositoryIssuesTab", () => {
     renderRoute()
 
     const table = await screen.findByRole("table")
-    const label = screen.getByText(longLabel)
-    const issueCell = label.closest("td")
-
-    expect(table).toBeInTheDocument()
-    expect(issueCell).toHaveClass("min-w-80")
-    expect(label).not.toHaveClass("break-all", "max-w-full")
+    expect(within(table).getByText(longLabel)).toBeVisible()
     expect(screen.getByRole("button", { name: "Columns" })).toBeInTheDocument()
-    expect(screen.queryByTestId("mobile-issue-list")).not.toBeInTheDocument()
+    expect(screen.queryByRole("article")).not.toBeInTheDocument()
   })
 
-  it("highlights the GitHub Issues tab using the real repo_page_tab id, not a mismatched literal", async () => {
+  it("links the GitHub Issues tab to the plugin route", async () => {
     vi.spyOn(window, "fetch").mockResolvedValue(jsonResponse(issuesPayload({ issues: [], issue_count: 0 })))
     renderRoute()
 
     const issuesLink = await screen.findByRole("link", { name: "GitHub Issues" })
-    expect(issuesLink.className).toContain("border-brand")
+    expect(issuesLink).toHaveAttribute("href", "/repositories/1/plugin/issues")
   })
 
   it("renders the standard smart folder navigation with counts and highlights the active folder", async () => {
@@ -251,11 +249,11 @@ describe("RepositoryIssuesTab", () => {
     renderRoute()
 
     const inboxLink = await screen.findByRole("link", { name: /Inbox/ })
-    expect(inboxLink.className).toContain("bg-brand/10")
+    expect(screen.getByRole("heading", { name: "Inbox" })).toBeVisible()
     expect(inboxLink).toHaveTextContent("3")
 
     const delegatedLink = screen.getByRole("link", { name: /Delegated/ })
-    expect(delegatedLink.className).not.toContain("bg-brand/10")
+    expect(screen.queryByRole("heading", { name: "Delegated" })).not.toBeInTheDocument()
     expect(delegatedLink).toHaveTextContent("2")
     expect(screen.getByRole("link", { name: /Open/ })).toHaveTextContent("5")
     expect(screen.getByRole("link", { name: /Closed/ })).toHaveTextContent("8")
@@ -276,12 +274,12 @@ describe("RepositoryIssuesTab", () => {
 
     const row = findRowContaining("Fix the forum")
     expect(within(row).getByText("bug")).toBeInTheDocument()
-    expect(within(row).getAllByText(/alice/).length).toBeGreaterThan(0)
+    expect(row).toHaveTextContent("alice")
     expect(within(row).getByText("Delegated")).toBeInTheDocument()
     expect(within(row).queryByRole("button", { name: "Delegate" })).not.toBeInTheDocument()
   })
 
-  it("keeps the active folder and issue count in the column controls row", async () => {
+  it("shows the active folder and issue count with the column controls", async () => {
     vi.spyOn(window, "fetch").mockResolvedValue(
       jsonResponse(
         issuesPayload({
@@ -293,11 +291,9 @@ describe("RepositoryIssuesTab", () => {
     )
     renderRoute("/repositories/1/plugin/issues?folder=open")
 
-    const columnsButton = await screen.findByRole("button", { name: "Columns" })
-    const controlsRow = columnsButton.parentElement?.parentElement
-
-    expect(controlsRow).toContainElement(screen.getByRole("heading", { name: "Open" }))
-    expect(controlsRow).toContainElement(screen.getByText("1 issue"))
+    expect(await screen.findByRole("button", { name: "Columns" })).toBeVisible()
+    expect(screen.getByRole("heading", { name: "Open" })).toBeVisible()
+    expect(screen.getByText("1 issue")).toBeVisible()
   })
 
   it("renders connected pull requests on issue rows", async () => {
@@ -322,23 +318,25 @@ describe("RepositoryIssuesTab", () => {
   })
 
   it("closes an issue from the row action and refreshes the list", async () => {
+    let closed = false
     const openPreset = { and: [{ field: "preset", op: "is", value: "open" }] }
     const fetchSpy = vi.spyOn(window, "fetch").mockImplementation((input, init) => {
       const url = String(input)
       if (url.includes("/issues/close") && init?.method === "POST") {
+        closed = true
         return Promise.resolve(jsonResponse(issuesPayload({ folder: "open", filter: openPreset, issues: [], issue_count: 0, message: "Issue #7 closed." })))
       }
-      return Promise.resolve(jsonResponse(issuesPayload({ folder: "open", filter: openPreset })))
+      return Promise.resolve(jsonResponse(issuesPayload({ folder: "open", filter: openPreset, ...(closed ? { issues: [], issue_count: 0 } : {}) })))
     })
     renderRoute("/repositories/1/plugin/issues?folder=open")
 
     fireEvent.click(await screen.findByRole("button", { name: "Close" }))
 
     await screen.findByText("Issue #7 closed.")
+    await screen.findByRole("heading", { name: "No issues in Open" })
     expect(screen.getByRole("button", { name: "Preset is Open" })).toBeInTheDocument()
-    expect(fetchSpy).toHaveBeenCalledWith(
-      "/api/v1/app/repositories/1/issues/close",
-      expect.objectContaining({ method: "POST", body: JSON.stringify({ issue_number: 7, folder: "open", sort: "created_at", direction: "desc" }) })
+    expect(issuePosts(fetchSpy.mock.calls, "close")).toContainEqual(
+      expect.objectContaining({ issue_number: 7, folder: "open", sort: "created_at", direction: "desc" })
     )
   })
 
@@ -359,9 +357,8 @@ describe("RepositoryIssuesTab", () => {
 
     await screen.findByText("Issue #7 delegated to Syrus.")
     expect(screen.getByRole("button", { name: "Preset is Inbox" })).toBeInTheDocument()
-    expect(fetchSpy).toHaveBeenCalledWith(
-      "/api/v1/app/repositories/1/issues/delegate",
-      expect.objectContaining({ method: "POST", body: JSON.stringify({ issue_number: 7, folder: "inbox", sort: "created_at", direction: "desc" }) })
+    expect(issuePosts(fetchSpy.mock.calls, "delegate")).toContainEqual(
+      expect.objectContaining({ issue_number: 7, folder: "inbox", sort: "created_at", direction: "desc" })
     )
   })
 
@@ -378,9 +375,8 @@ describe("RepositoryIssuesTab", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Close" }))
 
     await waitFor(() =>
-      expect(fetchSpy).toHaveBeenCalledWith(
-        "/api/v1/app/repositories/1/issues/close",
-        expect.objectContaining({ body: JSON.stringify({ issue_number: 7, folder: "all", q: explicitEmpty, sort: "created_at", direction: "desc" }) })
+      expect(issuePosts(fetchSpy.mock.calls, "close")).toContainEqual(
+        expect.objectContaining({ issue_number: 7, folder: "all", q: explicitEmpty, sort: "created_at", direction: "desc" })
       )
     )
   })
@@ -420,30 +416,27 @@ describe("RepositoryIssuesTab", () => {
     const delegateSelected = screen.getByRole("button", { name: "Delegate selected" })
     fireEvent.click(delegateSelected)
 
-    await waitFor(() => expect(delegateSelected).toBeDisabled())
+    await waitFor(() => {
+      expect(delegateSelected).toBeDisabled()
+      expect(resolveBulk).toBeTypeOf("function")
+    })
 
     resolveBulk!(jsonResponse(issuesPayload({ folder: "open", issues: [], issue_count: 0, message: "2 issues delegated to Syrus." })))
 
     await screen.findByText("2 issues delegated to Syrus.")
-    expect(fetchSpy).toHaveBeenCalledWith(
-      "/api/v1/app/repositories/1/issues/bulk",
-      expect.objectContaining({
-        method: "POST",
-        body: JSON.stringify({ issue_numbers: [7, 8], bulk_action: "delegate", folder: "open", sort: "created_at", direction: "desc" })
-      })
+    expect(issuePosts(fetchSpy.mock.calls, "bulk")).toContainEqual(
+      expect.objectContaining({ issue_numbers: [7, 8], bulk_action: "delegate", folder: "open", sort: "created_at", direction: "desc" })
     )
   })
 
   it("selects the currently visible issues after a same-folder refresh", async () => {
-    let listFetches = 0
+    let currentIssue = issue({ number: 7, title: "Old issue" })
     const fetchSpy = vi.spyOn(window, "fetch").mockImplementation((input, init) => {
       const url = String(input)
       if (url.includes("/issues/bulk") && init?.method === "POST") {
         return Promise.resolve(jsonResponse(issuesPayload({ folder: "open", issues: [], issue_count: 0, message: "1 issue delegated to Syrus." })))
       }
 
-      listFetches += 1
-      const currentIssue = listFetches === 1 ? issue({ number: 7, title: "Old issue" }) : issue({ number: 8, title: "Fresh issue" })
       return Promise.resolve(
         jsonResponse(
           issuesPayload({
@@ -457,6 +450,7 @@ describe("RepositoryIssuesTab", () => {
     renderRoute("/repositories/1/plugin/issues?folder=open")
 
     await screen.findByText("Old issue")
+    currentIssue = issue({ number: 8, title: "Fresh issue" })
     fireEvent.click(screen.getByRole("button", { name: "Refresh" }))
     await screen.findByText("Fresh issue")
 
@@ -464,12 +458,8 @@ describe("RepositoryIssuesTab", () => {
     fireEvent.click(screen.getByRole("button", { name: "Delegate selected" }))
 
     await screen.findByText("1 issue delegated to Syrus.")
-    expect(fetchSpy).toHaveBeenCalledWith(
-      "/api/v1/app/repositories/1/issues/bulk",
-      expect.objectContaining({
-        method: "POST",
-        body: JSON.stringify({ issue_numbers: [8], bulk_action: "delegate", folder: "open", sort: "created_at", direction: "desc" })
-      })
+    expect(issuePosts(fetchSpy.mock.calls, "bulk")).toContainEqual(
+      expect.objectContaining({ issue_numbers: [8], bulk_action: "delegate", folder: "open", sort: "created_at", direction: "desc" })
     )
   })
 
@@ -618,16 +608,15 @@ describe("RepositoryIssuesTab", () => {
     fireEvent.click(screen.getByRole("button", { name: /Created/ }))
 
     await waitFor(() => {
-      expect(fetchSpy).toHaveBeenCalledWith(
-        expect.stringContaining("/api/v1/app/repositories/1/issues?folder=open&sort=created_at&direction=asc"),
-        expect.anything()
+      const requests = fetchSpy.mock.calls.map(([input]) => new URL(String(input), "http://test.host"))
+      expect(requests.filter((url) => url.pathname === "/api/v1/app/repositories/1/issues").map((url) => Object.fromEntries(url.searchParams))).toContainEqual(
+        expect.objectContaining({ folder: "open", sort: "created_at", direction: "asc" })
       )
     })
   })
 
   it("hides optional issue columns through the shared column selector", async () => {
-    window.localStorage.clear()
-    vi.spyOn(window, "fetch").mockResolvedValue(
+    vi.spyOn(window, "fetch").mockImplementation(async () =>
       jsonResponse(
         issuesPayload({
           folder: "open",
@@ -635,7 +624,7 @@ describe("RepositoryIssuesTab", () => {
         })
       )
     )
-    renderRoute("/repositories/1/plugin/issues?folder=open")
+    const view = renderRoute("/repositories/1/plugin/issues?folder=open")
 
     expect(await screen.findByRole("columnheader", { name: /Author/ })).toBeInTheDocument()
 
@@ -647,17 +636,17 @@ describe("RepositoryIssuesTab", () => {
       expect(screen.queryByRole("columnheader", { name: /Author/ })).not.toBeInTheDocument()
     })
     expect(screen.getByRole("columnheader", { name: /Issue/ })).toBeInTheDocument()
-    expect(JSON.parse(window.localStorage.getItem("syrus.github_source.repository_issues.visible_columns") ?? "[]")).toEqual([
-      "number",
-      "state",
-      "status",
-      "created"
-    ])
+    view.unmount()
+    renderRoute("/repositories/1/plugin/issues?folder=open")
+    await screen.findByRole("columnheader", { name: /Issue/ })
+    expect(screen.queryByRole("columnheader", { name: /Author/ })).not.toBeInTheDocument()
+    for (const name of [/Number/, /State/, /Status/, /Created/]) {
+      expect(screen.getByRole("columnheader", { name })).toBeInTheDocument()
+    }
   })
 
   it("reorders issue columns through header drag and keeps body cells aligned", async () => {
-    window.localStorage.clear()
-    vi.spyOn(window, "fetch").mockResolvedValue(
+    vi.spyOn(window, "fetch").mockImplementation(async () =>
       jsonResponse(
         issuesPayload({
           folder: "open",
@@ -665,7 +654,7 @@ describe("RepositoryIssuesTab", () => {
         })
       )
     )
-    renderRoute("/repositories/1/plugin/issues?folder=open")
+    const view = renderRoute("/repositories/1/plugin/issues?folder=open")
 
     const statusHeader = await screen.findByRole("columnheader", { name: /Status/ })
     const authorHeader = screen.getByRole("columnheader", { name: /Author/ })
@@ -678,12 +667,14 @@ describe("RepositoryIssuesTab", () => {
     expect(headers.join(" | ")).toMatch(/Issue.*Number.*State.*Author.*Status.*Created.*Actions/)
     const row = findRowContaining("Fix the forum")
     expect(row.textContent).toMatch(/Fix the forum.*#7.*open.*ada.*Delegated/)
-    expect(JSON.parse(window.localStorage.getItem("syrus.github_source.repository_issues.visible_columns") ?? "[]")).toEqual([
-      "number",
-      "state",
-      "author",
-      "status",
-      "created"
-    ])
+    view.unmount()
+    renderRoute("/repositories/1/plugin/issues?folder=open")
+    await screen.findByRole("columnheader", { name: /Author/ })
+    expect(
+      screen
+        .getAllByRole("columnheader")
+        .map((header) => header.textContent)
+        .join(" | ")
+    ).toMatch(/Issue.*Number.*State.*Author.*Status.*Created.*Actions/)
   })
 })

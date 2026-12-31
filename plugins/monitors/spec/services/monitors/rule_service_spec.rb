@@ -202,6 +202,7 @@ RSpec.describe Monitors::RuleService, :monitors do
 
       it "is saved as a pending version and does not become current" do
         original = monitor.current_version
+        original_assertions = original.definition["steps"].first["assertions"].deep_dup
 
         expect(held).to be_ok
         version = held.value.version
@@ -209,7 +210,7 @@ RSpec.describe Monitors::RuleService, :monitors do
         expect(version.changes_summary.map { |change| change["kind"] }).to eq([ "assertion_removed" ])
         expect(held.value).to be_held_for_approval
         expect(monitor.reload.current_version).to eq(original)
-        expect(monitor.definition["steps"].first["assertions"].size).to eq(3)
+        expect(monitor.definition["steps"].first["assertions"]).to eq(original_assertions)
       end
 
       it "becomes current only once an operator approves it" do
@@ -222,7 +223,7 @@ RSpec.describe Monitors::RuleService, :monitors do
         expect(version.reload).to have_attributes(approval_state: "approved", decided_by_user_id: actor.id)
         expect(version.decided_at).to be_present
         expect(monitor.reload.current_version).to eq(version)
-        expect(monitor.definition["steps"].first["assertions"].size).to eq(2)
+        expect(monitor.definition["steps"].first["assertions"].pluck("id")).to eq(loosening["steps"].first["assertions"].pluck("id"))
         expect(run.reload.cancel_requested_at).to be_present
         expect(run.cancellation_reason).to eq("monitor_changed")
       end
@@ -244,7 +245,10 @@ RSpec.describe Monitors::RuleService, :monitors do
 
         expect(rules.approve(version, actor: actor).codes).to eq([ :version_not_pending ])
         expect(rules.reject(version, actor: actor).codes).to eq([ :version_not_pending ])
-        expect(rules.approve(create_monitor_version_without_approval(monitor), actor: actor).codes).to eq([ :version_not_pending ])
+
+        ordinary = rules.update_monitor(monitor.reload, definition: stricter).value.version
+        expect(ordinary.approval_state).to eq("not_required")
+        expect(rules.approve(ordinary, actor: actor).codes).to eq([ :version_not_pending ])
       end
 
       it "cannot be approved after the monitor moved on, but can still be rejected" do
@@ -258,10 +262,11 @@ RSpec.describe Monitors::RuleService, :monitors do
       end
 
       it "is re-validated when approved" do
-        version = held.value.version
+        proposed = loosening
+        proposed["steps"].first["config"] = { "method" => "GET", "url" => "https://staging.example.com/x" }
+        version = rules.update_monitor(monitor, definition: proposed, actor: actor).value.version
+        expect(version).to be_pending
         target.update!(allowed_hosts: [], base_url: "https://other.example.com")
-        version.definition["steps"].first["config"] = { "method" => "GET", "url" => "https://staging.example.com/x" }
-        Monitors::MonitorVersion.where(id: version.id).update_all(definition: version.definition)
 
         expect(rules.approve(version.reload, actor: actor).codes).to eq([ :host_not_allowed ])
         expect(monitor.reload.current_version).not_to eq(version)
@@ -285,10 +290,6 @@ RSpec.describe Monitors::RuleService, :monitors do
         expect(monitor.reload.definition["steps"].first["assertions"].map { |a| a["id"] }).to eq(%w[status_ok state_ok fast])
       end
     end
-  end
-
-  def create_monitor_version_without_approval(monitor)
-    monitor.versions.create!(number: monitor.versions.maximum(:number) + 1, base_version: monitor.current_version, definition: definition(health_step("id" => "plain")), approval_state: "not_required")
   end
 
   describe "acknowledging an incident" do

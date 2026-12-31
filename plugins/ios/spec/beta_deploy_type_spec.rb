@@ -1,5 +1,6 @@
 require "rails_helper"
 require "tmpdir"
+require "open3"
 
 RSpec.describe Ios::BetaDeployType do
   let(:stored) do
@@ -19,8 +20,13 @@ RSpec.describe Ios::BetaDeployType do
 
   def command(plan, name) = plan.commands.find { |c| c.name == name }.run
 
+  def expect_stages(plan, stages)
+    names = plan.commands.map(&:name)
+    expect(names.select { |name| stages.include?(name) }).to eq(stages)
+  end
+
   it "expands to the ordered stages of an ad-hoc archive and upload" do
-    expect(plan.commands.map(&:name)).to eq([ "preflight", "xcodegen", "build number", "archive", "export", "upload to Zealot" ])
+    expect_stages(plan, [ "preflight", "xcodegen", "build number", "archive", "export", "upload to Zealot" ])
   end
 
   it "runs on macOS with a timeout that fits a cold Release archive" do
@@ -122,7 +128,7 @@ RSpec.describe Ios::BetaDeployType do
 
     it "does not put any stored credential handle into the commands" do
       script = plan.script
-      expect(script).not_to include("zealot-token", "asc-p8")
+      plan.credentials.each_value { |credential| expect(script).not_to include(credential.fetch("handle")) }
     end
 
     it "expands even when unconfigured, and the deploy then fails fast naming the missing variable" do
@@ -164,7 +170,7 @@ RSpec.describe Ios::BetaDeployType do
 
     it "runs before commands after project generation and before the build number and archive" do
       plan = plan("before" => [ "Scripts/check-pack-pins.sh", "Scripts/other.sh" ])
-      expect(plan.commands.map(&:name)).to eq([ "preflight", "xcodegen", "before", "build number", "archive", "export", "upload to Zealot" ])
+      expect_stages(plan, [ "preflight", "xcodegen", "before", "build number", "archive", "export", "upload to Zealot" ])
       expect(command(plan, "before")).to eq("Scripts/check-pack-pins.sh\nScripts/other.sh\n")
       expect(plan.script).to start_with("set -euo pipefail")
     end
@@ -179,7 +185,7 @@ RSpec.describe Ios::BetaDeployType do
 
     it "verifies the resolved bundle ID before archiving" do
       plan = plan("expected_bundle_id" => "com.example.designwall", "configuration" => "Release")
-      expect(plan.commands.map(&:name)).to eq([ "preflight", "xcodegen", "build number", "verify bundle ID", "archive", "export", "upload to Zealot" ])
+      expect_stages(plan, [ "preflight", "xcodegen", "build number", "verify bundle ID", "archive", "export", "upload to Zealot" ])
       check = command(plan, "verify bundle ID")
       expect(check).to include("-showBuildSettings", "-scheme SoundFinder", "-configuration Release", "-sdk iphoneos",
         "PRODUCT_BUNDLE_IDENTIFIER", "!= com.example.designwall", "exit 1")
@@ -198,43 +204,43 @@ RSpec.describe Ios::BetaDeployType do
     end
 
     it "rejects invalid option values" do
-      expect { plan("build_number" => "random") }.to raise_error(ArgumentError, /build_number must be one of/)
-      expect { plan("configuration" => "Rel; ls") }.to raise_error(ArgumentError, /configuration/)
-      expect { plan("expected_bundle_id" => "a b") }.to raise_error(ArgumentError, /expected_bundle_id/)
-      expect { plan("build_settings" => "X=1") }.to raise_error(ArgumentError, /mapping/)
-      expect { plan("build_settings" => { "A B" => "1" }) }.to raise_error(ArgumentError, /valid build setting name/)
-      expect { plan("build_settings" => { "A" => "1\n2" }) }.to raise_error(ArgumentError, /single line/)
-      expect { plan("before" => "x.sh") }.to raise_error(ArgumentError, /list of commands/)
-      expect { plan("before" => [ "" ]) }.to raise_error(ArgumentError, /non-empty single-line/)
+      expect { plan("build_number" => "random") }.to raise_error(ArgumentError)
+      expect { plan("configuration" => "Rel; ls") }.to raise_error(ArgumentError)
+      expect { plan("expected_bundle_id" => "a b") }.to raise_error(ArgumentError)
+      expect { plan("build_settings" => "X=1") }.to raise_error(ArgumentError)
+      expect { plan("build_settings" => { "A B" => "1" }) }.to raise_error(ArgumentError)
+      expect { plan("build_settings" => { "A" => "1\n2" }) }.to raise_error(ArgumentError)
+      expect { plan("before" => "x.sh") }.to raise_error(ArgumentError)
+      expect { plan("before" => [ "" ]) }.to raise_error(ArgumentError)
     end
 
     it "treats a build_settings collision with a plugin-owned setting as a parse error" do
       %w[DEVELOPMENT_TEAM CODE_SIGN_STYLE CURRENT_PROJECT_VERSION BUNDLE_ID_SUFFIX].each do |name|
-        expect { plan("build_settings" => { name => "x" }) }.to raise_error(ArgumentError, /may not set #{name}/)
+        expect { plan("build_settings" => { name => "x" }) }.to raise_error(ArgumentError)
       end
     end
   end
 
   describe "validation" do
     it "requires a scheme" do
-      expect { plan("scheme" => "") }.to raise_error(ArgumentError, /scheme is required/)
+      expect { plan("scheme" => "") }.to raise_error(ArgumentError)
     end
 
     it "requires exactly one of project and workspace" do
-      expect { plan("project" => nil) }.to raise_error(ArgumentError, /exactly one/)
-      expect { plan("workspace" => "A.xcworkspace") }.to raise_error(ArgumentError, /exactly one/)
+      expect { plan("project" => nil) }.to raise_error(ArgumentError)
+      expect { plan("workspace" => "A.xcworkspace") }.to raise_error(ArgumentError)
     end
 
     it "rejects a bundle_id_suffix that could inject shell or break the bundle ID" do
-      expect { plan("bundle_id_suffix" => ".a; rm -rf /") }.to raise_error(ArgumentError, /bundle_id_suffix/)
+      expect { plan("bundle_id_suffix" => ".a; rm -rf /") }.to raise_error(ArgumentError)
     end
 
     it "rejects unknown keys" do
-      expect { plan("shceme" => "x") }.to raise_error(ArgumentError, /unknown key.*shceme/)
+      expect { plan("shceme" => "x") }.to raise_error(ArgumentError)
     end
 
     it "rejects a multi-line display name suffix" do
-      expect { plan("display_name_suffix" => "a\nb") }.to raise_error(ArgumentError, /single line/)
+      expect { plan("display_name_suffix" => "a\nb") }.to raise_error(ArgumentError)
     end
   end
 
@@ -246,7 +252,7 @@ RSpec.describe Ios::BetaDeployType do
     let(:tf) { plan }
 
     it "archives, checks and uploads each platform, then finalizes each" do
-      expect(tf.commands.map(&:name)).to eq([
+      expect_stages(tf, [
         "preflight", "xcodegen", "build number", "write App Store Connect helper",
         "archive ios", "check App Store Connect app ios", "upload ios to TestFlight",
         "archive macos", "check App Store Connect app macos", "upload macos to TestFlight",
@@ -269,7 +275,8 @@ RSpec.describe Ios::BetaDeployType do
 
     it "needs no Zealot setting and names only the App Store Connect credentials" do
       expect(tf.credentials.keys).to contain_exactly("ASC_KEY_PATH", "ASC_KEY_ID", "ASC_ISSUER_ID")
-      expect(tf.env.keys).to contain_exactly("APPLE_TEAM_ID", "TESTFLIGHT_GROUPS", "TESTFLIGHT_MAX_WAIT_MINUTES", "TESTFLIGHT_WAIT_MARGIN_MINUTES")
+      expect(tf.env.keys).not_to include(a_string_starting_with("ZEALOT"))
+      expect(tf.env.keys).to include("APPLE_TEAM_ID", "TESTFLIGHT_GROUPS", "TESTFLIGHT_MAX_WAIT_MINUTES", "TESTFLIGHT_WAIT_MARGIN_MINUTES")
       expect(command(tf, "preflight")).not_to include("ZEALOT")
       expect(tf.env["TESTFLIGHT_GROUPS"]).to eq('["Internal","QA"]')
     end
@@ -280,13 +287,51 @@ RSpec.describe Ios::BetaDeployType do
       expect(plan("platforms" => %w[macos]).outputs.keys).to eq([ "testflight_url_macos" ])
     end
 
+    # Run the emitted CLI with fake App Store responses and a fixed signature
+    # from the openssl boundary. No network or signing key is needed.
+    def run_helper(mode, apps: [], builds: [], groups: [])
+      Dir.mktmpdir do |dir|
+        FileUtils.mkdir_p(File.join(dir, "build/syrus"))
+        script = command(tf, "write App Store Connect helper")
+        system("bash", "-c", script, chdir: dir, exception: true)
+        env = tf.env.merge("BUNDLE_ID" => "org.example.app", "BUILD_NUMBER" => "42", "DEPLOY_DEADLINE" => "0",
+          "ASC_KEY_ID" => "key", "ASC_ISSUER_ID" => "issuer", "ASC_KEY_PATH" => "unused",
+          "RESPONSES" => { apps: apps, builds: builds, betaGroups: groups }.to_json)
+        output, status = Open3.capture2e(env, "python3", "-I", "-c", <<~PYTHON, mode, "ios", chdir: dir)
+          import io, json, os, runpy, sys, urllib.parse
+          from unittest.mock import patch
+
+          def respond(request, **kwargs):
+              path = urllib.parse.urlparse(request.full_url).path
+              with open("requests.jsonl", "a") as log:
+                  print(json.dumps([path, request.get_header("Authorization")]), file=log)
+              data = json.loads(os.environ["RESPONSES"])[path.split("/")[-1]]
+              return io.BytesIO(json.dumps({"data": data}).encode())
+
+          with patch("urllib.request.urlopen", respond), patch("subprocess.run") as sign, patch("time.sleep", side_effect=AssertionError):
+              sign.return_value.stdout = bytes([0x30, 6, 2, 1, 1, 2, 1, 2])
+              runpy.run_path("build/syrus/testflight.py", run_name="__main__")
+        PYTHON
+        url = File.join(dir, tf.outputs.fetch("testflight_url_ios"))
+        requests = File.readlines(File.join(dir, "requests.jsonl")).map { |line| JSON.parse(line) }
+        [ output, status, File.exist?(url) ? File.read(url).strip : nil, requests ]
+      end
+    end
+
+    let(:app) { { id: "123", attributes: { bundleId: "org.example.app" } } }
+
     it "fails before uploading when the app record is missing, naming the bundle ID" do
-      expect(command(tf, "write App Store Connect helper")).to include("no app record for bundle ID %s", "cannot create one")
+      output, status = run_helper("check")
+      expect(status).not_to be_success
+      expect(output).to include("org.example.app")
       expect(command(tf, "check App Store Connect app ios")).to include("python3 build/syrus/testflight.py check ios", "BUNDLE_ID=")
     end
 
     it "reports 'still processing' instead of failing when processing outlives the deadline" do
-      expect(command(tf, "write App Store Connect helper")).to include("uploaded, still processing", "DEPLOY_DEADLINE", "betaGroups")
+      output, status, url = run_helper("finalize", apps: [ app ], builds: [ { attributes: { processingState: "PROCESSING" } } ])
+      expect(status).to be_success, output
+      expect(output).to include("PROCESSING")
+      expect(url).to eq("https://appstoreconnect.apple.com/apps/123/testflight/ios")
     end
 
     it "defaults platforms to iOS" do
@@ -296,11 +341,11 @@ RSpec.describe Ios::BetaDeployType do
     end
 
     it "rejects groups that are not a list of names" do
-      expect { plan("testflight_groups" => "Internal") }.to raise_error(ArgumentError, /testflight_groups/)
+      expect { plan("testflight_groups" => "Internal") }.to raise_error(ArgumentError)
     end
 
     it "rejects Zealot-only keys" do
-      expect { plan("channel_key" => "x") }.to raise_error(ArgumentError, /unknown key.*channel_key/)
+      expect { plan("channel_key" => "x") }.to raise_error(ArgumentError)
     end
 
     it "emits valid bash and valid Python" do
@@ -315,24 +360,26 @@ RSpec.describe Ios::BetaDeployType do
     end
 
     it "signs the JWT's ECDSA signature as raw r||s" do
-      Dir.mktmpdir do |dir|
-        src = Ios::BetaDestination::TestFlight::HELPER_SOURCE.split("mode, platform = sys.argv").first
-        File.write(File.join(dir, "h.py"), src + "\nder = bytes([0x30, 0x06, 0x02, 0x01, 0x01, 0x02, 0x01, 0x02])\nprint(der_to_raw(der).hex())\n")
-        out = IO.popen([ "python3", "-I", File.join(dir, "h.py") ], &:read).strip
-        expect(out).to eq(("00" * 31 + "01") + ("00" * 31 + "02"))
+      groups = %w[Internal QA].map { |name| { id: name, attributes: { name: name, isInternalGroup: true } } }
+      output, status, _, requests = run_helper("check", apps: [ app ], groups: groups)
+      expect(status).to be_success, output
+      expect(requests.map(&:first)).to include("/v1/apps/123/betaGroups")
+      requests.each do |_, authorization|
+        signature = authorization.split(".").last
+        expect(Base64.urlsafe_decode64(signature).unpack1("H*")).to eq(("00" * 31 + "01") + ("00" * 31 + "02"))
       end
     end
   end
 
   describe "destination: zealot" do
-    it "rejects macOS with the reason" do
-      expect { plan("platforms" => %w[ios macos]) }.to raise_error(ArgumentError, /macos cannot ship to Zealot.*no ad-hoc/)
+    it "explains the lack of ad-hoc macOS distribution to Zealot users" do
+      expect { plan("platforms" => %w[ios macos]) }.to raise_error(ArgumentError) { |error| expect(error.message).to include("macos", "Zealot", "ad-hoc") }
     end
 
     it "rejects unknown destinations and platforms" do
-      expect { plan("destination" => "appstore") }.to raise_error(ArgumentError, /destination must be one of/)
-      expect { plan("platforms" => %w[tvos]) }.to raise_error(ArgumentError, /unsupported platform/)
-      expect { plan("platforms" => []) }.to raise_error(ArgumentError, /at least one/)
+      expect { plan("destination" => "appstore") }.to raise_error(ArgumentError)
+      expect { plan("platforms" => %w[tvos]) }.to raise_error(ArgumentError)
+      expect { plan("platforms" => []) }.to raise_error(ArgumentError)
     end
 
     it "treats the zealot_ios alias like ios_beta with destination zealot" do

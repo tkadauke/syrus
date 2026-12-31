@@ -33,7 +33,7 @@ RSpec.describe "A target's repository link", :monitors, type: :request do
     result = rules.create_target(attributes(repository_id: 0))
 
     expect(result.refusals.map(&:to_h)).to contain_exactly(include(code: :record_invalid, path: [ "repository_id" ], fields: include(reason: "repository_unknown")))
-    expect(result.refusals.first.message).to include("must be a repository that exists")
+    expect(result.refusals.first.message).to include(I18n.t!("monitors.record_errors.repository_unknown"))
   end
 
   it "is set from the Targets page endpoints, which list the repositories to choose from" do

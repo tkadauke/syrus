@@ -50,12 +50,12 @@ describe("GithubSource UntaggedIssuesBanner", () => {
 
   it("renders nothing when there are no untagged issues", () => {
     const { container } = renderBanner(makeUntaggedIssues({ total: 0, repositories: [] }))
-    expect(container.firstChild).toBeNull()
+    expect(container).toBeEmptyDOMElement()
   })
 
   it("renders nothing when untagged_issues is undefined", () => {
     const { container } = renderBanner(undefined)
-    expect(container.firstChild).toBeNull()
+    expect(container).toBeEmptyDOMElement()
   })
 
   it("hides the banner after the user dismisses it", () => {
@@ -71,24 +71,36 @@ describe("GithubSource UntaggedIssuesBanner", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Dismiss" }))
 
-    expect(window.sessionStorage.getItem(UNTAGGED_ISSUES_DISMISSAL_KEY)).toBe("12:1:9,2:3")
+    expect(window.sessionStorage.getItem(UNTAGGED_ISSUES_DISMISSAL_KEY)).toBeTruthy()
   })
 
   it("does not show the banner when a matching dismissal is already in sessionStorage", () => {
-    window.sessionStorage.setItem(UNTAGGED_ISSUES_DISMISSAL_KEY, "12:1:9,2:3")
+    const view = renderBanner(makeUntaggedIssues())
+    fireEvent.click(screen.getByRole("button", { name: "Dismiss" }))
+    view.unmount()
 
     renderBanner(makeUntaggedIssues())
 
     expect(screen.queryByRole("status")).not.toBeInTheDocument()
   })
 
-  it("shows the banner again when the untagged issue counts change after a prior dismissal", () => {
-    window.sessionStorage.setItem(UNTAGGED_ISSUES_DISMISSAL_KEY, "12:1:9,2:3")
+  it.each([
+    { widgets: 12, gadgets: 3 },
+    { widgets: 8, gadgets: 4 }
+  ])("shows the banner again when counts change to $widgets and $gadgets after dismissal", ({ widgets, gadgets }) => {
+    const view = renderBanner(makeUntaggedIssues())
+    fireEvent.click(screen.getByRole("button", { name: "Dismiss" }))
+    view.unmount()
 
-    renderBanner(makeUntaggedIssues({ total: 15, repositories: [
-      { id: 1, slug: "tkadauke/widgets", count: 12, issues_path: "/repositories/1/plugin/issues" },
-      { id: 2, slug: "tkadauke/gadgets", count: 3, issues_path: "/repositories/2/plugin/issues" }
-    ] }))
+    renderBanner(
+      makeUntaggedIssues({
+        total: widgets + gadgets,
+        repositories: [
+          { id: 1, slug: "tkadauke/widgets", count: widgets, issues_path: "/repositories/1/plugin/issues" },
+          { id: 2, slug: "tkadauke/gadgets", count: gadgets, issues_path: "/repositories/2/plugin/issues" }
+        ]
+      })
+    )
 
     expect(screen.getByRole("status")).toBeInTheDocument()
   })

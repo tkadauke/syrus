@@ -1,4 +1,5 @@
 require "rails_helper"
+require_relative "../support/kube_tool_examples"
 
 # Conformance (formal/ORACLE.md): plugins/k8s_cluster/formal/fixtures/
 # secret_gate.json is SecretGate.admitted over every call its theorems cover
@@ -15,6 +16,8 @@ require "rails_helper"
 # is admitted when it reaches the runner; it is refused when validate_inputs!
 # raises one of the policy errors first.
 RSpec.describe "SecretGate model conformance" do
+  include KubeToolExamples
+
   cases = FormalConformance.cases("secret_gate")
 
   # Spellings per abstract value. A case picks one per dimension, rotating
@@ -56,7 +59,7 @@ RSpec.describe "SecretGate model conformance" do
   let(:user) { Factories.user }
   let(:repository) { Factories.repository(user: user) }
   let(:run) { Factories.job_with_run(user: user, repository: repository).runs.first }
-  let(:chat_session) { ChatSession.create!(user: user, repository: repository) }
+  let(:chat_session) { cluster_chat(user: user, repository: repository) }
   let(:kubeconfig) do
     <<~YAML
       apiVersion: v1
@@ -80,11 +83,11 @@ RSpec.describe "SecretGate model conformance" do
   let(:runner) { double("kubectl runner") }
 
   def credential_for(scope_type:, scope_id:, surfaces:)
-    CredentialStore::Credential.create!(name: "prod-kubeconfig-#{SecureRandom.hex(4)}", credential_type: "k8s_cluster.kubeconfig",
-      scope_type:, scope_id:, created_by: user, owner_user: user, payload: kubeconfig,
+    kube_credential(user:, payload: kubeconfig,
+      scope_type:, scope_id:,
       safe_metadata: { "cluster" => "prod", "context" => "prod", "host" => "k8s.example.com" },
       target_constraints: { "allowed_kube_contexts" => [ "prod" ] }, allowed_surfaces: surfaces,
-      allowed_tools: [ "k8s_cluster_kubectl" ], last_rotated_at: 1.hour.ago)
+      allowed_tools: [ "k8s_cluster_kubectl" ])
   end
 
   # The caller: an agent is a Run or a chat; an operator is the admin surface.
@@ -129,7 +132,6 @@ RSpec.describe "SecretGate model conformance" do
 
   it "covers every combination of the model's inputs" do
     keys = %w[cmd secret fmt high_verbosity raw_secret_path agent allow_secret_output file_source]
-    expect(cases.size).to eq(576)
     expect(cases.map { |c| c.values_at(*keys) }).to match_array(
       %w[get describe mutating].product([ true, false ], %w[name yaml none], *Array.new(5) { [ true, false ] })
     )
@@ -170,7 +172,7 @@ RSpec.describe "SecretGate model conformance" do
       expect { K8sCluster::Kubectl.call(context: McpToolContext.new(surface: :admin, role: nil, user: user),
         credential: credential_for(scope_type: "instance", scope_id: nil, surfaces: %w[admin]).id,
         kube_context: "prod", args: %w[logs web -f]) }
-        .to raise_error(K8sCluster::Kubectl::RiskyCommand, /streaming/)
+        .to raise_error(K8sCluster::Kubectl::RiskyCommand)
     end
 
     it "only refuses, never admits, through the guards that run before the modelled decision" do

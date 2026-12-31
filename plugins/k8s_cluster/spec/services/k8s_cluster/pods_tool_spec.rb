@@ -1,7 +1,11 @@
 require "rails_helper"
+require_relative "../../support/kube_tool_examples"
 
 RSpec.describe K8sCluster::PodsTool do
-  let(:chat_session) { ChatSession.create!(user: Factories.user(admin: true)) }
+  include KubeToolExamples
+
+  let!(:audits) { capture_cluster_audits }
+  let(:chat_session) { cluster_chat }
 
   let(:cluster) { Factories.kubernetes_cluster(agentic_access_enabled: true) }
 
@@ -10,42 +14,42 @@ RSpec.describe K8sCluster::PodsTool do
   end
 
   it "lists pods across all namespaces when neither name nor namespace is given" do
-    payload = { available: true, pods: [ { name: "web-1", namespace: "default" } ] }
-    service = instance_double(K8sCluster::Pods, list: payload)
-    allow(K8sCluster::Pods).to receive(:new).with(cluster).and_return(service)
+    stub_core_discovery(cluster.api_server_url)
+    stub_resource_list("api/v1/pods", "web-1")
 
     response = call(cluster_id: cluster.id)
 
     expect(response.error?).to be(false)
-    expect(service).to have_received(:list).with(namespace: nil)
+    payload = JSON.parse(response.content.first[:text])
+    expect(payload.fetch("pods")).to include(hash_including("name" => "web-1"))
   end
 
   it "scopes the list to one namespace" do
-    payload = { available: true, pods: [] }
-    service = instance_double(K8sCluster::Pods, list: payload)
-    allow(K8sCluster::Pods).to receive(:new).with(cluster).and_return(service)
+    stub_core_discovery(cluster.api_server_url)
+    stub_resource_list("api/v1/namespaces/default/pods", "web-1")
 
-    call(cluster_id: cluster.id, namespace: "default")
+    response = call(cluster_id: cluster.id, namespace: "default")
 
-    expect(service).to have_received(:list).with(namespace: "default")
+    expect(response.error?).to be(false)
+    payload = JSON.parse(response.content.first[:text])
+    expect(payload.fetch("pods")).to include(hash_including("name" => "web-1"))
   end
 
   it "describes a single pod when name and namespace are given" do
-    payload = { available: true, pod: { "metadata" => { "name" => "web-1" } } }
-    service = instance_double(K8sCluster::Pods, describe: payload)
-    allow(K8sCluster::Pods).to receive(:new).with(cluster).and_return(service)
+    stub_core_discovery(cluster.api_server_url)
+    stub_kube_get("#{cluster.api_server_url}/api/v1/namespaces/default/pods/web-1", { metadata: { name: "web-1" } })
 
     response = call(cluster_id: cluster.id, namespace: "default", name: "web-1")
 
     expect(response.error?).to be(false)
-    expect(service).to have_received(:describe).with("web-1", namespace: "default")
+    payload = JSON.parse(response.content.first[:text])
+    expect(payload.dig("pod", "metadata", "name")).to eq("web-1")
   end
 
   it "refuses to describe a pod without a namespace" do
     response = call(cluster_id: cluster.id, name: "web-1")
 
-    expect(response.error?).to be(true)
-    expect(response.content.first[:text]).to include("namespace is required")
+    expect_tool_error(response, K8sCluster::AgenticToolResponse::MissingNamespace)
   end
 
   it "refuses when the cluster has agentic access disabled" do
@@ -53,7 +57,6 @@ RSpec.describe K8sCluster::PodsTool do
 
     response = call(cluster_id: disabled.id)
 
-    expect(response.error?).to be(true)
-    expect(response.content.first[:text]).to include("Agentic access is disabled")
+    expect_tool_error(response, K8sCluster::AgenticAccess::AccessDisabled)
   end
 end

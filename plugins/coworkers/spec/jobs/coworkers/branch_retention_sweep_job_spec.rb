@@ -9,10 +9,18 @@ RSpec.describe Coworkers::BranchRetentionSweepJob do
     second = Coworkers::Coworker.create!(owner_user: owner, name: "Second", handle: "second-sweep",
       workspace_repo: repository.remote_url)
     failure = GitRunner::GitError.new([ "fetch" ], 1, "temporarily unavailable")
-    allow(Coworkers::BranchRetentionSweep).to receive(:call).with(coworker: first, limit: 50).and_raise(failure)
-    allow(Coworkers::BranchRetentionSweep).to receive(:call).with(coworker: second, limit: 50).and_return(0)
+    branch = "coworkers/run/#{second.id}-1234"
+    refs = [ { branch:, sha: "a" * 40, committed_at: 1.month.ago } ]
+    allow(Coworkers::RemoteWorkspace).to receive(:for_coworker).and_call_original
+    allow(Coworkers::RemoteWorkspace).to receive(:for_coworker).with(first).and_raise(failure)
+    remote = Coworkers::RemoteWorkspace.for_coworker(second)
+    allow(Coworkers::RemoteWorkspace).to receive(:for_coworker).with(second).and_return(remote)
+    allow(remote).to receive(:merged_run_refs).and_return(refs.dup)
+    allow(remote).to receive(:delete_if_matches!) do |name, expected_sha:|
+      refs.delete_if { |ref| ref[:branch] == name && ref[:sha] == expected_sha }
+    end
 
     expect { described_class.new.perform }.to raise_error(failure)
-    expect(Coworkers::BranchRetentionSweep).to have_received(:call).with(coworker: second, limit: 50)
+    expect(refs).to be_empty
   end
 end

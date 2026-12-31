@@ -21,11 +21,9 @@ RSpec.describe "Design doc SuggestionAccept model conformance" do
   let(:collaborator) { Factories.user(email_address: "collaborator@example.com") }
 
   def design_doc(text)
-    doc = DesignDoc.create!(owner_user: owner, title: "Conformance", markdown: text, visibility: "private")
-    doc.collaborators.create!(user: collaborator, role: "editor", added_by_user: owner)
-    version = doc.versions.create!(markdown: doc.markdown, version_number: 1, actor_kind: "user", actor_user: owner)
-    doc.update!(current_version: version)
-    doc
+    DesignDocs::Create.call(
+      user: owner, attributes: { title: "Conformance", markdown: text, collaborator_user_ids: [ collaborator.id ] }
+    ).design_doc
   end
 
   def suggest(doc, text, from, to, proposed, autosave: false)
@@ -44,13 +42,15 @@ RSpec.describe "Design doc SuggestionAccept model conformance" do
   end
 
   it "covers every body of one to three letters, other anchor, and admitted autosave range" do
-    expected = [ 1, 2, 3 ].sum do |n|
-      ranges = (0..n).to_a.combination(2).to_a
-      2**n * ranges.sum { |a, c| ranges.count { |s, e| e <= a || c <= s } }
+    expected = (1..3).flat_map do |length|
+      ranges = (0..length).to_a.combination(2).to_a
+      disjoint = ranges.product(ranges).select { |(a, c), (s, e)| e <= a || c <= s }
+      [ 0, 1 ].repeated_permutation(length).flat_map do |letters|
+        disjoint.map { |other, autosave| [ letters, *other, *autosave ] }
+      end
     end
-    expect(cases.size).to eq(expected)
-    expect(cases.map { |c| c.values_at("letters", "other_start", "other_end", "autosave_start", "autosave_end") }.uniq.size)
-      .to eq(expected)
+    inputs = cases.map { |example| example.fetch_values("letters", "other_start", "other_end", "autosave_start", "autosave_end") }
+    expect(inputs).to match_array(expected)
   end
 
   cases.each do |example|
@@ -89,7 +89,9 @@ RSpec.describe "Design doc SuggestionAccept model conformance" do
     it "cannot create an empty autosave range" do
       doc = design_doc("ab")
 
-      expect { suggest(doc, "ab", 1, 1, "ba", autosave: true) }.to raise_error(ActiveRecord::RecordInvalid, /Original markdown/)
+      expect { suggest(doc, "ab", 1, 1, "ba", autosave: true) }.to raise_error(ActiveRecord::RecordInvalid) do |error|
+        expect(error.record.errors.of_kind?(:original_markdown, :blank)).to be(true)
+      end
     end
 
     it "marks an autosave stale instead of accepting it when its text changed" do
@@ -103,8 +105,9 @@ RSpec.describe "Design doc SuggestionAccept model conformance" do
 
   describe "original-text guard" do
     it "covers both paths and every one- and two-letter original/current text" do
-      expect(original_cases.size).to eq(72)
-      expect(original_cases.map { |example| example.values_at("marked", "original", "current") }.uniq.size).to eq(72)
+      texts = (1..2).flat_map { |length| [ 0, 1 ].repeated_permutation(length).to_a }
+      inputs = original_cases.map { |example| example.fetch_values("marked", "original", "current") }
+      expect(inputs).to match_array([ true, false ].product(texts, texts))
     end
 
     original_cases.each do |example|

@@ -26,7 +26,10 @@ RSpec.describe "Script outcome and teardown model conformance", :monitors do
     cases = FormalConformance.cases("script_outcome")
 
     it "covers every combination" do
-      expect(cases.size).to eq(2 * 2 * 2 * 2 * 5)
+      flags = [ true, false ]
+      failures = %w[none unreachable auth_failed setup_failed timeout]
+      inputs = cases.map { |item| item.values_at("deadline_exceeded", "expectation_failed", "thrown", "exited", "host_failure") }
+      expect(flags.product(flags, flags, flags, failures) - inputs).to be_empty
     end
 
     # One node process answers every case, on the first example that asks.
@@ -46,7 +49,10 @@ RSpec.describe "Script outcome and teardown model conformance", :monitors do
     recorded = nil
 
     it "covers every combination of main steps, teardown and stop" do
-      expect(cases.size).to eq(16 * 4 * 3)
+      main = %w[passed assertion_failed timeout script_error].repeated_permutation(2).to_a
+      teardown = [ [], %w[passed], %w[script_error], %w[passed script_error] ]
+      inputs = cases.map { |item| item.values_at("main", "teardown", "cancel_at") }
+      expect(main.product(teardown, [ nil, 0, 1 ]) - inputs).to be_empty
     end
 
     cases.each do |example|

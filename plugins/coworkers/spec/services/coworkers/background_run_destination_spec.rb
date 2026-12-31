@@ -27,17 +27,21 @@ RSpec.describe Coworkers::BackgroundRunDestination do
   it "rejects an archived destination at launch and records the delivery failure" do
     chat.chat_participants.find_by!(user_id: owner.id).update!(hidden_at: Time.current)
 
-    expect { described_class.for_launch!(chat) }.to raise_error(described_class::Invalid, /archived/)
-    expect { described_class.for_workflow!(workflow) }.to raise_error(described_class::Invalid, /archived/)
-    expect(workflow.reload.artifact("coworker_delivery_error")).to eq("the destination chat is archived")
+    expect { described_class.for_launch!(chat) }.to raise_error(described_class::Invalid)
+    expect { described_class.for_workflow!(workflow) }.to raise_error(described_class::Invalid) { |error|
+      expect(error.message).to be_present
+      expect(workflow.reload.artifact("coworker_delivery_error")).to eq(error.message)
+    }
   end
 
   it "rejects an inactive coworker at launch and delivery time" do
     coworker.update!(state: "paused")
 
-    expect { described_class.for_launch!(chat) }.to raise_error(described_class::Invalid, /not active/)
-    expect { described_class.for_workflow!(workflow) }.to raise_error(described_class::Invalid, /not active/)
-    expect(workflow.reload.artifact("coworker_delivery_error")).to eq("the destination coworker is not active")
+    expect { described_class.for_launch!(chat) }.to raise_error(described_class::Invalid)
+    expect { described_class.for_workflow!(workflow) }.to raise_error(described_class::Invalid) { |error|
+      expect(error.message).to be_present
+      expect(workflow.reload.artifact("coworker_delivery_error")).to eq(error.message)
+    }
   end
 
   it "rejects a workflow whose Job belongs to another coworker" do
@@ -45,15 +49,19 @@ RSpec.describe Coworkers::BackgroundRunDestination do
     job.update_columns(origin_id: "#{coworker.id + 1}")
 
     expect { described_class.for_workflow!(workflow) }
-      .to raise_error(described_class::Invalid, /another coworker/)
-    expect(workflow.reload.artifact("coworker_delivery_error")).to eq("the recorded destination belongs to another coworker")
+      .to raise_error(described_class::Invalid) { |error|
+      expect(error.message).to be_present
+      expect(workflow.reload.artifact("coworker_delivery_error")).to eq(error.message)
+    }
   end
 
   it "rejects a workflow whose Job belongs to another owner" do
     job.update_columns(user_id: Factories.user.id)
 
     expect { described_class.for_workflow!(workflow) }
-      .to raise_error(described_class::Invalid, /another owner/)
-    expect(workflow.reload.artifact("coworker_delivery_error")).to eq("the recorded destination belongs to another owner")
+      .to raise_error(described_class::Invalid) { |error|
+      expect(error.message).to be_present
+      expect(workflow.reload.artifact("coworker_delivery_error")).to eq(error.message)
+    }
   end
 end

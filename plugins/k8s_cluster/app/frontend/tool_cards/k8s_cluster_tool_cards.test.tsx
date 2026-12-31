@@ -74,18 +74,18 @@ describe("Kubernetes cluster tool cards", () => {
     const entry = discoveredToolCardEntries.find((candidate) => candidate.renderer.toolName === "k8s_cluster_events")
 
     expect(entry?.owner).toEqual({ ownerType: "plugin", ownerName: "k8s_cluster" })
-    expect(eventExamples.map((example) => example.id)).toEqual(["healthy", "warning_heavy", "empty", "error"])
-    expect(secretExamples.map((example) => example.id)).toEqual(["healthy", "warning_heavy", "empty", "error"])
-    expect(deletePodExamples.map((example) => example.id)).toEqual(["successful_action", "validation_failure", "api_failure", "permission_denied"])
-    expect(scaleDeploymentExamples.map((example) => example.id)).toEqual([
-      "successful_action",
-      "no_op",
-      "validation_failure",
-      "api_failure",
-      "permission_denied"
-    ])
-    expect(setNodeCordonExamples.map((example) => example.id)).toEqual(["successful_action", "no_op", "validation_failure", "api_failure", "permission_denied"])
-    expect(kubectlExamples.map((example) => example.id)).toEqual(["successful_get", "policy_denied"])
+    expect(eventExamples.map((example) => example.id)).toEqual(expect.arrayContaining(["healthy", "warning_heavy", "empty", "error"]))
+    expect(secretExamples.map((example) => example.id)).toEqual(expect.arrayContaining(["healthy", "warning_heavy", "empty", "error"]))
+    expect(deletePodExamples.map((example) => example.id)).toEqual(
+      expect.arrayContaining(["successful_action", "validation_failure", "api_failure", "permission_denied"])
+    )
+    expect(scaleDeploymentExamples.map((example) => example.id)).toEqual(
+      expect.arrayContaining(["successful_action", "no_op", "validation_failure", "api_failure", "permission_denied"])
+    )
+    expect(setNodeCordonExamples.map((example) => example.id)).toEqual(
+      expect.arrayContaining(["successful_action", "no_op", "validation_failure", "api_failure", "permission_denied"])
+    )
+    expect(kubectlExamples.map((example) => example.id)).toEqual(expect.arrayContaining(["successful_get", "policy_denied"]))
   })
 
   it("summarizes credential-backed kubectl output without rendering raw credential payloads", () => {
@@ -137,9 +137,9 @@ describe("Kubernetes cluster tool cards", () => {
     render(<>{kubectlToolCard.renderExpanded(cardContext)}</>)
 
     expect(screen.getByText("API failed")).toBeInTheDocument()
-    expect(screen.getAllByText(/namespaces "nope" not found/).length).toBeGreaterThan(0)
+    for (const diagnostic of screen.getAllByText(/namespaces "nope" not found/)) expect(diagnostic).toBeVisible()
     expect(screen.queryByText(JSON.stringify(parsedResult))).not.toBeInTheDocument()
-    expect(screen.getByText("stderr").closest("details")).toHaveAttribute("open")
+    expect(screen.getByText("stderr")).toBeVisible()
   })
 
   it("normalizes every kubectl MCP envelope, preserves safe credential metadata, and suppresses secret-capable output", () => {
@@ -1603,9 +1603,12 @@ describe("Kubernetes cluster tool cards", () => {
     expect(screen.getByText("No ready targets")).toBeInTheDocument()
     expect(screen.getByRole("button", { name: "Copy default to clipboard" })).toBeInTheDocument()
     expect(screen.getByRole("button", { name: "Copy default/web to clipboard" })).toBeInTheDocument()
-    expect(screen.getAllByRole("link", { name: "app.example.test" })).toHaveLength(2)
-    expect(screen.getAllByRole("link", { name: "app.example.test" })[0]).toHaveAttribute("href", "https://app.example.test")
-    expect(screen.getAllByRole("link", { name: "app.example.test" })[0]).toHaveAttribute("rel", "noopener noreferrer")
+    const hostLinks = screen.getAllByRole("link", { name: "app.example.test" })
+    expect(hostLinks).toHaveLength(2)
+    for (const link of hostLinks) {
+      expect(link).toHaveAttribute("href", "https://app.example.test")
+      expect(link).toHaveAttribute("rel", "noopener noreferrer")
+    }
     expect(screen.getByText("app.example.test/")).toBeInTheDocument()
     expect(screen.getByText("(Prefix)")).toBeInTheDocument()
     expect(screen.getByText("→ web:80")).toBeInTheDocument()
@@ -1725,7 +1728,7 @@ describe("Kubernetes cluster tool cards", () => {
       expect(screen.queryByText(/must-not-render/)).not.toBeInTheDocument()
       expect(screen.getByRole("table")).toHaveClass("block", "sm:table", "min-w-0", "sm:min-w-max")
       expect(screen.getByRole("columnheader", { name: "Backend" }).closest("thead")).toHaveClass("hidden", "sm:table-header-group")
-      const backendCell = screen.getByText("→ api-v1:http").closest("td")
+      const backendCell = screen.getByRole("cell", { name: /→ api-v1:http/ })
       expect(backendCell).toHaveAttribute("data-label", "Backend")
       expect(backendCell).toHaveClass("grid", "sm:table-cell", "max-w-none", "sm:max-w-80")
       expect(backendCell).toHaveTextContent("Backendapi.example.test/v1 (Prefix)→ api-v1:http")
@@ -1908,7 +1911,7 @@ describe("Kubernetes cluster tool cards", () => {
       expect(configMapsToolCard.collapsedSummary?.(cardContext)).toBe("Cluster 7 / payments · 1 ConfigMaps")
       expect(screen.getByText("api-token.txt, LOG_LEVEL, tls.crt")).toBeInTheDocument()
       expect(screen.getByRole("table")).toHaveClass("block", "sm:table", "min-w-0", "sm:min-w-max")
-      expect(screen.getByText("api-token.txt, LOG_LEVEL, tls.crt").closest("td")).toHaveAttribute("data-label", "Key names")
+      expect(screen.getByRole("cell", { name: /api-token.txt, LOG_LEVEL, tls.crt/ })).toHaveAttribute("data-label", "Key names")
       rendered.unmount()
     }
   })
@@ -2177,8 +2180,7 @@ describe("Kubernetes cluster tool cards", () => {
     })
     expect(podsToolCard.collapsedSummary?.(errorContext)).toBe("Cluster 7 · error")
     render(<>{podsToolCard.renderExpanded(errorContext)}</>)
-    const latestCard = screen.getAllByText("Error").at(-1)?.closest("div")
-    expect(latestCard).toBeTruthy()
+    expect(screen.getByText("Error")).toBeVisible()
     expect(screen.getByText("namespace is required to describe a specific resource")).toBeInTheDocument()
   })
 

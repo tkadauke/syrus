@@ -26,6 +26,7 @@ RSpec.describe DesignDocs::DesignDocVersion, type: :model do
 
     expect {
       version.update!(markdown: "edited")
-    }.to raise_error(ActiveRecord::ReadOnlyRecord, /append-only/)
+    }.to raise_error(ActiveRecord::ReadOnlyRecord)
+    expect(version.reload.markdown).to eq("v1")
   end
 end

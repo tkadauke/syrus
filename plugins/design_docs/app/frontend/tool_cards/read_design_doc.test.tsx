@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, within } from "@testing-library/react"
 import { MemoryRouter } from "react-router-dom"
-import { beforeEach, describe, expect, it } from "vitest"
+import { afterEach, beforeEach, describe, expect, it } from "vitest"
 import type { ToolCardContext } from "@app/pluginToolCards"
 import { setSlugReferenceRegistryForTests, type SlugReferenceRegistryEntry } from "@app/lib/slugReferenceRegistry"
 import readDesignDocToolCard, { examples } from "./read_design_doc"
@@ -48,6 +48,8 @@ function renderCard(value: React.ReactNode) {
 }
 
 describe("read_design_doc tool card", () => {
+  afterEach(() => setSlugReferenceRegistryForTests(null))
+
   beforeEach(() => {
     const entry = (prefix: string, type: "job" | "epic"): SlugReferenceRegistryEntry => ({
       prefix,
@@ -105,7 +107,9 @@ describe("read_design_doc tool card", () => {
     expect(screen.getByText("Grace")).toBeInTheDocument()
     expect(screen.getByText("Suggestion 11")).toBeInTheDocument()
     expect(screen.getByText("Ken")).toBeInTheDocument()
-    expect(screen.getAllByRole("link", { name: "JOB-42" })[0]).toHaveAttribute("href", "/jobs/42")
+    for (const link of screen.getAllByRole("link", { name: "JOB-42" })) {
+      expect(link).toHaveAttribute("href", "/jobs/42")
+    }
     expect(screen.getByRole("link", { name: "https://example.test" })).toHaveAttribute("href", "https://example.test")
     fireEvent.click(screen.getAllByRole("button", { name: "Show more" })[0])
     expect(within(screen.getByRole("dialog", { name: "Content" })).getByRole("heading", { name: "Direction" })).toBeInTheDocument()

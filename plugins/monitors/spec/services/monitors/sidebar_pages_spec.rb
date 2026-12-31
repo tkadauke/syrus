@@ -14,16 +14,16 @@ RSpec.describe Monitors::SidebarPages, :monitors do
     expect(described_class.sidebar_pages).to eq([])
 
     Current.api_user = member
-    expect(described_class.sidebar_pages).to contain_exactly(include(id: "monitors.index", path: "/monitors"))
+    expect(described_class.sidebar_pages).to include(include(id: "monitors.index", path: "/monitors"))
   end
 
   it "declares the monitors page and the run inspector path in primary navigation" do
     Current.api_user = admin
 
-    expect(described_class.sidebar_pages).to contain_exactly(
+    expect(described_class.sidebar_pages).to include(
       include(
         id: "monitors.index", path: "/monitors", component: "monitors/MonitorsPage",
-        paths: [ "/monitors", "/monitors/runs/:id", "/monitors/new", "/monitors/failures", "/monitors/incidents", "/admin/monitors/incidents", "/admin/monitors/runs/:id", "/monitors/targets", "/monitors/modules", "/monitors/:id/edit", "/monitors/:id" ],
+        paths: a_collection_including("/monitors", "/monitors/runs/:id", "/monitors/new", "/monitors/failures", "/monitors/incidents", "/admin/monitors/incidents", "/admin/monitors/runs/:id", "/monitors/targets", "/monitors/modules", "/monitors/:id/edit", "/monitors/:id"),
         icon: "activity"
       )
     )

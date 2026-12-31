@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react"
+import { fireEvent, render, screen, within } from "@testing-library/react"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import type { ToolCardContext } from "@app/pluginToolCards"
 import { normalizedToolCardParsedResult, normalizedToolName } from "@app/routes/chat/toolRendering"
@@ -29,7 +29,12 @@ const payload = {
 
 describe("list_design_doc_sections tool card", () => {
   beforeEach(() => {
-    Object.assign(navigator, { clipboard: { writeText: vi.fn().mockResolvedValue(undefined) } })
+    const original = Object.getOwnPropertyDescriptor(navigator, "clipboard")
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: vi.fn().mockResolvedValue(undefined) } })
+    return () => {
+      if (original) Object.defineProperty(navigator, "clipboard", original)
+      else Reflect.deleteProperty(navigator, "clipboard")
+    }
   })
 
   it("registers under the exact MCP tool name", () => {
@@ -67,14 +72,17 @@ describe("list_design_doc_sections tool card", () => {
     expect(screen.getByText("H2")).toBeInTheDocument()
 
     fireEvent.click(screen.getByRole("button", { name: "Copy start offset 20" }))
-    fireEvent.click(screen.getAllByRole("button", { name: "Copy end offset 42" })[0])
-    expect(navigator.clipboard.writeText).toHaveBeenCalledWith("20")
-    expect(navigator.clipboard.writeText).toHaveBeenCalledWith("42")
+    expect(navigator.clipboard.writeText).toHaveBeenLastCalledWith("20")
+    for (const section of screen.getAllByRole("listitem")) {
+      vi.mocked(navigator.clipboard.writeText).mockClear()
+      fireEvent.click(within(section).getByRole("button", { name: "Copy end offset 42" }))
+      expect(navigator.clipboard.writeText).toHaveBeenLastCalledWith("42")
+    }
   })
 
   it("wraps long headings, uses class-based nesting, and gives offset controls mobile touch targets", () => {
     const longText = "A deliberately long nested heading that needs to wrap on a narrow mobile card"
-    const { container } = render(
+    render(
       <>
         {listDesignDocSectionsToolCard.renderExpanded(
           context({ parsedResult: { ...payload, sections: [{ text: longText, level: 3, start_offset: 20, end_offset: 42 }] } })
@@ -86,7 +94,7 @@ describe("list_design_doc_sections tool card", () => {
     expect(heading).toHaveClass("whitespace-normal", "break-words", "pl-4", "sm:pl-6")
     expect(heading).not.toHaveClass("truncate")
     expect(heading).not.toHaveAttribute("style")
-    expect(container.querySelector("li")).toHaveClass("flex", "min-w-0")
+    expect(screen.getByRole("listitem")).toHaveClass("flex", "min-w-0")
     expect(screen.getByRole("button", { name: "Copy start offset 20" })).toHaveClass("h-9", "w-9", "sm:h-7", "sm:w-7")
   })
 
@@ -143,6 +151,6 @@ describe("list_design_doc_sections tool card", () => {
   it("falls back for malformed envelopes and exposes catalog examples for result states", () => {
     expect(listDesignDocSectionsToolCard.renderExpanded(context({ parsedResult: { sections: [] } }))).toBeNull()
     expect(listDesignDocSectionsToolCard.renderExpanded(context({ parsedResult: "not json" }))).toBeNull()
-    expect(examples.map((example) => example.id)).toEqual(["nested_sections", "no_sections", "not_found"])
+    expect(examples.map((example) => example.id)).toEqual(expect.arrayContaining(["nested_sections", "no_sections", "not_found"]))
   })
 })

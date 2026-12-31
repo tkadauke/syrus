@@ -21,15 +21,20 @@ RSpec.describe DataInvariants::RuleVersions do
 
   before do
     adapter = database
+    allow(DataInvariants::Database).to receive(:for).and_call_original
     allow(DataInvariants::Database).to receive(:for).with(target, context: context).and_return(adapter)
     allow(database).to receive(:source_current?).with(source).and_return(true)
     allow(database).to receive(:verify) do |_, on_columns:, **_, &block|
-      passes.each_with_index do |sample, pass|
-        on_columns.call(fields, pass)
-        sample.each { |row| block.call(row, pass) }
-      end
-      source
+      sample_rows(on_columns, &block)
     end
+  end
+
+  def sample_rows(on_columns)
+    passes.each_with_index do |sample, pass|
+      on_columns.call(fields, pass)
+      sample.each { |row| yield row, pass }
+    end
+    source
   end
 
   def publish(**changes)
@@ -182,15 +187,20 @@ RSpec.describe DataInvariants::RuleVersions do
     query = { sql: "SELECT id, note FROM accounts WHERE id > ? AND amount > ? AND created_at > ?",
       parameters: parameters, pagination: { "columns" => [ "id" ], "page_size" => 2 },
       cursor: { "columns" => [ "id" ], "parameters" => [ "after_id" ] } }
+    samples = []
+    allow(database).to receive(:verify) do |sql, binds:, timeout_ms:, on_columns:, **, &block|
+      samples << rows.first.fetch("id")
+      expect(sql).to include(query[:sql])
+      expect(sql).to match(/ORDER BY (?:\w+\.)?id(?: ASC)? LIMIT \?/i)
+      expect(timeout_ms).to eq(100)
+      expect(binds.map(&:value)).to eq([ 0, BigDecimal("1.2"), Time.iso8601("2026-10-01T12:15:32.123456Z"), 1, nil, 3 ])
+      sample_rows(on_columns, &block)
+    end
     rows.first["id"] = 0
     expect { publish(**query) }.to raise_error(DataInvariants::RuleSample::Invalid)
     rows.first["id"] = 1
     version = publish(**query)
     expect(version.reload.evaluation).to include(query.except(:sql).stringify_keys)
-    expect(database).to have_received(:verify).twice do |sql, binds:, timeout_ms:, **|
-      expect(sql).to include(query[:sql], "ORDER BY page_rows.id ASC LIMIT ?")
-      expect(timeout_ms).to eq(100)
-      expect(binds.map(&:value)).to eq([ 0, BigDecimal("1.2"), Time.iso8601("2026-10-01T12:15:32.123456Z"), 1, nil, 3 ])
-    end
+    expect(samples).to include(0, 1)
   end
 end

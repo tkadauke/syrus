@@ -15,20 +15,10 @@ RSpec.describe "API: /api/v1/admin/design_docs", type: :request do
   end
 
   def create_design_doc(owner: admin, **attrs)
-    doc = DesignDocs::DesignDoc.create!({
-      owner_user: owner,
-      title: "Checkout design",
-      markdown: "# Checkout",
-      visibility: "private"
-    }.merge(attrs))
-    version = doc.versions.create!(
-      markdown: doc.markdown,
-      version_number: 1,
-      actor_kind: "user",
-      actor_user: owner
-    )
-    doc.update!(current_version: version)
-    doc
+    DesignDocs::Create.call(
+      user: owner,
+      attributes: { title: "Checkout design", markdown: "# Checkout" }.merge(attrs)
+    ).design_doc
   end
 
   it "401s without a token" do

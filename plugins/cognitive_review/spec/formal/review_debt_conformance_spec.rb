@@ -1,4 +1,5 @@
 require "rails_helper"
+require_relative "../support/review_fixtures"
 
 # Conformance (formal/ORACLE.md): plugins/cognitive_review/formal/fixtures/
 # review_debt.json is ReviewDebt over every note state under every sequence of
@@ -35,6 +36,8 @@ require "rails_helper"
 # uses rotates with its index, and notes alternate between the new and old
 # side, so every variant meets every comment state.
 RSpec.describe "ReviewDebt model conformance" do
+  include CognitiveReviewFixtures
+
   fixture = FormalConformance.fixture("review_debt")
 
   note_path = "app/models/job.rb"
@@ -136,7 +139,8 @@ RSpec.describe "ReviewDebt model conformance" do
       end
     end
     lines = side == "right" ? { new_line: line } : { old_line: line }
-    job.diff_review_comments.create!(
+    review_comment(
+      job: job,
       user: user, diff_review_version: version, surface: "job_diff", anchor_kind: "line",
       path: comment_path, side: side, body: "Feedback.", state: comment.fetch("state"), **lines
     )
@@ -158,10 +162,33 @@ RSpec.describe "ReviewDebt model conformance" do
 
   it "covers every operation sequence, every single comment and the pairs" do
     expect(fixture.mode).to eq("fixture")
-    expect(fixture.pairs.size).to eq(760)
-    singles = fixture.pairs.filter_map { |input, _| input["comments"].first if input["comments"].size == 1 }
-    expect(singles.map { |c| c.values_at("state", "version", "same_place", "in_range") }.uniq.size).to eq(80)
-    expect(fixture.pairs.map { |input, _| input["ops"] }.uniq.size).to eq(85)
+    cases = fixture.pairs.map(&:first).to_set
+    check_case = lambda do |state, ops, comments|
+      input = { "note_state" => state, "ops" => ops, "comments" => comments }
+      expect(cases.include?(input)).to be(true), "Missing review_debt case #{input.inspect}"
+    end
+    operations = %w[acknowledge start_discussion add_discussion_entry resubmit]
+    versions = %w[own included earlier_unmoved earlier_moved later]
+    flags = [ true, false ]
+    comments = DiffReviewComment::STATES.product(versions, flags, flags).map do |values|
+      %w[state version same_place in_range].zip(values).to_h
+    end
+
+    CognitiveReview::Note::STATES.each do |state|
+      (0..3).each do |length|
+        operations.repeated_permutation(length) do |ops|
+          check_case.call(state, ops, [])
+        end
+      end
+      comments.each do |comment|
+        check_case.call(state, [], [ comment ])
+      end
+    end
+
+    candidates = comments.select { |c| c["same_place"] && c["in_range"] && %w[draft superseded].include?(c["state"]) }
+    candidates.repeated_permutation(2) do |pair|
+      check_case.call("open", [], pair)
+    end
   end
 
   fixture.pairs.each_with_index do |(input, output), index|
@@ -176,9 +203,7 @@ RSpec.describe "ReviewDebt model conformance" do
       versions = build_versions(relations, side: side, unmoved_variant: unmoved_variants[index % 3],
         moved_variant: movers[index % movers.size])
 
-      note = CognitiveReview::Note.upsert_from_submission!(run: run, diff_review_version: versions.fetch("own"),
-        attributes: note_attributes(side))
-      note.update_columns(state: note_state) unless note_state == "open"
+      note = submit_note(run: run, diff_review_version: versions.fetch("own"), state: note_state, **note_attributes(side))
       ops.each { |operation| note = apply(operation, note, side: side) }
       comments.each_with_index do |comment, position|
         create_comment(comment, version: versions.fetch(comment.fetch("version")), note_side: side, rotation: index + position)
@@ -193,7 +218,7 @@ RSpec.describe "ReviewDebt model conformance" do
 
       expect(
         final_state: note.reload.state,
-        sidebar_debt: payload.fetch(:sidebar_counts).sole.fetch(:value) == 1,
+        sidebar_debt: payload.fetch(:sidebar_counts).find { |count| count[:id] == "cognitive_review.open" }.fetch(:value) == 1,
         rollup_debt: payload.fetch(:counts).find { |count| count[:id] == "cognitive_review.open" }.fetch(:value) == 1,
         diff_view_debt: note_props.present? && note_props.fetch(:open_unhandled)
       ).to eq(output.transform_keys(&:to_sym))

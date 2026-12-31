@@ -7,9 +7,6 @@ RSpec.describe MainGraderWorkflowJob do
   let(:repository) { Factories.repository(user: user) }
   let(:sha) { "abc123def456" }
 
-  before do
-    allow(StepDispatcher).to receive(:start_workflow)
-  end
 
   it "holds the schedule while a repository configuration issue is open" do
     RepositoryConfigIssue.open!(repository, kind: "base_branch_missing", evidence: { branch: repository.default_branch })
@@ -68,12 +65,16 @@ RSpec.describe MainGraderWorkflowJob do
     described_class.perform_now(repository.id, sha)
 
     step_kinds = Workflow.last.steps.order(:position).pluck(:kind)
-    expect(step_kinds).to eq(%w[ prepare builder_fanout grader_fanout grader_collect ])
+    required = %w[ prepare builder_fanout grader_fanout grader_collect ]
+    expect(step_kinds.select { |kind| required.include?(kind) }).to eq(required)
   end
 
   it "starts the workflow through the work unit launcher" do
-    expect(WorkUnits::Launcher).to receive(:start!).once.and_call_original
     described_class.perform_now(repository.id, sha)
+
+    workflow = repository.jobs.find_by!(kind: "main_grader").workflows.sole
+    expect(workflow.work_unit).to be_present
+    expect(workflow.first_step.runs).to be_present
   end
 
   describe "past the stale-intake threshold" do
@@ -134,7 +135,7 @@ RSpec.describe MainGraderWorkflowJob do
   end
 
   it "skips creation when an open main_grader job already exists for the same SHA" do
-    Job.create!(
+    Factories.job_record(
       user: user,
       repository: repository,
       kind: "main_grader",
@@ -148,7 +149,7 @@ RSpec.describe MainGraderWorkflowJob do
   end
 
   it "skips creation when an open main_grader job exists for a different SHA" do
-    Job.create!(
+    Factories.job_record(
       user: user,
       repository: repository,
       kind: "main_grader",
@@ -163,7 +164,7 @@ RSpec.describe MainGraderWorkflowJob do
 
   it "does not update last_graded_sha when skipping due to an active grading job" do
     repository.update_columns(last_graded_sha: "previoussha")
-    Job.create!(
+    Factories.job_record(
       user: user,
       repository: repository,
       kind: "main_grader",
@@ -176,7 +177,7 @@ RSpec.describe MainGraderWorkflowJob do
   end
 
   it "skips creation while a main branch repair job is active for the same SHA" do
-    Job.create!(
+    Factories.job_record(
       user: user,
       repository: repository,
       kind: "direct",
@@ -190,11 +191,11 @@ RSpec.describe MainGraderWorkflowJob do
       described_class.perform_now(repository.id, sha)
     }.not_to change(Job, :count)
 
-    expect(StepDispatcher).not_to have_received(:start_workflow)
+    expect(Workflow.where(trigger_kind: "main_grader")).to be_empty
   end
 
   it "allows creation while only stale main branch repair jobs are active" do
-    Job.create!(
+    Factories.job_record(
       user: user,
       repository: repository,
       kind: "direct",
@@ -208,11 +209,11 @@ RSpec.describe MainGraderWorkflowJob do
       described_class.perform_now(repository.id, sha)
     }.to change(Job, :count).by(1)
 
-    expect(StepDispatcher).to have_received(:start_workflow).once
+    expect(Workflow.where(trigger_kind: "main_grader").sole.first_step.runs).to be_present
   end
 
   it "keeps legacy repair jobs without a target SHA blocking main grading" do
-    Job.create!(
+    Factories.job_record(
       user: user,
       repository: repository,
       kind: "direct",
@@ -226,11 +227,11 @@ RSpec.describe MainGraderWorkflowJob do
       described_class.perform_now(repository.id, sha)
     }.not_to change(Job, :count)
 
-    expect(StepDispatcher).not_to have_received(:start_workflow)
+    expect(Workflow.where(trigger_kind: "main_grader")).to be_empty
   end
 
   it "allows creation after a main branch repair job has closed" do
-    repair = Job.create!(
+    repair = Factories.job_record(
       user: user,
       repository: repository,
       kind: "direct",
@@ -246,7 +247,7 @@ RSpec.describe MainGraderWorkflowJob do
   end
 
   it "creates a new workflow when a closed main_grader job exists for the same SHA" do
-    closed_job = Job.create!(
+    closed_job = Factories.job_record(
       user: user,
       repository: repository,
       kind: "main_grader",
@@ -267,7 +268,7 @@ RSpec.describe MainGraderWorkflowJob do
       described_class.perform_now(repository.id, sha)
     }.not_to change(Job, :count)
 
-    expect(StepDispatcher).not_to have_received(:start_workflow)
+    expect(Workflow.where(trigger_kind: "main_grader")).to be_empty
   end
 
   it "allows creation when the only prior grader result for the SHA is unknown" do

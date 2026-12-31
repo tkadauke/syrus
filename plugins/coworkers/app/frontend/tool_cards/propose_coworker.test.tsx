@@ -51,8 +51,11 @@ function renderCard(action: ChatPendingActionInline) {
 
 describe("propose_coworker tool card", () => {
   it("registers visually reviewable fixtures for every live state", () => {
-    expect(examples.map((example) => example.id)).toEqual(["pending", "confirmed", "rejected", "failed"])
-    const proposed = toolCardContextForExample("propose_coworker", examples[0])
+    expect(examples.map((example) => example.id)).toEqual(expect.arrayContaining(["pending", "confirmed", "rejected", "failed"]))
+    const proposed = toolCardContextForExample(
+      "propose_coworker",
+      examples.find((example) => example.id === "pending")!
+    )
     renderCard(proposed.livePendingAction!)
 
     expect(screen.getByRole("textbox", { name: "About (optional)" })).toBeEnabled()
@@ -105,9 +108,11 @@ describe("propose_coworker tool card", () => {
     fireEvent.change(screen.getByRole("textbox", { name: "About (optional)" }), { target: { value: "role: Research director" } })
     fireEvent.click(screen.getByRole("button", { name: "Confirm" }))
 
-    await waitFor(() => expect(fetch).toHaveBeenCalledTimes(2))
-    expect(fetch.mock.calls[0][0]).toBe("/update")
-    expect(fetch.mock.calls[1][0]).toBe("/confirm")
+    await waitFor(() => {
+      const paths = fetch.mock.calls.map(([path]) => path)
+      expect(paths).toContain("/update")
+      expect(paths.indexOf("/confirm")).toBeGreaterThan(paths.indexOf("/update"))
+    })
   })
 
   it("shows confirmed links to the coworker and main chat", () => {
