@@ -14,17 +14,14 @@ class AutoRetryJob < ApplicationJob
     attempt = AutoRetryAttempt.includes(:job, :workflow, run: :provider_session).find(auto_retry_attempt_id)
     return if attempt.performed_at.present? || attempt.skipped_reason.present?
 
-    if (reason = attempt.stale_pending_reason)
-      attempt.skip_stale_pending!(reason, reason_code: attempt.stale_pending_reason_code)
-      log(attempt, "auto-retry skipped: #{reason}")
+    if (skip = attempt.stale_pending_skip)
+      attempt.skip_stale_pending!(skip.reason, reason_code: attempt.stale_pending_reason_code, disposition: skip.disposition)
+      log(attempt, "auto-retry skipped: #{skip.reason}")
       return
     end
 
     if stale_attempt?(attempt)
-      attempt.update!(
-        skipped_reason: stale_attempt_reason(attempt),
-        skipped_reason_code: "source_workflow_superseded"
-      )
+      attempt.skip!(stale_attempt_reason(attempt), reason_code: "source_workflow_superseded", disposition: AutoRetryAttempt::WAIT_DISPOSITION)
       WorkUnits::AutoRetryBackoff.clear!(attempt)
       log(attempt, "auto-retry skipped: #{attempt.skipped_reason}")
       return
@@ -35,6 +32,7 @@ class AutoRetryJob < ApplicationJob
     return if skip_if_provider_delay_no_longer_matches(attempt)
     return if skip_if_failure_no_longer_retryable(attempt)
     return if reschedule_if_provider_blocked(attempt)
+    return if reschedule_if_probe_failing(attempt)
     return if reschedule_if_failed_worker_host_still_critical(attempt)
     return if reschedule_if_active_work_owns_failed_step_retry(attempt)
     return if reschedule_if_manually_paused(attempt)
@@ -50,9 +48,9 @@ class AutoRetryJob < ApplicationJob
     elsif retry_result_active_work_lock?(result)
       reschedule_for_active_work_lock_result(attempt, result)
     else
-      attempt.update!(
-        skipped_reason: result.error.presence || "retry could not be started",
-        skipped_reason_code: (result.reason_code if result.respond_to?(:reason_code))
+      attempt.skip!(
+        result.error.presence || "retry could not be started",
+        reason_code: (result.reason_code if result.respond_to?(:reason_code))
       )
       WorkUnits::AutoRetryBackoff.clear!(attempt)
       log(attempt, "auto-retry skipped: #{attempt.skipped_reason}")
@@ -61,11 +59,21 @@ class AutoRetryJob < ApplicationJob
     reschedule_for_active_work_unit(attempt, e)
   rescue StandardError => e
     if defined?(attempt) && attempt&.persisted? && attempt.performed_at.blank? && attempt.skipped_reason.blank?
-      attempt.update!(skipped_reason: "auto-retry execution failed: #{e.class}: #{e.message}".truncate(1_000))
+      attempt.skip!("auto-retry execution failed: #{e.class}: #{e.message}".truncate(1_000))
       WorkUnits::AutoRetryBackoff.clear!(attempt)
     end
     raise
   end
+
+  LADDER_MODES = {
+    "retry_from_source" => :execute_recovery_mode,
+    "rerun_graders" => :execute_recovery_mode,
+    "switch_provider" => :retry_on_alternate,
+    "switch_provider_step" => :retry_ladder_step,
+    "deploy_fix" => :retry_ladder_step,
+    "rebuild_train" => :rebuild_train,
+    "fresh_session" => :retry_fresh_session
+  }.freeze
 
   RETRY_DISPATCH = {
     "failed_step"           => :retry_failed_step,
@@ -76,6 +84,7 @@ class AutoRetryJob < ApplicationJob
 
   def self.dispatch_action(plan:, retry_kind:, fresh_workflow_required:)
     return nil if plan.operator_review_step?
+    return LADDER_MODES.fetch(retry_kind) if LADDER_MODES.key?(retry_kind)
     return RETRY_DISPATCH.fetch(retry_kind, :retry_workflow) if retry_kind == AutoRetryAttempt::PRESERVED_MERGE_TRAIN_RETRY_KIND
     return nil if plan.declaration && !plan.automatic?
     return :retry_workflow if fresh_workflow_required
@@ -110,6 +119,37 @@ class AutoRetryJob < ApplicationJob
     true
   end
 
+  # The attempt's failure depends on something outside the Job (the network, the
+  # GitHub API, the database). While that dependency's typed probe fails, the
+  # same attempt waits for it: no attempt is created or skipped, so the wait
+  # neither advances the ladder nor gives a rung back (ProbeWait). The wait is
+  # bounded; when it expires the attempt runs.
+  def reschedule_if_probe_failing(attempt)
+    probe = Probes.for_problem(attempt.failure_classification)
+    return false unless probe
+
+    now = Time.current
+    started_at = attempt.probe_wait_started_at || now
+    result = probe.call(**probe_context(attempt))
+    decision = ProbeWait.decide(result: result, started_at: started_at, now: now)
+    return false unless decision.hold?
+
+    attempt.update!(probe_wait: probe.probe_name.to_s, probe_wait_started_at: started_at, scheduled_at: decision.retry_at)
+    attempt.enqueue_retry_job!(wait_until: decision.retry_at)
+    log(attempt, "auto-retry waits on probe #{probe.probe_name} (#{result.status}#{" #{result.code}" if result.code}); next check #{decision.retry_at.iso8601}")
+    true
+  end
+
+  def probe_context(attempt)
+    job = attempt.job
+    {
+      repository: job&.repository,
+      user: job&.user,
+      provider: attempt.agent_provider,
+      workflow: attempt.workflow
+    }
+  end
+
   def reschedule_if_provider_blocked(attempt)
     return false if circuit_check_deferred_to_failover?(attempt)
 
@@ -127,7 +167,12 @@ class AutoRetryJob < ApplicationJob
   end
 
   def provider_circuit(attempt)
-    account = attempt.workflow.provider_account if attempt.workflow.agent_provider == attempt.agent_provider
+    if attempt.retry_kind == "switch_provider_step"
+      choice = Repairs::AgentRetry.new(attempt.run.step).automatic_switch(attempt.run)
+      account = choice.account if choice&.provider == attempt.agent_provider
+    elsif attempt.workflow.agent_provider == attempt.agent_provider
+      account = attempt.workflow.provider_account
+    end
     account ||= attempt.job&.user&.default_provider_account(attempt.agent_provider)
     ProviderCircuitBreaker.call(
       attempt.agent_provider,
@@ -174,6 +219,7 @@ class AutoRetryJob < ApplicationJob
   # retry? Pure, so the failure-corpus replay (lib/failure_corpus) can ask it
   # for every recorded production attempt without running the job.
   def self.retryability_recheck_skips?(retry_kind:, failure_classification:, fresh:)
+    return fresh.classification != failure_classification if LADDER_MODES.include?(retry_kind)
     return false if retry_kind == AutoRetryAttempt::PRESERVED_MERGE_TRAIN_RETRY_KIND
     return false if fresh.retryable
     return false if PROVIDER_DELAYED_CLASSIFICATIONS.include?(fresh.classification)
@@ -191,9 +237,9 @@ class AutoRetryJob < ApplicationJob
     fresh = RunFailureClassifier.persist!(attempt.run)
     return false if fresh.classification == attempt.failure_classification
 
-    attempt.update!(
-      skipped_reason: "failure classification changed from #{attempt.failure_classification} to #{fresh.classification} before retry",
-      skipped_reason_code: "failure_classification_changed"
+    attempt.skip!(
+      "failure classification changed from #{attempt.failure_classification} to #{fresh.classification} before retry",
+      reason_code: "failure_classification_changed", disposition: AutoRetryAttempt::WAIT_DISPOSITION
     )
     WorkUnits::AutoRetryBackoff.clear!(attempt)
     log(attempt, "auto-retry skipped: #{attempt.skipped_reason}")
@@ -245,7 +291,7 @@ class AutoRetryJob < ApplicationJob
       fresh: fresh
     )
 
-    attempt.update!(skipped_reason: not_retryable_skip_reason(attempt, fresh), skipped_reason_code: "not_retryable")
+    attempt.skip!(not_retryable_skip_reason(attempt, fresh), reason_code: "not_retryable")
     WorkUnits::AutoRetryBackoff.clear!(attempt)
     log(attempt, "auto-retry skipped: #{attempt.skipped_reason}")
     true
@@ -262,6 +308,7 @@ class AutoRetryJob < ApplicationJob
   end
 
   def skip_if_default_provider_changed(attempt)
+    return false if attempt.retry_kind.in?(%w[switch_provider switch_provider_step])
     return false unless attempt.failure_classification == ProviderUsageLimit::CLASSIFICATION
     return false unless attempt.job&.job_provider_setting_default?
 
@@ -270,7 +317,8 @@ class AutoRetryJob < ApplicationJob
 
     attempt.skip_stale_pending!(
       "default provider changed from #{attempt.agent_provider} to #{desired_provider}; reconciler will retry with #{desired_provider}",
-      reason_code: "default_provider_changed"
+      reason_code: "default_provider_changed",
+      disposition: AutoRetryAttempt::WAIT_DISPOSITION
     )
     log(attempt, "auto-retry skipped: #{attempt.skipped_reason}")
     WorkEngine::Reconciler.request(source: self.class.name, job: attempt.job)
@@ -360,9 +408,8 @@ class AutoRetryJob < ApplicationJob
   end
 
   def reschedule_if_active_work_owns_failed_step_retry(attempt)
-    return false unless attempt.retry_kind.in?(
-      [ "failed_step", "resume_failed_step", AutoRetryAttempt::PRESERVED_MERGE_TRAIN_RETRY_KIND ]
-    )
+    return false unless WorkUnits::AutoRetryBackoff.same_attempt?(attempt.retry_kind) ||
+      attempt.retry_kind == AutoRetryAttempt::PRESERVED_MERGE_TRAIN_RETRY_KIND
     return false unless attempt.job
 
     owner = WorkUnits::Ownership.active_unit_for_lock_key("job:#{attempt.job_id}")
@@ -378,6 +425,50 @@ class AutoRetryJob < ApplicationJob
         "active WorkUnit ##{owner.id} owns job:#{attempt.job_id}"
     )
     true
+  end
+
+  def execute_recovery_mode(attempt)
+    mode = RetryJobs::Mode.for(attempt.retry_kind).new(job: attempt.job, source_workflow_id: attempt.workflow_id)
+    record_automatic_intervention(attempt, mode.recovery_action) { |plan| mode.execute(plan:) }
+  end
+
+  def retry_ladder_step(attempt)
+    record_automatic_intervention(attempt, attempt.retry_kind) do
+      RetryFailedStepEnqueuer.call(workflow: attempt.workflow, failed_step: attempt.run.step,
+        ladder_attempt: attempt, agent_provider: attempt.agent_provider, disable_session_resume: true, restart_grade_loop: false)
+    end
+  end
+
+  def retry_on_alternate(attempt)
+    return unavailable_repair if attempt.workflow.provider_routing_holds.active.exists?
+    return unavailable_repair unless attempt.agent_provider == WorkEngine::RelaunchCircuit.alternate_provider(attempt.run)
+
+    retry_workflow(attempt)
+  end
+
+  def rebuild_train(attempt)
+    workflow = attempt.workflow
+    return unavailable_repair unless workflow.failed? && workflow.latest_for_job? && workflow.trigger_kind == "merge_train"
+    return unavailable_repair unless Remediation::Resolver.call(step: attempt.run.step, workflow:).rebuild_unit?
+
+    record_automatic_intervention(attempt, "rebuild_train") do
+      RetryFailedStepEnqueuer.call(workflow:, restart_grade_loop: false, rebuild_unit: true)
+    end
+  end
+
+  def retry_fresh_session(attempt)
+    return unavailable_repair unless @gated_plan.automatic? && attempt.workflow.retry_available?
+
+    clear_retry_worker_affinity!(attempt)
+    record_automatic_intervention(attempt, "retry_fresh_session") do |plan|
+      RetryFailedStepEnqueuer.call(workflow: attempt.workflow, failed_step: plan.step,
+        agent_provider: attempt.agent_provider, disable_session_resume: true, restart_grade_loop: false)
+    end
+  end
+
+  def unavailable_repair
+    RetryFailedStepEnqueuer::Result.new(run: nil, workflow: nil, step: nil,
+      error: "Repair is no longer available", reason_code: "repair_unavailable")
   end
 
   def perform_retry(attempt)
@@ -727,7 +818,7 @@ class AutoRetryJob < ApplicationJob
   # provider is the broken part, so leave it blank and let routing resolve it
   # again against the auth-error evidence this failure just wrote.
   def retry_agent_provider(attempt)
-    return nil if provider_auth_failure?(attempt)
+    return nil if provider_auth_failure?(attempt) && attempt.retry_kind != "switch_provider"
 
     attempt.agent_provider
   end

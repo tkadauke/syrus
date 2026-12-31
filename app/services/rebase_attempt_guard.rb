@@ -7,7 +7,9 @@ class RebaseAttemptGuard
   AGENT_REBASE_STEPS = %w[ agent_rebase stack_agent_rebase ].freeze
   MEMORY_WRITE_RETRY_STORM_THRESHOLD = 2
 
-  def self.cap_reached?(job, pr: nil)
+  def self.cap_reached?(job, pr: nil, exhausted: nil)
+    exhausted = WorkEngine::RelaunchCircuit.open?(job, definition: RebaseWorkflowSelector.definition_for(job)) if exhausted.nil?
+    return true if exhausted
     return true if permanently_blocked_by_provider_configuration?(job)
 
     workflows = consecutive_failed_agent_rebase_workflows(job, pr: pr)
@@ -32,12 +34,14 @@ class RebaseAttemptGuard
   # a sweep that ignores every guard turns one broken branch into an agent run
   # every few minutes for days.
   def self.permanently_blocked?(job, pr: nil)
+    return true if WorkEngine::RelaunchCircuit.open?(job, definition: RebaseWorkflowSelector.definition_for(job))
     return true if permanently_blocked_by_provider_configuration?(job)
 
     permanently_blocked_by?(consecutive_failed_agent_rebase_workflows(job, pr: pr))
   end
 
   def self.cooling_down?(job, pr: nil)
+    return true if WorkEngine::RelaunchCircuit.open?(job, definition: RebaseWorkflowSelector.definition_for(job))
     return true if permanently_blocked_by_provider_configuration?(job)
 
     return true if permanently_blocked_by?(consecutive_failed_agent_rebase_workflows(job, pr: pr))
@@ -108,10 +112,10 @@ class RebaseAttemptGuard
   # The cheap column check stays first: cap_reached? scans this Job's recent
   # rebase workflows, and the landing queue asks this of every entry on every
   # pass.
-  def self.blocking_landing?(job)
+  def self.blocking_landing?(job, exhausted: nil)
     return false unless rebase_needed?(job)
 
-    cap_reached?(job)
+    cap_reached?(job, exhausted:)
   end
 
   def self.rebase_needed?(job)

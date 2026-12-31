@@ -276,24 +276,68 @@ Planner examples:
   `retry_after`; it does not consume the attempt as skipped.
 - Deterministic idempotent step failures, as declared by `Step::Kind`, may plan
   an in-place failed-step retry when the workspace and retry budget allow it.
-- **The retry budget is the loop's only termination condition.** A skipped
-  `AutoRetryAttempt` normally still counts against
-  `AutoRetryAttempt.budget_scope_for`, so a planner that keeps proposing
-  retries eventually runs out. `BUDGET_EXEMPT_SKIPPED_REASON_PREFIXES` lists
-  the exceptions — reasons outside the Job's control that are expected to
-  clear, so charging the Job would spend its retries on the weather. **Every
-  entry in that list must describe something transient.** A permanent reason
-  there is unbounded recursion: the attempt is skipped, the budget does not
-  advance, the planner sees room and plans another, immediately. Production has
-  hit this twice — once through `"source workflow was already superseded"`
-  (~50 runs, 8,000–9,300 attempts each over eight days in August) and once
-  through `"failure classification changed"`, which `AutoRetryJob` wrote
-  whenever a fresh classification was non-retryable whether or not it had
-  changed (~460,000 attempts at two per second). Non-retryable skips now use
-  `AutoRetryAttempt::NOT_RETRYABLE_SKIP_PREFIX`, which is deliberately not
-  exempt, and that path no longer clears the backoff or re-requests
-  reconciliation — both of which belong to a genuine *transition*, not a
-  permanent verdict.
+- **The rung cursor is the loop's only termination condition.** Each failure
+  climbs a `RepairLadder`: a declared, ordered list of rungs, one table entry
+  per Problem code (`RepairLadder::TABLE`; a code without an entry climbs
+  `RepairLadder::DEFAULT`). A persisted `RepairLadderCursor`, one row per
+  (job, provider, Problem code), says how many rungs are used. Creating an
+  `AutoRetryAttempt` -- by any retry path -- advances it, so a planner that
+  keeps proposing retries runs out of automatic rungs
+  (`RepairLadder.automatic_limit_for`: 20 for `worker_died`, 8 for the outage
+  codes, 3 otherwise). The scope is the Problem, not the classification text of
+  one attempt, so a changed classification cannot restart the ladder.
+  The last rung of every ladder is break glass, and automatic rungs precede
+  operator rungs; `RepairLadder.new` refuses a ladder that is not shaped so.
+  A skip settles with a structured `skip_disposition`, written where the skip
+  happens and never read back from the reason's text: `charged` (the default)
+  keeps the rung used; `wait` -- a condition outside the Job's control that is
+  expected to clear (the Job went terminal, the source workflow or step was
+  superseded or recovered, the default provider changed, the branch was
+  rewritten, a classification changed) -- gives the rung back. **A wait is
+  bounded**: a cursor grants `RepairLadder::MAX_WAITS` of them, after which a
+  wait charges like any skip. That bound replaces the old text-matched
+  exemption list, where a permanent reason mistaken for a transient one was
+  unbounded recursion -- the attempt skipped, the budget not advanced, the
+  planner planning another, immediately. Production hit this twice, through
+  `"source workflow was already superseded"` (~50 runs, 8,000-9,300 attempts
+  each over eight days in August) and through `"failure classification
+  changed"`, which `AutoRetryJob` wrote whenever a fresh classification was
+  non-retryable whether or not it had changed (~460,000 attempts at two per
+  second). Non-retryable skips are `charged`, and that path does not clear the
+  backoff or re-request reconciliation -- both of which belong to a genuine
+  *transition*, not a permanent verdict. The model is
+  `formal/SyrusModel/RepairLadder.lean`.
+- **A WAIT on a typed probe holds the one attempt, in time.** A failure whose
+  cause lies outside the Job (`Probes::FOR_PROBLEM`: the package network,
+  GitHub, the database; chosen from the Problem code, never from text) waits on
+  its probe (`Probes::Result`: passed, failed or unavailable, with a code and
+  evidence) before `AutoRetryJob` runs the attempt. `ProbeWait.decide` returns
+  `release` (probe passed), `hold` (still failing, reschedule at the probe's
+  own retry time, never later than the deadline) or `expire`
+  (`RepairLadder::WAIT_CAP` after the first look, recorded on the attempt as
+  `probe_wait` and `probe_wait_started_at`). No attempt is created or skipped
+  and the rung cursor never moves (`ProbeWait.lean`
+  `wait_never_advances_ladder`, `wait_ends_on_probe_change`,
+  `wait_ends_within_cap`). The provider probes exist for the ladder rungs of the
+  later children; the provider-circuit wait is unchanged.
+- **A landing start refusal parks the Workflow.** Failed dependency, stack or
+  Job not ready, no capable worker before the first Run, and a main-health
+  release for a repair all go through `StepDispatcher.park_landing_start!` (or
+  release the repository landing slot, for the repair): the landing stays
+  queued with its start block, the WorkUnit gives back the slot (PrestartSlot)
+  and a phase-admission recheck is scheduled. Nothing fails the Workflow, so
+  nothing spends a retry budget. A landing already under way that cannot place
+  a step still fails and is held (`fail_in_flight_landing_workflow!`), because
+  parking it mid-landing would surrender the slot (`LandingSlot.lean`).
+- **Repository configuration issues hold the main-grader schedule.**
+  `RepositoryConfigIssue` records a base branch missing on the remote (opened
+  when a Workflow fails with the declared `base_branch_missing` Problem for the
+  repository's base branch) or a `.syrus.yml` that does not parse (opened and
+  cleared by `RepoDefaultBranchSyrusYml`). `RepositoryConfigIssue.hold_schedule?`
+  re-asks the issue's probe at most every five minutes and clears the issue when
+  it passes; the main-branch-health plugin's poll and grader jobs return early
+  while any issue stays open. The repository detail payload lists them as
+  `config_issues`.
 - **The in-place rerun and the ladder share one identical-failure budget.**
   `StepDispatcher#retry_step_after_infrastructure_failure!` reruns a
   retryable Step in place, and the ladder then starts fresh Workflows;
@@ -349,8 +393,8 @@ Planner examples:
   pass. `BranchDivergenceRecovery` is the single idempotency key for this
   path: every mutating action (force-push, discard, adopt-current-head)
   refuses to replay once `branch_divergence_recovery` is already recorded for
-  the Workflow, and a successful recovery skips (budget-exempt, prefix
-  `"branch divergence recovered"`) any pending `retry_workflow`
+  the Workflow, and a successful recovery skips (as a `wait`)
+  any pending `retry_workflow`
   `AutoRetryAttempt` for the same Job and cancels any queued (not yet started)
   retry Workflow the earlier planning pass already spawned — covering both the
   plain `retry` WorkUnit kind and its `RunCheckpointResume`-first sibling

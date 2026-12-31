@@ -582,7 +582,7 @@ class Run < ApplicationRecord
   # worker is live.
   def fail_and_hold_unplaceable_landing!(decision, details)
     LandingCapabilityHold.record!(workflow, decision, step: step)
-    StepDispatcher.fail_unstartable_landing_workflow!(
+    StepDispatcher.fail_in_flight_landing_workflow!(
       workflow,
       "#{LandingFailureCode::NO_CAPABLE_WORKER}: no live worker can run #{step&.kind} " \
         "(requires #{decision.requirements.to_h.to_json})",

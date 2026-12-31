@@ -7,6 +7,19 @@ RSpec.describe IngestIssueImagesJob do
   let(:body) { "Screenshot:\n\n![screen](#{image_url})" }
   let(:job) { Factories.job(user: user, repository: repository, issue_number: 42, issue_body: body) }
 
+  it "stores no image bytes or blobs when the Job is at its attachment limit" do
+    stub_const("Document::MAX_ATTACHMENTS_PER_JOB", 1)
+    existing = job.documents.create!(kind: "pending_snapshot", title: "Existing")
+    stub_request(:head, image_url).to_return(headers: { "Content-Type" => "image/png" })
+    stub_request(:get, image_url).to_return(headers: { "Content-Type" => "image/png" }, body: "PNGDATA")
+
+    expect(ActiveStorage::Blob.service).not_to receive(:upload)
+    expect {
+      described_class.perform_now(job.id)
+    }.not_to change(ActiveStorage::Blob, :count)
+    expect(job.documents.reload.sole).to eq(existing)
+  end
+
   it "downloads issue images into uploaded file documents" do
     stub_request(:head, image_url).to_return(
       status: 200,

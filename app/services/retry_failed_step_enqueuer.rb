@@ -303,7 +303,7 @@ class RetryFailedStepEnqueuer
 
   def initialize(workflow:, parent_session_id: nil, prompt: nil, agent_provider: nil, disable_session_resume: false,
                  restart_grade_loop: true, failed_step: nil, rebuild_unit: false, availability_operation: nil, verified_batch: nil,
-                 choice: nil, probe: nil, skip_override: nil, operator: nil)
+                 choice: nil, probe: nil, skip_override: nil, operator: nil, ladder_attempt: nil)
     @workflow = workflow
     @parent_session_id = parent_session_id
     @prompt = prompt
@@ -317,6 +317,7 @@ class RetryFailedStepEnqueuer
     # loop iterations failed).
     @rebuild_unit = rebuild_unit
     @operator = operator
+    @ladder_attempt = ladder_attempt
     @choice = choice
     @probe = probe
     @skip_override = skip_override
@@ -337,6 +338,9 @@ class RetryFailedStepEnqueuer
       workflow.job.reload(lock: true)
       workflow.reload(lock: true)
       @failed_step = Step.find(failed_step.id) if failed_step
+      if @ladder_attempt && !ladder_retry_available?
+        next failure(I18n.t("repairs.choice_stale"), reason_code: "repair_unavailable")
+      end
 
       call_with_locked_job
     end
@@ -348,6 +352,28 @@ class RetryFailedStepEnqueuer
 
   attr_reader :workflow, :parent_session_id, :prompt, :agent_provider, :disable_session_resume,
     :restart_grade_loop, :failed_step
+
+  def ladder_retry_available?
+    attempt = @ladder_attempt
+    return false unless workflow.retry_available? && failed_step && attempt.workflow_id == workflow.id
+    failed_step.lock!
+    return false unless failed_step.failed? && failed_step == self.class.failed_step_for(workflow)
+
+    source = failed_step.runs.lock.reorder(created_at: :desc, id: :desc).first
+    return false unless source&.failed? && source.id == attempt.run_id
+    return false unless RunFailureClassification.lock.find_by(run: source)&.classification == attempt.failure_classification
+    return false if workflow.provider_routing_holds.active.lock.exists?
+    return false if workflow.job.runaway_protection.present?
+
+    if attempt.retry_kind == "deploy_fix"
+      return attempt.failure_classification == "syrus_defect" && WorkEngine::RelaunchCircuit.deploy_changed?(source)
+    end
+
+    return false unless attempt.retry_kind == "switch_provider_step"
+
+    @selected = Repairs::AgentRetry.new(failed_step).automatic_switch(source)
+    @selected && @selected.provider == attempt.agent_provider
+  end
 
   def call_with_locked_job
     if @choice || @skip_override
@@ -573,8 +599,11 @@ class RetryFailedStepEnqueuer
     )
     # Replacing the workspace resolves the reason these declarations normally
     # require a restart. Explicit overrides and WorkDefinition vetoes still win.
-    if from_source? && remediation.source == :step_declaration && remediation.restart_workflow? &&
-        problem&.code.in?(WORKSPACE_FAILURES)
+    replace_workspace = remediation.source == :step_declaration && remediation.restart_workflow? &&
+      problem&.code.in?(WORKSPACE_FAILURES)
+    restore_revision = remediation.source.in?(%i[step_declaration problem_default]) &&
+      Problem::REQUIRED_REVISIONS.key?(problem&.code)
+    if from_source? && (replace_workspace || restore_revision)
       policy = WorkDefinitions.for(workflow.work_unit&.kind || workflow.trigger_kind).retry_policy
       return Remediation[:resume_step, source: :step_declaration] if policy.allows_recovery?(:resume_step, failed_step)
     end
@@ -661,7 +690,8 @@ class RetryFailedStepEnqueuer
   def build_run_for!(step)
     if @selected
       return step.runs.create!(job: workflow.job, trigger_kind: workflow.trigger_kind,
-        iteration: step.iteration, parent_session_id: retry_parent_session_id, **@selected.attributes)
+        iteration: step.iteration, parent_session_id: retry_parent_session_id,
+        **(@ladder_attempt ? @selected.attributes.except(:artifacts) : @selected.attributes))
     end
 
     selected_provider = agent_provider || workflow.agent_provider

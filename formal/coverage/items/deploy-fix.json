@@ -1,0 +1,17 @@
+{
+  "area": "retries",
+  "kind": "property",
+  "issue_kinds": [],
+  "classifiers": [],
+  "class": "a",
+  "safety_or_liveness": "safety",
+  "producer": "WorkEngine::RelaunchCircuit, RepairPlanner and RepairExecutor",
+  "prod_applied": 0,
+  "prod_skipped": 0,
+  "simulator": [],
+  "status": "partial",
+  "id": "deploy-fix",
+  "title": "A recognized defect admits one deployment retry per terminal history",
+  "done_by": "RepairLadder.deploy_rung_once, unchanged_deploy_waits, deploy_history_spent",
+  "notes": "Assumes optional ASCII revision strings, with blank or dev treated as missing. For any two known distinct revisions and zero charges, one admission spends the rung. Appending any further charges cannot restore it. RelaunchCircuit groups terminal history across providers for one Job, definition and Problem since success. A deploy attempt contributes position one. The deploy_fix fixture compares the gate, reconciler and database count with and without a charged attempt. Scheduling assumes Lineage and Workflow locks, locked duplicate checks, a locked cursor and an up-to-date history recheck before insertion. The proof covers the ordered charge history, excluding database isolation, competing transaction visibility, queue delivery, classification and other eligibility guards."
+}

@@ -33,6 +33,13 @@ RSpec.describe AutoRetryJob do
     )).to be_nil
   end
 
+  it "never dispatches an automatic ladder operation on an operator-reviewed step" do
+    plan = instance_double(Recovery::Plan::Result, operator_review_step?: true)
+    described_class::LADDER_MODES.each_key do |retry_kind|
+      expect(described_class.dispatch_action(plan:, retry_kind:, fresh_workflow_required: true)).to be_nil
+    end
+  end
+
   def failed_attempt!(retry_kind:)
     run.update_columns(state: "failed", agent_outcome: "worker_died", agent_provider: "claude", finished_at: Time.current)
     step.update_columns(state: "failed", finished_at: Time.current)
@@ -640,20 +647,22 @@ RSpec.describe AutoRetryJob do
     expect(workflow.reload).to be_failed
   end
 
-  it "reschedules failed-step attempts before reopening when another active WorkUnit owns the job lock" do
-    attempt = failed_attempt!(retry_kind: "failed_step")
-    workflow.work_unit.mark_terminal!("failed")
-    owner_workflow = WorkUnits::Launcher.instantiate(kind: "manual_visual_review", job: job)
+  %w[failed_step fresh_session].each do |kind|
+    it "reschedules #{kind} attempts before reopening when another active WorkUnit owns the job lock" do
+      attempt = failed_attempt!(retry_kind: kind)
+      workflow.work_unit.mark_terminal!("failed")
+      owner_workflow = WorkUnits::Launcher.instantiate(kind: "manual_visual_review", job: job)
 
-    expect {
-      described_class.perform_now(attempt.id)
-    }.to have_enqueued_job(described_class).with(attempt.id)
+      expect {
+        described_class.perform_now(attempt.id)
+      }.to have_enqueued_job(described_class).with(attempt.id)
 
-    expect(attempt.reload.skipped_reason).to be_nil
-    expect(attempt.performed_at).to be_nil
-    expect(attempt.scheduled_at).to be > Time.current
-    expect(workflow.reload).to be_failed
-    expect(owner_workflow.work_unit.reload).to be_queued
+      expect(attempt.reload.skipped_reason).to be_nil
+      expect(attempt.performed_at).to be_nil
+      expect(attempt.scheduled_at).to be > Time.current
+      expect(workflow.reload).to be_failed
+      expect(owner_workflow.work_unit.reload).to be_queued
+    end
   end
 
   it "defers worker-died retries while the failed host still has critical pressure" do
@@ -913,7 +922,7 @@ RSpec.describe AutoRetryJob do
       described_class.perform_now(attempt.id)
 
       attempt.reload
-      counted = AutoRetryAttempt.budget_scope_for(
+      counted = AutoRetryAttempt.charged_for(
         job: job,
         agent_provider: attempt.agent_provider,
         failure_classification: attempt.failure_classification
@@ -1207,6 +1216,103 @@ RSpec.describe AutoRetryJob do
 
       expect(attempt.reload.skipped_reason).to include("no longer active")
       expect(train.reload.finished_at).to be_present
+    end
+  end
+
+  # A WAIT on a typed probe is not an attempt: while the dependency's probe
+  # fails, the one attempt the ladder already charged waits, and nothing else
+  # moves (formal/SyrusModel/ProbeWait.lean wait_never_advances_ladder).
+  describe "waiting on a typed probe" do
+    let(:now) { Time.zone.parse("2026-12-24 12:00:00") }
+
+    def network_attempt!
+      run.update_columns(state: "failed", agent_provider: "claude", finished_at: Time.current)
+      run.create_run_diagnostic!(error_class: "Steps::Prepare::PrepareFailed",
+        problem_code: "prepare_network_transient", problem_provenance: "structured")
+      step.update_columns(state: "failed", finished_at: Time.current)
+      workflow.update_columns(state: "failed", finished_at: Time.current)
+      job.update_columns(state: "failed")
+      AutoRetryAttempt.create!(
+        job: job, workflow: workflow, run: run, agent_provider: "claude",
+        failure_classification: "prepare_network_transient", retry_kind: "failed_step", attempt_number: 1, scheduled_at: now
+      )
+    end
+
+    def probe_result(status, retry_at: nil)
+      Probes::Result.new(probe: :network, status: status, code: (status == :passed ? nil : :network_unreachable), retry_at: retry_at)
+    end
+
+    def cursor_for(attempt)
+      RepairLadderCursor.lock_for(job: job, agent_provider: "claude", problem_code: attempt.failure_classification)
+    end
+
+    before { travel_to(now) }
+    after { travel_back }
+
+    it "holds the same attempt while the probe fails, without creating, skipping or charging anything" do
+      attempt = network_attempt!
+      allow(Probes::Network).to receive(:call).and_return(probe_result(:failed))
+      rung = cursor_for(attempt).rung_index
+
+      expect { described_class.perform_now(attempt.id) }
+        .not_to change { [ AutoRetryAttempt.count, cursor_for(attempt).rung_index, cursor_for(attempt).waits_used ] }
+        .from([ 1, rung, 0 ])
+
+      attempt.reload
+      expect(attempt).to have_attributes(performed_at: nil, skipped_reason: nil, probe_wait: "network", probe_wait_started_at: now)
+      expect(attempt.scheduled_at).to eq(now + ProbeWait::POLL_INTERVAL)
+    end
+
+    it "reschedules the attempt for the probe's own retry time" do
+      attempt = network_attempt!
+      retry_at = now + 20.minutes
+      allow(Probes::Network).to receive(:call).and_return(probe_result(:failed, retry_at: retry_at))
+
+      expect { described_class.perform_now(attempt.id) }.to have_enqueued_job(described_class).with(attempt.id).at(retry_at)
+    end
+
+    it "keeps the wait's start across looks, so the wait stays bounded" do
+      attempt = network_attempt!
+      allow(Probes::Network).to receive(:call).and_return(probe_result(:failed))
+      described_class.perform_now(attempt.id)
+
+      travel_to(now + 10.minutes)
+      described_class.perform_now(attempt.id)
+
+      expect(attempt.reload.probe_wait_started_at).to eq(now)
+    end
+
+    it "lets the attempt run once the probe passes" do
+      attempt = network_attempt!
+      allow(Probes::Network).to receive(:call).and_return(probe_result(:passed))
+      retried = []
+      allow_any_instance_of(described_class).to receive(:perform_retry) { |_job, retried_attempt| retried << retried_attempt.id; double(success?: true) }
+
+      described_class.perform_now(attempt.id)
+
+      expect(retried).to eq([ attempt.id ])
+      expect(attempt.reload.performed_at).to be_present
+    end
+
+    it "lets the attempt run when the wait's cap has run out, so a probe that never clears cannot hold it forever" do
+      attempt = network_attempt!
+      attempt.update!(probe_wait: "network", probe_wait_started_at: now - RepairLadder::WAIT_CAP - 1.minute)
+      allow(Probes::Network).to receive(:call).and_return(probe_result(:failed))
+      retried = []
+      allow_any_instance_of(described_class).to receive(:perform_retry) { |_job, retried_attempt| retried << retried_attempt.id; double(success?: true) }
+
+      described_class.perform_now(attempt.id)
+
+      expect(retried).to eq([ attempt.id ])
+    end
+
+    it "does not wait on a failure that has no declared probe" do
+      attempt = network_attempt!
+      attempt.update_columns(failure_classification: "worker_died")
+      allow(Probes::Network).to receive(:call)
+
+      expect(described_class.new.send(:reschedule_if_probe_failing, attempt)).to be(false)
+      expect(Probes::Network).not_to have_received(:call)
     end
   end
 end

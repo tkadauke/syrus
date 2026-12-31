@@ -1,6 +1,8 @@
 module WorkUnits
   class AutoRetryBackoff
-    SAME_ATTEMPT_RETRY_KINDS = %w[failed_step resume_failed_step].freeze
+    SAME_ATTEMPT_RETRY_KINDS = %w[failed_step resume_failed_step fresh_session switch_provider_step deploy_fix].freeze
+
+    def self.same_attempt?(kind) = kind.in?(SAME_ATTEMPT_RETRY_KINDS)
 
     def self.record!(attempt) = new(attempt).record!
     def self.clear!(attempt, terminal_state: "failed") = new(attempt).clear!(terminal_state: terminal_state)
@@ -51,7 +53,7 @@ module WorkUnits
     attr_reader :attempt
 
     def same_attempt_retry?
-      attempt.retry_kind.in?(SAME_ATTEMPT_RETRY_KINDS)
+      self.class.same_attempt?(attempt.retry_kind)
     end
 
     def workflow

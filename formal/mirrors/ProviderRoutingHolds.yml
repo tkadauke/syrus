@@ -26,6 +26,10 @@ models:
       probes share a registration. Dispatch checks the source pointer under
       lock. Expiry represents the queued or running timeout with grace. The agent retry
       service spec injects stale pre-lock evidence and an intervening retry.
+      For automatic switches, the identities denote provider keys. The
+      locked check rebuilds account and model selection. Source currency,
+      configuration, route permission and circuit health are observations
+      exercised by spec/services/work_engine/ladder_step_retry_spec.rb.
   mirrors:
   - path: app/services/app/provider_availability.rb
     owner: ProviderAvailability
@@ -110,7 +114,7 @@ models:
   - path: app/services/repairs/agent_retry.rb
     owner: AgentRetry
     method: choices
-    sha: ea1cb1e5eb00979d
+    sha: 7879353b405b6691
   - path: app/services/repairs/agent_retry.rb
     owner: AgentRetry
     method: run
@@ -206,7 +210,7 @@ models:
   - path: app/services/retry_failed_step_enqueuer.rb
     owner: RetryFailedStepEnqueuer
     method: build_run_for!
-    sha: 529cf36cf61c182f
+    sha: 123a1d0ea32d9e07
   - path: app/services/retry_failed_step_enqueuer.rb
     owner: RetryFailedStepEnqueuer
     method: call_with_locked_job
@@ -239,3 +243,23 @@ models:
     owner: MakeProviderRoutingHoldActiveWorkflowUnique
     method: up
     sha: 7f108e938838b360
+  - path: app/services/repairs/agent_retry.rb
+    owner: AgentRetry
+    method: automatic_switch
+    sha: f248a67a8d9edc96
+  - path: app/services/repairs/agent_retry.rb
+    owner: AgentRetry
+    method: routed_choices
+    sha: a0d241b53c2a08a2
+  - path: app/services/repairs/agent_retry.rb
+    owner: AgentRetry
+    constant: AUTOMATIC_SWITCH
+    sha: 19d1a21257a8b483
+  - path: app/jobs/auto_retry_job.rb
+    owner: AutoRetryJob
+    method: provider_circuit
+    sha: f99aea643dc5d84f
+  - path: app/services/retry_failed_step_enqueuer.rb
+    owner: RetryFailedStepEnqueuer
+    method: ladder_retry_available?
+    sha: 74adfdcf2a2eeb9f

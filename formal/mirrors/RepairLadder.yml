@@ -1,0 +1,347 @@
+models:
+- model: RepairLadder.lean
+  conformance:
+    mode: fixture
+    oracle: repair_ladder
+    spec: spec/formal/repair_ladder_conformance_spec.rb
+    domain: 'The fixture compares the rung cursor against the model: a ladder of two
+      or three automatic rungs, a wait bound of one or two, and every sequence of up
+      to five attempt outcomes (fail, wait, success), replayed through the production
+      RepairLadderCursor and AutoRetryAttempt#skip! on one Job (one ladder scope per
+      case). It compares how many attempts the ladder admitted, the cursor''s rung
+      index and waits used, and whether the reconciler has no automatic rung left.
+      The declared table is not compared against Lean: its shape (a break-glass last
+      rung, automatic rungs before operator rungs, no repeated operation variant) is
+      checked by RepairLadder.new and spec/models/repair_ladder_spec.rb, and the model
+      proves those properties for any ladder of that shape. The reclassification alias merge (`alias_scope!`) is the model''s `merge`
+      (alias_merge_never_gives_back, alias_merge_conserves, alias_merge_frame,
+      merge_canonical) and is checked against it by
+      spec/models/repair_ladder_cursor_spec.rb. Actor and consent
+      (`mayRun`) and the composition with the in-place budget are proved in the model
+      and checked by spec/models/repair_ladder_spec.rb and spec/models/run_spec.rb; the
+      wait clamp (`wait_time_bound`) is RepairLadder::WAIT_CAP, applied to each
+      probe wait by ProbeWait.decide (formal/SyrusModel/ProbeWait.lean). The planner and the executor read the same cursor under the
+      Workflow''s ancestry lock; the fixture drives the cursor directly, one thread.
+      Terminal history and selection are checked separately by RepairSelection.
+      '
+  mirrors:
+  - path: app/services/work_engine/repair_executor.rb
+    owner: Base
+    method: schedule_auto_retry!
+    sha: 1b9d375bc0fc848b
+  - path: app/services/work_engine/repair_executor.rb
+    owner: Base
+    method: retry_budget_limit
+    sha: 57d756776b2c04ab
+  - path: app/services/work_engine/repair_planner.rb
+    owner: Base
+    method: attempt_number_for_retryable_failure
+    sha: 56c056036df46026
+  - path: app/models/repair_ladder.rb
+    owner: RepairLadder
+    method: self.automatic_limit_for
+    sha: e78a3a3a2d4418f8
+  - path: app/models/repair_ladder.rb
+    owner: RepairLadder
+    method: automatic_limit
+    sha: 96dbfaba49d77d29
+  - path: app/models/repair_ladder.rb
+    owner: RepairLadder
+    method: self.merge_train_rung_name
+    sha: ed621de8feb49223
+  - path: app/models/repair_ladder_cursor.rb
+    owner: RepairLadderCursor
+    method: alias_scope!
+    sha: 767b242c229123b8
+  - path: app/models/repair_ladder_cursor.rb
+    owner: RepairLadderCursor
+    method: advance!
+    sha: d0d5c91f95b65293
+  - path: app/models/repair_ladder_cursor.rb
+    owner: RepairLadderCursor
+    method: settle_wait!
+    sha: 7fe8f6a8da2a8f86
+  - path: app/models/auto_retry_attempt.rb
+    owner: AutoRetryAttempt
+    method: skip!
+    sha: 388d68fc0ee4d8bc
+  - path: app/models/repair_ladder.rb
+    owner: RepairLadder
+    constant: SCENARIOS
+    sha: 505cf79b652b0945
+  - path: app/models/repair_ladder.rb
+    owner: RepairLadder
+    method: self.sequence
+    sha: 4ad09117d4d1e032
+  - path: app/models/repair_ladder.rb
+    owner: RepairLadder
+    method: self.scenario
+    sha: ecb38fc9049af6ce
+  - path: app/services/work_engine/relaunch_circuit.rb
+    owner: RelaunchCircuit
+    method: self.alternate_provider
+    sha: aac80475d951bb93
+  - path: app/services/work_engine/repair_planner.rb
+    owner: Base
+    method: plan_retry_step
+    sha: c8ead133841d27a6
+  - path: app/services/work_engine/repair_planner.rb
+    owner: Base
+    method: plan_resume_session
+    sha: 541a086fbdd7507b
+  - path: app/services/work_engine/repair_planner.rb
+    owner: Base
+    method: plan_retry_from_source
+    sha: 3f24b80192726776
+  - path: app/services/work_engine/repair_planner.rb
+    owner: Base
+    method: plan_rerun_graders
+    sha: 48818b3d65f508f9
+  - path: app/services/work_engine/repair_planner.rb
+    owner: Base
+    method: plan_mode
+    sha: 2deba78a4d38932e
+  - path: app/services/work_engine/repair_planner.rb
+    owner: Base
+    method: plan_rebuild_train
+    sha: 0325b130805e1391
+  - path: app/services/work_engine/repair_planner.rb
+    owner: Base
+    method: plan_rebase
+    sha: c71ab7ca44686dec
+  - path: app/services/work_engine/repair_planner.rb
+    owner: Base
+    method: plan_hold
+    sha: d3316cd761612486
+  - path: app/services/work_engine/repair_planner.rb
+    owner: Base
+    method: plan_switch_provider
+    sha: a644c54a9d6a9705
+  - path: app/services/work_engine/repair_planner.rb
+    owner: RetryableRunFailure
+    method: plan
+    sha: 1e532239fdb0be56
+  - path: app/services/work_engine/repair_planner.rb
+    owner: RetryableRunFailure
+    method: declared_plan
+    sha: 9ee11e78a8cce727
+  - path: app/services/work_engine/repair_planner.rb
+    owner: NonretryableSemanticGitFailure
+    method: plan
+    sha: 1e532239fdb0be56
+  - path: app/services/work_engine/repair_planner.rb
+    owner: NonretryableSemanticGitFailure
+    method: declared_plan
+    sha: 41ec7371158460f9
+  - path: app/services/work_engine/repair_planner.rb
+    owner: ResumableAgentSessionPresent
+    method: plan
+    sha: 1e532239fdb0be56
+  - path: app/services/work_engine/repair_planner.rb
+    owner: ResumableAgentSessionPresent
+    method: declared_plan
+    sha: 180f0c5b5b8e087b
+  - path: app/services/work_engine/repair_planner.rb
+    owner: ResumableAgentSessionMissing
+    method: plan
+    sha: 1e532239fdb0be56
+  - path: app/services/work_engine/repair_planner.rb
+    owner: ResumableAgentSessionMissing
+    method: declared_plan
+    sha: ec245da92095e65b
+  - path: app/services/work_engine/repair_executor.rb
+    owner: Base
+    method: auto_retry_blocker_for
+    sha: 48ffaa37f5b02a27
+  - path: app/services/work_engine/repair_executor.rb
+    owner: RetryFailedStep
+    method: perform
+    sha: 2622e5d4639016c5
+  - path: app/services/work_engine/repair_executor.rb
+    owner: RetryFromSource
+    method: perform
+    sha: 95a847199f63fb34
+  - path: app/services/work_engine/repair_executor.rb
+    owner: HoldRepositorySchedule
+    method: perform
+    sha: bdd60c22f65cf921
+  - path: app/services/work_engine/repair_executor.rb
+    owner: RebuildMergeTrain
+    method: perform
+    sha: 2a82f5c9184cded9
+  - path: app/services/work_engine/reconciler_activity.rb
+    owner: ReconcilerActivity
+    method: actionable_activity
+    sha: 375142ab05fc81ce
+  - path: app/services/work_engine/reconciler_activity.rb
+    owner: ReconcilerActivity
+    method: unchanged?
+    sha: 4f86644e6962cd93
+  - path: app/services/work_engine/reconciler_activity.rb
+    owner: ReconcilerActivity
+    method: decision_for
+    sha: 0a0f3bf1b412d82b
+  - path: app/services/work_engine/reconciler_activity.rb
+    owner: ReconcilerActivity
+    method: repair_attention_required?
+    sha: c0d4575cacad2fff
+  - path: app/services/work_engine/reconciler_activity.rb
+    owner: ReconcilerActivity
+    method: record_plan!
+    sha: 8fe97a5d62105594
+  - path: app/services/work_engine/reconciler.rb
+    owner: Reconciler
+    method: call
+    sha: 0961b9db3009a260
+  - path: app/services/rebase_attempt_guard.rb
+    owner: RebaseAttemptGuard
+    method: self.cap_reached?
+    sha: 9dbc4917a4a56f0e
+  - path: app/services/rebase_attempt_guard.rb
+    owner: RebaseAttemptGuard
+    method: self.permanently_blocked?
+    sha: bf3fe81233bab5bf
+  - path: app/services/rebase_attempt_guard.rb
+    owner: RebaseAttemptGuard
+    method: self.cooling_down?
+    sha: d5ecae186951d168
+  - path: app/services/merge_train_failure_handler.rb
+    owner: MergeTrainFailureHandler
+    method: schedule_preserved_train_relaunch!
+    sha: e05e5e85eb27bce0
+  - path: app/services/merge_train_failure_handler.rb
+    owner: MergeTrainFailureHandler
+    method: failure_policy_retry_classification
+    sha: 303d8cff07f2c1cb
+  - path: app/jobs/auto_retry_job.rb
+    owner: AutoRetryJob
+    method: perform_retry
+    sha: c06e72fd872a3b95
+  - path: app/jobs/auto_retry_job.rb
+    owner: AutoRetryJob
+    method: execute_recovery_mode
+    sha: bee673c629e547c3
+  - path: app/jobs/auto_retry_job.rb
+    owner: AutoRetryJob
+    method: self.retryability_recheck_skips?
+    sha: f6a5369371bd2d3f
+  - path: app/jobs/auto_retry_job.rb
+    owner: AutoRetryJob
+    method: retry_agent_provider
+    sha: 48825c87789ae68f
+  - path: app/jobs/auto_retry_job.rb
+    owner: AutoRetryJob
+    constant: LADDER_MODES
+    sha: 849d4d44fced96c4
+  - path: app/models/auto_retry_attempt.rb
+    owner: AutoRetryAttempt
+    constant: RETRY_KINDS
+    sha: 8ed97fa73b3e15cd
+  - path: app/jobs/auto_retry_job.rb
+    owner: AutoRetryJob
+    method: retry_on_alternate
+    sha: 2ccce4fdd2f9be2d
+  - path: app/jobs/auto_retry_job.rb
+    owner: AutoRetryJob
+    method: retry_fresh_session
+    sha: 2aa8837f65bcd106
+  - path: app/jobs/auto_retry_job.rb
+    owner: AutoRetryJob
+    method: unavailable_repair
+    sha: 36feb8aee03dddb7
+  - path: app/jobs/auto_retry_job.rb
+    owner: AutoRetryJob
+    method: self.dispatch_action
+    sha: 6de22f5a422485a4
+  - path: app/models/auto_retry_attempt.rb
+    owner: AutoRetryAttempt
+    method: assign_retry_workflow_uniqueness_key
+    sha: e8849644e44b2b75
+  - path: app/services/work_engine/repair_executor.rb
+    owner: Base
+    method: same_rejected_decision?
+    sha: 479ec02403512bf1
+  - path: app/services/work_engine/repair_executor.rb
+    owner: RerunGraders
+    method: perform
+    sha: 06050ef8bb2b5192
+  - path: app/services/work_engine/repair_executor.rb
+    owner: SwitchProvider
+    method: perform
+    sha: bdd1c4d14f096463
+  - path: app/services/work_engine/repair_planner.rb
+    owner: TerminalWorkUnitActiveLocks
+    method: plan
+    sha: e08b84542d5c5741
+  - path: app/services/repairs/availability.rb
+    owner: Availability
+    method: retry_from_source
+    sha: fa088856d4cd924c
+  - path: app/services/repairs/availability.rb
+    owner: Availability
+    method: source_retry_needed?
+    sha: b86fe0e505e25cce
+  - path: app/services/repairs/availability.rb
+    owner: Availability
+    method: required_revision_present?
+    sha: 349781dec655defc
+  - path: app/services/retry_failed_step_enqueuer.rb
+    owner: RetryFailedStepEnqueuer
+    method: remediation_for
+    sha: 5edef0d386b8fe27
+  - path: app/models/problem.rb
+    owner: Problem
+    method: initialize
+    sha: 8f28c1ca360a45cd
+  - path: app/models/problem.rb
+    owner: Problem
+    constant: REQUIRED_REVISIONS
+    sha: bdb690416d3de08b
+  - path: app/models/repository_config_issue.rb
+    owner: RepositoryConfigIssue
+    method: open_from_problem!
+    sha: 2e7824ffe71e06ae
+  - path: app/jobs/auto_retry_job.rb
+    owner: AutoRetryJob
+    method: skip_if_default_provider_changed
+    sha: dc3d73c264088875
+  - path: app/models/auto_retry_attempt.rb
+    owner: AutoRetryAttempt
+    method: enqueue_retry_job!
+    sha: 7182f9a4dfed961d
+  - path: app/models/auto_retry_attempt.rb
+    owner: AutoRetryAttempt
+    method: same_attempt_retry?
+    sha: 1ab7893ee99d4f36
+  - path: app/jobs/auto_retry_job.rb
+    owner: AutoRetryJob
+    method: rebuild_train
+    sha: 64ab94a32660f0ab
+  - path: app/services/work_units/auto_retry_backoff.rb
+    owner: AutoRetryBackoff
+    constant: SAME_ATTEMPT_RETRY_KINDS
+    sha: daecb2adc3aa1be7
+  - path: app/services/work_units/auto_retry_backoff.rb
+    owner: AutoRetryBackoff
+    method: self.same_attempt?
+    sha: 17de5d8b958c7c1d
+  - path: app/services/work_units/auto_retry_backoff.rb
+    owner: AutoRetryBackoff
+    method: same_attempt_retry?
+    sha: 8cd3f00127c53d89
+  - path: app/jobs/auto_retry_job.rb
+    owner: AutoRetryJob
+    method: reschedule_if_active_work_owns_failed_step_retry
+    sha: 90c8a832995f5578
+  - path: app/services/failure_problems.rb
+    owner: FailureProblems
+    method: for_exception
+    sha: 49ee1e60c17b37a5
+  - path: app/jobs/auto_retry_job.rb
+    owner: AutoRetryJob
+    method: retry_ladder_step
+    sha: be291d3993ed9189
+  - path: app/services/retry_failed_step_enqueuer.rb
+    owner: RetryFailedStepEnqueuer
+    method: ladder_retry_available?
+    sha: 74adfdcf2a2eeb9f

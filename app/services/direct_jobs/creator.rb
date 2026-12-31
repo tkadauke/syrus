@@ -68,13 +68,12 @@ module DirectJobs
         content_type: attachment.content_type,
         byte_size: attachment.body.bytesize
       )
-      document.file.attach(StoredUpload.blob!(
+      StoredUpload.save_document!(document,
         io: StringIO.new(attachment.body),
         filename: attachment.filename,
         content_type: attachment.content_type,
         identify: false
-      ))
-      document.save!
+      )
     end
   end
 end
