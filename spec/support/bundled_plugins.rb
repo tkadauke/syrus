@@ -219,30 +219,35 @@ module Syrus
           # Transactional examples roll their own changes back to that value,
           # so ordinary core and plugin specs should not pay for two writes to
           # the singleton settings row. Only default-policy specs toggle it.
-          # Transaction rollback does not refresh the process-local singleton
-          # or the plugin registry's memoized beta-mode value.
-          settings = AppSetting.current.reload
+          # The plugin registry's memoized beta-mode value does not see a
+          # rollback, so it is dropped before the read that refills it.
           Syrus::PluginRegistry.clear_beta_mode_cache!
-          previous = settings.beta_mode_enabled?
+          previous = stored_beta_mode
           desired = !beta_mode_excluded?(example)
-          settings.update!(beta_mode_enabled: desired) unless previous == desired
-        rescue ActiveRecord::ActiveRecordError => e
+          AppSetting.current.update!(beta_mode_enabled: desired) unless previous == desired
+        rescue ActiveRecord::ActiveRecordError, Syrus::PluginRegistry::EnablementUnavailable => e
           report_beta_mode_failure("could not set beta mode for #{example.metadata[:file_path]}", e)
           return yield
         end
 
         yield
       ensure
-        if defined?(settings) && settings
+        unless previous.nil?
           begin
-            settings.reload
             Syrus::PluginRegistry.clear_beta_mode_cache!
-            settings.update!(beta_mode_enabled: previous) if settings.beta_mode_enabled? != previous
-          rescue ActiveRecord::ActiveRecordError
+            AppSetting.current.update!(beta_mode_enabled: previous) if stored_beta_mode != previous
+          rescue ActiveRecord::ActiveRecordError, Syrus::PluginRegistry::EnablementUnavailable
             nil
           end
         end
       end
+
+      # The flag alone: loading the whole singleton row three times around
+      # every example was a third of what an empty example cost. Read through
+      # the registry's per-request memo, so installing effects for the example
+      # asks no second time; AppSetting drops the memo when the flag is saved,
+      # and the example's Current.reset drops it before the ensure reads again.
+      def stored_beta_mode = Syrus::PluginRegistry.beta_mode_enabled?
 
       def establish_default_beta_mode
         return unless defined?(AppSetting) && AppSetting.respond_to?(:current)

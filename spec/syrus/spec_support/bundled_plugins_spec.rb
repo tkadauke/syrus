@@ -206,6 +206,21 @@ RSpec.describe Syrus::SpecSupport::BundledPlugins do
   end
 
   describe ".with_default_beta_mode" do
+    it "loads no settings row around an ordinary example" do
+      AppSetting.current.update!(beta_mode_enabled: true)
+      example = Struct.new(:metadata).new({ file_path: "./spec/models/job_spec.rb" })
+      loaded = []
+      subscriber = ActiveSupport::Notifications.subscribe("instantiation.active_record") do |*, payload|
+        loaded << payload[:class_name]
+      end
+
+      described_class.with_default_beta_mode(example) { nil }
+
+      expect(loaded).not_to include("AppSetting")
+    ensure
+      ActiveSupport::Notifications.unsubscribe(subscriber) if subscriber
+    end
+
     it "does not rewrite the suite default for ordinary core and plugin examples" do
       AppSetting.current.update!(beta_mode_enabled: true)
       example = Struct.new(:metadata).new({ file_path: "./plugins/codex_agent/spec/models/provider_spec.rb" })
@@ -244,6 +259,18 @@ RSpec.describe Syrus::SpecSupport::BundledPlugins do
       expect { described_class.with_default_beta_mode(example) { nil } }
         .to output(%r{\[bundled_plugins\] could not set beta mode for \./spec/models/feature_spec\.rb: ActiveRecord::StatementInvalid}).to_stderr
     end
+  end
+
+  it "reports a flag it cannot read, and still runs the example" do
+    example = Struct.new(:metadata).new({ file_path: "./spec/models/feature_spec.rb" })
+    error = ActiveRecord::StatementInvalid.new("read failed #{SecureRandom.uuid}")
+    allow(AppSetting).to receive(:where).and_call_original
+    allow(AppSetting).to receive(:where).with(singleton_key: AppSetting::SINGLETON_KEY).and_raise(error)
+    ran = false
+
+    expect { described_class.with_default_beta_mode(example) { ran = true } }
+      .to output(%r{could not set beta mode for \./spec/models/feature_spec\.rb: Syrus::PluginRegistry::EnablementUnavailable}).to_stderr
+    expect(ran).to be(true)
   end
 
   describe ".establish_default_beta_mode" do
