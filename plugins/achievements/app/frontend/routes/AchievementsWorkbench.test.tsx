@@ -137,9 +137,30 @@ describe("AchievementsWorkbench", () => {
     }
   })
 
-  it("renders every emblem, metal, scope, and badge state combination", async () => {
-    renderPage()
-    const catalog = await screen.findByTestId("workbench-emblem-catalog")
+  it("keeps every emblem combination in a collapsed catalog after the selected preview", async () => {
+    renderPage("/admin/achievements_workbench?definition=honor.sine_macula&state=locked")
+    const preview = await screen.findByLabelText(/Preview at .* pixels wide/)
+    expect(screen.queryByTestId("workbench-emblem-catalog")).not.toBeInTheDocument()
+    const badges = within(preview).getByTestId("workbench-badges")
+    const card = within(preview).getByRole("listitem")
+    const reveal = within(preview).getByTestId("achievement-reveal")
+    expect(badges).toAppearBefore(card)
+    expect(card).toAppearBefore(reveal)
+
+    const expected = ACHIEVEMENT_GLYPHS.flatMap((glyph) =>
+      ["bronze", "silver", "gold", "imperial"].flatMap((rarity) =>
+        ["instance", "user"].flatMap((scope) => ["unlocked", "locked", "hidden"].map((state) => `${glyph}:${rarity}:${scope}:${state}`))
+      )
+    ).sort()
+    const toggle = screen.getByRole("button", { name: `All emblem variants (${expected.length})`, expanded: false })
+    expect(preview).not.toContainElement(toggle)
+    expect(reveal).toAppearBefore(toggle)
+    fireEvent.click(screen.getByRole("button", { name: "Start phase" }))
+    fireEvent.click(toggle)
+    expect(toggle).toHaveAttribute("aria-expanded", "true")
+    const catalog = screen.getByTestId("workbench-emblem-catalog")
+    expect(preview).not.toContainElement(catalog)
+    expect(toggle).toAppearBefore(catalog)
     const actual = within(catalog)
       .getAllByTestId("achievement-badge")
       .map((badge) => {
@@ -155,12 +176,15 @@ describe("AchievementsWorkbench", () => {
         return combination
       })
       .sort()
-    const expected = ACHIEVEMENT_GLYPHS.flatMap((glyph) =>
-      ["bronze", "silver", "gold", "imperial"].flatMap((rarity) =>
-        ["instance", "user"].flatMap((scope) => ["unlocked", "locked", "hidden"].map((state) => `${glyph}:${rarity}:${scope}:${state}`))
-      )
-    ).sort()
     expect(actual).toEqual(expected)
+
+    fireEvent.click(toggle)
+    expect(toggle).toHaveAttribute("aria-expanded", "false")
+    expect(screen.queryByTestId("workbench-emblem-catalog")).not.toBeInTheDocument()
+    const selectedCard = within(screen.getByLabelText(/Preview at .* pixels wide/)).getByRole("listitem")
+    expect(selectedCard).toHaveTextContent("Sine Macula")
+    expect(selectedCard).toHaveTextContent("Locked")
+    expect(screen.getByRole("button", { name: "Start phase", pressed: true })).toBeInTheDocument()
   })
 
   it("shows the selected gold emblem in the same preview and live ceremony", async () => {
