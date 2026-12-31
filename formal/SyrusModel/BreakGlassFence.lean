@@ -15,12 +15,18 @@ def mayAct (active : List Nat) (subjects : List Nat) : Bool :=
 
 /-- A Run follows its optional Step to the Workflow. A Step or retry
     starts further along that same path. Project the batch onto one subject:
-    direct Jobs include the representative and any Run owner. Each resolved
+    direct Jobs include the representative, any Run owner and the main
+    repair Job receiving a landing slot. Each resolved
     unit contributes its scope and members. Missing links contribute empty
     lists, so standalone Runs retain their direct owner. Duplicates and order
     do not affect membership. Stable database links are assumed. -/
 def subjectJobs (direct : List Nat) (units : List (List Nat)) :=
   direct ++ units.flatten
+
+theorem landing_recipient_fenced {active direct : List Nat} {units : List (List Nat)} {recipient : Nat}
+    (live : recipient ∈ active) :
+    mayAct active (subjectJobs (recipient :: direct) units) = false := by
+  simp [mayAct, subjectJobs, live]
 
 theorem member_fenced {active direct members : List Nat} {units : List (List Nat)} {job : Nat}
     (live : job ∈ active) (owns : members ∈ units) (member : job ∈ members) :
@@ -54,8 +60,9 @@ theorem reserved_world {nI nU nK : Nat} {w : World nI nU nK}
    unique index serializes other contenders. Discovery may happen at any
    point. A retry and an executor share the same locked decision. Executors
    lock the Epic, when present, before the Job, including when an operator
-   invokes reconciliation. Workspace and completion repairs take the
-   Workflow lineage before writing artifacts or descendants. These locks
+   invokes reconciliation. Workspace, completion, resume and
+   loop repairs take the lineage before writing artifacts or descendants.
+   Grader cancellation locks queued dispatch targets before the Run. These locks
    refine the single mutation interval without changing its guard. The
    mutation includes the persisted event, but subsequent commit callbacks
    are outside this transaction and are not modelled here. A worker death

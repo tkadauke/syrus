@@ -60,6 +60,7 @@ module BreakGlass
       target = "#{plan.target_type.underscore}_ids"
       ids = plan.affected_ids.stringify_keys
       ids[target] = Array(ids[target]) + [ plan.target_id ].compact
+      ids["job_ids"] = Array(ids["job_ids"]) + [ plan.preconditions["repair_job_id"] ].compact
       ids["workflow_ids"] = Array(ids["workflow_ids"]) + [ plan.preconditions["keeper_workflow_id"] ].compact
       job_sets([ ids ]).sole
     end

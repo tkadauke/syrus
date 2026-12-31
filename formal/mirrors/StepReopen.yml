@@ -38,7 +38,7 @@ models:
   - path: app/services/work_engine/repair_executor.rb
     owner: ReviveCleanupCancelledStep
     method: perform
-    sha: e61baca4480ab6de
+    sha: 3516b0589ae5afac
   - path: app/services/work_engine/repair_executor.rb
     owner: ReopenCancelledRetryUntilBarrier
     method: perform

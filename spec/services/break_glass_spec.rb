@@ -29,6 +29,19 @@ RSpec.describe BreakGlass::Fence do
     expect(WorkEngine::RepairPlanner.call(result:).size).to eq(3)
   end
 
+  it "fences a landing handoff when the main repair Job entered break-glass after planning" do
+    landing = Workflows::AutoMerge.instantiate(job: Factories.job_record(repository: job.repository, state: "landing"))
+    blocked = issue(workflow_ids: [ landing.id ]).with(
+      kind: "landing_start_blocked", recommended_repair_action: "release_landing_slot_for_main_repair",
+      safe_to_auto_repair: true, evidence: { "main_repair_job_id" => job.id }
+    )
+    plans = WorkEngine::RepairPlanner.call(result: double(issues: [ blocked ]))
+    unit
+
+    execution = WorkEngine::RepairExecutor.call(result: double(repair_plans: plans)).sole
+    expect(execution).to have_attributes(status: "skipped", message: "break-glass repair active")
+  end
+
   it "fences indirect stack subjects and stale plans when only a secondary member is under repair" do
     primary = Factories.job_record(repository: job.repository, user: job.user, issue_number: 702)
     stack = Workflow.create!(job: primary, trigger_kind: "stack_rebase", agent_provider: "claude")
