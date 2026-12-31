@@ -19,10 +19,16 @@ class WorkflowSourceSnapshot < ApplicationRecord
   # fingerprint, which already covers the prepare plan and the worker
   # capability environment, so the dependency closure inside it is the one
   # this snapshot would have uploaded.
-  def self.reusable_prepared_archive_for(prepare_fingerprint)
+  #
+  # The fingerprint does not cover the repository -- a fork shares its
+  # upstream's lockfiles -- so a caller that will unpack the archive scopes
+  # the lookup to the repository it is checking out.
+  def self.reusable_prepared_archive_for(prepare_fingerprint, repository: nil)
     return nil if prepare_fingerprint.blank?
 
-    where(prepare_fingerprint: prepare_fingerprint)
+    candidates = where(prepare_fingerprint: prepare_fingerprint)
+    candidates = candidates.joins(workflow: :job).where(jobs: { repository_id: repository.id }) if repository
+    candidates
       .where.associated(:prepared_workspace_archive_attachment)
       .includes(prepared_workspace_archive_attachment: :blob)
       .order(id: :desc)
