@@ -7,3 +7,10 @@ de:
     conflict: Die Anfrage hat sich geändert oder wurde bereits entschieden. Lade die Seite neu.
     invalid: Prüfe die vorgeschlagene Änderung, die Belege und die Begründung.
     last_responder: Behalte mindestens eine menschliche Einsatzkraft mit Zugriff auf ein betroffenes Repository.
+    status:
+      active: Aktiv
+      scheduled: Terminiert
+      mitigated: Eingedämmt
+      completed: Abgeschlossen
+      resolved: Behoben
+      reviewed: Geprüft
