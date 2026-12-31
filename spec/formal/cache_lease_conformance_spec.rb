@@ -21,6 +21,8 @@ require "support/synthetic_runtime_image_provider"
 # observed through WorkerCache#evict(target_bytes: 0) at the end of the case:
 # a protected entry must survive it, an unprotected one must be removed.
 RSpec.describe "CacheLease model conformance" do
+  include_context "stable plugin enablement during replay"
+
   cases = FormalConformance.cases("cache_lease")
 
   # In-memory engine; no container runtime is touched.
@@ -47,44 +49,52 @@ RSpec.describe "CacheLease model conformance" do
     expect_input_coverage(cases, ops: sequences_of(%w[acquire expire release_current release_stale], 0..5))
   end
 
-  cases.each do |example|
-    ops = example["ops"]
-    expected = example.slice("count", "current", "stale", "protected")
-
-    it "answers #{expected} after [#{ops.join(', ')}]" do
-      now = Time.current
-      # A ceiling no single image reaches, so acquire's own eviction pass
-      # leaves the entry alone and only the final evict decides protection.
-      cache = RuntimeImages::WorkerCache.new(engine: engine_class.new, service: service, hostname: "w1", acquire_timeout: 0.2,
-                                             lease_seconds: 60, max_bytes: 1_000_000, clock: -> { now })
-      holders = []
-      row_epoch = -> { RuntimeImageCacheEntry.find_by(runtime_image: image)&.lease_epoch }
-      release = lambda do |current|
-        index = holders.index { |entry| (entry.lease_epoch == row_epoch.call) == current }
-        next unless index
-
-        # By position: every holder's entry is the same record, and records
-        # compare equal by id.
-        cache.release(holders.delete_at(index))
-      end
-
-      ops.each do |op|
-        case op
-        when "acquire" then holders << cache.acquire(image).entry
-        when "expire" then now += 61
-        when "release_current" then release.call(true)
-        when "release_stale" then release.call(false)
-        else raise "unknown event #{op}"
+  cases.group_by { |row| row.fetch("ops").length }.each do |length, rows|
+    it "checks every sequence of #{length} cache operations" do
+      image_id = image.id
+      rows.each do |row|
+        replay_from_baseline do
+          aggregate_failures(row.fetch("ops").inspect) { check_sequence(row, RuntimeImage.find(image_id)) }
         end
       end
-
-      row = RuntimeImageCacheEntry.find_by(runtime_image: image)
-      current = holders.count { |entry| entry.lease_epoch == row&.lease_epoch }
-      evicted = row ? cache.evict(target_bytes: 0) : []
-      actual = { "count" => row&.lease_count.to_i, "current" => current, "stale" => holders.size - current,
-                 "protected" => row.present? && evicted.exclude?(image.digest) }
-
-      expect(actual).to eq(expected)
     end
+  end
+
+  def check_sequence(example, image)
+    ops = example.fetch("ops")
+    expected = example.slice("count", "current", "stale", "protected")
+    now = Time.current
+    # A ceiling no single image reaches, so acquire's own eviction pass
+    # leaves the entry alone and only the final evict decides protection.
+    cache = RuntimeImages::WorkerCache.new(engine: engine_class.new, service: service, hostname: "w1", acquire_timeout: 0.2,
+                                           lease_seconds: 60, max_bytes: 1_000_000, clock: -> { now })
+    holders = []
+    row_epoch = -> { RuntimeImageCacheEntry.find_by(runtime_image: image)&.lease_epoch }
+    release = lambda do |current|
+      index = holders.index { |entry| (entry.lease_epoch == row_epoch.call) == current }
+      next unless index
+
+      # By position: every holder's entry is the same record, and records
+      # compare equal by id.
+      cache.release(holders.delete_at(index))
+    end
+
+    ops.each do |op|
+      case op
+      when "acquire" then holders << cache.acquire(image).entry
+      when "expire" then now += 61
+      when "release_current" then release.call(true)
+      when "release_stale" then release.call(false)
+      else raise "unknown event #{op}"
+      end
+    end
+
+    row = RuntimeImageCacheEntry.find_by(runtime_image: image)
+    current = holders.count { |entry| entry.lease_epoch == row&.lease_epoch }
+    evicted = row ? cache.evict(target_bytes: 0) : []
+    actual = { "count" => row&.lease_count.to_i, "current" => current, "stale" => holders.size - current,
+               "protected" => row.present? && evicted.exclude?(image.digest) }
+
+    expect(actual).to eq(expected)
   end
 end

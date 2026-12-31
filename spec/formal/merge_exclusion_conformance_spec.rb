@@ -21,6 +21,8 @@ require "ostruct"
 # holder after each turn is read from the active WorkUnitLock rows, never from
 # the spec's own bookkeeping.
 RSpec.describe "MergeExclusion model conformance" do
+  include_context "stable plugin enablement during replay"
+
   cases = FormalConformance.cases("merge_exclusion")
 
   around do |example|
@@ -140,13 +142,14 @@ RSpec.describe "MergeExclusion model conformance" do
     # The 4,592 deterministic replays exercise merge-lock behavior, not plugin
     # enablement changes. Repository validation and event routing otherwise
     # rediscover the unchanged plugin manifests on every persisted transition.
-    repository_configuration_registrations = PluginRepositoryConfiguration.send(:registrations_by_key)
+    registrations = nil
     subscriber_lookup = Syrus::Events.method(:subscribers_for)
     event_subscribers = Hash.new { |cache, name| cache[name] = subscriber_lookup.call(name) }
     queue_lookup = Syrus::Events.method(:queue_for)
     subscriber_queues = Hash.new { |cache, provider| cache[provider] = queue_lookup.call(provider) }
-    allow(PluginRepositoryConfiguration).to receive(:registrations_by_key)
-      .and_return(repository_configuration_registrations)
+    allow(PluginRepositoryConfiguration).to receive(:registrations_by_key).and_wrap_original do |original|
+      registrations ||= original.call
+    end
     allow(Syrus::Events).to receive(:subscribers_for) do |name|
       event_subscribers[name.to_s]
     end
@@ -169,12 +172,12 @@ RSpec.describe "MergeExclusion model conformance" do
       event!("write")
       OpenStruct.new(merged: true, sha: "mergedsha123")
     end
+    # All jobs target the same default track. Reuse its parsed configuration
+    # across schedules and let the real policy resolve each job's branch.
+    policy = DeliveryPolicy.for(repository:)
+    allow(policy).to receive_messages(promotion_mode: "direct", requires_operator_approval_for_promotion?: false)
     allow(DeliveryPolicy).to receive(:for).and_call_original
-    allow(DeliveryPolicy).to receive(:for).with(repository: repository).and_return(
-      instance_double(DeliveryPolicy, hotfix_sync_mode: "auto", promotion_mode: "direct",
-        requires_operator_approval_for_promotion?: false, job_landing_branch: "main")
-    )
-    allow_any_instance_of(Repository).to receive(:authenticated_push_url).and_return("https://push.example/repo.git")
+    allow(DeliveryPolicy).to receive(:for).with(hash_including(repository:)).and_return(policy)
     allow(git).to receive(:run).with("push", "https://push.example/repo.git", "HEAD:refs/heads/main", chdir: "/tmp/workspace") do
       event!("acquire")
       event!("write")
@@ -262,43 +265,34 @@ RSpec.describe "MergeExclusion model conformance" do
     expect(cases).to all(include("valid" => true, "intruded" => false))
   end
 
-  it "takes the model's turns for every writer combination under every schedule" do
-    mismatches = []
-    holder_statement = WorkUnitLock.connection.raw_connection.prepare(<<~SQL.squish)
-      SELECT work_unit_locks.work_unit_id, work_units.kind FROM work_unit_locks
-      INNER JOIN work_units ON work_units.id = work_unit_locks.work_unit_id
-      WHERE work_unit_locks.released_at IS NULL AND work_unit_locks.lock_key = ?
-      LIMIT 1
-    SQL
+  # A separate example bounds the lifetime of the handlers and their stubs
+  # to one writer combination. Each schedule still starts at the same savepoint.
+  cases.group_by { |row| row.fetch("writers") }.each do |writers, examples|
+    it "takes the model's turns for #{writers.inspect} under every schedule" do
+      holder_statement = WorkUnitLock.connection.raw_connection.prepare(<<~SQL.squish)
+        SELECT work_unit_locks.work_unit_id, work_units.kind FROM work_unit_locks
+        INNER JOIN work_units ON work_units.id = work_unit_locks.work_unit_id
+        WHERE work_unit_locks.released_at IS NULL AND work_unit_locks.lock_key = ?
+        LIMIT 1
+      SQL
 
-    cases.group_by { |c| c["writers"] }.each do |writers, examples|
-      # Keep each writer combination isolated while avoiding seven repetitions
-      # of the identical global plugin/event setup in this spec's before hook.
-      ActiveRecord::Base.transaction(requires_new: true, joinable: false) do
-        built = writers.each_with_index.map do |kind, index|
-          case kind
-          when "lane" then lane!(index)
-          when "emergency_land" then emergency!(index)
-          else publish!(index, kind)
-          end
+      built = writers.each_with_index.map do |kind, index|
+        case kind
+        when "lane" then lane!(index)
+        when "emergency_land" then emergency!(index)
+        else publish!(index, kind)
         end
-        writer_template = fresh_writer_template(built)
-
-        examples.each do |example|
-          observed = nil
-          with_replay_savepoint do
-            observed = replay(writer_template, example["schedule"], holder_statement)
-          end
-          expected = example["events"].zip(example["holders"])
-          mismatches << { writers:, schedule: example["schedule"], expected:, observed: } unless observed == expected
-        end
-
-        raise ActiveRecord::Rollback
       end
-    end
+      writer_template = fresh_writer_template(built)
 
-    expect(mismatches.first(3)).to eq([])
-  ensure
-    holder_statement&.close
+      examples.each do |example|
+        schedule = example.fetch("schedule")
+        observed = with_replay_savepoint { replay(writer_template, schedule, holder_statement) }
+        expected = example.fetch("events").zip(example.fetch("holders"))
+        expect(observed).to eq(expected), -> { "Schedule #{schedule.inspect}: expected #{expected.inspect}, got #{observed.inspect}" }
+      end
+    ensure
+      holder_statement&.close
+    end
   end
 end
