@@ -12,7 +12,7 @@ class NotificationService
     target_path: nil,
     dedupe_key: nil,
     chat_work_event_dedupe_key: nil,
-    delivery_slugs: [],
+    delivery_scope: {},
     channels: []
   )
     raise ArgumentError, "unknown notification kind: #{kind}" unless Notification::KINDS.include?(kind)
@@ -44,6 +44,14 @@ class NotificationService
     )
     return nil unless notification
 
+    # A failed live broadcast leaves the durable notification in place.
+    # Hand off independent transports first, before a retry hits deduplication.
+    enqueue_mobile_push(notification, delivery_scope)
+    if channels.present?
+      NotificationChannels.deliver(user: user, body: body, channels: channels, target_path: target_path,
+        authorization: delivery_scope.any? ? { notification_id: notification.id, scope: delivery_scope } : nil)
+    end
+
     ActionCable.server.broadcast(
       AppUserChannel.broadcasting_for(user),
       {
@@ -57,21 +65,15 @@ class NotificationService
       }
     )
 
-    enqueue_mobile_push(notification, delivery_slugs)
-    if channels.present?
-      NotificationChannels.deliver(user: user, body: body, channels: channels, target_path: target_path,
-        authorization: delivery_slugs.any? ? { notification_id: notification.id, slugs: delivery_slugs } : nil)
-    end
-
     notification
   end
 
   # Push is best-effort: a queue hiccup must never fail the caller that
   # merely wanted to record a notification.
-  def self.enqueue_mobile_push(notification, delivery_slugs)
+  def self.enqueue_mobile_push(notification, delivery_scope)
     return unless user_has_mobile_devices?(notification.user_id)
 
-    MobilePushDeliveryJob.perform_later(notification.id, *delivery_slugs)
+    MobilePushDeliveryJob.perform_later(notification.id, delivery_scope)
   rescue StandardError => e
     Rails.logger.warn("[notifications] mobile push enqueue failed: #{e.class}: #{e.message}")
   end

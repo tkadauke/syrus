@@ -27,9 +27,14 @@ class Notification < ApplicationRecord
 
   # Scoped senders pass the references used to authorize the message to
   # asynchronous transports. Missing or disabled providers fail closed.
-  def deliverable_for?(slugs)
-    slugs.empty? || (user.notification_preference_for(kind) &&
-      slugs.all? { |slug| SlugRefs::Resolver.resolve(slug, user: user).accessible? })
+  def deliverable_for?(scope, channel:)
+    return true if scope.empty?
+    return false unless user.notification_preference_for(kind)
+
+    scope.all? do |slug, references|
+      record = SlugRefs::Resolver.resolve(slug, user: user).record
+      record.respond_to?(:notification_allowed?) && record.notification_allowed?(user, channel, references)
+    end
   end
 
   # Stable across delivery and reconciliation so APNs and the native app can

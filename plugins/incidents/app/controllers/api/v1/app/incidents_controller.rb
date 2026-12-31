@@ -10,7 +10,7 @@ module Api
           if params[:overdue] == "1"
             user = Syrus::Host::Current.user
             overdue = ::Incidents::Work.overdue_by_incident(user, policy, Time.current.in_time_zone(user.time_zone).to_date)
-            rows = overdue.map { |record, count| summary(record).merge(overdue: count, web_path: "#{record.web_path}?work=1#timeline") }
+            rows = overdue.map { |record, ids| summary(record).merge(overdue: ids.size, web_path: "#{record.web_path}?work=1#timeline") }
             return render json: { incidents: rows, next_before: nil }
           end
 

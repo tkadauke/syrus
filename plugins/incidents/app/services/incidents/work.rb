@@ -102,12 +102,10 @@ module Incidents
     # The daily message and its destination share the same live projection.
     def self.overdue_by_incident(user, scope, today)
       items = FollowUp.where(owner_user_id: user.id, disposition: nil, due_on: ...today)
-      result = {}
-      scope.scope.canonical.where(id: items.select(:incident_id)).find_each do |incident|
-        count = outstanding_for(user, scope, incident).count { |item| item[:due_on] && item[:due_on] < today }
-        result[incident] = count if count.positive?
-      end
-      result
+      incidents = scope.scope.canonical.where(id: items.select(:incident_id)).index_by(&:id)
+      by_item = items.where(incident_id: incidents.keys).pluck(:id, :incident_id).to_h
+      visible = outstanding_for(user, scope, incidents.values).pluck(:id) & by_item.keys
+      visible.group_by { |id| incidents.fetch(by_item.fetch(id)) }
     end
 
     def self.outstanding_for(user, scope, incident)
