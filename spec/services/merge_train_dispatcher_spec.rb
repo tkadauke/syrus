@@ -52,7 +52,8 @@ RSpec.describe MergeTrainDispatcher do
     expect(described_class.blocker_reason(epic)).to include("landing_repair_exhausted")
     expect(described_class.try_dispatch!(epic)).to be_nil
     expect(described_class.blocker_reason(epic, bypass_cooldown: true)).to be_nil
-    expect(StepDispatcher).not_to have_received(:start_workflow)
+    expect(MergeTrain.where(epic: epic)).to be_empty
+    expect(Workflow.where(job: member, trigger_kind: "merge_train", state: "queued")).to be_empty
   end
 
   it "creates a train, locks members into :landing, and starts the workflow" do
