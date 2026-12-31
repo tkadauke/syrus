@@ -48,6 +48,31 @@ module LeanOracle
     Dir[Rails.root.join("spec/fixtures/work_engine_simulations/*.yml")].sort.to_h { |path| [ File.basename(path, ".yml"), path ] }
   end
 
+  # The references in an exported world that point outside it: the
+  # referential half of the kernel's `World.Valid`. A world exported from the
+  # whole test database fails it when an earlier spec committed rows and its
+  # cleanup removed only some of them, so the failure names the rows.
+  def dangling_references(world)
+    ids = ->(key) { world.fetch(key).to_set { |record| record.fetch("id") } }
+    intents, units, workflows, steps = ids.call("intents"), ids.call("units"), ids.call("workflows"), ids.call("steps")
+    world.fetch("units").flat_map do |unit|
+      [ ("unit #{unit['id']} -> intent #{unit['intent']}" unless intents.include?(unit["intent"])),
+        ("unit #{unit['id']} -> workflow #{unit['workflow']}" if unit["workflow"] && !workflows.include?(unit["workflow"])) ]
+    end.compact +
+      world.fetch("steps").filter_map { |step| "step #{step['id']} -> workflow #{step['workflow']}" unless workflows.include?(step["workflow"]) } +
+      world.fetch("runs").filter_map { |run| "run #{run['id']} -> step #{run['step']}" unless steps.include?(run["step"]) } +
+      world.fetch("locks").filter_map { |lock| "lock #{lock['key']} -> unit #{lock['unit']}" unless units.include?(lock["unit"]) }
+  end
+
+  def invalid_world_message(label, world)
+    dangling = dangling_references(world)
+    return "#{label}: world is not valid for the kernel: #{world}" if dangling.empty?
+
+    "#{label}: world is not valid for the kernel; it references records outside it " \
+      "(#{dangling.first(10).join(', ')}). Rows like these are usually left in the test database " \
+      "by an earlier non-transactional spec, not exported by CanonicalWorld."
+  end
+
   def empty_targets
     { cleanup_workflows: Set.new, outcome_units: Set.new, lock_units: Set.new }
   end

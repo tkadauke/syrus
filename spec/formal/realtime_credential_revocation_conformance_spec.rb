@@ -3,6 +3,17 @@ require "rails_helper"
 RSpec.describe "Realtime credential revocation model conformance", :ci_only do
   self.use_transactional_tests = false
 
+  # Non-transactional: every User an example creates is committed, and a later
+  # spec that counts Users (bootstrap admission) would see it.
+  after do
+    User.where(id: @user_ids).find_each { |user| complete_memory_offboarding!(user) } if @user_ids
+    ActiveRecord::Base.connection_handler.clear_all_connections!
+  end
+
+  def create_user(**attributes)
+    Factories.user(**attributes).tap { |user| (@user_ids ||= []) << user.id }
+  end
+
   def connection_for(user, credential)
     ApplicationCable::Connection.allocate.tap do |connection|
       connection.current_user = user
@@ -60,7 +71,7 @@ RSpec.describe "Realtime credential revocation model conformance", :ci_only do
   end
 
   it "rejects delivery after a concurrent session revocation completes" do
-    user = Factories.user
+    user = create_user
     session = user.sessions.create!
     connection = connection_for(user, ApplicationCable::Connection::SessionCredential.new(session))
     accepted = nil
@@ -77,7 +88,7 @@ RSpec.describe "Realtime credential revocation model conformance", :ci_only do
 
   it "rejects delivery after a concurrent token revocation completes" do
     token = "syrus_realtime_conformance_#{SecureRandom.hex(8)}"
-    user = Factories.user(api_token: token)
+    user = create_user(api_token: token)
     connection = connection_for(user, ApplicationCable::Connection::ApiTokenCredential.new(token))
     accepted = nil
     revoked = Queue.new
@@ -92,7 +103,7 @@ RSpec.describe "Realtime credential revocation model conformance", :ci_only do
   end
 
   it "serializes session destruction between the credential check and hand-off" do
-    user = Factories.user
+    user = create_user
     session = user.sessions.create!
 
     assert_revocation_waits_for_handoff(
@@ -104,7 +115,7 @@ RSpec.describe "Realtime credential revocation model conformance", :ci_only do
 
   it "serializes token revocation between the credential check and hand-off" do
     token = "syrus_realtime_lock_conformance_#{SecureRandom.hex(8)}"
-    user = Factories.user(api_token: token)
+    user = create_user(api_token: token)
 
     assert_revocation_waits_for_handoff(
       user:,

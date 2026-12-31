@@ -20,7 +20,7 @@ RSpec.describe "Lean oracle conformance", :work_engine_simulation_assertions, :l
     reports = LeanOracle.answers(LeanOracle::KERNEL_MODEL, observations.map { |_label, world, _ruby| world })
     expect(reports.size).to eq(observations.size)
     observations.zip(reports).map do |(label, world, ruby), report|
-      expect(report.fetch("valid")).to be(true), "#{label}: exported world is not valid for the kernel"
+      expect(report.fetch("valid")).to be(true), LeanOracle.invalid_world_message(label, world)
       expect(report.fetch("next_state_issues")).to be_empty, "#{label}: #{report.fetch("next_state_issues")}"
       [ label, LeanOracle.kernel_targets(world, report), ruby ]
     end

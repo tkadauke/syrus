@@ -43,7 +43,7 @@ RSpec.describe "Lean oracle differential testing", :work_engine_simulation_asser
       apply!(workflows, mutations)
       world = WorkEngine::CanonicalWorld.export
       report = LeanOracle.call(world)
-      raise "generated world is not valid for the kernel: #{world}" unless report.fetch("valid")
+      raise LeanOracle.invalid_world_message("generated world", world) unless report.fetch("valid")
 
       ruby = LeanOracle.ruby_targets(WorkEngine::Reconciler.call(source: "lean_oracle_differential_spec", now: Time.current))
       outcome = [ LeanOracle.kernel_targets(world, report), ruby ]
