@@ -5,6 +5,7 @@ Rails.application.config.after_initialize do
   Syrus::PluginRegistry.register_direct(:slug_type, SlugRefs::Types::Epic)
   Syrus::PluginRegistry.register_direct(:slug_type, SlugRefs::Types::Chat)
   Syrus::PluginRegistry.register_direct(:slug_type, SlugRefs::Types::Workflow)
+  Navigation::Titles.register!
 
   # Plugins self-register via their own engine initializers, which run before
   # this hook - no explicit list is needed here.
