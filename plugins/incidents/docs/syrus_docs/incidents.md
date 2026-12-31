@@ -38,12 +38,12 @@ double quotes to match consecutive words. Combine the search with a level,
 repository or date filter. Open a result to read the matching entry or review.
 
 Search covers shared summaries, impact, symptoms, timeline entries, comments,
-media captions, mitigation, causes, lessons and prevention details. It excludes
-linked resources and private chat history. Readers can find excerpts that
-responders explicitly shared on the timeline. Edits and redactions update the
-index. Search works with Global Search off. With both plugins enabled, the same
-incidents also appear in Global Search. Disabling Incidents hides its results,
-and re-enabling it rebuilds the index.
+handover reasons, media captions, mitigation, causes, lessons and prevention
+details. It excludes linked resources and private chat history. Readers can
+find excerpts that responders explicitly shared on the timeline. Edits and
+redactions update the index. Search works with Global Search off. With both
+plugins enabled, the same incidents also appear in Global Search. Disabling
+Incidents hides its results, and re-enabling it rebuilds the index.
 
 ## File an incident
 

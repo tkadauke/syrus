@@ -53,9 +53,7 @@ module Incidents
     # in batches. Drafts, comments and pending requests never reset a clock.
     def deadlines(batch)
       ids = batch.map(&:id)
-      transitions = DecisionEvent.where(result_incident_id: ids, outcome: %w[accepted recorded])
-        .group(:result_incident_id).maximum(:id)
-      latest = DecisionEvent.where(id: transitions.values).preload(:decision_request).index_by(&:result_incident_id)
+      latest = DecisionEvent.latest_transitions(ids)
       responses = DecisionEvent.joins(:decision_request).where(outcome: %w[accepted recorded],
         incident_decision_requests: { incident_id: ids, action: %w[update reopen mitigate reactivate activate] })
       anchors = responses.group("incident_decision_requests.incident_id").maximum(:created_at)

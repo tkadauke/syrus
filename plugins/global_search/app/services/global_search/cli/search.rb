@@ -47,7 +47,7 @@ module GlobalSearch
         rows.sort_by! { |row| [ row.fetch(:priority), row.fetch(:rank), row.fetch(:type_order), row.fetch(:ordinal) ] }
         rows = rows.first(limit)
         controller.instance_variable_set(:@search_result_rows, rows)
-        { results: rows.filter_map { |row| Api::V1::App::SearchController.source_for(row.fetch(:type), controller: controller)&.result_json(row: row, user: user) }, filter: {} }
+        { results: Api::V1::App::SearchController.serialize_results(rows, controller: controller, user: user), filter: {} }
       end
 
       def render(results)
