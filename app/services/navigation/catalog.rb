@@ -36,7 +36,7 @@ module Navigation
       deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + METADATA_BUDGET
       @entries = providers.each_with_index.filter_map do |provider, index|
         started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
-        core = provider == Navigation::Pages
+        core = provider == Navigation::Pages || provider == Navigation::Folders
         remaining = deadline - started
         next if remaining <= 0 && !core
 
@@ -45,7 +45,7 @@ module Navigation
         response = Syrus::PluginInvocation.call(
           extension_point: :navigation_provider, provider:, operation: :navigation, timeout:
         ) do
-          entry = build(provider)
+          entry = build(provider, core:)
           # Fingerprint before filtering other plugins' tabs. Explicit denials
           # have a digest too. Only a failed lookup leaves a missing version.
           version = Digest::SHA256.hexdigest([ entry&.descriptor, entry&.access_version ].to_json)
@@ -101,11 +101,18 @@ module Navigation
       ].to_json)
     end
 
-    def build(provider)
+    def build(provider, core:)
       plugin = Syrus::PluginRegistry.plugin_name_for(provider) || "core"
       return if provider.respond_to?(:available?) && !provider.available?(user)
       access_version = provider.access_version(user).to_s if provider.respond_to?(:access_version)
-      options = provider.respond_to?(:navigation_for) ? provider.navigation_for(user) : provider.navigation
+      options = if core
+        # Share the contribution scan within one authorization snapshot only.
+        provider.navigation_for(user, pages: (@plugin_pages ||= PluginPages.all))
+      elsif provider.respond_to?(:navigation_for)
+        provider.navigation_for(user)
+      else
+        provider.navigation
+      end
       key = options.fetch(:key).to_s
       return unless PART.match?(key)
       id = "#{plugin}.#{key}"

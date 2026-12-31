@@ -25,7 +25,7 @@ module Navigation
       return false unless template.is_a?(String) && template.bytesize <= 1024
 
       # The path check rejects any colon left outside a whole placeholder.
-      safe_path?(template.gsub(%r{/:id(?=/|\?|\z)}, "/1"))
+      safe_path?(template.sub(/\?smart_folder_id=:folder_id\z/, "?smart_folder_id=1").gsub(%r{/:id(?=/|\?|\z)}, "/1"))
     end
 
     def authorized_route?(url, routes)
@@ -35,7 +35,7 @@ module Navigation
       segments = path.split("/", -1)
       routes.any? do |template|
         route, literal_query = template.split("?", 2)
-        next false unless literal_query == query
+        next false unless literal_query == query || (literal_query == "smart_folder_id=:folder_id" && query&.match?(/\Asmart_folder_id=[1-9]\d*\z/))
 
         parts = route.split("/", -1)
         parts.size == segments.size && parts.each_with_index.all? do |part, index|

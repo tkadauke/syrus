@@ -193,7 +193,7 @@ class SmartFolder < ApplicationRecord
   # only removes the *definition*; any rows already materialised by
   # ensure_builtins! stay, because disabling a plugin must not delete data
   # (Principle 6 — purge is the separate, explicit step).
-  def self.register_subject!(subject, builtins: [], path: nil, label: nil, effective_filter_contract:)
+  def self.register_subject!(subject, builtins: [], path: nil, label: nil, navigation: {}, effective_filter_contract:)
     unless effective_filter_contract == :smart_folder_resolution
       raise ArgumentError, "SmartFolder subjects must use the smart_folder_resolution effective-filter contract"
     end
@@ -204,6 +204,7 @@ class SmartFolder < ApplicationRecord
       builtins: Array(builtins).map { |definition| definition.reverse_merge(filter_bar_preset: true).freeze }.freeze,
       path: path,
       label: label,
+      navigation: navigation.freeze,
       effective_filter_contract: effective_filter_contract
     }.freeze
 
@@ -307,6 +308,23 @@ class SmartFolder < ApplicationRecord
   def self.ensure_builtins!
     builtins_by_subject.each do |subject, definitions|
       ensure_builtin_set!(subject, definitions)
+    end
+  end
+
+  # Navigation needs numeric URLs before a dashboard has ever been visited.
+  # Only create requested, registered defaults. Leave edits, duplicate cleanup
+  # and retirement to the normal dashboard reconciliation under the same lock.
+  def self.materialize_missing_builtins!(subject, names)
+    definitions = builtins_for_subject(subject)
+    with_builtin_reconcile_lock(subject) do
+      existing = builtins(subject).where(name: names).pluck(:name)
+      missing = names - existing
+      rows = definitions.each_with_index.filter_map do |definition, position|
+        next unless missing.include?(definition.fetch(:name))
+
+        { kind: "builtin", subject_type: subject, position:, name: definition.fetch(:name), filter: definition.fetch(:filter) }
+      end
+      insert_all!(rows) if rows.any?
     end
   end
 

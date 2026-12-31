@@ -37,7 +37,8 @@ function authorizedRoute(url: string, routes: string[]) {
   return routes.some((template) => {
     if (typeof template !== "string" || template.length > 1024) return false
     const [route, literalQuery, extra] = template.split("?")
-    if (extra !== undefined || literalQuery !== query) return false
+    const folder = literalQuery === "smart_folder_id=:folder_id" && /^smart_folder_id=[1-9]\d*$/.test(query ?? "")
+    if (extra !== undefined || (literalQuery !== query && !folder)) return false
     const parts = route.split("/")
     return parts.length === segments.length && parts.every((part, index) => (part === ":id" ? segments[index] !== "" : part === segments[index]))
   })

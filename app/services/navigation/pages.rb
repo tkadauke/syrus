@@ -8,9 +8,8 @@ module Navigation
 
     # Namespaces and routes are what the signed-in user may open, never the
     # full inventory: the descriptor is part of the bootstrap payload.
-    def self.navigation_for(user)
+    def self.navigation_for(user, pages: PluginPages.all)
       core = CorePages.visible_to(user)
-      pages = PluginPages.all
       plugin = pages.select { |page| PluginPages.authorized?(page, user) }.reject { |page| core.any? { |d| d.path == page.path } }.uniq(&:path)
       owns = core.map { |definition| namespace(definition.id) }
       urls = core.map(&:path) + plugin.map(&:path)

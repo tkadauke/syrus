@@ -40,6 +40,8 @@ module AgentInsights
           SUBJECT,
           builtins: BUILTINS,
           label: "Agent Insights",
+          navigation: { global_path: "/admin/insights", repository_path: "/repositories/:id/plugin/insights",
+                        plugin: "agent_insights", label_key: "agent_insights:tab_insights" },
           effective_filter_contract: :smart_folder_resolution,
           path: ->(**query) { path(**query) }
         )

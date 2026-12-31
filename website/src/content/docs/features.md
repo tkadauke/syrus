@@ -5,6 +5,14 @@ description: Product feature reference for Jobs, Epics, schedules, chats, creden
 
 # Features
 
+## Smart folders in Go to…
+
+Search **All** or **Navigation** for a built-in or personal smart folder from
+any page. The parent shown next to each result distinguishes folders with the
+same name. Type `jobs blocked` or `epics blocked` to narrow the results.
+Repository folders show the repository they open. Only folders you can access
+appear, even when their sidebar section is collapsed or hidden.
+
 ## Automatic recovery
 
 Syrus chooses repairs from the recorded cause of a failure. For example, after
