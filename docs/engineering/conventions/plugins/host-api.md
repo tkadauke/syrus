@@ -2624,6 +2624,7 @@ Queries and creates Jobs. Pass viewer-scoped Jobs and a workflows: map of latest
 Supported members:
 
 - `all`
+- `awaiting_approval_by`
 - `closure_reasons`
 - `create!`
 - `find`
@@ -4616,6 +4617,17 @@ Supported members:
 - `ensure!`
 - `release!`
 - `sweep!`
+
+### `Syrus::Host::RuntimeWorkerUnavailable`
+
+Since: `0.1.16`
+
+Raised when starting a runtime session finds no connected worker able to host it; callers treat the runtime as unavailable rather than failed to start. Only the listed members are supported.
+
+Supported members:
+
+- `message`
+- `new`
 
 ### `Syrus::Host::SearchDatabaseTasks`
 
