@@ -12,6 +12,14 @@ RSpec.describe "Terminal navigation", type: :request do
   let(:canonical_url) { "/terminal/sessions/#{shell.id}" }
   let(:plugin) { PluginRecord.find_or_create_by!(name: "terminal") }
 
+  # The catalog bounds each provider's metadata call to ~100 ms. A cold first
+  # build can exceed that, recording a "-" version the next request disagrees
+  # with. These examples are not about that budget, so give it ample room.
+  before do
+    stub_const("Navigation::Catalog::METADATA_BUDGET", 10.0)
+    stub_const("Navigation::Catalog::PROVIDER_METADATA_LIMIT", 5.0)
+  end
+
   before do
     plugin.update!(enabled: true, disableable: true)
     sign_in_as(user)
