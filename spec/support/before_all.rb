@@ -60,9 +60,13 @@ module BeforeAll
     end
 
     def let_it_be(name, refind: true, &block)
-      shared = :"@__let_it_be_#{name}"
-      before_all { instance_variable_set(shared, instance_exec(&block)) }
+      # One per declaration: a nested group's let_it_be of the same name is
+      # its own value, not the outer group's copied into it.
+      shared = :"@__let_it_be_#{name}_#{object_id}"
+      before_all { public_send(name) }
       define_method(name) do
+        # Built on first use, so one value can use another declared after it.
+        instance_variable_set(shared, instance_exec(&block)) unless instance_variable_defined?(shared)
         value = instance_variable_get(shared)
         # Outside an example (a before_all block) the shared object itself.
         next value unless refind && ::RSpec.current_example

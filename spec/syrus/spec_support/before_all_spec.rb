@@ -68,6 +68,25 @@ RSpec.describe BeforeAll do
     end
   end
 
+  describe "let_it_be values that build on each other" do
+    # Declared before the repository it is built on.
+    let_it_be(:job) { Factories.job_record(repository: repository) }
+    let_it_be(:repository) { Factories.repository }
+
+    it "builds the value another one needs first, whatever order they are declared in" do
+      expect(job.repository_id).to eq(repository.id)
+    end
+
+    describe "a nested group with a let_it_be of the same name" do
+      let_it_be(:repository) { Factories.repository(name: "nested-#{SecureRandom.hex(4)}") }
+
+      it "has its own value, not the outer group's" do
+        expect(repository.name).to start_with("nested-")
+        expect(job.repository.name).not_to start_with("nested-")
+      end
+    end
+  end
+
   describe ".rollback_transaction!" do
     it "drops a plugin-record snapshot read while the group's rows were visible" do
       record = PluginRecord.find_by!(name: "codex_agent")
