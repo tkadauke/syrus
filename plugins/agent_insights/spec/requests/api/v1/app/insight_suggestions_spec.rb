@@ -441,6 +441,30 @@ RSpec.describe "App API insight suggestions", type: :request do
       )
     end
 
+    it "resolves saved insight links with bounded queries across pages" do
+      suggestions = Array.new(21) { create_suggestion }
+      ids = suggestions.values_at(0, 3, 7, 20).map { |record| "slug:INSIGHT:#{record.id}" }
+      get "/api/v1/app/bootstrap"
+      scope = parse_body.fetch("go_to").fetch("scope")
+      queries_for = lambda do |batch|
+        queries = []
+        capture = ->(*args) { queries << args.last[:sql] if args.last[:sql].include?("agent_insight_suggestions") }
+        ActiveSupport::Notifications.subscribed(capture, "sql.active_record") do
+          post "/api/v1/app/navigation/resolve", params: { scope:, ids: batch }, as: :json
+        end
+        expect(parse_body.fetch("targets").pluck("id")).to eq(batch)
+        queries.size
+      end
+
+      single = queries_for.call(ids.take(1))
+      expect(queries_for.call(ids)).to be <= single + 1
+      expect(parse_body.fetch("targets").pluck("url")).to eq(
+        suggestions.values_at(0, 3, 7, 20).map.with_index do |record, index|
+          "/repositories/#{repository.id}/plugin/insights?state=all&page=#{index == 3 ? 2 : 1}#INSIGHT-#{record.id}"
+        end
+      )
+    end
+
     it "redirects global insight slugs to the focused repository insights page" do
       suggestion = create_suggestion
 
