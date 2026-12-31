@@ -1039,11 +1039,8 @@ RSpec.describe Mcp::Tools::ProposeJobTool, :full_chat_access do
   it "checks stage names against the unfiled upstream repository, even if the downstream has that stage" do
     upstream_repo = Factories.repository(user: user, owner: "acme", name: "api")
     chat_session.proposals.create!(repository: upstream_repo, slug: "release", title: "Release", body: "Ship.")
-    stub_deployment_stage("production")
-    stage = SyrusYml::DeploymentStage.new(name: "staging", label: "Staging", tag: "staging", tag_pattern: nil)
-    allow(RepoDeploymentStagesReader).to receive(:for_repository).with(upstream_repo).and_return(
-      RepoDeploymentStagesReader::Result.new(stages: [ stage ], source: ".syrus.yml", note: nil)
-    )
+    stub_deployment_stages(repository, "production")
+    stub_deployment_stages(upstream_repo, "staging")
 
     response = call_tool(
       repo: repository.slug, title: "Consume", description: "Wait for production.",
