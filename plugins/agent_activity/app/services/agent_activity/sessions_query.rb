@@ -25,6 +25,12 @@ module AgentActivity
       relation.where(operator_visibility_sql(user, visible_job_ids))
     end
 
+    def self.find_visible(id:, scope:, user:)
+      return unless id.to_s.match?(/\A[1-9]\d{0,18}\z/)
+
+      visible_relation(scope:, user:).find_by(id:)
+    end
+
     def self.latest_process_started_sql
       "(
         SELECT MAX(spawned_processes.started_at)
