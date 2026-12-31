@@ -77,6 +77,12 @@ module Incidents
 
     def decision_state = self.class.decision_states([ self ]).fetch(id)
 
+    def state_after(request)
+      return planned? ? "scheduled" : "active" unless request
+
+      DecisionPolicy.for(request.action).new(self, request.proposal).resulting_state
+    end
+
     def display_id = "INC-#{id}"
     def planned? = level == "L4"
     def web_path = "/incidents/#{display_id}"
