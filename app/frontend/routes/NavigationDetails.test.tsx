@@ -47,13 +47,22 @@ describe("read-only navigation links on reload", () => {
     expect(screen.queryByRole("button", { name: "Delete" })).not.toBeInTheDocument()
   })
 
+  it("hides server diagnostics when a document link is unavailable", async () => {
+    vi.spyOn(window, "fetch").mockImplementation(async () =>
+      jsonResponse({ error: { code: "not_found", message: "Couldn't find Document WHERE documents.attachable_id = ?" } }, 404)
+    )
+    open("/repositories/2/documents/99")
+    expect(await screen.findByText("This document is unavailable.")).toBeInTheDocument()
+    expect(screen.queryByText(/attachable_id/)).not.toBeInTheDocument()
+  })
+
   it("loads the requested Run with its parent context and a prefixed Job link", async () => {
     vi.spyOn(window, "fetch").mockImplementation(async (input) => {
       if (String(input) !== "/api/v1/app/jobs/7/runs/23") return new Response(null, { status: 404 })
       return jsonResponse({ id: 23, job_id: 7, workflow_id: 12, job_title: "Ship widgets", state: "running" })
     })
     open("/jobs/7/runs/23")
-    expect(await screen.findByText("Run #23")).toBeInTheDocument()
+    expect((await screen.findByText("Run #23")).closest("main")).toHaveClass("px-[var(--space-page-x)]", "py-[var(--space-page-y)]")
     expect(screen.getByText("WF-12")).toBeInTheDocument()
     expect(screen.getByRole("link", { name: /Ship widgets/ })).toHaveAttribute("href", "/app-shell/jobs/7")
   })

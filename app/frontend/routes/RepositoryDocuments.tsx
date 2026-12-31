@@ -63,8 +63,11 @@ export function RepositoryDocumentsRoute() {
       prefix={prefix}
     >
       {valid && loading ? <PanelMessage>{t("repository_documents.loading")}</PanelMessage> : null}
-      {!valid ? <PanelMessage tone="error">{t("repository_documents.unable_to_load")}</PanelMessage> : null}
-      {documents.isError ? <RepositoryDocumentsError error={documents.error} /> : null}
+      {!valid || documents.isError ? (
+        <PanelMessage tone="error">
+          {documentId ? t("repository_documents.unavailable") : t("repository_documents.unable_to_load")}
+        </PanelMessage>
+      ) : null}
       {payload ? <RepositoryDocumentsView key={`${repositoryId}:${documentId ?? ""}`} payload={payload} prefix={prefix} /> : null}
     </RepositoryPageShell>
   )
@@ -268,11 +271,6 @@ function Field({ label, children }: { label: string; children: ReactNode }) {
       {children}
     </Form.Field>
   )
-}
-
-function RepositoryDocumentsError({ error }: { error: Error }) {
-  const { t } = useT("settings")
-  return <PanelMessage tone="error">{errorMessage(error, t("repository_documents.unable_to_load"))}</PanelMessage>
 }
 
 function primaryButton() {
