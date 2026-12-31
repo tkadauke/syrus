@@ -54,6 +54,19 @@ RSpec.describe ApplicationCable::Connection, type: :channel do
     expect(connection.credentials_current?).to be(false)
   end
 
+  it "checks the exact named token at every delivery" do
+    user = Factories.user
+    user.generate_api_token!
+    token = user.user_api_tokens.build(name: "Laptop")
+    connect "/cable", headers: { "Authorization" => "Bearer #{token.issue!}" }
+
+    user.revoke_api_token!
+    expect(connection.with_current_credentials { }).to eq(:delivered)
+    token.destroy!
+    expect(connection.credentials_current?).to be(false)
+    expect(connection.with_current_credentials { raise "revoked delivery" }).to eq(:revoked)
+  end
+
   it "invalidates an established token connection when its token is revoked" do
     user = Factories.user(api_token: "syrus_desktop_token")
     connect "/cable", headers: { "Authorization" => "Bearer syrus_desktop_token" }

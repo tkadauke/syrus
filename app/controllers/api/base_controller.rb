@@ -46,11 +46,7 @@ module Api
       token, = ActionController::HttpAuthentication::Token.token_and_options(request)
 
       if token.present?
-        # Look up by deterministic-encrypted column — same plaintext
-        # always encrypts to the same ciphertext, so a WHERE works.
-        # ActiveSupport::SecurityUtils.secure_compare is wrapped by
-        # AR's encryption layer; no separate timing-safe step needed.
-        @current_api_user = User.find_by(api_token: token)
+        @current_api_user = User.authenticate_api_token(token)
       end
 
       if @current_api_user

@@ -1003,6 +1003,8 @@ en:
       claude_oauth_not_started: "Start the Claude authorization first."
       chatgpt_oauth_not_started: "Start the ChatGPT authorization first."
       oauth_exchange_failed: "OAuth exchange failed: %{error}"
+      api_token_created: "API token created. Copy it now. It won’t be shown again."
+      invalid_token_name: "Choose a unique token name of 1 to 100 characters."
       api_token_rotated: "API token rotated. Copy it now; it won't be shown again."
       api_token_revoked: "API token revoked."
       onboarding_only: "This action is only available during onboarding."

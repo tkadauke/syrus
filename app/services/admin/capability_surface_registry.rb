@@ -87,6 +87,9 @@ module Admin
         sources: {
           user_api: [
             { source: "user_api", name: "POST /api/v1/app/desktop/api_token" },
+            { source: "user_api", name: "POST /api/v1/app/credentials/api_tokens" },
+            { source: "user_api", name: "POST /api/v1/app/credentials/api_tokens/:id/rotate" },
+            { source: "user_api", name: "DELETE /api/v1/app/credentials/api_tokens/:id" },
             { source: "user_api", name: "POST /api/v1/app/credentials/rotate_api_token" },
             { source: "user_api", name: "DELETE /api/v1/app/credentials/revoke_api_token" }
           ],

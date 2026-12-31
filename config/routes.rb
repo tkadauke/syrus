@@ -129,6 +129,9 @@ Rails.application.routes.draw do
           post :claude_oauth_exchange
           post :codex_oauth_start
           post :codex_oauth_exchange
+          post "api_tokens", action: :create_api_token
+          post "api_tokens/:id/rotate", action: :rotate_api_token, constraints: { id: /\d+/ }
+          delete "api_tokens/:id", action: :revoke_api_token, constraints: { id: /\d+/ }
           post :rotate_api_token
           post :recheck_provider_availability
           post :override_provider_availability

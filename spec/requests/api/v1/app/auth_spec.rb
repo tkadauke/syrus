@@ -385,6 +385,7 @@ RSpec.describe "API: /api/v1/app/auth", type: :request do
     user = Factories.user(password: "oldsecret")
     user.sessions.create!
     user.generate_api_token!
+    named = user.user_api_tokens.build(name: "Laptop").issue!
     token = user.password_reset_token
     allow(ActionCable.server).to receive(:broadcast).and_call_original
 
@@ -397,6 +398,7 @@ RSpec.describe "API: /api/v1/app/auth", type: :request do
     expect(User.authenticate_by(email_address: user.email_address, password: "newsecret")).to eq(user)
     expect(user.sessions.reload).to be_empty
     expect(user.reload.api_token).to be_nil
+    expect(User.authenticate_api_token(named)).to be_nil
     expect(ActionCable.server).to have_received(:broadcast).with(
       "action_cable/#{user.to_gid_param}", hash_including(type: "disconnect", reconnect: false)
     ).at_least(:once)

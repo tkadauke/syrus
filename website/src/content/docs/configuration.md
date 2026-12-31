@@ -675,14 +675,14 @@ Each user owns their own profile, credentials, agent preferences, and account pr
 | Scheduling paused | Skips scheduled task firing for that user; configured on `/settings/preferences` |
 | Recent chats group size | Number of chats shown per repository (and General) group in the chat sidebar before "Show more" appears; 1-50, defaults to 10; configured on `/settings/preferences` |
 | Desktop notifications | Per-type desktop banner toggles for implemented and failed Jobs; configured on `/settings/preferences` |
-| Admin API token | Admin-only bearer token for `/api/v1/admin/*` diagnostics, including Jobs, Runs, queue/processes, and chat transcripts; shown once on rotation from `/credentials` |
+| Personal API tokens | Named bearer tokens inherit your permissions. Only admins can access `/api/v1/admin/*` diagnostics. Manage each token separately on `/credentials`. |
 | Memories | Persistent agent context owned by the user; repository-scoped memories can be published from the Memories settings panel |
 
 ### Password reset security
 
 Each password-reset link works exactly once, even if it is submitted through
 different clients or by concurrent requests. A successful reset deletes the
-user's browser sessions, revokes their personal API token, and disconnects
+user's browser sessions, revokes all their personal API tokens, and disconnects
 their realtime connections. The CLI and desktop app will ask the user to sign
 in again; create a new personal API token on **Credentials** and run
 `syrus login` or update the desktop app's saved credentials as appropriate.
@@ -1055,10 +1055,9 @@ remotes anonymous and constructs a token-bearing push URL only for the
 individual `git push` call.
 
 For token rotation, users update their GitHub and agent credentials in the
-credentials UI by submitting a replacement value. Admin API tokens are
-rotated separately and displayed only once; admins can also revoke the token
-from the same credentials page, which immediately removes API access until a
-new token is generated. For Rails encryption key rotation, follow Rails
+credentials UI by submitting a replacement value. Under **API tokens**, give each client a unique name and select **Generate token**.
+Copy the value when it appears. Rotating or revoking one token immediately
+invalidates its old value and leaves the others working. For Rails encryption key rotation, follow Rails
 Active Record Encryption rotation practice: deploy the new scheme while
 retaining read access to old ciphertext, rewrite encrypted attributes, then
 remove the old scheme after verification.

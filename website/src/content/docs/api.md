@@ -21,6 +21,23 @@ the same authorization policies as the browser UI. `/api/v1/admin/*` endpoints
 reject non-admin tokens with `403 Forbidden`; missing or invalid tokens return
 a JSON `401` error.
 
+## Personal API tokens
+
+In **Credentials → API tokens**, enter a unique name for each device or script
+and select **Generate token**. Copy the value when it appears. Every token has
+your full current permissions. **Rotate token** replaces only that token.
+**Revoke** immediately stops clients using the selected token. An existing
+token appears as **Default** and keeps working. Desktop setup reuses Default
+or creates it if needed.
+
+`GET /api/v1/app/credentials` lists names and IDs in `credential_status.api_tokens`.
+Send `{"name":"Laptop"}` to `POST /api/v1/app/credentials/api_tokens`.
+For a numeric ID, use `POST /api/v1/app/credentials/api_tokens/:id/rotate`
+or `DELETE /api/v1/app/credentials/api_tokens/:id`. For Default (null ID), use
+`POST /api/v1/app/credentials/rotate_api_token` or
+`DELETE /api/v1/app/credentials/revoke_api_token`. Creation and rotation
+return the secret in `new_api_token`.
+
 ## Payload version
 
 Every JSON response includes a top-level `v` field. The current value is `1`:
