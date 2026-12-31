@@ -129,7 +129,7 @@ module Incidents
       end
     end
 
-    class Mitigation < Direct
+    class Intervention < Direct
       def fields = %w[intervention impact]
       def resulting_state = "mitigated"
 
@@ -144,7 +144,20 @@ module Incidents
       end
     end
 
-    class Reactivation < Mitigation
+    class Mitigation < Intervention
+      def fields = super + proposal.keys.intersection(%w[mitigated_at])
+
+      def validate!
+        super
+        return unless proposal.key?("mitigated_at")
+
+        time = timestamp("mitigated_at")
+        lower = ResponseHistory.lower_bound(incident)
+        raise Decisions::Invalid if time.future? || (lower && time < lower)
+      end
+    end
+
+    class Reactivation < Intervention
       def valid_states = %w[mitigated]
       def resulting_state = "active"
     end
@@ -187,17 +200,17 @@ module Incidents
 
     class Reopening < DecisionPolicy
       def valid_states = %w[resolved reviewed]
-      def fields = %w[impact] + proposal.keys.intersection(%w[started_at])
+      def fields = %w[impact] + proposal.keys.intersection(%w[started_at detected_at])
       def resulting_state = "active"
 
       def validate!
         super
         raise Decisions::Invalid if incident.planned?
-        return unless proposal.key?("started_at")
-
-        start = timestamp("started_at")
         lower = ResponseHistory.lower_bound(incident)
-        raise Decisions::Invalid if start.future? || (lower && start < lower)
+        proposal.keys.intersection(%w[started_at detected_at]).each do |field|
+          time = timestamp(field)
+          raise Decisions::Invalid if time.future? || (lower && time < lower)
+        end
       end
 
       def apply!(user)
