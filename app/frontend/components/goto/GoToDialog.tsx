@@ -19,6 +19,7 @@ import { mergeSources, TOTAL_LIMIT } from "../../navigation/merge"
 import { excerptWindow, highlightParts, rankTargets, safeText, type Rank } from "../../navigation/ranking"
 import { sidebarPageMatches } from "../../navigation/sidebarAdapter"
 import { standardCategories, type Category, type Manifest, type Tab, type Target } from "../../navigation/types"
+import { useFavorites } from "./useFavorites"
 import { styles } from "./styles"
 import { GoToIcon, TONE_CLASSES, targetIcon } from "./icons"
 import { useGoToExtensions, type GoToActivation } from "./extensions"
@@ -96,6 +97,7 @@ export type GoToDialogProps = {
   prefix: string
   /** Authorized local destinations (e.g. from the shared sidebar adapter). */
   targets: readonly Target[]
+  persistFavorites?: boolean
   manifest?: Manifest | null
   client?: NavigationClient | null
   /** Current route context: the repository being viewed gets a modest preference, never exclusivity. */
@@ -125,18 +127,43 @@ function capKeeping(rows: Target[], limit: number, keepId?: string, protectedIds
 
 export function GoToDialog(props: GoToDialogProps) {
   const { t } = useTranslation("nav")
+  const [editing, setEditing] = useState(false)
+  useEffect(() => {
+    if (!props.open) setEditing(false)
+  }, [props.open])
+  const close = () => {
+    if (editing) setEditing(false)
+    else props.onClose()
+  }
   const keyboardHeight = useKeyboardHeight(props.open)
   const maxHeight = keyboardHeight ? `${keyboardHeight - 24}px` : undefined
   return (
-    <Modal open={props.open} backdropClassName={styles.backdrop} className={styles.panel} label={t("nav:go_to.dialog_label")} onClose={props.onClose}>
-      <GoToPanel {...props} maxHeight={maxHeight} />
+    <Modal open={props.open} backdropClassName={styles.backdrop} className={styles.panel} label={t("nav:go_to.dialog_label")} onClose={close}>
+      <GoToPanel {...props} onClose={close} editing={editing} setEditing={setEditing} maxHeight={maxHeight} />
     </Modal>
   )
 }
 
-function GoToPanel({ onClose, prefix, targets, manifest, client, repositoryId, page, navigate, maxHeight }: GoToDialogProps & { maxHeight?: string }) {
+function GoToPanel({
+  editing,
+  setEditing,
+  persistFavorites,
+  onClose,
+  prefix,
+  targets,
+  manifest,
+  client,
+  repositoryId,
+  page,
+  navigate,
+  maxHeight
+}: GoToDialogProps & { maxHeight?: string; editing: boolean; setEditing: (value: boolean) => void }) {
   const { t } = useTranslation("nav")
   const extensions = useGoToExtensions()
+  const saved = useFavorites(persistFavorites ? client : null, manifest)
+  const favoriteRows = persistFavorites ? saved.list?.targets : extensions.favorites
+  const starred = useMemo(() => new Set(favoriteRows?.map((row) => row.id)), [favoriteRows])
+  const dragged = useRef<Target | null>(null)
   const shortcutEnabled = useGoToShortcutEnabled()
   const listId = useId()
   const inputRef = useRef<HTMLInputElement>(null)
@@ -173,6 +200,10 @@ function GoToPanel({ onClose, prefix, targets, manifest, client, repositoryId, p
     }
   }, [allTabs, category, resetSelection])
 
+  useEffect(() => {
+    if (editing && !favoriteRows?.length) setEditing(false)
+  }, [editing, favoriteRows, setEditing])
+
   const orderKey = JSON.stringify([trimmed, category, scope])
   const frozen = selection.moved || pointerInside.current
 
@@ -182,9 +213,9 @@ function GoToPanel({ onClose, prefix, targets, manifest, client, repositoryId, p
 
   const { groups, bestId } = useMemo<{ groups: Group[]; bestId: string | undefined }>(() => {
     const context = { category, repositoryId, limit: REMOTE_LIMIT, signal: new AbortController().signal }
-    const favorites = (extensions.favorites ?? []).filter((target) => inCategory(target, category))
+    const favorites = (favoriteRows ?? []).filter((target) => inCategory(target, category))
     const recents = (extensions.recents ?? []).filter((target) => inCategory(target, category))
-    const local = targets.filter((target) => inCategory(target, category)).map((target) => matches.get(target.id) ?? target)
+    const local = client?.isRejected() ? [] : targets.filter((target) => inCategory(target, category)).map((target) => matches.get(target.id) ?? target)
     const remoteRows = live.rows.filter((target) => inCategory(target, category))
     const previous = orderRef.current.key === orderKey ? orderRef.current.ids.map(canonicalId) : undefined
     let groups: Group[]
@@ -239,7 +270,7 @@ function GoToPanel({ onClose, prefix, targets, manifest, client, repositoryId, p
       { id: "recent", label: t("nav:go_to.recent"), rows: shownRecents },
       { id: "rest", label: restLabel, rows: category === "all" ? rest.filter((target) => target.category === "navigation") : rest }
     ].filter((group) => group.rows.length > 0)
-    return { groups: browse, bestId: undefined }
+    return { groups: editing ? browse.filter((group) => group.id === "favorites") : browse, bestId: undefined }
   }, [
     allTabs,
     canonicalId,
@@ -247,6 +278,9 @@ function GoToPanel({ onClose, prefix, targets, manifest, client, repositoryId, p
     selectedId,
     category,
     extensions,
+    editing,
+    favoriteRows,
+    client,
     frozen,
     selection.id,
     selection.moved,
@@ -297,7 +331,7 @@ function GoToPanel({ onClose, prefix, targets, manifest, client, repositoryId, p
   const activate = useCallback(
     (target: Target | undefined, mode: GoToActivation) => {
       // Only a row that is on screen for the current query can be opened.
-      if (!target || !rowsRef.current.some((row) => row.id === target.id)) return
+      if (editing || !target || !rowsRef.current.some((row) => row.id === target.id)) return
       const href = withRoutePrefix(target.deepLink ?? target.url, prefix)
       onClose()
       if (extensions.onActivate?.(target, mode) === false) return
@@ -308,7 +342,7 @@ function GoToPanel({ onClose, prefix, targets, manifest, client, repositoryId, p
       navigate(href)
       if (!target.id.startsWith("advanced:")) extensions.onVisit?.({ id: target.id, owner: target.owner, parentId: target.parentId }, true)
     },
-    [extensions, navigate, onClose, prefix]
+    [editing, extensions, navigate, onClose, prefix]
   )
 
   // Enter pressed while a slug lookup is still in flight waits for that answer instead of opening
@@ -330,11 +364,12 @@ function GoToPanel({ onClose, prefix, targets, manifest, client, repositoryId, p
     (index: number, focus: "input" | "tab" = "input") => {
       const next = allTabs[(index + allTabs.length) % allTabs.length]
       if (!next) return
+      setEditing(false)
       setCategory(next.id)
       resetSelection()
       window.requestAnimationFrame(() => (focus === "tab" ? tabRefs.current[allTabs.indexOf(next)] : inputRef.current)?.focus())
     },
-    [allTabs, resetSelection]
+    [allTabs, resetSelection, setEditing]
   )
   const tabIndex = Math.max(
     allTabs.findIndex((tab) => tab.id === category),
@@ -344,10 +379,18 @@ function GoToPanel({ onClose, prefix, targets, manifest, client, repositoryId, p
   // F6 / Shift+F6: an alternative focus path that reaches row tools and tabs
   // without relying on Tab, which belongs to tab switching while typing.
   const cycleFocus = (backwards: boolean) => {
-    const tools = Array.from(listRef.current?.querySelectorAll<HTMLElement>("[role='option'][aria-selected='true'] [data-goto-tool]") ?? [])
+    const tools = Array.from(listRef.current?.querySelectorAll<HTMLElement>("[data-active='true'] [data-goto-tool]:not(:disabled), [data-goto-edit]") ?? [])
+    tools.sort((a, b) => Number(a.hasAttribute("data-goto-edit")) - Number(b.hasAttribute("data-goto-edit")))
     const stops: HTMLElement[] = [inputRef.current, ...tools, tabRefs.current[tabIndex]].filter((el): el is HTMLElement => Boolean(el))
     const at = stops.indexOf(document.activeElement as HTMLElement)
     stops[(at + (backwards ? -1 : 1) + stops.length) % stops.length]?.focus()
+  }
+
+  function move(target: Target, index: number) {
+    if (saved.busy || saved.list?.failed || !editing || index < 0 || index >= rows.length) return
+    saved.move(target, index)
+    setSelection({ id: target.id, moved: true })
+    inputRef.current?.focus()
   }
 
   function onInputKeyDown(event: ReactKeyboardEvent<HTMLInputElement>) {
@@ -361,6 +404,10 @@ function GoToPanel({ onClose, prefix, targets, manifest, client, repositoryId, p
       event.preventDefault()
       if (rows.length) {
         const next = Math.max(0, Math.min(rows.length - 1, activeIndex + (key === "ArrowDown" ? 1 : -1)))
+        if (editing && event.shiftKey) {
+          if (next !== activeIndex || (key === "ArrowUp" && saved.list?.targets[activeIndex]?.position !== next + 1)) move(rows[activeIndex], next)
+          return
+        }
         setSelection({ id: rows[next].id, moved: true })
         queuedEnter.current = null
       }
@@ -416,6 +463,7 @@ function GoToPanel({ onClose, prefix, targets, manifest, client, repositoryId, p
           className={styles.input}
           enterKeyHint="go"
           onChange={(event) => {
+            setEditing(false)
             setQuery(event.target.value)
             resetSelection()
           }}
@@ -480,14 +528,28 @@ function GoToPanel({ onClose, prefix, targets, manifest, client, repositoryId, p
       >
         {groups.map((group) => (
           <div
-            aria-labelledby={group.label ? `${listId}-${group.id}` : undefined}
+            aria-labelledby={group.label ? `${listId}-${group.id}-label` : undefined}
             aria-label={group.label ? undefined : t("nav:go_to.advanced_label")}
             key={group.id}
             role="group"
           >
             {group.label ? (
               <div className={styles.heading} id={`${listId}-${group.id}`} role="presentation">
-                {group.label}
+                <span id={`${listId}-${group.id}-label`}>{group.label}</span>
+                {group.id === "favorites" && category === "all" && saved.enabled && (
+                  <button
+                    type="button"
+                    data-goto-edit
+                    className={styles.edit}
+                    onClick={() => {
+                      setEditing(!editing)
+                      resetSelection()
+                      inputRef.current?.focus()
+                    }}
+                  >
+                    {t(editing ? "nav:go_to.done" : "nav:go_to.edit")}
+                  </button>
+                )}
               </div>
             ) : null}
             {group.rows.map((target) => {
@@ -495,7 +557,17 @@ function GoToPanel({ onClose, prefix, targets, manifest, client, repositoryId, p
               const index = rowIndex
               const active = index === activeIndex
               const { name, tone } = targetIcon(target)
-              const tools = extensions.rowTools?.(target) ?? []
+              const isSaved = starred.has(target.id)
+              const tools = [...(extensions.rowTools?.(target) ?? [])]
+              if (saved.enabled && group.id !== "advanced") {
+                tools.push({
+                  id: "favorite",
+                  label: t(isSaved ? "nav:go_to.unfavorite" : "nav:go_to.favorite", { title: target.title }),
+                  icon: <GoToIcon name="star" className={`size-4 max-[620px]:size-[17px] ${isSaved ? "fill-warning text-warning" : ""}`} />,
+                  pressed: isSaved,
+                  onSelect: () => saved.toggle(target, isSaved)
+                })
+              }
               const custom = extensions.renderResult?.(target, { active, query: trimmed })
               const title = safeText(target.title)
               const where = safeText(crumb(target))
@@ -503,48 +575,90 @@ function GoToPanel({ onClose, prefix, targets, manifest, client, repositoryId, p
               const detail = excerpt || safeText(target.subtitle ?? target.description)
               return (
                 <div
-                  aria-selected={active}
-                  className={`${styles.rowBase} ${active ? styles.rowActive : styles.rowIdle}`}
-                  data-target-id={target.id}
-                  id={`${listId}-row-${index}`}
                   key={target.id}
-                  onClick={(event) => onRowClick(event, target)}
-                  onMouseDown={(event) => event.preventDefault()}
+                  data-active={active}
+                  className={`group ${styles.rowBase} ${active ? styles.rowActive : styles.rowIdle} ${editing ? "cursor-grab" : ""}`}
+                  draggable={editing && !saved.busy && !saved.list?.failed}
+                  onDragStart={(event) => {
+                    dragged.current = target
+                    event.dataTransfer.setData("text/plain", target.id)
+                  }}
+                  onDragEnd={() => (dragged.current = null)}
+                  onDragOver={(event) => {
+                    if (editing) event.preventDefault()
+                  }}
+                  onDrop={(event) => {
+                    event.preventDefault()
+                    if (dragged.current) move(dragged.current, index)
+                    dragged.current = null
+                  }}
                   onMouseEnter={() => (hoveredId.current = target.id)}
                   onTouchStart={() => (hoveredId.current = target.id)}
-                  role="option"
                 >
-                  <span className={`${styles.iconTile} ${active ? styles.iconTileActive : TONE_CLASSES[tone]}`}>
-                    <GoToIcon name={name} />
-                  </span>
-                  {custom ? (
-                    <div className="min-w-0 flex-1">{custom}</div>
-                  ) : (
-                    <>
-                      <div className="min-w-0 flex-1">
-                        <b className="block truncate text-sm font-medium">
-                          <Marked query={trimmed} text={title} />
-                        </b>
-                        {detail || (!target.slug && where) ? (
-                          <small className={`${styles.detail} ${target.slug || detail ? "" : "hidden max-[620px]:block"}`}>
-                            {detail ? <Marked query={trimmed} text={detail} /> : where}
-                          </small>
+                  {editing && <span aria-hidden="true">⠿</span>}
+                  <div
+                    role="option"
+                    aria-selected={active}
+                    data-target-id={target.id}
+                    id={`${listId}-row-${index}`}
+                    className="flex min-w-0 flex-1 items-center gap-[11px] self-stretch max-[620px]:gap-2"
+                    onClick={(event) => onRowClick(event, target)}
+                    onMouseDown={(event) => {
+                      if (!editing) event.preventDefault()
+                    }}
+                  >
+                    <span className={`${styles.iconTile} ${active ? styles.iconTileActive : TONE_CLASSES[tone]}`}>
+                      <GoToIcon name={name} />
+                    </span>
+                    {custom ? (
+                      <div className="min-w-0 flex-1">{custom}</div>
+                    ) : (
+                      <>
+                        <div className="min-w-0 flex-1">
+                          <b className="block truncate text-sm font-medium">
+                            <Marked query={trimmed} text={title} />
+                          </b>
+                          {detail || (!target.slug && where) ? (
+                            <small className={`${styles.detail} ${target.slug || detail ? "" : "hidden max-[620px]:block"}`}>
+                              {detail ? <Marked query={trimmed} text={detail} /> : where}
+                            </small>
+                          ) : null}
+                        </div>
+                        {target.slug ? (
+                          <span className={`${styles.slug} ${editing ? "max-[620px]:hidden" : ""}`}>
+                            <Marked query={trimmed} text={safeText(target.slug)} />
+                          </span>
+                        ) : where ? (
+                          <span className={styles.crumb}>{where}</span>
                         ) : null}
-                      </div>
-                      {target.slug ? (
-                        <span className={styles.slug}>
-                          <Marked query={trimmed} text={safeText(target.slug)} />
-                        </span>
-                      ) : where ? (
-                        <span className={styles.crumb}>{where}</span>
-                      ) : null}
-                    </>
-                  )}
+                      </>
+                    )}
+                  </div>
+                  {editing &&
+                    [-1, 1].map((step) => (
+                      <button
+                        key={step}
+                        type="button"
+                        data-goto-tool
+                        tabIndex={-1}
+                        className={`${styles.tool} disabled:opacity-40`}
+                        disabled={
+                          saved.busy ||
+                          Boolean(saved.list?.failed) ||
+                          (step > 0 ? index === rows.length - 1 : index === 0 && saved.list?.targets[0]?.position === 1)
+                        }
+                        aria-label={t(step < 0 ? "nav:go_to.move_up" : "nav:go_to.move_down", { title })}
+                        onClick={() => move(target, Math.max(0, index + step))}
+                      >
+                        {step < 0 ? "↑" : "↓"}
+                      </button>
+                    ))}
                   {tools.map((tool) => (
                     <button
                       aria-label={tool.label}
                       aria-pressed={tool.pressed}
-                      className={styles.tool}
+                      disabled={tool.id === "favorite" && (saved.busy || !saved.list || (isSaved && saved.list.failed))}
+                      className={`${styles.tool} ${tool.id === "favorite" && !active && !isSaved ? "opacity-0 group-hover:opacity-100 focus:opacity-100 max-[620px]:opacity-100 [@media(pointer:coarse)]:opacity-100" : ""}`}
                       data-goto-tool
                       key={tool.id}
                       onClick={(event) => {
@@ -587,11 +701,22 @@ function GoToPanel({ onClose, prefix, targets, manifest, client, repositoryId, p
         {announcement}
       </div>
 
+      <div aria-live="polite" className="sr-only">
+        {saved.announcement}
+      </div>
+      {saved.error && (
+        <div role="alert" className={styles.status}>
+          {t("nav:go_to.favorite_error")}
+          <button type="button" className="text-brand underline" onClick={saved.retry}>
+            {t("nav:go_to.retry")}
+          </button>
+        </div>
+      )}
       <div className={styles.footer}>
-        <FooterKeys keys={["↑", "↓"]} label={t("nav:go_to.footer_move")} />
-        <FooterKeys keys={["↵"]} label={t("nav:go_to.footer_open")} />
+        <FooterKeys keys={editing ? ["Shift", "↑", "↓"] : ["↑", "↓"]} label={t("nav:go_to.footer_move")} />
+        {!editing && <FooterKeys keys={["↵"]} label={t("nav:go_to.footer_open")} />}
         <FooterKeys keys={["Tab"]} label={t("nav:go_to.footer_switch_tab")} />
-        <FooterKeys keys={["Esc"]} label={t("nav:go_to.footer_close")} />
+        <FooterKeys keys={["Esc"]} label={t(editing ? "nav:go_to.done" : "nav:go_to.footer_close")} />
         <button className={styles.optOut} onClick={() => setGoToShortcutEnabled(!shortcutEnabled)} type="button">
           {shortcutEnabled ? t("nav:go_to.shortcut_off") : t("nav:go_to.shortcut_on")}
         </button>
