@@ -86,6 +86,11 @@ vi.mock("@xterm/addon-fit", () => ({
   }
 }))
 
+function Location() {
+  const location = useLocation()
+  return <output>{location.pathname + location.search}</output>
+}
+
 describe("TerminalRoute", () => {
   let rectSpy: ReturnType<typeof vi.spyOn> | undefined
 
@@ -132,10 +137,6 @@ describe("TerminalRoute", () => {
 
   it("opens the bookmarked session through the app shell and reloads its query URL", async () => {
     mockFetchBody(terminalSessionsPayload())
-    function Location() {
-      const location = useLocation()
-      return <output>{location.pathname + location.search}</output>
-    }
     const view = renderWithClient(
       <MemoryRouter initialEntries={["/app-shell/terminal/sessions/2"]}>
         <Location />
@@ -243,12 +244,20 @@ describe("TerminalRoute", () => {
       return Promise.resolve(jsonResponse(payload))
     })
 
-    renderTerminalRoute()
+    renderWithClient(
+      <MemoryRouter initialEntries={["/terminal"]}>
+        <Location />
+        <TerminalRoute />
+      </MemoryRouter>,
+      bootstrapPayload()
+    )
 
     fireEvent.click(await screen.findByRole("button", { name: "+" }))
     fireEvent.click(await screen.findByRole("menuitem", { name: /WF-99 - Build terminal/ }))
 
-    expect(await screen.findByRole("tab", { name: "WF-100 - Follow-up" })).toBeInTheDocument()
+    // The cached tab can appear before navigation remounts the session list.
+    await screen.findByText("/terminal?session=3")
+    await screen.findByRole("tab", { name: "WF-100 - Follow-up", selected: true })
     const request = fetchSpy.mock.calls.find(([url, init]) => String(url) === "/api/v1/app/terminal_sessions" && init?.method === "POST")
     expect(request).toBeDefined()
     expect(JSON.parse(String(request?.[1]?.body))).toMatchObject({ terminal_session: { candidate_key: "workflow:99" } })
