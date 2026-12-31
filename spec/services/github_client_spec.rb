@@ -70,12 +70,15 @@ RSpec.describe GithubClient do
 
   describe "#open_pull_request_for_head" do
     it "uses the uncached client when the caller needs an idempotency read" do
+      # A head unique to this example keeps its HTTP cache key from being
+      # shared with (or pre-populated by) other examples in the same process.
+      head = "acme:syrus/issue-#{SecureRandom.hex(6)}"
       headers = { "Content-Type" => "application/json", "Cache-Control" => "private, max-age=3600", "ETag" => '"empty"' }
       stub_request(:get, "https://api.github.com/repos/#{repository.slug}/pulls")
-        .with(query: hash_including(state: "open", base: "main", head: "acme:syrus/issue-1-1"))
+        .with(query: hash_including(state: "open", base: "main", head: head))
         .to_return({ headers: headers, body: "[]" }, { headers: headers, body: [ { number: 42 } ].to_json })
       client = described_class.new(user)
-      options = { base: "main", head: "acme:syrus/issue-1-1" }
+      options = { base: "main", head: head }
 
       expect(client.open_pull_request_for_head(repository.slug, **options)).to be_nil
       expect(client.open_pull_request_for_head(repository.slug, **options)).to be_nil
