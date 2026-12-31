@@ -1,5 +1,24 @@
 la:
   incidents:
+    filters:
+      "component": "Pars"
+      "path": "Via fasciculi"
+      "responder": "Respondens (user-ID aut coworker-ID)"
+      "work": "Opus conexum (ut JOB-123)"
+      "open_follow_up": "Actio aperta"
+      "repository_id": "Repositorium"
+      "created_at": "Creatum"
+      "updated_at": "Renovatum"
+      "scheduled": "Constitutus"
+      "active": "Activus"
+      "mitigated": "Mitigatus"
+      "resolved": "Solutus"
+      "reviewed": "Recognitus"
+      "completed": "Perfectus"
+      "state": "Status"
+      "recurring": "Casus iteratus conexus"
+      "true": "Ita"
+      "false": "Non"
     level: Gradus
     indexed: "%{count} casus in indicem relati sunt."
     search: "Historiam casuum quaere"
