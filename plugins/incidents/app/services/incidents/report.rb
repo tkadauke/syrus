@@ -125,7 +125,7 @@ module Incidents
       end
       items = FollowUp.where(incident_id: ids)
       standalone = items.where(work_link_id: nil).pluck(:id, :incident_id).to_h
-      projected = Work.follow_ups(items, jobs, @targets, @policy)
+      projected = Work.follow_ups(items, jobs, @targets, @policy, today: @today)
       work = projected.group_by { |item| item[:link_id] ? by_link[item[:link_id]] : standalone[item[:id]] }
       [ areas, recurring, work ]
     end
@@ -138,7 +138,7 @@ module Incidents
       add("outstanding", detail)
       add("cancelled", detail) if item[:status] == "cancelled"
       add("unassigned", detail) unless item[:owner_user_id]
-      add("overdue", detail) if item[:due_on] && item[:due_on] < @today
+      add("overdue", detail) if item[:overdue]
     end
 
     def add(group, fields = {})
