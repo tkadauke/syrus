@@ -55,7 +55,12 @@ class Workflow < ApplicationRecord
   has_many :workflow_artifact_values, dependent: :destroy, inverse_of: :workflow
   has_many :provider_routing_holds, dependent: :destroy
   has_many :target_health_records, dependent: :nullify
+  # Removed with the Workflow (WorkUnit's own destroy takes its locks,
+  # members and a unit-less intent along), but after the Steps: each Step's
+  # destroy re-locks its ancestry, unit included, and a unit row deleted first
+  # is a lock taken out of order.
   has_one :work_unit, dependent: nil, inverse_of: :workflow
+  after_destroy { work_unit&.destroy! }
   has_many :source_snapshots, class_name: "WorkflowSourceSnapshot", dependent: :destroy
   has_many :steps, -> { order(:position, :id) }, dependent: :destroy
   has_many :workflow_outcome_overrides, dependent: :restrict_with_error

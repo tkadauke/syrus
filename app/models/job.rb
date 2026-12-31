@@ -128,7 +128,16 @@ class Job < ApplicationRecord
   has_many :approving_users, through: :job_approvals, source: :user
   has_many :chat_proposals, dependent: :nullify
   has_many :chat_attachments, as: :attachable, dependent: :destroy
+  # Before the :workflows and :work_unit_members cascades below delete what it
+  # looks for.
+  before_destroy :remember_workflowless_work_unit_ids
   has_many :workflows, -> { order(:created_at, :id) }, dependent: :destroy
+  # After :workflows, whose WorkUnits take their own members with them: what
+  # is left is this Job's membership in other Jobs' units. delete_all, not
+  # destroy, so the cascade does not touch (and row-lock) another lineage's
+  # unit out of order (NY40).
+  has_many :work_unit_members, dependent: :delete_all
+  after_destroy :remove_workflowless_work_engine_records
   has_many :recovery_interventions, -> { order(:performed_at, :id) }, dependent: :destroy
   has_many :workflow_warnings, dependent: :destroy
   # Runs hang off Steps now (Job → Workflow → Step → Run) — Job's
@@ -1828,6 +1837,35 @@ class Job < ApplicationRecord
         unit.preempt!(reason: "job_closed")
       end
     end
+  end
+
+  # A unit not yet attached to a Workflow (blocked before launch) is the
+  # Job's only through its scope or its memberships, which no Workflow
+  # cascade reaches. Captured before the memberships are deleted.
+  def remember_workflowless_work_unit_ids
+    @workflowless_work_unit_ids = WorkUnit.where(workflow_id: nil)
+      .where(scope_type: "job", scope_id: id)
+      .or(WorkUnit.where(workflow_id: nil, id: WorkUnitMember.where(job_id: id).select(:work_unit_id)))
+      .pluck(:id)
+  end
+
+  # Removes what the Workflow cascade cannot reach: workflow-less units that
+  # were this Job's alone, and job-scoped intents no unit carries any more.
+  # A workflow-less unit another Job is still a member of stays that Job's.
+  def remove_workflowless_work_engine_records
+    unit_ids = Array(@workflowless_work_unit_ids)
+    WorkUnit.where(id: unit_ids, workflow_id: nil)
+      .where.not(id: WorkUnitMember.where(work_unit_id: unit_ids).select(:work_unit_id))
+      .find_each(&:destroy!)
+
+    # Plucked: MySQL refuses an UPDATE whose subquery reads the same table.
+    intent_ids = WorkIntent.where(scope_type: "job", scope_id: id)
+      .where.not(id: WorkUnit.select(:work_intent_id))
+      .pluck(:id)
+    return if intent_ids.empty?
+
+    WorkIntent.where(superseded_by_work_intent_id: intent_ids).update_all(superseded_by_work_intent_id: nil)
+    WorkIntent.where(id: intent_ids).delete_all
   end
 
   def cancel_stale_work_intents_after_close

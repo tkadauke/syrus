@@ -99,10 +99,19 @@ class WorkUnit < ApplicationRecord
   belongs_to :preempted_by_work_unit, class_name: "WorkUnit", optional: true
   belongs_to :blocked_by_user, class_name: "User", optional: true
 
-  has_many :child_work_units, class_name: "WorkUnit", foreign_key: :parent_work_unit_id, dependent: nil, inverse_of: :parent_work_unit
-  has_many :work_unit_members, dependent: nil
+  # A unit is runtime ownership of its Workflow, not an audit record: it is
+  # removed with the Workflow (Workflow has_one :work_unit, dependent:
+  # :destroy) and takes its locks and memberships with it, so a destroyed Job
+  # never leaves a unit naming a missing Workflow or an active lock no unit
+  # can release (formal/SyrusModel/Kernel/Basic.lean, World.Valid).
+  before_destroy :remember_active_children_for_cancellation, prepend: true
+  has_many :child_work_units, class_name: "WorkUnit", foreign_key: :parent_work_unit_id, dependent: :nullify, inverse_of: :parent_work_unit
+  has_many :preempted_work_units, class_name: "WorkUnit", foreign_key: :preempted_by_work_unit_id, dependent: :nullify, inverse_of: :preempted_by_work_unit
+  has_many :work_unit_members, dependent: :destroy
   has_many :member_jobs, through: :work_unit_members, source: :job
-  has_many :work_unit_locks, dependent: nil
+  has_many :work_unit_locks, dependent: :delete_all
+  after_destroy :remove_work_intent_without_units
+  after_destroy :cancel_detached_children_after_commit
 
   before_validation :normalize_blocked_details
   before_validation :sync_active_dedup_key
@@ -358,6 +367,38 @@ class WorkUnit < ApplicationRecord
   end
 
   private
+
+  def remember_active_children_for_cancellation
+    @detached_active_child_ids = child_work_units.where(state: WorkUnits::Ownership::ACTIVE_STATES).pluck(:id)
+  end
+
+  # The last unit of an intent takes the intent with it: an intent with no
+  # unit left describes work on records that no longer exist. An intent other
+  # units still carry (an epic-wide intent, say) stays theirs.
+  def remove_work_intent_without_units
+    intent_id = work_intent_id
+    return if intent_id.nil? || WorkUnit.where(work_intent_id: intent_id).exists?
+
+    WorkIntent.where(superseded_by_work_intent_id: intent_id).update_all(superseded_by_work_intent_id: nil)
+    WorkIntent.where(id: intent_id).delete_all
+  end
+
+  # A child (a landing-validation prefetch) validated work on top of this
+  # unit, which is gone, so it can no longer land. It usually belongs to
+  # another Job, so it is cancelled after commit, as in
+  # cancel_orphaned_children_after_commit, to keep lineage locks in order.
+  def cancel_detached_children_after_commit
+    child_ids = Array(@detached_active_child_ids)
+    return if child_ids.empty?
+
+    ActiveRecord.after_all_transactions_commit do
+      WorkUnit.where(id: child_ids, state: WorkUnits::Ownership::ACTIVE_STATES).find_each do |child|
+        WorkUnits::OrphanedChildCancellation.cancel_child!(child)
+      rescue StandardError => e
+        Rails.logger.warn("[WorkUnit##{child.id}] cancelling the child of a destroyed unit failed: #{e.class}: #{e.message}")
+      end
+    end
+  end
 
   # A landing blocked before its first Run gives the repository slot back,
   # whatever the reason (decision NY7, formal/SyrusModel/PrestartSlot.lean):
