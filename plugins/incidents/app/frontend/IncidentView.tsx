@@ -154,9 +154,9 @@ export function IncidentList({ repositoryId }: { repositoryId?: string }) {
 export function IncidentDetail({ reference }: { reference: string }) {
   const { t } = useT("incidents")
   const composer = useTimelineComposer()
-  const [mergeRequest, setMergeRequest] = useState<number>()
+  const [decisionRequest, setDecisionRequest] = useState<number>()
   const [params] = useSearchParams()
-  const source = ["source", "entry", "media", "work", "digest", "cursor"].some((key) => params.has(key))
+  const source = ["source", "entry", "media", "work", "review", "digest", "cursor"].some((key) => params.has(key))
   const { data, isFetching, isError } = useIncidentData<{ incident: Detail } | { redirect_to: string }>(
     `incidents/${encodeURIComponent(reference)}${source ? "?source=1" : ""}`
   )
@@ -201,7 +201,7 @@ export function IncidentDetail({ reference }: { reference: string }) {
           ))}
         </Card>
       )}
-      {record.response && <ResponsePanel record={record} live={record.response} onMergeRequested={setMergeRequest} />}
+      {record.response && <ResponsePanel record={record} live={record.response} onMergeRequested={setDecisionRequest} />}
       <details>
         <summary className="cursor-pointer font-semibold">{t("intake")}</summary>
         <dl className="grid gap-3 sm:grid-cols-2">
@@ -215,8 +215,8 @@ export function IncidentDetail({ reference }: { reference: string }) {
         {!record.planned && !record.intake?.cause && <p>{t("unknownCause")}</p>}
       </details>
       <GroupChat key={record.display_id} reference={record.display_id} />
-      <Timeline planned={record.planned} merged={record.merged} reference={record.display_id} composer={composer} />
-      <Decisions reference={record.display_id} revealId={mergeRequest} />
+      <Timeline revealReview={setDecisionRequest} planned={record.planned} merged={record.merged} reference={record.display_id} composer={composer} />
+      <Decisions reference={record.display_id} revealId={decisionRequest} />
       <Participants reference={record.display_id} repositories={record.repositories} />
     </article>
   )
