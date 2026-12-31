@@ -14,9 +14,28 @@ module Coworkers
       term = text.delete_prefix("@")
       return [] if term.blank? || context.cancelled?
 
-      table = Coworker.arel_table
-      fields = [ table[:handle] ]
-      fields << table[:name].lower unless text.start_with?("@")
+      Coworker.with_connection do |connection|
+        table = Coworker.arel_table
+        fields = [ table[:handle] ]
+        fields << lowercase_name(connection, table[:name]) unless text.start_with?("@")
+        ranked_matches(fields, term, context)
+      end
+    end
+
+    def lowercase_name(connection, column)
+      return column.lower unless connection.adapter_name == "SQLite"
+
+      # SQLite LOWER only folds ASCII. Register once per connection because
+      # sqlite3 retains every registered callback for the connection's lifetime.
+      db = connection.raw_connection
+      unless db.get_first_value("SELECT 1 FROM pragma_function_list WHERE name = 'coworkers_lower'")
+        db.define_function("coworkers_lower") { |name| name&.downcase }
+      end
+      Arel::Nodes::NamedFunction.new("coworkers_lower", [ column ])
+    end
+    private_class_method :lowercase_name
+
+    def ranked_matches(fields, term, context)
       escaped = Coworker.sanitize_sql_like(term, "!")
       exact = fields.map { |field| field.eq(term) }.reduce(:or)
       prefix = fields.map { |field| field.matches("#{escaped}%", "!") }.reduce(:or)
@@ -27,6 +46,7 @@ module Coworkers
         { id: Syrus::Host::Navigation.entity(TYPE, id), matchKind: MATCH_KINDS.fetch(score) }
       end
     end
+    private_class_method :ranked_matches
 
     def resolve(ids, context)
       return [] if context.cancelled?
