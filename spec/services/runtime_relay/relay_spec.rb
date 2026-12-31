@@ -223,6 +223,28 @@ RSpec.describe RuntimeRelay do
     end
   end
 
+  describe RuntimeRelay::MediaBus do
+    it "returns a media subscription only once the pub/sub adapter has confirmed it" do
+      registering = Thread::Queue.new
+      # An adapter that registers the subscriber after `subscribe` returns, as
+      # the async one does from its thread pool; it drops frames until then.
+      allow(ActionCable.server.pubsub).to receive(:subscribe).and_wrap_original do |original, *arguments|
+        Thread.new { registering.pop && original.call(*arguments) }
+      end
+      subscribing = Thread.new { RuntimeRelay.for_worker(key).subscribe_media("s1") }
+
+      expect(subscribing.join(0.2)).to be_nil, "subscribe_media returned before the adapter confirmed the subscription"
+      registering << :register
+      subscription = subscribing.value
+      RuntimeRelay::MediaBus.publish(key, "s1", { "codec" => "mjpeg", "seq" => 1, "key" => true, "data" => "x" })
+
+      expect(subscription.next_frame(timeout: 1)).to include("seq" => 1)
+    ensure
+      registering&.push(:register)
+      subscription&.close
+    end
+  end
+
   describe RuntimeRelay::BoundedQueue do
     it "drops the oldest entry when full and never grows past capacity" do
       queue = described_class.new(3)

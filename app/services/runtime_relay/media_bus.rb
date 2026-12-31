@@ -19,6 +19,12 @@ module RuntimeRelay
       ActionCable.server.pubsub.broadcast(MediaBus.stream_name(worker_key, session_ref), JSON.generate(frame.slice("codec", "ts", "seq", "key", "data")))
     end
 
+    # How long subscribing waits for the pub/sub adapter to confirm. Solid
+    # Cable confirms before `subscribe` returns; the async adapter registers
+    # the subscriber from its event loop a moment later, and drops a frame
+    # broadcast before then.
+    SUBSCRIBE_CONFIRMATION_TIMEOUT = 2
+
     class Subscription
       attr_reader :worker_key, :session_ref
 
@@ -34,7 +40,10 @@ module RuntimeRelay
           end
           @queue.push(frame) if frame.is_a?(Hash)
         end
-        ActionCable.server.pubsub.subscribe(MediaBus.stream_name(worker_key, session_ref), @callback)
+        # Return once frames published from here on reach this subscription.
+        confirmed = Thread::Queue.new
+        ActionCable.server.pubsub.subscribe(MediaBus.stream_name(worker_key, session_ref), @callback, -> { confirmed << true })
+        confirmed.pop(timeout: SUBSCRIBE_CONFIRMATION_TIMEOUT)
       end
 
       # Next frame ({"codec","ts","seq","key","data"}) or nil on timeout.
