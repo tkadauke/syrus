@@ -1,0 +1,28 @@
+{
+  "format": 1,
+  "id": "search_incidents",
+  "version": 1,
+  "adapter": "sqlite",
+  "rules": [
+    {
+      "id": "incident_fts",
+      "sql": "SELECT x.rowid AS row_id FROM incident_fts x WHERE x.rowid <= 0 OR x.body IS NULL OR x.body = ''",
+      "identity_columns": [
+        "row_id"
+      ],
+      "consistency": "snapshot",
+      "pagination": {
+        "columns": [
+          "row_id"
+        ],
+        "page_size": 250
+      },
+      "settings": {
+        "evidence_columns": [],
+        "timeout_ms": 5000,
+        "max_rows": 5000,
+        "max_bytes": 2097152
+      }
+    }
+  ]
+}
