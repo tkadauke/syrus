@@ -12,6 +12,18 @@ module Api
           dispatch_navigation { |service| service.resolve(params[:ids]) }
         end
 
+        def shortcuts
+          return head :forbidden if current_invocation_context
+          enabled = params[:enabled]
+          return head :bad_request unless [ true, false ].include?(enabled)
+
+          user = Current.user
+          user.with_lock do
+            user.update!(ui_preferences: user.ui_preferences.merge("go_to_shortcuts_enabled" => enabled))
+          end
+          render json: { enabled: user.go_to_shortcuts_enabled? }
+        end
+
         def favorites
           with_favorites
         end
@@ -31,7 +43,7 @@ module Api
         private
 
         def with_favorites
-          dispatch_navigation do |_service, catalog|
+          dispatch_navigation(favorites: true) do |_service, catalog|
             list = ::Navigation::Favorites.new(catalog) do
               fresh = ActiveRecord::Base.uncached { ::Navigation::Catalog.new(Current.user.reload) }
               raise StaleScope unless fresh.matches_scope?(params[:scope])
@@ -48,7 +60,7 @@ module Api
           head :not_found
         end
 
-        def dispatch_navigation(source: nil)
+        def dispatch_navigation(source: nil, favorites: false)
           response.headers["Cache-Control"] = "private, no-store"
           # A delegated token may be limited to a single record. Arbitrary
           # plugin owners cannot infer that restriction from repository IDs.
@@ -67,6 +79,7 @@ module Api
             result[:targets].clear if source && fresh.entries.none? { |entry| entry.id == source }
             result[:targets].select! { |target| fresh.owner(target[:id])&.id == target[:owner] }
           end
+          result[:shortcutsEnabled] = fresh.user.go_to_shortcuts_enabled? if favorites
           render json: result.merge(scope:)
         end
       end

@@ -39,6 +39,7 @@ import {
 import { buildAdminNavItems, filterAdminNavItems, type AdminNavGroup, type MergedAdminNavItem } from "./appChromeV2/adminNav"
 import { applySidebarNavHidden, applySidebarNavOrder, buildSidebarNavItems, sidebarNavItemActive } from "./appChromeV2/sidebarNav"
 import { RecentChatsSidebar } from "./appChromeV2/RecentChatsSidebar"
+import { ShortcutPreference, useShortcutPreference } from "../components/goto/shortcutPreference"
 import { GoToLauncher } from "../components/goto/GoToLauncher"
 import { GoToTrigger } from "../components/goto/GoToTrigger"
 import { ActivityProvider } from "../components/activity/ActivityProvider"
@@ -418,6 +419,7 @@ export function AppChromeV2({ children, initialBootstrap }: { children?: ReactNo
     () => applySidebarNavOrder(buildSidebarNavItems(sidebarNavContext, sidebarPluginPages.data?.pages ?? [], t), sidebarNavOrder),
     [sidebarNavContext, sidebarPluginPages.data, sidebarNavOrder, t]
   )
+  const shortcutPreference = useShortcutPreference(user)
   const [goToOpen, setGoToOpen] = useState(false)
   const hiddenSidebarNavItems = useMemo(() => {
     const hiddenIds = new Set(sidebarNavHidden.filter((id) => id !== "dashboard"))
@@ -769,18 +771,20 @@ export function AppChromeV2({ children, initialBootstrap }: { children?: ReactNo
             <ApiVersionBanner />
             <GlobalShortcutsHelp />
             {user && !inOnboarding ? (
-              <GoToLauncher
-                admin={Boolean(user.admin)}
-                featureFlags={data?.feature_flags ?? {}}
-                manifest={data?.go_to}
-                navigate={navigate}
-                onOpenChange={setGoToOpen}
-                open={goToOpen}
-                pathname={location.pathname}
-                prefix={prefix}
-                sidebarItems={allSidebarNavItems}
-                sidebarPages={sidebarPluginPages.data?.pages ?? []}
-              />
+              <ShortcutPreference.Provider value={shortcutPreference}>
+                <GoToLauncher
+                  admin={Boolean(user.admin)}
+                  featureFlags={data?.feature_flags ?? {}}
+                  manifest={data?.go_to}
+                  navigate={navigate}
+                  onOpenChange={setGoToOpen}
+                  open={goToOpen}
+                  pathname={location.pathname}
+                  prefix={prefix}
+                  sidebarItems={allSidebarNavItems}
+                  sidebarPages={sidebarPluginPages.data?.pages ?? []}
+                />
+              </ShortcutPreference.Provider>
             ) : null}
             {user ? <GlobalBugReportShortcut onOpenBugReport={openBugReport} /> : null}
             <div
@@ -906,7 +910,7 @@ export function AppChromeV2({ children, initialBootstrap }: { children?: ReactNo
                 {user && !inOnboarding ? (
                   <div className="sticky top-0 z-20 hidden h-0 lg:block">
                     <div className="absolute right-4 top-3">
-                      <GoToTrigger onOpen={() => setGoToOpen(true)} />
+                      <GoToTrigger shortcutEnabled={shortcutPreference.enabled} onOpen={() => setGoToOpen(true)} />
                     </div>
                   </div>
                 ) : null}

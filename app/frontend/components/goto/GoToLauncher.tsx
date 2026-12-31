@@ -10,7 +10,8 @@ import { NavigationClient } from "../../navigation/client"
 import { adminDefinitions, sidebarDefinitions, sidebarTargets } from "../../navigation/sidebarAdapter"
 import type { Manifest } from "../../navigation/types"
 import { GoToDialog } from "./GoToDialog"
-import { useGoToShortcut, useGoToShortcutEnabled } from "./shortcut"
+import { useGoToShortcut } from "./shortcut"
+import { useGoToShortcutEnabled } from "./shortcutPreference"
 
 type Props = {
   open: boolean
