@@ -14,6 +14,7 @@ class AddIncidentNotifications < ActiveRecord::Migration[8.1]
       t.bigint :decision_request_id
       t.bigint :mention_id
       t.bigint :follow_up_id
+      t.string :batch_id, limit: 36
       t.string :topic, null: false
       t.boolean :milestone, null: false, default: false
       t.datetime :created_at, null: false

@@ -4,7 +4,7 @@ class NotificationChannelMailer < ApplicationMailer
   def notice(user, body, target_path)
     if (authorization = params[:authorization])
       notification = user.notifications.find_by(id: authorization.fetch(:notification_id))
-      return unless notification&.deliverable_for?(authorization.fetch(:slugs))
+      return unless notification&.deliverable_for?(authorization.fetch(:scope), channel: NotificationChannels::MAIL)
     end
 
     @body = body

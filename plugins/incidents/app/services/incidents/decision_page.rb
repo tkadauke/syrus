@@ -14,24 +14,32 @@ module Incidents
         @next_before = rows.last.id
       end
       @attachments = history && !incident ? visible_attachments : {}
-      @responder = incident && Responder.exists?(incident: incident, user_id: user.id)
-      destinations = rows.filter_map { |row| row.proposal["canonical_id"] }
-      @responding_to = Responder.where(user_id: user.id, incident_id: destinations).pluck(:incident_id).to_set
-      targets = rows.filter_map { |row| row.proposal["repository_id"] }
-      @writable = writable.where(id: targets).pluck(:id).to_set
+      @eligibility = Eligibility.new(user, incident && Responder.exists?(incident: incident, user_id: user.id), rows)
     end
+
+    class Eligibility
+      def initialize(user, responder, rows)
+        @responder = responder
+        destinations = rows.filter_map { |row| row.proposal["canonical_id"] }
+        @responding_to = Responder.where(user_id: user.id, incident_id: destinations).pluck(:incident_id).to_set
+        targets = rows.filter_map { |row| row.proposal["repository_id"] }
+        @writable = Syrus::Host::RepositoryRecord.writable_by(user).where(id: targets).pluck(:id).to_set
+      end
+
+      def eligible?(row)
+        return true unless row.incident_id
+
+        return @responder && @responding_to.include?(row.proposal["canonical_id"]) if row.proposal["canonical_id"]
+
+        target = row.proposal["repository_id"]
+        @responder && (!target || @writable.include?(target))
+      end
+    end
+
+    def eligible?(row) = @eligibility.eligible?(row)
 
     def decision_for(row)
       @attachments.fetch(row.id) { row.decision }
-    end
-
-    def eligible?(row)
-      return true unless row.incident_id
-
-      return @responder && @responding_to.include?(row.proposal["canonical_id"]) if row.proposal["canonical_id"]
-
-      target = row.proposal["repository_id"]
-      @responder && (!target || @writable.include?(target))
     end
 
     private
