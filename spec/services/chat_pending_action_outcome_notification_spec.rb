@@ -10,10 +10,11 @@ RSpec.describe ChatPendingActionOutcomeNotification do
   end
 
   it "builds a confirmed message for a job-scoped action" do
-    action = chat_session.pending_actions.create!(action: "cancel_job", payload: { "job_id" => 42 })
+    job = Factories.job_record(user:, repository:, state: "running")
+    action = chat_session.pending_actions.create!(action: "cancel_job", payload: { "job_id" => job.id })
 
     expect(described_class.new(action).acknowledgment(outcome: :confirmed)).to eq(
-      "Pending action confirmed: cancel_job (job_id: 42, pending_action_id: #{action.id}). The action has been applied."
+      "Pending action confirmed: cancel_job (job_id: #{job.id}, pending_action_id: #{action.id}). The action has been applied."
     )
   end
 
@@ -49,10 +50,12 @@ RSpec.describe ChatPendingActionOutcomeNotification do
   end
 
   it "builds a rejected message for a job-scoped action" do
-    action = build_action(action: "retry_job", payload: { "job_id" => 7 })
+    job = Factories.job_with_run(user:, repository:, state: "failed",
+      workflow_attrs: { state: "failed" }, step_attrs: { state: "failed" }, run_attrs: { state: "failed" })
+    action = build_action(action: "retry_job", payload: { "job_id" => job.id })
 
     expect(described_class.new(action).acknowledgment(outcome: :rejected)).to eq(
-      "Pending action rejected: retry_job (job_id: 7, mode: auto). The action was not applied."
+      "Pending action rejected: retry_job (job_id: #{job.id}, mode: auto). The action was not applied."
     )
   end
 

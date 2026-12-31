@@ -7,7 +7,7 @@ RSpec.describe "MultiItemAuthorization model conformance", :ci_only do
   self.use_transactional_tests = false
 
   let(:email) { "multi-item-authorization-#{SecureRandom.hex(6)}@example.com" }
-  let(:user) { User.create!(email_address: email, password: "supersecret") }
+  let(:user) { Factories.user(email_address: email) }
   let(:repository) { Factories.repository(user:) }
   let(:chat_session) { ChatSession.create!(user:, repository:, title: "Multi-item authorization") }
   let(:role) { AgentRole::CHAT_PLANNER }
@@ -27,7 +27,6 @@ RSpec.describe "MultiItemAuthorization model conformance", :ci_only do
   before do
     allow(Permissions::Catalog).to receive(:descriptors).and_return([ descriptor ])
     allow_any_instance_of(Permissions::AuthorizationDecision).to receive(:permission_descriptor).and_return(descriptor)
-    allow(ChatPendingActionConfirmationJob).to receive(:perform_later)
   end
 
   after do
@@ -87,12 +86,14 @@ RSpec.describe "MultiItemAuthorization model conformance", :ci_only do
       end
     ]
 
-    run_concurrent_writers(callers)
+    expect {
+      run_concurrent_writers(callers, timeout: 60, barrier_timeout: 60)
+    }.to have_enqueued_job(ChatPendingActionConfirmationJob).with(candidate.id).once
 
     expect(2.times.map { results.pop }).to contain_exactly(true, false)
     expect(candidate.reload).to be_confirming
     expect(candidate.authorization_items.reload).to all(be_approved)
-    expect(AuthorizedInvocation.where(pending_action_item: candidate.authorization_items).count).to eq(2)
-    expect(ChatPendingActionConfirmationJob).to have_received(:perform_later).with(candidate.id).once
+    expect(AuthorizedInvocation.where(pending_action_item: candidate.authorization_items).pluck(:pending_action_item_id))
+      .to match_array(candidate.authorization_items.ids)
   end
 end

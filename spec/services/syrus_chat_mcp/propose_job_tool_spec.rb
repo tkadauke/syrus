@@ -1,6 +1,8 @@
 require "rails_helper"
 
 RSpec.describe Mcp::Tools::ProposeJobTool, :full_chat_access do
+  include ChatMcpDeploymentStages
+
   let(:user) { Factories.user }
   let(:repository) { Factories.repository(user: user, owner: "acme", name: "widgets") }
   let(:chat_session) { ChatSession.create!(user: user, repository: repository) }
@@ -30,13 +32,6 @@ RSpec.describe Mcp::Tools::ProposeJobTool, :full_chat_access do
 
   def default_planned_execution
     { capabilities: { os: [ "linux" ] } }
-  end
-
-  def stub_deployment_stage(name = "staging")
-    stage = SyrusYml::DeploymentStage.new(name: name, label: name.titleize, tag: name, tag_pattern: nil)
-    allow(RepoDeploymentStagesReader).to receive(:for_repository).with(repository).and_return(
-      RepoDeploymentStagesReader::Result.new(stages: [ stage ], source: ".syrus.yml", note: nil)
-    )
   end
 
   def response_payload(response)
@@ -105,7 +100,7 @@ RSpec.describe Mcp::Tools::ProposeJobTool, :full_chat_access do
   end
 
   it "stores deployment-stage requirements for existing Job dependencies" do
-    stub_deployment_stage("staging")
+    stub_deployment_stages(repository, "staging")
     prerequisite = Factories.job_record(user: user, repository: repository, issue_number: 44)
 
     response = call_tool(
@@ -133,7 +128,7 @@ RSpec.describe Mcp::Tools::ProposeJobTool, :full_chat_access do
     other = ChatSession.create!(user: user, repository: repository)
     other.proposals.create!(slug: "upstream", title: "Collision", body: "Different card", kind: "epic")
     ChatProposal.create!(chat_session: chat_session, slug: "upstream", title: "Upstream", body: "Build it.", kind: "job", repository: repository)
-    stub_deployment_stage("staging")
+    stub_deployment_stages(repository, "staging")
 
     response = call_tool(
       repo: repository.slug,
@@ -958,7 +953,7 @@ RSpec.describe Mcp::Tools::ProposeJobTool, :full_chat_access do
   end
 
   describe "tool schema descriptions" do
-    let(:schema) { described_class.input_schema.instance_variable_get(:@schema) }
+    let(:schema) { described_class.input_schema.to_h }
     let(:tool_description) { described_class.description }
 
     it "explains the Epic chain requirement when epic_id targets a non-empty Epic" do
@@ -1044,11 +1039,8 @@ RSpec.describe Mcp::Tools::ProposeJobTool, :full_chat_access do
   it "checks stage names against the unfiled upstream repository, even if the downstream has that stage" do
     upstream_repo = Factories.repository(user: user, owner: "acme", name: "api")
     chat_session.proposals.create!(repository: upstream_repo, slug: "release", title: "Release", body: "Ship.")
-    stub_deployment_stage("production")
-    stage = SyrusYml::DeploymentStage.new(name: "staging", label: "Staging", tag: "staging", tag_pattern: nil)
-    allow(RepoDeploymentStagesReader).to receive(:for_repository).with(upstream_repo).and_return(
-      RepoDeploymentStagesReader::Result.new(stages: [ stage ], source: ".syrus.yml", note: nil)
-    )
+    stub_deployment_stages(repository, "production")
+    stub_deployment_stages(upstream_repo, "staging")
 
     response = call_tool(
       repo: repository.slug, title: "Consume", description: "Wait for production.",

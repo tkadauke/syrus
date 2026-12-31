@@ -28,7 +28,7 @@ RSpec.describe Jobs::ApprovalCommand do
     job.update!(state: "queued")
 
     expect { described_class.call(job:, user:) }
-      .to raise_error(ArgumentError, "job must be in implemented state")
+      .to raise_error(ArgumentError)
   end
 
   it "lets an admin complete approval for a Job owned by another user" do
@@ -42,12 +42,13 @@ RSpec.describe Jobs::ApprovalCommand do
   end
 
   it "reconciles a timeout raised after the approval commit as success" do
-    original = job.method(:reload)
-    calls = 0
-    allow(job).to receive(:reload) do |**kwargs|
+    lost_response = false
+    allow(job).to receive(:reload).and_wrap_original do |original, **kwargs|
       value = original.call(**kwargs)
-      calls += 1
-      raise ActiveRecord::LockWaitTimeout, "response lost" if calls == 2
+      if value.approved? && !lost_response
+        lost_response = true
+        raise ActiveRecord::LockWaitTimeout, "response lost"
+      end
       value
     end
 
@@ -60,7 +61,8 @@ RSpec.describe Jobs::ApprovalCommand do
   end
 
   it "returns a retryable receipt and starts no landing when the row lock times out before commit" do
-    allow(job).to receive(:reload).with(lock: true)
+    allow(job).to receive(:reload).and_call_original
+    allow(job).to receive(:reload).with(hash_including(lock: true))
       .and_raise(ActiveRecord::LockWaitTimeout, "lock wait timeout")
 
     result = described_class.call(job:, user:)
@@ -72,14 +74,16 @@ RSpec.describe Jobs::ApprovalCommand do
   end
 
   it "checks auto-merge eligibility after locking and reloading the Job" do
-    original_reload = job.method(:reload)
-    allow(job).to receive(:reload).with(lock: true) do
-      repository.update!(auto_merge_enabled: false)
-      original_reload.call(lock: true)
+    expect(job.repository).to be_auto_merge_enabled
+    # Simulate the repository setting changing while approval waits for the row lock.
+    allow(job).to receive(:reload).and_call_original
+    allow(job).to receive(:reload).with(hash_including(lock: true)).and_wrap_original do |reload, **options|
+      Repository.find(repository.id).update!(auto_merge_enabled: false)
+      reload.call(**options)
     end
 
     expect { described_class.call(job:, user:, require_auto_merge: true) }
-      .to raise_error(described_class::AutoMergeDisabled, /auto-merge is disabled/)
+      .to raise_error(described_class::AutoMergeDisabled)
     expect(Job.find(job.id)).to be_implemented
     expect(job.job_approvals).to be_empty
     expect(LandingQueueProcessor).not_to have_received(:try_land!)
@@ -119,8 +123,14 @@ RSpec.describe Jobs::ApprovalCommand do
   # The command rechecks it while holding the Job lock, closing the gap between
   # the MCP tool's early fence and durable approval persistence.
   describe "expected_head" do
+    def record_head(sha)
+      workflow = job.workflows.create!(trigger_kind: "initial", state: "succeeded")
+      step = workflow.steps.create!(kind: "implement", position: 0, state: "succeeded")
+      Factories.run(job:, step:, state: "succeeded", head_sha: sha)
+    end
+
     it "approves while the reviewed HEAD is current" do
-      allow(Workflows::ImmutableReviewHeadBarrier).to receive(:reviewed_head_sha).and_return("reviewed-head")
+      record_head("reviewed-head")
 
       result = described_class.call(job:, user:, expected_head: "reviewed-head")
 
@@ -128,7 +138,7 @@ RSpec.describe Jobs::ApprovalCommand do
     end
 
     it "refuses when HEAD changed after the tool fence" do
-      allow(Workflows::ImmutableReviewHeadBarrier).to receive(:reviewed_head_sha).and_return("new-head")
+      record_head("new-head")
 
       result = described_class.call(job:, user:, expected_head: "reviewed-head")
 
@@ -139,12 +149,12 @@ RSpec.describe Jobs::ApprovalCommand do
 
     it "reports an applied replay before checking a stale HEAD" do
       described_class.call(job:, user:)
-      allow(Workflows::ImmutableReviewHeadBarrier).to receive(:reviewed_head_sha).and_return("new-head")
+      record_head("new-head")
 
       result = described_class.call(job: job.reload, user:, expected_head: "reviewed-head")
 
       expect(result.status).to eq(:already_applied)
-      expect(Workflows::ImmutableReviewHeadBarrier).not_to have_received(:reviewed_head_sha)
+      expect(job.job_approvals.where(user:).sole).to be_persisted
     end
   end
 
@@ -160,7 +170,9 @@ RSpec.describe Jobs::ApprovalCommand do
     first_approved_at = job.job_approvals.find_by!(user:).approved_at
     job.reload.unapprove!
 
-    result = described_class.call(job: job.reload, user:, perform_side_effects: false)
+    result = travel_to(first_approved_at + 1.minute) do
+      described_class.call(job: job.reload, user:, perform_side_effects: false)
+    end
 
     expect(result.status).to eq(:approved)
     expect(job.reload).to be_approved

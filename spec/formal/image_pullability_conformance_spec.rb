@@ -46,8 +46,9 @@ RSpec.describe "ImagePullability model conformance" do
   end
 
   it "covers every reachable pullability input" do
-    expect(cases.size).to eq(64)
-    expect(cases.map { |item| item.except("pullable") }.uniq.size).to eq(64)
+    expect_input_coverage(cases, flags: %w[accepted available candidate complete invalidated revoked unexpired]) do |input|
+      input.fetch("accepted") == input.fetch("complete")
+    end
   end
 
   cases.each_with_index do |example, index|

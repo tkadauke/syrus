@@ -15,6 +15,8 @@ require "rails_helper"
 # The spec then asks the public rule every caller asks,
 # Workflows::AutoRetrySupersession.superseded? and later_job_attempt_for.
 RSpec.describe "AttemptSupersession model conformance" do
+  include_context "stable plugin enablement during replay"
+
   cases = FormalConformance.cases("attempt_supersession")
 
   let(:user) { Factories.user }
@@ -50,30 +52,42 @@ RSpec.describe "AttemptSupersession model conformance" do
   end
 
   it "covers every attempt list of length one to three" do
-    expect(cases.size).to eq(356)
-    expect(cases.map { |c| c.fetch("attempts").size }.tally).to eq(1 => 4, 2 => 32, 3 => 320)
+    lists = [ [] ]
+    attempts = 3.times.flat_map do |index|
+      lists = lists.flat_map do |prior|
+        sources = [ nil, *(0...index) ] - prior.filter_map { |attempt| attempt["answers"] }
+        sources.product(%w[failed succeeded cancelled in_flight]).map do |source, state|
+          prior + [ { "answers" => source, "state" => state } ]
+        end
+      end
+    end
+    expect_input_coverage(cases, attempts:)
   end
 
   it "uses a trigger kind the rule treats as a whole-Job attempt" do
     expect(Workflows::AutoRetrySupersession.job_attempt_trigger_kinds).to include("retry")
   end
 
-  cases.each_with_index do |example, number|
-    attempts, live, replaced_by = example.values_at("attempts", "live", "replaced_by")
-    shape = attempts.map { |a| [ a["state"], a["answers"] ].compact.join("->") }.join(", ")
+  cases.group_by { |row| row.fetch("attempts").map { |attempt| attempt["answers"] } }.each do |answers, rows|
+    it "checks all attempt states for retries answering #{answers.inspect}" do
+      job
+      rows.each do |row|
+        replay_from_baseline do
+          job.reload
+          workflows = build(row.fetch("attempts"))
+          ruby_live = workflows.map do |workflow|
+            workflow.reload.failed? && !Workflows::AutoRetrySupersession.superseded?(workflow)
+          end
+          ruby_replaced_by = workflows.map do |workflow|
+            workflows.index(Workflows::AutoRetrySupersession.later_job_attempt_for(workflow.reload))
+          end
 
-    it "case #{number}: [#{shape}] is live #{live.inspect}, replaced by #{replaced_by.inspect}" do
-      workflows = build(attempts)
-
-      ruby_live = workflows.map do |workflow|
-        workflow.reload.failed? && !Workflows::AutoRetrySupersession.superseded?(workflow)
+          aggregate_failures(row.fetch("attempts").inspect) do
+            expect(ruby_live).to eq(row.fetch("live"))
+            expect(ruby_replaced_by).to eq(row.fetch("replaced_by"))
+          end
+        end
       end
-      ruby_replaced_by = workflows.map do |workflow|
-        workflows.index(Workflows::AutoRetrySupersession.later_job_attempt_for(workflow.reload))
-      end
-
-      expect(ruby_live).to eq(live)
-      expect(ruby_replaced_by).to eq(replaced_by)
     end
   end
 end

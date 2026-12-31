@@ -111,22 +111,23 @@ RSpec.describe PrReviewComment do
   end
 
   describe "scopes" do
+    let!(:pending_comment) { build_comment(actionable: true, attributed_to: "job_owner", actioned_at: nil).tap(&:save!) }
+
     before do
-      build_comment(actionable: true, attributed_to: "job_owner", actioned_at: nil).save!
       build_comment(github_comment_id: 1002, actionable: false, attributed_to: "external", actioned_at: 1.hour.ago, actioned_by: "auto_poll").save!
     end
 
     it "actionable_comments returns only actionable" do
-      expect(PrReviewComment.actionable_comments.count).to eq(1)
+      expect(PrReviewComment.actionable_comments).to contain_exactly(pending_comment)
     end
 
     it "unactioned returns comments without actioned_at" do
-      expect(PrReviewComment.unactioned.count).to eq(1)
+      expect(PrReviewComment.unactioned).to contain_exactly(pending_comment)
     end
 
     it "for_pr_type filters by type" do
-      build_comment(github_comment_id: 1003, pr_type: "fork_review").save!
-      expect(PrReviewComment.for_pr_type("fork_review").count).to eq(1)
+      fork = build_comment(github_comment_id: 1003, pr_type: "fork_review").tap(&:save!)
+      expect(PrReviewComment.for_pr_type("fork_review")).to contain_exactly(fork)
     end
 
     it "pending_for_operator_review matches the instance predicate without loading every comment" do

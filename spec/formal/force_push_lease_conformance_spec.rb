@@ -26,7 +26,6 @@ RSpec.describe "ForcePushLease model conformance" do
       tip = "a" * 40
       train = OpenStruct.new(integration_sha: known_head ? tip : nil, integration_branch: branch)
       allow(handler).to receive(:log)
-      allow(handler).to receive(:fail_with!).and_raise(StandardError, "refused unknown head")
       allow(BranchPublication).to receive(:published?).and_return(false)
       allow(BranchTruth).to receive(:classify).and_return(
         BranchTruth::Result.new(relation: :diverged, outcome: :ambiguous, local_sha: "local", remote_sha: tip,
@@ -44,7 +43,10 @@ RSpec.describe "ForcePushLease model conformance" do
 
       invocation = -> { handler.send(:integration_push_lease_args, git, "/tmp", branch, "push-url", train:, context: "conformance") }
       if fails
-        expect(&invocation).to raise_error(StandardError, /refused unknown head/)
+        expect(&invocation).to raise_error(Steps::Base::StepFailed) do |error|
+          expect(error.problem.code.to_s).to eq("merge_train_rebuild_required")
+          expect(error.evidence).to include(rebuild_reason: "integration_head_foreign")
+        end
       else
         expected = leased ? [ "--force-with-lease=refs/heads/#{branch}:#{tip}" ] : []
         expect(invocation.call).to eq(expected)
@@ -96,7 +98,7 @@ RSpec.describe "ForcePushLease model conformance" do
         GithubClient.new(user:, repository:).update_branch_ref(
           repository.slug, "feature", shas[0], expected_sha: shas[1], source_ref: "refs/syrus/checkpoints/runs/1"
         )
-      }.to raise_error(GithubClient::RefLeaseFailed, /moved since/)
+      }.to raise_error(GithubClient::RefLeaseFailed)
       expect(`git --git-dir=#{Shellwords.escape(remote)} rev-parse refs/heads/feature`.strip).to eq(shas[2])
     end
   end

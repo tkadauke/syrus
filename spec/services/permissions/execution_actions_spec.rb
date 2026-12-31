@@ -13,8 +13,9 @@ RSpec.describe Permissions::ExecutionActions do
   end
 
   it "uses distinct, valid operations for host, container, and provider-native effects" do
+    expect(described_class::LOCATIONS).to include(:host, :container, :provider_native)
     operations = described_class::LOCATIONS.map { |l| described_class.descriptor_for(l).operation }
-    expect(operations.uniq.size).to eq(3)
+    expect(operations.uniq.size).to eq(operations.size)
     expect(described_class.descriptor_for(:host).classify(command: [ "ls" ])).to include(confidence: :certain)
   end
 
@@ -73,9 +74,7 @@ RSpec.describe Permissions::ExecutionActions do
   it "lets an explicit deny rule win" do
     subject = host(%w[ls])
     descriptor = described_class.descriptor_for(:host)
-    rule = instance_double(Permissions::PolicyRule, layer: :role, policy: :deny, id: 1, specificity: [ 0 ], delegable: false,
-      match_status: :match)
-    allow(rule).to receive(:match_status).and_return(:match)
+    rule = Permissions::PolicyRule.new(id: 1, layer: :role, policy: :deny, source: "role", operation: descriptor.operation, delegable: false)
     expect(authorize(subject, rules: [ rule ])).to be_denied
     expect(descriptor.operation).to eq(described_class.operation_for(:host))
   end
@@ -102,7 +101,7 @@ RSpec.describe Permissions::ExecutionActions do
 
     it "deny host execution under a fail-closed workload policy" do
       request = Execution::Request.new(**Execution::Request.members.index_with { nil }, command: %w[ls], network: "agent", env: {},
-        workload_policy: instance_double(Execution::ChatWorkloadPolicy, fail_closed?: true))
+        workload_policy: Execution::ChatWorkloadPolicy.new(runtime_image: "example:latest"))
       subject = described_class.subject_for_request(request, location: :host)
 
       expect(authorize(subject)).to be_denied
@@ -132,8 +131,9 @@ RSpec.describe Permissions::ExecutionActions do
     end
 
     it "gates by default and still runs ordinary requests" do
-      expect(Execution::Router.new(local:).send(:authorizer)).to be_a(Permissions::ExecutionGate)
-      expect(Execution::Router.new(local:).run(request)).to eq(:ran)
+      router = Execution::Router.new(local:)
+      expect(router.run(request)).to eq(:ran)
+      expect { router.run(request.with(command: %w[sudo ls], job: Factories.job_record, agent: role)) }.to raise_error(Execution::Router::NotAuthorized)
     end
 
     it "does not run a denied request and tells the authorizer where it would run" do
@@ -150,7 +150,7 @@ RSpec.describe Permissions::ExecutionActions do
 
       expect(local).not_to receive(:run)
       expect { Execution::Router.new(local:, authorizer: asking).run(request) }
-        .to raise_error(Execution::Router::NotAuthorized, /execution ask/)
+        .to raise_error(Execution::Router::NotAuthorized) { |error| expect(error.result).to have_attributes(policy: :ask) }
     end
   end
 
@@ -210,7 +210,7 @@ RSpec.describe Permissions::ExecutionActions do
     let(:request) do
       Execution::Request.new(**Execution::Request.members.index_with { nil }, command: %w[ls], network: "agent", env: {},
         kind: "agent",
-        workload_policy: instance_double(Execution::ChatWorkloadPolicy, fail_closed?: true))
+        workload_policy: Execution::ChatWorkloadPolicy.new(runtime_image: "example:latest"))
     end
 
     it "denies a host start under a fail-closed workload and allows a container start" do
@@ -221,11 +221,14 @@ RSpec.describe Permissions::ExecutionActions do
     end
 
     it "records the redacted reason for an ask that the router will block" do
-      logger = instance_double(Logger)
-      expect(logger).to receive(:info).with(/requires approval.*"executable":"sudo"/)
+      output = StringIO.new
+      logger = ActiveSupport::Logger.new(output)
       plain = request.with(command: [ "sudo", "ls" ], workload_policy: nil)
 
       expect(described_class.new(logger:).call(plain, location: :container)).to be_ask
+      entry = output.string.lines.find { |line| line.include?("requires approval") }
+      expect(entry).to be_present
+      expect(JSON.parse(entry[/\{.*\}/])).to include("executable" => "sudo")
     end
 
     it "does not treat injected token environment variables as credential use" do
@@ -303,6 +306,7 @@ RSpec.describe "persisted execution deny rules" do
     deny("coding_chat")
     local = Execution::Local.new
     expect(local).not_to receive(:run)
+    allow(PermissionRule).to receive(:for_owner).and_call_original
     allow(PermissionRule).to receive(:for_owner).with(user).and_raise(ActiveRecord::ConnectionNotEstablished)
     req = request(chat_session:, mounts: ProcessRunner::Mounts.new(workdir: Dir.pwd, read_write: [ Dir.pwd ]), timeout: 5)
 
@@ -319,7 +323,7 @@ RSpec.describe "persisted execution deny rules" do
     )
 
     expect { Execution::Router.new(local:).run(req) }
-      .to raise_error(Execution::Router::NotAuthorized, /execution ask/)
+      .to raise_error(Execution::Router::NotAuthorized) { |error| expect(error.result).to have_attributes(policy: :ask) }
   end
 
   it "starts a sensitive workflow process covered by durable Job-owner authority" do
@@ -338,7 +342,7 @@ RSpec.describe "persisted execution deny rules" do
   it "does not consume invocation authority when a ceiling blocks execution" do
     job = Factories.job_record(user: user)
     lease = allow_execution(job, "workflow_role", id: AgentRole::WORKFLOW_IMPLEMENT, duration: "invocation")
-    workload_policy = instance_double(Execution::ChatWorkloadPolicy, fail_closed?: true)
+    workload_policy = Execution::ChatWorkloadPolicy.new(runtime_image: "example:latest")
     req = request(command: [ "sudo", "ls" ], job:, agent: AgentRole::WORKFLOW_IMPLEMENT, workload_policy:)
 
     result = Permissions::ExecutionGate.new.call(req, location: :host)
@@ -364,13 +368,13 @@ RSpec.describe "persisted execution deny rules" do
   it "commits invocation authority when the backend reports a spawned process" do
     job = Factories.job_record(user: user)
     lease = allow_execution(job, "workflow_role", id: AgentRole::WORKFLOW_IMPLEMENT, duration: "invocation")
-    callback = instance_double(Proc)
+    spawned = []
+    callback = ->(process) { spawned << process }
     req = request(
       command: [ "sudo", "ls" ], job:, agent: AgentRole::WORKFLOW_IMPLEMENT, on_spawned_process: callback,
       mounts: ProcessRunner::Mounts.new(workdir: Dir.pwd, read_write: [ Dir.pwd ]), timeout: 5
     )
     local = Execution::Local.new
-    allow(callback).to receive(:call).with(:process)
     allow(local).to receive(:run) do |authorized_request|
       authorized_request.on_spawned_process.call(:process)
       raise Errno::EIO
@@ -378,7 +382,7 @@ RSpec.describe "persisted execution deny rules" do
 
     expect { Execution::Router.new(local:).run(req) }.to raise_error(Errno::EIO)
     expect(lease.reload.used_count).to eq(1)
-    expect(callback).to have_received(:call).with(:process)
+    expect(spawned).to eq([ :process ])
   end
 
   it "does not refund invocation authority when local execution raises after spawning" do

@@ -11,8 +11,11 @@ require "rails_helper"
 RSpec.describe "ExecutionRouting model conformance" do
   cases = FormalConformance.cases("execution_routing")
 
+  ConformanceProviderError = Class.new(RuntimeError)
+
   around do |example|
     snapshot = Syrus::PluginRegistry.snapshot
+    Syrus::PluginRegistry.reset!
     example.run
   ensure
     Syrus::PluginRegistry.restore(snapshot)
@@ -27,7 +30,7 @@ RSpec.describe "ExecutionRouting model conformance" do
         when "available" then true
         when "unavailable" then false
         when "database_error" then raise ActiveRecord::StatementInvalid, "provider #{index} lost its database"
-        when "other_error" then raise "provider #{index} failed"
+        when "other_error" then raise ConformanceProviderError
         else raise ArgumentError, answer
         end
       end
@@ -43,7 +46,7 @@ RSpec.describe "ExecutionRouting model conformance" do
       stop_requested: -> { false }, on_output_chunk: nil, on_output_line: nil,
       kill_grace_seconds: ProcessRunner::TERM_GRACE_SECONDS, silent_timeout: nil, activity_probe: nil,
       kind: "grader", run: nil, workflow: nil, job: nil, chat_session: nil, agent: nil, display_command: nil,
-      on_spawned_process: nil, workload_policy: double(name: "workload", fail_closed?: fail_closed), local_runner: nil
+      on_spawned_process: nil, workload_policy: (Execution::ChatWorkloadPolicy.new(runtime_image: "fixture") if fail_closed), local_runner: nil
     )
   end
 
@@ -59,7 +62,6 @@ RSpec.describe "ExecutionRouting model conformance" do
       example.values_at("fail_closed", "providers", "outcome", "provider", "location")
 
     it "routes a #{fail_closed ? 'fail-closed' : 'open'} request with providers #{answers.inspect} to #{outcome}" do
-      expect(Syrus::Plugin::ServiceProvider.providers(:execution_backend)).to be_empty
       answers.each_with_index { |answer, i| Syrus::PluginRegistry.register_direct(:execution_backend, provider(i, answer)) }
       locations = []
       authorizer = ->(_request, location:) { locations << location.to_s; nil }
@@ -75,9 +77,7 @@ RSpec.describe "ExecutionRouting model conformance" do
           end
         rescue Execution::Router::BackendUnavailable
           [ "backend_unavailable", nil ]
-        rescue RuntimeError => e
-          raise unless e.message.match?(/\Aprovider \d failed\z/)
-
+        rescue ConformanceProviderError
           [ "provider_error", nil ]
         end
 

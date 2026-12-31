@@ -1,14 +1,10 @@
 require "rails_helper"
-require "ostruct"
 
 RSpec.describe Workflows::ExternalPrMerge do
   let(:user) { Factories.user(github_token: "ghp_test") }
   let(:repository) { Factories.repository(user: user, owner: "acme", name: "widgets", auto_merge_enabled: true) }
-  # external_pr Jobs must be created in :implemented state (validated on create).
-  # Factories.job_record always overrides state to "closed" then update_columns,
-  # so we use Job.create! directly for external_pr kind.
   let(:job) do
-    Job.create!(
+    Factories.job(
       user: user,
       owner_user: user,
       repository: repository,
@@ -18,19 +14,18 @@ RSpec.describe Workflows::ExternalPrMerge do
       state: "implemented"
     )
   end
-  let(:client) { instance_double(GithubClient) }
+  let(:pr_url) { "https://api.github.com/repos/#{repository.slug}/pulls/#{job.external_pr_number}" }
+  let(:reviews_url) { "#{pr_url}/reviews" }
 
-  def pr(is_fork: false)
-    head_repo = is_fork ? "contributor/widgets" : "acme/widgets"
-    OpenStruct.new(
-      head: OpenStruct.new(repo: OpenStruct.new(full_name: head_repo), ref: "feature", sha: "abc123")
-    )
+  def stub_pr(is_fork: false)
+    head_repo = is_fork ? "contributor/widgets" : repository.slug
+    pr = { head: { repo: { full_name: head_repo }, ref: "feature", sha: "abc123" } }
+    stub_request(:get, pr_url).to_return(body: pr.to_json, headers: { "Content-Type" => "application/json" })
   end
 
   before do
-    allow(GithubClient).to receive(:for).and_return(client)
-    allow(client).to receive(:pull_request).and_return(pr(is_fork: true))
-    allow(client).to receive(:create_pr_review)
+    stub_pr(is_fork: true)
+    stub_request(:post, reviews_url).to_return(status: 201, body: "{}", headers: { "Content-Type" => "application/json" })
   end
 
   it "materializes the step chain with prepare but without push" do
@@ -42,7 +37,7 @@ RSpec.describe Workflows::ExternalPrMerge do
   end
 
   it "materializes a landing_fix retry loop for same-repository external PRs" do
-    allow(client).to receive(:pull_request).and_return(pr(is_fork: false))
+    stub_pr(is_fork: false)
 
     workflow = described_class.instantiate(job: job)
 
@@ -60,7 +55,7 @@ RSpec.describe Workflows::ExternalPrMerge do
   end
 
   it "uses a check-only chain for fork external PRs" do
-    allow(client).to receive(:pull_request).and_return(pr(is_fork: true))
+    stub_pr(is_fork: true)
 
     workflow = described_class.instantiate(job: job)
 
@@ -92,44 +87,39 @@ RSpec.describe Workflows::ExternalPrMerge do
       described_class.instantiate(job: job).tap { |w| w.update!(state: "cancelled") }
     end
 
-    it "calls LandingFailureHandler to revert the job to :implemented" do
-      allow(WorkflowWorkspace).to receive(:cleanup_for)
-
-      expect(LandingFailureHandler).to receive(:call).with(
-        job: job, reason: "operator stopped landing", code: LandingFailureCode::ATTRIBUTABLE_FAILURE
-      )
-
+    it "reverts the job to implemented" do
       described_class.after_cancel(workflow)
+
+      expect(job.reload).to have_attributes(state: "implemented", landing_failure_code: LandingFailureCode::ATTRIBUTABLE_FAILURE)
     end
 
     it "cleans up the workspace when no landing_fix repair succeeded" do
-      allow(LandingFailureHandler).to receive(:call)
-      allow(WorkflowWorkspace).to receive(:cleanup_for)
+      workflow.steps.where(state: "queued").update_all(state: "cancelled")
+      workspace = WorkflowWorkspace.path_for(workflow)
+      workspace.mkpath
 
       described_class.after_cancel(workflow)
 
-      expect(WorkflowWorkspace).to have_received(:cleanup_for).with(workflow)
+      expect(workspace).not_to exist
     end
 
     it "keeps the workspace when a landing_fix repair succeeded" do
       Step.create!(workflow: workflow, kind: "landing_fix", position: 99, state: "succeeded")
-      allow(LandingFailureHandler).to receive(:call)
-      allow(WorkflowWorkspace).to receive(:cleanup_for)
+      workflow.steps.where(state: "queued").update_all(state: "cancelled")
+      workspace = WorkflowWorkspace.path_for(workflow)
+      workspace.mkpath
 
       described_class.after_cancel(workflow)
 
-      expect(WorkflowWorkspace).not_to have_received(:cleanup_for)
+      expect(workspace).to exist
     end
 
-    it "does not call LandingFailureHandler when the job is not landing" do
+    it "leaves non-landing jobs unchanged" do
       job.update_columns(state: "approved")
       non_landing_workflow = described_class.instantiate(job: job)
       non_landing_workflow.update!(state: "cancelled")
 
-      allow(WorkflowWorkspace).to receive(:cleanup_for)
-      expect(LandingFailureHandler).not_to receive(:call)
-
-      described_class.after_cancel(non_landing_workflow)
+      expect { described_class.after_cancel(non_landing_workflow) }.not_to change { job.reload.attributes.slice("state", "landing_failure_code", "landing_failure_reason") }
     end
   end
 
@@ -141,44 +131,39 @@ RSpec.describe Workflows::ExternalPrMerge do
       described_class.instantiate(job: job).tap { |w| w.update!(state: "failed") }
     end
 
-    it "calls LandingFailureHandler to revert the job to :implemented" do
-      allow(WorkflowWorkspace).to receive(:cleanup_for)
-
-      expect(LandingFailureHandler).to receive(:call).with(
-        job: job, reason: anything, run: nil
-      )
-
+    it "reverts the job to implemented" do
       described_class.after_fail(workflow)
+
+      expect(job.reload).to have_attributes(state: "implemented", landing_failure_reason: be_present)
     end
 
     it "cleans up the workspace when no landing_fix repair succeeded" do
-      allow(LandingFailureHandler).to receive(:call)
-      allow(WorkflowWorkspace).to receive(:cleanup_for)
+      workflow.steps.where(state: "queued").update_all(state: "cancelled")
+      workspace = WorkflowWorkspace.path_for(workflow)
+      workspace.mkpath
 
       described_class.after_fail(workflow)
 
-      expect(WorkflowWorkspace).to have_received(:cleanup_for).with(workflow)
+      expect(workspace).not_to exist
     end
 
     it "keeps the workspace when a landing_fix repair succeeded" do
       Step.create!(workflow: workflow, kind: "landing_fix", position: 99, state: "succeeded")
-      allow(LandingFailureHandler).to receive(:call)
-      allow(WorkflowWorkspace).to receive(:cleanup_for)
+      workflow.steps.where(state: "queued").update_all(state: "cancelled")
+      workspace = WorkflowWorkspace.path_for(workflow)
+      workspace.mkpath
 
       described_class.after_fail(workflow)
 
-      expect(WorkflowWorkspace).not_to have_received(:cleanup_for)
+      expect(workspace).to exist
     end
 
-    it "does not call LandingFailureHandler when the job is not landing" do
+    it "leaves non-landing jobs unchanged" do
       job.update_columns(state: "approved")
       non_landing_workflow = described_class.instantiate(job: job)
       non_landing_workflow.update!(state: "failed")
 
-      allow(WorkflowWorkspace).to receive(:cleanup_for)
-      expect(LandingFailureHandler).not_to receive(:call)
-
-      described_class.after_fail(non_landing_workflow)
+      expect { described_class.after_fail(non_landing_workflow) }.not_to change { job.reload.attributes.slice("state", "landing_failure_code", "landing_failure_reason") }
     end
 
     context "when graders failed" do
@@ -194,34 +179,30 @@ RSpec.describe Workflows::ExternalPrMerge do
           state: "failed",
           position: 100
         )
-        allow(LandingFailureHandler).to receive(:call)
       end
 
       it "posts a REQUEST_CHANGES review on a fork PR" do
-        allow(client).to receive(:pull_request).and_return(pr(is_fork: true))
+        stub_pr(is_fork: true)
 
         described_class.after_fail(workflow)
 
-        expect(client).to have_received(:create_pr_review)
-          .with("acme/widgets", 99, hash_including(event: "REQUEST_CHANGES"))
+        expect(WebMock).to have_requested(:post, reviews_url).with(body: hash_including("event" => "REQUEST_CHANGES"))
       end
 
       it "posts a REQUEST_CHANGES review on a same-repo PR" do
-        allow(client).to receive(:pull_request).and_return(pr(is_fork: false))
+        stub_pr(is_fork: false)
 
         described_class.after_fail(workflow)
 
-        expect(client).to have_received(:create_pr_review)
-          .with("acme/widgets", 99, hash_including(event: "REQUEST_CHANGES"))
+        expect(WebMock).to have_requested(:post, reviews_url).with(body: hash_including("event" => "REQUEST_CHANGES"))
       end
 
       it "includes failed grader names in the review body" do
-        allow(client).to receive(:pull_request).and_return(pr)
+        stub_pr
 
         described_class.after_fail(workflow)
 
-        expect(client).to have_received(:create_pr_review)
-          .with(anything, anything, hash_including(body: include("rspec")))
+        expect(WebMock).to have_requested(:post, reviews_url).with(body: hash_including("body" => /rspec/))
       end
 
       # Regression: a same-repository PR whose first grading pass failed and
@@ -230,29 +211,27 @@ RSpec.describe Workflows::ExternalPrMerge do
       it "does not post a review when a later repaired grading pass succeeded" do
         workflow.steps.create!(kind: "landing_fix", state: "succeeded", position: 101)
         workflow.steps.create!(kind: "grader_collect", state: "succeeded", position: 102)
-        allow(client).to receive(:pull_request).and_return(pr(is_fork: false))
+        stub_pr(is_fork: false)
 
         described_class.after_fail(workflow)
 
-        expect(client).not_to have_received(:create_pr_review)
+        expect(WebMock).not_to have_requested(:post, reviews_url)
       end
 
-      it "still calls LandingFailureHandler even when review posting fails" do
-        allow(client).to receive(:pull_request).and_raise(StandardError, "network error")
-
-        expect(LandingFailureHandler).to receive(:call)
+      it "returns the job to implemented even when the PR lookup fails" do
+        stub_request(:get, pr_url).to_timeout
 
         described_class.after_fail(workflow)
+
+        expect(job.reload).to be_implemented
       end
     end
 
     context "when graders did not fail (e.g. ExternalPrMerge step failed)" do
-      before { allow(LandingFailureHandler).to receive(:call) }
-
       it "does not post a review" do
         described_class.after_fail(workflow)
 
-        expect(client).not_to have_received(:create_pr_review)
+        expect(WebMock).not_to have_requested(:post, reviews_url)
       end
     end
   end
@@ -262,20 +241,16 @@ RSpec.describe Workflows::ExternalPrMerge do
       workflow = described_class.instantiate(job: job)
       workflow.update!(state: "succeeded")
 
-      expect(LandingQueueProcessor).to receive(:try_land!).with(no_args)
-      allow(DeployContinuousTrigger).to receive(:after_landing!)
-
-      described_class.after_success(workflow)
+      expect { described_class.after_success(workflow) }.to have_enqueued_job(LandingQueueProcessorJob)
     end
 
     it "checks for a continuous-deploy trigger on the Job's repository" do
       workflow = described_class.instantiate(job: job)
       workflow.update!(state: "succeeded")
 
-      allow(LandingQueueProcessor).to receive(:try_land!)
-      expect(DeployContinuousTrigger).to receive(:after_landing!).with(repository)
+      stub_repository_content(repository, files: { SyrusYml::CONFIG_FILE => "deploy:\n  run: bin/deploy\n  mode: continuous\n" })
 
-      described_class.after_success(workflow)
+      expect { described_class.after_success(workflow) }.to have_enqueued_job(MaybeDeployJob).with(repository.id)
     end
   end
 end

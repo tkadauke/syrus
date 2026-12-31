@@ -25,10 +25,7 @@ RSpec.describe Steps::LocalModeHandoffFix do
   end
 
   before do
-    fake_ws = instance_double(
-      WorkflowWorkspace,
-      setup: nil,
-      path: @ws_path,
+    fake_ws = prepared_step_workspace(workflow, path: @ws_path,
       branch_name: "syrus/local-mode-99"
     )
     allow(handler).to receive(:workspace).and_return(fake_ws)

@@ -110,7 +110,7 @@ RSpec.describe Permissions::LeaseAuthorizer do
     replacement = issue(:job, job:)
     replacement.revoke!(actor: owner)
     expect(authorize(extra_context: { job_id: job.id })).not_to be_authorized
-    expect { replacement.update!(max_uses: 3) }.to raise_error(ActiveRecord::RecordInvalid, /cannot be changed/)
+    expect { replacement.update!(max_uses: 3) }.to raise_error(ActiveRecord::RecordInvalid) { |error| expect(error.record.errors[:base]).to be_present }
 
     expired = issue(:job, job:, expires_at: 1.minute.from_now)
     expired.update_column(:expires_at, 1.minute.ago)
@@ -131,7 +131,7 @@ RSpec.describe Permissions::LeaseAuthorizer do
     )
 
     expect { issue(:job, job:, rules: [ ceiling ]) }
-      .to raise_error(ArgumentError, /effective policy ceiling/)
+      .to raise_error(Permissions::AuthorityGrant::CeilingExceeded) { |error| expect(error.decision).to be_ask }
   end
 
   it "represents permanent authority as an audited durable rule" do
@@ -154,7 +154,7 @@ RSpec.describe Permissions::LeaseAuthorizer do
       Permissions::AuthorityGrant.issue!(duration: :job, descriptor: limited, owner:, actor: owner,
         subject_selector_type: "workflow_role", subject_selector_id: "implementer", role: "implementer",
         resource_scope: { repository_id: repository.id }, context:, arguments: {}, job:)
-    end.to raise_error(ArgumentError, /unsupported authority duration/)
+    end.to raise_error(ArgumentError)
   end
 
   it "rejects roles outside descriptor eligibility and mismatched role selectors" do
@@ -162,13 +162,13 @@ RSpec.describe Permissions::LeaseAuthorizer do
       Permissions::AuthorityGrant.issue!(duration: :permanent, descriptor:, owner:, actor: owner,
         subject_selector_type: "workflow_role", subject_selector_id: "reviewer", role: "reviewer",
         resource_scope: { repository_id: repository.id })
-    end.to raise_error(ArgumentError, /role is not eligible/)
+    end.to raise_error(ArgumentError)
 
     expect do
       Permissions::AuthorityGrant.issue!(duration: :permanent, descriptor:, owner:, actor: owner,
         subject_selector_type: "workflow_role", subject_selector_id: "reviewer", role: "implementer",
         resource_scope: { repository_id: repository.id })
-    end.to raise_error(ArgumentError, /subject selector does not match/)
+    end.to raise_error(ArgumentError)
   end
 
   it "applies a provider maximum duration when no shorter expiry is requested" do

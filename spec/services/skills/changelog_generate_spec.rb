@@ -10,23 +10,20 @@ RSpec.describe Skills::ChangelogGenerate do
       expect(definition).to be_a(Skills::Definition)
       expect(definition.name).to eq("changelog-generate")
       expect(definition.description).to match(/merged PRs/i)
-      expect(definition.parameters.size).to eq(3)
+      expect(definition.parameters.map(&:key).tally.values).to all(eq(1))
 
-      since = definition.parameters.first
-      expect(since.key).to eq("since")
+      since = definition.parameters.index_by(&:key).fetch("since")
       expect(since.type).to eq("string")
       expect(since.required).to eq(false)
       expect(since.default).to be_nil
 
-      format = definition.parameters.second
-      expect(format.key).to eq("format")
+      format = definition.parameters.index_by(&:key).fetch("format")
       expect(format.type).to eq("text")
       expect(format.required).to eq(false)
       expect(format.default).to eq(Skills::ChangelogGenerate::DEFAULT_FORMAT)
       expect(format.default).to match(/Keep a Changelog/i)
 
-      dry_run = definition.parameters.third
-      expect(dry_run.key).to eq("dry_run")
+      dry_run = definition.parameters.index_by(&:key).fetch("dry_run")
       expect(dry_run.type).to eq("boolean")
       expect(dry_run.required).to eq(false)
       expect(dry_run.default).to eq(false)

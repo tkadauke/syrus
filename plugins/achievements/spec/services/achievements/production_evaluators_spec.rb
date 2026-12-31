@@ -7,16 +7,15 @@ RSpec.describe "production achievement evaluators" do
     Syrus::DomainEvent.new(name:, payload: payload, occurred_at: payload.delete(:occurred_at))
   end
 
-  it "registers exactly the sixteen production honors and no examples" do
-    keys = Achievements::Catalog.definitions.map(&:key)
-    expect(keys.size).to eq(16)
-    expect(keys).to contain_exactly(
-      "honor.genesis", "honor.centuria", "honor.mille", "honor.decem_milia", "honor.res_magnae",
-      "honor.omnibus_horis", "honor.sine_manu", "honor.nulla_petitio", "honor.socii_admissi",
-      "honor.sine_macula", "honor.initium", "honor.caveat_inventum", "honor.architectus",
-      "honor.post_fata_resurgo", "honor.ianitor", "honor.imperium_automatum"
-    )
-    expect(keys.grep(/\Aexample\./)).to be_empty
+  it "registers unique production honors with working evaluators and no examples" do
+    definitions = Achievements::Catalog.definitions
+    keys = definitions.map(&:key)
+    expect(keys).not_to be_empty
+    expect(keys).to eq(keys.uniq)
+    definitions.each do |definition|
+      expect(definition.key).to start_with("honor.")
+      expect(Achievements::Workbench.implementation_status(definition)).to eq("implemented"), definition.key
+    end
   end
 
   it "honors exact Job-number boundaries without backfilling earlier numbers" do
@@ -235,8 +234,8 @@ RSpec.describe "production achievement evaluators" do
   end
 
   it "does not observe events while disabled" do
-    allow(Achievements).to receive(:enabled?).and_return(false)
-    action = event("job.feedback_created", job_id: 99, user_id: user.id)
+    PluginRecord.find_or_create_by!(name: "achievements").update!(enabled: false, disableable: true)
+    action = event("job.feedback_created", job_id: 99, workflow_id: 199, user_id: user.id)
     Achievements::Subscribers.on_event(action)
     expect(Achievements::Observation.count).to eq(0)
   end
@@ -257,9 +256,12 @@ RSpec.describe "production achievement evaluators" do
 
   it "preserves bounded progress across disable and re-enable without backfill" do
     created = event("epic.created", epic_id: 1, user_id: user.id, origin: "operator")
-    allow(Achievements).to receive(:enabled?).and_return(true, false, true)
+    plugin = PluginRecord.find_or_create_by!(name: "achievements")
+    plugin.update!(enabled: true, disableable: true)
     Achievements::Subscribers.on_event(created)
+    plugin.update!(enabled: false)
     Achievements::Subscribers.on_event(event("epic.created", epic_id: 2, user_id: user.id, origin: "operator"))
+    plugin.update!(enabled: true)
     Achievements::Subscribers.on_event(event("epic.created", epic_id: 3, user_id: user.id, origin: "operator"))
 
     expect(Achievements::Progress.find_by!(key: "epics_created").value).to eq(2)

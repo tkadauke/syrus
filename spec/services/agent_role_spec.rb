@@ -37,38 +37,31 @@ RSpec.describe AgentRole do
     end
 
     it "collects workflow roles into WORKFLOW_ROLES" do
-      expect(described_class::WORKFLOW_ROLES).to contain_exactly(
-        described_class::WORKFLOW_IMPLEMENT,
-        described_class::WORKFLOW_REBASE_CONFLICT,
-        described_class::WORKFLOW_SUMMARY_TEST_PLAN,
-        described_class::WORKFLOW_ADVERSARIAL_REVIEWER,
-        described_class::WORKFLOW_SECURITY_REVIEWER,
-        described_class::WORKFLOW_COWORKER_REVIEWER,
-        described_class::WORKFLOW_VISUAL_REVIEWER,
-        described_class::WORKFLOW_MANUAL
-      )
+      roles = described_class.constants(false).grep(/\AWORKFLOW_/).filter_map do |name|
+        value = described_class.const_get(name)
+        value if value.is_a?(String)
+      end
+      expect(described_class::WORKFLOW_ROLES).to match_array(roles)
+      expect(roles).to all(start_with("workflow:"))
     end
 
     it "collects chat roles into CHAT_ROLES" do
-      expect(described_class::CHAT_ROLES).to contain_exactly(
-        described_class::CHAT_PLANNER,
-        described_class::CHAT_CODING,
-        described_class::CHAT_LOCAL,
-        described_class::CHAT_WALKTHROUGH,
-        described_class::CHAT_EVALUATOR
-      )
+      roles = described_class.constants(false).grep(/\ACHAT_/).filter_map do |name|
+        value = described_class.const_get(name)
+        value if value.is_a?(String)
+      end
+      expect(described_class::CHAT_ROLES).to match_array(roles)
+      expect(roles).to all(start_with("chat:"))
       expect(described_class::CHAT_ROLES).not_to include(described_class::COWORKER_CHAT)
     end
 
     it "collects helper roles into HELPER_ROLES" do
-      expect(described_class::HELPER_ROLES).to contain_exactly(
-        described_class::HELPER_INGESTION,
-        described_class::HELPER_PR_COMMENT,
-        described_class::HELPER_CHAT_TITLE,
-        described_class::HELPER_DIRECT_TITLE,
-        described_class::HELPER_PR_COPY,
-        described_class::HELPER_WALKTHROUGH
-      )
+      roles = described_class.constants(false).grep(/\AHELPER_/).filter_map do |name|
+        value = described_class.const_get(name)
+        value if value.is_a?(String)
+      end
+      expect(described_class::HELPER_ROLES).to match_array(roles)
+      expect(roles).to all(start_with("helper:"))
     end
 
     it "has no duplicate values across ALL_ROLES" do
@@ -118,7 +111,10 @@ RSpec.describe AgentRole do
       declared_kinds = Step::Kind::BUILT_IN_ENTRIES.filter_map do |entry|
         entry.kind if entry.agent_role.present?
       end
-      expect(declared_kinds).to contain_exactly(*specialized_kinds)
+      expect(declared_kinds).to include(*specialized_kinds)
+      declared_kinds.each do |kind|
+        expect(described_class::ALL_ROLES).to include(described_class.for_step_kind(kind))
+      end
     end
   end
 end

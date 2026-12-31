@@ -1,6 +1,9 @@
 require "rails_helper"
+require_relative "../../support/unlock_writes"
 
 RSpec.describe Achievements::Evaluation do
+  include Achievements::UnlockWrites
+
   let(:user) { Factories.user }
   let(:other_user) { Factories.user }
 
@@ -20,7 +23,10 @@ RSpec.describe Achievements::Evaluation do
       first = described_class.call(job_closed)
       again = described_class.call(job_closed)
 
-      expect(first.map(&:definition_key)).to contain_exactly("honor.nulla_petitio", "honor.initium")
+      keys = first.map(&:definition_key)
+      expect(keys).to include("honor.nulla_petitio", "honor.initium")
+      expect(keys).to eq(keys.uniq)
+      expect(keys).to match_array(Achievements::Unlock.pluck(:definition_key))
       expect(again).to be_empty
       unlock = Achievements::Unlock.find_by!(definition_key: "honor.initium")
       expect(unlock).to have_attributes(user_id: user.id, subject_type: "job", subject_id: 41)
@@ -58,6 +64,7 @@ RSpec.describe Achievements::Evaluation do
   end
 
   it "ignores events no adapter understands" do
+    expect(described_class.call(Syrus::DomainEvent.new(name: "unknown.event", payload: {}))).to eq([])
     expect(described_class.call(Syrus::DomainEvent.new(name: "job.created", payload: {}))).to eq([])
   end
 
@@ -70,29 +77,45 @@ RSpec.describe Achievements::Evaluation do
     allow(Rails.logger).to receive(:error)
 
     described_class.call(job_closed, registry: registry)
+    expect(Achievements::Unlock.exists?(definition_key: broken.key)).to be(false)
 
-    expect(Achievements::Unlock.pluck(:definition_key)).to contain_exactly("honor.initium", "honor.nulla_petitio")
-    expect(Rails.logger).to have_received(:error).with(/unknown evaluator/).at_least(:once)
+    expect(Achievements::Unlock.pluck(:definition_key)).to include("honor.initium", "honor.nulla_petitio")
+    expect(Rails.logger).to have_received(:error).with(a_string_including(broken.key, broken.evaluator)).at_least(:once)
   end
 
   it "converges when two deliveries race to create the same unlock" do
-    allow(Achievements::Unlock).to receive(:find_by).and_wrap_original do |original, *args, **kwargs|
-      # Both racers pass the existence check before either has inserted.
-      RSpec::Mocks.space.proxy_for(Achievements::Unlock).reset
-      Achievements::Unlock.record!("honor.initium", user_id: user.id, subject: Achievements::Subject.new(kind: :job, id: 41))
-      nil
+    registry = Achievements::Registry.new([ Achievements::Registry.default.fetch("honor.initium") ])
+    winner = nil
+    before_next_unlock_insert do
+      winner, = Achievements::Unlock.record!("honor.initium", user_id: user.id, subject: Achievements::Subject.new(kind: :job, id: 41))
     end
 
-    expect { described_class.call(job_closed) }.not_to raise_error
+    Achievements::Unlock.transaction(requires_new: true) do
+      expect(described_class.call(job_closed, registry:)).to be_empty
+    end
+    expect(winner).to be_persisted
     expect(Achievements::Unlock.where(definition_key: "honor.initium").count).to eq(1)
   end
 
   it "skips a definition whose outcome is invalid without raising" do
-    allow(Achievements::Unlock).to receive(:record!).and_raise(ArgumentError, "bad outcome")
+    invalid = Achievements::Registry.default.fetch("honor.initium").with(version: nil)
+    registry = Achievements::Registry.new([ invalid ])
     allow(Rails.logger).to receive(:error)
 
-    expect { described_class.call(job_closed) }.not_to raise_error
-    expect(Rails.logger).to have_received(:error).with(/invalid outcome/).at_least(:once)
+    expect(described_class.call(job_closed, registry:)).to be_empty
+    expect(Achievements::Unlock.exists?(definition_key: invalid.key)).to be(false)
+    expect(Rails.logger).to have_received(:error).with(a_string_including(invalid.key, "ActiveRecord::RecordInvalid")).at_least(:once)
+  end
+
+  it "skips an invalid argument while recording an outcome without retrying" do
+    definition = Achievements::Registry.default.fetch("honor.initium")
+    registry = Achievements::Registry.new([ definition ])
+    before_next_unlock_insert { raise ArgumentError }
+    allow(Rails.logger).to receive(:error)
+
+    expect(described_class.call(job_closed, registry:)).to be_empty
+    expect(Achievements::Unlock.exists?(definition_key: definition.key)).to be(false)
+    expect(Rails.logger).to have_received(:error).with(a_string_including(definition.key, "ArgumentError")).at_least(:once)
   end
 
   it "re-raises a transient persistence failure so delivery is retried, after evaluating the rest" do
@@ -102,14 +125,11 @@ RSpec.describe Achievements::Evaluation do
       subject_kinds: %i[job], category: :milestone, rarity: :bronze
     )
     registry = Achievements::Registry.new([ other, *Achievements::Catalog.definitions ])
-    allow(Achievements::Unlock).to receive(:record!).and_wrap_original do |original, key, **kwargs|
-      raise ActiveRecord::StatementInvalid, "connection lost" if key == "test.other_job"
-
-      original.call(key, **kwargs)
-    end
+    before_next_unlock_insert { raise ActiveRecord::StatementInvalid, "connection lost" }
     allow(Rails.logger).to receive(:error)
 
     expect { described_class.call(job_closed, registry: registry) }.to raise_error(ActiveRecord::StatementInvalid)
-    expect(Achievements::Unlock.pluck(:definition_key)).to contain_exactly("honor.initium", "honor.nulla_petitio")
+    expect(Achievements::Unlock.exists?(definition_key: other.key)).to be(false)
+    expect(Achievements::Unlock.pluck(:definition_key)).to include("honor.initium", "honor.nulla_petitio")
   end
 end

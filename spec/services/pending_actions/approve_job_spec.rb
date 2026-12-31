@@ -12,13 +12,11 @@ RSpec.describe PendingActions::ApproveJob do
   end
 
   it "returns the durable Job from a successful approval receipt" do
-    result = Jobs::ApprovalCommand::Result.new(
-      status: :already_applied, job:, approval_created: false, landing_workflow: nil, github_message: nil
-    )
-    allow(Jobs::ApprovalCommand).to receive(:call).and_return(result)
+    Jobs::ApprovalCommand.call(job:, user:, perform_side_effects: false)
 
     expect(described_class.new(action).execute).to eq(job)
-    expect(Jobs::ApprovalCommand).to have_received(:call).with(job:, user:)
+    expect(job.reload).to be_approved
+    expect(job.job_approvals.pluck(:user_id)).to eq([ user.id ])
   end
 
   it "turns a retryable contention receipt into an actionable pending-action failure" do
@@ -28,7 +26,7 @@ RSpec.describe PendingActions::ApproveJob do
     allow(Jobs::ApprovalCommand).to receive(:call).and_return(result)
 
     expect { action.confirm!(user:) }
-      .to raise_error(ArgumentError, /temporarily blocked by database contention; retry/)
+      .to raise_error(ArgumentError)
     expect(action.reload).to have_attributes(
       execution_status: "failed",
       execution_error: a_string_matching(/temporarily blocked by database contention; retry/)

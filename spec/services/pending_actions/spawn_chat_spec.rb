@@ -29,6 +29,6 @@ RSpec.describe PendingActions::SpawnChat do
       "bridge_thread_id" => thread.id
     )
     expect(spawned.messages.pluck(:role)).to eq([ "user" ])
-    expect(ChatWakeup.count).to eq(0)
+    expect(ChatWakeup.where(user:)).to be_empty
   end
 end

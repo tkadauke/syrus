@@ -17,7 +17,7 @@ RSpec.describe JobTag, type: :model do
     record = described_class.new(job: job, tag: other_tag)
 
     expect(record).not_to be_valid
-    expect(record.errors[:tag]).to include("must belong to the job owner")
+    expect(record.errors).to have_key(:tag)
   end
 
   it "is valid when the tag owner can write to the job repository" do

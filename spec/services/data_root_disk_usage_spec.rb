@@ -43,9 +43,15 @@ RSpec.describe DataRootDiskUsage do
       snapshot = described_class.parse_df(df_output(capacity: "90%", available_kb: 10_000_000), path: "/data")
       allow(described_class).to receive(:read).and_return(snapshot)
 
-      expect(Rails.cache).to receive(:write).with(described_class::CACHE_KEY, snapshot, expires_in: described_class::CACHE_TTL)
+      allow(Rails).to receive(:cache).and_return(ActiveSupport::Cache::MemoryStore.new)
 
-      expect(described_class.refresh!).to eq(snapshot)
+      freeze_time do
+        expect(described_class.refresh!).to eq(snapshot)
+        travel described_class::CACHE_TTL - 1.second
+        expect(described_class.current).to eq(snapshot)
+        travel 2.seconds
+        expect(described_class.current).to be_nil
+      end
     end
   end
 

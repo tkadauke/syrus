@@ -51,17 +51,17 @@ RSpec.describe PendingActions::HoldJob do
     workflow.update!(state: "cancelled")
 
     expect { pending_action_for("job_id" => job.id) }
-      .to raise_error(ActiveRecord::RecordInvalid, /no active Runs or Workflows/)
+      .to raise_error(ActiveRecord::RecordInvalid) { |error| expect(error.record.errors[:payload]).to be_present }
   end
 
   it "rejects a Job whose dependencies are all satisfied" do
     expect { pending_action_for("job_id" => job.id) }
-      .to raise_error(ActiveRecord::RecordInvalid, /nothing to wait for/)
+      .to raise_error(ActiveRecord::RecordInvalid) { |error| expect(error.record.errors[:payload]).to be_present }
   end
 
   it "rejects to_backlog for a Job that already has a PR" do
     expect { pending_action_for("job_id" => job.id, "to_backlog" => true) }
-      .to raise_error(ActiveRecord::RecordInvalid, /cannot be moved to backlog/)
+      .to raise_error(ActiveRecord::RecordInvalid) { |error| expect(error.record.errors[:payload]).to be_present }
   end
 
   it "requires a reason" do
@@ -69,7 +69,7 @@ RSpec.describe PendingActions::HoldJob do
       ChatSession.create!(user: admin, repository: repository).pending_actions.create!(
         action: "hold_job", requested_by: "agent", reason: "", payload: { "job_id" => job.id }
       )
-    end.to raise_error(ActiveRecord::RecordInvalid, /reason/i)
+    end.to raise_error(ActiveRecord::RecordInvalid) { |error| expect(error.record.errors[:reason]).to be_present }
   end
 
   it "writes an audit entry on the Job's latest Run" do

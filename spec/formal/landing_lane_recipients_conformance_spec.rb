@@ -4,7 +4,8 @@ RSpec.describe "LandingLaneRecipients model conformance" do
   cases = FormalConformance.cases("landing_lane_recipients")
 
   it "exhausts direct role, best team role, and global-admin combinations" do
-    expect(cases.size).to eq(32)
+    roles = %w[none read write admin]
+    expect_input_coverage(cases, flags: %w[global_admin], direct_role: roles, team_role: roles)
   end
 
   cases.each_with_index do |example, case_index|
@@ -21,12 +22,19 @@ RSpec.describe "LandingLaneRecipients model conformance" do
         team.team_repositories.create!(repository:, role: team_role)
       end
 
-      recipients = Workflow.allocate.send(:landing_lane_recipients, repository.id)
-      policy_scope = RepositoryPolicy::Scope.new(user, Repository.all).resolve
+      job = Factories.job_record(user: owner, repository:)
+      recipients = []
+      allow(AppUserChannel).to receive(:broadcast_to).and_wrap_original do |original, recipient, event|
+        recipients << recipient if event["type"] == "landing_lanes.updated" && event["id"] == repository.id
+        original.call(recipient, event)
+      end
+      job.workflows.create!(trigger_kind: "auto_merge")
+      visible = RepositoryPolicy::Scope.new(user, Repository.all).resolve.exists?(repository.id)
 
-      expect(recipients.exists?(user.id)).to eq(example.fetch("recipient"))
-      expect(policy_scope.exists?(repository.id)).to eq(example.fetch("policy_scope"))
-      expect(recipients.exists?(user.id)).to eq(policy_scope.exists?(repository.id))
+      expect(recipients).to include(owner)
+      expect(recipients.include?(user)).to eq(example.fetch("recipient"))
+      expect(visible).to eq(example.fetch("policy_scope"))
+      expect(recipients.include?(user)).to eq(visible)
     end
   end
 end

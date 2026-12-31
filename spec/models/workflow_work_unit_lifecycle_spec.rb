@@ -54,7 +54,9 @@ RSpec.describe "Workflow work unit lifecycle" do
 
     expect {
       workflow.reopen!
-    }.to raise_error(WorkUnits::Launcher::LockConflict, /job:#{job.id}/)
+    }.to raise_error(WorkUnits::Launcher::LockConflict) { |error|
+      expect(error.lock_key).to eq("job:#{job.id}")
+    }
 
     expect(workflow.reload).to be_failed
     expect(unit.reload).to be_failed

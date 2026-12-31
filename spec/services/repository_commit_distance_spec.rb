@@ -3,18 +3,16 @@ require "rails_helper"
 RSpec.describe RepositoryCommitDistance do
   let(:user) { Factories.user(github_token: "ghp_test") }
   let(:repository) { Factories.repository(user: user) }
-  let(:bare_clone) { instance_double(RepositoryBareClone) }
+  let(:bare_clone) { RepositoryBareClone.new(repository) }
 
-  around do |example|
-    original_cache = Rails.cache
-    Rails.cache = ActiveSupport::Cache::MemoryStore.new
-    original_registry = Syrus::Metrics.registry
-    Syrus::Metrics.reset!
+  before do
+    allow(Rails).to receive(:cache).and_return(ActiveSupport::Cache::MemoryStore.new)
+    allow(Syrus::Metrics).to receive(:registry).and_return(Syrus::Metrics::Registry.new)
     described_class.declare_metrics!
-    example.run
-  ensure
-    Rails.cache = original_cache
-    Syrus::Metrics.instance_variable_set(:@registry, original_registry)
+  end
+
+  after do
+    FileUtils.remove_entry(@lock_dir) if @lock_dir
   end
 
   def lookups
@@ -26,9 +24,9 @@ RSpec.describe RepositoryCommitDistance do
 
   before do
     allow(bare_clone).to receive(:sync!)
-    allow(RepositoryBareClone).to receive(:path_for).with(repository).and_return(
-      Pathname.new(Dir.mktmpdir("syrus-commit-distance-lock"))
-    )
+    @lock_dir = Dir.mktmpdir("syrus-commit-distance-lock")
+    allow(RepositoryBareClone).to receive(:path_for).and_call_original
+    allow(RepositoryBareClone).to receive(:path_for).with(repository).and_return(Pathname.new(@lock_dir).join("repo.git"))
   end
 
   describe "#commits_behind" do
@@ -68,12 +66,11 @@ RSpec.describe RepositoryCommitDistance do
     end
 
     it "does not cache a nil distance, so it recomputes (but does not re-refresh) on the next lookup" do
-      allow(bare_clone).to receive(:commits_behind).and_return(nil)
+      allow(bare_clone).to receive(:commits_behind).and_return(nil, 3)
 
-      distance.commits_behind(base_sha: "base", head_sha: "head", user: user)
-      distance.commits_behind(base_sha: "base", head_sha: "head", user: user)
+      expect(distance.commits_behind(base_sha: "base", head_sha: "head", user: user)).to be_nil
+      expect(distance.commits_behind(base_sha: "base", head_sha: "head", user: user)).to eq(3)
 
-      expect(bare_clone).to have_received(:commits_behind).twice
       expect(bare_clone).to have_received(:sync!).once
       expect(lookups["cache_miss"]).to eq(2)
     end
@@ -114,16 +111,16 @@ RSpec.describe RepositoryCommitDistance do
       allow(bare_clone).to receive(:commits_behind).with(head_sha: "head2", base_sha: "base2").and_return(1)
 
       first = Thread.new { distance.commits_behind(base_sha: "base", head_sha: "head", user: user) }
-      sync_started.pop
+      raise "First refresh never started" unless sync_started.pop(timeout: 60)
 
       second_distance = described_class.new(repository, bare_clone: bare_clone)
       second = Thread.new { second_distance.commits_behind(base_sha: "base2", head_sha: "head2", user: user) }
       begin
-        Timeout.timeout(2) do
-          sleep 0.001 until lookups["coalesced_wait"] == 1
+        Timeout.timeout(60, RuntimeError, "Second lookup never joined the refresh") do
+          Thread.pass until lookups["coalesced_wait"].to_i.positive?
         end
       ensure
-        release_sync << true
+        release_sync.close
       end
 
       expect(first.value).to eq(3)

@@ -86,7 +86,7 @@ RSpec.describe PlatformIdentity, type: :model do
       linked_at: Time.current
     )
     expect(duplicate).not_to be_valid
-    expect(duplicate.errors[:external_id]).to include("is already linked to a Syrus account")
+    expect(duplicate.errors.where(:external_id, :taken)).to be_present
   end
 
   it "is destroyed when the user is destroyed" do

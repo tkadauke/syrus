@@ -38,6 +38,7 @@ RSpec.describe "ApprovalEffectBacking model conformance" do
   # provider's. Both are stubbed here: the real lookups are pinned in
   # spec/services/syrus_chat_mcp/authorization_support_spec.rb.
   def with_card_owner(descriptor, own_card)
+    allow(PendingActions).to receive(:owning_plugin).and_call_original
     allow(PendingActions).to receive(:owning_plugin).with("conformance_card_tool").and_return("card_plugin")
     allow(Syrus::PluginRegistry).to receive(:plugin_name_for).and_call_original
     allow(Syrus::PluginRegistry).to receive(:plugin_name_for).with(descriptor.provider)

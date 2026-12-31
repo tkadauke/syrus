@@ -1,4 +1,5 @@
 require "rails_helper"
+require_relative "../support/unlock_writes"
 
 # Conformance (formal/ORACLE.md): plugins/achievements/formal/fixtures/
 # unlock_once.json is UnlockOnce.run with the unique index, over every
@@ -16,16 +17,18 @@ require "rails_helper"
 # own transaction on its own connection. Here both Fibers share the test's
 # connection, so interleaved saves would nest one delivery's savepoint inside
 # the other's, and the first to finish would release or roll back the wrong
-# one. The spec runs save! without its savepoint, so each statement takes
-# effect at once: the other delivery sees a row from its INSERT on, as it
-# would once the one-statement transaction committed.
+# one. Both deliveries join a single transaction, so the other delivery
+# sees each row from its INSERT on, as it would after commit.
 RSpec.describe "UnlockOnce model conformance" do
+  include Achievements::UnlockWrites
+
   cases = FormalConformance.cases("unlock_once")
 
   let(:event) do
     Syrus::DomainEvent.new(name: "job.created",
       payload: { job_id: 1, user_id: Factories.user.id, kind: "direct", origin: "operator" })
   end
+  let(:registry) { Achievements::Registry.new([ Achievements::Registry.default.fetch("honor.genesis") ]) }
   let(:invalid_logs) { [] }
   let(:looked_up) { Set.new }
 
@@ -40,23 +43,22 @@ RSpec.describe "UnlockOnce model conformance" do
       Fiber.yield(:validate)
       original.call(*args)
     end
-    allow(Achievements::Unlock).to receive(:_insert_record).and_wrap_original do |original, *args, **kwargs|
-      Fiber.yield(:insert)
-      original.call(*args, **kwargs)
-    end
-    allow_any_instance_of(Achievements::Unlock).to receive(:with_transaction_returning_status) { |_unlock, &block| block.call }
+    before_unlock_insert { Fiber.yield(:insert) }
     allow(Rails.logger).to receive(:error).and_call_original
-    allow(Rails.logger).to receive(:error).with(/produced an invalid outcome/) { |message| invalid_logs << [ Fiber.current, message ] }
+    allow(Rails.logger).to receive(:error).with(a_string_including("honor.genesis", "ActiveRecord::RecordInvalid")) { |message| invalid_logs << [ Fiber.current, message ] }
   end
 
   it "covers every interleaving of two deliveries, each looking up, validating and inserting" do
-    expect(cases.size).to eq(20)
+    stages = %w[lookup validate insert]
+    schedules = (0...(2 * stages.size)).to_a.combination(stages.size).map do |first|
+      Array.new(2 * stages.size) { |index| first.include?(index) ? 0 : 1 }
+    end
+    expect(cases.map { |example| example.fetch("events").pluck("delivery") }).to match_array(schedules)
     cases.each do |example|
       [ 0, 1 ].each do |delivery|
-        expect(example["events"].select { |e| e["delivery"] == delivery }.map { |e| e["event"] }).to eq(%w[lookup validate insert])
+        expect(example["events"].select { |e| e["delivery"] == delivery }.map { |e| e["event"] }).to eq(stages)
       end
     end
-    expect(cases.map { |c| c["events"] }.uniq.size).to eq(20)
   end
 
   cases.each do |example|
@@ -68,16 +70,18 @@ RSpec.describe "UnlockOnce model conformance" do
       looked_up
       results = {}
       deliveries = [ 0, 1 ].map do |delivery|
-        Fiber.new { results[delivery] = Achievements::Evaluation.call(event) }
+        Fiber.new { results[delivery] = Achievements::Evaluation.call(event, registry:) }
       end
-      # Run each delivery up to its first event.
-      deliveries.each { |fiber| expect(fiber.resume).to eq(:lookup) }
+      Achievements::Unlock.transaction(requires_new: true) do
+        # Run each delivery up to its first event.
+        deliveries.each { |fiber| expect(fiber.resume).to eq(:lookup) }
 
-      # A delivery that already finished (it found the unlock, or its save
-      # failed) ignores its later events, as the model's step does.
-      events.each do |e|
-        fiber = deliveries.fetch(e.fetch("delivery"))
-        fiber.resume if fiber.alive?
+        # A delivery that already finished (it found the unlock, or its save
+        # failed) ignores its later events, as the model's step does.
+        events.each do |e|
+          fiber = deliveries.fetch(e.fetch("delivery"))
+          fiber.resume if fiber.alive?
+        end
       end
       expect(deliveries).to all(satisfy { |fiber| !fiber.alive? })
 

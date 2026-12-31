@@ -165,15 +165,13 @@ RSpec.describe ChatGoalWakeup, type: :service do
     job = Factories.job_record(user: user, repository: repository, state: "queued", chat_goal: goal, issue_number: 12)
 
     expect {
-      job.update!(state: "implemented")
+      job.mark_implemented!
       expect(job).to be_implemented
-      job.send(:publish_goal_implemented_event)
-      job.update!(state: "approved")
+      job.approve!(via: "operator")
       expect(job).to be_approved
-      job.send(:publish_goal_approved_event)
-      job.update!(state: "closed", closure_reason: "pr_merged")
+      job.closure_reason = "pr_merged"
+      job.close!
       expect(job).to be_closed
-      job.send(:publish_goal_closed_event)
     }.to change(ChatScopedEvent.where(chat_session: chat), :count).by(3)
 
     events = chat.scoped_events.order(:id).last(3)

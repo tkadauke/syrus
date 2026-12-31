@@ -14,7 +14,12 @@ RSpec.describe "Operator repair decisions" do
       allow(adapter).to receive(:configured_for_account?).and_return(true)
       ProviderRouting::Resolver::Candidate.new(provider:, model: nil, effort_level: nil)
     end
-    allow(ProviderRouting::Resolver).to receive(:resolve).and_return(double(held?: false, panel?: false, candidates:))
+    resolution = ProviderRouting::Resolver::Resolution.new(
+      candidates:, source_scope: "repository", source_id: job.repository_id,
+      matched_rule: nil, match_details: {}, fallback: false, reason: "fixture"
+    )
+    allow(ProviderRouting::Resolver).to receive(:resolve).and_call_original
+    allow(ProviderRouting::Resolver).to receive(:resolve).with(hash_including(job:)).and_return(resolution)
     FormalConformance.cases("operator_repairs").uniq { |row| row.values_at("previous", "closed_circuit") }.each do |row|
       allow(App::ProviderAvailability).to receive(:for_user) do |_, provider, **|
         { open: provider == "codex" && !row.fetch("closed_circuit") }

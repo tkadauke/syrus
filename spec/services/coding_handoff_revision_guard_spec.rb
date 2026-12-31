@@ -76,7 +76,9 @@ RSpec.describe CodingHandoffRevisionGuard do
     # a missing patch id there really does mean the branch dropped it.
     it "still refuses when the fix is simply absent" do
       expect { verify!(fake_git(branch_patch_ids: [ "some-other-patch" ])) }
-        .to raise_error(described_class::MissingLatestFix, /Run #198842/)
+        .to raise_error(described_class::MissingLatestFix) do |error|
+          expect(error.evidence).to include(fix_run_id: fix.fetch("run_id"), fix_patch_id: fix.fetch("patch_id"))
+        end
     end
   end
 
@@ -101,7 +103,9 @@ RSpec.describe CodingHandoffRevisionGuard do
 
     it "still refuses a fix whose patch id is absent, however the branch got that way" do
       expect { verify!(fake_git(branch_patch_ids: [ "rewritten-patch-id" ])) }
-        .to raise_error(described_class::MissingLatestFix, /Run #198842/)
+        .to raise_error(described_class::MissingLatestFix) do |error|
+          expect(error.evidence).to include(fix_run_id: fix.fetch("run_id"), fix_patch_id: fix.fetch("patch_id"))
+        end
     end
 
     it "accepts the fix when its patch id did survive the resolution" do

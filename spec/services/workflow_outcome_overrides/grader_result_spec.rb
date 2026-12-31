@@ -157,6 +157,8 @@ RSpec.describe WorkflowOutcomeOverrides::GraderResult do
     expect(service.failure).to include(structural: true)
     expect do
       record_override(service)
-    end.to raise_error(ActiveRecord::RecordInvalid, /not technically overridable/)
+    end.to raise_error(ActiveRecord::RecordInvalid) do |error|
+      expect(error.record.errors[:base]).to include(I18n.t("models.workflow_outcome_override.errors.failure_not_overridable"))
+    end
   end
 end

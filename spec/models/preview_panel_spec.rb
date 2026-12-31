@@ -5,10 +5,6 @@ RSpec.describe PreviewPanel, type: :model do
   let(:repository) { Factories.repository(user: user) }
   let(:chat_session) { ChatSession.create!(user: user, repository: repository) }
 
-  before do
-    allow(User).to receive(:chat_providers).and_return(%w[claude])
-  end
-
   def build_panel(**attrs)
     described_class.new({ chat_session: chat_session, title: "Widget preview" }.merge(attrs))
   end
@@ -183,27 +179,28 @@ RSpec.describe PreviewPanel, type: :model do
     it "broadcasts an app event for the React chat renderer" do
       panel = create_panel(title: "Widget preview")
 
-      expect(AppEvents).to receive(:broadcast).with(
-        user: user,
-        type: "updated",
-        resource: "chat",
-        id: chat_session.id,
-        changed: [ "preview_panels" ],
-        payload: { "id" => panel.id, "title" => "Widget preview", "state" => "open", "visibility" => "private", "file_count" => 0, "entry_file" => "index.html" }
-      )
-
+      allow(AppUserChannel).to receive(:broadcast_to).and_call_original
       panel.broadcast_change!
+
+      expect(AppUserChannel).to have_received(:broadcast_to).with(user, hash_including(
+        "type" => "updated",
+        "resource" => "chat",
+        "id" => chat_session.id,
+        "changed" => include("preview_panels"),
+        "payload" => hash_including("id" => panel.id, "title" => "Widget preview", "state" => "open", "visibility" => "private", "file_count" => 0, "entry_file" => "index.html")
+      )).at_least(:once)
     end
 
     it "reports the current version's file count" do
       panel = create_panel(title: "Widget preview")
       panel.create_version!("index.html" => "<h1>v1</h1>", "old.js" => "console.log('old')")
 
-      expect(AppEvents).to receive(:broadcast).with(
-        hash_including(payload: hash_including("file_count" => 2))
-      )
-
+      allow(AppUserChannel).to receive(:broadcast_to).and_call_original
       panel.broadcast_change!
+
+      expect(AppUserChannel).to have_received(:broadcast_to).with(user, hash_including(
+        "payload" => hash_including("id" => panel.id, "file_count" => 2)
+      )).at_least(:once)
     end
   end
 

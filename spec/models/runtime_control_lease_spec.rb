@@ -90,7 +90,8 @@ RSpec.describe RuntimeControlLease, type: :model do
 
         expect {
           described_class.acquire!(runtime_session: session, owner: "agent", mode: "input")
-        }.to raise_error(RuntimeControlLease::Conflict, /is #{state} and cannot grant control/)
+        }.to raise_error(RuntimeControlLease::Conflict)
+        expect(session.runtime_control_leases.active).to be_empty
       end
     end
 

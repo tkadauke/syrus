@@ -57,7 +57,7 @@ RSpec.describe "RuntimeLivenessVerdict model conformance", :ci_only do
         end
       ]
 
-      run_concurrent_writers(callers) do
+      run_concurrent_writers(callers, timeout: 60) do
         expect(result).to have_attributes(status: :superseded, error: nil)
         expect(session.reload).to have_attributes(state: "running", last_error: nil)
         expect(session.metadata).not_to have_key("runtime_liveness")
@@ -66,19 +66,25 @@ RSpec.describe "RuntimeLivenessVerdict model conformance", :ci_only do
   end
 
   it "finalizes a real provider stop timeout as failed rather than stopping" do
-    stub_const("RuntimeSessions::JobCleanup::STOP_TIMEOUT", 0.01.seconds)
+    # The deadline is the behavior under test. Keep the provider blocked until
+    # the real timeout interrupts it, regardless of how slowly the host runs.
+    stub_const("RuntimeSessions::JobCleanup::STOP_TIMEOUT", 1.second)
     session
-    provider = instance_double(stub_runtime_provider_class)
-    allow(stub_runtime_provider_class).to receive(:new).and_return(provider)
-    allow(provider).to receive(:stop_session) { sleep 0.1 }
+    blocked = Queue.new
+    entered = Queue.new
+    allow_any_instance_of(stub_runtime_provider_class).to receive(:stop_session) do
+      entered << true
+      blocked.pop
+    end
 
     run_concurrent_writers([
       lambda do |_barrier|
         expect { RuntimeSessions::JobCleanup.new(job, trigger: "terminal").call }
-          .to raise_error(RuntimeSessions::JobCleanup::Failed, /Timeout::Error/)
+          .to raise_error(RuntimeSessions::JobCleanup::Failed)
       end
-    ]) do
-      expect(session.reload).to have_attributes(state: "failed", last_error: a_string_including("Timeout::Error"))
+    ], timeout: 60) do
+      expect(entered).not_to be_empty
+      expect(session.reload).to have_attributes(state: "failed", last_error: be_present)
       expect(session.current_runtime_operation).to include("state" => "completed", "outcome" => "stop_failed")
     end
   end

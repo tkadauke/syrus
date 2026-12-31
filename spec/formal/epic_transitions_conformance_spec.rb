@@ -56,9 +56,11 @@ RSpec.describe "EpicTransitions model conformance" do
   end
 
   it "covers every pair of child states and both auto-complete actor permissions" do
-    expect(cases.size).to eq(125)
-    expect(cases.select { |example| example.fetch("action") == "auto_complete" }
-      .map { |example| example.fetch("actor_allowed") }.uniq).to contain_exactly(true, false)
+    states = %w[held queued_unstarted started closed_success closed_failure]
+    expect_input_coverage(cases, flags: %w[actor_allowed], children: states.repeated_permutation(2).to_a,
+      action: %w[complete auto_complete archive unstart]) do |input|
+      input.fetch("action") == "auto_complete" || input.fetch("actor_allowed")
+    end
     expect(conformance_cases.flat_map(&:last).compact.uniq).to contain_exactly(*STARTED_RUN_STATES)
   end
 

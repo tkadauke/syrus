@@ -13,7 +13,7 @@ RSpec.describe "SourceSweep model conformance", :ci_only do
     restarted_store = RuntimeRelay::SourceStore.new(root: root, clock: -> { marker_time - 1.day })
     handler = RuntimeRelay::SourceHandler.new(store: store)
     restarted_handler = RuntimeRelay::SourceHandler.new(store: restarted_store)
-    relay = RuntimeSourceHelpers::FakeWorkerRelay.new(handler)
+    relay = RuntimeSourceHelpers::FakeWorkerRelay.new(->(*args) { handler.call(*args) })
     user = Factories.user
     repository = Factories.repository(user: user)
     started = Queue.new
@@ -24,7 +24,7 @@ RSpec.describe "SourceSweep model conformance", :ci_only do
 
       @barrier.wait(:after_live_list_read)
       started.pop
-      relay.instance_variable_set(:@handler, restarted_handler)
+      handler = restarted_handler
     end
 
     sweep = lambda do |barrier|
@@ -46,7 +46,7 @@ RSpec.describe "SourceSweep model conformance", :ci_only do
       started << true
     end
 
-    run_concurrent_writers([ sweep, start ], cleanup: lambda {
+    run_concurrent_writers([ sweep, start ], timeout: 90, barrier_timeout: 60, cleanup: lambda {
       RuntimeSession.where(id: runtime_session&.id).delete_all
       repository.destroy!
       complete_memory_offboarding!(user)

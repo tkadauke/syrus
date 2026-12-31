@@ -1,9 +1,7 @@
 require "rails_helper"
 
-# Conformance for InvocationLiveness.runAuthorizes/chatAuthorizes. Each fixture
-# case calls the real private validation methods with the exact facts the model
-# names; surrounding signature, lookup, worker, and claim checks are covered by
-# McpInvocationContext's service specs and deliberately precede this decision.
+# Resolve signed tokens against the current Run or chat turn, including the
+# fallback used by chats without a recorded turn message.
 RSpec.describe "InvocationLiveness model conformance" do
   cases = FormalConformance.cases("invocation_liveness")
 
@@ -14,54 +12,39 @@ RSpec.describe "InvocationLiveness model conformance" do
   let!(:other_message) { chat_session.messages.create!(role: "assistant", content: { "text" => "other" }) }
 
   it "covers every combination in the model domain" do
-    expect(cases.count { |c| c.fetch("surface") == "run" }).to eq(6)
-    expect(cases.count { |c| c.fetch("surface") == "chat" }).to eq(64)
+    runs, chats = cases.partition { |row| row.fetch("surface") == "run" }
+    expect_input_coverage(runs, flags: %w[active expired terminal]) { |row| !(row.fetch("active") && row.fetch("terminal")) }
+    expect_input_coverage(chats, surface: [ "chat" ], flags: %w[expired fallback_matches live recorded recorded_matches turn_scoped])
   end
 
   cases.each_with_index do |example, index|
     it "matches the Ruby liveness decision for fixture case #{index + 1}" do
-      payload = { "exp" => example.fetch("expired") ? 0 : 1.hour.from_now.to_i }
-
-      ruby_authorized = if example.fetch("surface") == "run"
-        state = example.fetch("active") ? Run::ACTIVE_STATES.first : "succeeded"
-        run = instance_double(Run, id: 123, terminal?: example.fetch("terminal"), state:,
-          finished_at: example.fetch("terminal") ? Time.current : nil)
-        allow(McpInvocationContext).to receive(:record_rejected_after_end!)
-        begin
-          McpInvocationContext.send(:validate_run_expiry!, payload, run)
-          true
-        rescue McpInvocationContext::Expired
-          false
-        end
-      else
-        current_message_id = if example.fetch("recorded")
-          example.fetch("recorded_matches") ? 10 : 11
-        end
-        token_message_id = if example.fetch("recorded")
-          10
-        elsif example.fetch("fallback_matches")
-          fallback_message.id
+      expires_in = example.fetch("expired") ? -1.hour : 1.hour
+      token = if example.fetch("surface") == "run"
+        state = if example.fetch("terminal")
+          "succeeded"
+        elsif example.fetch("active")
+          "running"
         else
-          other_message.id
+          "awaiting_answer"
         end
-        chat = instance_double(
-          ChatSession,
-          current_turn_message_id: current_message_id,
-          turn_in_flight?: example.fetch("live"),
-          agent_busy?: false,
-          messages: chat_session.messages
-        )
-        payload["current_message_id"] = token_message_id if example.fetch("turn_scoped")
-        begin
-          McpInvocationContext.send(:validate_expiry!, payload)
-          McpInvocationContext.send(:validate_chat_turn_active!, payload, chat)
-          true
-        rescue McpInvocationContext::Expired, McpInvocationContext::TurnEnded
-          false
-        end
+        job = Factories.job_with_run(user:, repository:, run_attrs: { state:, finished_at: (Time.current if example.fetch("terminal")) })
+        McpInvocationContext.issue_for_run(job.runs.sole, worker_id: "worker", expires_in:)
+      else
+        recorded = example.fetch("recorded")
+        current = (fallback_message.id if recorded)
+        chat_session.update!(current_turn_message_id: current, turn_in_flight: example.fetch("live"))
+        matches = example.fetch(recorded ? "recorded_matches" : "fallback_matches")
+        message = (matches ? fallback_message : other_message) if example.fetch("turn_scoped")
+        McpInvocationContext.issue_for_chat(chat_session, worker_id: "worker", current_message: message, expires_in:)
       end
 
-      expect(ruby_authorized).to eq(example.fetch("authorized"))
+      authorized = begin
+        McpInvocationContext.resolve(token, worker_id: "worker").surface.to_s == example.fetch("surface")
+      rescue McpInvocationContext::Expired, McpInvocationContext::TurnEnded
+        false
+      end
+      expect(authorized).to eq(example.fetch("authorized")), "Unexpected token decision for #{example.inspect}"
     end
   end
 end

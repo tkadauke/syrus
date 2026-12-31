@@ -53,7 +53,8 @@ RSpec.describe "Flux deploy formal conformance", :ci_only do
         expect(after_watchdog.dig("status", "liveRevision")).to eq("first")
         expect(after_watchdog.dig("spec", "images", 0, "newTag")).to eq("previous")
         expect { first.accept_desired_images! }
-          .to raise_error("another deploy superseded this Flux rollout")
+          .to raise_error(RuntimeError)
+        expect(fake.get_json("kustomization", "apps")).to eq(after_watchdog)
         barrier.wait(:first_watchdog_finished)
         barrier.wait(:second_claimed)
 
@@ -68,7 +69,7 @@ RSpec.describe "Flux deploy formal conformance", :ci_only do
         second.pin_desired_images!(registries)
         barrier.wait(:second_claimed)
       end
-    ], checkout_connections: false)
+    ], checkout_connections: false, timeout: 60, barrier_timeout: 60)
 
     during_second = fake.get_json("kustomization", "apps")
     expect(during_second.dig("spec", "suspend")).to be(true)

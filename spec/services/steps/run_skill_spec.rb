@@ -27,7 +27,7 @@ RSpec.describe Steps::RunSkill do
   end
 
   before do
-    fake_ws = instance_double(WorkflowWorkspace, setup: nil, path: @ws_path)
+    fake_ws = prepared_step_workspace(workflow, path: @ws_path)
     allow(handler).to receive(:workspace).and_return(fake_ws)
     allow(handler).to receive(:run_agent)
     allow(handler).to receive(:commit_agent_changes)
@@ -133,7 +133,9 @@ RSpec.describe Steps::RunSkill do
     it "raises StepFailed instead of invoking the agent" do
       expect(handler).not_to receive(:run_agent)
 
-      expect { handler.call }.to raise_error(Steps::Base::StepFailed, /args invalid/)
+      expect { handler.call }.to raise_error(Steps::Base::StepFailed) do |error|
+        expect(error.cause).to be_a(Skills::ParameterSchema::ValidationError)
+      end
     end
   end
 
@@ -150,7 +152,9 @@ RSpec.describe Steps::RunSkill do
     it "raises StepFailed instead of invoking the agent" do
       expect(handler).not_to receive(:run_agent)
 
-      expect { handler.call }.to raise_error(Steps::Base::StepFailed, /could not resolve skill/)
+      expect { handler.call }.to raise_error(Steps::Base::StepFailed) do |error|
+        expect(error.cause).to be_a(Skills::NotFoundError)
+      end
     end
   end
 end

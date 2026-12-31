@@ -5,7 +5,12 @@ RSpec.describe "serial review panels" do
   let(:repository) { Factories.repository(user: user) }
   let(:job) { Factories.job(repository: repository, user: user, owner_user: user) }
   let(:workflow) { job.workflows.last }
-  let(:resolution) { instance_double(ProviderRouting::Resolver::PanelResolution, matched_rule: instance_double(ProviderRoutingRule, id: 44)) }
+  let(:resolution) do
+    ProviderRouting::Resolver::PanelResolution.new(
+      members: members, consensus: "majority", on_unavailable: "drop", min_members: 2,
+      source_scope: "repository", source_id: repository.id, matched_rule: ProviderRoutingRule.new(id: 44), match_details: {}
+    )
+  end
   let(:decision) do
     ProviderRouting::AvailabilitySelector::PanelDecision.new(
       members: members,
@@ -65,9 +70,9 @@ RSpec.describe "serial review panels" do
     handler = Steps::AdversarialReview.new(Run.create!(job: job, step: review, trigger_kind: workflow.trigger_kind))
     allow(handler).to receive(:review_config).and_return(nil)
 
-    expect(handler.send(:materialize_review_panel!)).to be(true)
-    expect(workflow.steps.where(loop_id: "review-loop").count { |step| step.details["panel_member"] }).to eq(2)
-    expect(ProviderRouting::AvailabilitySelector).to have_received(:panel).once
+    handler.call
+    pinned = workflow.steps.where(loop_id: "review-loop").order(:position).select { |step| step.details["panel_member"] }
+    expect(pinned.map { |step| step.details["provider"] }).to eq(members.pluck("provider"))
   end
 
   it "reauthorizes a pinned coworker panel member for every Run" do
@@ -76,11 +81,11 @@ RSpec.describe "serial review panels" do
       loop_id: "security-loop", details: { "panel_member" => true, "provider" => "codex",
                                           "model" => "gpt-5", "reviewer_target" => target })
     refreshed = target.merge("record_type" => "Coworkers::Coworker", "record_id" => 7)
-    expect(ReviewerTargets).to receive(:snapshot).twice.and_return(refreshed)
-
-    2.times do
+    [ "Monica", "Updated name" ].each do |name|
+      current = refreshed.merge("display" => { "name" => name })
+      allow(ReviewerTargets).to receive(:snapshot).and_return(current)
       candidate = StepDispatcher.run_provider_candidate_for(member, workflow)
-      expect(candidate.reviewer_target).to eq(refreshed)
+      expect(candidate.reviewer_target).to eq(current)
     end
   end
 
@@ -92,7 +97,7 @@ RSpec.describe "serial review panels" do
     allow(ReviewerTargets).to receive(:snapshot).and_raise(ReviewerTargets::TargetUnavailable, "reviewer is paused")
 
     expect { StepDispatcher.run_provider_candidate_for(member, workflow) }
-      .to raise_error(ReviewerTargets::TargetUnavailable, /paused/)
+      .to raise_error(ReviewerTargets::TargetUnavailable)
   end
 
   it "holds at admission without creating a Run candidate" do
@@ -116,7 +121,10 @@ RSpec.describe "serial review panels" do
     allow(ProviderRouting::AvailabilitySelector).to receive(:panel).and_return(panel_decision(available: [], unavailable: members, disposition: "hold"))
     expect(StepDispatcher.run_provider_candidate_for(review, workflow).provider).to eq("codex")
     handler = Steps::AdversarialReview.new(Run.create!(job: job, step: review, trigger_kind: workflow.trigger_kind, agent_provider: "codex"))
-    expect(handler.send(:materialize_review_panel!)).to be(false)
+    workspace = prepared_step_workspace(workflow)
+    allow(workspace).to receive(:setup) { throw :review_started }
+    allow(handler).to receive(:workspace).and_return(workspace)
+    expect { handler.call }.to throw_symbol(:review_started)
     expect(workflow.steps.where(loop_id: "review-loop")).to contain_exactly(review)
   end
 
@@ -127,7 +135,16 @@ RSpec.describe "serial review panels" do
     StepDispatcher.run_provider_candidate_for(review, workflow)
     handler = Steps::AdversarialReview.new(Run.create!(job: job, step: review, trigger_kind: workflow.trigger_kind))
 
-    expect { handler.send(:materialize_review_panel!) }.to raise_error(Steps::Base::StepFailed, /policy is fail/)
+    expect { handler.call }.to raise_error(Steps::Base::StepFailed)
+    expect(review.reload.details.fetch("panel_execution")).to include("disposition" => "fail")
+  end
+
+  def review_workspace
+    implement = workflow.steps.find_by!(kind: "implement")
+    implement.update!(state: "succeeded")
+    implement.runs.create!(job: job, trigger_kind: workflow.trigger_kind, state: "succeeded",
+      step_agent_diff: "diff --git a/example.rb b/example.rb")
+    prepared_step_workspace(workflow, base_ref: "origin/main")
   end
 
   [ false, true ].each do |required|
@@ -137,13 +154,15 @@ RSpec.describe "serial review panels" do
       review = Step.create!(workflow: workflow, kind: "adversarial_review", position: 100, iteration: 1, loop_id: "review-loop")
       StepDispatcher.run_provider_candidate_for(review, workflow)
       handler = Steps::AdversarialReview.new(Run.create!(job: job, step: review, trigger_kind: workflow.trigger_kind))
-      allow(handler).to receive(:review_config).and_return(instance_double(SyrusYml::AdversarialReviewConfig, required: required))
-      handler.send(:materialize_review_panel!)
+      allow(handler).to receive(:review_config).and_return(SyrusYml::AdversarialReviewConfig.new(rounds: 1, criteria: [], required: required))
+      handler.call
       collect = workflow.steps.find_by!(kind: "review_panel_collect", loop_id: "review-loop")
       collect_handler = Steps::ReviewPanelCollect.new(Run.create!(job: job, step: collect, trigger_kind: workflow.trigger_kind))
 
       if required
-        expect { collect_handler.call }.to raise_error(Steps::Base::StepFailed, /minimum member count/)
+        expect { collect_handler.call }.to raise_error(Steps::Base::StepFailed) { |error|
+          expect(error.problem.code).to eq("review_execution_unavailable")
+        }
       else
         expect { collect_handler.call }.not_to raise_error
       end
@@ -156,7 +175,10 @@ RSpec.describe "serial review panels" do
     review = Step.create!(workflow: workflow, kind: "adversarial_review", position: 100, iteration: 1, loop_id: "review-loop")
     handler = Steps::AdversarialReview.new(Run.create!(job: job, step: review, trigger_kind: workflow.trigger_kind))
 
-    expect(handler.send(:materialize_review_panel!)).to be(false)
+    workspace = prepared_step_workspace(workflow)
+    allow(workspace).to receive(:setup) { throw :review_started }
+    allow(handler).to receive(:workspace).and_return(workspace)
+    expect { handler.call }.to throw_symbol(:review_started)
     expect(workflow.steps.where(loop_id: "review-loop")).to contain_exactly(review)
   end
 
@@ -168,11 +190,14 @@ RSpec.describe "serial review panels" do
       allow(handler).to receive(:review_config).and_return(nil)
       StepDispatcher.run_provider_candidate_for(review, workflow)
 
-      expect(handler.send(:materialize_review_panel!)).to be(true)
+      handler.call
 
       steps = workflow.steps.where(loop_id: "review-loop", iteration: iteration).order(:position).to_a
-      expect(steps.map(&:kind)).to eq(%w[adversarial_review adversarial_review adversarial_review review_panel_collect])
-      expect(steps.drop(1).first(2).map { |step| step.details["provider"] }).to eq(%w[claude codex])
+      expect(steps.first).to eq(review)
+      expect(steps.last.kind).to eq("review_panel_collect")
+      panel = steps[1...-1]
+      expect(panel).to all(have_attributes(kind: "adversarial_review"))
+      expect(panel.map { |step| step.details["provider"] }).to eq(members.pluck("provider"))
       expect(steps.each_cons(2).all? { |left, right| left.next_step_id == right.id }).to be(true)
       expect(steps.last.details).to include("panel_review_kind" => "adversarial_review", "consensus" => "majority")
     end
@@ -187,7 +212,7 @@ RSpec.describe "serial review panels" do
     allow(handler).to receive(:review_config).and_return(nil)
     StepDispatcher.run_provider_candidate_for(review, workflow)
 
-    handler.send(:materialize_review_panel!)
+    handler.call
 
     collect = workflow.steps.find_by!(kind: "review_panel_collect", loop_id: "review-loop")
     expect(continuation.reload.depends_on_step_ids).to eq([ collect.id ])
@@ -243,8 +268,14 @@ RSpec.describe "serial review panels" do
         "provider refused the request under its policy", problem_code: :provider_policy_refusal
       )
 
-      expect { handler.send(:handle_unavailable_panel_member!, refusal, review_kind: "adversarial_review") }
-        .to raise_error(Steps::Base::StepSkipped, /provider_policy_refusal/)
+      allow(handler).to receive(:workspace).and_return(review_workspace)
+      allow(ReviewEvidence::Capture).to receive(:call)
+      refused_run.update!(prompt: "Review the change")
+      allow(handler).to receive(:run_agent).and_raise(refusal)
+
+      expect { handler.call }.to raise_error(Steps::Base::StepSkipped) { |error|
+        expect(error.reason).to eq("provider_policy_refusal")
+      }
 
       workflow.reload
       workflow.set_artifact!("adversarial_review_iterations", [
@@ -340,7 +371,9 @@ RSpec.describe "serial review panels" do
     collect_run = -> { Steps::ReviewPanelCollect.new(Run.create!(job: job, step: collect, trigger_kind: workflow.trigger_kind)).call }
 
     first = record_override.call(votes.first)
-    expect { collect_run.call }.to raise_error(Steps::Base::StepFailed, /minimum member count/)
+    expect { collect_run.call }.to raise_error(Steps::Base::StepFailed) { |error|
+      expect(error.problem.code).to eq("review_execution_unavailable")
+    }
     expect(first.reload).to be_consumed
 
     record_override.call(votes.last)
@@ -352,19 +385,36 @@ RSpec.describe "serial review panels" do
   end
 
   it "resumes only the same panel member's prior provider session" do
-    prior_steps = %w[claude codex].map.with_index do |provider, index|
+    %w[claude codex].each_with_index do |provider, index|
       step = Step.create!(workflow: workflow, kind: "adversarial_review", position: 100 + index, iteration: 1, loop_id: "review-loop",
         details: { "panel_member" => true, "panel_id" => "routing-rule-44", "provider" => provider })
       prior_run = Run.create!(job: job, step: step, trigger_kind: workflow.trigger_kind, state: "succeeded", agent_provider: provider)
-      ProviderSession.create!(resumable: prior_run, session_id: "#{provider}-session", transcript_jsonl: "{}\n")
-      step
+      ProviderSession.create!(resumable: prior_run, provider: provider, session_id: "#{provider}-session", transcript_jsonl: "{}\n")
     end
     current = Step.create!(workflow: workflow, kind: "adversarial_review", position: 102, iteration: 2, loop_id: "review-loop",
       details: { "panel_member" => true, "panel_id" => "routing-rule-44", "provider" => "codex" })
     handler = Steps::AdversarialReview.new(Run.create!(job: job, step: current, trigger_kind: workflow.trigger_kind, agent_provider: "codex"))
 
-    expect(handler.send(:parent_session_id)).to eq("codex-session")
-    expect(prior_steps.size).to eq(2)
+    handler.run.update!(prompt: "Review the change")
+    allow(handler).to receive(:workspace).and_return(review_workspace)
+    allow(ReviewEvidence::Capture).to receive(:call)
+    allow_any_instance_of(AgentProviders.for("codex")).to receive(:invoke) do |_, resume_session_id:, **|
+      throw :session, resume_session_id
+    end
+
+    expect { handler.call }.to throw_symbol(:session, "codex-session")
+  end
+
+  def repair_prompt
+    # The direct Job supplies its own task text, without a GitHub issue.
+    job.update!(kind: "direct", issue_number: nil, issue_title: "Repair this change", issue_body: "Fix the validation.")
+    implement = workflow.steps.find_by!(kind: "implement")
+    handler = Steps::Implement.new(Run.create!(job: job, step: implement, trigger_kind: workflow.trigger_kind))
+    allow(handler).to receive(:perform_agentic_change_step) { throw :ready, handler.run.reload.prompt }
+    Dir.mktmpdir do |path|
+      allow(handler).to receive(:workspace).and_return(prepared_step_workspace(workflow, path: Pathname.new(path)))
+      catch(:ready) { handler.call }
+    end
   end
 
   it "does not feed minority findings from an approved panel to the repair agent" do
@@ -372,20 +422,16 @@ RSpec.describe "serial review panels" do
       { "iteration" => 1, "panel_id" => "routing-rule-44", "provider" => "codex", "verdict" => "needs_work", "critique" => "Minor concern." },
       { "iteration" => 1, "panel_id" => "routing-rule-44", "aggregate" => true, "verdict" => "approved" }
     ])
-    implement = workflow.steps.find_by!(kind: "implement")
-    handler = Steps::Implement.new(Run.create!(job: job, step: implement, trigger_kind: workflow.trigger_kind))
-
-    expect(handler.send(:needs_work_review_section, "adversarial_review_iterations", "Review feedback:")).to be_nil
+    prompt = repair_prompt
+    expect(prompt).to include("Fix the validation.")
+    expect(prompt).not_to include("Minor concern.")
   end
 
   it "feeds a dedicated coworker needs-work verdict to the repair agent" do
     workflow.set_artifact!("coworker_review_iterations", [
       { "iteration" => 1, "verdict" => "needs_work", "critique" => "Assign rollout ownership." }
     ])
-    implement = workflow.steps.find_by!(kind: "implement")
-    handler = Steps::Implement.new(Run.create!(job: job, step: implement, trigger_kind: workflow.trigger_kind))
-
-    expect(handler.send(:needs_work_review_section, "coworker_review_iterations", "Coworker feedback:"))
+    expect(repair_prompt)
       .to include("Assign rollout ownership.")
   end
 end

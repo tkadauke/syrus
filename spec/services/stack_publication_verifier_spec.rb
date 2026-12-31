@@ -10,7 +10,7 @@ RSpec.describe StackPublicationVerifier do
   let(:owner) { Factories.user }
   let(:repository) { Factories.repository(user: owner) }
   let(:workflow) { Workflows::StackRebase.instantiate(job: job) }
-  let(:client) { instance_double(GithubClient) }
+  let(:client) { GithubClient.new(user: owner, access_token: "ghp_test") }
   let(:head_sha) { "c" * 40 }
   let(:base_sha) { "b" * 40 }
   let(:entry) do
@@ -22,35 +22,32 @@ RSpec.describe StackPublicationVerifier do
       "parent_job_id" => nil
     }
   end
-  let(:pr) do
-    OpenStruct.new(
-      head: OpenStruct.new(sha: head_sha),
-      base: OpenStruct.new(ref: repository.default_branch, sha: base_sha),
-      mergeable: true,
-      mergeable_state: "clean"
-    )
-  end
-  let(:verifier) do
-    described_class.new(workflow: workflow, repository: repository, user: owner, client: client)
+  def stub_live_state(remote: head_sha, head: head_sha, base: repository.default_branch, sha: base_sha)
+    url = "https://api.github.com/repos/#{repository.slug}"
+    headers = { "Content-Type" => "application/json" }
+    stub_request(:get, "#{url}/git/refs/heads/#{job.branch_name}")
+      .to_return(body: { object: { sha: remote } }.to_json, headers: headers)
+    pr = { head: { sha: head }, base: { ref: base, sha: sha }, mergeable: true, mergeable_state: "clean" }
+    stub_request(:get, "#{url}/pulls/#{job.pr_number}").to_return(body: pr.to_json, headers: headers)
   end
 
-  before do
-    allow(LandingQueueProcessor).to receive(:refresh_snapshot!).and_return([])
+  let(:verifier) do
+    described_class.new(workflow: workflow, repository: repository, user: owner, client: client)
   end
 
   it "rejects a publication plan without an intended head SHA before reading provider state" do
     expect {
       verifier.verify!(entries: [ entry ], expected_heads: {}, publication_mode: "already_correct")
-    }.to raise_error(described_class::Mismatch, /did not include an intended head SHA/) { |error|
-      expect(error.evidence).to include("job_id" => job.id, "pr_number" => job.pr_number)
+    }.to raise_error(described_class::Mismatch) { |error|
+      expect(error.evidence).to include("job_id" => job.id, "pr_number" => job.pr_number, "expected_head_sha" => nil)
     }
   end
 
   it "rejects a publication plan without a pull request number before reading provider state" do
     expect {
       verifier.verify!(entries: [ entry.merge("pr_number" => nil) ], expected_heads: { job.id => head_sha }, publication_mode: "already_correct")
-    }.to raise_error(described_class::Mismatch, /did not include a pull request number/) { |error|
-      expect(error.evidence).to include("job_id" => job.id, "expected_head_sha" => head_sha)
+    }.to raise_error(described_class::Mismatch) { |error|
+      expect(error.evidence).to include("job_id" => job.id, "expected_head_sha" => head_sha, "pr_number" => nil)
     }
   end
 
@@ -60,47 +57,43 @@ RSpec.describe StackPublicationVerifier do
       branch_name: "syrus/parent", state: "approved"
     )
     job.update_columns(parent_job_id: parent.id)
-    mismatched_pr = OpenStruct.new(
-      head: OpenStruct.new(sha: "p" * 40),
-      base: OpenStruct.new(ref: "wrong-base", sha: base_sha)
-    )
-    allow(client).to receive(:branch_head_sha).and_return("r" * 40)
-    allow(client).to receive(:pull_request).and_return(mismatched_pr)
+    stub_live_state(remote: "r" * 40, head: "p" * 40, base: "wrong-base")
 
     expect {
       verifier.verify!(entries: [ entry ], expected_heads: { job.id => head_sha }, publication_mode: "rewritten")
     }.to raise_error(described_class::Mismatch) { |error|
-      expect(error.evidence.fetch("mismatches")).to contain_exactly(
-        "remote head is #{"r" * 40}, expected #{head_sha}",
-        "PR head is #{"p" * 40}, expected #{head_sha}",
-        "PR base is wrong-base, expected #{parent.branch_name}",
-        "stack parent is #{parent.id}, expected none"
+      expect(error.evidence).to include(
+        "remote_head_sha" => "r" * 40, "pr_head_sha" => "p" * 40, "expected_head_sha" => head_sha,
+        "live_base" => "wrong-base", "expected_base" => parent.branch_name,
+        "live_parent_job_id" => parent.id, "expected_parent_job_id" => nil
+      )
+      expect(error.evidence.fetch("mismatches")).to include(
+        a_string_including("r" * 40, head_sha), a_string_including("p" * 40, head_sha),
+        a_string_including("wrong-base", parent.branch_name), a_string_including(parent.id.to_s)
       )
     }
   end
 
   it "fails when live SHAs cannot support commits-behind recomputation" do
-    pr_without_base_sha = OpenStruct.new(
-      head: OpenStruct.new(sha: head_sha),
-      base: OpenStruct.new(ref: repository.default_branch, sha: nil),
-      mergeable: true,
-      mergeable_state: "clean"
-    )
-    allow(client).to receive(:branch_head_sha).and_return(head_sha)
-    allow(client).to receive(:pull_request).and_return(pr_without_base_sha)
+    stub_live_state(sha: nil)
 
     expect {
       verifier.verify!(entries: [ entry ], expected_heads: { job.id => head_sha }, publication_mode: "already_correct")
-    }.to raise_error(described_class::Mismatch, /did not include head and base SHAs/)
+    }.to raise_error(described_class::Mismatch) { |error|
+      expect(error.evidence).to include("remote_head_sha" => head_sha, "pr_head_sha" => head_sha)
+      expect(error.evidence).not_to have_key("base_sha")
+      expect(error.evidence).not_to have_key("mismatches")
+    }
   end
 
   it "fails when commits-behind cannot be derived from matching live state" do
-    allow(client).to receive(:branch_head_sha).and_return(head_sha)
-    allow(client).to receive(:pull_request).and_return(pr)
+    stub_live_state
     allow(CommitsBehindCalculator).to receive(:call).and_return(nil)
 
     expect {
       verifier.verify!(entries: [ entry ], expected_heads: { job.id => head_sha }, publication_mode: "already_correct")
-    }.to raise_error(described_class::Mismatch, /commits-behind could not be recomputed/)
+    }.to raise_error(described_class::Mismatch) { |error|
+      expect(error.evidence).to include("pr_head_sha" => head_sha, "base_sha" => base_sha)
+    }
   end
 end

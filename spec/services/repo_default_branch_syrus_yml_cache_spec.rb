@@ -37,17 +37,19 @@ RSpec.describe RepoDefaultBranchSyrusYmlCache do
     it "answers from the snapshot without reading the repository" do
       result = RepoDefaultBranchSyrusYml::Result.new(config: SyrusYml.new("{}").parse, source: ".syrus.yml", note: nil, outcome: :loaded)
       cache.write(result: result, revision: "abc123")
-      expect(RepositoryContent).not_to receive(:for)
+      calls = FakeRepositoryContentProvider.calls.dup
 
       expect(RepoDefaultBranchSyrusYml.cached_for_job(job)).to be_loaded
+      expect(FakeRepositoryContentProvider.calls).to eq(calls)
     end
 
     it "schedules a refresh and answers unavailable on a miss" do
-      expect(RepositoryContent).not_to receive(:for)
+      calls = FakeRepositoryContentProvider.calls.dup
 
       result = nil
       expect { result = RepoDefaultBranchSyrusYml.cached_for_job(job) }
         .to have_enqueued_job(RefreshRepoDefaultBranchSyrusYmlJob).with(repository.id, user.id)
+      expect(FakeRepositoryContentProvider.calls).to eq(calls)
       expect(result.outcome).to eq(:unavailable)
       expect(result).not_to be_determined
     end
@@ -113,9 +115,9 @@ RSpec.describe RepoDefaultBranchSyrusYmlCache do
   end
 
   it "coalesces background refreshes" do
-    expect(RefreshRepoDefaultBranchSyrusYmlJob).to receive(:perform_later).once
-
-    expect(cache.enqueue_refresh).to be(true)
-    expect(cache.enqueue_refresh).to be(false)
+    expect {
+      expect(cache.enqueue_refresh).to be(true)
+      expect(cache.enqueue_refresh).to be(false)
+    }.to have_enqueued_job(RefreshRepoDefaultBranchSyrusYmlJob).with(repository.id, user.id).once
   end
 end

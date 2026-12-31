@@ -284,9 +284,13 @@ RSpec.describe ChatEventEvaluator do
   describe "evaluator MCP server config" do
     after { ChatMcpStdioFallback.reset_for_test! }
 
-    def config
-      ChatEventEvaluator::ProviderRunner.new.send(
-        :evaluator_server_config, chat_session, event: event, session_id: "evaluator-session-1"
+    let(:config) do
+      allow(ChatProviders::Claude).to receive(:invoke_event_evaluator) do |mcp_config:, **|
+        JSON.parse(File.read(mcp_config)).fetch("mcpServers").fetch("syrus-chat-evaluator-sidecar").symbolize_keys
+      end
+      ChatEventEvaluator::ProviderRunner.new.call(
+        provider: "claude", chat_session:, event:, session_id: "evaluator-session-1",
+        prompt: "Evaluate", transcript_jsonl: "", timeout: 60, max_turns: 1
       )
     end
 

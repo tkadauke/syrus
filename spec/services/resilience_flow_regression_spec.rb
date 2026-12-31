@@ -32,32 +32,20 @@ RSpec.describe "resilience flow regressions" do
     }.merge(attrs))
   end
 
-  def adapter_returning(result)
-    instance_double(AgentProviders::Base, run: result).tap do |adapter|
-      allow(adapter).to receive(:record_result!) do |agent_result, log:|
-        updates = {}
-        updates[:agent_turns] = agent_result.turns if agent_result.turns
-        updates[:agent_outcome] = agent_result.outcome if agent_result.outcome
-        run.update!(updates) if updates.any?
-        agent_result
-      end
-    end
-  end
-
-  def handler_with_adapter(adapter)
+  let(:adapter) { AgentProviders::Base.new(run: run, workspace: WorkflowWorkspace.new(workflow), parent_session_id: nil) }
+  let(:handler) do
     handler_class.new(run).tap do |handler|
-      allow(handler).to receive(:workspace).and_return(instance_double(WorkflowWorkspace, path: Rails.root))
       allow(handler).to receive(:agent_adapter).and_return(adapter)
     end
   end
 
   it "classifies a silent Claude timeout without enqueueing duplicate retry work" do
     timeout = result(timed_out: true, outcome: "timeout", exit_status: nil)
-    handler = handler_with_adapter(adapter_returning(timeout))
+    allow(adapter).to receive(:run).and_return(timeout)
 
     expect {
       handler.run_agent(prompt: "keep aqueducts flowing")
-    }.to raise_error(Steps::Base::StepFailed, "agent timed out")
+    }.to raise_error(Steps::Base::AgentTimedOut)
 
     expect(run.reload.agent_outcome).to eq("timeout")
     expect(Workflow.where(job: job, trigger_kind: "retry")).to be_empty
@@ -66,24 +54,22 @@ RSpec.describe "resilience flow regressions" do
   it "classifies Codex turn_failed upstream API errors as agent errors" do
     codex_error = result(is_error: true, outcome: "turn_failed",
                          final_text: "upstream API error: 502 Bad Gateway")
-    handler = handler_with_adapter(adapter_returning(codex_error))
+    allow(adapter).to receive(:run).and_return(codex_error)
 
     expect {
       handler.run_agent(prompt: "repair the marble route")
-    }.to raise_error(Steps::Base::StepFailed, "agent reported turn_failed")
+    }.to raise_error(Steps::Base::StepFailed) { |error| expect(error.problem.code).to eq("provider_transient") }
 
     expect(run.reload.agent_outcome).to eq("turn_failed")
     expect(run.agent_turns).to eq(1)
   end
 
   it "treats provider configuration failures as non-retry-created validation failures" do
-    adapter = instance_double(AgentProviders::Base)
     allow(adapter).to receive(:run).and_raise(AgentProviders::ConfigurationError, "Codex API key is not configured")
-    handler = handler_with_adapter(adapter)
 
     expect {
       handler.run_agent(prompt: "do the configured thing")
-    }.to raise_error(Steps::Base::StepFailed, "Codex API key is not configured")
+    }.to raise_error(Steps::Base::StepFailed) { |error| expect(error.problem.code).to eq("provider_auth_or_config") }
 
     expect(run.reload.agent_outcome).to be_nil
     expect(Workflow.where(job: job, trigger_kind: "retry")).to be_empty
@@ -200,7 +186,7 @@ RSpec.describe "resilience flow regressions" do
                                         provider_validation: :configured)
 
     expect(result).not_to be_success
-    expect(result.error).to eq("That agent is not available for retry.")
+    expect(result.reason_code).to eq("agent_unavailable")
     expect(Workflow.where(job: job, trigger_kind: "retry")).to be_empty
   end
 end

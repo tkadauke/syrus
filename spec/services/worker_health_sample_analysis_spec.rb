@@ -11,18 +11,26 @@ RSpec.describe WorkerHealthSampleAnalysis do
   end
 
   describe ".health_for" do
-    it "applies the shared worker pressure thresholds" do
-      health = described_class.health_for(
-        sample(cpu_used_percent: 92.0, io_pressure_some: 55.0, io_pressure_full: 51.0)
-      )
+    it "starts CPU warnings at 90 percent utilization" do
+      expect(described_class.health_for(sample(cpu_used_percent: 89.99))[:level]).to eq("ok")
+      expect(described_class.health_for(sample(cpu_used_percent: 90))[:level]).to eq("warning")
+    end
 
-      expect(health).to eq(
-        level: "critical",
-        reasons: [
-          "cpu 92.0% >= 90%",
-          "IO pressure 55.0% >= 50%"
-        ]
-      )
+    %i[cpu io].each do |resource|
+      it "starts corroborated #{resource} pressure warnings at 20 percent and critical alerts at 50 percent" do
+        { 19.99 => "ok", 20 => "warning", 49.99 => "warning", 50 => "critical" }.each do |pressure, level|
+          reading = sample("#{resource}_pressure_some": pressure, "#{resource}_pressure_full": pressure)
+          expect(described_class.health_for(reading).fetch(:level)).to eq(level)
+        end
+      end
+    end
+
+    it "applies the shared worker pressure thresholds" do
+      reading = sample(cpu_used_percent: 92.0, io_pressure_some: 55.0, io_pressure_full: 51.0)
+
+      expect(described_class.health_for(reading)).to include(level: "critical", reasons: be_present)
+      expect(described_class.dimensions_at_least(reading, "warning")).to contain_exactly(:cpu, :io_pressure)
+      expect(described_class.critical_dimensions_for(reading)).to contain_exactly(:io_pressure)
     end
 
     # `some` counts time with at least one task stalled, which one large
@@ -31,56 +39,44 @@ RSpec.describe WorkerHealthSampleAnalysis do
     # ordinary grader work look like a critical host and got that host's work
     # routed away from it.
     it "keeps high IO pressure some as warning when full pressure does not corroborate it" do
-      health = described_class.health_for(
-        sample(cpu_used_percent: 1.0, memory_used_percent: 8.0, io_pressure_some: 86.09, io_pressure_full: 0.4)
-      )
+      reading = sample(cpu_used_percent: 1.0, memory_used_percent: 8.0, io_pressure_some: 86.09, io_pressure_full: 0.4)
 
-      expect(health).to eq(
-        level: "warning",
-        reasons: [ "IO pressure 86.09% >= 20%" ]
-      )
+      expect(described_class.health_for(reading)).to include(level: "warning", reasons: be_present)
+      expect(described_class.dimensions_at_least(reading, "warning")).to contain_exactly(:io_pressure)
+      expect(described_class.critical_dimensions_for(reading)).to be_empty
     end
 
     it "treats high IO pressure some as critical when full pressure corroborates it" do
-      health = described_class.health_for(
-        sample(cpu_used_percent: 0.99, memory_used_percent: 7.83, io_pressure_some: 86.09, io_pressure_full: 86.03)
-      )
+      reading = sample(cpu_used_percent: 0.99, memory_used_percent: 7.83, io_pressure_some: 86.09, io_pressure_full: 86.03)
 
-      expect(health).to eq(
-        level: "critical",
-        reasons: [ "IO pressure 86.09% >= 50%" ]
-      )
+      expect(described_class.health_for(reading)).to include(level: "critical", reasons: be_present)
+      expect(described_class.dimensions_at_least(reading, "warning")).to contain_exactly(:io_pressure)
+      expect(described_class.critical_dimensions_for(reading)).to contain_exactly(:io_pressure)
     end
 
     it "keeps high CPU pressure some as warning when utilisation and full pressure are low" do
-      health = described_class.health_for(
-        sample(
-          cpu_used_percent: 6.1,
-          load_1m: 1.8,
-          cpu_pressure_some: 67.4,
-          cpu_pressure_full: 0.0
-        )
+      reading = sample(
+        cpu_used_percent: 6.1,
+        load_1m: 1.8,
+        cpu_pressure_some: 67.4,
+        cpu_pressure_full: 0.0
       )
 
-      expect(health).to eq(
-        level: "warning",
-        reasons: [ "CPU pressure 67.4% >= 20%" ]
-      )
+      expect(described_class.health_for(reading)).to include(level: "warning", reasons: be_present)
+      expect(described_class.dimensions_at_least(reading, "warning")).to contain_exactly(:cpu_pressure)
+      expect(described_class.critical_dimensions_for(reading)).to be_empty
     end
 
     it "treats high CPU pressure some as critical when full pressure corroborates it" do
-      health = described_class.health_for(
-        sample(
-          cpu_used_percent: 6.1,
-          cpu_pressure_some: 67.4,
-          cpu_pressure_full: 6.0
-        )
+      reading = sample(
+        cpu_used_percent: 6.1,
+        cpu_pressure_some: 67.4,
+        cpu_pressure_full: 6.0
       )
 
-      expect(health).to eq(
-        level: "critical",
-        reasons: [ "CPU pressure 67.4% >= 50%" ]
-      )
+      expect(described_class.health_for(reading)).to include(level: "critical", reasons: be_present)
+      expect(described_class.dimensions_at_least(reading, "warning")).to contain_exactly(:cpu_pressure)
+      expect(described_class.critical_dimensions_for(reading)).to contain_exactly(:cpu_pressure)
     end
   end
 

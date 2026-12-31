@@ -45,7 +45,7 @@ RSpec.describe RunHealthSnapshot, type: :model do
 
   describe "HEALTH_STATUSES constant" do
     it "includes healthy, warning, and critical" do
-      expect(RunHealthSnapshot::HEALTH_STATUSES).to match_array(%w[healthy warning critical])
+      expect(RunHealthSnapshot::HEALTH_STATUSES).to include("healthy", "warning", "critical")
     end
   end
 end

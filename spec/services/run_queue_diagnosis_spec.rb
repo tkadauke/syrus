@@ -1,10 +1,9 @@
 require "rails_helper"
 
 RSpec.describe RunQueueDiagnosis do
-  let(:job) { Factories.job }
-  let(:workflow) { Workflow.create!(job: job, trigger_kind: "initial", state: "running") }
-  let(:step) { Step.create!(workflow: workflow, kind: "implement", position: 0, state: "running") }
-  let(:run) { Run.create!(job: job, step: step, trigger_kind: "initial", state: "queued") }
+  let(:job) { Factories.job_with_run(workflow_attrs: { state: "running" }, step_attrs: { state: "running" }) }
+  let(:run) { job.runs.sole }
+  let(:workflow) { run.workflow }
 
   before do
     ensure_solid_queue_test_tables!

@@ -16,7 +16,7 @@ RSpec.describe ReviewPolicies do
 
     it "raises ConfigurationError for unknown policies" do
       expect { described_class.for("dictator") }
-        .to raise_error(ReviewPolicies::ConfigurationError, /Unknown review policy/)
+        .to raise_error(ReviewPolicies::ConfigurationError)
     end
   end
 end

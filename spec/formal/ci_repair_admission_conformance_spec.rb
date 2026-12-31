@@ -83,7 +83,7 @@ RSpec.describe "CI repair admission model conformance", :ci_only do
     # This path launches two complete workflows. Under parallel CI load the
     # default five-second join budget can expire after both writers have made
     # correct progress, so retain a bounded but load-tolerant deadline here.
-    run_concurrent_writers(callers, timeout: 15)
+    run_concurrent_writers(callers, timeout: 90, barrier_timeout: 60)
 
     expect(2.times.map { lookup_results.pop }).to all(be(false))
     reserving = WorkUnit.where(

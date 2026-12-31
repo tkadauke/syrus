@@ -35,10 +35,16 @@ RSpec.describe Admin::PluginJobHealth do
     )
   end
 
-  it "uses two aggregate queries regardless of plugin count" do
+  it "keeps queue queries constant as plugin count grows" do
     create_job(class_name: "ExternalOneJob", queue_name: "plugin_one")
-    create_job(class_name: "ExternalTwoJob", queue_name: "plugin_two")
+    one = queue_queries_for([ "one" ])
+    others = Array.new(9) { |i| "other_#{i}" }
+    others.each { |name| create_job(class_name: "ExternalJob", queue_name: "plugin_#{name}") }
 
+    expect(queue_queries_for([ "one", *others ])).to eq(one)
+  end
+
+  def queue_queries_for(names)
     queries = []
     subscriber = lambda do |*, payload|
       queries << payload[:sql] if payload[:name] != "SCHEMA" && payload[:sql].match?(/solid_queue_(jobs|failed_executions)/)
@@ -46,10 +52,9 @@ RSpec.describe Admin::PluginJobHealth do
 
     ActiveSupport::Notifications.subscribed(subscriber, "sql.active_record") do
       health = described_class.new
-      health.for("one")
-      health.for("two")
+      names.each { |name| expect(health.for(name)).to include(depth: 1) }
     end
 
-    expect(queries.length).to eq(2)
+    queries.length
   end
 end

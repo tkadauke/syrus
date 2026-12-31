@@ -35,11 +35,9 @@ RSpec.describe Admin::PluginHostSurfaceInventory do
         end
       RUBY
       write(root, "plugins/beta/lib/beta.rb", "module OtherPlugin; end\nclass SharedName; end\n")
-      surface = instance_double(Syrus::PluginHostSurface)
-      allow(surface).to receive(:public?).and_return(false)
-      allow(surface).to receive(:allowed_internal?) { |name| name == "CoreThing" }
+      stub_const("Syrus::PluginHostSurface::INTENTIONAL_INTERNAL_REFERENCES", { "CoreThing" => "fixture" })
 
-      results = described_class.new(root:, surface:).results
+      results = described_class.new(root:).results
 
       expect(results.map(&:constant)).to eq(%w[Core::Nested CoreThing Local SharedName Syrus::Host::Undeclared])
       expect(results.find { |result| result.constant == "Core::Nested" }).to have_attributes(
@@ -63,9 +61,8 @@ RSpec.describe Admin::PluginHostSurfaceInventory do
         parsed_paths << Pathname.new(path).expand_path
         method.call(path)
       end
-      surface = instance_double(Syrus::PluginHostSurface, public?: false, allowed_internal?: false)
 
-      described_class.new(root:, surface:).results
+      described_class.new(root:).results
 
       expect(parsed_paths.tally.values).to all(eq(1))
       expect(parsed_paths).to contain_exactly(

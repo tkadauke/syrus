@@ -71,13 +71,7 @@ RSpec.describe ChatMediaLibrary do
     end
 
     it "broadcasts a media update for open chat views" do
-      expect(AppEvents).to receive(:broadcast_chat_resource).with(
-        chat_session_id: chat_session.id,
-        type: "updated",
-        resource: "chat",
-        id: chat_session.id,
-        changed: [ "media" ]
-      )
+      allow(AppEvents).to receive(:broadcast_chat_resource).and_call_original
 
       described_class.materialize_captured_image!(
         chat_session,
@@ -85,6 +79,11 @@ RSpec.describe ChatMediaLibrary do
         content_type: "image/png",
         title: "Screenshot"
       )
+
+      expect(AppEvents).to have_received(:broadcast_chat_resource).with(hash_including(
+        chat_session_id: chat_session.id, type: "updated", resource: "chat",
+        id: chat_session.id, changed: include("media")
+      ))
     end
 
     it "gives the document a filename derived from the title" do

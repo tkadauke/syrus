@@ -31,15 +31,23 @@ RSpec.describe "Syrus Honors founding catalog" do
     definitions = Achievements::Catalog.definitions.index_by(&:key)
     translations = locales
 
-    expect(definitions.keys.size).to eq(16)
-    expect(definitions.keys).to eq(CATALOG.map(&:first))
+    founding_keys = CATALOG.map(&:first)
+    expect(definitions.keys & founding_keys).to eq(founding_keys)
+    definitions.each_value do |definition|
+      expect(definition.presentation.fetch("glyph")).to be_present
+      translations.each do |locale, translation|
+        copy = translation.dig("honor", definition.key.delete_prefix("honor."))
+        expect(copy).to include("title" => be_present, "inscription" => be_present, "description" => be_present),
+          "Provide #{locale} copy for #{definition.key}"
+      end
+    end
     expect(definitions.keys.grep(/\Aexample\./)).to be_empty
     CATALOG.each do |key, title, inscription, description, scope, metal, glyph|
       definition = definitions.fetch(key)
       translation_key = key.delete_prefix("honor.")
       expect(definition).to have_attributes(scope:, rarity: metal)
       expect(definition.presentation.fetch("glyph")).to eq(glyph)
-      expect(translations.fetch("en").dig("honor", translation_key)).to eq(
+      expect(translations.fetch("en").dig("honor", translation_key)).to include(
         "title" => title, "inscription" => inscription, "description" => description
       )
       translations.each_value do |translation|

@@ -158,7 +158,8 @@ RSpec.describe "essential operations" do
       coworker = Coworkers::Coworker.create!(owner_user: user, name: "Maya", handle: "maya", workspace_repo: repository.remote_url)
       context = McpToolContext.new(surface: :chat, role: AgentRole::COWORKER_CHAT, user:, repository:,
         chat_session:, agent_actor: coworker)
-      allow(McpToolContext).to receive(:from_server_context).and_return(context)
+      allow(McpToolContext).to receive(:from_server_context).and_call_original
+      allow(McpToolContext).to receive(:from_server_context).with(server_context).and_return(context)
       entry = coworker_entry("ask_user_question")
       deny_rule!(entry.descriptor)
       allow(Permissions::DecisionAudit).to receive(:record)
@@ -168,7 +169,7 @@ RSpec.describe "essential operations" do
       end
 
       expect(result).to be_nil
-      expect(ChatPendingAction.count).to eq(0)
+      expect(ChatPendingAction.where(user:)).to be_empty
       expect(Permissions::DecisionAudit).to have_received(:record)
         .with(hash_including(decision: having_attributes(policy: :allow)))
     end
@@ -281,11 +282,16 @@ RSpec.describe "essential operations" do
       descriptors = Permissions::Catalog.descriptors.first(5)
       uncached = descriptors.map { |descriptor| Permissions::Catalog.essential_everywhere?(descriptor) }
 
-      expect(McpToolRegistry).to receive(:entries).at_most(4).times.and_call_original
+      surfaces = []
+      allow(McpToolRegistry).to receive(:entries).and_wrap_original do |original, **options|
+        surfaces << options[:surface]
+        original.call(**options)
+      end
       cache = {}
       cached = descriptors.map { |descriptor| Permissions::Catalog.essential_everywhere?(descriptor, cache:) }
 
       expect(cached).to eq(uncached)
+      expect(surfaces).to eq(surfaces.uniq)
     end
   end
 end

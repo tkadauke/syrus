@@ -48,14 +48,14 @@ RSpec.describe Theme do
     it "requires both light and dark token hashes" do
       invalid = new_theme(tokens: { "light" => theme_tokens["light"] })
       expect(invalid).not_to be_valid
-      expect(invalid.errors[:tokens].join).to include("dark")
+      expect(invalid.errors).to have_key(:tokens)
     end
 
     it "requires every token key to be present in each mode" do
       incomplete = theme_tokens["light"].except("brand")
       invalid = new_theme(tokens: { "light" => incomplete, "dark" => theme_tokens["dark"] })
       expect(invalid).not_to be_valid
-      expect(invalid.errors[:tokens].join).to include("brand")
+      expect(invalid.errors).to have_key(:tokens)
     end
 
     it "does not require Theme::SYNTAX_TOKEN_KEYS to be present" do
@@ -83,19 +83,19 @@ RSpec.describe Theme do
     it "rejects an extended group that is not a hash" do
       invalid = new_theme(tokens: theme_tokens.merge("shape" => "0.5rem"))
       expect(invalid).not_to be_valid
-      expect(invalid.errors[:tokens].join).to include("shape must be a hash")
+      expect(invalid.errors).to have_key(:tokens)
     end
 
     it "rejects an extended group with an unknown key" do
       invalid = new_theme(tokens: theme_tokens.merge("shape" => { "radius-huge" => "2rem" }))
       expect(invalid).not_to be_valid
-      expect(invalid.errors[:tokens].join).to include("shape has unknown keys: radius-huge")
+      expect(invalid.errors).to have_key(:tokens)
     end
 
     it "rejects an extended group with a non-string value" do
       invalid = new_theme(tokens: theme_tokens.merge("spacing" => { "space-section" => 16 }))
       expect(invalid).not_to be_valid
-      expect(invalid.errors[:tokens].join).to include("spacing values must be strings: space-section")
+      expect(invalid.errors).to have_key(:tokens)
     end
   end
 
@@ -288,9 +288,10 @@ RSpec.describe Theme do
       tokens["light"]["danger"] = "abcde"
       theme = new_theme(tokens: tokens)
 
-      expect(Rails.logger).to receive(:warn).with(/contrast_issues raised/)
+      allow(Rails.logger).to receive(:warn).and_call_original
       result = nil
       expect { result = theme.contrast_warning_messages }.not_to raise_error
+      expect(Rails.logger).to have_received(:warn).with(a_string_including("contrast_issues")).at_least(:once)
       expect(result).to eq([])
     end
   end

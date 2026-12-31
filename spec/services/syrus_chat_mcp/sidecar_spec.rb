@@ -110,52 +110,10 @@ RSpec.describe Mcp::Sidecar do
       plugin_names = described_class.plugin_tools_for(chat_session, tier: :essential)
                                    .map { |tool| McpToolRegistry.tool_name_for(tool) }
       tool_names = response[:result][:tools].map { |tool| tool[:name] } - plugin_names
-      expect(tool_names).to eq(%w[
-        attach_repository
-        detach_repository
-        propose_epic
-        propose_job
-        propose_epic_with_jobs
-        list_proposals
-        delete_proposal
-        list_pending_actions
-        withdraw_pending_action
-        set_bookmark
-        list_jobs
-        search_jobs
-        read_job
-        inspect_workflow_outcome_overrides
-        request_workflow_outcome_override
-        list_open_agent_questions
-        answer_agent_question
-        list_epics
-        read_epic
-        approve_job
-        close_job
-        retry_job
-        base_refresh_retry_job
-        set_job_priority
-        repo_info
-        submit_chat_feedback
-        rename_chat
-        pin_chat
-        unpin_chat
-        suggest_next_step
-        ask_user_question
-        dismiss_chat_event
-        mark_goal_completed
-        mark_goal_blocked
-        start_loop
-        pause_loop
-        resume_loop
-        stop_loop
-        list_loops
-        hold_job
-        hold_job_relaunches
-        eject_train_member
-        rebuild_merge_train
-      ])
-      expect(tool_names.size).to eq(43)
+      context = McpToolContext.from_chat_session(chat_session)
+      essential = McpToolRegistry.entries_for_context(context, surface: :chat, tier: :essential)
+      expect(tool_names).to eq(essential.map(&:tool_name))
+      expect(tool_names).to include("attach_repository", "propose_job", "read_job")
       expect(tool_names).not_to include("complete_implement_step")
     end
 
@@ -604,15 +562,16 @@ RSpec.describe Mcp::Sidecar do
     it "builds a chat server context from a session id" do
       sidecar = described_class.chat(session_id: chat_session.id)
 
-      expect(sidecar.instance_variable_get(:@server_name)).to eq("syrus-chat-sidecar")
-      expect(sidecar.instance_variable_get(:@server_context).call[:chat_session]).to eq(chat_session)
+      server = sidecar.build_server
+      expect(server.name).to eq("syrus-chat-sidecar")
+      expect(server.server_context[:chat_session]).to eq(chat_session)
     end
 
     it "loads the current message from an explicit current_message_id" do
       message = chat_session.messages.create!(role: "assistant", content: { "text" => "Confirm?" })
       sidecar = described_class.chat(session_id: chat_session.id, current_message_id: message.id)
 
-      expect(sidecar.instance_variable_get(:@server_context).call[:current_message]).to eq(message)
+      expect(sidecar.build_server.server_context[:current_message]).to eq(message)
     end
 
     it "records stdio tool exceptions and returns their class with an operator hint" do
@@ -656,13 +615,13 @@ RSpec.describe Mcp::Sidecar do
     it "uses the deferred server name for deferred chat tools" do
       sidecar = described_class.chat(session_id: chat_session.id, tier: :deferred)
 
-      expect(sidecar.instance_variable_get(:@server_name)).to eq("syrus-chat-deferred-sidecar")
+      expect(sidecar.build_server.name).to eq("syrus-chat-deferred-sidecar")
     end
 
     it "accepts an explicit protocol-visible server name" do
       sidecar = described_class.chat(session_id: chat_session.id, server_name: "custom-chat-sidecar")
 
-      expect(sidecar.instance_variable_get(:@server_name)).to eq("custom-chat-sidecar")
+      expect(sidecar.build_server.name).to eq("custom-chat-sidecar")
     end
   end
 

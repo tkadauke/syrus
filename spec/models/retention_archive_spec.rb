@@ -28,14 +28,14 @@ RSpec.describe RetentionArchive, type: :model do
     archive = described_class.new(valid_attributes(retention_key: nil))
 
     expect(archive).not_to be_valid
-    expect(archive.errors[:retention_key]).to include("can't be blank")
+    expect(archive.errors.where(:retention_key, :blank)).to be_present
   end
 
   it "requires retention_key to match a RetentionPolicyRegistry key" do
     archive = described_class.new(valid_attributes(retention_key: "not_a_real_retention_key"))
 
     expect(archive).not_to be_valid
-    expect(archive.errors[:retention_key]).to include("is not included in the list")
+    expect(archive.errors.where(:retention_key, :inclusion)).to be_present
   end
 
   it "accepts every key registered in RetentionPolicyRegistry" do
@@ -50,21 +50,21 @@ RSpec.describe RetentionArchive, type: :model do
     archive = described_class.new(valid_attributes(pruned_before: nil))
 
     expect(archive).not_to be_valid
-    expect(archive.errors[:pruned_before]).to include("can't be blank")
+    expect(archive.errors.where(:pruned_before, :blank)).to be_present
   end
 
   it "requires row_count to be a non-negative integer" do
     archive = described_class.new(valid_attributes(row_count: -1))
 
     expect(archive).not_to be_valid
-    expect(archive.errors[:row_count]).to include("must be greater than or equal to 0")
+    expect(archive.errors.where(:row_count, :greater_than_or_equal_to)).to be_present
   end
 
   it "requires byte_size to be a non-negative integer" do
     archive = described_class.new(valid_attributes(byte_size: -1))
 
     expect(archive).not_to be_valid
-    expect(archive.errors[:byte_size]).to include("must be greater than or equal to 0")
+    expect(archive.errors.where(:byte_size, :greater_than_or_equal_to)).to be_present
   end
 
   it "attaches archive_file against the configured test-env storage service" do

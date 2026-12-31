@@ -54,14 +54,10 @@ RSpec.describe Metrics::LandingSampler do
   let(:cache) { ActiveSupport::Cache::MemoryStore.new }
   let(:queue_source) { FakeLandingQueueSource.new }
 
-  around do |example|
-    original = Syrus::Metrics.registry
-    Syrus::Metrics.reset!
+  before do
+    allow(Syrus::Metrics).to receive(:registry).and_return(Syrus::Metrics::Registry.new)
     AppEvents.declare_metrics!
     described_class.declare_metrics!
-    example.run
-  ensure
-    Syrus::Metrics.instance_variable_set(:@registry, original)
   end
 
   before { allow(Rails).to receive(:cache).and_return(cache) }

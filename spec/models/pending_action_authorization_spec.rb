@@ -151,7 +151,9 @@ RSpec.describe "surface-neutral pending action authorization", :ci_only do
     operation = create_item(request)
 
     expect { request.start_confirmation!(user:, status: "queued", step: "Waiting") }
-      .to raise_error(ActiveRecord::RecordInvalid, /prerequisites must be approved/)
+      .to raise_error(ActiveRecord::RecordInvalid) { |error|
+        expect(error.record.errors).to have_key(:base)
+      }
     expect(request.reload).to be_pending
 
     operation.decide!("approved", principal: user, duration: "invocation")
@@ -163,7 +165,9 @@ RSpec.describe "surface-neutral pending action authorization", :ci_only do
     item = create_item(create_request)
     other = create_item(create_request(deduplication_key: "other"))
 
-    expect { item.prerequisites << other }.to raise_error(ActiveRecord::RecordInvalid, /same pending action/)
+    expect { item.prerequisites << other }.to raise_error(ActiveRecord::RecordInvalid) { |error|
+      expect(error.record.errors).to have_key(:prerequisite)
+    }
   end
 
   it "rejects cyclic prerequisite relationships" do
@@ -172,7 +176,9 @@ RSpec.describe "surface-neutral pending action authorization", :ci_only do
     second = create_item(request, invocation_fingerprint: "sha256:second")
     second.prerequisites << first
 
-    expect { first.prerequisites << second }.to raise_error(ActiveRecord::RecordInvalid, /cycle/)
+    expect { first.prerequisites << second }.to raise_error(ActiveRecord::RecordInvalid) { |error|
+      expect(error.record.errors).to have_key(:prerequisite)
+    }
   end
 
   it "marks unresolved items and their request non-actionable without denying them" do
@@ -314,7 +320,9 @@ RSpec.describe "surface-neutral pending action authorization", :ci_only do
 
     request = create_request(origin: user, deduplication_key: "unsupported-checkpoint-origin")
     expect { request.checkpoint_authorization!(payload: {}) }
-      .to raise_error(ActiveRecord::RecordInvalid, /does not support authorization checkpoints/)
+      .to raise_error(ActiveRecord::RecordInvalid) { |error|
+        expect(error.record.errors.where(:origin, :unsupported_authorization_checkpoint)).to be_present
+      }
   end
 
   it "records append-only request and item transitions" do
@@ -325,7 +333,7 @@ RSpec.describe "surface-neutral pending action authorization", :ci_only do
     request.dismiss!
 
     expect(request.transitions.order(:sequence).pluck(:to_state)).to eq(%w[pending pending denied dismissed])
-    expect { request.transitions.first.update!(event_type: "changed") }.to raise_error(ActiveRecord::ReadOnlyRecord, /append-only/)
-    expect { request.transitions.first.destroy! }.to raise_error(ActiveRecord::ReadOnlyRecord, /append-only/)
+    expect { request.transitions.first.update!(event_type: "changed") }.to raise_error(ActiveRecord::ReadOnlyRecord)
+    expect { request.transitions.first.destroy! }.to raise_error(ActiveRecord::ReadOnlyRecord)
   end
 end

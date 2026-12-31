@@ -1,6 +1,10 @@
 require "rails_helper"
 
 RSpec.describe SystemAlerts do
+  def alert_for(user, id)
+    described_class.active_for(user: user).select { |alert| alert.id == id }.sole
+  end
+
   describe ".active_for" do
     it "returns no alerts for a healthy user" do
       user = Factories.user
@@ -14,8 +18,7 @@ RSpec.describe SystemAlerts do
 
     it "shows admins a global warning while plugin safe mode or quarantine is active" do
       user = Factories.user(admin: true)
-      safety = instance_double(Syrus::PluginBootSafety, active?: true, mode: "recent", quarantines: { "weather" => "changed" })
-      allow(Syrus::PluginBootSafety).to receive(:default).and_return(safety)
+      quarantine_plugin("weather", reason: "changed")
       allow(DataRootDiskUsage).to receive(:current).and_return(nil)
 
       alert = described_class.active_for(user: user).find { |candidate| candidate.id == "plugin_recovery_mode" }
@@ -86,8 +89,7 @@ RSpec.describe SystemAlerts do
       PluginDesiredState.current.update!(revision: 5)
       InstanceVersion.create!(hostname: "stale", role: "web", version: "sha", started_at: 2.hours.ago,
         last_heartbeat_at: 1.hour.ago, plugin_set_revision: 1, plugin_set_details: { "plugins" => [] })
-      safety = instance_double(Syrus::PluginBootSafety, active?: true, mode: "recent", quarantines: { "core_thing" => "failed to load" })
-      allow(Syrus::PluginBootSafety).to receive(:default).and_return(safety)
+      quarantine_plugin("core_thing", reason: "failed to load")
       allow(DataRootDiskUsage).to receive(:current).and_return(nil)
 
       ids = described_class.active_for(user: user).map(&:id)
@@ -200,9 +202,7 @@ RSpec.describe SystemAlerts do
       user.mark_gh_api_blocked!("Resource not accessible by personal access token")
       allow(DataRootDiskUsage).to receive(:current).and_return(nil)
 
-      alerts = described_class.active_for(user: user)
-      expect(alerts.size).to eq(1)
-      alert = alerts.first
+      alert = alert_for(user, "github_token_scope:#{user.id}")
 
       expect(alert.severity).to eq(:alarm)
       expect(alert.title).to match(/GitHub API access/i)
@@ -223,11 +223,15 @@ RSpec.describe SystemAlerts do
       user = Factories.user
       user.mark_gh_api_blocked!("Resource not accessible by personal access token")
       allow(DataRootDiskUsage).to receive(:current).and_return(nil)
-      allow(SystemAlertDelivery).to receive(:deliver)
+      url = "https://alerts.example.test/syrus"
+      stub_const("ENV", ENV.to_h.merge("SYRUS_ALERT_WEBHOOK_URL" => url, "SYRUS_ALERT_EMAIL_TO" => nil))
+      webhook = stub_request(:post, url).to_return(status: 204)
 
-      described_class.active_for(user: user)
+      expect {
+        expect(alert_for(user, "github_token_scope:#{user.id}").severity).to eq(:alarm)
+      }.not_to change(SystemAlertNotification, :count)
 
-      expect(SystemAlertDelivery).not_to have_received(:deliver)
+      expect(webhook).not_to have_been_requested
     end
 
     it "computes outbound candidates without requiring a browser request" do
@@ -271,7 +275,7 @@ RSpec.describe SystemAlerts do
       user = Factories.user
       user.mark_gh_api_blocked!("oops <script>alert(1)</script>")
       allow(DataRootDiskUsage).to receive(:current).and_return(nil)
-      alert = described_class.active_for(user: user).first
+      alert = alert_for(user, "github_token_scope:#{user.id}")
       expect(alert.message).to include("&lt;script&gt;alert(1)&lt;/script&gt;")
       expect(alert.message).not_to include("<script>")
     end
@@ -280,8 +284,8 @@ RSpec.describe SystemAlerts do
       user = Factories.user
       user.mark_gh_api_blocked!("anything")
       allow(DataRootDiskUsage).to receive(:current).and_return(nil)
-      first  = described_class.active_for(user: user).first
-      second = described_class.active_for(user: user).first
+      first  = alert_for(user, "github_token_scope:#{user.id}")
+      second = alert_for(user, "github_token_scope:#{user.id}")
       expect(first.id).to eq(second.id)
     end
 
@@ -297,7 +301,7 @@ RSpec.describe SystemAlerts do
       allow(DataRootDiskUsage).to receive(:current).and_return(nil)
 
       travel_to Time.zone.parse("2026-08-03T13:00:00Z") do
-        alert = described_class.active_for(user: user).first
+        alert = alert_for(user, "codex_usage:#{user.id}")
 
         expect(alert.id).to eq("codex_usage:#{user.id}")
         expect(alert.dismissal_key).to include("2026-07-30T18:00:00Z")
@@ -326,7 +330,7 @@ RSpec.describe SystemAlerts do
       )
       allow(DataRootDiskUsage).to receive(:current).and_return(nil)
 
-      alert = described_class.active_for(user: user).first
+      alert = alert_for(user, "codex_usage:#{user.id}")
 
       expect(alert.actions).to include(
         include(text: "Recheck Codex", path: "/api/v1/app/credentials/recheck_provider_availability"),
@@ -345,7 +349,7 @@ RSpec.describe SystemAlerts do
       allow(DataRootDiskUsage).to receive(:current).and_return(nil)
 
       travel_to Time.zone.parse("2026-08-06T13:00:00Z") do
-        alert = described_class.active_for(user: user).first
+        alert = alert_for(user, "codex_usage:#{user.id}")
 
         expect(alert.message).to include("Usage resets in 2 days, 5 hours.")
         expect(alert.message).not_to include("2026-08-08T18:00:00Z")
@@ -380,7 +384,7 @@ RSpec.describe SystemAlerts do
       )
       allow(DataRootDiskUsage).to receive(:current).and_return(nil)
 
-      alert = described_class.active_for(user: user).first
+      alert = alert_for(user, "codex_usage:#{user.id}")
 
       expect(alert.id).to eq("codex_usage:#{user.id}")
       expect(alert.severity).to eq(:warn)
@@ -476,19 +480,23 @@ RSpec.describe SystemAlerts do
 
     it "uses cached provider availability for Codex usage alerts" do
       user = Factories.user
-      allow(App::ProviderAvailability).to receive(:for_user).and_return(nil)
+      user.update!(codex_usage_status: "exhausted", codex_usage_snapshot: {})
+      App::ProviderAvailability.clear_cache!(user: user, provider: "codex")
+      cached = App::ProviderAvailability.for_user(user, "codex")
+      expect(cached.dig(:usage, :status)).to eq("exhausted")
+      user.codex_usage_status = nil
       allow(DataRootDiskUsage).to receive(:current).and_return(nil)
 
-      described_class.active_for(user: user)
+      alerts = described_class.active_for(user: user)
 
-      expect(App::ProviderAvailability).to have_received(:for_user).with(user, "codex")
+      expect(alerts).to include(have_attributes(id: "codex_usage:#{user.id}", severity: :alarm))
     end
 
     it "surfaces exhausted Codex usage as an alarm" do
       user = Factories.user(codex_usage_status: "exhausted", codex_usage_snapshot: {})
       allow(DataRootDiskUsage).to receive(:current).and_return(nil)
 
-      alert = described_class.active_for(user: user).first
+      alert = alert_for(user, "codex_usage:#{user.id}")
 
       expect(alert.severity).to eq(:alarm)
       expect(alert.title).to include("reached")
@@ -505,7 +513,7 @@ RSpec.describe SystemAlerts do
       )
       allow(DataRootDiskUsage).to receive(:current).and_return(nil)
 
-      alert = described_class.active_for(user: user).first
+      alert = alert_for(user, "codex_usage:#{user.id}")
 
       expect(alert.severity).to eq(:alarm)
       expect(alert.actions.map { |action| action[:text] }).not_to include("Resume Codex anyway")
@@ -547,9 +555,9 @@ RSpec.describe SystemAlerts do
 
     it "surfaces warning disk usage to admins with actionable details" do
       user = Factories.user(admin: true)
-      allow(DataRootDiskUsage).to receive(:current).and_return(disk_snapshot(used_percent: 86, available_bytes: 9.gigabytes, level: :warning))
+      allow(DataRootDiskUsage).to receive(:current).and_return(disk_snapshot(used_percent: 86, available_bytes: 9.gigabytes))
 
-      alert = described_class.active_for(user: user).first
+      alert = alert_for(user, "data_root_disk_usage")
 
       expect(alert.id).to eq("data_root_disk_usage")
       expect(alert.severity).to eq(:warn)
@@ -563,9 +571,9 @@ RSpec.describe SystemAlerts do
 
     it "surfaces a critical disk alert with workspace + resize guidance, without the misleading Docker copy" do
       user = Factories.user(admin: true)
-      allow(DataRootDiskUsage).to receive(:current).and_return(disk_snapshot(used_percent: 99, available_bytes: 576.megabytes, level: :critical))
+      allow(DataRootDiskUsage).to receive(:current).and_return(disk_snapshot(used_percent: 99, available_bytes: 576.megabytes))
 
-      alert = described_class.active_for(user: user).first
+      alert = alert_for(user, "data_root_disk_usage")
 
       expect(alert.severity).to eq(:alarm)
       expect(alert.title).to include("critical")
@@ -583,9 +591,9 @@ RSpec.describe SystemAlerts do
       user = Factories.user(admin: true)
       allow(ENV).to receive(:[]).and_call_original
       allow(ENV).to receive(:[]).with("SYRUS_SQLITE").and_return("1")
-      allow(DataRootDiskUsage).to receive(:current).and_return(disk_snapshot(used_percent: 92, available_bytes: 4.gigabytes, level: :critical))
+      allow(DataRootDiskUsage).to receive(:current).and_return(disk_snapshot(used_percent: 92, available_bytes: 4.gigabytes))
 
-      alert = described_class.active_for(user: user).first
+      alert = alert_for(user, "data_root_disk_usage")
 
       steps = alert.action_steps.join
       expect(alert.message).to include("single-host Docker")
@@ -606,7 +614,7 @@ RSpec.describe SystemAlerts do
       # Cached single-snapshot must NOT be used when per-pod data exists.
       allow(DataRootDiskUsage).to receive(:current).and_return(nil)
 
-      alert = described_class.active_for(user: user).first
+      alert = alert_for(user, "data_root_disk_usage")
 
       expect(alert.severity).to eq(:alarm)
       expect(alert.title).to include("worker-b")
@@ -616,9 +624,9 @@ RSpec.describe SystemAlerts do
 
     it "surfaces critical disk usage when free space is below 5GB" do
       user = Factories.user(admin: true)
-      allow(DataRootDiskUsage).to receive(:current).and_return(disk_snapshot(used_percent: 80, available_bytes: 4.gigabytes, level: :critical))
+      allow(DataRootDiskUsage).to receive(:current).and_return(disk_snapshot(used_percent: 80, available_bytes: 4.gigabytes))
 
-      alert = described_class.active_for(user: user).first
+      alert = alert_for(user, "data_root_disk_usage")
 
       expect(alert.severity).to eq(:alarm)
       expect(alert.title).to include("critical")
@@ -784,7 +792,8 @@ RSpec.describe SystemAlerts do
     it "batch-loads stuck main-branch repair blockers instead of querying per broken repository" do
       admin = Factories.user(admin: true)
       owner = Factories.user
-      2.times do |index|
+      allow(DataRootDiskUsage).to receive(:current).and_return(nil)
+      create_repair = lambda do |index|
         repository = Factories.repository(
           user: owner,
           owner: "acme#{index}",
@@ -795,9 +804,10 @@ RSpec.describe SystemAlerts do
           ci_health: "healthy",
           grader_health: "broken"
         )
-        repair_job = repository.jobs.create!(
+        repair_job = Factories.job_record(repository: repository,
           user: owner,
           kind: "direct",
+          issue_number: nil,
           system_kind: Job::SYSTEM_KIND_MAIN_BRANCH_REPAIR,
           issue_title: "Fix broken main branch",
           issue_body: "fixing main",
@@ -806,13 +816,27 @@ RSpec.describe SystemAlerts do
           state: "queued"
         )
         repair_job.update_columns(updated_at: 45.minutes.ago)
+        "stuck_main_branch_repair:#{repository.id}:#{repair_job.id}"
       end
-      allow(DataRootDiskUsage).to receive(:current).and_return(nil)
-      expect(MainHealthChangedService).not_to receive(:new)
 
-      alerts = described_class.active_for(user: admin)
+      expected_ids = []
+      blocker_reads = lambda do
+        queries = []
+        callback = lambda do |*, payload|
+          sql = payload[:sql]
+          queries << sql if sql.match?(/FROM ["`]?jobs\b/i)
+        end
+        ActiveSupport::Notifications.subscribed(callback, "sql.active_record") do
+          alerts = described_class.active_for(user: admin)
+          expect(alerts.map(&:id).grep(/\Astuck_main_branch_repair:/)).to match_array(expected_ids)
+        end
+        queries.size
+      end
 
-      expect(alerts.count { |alert| alert.id.start_with?("stuck_main_branch_repair:") }).to eq(2)
+      expected_ids << create_repair.call(0)
+      one = blocker_reads.call
+      1.upto(4) { |index| expected_ids << create_repair.call(index) }
+      expect(blocker_reads.call).to be <= one
     end
 
     it "does not notify about repair automation after the repository opts out" do
@@ -848,20 +872,27 @@ RSpec.describe SystemAlerts do
     it "does not show disk usage alerts to non-admin users" do
       Factories.user(admin: true)
       user = Factories.user(admin: false)
-      allow(DataRootDiskUsage).to receive(:current).and_return(disk_snapshot(used_percent: 99, available_bytes: 1.gigabyte, level: :critical))
+      allow(DataRootDiskUsage).to receive(:current).and_return(disk_snapshot(used_percent: 99, available_bytes: 1.gigabyte))
 
       expect(described_class.active_for(user: user)).to be_empty
     end
   end
 
-  def disk_snapshot(used_percent:, available_bytes:, level:)
-    instance_double(
-      DataRootDiskUsage::Snapshot,
-      alert?: true,
-      level: level,
-      used_percent: used_percent,
-      available_bytes: available_bytes,
-      path: "/syrus-home/.syrus"
+  def quarantine_plugin(name, reason:)
+    safety = Syrus::PluginBootSafety.new(path: Rails.root.join("tmp", SecureRandom.uuid, "boot.json"),
+      env: { "SYRUS_SAFE_MODE" => "recent" })
+    safety.quarantine!(name, reason:)
+    allow(Syrus::PluginBootSafety).to receive(:default).and_return(safety)
+    @safety_dir = safety.path.dirname
+  end
+
+  after { FileUtils.rm_rf(@safety_dir) if @safety_dir }
+
+  def disk_snapshot(used_percent:, available_bytes:)
+    total = (available_bytes * 100).div(100 - used_percent)
+    DataRootDiskUsage::Snapshot.new(
+      path: "/syrus-home/.syrus", filesystem: "/dev/data", mounted_on: "/syrus-home",
+      total_bytes: total, used_bytes: total - available_bytes, available_bytes:, used_percent:, observed_at: Time.current
     )
   end
 end

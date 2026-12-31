@@ -15,7 +15,7 @@ RSpec.describe ChatMediaSources do
     end
   end
 
-  let(:chat_session) { instance_double(ChatSession) }
+  let(:chat_session) { ChatSession.create!(user: Factories.user) }
   let(:first_source) { media_source(kind: :diagram, panel: { diagrams: [ 1 ], shared: "first" }) }
   let(:second_source) { media_source(kind: "recording", panel: { recordings: [ 2 ], shared: "second" }) }
 
@@ -27,12 +27,15 @@ RSpec.describe ChatMediaSources do
   end
 
   it "combines the core source with registered plugin sources" do
-    expect(described_class.all).to eq([
-      ChatMedia::ChatImageSource,
-      first_source,
-      second_source
-    ])
-    expect(described_class.kinds).to eq(%w[ chat_image diagram recording ])
+    sources = described_class.all
+    expect(sources).to include(ChatMedia::ChatImageSource, first_source, second_source)
+    expect(sources.index(ChatMedia::ChatImageSource)).to be < sources.index(first_source)
+    expect(sources.index(first_source)).to be < sources.index(second_source)
+    expect(described_class.kinds).to include("chat_image", "diagram", "recording")
+    expect(described_class.kinds).to eq(sources.map { |source| source.chat_media_kind.to_s })
+    sources.each do |source|
+      expect(described_class.for_kind(source.chat_media_kind)).to eq(source)
+    end
   end
 
   it "finds a source using either a string or symbol kind" do
@@ -42,7 +45,7 @@ RSpec.describe ChatMediaSources do
   end
 
   it "merges each source's contribution to the media panel in registry order" do
-    expect(described_class.panel(chat_session: chat_session)).to eq(
+    expect(described_class.panel(chat_session: chat_session)).to include(
       diagrams: [ 1 ],
       recordings: [ 2 ],
       shared: "second"

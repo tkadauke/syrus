@@ -15,7 +15,7 @@ RSpec.describe Mcp::Tools::DetachRepositoryTool do
 
     response = described_class.call(slug: "tkadauke/syrus", server_context: { chat_session: chat_session })
 
-    expect(response.instance_variable_get(:@error)).to be_falsey
+    expect(response).not_to be_error
     expect(payload(response)).to include(
       "repository" => { "id" => repository.id, "slug" => "tkadauke/syrus" },
       "detached" => true,
@@ -29,21 +29,21 @@ RSpec.describe Mcp::Tools::DetachRepositoryTool do
 
     response = described_class.call(slug: "TKadauke/Syrus", server_context: { chat_session: chat_session })
 
-    expect(response.instance_variable_get(:@error)).to be_falsey
+    expect(response).not_to be_error
     expect(chat_session.reload.attached_repositories).to be_empty
   end
 
   it "returns a validation error for a repository not attached to this chat" do
     response = described_class.call(slug: "tkadauke/syrus", server_context: { chat_session: chat_session })
 
-    expect(response.instance_variable_get(:@error)).to eq(true)
+    expect(response).to be_error
     expect(response.content.first[:text]).to include("is not attached to this chat")
   end
 
   it "returns a validation error for a malformed slug" do
     response = described_class.call(slug: "not-a-slug", server_context: { chat_session: chat_session })
 
-    expect(response.instance_variable_get(:@error)).to eq(true)
+    expect(response).to be_error
     expect(response.content.first[:text]).to include("owner/name")
   end
 

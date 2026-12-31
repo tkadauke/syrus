@@ -3,15 +3,11 @@ require "rails_helper"
 RSpec.describe Metrics::AmplificationSampler do
   let(:cache) { ActiveSupport::Cache::MemoryStore.new }
 
-  around do |example|
-    original_registry = Syrus::Metrics.registry
-    Syrus::Metrics.reset!
+  before do
+    allow(Syrus::Metrics).to receive(:registry).and_return(Syrus::Metrics::Registry.new)
     AppEvents.declare_metrics!
     App::JobWorkflowsSnapshotCache.declare_metrics!
     described_class.declare_metrics!
-    example.run
-  ensure
-    Syrus::Metrics.instance_variable_set(:@registry, original_registry)
   end
 
   before { allow(Rails).to receive(:cache).and_return(cache) }

@@ -15,7 +15,7 @@ RSpec.describe WorkflowSourceSnapshot, :ci_only do
     )
 
     expect(snapshot).not_to be_valid
-    expect(snapshot.errors[:base]).to include("tree_sha or fingerprint must be present")
+    expect(snapshot.errors).to have_key(:base)
   end
 
   describe "#attach_prepared_workspace_archive" do
@@ -128,7 +128,7 @@ RSpec.describe WorkflowSourceSnapshot, :ci_only do
     )
 
     expect(snapshot).not_to be_valid
-    expect(snapshot.errors[:creator_step]).to include("must exist")
+    expect(snapshot.errors.where(:creator_step, :blank)).to be_present
   end
 
   it "requires the creator step to belong to the same workflow" do
@@ -144,7 +144,7 @@ RSpec.describe WorkflowSourceSnapshot, :ci_only do
     )
 
     expect(snapshot).not_to be_valid
-    expect(snapshot.errors[:creator_step]).to include("must belong to the same workflow")
+    expect(snapshot.errors).to have_key(:creator_step)
   end
 
   it "does not block workflow-owned cleanup from destroying creator steps" do

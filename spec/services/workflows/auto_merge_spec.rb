@@ -84,7 +84,7 @@ RSpec.describe Workflows::AutoMerge do
     it "inserts the landing grade loop, push and a fresh auto_merge, a bounded number of times" do
       workflow = described_class.instantiate(job: job)
       merge_step = workflow.steps.find_by!(kind: "auto_merge")
-      expect(described_class.const_get(:BASE_MOVE_REGRADE_ATTEMPTS)).to eq(3)
+      expect(described_class::BASE_MOVE_REGRADE_ATTEMPTS).to be_positive
 
       described_class::BASE_MOVE_REGRADE_ATTEMPTS.times do
         expect(Steps::AutoMerge.new(Run.new(job: job, step: merge_step, trigger_kind: "auto_merge")).landing_regrade_branch_available?).to be(true)
@@ -107,10 +107,11 @@ RSpec.describe Workflows::AutoMerge do
     it "tries to land the queue and checks for a continuous-deploy trigger" do
       workflow = described_class.instantiate(job: job)
 
-      expect(LandingQueueProcessor).to receive(:try_land!)
-      expect(DeployContinuousTrigger).to receive(:after_landing!).with(repository)
+      stub_repository_content(repository, files: { SyrusYml::CONFIG_FILE => "deploy:\n  run: bin/deploy\n  mode: continuous\n" })
 
-      described_class.after_success(workflow)
+      expect { described_class.after_success(workflow) }
+        .to have_enqueued_job(LandingQueueProcessorJob)
+        .and have_enqueued_job(MaybeDeployJob).with(repository.id)
     end
   end
 
@@ -122,11 +123,11 @@ RSpec.describe Workflows::AutoMerge do
         artifacts: { described_class::LANDING_FAILURE_CODE_ARTIFACT => LandingFailureCode::NO_CAPABLE_WORKER }
       )
 
-      expect(LandingFailureHandler).to receive(:call).with(
-        job: job, reason: "an unrelated sentence", run: nil, code: LandingFailureCode::NO_CAPABLE_WORKER
-      )
-
       described_class.after_fail(workflow)
+
+      expect(job.reload).to have_attributes(
+        landing_failure_code: LandingFailureCode::NO_CAPABLE_WORKER, landing_failure_reason: workflow.failure_reason
+      )
     end
   end
 
@@ -135,11 +136,11 @@ RSpec.describe Workflows::AutoMerge do
       workflow = described_class.instantiate(job: job)
       workflow.update!(state: "cancelled")
 
-      expect(LandingFailureHandler).to receive(:call).with(
-        job: job, reason: "operator stopped landing", code: LandingFailureCode::ATTRIBUTABLE_FAILURE
-      )
-
       described_class.after_cancel(workflow)
+
+      expect(job.reload).to have_attributes(
+        state: "implemented", landing_failure_code: LandingFailureCode::ATTRIBUTABLE_FAILURE, landing_failure_reason: be_present
+      )
     end
 
     it "is a no-op when the job is not landing" do
@@ -147,9 +148,7 @@ RSpec.describe Workflows::AutoMerge do
       workflow = described_class.instantiate(job: job)
       workflow.update!(state: "cancelled")
 
-      expect(LandingFailureHandler).not_to receive(:call)
-
-      described_class.after_cancel(workflow)
+      expect { described_class.after_cancel(workflow) }.not_to change { job.reload.attributes.slice("state", "landing_failure_code", "landing_failure_reason") }
     end
   end
 

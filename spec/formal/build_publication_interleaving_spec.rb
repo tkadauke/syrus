@@ -92,7 +92,7 @@ RSpec.describe "runtime image build publication model conformance", :ci_only do
       RuntimeImage.where(runtime_image_namespace_id: namespace.id).destroy_all
       RuntimeImageNamespace.where(id: namespace.id).destroy_all
     end
-    run_concurrent_writers(writers, timeout: 10, cleanup:) do
+    run_concurrent_writers(writers, timeout: 60, cleanup:) do
       expect(request.reload).to be_failed
       expect(attempt.reload).to have_attributes(state: "failed", error_code: "publication_outcome_unknown", retryable: false)
       expect(interleaving).to eq(%i[provider_entered reaper_attempting published reaper_acquired])

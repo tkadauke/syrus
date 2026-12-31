@@ -60,10 +60,15 @@ RSpec.describe "RetryTermination landing deferral conformance" do
   end
 
   it "covers both automatic states on both sides of both limits" do
-    expect(cases.size).to eq(109)
-    expect(cases.map { |c| c["job"] }.uniq).to contain_exactly("approved", "landing")
-    expect(Job::MAX_CONSECUTIVE_FAILED_WORKFLOWS).to eq(10)
-    expect(Job::MAX_TOTAL_WORKFLOWS).to eq(50)
+    failure_limit = Job::MAX_CONSECUTIVE_FAILED_WORKFLOWS
+    total_limit = Job::MAX_TOTAL_WORKFLOWS
+    streaks = [ 0, 1, *((failure_limit - 2)..(failure_limit + 1)) ]
+    totals = [ 1, failure_limit + 1, failure_limit + 2, *((total_limit - 2)..(total_limit + 1)) ]
+    expect_input_coverage(cases, flags: %w[runaway], job: %w[approved landing], streak: streaks, total: totals) do |row|
+      streak, total = row.values_at("streak", "total")
+      history = row.fetch("job") == "landing" ? total - 1 : total
+      streak <= history && (row.fetch("runaway") || (total < total_limit && streak < failure_limit))
+    end
   end
 
   cases.each do |example|

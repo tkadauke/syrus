@@ -11,15 +11,10 @@ RSpec.describe Steps::MergeTrainRebase do
   # The fingerprint must be built from TargetGraph::GradePlan, which spans
   # every project's graders, not from RepoGradePlan, which covers only the
   # root .syrus.yml.
-  describe "#current_landing_grader_fingerprint" do
+  describe "landing validation after a clean rebase" do
     let(:path) { Rails.root }
-    let(:repository) { instance_double(Repository, default_branch: "main") }
-    let(:job) { instance_double(Job) }
-    let(:policy) { instance_double(DeliveryPolicy, landing_grade_phase: "landing", branch_health_grade_phase: "ci") }
-
-    before do
-      allow(DeliveryPolicy).to receive(:for).with(repository: repository, job: job).and_return(policy)
-    end
+    let(:repository) { Factories.repository(default_branch: "main", trust_clean_rebase_grade: true) }
+    let(:job) { Factories.job_with_run(repository: repository, workflow_attrs: { trigger_kind: "merge_train" }, step_attrs: { kind: "merge_train_rebase" }) }
 
     def writer_fingerprint(trigger_kind:, iteration:)
       graph = TargetGraph::Compiler.compile(path)
@@ -34,12 +29,21 @@ RSpec.describe Steps::MergeTrainRebase do
     end
 
     def reader_fingerprint
-      step = described_class.allocate
-      workspace = instance_double("WorkflowWorkspace", path: path)
-      allow(step).to receive(:workspace).and_return(workspace)
-      allow(step).to receive(:repository).and_return(repository)
-      allow(step).to receive(:job).and_return(job)
-      step.send(:current_landing_grader_fingerprint)
+      train = MergeTrain.create!(repository: repository, base_branch: "main", priority: "medium", integration_branch: "syrus/train")
+      handler = described_class.new(job.runs.sole)
+      handler.workflow.set_artifact!("merge_train_id", train.id)
+      allow(handler).to receive(:workspace).and_return(prepared_step_workspace(handler.workflow, path: path))
+      git = GitRunner.new
+      allow(git).to receive(:run) { |command, *| command == "rev-parse" ? "rebased" : "" }
+      allow(handler).to receive_messages(streaming_git: git, quiet_git: git)
+      allow(GithubAuthenticatedGit).to receive(:run).and_yield("https://example.test/train.git")
+      allow(LandingValidationCache).to receive(:carry_forward_source_for) do |grader_fingerprint:, **|
+        throw :lookup, grader_fingerprint
+      end
+
+      fingerprint = catch(:lookup) { handler.call }
+      expect(fingerprint).to be_present
+      fingerprint
     end
 
     it "matches the fingerprint a merge-train grader fanout writes" do
