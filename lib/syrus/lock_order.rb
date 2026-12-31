@@ -179,11 +179,13 @@ module Syrus
 
         # No application frame: the locks came from spec or library code (a
         # spec's own setup, a factory). Name its first frame so the record
-        # says where to look.
+        # says where to look. A wrapper around the locking query itself (spec
+        # support may tap relations) only runs the query; skip past it to
+        # whoever asked for the lock.
         def fallback_site(detail)
           location = caller_locations.find do |candidate|
             candidate.path.match?(%r{/(?:plugins/[^/]+/)?(?:spec|lib)/}) && !candidate.path.include?("/vendor/") &&
-              !candidate.path.end_with?("lib/syrus/lock_order.rb")
+              !candidate.path.end_with?("lib/syrus/lock_order.rb") && !candidate.label.to_s.end_with?("exec_queries")
           end
           return "unknown" unless location
 
