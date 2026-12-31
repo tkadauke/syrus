@@ -1,4 +1,15 @@
 {
+  "alerts": {
+    "digest": "Meine überfälligen Folgeaufgaben",
+    "clear": "Du hast keine überfälligen Folgeaufgaben.",
+    "title": "Vorfallbenachrichtigungen",
+    "hint": "Erhalte Meilensteine für ausgewählte Repositorys oder Stufen. Wählst du beides, müssen beide Gruppen passen. Lass beide leer, um nur einzelnen Vorfällen zu folgen.",
+    "levels": "Stufen",
+    "repositories": "Repositorys",
+    "channels": "Weitere Kanäle, durch Kommas getrennt (mail oder verknüpfte Plattformen)",
+    "save": "Benachrichtigungen speichern",
+    "saved": "Gespeichert"
+  },
   "prevention": {
     "attach": "Erstellten Job verknüpfen",
     "replacement": "ID des Ersatz-Jobs",

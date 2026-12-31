@@ -24,7 +24,7 @@ module Incidents
           target: target, rationale: SharedText.redact(row.rationale), show_recovery: row.show_recovery?)
       end
       { links: links, incoming: self.class.backlinks(@scope, "incident", @incident.id.to_s),
-        responding: responding?, relations: targets.relations, follow_ups: follow_ups(links), owners: owners }
+        responding: responding?, relations: targets.relations, follow_ups: self.class.follow_ups(items, links, targets, @scope), owners: owners }
     end
 
     def link(target_type:, target_ref:, relationship:, certainty: nil, rationale: nil, show_recovery: false)
@@ -99,7 +99,33 @@ module Incidents
       Syrus::Host::UserRecord.where(id: responders.select(:user_id)).order(:name, :id).pluck(:id, :name)
     end
 
-    def follow_ups(links)
+    # The daily message and its destination share the same live projection.
+    def self.overdue_by_incident(user, scope, today)
+      items = FollowUp.where(owner_user_id: user.id, disposition: nil, due_on: ...today)
+      result = {}
+      scope.scope.canonical.where(id: items.select(:incident_id)).find_each do |incident|
+        count = outstanding_for(user, scope, incident).count { |item| item[:due_on] && item[:due_on] < today }
+        result[incident] = count if count.positive?
+      end
+      result
+    end
+
+    def self.outstanding_for(user, scope, incident)
+      targets = WorkTargets.new(user, scope)
+      owned = FollowUp.where(incident: incident, owner_user_id: user.id)
+      rows = WorkLink.active.where(incident: incident, target_type: "job", relationship: "prevents", id: owned.select(:work_link_id))
+      jobs = targets.resolve_many("job", rows.map(&:target_ref))
+      links = rows.filter_map do |row|
+        target = jobs[row.target_ref]
+        next unless target
+
+        attribution(row).merge(id: row.id, target: target, target_type: "job", target_ref: row.target_ref)
+      end
+      follow_ups(owned, links, targets, scope)
+        .select { |item| item[:id] && item[:outstanding] }
+    end
+
+    def self.follow_ups(items, links, targets, scope)
       assigned, standalone = items.order(:id).partition(&:work_link_id)
       by_link = assigned.index_by(&:work_link_id)
       linked = links.filter_map do |link|
@@ -109,7 +135,7 @@ module Incidents
         item.project(FollowUp.outcome(link[:target])).merge(job_id: link[:target_ref].to_i)
       end
       proposals = Syrus::Host::ChatProposalRecord.where(id: standalone.filter_map(&:chat_proposal_id),
-        repository_id: @scope.repositories.select(:id)).index_by(&:id)
+        repository_id: scope.repositories.select(:id)).index_by(&:id)
       filed = targets.resolve_many("job", proposals.values.filter_map(&:job_id).map(&:to_s))
       linked + standalone.filter_map do |item|
         next item.project(nil) unless item.chat_proposal_id

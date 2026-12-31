@@ -12,6 +12,7 @@ class NotificationService
     target_path: nil,
     dedupe_key: nil,
     chat_work_event_dedupe_key: nil,
+    delivery_slugs: [],
     channels: []
   )
     raise ArgumentError, "unknown notification kind: #{kind}" unless Notification::KINDS.include?(kind)
@@ -56,18 +57,21 @@ class NotificationService
       }
     )
 
-    enqueue_mobile_push(notification)
-    NotificationChannels.deliver(user: user, body: body, channels: channels, target_path: target_path) if channels.present?
+    enqueue_mobile_push(notification, delivery_slugs)
+    if channels.present?
+      NotificationChannels.deliver(user: user, body: body, channels: channels, target_path: target_path,
+        authorization: delivery_slugs.any? ? { notification_id: notification.id, slugs: delivery_slugs } : nil)
+    end
 
     notification
   end
 
   # Push is best-effort: a queue hiccup must never fail the caller that
   # merely wanted to record a notification.
-  def self.enqueue_mobile_push(notification)
+  def self.enqueue_mobile_push(notification, delivery_slugs)
     return unless user_has_mobile_devices?(notification.user_id)
 
-    MobilePushDeliveryJob.perform_later(notification.id)
+    MobilePushDeliveryJob.perform_later(notification.id, *delivery_slugs)
   rescue StandardError => e
     Rails.logger.warn("[notifications] mobile push enqueue failed: #{e.class}: #{e.message}")
   end
