@@ -6,8 +6,14 @@ RSpec.describe "Navigation pages catalog", type: :request do
   let(:member) { Factories.user(global_role: "user") }
 
 # Cold-process page scans can exceed the production allowance; this spec is
-  # about authorization, not latency.
-  before { stub_const("Navigation::Catalog::CORE_METADATA_LIMIT", 5.0) }
+  # about authorization, not latency (the provider budgets are stubbed for loaded graders).
+  before do
+    stub_const("Navigation::Catalog::CORE_METADATA_LIMIT", 5.0)
+    stub_const("Navigation::Catalog::METADATA_BUDGET", 5.0)
+    stub_const("Navigation::Catalog::PROVIDER_METADATA_LIMIT", 5.0)
+    stub_const("Navigation::Dispatch::PROVIDER_BUDGET", 5.0)
+    stub_const("Navigation::Dispatch::BUDGET", 10.0)
+  end
 
   def sign_in_and_scope(user)
     sign_in_as(user)

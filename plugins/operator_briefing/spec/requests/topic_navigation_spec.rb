@@ -14,6 +14,8 @@ RSpec.describe "Briefing topic navigation", type: :request do
 
   before do
     stub_const("Navigation::Catalog::CORE_METADATA_LIMIT", 5.0)
+    stub_const("Navigation::Dispatch::PROVIDER_BUDGET", 5.0)
+    stub_const("Navigation::Dispatch::BUDGET", 10.0)
     # Shared examples run under the host spec path, outside plugin auto-enablement.
     PluginRecord.find_by!(name: "operator_briefing").update!(enabled: true)
     sign_in_as(user)
