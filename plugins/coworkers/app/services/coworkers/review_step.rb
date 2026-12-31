@@ -33,7 +33,7 @@ module Coworkers
         coworker = Syrus::Host::ReviewerTargets.resolve(
           target, owner: job.owner_user || job.user, repository: job.repository
         ).fetch(:record)
-        Coworkers::RunContextContributor.grants_for(coworker)
+        Coworkers::RunContextContributor.review_prompt_grants(coworker, job)
       rescue Syrus::Host::ReviewerTargets::TargetUnavailable, ActiveRecord::RecordNotFound
         {}
       end
