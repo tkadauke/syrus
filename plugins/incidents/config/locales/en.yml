@@ -7,3 +7,10 @@ en:
     conflict: This request has changed or was already decided. Reload to see the latest decision.
     invalid: Check the proposed change, evidence and reason.
     last_responder: Keep at least one human responder with access to an affected repository.
+    status:
+      active: Active
+      scheduled: Scheduled
+      mitigated: Mitigated
+      completed: Completed
+      resolved: Resolved
+      reviewed: Reviewed

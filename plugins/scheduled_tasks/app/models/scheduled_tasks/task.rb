@@ -18,6 +18,7 @@ module ScheduledTasks
     MIN_CRON_INTERVAL = 1.hour
 
     belongs_to :user
+    scope :owned_by, ->(user) { where(user_id: user.id) }
     belongs_to :repository
     belongs_to :cron_template, class_name: "ScheduledTasks::CronTemplate", optional: true
     # The class is Task now, so Rails would infer `task_id`; the column is

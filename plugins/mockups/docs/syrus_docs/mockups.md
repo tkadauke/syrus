@@ -14,6 +14,10 @@ than creating another, so the slug survives an agent iterating on it. Both the
 slug and a bare id resolve: `/mockups/MOCKUP-12` and `/mockups/12` are the same
 page.
 
+In **Go to…**, search **All** by title, slug or bare number to open a
+published mockup. You can find mockups from chats shared with you while
+you have access. Search excludes scratch previews and file contents.
+
 ## The Mockups page
 
 A **Mockups** entry in the primary sidebar opens a filter-bar-searchable list

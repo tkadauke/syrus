@@ -626,7 +626,7 @@ optional_attributes:
   - incident_decision_events reason(TEXT)
   - incident_decision_requests audience_preview(json)
   - incident_participation_events previous_lead(varchar) reason(TEXT) target(varchar)
-  - incidents impact(TEXT) intake(json) objective(TEXT)
+  - incidents impact(TEXT) intake(json) navigation_title(TEXT) objective(TEXT)
   - input_sources credentials(TEXT)
   - installations cached_token(TEXT) cached_token_expires_at(datetime(6)) gh_api_blocked_at(datetime(6)) gh_api_blocked_reason(TEXT) gh_rate_limit_limit(INTEGER) gh_rate_limit_observed_at(datetime(6)) gh_rate_limit_remaining(INTEGER) gh_rate_limit_reset_at(datetime(6)) gh_rate_limit_resource(varchar(32)) removed_at(datetime(6)) selected_repository_ids(json)
   - instance_versions capabilities(json) capability_diagnostics(json) data_root_available_bytes(bigint) data_root_path(varchar) data_root_total_bytes(bigint) data_root_used_percent(INTEGER) desired_version(json) finished_at(datetime(6)) last_heartbeat_at(datetime(6)) macos_updater_status(json) outcome(varchar) plugin_set_details(json) plugin_set_digest(varchar) plugin_set_revision(INTEGER)

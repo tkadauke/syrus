@@ -25,6 +25,7 @@ module Mockups
     optionally_depends_on [ "browser" ]
     data_policy preview_panel_retentions: "Mockups::PreviewPanelRetention"
     provides sidebar_pages: "Mockups::SidebarPages"
+    provides navigation_provider: "Mockups::NavigationProvider"
     chat_integration media_sources: "Mockups::MediaSource",
                      payload_contributors: "Mockups::PayloadContributor",
                      prompt_injectors: "Mockups::PromptSection"

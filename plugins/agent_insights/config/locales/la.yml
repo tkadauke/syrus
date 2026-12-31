@@ -2,3 +2,5 @@ la:
   api:
     agent_insights:
       suggestion_not_found: "Suggestio perspectionis non inventa."
+      navigation_label: "Perspectivae"
+      navigation_page: "Pagina %{page}"

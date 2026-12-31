@@ -1,0 +1,6 @@
+de:
+  services:
+    agent_activity:
+      session: "Agentensitzung %{id}"
+      mine: "Agentenaktivität"
+      admin: "Agentenaktivität (alle Repositories)"
