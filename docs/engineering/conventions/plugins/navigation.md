@@ -46,10 +46,13 @@ encoded and traversal paths. The app shell applies its deployment prefix.
 
 The optional `.available?(user)` gates the entire registration. Supply
 `.access_version(user)` for plugin-specific grants. Return a stable revision
-that changes when access does. It contributes only to the opaque scope digest.
-The host also binds that digest to the account, role, locale, team and
+that changes when access does. It contributes only to the opaque scope token.
+The host also binds that token to the account, role, locale, team and
 repository access, enabled plugins and provider metadata. Server requests
-check it before and after dispatch. Delegated invocation tokens cannot use this
+check it before and after dispatch. A failed metadata lookup withholds that
+provider's discovery hits and owned targets and marks the response partial.
+Explicit permission changes invalidate the scope even during a partial failure.
+Delegated invocation tokens cannot use this
 interactive API because their authority may be narrower than repository access.
 
 The server context provides `user`, `repository_ids`, a validated current
@@ -58,7 +61,9 @@ and `cancelled?`. Current page and repository are hints. Search across
 authorized repositories unless the provider specifically needs a current
 parent. Limit queries to 256 characters and batches to 40 IDs. Operations
 must be interruption-safe and finish within 400 ms, with one second total
-for discovery and owner lookups per request. Keep metadata under 100 ms.
+for discovery and owner lookups per request. Mixed-owner requests divide
+remaining time among outstanding batches, up to 400 ms each. Keep metadata
+under 100 ms.
 Skip unknown, malformed, deleted or unauthorized IDs silently. Return an empty
 array for a normal miss. An exception or timeout marks the batch failed and
 other owners may still contribute.
@@ -72,7 +77,11 @@ tab for All-only results with category `all`. A tab adds the provider ID
 (`plugin.key`) to its categories. Other sources can opt into that enabled
 tab by ID. Tabs follow the five standard categories. Ties in numeric order
 sort by provider ID. Supply i18next keys in English, German and Latin. Use
-simple linear-time pattern strings supported by both Ruby and JavaScript.
+patterns of at most 128 ASCII characters, for example `^JOB-[0-9]+$`.
+Both runtimes accept letters, digits, spaces, `_`, `-`, `.`, simple character
+classes such as `[A-Za-z]`, and `\d`, `\w` or `\s`. Anchors `^` and `$` are
+optional. Only the last atom may repeat with `+` or `*`. Registrations with
+unsupported patterns are omitted.
 Minimum length and patterns apply only to discovery.
 
 Each target has `id`, `owner`, `title`, `url` and `category`. Optional fields
@@ -121,7 +130,8 @@ and `resolve(ids, context, publish?)`. Both return promises of targets.
 Pass `{ category, page, repositoryId, limit, signal }`. Abort on query,
 category or page changes. Search requests run independently, one POST per
 eligible server provider to `/api/v1/app/navigation/search`. Resolution sends
-one bounded POST to `/api/v1/app/navigation/resolve` for server IDs. The client
+one independent POST to `/api/v1/app/navigation/resolve` per server owner,
+batching that owner's IDs within the overall limit of 40. The client
 includes the scope automatically. The optional publisher gets each batch's
 source, targets and failure flag. The final result follows registration order
 and the total limit for search. Resolution restores input order. Rank and deduplicate by ID before display.
