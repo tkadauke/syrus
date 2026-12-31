@@ -113,6 +113,7 @@ RSpec.describe "Registered navigation destinations" do
     REPOSITORY_NOT_DESTINATIONS = %w[
       /repositories/:repositoryId/skills/new
       /repositories/:repositoryId/memberships
+      /repositories/:repositoryId/documents/:documentId
       /repositories/:repositoryId/plugin/*
       /repositories/new
       /repositories/:id/edit

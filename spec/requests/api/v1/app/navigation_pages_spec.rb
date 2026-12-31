@@ -5,6 +5,10 @@ RSpec.describe "Navigation pages catalog", type: :request do
   let!(:admin) { Factories.user(global_role: "admin") }
   let(:member) { Factories.user(global_role: "user") }
 
+# Cold-process page scans can exceed the production allowance; this spec is
+  # about authorization, not latency.
+  before { stub_const("Navigation::Catalog::CORE_METADATA_LIMIT", 5.0) }
+
   def sign_in_and_scope(user)
     sign_in_as(user)
     get api_v1_app_bootstrap_path
