@@ -60,6 +60,21 @@ module Incidents
       end
     end
 
+    AREA_WEIGHTS = { "path" => 80, "component" => 40 }.freeze
+
+    def area_score(reasons)
+      AREA_WEIGHTS.sum { |area, weight| reasons.include?(area) ? weight : 0 }
+    end
+
+    # Versions arrive newest first, so equal matches favor the latest review.
+    def best_lesson(lessons)
+      lessons.filter_map do |fields|
+        areas = @areas.keys.select { |type| area_match?(type, fields[type.pluralize]) }
+        overlap = (@terms & words(fields.values.join(" "))).size
+        [ fields, areas, overlap ] if areas.any? || overlap.positive?
+      end.max_by { |_, areas, overlap| [ area_score(areas), overlap ] }
+    end
+
     def match(record, links, lessons)
       reasons = []
       title = SharedText.redact(record.title)
@@ -74,18 +89,13 @@ module Incidents
       overlap = @terms & words([ title, symptoms, impact ].join(" "))
       reasons << "title" if (@terms & words(title)).any?
       reasons << "symptom" if (@terms & words("#{symptoms} #{impact}")).any?
-      lesson = lessons.find do |fields|
-        areas = @areas.keys.select { |type| area_match?(type, fields[type.pluralize]) }
-        reasons.concat(areas)
-        areas.any? || @terms.intersect?(words(fields.values.join(" ")))
-      end
-      reasons << "signed_lesson" if lesson
+      lesson, areas = best_lesson(lessons)
+      reasons.concat(areas) << "signed_lesson" if lesson
       return if reasons.empty?
 
       score = overlap.size.clamp(0, 20)
       score += 200 if reasons.intersect?(%w[exact work])
-      score += 80 if reasons.include?("path")
-      score += 40 if reasons.include?("component")
+      score += area_score(reasons)
       score += 25 if lesson
       suffix = work_link ? "?work=1#timeline" : ("?review=1#timeline" if lesson)
       { id: record.id, display_id: record.display_id, title: title, level: record.level,

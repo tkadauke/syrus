@@ -35,6 +35,28 @@ RSpec.describe "Incident research", type: :request do
     JSON.parse(result.content.first.fetch(:text))
   end
 
+  it "keeps incomplete text filters editable without selecting matches or excerpts" do
+    Incidents::Responder.create!(incident: shared, user_id: user.id)
+    link("path", "#{repo.id}:app/jobs")
+    other_record = record("Other", repo)
+    blank = %w[path component work responder].map do |field|
+      { "field" => field, "op" => field == "responder" ? "is" : "contains", "value" => "" }
+    end
+    tree = { "and" => blank }
+    get "/api/v1/app/incidents", params: { q: Filters::QueryParam.encode(tree) }
+    expect(response).to be_successful, response.body
+    expect(response.parsed_body.fetch("filter")).to eq(tree)
+    rows = response.parsed_body.fetch("incidents")
+    expect(rows.pluck("display_id")).to contain_exactly(shared.display_id, other_record.display_id)
+    expect(rows.pluck("snippet")).to all(be_nil)
+
+    filled = blank.first.merge("value" => "app/jobs")
+    tree = { "and" => [ blank.second, filled, { "not" => blank.last } ] }
+    get "/api/v1/app/incidents", params: { q: Filters::QueryParam.encode(tree) }
+    expect(response.parsed_body.fetch("incidents").sole).to include("display_id" => shared.display_id,
+      "reason" => "path", "snippet" => "app/jobs")
+  end
+
   it "ranks and pages only visible results, rechecking exact reads and hiding unrelated repositories" do
     shared
     second = record("Queue queue", repo)
