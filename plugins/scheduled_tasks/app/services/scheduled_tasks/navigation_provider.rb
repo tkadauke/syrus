@@ -7,13 +7,14 @@ module ScheduledTasks
     end
 
     def self.search(query, context)
-      term = query.strip.downcase
+      term = query.strip
       return [] if term.empty? || context.cancelled?
 
       pattern = Syrus::Host::Record.sanitize_sql_like(term, "!")
-      rank = Arel.sql("CASE WHEN LOWER(name) = ? THEN 0 WHEN LOWER(name) LIKE ? ESCAPE '!' THEN 1 ELSE 2 END AS match_rank",
+      # Fold both operands in SQL because SQLite's LOWER handles only ASCII.
+      rank = Arel.sql("CASE WHEN LOWER(name) = LOWER(?) THEN 0 WHEN LOWER(name) LIKE LOWER(?) ESCAPE '!' THEN 1 ELSE 2 END AS match_rank",
         term, "#{pattern}%")
-      visible(context).where("LOWER(name) LIKE ? ESCAPE '!'", "%#{pattern}%")
+      visible(context).where("LOWER(name) LIKE LOWER(?) ESCAPE '!'", "%#{pattern}%")
         .select(:id, rank).order(:match_rank, :name, :id).limit(context.limit).map do |record|
           { id: Syrus::Host::Navigation.entity(entity, record.id), matchKind: MATCH_KINDS.fetch(record.match_rank) }
         end
