@@ -79,6 +79,10 @@ export function DecisionCard({ row }: { row: Request }) {
                   <Link to={`/incidents/${value}`} className="text-brand hover:underline">
                     {value}
                   </Link>
+                ) : field === "uncertainty" ? (
+                  t(value === "known" ? "causeKnown" : "causeUnknown")
+                ) : field === "follow_up" && row.proposal.follow_up_id ? (
+                  t("prevention." + value)
                 ) : field === "template" ? (
                   t(String(value))
                 ) : field === "evidence" && row.action === "update" ? (
@@ -121,7 +125,9 @@ export function DecisionCard({ row }: { row: Request }) {
                     {row.action === "file" ? (
                       <Button onClick={() => setEditing(true)}>{t("review")}</Button>
                     ) : (
-                      <Button onClick={() => decide.mutate("accepted")}>{t(row.action === "merge" ? "confirmMerge" : "accept")}</Button>
+                      <Button onClick={() => decide.mutate("accepted")}>
+                        {t(row.action === "merge" ? "confirmMerge" : row.action === "sign_off" ? "sign_off" : "accept")}
+                      </Button>
                     )}
                     <Button variant="danger" disabled={!reason.trim()} onClick={() => decide.mutate("denied")}>
                       {t(row.action === "file" ? "dismiss" : "deny")}

@@ -1,3 +1,4 @@
+import { Review } from "./Review"
 import { Work } from "./Work"
 import { useState, type FormEvent } from "react"
 import { useSearchParams } from "react-router-dom"
@@ -82,10 +83,11 @@ type TimelineProps = {
   reference: string
   planned?: boolean
   merged?: boolean
+  revealReview?: (id: number) => void
   composer: ReturnType<typeof useTimelineComposer>
 }
 
-export function Timeline({ reference, composer, planned = false, merged = false }: TimelineProps) {
+export function Timeline({ reference, composer, revealReview, planned = false, merged = false }: TimelineProps) {
   const { t } = useT("incidents")
   const [params, setParams] = useSearchParams()
   const [posted, setPosted] = useState(0)
@@ -93,6 +95,7 @@ export function Timeline({ reference, composer, planned = false, merged = false 
   const client = useQueryClient()
   const endpoint = "/api/v1/app/incidents/" + reference + "/timeline"
   const mediaEndpoint = "/api/v1/app/incidents/" + reference + "/media"
+  const review = params.has("review")
   const work = params.has("work")
   const gallery = params.has("media")
   const thread = params.get("entry")
@@ -104,7 +107,7 @@ export function Timeline({ reference, composer, planned = false, merged = false 
   const url = (gallery ? mediaEndpoint : endpoint) + "?" + query
   const { data, isError } = useQuery({
     queryKey: ["incidents", "timeline", url],
-    enabled: !work,
+    enabled: !work && !review,
     queryFn: async ({ signal }): Promise<Page> => {
       if (!gallery) return getJson<Page>(url, { signal })
       const result = await getJson<GalleryPage>(url, { signal })
@@ -143,9 +146,9 @@ export function Timeline({ reference, composer, planned = false, merged = false 
   })
   const navigation = (
     <div className="flex flex-wrap items-center justify-between gap-2">
-      <h2 className="font-semibold">{t(work ? "work" : gallery ? "media" : "timeline")}</h2>
+      <h2 className="font-semibold">{t(review ? "fields.review" : work ? "work" : gallery ? "media" : "timeline")}</h2>
       <div className="flex flex-wrap gap-2">
-        <Button variant="secondary" aria-pressed={!work && !gallery && !digest && !thread} onClick={() => navigate({})}>
+        <Button variant="secondary" aria-pressed={!review && !work && !gallery && !digest && !thread} onClick={() => navigate({})}>
           {t("allEntries")}
         </Button>
         <Button variant="secondary" aria-pressed={digest} onClick={() => navigate({ digest: "1" })}>
@@ -157,17 +160,24 @@ export function Timeline({ reference, composer, planned = false, merged = false 
         <Button variant="secondary" aria-pressed={work} onClick={() => navigate({ work: "1" })}>
           {t("work")}
         </Button>
+        <Button variant="secondary" aria-pressed={review} onClick={() => navigate({ review: "1" })}>
+          {t("fields.review")}
+        </Button>
       </div>
     </div>
   )
   const from = params.get("from")
   const ref = params.get("ref")
   const source = (from === "job" || from === "failure") && ref ? { from, ref } : undefined
-  if (work)
+  if (review || work)
     return (
       <section id="timeline" className="min-w-0 space-y-3 scroll-mt-16">
         {navigation}
-        <Work key={reference + from + ref} reference={reference} planned={planned} source={source} />
+        {review ? (
+          <Review reveal={revealReview} key={reference} reference={reference} />
+        ) : (
+          <Work key={reference + from + ref} reference={reference} planned={planned} source={source} />
+        )}
       </section>
     )
   if (isError) return <p role="alert">{t("unavailable")}</p>

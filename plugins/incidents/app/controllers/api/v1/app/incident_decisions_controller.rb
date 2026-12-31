@@ -14,6 +14,19 @@ module Api
           render_error("invalid_request", I18n.t("incidents.invalid"), status: :unprocessable_content)
         end
 
+        def review
+          render json: ::Incidents::Reviews.new(params[:id]).read
+        end
+
+        def draft_review
+          render json: ::Incidents::Reviews.new(params[:id]).save(fields: review_payload.to_h["fields"], **review_arguments)
+        end
+
+        def request_review
+          render json: ::Incidents::Reviews.new(params[:id]).request(review_revision: review_payload.require(:review_revision),
+            follow_up_id: review_payload[:follow_up_id], **review_arguments)
+        end
+
         def work
           id = Integer(params[:link_id], 10) if params[:link_id]
           render json: ::Incidents::Work.new(params[:id]).list(link_id: id)
@@ -185,7 +198,7 @@ module Api
         end
 
         def show
-          row = ::Incidents::DecisionRequest.find_by!(action: %w[file expand_audience merge resolve reopen complete update mitigate reactivate activate], id: params[:id])
+          row = ::Incidents::DecisionRequest.find_by!(action: %w[file expand_audience merge resolve reopen sign_off draft_review complete update mitigate reactivate activate], id: params[:id])
           raise ::Incidents::Decisions::Forbidden unless row.policy.visible?(@human)
 
           decision = serialize(row.filed_revision(@human))
@@ -230,6 +243,14 @@ module Api
         end
 
         private
+
+        def review_payload
+          @review_payload ||= params.expect(payload: {})
+        end
+
+        def review_arguments
+          %i[revision rationale evidence idempotency_key].index_with { |key| review_payload.require(key) }
+        end
 
         def backlink_payload(type, ref, target, incoming)
           links = incoming.map do |row|
@@ -281,6 +302,9 @@ module Api
           preview = row.audience_preview || {}
           data[:proposal] = ::Incidents::SharedText.fields(row.proposal.except("repository_ids", "repository_id", "canonical_id"))
             .merge(::Incidents::SharedText.fields(preview.except("repositories")))
+          if row.action == "sign_off"
+            data[:proposal] = ::Incidents::Reviews.visible_fields(row.proposal, @human, ::Incidents::Policy.new(@human))
+          end
           if (destination = row.proposal["canonical_id"])
             title = @destination_titles ? @destination_titles[destination] : ::Incidents::Policy.new(@human).scope.find(destination).title
             raise ActiveRecord::RecordNotFound unless title
