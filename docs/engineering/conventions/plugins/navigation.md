@@ -214,13 +214,17 @@ page and repository only order results; `resolve` never substitutes them.
 Plugin tabs come from the same `Repositories::PluginRepoTabsPayload` the
 repository page renders, once per repository and user. A disabled plugin, a
 tab its own access check withholds, a deleted repository and an inaccessible
-repository are all absent, never replaced. Search evaluates plugin tabs for a
-bounded number of repositories (the current one and name matches first); resolve
-evaluates exactly the repositories in the saved IDs. A tab must live under its
-own repository (`/repositories/<id>/plugin/<slug>`). To enrich it, add
+repository are all absent, never replaced. Search covers every accessible
+repository (the current one and name matches first) and stops a little before
+the dispatch deadline, returning the hits found so far; resolve evaluates
+exactly the repositories in the saved IDs. A tab opens only through an exact
+entry in its own `paths`, under its own repository (`/repositories/<id>/...`,
+up to four segments deep); the allowed route shapes are open-ended
+(`/repositories/:id/:id`...) because ownership is decided per repository, not
+sampled. To enrich it, add
 `navigation: { aliasKeys:, descriptionKey:, icon:, children: }` to the tab, as
-for sidebar pages. A child must be a `/repositories/<id>/plugin/<slug>[/<slug>]`
-path with a label key that resolves; it is listed under its tab.
+for sidebar pages. A child must be listed in the tab's `paths` and have a label
+key that resolves; it is listed under its tab.
 
 Smart folders bound to a repository keep their `repo.<id>` scope in
 `Navigation::Folders`; register them with `navigation:` as above. The contract
