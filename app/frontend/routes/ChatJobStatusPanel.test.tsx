@@ -743,11 +743,14 @@ describe("ChatJobStatusPanel pending proposals", () => {
     await waitFor(() => expect(screen.getByRole("button", { name: action })).toBeDisabled())
     await waitFor(() => expect(screen.queryByRole("button", { name: action })).not.toBeInTheDocument(), { timeout: 3000 })
     expect(posts).toEqual([
-      ["/api/v1/app/chats/8/proposal_batches", {
-        proposal_ids: cards.map(({ id }) => id),
-        route_to_backlog: action === "Backlog",
-        request_key: expect.any(String)
-      }]
+      [
+        "/api/v1/app/chats/8/proposal_batches",
+        {
+          proposal_ids: cards.map(({ id }) => id),
+          route_to_backlog: action === "Backlog",
+          request_key: expect.any(String)
+        }
+      ]
     ])
   })
 
@@ -758,9 +761,11 @@ describe("ChatJobStatusPanel pending proposals", () => {
       if (init?.method !== "POST") return jsonResponse({ pending_proposals: cards, items: [] })
       keys.push(JSON.parse(String(init.body)).request_key)
       if (keys.length === 1) throw new TypeError("Network error")
-      return jsonResponse({ id: 7, complete: true, results: [
-        { proposal_id: 1 }, { proposal_id: 2, error: "Add a child Job." }, { proposal_id: 3, error: "Check permissions." }
-      ] })
+      return jsonResponse({
+        id: 7,
+        complete: true,
+        results: [{ proposal_id: 1 }, { proposal_id: 2, error: "Add a child Job." }, { proposal_id: 3, error: "Check permissions." }]
+      })
     })
     renderPanel()
     fireEvent.click(await screen.findByRole("checkbox", { name: "Select all proposals" }))
