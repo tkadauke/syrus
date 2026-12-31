@@ -1,5 +1,12 @@
 en:
   monitors:
+    navigation:
+      root: Monitors
+      monitor: Monitor
+      target: Target
+      targets: Targets
+      module: Shared module
+      modules: Shared modules
     confirm:
       acknowledge: "Acknowledge monitor failure %{id}?"
       investigate: "Investigate monitor failure %{id}?"
