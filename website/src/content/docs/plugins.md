@@ -17,7 +17,7 @@ Keep registration metadata quick to load. Providers share a 150 ms allowance on 
 
 Providers can supply highlighted text segments with `excerptParts`. A provider that declares a fixed `queryRoute` can also offer a final link to full results. Syrus adds the current search text as the single `query` parameter and keeps it out of saved identities.
 
-Global Search can find Design Docs and individual tests through enabled search sources. Syrus checks access again when opening saved destinations. A repository tab link can select a record with one numeric `*_id` parameter matching its saved identity. The tab must belong to the contributing plugin and be available to the user. Saved Jobs, Epics, chats and repositories remain available without Global Search.
+Global Search can find Design Docs and individual tests through enabled search sources. An indexed record can also open a registered sidebar detail route such as `/notes/:id` after the page confirms access. Syrus checks access again when opening saved destinations. A repository tab link can select a record with one numeric `*_id` parameter matching its saved identity. The tab must belong to the contributing plugin and be available to the user. Saved Jobs, Epics, chats and repositories remain available without Global Search.
 
 ## Prebuilt frontend bundles
 
