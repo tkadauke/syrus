@@ -48,6 +48,14 @@ RSpec.describe "Spec harness app events" do
       expect(ActionCable.server).to have_received(:broadcast).with(stream, include("type" => "job.updated"))
     end
 
+    it "sends a broadcast to a double on AppUserChannel" do
+      allow(AppUserChannel).to receive(:broadcast_to)
+
+      broadcast
+
+      expect(AppUserChannel).to have_received(:broadcast_to).with(user, include("type" => "job.updated"))
+    end
+
     it "reaches a double on AppEvents from the Job rollup" do
       job = Factories.job_record
       allow(AppEvents).to receive(:broadcast)

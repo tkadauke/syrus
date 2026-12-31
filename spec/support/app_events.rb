@@ -6,10 +6,11 @@
 #
 # An example that reads them without saying so gets them as well: once it
 # looks at what the test pub/sub adapter received or subscribes to ActionCable's
-# broadcast instrumentation, or while it holds a double on ActionCable.server
-# or AppEvents, the harness's silence is lifted. Without that, a spec that
-# checks what a change broadcasts would fail for want of a tag, and one that
-# checks a change broadcasts nothing would pass whatever the code did.
+# broadcast instrumentation, or while it holds a double on AppEvents or on
+# what it sends through (AppUserChannel, ActionCable.server), the harness's
+# silence is lifted. Without that, a spec that checks what a change
+# broadcasts would fail for want of a tag, and one that checks a change
+# broadcasts nothing would pass whatever the code did.
 #
 # Only the harness's silence is lifted. An example that silences app events
 # itself (AppEvents.silenced = true) stays silenced while it reads them: it is
@@ -42,7 +43,7 @@ module SpecAppEventReaders
 
   def doubled?
     space = RSpec::Mocks.space
-    space.registered?(ActionCable.server) || space.registered?(AppEvents)
+    space.registered?(ActionCable.server) || space.registered?(AppEvents) || space.registered?(AppUserChannel)
   end
 
   # The test adapter's record of what was broadcast. A helper reads it before
