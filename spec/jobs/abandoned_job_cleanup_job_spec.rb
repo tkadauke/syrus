@@ -30,12 +30,21 @@ RSpec.describe AbandonedJobCleanupJob do
   end
 
   it "runs the cleanup for the Job" do
-    job = open_job
-    allow(AbandonedJobCleanup).to receive(:call)
+    job = open_job(branch_name: nil)
+    job.close_with_reason!("cancelled")
+    url = "https://api.github.com/repos/#{repository.slug}/pulls/#{job.pr_number}"
+    stub_request(:get, url).to_return(
+      headers: { "Content-Type" => "application/json" },
+      body: { number: job.pr_number, state: "closed", merged: false }.to_json
+    )
 
     described_class.perform_now(job.id)
     described_class.perform_now(-1)
 
-    expect(AbandonedJobCleanup).to have_received(:call).once.with(job: job)
+    transition = StateTransition.for_subject(job).where(to_state: "closed").recent.first
+    expect(transition.metadata.fetch(AbandonedJobCleanup::OUTCOME_KEY)).to include(
+      "closure_reason" => "cancelled", "pull_request" => include("number" => job.pr_number, "status" => "already_closed")
+    )
+    expect(WebMock).to have_requested(:get, url)
   end
 end

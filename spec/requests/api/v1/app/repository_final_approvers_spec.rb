@@ -52,7 +52,8 @@ RSpec.describe "API: /api/v1/app/repositories/:repository_id/final_approvers", t
       post "/api/v1/app/repositories/#{repository.id}/final_approvers", params: { email: "approver@example.com" }, as: :json
 
       expect(response).to have_http_status(:unprocessable_content)
-      expect(parse_body.dig("error", "message")).to include("already a final approver")
+      expect(parse_body.dig("error", "code")).to eq("validation_failed")
+      expect(repository.repository_final_approvers.reload.pluck(:user_id)).to eq([ approver.id ])
     end
 
     it "removes a final approver" do

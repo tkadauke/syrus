@@ -46,11 +46,11 @@ describe("ShellNotices", () => {
   })
 
   it("renders nothing when the bridge reports no pending update and no skill offer", async () => {
-    const bridge = installBridge()
+    installBridge()
 
     render(<ShellNotices />)
 
-    await waitFor(() => expect(bridge.getState).toHaveBeenCalled())
+    await screen.findByTestId("shell-notices")
     expect(screen.queryByText("Relaunch to update")).not.toBeInTheDocument()
     expect(screen.queryByText("Claude detected — install Syrus skill?")).not.toBeInTheDocument()
   })
@@ -83,11 +83,11 @@ describe("ShellNotices", () => {
     ["previously dismissed", { claudeDetected: true, skillOfferDismissed: true }],
     ["Claude not detected", { claudeDetected: false }]
   ])("does not offer the skill when %s", async (_label, state) => {
-    const bridge = installBridge(state)
+    installBridge(state)
 
     render(<ShellNotices />)
 
-    await waitFor(() => expect(bridge.getState).toHaveBeenCalled())
+    await screen.findByTestId("shell-notices")
     expect(screen.queryByText("Claude detected — install Syrus skill?")).not.toBeInTheDocument()
   })
 
@@ -95,14 +95,12 @@ describe("ShellNotices", () => {
     vi.useFakeTimers()
     const bridge = installBridge({ claudeDetected: true })
 
-    render(<ShellNotices />)
     await act(async () => {
-      await vi.advanceTimersByTimeAsync(0)
+      render(<ShellNotices />)
     })
 
-    fireEvent.click(screen.getByRole("button", { name: "Install" }))
     await act(async () => {
-      await vi.advanceTimersByTimeAsync(0)
+      fireEvent.click(screen.getByRole("button", { name: "Install" }))
     })
 
     expect(bridge.installSkill).toHaveBeenCalledTimes(1)
@@ -118,10 +116,7 @@ describe("ShellNotices", () => {
   })
 
   it("keeps the box and shows the message inline when the install fails", async () => {
-    installBridge(
-      { claudeDetected: true },
-      { installSkill: vi.fn().mockResolvedValue({ ok: false, message: "claude CLI not on PATH" }) }
-    )
+    installBridge({ claudeDetected: true }, { installSkill: vi.fn().mockResolvedValue({ ok: false, message: "claude CLI not on PATH" }) })
 
     render(<ShellNotices />)
 
@@ -194,17 +189,17 @@ describe("ShellNotices", () => {
   it("shows no backend-update notice on older shells whose state lacks the member", async () => {
     const state = shellState()
     delete (state as Partial<SyrusShellState>).backendUpdate
-    const bridge = installBridge({}, { getState: vi.fn().mockResolvedValue(state) })
+    installBridge({}, { getState: vi.fn().mockResolvedValue(state) })
 
     render(<ShellNotices />)
 
-    await waitFor(() => expect(bridge.getState).toHaveBeenCalled())
+    await screen.findByTestId("shell-notices")
     expect(screen.queryByTestId("backend-update-notice")).not.toBeInTheDocument()
   })
 
   it("reacts to bridge state changes pushed through onStateChanged", async () => {
     let pushState: ((state: SyrusShellState) => void) | undefined
-    const bridge = installBridge(
+    installBridge(
       {},
       {
         onStateChanged: vi.fn().mockImplementation((callback: (state: SyrusShellState) => void) => {
@@ -215,7 +210,7 @@ describe("ShellNotices", () => {
     )
 
     render(<ShellNotices />)
-    await waitFor(() => expect(bridge.getState).toHaveBeenCalled())
+    await screen.findByTestId("shell-notices")
     expect(screen.queryByText("Relaunch to update")).not.toBeInTheDocument()
 
     act(() => pushState?.(shellState({ updateReadyVersion: "0.2.0" })))
@@ -230,9 +225,12 @@ describe("ShellNotices", () => {
     installBridge(
       {},
       {
-        getState: vi.fn().mockImplementation(() => new Promise<SyrusShellState>((resolve) => {
-          resolveSnapshot = resolve
-        })),
+        getState: vi.fn().mockImplementation(
+          () =>
+            new Promise<SyrusShellState>((resolve) => {
+              resolveSnapshot = resolve
+            })
+        ),
         onStateChanged: vi.fn().mockImplementation((callback: (state: SyrusShellState) => void) => {
           pushState = callback
           return () => {}

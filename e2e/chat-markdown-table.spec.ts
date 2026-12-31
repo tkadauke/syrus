@@ -71,7 +71,7 @@ test.describe("chat markdown table layout", () => {
     `)
 
     const wrap = page.getByTestId("wrap")
-    const table = wrap.locator("table")
+    const table = wrap.getByRole("table")
 
     await expect(wrap).toBeVisible()
     await expect.poll(async () => wrap.evaluate((element) => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(0)

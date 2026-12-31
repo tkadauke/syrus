@@ -36,17 +36,29 @@ RSpec.describe "bin/deploy-legacy rollout controls" do
       ROLLOUT_STALL_DIAGNOSE_INTERVAL=1s
       ROLLOUT_MIN_POLL_INTERVAL=1s
       ROLLOUT_VERBOSE_DIAGNOSTICS=false
-      calls=0
-      trap 'echo CALLS=$calls' EXIT
+      # Unsetting Bash’s special variable lets the fake sleep advance time.
+      unset SECONDS
+      SECONDS=0
+      dry_run_skips_wait() { return 1; }
+      sleep() { SECONDS=$((SECONDS + $1)); }
       #{helper("duration_to_seconds")}
       diagnose_rollout_target_full() { :; }
-      kubectl() { calls=$((calls + 1)); return 1; }
+      kubectl() {
+        echo "$SECONDS" >&3
+        if [ "${last_poll:-}" = "$SECONDS" ]; then exit 99; fi
+        last_poll=$SECONDS
+        return 1
+      }
+      exec 3>&1
       #{helper("wait_for_rollout_target")}
       wait_for_rollout_target staging kubeconfig namespace deployment/app
     SH
 
     expect(status).not_to be_success
-    expect(out[/CALLS=(\d+)/, 1].to_i).to be_between(2, 4)
+    polls = out.lines.map { |line| Integer(line) }
+    expect(polls.first).to eq(0)
+    expect(polls.last).to eq(2)
+    polls.each_cons(2) { |earlier, later| expect(later - earlier).to be >= 1 }
     expect(err).to include("still not rolled out after 2s")
   end
 
@@ -59,6 +71,8 @@ RSpec.describe "bin/deploy-legacy rollout controls" do
       ROLLOUT_VERBOSE_DIAGNOSTICS=false
       #{helper("duration_to_seconds")}
       diagnose_rollout_target_full() { :; }
+      dry_run_skips_wait() { return 1; }
+      sleep() { exit 99; }
       kubectl() { echo 'error: deployment exceeded its progress deadline'; return 1; }
       #{helper("wait_for_rollout_target")}
       wait_for_rollout_target staging kubeconfig namespace deployment/app
@@ -66,7 +80,7 @@ RSpec.describe "bin/deploy-legacy rollout controls" do
 
     expect(status).not_to be_success
     expect(out).to be_empty
-    expect(err.scan("exceeded its progress deadline").size).to eq(2)
+    expect(err).to include("error: deployment exceeded its progress deadline", "staging: deployment/app exceeded its progress deadline")
     expect(err).not_to include("still rolling out")
   end
 

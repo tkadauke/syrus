@@ -1,5 +1,4 @@
 require "rails_helper"
-require "ostruct"
 
 RSpec.describe "Workflow merged PR guard" do
   let(:user) { Factories.user(github_token: "ghp_test") }
@@ -9,25 +8,30 @@ RSpec.describe "Workflow merged PR guard" do
                   pr_number: 7, branch_name: "syrus/issue-42-1")
   end
 
-  it "succeeds a new workflow and closes the job when the PR already merged" do
-    client = instance_double(GithubClient)
-    allow(GithubClient).to receive(:for).with(repository: repository, user: user).and_return(client)
-    expect(client).to receive(:pull_request)
-      .with(repository.slug, 7, hash_including(bypass_cache: true))
-      .and_return(OpenStruct.new(merged: true))
+  before do
+    stub_request(:get, "https://api.github.com/repos/#{repository.slug}/pulls/7").to_return_json(body: { merged: true })
+    # A cached open PR must never let an already merged branch run again.
+    allow_any_instance_of(GithubClient).to receive(:pull_request).and_wrap_original do |original, *args, **options|
+      if options[:bypass_cache]
+        original.call(*args, **options)
+      else
+        Struct.new(:merged).new(false)
+      end
+    end
+  end
 
+  it "succeeds a new workflow and closes the job when the PR already merged" do
     workflow = job.workflows.last
     run = workflow.first_step.runs.first
 
     RunJob.perform_now(run.id)
 
     workflow.reload
-    prepare, implement, summarize, pr_open = workflow.steps.order(:position)
+    first, *downstream = workflow.steps.order(:position)
     expect(workflow.state).to eq("succeeded")
-    expect(prepare.state).to eq("succeeded")
-    expect(implement.state).to eq("skipped")
-    expect(summarize.state).to eq("skipped")
-    expect(pr_open.state).to eq("skipped")
+    expect(first).to have_attributes(kind: "prepare", state: "succeeded")
+    expect(downstream.map(&:kind)).to include(*%w[implement summarize pr_open])
+    expect(downstream).to all(be_skipped)
     expect(run.reload.state).to eq("succeeded")
     expect(job.reload.state).to eq("closed")
     expect(job.closure_reason).to eq("pr_merged")
@@ -35,11 +39,6 @@ RSpec.describe "Workflow merged PR guard" do
   end
 
   it "succeeds the rebase workflow without rebasing when the PR already merged" do
-    client = instance_double(GithubClient)
-    allow(GithubClient).to receive(:for).with(repository: repository, user: user).and_return(client)
-    expect(client).to receive(:pull_request)
-      .with(repository.slug, 7, hash_including(bypass_cache: true))
-      .and_return(OpenStruct.new(merged: true))
     expect(::AutoRebase).not_to receive(:new)
 
     workflow = Workflows::Rebase.instantiate(job: job)
@@ -48,11 +47,11 @@ RSpec.describe "Workflow merged PR guard" do
     RunJob.perform_now(run.id)
 
     workflow.reload
-    auto_rebase, agent_rebase, force_push = workflow.steps.order(:position)
+    first, *downstream = workflow.steps.order(:position)
     expect(workflow.state).to eq("succeeded")
-    expect(auto_rebase.state).to eq("succeeded")
-    expect(agent_rebase.state).to eq("skipped")
-    expect(force_push.state).to eq("skipped")
+    expect(first).to have_attributes(kind: "auto_rebase", state: "succeeded")
+    expect(downstream.map(&:kind)).to include(*%w[agent_rebase force_push])
+    expect(downstream).to all(be_skipped)
     expect(run.reload.state).to eq("succeeded")
     expect(job.reload.state).to eq("closed")
     expect(job.closure_reason).to eq("pr_merged")

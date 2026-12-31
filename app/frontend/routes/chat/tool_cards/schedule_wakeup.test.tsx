@@ -1,3 +1,4 @@
+import { expectCatalogExamples } from "../../../../../spec/support/toolCardAssertions"
 import { fireEvent, render, screen, within } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { ToolCardContext } from "@app/pluginToolCards"
@@ -98,6 +99,6 @@ describe("schedule_wakeup tool card", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Show more" }))
     expect(within(screen.getByRole("dialog", { name: "Prompt" })).getByText("Review plan")).toBeInTheDocument()
-    expect(examples.map((example) => example.id)).toEqual(["scheduled_absolute", "validation_error"])
+    expectCatalogExamples(examples, ["scheduled_absolute", "validation_error"])
   })
 })

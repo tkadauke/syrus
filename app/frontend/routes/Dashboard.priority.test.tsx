@@ -278,23 +278,22 @@ describe("urgent row highlight", () => {
 
   it("applies a red background to the desktop table row for urgent jobs", () => {
     renderTable([jobItem(1, "urgent")])
-    const pill = screen.getByText("Urgent")
-    const row = pill.closest("tr")
-    expect(row?.className).toContain("bg-danger-surface")
+    const row = screen.getByRole("row", { name: /Urgent/ })
+    expect(row.className).toContain("bg-danger-surface")
   })
 
   it("does not apply a red background to high-priority rows", () => {
     renderTable([jobItem(2, "high")])
-    const pill = screen.getByText("High")
-    const row = pill.closest("tr")
-    expect(row?.className ?? "").not.toContain("bg-danger-surface")
+    const row = screen.getByRole("row", { name: /High/ })
+    expect(row.className).not.toContain("bg-danger-surface")
   })
 
   it("does not apply a red background to medium-priority rows", () => {
-    const { container } = renderTable([jobItem(3, "medium")])
-    const tbody = container.querySelector("tbody")
-    const row = tbody?.querySelector("tr")
-    expect(row?.className ?? "").not.toContain("bg-danger-surface")
+    const payload = buildPayload([mobileJobItem(3, "medium")])
+    payload.controls.columns.required.push({ key: "title", title: "Title" })
+    renderPayload(payload)
+    const row = screen.getByRole("row", { name: /Job 3/ })
+    expect(row.className).not.toContain("bg-danger-surface")
   })
 
   it("renders the mobile jobs list edge-to-edge without a boxed card margin", () => {
@@ -374,15 +373,15 @@ describe("urgent kanban card highlight", () => {
   }
 
   it("applies a red background to the kanban card for urgent jobs", () => {
-    const { container } = renderPayload(kanbanPayload(kanbanJobItem(1, "urgent")))
-    const article = container.querySelector("article")
-    expect(article?.className).toContain("bg-danger-surface")
+    renderPayload(kanbanPayload(kanbanJobItem(1, "urgent")))
+    const article = screen.getByRole("article")
+    expect(article.className).toContain("bg-danger-surface")
   })
 
   it("does not apply a red background to the kanban card for high-priority jobs", () => {
-    const { container } = renderPayload(kanbanPayload(kanbanJobItem(2, "high")))
-    const article = container.querySelector("article")
-    expect(article?.className ?? "").not.toContain("bg-danger-surface")
+    renderPayload(kanbanPayload(kanbanJobItem(2, "high")))
+    const article = screen.getByRole("article")
+    expect(article.className).not.toContain("bg-danger-surface")
   })
 
   it("translates priority and dependency summaries into German", async () => {

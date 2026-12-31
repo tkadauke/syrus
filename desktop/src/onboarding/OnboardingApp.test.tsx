@@ -1,4 +1,4 @@
-import { act, render, screen } from "@testing-library/react"
+import { act, fireEvent, render, screen } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { OnboardingApp } from "./OnboardingApp"
 
@@ -61,7 +61,7 @@ describe("OnboardingApp install log", () => {
 
   it("replaces consecutive transient progress lines instead of appending them", async () => {
     const bridge = stubBridge(installingState)
-    const { container } = render(<OnboardingApp />)
+    render(<OnboardingApp />)
     await screen.findByText("Installing Syrus...")
 
     act(() => {
@@ -70,13 +70,13 @@ describe("OnboardingApp install log", () => {
       bridge.emitLogLine({ line: "Downloading Syrus image — 42% (312 MB / 745 MB)", transient: true })
     })
 
-    const pre = container.querySelector("pre")
-    expect(pre?.textContent).toBe("Pulling images...\nDownloading Syrus image — 42% (312 MB / 745 MB)")
+    fireEvent.click(screen.getByText("Show details"))
+    expect(screen.getByText(/Downloading Syrus image/).textContent).toBe("Pulling images...\nDownloading Syrus image — 42% (312 MB / 745 MB)")
   })
 
   it("keeps the last transient line when a plain line follows it", async () => {
     const bridge = stubBridge(installingState)
-    const { container } = render(<OnboardingApp />)
+    render(<OnboardingApp />)
     await screen.findByText("Installing Syrus...")
 
     act(() => {
@@ -87,7 +87,7 @@ describe("OnboardingApp install log", () => {
 
     // The plain line breaks the transient run: the summary before it stays in
     // history, and a later transient starts a fresh replaceable line.
-    const pre = container.querySelector("pre")
-    expect(pre?.textContent).toBe("Downloading Syrus image — 99% (740 MB / 745 MB)\nImage pulled.\nnext transient")
+    fireEvent.click(screen.getByText("Show details"))
+    expect(screen.getByText(/Downloading Syrus image/).textContent).toBe("Downloading Syrus image — 99% (740 MB / 745 MB)\nImage pulled.\nnext transient")
   })
 })

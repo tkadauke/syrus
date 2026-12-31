@@ -5,8 +5,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { RuntimePanel } from "./RuntimePanel"
 import type { RuntimeControlLease, RuntimeSession } from "../api/chats"
 
+type TerminalCallbacks = {
+  connected(): void
+  received(data: { type: string; data?: string }): void
+}
+
 const actionCable = vi.hoisted(() => ({
-  createSubscription: vi.fn(() => ({ perform: vi.fn(), unsubscribe: vi.fn() }))
+  createSubscription: vi.fn((_params: { channel: string; session_id?: number }, _callbacks: TerminalCallbacks) => ({ perform: vi.fn(), unsubscribe: vi.fn() }))
 }))
 
 const xtermMock = vi.hoisted(() => ({
@@ -384,13 +389,13 @@ describe("RuntimePanel capture action", () => {
     })
 
     const client = renderPanel()
-    const invalidateQueries = vi.spyOn(client, "invalidateQueries")
+    client.setQueryData(["chat_media", "8"], { media: [] })
 
     await screen.findByText("No screenshot captured yet.")
     fireEvent.click(screen.getByRole("button", { name: "Capture" }))
 
     expect(await screen.findByAltText("Latest screenshot")).toBeInTheDocument()
-    expect(invalidateQueries).toHaveBeenCalledWith({ queryKey: ["chat_media", "8"] })
+    await waitFor(() => expect(client.getQueryState(["chat_media", "8"])?.isInvalidated).toBe(true))
   })
 
   it("refreshes stable latest-frame URLs when capture advances latest_frame_at", async () => {
@@ -566,6 +571,14 @@ describe("RuntimePanel visual input", () => {
 })
 
 describe("RuntimePanel terminal live view", () => {
+  function terminalCallbacks() {
+    return waitFor(() => {
+      const channel = actionCable.createSubscription.mock.calls.find(([params]) => params.channel === "TerminalChannel" && params.session_id === 404)
+      expect(channel, "Expected a terminal subscription for the live session").toBeDefined()
+      return channel![1]
+    })
+  }
+
   it("subscribes terminal runtime sessions to TerminalChannel and renders live output", async () => {
     const subscription = { perform: vi.fn(), unsubscribe: vi.fn() }
     actionCable.createSubscription.mockReturnValue(subscription)
@@ -578,17 +591,8 @@ describe("RuntimePanel terminal live view", () => {
     renderPanel()
 
     expect(await screen.findByText("Live terminal")).toBeInTheDocument()
-    await waitFor(() => {
-      expect(actionCable.createSubscription).toHaveBeenCalledWith(
-        { channel: "TerminalChannel", session_id: 404 },
-        expect.objectContaining({ connected: expect.any(Function), received: expect.any(Function) })
-      )
-    })
+    const mixin = await terminalCallbacks()
     expect(fetchSpy.mock.calls.some(([input]) => String(input).includes("/logs"))).toBe(false)
-
-    const mixin = (
-      actionCable.createSubscription.mock.calls[0] as unknown as [unknown, { connected(): void; received(data: { type: string; data?: string }): void }]
-    )[1]
     mixin.connected()
     expect(subscription.perform).toHaveBeenCalledWith("receive", { type: "resize", cols: 132, rows: 43 })
 
@@ -606,8 +610,7 @@ describe("RuntimePanel terminal live view", () => {
 
     renderPanel()
 
-    await waitFor(() => expect(actionCable.createSubscription).toHaveBeenCalled())
-    const mixin = (actionCable.createSubscription.mock.calls[0] as unknown as [unknown, { received(data: { type: string; data?: string }): void }])[1]
+    const mixin = await terminalCallbacks()
     act(() => mixin.received({ type: "disconnected" }))
 
     expect(await screen.findByText("Session ended - reload to reconnect")).toBeInTheDocument()

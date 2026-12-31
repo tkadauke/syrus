@@ -75,16 +75,17 @@ RSpec.describe ReconcileJobStatesJob do
         state: "failed", approved_at: 10.minutes.ago, approved_via: "operator",
         pr_number: 7, branch_name: "feature", commits_behind_base: 0,
         github_mergeable_state: "clean", pr_checks_state: "passing",
-        mergeability_head_sha: "old-head", landing_failure_code: LandingFailureCode::LANDING_START_BLOCKED
+        mergeability_head_sha: "old-head", landing_failure_reason: "start blocked",
+        landing_failure_code: LandingFailureCode::LANDING_START_BLOCKED
       )
-      allow(LandingQueueReentry).to receive(:landing_start_blocker?).and_return(true)
-      allow_any_instance_of(Job).to receive(:landing_failure_kind).and_return(double(landing_start_blocker?: true))
+      latest.set_artifact!("failure_reason", LandingFailureCode::LANDING_START_BLOCKED)
       latest
     end
 
     it "does not restore approval from a publication for the previous HEAD" do
       published_approved_head
       latest = failed_landing_start
+      expect(ReconcileJobStatesJob::Plan.failed_landing_start_blocker_with_ready_pr?(job, latest)).to be(true)
       job.update!(mergeability_head_sha: "new-head")
 
       expect(ReconcileJobStatesJob::Plan.failed_landing_start_blocker_with_ready_pr?(job, latest)).to be(false)

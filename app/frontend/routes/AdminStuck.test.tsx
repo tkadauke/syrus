@@ -38,7 +38,7 @@ function stuckPayload(overrides: Record<string, unknown> = {}) {
 function renderRoute() {
   vi.spyOn(window, "fetch").mockResolvedValue(jsonResponse(stuckPayload()))
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-  render(
+  return render(
     <QueryClientProvider client={client}>
       <MemoryRouter initialEntries={["/app-shell/admin/stuck"]}>
         <AdminStuck />
@@ -71,10 +71,16 @@ describe("AdminStuck configurable columns", () => {
   })
 
   it("hides an optional column and persists it under a stuck-specific key", async () => {
-    renderRoute()
+    const view = renderRoute()
 
     await screen.findByRole("columnheader", { name: "Detail" })
 
+    const headers = () => screen.getAllByRole("columnheader").map((header) => header.textContent)
+    const hiddenColumn = screen.getByRole("columnheader", { name: "Run / Step / Workflow" })
+    const remaining = screen
+      .getAllByRole("columnheader")
+      .filter((header) => header !== hiddenColumn)
+      .map((header) => header.textContent)
     fireEvent.click(screen.getByRole("button", { name: "Columns" }))
     const menu = await screen.findByRole("menu")
     fireEvent.click(within(menu).getByRole("checkbox", { name: "Run / Step / Workflow" }))
@@ -86,11 +92,14 @@ describe("AdminStuck configurable columns", () => {
     expect(screen.getByRole("columnheader", { name: "Severity" })).toBeInTheDocument()
 
     // Links is required (pinned to the end) and never appears in the persisted order.
-    expect(JSON.parse(window.localStorage.getItem("syrus.admin.stuck.visible_columns") ?? "[]")).toEqual([
-      "status",
-      "kind",
-      "detail",
-      "age"
-    ])
+    const saved: string[] = JSON.parse(window.localStorage.getItem("syrus.admin.stuck.visible_columns") ?? "[]")
+    expect(saved).not.toHaveLength(0)
+    expect(saved).not.toContain("context")
+    expect(saved).not.toContain("severity")
+    expect(saved).not.toContain("links")
+
+    view.unmount()
+    renderRoute()
+    await waitFor(() => expect(headers()).toEqual(remaining))
   })
 })

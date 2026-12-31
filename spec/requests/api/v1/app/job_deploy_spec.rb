@@ -49,8 +49,6 @@ RSpec.describe "App API job deploy", type: :request do
   end
 
   describe "POST /api/v1/app/jobs/:job_id/deploy" do
-    before { allow(App::DeployAvailability).to receive(:allow_unapproved?).and_return(false) }
-
     it "rejects jobs that are not implemented, approved, or landing" do
       job.update_columns(state: "queued")
 
@@ -71,11 +69,11 @@ RSpec.describe "App API job deploy", type: :request do
 
       expect(response).to have_http_status(:forbidden)
       expect(parse_body.dig("error", "code")).to eq("forbidden")
-      expect(parse_body.dig("error", "message")).to include("Approve the Job first")
+      expect(parse_body.dig("error", "message")).to include(repo.slug, "deploy.allow_unapproved")
     end
 
     it "allows an unapproved job when the repository opts in via deploy.allow_unapproved" do
-      allow(App::DeployAvailability).to receive(:allow_unapproved?).and_return(true)
+      stub_repository_content(repo, files: { ".syrus.yml" => "deploy:\n  run: bin/deploy\n  allow_unapproved: true\n" })
       job.update_columns(state: "implemented")
 
       expect {
@@ -90,7 +88,6 @@ RSpec.describe "App API job deploy", type: :request do
 
     it "launches on deploy.capabilities.os even when the Job was explicitly placed on Linux" do
       stub_repository_content(repo, files: { SyrusYml::CONFIG_FILE => "deploy:\n  run: bin/deploy\n  capabilities:\n    os: macos\n" })
-      allow(App::DeployAvailability).to receive(:planned_execution_requirements).and_call_original
       job.update_columns(
         state: "approved",
         planned_execution_capabilities: { "os" => [ "linux" ] },
@@ -122,8 +119,7 @@ RSpec.describe "App API job deploy", type: :request do
     end
 
     it "places the deploy on the capability a typed deploy declares" do
-      allow(App::DeployAvailability).to receive(:planned_execution_requirements)
-        .and_return(capabilities: { "os" => "macos" }, source: "explicit")
+      stub_repository_content(repo, files: { ".syrus.yml" => "deploy:\n  type: zealot_ios\n  project: App/project.yml\n  scheme: App\n" })
       job.update_columns(state: "approved")
 
       post deploy_path(job), as: :json
@@ -144,7 +140,7 @@ RSpec.describe "App API job deploy", type: :request do
     end
 
     it "allows a closed job that landed with a merged commit sha" do
-      allow(App::DeployAvailability).to receive(:allow_unapproved?).and_return(true)
+      stub_repository_content(repo, files: { ".syrus.yml" => "deploy:\n  run: bin/deploy\n  allow_unapproved: true\n" })
       job.update_columns(state: "closed", landed_sha: "abc123")
 
       expect {

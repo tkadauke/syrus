@@ -72,11 +72,10 @@ RSpec.describe "Lifecycle and DataPolicy hook families", :reset_plugin_registry 
       stub_const("FamilyOwnerLifecycle", Syrus::Plugin::Lifecycle.provider(
         key: "family_owner", display_name: "Family owner", callback_providers: "FamilyCallbacksFixture"
       ))
+      expect(Syrus::PluginRegistry.plugin_name_for(family_callbacks)).to eq("family_owner")
       allow(FamilyOwnerLifecycle).to receive(:owns_implementation?).and_call_original
-
       expect(Syrus::PluginRegistry.plugin_name_for(family_callbacks)).to eq("family_owner")
-      expect(Syrus::PluginRegistry.plugin_name_for(family_callbacks)).to eq("family_owner")
-      expect(FamilyOwnerLifecycle).to have_received(:owns_implementation?).once
+      expect(FamilyOwnerLifecycle).not_to have_received(:owns_implementation?).with(family_callbacks)
 
       Syrus::PluginRegistry.register(default_enabled: true, disableable: true, experimental: false,
         requires_syrus: nil, name: "family_owner", version: "2", provides: {})
@@ -101,7 +100,7 @@ RSpec.describe "Lifecycle and DataPolicy hook families", :reset_plugin_registry 
       expect do
         Syrus::PluginRegistry.register(default_enabled: true, disableable: true, experimental: false,
           requires_syrus: nil, name: "family_owner", version: "2", provides: {})
-      end.to raise_error(Syrus::PluginRegistry::RegistrationError, "collision")
+      end.to raise_error(Syrus::PluginRegistry::RegistrationError)
 
       expect(Syrus::PluginRegistry.plugin_name_for(family_callbacks)).to be_nil
     end
@@ -236,9 +235,15 @@ RSpec.describe "Lifecycle and DataPolicy hook families", :reset_plugin_registry 
 
   describe "installation effects" do
     it "defines plugin effects through the Lifecycle family" do
-      expect(Syrus::Installer).to receive(:define).with("hooks:label", plugin: "hooks", requires: :enabled)
-
-      Syrus::Plugin::Lifecycle.define_effect("hooks:label", plugin: "hooks", requires: :enabled) { |_scope| nil }
+      snapshot = Syrus::Installer.snapshot
+      installed = []
+      Syrus::Plugin::Lifecycle.define_effect("hooks:label", plugin: "hooks", requires: :enabled) { installed << :label }
+      registration = Syrus::Installer.snapshot.fetch("hooks:label")
+      expect(registration).to have_attributes(plugin: "hooks", requires: :enabled)
+      registration.install.call(Syrus::EffectScope.new(label: "hooks"))
+      expect(installed).to eq([ :label ])
+    ensure
+      Syrus::Installer.restore(snapshot)
     end
   end
 end

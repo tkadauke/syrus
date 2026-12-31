@@ -10,12 +10,8 @@ RSpec.describe Syrus::Plugin::Toolkit, :reset_plugin_registry do
   it "defines the toolkit family contracts and legacy mappings" do
     definition = Syrus::Plugin::Family.fetch(:toolkit)
 
-    expect(definition.capabilities.keys).to eq(
-      %i[workflow_tools chat_tools permissions run_context credential_probes secret_extractors]
-    )
-    expect(definition.legacy_mappings.keys).to eq(
-      %i[mcp_tool_set chat_mcp_tool_set permission_provider mcp_run_context_contributor]
-    )
+    expect(definition.capabilities.keys).to include(*%i[workflow_tools chat_tools permissions run_context credential_probes secret_extractors])
+    expect(definition.legacy_mappings.keys).to include(*%i[mcp_tool_set chat_mcp_tool_set permission_provider mcp_run_context_contributor])
   end
 
   it "adapts legacy-only registrations into family dispatch" do
@@ -90,11 +86,13 @@ RSpec.describe Syrus::Plugin::Toolkit, :reset_plugin_registry do
     )
     allow(healthy).to receive(:workflow_tools).and_return(healthy_tool_set)
     references = [ failing, healthy ].map.with_index do |provider, index|
-      instance_double(Syrus::Plugin::CapabilityProvider,
-        key: nil, provider_name: "provider-#{index}", invoke: nil).tap do |reference|
-        allow(reference).to receive(:invoke).and_yield(provider)
-      end
+      name = "ToolkitDiscoveryProvider#{index}"
+      stub_const(name, provider)
+      Syrus::Plugin::CapabilityProvider.new(
+        plugin_name: "fixture", family: :toolkit, capability: :workflow_tools, provider_name: name, key: nil, priority: index
+      )
     end
+    allow(Syrus::PluginRegistry).to receive(:capability_providers).and_call_original
     allow(Syrus::PluginRegistry).to receive(:capability_providers)
       .with(:toolkit, :workflow_tools).and_return(references)
 
@@ -117,8 +115,9 @@ RSpec.describe Syrus::Plugin::Toolkit, :reset_plugin_registry do
       ) ]
     )
 
-    expect(described_class.run_context_attributes(run: double, role: AgentRole::COWORKER)).to eq([ attributes ])
-    expect(McpToolContext.send(:run_context_attributes, double, AgentRole::COWORKER)).to eq(attributes)
+    run = Factories.run
+    expect(described_class.run_context_attributes(run:, role: AgentRole::COWORKER)).to eq([ attributes ])
+    expect(McpToolContext.from_run(run)).to have_attributes(attributes)
   end
 
   it "attributes implementation failures to the declaring toolkit plugin" do

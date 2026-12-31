@@ -70,11 +70,26 @@ RSpec.describe "API: /api/v1/app/mobile_devices", type: :request do
   end
 
   describe "test_notification" do
-    let(:client) { instance_double(Apns::Client, configured?: true) }
+    let(:deliveries) { [] }
+    let(:configuration) do
+      Apns::Configuration.new(team_id: "TEAM123456", key_id: "KEY1234567",
+        private_key_pem: OpenSSL::PKey::EC.generate("prime256v1").to_pem)
+    end
+    let(:responses) { {} }
+    let(:transport) do
+      lambda do |url:, body:, **|
+        destination = URI(url).path.split("/").last
+        deliveries << [ destination, JSON.parse(body) ]
+        result = responses.fetch(destination, [ 200, "" ])
+        raise result if result.is_a?(Exception)
+
+        result
+      end
+    end
 
     before do
       @original_client = MobileDevices::PushDelivery.client
-      MobileDevices::PushDelivery.client = client
+      MobileDevices::PushDelivery.client = Apns::Client.new(configuration: configuration, transport: transport)
     end
 
     after { MobileDevices::PushDelivery.client = @original_client }
@@ -85,32 +100,31 @@ RSpec.describe "API: /api/v1/app/mobile_devices", type: :request do
 
     it "pushes a test payload with a deep link to the caller's devices only" do
       mine = register(user, token)
-      theirs = register(Factories.user, "ef" * 32)
-      allow(client).to receive(:deliver).and_return(Apns::Client::Result.new(status: 200))
+      register(Factories.user, "ef" * 32)
 
       expect { post "/api/v1/app/mobile_devices/test_notification", as: :json }.not_to change(Notification, :count)
 
       expect(response).to have_http_status(:ok)
       expect(response.parsed_body).to include("delivered" => 1, "target_path" => "/notifications")
       expect(response.parsed_body["results"]).to eq([ { "mobile_device_id" => mine.id, "outcome" => "delivered", "status" => 200, "reason" => nil } ])
-      expect(client).to have_received(:deliver).once.with(hash_including(device: mine, payload: hash_including(syrus: { kind: "test", target_path: "/notifications" })))
-      expect(client).not_to have_received(:deliver).with(hash_including(device: theirs))
+      expect(deliveries).to contain_exactly([
+        token, include("syrus" => include("kind" => "test", "target_path" => "/notifications"))
+      ])
       expect(mine.reload.last_delivered_at).to be_present
     end
 
     it "can be narrowed to the calling installation's token" do
       register(user, token)
       other = register(user, "ab" * 32)
-      allow(client).to receive(:deliver).and_return(Apns::Client::Result.new(status: 200))
 
       post "/api/v1/app/mobile_devices/test_notification", params: { token: "ab" * 32 }, as: :json
 
-      expect(client).to have_received(:deliver).once.with(hash_including(device: other))
+      expect(deliveries.map(&:first)).to eq([ other.token ])
     end
 
     it "disables a rejected token and reports it" do
       device = register(user, token)
-      allow(client).to receive(:deliver).and_return(Apns::Client::Result.new(status: 400, reason: "BadDeviceToken"))
+      responses[token] = [ 400, { reason: "BadDeviceToken" }.to_json ]
 
       post "/api/v1/app/mobile_devices/test_notification", as: :json
 
@@ -120,21 +134,22 @@ RSpec.describe "API: /api/v1/app/mobile_devices", type: :request do
     end
 
     it "reports transport errors and non-fatal APNs failures per device" do
-      register(user, token)
-      register(user, "ab" * 32)
-      allow(client).to receive(:deliver).and_invoke(
-        ->(**) { raise Errno::ECONNRESET },
-        ->(**) { Apns::Client::Result.new(status: 429, reason: "TooManyRequests") }
-      )
+      offline = register(user, token)
+      limited = register(user, "ab" * 32)
+      responses[token] = Errno::ECONNRESET.new
+      responses["ab" * 32] = [ 429, { reason: "TooManyRequests" }.to_json ]
 
       post "/api/v1/app/mobile_devices/test_notification", as: :json
 
-      expect(response.parsed_body["results"].map { |r| r["outcome"] }).to eq(%w[error failed])
+      expect(response.parsed_body["results"]).to contain_exactly(
+        include("mobile_device_id" => offline.id, "outcome" => "error"),
+        include("mobile_device_id" => limited.id, "outcome" => "failed", "status" => 429)
+      )
     end
 
     it "explains when APNs is not configured" do
       register(user, token)
-      allow(client).to receive(:configured?).and_return(false)
+      MobileDevices::PushDelivery.client = Apns::Client.new(configuration: Apns::Configuration.from_env({}), transport: transport)
 
       post "/api/v1/app/mobile_devices/test_notification", as: :json
 

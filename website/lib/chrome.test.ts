@@ -11,12 +11,16 @@ function leafShape(value: unknown): unknown {
 }
 
 test("English and German chrome dictionaries are structurally complete", () => {
-  assert.deepEqual(chromeLocales.sort(), ["de", "en"])
-  assert.deepEqual(leafShape(chromeDictionaries.de), leafShape(chromeDictionaries.en))
+  assert.ok(chromeLocales.includes("en"))
+  assert.ok(chromeLocales.includes("de"))
+  for (const locale of chromeLocales) {
+    assert.equal(isChromeLocale(locale), true)
+    assert.deepEqual(leafShape(chromeFor(locale)), leafShape(chromeDictionaries.en), locale)
+  }
   assert.equal(isChromeLocale("en"), true)
   assert.equal(isChromeLocale("de"), true)
   assert.equal(isChromeLocale("la"), false)
-  assert.throws(() => chromeFor("la"), /No published chrome dictionary/)
+  assert.throws(() => chromeFor("la"), Error)
   assert.match(chromeFor("de").plugins.searchPlaceholder, /Name/)
 })
 

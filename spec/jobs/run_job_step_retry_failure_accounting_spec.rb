@@ -48,7 +48,7 @@ RSpec.describe RunJob, "failure accounting for a dispatcher step retry" do
     # INFRASTRUCTURE_STEP_RETRY_LIMIT reruns and hard-fails the Workflow.
     run = implement.runs.sole
     (StepDispatcher::INFRASTRUCTURE_STEP_RETRY_LIMIT + 1).times do
-      described_class.perform_now(run.id) rescue Steps::Base::StepFailed
+      expect { described_class.perform_now(run.id) }.to raise_error(Steps::Base::StepFailed)
       run = implement.reload.runs.where(state: Run::ACTIVE_STATES).first
       break unless run
     end

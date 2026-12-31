@@ -27,18 +27,22 @@ describe("recorded tool statuses", () => {
     [listJobs, "jobs"],
     [searchJobs, "results"]
   ] as const)("renders the same compact states in $toolName", (card, key) => {
-    const { container } = render(<>{card.renderExpanded(context(card, { [key]: jobs }))}</>)
-    expect(Array.from(container.querySelectorAll("[data-work-tone]"), (el) => [el.textContent, el.getAttribute("data-work-tone")])).toEqual([
-      ["Queued", "info"],
-      ["Running", "info"],
-      ["Landing", "info"],
-      ["Merged", "success"],
-      ["Gave up", "danger"],
-      ["Closed", "neutral"]
-    ])
-    expect(Array.from(container.querySelectorAll("[data-work-motion]"), (el) => el.getAttribute("data-work-motion"))).toEqual(["spin", "dock"])
+    render(<>{card.renderExpanded(context(card, { [key]: jobs }))}</>)
+    for (const [label, tone, motion] of [
+      ["Queued", "info", null],
+      ["Running", "info", "spin"],
+      ["Landing", "info", "dock"],
+      ["Merged", "success", null],
+      ["Gave up", "danger", null],
+      ["Closed", "neutral", null]
+    ] as const) {
+      const pill = screen.getByText(label).closest("[data-work-tone]")
+      expect(pill).toHaveAttribute("data-work-tone", tone)
+      const animations = pill!.querySelectorAll("[data-work-motion]")
+      expect(animations).toHaveLength(motion ? 1 : 0)
+      if (motion) expect(animations[0]).toHaveAttribute("data-work-motion", motion)
+    }
     expect(screen.getByText("Queued").querySelector("svg")).toBeInTheDocument()
-    expect(screen.getByText("Merged").querySelector("[data-work-motion]")).toBeNull()
   })
 
   it.each([
@@ -55,7 +59,7 @@ describe("recorded tool statuses", () => {
   it("counts only completed children and animates the landing stripe alone", () => {
     const { container } = render(<>{readEpic.renderExpanded(context(readEpic, { epic: { id: 7, state: "archived", landing: true }, child_jobs: jobs }))}</>)
     expect(screen.getByText("Child Jobs (1/6)")).toBeVisible()
-    expect(screen.getByText("Archived").parentElement).toHaveAttribute("data-work-tone", "neutral")
+    expect(screen.getByText("Archived").closest("[data-work-tone]")).toHaveAttribute("data-work-tone", "neutral")
     expect(container.querySelectorAll('[data-work-motion="fade"]')).toHaveLength(1)
     expect(container.querySelector('[data-work-motion="dock"]')).toBeNull()
     expect(container.querySelectorAll('[data-work-motion="spin"]')).toHaveLength(1)
@@ -74,7 +78,7 @@ describe("recorded tool statuses", () => {
     expect(updateJob.collapsedSummary?.(ctx)).toBe("Updated · JOB-42")
     render(<>{updateJob.renderExpanded(ctx)}</>)
     expect(screen.getByText("success")).toBeVisible()
-    expect(screen.getByText("Failed").parentElement).toHaveAttribute("data-work-tone", "danger")
+    expect(screen.getByText("Failed").closest("[data-work-tone]")).toHaveAttribute("data-work-tone", "danger")
   })
 
   it("keeps a dependency's closure evidence on the related Job", () => {
@@ -93,7 +97,7 @@ describe("recorded tool statuses", () => {
         )}
       </>
     )
-    expect(screen.getByText("Merged").parentElement).toHaveAttribute("data-work-tone", "success")
+    expect(screen.getByText("Merged").closest("[data-work-tone]")).toHaveAttribute("data-work-tone", "success")
   })
 
   it("keeps a structured-only dependency separate from the subject", () => {

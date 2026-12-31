@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -16,9 +17,9 @@ func TestJobsCommandListsOpenJobs(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 
-	var gotQuery string
+	var gotQuery url.Values
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		gotQuery = r.URL.RawQuery
+		gotQuery = r.URL.Query()
 		if got := r.Header.Get("Authorization"); got != "Bearer secret-token" {
 			t.Fatalf("Authorization = %q", got)
 		}
@@ -47,7 +48,7 @@ func TestJobsCommandListsOpenJobs(t *testing.T) {
 	if err := command.Execute(); err != nil {
 		t.Fatalf("Execute returned error: %v", err)
 	}
-	if gotQuery != "state=open" {
+	if gotQuery.Get("state") != "open" || gotQuery.Has("repo") {
 		t.Fatalf("query = %q", gotQuery)
 	}
 
@@ -79,9 +80,9 @@ func TestJobsCommandFiltersClosedJobsByRepo(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 
-	var gotQuery string
+	var gotQuery url.Values
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		gotQuery = r.URL.RawQuery
+		gotQuery = r.URL.Query()
 		w.Header().Set("Content-Type", "application/json")
 		w.Write([]byte(`{"count":0,"jobs":[]}`))
 	}))
@@ -96,7 +97,7 @@ func TestJobsCommandFiltersClosedJobsByRepo(t *testing.T) {
 	if err := command.Execute(); err != nil {
 		t.Fatalf("Execute returned error: %v", err)
 	}
-	if gotQuery != "proposer=adrian&repo=tkadauke%2Fmyapp&state=closed" {
+	if gotQuery.Get("proposer") != "adrian" || gotQuery.Get("repo") != "tkadauke/myapp" || gotQuery.Get("state") != "closed" {
 		t.Fatalf("query = %q", gotQuery)
 	}
 }

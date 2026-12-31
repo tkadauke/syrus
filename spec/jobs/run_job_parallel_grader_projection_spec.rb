@@ -71,22 +71,24 @@ RSpec.describe "RunJob distributed legacy grader projections", :ci_only do
     )
     fanout_run = fanout.runs.create!(job: job, trigger_kind: workflow.trigger_kind, agent_provider: workflow.agent_provider)
 
-    enqueued_run_jobs_before = enqueued_jobs.count { |entry| entry[:job] == RunJob }
+    clear_enqueued_jobs
     RunJob.perform_now(fanout_run.id)
 
     grader_steps = workflow.reload.steps.where(kind: "grader").order(:position).to_a
     expect(grader_steps.map { |step| step.details.fetch("name") }).to eq(%w[alpha beta])
-    expect(grader_steps.map(&:next_step_id)).to eq([ collect.id, collect.id ])
+    expect(grader_steps).to all(have_attributes(next_step_id: collect.id))
     expect(collect.reload.depends_on_step_ids).to eq(grader_steps.map(&:id))
-    expect(grader_steps.map { |step| step.runs.sole.state }).to eq(%w[queued queued])
-    expect(enqueued_jobs.count { |entry| entry[:job] == RunJob } - enqueued_run_jobs_before).to eq(2)
+    grader_steps.each do |step|
+      expect(step.runs.sole).to be_queued
+      expect(RunJob).to have_been_enqueued.with(step.runs.sole.id).once
+    end
 
     perform_grader_runs_concurrently!(grader_steps.map { |step| step.runs.sole })
 
     collect_run = collect.reload.runs.sole
     RunJob.perform_now(collect_run.id) if collect_run.queued?
 
-    expect(grader_steps.map { |step| step.reload.state }).to eq(%w[succeeded succeeded])
+    expect(grader_steps.map(&:reload)).to all(be_succeeded)
     expect(collect.reload).to be_succeeded
     expect(workflow.reload).to be_succeeded
     expect(workflow.worker_hostname).to eq("worker-main")
@@ -98,7 +100,7 @@ RSpec.describe "RunJob distributed legacy grader projections", :ci_only do
     expect(GraderConclusion.aggregate.where(workflow: workflow).sole.status).to eq("passed")
     expect(overlapping_timing_windows?).to be(true)
     expect(workflow.artifact("grader_loops").first).to include(
-      "grader_count" => 2,
+      "grader_count" => grader_steps.size,
       "failed_required_count" => 0
     )
     expect(workflow.artifact("grader_loops").first.fetch("wall_clock_s")).to be > 0
@@ -129,15 +131,10 @@ RSpec.describe "RunJob distributed legacy grader projections", :ci_only do
   end
 
   def overlapping_timing_windows?
-    windows = File.readlines(timing_log_path, chomp: true).each_with_object({}) do |line, memo|
-      name, event, timestamp = line.split(/\s+/, 3)
-      memo[name] ||= {}
-      memo[name][event] = timestamp.to_f
-    end
-    alpha = windows.fetch("alpha")
-    beta = windows.fetch("beta")
-
-    alpha.fetch("start") < beta.fetch("finish") && beta.fetch("start") < alpha.fetch("finish")
+    events = File.readlines(timing_log_path, chomp: true)
+    starts = %w[alpha beta].map { |name| events.index("#{name} start") }
+    finishes = %w[alpha beta].map { |name| events.index("#{name} finish") }
+    starts.none?(nil) && finishes.none?(nil) && starts.max < finishes.min
   end
 
   def seed_remote_with_parallel_graders
@@ -162,14 +159,13 @@ RSpec.describe "RunJob distributed legacy grader projections", :ci_only do
   def grader_command(name)
     <<~RUBY.squish
       ruby -e 'path, name = ARGV;
-      File.open(path, "a") { |file| file.puts "\#{name} start \#{Time.now.to_f}" };
-      deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + 10;
-      until File.readlines(path).count { |line| line.include?(" start ") } >= 2;
-        raise "timed out waiting for concurrent grader" if Process.clock_gettime(Process::CLOCK_MONOTONIC) >= deadline;
+      File.open(path, "a") { |file| file.puts "\#{name} start" };
+      deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + 60;
+      until File.readlines(path).count { |line| line.chomp.end_with?(" start") } >= 2;
+        raise "\#{name} timed out waiting for its peer" if Process.clock_gettime(Process::CLOCK_MONOTONIC) >= deadline;
         sleep 0.05;
       end;
-      sleep 0.25;
-      File.open(path, "a") { |file| file.puts "\#{name} finish \#{Time.now.to_f}" };
+      File.open(path, "a") { |file| file.puts "\#{name} finish" };
       puts "\#{name} passed"' #{Shellwords.escape(timing_log_path)} #{Shellwords.escape(name)}
     RUBY
   end

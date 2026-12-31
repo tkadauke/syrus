@@ -53,7 +53,9 @@ RSpec.describe "desktop connect flow" do
     driver = read("electron/installer/installerDriver.ts")
     connect = driver[/async connectRemote[\s\S]{0,2200}/]
     expect(connect).to include('this.state.phase === "connect.checking" && this.state.url === serverUrl')
-    expect(connect.scan(/if \(!stillChecking\(\)\) \{/).length).to eq(2)
+    success, failure = connect.split("} catch", 2)
+    expect(success).to match(/await fingerprintSyrus\(serverUrl\)\s+if \(!stillChecking\(\)\) \{\s*return\s*\}\s*saveBackendConfig/)
+    expect(failure).to match(/if \(!stillChecking\(\)\) \{\s*return\s*\}\s*this\.setState/)
   end
 
   it "honors an explicitly typed :80 instead of assuming :3000" do

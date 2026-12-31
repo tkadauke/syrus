@@ -1,3 +1,4 @@
+import { jsonRequestBody } from "../../../spec/support/jsonRequestBody"
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { describe, expect, it, vi } from "vitest"
@@ -77,7 +78,7 @@ describe("App dashboard Kanban", () => {
       "/api/v1/app/dashboard?view=kanban&subject=job",
       expect.objectContaining({
         credentials: "same-origin",
-        headers: { Accept: "application/json" }
+        headers: expect.objectContaining({ Accept: "application/json" })
       })
     )
 
@@ -107,7 +108,7 @@ describe("App dashboard Kanban", () => {
             Accept: "application/json",
             "Content-Type": "application/json"
           }),
-          body: JSON.stringify({
+          body: jsonRequestBody({
             subject: "job",
             kanban_lanes: ["queued", "running"]
           })
@@ -214,7 +215,7 @@ describe("App dashboard Kanban", () => {
       "/api/v1/app/dashboard?view=kanban&smart_folder_id=7&scope=mine&subject=job&kanban_lane=running&kanban_offset=20&section=rows",
       expect.objectContaining({
         credentials: "same-origin",
-        headers: { Accept: "application/json" }
+        headers: expect.objectContaining({ Accept: "application/json" })
       })
     )
   })
@@ -423,15 +424,14 @@ describe("App dashboard Kanban", () => {
       </QueryClientProvider>
     )
 
-    const title = await screen.findByRole("link", { name: "Backlog dashboard lane" })
-    const card = title.closest("article")
-    expect(card).not.toBeNull()
-    expect(within(card!).getByText("acme/widgets")).toBeInTheDocument()
-    expect(within(card!).getByText("High")).toBeInTheDocument()
-    expect(within(card!).getByText("Direct")).toBeInTheDocument()
-    expect(within(card!).getByText("1/1 dependencies blocked")).toBeInTheDocument()
-    expect(card!.querySelector("time")).toHaveAttribute("datetime", "2026-05-30T10:00:00Z")
-    expect(within(card!).getByRole("button", { name: "Start" })).toBeInTheDocument()
+    const card = await screen.findByRole("article")
+    expect(within(card).getByRole("link", { name: "Backlog dashboard lane" })).toBeInTheDocument()
+    expect(within(card).getByText("acme/widgets")).toBeInTheDocument()
+    expect(within(card).getByText("High")).toBeInTheDocument()
+    expect(within(card).getByText("Direct")).toBeInTheDocument()
+    expect(within(card).getByText("1/1 dependencies blocked")).toBeInTheDocument()
+    expect(within(card).getByRole("time")).toHaveAttribute("datetime", "2026-05-30T10:00:00Z")
+    expect(within(card).getByRole("button", { name: "Start" })).toBeInTheDocument()
   })
 
   it("moves Epic kanban cards with drag and drop", async () => {
@@ -506,7 +506,7 @@ describe("App dashboard Kanban", () => {
         expect.objectContaining({
           method: "PATCH",
           credentials: "same-origin",
-          body: JSON.stringify({ target_state: "in_progress" })
+          body: jsonRequestBody({ target_state: "in_progress" })
         })
       )
     })
@@ -583,7 +583,7 @@ describe("App dashboard Kanban", () => {
         expect.objectContaining({
           method: "PATCH",
           credentials: "same-origin",
-          body: JSON.stringify({ target_state: "done" })
+          body: jsonRequestBody({ target_state: "done" })
         })
       )
     })
@@ -691,7 +691,7 @@ describe("App dashboard Kanban", () => {
         "/api/v1/app/epics/8/state",
         expect.objectContaining({
           method: "PATCH",
-          body: JSON.stringify({ target_state: "in_progress" })
+          body: jsonRequestBody({ target_state: "in_progress" })
         })
       )
     })

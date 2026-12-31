@@ -3,18 +3,25 @@ require "rails_helper"
 RSpec.describe "App API pending feedback", type: :request do
   let(:user) { Factories.user }
   let(:repo) { Factories.repository(user: user, owner: "acme", name: "widgets", feedback_policy: "confirm") }
+  let(:job_state) { "implemented" }
   let(:job) do
     Factories.job(
       repository: repo,
       issue_number: 42,
       issue_title: "Fix bridge",
       pr_number: 7,
-      state: "implemented"
+      state: job_state
     )
   end
 
   def parse_body = JSON.parse(response.body)
-  let(:submitted_workflow) { Workflow.create!(job: job, trigger_kind: "chat_feedback") }
+
+  def submitted_feedback_for(comment)
+    workflow = job.workflows.find(parse_body.fetch("workflow").fetch("id"))
+    expect(workflow.trigger_kind).to eq("chat_feedback")
+    expect(comment.reload.handling_workflow_id).to eq(workflow.id)
+    workflow
+  end
 
   def next_github_comment_id
     @next_github_comment_id ||= 10_000
@@ -37,25 +44,18 @@ RSpec.describe "App API pending feedback", type: :request do
     }.merge(attrs))
   end
 
-  before do
-    sign_in_as(user)
-    allow(ChatFeedbackSubmission).to receive(:call).and_return(
-      ChatFeedbackSubmission::Result.new(
-        workflow: submitted_workflow,
-        error: nil
-      )
-    )
-  end
+  before { sign_in_as(user) }
 
   describe "GET /api/v1/app/jobs/:job_id/pending_feedback" do
     it "filters non-pending comments in SQL" do
-      handled = make_pr_comment(actionable: true, handling_state: "handled", handled_at: Time.current)
+      make_pr_comment(actionable: true, handling_state: "handled", handled_at: Time.current)
 
-      get "/api/v1/app/jobs/#{job.id}/pending_feedback"
+      pending = make_pr_comment
+      queries = capture_performance_budget { get "/api/v1/app/jobs/#{job.id}/pending_feedback" }
 
       expect(response).to have_http_status(:ok)
-      expect(parse_body.fetch("comments").map { |comment| comment.fetch("id") }).not_to include(handled.id)
-      expect(job.pr_review_comments.pending_for_operator_review.to_sql).to include("handling_state")
+      expect(parse_body.fetch("comments").pluck("id")).to contain_exactly(pending.id)
+      expect(queries[:queries]).to include(a_string_matching(/FROM [`"]?pr_review_comments.*WHERE .*handling_state/i))
     end
     it "returns pending (unactioned, actionable, non-job-owner) comments" do
       comment = make_pr_comment(attributed_to: "external", actionable: true)
@@ -102,27 +102,28 @@ RSpec.describe "App API pending feedback", type: :request do
   end
 
   describe "POST /api/v1/app/jobs/:job_id/pending_feedback/:id/apply" do
-    it "submits the comment body as feedback and marks handling active" do
-      comment = make_pr_comment(body: "Add error handling please")
+    %w[implemented failed].each do |state|
+      context "when the job is #{state}" do
+        let(:job_state) { state }
 
-      post "/api/v1/app/jobs/#{job.id}/pending_feedback/#{comment.id}/apply"
+        it "submits the comment body as feedback and marks handling active" do
+          comment = make_pr_comment(body: "Add error handling please")
 
-      expect(response).to have_http_status(:created)
-      expect(parse_body["message"]).to eq("Feedback applied.")
-      expect(parse_body["workflow"]["id"]).to eq(submitted_workflow.id)
+          post "/api/v1/app/jobs/#{job.id}/pending_feedback/#{comment.id}/apply"
 
-      comment.reload
-      expect(comment.actioned_at).to be_nil
-      expect(comment.actioned_by).to eq("operator:apply")
-      expect(comment.handling_state).to eq("active")
-      expect(comment.handling_workflow_id).to eq(submitted_workflow.id)
+          expect(response).to have_http_status(:created)
+          expect(parse_body["message"]).to eq("Feedback applied.")
+          workflow = submitted_feedback_for(comment)
+          expect(comment.actioned_at).to be_nil
+          expect(comment.actioned_by).to eq("operator:apply")
+          expect(comment.handling_state).to eq("active")
 
-      expect(ChatFeedbackSubmission).to have_received(:call).with(
-        job: anything,
-        feedback: "Add error handling please",
-        allowed_states: %w[implemented failed],
-        extra_artifacts: hash_including("feedback_source" => hash_including("action" => "apply"))
-      )
+          expect(workflow.artifacts).to include(
+            "chat_feedback" => "Add error handling please",
+            "feedback_source" => include("action" => "apply", "pr_review_comment_id" => comment.id)
+          )
+        end
+      end
     end
 
     it "returns 404 for already-actioned comments" do
@@ -155,11 +156,8 @@ RSpec.describe "App API pending feedback", type: :request do
     end
 
     it "returns error when ChatFeedbackSubmission fails" do
-      allow(ChatFeedbackSubmission).to receive(:call).and_return(
-        ChatFeedbackSubmission::Result.new(workflow: nil, error: "implemented jobs are not actionable")
-      )
       comment = make_pr_comment
-      job.update_columns(state: "running")
+      job.update!(state: "running")
 
       post "/api/v1/app/jobs/#{job.id}/pending_feedback/#{comment.id}/apply"
 
@@ -171,14 +169,14 @@ RSpec.describe "App API pending feedback", type: :request do
     it "marks the comment as ignored without creating a workflow" do
       comment = make_pr_comment
 
-      post "/api/v1/app/jobs/#{job.id}/pending_feedback/#{comment.id}/ignore"
+      expect { post "/api/v1/app/jobs/#{job.id}/pending_feedback/#{comment.id}/ignore" }
+        .not_to change { [ job.workflows.count, job.job_chat_feedbacks.count ] }
 
       expect(response).to have_http_status(:ok)
       comment.reload
       expect(comment.actioned_by).to eq("operator:ignore")
       expect(comment.actioned_at).to be_present
       expect(comment.ignored_at).to be_present
-      expect(ChatFeedbackSubmission).not_to have_received(:call)
       expect(parse_body.keys).to contain_exactly("v", "job", "actions")
       expect(parse_body.fetch("job")).to eq("id" => job.id)
     end
@@ -193,26 +191,30 @@ RSpec.describe "App API pending feedback", type: :request do
   end
 
   describe "POST /api/v1/app/jobs/:job_id/pending_feedback/:id/replace" do
-    it "submits custom text as feedback and marks handling active" do
-      comment = make_pr_comment(body: "Original reviewer text")
+    %w[implemented failed].each do |state|
+      context "when the job is #{state}" do
+        let(:job_state) { state }
 
-      post "/api/v1/app/jobs/#{job.id}/pending_feedback/#{comment.id}/replace",
-           params: { body: "Operator's rewritten instruction" }
+        it "submits custom text as feedback and marks handling active" do
+          comment = make_pr_comment(body: "Original reviewer text")
 
-      expect(response).to have_http_status(:created)
-      expect(parse_body["message"]).to include("replacement")
+          post "/api/v1/app/jobs/#{job.id}/pending_feedback/#{comment.id}/replace",
+               params: { body: "Operator's rewritten instruction" }
 
-      comment.reload
-      expect(comment.actioned_by).to eq("operator:replace")
-      expect(comment.actioned_at).to be_nil
-      expect(comment.handling_state).to eq("active")
+          expect(response).to have_http_status(:created)
+          expect(parse_body["message"]).to include("replacement")
 
-      expect(ChatFeedbackSubmission).to have_received(:call).with(
-        job: anything,
-        feedback: "Operator's rewritten instruction",
-        allowed_states: %w[implemented failed],
-        extra_artifacts: hash_including("feedback_source" => hash_including("action" => "replace"))
-      )
+          workflow = submitted_feedback_for(comment)
+          expect(comment.actioned_by).to eq("operator:replace")
+          expect(comment.actioned_at).to be_nil
+          expect(comment.handling_state).to eq("active")
+
+          expect(workflow.artifacts).to include(
+            "chat_feedback" => "Operator's rewritten instruction",
+            "feedback_source" => include("action" => "replace", "pr_review_comment_id" => comment.id)
+          )
+        end
+      end
     end
 
     it "returns 422 when body is blank" do
@@ -227,36 +229,38 @@ RSpec.describe "App API pending feedback", type: :request do
   end
 
   describe "POST /api/v1/app/jobs/:job_id/pending_feedback/:id/retry" do
-    it "retries failed operator-applied feedback without retyping it" do
-      original = Workflow.create!(
-        job: job,
-        trigger_kind: "chat_feedback",
-        state: "failed",
-        artifacts: {
-          "chat_feedback" => "Original feedback",
-          "feedback_source" => { "pr_review_comment_id" => 123, "action" => "apply" }
-        }
-      )
-      comment = make_pr_comment(
-        handling_workflow: original,
-        handling_state: "failed",
-        handling_failed_at: Time.current,
-        handling_failure_reason: "rate_limit"
-      )
-      original.update!(artifacts: original.artifacts.merge("feedback_source" => { "pr_review_comment_id" => comment.id, "action" => "apply" }))
+    %w[implemented failed].each do |state|
+      context "when the job is #{state}" do
+        let(:job_state) { state }
 
-      post "/api/v1/app/jobs/#{job.id}/pending_feedback/#{comment.id}/retry"
+        it "retries failed operator-applied feedback without retyping it" do
+          comment = make_pr_comment
+          original = job.workflows.create!(
+            user: job.user,
+            trigger_kind: "chat_feedback",
+            state: "failed",
+            artifacts: {
+              "chat_feedback" => "Original feedback",
+              "feedback_source" => { "pr_review_comment_id" => comment.id, "action" => "apply" }
+            }
+          )
+          comment.mark_handling_started!(workflow: original, by: "operator:apply")
+          comment.mark_handling_failed!(reason: "rate_limit")
 
-      expect(response).to have_http_status(:created)
-      expect(parse_body["message"]).to eq("Retry addressing PR feedback started.")
-      expect(ChatFeedbackSubmission).to have_received(:call).with(
-        job: anything,
-        feedback: "Original feedback",
-        allowed_states: %w[implemented failed],
-        extra_artifacts: hash_including("feedback_source" => hash_including("action" => "retry"))
-      )
-      expect(comment.reload.handling_state).to eq("active")
-      expect(comment.actioned_by).to eq("operator:retry")
+          post "/api/v1/app/jobs/#{job.id}/pending_feedback/#{comment.id}/retry"
+
+          expect(response).to have_http_status(:created)
+          expect(parse_body["message"]).to eq("Retry addressing PR feedback started.")
+          workflow = submitted_feedback_for(comment)
+          expect(workflow).not_to eq(original)
+          expect(workflow.artifacts).to include(
+            "chat_feedback" => "Original feedback",
+            "feedback_source" => include("action" => "retry", "pr_review_comment_id" => comment.id)
+          )
+          expect(comment.handling_state).to eq("active")
+          expect(comment.actioned_by).to eq("operator:retry")
+        end
+      end
     end
 
     it "re-dispatches a Workflows::ExternalPrFeedback workflow when the original was external_pr_feedback" do
@@ -302,10 +306,10 @@ RSpec.describe "App API pending feedback", type: :request do
         artifacts: { "feedback_source" => { "pr_review_comment_id" => comment.id } }
       ))
 
-      post "/api/v1/app/jobs/#{job.id}/pending_feedback/#{comment.id}/retry"
+      expect { post "/api/v1/app/jobs/#{job.id}/pending_feedback/#{comment.id}/retry" }
+        .not_to change { [ job.workflows.count, job.job_chat_feedbacks.count ] }
 
       expect(response).to have_http_status(:conflict)
-      expect(ChatFeedbackSubmission).not_to have_received(:call)
     end
 
     it "blocks duplicate retries when a WorkUnit-owned workflow references the same comment" do
@@ -322,30 +326,12 @@ RSpec.describe "App API pending feedback", type: :request do
         state: "running",
         artifacts: { "feedback_source" => { "pr_review_comment_id" => comment.id } }
       )
-      intent = WorkIntent.create!(
-        kind: "chat_feedback",
-        state: "requested",
-        repository: job.repository,
-        scope_type: "job",
-        scope_id: job.id,
-        actor: job.user,
-        source_type: "spec"
-      )
-      unit = WorkUnit.create!(
-        work_intent: intent,
-        kind: "chat_feedback",
-        state: "running",
-        repository: job.repository,
-        scope_type: "job",
-        scope_id: job.id,
-        workflow: workflow
-      )
-      unit.work_unit_members.create!(job: job, role: "primary")
+      attach_work_unit(workflow)
 
-      post "/api/v1/app/jobs/#{job.id}/pending_feedback/#{comment.id}/retry"
+      expect { post "/api/v1/app/jobs/#{job.id}/pending_feedback/#{comment.id}/retry" }
+        .not_to change { [ job.workflows.count, job.job_chat_feedbacks.count ] }
 
       expect(response).to have_http_status(:conflict)
-      expect(ChatFeedbackSubmission).not_to have_received(:call)
     end
 
     it "retains a work_kind retry behind an unrelated active WorkUnit" do

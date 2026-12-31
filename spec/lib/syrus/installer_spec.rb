@@ -115,20 +115,19 @@ RSpec.describe Syrus::Installer, :reset_plugin_registry do
   end
 
   it "retries a failed install on the next sync without another plugin change" do
-    attempts = 0
+    available = false
     log = []
 
     described_class.define("flaky") do |_scope|
-      attempts += 1
-      raise "transient install failure" if attempts == 1
+      raise "transient install failure" unless available
 
       log << :installed
     end
 
     described_class.sync!
+    expect(log).to be_empty
+    available = true
     described_class.sync!
-
-    expect(attempts).to eq(2)
     expect(log).to eq([ :installed ])
   end
 

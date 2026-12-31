@@ -57,13 +57,13 @@ RSpec.describe "API: POST /api/v1/app/admin/platform_polling/start", type: :requ
           def configured? = true
         end
         allow(PlatformPollingJob).to receive(:registry).and_return([stub_klass])
-        allow(stub_klass).to receive(:perform_later)
 
-        post "/api/v1/app/admin/platform_polling/start"
+        expect {
+          post "/api/v1/app/admin/platform_polling/start"
+        }.to have_enqueued_job(stub_klass)
 
         expect(response).to have_http_status(:ok)
         expect(parse_body["started"]).to eq(["FakePlatformPollingJob"])
-        expect(stub_klass).to have_received(:perform_later)
       end
 
       it "skips subclasses that already have an unfinished job" do
@@ -81,13 +81,13 @@ RSpec.describe "API: POST /api/v1/app/admin/platform_polling/start", type: :requ
           priority: 0,
           arguments: "{}"
         )
-        allow(stub_klass).to receive(:perform_later)
 
-        post "/api/v1/app/admin/platform_polling/start"
+        expect {
+          post "/api/v1/app/admin/platform_polling/start"
+        }.not_to have_enqueued_job(stub_klass)
 
         expect(response).to have_http_status(:ok)
         expect(parse_body["started"]).to eq([])
-        expect(stub_klass).not_to have_received(:perform_later)
       end
 
       it "returns structured per-connector status detail alongside the started list" do
@@ -99,7 +99,6 @@ RSpec.describe "API: POST /api/v1/app/admin/platform_polling/start", type: :requ
           def configured? = true
         end
         allow(PlatformPollingJob).to receive(:registry).and_return([stub_klass])
-        allow(stub_klass).to receive(:perform_later)
 
         post "/api/v1/app/admin/platform_polling/start"
 

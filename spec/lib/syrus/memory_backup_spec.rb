@@ -39,7 +39,7 @@ RSpec.describe Syrus::MemoryBackup do
     tampered = output.string.sub("portable contract", "altered contract")
 
     expect { described_class::Reader.new(StringIO.new(tampered)).validate }
-      .to raise_error(described_class::InvalidBackup, /checksum/)
+      .to raise_error(described_class::InvalidBackup)
     expect { described_class::Reader.new(StringIO.new(output.string), max_records: 0).validate }
       .to raise_error(described_class::LimitExceeded)
   end

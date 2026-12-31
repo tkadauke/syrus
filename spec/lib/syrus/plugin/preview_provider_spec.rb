@@ -4,10 +4,10 @@ require "syrus/plugin/preview_provider"
 RSpec.describe Syrus::Plugin::PreviewProvider do
   def with_clean_registry
     original = described_class.registry.dup
-    described_class.instance_variable_set(:@registry, [])
+    described_class.registry.clear
     yield
   ensure
-    described_class.instance_variable_set(:@registry, original)
+    described_class.registry.replace(original)
   end
 
   describe ".register / .registry" do
@@ -27,11 +27,19 @@ RSpec.describe Syrus::Plugin::PreviewProvider do
   end
 
   describe ".for_repo" do
+    def detector(&match)
+      Class.new do
+        include Syrus::Plugin::PreviewProvider
+        define_method(:detect?, &match)
+      end.new
+    end
+
     it "calls detect? on providers in registration order and returns the first match" do
       with_clean_registry do
-        first  = instance_double("FirstProvider",  detect?: false, start_command: nil)
-        second = instance_double("SecondProvider", detect?: true,  start_command: nil)
-        third  = instance_double("ThirdProvider",  detect?: true,  start_command: nil)
+        checked = []
+        first = detector { |_path| checked << :first; false }
+        second = detector { |_path| checked << :second; true }
+        third = detector { |_path| checked << :third; true }
 
         described_class.register(first)
         described_class.register(second)
@@ -40,13 +48,13 @@ RSpec.describe Syrus::Plugin::PreviewProvider do
         result = described_class.for_repo("/some/path")
 
         expect(result).to eq(second)
-        expect(third).not_to have_received(:detect?)
+        expect(checked).to eq(%i[first second])
       end
     end
 
     it "returns nil when no provider matches" do
       with_clean_registry do
-        provider = instance_double("NoMatchProvider", detect?: false)
+        provider = detector { |_path| false }
         described_class.register(provider)
 
         expect(described_class.for_repo("/some/path")).to be_nil

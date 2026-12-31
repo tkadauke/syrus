@@ -149,8 +149,13 @@ RSpec.describe "API: /api/v1/app/admin/invitations", type: :request do
   it "preloads inviters when listing pending invitations" do
     sign_in_as(admin)
     inviters = Array.new(4) { |index| Factories.user(email_address: "inviter-#{index}@example.com") }
+    baseline = nil
     inviters.each_with_index do |inviter, index|
       Invitation.create!(invited_by: inviter, email_address: "guest-#{index}@example.com")
+      next unless index.zero?
+
+      baseline = capture_sql { get "/api/v1/app/admin/invitations" }
+      expect(response).to have_http_status(:ok)
     end
 
     queries = capture_sql do
@@ -158,9 +163,9 @@ RSpec.describe "API: /api/v1/app/admin/invitations", type: :request do
     end
 
     expect(response).to have_http_status(:ok)
-    expect(parse_body["invitations"].size).to eq(4)
-    user_selects = queries.grep(/\ASELECT .* FROM "?users"?/i)
-    expect(user_selects.size).to be <= 2
+    expect(parse_body.fetch("invitations").pluck("invited_by_email_address")).to match_array(inviters.map(&:email_address))
+    users = /\bFROM ["`]?users\b/i
+    expect(queries.grep(users).size).to be <= baseline.grep(users).size
   end
 
   it "creates invitations tied to the current admin" do
@@ -176,7 +181,7 @@ RSpec.describe "API: /api/v1/app/admin/invitations", type: :request do
     expect(invitation.invited_by).to eq(admin)
     expect(invitation.email_address).to eq("guest@example.com")
     expect(invitation.locale).to eq(admin.locale)
-    expect(parse_body["message"]).to eq("Invitation created for guest@example.com.")
+    expect(parse_body["message"]).to eq(I18n.t("api.admin_invitations.created", email: "guest@example.com"))
     expect(parse_body["invitation"]).to include("id" => invitation.id)
   end
 
@@ -189,7 +194,7 @@ RSpec.describe "API: /api/v1/app/admin/invitations", type: :request do
 
     expect(response).to have_http_status(:unprocessable_content)
     expect(parse_body.dig("error", "code")).to eq("validation_failed")
-    expect(parse_body.dig("error", "message")).to include("Email address")
+    expect(parse_body.dig("error", "message")).to include(Invitation.human_attribute_name(:email_address))
   end
 
   it "revokes invitations" do
@@ -201,7 +206,7 @@ RSpec.describe "API: /api/v1/app/admin/invitations", type: :request do
     }.to change(Invitation, :count).by(-1)
 
     expect(response).to have_http_status(:ok)
-    expect(parse_body["message"]).to eq("Invitation revoked.")
+    expect(parse_body["message"]).to eq(I18n.t("api.admin_invitations.revoked"))
     expect(parse_body).to include("ok" => true, "id" => invitation.id)
   end
 end

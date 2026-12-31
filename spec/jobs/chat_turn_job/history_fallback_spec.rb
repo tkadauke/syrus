@@ -1,75 +1,83 @@
 require "rails_helper"
 
 RSpec.describe ChatHistoryTranscriptRenderer do
-  # Lightweight doubles for message attributes. Kept outside let blocks so
-  # they can be used across all example groups without recreation overhead.
-  MsgDouble         = Struct.new(:role, :content, :tool_name, :proposal, :pending_action, keyword_init: true)
-  ProposalDouble    = Struct.new(:slug, :state, :kind, :title, :materialized_label, keyword_init: true)
-  PendingActDouble  = Struct.new(:action, :action_type, :state, keyword_init: true)
-
   let(:user)         { Factories.user }
   let(:repository)   { Factories.repository(user: user) }
   let(:chat)         { ChatSession.create!(user: user, repository: repository) }
   let(:user_message) { chat.messages.create!(role: "user", content: { "text" => "What next?" }) }
 
+  let(:entry_limit) { described_class::COMPACT_ENTRY_MAX_BYTES }
   let(:host) do
     described_class.new(
       chat_session: chat,
       current_message: user_message,
       message_limit: described_class::COMPACT_MESSAGE_LIMIT,
       max_bytes: described_class::COMPACT_MAX_BYTES,
-      entry_max_bytes: described_class::COMPACT_ENTRY_MAX_BYTES,
+      entry_max_bytes: entry_limit,
       tool_result_max_bytes: described_class::COMPACT_TOOL_RESULT_MAX_BYTES
     )
   end
 
-  # --- bounded_history_text ---------------------------------------------------
+  def render_message(role:, content:, **attributes)
+    chat.messages.create!(role: role, content: content, **attributes)
+    host.compact_fallback
+  end
 
-  describe "#bounded_history_text" do
+  describe "entry text limits" do
+    def rendered_text(text)
+      transcript = render_message(role: "user", content: { "text" => text })
+      transcript.lines.last.chomp.delete_prefix("user:").strip
+    end
     it "returns empty string for nil" do
-      expect(host.send(:bounded_history_text, nil)).to eq("")
+      expect(rendered_text(nil)).to eq("")
     end
 
     it "returns empty string for blank input" do
-      expect(host.send(:bounded_history_text, "   ")).to eq("")
+      expect(rendered_text("   ")).to eq("")
     end
 
     it "passes through text shorter than the byte limit unchanged" do
-      expect(host.send(:bounded_history_text, "short")).to eq("short")
+      expect(rendered_text("short")).to eq("short")
     end
 
     it "truncates text that exceeds the default byte limit" do
       long_text = "x" * (ChatHistoryTranscriptRenderer::COMPACT_ENTRY_MAX_BYTES + 10)
-      result = host.send(:bounded_history_text, long_text)
+      result = rendered_text(long_text)
       expect(result).to end_with("...[truncated]")
       # The non-suffix portion must be at most the limit
       prefix = result.delete_suffix(" ...[truncated]")
       expect(prefix.bytesize).to be <= ChatHistoryTranscriptRenderer::COMPACT_ENTRY_MAX_BYTES
     end
 
-    it "respects a custom max_bytes override" do
-      result = host.send(:bounded_history_text, "hello world", 5)
-      expect(result).to end_with("...[truncated]")
-      prefix = result.delete_suffix(" ...[truncated]")
-      expect(prefix.bytesize).to be <= 5
+    context "with a custom entry limit" do
+      let(:entry_limit) { 5 }
+
+      it "respects a custom max_bytes override" do
+        expect(rendered_text("hello world")).to eq("hello ...[truncated]")
+      end
     end
 
     it "does not truncate text at exactly the limit" do
       at_limit = "a" * ChatHistoryTranscriptRenderer::COMPACT_ENTRY_MAX_BYTES
-      expect(host.send(:bounded_history_text, at_limit)).to eq(at_limit)
+      expect(rendered_text(at_limit)).to eq(at_limit)
     end
   end
 
   # --- bounded_history_entries ------------------------------------------------
 
   describe "#bounded_history_entries" do
-    it "returns empty string for an empty list" do
-      expect(host.send(:bounded_history_entries, [])).to eq("")
+    def transcript_for(entries)
+      entries.each { |text| chat.messages.create!(role: "assistant", content: { "text" => text }) }
+      host.compact_fallback
+    end
+
+    it "omits the fallback when the entry list is empty" do
+      expect(transcript_for([])).to be_nil
     end
 
     it "joins all entries with double newlines when they fit within the budget" do
-      result = host.send(:bounded_history_entries, %w[first second third])
-      expect(result).to eq("first\n\nsecond\n\nthird")
+      result = transcript_for(%w[first second third])
+      expect(result).to end_with("assistant: first\n\nassistant: second\n\nassistant: third")
     end
 
     it "skips blank entries" do
@@ -78,19 +86,18 @@ RSpec.describe ChatHistoryTranscriptRenderer do
     end
 
     it "drops the oldest entries to stay within HISTORY_FALLBACK_MAX_BYTES" do
-      # Build enough entries to exceed the budget (~200 bytes each × 80 = 16 KB > 12 KB).
-      entry = "x" * 200
-      many  = Array.new(80) { |i| "#{entry}-#{i}" }
-      result = host.send(:bounded_history_entries, many)
+      # Stay within the message count cap so only the byte budget can evict entries.
+      many = Array.new(described_class::COMPACT_MESSAGE_LIMIT) { |i| "#{i}-#{'x' * (entry_limit - 10)}" }
+      body = transcript_for(many).lines.drop_while { |line| !line.start_with?("assistant:") }.join
 
-      expect(result.bytesize).to be <= ChatHistoryTranscriptRenderer::COMPACT_MAX_BYTES
-      # The most recent entries survive.
-      expect(result).to include(many.last)
+      expect(body.bytesize).to be <= described_class::COMPACT_MAX_BYTES
+      expect(body).not_to include("assistant: #{many.first}")
+      expect(body).to end_with(many.last)
     end
 
     it "returns entries in original (oldest-first) order" do
-      result = host.send(:bounded_history_entries, %w[alpha beta gamma])
-      expect(result.split("\n\n")).to eq(%w[alpha beta gamma])
+      result = transcript_for(%w[alpha beta gamma])
+      expect(result.lines.grep(/^assistant:/).map(&:chomp)).to eq([ "assistant: alpha", "assistant: beta", "assistant: gamma" ])
     end
   end
 
@@ -98,42 +105,39 @@ RSpec.describe ChatHistoryTranscriptRenderer do
 
   describe "#chat_history_entry for user and assistant messages" do
     it "renders a user message as 'user: {text}'" do
-      msg = MsgDouble.new(role: "user", content: { "text" => "Hello" }, tool_name: nil, proposal: nil, pending_action: nil)
-      expect(host.send(:chat_history_entry, msg)).to eq("user: Hello")
+      expect(render_message(role: "user", content: { "text" => "Hello" })).to end_with("user: Hello")
     end
 
     it "renders an assistant message as 'assistant: {text}'" do
-      msg = MsgDouble.new(role: "assistant", content: "Response text", tool_name: nil, proposal: nil, pending_action: nil)
-      expect(host.send(:chat_history_entry, msg)).to eq("assistant: Response text")
+      expect(render_message(role: "assistant", content: "Response text")).to end_with("assistant: Response text")
     end
 
     it "appends proposal_summary when the message has an attached proposal" do
-      proposal = ProposalDouble.new(slug: "fix-auth", state: "confirmed", kind: "job", title: "Fix auth bug", materialized_label: nil)
-      msg = MsgDouble.new(role: "user", content: { "text" => "See proposal" }, tool_name: nil, proposal: proposal, pending_action: nil)
-      result = host.send(:chat_history_entry, msg)
-      expect(result).to include("proposal_summary:")
-      expect(result).to include("fix-auth")
-      expect(result).to include("confirmed")
+      proposal = chat.proposals.create!(repository: repository, kind: "job", slug: "fix-auth",
+        title: "Fix auth bug", body: "Repair authentication", state: "confirmed", confirmed_at: Time.current)
+      result = render_message(role: "user", content: { "text" => "See proposal" }, proposal: proposal)
+      expect(result).to include("proposal_summary:", "fix-auth", "confirmed")
     end
 
     it "includes materialized label in proposal_summary when present" do
-      proposal = ProposalDouble.new(slug: "add-feature", state: "materialized", kind: "job", title: "Add thing", materialized_label: "JOB-99")
-      msg = MsgDouble.new(role: "user", content: { "text" => "Done" }, tool_name: nil, proposal: proposal, pending_action: nil)
-      result = host.send(:chat_history_entry, msg)
-      expect(result).to include("materialized=JOB-99")
+      job = Factories.job_record(repository: repository)
+      proposal = chat.proposals.create!(repository: repository, kind: "job", slug: "add-feature",
+        title: "Add thing", body: "Add a feature", state: "confirmed", job: job, confirmed_at: Time.current)
+      result = render_message(role: "user", content: { "text" => "Done" }, proposal: proposal)
+      expect(result).to include("materialized=#{job.slug}")
     end
 
     it "appends pending_action summary when the message has an attached pending action" do
-      action = PendingActDouble.new(action: "confirm_job", action_type: "confirm", state: "pending")
-      msg = MsgDouble.new(role: "user", content: { "text" => "Action needed" }, tool_name: nil, proposal: nil, pending_action: action)
-      result = host.send(:chat_history_entry, msg)
-      expect(result).to include("pending_action: confirm_job state=pending")
+      action = chat.pending_actions.create!(action: "cancel_job", payload: { "job_id" => Factories.job(repository: repository).id })
+      result = render_message(role: "user", content: { "text" => "Action needed" }, pending_action: action)
+      expect(result).to include("pending_action: cancel_job state=pending")
     end
 
     it "falls back to action_type when action is blank" do
-      action = PendingActDouble.new(action: nil, action_type: "confirm", state: "pending")
-      msg = MsgDouble.new(role: "user", content: { "text" => "Act" }, tool_name: nil, proposal: nil, pending_action: action)
-      expect(host.send(:chat_history_entry, msg)).to include("pending_action: confirm")
+      action = chat.pending_actions.create!(action_type: "schedule_recurring",
+        payload: { "cron_expression" => "0 9 * * *", "label" => "Daily scan", "prompt" => "Scan it." })
+      result = render_message(role: "user", content: { "text" => "Act" }, pending_action: action)
+      expect(result).to include("pending_action: schedule_recurring")
     end
   end
 
@@ -143,51 +147,45 @@ RSpec.describe ChatHistoryTranscriptRenderer do
     def system_msg(text, source: nil)
       content = { "text" => text }
       content["source"] = source if source
-      MsgDouble.new(role: "system", content: content, tool_name: nil, proposal: nil, pending_action: nil)
+      render_message(role: "system", content: content)
     end
 
     it "returns nil for unimportant system messages" do
-      expect(host.send(:chat_history_entry, system_msg("Just an FYI"))).to be_nil
+      expect(system_msg("Just an FYI")).to be_nil
     end
 
     it "returns text for source=proposal_notification" do
       msg = system_msg("Proposal ABC confirmed", source: "proposal_notification")
-      expect(host.send(:chat_history_entry, msg)).to eq("system: Proposal ABC confirmed")
+      expect(msg).to end_with("system: Proposal ABC confirmed")
     end
 
     it "returns text for source=grader_report" do
       msg = system_msg("Graders passed", source: "grader_report")
-      expect(host.send(:chat_history_entry, msg)).to eq("system: Graders passed")
+      expect(msg).to end_with("system: Graders passed")
     end
 
     it "returns text for scoped event messages" do
-      msg = MsgDouble.new(
+      msg = render_message(
         role: "system",
         content: {
           "text" => "[CRITICAL] Workflow stalled\nRUN-42 has no heartbeat.",
           "scoped_event" => { "kind" => "run_stalled", "severity" => "critical" }
-        },
-        tool_name: nil,
-        proposal: nil,
-        pending_action: nil
+        }
       )
 
-      expect(host.send(:chat_history_entry, msg)).to include("system: [CRITICAL] Workflow stalled")
+      expect(msg).to include("system: [CRITICAL] Workflow stalled")
     end
 
     it "returns nil for supervisor event messages without an important source or text pattern" do
-      msg = MsgDouble.new(
+      msg = render_message(
         role: "system",
         content: {
           "text" => "[CRITICAL] Workflow stalled\nRUN-42 has no heartbeat.",
           "supervisor_event" => { "kind" => "run_stalled", "severity" => "critical" }
-        },
-        tool_name: nil,
-        proposal: nil,
-        pending_action: nil
+        }
       )
 
-      expect(host.send(:chat_history_entry, msg)).to be_nil
+      expect(msg).to be_nil
     end
 
     it "preserves pending action outcomes in agent history" do
@@ -195,7 +193,7 @@ RSpec.describe ChatHistoryTranscriptRenderer do
         "Pending action confirmed: retry_job . The action has been applied.",
         source: ChatPendingActionOutcomeNotification::SOURCE
       )
-      expect(host.send(:chat_history_entry, msg)).to eq(
+      expect(msg).to end_with(
         "system: Pending action confirmed: retry_job . The action has been applied."
       )
 
@@ -203,13 +201,13 @@ RSpec.describe ChatHistoryTranscriptRenderer do
         "Pending action failed: retry_job. Error: state changed",
         source: ChatPendingActionOutcomeNotification::SOURCE
       )
-      expect(host.send(:chat_history_entry, failure)).to include("Pending action failed", "state changed")
+      expect(failure).to include("Pending action failed", "state changed")
     end
 
     it "returns text for proposal lifecycle text patterns" do
       %w[confirmed rejected withdrawn created materialized].each do |verb|
         text = "Proposal \"Fix it\" #{verb}"
-        expect(host.send(:chat_history_entry, system_msg(text))).to eq("system: #{text}"),
+        expect(system_msg(text)).to end_with("system: #{text}"),
           "expected '#{text}' to be recognized as important"
       end
     end
@@ -217,7 +215,7 @@ RSpec.describe ChatHistoryTranscriptRenderer do
     it "returns text for agent-event patterns" do
       ["Cancelled by operator", "Agent turn failed", "Agent turn completed",
        "MCP unavailable: sidecar not found", "Codex resume from session abc"].each do |text|
-        expect(host.send(:chat_history_entry, system_msg(text))).to eq("system: #{text}"),
+        expect(system_msg(text)).to end_with("system: #{text}"),
           "expected '#{text}' to be recognized as important"
       end
     end
@@ -228,8 +226,8 @@ RSpec.describe ChatHistoryTranscriptRenderer do
   describe "#chat_history_entry for tool_use messages" do
     it "renders 'tool_use: {name} {compact_input}' with filtered keys" do
       input = { "command" => "ls -la", "file_path" => "/app", "extra" => "ignored" }
-      msg = MsgDouble.new(role: "tool_use", content: { "input" => input }, tool_name: "bash", proposal: nil, pending_action: nil)
-      result = host.send(:chat_history_entry, msg)
+      msg = render_message(role: "tool_use", content: { "input" => input }, tool_name: "bash")
+      result = msg.lines.last.chomp
       expect(result).to start_with("tool_use: bash")
       parsed = JSON.parse(result.split(" ", 3).last)
       expect(parsed).to include("command" => "ls -la", "file_path" => "/app")
@@ -237,13 +235,13 @@ RSpec.describe ChatHistoryTranscriptRenderer do
     end
 
     it "falls back to 'tool_use: {name}' when input is not a Hash" do
-      msg = MsgDouble.new(role: "tool_use", content: { "input" => "plain string" }, tool_name: "some_tool", proposal: nil, pending_action: nil)
-      expect(host.send(:chat_history_entry, msg)).to eq("tool_use: some_tool")
+      msg = render_message(role: "tool_use", content: { "input" => "plain string" }, tool_name: "some_tool")
+      expect(msg).to end_with("tool_use: some_tool")
     end
 
     it "uses 'tool' as name when tool_name is blank" do
-      msg = MsgDouble.new(role: "tool_use", content: {}, tool_name: nil, proposal: nil, pending_action: nil)
-      result = host.send(:chat_history_entry, msg)
+      msg = render_message(role: "tool_use", content: {})
+      result = msg.lines.last.chomp
       expect(result).to start_with("tool_use: tool")
     end
   end
@@ -252,38 +250,38 @@ RSpec.describe ChatHistoryTranscriptRenderer do
 
   describe "#chat_history_entry for tool_result messages" do
     it "renders 'ok' status when is_error is false and content has text" do
-      msg = MsgDouble.new(role: "tool_result", content: { "content" => "Done.", "is_error" => false }, tool_name: "read_file", proposal: nil, pending_action: nil)
-      result = host.send(:chat_history_entry, msg)
+      msg = render_message(role: "tool_result", content: { "content" => "Done.", "is_error" => false }, tool_name: "read_file")
+      result = msg.lines.last.chomp
       expect(result).to include("read_file ok: Done.")
     end
 
     it "renders 'error' status when is_error is true" do
-      msg = MsgDouble.new(role: "tool_result", content: { "content" => "Not found", "is_error" => true }, tool_name: "read_file", proposal: nil, pending_action: nil)
-      result = host.send(:chat_history_entry, msg)
+      msg = render_message(role: "tool_result", content: { "content" => "Not found", "is_error" => true }, tool_name: "read_file")
+      result = msg.lines.last.chomp
       expect(result).to include("read_file error: Not found")
     end
 
     it "renders 'ok' with no body when content is empty" do
-      msg = MsgDouble.new(role: "tool_result", content: { "is_error" => false }, tool_name: "some_tool", proposal: nil, pending_action: nil)
-      expect(host.send(:chat_history_entry, msg)).to eq("tool_result: some_tool ok")
+      msg = render_message(role: "tool_result", content: { "is_error" => false }, tool_name: "some_tool")
+      expect(msg).to end_with("tool_result: some_tool ok")
     end
 
     it "extracts text from an array of content blocks" do
       blocks = [{ "type" => "text", "text" => "Block result" }, { "type" => "image" }]
-      msg = MsgDouble.new(role: "tool_result", content: { "content" => blocks, "is_error" => false }, tool_name: "view", proposal: nil, pending_action: nil)
-      result = host.send(:chat_history_entry, msg)
+      msg = render_message(role: "tool_result", content: { "content" => blocks, "is_error" => false }, tool_name: "view")
+      result = msg.lines.last.chomp
       expect(result).to include("Block result")
     end
   end
 
   # --- important_system_message? ---------------------------------------------
 
-  describe "#important_system_message?" do
+  describe "system message inclusion in the transcript" do
     def check(text, source: nil)
       content = { "text" => text }
       content["source"] = source if source
-      msg = MsgDouble.new(role: "system", content: content, tool_name: nil, proposal: nil, pending_action: nil)
-      host.send(:important_system_message?, msg, text)
+      msg = render_message(role: "system", content: content)
+      msg.to_s.lines.map(&:chomp).include?("system: #{text}".rstrip)
     end
 
     it "returns true for source=proposal_notification" do
@@ -299,27 +297,21 @@ RSpec.describe ChatHistoryTranscriptRenderer do
     end
 
     it "returns true for scoped_event content" do
-      msg = MsgDouble.new(
+      msg = render_message(
         role: "system",
-        content: { "text" => "event", "scoped_event" => { "kind" => "queue_backlog" } },
-        tool_name: nil,
-        proposal: nil,
-        pending_action: nil
+        content: { "text" => "event", "scoped_event" => { "kind" => "queue_backlog" } }
       )
 
-      expect(host.send(:important_system_message?, msg, "event")).to be(true)
+      expect(msg.present?).to be(true)
     end
 
     it "returns false for supervisor_event content alone" do
-      msg = MsgDouble.new(
+      msg = render_message(
         role: "system",
-        content: { "text" => "event", "supervisor_event" => { "kind" => "queue_backlog" } },
-        tool_name: nil,
-        proposal: nil,
-        pending_action: nil
+        content: { "text" => "event", "supervisor_event" => { "kind" => "queue_backlog" } }
       )
 
-      expect(host.send(:important_system_message?, msg, "event")).to be(false)
+      expect(msg.present?).to be(false)
     end
 
     it "returns true for proposal-lifecycle text (case-insensitive match)" do
@@ -345,13 +337,18 @@ RSpec.describe ChatHistoryTranscriptRenderer do
 
   # --- tool_result_text -------------------------------------------------------
 
-  describe "#tool_result_text" do
+  describe "tool result text in the transcript" do
+    def rendered_result(value)
+      transcript = render_message(role: "tool_result", tool_name: "read_file", content: { "content" => value })
+      expect(transcript).to include("tool_result: read_file ok")
+      transcript.partition("tool_result: read_file ok: ").last.presence
+    end
     it "returns nil for nil" do
-      expect(host.send(:tool_result_text, nil)).to be_nil
+      expect(rendered_result(nil)).to be_nil
     end
 
     it "returns the string directly for a String result" do
-      expect(host.send(:tool_result_text, "plain text")).to eq("plain text")
+      expect(rendered_result("plain text")).to eq("plain text")
     end
 
     it "extracts text blocks from an Array, skipping non-text entries" do
@@ -360,49 +357,54 @@ RSpec.describe ChatHistoryTranscriptRenderer do
         { "type" => "image" },
         { "type" => "text", "text" => "part B" }
       ]
-      expect(host.send(:tool_result_text, blocks)).to eq("part A\npart B")
+      expect(rendered_result(blocks)).to eq("part A\npart B")
     end
 
     it "returns nil for an empty array" do
-      expect(host.send(:tool_result_text, [])).to be_nil
+      expect(rendered_result([])).to be_nil
     end
 
     it "extracts known fields from a Hash and returns JSON" do
       result = { "status" => "ok", "message" => "Done", "irrelevant" => "ignored" }
-      parsed = JSON.parse(host.send(:tool_result_text, result))
+      parsed = JSON.parse(rendered_result(result))
       expect(parsed).to include("status" => "ok", "message" => "Done")
       expect(parsed).not_to have_key("irrelevant")
     end
 
     it "returns nil for an unrecognized type (e.g. Integer)" do
-      expect(host.send(:tool_result_text, 42)).to be_nil
+      expect(rendered_result(42)).to be_nil
     end
   end
 
   # --- compact_tool_input -----------------------------------------------------
 
-  describe "#compact_tool_input" do
+  describe "compact tool input in the transcript" do
+    def rendered_input(input)
+      transcript = render_message(role: "tool_use", tool_name: "bash", content: { "input" => input })
+      expect(transcript).to include("tool_use: bash")
+      transcript.partition("tool_use: bash ").last.presence
+    end
     it "returns nil for nil" do
-      expect(host.send(:compact_tool_input, nil)).to be_nil
+      expect(rendered_input(nil)).to be_nil
     end
 
     it "returns nil for a String" do
-      expect(host.send(:compact_tool_input, "string")).to be_nil
+      expect(rendered_input("string")).to be_nil
     end
 
     it "returns nil for an Array" do
-      expect(host.send(:compact_tool_input, [1, 2])).to be_nil
+      expect(rendered_input([1, 2])).to be_nil
     end
 
     it "filters a Hash to the recognized key list" do
       input  = { "status" => "ok", "command" => "ls", "file_path" => "/x",
                  "title" => "T", "secret" => "dropped", "slug" => "s" }
-      result = JSON.parse(host.send(:compact_tool_input, input))
-      expect(result.keys).to match_array(%w[status command file_path title slug])
+      result = JSON.parse(rendered_input(input))
+      expect(result).to eq(input.except("secret"))
     end
 
     it "returns '{}' for a Hash with no recognized keys" do
-      expect(host.send(:compact_tool_input, { "unknown" => "x" })).to eq("{}")
+      expect(rendered_input({ "unknown" => "x" })).to eq("{}")
     end
   end
 

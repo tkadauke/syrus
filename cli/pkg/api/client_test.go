@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"slices"
 	"strings"
 	"testing"
@@ -162,9 +163,11 @@ func TestAPIErrorNon401DoesNotSuggestLogin(t *testing.T) {
 }
 
 func TestJobActionsPostToAppEndpoints(t *testing.T) {
-	var requests []string
+	var actions []string
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		requests = append(requests, r.Method+" "+r.URL.Path)
+		if r.Method != http.MethodGet {
+			actions = append(actions, r.Method+" "+r.URL.Path)
+		}
 		w.WriteHeader(http.StatusNoContent)
 	}))
 	defer server.Close()
@@ -185,8 +188,8 @@ func TestJobActionsPostToAppEndpoints(t *testing.T) {
 		"POST /api/v1/app/jobs/456/approve",
 		"POST /api/v1/app/jobs/443/run_again",
 	}
-	if !slices.Equal(requests, want) {
-		t.Fatalf("requests = %v, want %v", requests, want)
+	if !slices.Equal(actions, want) {
+		t.Fatalf("job mutations = %v, want %v", actions, want)
 	}
 }
 
@@ -200,7 +203,8 @@ func TestNetworkErrorIsShort(t *testing.T) {
 	if err == nil {
 		t.Fatal("expected network error")
 	}
-	if !strings.Contains(err.Error(), "network error:") {
+	var failure *url.Error
+	if !errors.As(err, &failure) || !strings.Contains(err.Error(), "network error:") {
 		t.Fatalf("error = %q", err.Error())
 	}
 }

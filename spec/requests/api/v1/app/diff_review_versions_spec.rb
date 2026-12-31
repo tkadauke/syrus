@@ -43,9 +43,10 @@ RSpec.describe "App API diff review versions", type: :request do
   end
 
   it "fetches a selected version from its stored file snapshot" do
-    expect(GithubClient).not_to receive(:for)
-
-    get "/api/v1/app/jobs/#{job.id}/diff_review_versions/#{version.id}"
+    expect {
+      get "/api/v1/app/jobs/#{job.id}/diff_review_versions/#{version.id}"
+    }.not_to change { FakeRepositoryContentProvider.calls.dup }
+    expect(a_request(:any, %r{https://api\.github\.com/})).not_to have_been_made
 
     expect(response).to have_http_status(:ok)
     body = parse_body

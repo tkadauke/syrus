@@ -8,24 +8,16 @@ RSpec.describe "API: /api/v1/app/admin/worker_health", type: :request do
   before { sign_in_as(admin) }
 
   it "rejects invalid time ranges with the same bounded error as the admin API" do
-    expect(WorkerHostHealthSample).not_to receive(:worker_role)
+    [
+      { since: "2026-12-10T17:02:00Z", until: "2026-12-10T17:02:00Z" },
+      { since: "not-a-time" }
+    ].each do |params|
+      metrics = capture_performance_budget { get "/api/v1/app/admin/worker_health", params: params }
 
-    get "/api/v1/app/admin/worker_health",
-        params: { since: "2026-12-10T17:02:00Z", until: "2026-12-10T17:02:00Z" }
-
-    expect(response).to have_http_status(:bad_request)
-    expect(parse_body.fetch("error")).to eq(
-      "code" => "worker_health_range_invalid",
-      "message" => "since must be before until"
-    )
-
-    get "/api/v1/app/admin/worker_health", params: { since: "not-a-time" }
-
-    expect(response).to have_http_status(:bad_request)
-    expect(parse_body.fetch("error")).to eq(
-      "code" => "worker_health_range_invalid",
-      "message" => "since must be a valid timestamp"
-    )
+      expect(response).to have_http_status(:bad_request)
+      expect(parse_body.fetch("error")).to include("code" => "worker_health_range_invalid", "message" => be_present)
+      expect(metrics.fetch(:queries).grep(/worker_host_health_samples/i)).to be_empty
+    end
   end
 
   it "omits raw metrics by default from the browser-facing payload" do

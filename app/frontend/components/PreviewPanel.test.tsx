@@ -1,5 +1,5 @@
 import { jsonResponse } from "../testSupport"
-import { render, screen, waitFor, act, fireEvent, within } from "@testing-library/react"
+import { render, screen, waitFor, fireEvent, within } from "@testing-library/react"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { MemoryRouter } from "react-router-dom"
 import { afterEach, describe, expect, it, vi } from "vitest"
@@ -44,6 +44,11 @@ function previewProject(overrides: Partial<PreviewProjectRecord> = {}): PreviewP
     owner_config_path: "apps/web/.syrus.yml",
     ...overrides
   }
+}
+
+function startedProject() {
+  const request = vi.mocked(window.fetch).mock.calls.find(([url, init]) => url === "/api/v1/app/jobs/42/preview" && init?.method === "POST")
+  return request && JSON.parse(String(request[1]?.body)).project_id
 }
 
 function renderPanel(props: Partial<Parameters<typeof PreviewPanel>[0]> = {}) {
@@ -127,7 +132,7 @@ describe("PreviewPanel", () => {
     fireEvent.click(screen.getByRole("button", { name: "Start Preview" }))
 
     await waitFor(() => {
-      expect(window.fetch).toHaveBeenCalledWith("/api/v1/app/jobs/42/preview", expect.objectContaining({ body: JSON.stringify({ project_id: "admin" }) }))
+      expect(startedProject()).toBe("admin")
     })
   })
 
@@ -159,7 +164,7 @@ describe("PreviewPanel", () => {
     fireEvent.click(screen.getByRole("button", { name: "Start Preview" }))
 
     await waitFor(() => {
-      expect(window.fetch).toHaveBeenCalledWith("/api/v1/app/jobs/42/preview", expect.objectContaining({ body: JSON.stringify({ project_id: "web" }) }))
+      expect(startedProject()).toBe("web")
     })
     expect(window.localStorage.getItem("syrus:job:42:preview_project_id")).toBe("web")
   })
@@ -402,9 +407,8 @@ describe("PreviewPanel", () => {
     fireEvent.click(screen.getByRole("button", { name: "View logs" }))
     const log = await screen.findByText("select me")
     log.focus()
-    await act(async () => {
-      await new Promise((resolve) => window.setTimeout(resolve, 1100))
-    })
+    const before = screen.getByText(/Expires in/).textContent
+    await waitFor(() => expect(screen.getByText(/Expires in/).textContent).not.toBe(before))
     expect(log).toHaveFocus()
   })
 

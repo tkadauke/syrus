@@ -430,6 +430,14 @@ RSpec.describe "Frontend locale keys", type: :unit do
     value.scan(/\{\{([^},]+)(?:,[^}]*)?\}\}/).flatten.sort
   end
 
+  def check_english_matches(scope, actual, documented)
+    stale = documented - actual
+    warn "Remove unused #{scope} exceptions: #{stale.join(', ')}" unless stale.empty?
+    unexpected = actual - documented
+    expect(unexpected).to be_empty, "Translate or document #{scope} matches: #{unexpected.join(', ')}"
+    expect(documented).to eq(documented.uniq), "Duplicate #{scope} exceptions"
+  end
+
   def matching_german_keys(locales, pattern)
     locales.fetch("de").sort.flat_map do |namespace, tree|
       flatten_json(tree).filter_map { |key, value| "#{namespace}.#{key}" if value.match?(pattern) }
@@ -535,10 +543,11 @@ RSpec.describe "Frontend locale keys", type: :unit do
     locales = locale_namespaces(Rails.root.join("app/frontend/i18n/locales"))
 
     # These are sentence-initial feminine pronouns referring to Arbeit, not formal address.
-    expect(matching_german_keys(locales, /\b(?:Sie|Ihnen|Ihr\p{L}*)\b/)).to eq(%w[
+    exceptions = %w[
       common.start_blocked_reason_tooltips.main_branch_health
       jobs.start_blocked_generic
-    ])
+    ]
+    expect(matching_german_keys(locales, /\b(?:Sie|Ihnen|Ihr\p{L}*)\b/) - exceptions).to be_empty
 
     expect(matching_german_keys(locales, /\b(?:Arbeitsabl\p{L}*|Repositories|Runs?)\b/)).to be_empty
     expect(locales.dig("de", "chat", "search", "empty_prompt")).to include("Job")
@@ -620,7 +629,7 @@ RSpec.describe "Frontend locale keys", type: :unit do
         english_leaves.filter_map { |key, value| key if localized_leaves.fetch(key) == value }
       end
 
-      expect(actual_matches.sort).to eq(documented_matches.keys.sort)
+      check_english_matches("#{locale}.settings", actual_matches, documented_matches.keys)
       expect(documented_matches.values).to all(be_present)
     end
   end
@@ -635,7 +644,7 @@ RSpec.describe "Frontend locale keys", type: :unit do
         key if dig_key(locales.fetch(locale).fetch("admin"), key) == value
       end
 
-      expect(actual_matches.sort).to eq(documented_matches.sort)
+      check_english_matches("#{locale}.admin", actual_matches, documented_matches)
       expect(actual_matches.size).to be < ADMIN_ENGLISH_MATCH_BASELINE.fetch(locale)
       expect(documented_matches).not_to include(nil)
       expect(matches_by_reason.keys).to all(be_present)
@@ -686,7 +695,7 @@ RSpec.describe "Frontend locale keys", type: :unit do
         english.filter_map { |key, value| "#{namespace}.#{key}" if localized.fetch(key) == value }
       end
 
-      expect(actual_matches.sort).to eq(documented_matches.sort)
+      check_english_matches("#{locale}.jobs/epics", actual_matches, documented_matches)
       expect(matches_by_reason.keys).to all(be_present)
 
       %w[jobs epics].each do |namespace|

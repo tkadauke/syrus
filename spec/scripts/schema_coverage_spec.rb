@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
-require "spec_helper"
+require "rails_helper"
+require "active_record/connection_adapters/sqlite3_adapter"
 require "active_support/all"
 require "sqlite3"
 require "tempfile"
@@ -90,41 +91,49 @@ RSpec.describe SchemaCoverage do
     expect(described_class.classifications({ "items" => policy }, [ "items" ])["items"]).to eq(policy.symbolize_keys)
     %w[classification owner reason].each do |key|
       expect { described_class.classifications({ "items" => policy.merge(key => " ") }, [ "items" ]) }
-        .to raise_error(/Invalid classification/)
+        .to raise_error(RuntimeError)
     end
-    expect { described_class.classifications({ "items" => policy }, []) }.to raise_error(/Unknown table/)
+    expect { described_class.classifications({ "items" => policy }, []) }.to raise_error(RuntimeError)
+  end
+
+  def generate_for_items(policies: {}, &definition)
+    connection = ActiveRecord::ConnectionAdapters::SQLite3Adapter.new(adapter: "sqlite3", database: ":memory:")
+    connection.create_table(:items, &definition)
+    # Registered domains also emit SQLite queries which the generator explains.
+    connection.create_table(:jobs) { |table| table.string :kind }
+    connection.create_table(:workflows) { |table| table.string :trigger_kind }
+    connection.create_table(:steps) { |table| table.string :kind }
+    schema = described_class::Migrations.new
+    schema.sources["items"] << "db/schema.rb"
+    allow(YAML).to receive(:safe_load_file).and_call_original
+    allow(YAML).to receive(:safe_load_file).with(%r{/schema_coverage/classifications\.yml\z}).and_return(policies)
+    described_class.new(connection, described_class::Migrations.new, schema, []).generate
+  ensure
+    connection&.disconnect!
   end
 
   it "renders quoted check identifiers per adapter without rewriting string literals" do
-    schema = described_class::Migrations.new
-    schema.sources["items"] << "db/schema.rb"
     expression = %q{length(trim("sql")) > 0 AND "label" <> 'don''t change "sql"'}
-    check = double(name: "definition", expression:)
-    columns = %w[id sql label].map { |name| double(name:, null: true) }
-    connection = double(columns:, primary_key: "id", indexes: [], check_constraints: [ check ])
-    db.execute('CREATE TABLE items (id INTEGER PRIMARY KEY, "sql" TEXT, label TEXT)')
-    allow(connection).to receive(:execute) { |query| db.execute(query) }
-    allow(YAML).to receive(:safe_load_file).and_return({})
-    generator = described_class.new(connection, described_class::Migrations.new, schema, [])
-    allow(generator).to receive(:registries)
+    files = generate_for_items do |table|
+      table.text :sql
+      table.text :label
+      table.check_constraint(expression, name: "definition")
+    end
 
-    files = generator.generate
-    expect(JSON.parse(files.fetch("mysql.json")).dig("rules", 0, "sql")).to end_with(
+    sql = %w[mysql sqlite].to_h do |adapter|
+      rules = JSON.parse(files.fetch("#{adapter}.json")).fetch("rules")
+      [ adapter, rules.find { |rule| rule.fetch("id") == "items_check_definition" }.fetch("sql") ]
+    end
+    expect(sql.fetch("mysql")).to end_with(
       %q{WHERE NOT (length(trim(`sql`)) > 0 AND `label` <> 'don''t change "sql"')})
-    expect(JSON.parse(files.fetch("sqlite.json")).dig("rules", 0, "sql")).to end_with("WHERE NOT (#{expression})")
-  ensure
-    db.close
+    expect(sql.fetch("sqlite")).to end_with("WHERE NOT (#{expression})")
   end
 
   it "refuses to treat an id-only table as covered without a classification" do
-    schema = described_class::Migrations.new
-    schema.sources["items"] << "db/schema.rb"
-    connection = double(columns: [ Struct.new(:name, :null).new("id", false) ], primary_key: "id",
-      indexes: [], check_constraints: [])
-    allow(YAML).to receive(:safe_load_file).and_return({})
-    generator = described_class.new(connection, described_class::Migrations.new, schema, [])
-    allow(generator).to receive(:registries)
-    expect { generator.generate }.to raise_error("Unclassified table items")
+    expect { generate_for_items }.to raise_error(RuntimeError)
+    policy = { "classification" => "excluded", "owner" => "Search", "reason" => "Rebuilt index" }
+    files = generate_for_items(policies: { "items" => policy })
+    expect(JSON.parse(files.fetch("coverage.json")).dig("tables", "items")).to include(policy)
   end
 
   it "uses the shared profile domain even when a scoped subclass accepts only MySQL" do

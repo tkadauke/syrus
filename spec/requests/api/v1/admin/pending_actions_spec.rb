@@ -113,7 +113,7 @@ RSpec.describe "API: /api/v1/admin/pending_actions/invoke", type: :request do
          headers: auth(admin_token)
 
     expect(response).to have_http_status(:unprocessable_content)
-    expect(parse_body.dig("error", "message")).to include("Reason is required")
+    expect(parse_body.dig("error", "code")).to eq("invalid_pending_action_payload")
     expect(executions).to be_empty
   end
 

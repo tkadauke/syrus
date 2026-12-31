@@ -27,7 +27,7 @@ RSpec.describe "API: chat loop commands", type: :request do
       "chat_loop_id" => loop_record.id,
       "original_prompt" => loop_record.prompt
     )
-    expect(chat.messages.where("content LIKE ?", "%/loop Check%")).to be_empty
+    expect(chat.messages.pluck(:content)).to all(satisfy { |content| content.to_json.exclude?("/loop Check") })
   end
 
   it "starts a periodic loop without launching a turn before its interval" do
@@ -43,6 +43,7 @@ RSpec.describe "API: chat loop commands", type: :request do
       status: "active"
     )
     expect(chat.messages).to be_empty
+    expect(ChatTurnJob).not_to have_been_enqueued
     expect(ChatLoopFireJob).to have_been_enqueued.with(chat.chat_loops.last.id, kind_of(String))
   end
 end

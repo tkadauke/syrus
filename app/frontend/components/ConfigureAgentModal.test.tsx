@@ -1,62 +1,48 @@
-import { useEffect } from "react"
 import { fireEvent, render, screen, waitFor } from "@testing-library/react"
-import { QueryClient, QueryClientProvider, useQuery } from "@tanstack/react-query"
+import { QueryClient, QueryClientProvider, useQuery, useQueryClient } from "@tanstack/react-query"
 import { MemoryRouter } from "react-router-dom"
-import { afterEach, beforeAll, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
 import type { BootstrapPayload } from "../api/bootstrap"
 import type { FullSetupStatusPayload } from "../api/setup"
 import { OnboardingRoute } from "../routes/Onboarding"
 import { ConfigureAgentModal } from "./ConfigureAgentModal"
-import { connectOnboardingProvider } from "../api/credentials"
+import { pluginAgentProviderConnectPanelProviders, type AgentProviderConnectPanelProps } from "../pluginAgentProviderConnectPanels"
+import { jsonResponse } from "../testSupport"
 
-const mountSpy = vi.hoisted(() => vi.fn())
-const panelPropsSpy = vi.hoisted(() => vi.fn())
-
-// The four real plugin connect panels (ClaudeConnect, CodexConnect,
-// AgyConnect, MuseConnect) each have their own thorough test suite next to
-// their component. Stubbing AgentProviderConnectPanel here keeps this file
-// focused on what ConfigureAgentModal itself owns: enumerating tabs from
-// pluginAgentProviderConnectPanelProviders(), keeping a visited provider's
-// panel mounted across tab switches, and reacting to a connected provider —
-// not re-testing every provider's OAuth/API-key flow. mountSpy records every
-// real mount (not every render) so tests can prove a tab switch hides a
-// panel instead of unmounting it, the same guarantee ClaudeConnect's OAuth
-// flow depends on to survive a Claude <-> Gemini (or Claude <-> Codex) switch.
-vi.mock("./AgentProviderConnectPanel", () => ({
-  AgentProviderConnectPanel: ({
-    provider,
-    onSaved,
-    deferBootstrapRefresh
-  }: {
-    provider: string
-    onSaved?: () => Promise<void> | void
-    deferBootstrapRefresh?: boolean
-  }) => {
-    useEffect(() => {
-      mountSpy(provider)
-    }, [])
-    panelPropsSpy({ provider, deferBootstrapRefresh })
-    return (
-      <div>
-        <p>connect-panel:{provider}</p>
-        <button onClick={() => void Promise.resolve(onSaved?.()).catch(() => {})} type="button">
-          Simulate connect ({provider})
-        </button>
-      </div>
-    )
+// Keep the host's connection flow real and substitute the plugin-owned authentication UI.
+vi.mock("../pluginAgentProviderConnectPanels", async (importOriginal) => {
+  const registry = await importOriginal<typeof import("../pluginAgentProviderConnectPanels")>()
+  const panels = new Map<string, React.ComponentType<AgentProviderConnectPanelProps>>()
+  return {
+    ...registry,
+    pluginAgentProviderConnectPanelComponentFor(provider: string) {
+      if (!panels.has(provider)) {
+        panels.set(provider, function TestProvider({ onConnected, deferBootstrapRefresh }) {
+          const client = useQueryClient()
+          return (
+            <>
+              <input aria-label={"Authorization code (" + provider + ")"} />
+              <button
+                type="button"
+                onClick={() => {
+                  if (!deferBootstrapRefresh) void client.invalidateQueries({ queryKey: ["bootstrap"] })
+                  onConnected({})
+                }}
+              >
+                Simulate connect ({provider})
+              </button>
+            </>
+          )
+        })
+      }
+      return panels.get(provider)
+    }
   }
-}))
+})
 
 beforeAll(async () => {
   await import("../builtInPluginContributions")
 })
-
-vi.mock("../api/credentials", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../api/credentials")>()
-  return { ...actual, connectOnboardingProvider: vi.fn() }
-})
-
-const mockedConnectOnboardingProvider = vi.mocked(connectOnboardingProvider)
 
 function renderModal(props: { onClose?: () => void; onSaved?: () => void } = {}) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
@@ -122,113 +108,117 @@ function onboardingBootstrap(provider: string, agentConfigured: boolean, provide
 }
 
 describe("ConfigureAgentModal", () => {
-  afterEach(() => {
-    vi.restoreAllMocks()
-    mountSpy.mockClear()
-    panelPropsSpy.mockClear()
+  let setup: FullSetupStatusPayload
+  let connections: string[]
+  let connect: (provider: string) => Promise<Response>
+
+  beforeEach(() => {
+    setup = onboardingBootstrap("claude", false, "Claude Code").setup_status
+    connections = []
+    connect = async () => jsonResponse({})
+    vi.spyOn(window, "fetch").mockImplementation(async (url, init) => {
+      if (url === "/api/v1/app/setup") return jsonResponse(setup)
+      if (url !== "/api/v1/app/credentials/connect_onboarding_provider" || init?.method !== "POST") return jsonResponse({})
+      const { provider } = JSON.parse(String(init.body))
+      connections.push(provider)
+      return connect(provider)
+    })
   })
+  afterEach(() => vi.restoreAllMocks())
 
-  it("enumerates a tab for every plugin-registered agent-provider connect panel, ordered popular-to-less-popular", () => {
-    mockedConnectOnboardingProvider.mockResolvedValue({} as never)
+  it("offers every registered provider in display order", () => {
     renderModal()
-
-    // The four bundled agent-provider plugins (claude, codex, agy, muse) all
-    // ship a real connect panel and must all be reachable during onboarding
-    // regardless of their plugin's enabled state — no "Coming soon" tab and
-    // no gate hiding a tab until some other credential exists. Gemini isn't
-    // an agent provider (it only powers walkthrough-video analysis) and has
-    // no tab here.
-    expect(screen.getAllByRole("tab").map((tab) => tab.textContent)).toEqual(["Claude", "Codex", "Antigravity", "Muse"])
+    const tabs = screen.getAllByRole("tab")
+    const providers = pluginAgentProviderConnectPanelProviders()
+    expect(tabs).toHaveLength(providers.length)
+    for (const [index, provider] of providers.entries()) {
+      expect(tabs[index]).toBeEnabled()
+      fireEvent.click(tabs[index])
+      expect(screen.getByRole("textbox", { name: "Authorization code (" + provider + ")" })).toBeVisible()
+    }
+    const bundled = ["Claude", "Codex", "Antigravity", "Muse"]
+    expect(tabs.map((tab) => tab.textContent).filter((label) => bundled.includes(label ?? ""))).toEqual(bundled)
+    expect(screen.queryByRole("tab", { name: "Gemini" })).not.toBeInTheDocument()
     expect(screen.queryByText(/Soon/)).not.toBeInTheDocument()
-    expect(screen.getAllByRole("tab").every((tab) => !tab.hasAttribute("disabled"))).toBe(true)
   })
 
   it("defaults to the Claude tab and shows only the active provider's connect panel", () => {
     renderModal()
 
     expect(screen.getByRole("tab", { name: "Claude" })).toHaveAttribute("aria-selected", "true")
-    expect(screen.getByText("connect-panel:claude")).toBeVisible()
+    expect(screen.getByLabelText("Authorization code (claude)")).toBeVisible()
 
     fireEvent.click(screen.getByRole("tab", { name: "Codex" }))
 
     expect(screen.getByRole("tab", { name: "Codex" })).toHaveAttribute("aria-selected", "true")
     expect(screen.getByRole("tab", { name: "Claude" })).toHaveAttribute("aria-selected", "false")
-    expect(screen.getByText("connect-panel:codex")).toBeVisible()
-    expect(screen.getByText("connect-panel:claude")).not.toBeVisible()
+    expect(screen.getByLabelText("Authorization code (codex)")).toBeVisible()
+    expect(screen.getByLabelText("Authorization code (claude)")).not.toBeVisible()
   })
 
   it("never mounts a provider's connect panel until its tab has been opened", () => {
     renderModal()
 
-    expect(mountSpy).toHaveBeenCalledWith("claude")
-    expect(mountSpy).not.toHaveBeenCalledWith("codex")
-    expect(mountSpy).not.toHaveBeenCalledWith("agy")
-    expect(mountSpy).not.toHaveBeenCalledWith("muse")
+    for (const provider of pluginAgentProviderConnectPanelProviders()) {
+      const panel = screen.queryByLabelText("Authorization code (" + provider + ")")
+      if (provider === "claude") expect(panel).toBeVisible()
+      else expect(panel).not.toBeInTheDocument()
+    }
   })
 
-  it("keeps a visited provider's connect panel mounted (hidden, not unmounted) across tab switches", () => {
-    // Regression coverage for the Claude OAuth tab-flip bug: unmounting a
-    // connect panel mid-flow resets its local authStarted/pasted-code state,
-    // and for Claude specifically can force a re-Authorize that rotates the
-    // session's PKCE verifier, invalidating a code the operator already
-    // copied. mountSpy firing only once per provider — even after visiting
-    // it, switching away, and switching back — proves the panel was hidden
-    // rather than unmounted and remounted.
+  it("preserves in-progress authorization codes across provider switches", () => {
     renderModal()
-
+    fireEvent.change(screen.getByLabelText("Authorization code (claude)"), { target: { value: "first code" } })
     fireEvent.click(screen.getByRole("tab", { name: "Codex" }))
+    fireEvent.change(screen.getByLabelText("Authorization code (codex)"), { target: { value: "second code" } })
     fireEvent.click(screen.getByRole("tab", { name: "Antigravity" }))
     fireEvent.click(screen.getByRole("tab", { name: "Claude" }))
 
-    expect(mountSpy.mock.calls.filter(([provider]) => provider === "claude")).toHaveLength(1)
-    expect(mountSpy.mock.calls.filter(([provider]) => provider === "codex")).toHaveLength(1)
-    expect(screen.getByText("connect-panel:claude")).toBeVisible()
-    expect(screen.getByText("connect-panel:codex")).not.toBeVisible()
+    expect(screen.getByLabelText("Authorization code (claude)")).toHaveValue("first code")
+    expect(screen.getByLabelText("Authorization code (claude)")).toBeVisible()
+    expect(screen.getByLabelText("Authorization code (codex)")).toHaveValue("second code")
+    expect(screen.getByLabelText("Authorization code (codex)")).not.toBeVisible()
   })
 
   it("completes connection and refreshes credentials and bootstrap only after onboarding connect succeeds", async () => {
-    let resolveConnect: (value: never) => void = () => {}
-    mockedConnectOnboardingProvider.mockImplementation(
-      () =>
-        new Promise((resolve) => {
-          resolveConnect = resolve
-        })
-    )
+    let resolveConnect!: (response: Response) => void
+    connect = () =>
+      new Promise((resolve) => {
+        resolveConnect = resolve
+      })
     const onSaved = vi.fn()
     const { client } = renderModal({ onSaved })
-    const invalidateSpy = vi.spyOn(client, "invalidateQueries")
+    const keys = ["credentials", "me", "setup", "credential-options", "bootstrap"]
+    for (const key of keys) client.setQueryData([key], {})
 
     fireEvent.click(screen.getByRole("tab", { name: "Antigravity" }))
-    expect(panelPropsSpy).toHaveBeenCalledWith({ provider: "agy", deferBootstrapRefresh: true })
     fireEvent.click(screen.getByRole("button", { name: "Simulate connect (agy)" }))
 
-    await waitFor(() => expect(mockedConnectOnboardingProvider).toHaveBeenCalledWith("agy"))
-    expect(mockedConnectOnboardingProvider).toHaveBeenCalledTimes(1)
+    await waitFor(() => expect(connections).toEqual(["agy"]))
     expect(onSaved).not.toHaveBeenCalled()
-    expect(invalidateSpy).not.toHaveBeenCalled()
+    for (const key of keys) expect(client.getQueryState([key])?.isInvalidated, key).toBe(false)
 
-    resolveConnect({} as never)
+    resolveConnect(jsonResponse({}))
 
     await waitFor(() => expect(onSaved).toHaveBeenCalledTimes(1))
-    expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ["credentials"] })
-    expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ["me"] })
-    expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ["credential-options"] })
-    expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ["bootstrap"] })
+    for (const key of keys) expect(client.getQueryState([key])?.isInvalidated, key).toBe(true)
   })
 
   it("keeps the connected provider complete after bootstrap refetch and a fresh onboarding mount", async () => {
     let serverBootstrap = onboardingBootstrap("claude", false, "Claude Code")
     const loadBootstrap = vi.fn(() => Promise.resolve(serverBootstrap))
-    mockedConnectOnboardingProvider.mockImplementation(async (provider) => {
+    connect = async (provider) => {
       serverBootstrap = onboardingBootstrap(provider, true, "Muse Code")
-      return {} as never
-    })
+      setup = serverBootstrap.setup_status
+      return jsonResponse({})
+    }
     const firstMount = renderOnboardingConnection(loadBootstrap, serverBootstrap)
     expect(await screen.findByRole("button", { name: "Configure agent" })).toBeInTheDocument()
     fireEvent.click(screen.getByRole("tab", { name: "Muse" }))
     fireEvent.click(screen.getByRole("button", { name: "Simulate connect (muse)" }))
 
-    await waitFor(() => expect(mockedConnectOnboardingProvider).toHaveBeenCalledWith("muse"))
+    expect(await screen.findByText("Muse Code is ready for runs.")).toBeVisible()
+    expect(connections).toContain("muse")
 
     firstMount.unmount()
     renderOnboardingConnection(loadBootstrap, serverBootstrap)
@@ -238,30 +228,29 @@ describe("ConfigureAgentModal", () => {
   })
 
   it("scopes the auto-enable call to whichever provider tab was connected", async () => {
-    mockedConnectOnboardingProvider.mockResolvedValue({} as never)
     renderModal()
 
     fireEvent.click(screen.getByRole("tab", { name: "Muse" }))
     fireEvent.click(screen.getByRole("button", { name: "Simulate connect (muse)" }))
 
-    await waitFor(() => expect(mockedConnectOnboardingProvider).toHaveBeenCalledWith("muse"))
-    expect(mockedConnectOnboardingProvider).not.toHaveBeenCalledWith("claude")
+    await waitFor(() => expect(connections).toContain("muse"))
+    expect(connections).not.toContain("claude")
   })
 
   it("surfaces a warning and does not complete onboarding when the onboarding connect call fails", async () => {
-    mockedConnectOnboardingProvider.mockRejectedValue(new Error("boom"))
+    connect = async () => jsonResponse({ error: { code: "forbidden" } }, 403)
     const onSaved = vi.fn()
     renderModal({ onSaved })
 
     fireEvent.click(screen.getByRole("button", { name: "Simulate connect (claude)" }))
 
-    await waitFor(() => expect(mockedConnectOnboardingProvider).toHaveBeenCalledWith("claude"))
+    await waitFor(() => expect(connections).toContain("claude"))
     await waitFor(() => expect(screen.getByText(/couldn't enable this provider automatically/)).toBeInTheDocument())
     expect(onSaved).not.toHaveBeenCalled()
   })
 
   it("clears a stale auto-enable warning when switching tabs", async () => {
-    mockedConnectOnboardingProvider.mockRejectedValue(new Error("boom"))
+    connect = async () => jsonResponse({ error: { code: "forbidden" } }, 403)
     renderModal()
 
     fireEvent.click(screen.getByRole("button", { name: "Simulate connect (claude)" }))

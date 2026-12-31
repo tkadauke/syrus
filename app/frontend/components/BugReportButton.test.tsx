@@ -3,23 +3,14 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { BugReportButton, type BugReportButtonHandle } from "./BugReportButton"
-import * as bugReportsApi from "../api/bugReports"
+import { jsonResponse } from "../testSupport"
 import type { BugReportPayload } from "../api/bugReports"
-import { getRecentErrors } from "../lib/errorRingBuffer"
+import { initErrorRingBuffer, _clearRecentErrors } from "../lib/errorRingBuffer"
 import type { ChatMessageItem } from "../api/chats"
 import html2canvasModule from "html2canvas-pro"
 import { chatTranscriptBugReportAttachment } from "../lib/chatBugReportAttachments"
 import type { BugReportOptionalAttachment } from "../lib/bugReportOptionalAttachments"
 import i18n from "../i18n"
-
-vi.mock("../api/bugReports", () => ({
-  createBugReport: vi.fn(),
-  startBugReportChat: vi.fn()
-}))
-
-vi.mock("../lib/errorRingBuffer", () => ({
-  getRecentErrors: vi.fn().mockReturnValue([])
-}))
 
 vi.mock("html2canvas-pro", () => ({
   default: vi.fn().mockResolvedValue({
@@ -31,9 +22,25 @@ vi.mock("html2canvas-pro", () => ({
 URL.createObjectURL = vi.fn().mockReturnValue("blob:mock-url")
 URL.revokeObjectURL = vi.fn()
 
-const mockCreateBugReport = vi.mocked(bugReportsApi.createBugReport)
-const mockStartBugReportChat = vi.mocked(bugReportsApi.startBugReportChat)
-const mockGetRecentErrors = vi.mocked(getRecentErrors)
+function recordErrors(message: string, count = 1) {
+  initErrorRingBuffer()
+  for (let i = 0; i < count; i++) {
+    const event = new ErrorEvent("error", { message, filename: "app.js", cancelable: true })
+    event.preventDefault()
+    window.dispatchEvent(event)
+  }
+}
+
+function submittedReport(form: FormData) {
+  return {
+    title: form.get("title"),
+    description: form.get("description"),
+    context: form.get("context"),
+    screenshot: form.get("screenshot") as File | null,
+    attachments: form.getAll("attachments[]") as File[]
+  }
+}
+
 const mockHtml2canvas = vi.mocked(html2canvasModule)
 
 const sampleMessages: ChatMessageItem[] = [
@@ -81,13 +88,32 @@ async function openDialog(ref: ReturnType<typeof renderButton>) {
 }
 
 describe("BugReportButton", () => {
+  let reports: ReturnType<typeof submittedReport>[]
+  let discussions: ReturnType<typeof submittedReport>[]
+  let reportResult: Promise<BugReportPayload>
+
   beforeEach(() => {
-    mockCreateBugReport.mockResolvedValue({ message: "Bug report queued." } as BugReportPayload)
-    mockStartBugReportChat.mockResolvedValue({ message: "Chat started.", chat_id: 42, redirect_to: "/chats/42" })
-    mockGetRecentErrors.mockReturnValue([])
+    reports = []
+    discussions = []
+    reportResult = Promise.resolve({ message: "Bug report queued." })
+    vi.spyOn(window, "fetch").mockImplementation(async (url, init) => {
+      if (init?.method === "POST" && init.body instanceof FormData) {
+        if (url === "/api/v1/app/bug_reports") {
+          reports.push(submittedReport(init.body))
+          return jsonResponse(await reportResult)
+        }
+        if (url === "/api/v1/app/bug_reports/chat") {
+          discussions.push(submittedReport(init.body))
+          return jsonResponse({ message: "Chat started.", chat_id: 42, redirect_to: "/chats/42" })
+        }
+      }
+      return jsonResponse({})
+    })
   })
 
   afterEach(() => {
+    _clearRecentErrors()
+    vi.restoreAllMocks()
     vi.useRealTimers()
     vi.clearAllMocks()
   })
@@ -167,17 +193,17 @@ describe("BugReportButton", () => {
   })
 
   it("shows recent errors in the preview when present", async () => {
-    mockGetRecentErrors.mockReturnValue([{ message: "TypeError: cannot read x", source: "app.js", at: "2025-01-01T00:00:00.000Z", count: 1 }])
+    recordErrors("TypeError: cannot read x", 1)
 
     const ref = renderButton()
     await openDialog(ref)
 
     expect(screen.getByText("TypeError: cannot read x")).toBeInTheDocument()
-    expect(screen.getByText("(app.js)")).toBeInTheDocument()
+    expect(screen.getByText("(script)")).toBeInTheDocument()
   })
 
   it("shows a count badge for a deduplicated recurring error", async () => {
-    mockGetRecentErrors.mockReturnValue([{ message: "TypeError: cannot read x", source: "app.js", at: "2025-01-01T00:00:00.000Z", count: 5 }])
+    recordErrors("TypeError: cannot read x", 5)
 
     const ref = renderButton()
     await openDialog(ref)
@@ -186,7 +212,7 @@ describe("BugReportButton", () => {
   })
 
   it("omits the count badge for a single occurrence", async () => {
-    mockGetRecentErrors.mockReturnValue([{ message: "TypeError: cannot read x", source: "app.js", at: "2025-01-01T00:00:00.000Z", count: 1 }])
+    recordErrors("TypeError: cannot read x", 1)
 
     const ref = renderButton()
     await openDialog(ref)
@@ -229,46 +255,41 @@ describe("BugReportButton", () => {
   })
 
   it("includes enabled_features in the submitted context JSON when featureFlags are provided", async () => {
-    mockCreateBugReport.mockResolvedValue({ message: "Bug report queued." } satisfies BugReportPayload)
-
     const ref = renderButton({ featureFlags: { coding_mode: true, terminal: false } })
     await openDialog(ref)
 
-    fireEvent.submit(screen.getByRole("dialog").querySelector("form")!)
+    fireEvent.click(screen.getByRole("button", { name: "Create Job" }))
 
-    await waitFor(() => expect(mockCreateBugReport).toHaveBeenCalledOnce())
+    await waitFor(() => expect(reports).toHaveLength(1))
 
-    const ctx = JSON.parse(mockCreateBugReport.mock.calls[0][0].context as string)
+    const ctx = JSON.parse(reports[0].context as string)
     expect(ctx.enabled_features).toEqual({ coding_mode: true, terminal: false })
   })
 
   it("omits enabled_features from context when featureFlags are not provided", async () => {
-    mockCreateBugReport.mockResolvedValue({ message: "Bug report queued." } satisfies BugReportPayload)
-
     const ref = renderButton()
     await openDialog(ref)
 
-    fireEvent.submit(screen.getByRole("dialog").querySelector("form")!)
+    fireEvent.click(screen.getByRole("button", { name: "Create Job" }))
 
-    await waitFor(() => expect(mockCreateBugReport).toHaveBeenCalledOnce())
+    await waitFor(() => expect(reports).toHaveLength(1))
 
-    const ctx = JSON.parse(mockCreateBugReport.mock.calls[0][0].context as string)
+    const ctx = JSON.parse(reports[0].context as string)
     expect(ctx.enabled_features).toBeUndefined()
   })
 
   it("sends context JSON with the bug report submission", async () => {
-    mockCreateBugReport.mockResolvedValue({ message: "Bug report queued." } satisfies BugReportPayload)
-    mockGetRecentErrors.mockReturnValue([{ message: "ReferenceError: x is not defined", source: "chunk.js", at: "2025-06-01T12:00:00.000Z", count: 1 }])
+    recordErrors("ReferenceError: x is not defined", 1)
 
     const ref = renderButton({ context: "Admin" })
     await openDialog(ref)
 
     fireEvent.change(screen.getByLabelText("Title"), { target: { value: "Test bug" } })
-    fireEvent.submit(screen.getByRole("dialog").querySelector("form")!)
+    fireEvent.click(screen.getByRole("button", { name: "Create Job" }))
 
-    await waitFor(() => expect(mockCreateBugReport).toHaveBeenCalledOnce())
+    await waitFor(() => expect(reports).toHaveLength(1))
 
-    const call = mockCreateBugReport.mock.calls[0][0]
+    const call = reports[0]
     expect(call.context).toBeDefined()
 
     const ctx = JSON.parse(call.context as string)
@@ -281,16 +302,14 @@ describe("BugReportButton", () => {
   })
 
   it("includes chat_session_id in the submitted context JSON when chatId is provided", async () => {
-    mockCreateBugReport.mockResolvedValue({ message: "Bug report queued." } satisfies BugReportPayload)
-
     const ref = renderButton({ context: "Chat", chatId: 99 })
     await openDialog(ref)
 
-    fireEvent.submit(screen.getByRole("dialog").querySelector("form")!)
+    fireEvent.click(screen.getByRole("button", { name: "Create Job" }))
 
-    await waitFor(() => expect(mockCreateBugReport).toHaveBeenCalledOnce())
+    await waitFor(() => expect(reports).toHaveLength(1))
 
-    const ctx = JSON.parse(mockCreateBugReport.mock.calls[0][0].context as string)
+    const ctx = JSON.parse(reports[0].context as string)
     expect(ctx.chat_session_id).toBe(99)
   })
 
@@ -354,12 +373,10 @@ describe("BugReportButton", () => {
   })
 
   it("shows a queued notice on successful direct-job submission", async () => {
-    mockCreateBugReport.mockResolvedValue({ message: "Bug report queued." } satisfies BugReportPayload)
-
     const ref = renderButton({ bugReportMode: "direct_job" })
     await openDialog(ref)
 
-    fireEvent.submit(screen.getByRole("dialog").querySelector("form")!)
+    fireEvent.click(screen.getByRole("button", { name: "Create Job" }))
 
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument())
     expect(screen.getByRole("status")).toHaveTextContent("Bug report queued.")
@@ -384,7 +401,7 @@ describe("BugReportButton", () => {
 
   it("starts a chat with the selected screenshot, files, and context", async () => {
     const onChatStarted = vi.fn()
-    mockGetRecentErrors.mockReturnValue([{ message: "TypeError: boom", source: "app.js", at: "2026-09-15T00:00:00.000Z", count: 1 }])
+    recordErrors("TypeError: boom", 1)
     const ref = renderButton({
       bugReportMode: "direct_job",
       onChatStarted,
@@ -406,8 +423,8 @@ describe("BugReportButton", () => {
     })
     fireEvent.click(screen.getByRole("button", { name: "Discuss" }))
 
-    await waitFor(() => expect(mockStartBugReportChat).toHaveBeenCalledOnce())
-    const input = mockStartBugReportChat.mock.calls[0][0]
+    await waitFor(() => expect(discussions).toHaveLength(1))
+    const input = discussions[0]
     expect(input.title).toBe("Broken dashboard")
     expect(input.description).toBe("Cards overlap after resize.")
     expect(input.screenshot).toBeInstanceOf(File)
@@ -421,11 +438,9 @@ describe("BugReportButton", () => {
 
   it("disables editable fields and controls while the report is submitting", async () => {
     let resolveReport: (payload: BugReportPayload) => void = () => {}
-    mockCreateBugReport.mockReturnValue(
-      new Promise((resolve) => {
-        resolveReport = resolve
-      })
-    )
+    reportResult = new Promise((resolve) => {
+      resolveReport = resolve
+    })
     const ref = renderButton({
       pageAttachments: [
         {
@@ -444,7 +459,7 @@ describe("BugReportButton", () => {
     })
     fireEvent.click(screen.getByRole("button", { name: /create job/i }))
 
-    await waitFor(() => expect(mockCreateBugReport).toHaveBeenCalledOnce())
+    await waitFor(() => expect(reports).toHaveLength(1))
 
     expect(screen.getByLabelText("Title")).toBeDisabled()
     expect(screen.getByLabelText("Description")).toBeDisabled()
@@ -485,8 +500,8 @@ describe("BugReportButton", () => {
     fireEvent.click(screen.getByRole("radio", { name: "No screenshot" }))
     fireEvent.click(screen.getByRole("button", { name: /create job/i }))
 
-    await waitFor(() => expect(mockCreateBugReport).toHaveBeenCalledOnce())
-    expect(mockCreateBugReport.mock.calls[0][0]).toMatchObject({ description: "Submit while capture continues.", screenshot: null })
+    await waitFor(() => expect(reports).toHaveLength(1))
+    expect(reports[0]).toMatchObject({ description: "Submit while capture continues.", screenshot: null })
 
     resolveFullPageCapture(captureCanvas("full page"))
     await waitFor(() => expect(URL.revokeObjectURL).toHaveBeenCalledWith("blob:mock-url"))
@@ -554,8 +569,8 @@ describe("BugReportButton", () => {
       fireEvent.click(screen.getByRole("button", { name: /create job/i }))
 
       await waitFor(() => {
-        expect(bugReportsApi.createBugReport).toHaveBeenCalledTimes(1)
-        const [input] = vi.mocked(bugReportsApi.createBugReport).mock.calls[0]
+        expect(reports).toHaveLength(1)
+        const input = reports[0]
         const hasTranscript = (input.attachments ?? []).some((f: File) => f.name === "chat-transcript.txt")
         expect(hasTranscript).toBe(false)
       })
@@ -572,8 +587,8 @@ describe("BugReportButton", () => {
       fireEvent.click(screen.getByRole("button", { name: /create job/i }))
 
       await waitFor(() => {
-        expect(bugReportsApi.createBugReport).toHaveBeenCalledTimes(1)
-        const [input] = vi.mocked(bugReportsApi.createBugReport).mock.calls[0]
+        expect(reports).toHaveLength(1)
+        const input = reports[0]
         const transcriptFile = (input.attachments ?? []).find((f: File) => f.name === "chat-transcript.txt")
         expect(transcriptFile).toBeDefined()
         expect(transcriptFile?.type).toBe("text/plain")
@@ -591,8 +606,8 @@ describe("BugReportButton", () => {
       fireEvent.click(screen.getByRole("button", { name: /create job/i }))
 
       await waitFor(async () => {
-        expect(bugReportsApi.createBugReport).toHaveBeenCalledTimes(1)
-        const [input] = vi.mocked(bugReportsApi.createBugReport).mock.calls[0]
+        expect(reports).toHaveLength(1)
+        const input = reports[0]
         const transcriptFile = (input.attachments ?? []).find((f: File) => f.name === "chat-transcript.txt")
         expect(transcriptFile).toBeDefined()
         const text = await transcriptFile!.text()
@@ -612,7 +627,7 @@ describe("BugReportButton", () => {
       fireEvent.click(screen.getByRole("button", { name: /create job/i }))
 
       await waitFor(async () => {
-        const [input] = vi.mocked(bugReportsApi.createBugReport).mock.calls[0]
+        const input = reports[0]
         const transcriptFile = (input.attachments ?? []).find((f: File) => f.name === "chat-transcript.txt")
         const text = await transcriptFile!.text()
         expect(text).not.toContain("[Tool")
@@ -639,8 +654,8 @@ describe("BugReportButton", () => {
       fireEvent.click(screen.getByRole("button", { name: /create job/i }))
 
       await waitFor(() => {
-        expect(bugReportsApi.createBugReport).toHaveBeenCalledTimes(1)
-        const [input] = vi.mocked(bugReportsApi.createBugReport).mock.calls[0]
+        expect(reports).toHaveLength(1)
+        const input = reports[0]
         expect((input.attachments ?? []).some((file: File) => file.name === "diagnostics.txt")).toBe(false)
       })
     })
@@ -663,8 +678,8 @@ describe("BugReportButton", () => {
       fireEvent.click(screen.getByRole("button", { name: /create job/i }))
 
       await waitFor(async () => {
-        expect(bugReportsApi.createBugReport).toHaveBeenCalledTimes(1)
-        const [input] = vi.mocked(bugReportsApi.createBugReport).mock.calls[0]
+        expect(reports).toHaveLength(1)
+        const input = reports[0]
         const generatedFile = (input.attachments ?? []).find((file: File) => file.name === "diagnostics.txt")
         expect(generatedFile).toBeDefined()
         expect(generatedFile?.type).toBe("text/plain")
@@ -690,7 +705,7 @@ describe("BugReportButton", () => {
       fireEvent.click(screen.getByRole("button", { name: /create job/i }))
 
       expect(await screen.findByText("You can attach at most 9 additional files.")).toBeInTheDocument()
-      expect(bugReportsApi.createBugReport).not.toHaveBeenCalled()
+      expect(reports).toEqual([])
     })
   })
 
@@ -757,8 +772,8 @@ describe("BugReportButton", () => {
       fireEvent.click(screen.getByRole("button", { name: /create job/i }))
 
       await waitFor(() => {
-        expect(bugReportsApi.createBugReport).toHaveBeenCalledTimes(1)
-        const [input] = vi.mocked(bugReportsApi.createBugReport).mock.calls[0]
+        expect(reports).toHaveLength(1)
+        const input = reports[0]
         expect((input.attachments ?? []).some((f: File) => f.name === "evidence.txt")).toBe(true)
       })
     })
@@ -815,8 +830,7 @@ describe("BugReportButton", () => {
       expect(screen.getByRole("button", { name: "Create Job" })).not.toBeDisabled()
       expect(screen.getByRole("radio", { name: "No screenshot" })).not.toBeDisabled()
 
-      resolveCapture(captureCanvas("slow but valid"))
-      await act(async () => vi.advanceTimersByTimeAsync(0))
+      await act(async () => resolveCapture(captureCanvas("slow but valid")))
 
       expect(screen.queryByRole("status")).not.toBeInTheDocument()
       expect(screen.getByRole("radio", { name: "Viewport" })).toBeChecked()
@@ -1129,7 +1143,7 @@ describe("BugReportButton", () => {
           onload: (() => void) | null = null
           set src(value: string) {
             imageSrcs.push(value)
-            window.setTimeout(() => this.onload?.(), 0)
+            queueMicrotask(() => this.onload?.())
           }
         }
       })
@@ -1188,8 +1202,8 @@ describe("BugReportButton", () => {
       fireEvent.click(screen.getByRole("button", { name: /create job/i }))
 
       await waitFor(async () => {
-        expect(bugReportsApi.createBugReport).toHaveBeenCalledTimes(1)
-        const [input] = vi.mocked(bugReportsApi.createBugReport).mock.calls[0]
+        expect(reports).toHaveLength(1)
+        const input = reports[0]
         expect(input.screenshot).toBeInstanceOf(File)
         const text = await (input.screenshot as File).text()
         expect(text).toBe("annotated")
@@ -1208,7 +1222,7 @@ describe("BugReportButton", () => {
       fireEvent.change(input, { target: { value: "Needs label" } })
       fireEvent.keyDown(input, { key: "Enter", ctrlKey: true })
 
-      expect(bugReportsApi.createBugReport).not.toHaveBeenCalled()
+      expect(reports).toEqual([])
       expect(screen.getByRole("dialog", { name: "Annotate bug-report-viewport.png" })).toBeInTheDocument()
       expect(screen.getByRole("dialog", { name: "Report a bug" })).toBeInTheDocument()
     })
@@ -1227,7 +1241,7 @@ describe("BugReportButton", () => {
       fireEvent.click(screen.getByRole("button", { name: /create job/i }))
 
       await waitFor(async () => {
-        const [input] = vi.mocked(bugReportsApi.createBugReport).mock.calls[0]
+        const input = reports[0]
         const text = await (input.screenshot as File).text()
         expect(text).toBe("annotated")
       })

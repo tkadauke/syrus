@@ -8,17 +8,22 @@ RSpec.describe JobDeploymentStageStatus do
     duplicate = described_class.new(job: job, stage_name: "staging", reached_at: Time.current)
 
     expect(duplicate).not_to be_valid
-    expect(duplicate.errors[:stage_name]).to include("has already been taken")
+    expect(duplicate.errors.where(:stage_name, :taken)).to be_present
   end
 
   it "rechecks dependent open Jobs waiting on the recorded deployment stage" do
     user = Factories.user
     repository = Factories.repository(user: user)
-    stage = SyrusYml::DeploymentStage.new(name: "staging", label: "Staging", tag: "staging", tag_pattern: nil)
-    production = SyrusYml::DeploymentStage.new(name: "production", label: "Production", tag: "production", tag_pattern: nil)
-    allow(RepoDeploymentStagesReader).to receive(:for_repository).with(repository).and_return(
-      RepoDeploymentStagesReader::Result.new(stages: [ stage, production ], source: ".syrus.yml", note: nil)
-    )
+    RepoDeploymentStagesReader.clear_cache!(repository)
+    stub_repository_content(repository, files: { ".syrus.yml" => <<~YAML })
+      deployment_stages:
+        - name: staging
+          label: Staging
+          tag: staging
+        - name: production
+          label: Production
+          tag: production
+    YAML
 
     upstream = Factories.job_record(user: user, repository: repository, issue_number: 10, state: "closed", closure_reason: "pr_merged")
     dependent = Factories.job_record(user: user, repository: repository, issue_number: 11, state: "queued")
@@ -38,8 +43,13 @@ RSpec.describe JobDeploymentStageStatus do
       required_deployment_stage_name: "production"
     )
 
-    expect_any_instance_of(Job).to receive(:start_pending_workflows_if_dependencies_satisfied!).once
+    staging = WorkUnits::Launcher.instantiate(kind: "initial", job: dependent)
+    production = WorkUnits::Launcher.instantiate(kind: "initial", job: other_dependent)
 
-    described_class.create!(job: upstream, stage_name: "staging", reached_at: Time.current)
+    expect { described_class.create!(job: upstream, stage_name: "staging", reached_at: Time.current) }
+      .to change { staging.first_step.runs.count }.from(0).to(1)
+    expect(production.first_step.runs).to be_empty
+  ensure
+    RepoDeploymentStagesReader.clear_cache!(repository)
   end
 end

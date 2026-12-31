@@ -145,11 +145,13 @@ RSpec.describe "Job repair availability conformance", type: :request do
   end
 
   def failed_attempt(cleaned_up: false, session: false)
-    job = Factories.job_record(user:, repository:, state: "failed")
-    workflow = Workflow.create!(job:, trigger_kind: "initial", agent_provider: job.agent_provider, state: "failed",
-      started_at: 2.minutes.ago, finished_at: 1.minute.ago, cleaned_up_at: cleaned_up ? Time.current : nil)
-    step = workflow.steps.create!(kind: "implement", position: 1, state: "failed", finished_at: 1.minute.ago)
-    run = step.runs.create!(job:, trigger_kind: "initial", agent_provider: job.agent_provider, state: "failed", finished_at: 1.minute.ago)
+    job = Factories.job_with_run(user:, repository:, state: "failed",
+      workflow_attrs: { state: "failed", started_at: 2.minutes.ago, finished_at: 1.minute.ago,
+                        cleaned_up_at: cleaned_up ? Time.current : nil },
+      step_attrs: { position: 1, state: "failed", finished_at: 1.minute.ago },
+      run_attrs: { state: "failed", finished_at: 1.minute.ago })
+    workflow = job.latest_workflow
+    run = workflow.latest_run
     ProviderSession.create!(resumable: run, run:, session_id: "session-1", provider: job.agent_provider) if session
     [ job, workflow, run ]
   end
@@ -196,7 +198,7 @@ RSpec.describe "Job repair availability conformance", type: :request do
     workflow.update!(failure_reason: GraderLoopProgress::NO_PROGRESS_REASON)
     WorkflowSourceSnapshots.record!(workflow:, creator_step: run.step, source_ref: "refs/syrus/snapshot",
       source_sha: "a" * 40, tree_sha: "b" * 40)
-    allow_any_instance_of(WorkflowWorkspaceRecovery).to receive(:remote_sha).and_return("a" * 40)
+    stub_snapshot_ref
     action = payload(job).dig("actions", "retry_from_source_action")
     expect(action.fetch("guidance_required")).to be(true)
     post action.fetch("path"), as: :json
@@ -205,6 +207,14 @@ RSpec.describe "Job repair availability conformance", type: :request do
     post action.fetch("path"), params: { retry_context: "Fix the clock dependency" }, as: :json
     expect(response).to have_http_status(:ok)
     expect(workflow.reload.artifact("replay_context")).to include("Fix the clock dependency")
+  end
+
+  def stub_snapshot_ref
+    user.update!(github_token: "ghp_test")
+    allow_any_instance_of(GitRunner).to receive(:run).and_call_original
+    allow_any_instance_of(GitRunner).to receive(:run).with("ls-remote", anything, anything, any_args) do |_git, _command, _url, ref, *|
+      "#{'a' * 40}\t#{ref}\n"
+    end
   end
 
   def implementation_retry_job
@@ -241,7 +251,7 @@ RSpec.describe "Job repair availability conformance", type: :request do
         job, workflow, run = failed_attempt(cleaned_up: true)
         WorkflowSourceSnapshots.record!(workflow:, creator_step: run.step, source_ref: "refs/syrus/snapshot",
           source_sha: "a" * 40, tree_sha: "b" * 40)
-        allow_any_instance_of(WorkflowWorkspaceRecovery).to receive(:remote_sha).and_return("a" * 40)
+        stub_snapshot_ref
         expect(payload(job).dig("actions", "retry_from_source_action", "label")).to eq("Retry from source")
         [ job, workflow ]
       },
@@ -350,15 +360,14 @@ RSpec.describe "Job repair availability conformance", type: :request do
     job = Factories.job_record(user:, repository:, epic:, state: "approved", pr_number: 21, branch_name: "feature")
     train = MergeTrain.create!(epic:, repository:, base_branch: repository.default_branch, state: "failed")
     train.members.create!(job:, position: 0, head_sha: "a" * 40)
-    client = instance_double(GithubClient)
-    allow(GithubClient).to receive(:for).and_return(client)
-    pr = Struct.new(:state, :mergeable, :head).new("open", true, Struct.new(:sha).new("a" * 40))
-    allow(client).to receive(:pull_request).and_return(pr)
+    user.update!(github_token: "ghp_test")
+    pr = { state: "open", mergeable: true, head: { sha: "a" * 40 } }
+    stub_request(:get, "https://api.github.com/repos/#{repository.slug}/pulls/21").to_return_json(body: ->(_request) { pr })
     expect(offered?(job, "rebuild_train")).to be(true)
     repair(job, "rebuild_train", train_id: train.id, preview: true)
     expect(response).to have_http_status(:ok)
     expect(job.reload).to be_approved
-    pr.state = "closed"
+    pr[:state] = "closed"
     repair(job, "rebuild_train", train_id: train.id)
     expect(response).to have_http_status(:unprocessable_content)
     expect(job.reload).to be_approved

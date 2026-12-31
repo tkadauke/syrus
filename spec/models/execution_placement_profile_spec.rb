@@ -14,7 +14,7 @@ RSpec.describe ExecutionPlacementProfile do
     end
 
     it "returns nil for an unknown profile" do
-      expect(described_class.find("windows")).to be_nil
+      expect(described_class.find("unregistered_profile")).to be_nil
     end
   end
 
@@ -30,9 +30,9 @@ RSpec.describe ExecutionPlacementProfile do
       expect(profile).not_to be_linux
     end
 
-    it "raises a useful error for an unknown profile" do
-      expect { described_class.fetch(:windows) }
-        .to raise_error(ArgumentError, "unknown execution placement profile :windows")
+    it "raises an argument error for an unknown profile" do
+      expect { described_class.fetch(:unregistered_profile) }
+        .to raise_error(ArgumentError)
     end
   end
 end

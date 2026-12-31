@@ -1,14 +1,10 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { MemoryRouter } from "react-router-dom"
-import { beforeEach, describe, expect, it, vi } from "vitest"
-import * as api from "../api/permissionRequests"
+import { afterEach, describe, expect, it, vi } from "vitest"
+import type { PermissionRequestsPayload } from "../api/permissionRequests"
+import { jsonResponse } from "../testSupport"
 import { PermissionInboxRoute } from "./PermissionInbox"
-
-vi.mock("../api/permissionRequests", async () => {
-  const actual = await vi.importActual<typeof import("../api/permissionRequests")>("../api/permissionRequests")
-  return { ...actual, fetchPermissionRequests: vi.fn(), decidePermissionRequest: vi.fn(), batchDecidePermissionRequests: vi.fn() }
-})
 
 const request = {
   presentation: {
@@ -56,16 +52,22 @@ const request = {
 }
 
 describe("PermissionInboxRoute", () => {
-  beforeEach(() => {
-    vi.mocked(api.fetchPermissionRequests).mockResolvedValue({
+  afterEach(() => vi.restoreAllMocks())
+
+  function mockInbox(payload: PermissionRequestsPayload) {
+    return vi.spyOn(window, "fetch").mockImplementation(async (input, init) => {
+      if (init?.method === "POST" && String(input).endsWith("/batch_decide")) return jsonResponse({ requests: [] })
+      if (init?.method === "POST") return jsonResponse({ request: { ...request, state: "confirmed" } })
+      return jsonResponse(payload)
+    })
+  }
+
+  it("shows plain-English context and approves the selected compatible duration", async () => {
+    const fetchSpy = mockInbox({
       requests: [request],
       summary: { pending_count: 1, blocked_agent_count: 1 },
       pagination: { page: 1, per_page: 50, total: 1, total_pages: 1 }
     })
-    vi.mocked(api.decidePermissionRequest).mockResolvedValue({ request: { ...request, state: "confirmed" } })
-  })
-
-  it("shows plain-English context and approves the selected compatible duration", async () => {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     render(
       <QueryClientProvider client={client}>
@@ -79,24 +81,24 @@ describe("PermissionInboxRoute", () => {
     expect(screen.getByText("Release agent · Job: Ship 1.0")).toBeInTheDocument()
     expect(screen.getByText("Chat Release room")).toBeInTheDocument()
     expect(screen.getByText("Why is approval required?")).toBeInTheDocument()
-    const card = screen.getByTestId("permission-request-12")
-    // Implementation metadata lives only inside the collapsed Technical details.
-    const visible = card.cloneNode(true) as HTMLElement
-    visible.querySelector("details")?.remove()
-    expect(visible.textContent).not.toMatch(/communication\.chat|send@v1|job_id|\{|"|role_default/)
+    for (const metadata of screen.queryAllByText(/communication\.chat|send@v1|job_id|\{|"|role_default/)) {
+      expect(metadata).not.toBeVisible()
+    }
     fireEvent.change(screen.getByLabelText("Authority duration"), { target: { value: "job" } })
     fireEvent.click(screen.getByRole("button", { name: "Approve" }))
-    await waitFor(() => expect(api.decidePermissionRequest).toHaveBeenCalledWith(12, "approved", "job"))
+    await waitFor(() => {
+      const decision = fetchSpy.mock.calls.find(([url, init]) => url === "/api/v1/app/permission_requests/12/decide" && init?.method === "POST")
+      expect(JSON.parse(String(decision?.[1]?.body))).toMatchObject({ decision: "approved", duration: "job" })
+    })
   })
 
   it("batches selected requests using only a shared duration", async () => {
     const second = { ...request, id: 13, purpose: "Second request", items: [{ ...request.items[0], id: 4, requested_durations: ["job"] }] }
-    vi.mocked(api.fetchPermissionRequests).mockResolvedValue({
+    const fetchSpy = mockInbox({
       requests: [request, second],
       summary: { pending_count: 2, blocked_agent_count: 2 },
       pagination: { page: 1, per_page: 50, total: 2, total_pages: 1 }
     })
-    vi.mocked(api.batchDecidePermissionRequests).mockResolvedValue({ requests: [] })
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     render(
       <QueryClientProvider client={client}>
@@ -106,15 +108,21 @@ describe("PermissionInboxRoute", () => {
       </QueryClientProvider>
     )
 
-    fireEvent.click(await screen.findByLabelText("Select request: Publish the release note"))
+    const first = await screen.findByLabelText("Select request: Publish the release note")
+    const individualDurations = screen.getAllByLabelText("Authority duration")
+    fireEvent.click(first)
     fireEvent.click(screen.getByLabelText("Select request: Second request"))
-    expect(screen.getAllByLabelText("Authority duration")[0]).toHaveValue("job")
+    const shared = screen.getAllByLabelText("Authority duration").find((field) => !individualDurations.includes(field))
+    expect(shared).toHaveValue("job")
     fireEvent.click(screen.getByRole("button", { name: "Approve selected" }))
-    await waitFor(() => expect(api.batchDecidePermissionRequests).toHaveBeenCalledWith([12, 13], "approved", "job"))
+    await waitFor(() => {
+      const decision = fetchSpy.mock.calls.find(([url, init]) => url === "/api/v1/app/permission_requests/batch_decide" && init?.method === "POST")
+      expect(JSON.parse(String(decision?.[1]?.body))).toMatchObject({ request_ids: [12, 13], decision: "approved", duration: "job" })
+    })
   })
 
   it("keeps a pending request read-only when it is not actionable by the viewer", async () => {
-    vi.mocked(api.fetchPermissionRequests).mockResolvedValue({
+    mockInbox({
       requests: [{ ...request, actionable: false }],
       summary: { pending_count: 1, blocked_agent_count: 1 },
       pagination: { page: 1, per_page: 50, total: 1, total_pages: 1 }
@@ -134,7 +142,7 @@ describe("PermissionInboxRoute", () => {
   })
 
   it("preserves the app-shell prefix in pagination links", async () => {
-    vi.mocked(api.fetchPermissionRequests).mockResolvedValue({
+    mockInbox({
       requests: [request],
       summary: { pending_count: 1, blocked_agent_count: 1 },
       pagination: { page: 1, per_page: 50, total: 51, total_pages: 2 }
@@ -154,7 +162,7 @@ describe("PermissionInboxRoute", () => {
   it("sends the encoded filter to the server and offers labeled choices from the response", async () => {
     const tree = { and: [{ field: "action", op: "is_one_of", value: ["communication.chat/send@v1"] }] }
     const q = btoa(JSON.stringify(tree)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "")
-    vi.mocked(api.fetchPermissionRequests).mockResolvedValue({
+    const fetchSpy = mockInbox({
       requests: [request],
       filter_options: {
         state: [{ value: "pending", label: "Pending" }],
@@ -175,7 +183,10 @@ describe("PermissionInboxRoute", () => {
     )
 
     await screen.findByText("Page 2 of 3")
-    expect(api.fetchPermissionRequests).toHaveBeenCalledWith(2, q)
+    const list = fetchSpy.mock.calls.find(([url]) => String(url).startsWith("/api/v1/app/permission_requests?"))
+    const params = new URL(String(list?.[0]), window.location.origin).searchParams
+    expect(params.get("page")).toBe("2")
+    expect(params.get("q")).toBe(q)
     expect(screen.getByRole("link", { name: "Next" }).getAttribute("href")).toContain(`q=${q}`)
     expect(screen.getByRole("link", { name: "Previous" }).getAttribute("href")).toContain(`q=${q}`)
   })

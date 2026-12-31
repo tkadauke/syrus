@@ -12,13 +12,6 @@ RSpec.describe "API: /api/v1/app/teams", type: :request do
     JSON.parse(response.body)
   end
 
-  def capture_sql
-    queries = []
-    callback = ->(_name, _started, _finished, _id, payload) { queries << payload[:sql].to_s unless payload[:name].to_s.match?(/\ASCHEMA|TRANSACTION\z/) }
-    ActiveSupport::Notifications.subscribed(callback, "sql.active_record") { yield }
-    queries
-  end
-
   it "401s with a JSON error when signed out" do
     get "/api/v1/app/teams"
 
@@ -46,19 +39,26 @@ RSpec.describe "API: /api/v1/app/teams", type: :request do
 
       get "/api/v1/app/teams"
 
-      expect(parse_body["teams"].size).to eq(2)
+      expect(parse_body.fetch("teams").pluck("id")).to match_array(Team.ids)
     end
 
-    it "loads team counts with two grouped queries" do
-      3.times do |index|
-        team = Team.create!(name: "Team #{index}")
-        team.team_memberships.create!(user: owner, role: "member")
-      end
+    it "loads member and repository counts without per-team queries" do
       sign_in_as(owner)
-
-      queries = capture_sql { get "/api/v1/app/teams" }
-
-      expect(queries.grep(/COUNT\(\*\).*GROUP BY.*team_id/i).size).to eq(2)
+      teams = []
+      measurements = [ 1, 5 ].map do |batch|
+        batch.times do
+          team = Team.create!(name: "Team #{teams.size}")
+          team.team_memberships.create!(user: owner, role: "member")
+          teams << team
+        end
+        metrics = capture_performance_budget { get "/api/v1/app/teams" }
+        expect(response).to have_http_status(:ok)
+        rows = parse_body.fetch("teams")
+        expect(rows.pluck("id")).to match_array(teams.map(&:id))
+        expect(rows).to all(include("member_count" => 1, "repository_count" => 0))
+        metrics[:sql_count]
+      end
+      expect(measurements.last).to be <= measurements.first
     end
   end
 
@@ -87,7 +87,7 @@ RSpec.describe "API: /api/v1/app/teams", type: :request do
 
       post "/api/v1/app/teams", params: { team: { name: "" } }, as: :json
 
-      expect(parse_body.dig("error", "message")).to eq("Der Name darf nicht leer sein.")
+      expect(parse_body.dig("error", "message")).to eq(I18n.t!("api.teams.name_blank", locale: :de))
     end
 
     it "rejects a duplicate name" do
@@ -115,7 +115,7 @@ RSpec.describe "API: /api/v1/app/teams", type: :request do
       team = Team.create!(name: "Platform")
       team.team_memberships.create!(user: owner, role: "member")
       50.times do |index|
-        user = User.create!(email_address: "member#{index}@example.com", password: "password123")
+        user = Factories.user(email_address: "member#{index}@example.com")
         team.team_memberships.create!(user: user, role: "member")
       end
       sign_in_as(owner)

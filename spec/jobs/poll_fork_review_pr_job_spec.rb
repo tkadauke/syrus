@@ -49,52 +49,65 @@ RSpec.describe PollForkReviewPrJob, :ci_only do
     )
   end
 
+  let(:upstream_pulls) { "https://api.github.com/repos/#{upstream.slug}/pulls" }
+
+  def stub_upstream_creation
+    headers = { "Content-Type" => "application/json" }
+    stub_request(:patch, fork_pr_url).to_return(headers: headers, body: { state: "closed" }.to_json)
+    stub_request(:get, upstream_pulls).with(query: hash_including({})).to_return(headers: headers, body: "[]")
+    stub_request(:post, upstream_pulls).to_return(status: 201, headers: headers, body: { number: 99 }.to_json)
+  end
+
+  def prepare_for_approval
+    stub_upstream_creation
+    job.runs.active.update_all(state: "succeeded", finished_at: Time.current)
+    job.workflows.update_all(state: "succeeded")
+    finish_work_units_for(job)
+    job.update!(state: "implemented")
+  end
+
+  def expect_no_approval(target)
+    expect { described_class.perform_now(target.id) }.not_to change { target.reload.pr_number }
+    expect(WebMock).not_to have_requested(:post, upstream_pulls)
+    expect(WebMock).not_to have_requested(:patch, fork_pr_url)
+  end
+
   def finish_work_units_for(job)
     WorkUnit.where(workflow_id: job.workflows.select(:id)).find_each { |unit| unit.mark_terminal!("succeeded") }
   end
 
   it "does nothing when the job has no fork_review_pr_number" do
     other_job = Factories.job(repository: fork_repo, issue_number: 99)
-    expect(ForkReviewApprover).not_to receive(:new)
-    described_class.perform_now(other_job.id)
+    expect_no_approval(other_job)
   end
 
   it "does nothing when the job already has an upstream pr_number" do
     job.update!(pr_number: 50)
-    expect(ForkReviewApprover).not_to receive(:new)
-    described_class.perform_now(job.id)
+    expect_no_approval(job)
   end
 
   it "does nothing when the job is closed" do
     job.close_with_reason!("cancelled")
-    expect(ForkReviewApprover).not_to receive(:new)
-    described_class.perform_now(job.id)
+    expect_no_approval(job)
   end
 
-  it "calls ForkReviewApprover with fork_pr_merged: true on accidental merge" do
+  it "opens the upstream PR without closing an already merged fork PR" do
     stub_fork_pr(state: "closed", merged: true)
-    approver = instance_double(ForkReviewApprover)
-    expect(ForkReviewApprover).to receive(:new).with(
-      job,
-      fork_client: instance_of(GithubClient)
-    ).and_return(approver)
-    expect(approver).to receive(:call).with(
-      review_url: "https://github.com/acme/#{fork_repo.name}/pull/7",
-      reviewer_github_handle: nil,
-      fork_pr_merged: true
-    )
+    prepare_for_approval
 
     described_class.perform_now(job.id)
+
+    expect(job.reload).to have_attributes(pr_number: 99, pr_repository_id: upstream.id)
+    expect(job.approval_evidence).to include("github_review_url" => "https://github.com/acme/#{fork_repo.name}/pull/7")
+    expect(WebMock).not_to have_requested(:patch, fork_pr_url)
   end
 
   it "does nothing when the fork PR is closed but not merged" do
     stub_fork_pr(state: "closed", merged: false)
-    expect(ForkReviewApprover).not_to receive(:new)
-
-    described_class.perform_now(job.id)
+    expect_no_approval(job)
   end
 
-  it "calls ForkReviewApprover when a GitHub review approval is present" do
+  it "closes the fork PR and credits the reviewer on the upstream Job" do
     stub_fork_pr
     stub_reviews([
       {
@@ -104,21 +117,15 @@ RSpec.describe PollForkReviewPrJob, :ci_only do
         user: { login: "reviewer-gh" }
       }
     ])
-    approver = instance_double(ForkReviewApprover)
-    expect(ForkReviewApprover).to receive(:new).with(
-      job,
-      fork_client: instance_of(GithubClient)
-    ).and_return(approver)
-    expect(approver).to receive(:call).with(
-      review_url: "https://github.com/acme/#{fork_repo.name}/pull/7#pullrequestreview-42",
-      reviewer_github_handle: "reviewer-gh",
-      fork_pr_merged: false
-    ) do
-      # Simulate ForkReviewApprover setting pr_number (upstream PR created)
-      job.update!(pr_number: 99)
-    end
+    reviewer = Factories.user(github_handle: "reviewer-gh")
+    fork_repo.update!(review_policy: "two_person")
+    prepare_for_approval
 
     described_class.perform_now(job.id)
+
+    expect(job.reload).to have_attributes(pr_number: 99, pr_repository_id: upstream.id)
+    expect(job.job_approvals.map(&:user)).to include(reviewer)
+    expect(WebMock).to have_requested(:patch, fork_pr_url).with(body: hash_including("state" => "closed"))
   end
 
   it "does nothing when the open PR has no approvals" do
@@ -126,9 +133,7 @@ RSpec.describe PollForkReviewPrJob, :ci_only do
     stub_reviews([{ state: "COMMENTED", submitted_at: 1.hour.ago.iso8601 }])
     stub_issue_comments([])
     stub_review_comments([])
-    expect(ForkReviewApprover).not_to receive(:new)
-
-    described_class.perform_now(job.id)
+    expect_no_approval(job)
   end
 
   it "does nothing when the open PR has no reviews at all" do
@@ -136,9 +141,7 @@ RSpec.describe PollForkReviewPrJob, :ci_only do
     stub_reviews([])
     stub_issue_comments([])
     stub_review_comments([])
-    expect(ForkReviewApprover).not_to receive(:new)
-
-    described_class.perform_now(job.id)
+    expect_no_approval(job)
   end
 
   describe "fork review PR comment polling" do
@@ -310,9 +313,7 @@ RSpec.describe PollForkReviewPrJob, :ci_only do
           user: { login: "reviewer1" }
         }
       ])
-      expect(ForkReviewApprover).not_to receive(:new)
-
-      described_class.perform_now(job.id)
+      expect_no_approval(job)
       expect(job.reload.needs_attention?).to be true
       expect(job.reload.needs_attention_reason).to eq("fork_pr_changes_requested")
     end
@@ -332,9 +333,7 @@ RSpec.describe PollForkReviewPrJob, :ci_only do
           html_url: "https://github.com/acme/#{fork_repo.name}/pull/7#pullrequestreview-99"
         }
       ])
-      expect(ForkReviewApprover).not_to receive(:new)
-
-      described_class.perform_now(job.id)
+      expect_no_approval(job)
       expect(job.reload.needs_attention_reason).to eq("fork_pr_changes_requested")
     end
 
@@ -353,13 +352,12 @@ RSpec.describe PollForkReviewPrJob, :ci_only do
           html_url: "https://github.com/acme/#{fork_repo.name}/pull/7#pullrequestreview-42"
         }
       ])
-      approver = instance_double(ForkReviewApprover)
-      expect(ForkReviewApprover).to receive(:new).and_return(approver)
-      expect(approver).to receive(:call) do
-        job.update!(pr_number: 99)
-      end
+      prepare_for_approval
 
       described_class.perform_now(job.id)
+
+      expect(job.reload).to have_attributes(pr_number: 99, pr_repository_id: upstream.id)
+      expect(job.approval_evidence).to include("github_review_url" => "https://github.com/acme/#{fork_repo.name}/pull/7#pullrequestreview-42")
     end
 
     it "clears needs_attention when CHANGES_REQUESTED is resolved" do
@@ -372,11 +370,7 @@ RSpec.describe PollForkReviewPrJob, :ci_only do
           user: { login: "reviewer1" }
         }
       ])
-      approver = instance_double(ForkReviewApprover)
-      allow(ForkReviewApprover).to receive(:new).and_return(approver)
-      allow(approver).to receive(:call)
-
-      described_class.perform_now(job.id)
+      expect_no_approval(job)
       expect(job.reload.needs_attention?).to be false
     end
   end

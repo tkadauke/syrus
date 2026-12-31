@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react"
+import { render, screen, within } from "@testing-library/react"
 import { describe, expect, it } from "vitest"
 import type { ToolCardContext } from "@app/pluginToolCards"
 import repoInfoToolCard from "./repo_info"
@@ -43,12 +43,14 @@ describe("repo_info tool card", () => {
     expect(screen.getByText("1 recent commit")).toBeInTheDocument()
     expect(screen.getByText("1 branch")).toBeInTheDocument()
 
-    const commitLinks = screen.getAllByRole("link", { name: "abcdef123456" })
-    expect(commitLinks).toHaveLength(2)
-    expect(commitLinks[0]).toHaveAttribute("href", "https://github.com/tkadauke/syrus/commit/abcdef1234567890")
-    expect(commitLinks[0].closest("li")).not.toHaveClass("truncate")
-    expect(screen.getAllByRole("button", { name: "Copy abcdef1234567890 to clipboard" })).toHaveLength(2)
-    expect(screen.getAllByRole("link", { name: "main" })[0]).toHaveAttribute("href", "https://github.com/tkadauke/syrus/tree/main")
+    for (const label of ["Add feature", "main"]) {
+      const item = screen.getAllByRole("listitem").find((row) => within(row).queryByText(label))
+      if (!item) throw new Error(`Missing repository entry: ${label}`)
+      expect(item).not.toHaveClass("truncate")
+      expect(within(item).getByRole("link", { name: "abcdef123456" })).toHaveAttribute("href", "https://github.com/tkadauke/syrus/commit/abcdef1234567890")
+      expect(within(item).getByRole("button", { name: "Copy abcdef1234567890 to clipboard" })).toBeInTheDocument()
+    }
+    for (const link of screen.getAllByRole("link", { name: "main" })) expect(link).toHaveAttribute("href", "https://github.com/tkadauke/syrus/tree/main")
   })
 
   it("shows explicit empty states when commits and branches are absent", () => {

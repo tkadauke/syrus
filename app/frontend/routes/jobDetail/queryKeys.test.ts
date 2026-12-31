@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 import type { JobDetailPayload, JobWorkflowsPayload } from "../../api/jobs"
-import { jobPendingFeedbackQueryKey, jobProviderRoutingQueryKey, jobTabQueryKey, mergeJobWorkflowsPayload, tabFromLocation } from "./queryKeys"
+import { CORE_JOB_TABS, jobPendingFeedbackQueryKey, jobProviderRoutingQueryKey, jobTabQueryKey, mergeJobWorkflowsPayload, tabFromLocation } from "./queryKeys"
 
 it("keys lazy tab payloads independently", () => {
   expect(jobTabQueryKey(42, "review")).toEqual(["jobs", "42", "tab", "review"])
@@ -13,11 +13,10 @@ it("keys separately fetched job editor sections independently", () => {
 
 describe("tabFromLocation", () => {
   it("recognizes core tabs from the ?tab= query param", () => {
-    expect(tabFromLocation("/jobs/1", "?tab=workflows")).toBe("workflows")
-    expect(tabFromLocation("/jobs/1", "?tab=conversation")).toBe("conversation")
-    expect(tabFromLocation("/jobs/1", "?tab=target_graph")).toBe("target_graph")
-    expect(tabFromLocation("/jobs/1", "?tab=attachments")).toBe("attachments")
-    expect(tabFromLocation("/jobs/1", "?tab=conversation")).toBe("conversation")
+    expect(CORE_JOB_TABS).toEqual(expect.arrayContaining(["workflows", "conversation", "target_graph", "attachments"]))
+    for (const tab of CORE_JOB_TABS) {
+      expect(tabFromLocation("/jobs/1", `?tab=${tab}`)).toBe(tab)
+    }
   })
 
   it("prioritizes the /source path suffix over the query param", () => {

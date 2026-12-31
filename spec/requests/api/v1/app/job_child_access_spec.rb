@@ -1,6 +1,9 @@
 require "rails_helper"
+require "support/request_git_remote"
 
 RSpec.describe "App API job child access", type: :request do
+  include RequestGitRemote
+
   let(:owner) { Factories.user }
   let(:writer) { Factories.user }
   let(:reader) { Factories.user }
@@ -11,7 +14,6 @@ RSpec.describe "App API job child access", type: :request do
   before do
     repo.repository_memberships.create!(user: writer, role: "write")
     repo.repository_memberships.create!(user: reader, role: "read")
-    allow(AppEvents).to receive(:broadcast)
   end
 
   def parse_body = JSON.parse(response.body)
@@ -52,10 +54,9 @@ RSpec.describe "App API job child access", type: :request do
 
   it "lets repository collaborators read previews but only the owner starts them" do
     job.update_columns(state: "implemented")
-    selection = App::PreviewProjects::Result.new(choices: [
-      App::PreviewProjects::Choice.new(id: "repo", label: "Repository", path: "", owner_config_path: ".syrus.yml")
-    ], unavailable_reason: nil)
-    allow(App::PreviewProjects).to receive(:for_job).with(job).and_return(selection)
+    stub_repository_content(repo, files: { ".syrus.yml" => "preview:
+  start: bin/server
+" })
 
     expect_statuses(owner: :ok, writer: :ok, reader: :ok, stranger: :not_found) do
       get "/api/v1/app/jobs/#{job.id}/preview", as: :json
@@ -69,20 +70,14 @@ RSpec.describe "App API job child access", type: :request do
 
   it "lets repository collaborators read deploy state but only the owner enqueues deploys" do
     job.update_columns(state: "approved")
-    Workflow.create!(job: job, trigger_kind: "deploy", state: "queued")
-    allow(WorkUnits::Launcher).to receive(:instantiate) do
-      Workflow.create!(job: job, trigger_kind: "deploy", state: "queued")
-    end
-    allow(WorkUnits::Launcher).to receive(:start!) do |workflow|
-      WorkUnits::Launcher::Result.new(workflow: workflow, run: true, intent: nil, work_unit: nil, status: "started", reason: nil, gate_result: nil)
-    end
+    Workflows::Deploy.instantiate(job: job)
 
     expect_statuses(owner: :ok, writer: :ok, reader: :ok, stranger: :not_found) do
       get "/api/v1/app/jobs/#{job.id}/deploy", as: :json
     end
 
     expect_statuses(owner: :created, writer: :forbidden, reader: :forbidden, stranger: :not_found) do
-      job.workflows.where(trigger_kind: "deploy").delete_all
+      job.workflows.where(trigger_kind: "deploy").update_all(state: "succeeded")
       post "/api/v1/app/jobs/#{job.id}/deploy", as: :json
     end
   end
@@ -153,14 +148,14 @@ RSpec.describe "App API job child access", type: :request do
   end
 
   it "allows only the owner to open Coding Mode for a visible job" do
-    allow(Feature).to receive(:coding_mode_enabled?).and_return(true)
-    allow(JobCodingMode::Takeover).to receive(:call) do |user:, **|
-      chat = instance_double(ChatSession, id: user.id)
-      JobCodingMode::Takeover::Result.new(job: job, chat_session: chat, created_chat: true, queued_message: nil)
-    end
-
-    expect_statuses(owner: :ok, writer: :forbidden, reader: :forbidden, stranger: :not_found) do
-      post "/api/v1/app/jobs/#{job.id}/open_in_coding_mode", as: :json
+    Feature.find_or_initialize_by(slug: "coding_mode").update!(category: "Labs", name: "Coding Mode", enabled: true)
+    owner.update!(github_token: "ghp_test")
+    job.update!(state: "implemented", branch_name: "syrus/shared")
+    with_local_git do
+      create_remote(repo, branches: [ job.branch_name ])
+      expect_statuses(owner: :ok, writer: :forbidden, reader: :forbidden, stranger: :not_found) do
+        post "/api/v1/app/jobs/#{job.id}/open_in_coding_mode", as: :json
+      end
     end
   end
 end

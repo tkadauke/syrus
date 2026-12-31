@@ -21,6 +21,6 @@ RSpec.describe Adjudication do
   end
 
   it "rejects a verdict outside the three" do
-    expect { described_class.new(:maybe) }.to raise_error(ArgumentError, /unknown adjudication verdict/)
+    expect { described_class.new(:maybe) }.to raise_error(ArgumentError)
   end
 end

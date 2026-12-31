@@ -8,14 +8,18 @@ RSpec.describe "API: /api/v1/admin/permission_parity", type: :request do
     get "/api/v1/admin/permission_parity"
     expect(response).to have_http_status(:unauthorized)
 
-    allow(Admin::PermissionParityDiagnostics).to receive(:new)
-      .with(limit: nil).and_return(instance_double(Admin::PermissionParityDiagnostics,
-        as_json: { total: 1, policies: { ask: 1 }, events: [ { id: 1 } ] }))
+    event = OperationalLogEvent.create!(OperationalLogEvent.from_event_hash(
+      "source" => Permissions::DecisionAudit::LOG_SOURCE, "level" => "info",
+      "role" => "web", "hostname" => "localhost", "message" => "Decision",
+      "context" => { "effective_policy" => "ask" }
+    ))
     get "/api/v1/admin/permission_parity",
       headers: { "Authorization" => "Bearer #{admin_token}" }
 
     expect(response).to have_http_status(:ok)
-    expect(JSON.parse(response.body)).to eq("v" => 1, "total" => 1, "events" => [ { "id" => 1 } ])
+    payload = JSON.parse(response.body)
+    expect(payload).to include("v" => 1, "total" => 1, "events" => [ include("id" => event.id) ])
+    expect(payload.keys).to match_array(%w[v total events])
 
     get "/api/v1/admin/permission_parity", params: { summary: 1 },
       headers: { "Authorization" => "Bearer #{admin_token}" }

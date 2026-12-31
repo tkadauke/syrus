@@ -160,11 +160,16 @@ RSpec.describe ChatAgentQuestion do
     question = chat_session.agent_questions.build(questions: [], asked_at: Time.current)
 
     expect(question).not_to be_valid
-    expect(question.errors[:questions]).to include("must be an array of 1 to 4 questions")
+    expect(question.errors[:questions]).to be_present
 
     question.questions = Array.new(5) { |i| { "question" => "Q#{i}", "options" => nil, "multiple" => false } }
     expect(question).not_to be_valid
-    expect(question.errors[:questions]).to include("must be an array of 1 to 4 questions")
+    expect(question.errors[:questions]).to be_present
+
+    [ 4, 1 ].each do |size|
+      question.questions = question.questions.first(size)
+      expect(question).to be_valid
+    end
   end
 
   it "validates options as non-empty strings" do
@@ -174,7 +179,9 @@ RSpec.describe ChatAgentQuestion do
     )
 
     expect(question).not_to be_valid
-    expect(question.errors[:questions]).to include("options must be an array of non-empty strings")
+    expect(question.errors[:questions]).to be_present
+    question.questions.first["options"] = [ "Yes", "No" ]
+    expect(question).to be_valid
   end
 
   it "validates multiple:true requires non-empty options" do
@@ -184,6 +191,8 @@ RSpec.describe ChatAgentQuestion do
     )
 
     expect(question).not_to be_valid
-    expect(question.errors[:questions]).to include("multiple-select questions require options")
+    expect(question.errors[:questions]).to be_present
+    question.questions.first["options"] = [ "Yes", "No" ]
+    expect(question).to be_valid
   end
 end

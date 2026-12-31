@@ -1,11 +1,9 @@
 import { render, screen } from "@testing-library/react"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { MemoryRouter, Route, Routes } from "react-router-dom"
-import { beforeEach, describe, expect, it, vi } from "vitest"
-import * as repoPluginTabsApi from "../api/repoPluginTabs"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { jsonResponse } from "../testSupport"
 import { RepositoryPageShell } from "./RepositoryPageShell"
-
-vi.mock("../api/repoPluginTabs", () => ({ fetchRepoPluginTabs: vi.fn() }))
 
 const TABS = [
   { key: "overview", label: "Overview", path: "/repositories/1" },
@@ -45,8 +43,12 @@ function renderShell(children = <div>Tab content</div>, includeTip = true, route
 
 describe("RepositoryPageShell", () => {
   beforeEach(() => {
-    vi.mocked(repoPluginTabsApi.fetchRepoPluginTabs).mockResolvedValue({ tabs: TABS.map((tab) => ({ ...tab, id: tab.key, paths: [tab.path], order: 0 })) })
+    vi.spyOn(window, "fetch").mockImplementation(async (url) => {
+      const tabs = String(url) === "/api/v1/app/repositories/1/plugin_tabs" ? TABS : []
+      return jsonResponse({ tabs: tabs.map((tab) => ({ ...tab, id: tab.key, paths: [tab.path], order: 0 })) })
+    })
   })
+  afterEach(() => vi.restoreAllMocks())
 
   it("renders the standard container with heading, tip banner, tab bar, then children in order", () => {
     renderShell()
@@ -100,7 +102,7 @@ describe("RepositoryPageShell", () => {
     renderShell(<div>Tab content</div>, true, routePath)
 
     expect(await screen.findByRole("link", { name: "Overview" })).toBeInTheDocument()
-    expect(repoPluginTabsApi.fetchRepoPluginTabs).toHaveBeenCalledWith("1")
+    expect(await screen.findByRole("link", { name: "Documents" })).toHaveAttribute("href", "/repositories/1/documents")
   })
 
   it("omits the tip banner when none is provided", () => {
