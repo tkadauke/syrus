@@ -1,0 +1,6 @@
+la:
+  services:
+    agent_activity:
+      session: "Sessio agentis %{id}"
+      mine: "Actio Agentium"
+      admin: "Actio Agentium (omnia repositoria)"

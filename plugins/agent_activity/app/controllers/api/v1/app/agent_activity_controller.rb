@@ -5,6 +5,15 @@ module Api
       # (direct/Team repository membership plus upstream repositories), plus
       # Jobs they effectively own (AgentActivity::SessionsQuery).
       class AgentActivityController < Syrus::Host::AppController
+        def show
+          return head :forbidden if current_invocation_context
+
+          agent = ::AgentActivity::SessionsQuery.find_visible(id: params[:id], scope: :mine, user: Syrus::Host::Current.user)
+          return head :not_found unless agent
+
+          render json: serialize(agent)
+        end
+
         def sessions
           filter = current_filter
           if params[:section] == "chrome"

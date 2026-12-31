@@ -27,5 +27,7 @@
   "transcript_hide": "Transcriptum celare",
   "open_chat": "Colloquium aperire",
   "no_transcript": "Nullum transcriptum huic sessioni notatum est.",
-  "loading_transcript": "Transcriptum oneratur…"
+  "loading_transcript": "Transcriptum oneratur…",
+  "session_title": "Sessio agentis {{id}}",
+  "session_unavailable": "Sessio non praesto est."
 }
