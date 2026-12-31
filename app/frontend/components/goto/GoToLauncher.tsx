@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query"
-import { useEffect, useMemo, useRef } from "react"
+import { useEffect, useMemo, useRef, useState } from "react"
 import { useTranslation } from "react-i18next"
 import { fetchAdminPluginPages } from "../../api/adminPluginPages"
 import type { SidebarPluginPage } from "../../api/sidebarPages"
@@ -45,15 +45,20 @@ export function GoToLauncher({ open, onOpenChange, prefix, navigate, manifest, s
 
   const manifestRef = useRef(manifest)
   manifestRef.current = manifest
-  const client = useMemo(
-    () =>
-      new NavigationClient(
-        () => manifestRef.current,
-        () => void queryClient.invalidateQueries({ queryKey: ["bootstrap"] })
-      ),
-    [queryClient]
-  )
-  useEffect(() => () => client.dispose(), [client])
+  // Created and disposed as a pair so a replayed effect (StrictMode) never
+  // leaves the dialog holding an already-aborted client.
+  const [client, setClient] = useState<NavigationClient | null>(null)
+  useEffect(() => {
+    const created = new NavigationClient(
+      () => manifestRef.current,
+      () => void queryClient.invalidateQueries({ queryKey: ["bootstrap"] })
+    )
+    setClient(created)
+    return () => {
+      created.dispose()
+      setClient(null)
+    }
+  }, [queryClient])
 
   const targets = useMemo(() => {
     const translate = (key: string, options?: { defaultValue?: string }) => i18n.t(key, { ...options, ns: key.includes(":") ? undefined : "nav" }) as string

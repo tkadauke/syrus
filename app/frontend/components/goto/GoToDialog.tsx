@@ -111,23 +111,29 @@ function GoToPanel({ onClose, prefix, targets, manifest, client, navigate, maxHe
   const [query, setQuery] = useState("")
   const [category, setCategory] = useState<Category>("all")
   const [selected, setSelected] = useState(0)
-  const [remote, setRemote] = useState<Target[]>([])
+  // Remote rows are only ever shown for the exact query, category and manifest
+  // scope that produced them, so a stale destination is never selectable.
+  const [remoteResult, setRemoteResult] = useState<{ key: string; rows: Target[] }>({ key: "", rows: [] })
   const [pending, setPending] = useState(false)
+  const scope = manifest?.scope ?? ""
 
   const allTabs = useMemo(() => categoryTabs(manifest), [manifest])
   const tabLabel = useCallback((tab: Tab) => t(tab.labelKey, { defaultValue: tab.labelKey, ns: "nav" }), [t])
   const trimmed = query.trim()
+  const searchKey = JSON.stringify([trimmed, category, scope])
+  const remote = useMemo(() => (remoteResult.key === searchKey ? remoteResult.rows : []), [remoteResult, searchKey])
 
   // Remote providers (Epics, Jobs, Chats, plugin tabs). Local matching never waits on them.
   useEffect(() => {
     if (!client) return
     const controller = new AbortController()
+    const key = searchKey
     setPending(true)
     const timer = window.setTimeout(
       async () => {
         const rows = await client.search(trimmed, { category, limit: REMOTE_LIMIT, signal: controller.signal })
         if (controller.signal.aborted) return
-        setRemote(rows)
+        setRemoteResult({ key, rows })
         setPending(false)
       },
       trimmed ? SEARCH_DEBOUNCE_MS : 0
@@ -136,7 +142,7 @@ function GoToPanel({ onClose, prefix, targets, manifest, client, navigate, maxHe
       controller.abort()
       window.clearTimeout(timer)
     }
-  }, [client, trimmed, category])
+  }, [client, trimmed, category, searchKey])
 
   const groups = useMemo<Group[]>(() => {
     const rank = extensions.rank ?? defaultRank
@@ -236,6 +242,9 @@ function GoToPanel({ onClose, prefix, targets, manifest, client, navigate, maxHe
   }
 
   function onPanelKeyDown(event: ReactKeyboardEvent<HTMLDivElement>) {
+    // The sidebar Search shortcuts live on window; keep them from reaching the
+    // background field while this dialog owns the keyboard.
+    if (event.key === "/" || ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k")) event.stopPropagation()
     if (event.key === "F6") {
       event.preventDefault()
       cycleFocus(event.shiftKey)
@@ -409,7 +418,7 @@ function GoToPanel({ onClose, prefix, targets, manifest, client, navigate, maxHe
 
 function FooterKeys({ keys, label }: { keys: string[]; label: string }) {
   return (
-    <span className="flex items-center gap-[5px]">
+    <span className="flex items-center gap-[5px] max-[620px]:hidden">
       {keys.map((key) => (
         <kbd className={styles.footerKey} key={key}>
           {key}
