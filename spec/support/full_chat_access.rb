@@ -11,13 +11,28 @@
 # Permissions::Management and is recorded, and every later one copies that
 # record in two INSERTs. spec/syrus/spec_support/full_chat_access_spec.rb
 # proves a copy writes what a real grant writes.
+#
+# The record is rendered to SQL once, with the values that differ between
+# accounts left open: building the INSERTs through insert_all!, which casts
+# and quotes every value of some five hundred rows, cost most of each copy.
 module FullChatAccessTemplate
   PROFILE_KEY = "full_access@v1".freeze
   ACCOUNT_COLUMNS = %w[owner_user_id created_by_user_id updated_by_user_id].freeze
   TIME_COLUMNS = %w[created_at updated_at].freeze
   RULE_KEY_COLUMNS = %w[capability operation resource_type].freeze
 
-  Template = Data.define(:rules, :events, :rule_keys)
+  # What stands for the account and the time inside a rendered audit
+  # snapshot, JSON quotes included.
+  ACCOUNT_TOKEN = '"__full_chat_access_account__"'.freeze
+  NOW_TOKEN = '"__full_chat_access_now__"'.freeze
+  TOKENS = Regexp.union(ACCOUNT_TOKEN, NOW_TOKEN)
+
+  Template = Data.define(:rules, :events, :rule_keys, :rule_insert, :event_insert)
+  # An INSERT rendered once: each row's SQL values, with a Symbol where a copy
+  # fills a value in.
+  Insert = Data.define(:head, :rows, :tail)
+  # A rendered value that holds tokens.
+  Tokenized = Data.define(:sql)
 
   module_function
 
@@ -50,27 +65,81 @@ module FullChatAccessTemplate
   def record(account, selector)
     rules = PermissionRule.active.where(owner_user: account, subject_selector_type: selector).order(:id).to_a
     events = PermissionRuleAuditEvent.where(permission_rule_id: rules.map(&:id)).order(:id).map(&:attributes)
+    rule_rows = rules.map { |rule| rule.attributes.except("id") }
+    event_rows = events.map { |event| event.except("id") }
+    # The snapshot is the rule's own attributes: the account and time go in
+    # as tokens, filled in by each copy.
+    tokenized_events = event_rows.map do |event|
+      event.merge("snapshot" => event.fetch("snapshot").merge(
+        ACCOUNT_COLUMNS.index_with(ACCOUNT_TOKEN.delete('"')), TIME_COLUMNS.index_with(NOW_TOKEN.delete('"'))
+      ))
+    end
     Template.new(
-      rules: rules.map { |rule| rule.attributes.except("id") },
-      events: events.map { |event| event.except("id") },
-      rule_keys: rules.to_h { |rule| [ rule.id, rule.attributes.values_at(*RULE_KEY_COLUMNS) ] }
+      rules: rule_rows,
+      events: event_rows,
+      rule_keys: rules.to_h { |rule| [ rule.id, rule.attributes.values_at(*RULE_KEY_COLUMNS) ] },
+      rule_insert: render(PermissionRule, rule_rows, ACCOUNT_COLUMNS.index_with(:account).merge(TIME_COLUMNS.index_with(:now)),
+        returning: [ "id", *RULE_KEY_COLUMNS ]),
+      event_insert: render(PermissionRuleAuditEvent, tokenized_events,
+        { "permission_rule_id" => :rule, "actor_user_id" => :account, "created_at" => :now })
     )
   end
 
   def copy!(template, account)
     now = Time.current
-    account_values = ACCOUNT_COLUMNS.index_with(account.id)
-    rules = template.rules.map { |attributes| attributes.merge(account_values, TIME_COLUMNS.index_with(now)) }
-    inserted = PermissionRule.insert_all!(rules, returning: [ "id", *RULE_KEY_COLUMNS ])
+    filled = { account: account.id.to_s, now: quoted(PermissionRule, "created_at", now) }
+    tokens = { ACCOUNT_TOKEN => account.id.to_s, NOW_TOKEN => now.as_json.to_json }
+
+    connection = PermissionRule.connection
+    rules_sql = fill(template.rule_insert, tokens) { |slot, _| filled.fetch(slot) }
+    inserted = connection.exec_query(rules_sql, "PermissionRule Insert")
     ids = inserted.to_a.to_h { |row| [ row.values_at(*RULE_KEY_COLUMNS), row.fetch("id") ] }
-    events = template.events.map do |event|
-      snapshot = event.fetch("snapshot").merge(account_values, TIME_COLUMNS.index_with(now.as_json))
-      event.merge(
-        "permission_rule_id" => ids.fetch(template.rule_keys.fetch(event.fetch("permission_rule_id"))),
-        "actor_user_id" => account.id, "created_at" => now, "snapshot" => snapshot
-      )
+    events_sql = fill(template.event_insert, tokens) do |slot, index|
+      next filled.fetch(slot) unless slot == :rule
+
+      ids.fetch(template.rule_keys.fetch(template.events[index].fetch("permission_rule_id"))).to_s
     end
-    PermissionRuleAuditEvent.insert_all!(events)
+    connection.exec_query(events_sql, "PermissionRuleAuditEvent Insert")
+  end
+
+  # Casts and quotes each value as insert_all! does, leaving the columns in
+  # slots to the copy.
+  def render(model, rows, slots, returning: nil)
+    connection = model.connection
+    columns = rows.first.keys
+    values = rows.map do |row|
+      columns.map do |column|
+        next slots.fetch(column) if slots.key?(column)
+
+        sql = quoted(model, column, row.fetch(column))
+        sql.match?(TOKENS) ? Tokenized.new(sql) : sql
+      end
+    end
+    names = ->(list) { list.map { |column| connection.quote_column_name(column) }.join(", ") }
+    Insert.new(
+      head: "INSERT INTO #{model.quoted_table_name} (#{names.(columns)}) VALUES ",
+      rows: values,
+      tail: returning ? " RETURNING #{names.(returning)}" : ""
+    )
+  end
+
+  def quoted(model, column, value)
+    type = model.type_for_attribute(column)
+    model.connection.quote(ActiveModel::Type::SerializeCastValue.serialize(type, type.cast(value)))
+  end
+
+  def fill(insert, tokens)
+    rows = insert.rows.each_with_index.map do |row, index|
+      values = row.map do |value|
+        case value
+        when Symbol then yield(value, index)
+        when Tokenized then value.sql.gsub(TOKENS, tokens)
+        else value
+        end
+      end
+      "(#{values.join(', ')})"
+    end
+    "#{insert.head}#{rows.join(', ')}#{insert.tail}"
   end
 end
 
