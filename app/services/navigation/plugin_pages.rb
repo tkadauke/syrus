@@ -71,13 +71,15 @@ module Navigation
 
     def self.id(page) = Syrus::Host::Navigation.page("core.plugin", scope: page.key)
 
-    # The page's own authorization hook, when it has one. A hook that raises
-    # withholds the destination.
-    def self.authorized?(page, user)
+    # The page's own authorization hook, when it has one, asked about the
+    # concrete URL being offered (a template page such as "/profiles/:id" is
+    # judged by the real path, not its index). A hook that raises withholds the
+    # destination.
+    def self.authorized?(page, user, path = page.path)
       return false if page.admin && !user.admin?
       return true unless page.authorize_path.respond_to?(:call)
 
-      page.authorize_path.call(page.path) ? true : false
+      page.authorize_path.call(path) ? true : false
     rescue StandardError
       false
     end

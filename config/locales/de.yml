@@ -1643,10 +1643,6 @@ de:
         title: "Plugins"
         description: "Plugins aktivieren, deaktivieren und untersuchen."
         aliases: ["erweiterungen", "integrationen", "add-ons"]
-      admin_plugin_services:
-        title: "Plugin-Dienste"
-        description: "Von Plugins gestartete Hintergrunddienste."
-        aliases: ["plugin-laufzeit", "sidecars", "container"]
       admin_scoped_chat_events:
         title: "Bereichsbezogene Chat-Ereignisse"
         description: "Pro Bereich aufgezeichnete Chat-Ereignisse zur Diagnose."

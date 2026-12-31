@@ -84,7 +84,8 @@ module Navigation
     # Without that registration (plugin disabled, directory hidden) there is
     # nothing to open.
     def self.profile_available?(user, pages)
-      pages.any? { |page| page.paths.include?("/profiles/:id") && PluginPages.authorized?(page, user) }
+      path = "/profiles/#{user.id}"
+      pages.any? { |page| page.paths.include?("/profiles/:id") && PluginPages.authorized?(page, user, path) }
     end
 
     def self.profile_row(user, pages)

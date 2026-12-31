@@ -204,8 +204,11 @@ registers its own pages a second time.
   individual reviews, events or memories need their own provider.
 - Authorization is decided on the server per request. A destination the user
   hides in their sidebar stays in the catalog, a forbidden one is never returned
-  or resolvable. Plugin page titles are the plugin's declared label, because
-  plugin i18next keys are not available to the server.
+  or resolvable. Plugin page titles come from the registration's `label_key`
+  resolved from the plugin's frontend locale files, falling back to its
+  declared `label`. A plugin-owned destination such as Plugin Services is not
+  defined in core: the enabled plugin's registration is its only source, so
+  disabling the plugin withdraws it.
 
 The descriptor bootstrap sends (`Pages.navigation_for(user)`) lists only the
 namespaces and routes the signed-in user may open; forbidden destinations never
