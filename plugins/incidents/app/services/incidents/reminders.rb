@@ -12,15 +12,32 @@ module Incidents
       Incident.canonical.find_in_batches(batch_size: 200) do |batch|
         return unless Incidents.enabled?
 
-        deadlines(batch)
+        without_receipts(deadlines(batch)) do |identity, (lead, incident, topic)|
+          Delivery.new(lead).reminder(incident, identity, topic)
+        end
       end
       overdue = FollowUp.where(disposition: nil, due_on: ...(@now.utc.to_date + 1))
       Syrus::Host::Users.where(id: overdue.select(:owner_user_id)).find_in_batches(batch_size: 200) do |users|
         return unless Incidents.enabled?
 
-        pending = users.index_by { |user| "#{user.id}:digest:#{@now.in_time_zone(user.time_zone).to_date}" }
+        pending = users.index_by { |user| digest_identity(user) }
         without_receipts(pending) { |identity, user| digest(user, identity) }
       end
+    end
+
+    # The receipt records enqueueing. At transport time recompute the same
+    # deadline without consuming a receipt or scheduling another notification.
+    def current?(incident, user, identity)
+      return false if incident.merged_into_id
+
+      deadlines([ incident ])[identity]&.first&.id == user.id
+    end
+
+    def current_digest?(user, identity, item_ids)
+      return false unless identity == digest_identity(user)
+
+      visible = overdue_items(user).values.flatten
+      (item_ids - visible).empty?
     end
 
     private
@@ -70,9 +87,7 @@ module Incidents
         end
         pending["#{lead.id}:#{key}"] = [ lead, incident, topic ] if key
       end
-      without_receipts(pending) do |identity, (lead, incident, topic)|
-        Delivery.new(lead).reminder(incident, identity, topic)
-      end
+      pending
     end
 
     def without_receipts(pending)
@@ -104,11 +119,15 @@ module Incidents
       "review:#{resolution.id}"
     end
 
-    def digest(user, identity)
-      today = @now.in_time_zone(user.time_zone).to_date
+    def digest_identity(user) = "#{user.id}:digest:#{@now.in_time_zone(user.time_zone).to_date}"
 
+    def overdue_items(user)
       scope = Policy.new(user, delegated_repository_ids: nil)
-      overdue = Work.overdue_by_incident(user, scope, today)
+      Work.overdue_by_incident(user, scope, @now.in_time_zone(user.time_zone).to_date)
+    end
+
+    def digest(user, identity)
+      overdue = overdue_items(user)
       return if overdue.empty?
 
       Delivery.new(user).reminder(overdue.keys.first, identity, "digest", digest: overdue)
