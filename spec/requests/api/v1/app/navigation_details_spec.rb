@@ -2,6 +2,8 @@ require "rails_helper"
 require_relative "../../../../support/shared_examples/navigation_provider"
 
 RSpec.describe "Document and Run navigation", type: :request do
+  include_context "navigation metadata for functional requests"
+
   let(:user) { Factories.user(global_role: "user") }
   let!(:repository) { Factories.repository }
   let!(:membership) { RepositoryMembership.create!(user:, repository:, role: "read") }
