@@ -28,6 +28,10 @@ module NotificationChannels
 
     identity = user.platform_identities.find_by(platform: channel)
     return false unless identity
+    if authorization
+      notification = user.notifications.find_by(id: authorization.fetch(:notification_id))
+      return false unless notification&.deliverable_for?(authorization.fetch(:scope), channel: channel)
+    end
 
     PlatformDelivery::Registry.for(channel).deliver(message: Text.new(body), platform_identity: identity)
     true

@@ -55,6 +55,18 @@ module Incidents
         return Reminders.new(Time.current).current_digest?(user, references[:digest], references.fetch(:items))
       end
 
+      approval_ids = references[:approvals]
+      return false unless approval_ids
+      if approval_ids.any?
+        requests = DecisionRequest.pending.where(incident: self, id: approval_ids)
+          .with_readable_target(Policy.new(user).repositories).to_a
+        return false unless (approval_ids - requests.map(&:id)).empty?
+
+        responder = Responder.exists?(incident: self, user_id: user.id)
+        eligibility = DecisionPage::Eligibility.new(user, responder, requests)
+        return false unless requests.all? { |request| eligibility.eligible?(request) }
+      end
+
       follow_up_ids = references.fetch(:assignments)
       return true if follow_up_ids.empty?
 
