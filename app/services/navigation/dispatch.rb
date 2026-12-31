@@ -4,7 +4,7 @@ module Navigation
     BUDGET = 1.0
     PROVIDER_BUDGET = 0.4
 
-    Context = Data.define(:user, :repository_ids, :repository_id, :page, :category, :limit, :deadline) do
+    Context = Data.define(:user, :repository_ids, :repository_id, :page, :category, :limit, :deadline, :report_failure) do
       def cancelled? = Process.clock_gettime(Process::CLOCK_MONOTONIC) >= deadline
     end
 
@@ -16,7 +16,7 @@ module Navigation
       @context = Context.new(user: catalog.user, repository_ids: catalog.repository_ids,
         repository_id: catalog.repository_ids.include?(repository) ? repository : nil,
         page: Target.safe_path?(params[:page]) ? params[:page] : nil,
-        category: params.fetch(:category, "all"), deadline: @deadline,
+        category: params.fetch(:category, "all"), deadline: @deadline, report_failure: -> { @failed = true },
         limit: (Integer(params[:limit].to_s, exception: false) || 20).clamp(1, MAX))
     end
 
