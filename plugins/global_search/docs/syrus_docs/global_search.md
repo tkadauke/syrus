@@ -13,9 +13,10 @@ that can confirm your access appear. Saving a destination keeps its identity
 independent of the search query and matching message.
 
 Saved Jobs, Epics, chats and repositories still open when Search is off.
-With Search enabled, matches can also open a Design Doc or select a test
-on its repository’s Tests tab. Removing access or disabling the contributing
-plugin removes those matches and prevents saved links from resolving.
+With Search enabled, matches can also open a plugin’s sidebar detail page,
+open a Design Doc or select a test on its repository’s Tests tab.
+Removing access or disabling the contributing plugin removes those matches
+and prevents saved links from resolving.
 
 The global search API (`/api/v1/app/search`) returns `results` and `filter`.
 Pass `controls=1` when the caller also needs `controls.types` and
