@@ -92,6 +92,22 @@ describe("navigation", () => {
     expect(publish).toHaveBeenCalledWith(expect.objectContaining({ source: "remote.index", failed: true }))
   })
 
+  it("matches whole route segments with exact queries and ignores malformed templates", async () => {
+    const routes = ["/shelves/:id/books/:id?view=full", "/items/:id:id", "/items/pre:id", "/items/:id.json", "/find?q=:id"]
+    const { client } = setup([{ ...books, routes }])
+    const urls = [
+      "/shelves/2/books/a-1?view=full",
+      "/shelves/2/books/a-1?view=other",
+      "/shelves//books/1?view=full",
+      "/items/12",
+      "/items/pre1",
+      "/items/1.json",
+      "/find?q=1"
+    ]
+    install({ search: () => urls.map((url) => ({ ...row, url })), resolve: () => [] })
+    expect(await client.search("book", ctx)).toEqual([{ ...row, url: urls[0] }])
+  })
+
   it("skips unsafe patterns before evaluating a query and keeps matching providers", async () => {
     const unsafe = { ...books, id: "remote.bad", local: false, owns: [], pattern: "^(a+)+$" }
     const { client } = setup([unsafe, { ...books, pattern: "^a[0-9]+$" }])

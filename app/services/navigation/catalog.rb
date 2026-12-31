@@ -1,6 +1,10 @@
 module Navigation
   class Catalog
     CATEGORIES = %w[all navigation epics jobs chats].freeze
+    # Two metadata passes plus one second of dispatch leave 200 ms for
+    # request overhead within the client's 1.5 second timeout.
+    METADATA_BUDGET = 0.15
+    PROVIDER_METADATA_LIMIT = 0.1
     PART = Syrus::Host::Navigation::PART
     # Keep in sync with the client. Only the final atom may repeat.
     QUERY_PATTERN = /\A\^?(?:[A-Za-z0-9_ .-]|\\[dws]|\[[A-Za-z0-9_ -]+\])+[+*]?\$?\z/
@@ -25,10 +29,16 @@ module Navigation
         [ Syrus::PluginRegistry.plugin_name_for(provider), (provider.is_a?(Module) ? provider : provider.class).name ]
       end
       @account_scope = account_digest(registrations)
-      @versions = []
-      @entries = providers.filter_map do |provider|
+      @versions = Array.new(providers.size)
+      deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + METADATA_BUDGET
+      @entries = providers.each_with_index.filter_map do |provider, index|
+        remaining = deadline - Process.clock_gettime(Process::CLOCK_MONOTONIC)
+        next if remaining <= 0
+
+        # Share unused time while reserving a slice for later registrations.
+        timeout = [ remaining / (providers.size - index), PROVIDER_METADATA_LIMIT ].min
         response = Syrus::PluginInvocation.call(
-          extension_point: :navigation_provider, provider:, operation: :navigation, timeout: 0.1
+          extension_point: :navigation_provider, provider:, operation: :navigation, timeout:
         ) do
           entry = build(provider)
           # Fingerprint before filtering other plugins' tabs. Explicit denials
@@ -37,7 +47,7 @@ module Navigation
           [ entry, version ]
         end
         entry, version = Syrus::PluginInvocation.value(response)
-        @versions << version
+        @versions[index] = version
         entry
       end.sort_by { |entry| [ entry.descriptor[:order], entry.id ] }
       @entries = @entries.group_by(&:id).values.filter_map { |group| group.first if group.one? }
@@ -114,7 +124,7 @@ module Navigation
           Syrus::PluginRegistry.plugin_name_for(type) == plugin && namespace == "slug:#{type.prefix}"
         end
       end
-      routes = Array(options[:routes]).grep(String).select { |path| Target.safe_path?(path.gsub(":id", "1")) }
+      routes = Array(options[:routes]).select { |route| Target.safe_template?(route) }
       descriptor.merge!(owns: namespaces, routes:)
       anchor_param = options[:anchorParam]
       descriptor[:anchorParam] = anchor_param if anchor_param.is_a?(String) && anchor_param.match?(/\A[a-z][a-z0-9_]{0,39}\z/)
