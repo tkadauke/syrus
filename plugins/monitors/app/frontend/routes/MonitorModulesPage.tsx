@@ -10,11 +10,12 @@ import { usePageTitle } from "@app/hooks/usePageTitle"
 import { routePrefix, withRoutePrefix } from "@app/lib/routing"
 import { createModule, fetchModules, updateModule, type ModuleRecord } from "../api/monitors"
 import { MONITORS_QUERY_KEY } from "../api/monitorsLive"
+import { selectedRow } from "./selectedRow"
 import { RefusalList } from "../components/RefusalList"
 
 // Shared script modules: helpers several monitors attach. Each save is a new
 // immutable version, type-checked before it is stored.
-export function MonitorModulesPage() {
+export function MonitorModulesPage({ selectedId }: { selectedId?: string }) {
   const { t } = useT("monitors")
   usePageTitle(t("modules_heading"))
   const prefix = routePrefix(useLocation().pathname)
@@ -45,7 +46,12 @@ export function MonitorModulesPage() {
           {query.data.modules.length === 0 ? <p className="text-sm text-text-muted">{t("modules_empty")}</p> : null}
           <ul aria-label={t("modules_list_aria")} className="divide-y divide-border rounded-[var(--radius-panel)] border border-border bg-surface">
             {query.data.modules.map((shared) => (
-              <li className="flex flex-wrap items-center gap-3 px-4 py-3 text-sm" data-module={shared.name} key={shared.id}>
+              <li
+                {...selectedRow(shared.id, selectedId)}
+                className="aria-[current=location]:bg-brand/10 flex flex-wrap items-center gap-3 px-4 py-3 text-sm"
+                data-module={shared.name}
+                key={shared.id}
+              >
                 <span className="font-mono text-text-primary">{shared.name}</span>
                 {shared.version_number != null ? (
                   <span className="text-xs text-text-muted">{t("version_number", { number: shared.version_number })}</span>
