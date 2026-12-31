@@ -34,6 +34,7 @@ RSpec.describe WorkEngine::Simulation::Runner, :reset_plugin_registry do
   end
 
   it "records runtime state from the transitioned run without reloading it" do
+    ensure_solid_queue_test_tables!
     job = Factories.job_with_run(state: "running")
     run = job.runs.sole
     reloads = []
