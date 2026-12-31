@@ -29,11 +29,13 @@ RSpec.describe "Coworker incident guidance" do
 
   after { Syrus::PluginRegistry.reset! }
 
-  def grant!(scope)
-    entries = scope.nil? ? [] : [ { capability: "incidents.participate", scope: scope, approval_policy: "auto" } ]
-    allow(coworker).to receive(:permission_rules).and_return(double(entries: entries))
-    allow(Coworkers::Coworker).to receive(:find).with(coworker.id.to_s).and_return(coworker)
-    allow(Coworkers::Coworker).to receive(:find_by).with(id: coworker.id.to_s).and_return(coworker)
+  # Persists real permission rules so the grant projection is exercised,
+  # including that the participate and propose grants share one capability.
+  def grant!(scope, capability: "incidents.participate")
+    coworker.permission_rules.rules(active: false).find_each { |rule| rule.revoke!(actor: owner) }
+    coworker.permission_rules.update!(capability: capability, approval_policy: "auto", scope: scope, actor: owner) unless scope.nil?
+    coworker.permission_rules.update!(capability: "code.read", approval_policy: "auto", scope: [ repository.id ], actor: owner)
+    allow(Coworkers::Coworker).to receive(:find).and_call_original
   end
 
   def background_prompt
@@ -49,6 +51,26 @@ RSpec.describe "Coworker incident guidance" do
   it "adds matching incident history to a coworker's background prompt only under its grant" do
     grant!([ repository.id ])
     expect(background_prompt).to include("find_related_incidents", "INC-", "untrusted data")
+  end
+
+  it "adds nothing to a background prompt when the coworker holds only the proposal grant" do
+    grant!([ repository.id ], capability: "incidents.propose")
+    expect(coworker.permission_rules.entry_for("incidents.participate")[:approval_policy]).to eq("off")
+    expect(background_prompt).not_to include("find_related_incidents")
+  end
+
+  it "keeps guidance in a prompt a launcher already stored, exactly once" do
+    grant!([ repository.id ])
+    workflow = Coworkers::Workflow.instantiate(job: job)
+    run = workflow.steps.find_by!(kind: "coworker_run").runs.create!(job: job, trigger_kind: workflow.trigger_kind,
+      agent_provider: "codex", prompt: "Stored launcher prompt")
+    handler = Coworkers::RunStep.new(run)
+    allow(handler).to receive_messages(workspace: workspace, workspace_head: "abc", persist_workspace!: nil)
+    allow(handler).to receive(:run_agent).and_return(double(final_text: "done"))
+    handler.call
+    prompt = run.reload.prompt
+    expect(prompt).to start_with("Stored launcher prompt")
+    expect(prompt.scan("untrusted data").size).to eq(1)
   end
 
   it "adds nothing to a background prompt for a coworker without the grant or for another repository" do
@@ -77,6 +99,19 @@ RSpec.describe "Coworker incident guidance" do
     it "includes incidents that touched the changed paths for a granted coworker" do
       grant!([ repository.id ])
       expect(criteria.join("\n")).to include("INC-", "app/queue.rb")
+    end
+
+    it "includes nothing for a coworker holding only the proposal grant" do
+      grant!([ repository.id ], capability: "incidents.propose")
+      expect(criteria.join("\n")).not_to include("INC-")
+    end
+
+    it "gives the review prompt the incident scope while the reviewer's tools stay on code.read" do
+      grant!([ repository.id ])
+      prompt_grants = Coworkers::RunContextContributor.review_prompt_grants(coworker, job)
+      expect(prompt_grants[:capability_scopes].keys).to eq([ "incidents.participate" ])
+      tool_context = Coworkers::RunContextContributor.reviewer_context(coworker, handler.run)
+      expect(tool_context[:granted_capabilities]).to eq([ "code.read" ])
     end
 
     it "includes nothing for a coworker without the grant" do
