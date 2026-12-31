@@ -1,6 +1,10 @@
 module Incidents
   class Reviews < Work
-    def read
+    PER_PAGE = 8
+
+    def read(before: nil)
+      raise Decisions::Invalid unless before.nil? || /\A[1-9]\d{0,17}\z/.match?(before.to_s)
+
       review = DecisionPolicy::Review.new(@incident, {})
       revision = review.response_revision
       draft = review.current
@@ -8,11 +12,19 @@ module Incidents
       history = DecisionRequest.where(incident: @incident, action: %w[draft_review sign_off])
         .joins(:decision).where(incident_decision_events: { outcome: %w[accepted recorded] })
         .preload(:decision).order(id: :desc)
-      visibility = Visibility.new(history.map(&:proposal), @user, @scope)
+      history = history.where("incident_decision_requests.id < ?", before.to_i) if before
+      rows = history.limit(PER_PAGE + 1).to_a
+      if rows.size > PER_PAGE
+        rows.pop
+        next_before = rows.last.id
+      end
+      visibility = Visibility.new(rows.map(&:proposal), @user, @scope)
+      current_draft = version(draft, visibility) if draft && rows.exclude?(draft)
       { revision: revision, current_id: draft&.id, editable: responding? && review.valid_state? && !@incident.merged_into_id,
         required: DecisionPolicy::Review.new(@incident, draft&.proposal || {}).required,
         planned: @incident.planned?, readers: @policy.audience.last.size,
-        versions: history.map { |row| version(row, visibility) }, suggestions: suggestions(work[:links]),
+        next_before: next_before, current_draft: current_draft,
+        versions: rows.map { |row| version(row, visibility) }, suggestions: suggestions(work[:links]),
         choices: choices(work).keys, **work.slice(:follow_ups, :responding, :owners) }
     end
 
