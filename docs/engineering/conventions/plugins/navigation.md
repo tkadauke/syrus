@@ -44,7 +44,9 @@ Declare only bookmarkable, read-only app routes. Templates accept literal
 paths, literal queries and whole `:id` path segments. For example,
 `/shelves/:id/books/:id?view=full` matches two nonempty IDs and requires
 the exact query. The host drops templates with adjacent placeholders,
-embedded placeholders such as `pre:id`, or placeholders in the query.
+embedded placeholders such as `pre:id`, or arbitrary query placeholders.
+The sole dynamic query form is `?smart_folder_id=:folder_id`, which matches
+one positive decimal folder ID with no additional parameters.
 The host rejects external, API,
 encoded and traversal paths. The app shell applies its deployment prefix.
 
@@ -76,6 +78,24 @@ A lookup that times out or runs out of budget contributes no targets.
 Skip unknown, malformed, deleted or unauthorized IDs silently. Return an empty
 array for a normal miss. An exception or timeout marks the batch failed and
 other owners may still contribute.
+
+## Smart folder subjects
+
+Core discovers registered smart folders when the subject's path builder
+points to an authorized sidebar or admin page. Built-in names use the
+plugin translation key `smart_folder_<builtin key>` in the plugin namespace.
+Personal folders keep the name their owner chose.
+
+For a repository tab, supply navigation metadata on the subject registration.
+Use `global_path: nil` for a repository-only subject, or supply the index
+path of a separately registered global page. Repository scopes use the
+signed-in user's repository memberships. Only opt in for tabs with that
+access policy.
+
+```ruby
+navigation: { plugin: "library", label_key: "library:books", global_path: nil,
+              repository_path: "/repositories/:id/plugin/books" }
+```
 
 ## Categories and targets
 
@@ -185,3 +205,101 @@ define `user`, `provider_id`, `owner_id`, `query`, `target_id`, and
 registry snapshot harness and add plugin-specific visibility and deletion
 examples. The frontend client tests exercise the same contract with local
 and delayed providers.
+
+## Contextual destinations
+
+`Navigation::Contexts` (`core.contexts`, category Navigation) owns destinations
+that exist only inside a concrete parent. The parent is part of the identity, so
+a saved destination keeps its original repository or Job. The request's current
+page and repository only order results; `resolve` never substitutes them.
+
+| Destination | ID | Source |
+| --- | --- | --- |
+| Repository | `repository:7` | accessible repositories |
+| Core repository page | `page:core.repository.documents:repository.7` | `Contexts::REPOSITORY_VIEWS` |
+| Repository settings | `page:core.repository.settings:repository.7` | same, repository administrators only |
+| Plugin repository tab | `page:core.repository_tab:repository.7.<plugin>.<tab id>` | enabled `repo_page_tabs` |
+| Nested tab view | `page:core.repository_tab:repository.7.<plugin>.<tab id>.<child id>` | the tab's `navigation.children` |
+| Job view | `page:core.job.workflows:job.12` | `Contexts::JOB_VIEWS`, visible Jobs only |
+
+Plugin tabs come from the same `Repositories::PluginRepoTabsPayload` the
+repository page renders, once per repository and user. A disabled plugin, a
+tab its own access check withholds, a deleted repository and an inaccessible
+repository are all absent, never replaced. Search covers every accessible
+repository (the current one and name matches first) and stops a little before
+the dispatch deadline, returning the hits found so far; resolve evaluates
+exactly the repositories in the saved IDs. A tab opens only through an exact
+entry in its own `paths`, under its own repository (`/repositories/<id>/...`,
+up to four segments deep); the allowed route shapes are open-ended
+(`/repositories/:id/:id`...) because ownership is decided per repository, not
+sampled. To enrich it, add
+`navigation: { aliasKeys:, descriptionKey:, icon:, children: }` to the tab, as
+for sidebar pages. A child must be listed in the tab's `paths` and have a label
+key that resolves; it is listed under its tab. Neither a tab nor a child may
+point at a core repository page (settings, documents, memberships, skills...):
+those keep their own permission checks and are never offered through a plugin.
+
+Navigation calls `repo_page_tabs(repository:, user:, navigation: true)` for
+repositories it already knows the user may open, and only when the provider
+declares the `navigation:` keyword. With it set, skip the access re-check and
+any badge or count query: listing tabs must cost no SQL per repository.
+
+Smart folders bound to a repository keep their `repo.<id>` scope in
+`Navigation::Folders`; register them with `navigation:` as above. The contract
+fixtures for Agent Activity, Agent Insights, Worker Timeline and SDLC Pipeline
+live in `spec/services/navigation/registered_destinations_contract_spec.rb`.
+
+### Adding a route or tab
+
+- A new SPA route under `/repositories/:repositoryId/` or a new Job tab with a
+  stable URL must be added to `REPOSITORY_VIEWS` or `JOB_VIEWS`, or deliberately
+  listed as a non-destination (an action or redirect) in the completeness spec.
+  The spec reads `App.tsx` and `jobDetail/queryKeys.ts` and fails otherwise.
+- A new smart folder subject needs a row in `FOLDER_FIXTURES` stating where it
+  opens, globally and per repository.
+- A new repository tab needs no core change. The completeness spec proves each
+  enabled tab is reachable. Add `navigation` metadata for aliases or nested views.
+- Job plugin tabs and the administrator-only timeline tab are not listed:
+  their availability depends on the loaded Job.
+
+## Core page catalog
+
+`Navigation::Pages` (`core.pages`, category Navigation) is the core provider
+for page destinations. It is registered directly in
+`config/initializers/plugin_registry.rb`; no plugin registers it and no plugin
+registers its own pages a second time.
+
+- `Navigation::CorePages` defines every human-facing core page once: stable
+  key (`page:core.<key>:global`), canonical path, area, breadcrumb group, order,
+  icon, access (`user` or `admin`) and an optional flag. Titles, descriptions,
+  searchable aliases and breadcrumb groups are Rails I18n keys under
+  `navigation.pages.*` and `navigation.groups.*` in English, German and Latin.
+  Redirects, API paths, single-record templates and create/change actions are
+  not destinations. Adding a menu entry or route without a definition fails
+  `spec/services/navigation/core_pages_spec.rb`, which reads the SPA menus.
+- `Navigation::PluginPages` reads the same `sidebar_pages` and `admin_pages`
+  surface contributions the SPA already consumes (`page:core.plugin:<plugin>.<id>`;
+  admin-surface pages append `.admin` so a sidebar and an admin page sharing a
+  registration id keep distinct identities, and registrations pointing at one
+  path, including a path core defines, are one destination). Titles, aliases and
+  descriptions come from the registration's `label_key` and `navigation` keys,
+  resolved from the plugin's frontend locale files (`Navigation::FrontendText`),
+  with the plain `label` as the legacy default. Children come from the validated
+  `navigation.children` and are withheld when their label key cannot be resolved. Disabling a plugin withdraws its pages;
+  a page's `authorize_path` hook and admin-only status are checked on every
+  search and resolve. Plugins contribute top-level pages only. Records such as
+  individual reviews, events or memories need their own provider.
+- Authorization is decided on the server per request. A destination the user
+  hides in their sidebar stays in the catalog, a forbidden one is never returned
+  or resolvable. Plugin page titles come from the registration's `label_key`
+  resolved from the plugin's frontend locale files, falling back to its
+  declared `label`. A plugin-owned destination such as Plugin Services is not
+  defined in core: the enabled plugin's registration is its only source, so
+  disabling the plugin withdraws it.
+
+The descriptor bootstrap sends (`Pages.navigation_for(user)`) lists only the
+namespaces and routes the signed-in user may open; forbidden destinations never
+appear in it. The profile destination exists only while some enabled
+registration declares the `/profiles/:id` route. Because building it reads every
+plugin's page registrations, `Navigation::Pages` has its own metadata allowance
+(`Catalog::CORE_METADATA_LIMIT`) outside the plugins' shared budget.

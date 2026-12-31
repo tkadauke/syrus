@@ -2,8 +2,8 @@ module MainBranchHealth
   class RepoPageTabs
     include Syrus::Plugin::RepoPageTab
 
-    def self.repo_page_tabs(repository:, user:)
-      return [] unless Repository.accessible_to(user).exists?(id: repository.id)
+    def self.repo_page_tabs(repository:, user:, navigation: false)
+      return [] unless navigation || Repository.accessible_to(user).exists?(id: repository.id)
 
       path = "/repositories/#{repository.id}/plugin/health"
       [
@@ -15,7 +15,7 @@ module MainBranchHealth
           paths: [ path ],
           component: "main_branch_health/RepositoryHealth",
           order: 1,
-          badge: repository.main_health_broken? ? "!" : nil
+          badge: (!navigation && repository.main_health_broken?) ? "!" : nil
         }
       ]
     end

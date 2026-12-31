@@ -13,6 +13,9 @@ RSpec.describe "Briefing topic navigation", type: :request do
   let(:canonical_url) { "/briefing/topics/#{topic.id}" }
 
   before do
+    stub_const("Navigation::Catalog::CORE_METADATA_LIMIT", 5.0)
+    stub_const("Navigation::Dispatch::PROVIDER_BUDGET", 5.0)
+    stub_const("Navigation::Dispatch::BUDGET", 10.0)
     # Shared examples run under the host spec path, outside plugin auto-enablement.
     PluginRecord.find_by!(name: "operator_briefing").update!(enabled: true)
     sign_in_as(user)
@@ -84,7 +87,10 @@ RSpec.describe "Briefing topic navigation", type: :request do
 
   it "uses the request locale and rejects stale scope after membership loss even for an admin" do
     user.update!(locale: "la")
-    scope = Navigation::Catalog.new(user).as_json.fetch(:scope)
+    # Mint the scope the way the client does: from the bootstrap payload, so it
+    # reflects the request-time plugin set and locale.
+    get api_v1_app_bootstrap_path
+    scope = response.parsed_body.fetch("go_to").fetch("scope")
     post "/api/v1/app/navigation/resolve", params: { scope:, ids: [ target_id ] }, as: :json
     expect(response).to have_http_status(:ok)
     expect(response.parsed_body.fetch("targets")).to contain_exactly(
