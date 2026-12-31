@@ -144,6 +144,13 @@ function validTarget(row: Target, manifest: Manifest, context: Context, local?: 
   )
 }
 
+export type Favorite = Target & { position: number }
+export type FavoriteList = { targets: Favorite[]; revision: string; failed: boolean }
+export type FavoriteChange =
+  | { operation: "add"; id: string; owner: string }
+  | { operation: "remove"; id: string; revision: string }
+  | { operation: "order"; ids: string[]; revision: string }
+
 export class NavigationClient {
   private rejected?: Manifest
   private rejectionListeners = new Set<() => void>()
@@ -194,15 +201,43 @@ export class NavigationClient {
     return this.run({ ids }, context, publish)
   }
 
+  private rejectScope(manifest: Manifest) {
+    this.rejected = manifest
+    this.invalidate()
+    this.rejectionListeners.forEach((listener) => listener())
+    this.onStale()
+  }
+
+  async favorites(cancel: AbortSignal, change?: FavoriteChange): Promise<FavoriteList | undefined> {
+    const manifest = this.current()
+    if (!manifest || this.isRejected()) return
+    const signal = AbortSignal.any([cancel, this.epoch.signal])
+    const active = () => !signal.aborted && manifest.scope === this.current()?.scope
+    const path = "/api/v1/app/navigation/favorites" + (change ? "/" + change.operation : "")
+    try {
+      const result = await postJson<FavoriteList & { scope: string }>(path, { scope: manifest.scope, ...change }, signal)
+      if (!active()) return
+      if (result.scope !== manifest.scope) {
+        this.rejectScope(manifest)
+        return
+      }
+      const context = { category: "all" as const, limit: result.targets.length, signal }
+      const targets = result.targets.filter((row) => validTarget(row, manifest, context) && Number.isInteger(row.position) && row.position > 0)
+      return { targets, revision: result.revision, failed: result.failed || targets.length !== result.targets.length }
+    } catch (error) {
+      if (!active()) return
+      if (error instanceof ApiError && [401, 403, 409].includes(error.status)) {
+        this.rejectScope(manifest)
+        return
+      }
+      throw error
+    }
+  }
+
   private async run(input: { query: string } | { ids: string[] }, context: Context, publish?: Publish, filter?: Filter) {
     const manifest = this.current()
     if (!manifest || manifest === this.rejected || context.signal.aborted || this.epoch.signal.aborted) return []
-    const rejectScope = () => {
-      this.rejected = manifest
-      this.invalidate()
-      this.rejectionListeners.forEach((listener) => listener())
-      this.onStale()
-    }
+    const rejectScope = () => this.rejectScope(manifest)
     const scope = manifest.scope
     const signal = AbortSignal.any([context.signal, this.epoch.signal])
     const active = () => !signal.aborted && scope === this.current()?.scope

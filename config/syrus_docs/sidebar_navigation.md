@@ -28,6 +28,23 @@ hid from the sidebar stay reachable. The sidebar **Search…** field and its
 
 Go to… only navigates. It does not start chats or run actions.
 
+### Favorites
+
+Select the star beside a destination to save it without opening it. Press
+**F6** to reach the selected result’s star with the keyboard. A filled star
+removes the favorite. Clear the query to see favorites first, in your saved
+order. Each tab shows only matching favorites.
+
+On **All**, clear the query and choose **Edit**. Drag a row, use its move
+buttons, or press **Shift+↑** or **Shift+↓** in the search field. Changes
+are saved to your account across devices. **Esc** leaves editing first.
+Press it again to close the dialog.
+
+Unavailable destinations disappear and keep their positions. Moving a
+favorite reclaims gaps in the visible list. If access returns, displaced
+favorites reappear after the visible ones. If another device changes the
+list during an edit, check the refreshed order before trying again.
+
 ## Go to… live results
 
 Typing filters pages on every keystroke and adds results from the sources

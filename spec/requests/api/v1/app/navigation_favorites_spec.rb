@@ -51,8 +51,10 @@ RSpec.describe "Navigation favorites", type: :request do
     revision = add(other).fetch("revision")
     request_list("/order", ids: [ other, book ], revision:)
     request_list("/order", ids: [ book, other ], revision:, status: :precondition_failed)
-    sign_in_as(user.reload)
-    current = request_list
+    device = ActionDispatch::Integration::Session.new(Rails.application)
+    device.post session_path, params: { email_address: user.email_address, password: "supersecret" }
+    device.post "/api/v1/app/navigation/favorites", params: { scope: Navigation::Catalog.new(user).as_json[:scope] }, as: :json
+    current = device.response.parsed_body
     expect(current["targets"].pluck("id")).to eq([ other, book ])
     request_list("/order", ids: [ other, other ], revision: current["revision"], status: :precondition_failed)
     request_list("/remove", id: other, revision: current["revision"])
@@ -87,9 +89,43 @@ RSpec.describe "Navigation favorites", type: :request do
   end
 
   it "resolves every saved identity beyond the single dispatch limit" do
-    ids = Navigation::CorePages.visible_to(user).map(&:id)
-    expect(ids.size).to be > Navigation::Dispatch::MAX
-    ids.each_with_index { |id, i| user.navigation_favorites.create!(target_id: id, owner: "core.pages", position: i + 1) }
+    provider = Class.new do
+      def self.navigation
+        { key: "shelves", owns: [ "entity:shelf" ], routes: [ "/shelves/:id" ], categories: [ "navigation" ] }
+      end
+
+      def self.resolve(ids, _context)
+        ids.map { |id| { id:, title: id, category: "navigation", url: "/shelves/#{id.split(':').last}" } }
+      end
+    end
+    Syrus::PluginRegistry.register_direct(:navigation_provider, provider)
+    ids = (1..Navigation::Dispatch::MAX + 1).map { |i| "entity:shelf:#{i}" }
+    ids.each_with_index { |id, i| user.navigation_favorites.create!(target_id: id, owner: "core.shelves", position: i + 1) }
     expect(request_list["targets"].pluck("id")).to eq(ids)
+  end
+
+  it "rejects an edit when another device changes the order during resolution" do
+    add(book)
+    revision = add(other).fetch("revision")
+    stale = Navigation::Favorites.new(Navigation::Catalog.new(user))
+    request_list("/order", ids: [ other, book ], revision:)
+    expect { stale.remove(book, revision) }.to raise_error(Navigation::Favorites::Conflict)
+    expect(request_list["targets"].pluck("id")).to eq([ other, book ])
+  end
+
+  it "rolls back the complete order when the database rejects a position" do
+    add(book)
+    revision = add(other).fetch("revision")
+    # Simulate a database failure midway through reassignment in the SQLite test database.
+    connection = NavigationFavorite.connection
+    connection.execute(<<~SQL)
+      CREATE TEMP TRIGGER reject_position BEFORE UPDATE ON navigation_favorites
+      WHEN NEW.position = 2 BEGIN SELECT RAISE(ABORT, 'position unavailable'); END
+    SQL
+    list = Navigation::Favorites.new(Navigation::Catalog.new(user))
+    expect { list.order([ other, book ], revision) }.to raise_error(ActiveRecord::StatementInvalid)
+    expect(request_list["targets"].pluck("id", "position")).to eq([ [ book, 1 ], [ other, 2 ] ])
+  ensure
+    connection&.execute("DROP TRIGGER IF EXISTS reject_position")
   end
 end

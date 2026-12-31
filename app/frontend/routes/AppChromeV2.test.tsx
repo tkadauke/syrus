@@ -2803,6 +2803,7 @@ describe("AppChromeV2 Go to… dialog", () => {
       const base = bootstrapPayload()
       vi.spyOn(window, "fetch").mockImplementation(async (input, init) => {
         const url = String(input instanceof Request ? input.url : input)
+        if (url.includes("/api/v1/app/navigation/favorites")) return jsonResponse({ scope: "user-a", revision: "empty", targets: [], failed: false })
         if (!url.includes("/api/v1/app/navigation/search")) return jsonResponse({})
         const body = JSON.parse(String(init?.body)) as { provider: string; scope: string }
         const answer = await answers[body.provider]?.()
