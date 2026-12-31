@@ -101,8 +101,7 @@ RSpec.describe "Incident notifications", type: :request do
     expect { perform_enqueued_jobs(only: ActionMailer::MailDeliveryJob) }.not_to change(ActionMailer::Base.deliveries, :size)
   end
 
-  it "does not duplicate a persisted reminder when broadcast fails and the next tick retries" do
-    travel 2.hours
+  def fail_first_broadcast
     failed = false
     allow(ActionCable.server).to receive(:broadcast).and_wrap_original do |original, channel, payload, **options|
       if !failed && payload.is_a?(Hash) && payload[:type] == "notification_created"
@@ -111,10 +110,108 @@ RSpec.describe "Incident notifications", type: :request do
       end
       original.call(channel, payload, **options)
     end
+  end
+
+  def set_mail(enabled)
+    sign_in_as(reader)
+    post preferences, params: { levels: [], repository_ids: [], channels: enabled ? [ "mail" ] : [] }, as: :json
+    expect(response.status).to eq(200)
+    sign_in_as(lead)
+  end
+
+  it "does not duplicate a persisted reminder when broadcast fails and the next tick retries" do
+    travel 2.hours
+    fail_first_broadcast
     expect { tick }.to raise_error(IOError)
     travel 1.minute
     tick
     expect(alerts(lead).sole.target_path).to eq(incident.web_path)
+  end
+
+  it "keeps a new mention distinct from a failed batch and hands off both messages once" do
+    set_mail(true)
+    comment
+    fail_first_broadcast
+    expect { tick }.to raise_error(IOError)
+    expect(alerts(reader).sole.target_path).to eq(incident.web_path)
+    travel 1.minute
+    comment
+    2.times { tick }
+    expect(alerts(reader).count).to eq(2)
+    expect { perform_enqueued_jobs(only: ActionMailer::MailDeliveryJob) }.to change(ActionMailer::Base.deliveries, :size).by(2)
+    expect(ActionMailer::Base.deliveries.last(2).map(&:to)).to all(eq([ reader.email_address ]))
+  end
+
+  it "drops queued mail when the recipient removes only that channel" do
+    set_mail(true)
+    comment
+    expect { tick }.to have_enqueued_mail(NotificationChannelMailer, :notice)
+    set_mail(false)
+    expect { perform_enqueued_jobs(only: ActionMailer::MailDeliveryJob) }.not_to change(ActionMailer::Base.deliveries, :size)
+  end
+
+  it "rechecks linked work for queued assignment and digest mail and push while the incident remains readable" do
+    set_mail(true)
+    Incidents::Responder.create!(incident: incident, user_id: reader.id)
+    other = Factories.repository(user: lead)
+    grant = RepositoryMembership.create!(repository: other, user: reader, role: "read")
+    job = Factories.job_record(repository: other)
+    post "#{path}/work", params: { target_type: "job", target_ref: job.id.to_s, relationship: "prevents" }, as: :json
+    post "#{path}/work/disposition", params: { link_id: response.parsed_body.fetch("id"), disposition: "track",
+      due_on: "2026-03-05", owner_user_id: reader.id }, as: :json
+    expect(response.status).to eq(200)
+    device = MobileDevice.register!(user: reader, session: nil, attributes: { token: "ab" * 32, bundle_id: "dev.syrus.app" })
+    client = instance_double(Apns::Client, configured?: true)
+    allow(MobileDevices::PushDelivery).to receive(:client).and_return(client)
+    allow(client).to receive(:deliver).and_return(double(success?: true))
+    expect { tick }.to have_enqueued_mail(NotificationChannelMailer, :notice).twice.and have_enqueued_job(MobilePushDeliveryJob).twice
+    expect(alerts(reader).pluck(:target_path)).to contain_exactly(incident.web_path, "/incidents?overdue=1")
+    grant.destroy!
+    expect(Incidents::Policy.new(reader).find!(incident.display_id)).to eq(incident)
+    expect { perform_enqueued_jobs(only: [ ActionMailer::MailDeliveryJob, MobilePushDeliveryJob ]) }
+      .not_to change(ActionMailer::Base.deliveries, :size)
+    expect(device.reload.last_delivered_at).to be_nil
+    comment
+    tick
+    perform_enqueued_jobs(only: MobilePushDeliveryJob)
+    expect(device.reload.last_delivered_at).to be_present
+  end
+
+  def select_count
+    queries = []
+    capture = ->(*args) { queries << args.last[:sql] if args.last[:sql].match?(/\ASELECT/i) }
+    ActiveSupport::Notifications.subscribed(capture, "sql.active_record") { yield }
+    queries.size
+  end
+
+  it "batches previously delivered reminders across incidents and owners" do
+    counts = [ 1, 6 ].map do |size|
+      records = Array.new(size) do |index|
+        Incidents::Incident.create!(title: SecureRandom.uuid, level: "L1", impact: "Slow",
+          lead_user_id: index.even? ? lead.id : reader.id,
+          incident_repositories: [ Incidents::IncidentRepository.new(repository: repo) ])
+      end
+      travel 30.minutes
+      tick
+      expect(Notification.where(target_path: records.map(&:web_path)).pluck(:target_path)).to match_array(records.map(&:web_path))
+      select_count { tick }
+    end
+    expect(counts.last).to be <= counts.first
+  end
+
+  it "filters unmatched watchers before delivery and batches policy checks across a burst" do
+    Incidents::Responder.create!(incident: incident, user_id: reader.id)
+    counts = [ 1, 5 ].map do |size|
+      size.times do
+        user = Factories.user(admin: false)
+        RepositoryMembership.create!(repository: repo, user: user, role: "read")
+        Incidents::Preference.create!(user_id: user.id, levels: [ "L1" ], repository_ids: [], channels: [])
+        respond_to_incident("update", { impact: SecureRandom.uuid })
+      end
+      select_count { tick }
+    end
+    expect(Notification.where(kind: "incident_activity").pluck(:user_id)).to eq([ reader.id, reader.id ])
+    expect(counts.last).to be <= counts.first
   end
 
   it "requires opt-in and both selected criteria, and rejects inaccessible repositories" do
