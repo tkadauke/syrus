@@ -175,6 +175,7 @@ associations:
   - Job.superseded_jobs has_many {"class_name":"Job","foreign_key":"canonical_job_id"}
   - Job.tags has_many {"through":"job_tags"}
   - Job.workflow_outcome_overrides has_many {}
+  - Job.work_unit_members has_many {}
   - Job.workflow_warnings has_many {}
   - Job.workflows has_many {}
   - LocalBackups::Backup.object_holds has_many {"class_name":"LocalBackups::ObjectHold"}
@@ -360,6 +361,7 @@ associations:
   - WorkIntent.work_units has_many {}
   - WorkUnit.child_work_units has_many {"class_name":"WorkUnit","foreign_key":"parent_work_unit_id"}
   - WorkUnit.member_jobs has_many {"source":"job","through":"work_unit_members"}
+  - WorkUnit.preempted_work_units has_many {"class_name":"WorkUnit","foreign_key":"preempted_by_work_unit_id"}
   - WorkUnit.work_unit_locks has_many {}
   - WorkUnit.work_unit_members has_many {}
   - Workflow.auto_retry_attempts has_many {}
