@@ -1,6 +1,7 @@
 module OperatorBriefing
   class TopicNavigation
     ENTITY = "operator_briefing.topic"
+    MATCH_KINDS = %w[exact prefix fuzzy].freeze
 
     def self.navigation
       { key: "topics", owns: [ "entity:#{ENTITY}" ], routes: [ "/briefing/topics/:id" ], minQueryLength: 1 }
@@ -11,16 +12,14 @@ module OperatorBriefing
       return [] if term.empty? || context.cancelled?
 
       pattern = BriefingTopic.sanitize_sql_like(term, "!")
-      visible_topics(context).where("title LIKE ? ESCAPE '!'", "%#{pattern}%")
-        .order(:title, :id).limit(context.limit).pluck(:id, :title).map do |id, title|
-          match = if title.casecmp?(term)
-            "exact"
-          elsif title.downcase.start_with?(term.downcase)
-            "prefix"
-          else
-            "fuzzy"
-          end
-          { id: Syrus::Host::Navigation.entity(ENTITY, id), matchKind: match }
+      title = BriefingTopic.arel_table[:title]
+      rank = Arel::Nodes::Case.new
+        .when(title.matches(pattern, "!")).then(0)
+        .when(title.matches("#{pattern}%", "!")).then(1)
+        .else(2)
+      visible_topics(context).where(title.matches("%#{pattern}%", "!"))
+        .order(rank, :title, :id).limit(context.limit).pluck(:id, rank).map do |id, priority|
+          { id: Syrus::Host::Navigation.entity(ENTITY, id), matchKind: MATCH_KINDS.fetch(priority) }
         end
     end
 
