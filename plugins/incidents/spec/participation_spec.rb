@@ -98,6 +98,20 @@ RSpec.describe "Incident participation", type: :request do
     expect(Incidents::DecisionRequest.count).to eq(0)
   end
 
+  it "finds shared handover reasons immediately and after rebuilding history" do
+    sign_in_as(peer)
+    change_role("join")
+    sign_in_as(user)
+    change_role("handover", target: "user-#{peer.id}", handover_id: 0, reason: "Nightshift access_token=synthetic123")
+    expect(response).to be_successful
+    lookup = -> { Incidents::SearchIndex.search("nightshift", user: peer).sole }
+    match = lookup.call
+    expect(match).to include(incident_id: incident.id, suffix: "?digest=1#timeline")
+    expect(match.fetch(:snippet)).not_to include("synthetic123")
+    Incidents::SearchIndex.rebuild!
+    expect(lookup.call).to eq(match)
+  end
+
   it "delivers only current subscriptions, readable targets and events since subscription" do
     updates = lambda do
       get "/api/v1/app/incidents"

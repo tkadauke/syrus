@@ -29,6 +29,12 @@ module Incidents
         .order(:id).pluck(:incident_id, :rationale).each do |id, rationale|
         docs.fetch(id).add("?work=1#timeline", rationale)
       end
+      # A handover changes the lead in the same transaction. The incident's
+      # after-commit refresh sees the new digest entry too.
+      ParticipationEvent.where(incident_id: docs.keys, operation: "handover")
+        .order(:id).pluck(:incident_id, :reason).each do |id, reason|
+        docs.fetch(id).add("?digest=1#timeline", reason)
+      end
       TimelineEntry.where(incident_id: docs.keys).where.not(body: nil).order(:id).pluck(:incident_id, :id, :body).each do |id, entry, body|
         docs.fetch(id).add("?entry=#{entry}#timeline", body)
       end

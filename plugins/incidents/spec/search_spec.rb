@@ -47,6 +47,42 @@ RSpec.describe "Incident history search", type: :request do
       "web_path" => "#{incident.web_path}?entry=#{entry.id}#timeline", "snippet" => "Latency recovered"))
   end
 
+  it "applies the global level filter before taking the highest ranked hit" do
+    PluginRecord.find_or_create_by!(name: "global_search").update!(enabled: true, disableable: true)
+    incident.update!(level: "L1")
+    other = file(repo, "Timeouts timeouts timeouts")
+    expect(search("timeouts").first).to eq(other.id)
+    q = Filters::QueryParam.encode("and" => [ { field: "level", op: "is", value: "L1" } ])
+    get "/api/v1/app/search", params: { query: "timeouts", types: [ "incident" ], limit: 1, q: q }
+    expect(response.parsed_body.fetch("results")).to contain_exactly(include("slug" => incident.display_id))
+  end
+
+  it "rechecks global hits and loads their current states in batches" do
+    PluginRecord.find_or_create_by!(name: "global_search").update!(enabled: true, disableable: true)
+    records = Array.new(6) do |i|
+      record = file(repo, "Backlog region #{i}")
+      Incidents::Responder.create!(incident: record, user_id: user.id)
+      revision = Incidents::ResponseHistory.new(record).payload.fetch(:revision)
+      post "/api/v1/app/incidents/#{record.display_id}/response", params: { operation: "mitigate",
+        proposal: { intervention: "Rollback", impact: "Reduced" }, rationale: "Recovery", evidence: "Probe",
+        revision: revision, idempotency_key: SecureRandom.uuid }, as: :json
+      expect(response).to be_successful
+      record
+    end
+    measure = lambda do |limit|
+      metrics = capture_performance_budget do
+        get "/api/v1/app/search", params: { query: "backlog", types: [ "incident" ], limit: limit }
+      end
+      results = response.parsed_body.fetch("results")
+      expect(results.size).to eq(limit)
+      expect(results.pluck("slug")).to match_array(records.map(&:display_id)) if limit == records.size
+      expect(results).to all(include("state" => "mitigated"))
+      metrics.fetch(:queries).grep(/\b(?:incidents|incident_\w+)\b/i).size
+    end
+    single = measure.call(1)
+    expect(measure.call(records.size)).to be <= single + 1
+  end
+
   it "checks grants before limiting and again before rendering a global result" do
     PluginRecord.find_or_create_by!(name: "global_search").update!(enabled: true, disableable: true)
     expect(Syrus::PluginRegistry.providers_for("global_search:source")).to include(source)
