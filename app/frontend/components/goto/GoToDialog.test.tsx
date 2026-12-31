@@ -1,11 +1,14 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { StrictMode } from "react"
 import { afterEach, describe, expect, it, vi } from "vitest"
-import { NavigationClient } from "../../navigation/client"
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
+import type { NavigationClient } from "../../navigation/client"
+import { postJson } from "../../api/client"
+import { GoToLauncher } from "./GoToLauncher"
 import { GoToDialog, type GoToDialogProps } from "./GoToDialog"
 import { GoToExtensionsProvider, type GoToExtensions } from "./extensions"
 import { goToShortcutEnabled, setGoToShortcutEnabled, useGoToShortcut } from "./shortcut"
-import type { Target } from "../../navigation/types"
+import type { Manifest, Target } from "../../navigation/types"
 
 function nav(id: string, title: string, url: string, extra: Partial<Target> = {}): Target {
   return { id: `page:${id}:sidebar`, owner: "core.navigation", title, url, category: "navigation", breadcrumbs: ["Workspace"], ...extra }
@@ -24,6 +27,11 @@ function setup(props: Partial<GoToDialogProps> = {}, extensions: GoToExtensions 
   )
   return { navigate, onClose, ...result }
 }
+
+vi.mock("../../api/client", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../api/client")>()),
+  postJson: vi.fn()
+}))
 
 afterEach(() => window.localStorage.clear())
 
@@ -203,22 +211,44 @@ describe("GoToDialog", () => {
     expect(screen.getByRole("button", { name: "outside" })).toHaveFocus()
   })
 
-  it("keeps the shortcut opt-out reachable and last in the focus order", () => {
+  it("returns and opens a provider result when the launcher mounts under StrictMode", async () => {
+    vi.mocked(postJson).mockResolvedValue({
+      scope: "user-a",
+      failed: false,
+      targets: [{ id: "entity:library.book:1", owner: "library.books", title: "Remote Book", category: "navigation", url: "/books/1" }]
+    })
+    const navigate = vi.fn()
+    const manifest: Manifest = {
+      scope: "user-a",
+      tabs: [],
+      providers: [
+        { id: "library.books", plugin: "library", categories: ["navigation"], minQueryLength: 2, order: 1, owns: ["entity:library.book"], routes: ["/books/:id"] }
+      ]
+    }
+    render(
+      <StrictMode>
+        <QueryClientProvider client={new QueryClient()}>
+          <GoToLauncher admin={false} featureFlags={{}} manifest={manifest} navigate={navigate} onOpenChange={vi.fn()} open prefix="" sidebarItems={[]} sidebarPages={[]} />
+        </QueryClientProvider>
+      </StrictMode>
+    )
+    fireEvent.change(screen.getByRole("combobox"), { target: { value: "remote" } })
+    const row = await screen.findByRole("option", {}, { timeout: 3000 })
+    expect(row).toHaveTextContent("Remote Book")
+    fireEvent.click(row)
+    expect(navigate).toHaveBeenCalledWith("/books/1")
+  })
+
+  it("wraps Tab from the visible opt-out back into the dialog at narrow width", () => {
     setup()
     const optOut = screen.getByRole("button", { name: "Turn off G shortcut" })
     expect(optOut.closest("[class*='max-[620px]:hidden']")).toBeNull()
-  })
-
-  it("still returns provider results under StrictMode", async () => {
-    const client = new NavigationClient(() => null, vi.fn())
-    const search = vi.spyOn(client, "search").mockResolvedValue([])
-    render(
-      <StrictMode>
-        <GoToDialog client={client} navigate={vi.fn()} onClose={vi.fn()} open prefix="" targets={targets} />
-      </StrictMode>
-    )
-    await waitFor(() => expect(search).toHaveBeenCalled())
-    client.dispose()
+    optOut.focus()
+    fireEvent.keyDown(optOut, { key: "Tab" })
+    const dialog = screen.getByRole("dialog")
+    expect(dialog).toContainElement(document.activeElement as HTMLElement)
+    expect(document.activeElement).not.toBe(optOut)
+    expect(document.activeElement).toBe(screen.getByRole("combobox"))
   })
 
   it("persists the shortcut opt-out from the footer", () => {
