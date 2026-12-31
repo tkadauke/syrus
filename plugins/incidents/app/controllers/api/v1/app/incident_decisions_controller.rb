@@ -15,7 +15,7 @@ module Api
         end
 
         def review
-          render json: ::Incidents::Reviews.new(params[:id]).read
+          render json: ::Incidents::Reviews.new(params[:id]).read(before: params[:before])
         end
 
         def draft_review
