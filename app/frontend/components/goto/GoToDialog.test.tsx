@@ -251,6 +251,17 @@ describe("GoToDialog", () => {
     expect(document.activeElement).toBe(screen.getByRole("combobox"))
   })
 
+  it("keeps the search bar, tab row and footer from shrinking so only the list scrolls", () => {
+    setup()
+    // jsdom has no layout engine; in a browser a max-height panel squeezed the
+    // overflow-x:auto tab row to ~11px and clipped the tab labels.
+    const tabs = screen.getByRole("group", { name: "Destination types" })
+    const bar = screen.getByRole("combobox").parentElement as HTMLElement
+    const footer = screen.getByRole("button", { name: "Turn off G shortcut" }).parentElement as HTMLElement
+    for (const el of [tabs, bar, footer]) expect(el.classList.contains("shrink-0")).toBe(true)
+    expect(screen.getByRole("listbox").classList.contains("shrink-0")).toBe(false)
+  })
+
   it("persists the shortcut opt-out from the footer", () => {
     setup()
     fireEvent.click(screen.getByRole("button", { name: "Turn off G shortcut" }))
