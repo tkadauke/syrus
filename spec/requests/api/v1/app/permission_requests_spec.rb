@@ -590,6 +590,18 @@ RSpec.describe "API: /api/v1/app/permission_requests", type: :request do
       deduplication_key:)
   end
 
+  def executable_authorization_request(deduplication_key)
+    authorization_request(deduplication_key:).tap do |request|
+      request.update!(
+        action: "authorized_tool_call",
+        payload: { "tool_name" => "send_external_message", "arguments" => {} }
+      )
+      request.authorization_items.create!(item_attributes.merge(
+        invocation_fingerprint: "fingerprint-#{deduplication_key}"
+      ))
+    end
+  end
+
   def item_attributes
     {
       kind: "operation", capability: "communication.chat@v1", capability_version: 1,

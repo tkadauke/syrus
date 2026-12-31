@@ -17,6 +17,10 @@ RSpec.describe "Monitors navigation", :monitors, type: :request do
   let(:canonical_url) { "/monitors/#{monitor.id}" }
 
   before do
+    # Metadata discovery is time-boxed across every registered provider; these
+    # examples are about this provider's behavior, not scheduling under load.
+    stub_const("Navigation::Catalog::METADATA_BUDGET", 10.0)
+    stub_const("Navigation::Catalog::PROVIDER_METADATA_LIMIT", 5.0)
     enable_monitors_plugin
     sign_in_as(user)
   end

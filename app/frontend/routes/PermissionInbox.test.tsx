@@ -101,17 +101,18 @@ describe("PermissionInboxRoute", () => {
     const group = { members, snapshot: "reviewed", origin_count: 1 }
     const pagination = { page: 1, per_page: 50, total: 1, total_pages: 1 }
     const summary = { pending_count: 1, raw_pending_count: 2, blocked_agent_count: 2 }
-    vi.mocked(api.fetchPermissionRequests).mockResolvedValue({ requests: [{ ...members[0], group }], summary, pagination })
-    vi.mocked(api.batchDecidePermissionRequests).mockImplementationOnce(async () => {
-      vi.mocked(api.fetchPermissionRequests).mockResolvedValue({
-        requests: [members[1]],
-        pagination,
-        summary: { ...summary, raw_pending_count: 1, blocked_agent_count: 1 }
-      })
-      throw new Error("stale")
+    let inbox: PermissionRequestsPayload = { requests: [{ ...members[0], group }], summary, pagination }
+    let batchBody: unknown
+    vi.spyOn(window, "fetch").mockImplementation(async (input, init) => {
+      if (init?.method === "POST" && String(input).endsWith("/batch_decide")) {
+        batchBody = JSON.parse(String(init.body))
+        inbox = { requests: [members[1]], pagination, summary: { ...summary, raw_pending_count: 1, blocked_agent_count: 1 } }
+        return jsonResponse({ error: "stale" }, 409)
+      }
+      return jsonResponse(inbox)
     })
     render(
-      <QueryClientProvider client={new QueryClient()}>
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
         <MemoryRouter>
           <PermissionInboxRoute />
         </MemoryRouter>
@@ -122,7 +123,7 @@ describe("PermissionInboxRoute", () => {
     expect(screen.queryByRole("checkbox")).toBeNull()
     fireEvent.click(screen.getByRole("button", { name: "Deny all 2" }))
     await waitFor(() => expect(screen.queryByRole("button", { name: "Deny all 2" })).toBeNull())
-    expect(api.batchDecidePermissionRequests).toHaveBeenCalledWith([12, 13], "denied", "invocation", "reviewed")
+    expect(batchBody).toMatchObject({ request_ids: [12, 13], decision: "denied", duration: "invocation", snapshot: "reviewed" })
     expect(screen.getByTestId("permission-request-13")).toBeVisible()
   })
 

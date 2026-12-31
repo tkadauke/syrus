@@ -13,6 +13,10 @@ RSpec.describe "Terminal navigation", type: :request do
   let(:plugin) { PluginRecord.find_or_create_by!(name: "terminal") }
 
   before do
+    # Metadata discovery is time-boxed across every registered provider; these
+    # examples are about this provider's behavior, not scheduling under load.
+    stub_const("Navigation::Catalog::METADATA_BUDGET", 10.0)
+    stub_const("Navigation::Catalog::PROVIDER_METADATA_LIMIT", 5.0)
     plugin.update!(enabled: true, disableable: true)
     sign_in_as(user)
   end
