@@ -22,6 +22,7 @@ module GlobalSearch
     lifecycle callback_providers: "GlobalSearch::Callbacks",
               domain_subscribers: "GlobalSearch::Subscribers"
     provides sidebar_pages: "GlobalSearch::SidebarPages",
+             navigation_provider: "GlobalSearch::NavigationProvider",
              "global_search:source" => [
                "GlobalSearch::JobSource",
                "GlobalSearch::EpicSource",
