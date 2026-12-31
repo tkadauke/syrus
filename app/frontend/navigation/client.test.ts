@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { postJson } from "../api/client"
 import { registerPluginContribution } from "../pluginContributionRegistry"
+import { withRoutePrefix } from "../lib/routing"
 import { keys, tabs } from "./catalog"
 import { NavigationClient } from "./client"
 import type { Context, Descriptor, Manifest, Provider, Target } from "./types"
@@ -54,6 +55,19 @@ afterEach(() => {
 })
 
 describe("navigation", () => {
+  it("round trips server slug anchors under the app prefix and rejects unsafe routes", async () => {
+    const owner = "core.slugs"
+    const { client, manifest } = setup([{ ...books, id: owner, plugin: "core", local: false, owns: ["slug:WF"], routes: [] }])
+    const workflow = { ...row, id: keys.slug("WF", 9), owner, url: "/jobs/4?tab=workflows#workflow-9" }
+    vi.mocked(postJson).mockResolvedValueOnce({ targets: [workflow], failed: false, scope: manifest.scope })
+    const [saved] = await client.resolve([workflow.id], ctx)
+    expect(withRoutePrefix(saved.url, "/app-shell")).toBe("/app-shell/jobs/4?tab=workflows#workflow-9")
+    for (const url of ["//outside", "/api/jobs", "/s/WF-9", "/jobs/../admin", "/jobs/4#x#y"]) {
+      vi.mocked(postJson).mockResolvedValueOnce({ targets: [{ ...workflow, url }], failed: false, scope: manifest.scope })
+      expect(await client.resolve([workflow.id], ctx)).toEqual([])
+    }
+  })
+
   it("keeps identities independent of display names and scopes", () => {
     expect(keys.folder("jobs", "blocked", "repo.2")).toBe("folder:jobs:repo.2:builtin:blocked")
     expect(keys.personalFolder("jobs", 3)).toBe("folder:jobs:global:personal:3")
