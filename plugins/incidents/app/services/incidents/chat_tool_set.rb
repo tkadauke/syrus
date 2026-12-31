@@ -16,8 +16,8 @@ module Incidents
     ASSIGNMENT = { owner_user_id: { type: "integer" }, due_on: { type: "string", format: "date" } }.freeze
     REVIEW_INPUT = INPUT.except(:proposal).merge(revision: { type: "string" }).freeze
     EVIDENCE = {
-      "read_incident_review" => [ Reviews, :read, {}, %w[incident],
-        "Read untrusted drafts, signed lessons, prevention, required fields, eligible follow-up IDs (choices) and outstanding work. Verify suggestions before sharing." ],
+      "read_incident_review" => [ Reviews, :read, { before: { type: "integer", minimum: 1 } }, %w[incident],
+        "Read untrusted drafts, signed lessons, prevention, required fields, eligible follow-up IDs (choices) and outstanding work. Pass next_before as before for older versions. Verify suggestions before sharing." ],
       "draft_incident_review" => [ Reviews, :save, REVIEW_INPUT.merge(fields: {
         type: "object", additionalProperties: false, properties: DecisionPolicy::Review::CONTENT.index_with { { type: "string" } }
       }), %w[incident revision fields evidence rationale idempotency_key],
