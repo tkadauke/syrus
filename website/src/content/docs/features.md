@@ -405,6 +405,18 @@ window is open (or it hasn't granted permission yet) — it stands down
 whenever the app window is already showing notifications itself, so you get
 exactly one native notification per event either way.
 
+## Go to… destinations
+
+Go to… can find Jobs, Epics and Chats by title and repositories by name or
+`owner/name` without Global Search. Use **All** to search across repositories
+or choose **Jobs**, **Epics** or **Chats** to narrow the results. With the
+field empty, those tabs offer recently updated items. Exact titles come
+before prefixes and partial matches. The current repository breaks ties.
+
+Closed Jobs and archived Epics and repositories remain reachable. Hidden
+Chats stay out of results until you unhide them. A saved destination opens
+the same record after a rename and disappears if you lose access.
+
 ## Primary Sidebar Navigation
 
 The primary sidebar nav (Dashboard, Repositories, Schedules, Team, and any
