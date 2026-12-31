@@ -236,7 +236,7 @@ module Syrus
         signature = "#{error.class}: #{error.message}"
         return unless @reported_beta_mode_failures.add?(signature)
 
-        warn "[bundled_plugins] #{context}: #{signature}"
+        $stderr.puts "[bundled_plugins] #{context}: #{signature}"
       end
     end
   end
