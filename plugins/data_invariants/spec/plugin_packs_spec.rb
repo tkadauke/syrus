@@ -218,11 +218,14 @@ RSpec.describe DataInvariants::RulePack, "plugin contributions" do
       installed.map! { |plugin| plugin.name == owner ? plugin.with(enabled: false) : plugin }
       expect { described_class.load(id, version: 1) }.to raise_error(described_class::Invalid)
       expect { pack.install!(target: nil, context: nil) }.to raise_error(described_class::Invalid)
+      # Replacing a registered manifest advances the registry generation in production.
       installed.map! { |plugin| plugin.name == owner ? plugin.with(enabled: true, loaded: false) : plugin }
+      registry.bump_generation!
       expect { described_class.load(id, version: 1) }.to raise_error(described_class::Invalid)
       installed.reject! { |plugin| plugin.name == owner }
       expect { described_class.load(id, version: 1) }.to raise_error(described_class::Invalid)
       installed.replace(original)
+      registry.bump_generation!
       expect(described_class.load(id, version: 1).checksum).to eq(pack.checksum)
     end
   end

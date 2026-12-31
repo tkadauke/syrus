@@ -25,11 +25,17 @@ RSpec.describe "Coworker navigation", type: :request do
   include_examples "a navigation provider"
 
   it "finds display names independently of handles in the signed-in user's locale" do
+    # Allow cold provider lookups on loaded workers while testing search results.
+    stub_const("Navigation::Catalog::METADATA_BUDGET", 5.0)
+    stub_const("Navigation::Catalog::PROVIDER_METADATA_LIMIT", 5.0)
+    stub_const("Navigation::Dispatch::PROVIDER_BUDGET", 5.0)
+    stub_const("Navigation::Dispatch::BUDGET", 10.0)
     user.update!(locale: "la")
     sign_in_as(user)
     profile.update!(name: "Ada Lovelace")
+    get api_v1_app_bootstrap_path
     post "/api/v1/app/navigation/search", params: {
-      scope: Navigation::Catalog.new(user).as_json[:scope], provider: provider_id, query: "LOVE"
+      scope: response.parsed_body.fetch("go_to").fetch("scope"), provider: provider_id, query: "LOVE"
     }, as: :json
     expect(response).to have_http_status(:ok)
     expect(response.parsed_body.fetch("targets")).to contain_exactly(
