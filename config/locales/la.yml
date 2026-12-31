@@ -457,6 +457,9 @@ la:
       stacked_children: "Filii Job strati vivi ab hoc ramo pendent: %{slugs}; eos prius repone vel terrae affer."
       state: "%{slug} ex statu %{state} reponi non potest; prius iterum conare vel reaperi."
   api:
+    navigation:
+      repository_documents: "Documenta repositorii"
+      run: "Executio #%{id}"
     account_security:
       sudo_required: "Identitatem tuam confirma antequam hanc mutationem facias."
       rate_limited: "Postea iterum tenta."

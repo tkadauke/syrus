@@ -124,6 +124,7 @@ class Run < ApplicationRecord
   ACTIVE_STATES = %w[ queued running ].freeze
   TERMINAL_STATES = %w[ succeeded failed cancelled skipped blocked ].freeze
 
+  scope :with_job_workflow, -> { joins(step: :workflow).where("workflows.job_id = runs.job_id") }
   scope :active, -> { where(state: ACTIVE_STATES) }
   scope :terminal, -> { where(state: TERMINAL_STATES) }
 

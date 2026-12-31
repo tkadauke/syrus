@@ -47,6 +47,12 @@ export const REPOSITORY_DOCUMENT_ACCEPTED_FILE_CONTENT_TYPES = [
   "image/svg+xml"
 ]
 
+export function fetchRepositoryDocument(repositoryId: string, documentId: string) {
+  return getJson<{ repository: RepositoryDocumentsRepository; document: RepositoryDocument }>(
+    `/api/v1/app/repositories/${repositoryId}/documents/${documentId}`
+  )
+}
+
 export function fetchRepositoryDocuments(repositoryId: string, page = 1) {
   return getJson<RepositoryDocumentsPayload>(`/api/v1/app/repositories/${repositoryId}/documents?page=${page}`)
 }

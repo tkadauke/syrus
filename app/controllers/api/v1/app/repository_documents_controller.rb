@@ -8,6 +8,12 @@ module Api
           render json: documents_payload(repository)
         end
 
+        def show
+          repository = find_repository
+          document = repository.repository_documents.where(kind: "file").joins(:file_blob).find(params[:document_id])
+          render json: { repository: repository_json(repository), document: document_json(document) }
+        end
+
         def create
           repository = find_writable_repository
           return unless repository

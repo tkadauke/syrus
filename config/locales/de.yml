@@ -457,6 +457,9 @@ de:
       stacked_children: "Aktive gestapelte Kind-Jobs hängen von diesem Branch ab: %{slugs}; setze sie zurück oder lande sie zuerst."
       state: "%{slug} kann im Status %{state} nicht zurückgesetzt werden; wiederhole oder öffne ihn zuerst erneut."
   api:
+    navigation:
+      repository_documents: "Repository-Dokumente"
+      run: "Lauf #%{id}"
     account_security:
       sudo_required: "Bestätige deine Identität, bevor du diese Änderung vornimmst."
       rate_limited: "Versuche es später erneut."

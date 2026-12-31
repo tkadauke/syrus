@@ -178,6 +178,8 @@ Rails.application.routes.draw do
         get "jobs/:id/agent_conversation/nodes/:node_id", to: "jobs#agent_conversation_node", constraints: { id: /[a-zA-Z0-9_-]+/, node_id: /[a-z_]+-\d+/ }
         get "jobs/:id/visual_evidence/:evidence_id", to: "jobs#visual_evidence", constraints: { id: /[a-zA-Z0-9_-]+/, evidence_id: /[a-f0-9-]+/i }
         get "jobs/:id/visual_evidence/:evidence_id/thumbnail", to: "jobs#visual_evidence_thumbnail", constraints: { id: /[a-zA-Z0-9_-]+/, evidence_id: /[a-f0-9-]+/i }
+        get "jobs/:job_id/runs/:run_id", to: "jobs#run_summary",
+          constraints: { job_id: /[1-9]\d*/, run_id: /[1-9]\d*/ }
         get "jobs/:job_id/runs/:run_id/artifacts", to: "jobs#run_artifacts", constraints: { job_id: /[a-zA-Z0-9_-]+/, run_id: /(?:\d+|latest)/ }
         get "jobs/:job_id/runs/:run_id/grade_log", to: "jobs#grade_log", constraints: { job_id: /[a-zA-Z0-9_-]+/, run_id: /\d+/ }
         get "jobs/:job_id/diff_review_comments", to: "diff_review_comments#index", constraints: { job_id: /[a-zA-Z0-9_-]+/ }
@@ -490,6 +492,8 @@ Rails.application.routes.draw do
         get "workflows/:workflow_id/target_graph", to: "target_graphs#workflow", constraints: { workflow_id: /\d+/ }
         get "repositories/:repository_id/input_sources/:type", to: "input_sources#show"
         patch "repositories/:repository_id/input_sources/:type", to: "input_sources#update"
+        get "repositories/:repository_id/documents/:document_id", to: "repository_documents#show",
+          constraints: { repository_id: /[1-9]\d*/, document_id: /[1-9]\d*/ }
         get "repositories/:repository_id/documents", to: "repository_documents#index"
         post "repositories/:repository_id/documents", to: "repository_documents#create"
         get "repository_documents/:id/file", to: "repository_documents#file"
