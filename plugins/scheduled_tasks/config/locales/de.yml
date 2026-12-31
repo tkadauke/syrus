@@ -1,0 +1,10 @@
+---
+de:
+  scheduled_tasks:
+    navigation:
+      tasks:
+        parent: Zeitpläne
+        type: Geplante Aufgabe
+      templates:
+        parent: Zeitplanvorlagen
+        type: Cron-Vorlage
