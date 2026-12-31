@@ -1,0 +1,51 @@
+module OperatorBriefing
+  class TopicNavigation
+    ENTITY = "operator_briefing.topic"
+
+    def self.navigation
+      { key: "topics", owns: [ "entity:#{ENTITY}" ], routes: [ "/briefing/topics/:id" ], minQueryLength: 1 }
+    end
+
+    def self.search(query, context)
+      term = query.strip
+      return [] if term.empty? || context.cancelled?
+
+      pattern = BriefingTopic.sanitize_sql_like(term, "!")
+      visible_topics(context).where("title LIKE ? ESCAPE '!'", "%#{pattern}%")
+        .order(:title, :id).limit(context.limit).pluck(:id, :title).map do |id, title|
+          match = if title.casecmp?(term)
+            "exact"
+          elsif title.downcase.start_with?(term.downcase)
+            "prefix"
+          else
+            "fuzzy"
+          end
+          { id: Syrus::Host::Navigation.entity(ENTITY, id), matchKind: match }
+        end
+    end
+
+    def self.resolve(ids, context)
+      return [] if context.cancelled?
+
+      numbers = ids.first(context.limit).filter_map { |id| id[/\Aentity:operator_briefing\.topic:([1-9]\d{0,18})\z/, 1] }
+      repositories = Syrus::Host::Repositories.arel_table
+      visible_topics(context).where(id: numbers).joins(:repository)
+        .pluck(:id, :title, :slug, :repository_id, repositories[:owner], repositories[:name])
+        .map do |id, title, slug, repository_id, owner, name|
+          repository = "#{owner}/#{name}"
+          {
+            id: Syrus::Host::Navigation.entity(ENTITY, id), title:, slug:, category: "all",
+            url: "/briefing/topics/#{id}", icon: "operator_briefing",
+            repository:, repositoryId: repository_id,
+            breadcrumbs: [ I18n.t("services.operator_briefing.navigation.briefing"), repository ],
+            subtitle: I18n.t("services.operator_briefing.navigation.topic", slug:)
+          }
+        end
+    end
+
+    def self.visible_topics(context)
+      BriefingTopic.visible_to(context.user).where(repository_id: context.repository_ids)
+    end
+    private_class_method :visible_topics
+  end
+end

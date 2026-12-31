@@ -6,9 +6,7 @@ module Api
           REVISION_LIMIT = 3
 
           def show
-            topic = ::OperatorBriefing::BriefingTopic
-              .where(repository_id: Syrus::Host::Repositories.accessible_repository_ids_for(Syrus::Host::Current.user))
-              .find(params[:id])
+            topic = ::OperatorBriefing::BriefingTopic.visible_to(Syrus::Host::Current.user).find(params[:id])
             render json: topic_payload(topic)
           end
 

@@ -24,6 +24,7 @@ module OperatorBriefing
 
     lifecycle callback_providers: "OperatorBriefing::Callbacks"
     provides sidebar_pages: "OperatorBriefing::SidebarPages"
+    provides navigation_provider: "OperatorBriefing::TopicNavigation"
     workflow_kinds(
       trigger_kinds: [
         {
