@@ -167,12 +167,9 @@ RSpec.shared_examples "evidence hold conformance" do |cases, full_fixture: true,
 
       group.context "after #{event}" do
         before_all do
-          # Outside an example, rspec-mocks needs a scope of its own.
-          RSpec::Mocks.with_temporary_scope do
-            stub_evidence_hold_boundaries
-            sign_in_as(user)
-            @evidence_hold_replayed += [ evidence_hold_step(event) ]
-          end
+          stub_evidence_hold_boundaries
+          sign_in_as(user)
+          @evidence_hold_replayed += [ evidence_hold_step(event) ]
         end
 
         replay.call(self, longer, depth + 1)
