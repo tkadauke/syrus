@@ -133,6 +133,7 @@ RSpec.describe "Global Search navigation", type: :request do
     let(:notes) { (7..10).to_h { |key| [ key, "Note #{key}" ] } }
 
     before do
+      plugin_name = "notes"
       visible = allowed_paths
       records = notes
       destinations = paths
@@ -143,8 +144,8 @@ RSpec.describe "Global Search navigation", type: :request do
         def self.search_rows(**) = (7..10).map { |key| { note_key: key, rank: key } }
       end
       source.define_singleton_method(:sidebar_pages) do
-        [ { id: "notes.index", label: "Notes", path: "/notes", paths: [ "/notes", "/notes/:id" ],
-            component: "notes/Notes", authorize_path: ->(path) { visible.include?(path) } } ]
+        [ { id: "#{plugin_name}.index", label: "Notes", path: "/notes", paths: [ "/notes", "/notes/:id" ],
+            component: "#{plugin_name}/Notes", authorize_path: ->(path) { visible.include?(path) } } ]
       end
       source.define_singleton_method(:result_json) do |row:, user:|
         key = row.fetch(:note_key)
@@ -153,7 +154,7 @@ RSpec.describe "Global Search navigation", type: :request do
 
         { id: key, title: records.fetch(key), path: destinations[key], snippet: "<mark>ink</mark>" }
       end
-      Syrus::PluginRegistry.register(name: "notes", version: "1.0.0", default_enabled: true, disableable: true,
+      Syrus::PluginRegistry.register(name: plugin_name, version: "1.0.0", default_enabled: true, disableable: true,
         experimental: false, requires_syrus: nil, provides: { sidebar_page: source, "global_search:source" => source },
         routes: [ { verb: "GET", path: "/notes/:id", controller: "spa#sidebar" } ])
     end
@@ -169,6 +170,14 @@ RSpec.describe "Global Search navigation", type: :request do
       expect(dispatch.resolve(hits.pluck(:id))[:targets]).to contain_exactly(
         include(id: hits.first[:id], owner: hits.first[:owner], title: "Renamed", url: "/notes/7")
       )
+    end
+
+    it "withdraws sidebar hits and saved destinations when their contributor is disabled" do
+      ids = search("ink").reject { |row| row[:viewAll] }.pluck(:id)
+      expect(ids).to include("entity:notes.note:7")
+      PluginRecord.find_by!(name: "notes").update!(enabled: false)
+      expect(search("ink")).to contain_exactly(include(viewAll: true))
+      expect(dispatch.resolve(ids)[:targets]).to be_empty
     end
 
     it "rejects static actions and undeclared or foreign paths even when the source returns them" do
