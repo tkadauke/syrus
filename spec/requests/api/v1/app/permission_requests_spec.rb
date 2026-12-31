@@ -590,6 +590,17 @@ RSpec.describe "API: /api/v1/app/permission_requests", type: :request do
       deduplication_key:)
   end
 
+  # A real coworker tool request, so approving it dispatches the recorded call.
+  def executable_authorization_request(key)
+    agent = Coworkers::Coworker.create!(owner_user: user, name: key, handle: key, workspace_repo: repository.remote_url)
+    chat = ChatSession.create!(user:, repository:, title: key)
+    descriptor = McpToolRegistry.entries(surface: :coworker).find { |entry| entry.tool_name == "list_chats" }.descriptor
+    context = McpToolContext.new(surface: :chat, role: AgentRole::COWORKER_CHAT, user:, repository:, chat_session: chat, agent_actor: agent)
+    arguments = { page: 1, chat_scope: "global" }
+    Permissions::AuthorizationRequest.new(context:, descriptor:, arguments:, force_request: true, purpose: "List chats",
+      action: "coworker_tool_call", payload: { tool_name: "list_chats", arguments: arguments.except(:chat_scope) }).call.request
+  end
+
   def item_attributes
     {
       kind: "operation", capability: "communication.chat@v1", capability_version: 1,
