@@ -23,8 +23,8 @@ hid from the sidebar stay reachable. The sidebar **Search…** field and its
   selected row's tools and the tabs.
 - **G** does nothing while you type, compose text with an input method, use a
   terminal or code editor, or have another dialog open, and ignores held keys.
-  Choose **Turn off G shortcut** in the dialog footer to disable it; the
-  header button keeps working.
+  Choose **Turn off Go to shortcuts** in the dialog footer to disable both
+  **G** and the favorite shortcuts. The header button keeps working.
 
 Go to… only navigates. It does not start chats or run actions.
 
@@ -34,6 +34,12 @@ Select the star beside a destination to save it without opening it. Press
 **F6** to reach the selected result’s star with the keyboard. A filled star
 removes the favorite. Clear the query to see favorites first, in your saved
 order. Each tab shows only matching favorites.
+
+Press **Ctrl+Shift+1** through **Ctrl+Shift+9** in the Go to field or on
+an ordinary app page to open a saved position. Filtering keeps the same
+numbers. Other text fields, editors and terminals keep their own keys.
+If the destination changes or access cannot be verified, the shortcut
+opens nothing. Check the current order in Go to before trying again.
 
 On **All**, clear the query and choose **Edit**. Drag a row, use its move
 buttons, or press **Shift+↑** or **Shift+↓** in the search field. Changes
