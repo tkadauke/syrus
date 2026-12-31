@@ -302,6 +302,7 @@ Generated catalog of core `/api/v1/app/*` endpoints, excluding the UI-serving `/
 | core | POST | `/api/v1/app/jobs/:job_id/retry_implementation` | `api/v1/app/job_lifecycle#retry_implementation` |
 | core | POST | `/api/v1/app/jobs/:job_id/retry_pr_ingestion` | `api/v1/app/job_run_commands#retry_pr_ingestion` |
 | core | POST | `/api/v1/app/jobs/:job_id/run_again` | `api/v1/app/job_lifecycle#run_again` |
+| core | GET | `/api/v1/app/jobs/:job_id/runs/:run_id` | `api/v1/app/jobs#run_summary` |
 | core | GET | `/api/v1/app/jobs/:job_id/runs/:run_id/artifacts` | `api/v1/app/jobs#run_artifacts` |
 | core | POST | `/api/v1/app/jobs/:job_id/runs/:run_id/diagnose` | `api/v1/app/job_run_commands#diagnose` |
 | core | GET | `/api/v1/app/jobs/:job_id/runs/:run_id/grade_log` | `api/v1/app/jobs#grade_log` |
@@ -430,6 +431,7 @@ Generated catalog of core `/api/v1/app/*` endpoints, excluding the UI-serving `/
 | core | POST | `/api/v1/app/repositories/:id/unarchive` | `api/v1/app/repositories#unarchive` |
 | core | GET | `/api/v1/app/repositories/:repository_id/documents` | `api/v1/app/repository_documents#index` |
 | core | POST | `/api/v1/app/repositories/:repository_id/documents` | `api/v1/app/repository_documents#create` |
+| core | GET | `/api/v1/app/repositories/:repository_id/documents/:document_id` | `api/v1/app/repository_documents#show` |
 | core | GET | `/api/v1/app/repositories/:repository_id/final_approvers` | `api/v1/app/repository_final_approvers#index` |
 | core | POST | `/api/v1/app/repositories/:repository_id/final_approvers` | `api/v1/app/repository_final_approvers#create` |
 | core | DELETE | `/api/v1/app/repositories/:repository_id/final_approvers/:id` | `api/v1/app/repository_final_approvers#destroy` |
