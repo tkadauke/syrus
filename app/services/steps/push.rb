@@ -4,33 +4,44 @@ module Steps
   # already exists from the original Initial workflow).
   class Push < Base
     include PublicationStep
+
+    recovers :publication_target_changed, with: :escalate, automatic: false,
+             session: :fresh, target: :self, guidance: :none
+
     class RemoteBranchAdvancedRebaseConflict < StepFailed
       FAILURE_CODE = "remote_branch_advanced_rebase_conflict".freeze
       problem_code :branch_diverged
     end
 
+    class PublicationTargetChanged < StepFailed
+      FAILURE_CODE = "publication_target_changed".freeze
+      problem_code :publication_target_changed
+    end
+
     def call
       Generate.require_verified_landing!(workflow)
       workspace.setup
-      if workflow.trigger_kind == "manual_agentic_run" && workflow.artifact("manual_agentic_run_push") == false
-        log("push: skipped because manual_agentic_run requested push=false")
+      if Workflows.for(trigger_kind: workflow.trigger_kind).skip_push?(workflow)
+        log("push: skipped because publication was disabled or the repair snapshot has no changes")
         verify_manual_break_glass_outcomes!
         return
       end
 
+      verify_publication_target!
       log("push: pushing branch #{workspace.branch_name} (#{workflow.slug})")
       git = streaming_git(env: { "GIT_TERMINAL_PROMPT" => "0" })
       begin
-        authenticated_git("git_push", git: git) { |push_url| push_branch(git, push_url) }
+        authenticated_git("git_push", git: git) { |push_url| publish_branch(git, push_url) }
       rescue GithubPushProtection::Rejected => e
         handle_push_protection_rejection!(e) do
           authenticated_git("git_push_protection_repair_push", git: git) do |push_url|
-            git.run("-c", "core.hooksPath=/dev/null", "push", push_url, "HEAD:refs/heads/#{workspace.branch_name}", chdir: workspace.path.to_s)
+            publish_branch(git, push_url, skip_hooks: true)
           end
         end
       end
       record_accepted_push!
       persist_pushed_all_changes_version!
+      verify_publication_target!
       apply_job_metadata_refresh
       update_managed_pr_footers unless refreshed_job_metadata_applied?
       verify_manual_break_glass_outcomes!
@@ -38,16 +49,76 @@ module Steps
 
     private
 
+    def verify_publication_target!
+      return unless workflow.trigger_kind == Workflows::BreakGlassRepair.trigger_kind
+
+      target = workflow.artifact("break_glass_publication_target")
+      return if target == ::ManualAgenticRun.publication_target(job) &&
+        target == ::ManualAgenticRun.publication_target(Job.find(job.id)) &&
+        workspace.branch_name == target.fetch("branch_name")
+
+      mark_failure_code!(PublicationTargetChanged::FAILURE_CODE)
+      raise PublicationTargetChanged, I18n.t("repairs.target_changed")
+    end
+
+    def break_glass_remote_head
+      return unless workflow.trigger_kind == Workflows::BreakGlassRepair.trigger_kind
+
+      BreakGlassEffect.operator_for(run)
+      GithubClient.for(repository:, user: job.user).branch_head_sha(repository.slug, workspace.branch_name).presence ||
+        raise(BreakGlass::GithubWrite::NoInverse)
+    rescue Octokit::NotFound
+      "0" * 40
+    end
+
+    def publish_branch(git, push_url, skip_hooks: false)
+      previous = break_glass_remote_head
+      return push_branch(git, push_url) unless previous || skip_hooks
+
+      ref = "refs/heads/#{workspace.branch_name}"
+      dir = workspace.path.to_s
+      options = skip_hooks ? [ "-c", "core.hooksPath=/dev/null" ] : []
+      return git.run(*options, "push", push_url, "HEAD:#{ref}", chdir: dir) unless previous
+
+      # A lease pins the old tip but also permits non-fast-forwards. Verify
+      # ancestry first and push the exact object we checked. A diverged repair
+      # must be reconsidered before publishing a different history.
+      tip = head_sha
+      return if previous == tip
+
+      creating = previous == "0" * 40
+      git.run("--no-replace-objects", "merge-base", "--is-ancestor", previous, tip, chdir: dir) unless creating
+      output = git.run(*options, "push", "--porcelain", "--force-with-lease=#{ref}:#{previous}",
+        push_url, "#{tip}:#{ref}", chdir: dir)
+      # Git reports success even when a concurrent writer already published
+      # the same tip. Only a creation (*) or fast-forward (space) is ours.
+      status = output.lines.find { |line| line.split("\t", 3)[1] == "#{tip}:#{ref}" }
+      return if status&.start_with?("=\t")
+
+      raise BreakGlass::GithubWrite::NoInverse unless status&.start_with?(creating ? "*\t" : " \t")
+
+      journal_push!(ref, previous, tip)
+    end
+
+    def journal_push!(ref, previous_head, tip)
+      BreakGlassEffect.record!(run:, subject: repository, tool: "git_push", before: { ref => previous_head },
+        inverse: { restore_refs: { ref => { sha: previous_head, expected: tip } } }) do
+        { ref => tip }
+      end
+    end
+
     def verify_manual_break_glass_outcomes!
-      return unless workflow.trigger_kind == "manual_agentic_run"
+      return unless ::ManualAgenticRun::REPAIR_KINDS.include?(workflow.trigger_kind)
       return unless workflow.artifact("manual_agentic_run_github_access") == true
 
-      ManualAgenticRun::OutcomeVerifier.new(workflow).verify!
+      ::ManualAgenticRun::OutcomeVerifier.new(workflow).verify!
       log("push: verified declared break-glass GitHub outcomes through the provider client")
     end
 
     def apply_job_metadata_refresh
-      result = JobMetadataRefreshApplier.new(workflow).call
+      result = JobMetadataRefreshApplier.new(workflow).call do |pr, fields, updated|
+        journal_pr_edit!(pr, fields, updated)
+      end
       log("push: #{result}") if result.present?
     end
 
@@ -141,6 +212,19 @@ module Steps
       nil
     end
 
+    def journal_pr_edit!(pr, fields, updated)
+      return unless workflow.trigger_kind == Workflows::BreakGlassRepair.trigger_kind
+
+      repo = job.effective_pr_repository
+      before = fields.keys.index_with { |key| pr.public_send(key) }
+      expected = updated.to_h.stringify_keys.slice(*fields.keys.map(&:to_s))
+      path = "/repos/#{repo.slug}/pulls/#{job.pr_number}"
+      BreakGlassEffect.record!(run:, subject: repo, tool: "github", before:,
+        inverse: { method: "PATCH", path:, body: before, expected: }) do
+        { method: "PATCH", path:, fields: expected }
+      end
+    end
+
     def update_managed_pr_footers
       return if job.pr_number.blank?
 
@@ -148,7 +232,8 @@ module Steps
       client = GithubClient.for(repository: pr_repo, user: job.user)
       pr = client.pull_request(pr_repo.slug, job.pr_number, bypass_cache: true)
       body = PrCostFooter.apply(PrStackFooter.apply(pr.body.to_s, job), job)
-      client.update_pull_request_body(pr_repo.slug, job.pr_number, body)
+      updated = client.update_pull_request_body(pr_repo.slug, job.pr_number, body)
+      journal_pr_edit!(pr, { body: }, updated)
       log("push: updated PR ##{job.pr_number} managed footers")
     end
   end

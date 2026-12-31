@@ -18,6 +18,14 @@ RSpec.describe Steps::StateSynchronizer do
     expect(step.reload).to be_succeeded
   end
 
+  it "advances the workflow on commit when a repair owns the transaction" do
+    step = Step.create!(workflow:, kind: "grader", position: 0, state: "running")
+    run = Run.create!(job:, step:, trigger_kind: "initial", state: "succeeded")
+    expect(Steps::LifecyclePropagation).to receive(:succeeded!).with(step).once
+
+    ApplicationRecord.transaction { described_class.from_latest_terminal_run!(step, runs: [ run ]) }
+  end
+
   it "does not move a step while an active run still exists" do
     step = Step.create!(workflow: workflow, kind: "grader", position: 0, state: "running")
     failed = Run.create!(job: job, step: step, trigger_kind: "initial", state: "failed", created_at: 3.minutes.ago)

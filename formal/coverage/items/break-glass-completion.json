@@ -1,0 +1,17 @@
+{
+  "id": "break-glass-completion",
+  "area": "retries",
+  "title": "Break-glass admission checks remaining alternatives and failed validation attempts reverse journal replay",
+  "kind": "property",
+  "issue_kinds": [],
+  "classifiers": [],
+  "class": "a",
+  "safety_or_liveness": "safety",
+  "producer": "Repairs::Availability, BreakGlass::Validator, Completion and Revert",
+  "prod_applied": 0,
+  "prod_skipped": 0,
+  "simulator": [],
+  "status": "partial",
+  "done_by": "BreakGlass.terminal_rung, no_ladder_guard, superseded_guard, revalidated_or_reverted, transition_projection_restores, no_replay_for_noop, refuse_conflict, ambiguous_labels_refused and reverse_replay_restores",
+  "notes": "Decision proof under a committed fence, assuming correct scope, confirmation, latest Workflow selection, cursor, pending retry, applicable operations and six invariant observations. A reconfirmed held repair has no remaining rungs. The transition lemma assumes faithful locked subject reads and lossless persistence, excluding updated_at and entity_revision. The restoration theorem assumes a complete ordered journal and a left inverse for each write at its original state with no interfering mutation. Publication assumes accurate Git porcelain status and lease enforcement. Label evidence assumes a correctly projected request and canonical response. The broker rejects REST ref updates before forwarding. REST comparisons assume no further edits between the check and the write. Refusals produce an incomplete held result. SQL, provider behavior, cross-record callback effects, process or queue delivery, durable hold and later dispatch are outside the proof. Ruby samples ordinary approval, current and superseded typed ladders, stale ownership, unsuccessful execution and a refused inverse. Service examples check parent state and the queued cancellation graph, refusal of Workflow failure, approval metadata and blocked ownership projections, suppression of provisional lifecycle callbacks and refusal of cancellation or retirement with active children."
+}

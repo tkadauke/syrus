@@ -1,0 +1,207 @@
+# Which Ruby methods each Lean model mirrors, with a hash of each method's
+# source (Syrus::FormalMirrors). spec/architecture/formal_mirrors_spec.rb
+# fails when a mirrored method changes: review the model, then run
+# `bin/formal-mirrors --update`.
+models:
+- model: BreakGlassEffects.lean
+  conformance:
+    mode: sampled
+    oracle: break_glass_effects
+    spec: spec/formal/break_glass_conformance_spec.rb
+    domain: Compare the break_glass_effects fixture against the registered tools,
+      Job and Workflow event inventories, column inventory and sampled Step and Run
+      events. Exercise registered calls and count journal rows for scoped, foreign,
+      shared, unauthorized, unconfirmed, active-child and stale-value inputs. Replay
+      each admitted transition and compare persisted subject columns except updated_at
+      and entity_revision. The oracle abstracts ownership lookups, caller authority
+      and persistence into guard inputs. Queue delivery and cascading callbacks are
+      excluded.
+  mirrors:
+  - path: app/services/break_glass/state_tools.rb
+    owner: Refused
+    method: initialize
+    sha: e3c28c30a801c865
+  - path: app/services/break_glass/state_tools.rb
+    owner: Base
+    method: self.register
+    sha: 28e9f258d4adc4db
+  - path: app/services/break_glass/state_tools.rb
+    owner: Base
+    method: self.call
+    sha: cb4a2937973cf2c6
+  - path: app/services/break_glass/state_tools.rb
+    owner: Base
+    method: self.failure
+    sha: 612dd0f8065dcf52
+  - path: app/services/break_glass/state_tools.rb
+    owner: Base
+    method: initialize
+    sha: 945b7623e212aae5
+  - path: app/services/break_glass/state_tools.rb
+    owner: Base
+    method: execute
+    sha: 4788342f79247a5f
+  - path: app/services/break_glass/state_tools.rb
+    owner: Base
+    method: holder
+    sha: b5dc90422dac03c4
+  - path: app/services/break_glass/state_tools.rb
+    owner: Base
+    method: snapshot
+    sha: f90a46cf914212d7
+  - path: app/services/break_glass/state_tools.rb
+    owner: Base
+    method: authorize!
+    sha: 6c83bede1ba1e05a
+  - path: app/services/break_glass/state_tools.rb
+    owner: Base
+    method: check_scope!
+    sha: 886c7ac9c7254e90
+  - path: app/services/break_glass/state_tools.rb
+    owner: JobTool
+    method: resolve
+    sha: df8f5ccded9e1418
+  - path: app/services/break_glass/state_tools.rb
+    owner: WorkflowTool
+    method: resolve
+    sha: c1681b106478ce66
+  - path: app/services/break_glass/state_tools.rb
+    owner: RunTool
+    method: resolve
+    sha: 02d2cd3dff683113
+  - path: app/services/break_glass/state_tools.rb
+    owner: Transition
+    method: self.included
+    sha: f46d3428a595abec
+  - path: app/services/break_glass/state_tools.rb
+    owner: Registration
+    method: transition
+    sha: 63fd71943d773101
+  - path: app/services/break_glass/state_tools.rb
+    owner: Transition
+    method: apply!
+    sha: 336ac1a42aae1cbc
+  - path: app/services/break_glass/state_tools.rb
+    owner: JobTransition
+    method: apply!
+    sha: d39757cc4654d87a
+  - path: app/services/break_glass/state_tools.rb
+    owner: StepTransition
+    method: resolve
+    sha: d3494404bf89b1c8
+  - path: app/services/break_glass/state_tools.rb
+    owner: ReleaseLock
+    method: resolve
+    sha: 8354849e19ab903b
+  - path: app/services/break_glass/state_tools.rb
+    owner: ReleaseLock
+    method: holder
+    sha: 3d83e507ec9e0f21
+  - path: app/services/break_glass/state_tools.rb
+    owner: ReleaseLock
+    method: snapshot
+    sha: 4a102282e1f21fdd
+  - path: app/services/break_glass/state_tools.rb
+    owner: ReleaseLock
+    method: apply!
+    sha: 6dfdf458ba9a97a6
+  - path: app/services/break_glass/state_tools.rb
+    owner: RetireWorkUnit
+    method: resolve
+    sha: 5a96a3e84bd18f7a
+  - path: app/services/break_glass/state_tools.rb
+    owner: RetireWorkUnit
+    method: snapshot
+    sha: df8dfb6159662d49
+  - path: app/services/break_glass/state_tools.rb
+    owner: RetireWorkUnit
+    method: apply!
+    sha: dd6a4ea637b4dbed
+  - path: app/services/break_glass/state_tools.rb
+    owner: CancelStaleWork
+    method: snapshot
+    sha: adaf8520afff0094
+  - path: app/services/break_glass/state_tools.rb
+    owner: CancelStaleWork
+    method: apply!
+    sha: 6d780f375cc5da30
+  - path: app/services/break_glass/state_tools.rb
+    owner: ReenqueueWork
+    method: apply!
+    sha: d1cec9f4012d80c5
+  - path: app/services/break_glass/state_tools.rb
+    owner: SetColumn
+    constant: COLUMNS
+    sha: 664861239ab915a1
+  - path: app/services/break_glass/state_tools.rb
+    owner: SetColumn
+    constant: VALUE
+    sha: a6acffadd4fece08
+  - path: app/services/break_glass/state_tools.rb
+    owner: SetColumn
+    method: snapshot
+    sha: 2164d1810a0d9d89
+  - path: app/services/break_glass/state_tools.rb
+    owner: SetColumn
+    method: apply!
+    sha: f0cbc6b791df3d8a
+  - path: app/services/break_glass/state_tools.rb
+    owner: StateTools
+    constant: TOOLS
+    sha: dd05dc0458eb9ef7
+  - path: app/services/mcp_tool_registry.rb
+    owner: McpToolRegistry
+    method: workflow_entries
+    sha: 41c079dc4f52a205
+  - path: app/services/permissions/workflow_actions.rb
+    owner: WorkflowActions
+    constant: REPAIR
+    sha: e8b0f0359c1e4aed
+  - path: app/services/permissions/workflow_actions.rb
+    owner: WorkflowActions
+    constant: OPERATIONS
+    sha: ad506e355b2c0af9
+  - path: app/services/break_glass/state_tools.rb
+    owner: SetColumn
+    method: resolve
+    sha: 5b9cf01f7e141cbe
+  - path: app/services/break_glass/state_tools.rb
+    owner: ReenqueueWork
+    method: snapshot
+    sha: de58ca8017a6d3e0
+  - path: app/models/run.rb
+    owner: Run
+    method: reenqueue!
+    sha: e077e5ec4de76f8c
+  - path: app/models/run.rb
+    owner: Run
+    method: enqueue_run_job
+    sha: a1a8a5abfbe22773
+  - path: app/services/break_glass/state_tools.rb
+    owner: Base
+    method: apply_and_snapshot!
+    sha: c130489abbb2787c
+  - path: app/services/break_glass/state_tools.rb
+    owner: WorkflowTool
+    method: reversible_cancellation?
+    sha: 2d8de608929ac825
+  - path: app/services/break_glass/state_tools.rb
+    owner: WorkflowTransition
+    constant: CANCELLATIONS
+    sha: 8076d3614fe6114c
+  - path: app/services/break_glass/state_tools.rb
+    owner: WorkflowTool
+    method: cancellation_template
+    sha: 38482700e9732c8c
+  - path: app/models/concerns/records_state_transitions.rb
+    owner: RecordsStateTransitions
+    method: break_glass_transition?
+    sha: 8905fca93ec71e5e
+  - path: app/models/concerns/records_state_transitions.rb
+    owner: RecordsStateTransitions
+    method: record_state_transition!
+    sha: 9f9f443ee5146fb9
+  - path: app/models/concerns/records_state_transitions.rb
+    owner: RecordsStateTransitions
+    method: clear_recorded_state_transitions!
+    sha: fba20e8522cc2740

@@ -476,6 +476,22 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_31_051449) do
     t.index ["created_at"], name: "idx_branch_publications_created_at"
   end
 
+  create_table "break_glass_effects", force: :cascade do |t|
+    t.integer "run_id", null: false
+    t.integer "operator_id", null: false
+    t.string "subject_type", null: false
+    t.integer "subject_id", null: false
+    t.string "tool", null: false
+    t.json "before_value", null: false
+    t.json "after_value", null: false
+    t.json "inverse", null: false
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["operator_id"], name: "index_break_glass_effects_on_operator_id"
+    t.index ["run_id"], name: "index_break_glass_effects_on_run_id"
+    t.index ["subject_type", "subject_id"], name: "index_break_glass_effects_on_subject"
+  end
+
   create_table "browser_error_auto_reports", force: :cascade do |t|
     t.integer "browser_error_event_id", null: false
     t.integer "user_id", null: false

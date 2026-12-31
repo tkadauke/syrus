@@ -1,19 +1,48 @@
 module Steps
   class ManualAgenticRun < Base
     include AgenticAuthor
+
+    recovers :break_glass_invalid_state, with: :escalate, automatic: false,
+             session: :fresh, target: :self, guidance: :none
+
     def call
       workspace.setup
       persist_prompt_if_needed
 
-      log("invoking agent for manual_agentic_run step (#{workflow.slug}, step ##{step.id})")
+      log("invoking agent for #{step.kind} step (#{workflow.slug}, step ##{step.id})")
       base_sha = head_sha
+      snapshot = workflow.artifact("break_glass_workspace")&.fetch("mode") == "snapshot"
+      if snapshot && !workflow.artifact("repair_initial_head")
+        workflow.set_artifact!("repair_initial_head", base_sha)
+      end
       run_agent(prompt: run.prompt)
+      if workflow.trigger_kind == Workflows::BreakGlassRepair.trigger_kind
+        violations = BreakGlass::Validator.new(job.reload).violations
+        if violations.any?
+          workflow.set_artifact!("break_glass_violations", violations)
+          fail_with!(:break_glass_invalid_state, I18n.t("repairs.invalid_state", violations: violations.join(", ")),
+            evidence: { violations: })
+        end
+      end
 
-      commit_agent_changes(job_commit_subject("Manual update"))
+      # The inherited index may already contain an unrelated change. Only
+      # explicit commits belong to a snapshot repair, even on a grader retry.
+      if snapshot
+        unchanged = head_sha == workflow.artifact("repair_initial_head")
+        workflow.set_artifact!("manual_agentic_run_no_changes", unchanged)
+        if unchanged
+          run.update!(head_sha: head_sha, base_sha: base_sha, step_agent_diff: "")
+          return
+        end
+      else
+        commit_agent_changes(job_commit_subject("Manual update"))
+      end
       assert_branch_history_intact!
 
       diff = diff_against_default
-      if diff.blank?
+      # Snapshot publication was decided against the inherited HEAD above.
+      # A committed revert can leave the PR diff empty and still need a push.
+      if !snapshot && diff.blank?
         workflow.set_artifact!("manual_agentic_run_no_changes", true)
         run.update!(head_sha: head_sha, base_sha: base_sha, step_agent_diff: "")
         return if workflow.artifact("manual_agentic_run_github_access") == true
@@ -49,6 +78,7 @@ module Steps
         Selected base:
         #{workflow.artifact("manual_agentic_run_base")}
 
+        #{workspace_warning}
         Operator instructions:
         #{workflow.artifact("manual_agentic_run_instructions")}
 
@@ -56,6 +86,19 @@ module Steps
 
         #{github_access_guidance}
       PROMPT
+    end
+
+    def workspace_warning
+      source = workflow.artifact("break_glass_workspace")
+      return unless source
+      if source["mode"] == "snapshot"
+        return "This snapshot may contain unrelated staged, unstaged and untracked files. Inspect the index first. " \
+          "Commit only intended repairs explicitly. Syrus will not stage files or push an unchanged snapshot."
+      end
+      return unless source["mode"] == "retry_from_source"
+
+      "The failed workspace was unavailable. Restored #{source.fetch('source')} at #{source.fetch('sha')}. " \
+        "Uncommitted and unpublished local changes were lost. Inspect the restored tree before repairing it."
     end
 
     def github_access_guidance

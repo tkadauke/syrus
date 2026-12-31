@@ -8,7 +8,10 @@ models:
       Pinned mutable Workflow workspaces for fresh issue work, published-branch
       follow-ups, checkpoint resumes, prior mutation recovery, and merge-train
       integration branches. The fixture covers eleven precedence, overlap,
-      and unavailable cases. Git/ref and database availability are abstracted to truthful
+      and unavailable cases. The repair_workspace fixture additionally exhausts
+      refusal, local presence, copy completion, durable source availability and SHA match.
+      A repair may use a writable snapshot or a verified durable retry.
+      Git/ref and database availability are abstracted to truthful
       booleans; source-identity premises mean that an existing workspace or
       checkpoint resolves to the exact caller-required tree. Local-source work,
       immutable grader checkouts, external PRs,
@@ -62,7 +65,7 @@ models:
   - path: app/services/workflow_workspace.rb
     owner: WorkflowWorkspace
     method: prepare_checkout!
-    sha: bc7e6163d2906778
+    sha: d1e752862a828939
   - path: app/services/workflow_workspace.rb
     owner: WorkflowWorkspace
     method: restore_source_retry!

@@ -1,0 +1,133 @@
+models:
+- model: RepairWorkspace.lean
+  conformance:
+    mode: fixture
+    oracle: repair_workspace
+    spec: spec/formal/workspace_checkout_source_conformance_spec.rb
+    domain: >-
+      The first setup of a confirmed failed-tree repair under its preparation
+      lock. Unsafe Git metadata or failure to install trusted configuration
+      counts as blocked. Exhausts precondition refusal, local presence, copy completion, durable availability and
+      SHA match. Worker eligibility, Git transport and file contents are
+      observations supplied by routing, recovery and the filesystem.
+  mirrors:
+  - path: app/services/steps/summarize_amend.rb
+    owner: SummarizeAmend
+    method: rewrite_amend_commit_message!
+    sha: 3aea0fd5384ec004
+  - path: app/services/workflow_workspace.rb
+    owner: WorkflowWorkspace
+    method: setup_locked
+    sha: 1f0d7349ffe73bd0
+  - path: app/services/workflow_workspace.rb
+    owner: WorkflowWorkspace
+    method: checkout_repair_source
+    sha: 35ef691420ddc837
+  - path: app/services/break_glass/workspace.rb
+    owner: Workspace
+    method: initialize
+    sha: b77d8e41d43f7818
+  - path: app/services/break_glass/workspace.rb
+    owner: Workspace
+    method: prepare!
+    sha: 0e8216d06ec51726
+  - path: app/services/break_glass/workspace.rb
+    owner: Workspace
+    method: snapshot
+    sha: a35fe8175de08951
+  - path: app/services/break_glass/workspace.rb
+    owner: Workspace
+    method: retry_from_source
+    sha: ae77b8365bd152d5
+  - path: app/services/break_glass/workspace.rb
+    owner: Workspace
+    method: refuse!
+    sha: 89187d1e7bd95735
+  - path: app/services/break_glass/workspace.rb
+    owner: Unavailable
+    method: initialize
+    sha: 9445d54805ac0e8d
+  - path: app/services/manual_agentic_run/failed_workflow_workspace.rb
+    owner: FailedWorkflowWorkspace
+    method: resolve
+    sha: f8e99a8ffffe9a4e
+  - path: app/services/manual_agentic_run/failed_workflow_workspace.rb
+    owner: FailedWorkflowWorkspace
+    method: selected_workflow
+    sha: 2702151fbd747c70
+  - path: app/services/manual_agentic_run/enqueuer.rb
+    owner: Enqueuer
+    method: base_payload
+    sha: b0a321057a809f55
+  - path: app/services/manual_agentic_run/enqueuer.rb
+    owner: Enqueuer
+    method: reserve!
+    sha: 7492e13c40899432
+  - path: app/services/mcp/tools/manual_agentic_run_tool.rb
+    owner: ManualAgenticRunTool
+    method: call
+    sha: e452d01728e0ffeb
+  - path: app/services/steps/manual_agentic_run.rb
+    owner: ManualAgenticRun
+    method: compose_prompt
+    sha: a8a2dbf7db0400cf
+  - path: app/services/steps/manual_agentic_run.rb
+    owner: ManualAgenticRun
+    method: workspace_warning
+    sha: 9a3b4686aabe2442
+  - path: app/services/run_queue_resolver.rb
+    owner: RunQueueResolver
+    method: compatible_resume_queue
+    sha: 09c8934797907284
+  - path: app/services/workflows/base.rb
+    owner: Base
+    method: self.host_affinity_queue
+    sha: 0081c51d4ba2df4d
+  - path: app/services/workflows/base.rb
+    owner: Base
+    method: self.workspace_initializer
+    sha: fbc1adf42cab6df9
+  - path: app/services/workflows/break_glass_repair.rb
+    owner: BreakGlassRepair
+    method: self.host_affinity_queue
+    sha: 64bb86f18b237845
+  - path: app/services/workflows/break_glass_repair.rb
+    owner: BreakGlassRepair
+    method: self.workspace_initializer
+    sha: 427e7954db9c8786
+  - path: app/services/steps/manual_agentic_run.rb
+    owner: ManualAgenticRun
+    method: call
+    sha: 250ce3474b333d53
+  - path: app/services/steps/push.rb
+    owner: Push
+    method: call
+    sha: b61df9d363272a58
+  - path: app/services/workflows/base.rb
+    owner: Base
+    method: self.skip_push?
+    sha: a16fb52a0e2ea23e
+  - path: app/services/workflows/manual_agentic_run.rb
+    owner: ManualAgenticRun
+    method: self.skip_push?
+    sha: e686bff59827fac7
+  - path: app/services/workflows/break_glass_repair.rb
+    owner: BreakGlassRepair
+    method: self.skip_push?
+    sha: b0d1573422cb21aa
+  - path: app/services/break_glass/workspace.rb
+    owner: Workspace
+    method: secure_checkout!
+    sha: d104b281a9912740
+  - path: app/services/git_info_exclude.rb
+    owner: GitInfoExclude
+    method: ensure_entry!
+    sha: bfc5a3190d5351b5
+  - path: app/services/git_info_exclude.rb
+    owner: GitInfoExclude
+    method: with_directory
+    sha: 17642376bc650a25
+  - path: app/services/git_info_exclude.rb
+    owner: GitInfoExclude
+    method: append_entry
+    sha: a18a46c5484d1ae6

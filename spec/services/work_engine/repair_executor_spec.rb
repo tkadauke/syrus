@@ -99,6 +99,22 @@ RSpec.describe WorkEngine::RepairExecutor do
       expect(barrier.runs).to be_empty
     end
 
+    it "rechecks cancellation after waiting for the barrier lineage" do
+      barrier = cancelled_barrier(superseded: false)
+      plan = repair_plan(action: "reopen_cancelled_retry_until_barrier", target: barrier)
+      allow(Lineage).to receive(:lock!).and_wrap_original do |original, record|
+        # Another dispatcher finished the Step while this repair waited.
+        Step.where(id: barrier.id).update_all(state: "succeeded") if record == barrier
+        original.call(record)
+      end
+
+      execution = described_class.call(result: RepairResult.new([ plan ])).sole
+
+      expect(execution.status).to eq("skipped")
+      expect(barrier.reload).to be_succeeded
+      expect(barrier.runs).to be_empty
+    end
+
     it "still reopens a barrier nothing superseded" do
       barrier = cancelled_barrier(superseded: false)
 
@@ -1044,6 +1060,28 @@ RSpec.describe WorkEngine::RepairExecutor do
       expect(execution.status).to eq("skipped")
       expect(stale_run.reload.last_heartbeat_at).to be > observed
       expect(stale_run.reload).to be_running
+    end
+
+    it "rechecks a reservation made during failure propagation before scheduling the retry" do
+      plan = worker_died_plan(stale_run, observed_heartbeat_at: stale_run.last_heartbeat_at)
+        .with(action: "mark_worker_died_and_retry_failed_step")
+      allow(Runs::LifecyclePropagation).to receive(:failed!).with(stale_run) do |failed|
+        repair = Workflow.create!(job: failed.job, trigger_kind: "break_glass_repair", agent_provider: "claude")
+        attach_work_unit(repair)
+      end
+
+      execution = described_class.call(result: RepairResult.new([ plan ])).sole
+
+      expect(stale_run.reload).to be_failed
+      expect(execution).to have_attributes(status: "skipped", message: "break-glass repair active")
+      expect(AutoRetryAttempt.where(run: stale_run)).to be_empty
+    end
+
+    it "propagates worker loss once when the fenced transaction commits" do
+      plan = worker_died_plan(stale_run, observed_heartbeat_at: stale_run.last_heartbeat_at)
+      expect(Runs::LifecyclePropagation).to receive(:failed!).with(stale_run).once.and_call_original
+
+      described_class.call(result: RepairResult.new([ plan ]))
     end
 
     it "still fails a Run whose heartbeat has not moved since the plan" do

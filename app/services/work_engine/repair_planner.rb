@@ -56,7 +56,7 @@ module WorkEngine
     end
 
     def call
-      result.issues.map { |issue| policy_for(issue).plan }
+      BreakGlass::Fence.unfenced(result.issues).map { |issue| policy_for(issue).plan }
     end
 
     private
@@ -231,6 +231,11 @@ module WorkEngine
         # Competing diagnoses of one failed Run (missing session, retryable
         # failure, semantic failure) must all choose the same rung.
         def ladder_plan
+          if primary_workflow && ManualAgenticRun.requires_fresh_confirmation?(primary_workflow)
+            return operator_plan("operator_review_retryable_failure", I18n.t("repairs.availability.fresh_confirmation_required"),
+              preconditions: { operation: "hold", reason_code: "fresh_confirmation_required" })
+          end
+
           run = primary_run
           code = RelaunchCircuit.problem(run)
           ladder = RepairLadder::SCENARIOS[code]

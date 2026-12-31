@@ -1,0 +1,355 @@
+models:
+- model: BreakGlass.lean
+  conformance:
+    mode: sampled
+    oracle: break_glass
+    spec: spec/formal/break_glass_conformance_spec.rb
+    domain: >-
+      A Linux broker queue and an independent macOS grader queue. Vary
+      explicit broker membership and environment failures for the repair,
+      retry, prepare and distributed grader. Separately sample process polls,
+      provider timeouts and budget classification at both boundaries.
+      Additional hashes track callers carrying the repair kind through launch,
+      role selection and publication. Their side effects are outside the
+      checkpoint properties as documented in BreakGlass.lean.
+  mirrors:
+  - path: app/services/work_engine/repair_executor.rb
+    owner: RetryAgentBlockedWorkflow
+    method: perform
+    sha: 29128727adc6ada0
+  - path: app/services/manual_agentic_run/enqueuer.rb
+    owner: Enqueuer
+    method: reserve!
+    sha: 7492e13c40899432
+  - path: app/models/workflow.rb
+    owner: Workflow
+    method: reusable_authority?
+    sha: d310eb5bdb93d90d
+  - path: app/services/runs/lifecycle_propagation.rb
+    owner: LifecyclePropagation
+    method: scheduled_in_place_step_retry?
+    sha: 1c55ad788455cbf4
+  - path: app/services/work_engine/repair_executor.rb
+    owner: Base
+    method: schedule_auto_retry!
+    sha: b0f7a4d75dd1dcfc
+  - path: app/services/work_engine/repair_executor.rb
+    owner: Base
+    method: retry_cancelled_workflow
+    sha: 85d68fc49d50376a
+  - path: app/services/manual_agentic_run.rb
+    owner: ManualAgenticRun
+    method: self.requires_fresh_confirmation?
+    sha: aeed55fa0bf110f5
+  - path: app/services/break_glass/github_write.rb
+    owner: GithubWrite
+    method: accepted_refs
+    sha: 796aa75377defb1a
+  - path: app/services/break_glass/github_write.rb
+    owner: GithubWrite
+    method: packets
+    sha: 20c2bdd0d7d61569
+  - path: app/services/work_definitions/base.rb
+    owner: Base
+    method: reserves_landing_locks?
+    sha: 7c2d2fc2a2bb9de6
+  - path: app/services/work_definitions/built_ins.rb
+    owner: BreakGlassRepair
+    method: reserves_landing_locks?
+    sha: 93ec8b2fbaa98a81
+  - path: app/models/work_unit.rb
+    owner: WorkUnit
+    method: release_landing_locks!
+    sha: 7797cc9e91f84a1c
+  - path: app/services/steps/push.rb
+    owner: Push
+    method: journal_pr_edit!
+    sha: edff243f7be1dd0c
+  - path: app/services/steps/push.rb
+    owner: Push
+    method: update_managed_pr_footers
+    sha: bb5f4eb8d674f6b4
+  - path: app/services/steps/push.rb
+    owner: Push
+    method: apply_job_metadata_refresh
+    sha: ff5f3f2659704840
+  - path: app/services/job_metadata_refresh_applier.rb
+    owner: JobMetadataRefreshApplier
+    method: call
+    sha: 16dca66b3594e8e8
+  - path: app/services/job_metadata_refresh_applier.rb
+    owner: JobMetadataRefreshApplier
+    method: update_pull_request
+    sha: eacdff63e96a120e
+  - path: app/services/manual_agentic_run/enqueuer.rb
+    owner: Enqueuer
+    method: self.call
+    sha: bb395978dcafef27
+  - path: app/services/manual_agentic_run/enqueuer.rb
+    owner: Enqueuer
+    method: initialize
+    sha: d09dea7bce15ea83
+  - path: app/services/manual_agentic_run/enqueuer.rb
+    owner: Enqueuer
+    method: record_intervention!
+    sha: 86286ec9e88bea43
+  - path: app/services/job_state_repair.rb
+    owner: ForceTransition
+    method: initialize
+    sha: 2808d49c0a87d675
+  - path: app/services/job_state_repair.rb
+    owner: ForceTransition
+    method: call
+    sha: e3306f039cf95cb5
+  - path: app/services/job_state_repair.rb
+    owner: ForceTransition
+    method: apply!
+    sha: b24dbe7788bf0f22
+  - path: app/services/pending_actions/force_state_transition.rb
+    owner: ForceStateTransition
+    method: perform
+    sha: 91d4ec4e3d80aadf
+  - path: app/services/pending_actions/manual_agentic_run.rb
+    owner: ManualAgenticRun
+    method: execute
+    sha: 0b1a844b4e3feaac
+  - path: app/services/pending_actions/retry_from_current_pr_branch.rb
+    owner: RetryFromCurrentPrBranch
+    method: perform
+    sha: baac6773f87eca9b
+  - path: app/models/break_glass_effect.rb
+    owner: BreakGlassEffect
+    method: self.record!
+    sha: 681f403d43544a3a
+  - path: app/models/break_glass_effect.rb
+    owner: BreakGlassEffect
+    method: self.operator_for
+    sha: 037c5c464f81fd55
+  - path: app/services/break_glass/github_write.rb
+    owner: GithubWrite
+    method: initialize
+    sha: cf3dab8970da5e17
+  - path: app/services/break_glass/github_write.rb
+    owner: GithubWrite
+    method: call
+    sha: dd8f397933d4a222
+  - path: app/services/break_glass/github_write.rb
+    owner: GithubWrite
+    method: prepare
+    sha: 5b76e819f7e13a7f
+  - path: app/services/break_glass/github_write.rb
+    owner: GithubWrite
+    method: snapshot
+    sha: 2ddc952b5af5de30
+  - path: app/services/break_glass/github_write.rb
+    owner: GithubWrite
+    method: ref_updates
+    sha: cc138289f042b2ad
+  - path: app/services/manual_agentic_run/github_access.rb
+    owner: GithubAccess
+    method: collect_audit!
+    sha: 73177b5e38cc2bcb
+  - path: app/services/manual_agentic_run/github_access.rb
+    owner: Broker
+    method: start
+    sha: bf0691504e5d0b7c
+  - path: app/services/manual_agentic_run/github_access.rb
+    owner: CredentialProxy
+    method: initialize
+    sha: c308e7bbde933a10
+  - path: app/services/manual_agentic_run/github_access.rb
+    owner: CredentialProxy
+    method: handle
+    sha: fc79301df5bb4a96
+  - path: app/services/steps/push.rb
+    owner: Push
+    method: break_glass_remote_head
+    sha: 4735c1e27f0c4a37
+  - path: app/services/steps/push.rb
+    owner: Push
+    method: journal_push!
+    sha: 8b2ac054a7653af0
+  - path: app/models/step/kind.rb
+    owner: Entry
+    method: initialize
+    sha: 9fb32bf2af88e843
+  - path: app/services/run_queue_resolver.rb
+    owner: RunQueueResolver
+    method: target_step_requirements?
+    sha: 746b845d1a94a52e
+  - path: app/services/manual_agentic_run/budget.rb
+    owner: Budget
+    constant: SECONDS
+    sha: c5d82e303a665103
+  - path: app/services/manual_agentic_run/budget.rb
+    owner: Budget
+    constant: TOOL_CALLS
+    sha: 69c1167a844c456c
+  - path: app/services/manual_agentic_run/budget.rb
+    owner: Budget
+    method: self.for
+    sha: 7bccf14b8fb5229f
+  - path: app/services/manual_agentic_run/budget.rb
+    owner: Budget
+    method: initialize
+    sha: 1844f3ab04493dab
+  - path: app/services/manual_agentic_run/budget.rb
+    owner: Budget
+    method: seconds_left
+    sha: 8375d30e9e08f2d4
+  - path: app/services/manual_agentic_run/budget.rb
+    owner: Budget
+    method: exhausted?
+    sha: ca53f1faf0eb1d0a
+  - path: app/services/manual_agentic_run/budget.rb
+    owner: Budget
+    method: wrap
+    sha: 5ebbd840fcddb67f
+  - path: app/services/manual_agentic_run/budget.rb
+    owner: Budget
+    method: check!
+    sha: 6a5e475567bbf0d2
+  - path: app/services/agent_providers/base.rb
+    owner: Base
+    method: run
+    sha: 3fc93484397e925b
+  - path: app/services/permissions/execution_gate.rb
+    owner: ExecutionGate
+    method: role_for
+    sha: ee4eeaba99fbe670
+  - path: app/services/process_runner.rb
+    owner: ProcessRunner
+    method: initialize
+    sha: 1772f690063bb580
+  - path: app/services/run_queue_resolver.rb
+    owner: RunQueueResolver
+    method: required_capabilities
+    sha: 769c87dacd011257
+  - path: app/services/run_queue_resolver.rb
+    owner: RunQueueResolver
+    method: required_toolchain
+    sha: cd9bba8d9ee32aa2
+  - path: app/services/run_queue_resolver.rb
+    owner: RunQueueResolver
+    method: defaulted_requirements?
+    sha: 794929f1246ba73a
+  - path: app/services/run_queue_resolver.rb
+    owner: RunQueueResolver
+    method: capability_queue_name
+    sha: 3b423c70db797169
+  - path: app/services/run_queue_resolver.rb
+    owner: RunQueueResolver
+    method: value_satisfied?
+    sha: d8ae91485a75d672
+  - path: app/services/worker_capabilities.rb
+    owner: WorkerCapabilities
+    method: queue_names_for
+    sha: a6749c9822759cba
+  - path: app/services/workflows/base.rb
+    owner: Base
+    method: self.required_toolchain
+    sha: 3e226154fd80f5cc
+  - path: app/services/workflows/manual_agentic_run.rb
+    owner: ManualAgenticRun
+    method: self.steps_for
+    sha: 22bb3980c6a2121c
+  - path: app/services/workflows/break_glass_repair.rb
+    owner: BreakGlassRepair
+    method: self.trigger_kind
+    sha: 9f8ce284977230d5
+  - path: app/services/workflows/break_glass_repair.rb
+    owner: BreakGlassRepair
+    method: self.required_toolchain
+    sha: 5fe10e0e1a80c51b
+  - path: app/services/manual_agentic_run.rb
+    owner: ManualAgenticRun
+    constant: REPAIR_KINDS
+    sha: 631783315a816bbe
+  - path: app/services/manual_agentic_run/enqueuer.rb
+    owner: Enqueuer
+    method: call
+    sha: 3d2f16dfa4bc6dc4
+  - path: app/services/manual_agentic_run/enqueuer.rb
+    owner: Enqueuer
+    method: repair_kind
+    sha: 7fec9075b3cd6f39
+  - path: app/services/manual_agentic_run/enqueuer.rb
+    owner: Enqueuer
+    method: validate!
+    sha: 5e45b6cfdfd87323
+  - path: app/services/manual_agentic_run/enqueuer.rb
+    owner: Enqueuer
+    method: artifacts
+    sha: 617e3369433995c2
+  - path: app/services/manual_agentic_run/enqueuer.rb
+    owner: Enqueuer
+    method: audit!
+    sha: 6fad99fbf03d3327
+  - path: app/services/manual_agentic_run/github_access.rb
+    owner: GithubAccess
+    method: enabled?
+    sha: 739fca2b1997f71d
+  - path: app/services/steps/manual_agentic_run.rb
+    owner: ManualAgenticRun
+    method: call
+    sha: 250ce3474b333d53
+  - path: app/services/steps/push.rb
+    owner: Push
+    method: call
+    sha: b61df9d363272a58
+  - path: app/services/steps/push.rb
+    owner: Push
+    method: verify_manual_break_glass_outcomes!
+    sha: 4886062c92d9bc57
+  - path: app/services/steps/summarize_amend.rb
+    owner: SummarizeAmend
+    method: upstream_agentic_run
+    sha: 3ad5adb680a890ae
+  - path: app/services/run_checkpoint_publisher.rb
+    owner: RunCheckpointPublisher
+    constant: MUTATION_STEP_KINDS
+    sha: 0a52199fa36ed561
+  - path: app/services/agent_role.rb
+    owner: AgentRole
+    constant: WORKFLOW_BREAK_GLASS_REPAIR
+    sha: a2bd2fd7fb6e5df8
+  - path: app/services/agent_role.rb
+    owner: AgentRole
+    constant: WORKFLOW_ROLES
+    sha: ec70adfb37d2120b
+  - path: app/services/agent_role.rb
+    owner: AgentRole
+    method: self.for_step_kind
+    sha: 14a10e2217df61d7
+  - path: app/models/step/kind.rb
+    owner: Kind
+    constant: BUILT_IN_ENTRIES
+    sha: 9152b385dd130132
+  - path: app/models/workflow/trigger_kind.rb
+    owner: TriggerKind
+    constant: BUILT_IN_ENTRIES
+    sha: 9df499de8c9d9745
+  - path: app/services/manual_agentic_run.rb
+    owner: ManualAgenticRun
+    method: self.publication_target
+    sha: 8d008765396cf7b4
+  - path: app/services/steps/push.rb
+    owner: Push
+    method: verify_publication_target!
+    sha: 24555211bf81166a
+  - path: app/services/pending_actions/manual_agentic_run.rb
+    owner: ManualAgenticRun
+    method: action_detail
+    sha: 74c7d96ad6d0e40d
+  - path: app/services/mcp/tools/manual_agentic_run_tool.rb
+    owner: ManualAgenticRunTool
+    method: call
+    sha: e452d01728e0ffeb
+  - path: app/services/mcp/tools/manual_agentic_run_tool.rb
+    owner: ManualAgenticRunTool
+    method: confirmation_message
+    sha: 6098d18b99ebe703
+  - path: app/services/permissions/operational_actions.rb
+    owner: OperationalActions
+    constant: OPERATIONS
+    sha: c422119a7f4ace45

@@ -80,6 +80,7 @@ module Repairs
       return hidden(:resume_session, :terminal_job) if job.closed?
       return hidden(:resume_session, :resume_unavailable) if resume_unavailable_problem?
       return hidden(:resume_session, :no_failed_workflow) unless workflow&.failed?
+      return disabled(:resume_session, :fresh_confirmation_required) if ManualAgenticRun.requires_fresh_confirmation?(workflow)
       return disabled(:resume_session, :not_latest_workflow) unless workflow.latest_for_job?
       return disabled(:resume_session, :workspace_lost) if workspace_unusable?
       return disabled(:resume_session, :active_run) if job.active_runtime_work?
@@ -197,11 +198,49 @@ module Repairs
       keys
     end
 
-    # These operations have payload-specific executor preconditions. Their
-    # availability entry deliberately remains broad so a missing/stale id is
-    # reported by the command that owns that distinction.
+    # Reconciliation checks its payload-specific preconditions at execution.
     def reconcile = available(:reconcile)
-    def break_glass = available(:break_glass)
+
+    # Without a typed ladder, check applicable recovery actions directly.
+    # Abandon and hold stop work. Reconcile needs a specific diagnosis and
+    # CI repair's lock preflight alone does not establish a CI failure.
+    UNCLASSIFIED_REPAIRS = (OPERATIONS - %w[break_glass abandon hold reconcile repair_ci]).freeze
+
+    # Drop spent rungs and skip infeasible repairs. A pending retry still
+    # owns the failure, even when its charge has advanced the cursor.
+    def break_glass
+      return hidden(:break_glass, :terminal_job) if job.closed?
+      return disabled(:break_glass, :active_work_lock) if WorkUnits::Ownership.active_for_job_kind?(job, Workflows::BreakGlassRepair.trigger_kind)
+      return disabled(:break_glass, :earlier_repair_available) if job.auto_retry_attempts.pending.exists?
+      # Recovery selection also returns historical failures. Only the current
+      # attempt can supply a ladder or the explicit reconfirmation exception.
+      if workflow&.failed? && workflow.latest_for_job?
+        return available(:break_glass) if ManualAgenticRun.requires_fresh_confirmation?(workflow)
+
+        run = RetryFailedStepEnqueuer.failure_evidence_run(failed_step) if failed_step
+        code = WorkEngine::RelaunchCircuit.problem(run) || workflow.problem_code
+      end
+      if code.blank?
+        if ReconcileJobStatesJob::Plan.for(job) || UNCLASSIFIED_REPAIRS.any? { |op| public_send(op).available? }
+          return disabled(:break_glass, :earlier_repair_available)
+        end
+
+        return available(:break_glass)
+      end
+
+      ladder = RepairLadder.scenario(code)
+      key = { job_id: job.id, agent_provider: run&.agent_provider.presence || workflow.agent_provider }
+      canonical = RepairLadderCursor.canonical_code(**key, problem_code: code)
+      cursor = RepairLadderCursor.find_by(**key, problem_code: canonical)
+      used = [ cursor&.rung_index.to_i, WorkEngine::RelaunchCircuit.new(workflow, code).used ].max
+      remaining = ladder.rungs.drop(used).take_while { |rung| !rung.break_glass? }
+      if remaining.any? { |rung| public_send(rung.operation).available? }
+        return disabled(:break_glass, :earlier_repair_available)
+      end
+
+      Entry.new(operation: "break_glass", status: "available", reason_code: "terminal_rung",
+        message: I18n.t("repairs.availability.terminal_rung", code:, used:, history: ladder.operations.join(" → ")))
+    end
 
     def recheck_external = variant_entry(:recheck_external)
     def switch_provider = variant_entry(:switch_provider)
@@ -257,6 +296,7 @@ module Repairs
     def retry_gates(operation, operator: false)
       return hidden(operation, :terminal_job) if job.closed?
       return hidden(operation, :no_failed_workflow) unless workflow&.failed?
+      return disabled(operation, :fresh_confirmation_required) if operation == :retry_step && ManualAgenticRun.requires_fresh_confirmation?(workflow)
       return disabled(operation, :not_latest_workflow) unless workflow.latest_for_job?
       return disabled(operation, :workspace_lost) if (operator || operation == :retry_step) && workspace_unusable?
       return disabled(operation, :no_change_needed) if job.no_change_needed?

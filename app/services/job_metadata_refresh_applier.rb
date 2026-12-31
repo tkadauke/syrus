@@ -5,14 +5,14 @@ class JobMetadataRefreshApplier
     @client = client
   end
 
-  def call
+  def call(&on_update)
     metadata = @workflow.artifact("job_metadata")
     return unless metadata.is_a?(Hash)
 
     before = before_snapshot
     return record_noop!(metadata, before) unless metadata["changed"] == true
 
-    update_pull_request(metadata)
+    update_pull_request(metadata, &on_update)
     record_applied!(metadata, before)
     # The artifact this just wrote feeds the Job's indexed body, and no Job row
     # changed, so nothing else would announce it.
@@ -37,7 +37,8 @@ class JobMetadataRefreshApplier
 
     title = metadata["title"].presence
     body = compose_pr_body(metadata)
-    client.update_pull_request_metadata(@job.effective_pr_repository.slug, @job.pr_number, title: title, body: body)
+    updated = client.update_pull_request_metadata(@job.effective_pr_repository.slug, @job.pr_number, title: title, body: body)
+    yield current_pr, { title:, body: }.compact, updated if block_given?
   end
 
   def compose_pr_body(metadata)

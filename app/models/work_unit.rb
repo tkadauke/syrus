@@ -120,6 +120,14 @@ class WorkUnit < ApplicationRecord
     succeeded? || failed? || cancelled?
   end
 
+  def holds_runtime_locks?
+    return true unless running?
+    return false unless workflow
+
+    keys = work_unit_locks.select { |lock| lock.released_at.nil? }.map(&:active_lock_key)
+    (lock_keys_for_runtime - keys).empty?
+  end
+
   def active?
     queued? || blocked? || running?
   end
@@ -341,6 +349,8 @@ class WorkUnit < ApplicationRecord
   # it by then, this unit waits its turn, which is contention rather than
   # starvation.
   def release_landing_locks!
+    return if definition.reserves_landing_locks?
+
     work_unit_locks
       .active
       .where("lock_key LIKE ?", "#{LANDING_LOCK_KEY_PREFIX}%")

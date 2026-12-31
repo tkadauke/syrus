@@ -2,10 +2,8 @@ class AutoRetryJob < ApplicationJob
   queue_as :control_plane
 
   discard_on ActiveRecord::RecordNotFound
-  # A database error before the attempt is loaded escapes the rescue in
-  # #perform that marks an attempt skipped; without a redelivery the attempt
-  # stayed pending and blocked every later retry of its Workflow (F171). An
-  # error after loading marks it skipped first, so a redelivery returns early.
+  # Transient database failures roll back the fenced transaction. Redeliver
+  # the pending attempt, including when discovery failed before locking.
   retry_on ActiveRecord::ConnectionNotEstablished, ActiveRecord::ConnectionTimeoutError,
            ActiveRecord::LockWaitTimeout, ActiveRecord::Deadlocked,
            wait: :polynomially_longer, attempts: 10
@@ -13,6 +11,42 @@ class AutoRetryJob < ApplicationJob
   def perform(auto_retry_attempt_id)
     attempt = AutoRetryAttempt.includes(:job, :workflow, run: :provider_session).find(auto_retry_attempt_id)
     return if attempt.performed_at.present? || attempt.skipped_reason.present?
+
+    with_pending_attempt(attempt) { perform_unfenced(attempt) }
+  rescue ActiveRecord::ConnectionNotEstablished, ActiveRecord::ConnectionTimeoutError,
+         ActiveRecord::LockWaitTimeout, ActiveRecord::Deadlocked
+    raise
+  rescue StandardError => e
+    if attempt
+      with_pending_attempt(attempt) do
+        attempt.update!(skipped_reason: "auto-retry execution failed: #{e.class}: #{e.message}".truncate(1_000))
+        WorkUnits::AutoRetryBackoff.clear!(attempt)
+      end
+    end
+    raise
+  end
+
+  def with_pending_attempt(attempt)
+    BreakGlass::Fence.synchronize([ attempt.job_id ], workflow: attempt.workflow) do |active|
+      attempt.reload(lock: true)
+      next if attempt.performed_at.present? || attempt.skipped_reason.present?
+
+      if active
+        retry_after = Time.current + MANUAL_PAUSE_RETRY_DELAY
+        attempt.update!(scheduled_at: retry_after)
+        attempt.enqueue_retry_job!(wait_until: retry_after)
+      else
+        yield
+      end
+    end
+  end
+
+  def perform_unfenced(attempt)
+    if attempt.workflow && ManualAgenticRun.requires_fresh_confirmation?(attempt.workflow)
+      attempt.skip!(I18n.t("repairs.availability.fresh_confirmation_required"), reason_code: "fresh_confirmation_required")
+      WorkUnits::AutoRetryBackoff.clear!(attempt)
+      return
+    end
 
     if (skip = attempt.stale_pending_skip)
       attempt.skip_stale_pending!(skip.reason, reason_code: attempt.stale_pending_reason_code, disposition: skip.disposition)
@@ -57,13 +91,9 @@ class AutoRetryJob < ApplicationJob
     end
   rescue WorkUnits::Launcher::LockConflict => e
     reschedule_for_active_work_unit(attempt, e)
-  rescue StandardError => e
-    if defined?(attempt) && attempt&.persisted? && attempt.performed_at.blank? && attempt.skipped_reason.blank?
-      attempt.skip!("auto-retry execution failed: #{e.class}: #{e.message}".truncate(1_000))
-      WorkUnits::AutoRetryBackoff.clear!(attempt)
-    end
-    raise
   end
+
+  private :perform_unfenced, :with_pending_attempt
 
   LADDER_MODES = {
     "retry_from_source" => :execute_recovery_mode,

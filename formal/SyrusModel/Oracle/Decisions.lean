@@ -35,6 +35,7 @@ import SyrusModel.ForcePushLease
 import SyrusModel.GitFailureClassification
 import SyrusModel.RecoveryEffectSafety
 import SyrusModel.RecoveryRetryability
+import SyrusModel.BreakGlass
 import SyrusModel.RepositoryRoles
 import SyrusModel.RepositoryAccess
 import SyrusModel.RunQueueRouting
@@ -153,6 +154,33 @@ def chatProviderPin : Model :=
       ⟨none, true, true, false, false, .claude, true, true, true, .codex⟩,
       ⟨none, true, true, false, false, .claude, true, true, false, .codex⟩,
       ⟨none, true, true, false, false, .codex, true, true, false, .claude⟩ ]
+
+structure RepairWorkspaceInput where
+  blocked : Bool
+  local_tree : Bool
+  snapshot_complete : Bool
+  durable_available : Bool
+  durable_matches : Bool
+  deriving ToJson, FromJson
+
+structure RepairWorkspaceOutput where
+  mode : String
+  deriving ToJson, FromJson
+
+def repairWorkspace : Model :=
+  Model.ofFn "repair_workspace" .fixture
+    (fun (i : RepairWorkspaceInput) =>
+      let mode := match WorkspaceCheckoutSource.repair i.blocked i.local_tree i.snapshot_complete
+          i.durable_available i.durable_matches with
+        | .snapshot => "snapshot"
+        | .retryFromSource => "retry_from_source"
+        | .unavailable => "unavailable"
+      (⟨mode⟩ : RepairWorkspaceOutput))
+    ([false, true].flatMap fun blocked =>
+      [false, true].flatMap fun localTree =>
+        [false, true].flatMap fun complete =>
+          [false, true].flatMap fun available =>
+            [false, true].map fun matchesSha => ⟨blocked, localTree, complete, available, matchesSha⟩)
 
 def workspaceRequirementTable : List (WorkspaceCheckoutSource.Requirement × String) :=
   [(.fresh, "fresh"), (.followUp, "follow_up"), (.checkpoint, "checkpoint"),
@@ -558,6 +586,135 @@ def recoveryEffectSafety : Model :=
       bools.map fun preservedMergeTrain =>
         ⟨semantics, automatic, inPlace, policyInPlace, policyRecovery, action, retryable, kindAllowsInPlace,
           preservedMergeTrain⟩)
+
+structure BreakGlassInput where
+  distributed : Bool
+  repair : Bool
+  workflow : Bool
+  timedOut : Bool
+  requested : Bool
+  broker : Bool
+  healthy : Bool
+  elapsed : Nat
+  calls : Nat
+  deriving ToJson, FromJson
+
+structure BreakGlassOutput where
+  needsBroker : Bool
+  stop : Bool
+  failure : String
+  eligible : Bool
+  remaining : Bool
+  deriving ToJson, FromJson
+
+structure FenceInput where
+  running : Bool
+  repair : Bool
+  affected : Bool
+  extra : Bool
+  deriving ToJson, FromJson
+
+structure FenceOutput where
+  allowMutation : Bool
+  allowTransfer : Bool
+  reservedKeys : List Nat
+  deriving ToJson, FromJson
+
+def breakGlassFence : Model :=
+  Model.ofFn "break_glass_fence" .sampled
+    (fun (i : FenceInput) =>
+      let active := if i.repair then [0] else []
+      let subjects := BreakGlass.subjectJobs [1] [if i.affected then [1, 0] else [1]]
+      let held : List (Fin 3) := if i.extra then [0, 2] else [0]
+      ({ allowMutation := BreakGlass.mayAct active subjects,
+         allowTransfer := BreakGlass.canTake i.running i.repair,
+         reservedKeys := (BreakGlass.keys 0 1 held).map Fin.val |>.eraseDups } : FenceOutput))
+    ([false, true].flatMap fun running =>
+      [false, true].flatMap fun repair =>
+        [false, true].flatMap fun affected =>
+          [false, true].map fun extra => ⟨running, repair, affected, extra⟩)
+
+structure EffectInput where
+  tool : String
+  field : String
+  owners : List Nat
+  authorized : Bool
+  confirmed : Bool
+  ready : Bool
+  activeChildren : Bool
+  deriving ToJson, FromJson
+
+structure EffectOutput where
+  entries : Nat
+  deriving ToJson, FromJson
+
+def breakGlassEffects : Model :=
+  Model.ofFn "break_glass_effects" .sampled
+    (fun (i : EffectInput) =>
+      ({ entries := (BreakGlass.journal 1 i.owners i.authorized i.confirmed i.ready i.activeChildren i.tool i.field ["cancel"]).length } : EffectOutput))
+    (BreakGlass.stateTools.flatMap fun tool =>
+      let fields := if tool == "job_transition" then BreakGlass.jobEvents ++ ["reset_from_scratch"]
+        else if tool == "set_column" then BreakGlass.columns ++ ["state"]
+        else if tool == "workflow_transition" then BreakGlass.workflowEvents ++
+          ["start", "succeed", "fail", "block", "resume_from_answer", "reopen", "destroy"]
+        else if tool.endsWith "_transition" then ["cancel", "destroy"]
+        else [""]
+      let representative := fields.headD ""
+      (fields.map fun field => ⟨tool, field, [1], true, true, true, false⟩) ++
+        [⟨tool, representative, [2], true, true, true, false⟩,
+         ⟨tool, representative, [1], false, true, true, false⟩,
+         ⟨tool, representative, [1], true, false, true, false⟩] ++
+        (if tool == "retire_work_unit" then [⟨tool, representative, [1, 2], true, true, true, false⟩] else []) ++
+        (if ["retire_work_unit", "cancel_stale_work", "workflow_transition"].contains tool then
+          [⟨tool, representative, [1], true, true, true, true⟩] else []) ++
+        (if tool == "set_column" || tool == "workflow_transition" then [⟨tool, representative, [1], true, true, false, false⟩] else []))
+
+structure CompletionInput where
+  typed : Bool
+  current : Bool
+  used : Nat
+  approval : Bool
+  success : Bool
+  clean : Bool
+  refused : Bool
+  deriving ToJson, FromJson
+
+structure CompletionOutput where
+  offered : Bool
+  held : Bool
+  attempted : List Nat
+  reverted : Bool
+  deriving ToJson, FromJson
+
+def breakGlassCompletion : Model :=
+  Model.ofFn "break_glass_completion" .sampled
+    (fun (i : CompletionInput) =>
+      let offered := BreakGlass.offer false i.typed i.current i.used [false, false, true] [i.approval]
+      let checks : BreakGlass.Validation := ⟨true, true, i.clean, true, true, true⟩
+      match BreakGlass.finish checks i.success [1, 2] (if i.refused then [2] else []) with
+      | .reconcile => (⟨offered, false, [], false⟩ : CompletionOutput)
+      | .held ids ok => ⟨offered, true, ids, ok⟩)
+    [⟨false, true, 0, true, true, true, false⟩, ⟨false, true, 0, false, true, false, false⟩,
+     ⟨true, true, 0, false, false, true, false⟩, ⟨true, true, 3, false, false, true, true⟩,
+     ⟨true, false, 3, true, true, true, false⟩]
+
+def breakGlass : Model :=
+  Model.ofFn "break_glass" .sampled
+    (fun (i : BreakGlassInput) =>
+      let required := BreakGlass.needsBroker i.distributed i.repair i.workflow
+      ({ needsBroker := required,
+         eligible := BreakGlass.eligible required i.broker i.healthy,
+         stop := BreakGlass.stop i.requested i.elapsed i.calls,
+         failure := BreakGlass.failure i.timedOut i.elapsed i.calls,
+         remaining := BreakGlass.remaining i.elapsed i.calls } : BreakGlassOutput))
+    ([false, true].flatMap fun broker =>
+      [false, true].flatMap fun healthy =>
+        [899, 900].flatMap fun elapsed =>
+          [99, 100].flatMap fun calls =>
+            [⟨false, true, true, false, false, broker, healthy, elapsed, calls⟩,
+             ⟨false, true, false, true, true, broker, healthy, elapsed, calls⟩,
+             ⟨false, false, true, false, true, broker, healthy, elapsed, calls⟩,
+             ⟨true, false, true, true, false, broker, healthy, elapsed, calls⟩])
 
 /-! ## `recovery_retryability`: declaration safety -/
 
@@ -2014,13 +2171,13 @@ def operatorRepairs : Model :=
 
 /-- The core decision models, in fixture order. -/
 def decisionModels : List Model :=
-  [legalPairs, repositoryAccess, branchCleanup, buildEgress, pendingActionMoot, localModeConfirmation, workspaceCheckoutSource, chatTurns, chatProviderPin, wakeupDelivery, turnFlag, recoveryEffectSafety, recoveryRetryability, branchTruthPublication, graderFailureAcceptance, platformIdentityLinking, executionOwnership, emergencyLand, autoApproval, trainEvidence, trainRepair, landingGradeRetirement, epicTurn, epicTransitions, orphanedQueueJob, reviewBarrier, readySet, pluginDeletion, pluginRemoval, signerPrefix,
+  [legalPairs, repositoryAccess, branchCleanup, buildEgress, pendingActionMoot, localModeConfirmation, workspaceCheckoutSource, repairWorkspace, chatTurns, chatProviderPin, wakeupDelivery, turnFlag, recoveryEffectSafety, recoveryRetryability, breakGlassFence, breakGlassEffects, breakGlassCompletion, breakGlass, branchTruthPublication, graderFailureAcceptance, platformIdentityLinking, executionOwnership, emergencyLand, autoApproval, trainEvidence, trainRepair, landingGradeRetirement, epicTurn, epicTransitions, orphanedQueueJob, reviewBarrier, readySet, pluginDeletion, pluginRemoval, signerPrefix,
    sourceTransfer, sourceFingerprint, deploySecretRedaction, runtimeResultFence, graderRerun, graderCollectEvidence, githubStandingApprovals, forcePushLease, repositoryRoles, roleEscalation, retryOffer, landingLaneRecipients, pushProtectionRecovery, pushOwnership, runQueueRouting, gitFailureClassification, relaySessionBinding, previewBrokerSafety, operatorRepairs]
 
 -- Every listed input of every model has an answer, and each fixture has the
 -- size its spec expects.
 #guard decisionModels.all fun m => (m.fixtureCases m.fixtureInputs).toOption.isSome
-#guard decisionModels.map (·.fixtureInputs.length) == [8, 8, 752, 800, 3, 32, 11, 20, 12, 96, 10, 2304, 20, 180, 8, 12, 16, 160, 16, 48, 27, 48, 624, 125, 64, 32, 4000, 1024, 192, 24, 2, 2, 16, 405, 30, 180, 211, 8, 32, 144, 2048, 32, 64, 32, 392, 192, 32, 16, 24]
+#guard decisionModels.map (·.fixtureInputs.length) == [8, 8, 752, 800, 3, 32, 11, 32, 20, 12, 96, 10, 2304, 20, 16, 68, 5, 64, 180, 8, 12, 16, 160, 16, 48, 27, 48, 624, 125, 64, 32, 4000, 1024, 192, 24, 2, 2, 16, 405, 30, 180, 211, 8, 32, 144, 2048, 32, 64, 32, 392, 192, 32, 16, 24]
 
 end Oracle
 end SyrusModel

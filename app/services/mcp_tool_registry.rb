@@ -559,6 +559,10 @@ class McpToolRegistry
       ]
 
       [
+        *BreakGlass::StateTools::TOOLS.map do |tool|
+          workflow_action(tool, required_roles: [ AgentRole::WORKFLOW_BREAK_GLASS_REPAIR ],
+            step_kinds: [ Workflows::BreakGlassRepair.trigger_kind ], mutation: true)
+        end,
         workflow_action(Mcp::Tools::ReadLiveStateTool, required_roles: workflow_roles,
           descriptor_roles: workflow_roles + [ AgentRole::AGENT_INSIGHT ]),
         workflow_action(Mcp::Tools::ReadRunWorkerHealthTool, required_roles: workflow_roles,

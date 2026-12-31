@@ -1,0 +1,17 @@
+{
+  "id": "break-glass-effects",
+  "area": "ownership",
+  "title": "A committed break-glass state operation targets only the authorized Job and journals one permitted effect",
+  "kind": "property",
+  "issue_kinds": [],
+  "classifiers": [],
+  "class": "a",
+  "safety_or_liveness": "safety",
+  "producer": "BreakGlass::StateTools and BreakGlassEffect",
+  "prod_applied": 0,
+  "prod_skipped": 0,
+  "simulator": [],
+  "status": "done",
+  "done_by": "BreakGlass.effects_within_allowed",
+  "notes": "One direct effect at the locked admission decision. Assumes complete and stable ownership and membership under lineage locks, explicit state mutation consent, correct caller identity and reservation checks, accurate AASM event registries and primitive eligibility, and atomic rollback of the mutation and journal. Workflow admission uses a closed list checked against every registered event. The readiness input includes successful persistence and accurate cancellation preflight for hooks, pending closures, live processes and feedback. The owner guard assumes stable active child membership under the parent lock. It excludes retirement and cancellation with active children. Ruby regressions check that the operator marker suppresses lifecycle propagation until commit and clears afterward. The queue effect is a committed intent. Assumes Rails discards after-commit callbacks on rollback. Delivery, cascading callbacks and later recovery are outside the theorem. Sampled conformance invokes all nine tools and compares journal deltas for accepted and refused calls."
+}

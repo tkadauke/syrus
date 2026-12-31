@@ -6,12 +6,15 @@ module PendingActions
     def execute
       progress!("Creating manual agentic workflow...")
       result = ::ManualAgenticRun::Enqueuer.call(
+        user: user,
         job: repair_action_job,
         base: payload.fetch("base"),
         instructions: payload.fetch("instructions"),
         reason: reason,
         push: payload.fetch("push", true),
         failed_workflow_id: payload["failed_workflow_id"],
+        state_mutations: payload.fetch("state_mutations", false),
+        publication_target: payload["publication_target"],
         github_access: payload.fetch("github_access", false),
         destructive_github_operations: payload.fetch("destructive_github_operations", false),
         expected_outcomes: payload["expected_outcomes"]
@@ -33,8 +36,16 @@ module PendingActions
     end
 
     def action_detail
-      "job_id: #{payload["job_id"]}, base: #{payload["base"]}, push: #{payload.fetch("push", true)}, github_access: #{payload.fetch("github_access", false)}"
+      detail = "job_id: #{payload["job_id"]}, base: #{payload["base"]}, push: #{payload.fetch("push", true)}, github_access: #{payload.fetch("github_access", false)}"
+      if (target = payload["publication_target"])
+        detail += " " + I18n.t("repairs.publish_to", branch: target["branch_name"], repo: target["pr_repository"],
+          number: target["pr_number"] || target["external_pr_number"])
+      end
+      detail += " " + I18n.t("repairs.state_authority") if payload["state_mutations"] == true
+      detail
     end
+
+    alias_method :presentation_detail, :action_detail
 
     def presentation_label
       "Manual agentic run for #{presentation_job_slug}"

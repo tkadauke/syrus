@@ -1,0 +1,7 @@
+{"model": "break_glass_completion", "mode": "sampled", "cases": [
+  {"input":{"approval":true,"clean":true,"current":true,"refused":false,"success":true,"typed":false,"used":0},"output":{"attempted":[],"held":false,"offered":false,"reverted":false}},
+  {"input":{"approval":false,"clean":false,"current":true,"refused":false,"success":true,"typed":false,"used":0},"output":{"attempted":[2,1],"held":true,"offered":true,"reverted":true}},
+  {"input":{"approval":false,"clean":true,"current":true,"refused":false,"success":false,"typed":true,"used":0},"output":{"attempted":[2,1],"held":true,"offered":false,"reverted":true}},
+  {"input":{"approval":false,"clean":true,"current":true,"refused":true,"success":false,"typed":true,"used":3},"output":{"attempted":[2,1],"held":true,"offered":true,"reverted":false}},
+  {"input":{"approval":true,"clean":true,"current":false,"refused":false,"success":true,"typed":true,"used":3},"output":{"attempted":[],"held":false,"offered":false,"reverted":false}}
+]}

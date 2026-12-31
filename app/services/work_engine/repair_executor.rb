@@ -65,7 +65,7 @@ module WorkEngine
         def execute
           return skipped("plan is not marked safe for automatic execution") unless plan.auto_executable
 
-          with_audit { perform }
+          execute_fenced
         rescue StandardError => e
           if transient_database_lock_error?(e)
             result = skipped("deferred due to transient database lock: #{e.message}")
@@ -83,6 +83,31 @@ module WorkEngine
 
         def perform
           skipped("no executor policy exists for #{plan.action}")
+        end
+
+        def execute_fenced
+          with_fence { with_audit { perform } }
+        end
+
+        def with_fence
+          return with_fence_check_only { yield } if fence_check_only?
+
+          BreakGlass::Fence.synchronize(BreakGlass::Fence.plan_jobs(plan)) do |active|
+            active ? skipped("break-glass repair active") : yield
+          end
+        end
+
+        # Policies that launch or resume work take their own row locks in
+        # sequences of transactions (Workflow, then WorkIntent, then Step and
+        # Run). Held inside the fence transaction those sequences would invert
+        # the global lock order, so they only consult the fence: a break-glass
+        # run that starts afterwards holds exclusive WorkUnit locks, which the
+        # launch the policy performs then conflicts with.
+        def fence_check_only? = false
+
+        def with_fence_check_only
+          active = BreakGlass::Fence.synchronize(BreakGlass::Fence.plan_jobs(plan)) { |held| held }
+          active ? skipped("break-glass repair active") : yield
         end
 
         def with_audit
@@ -227,6 +252,10 @@ module WorkEngine
         end
 
         def retry_cancelled_workflow(job, latest, retry_reason:)
+          if ManualAgenticRun.requires_fresh_confirmation?(latest)
+            return RetryWorkflowEnqueuer::Result.new(workflow: nil, error: I18n.t("repairs.availability.fresh_confirmation_required"), circuit: nil, reason_code: "fresh_confirmation_required")
+          end
+
           WorkUnits::TerminalWorkflowSync.for_job(job)
           WorkUnits::TerminalWorkflowSync.call(latest)
 
@@ -332,6 +361,7 @@ module WorkEngine
           workflow ||= source_run&.workflow || target_workflow
           job ||= source_run&.job || workflow&.job || target_job
           return skipped("retry target is missing") unless workflow && job
+          return skipped(I18n.t("repairs.availability.fresh_confirmation_required")) if ManualAgenticRun.requires_fresh_confirmation?(workflow)
 
           previous_provider = source_run&.agent_provider.presence || workflow.agent_provider || job.agent_provider
           classification = plan.preconditions["classification"].presence ||
@@ -592,15 +622,16 @@ module WorkEngine
           existing_run_ids = run.step&.runs&.pluck(:id) || []
           with_transition_reason do
             run.agent_outcome = AutoRetryAttempt::WORKER_DIED_CLASSIFICATION
+            # The event persists the Run. A second save clears the state
+            # change before the fence transaction runs commit callbacks.
             run.fail!
-            run.save!
           end
           orphan_running_spawned_processes_for!(run)
           if (replacement_run = worker_died_replacement_run(run, existing_run_ids: existing_run_ids))
             return success("marked #{run_label(run)} worker_died; queued replacement #{run_label(replacement_run)} on #{step_label(run.step)}")
           end
 
-          success("marked #{run_label(run)} worker_died; no automatic retry was scheduled, leaving follow-up to terminal-state reconciliation or operator review")
+          success("marked #{run_label(run)} worker_died; retry evaluation follows commit")
         end
 
         def heartbeat_since_plan(run)
@@ -634,6 +665,7 @@ module WorkEngine
         def perform
           workflow = target_workflow
           return skipped("Workflow no longer exists") unless workflow
+          Lineage.lock!(workflow)
           return skipped("Workflow is no longer active") unless workflow.running? || workflow.queued?
           return skipped("workspace is already present") if File.directory?(WorkflowWorkspace.path_for(workflow))
           # The plan may predate a heartbeat from the owning worker; re-check
@@ -917,7 +949,9 @@ module WorkEngine
 
         def prepare_for_reclassification!(job)
           original_reason = job.triaging_reason.to_s
-          job.with_lock do
+          # The repair runs inside the fence transaction, so the lock block
+          # needs its own savepoint for a blocked enqueue to roll back.
+          job.with_lock(requires_new: true) do
             job.reload(lock: true)
             return false unless job.triaging?
             return false unless Job::Kind.classifiable?(job.kind)
@@ -990,6 +1024,7 @@ module WorkEngine
           workflow = target_workflow
           return skipped("Workflow no longer exists") unless workflow
           return skipped("Workflow is #{workflow.state}, not blocked") unless workflow.blocked?
+          return skipped(I18n.t("repairs.availability.fresh_confirmation_required")) if ManualAgenticRun.requires_fresh_confirmation?(workflow)
 
           result = RetryWorkflowEnqueuer.call(
             job: workflow.job,
@@ -1008,6 +1043,8 @@ module WorkEngine
       end
 
       class CancelStarvedGrader < Base
+        def fence_check_only? = true
+
         def perform
           run = target_run
           return skipped("Run no longer exists") unless run
@@ -1133,6 +1170,8 @@ module WorkEngine
       end
 
       class MarkCachedGraderCollectFailed < Base
+        def fence_check_only? = true
+
         def perform
           run = target_run
           return skipped("Run no longer exists") unless run
@@ -1174,6 +1213,8 @@ module WorkEngine
       end
 
       class ReviveCleanupCancelledStep < Base
+        def fence_check_only? = true
+
         def perform
           step = target_step
           return skipped("Step no longer exists") unless step
@@ -1203,6 +1244,8 @@ module WorkEngine
       end
 
       class ResumeQueuedStep < Base
+        def fence_check_only? = true
+
         def perform
           step = target_step
           return skipped("Step no longer exists") unless step
@@ -1301,8 +1344,9 @@ module WorkEngine
         def perform
           step = target_step
           return skipped("Barrier Step no longer exists") unless step
+          Lineage.lock!(step)
           return skipped("Barrier Step is #{step.state}, not cancelled") unless step.cancelled?
-          return skipped("Barrier Step already has Runs") if step.runs.exists?
+          return skipped("Barrier Step already has Runs") if step.runs.lock.exists?
           return skipped("Step is not a retry-until barrier") unless retry_until_barrier?(step)
           # The classifier ignores superseded barriers; a grade-loop restart
           # that committed after its read must not get the old loop's
@@ -1323,7 +1367,7 @@ module WorkEngine
             updated_at: Time.current
           )
 
-          run = StepDispatcher.create_run_and_enqueue(step.reload, workflow)
+          run = StepDispatcher.create_run_and_enqueue(step.reload(lock: true), workflow)
           run ? success("reopened cancelled retry-until barrier #{step_label(step)} with #{run_label(run)}") : skipped("retry-until barrier remained deferred")
         end
 
@@ -1395,6 +1439,8 @@ module WorkEngine
       end
 
       class ReleaseLandingSlotForMainRepair < Base
+        def fence_check_only? = true
+
         def perform
           workflow = target_workflow
           return skipped("Workflow no longer exists") unless workflow
@@ -1418,6 +1464,8 @@ module WorkEngine
       end
 
       class ClearStaleStartBlockAndStartWorkflow < Base
+        def fence_check_only? = true
+
         def perform
           workflow = target_workflow
           return skipped("Workflow no longer exists") unless workflow
@@ -1435,6 +1483,8 @@ module WorkEngine
       end
 
       class ResumeDeferredPhase < Base
+        def fence_check_only? = true
+
         def perform
           workflow = target_workflow
           return skipped("Workflow no longer exists") unless workflow
@@ -1534,6 +1584,7 @@ module WorkEngine
         def perform
           workflow = target_workflow
           return skipped("Workflow no longer exists") unless workflow
+          Lineage.lock!(workflow)
           return skipped("Workflow is #{workflow.state}, not running") unless workflow.running?
           return skipped("Workflow still has active descendants") if workflow.active_descendants?
           return skipped("A Step is waiting for an in-place retry") if AutoRetryAttempt.pending_in_place_step_retry_in?(workflow)
@@ -1564,7 +1615,7 @@ module WorkEngine
             end
           end
 
-          workflow.reload
+          workflow.reload(lock: true)
           return skipped("Workflow completion remains blocked") if workflow.running?
 
           success("marked #{workflow_label(workflow)} #{workflow.state}")
@@ -1595,6 +1646,8 @@ module WorkEngine
       end
 
       class ContinueLoopIterationFromFailedStep < Base
+        def fence_check_only? = true
+
         def perform
           step = target_step
           return skipped("Step no longer exists") unless step
@@ -2569,34 +2622,44 @@ module WorkEngine
         def perform = mark_worker_died!
       end
 
-      class MarkWorkerDiedAndResumeFailedStep < Base
-        def perform
-          result = mark_worker_died!
-          return result unless result.status == "applied"
-          return skipped("worker_died failure already created active replacement work") if active_runtime_work_for_job?(target_job)
+      module WorkerDeathRetry
+        private
 
-          schedule_auto_retry!(retry_kind: "resume_failed_step")
+        # Failure propagation can replace the Run or exhaust its budget.
+        # Let it commit before deciding, then acquire the fence again in
+        # case an operator reserved the Job between the two transactions.
+        def execute_fenced
+          result = with_fence { with_audit { mark_worker_died! } }
+          return result unless result.status == "applied"
+
+          with_fence do
+            with_audit do
+              if active_runtime_work_for_job?(target_job)
+                skipped("worker_died failure already created active replacement work")
+              else
+                schedule_auto_retry!(retry_kind: retry_kind)
+              end
+            end
+          end
         end
+      end
+
+      class MarkWorkerDiedAndResumeFailedStep < Base
+        include WorkerDeathRetry
+
+        def retry_kind = "resume_failed_step"
       end
 
       class MarkWorkerDiedAndRetryFailedStep < Base
-        def perform
-          result = mark_worker_died!
-          return result unless result.status == "applied"
-          return skipped("worker_died failure already created active replacement work") if active_runtime_work_for_job?(target_job)
+        include WorkerDeathRetry
 
-          schedule_auto_retry!(retry_kind: "failed_step")
-        end
+        def retry_kind = "failed_step"
       end
 
       class MarkWorkerDiedAndRetryWorkflow < Base
-        def perform
-          result = mark_worker_died!
-          return result unless result.status == "applied"
-          return skipped("worker_died failure already created active replacement work") if active_runtime_work_for_job?(target_job)
+        include WorkerDeathRetry
 
-          schedule_auto_retry!(retry_kind: "retry_workflow")
-        end
+        def retry_kind = "retry_workflow"
       end
 
       class ResumeFailedStep < Base
@@ -2701,6 +2764,8 @@ module WorkEngine
           return skipped("#{job_label(job)} is no longer a stranded stacked publication") unless candidate
           return skipped("#{run_label(run)} no longer controls #{job_label(job)}'s pr_open") unless candidate.run.id == run.id
 
+          # Redrive writes Step details before invoking the retry launcher.
+          Lineage.lock!(candidate.step)
           redrive = StackedPublicationRedrive.call(candidate)
           redrive.started? ? success("#{redrive.message} with #{run_label(redrive.run)}") : skipped(redrive.message)
         end

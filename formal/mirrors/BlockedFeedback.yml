@@ -24,7 +24,7 @@ models:
   - path: app/models/workflow/trigger_kind.rb
     owner: TriggerKind
     constant: BUILT_IN_ENTRIES
-    sha: c52255b7dc5b5001
+    sha: 9df499de8c9d9745
   conformance:
     mode: pending
     note: A pure decision over (trigger kind, branch present); a fixture over every

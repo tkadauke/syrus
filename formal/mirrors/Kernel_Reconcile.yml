@@ -1,6 +1,14 @@
 models:
 - model: Kernel/Reconcile.lean
   mirrors:
+  - path: app/services/break_glass/validator.rb
+    owner: Validator
+    method: stale_ownership?
+    sha: bf3d4026ef75eb13
+  - path: app/services/break_glass/validator.rb
+    owner: Validator
+    method: stale_runs?
+    sha: 316c952fe91dff94
   - path: app/services/repair_preflight.rb
     owner: RepairPreflight
     method: terminal_lock_blockers
