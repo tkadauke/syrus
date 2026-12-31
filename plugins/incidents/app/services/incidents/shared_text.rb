@@ -8,6 +8,8 @@ module Incidents
       Syrus::Host::ToolPayloadRedactor.redact_text(Syrus::Host::CommandRedactor.redact(value))
     end
 
+    def self.navigation_title(title) = redact(title).downcase
+
     def self.fields(values)
       values&.transform_values { |value| redact(value) }
     end
