@@ -75,6 +75,7 @@
     "no_match": "No definitions match these filters.",
     "definitions_aria": "Achievement definitions",
     "detail_aria": "Details for {{key}}",
+    "emblem_variants": "All emblem variants ({{count}})",
     "preview_aria": "Preview at {{width}} pixels wide",
     "filter_scope": "Scope",
     "filter_category": "Category",
