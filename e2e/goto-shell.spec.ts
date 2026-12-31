@@ -2,7 +2,6 @@ import { expect, test, type Page } from "@playwright/test"
 import { signInAsDemo } from "./support/auth"
 
 const SEARCH = "**/api/v1/app/navigation/search"
-const EMPTY = { targets: [], failed: false, scope: "" }
 
 type Held = { query: string; answer: (targets?: object[]) => Promise<void> }
 
@@ -25,6 +24,12 @@ function holdProviders(page: Page) {
   })
   return {
     held,
+    /** Answers and removes the held requests for a query so release() does not fulfill them twice. */
+    answerQuery: async (query: string, targets: object[]) => {
+      const matching = held.filter((entry) => entry.query === query)
+      for (const entry of matching) held.splice(held.indexOf(entry), 1)
+      for (const entry of matching) await entry.answer(targets)
+    },
     forQuery: (query: string) => held.filter((entry) => entry.query === query),
     release: async () => {
       await Promise.all(held.splice(0).map((entry) => entry.answer()))
@@ -85,14 +90,26 @@ test.describe("Go to… shell", () => {
     await input.fill("zzzz-no-such-destination")
     await input.press("Enter")
     // Now the superseded query answers with a valid, in-scope destination.
-    const stale = { id: "stale:1", owner: "core.navigation", title: "zzzz stale destination", url: "/stale-destination", category: "navigation" }
-    for (const entry of providers.forQuery("repositories")) await entry.answer([stale])
+    // A manifest-owned identity and route: it is valid for a current request, so only staleness can hide it.
+    const stale = {
+      id: "entity:repository_document:1",
+      owner: "core.repository_documents",
+      title: "zzzz stale destination",
+      url: "/repositories/1/documents/1",
+      category: "all"
+    }
+    await providers.answerQuery("repositories", [stale])
     await expect.poll(() => providers.forQuery("zzzz-no-such-destination").length).toBeGreaterThan(0)
     await providers.release()
     await expect(page.getByTestId("goto-empty")).toBeVisible()
     await expect(dialog.getByText("zzzz stale destination")).toHaveCount(0)
     await expect(page).toHaveURL(/\/dashboard/)
     await expect(dialog).toBeVisible()
+    // The same fixture is accepted for a current request, so only staleness hid it above.
+    await input.fill("zzzz stale")
+    await expect.poll(() => providers.forQuery("zzzz stale").length).toBeGreaterThan(0)
+    await providers.answerQuery("zzzz stale", [stale])
+    await expect(dialog.getByText("zzzz stale destination")).toBeVisible()
   })
 
   test.describe("touch", () => {
