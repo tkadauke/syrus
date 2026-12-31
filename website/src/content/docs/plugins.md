@@ -729,6 +729,36 @@ daily summary of overdue work in their own time zone. Open the summary to
 see which incidents still have overdue work and follow each link to its
 preventive Jobs. Reminders never change incident state or authorize work.
 
+Open **Response duties and impact** from Incidents or a repository’s
+Incidents tab. Choose **My duties** to see incidents you lead or respond
+to, approvals you can act on, your own follow-ups and unassigned work on
+your response teams. Filter by current level, state, affected area or
+linked recurrence. Bookmark the URL to keep the selection.
+
+Choose a count to open its list. Live incidents include mitigated outages.
+Planned events include scheduled and active L4 work. Reviews due shows
+resolved incidents awaiting sign-off. Pending approvals counts requests on
+filed incidents. New filing requests have their own inbox on the index.
+Outstanding work includes cancelled Jobs until someone replaces them or
+records a decision. An item can be both overdue and cancelled. Overdue
+uses your local date. Accepted risks appear separately.
+
+**Unplanned impact** uses the same scope and filters. Each reopening starts
+a separate episode. A recurrence is a distinct incident linked to a readable
+earlier incident with **Recurrence of**. Areas include visible affected
+repositories, components and paths. An incident may affect several areas,
+so their totals can overlap. Merged duplicates and L4 events contribute no
+outage time. An outage filed during a drill counts independently.
+
+Each episode belongs to its UTC start month. Unknown starts appear separately.
+Known impact combines confirmed start-to-recovery intervals, counting each
+overlapping second once within each group. The averages measure elapsed time
+from episode start to detection, first mitigation and confirmed recovery.
+Enter the time the intervention took effect when marking impact mitigated.
+Missing times stay unknown and are excluded from averages. The original
+detection time applies only to the first episode. When reopening, enter
+the new detection time if you know it.
+
 Choose **Subscribe** on an incident to see recent lead handovers, decision
 requests and outcomes under **Subscription updates** on the Incidents page.
 Unsubscribing or losing access removes those updates. Choose **Join as responder**
