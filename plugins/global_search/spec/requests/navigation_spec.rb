@@ -73,7 +73,7 @@ RSpec.describe "Global Search navigation", type: :request do
     expect(search(repository.slug)).to include(include(id:, url: "/repositories/#{repository.id}"))
     PluginRecord.find_by!(name: "global_search").update!(enabled: false)
     sign_in_as(user)
-    scope = Navigation::Catalog.new(user).as_json[:scope]
+    scope = Current.set(api_user: user) { Navigation::Catalog.new(user).as_json[:scope] }
     post "/api/v1/app/navigation/resolve", params: { scope:, ids: [ id, target_id ] }, as: :json
     expect(response).to have_http_status(:ok)
     expect(response.parsed_body.fetch("targets")).to match([
@@ -221,7 +221,7 @@ RSpec.describe "Global Search navigation", type: :request do
 
     it "bounds source reads to one authorized lookup per candidate on discovery and saved resolution" do
       sign_in_as(user)
-      scope = Navigation::Catalog.new(user).as_json[:scope]
+      scope = Current.set(api_user: user) { Navigation::Catalog.new(user).as_json[:scope] }
       ids = notes.keys.map { |key| "entity:notes.note:#{key}" }
       [ [ "search", { provider: provider_id, query: "ink" } ], [ "resolve", { ids: } ] ].each do |action, params|
         metrics = capture_performance_budget do

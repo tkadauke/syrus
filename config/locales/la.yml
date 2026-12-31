@@ -1,6 +1,5 @@
 la:
   navigation_records:
-    all: Repositoria
     jobs: Opera
     epics: Epica
     chats: Colloquia
