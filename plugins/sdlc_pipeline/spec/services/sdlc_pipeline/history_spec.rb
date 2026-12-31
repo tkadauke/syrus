@@ -1,17 +1,15 @@
 require "rails_helper"
 
 RSpec.describe SdlcPipeline::History do
+  include AppRepositoryConfig
+
   let(:user) { Factories.user }
   let(:repository) { Factories.repository(user: user) }
   let(:filter) { SdlcPipeline::Filter.from_tree({ "and" => [] }, user: user) }
   let(:now) { Time.zone.parse("2026-10-31 12:00:00") }
 
   before do
-    stub_repository_content(repository, files: { ".syrus.yml" => <<~YAML })
-      deployment_stages:
-        - name: production
-          tag: production
-    YAML
+    stub_deployment_stages(repository, production: "Production")
   end
 
   it "replays status within a stage without splitting dwell time or borrowing the current closure" do

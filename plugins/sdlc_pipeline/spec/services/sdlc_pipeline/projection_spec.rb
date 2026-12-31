@@ -1,16 +1,12 @@
 require "rails_helper"
 
 RSpec.describe SdlcPipeline::Projection do
+  include AppRepositoryConfig
+
   let(:user) { Factories.user }
   let(:repository) { Factories.repository(user: user) }
   before do
-    stub_repository_content(repository, files: { ".syrus.yml" => <<~YAML })
-      deployment_stages:
-        - name: staging
-          tag: staging
-        - name: production
-          tag: production
-    YAML
+    stub_deployment_stages(repository, staging: "Staging", production: "Production")
   end
 
   it "resolves live work once across highlights and expanded cards without moving Jobs between stages" do
