@@ -11,9 +11,10 @@ module Navigation
   # so a disabled plugin or a tab the user cannot see is never returned.
   class Contexts
     CATEGORY = "navigation".freeze
-    # Plugin tab providers run once per repository, so a search evaluates a
-    # bounded number of repositories (current one and name matches first).
-    MAX_TAB_REPOSITORIES = 12
+    # Tab providers answer per repository and user, so the route shapes they
+    # register are read from a few accessible repositories. The shapes do not
+    # depend on repository data; which tabs a repository shows is decided per row.
+    ROUTE_SAMPLE_REPOSITORIES = 3
 
     Row = Data.define(:id, :title, :url, :aliases, :description, :icon, :breadcrumbs, :parent_id, :scope,
       :subtitle, :slug, :repository, :admin, :order, :haystack)
@@ -64,17 +65,40 @@ module Navigation
         JOB_VIEWS.map { |view| "page:core.job.#{view.key}" }
     end
 
-    def self.routes
-      repository = [ "/repositories/:id", *REPOSITORY_VIEWS.map { |view| "/repositories/:id#{view.suffix}" },
-        "/repositories/:id/plugin/:id", "/repositories/:id/plugin/:id/:id" ]
-      repository + JOB_VIEWS.map { |view| "/jobs/:id#{view.suffix}#{view.query && "?tab=#{view.query}"}" }
+    # Route shapes the navigation may open: the fixed repository and Job pages
+    # plus every path the enabled `repo_page_tabs` registrations declare (their
+    # own `paths` and nested views), so a tab living outside `/plugin/` is not
+    # discarded while a disabled provider contributes nothing.
+    def self.routes(user = nil)
+      repository = [ "/repositories/:id", *REPOSITORY_VIEWS.map { |view| "/repositories/:id#{view.suffix}" } ]
+      jobs = JOB_VIEWS.map { |view| "/jobs/:id#{view.suffix}#{view.query && "?tab=#{view.query}"}" }
+      (repository + registered_tab_routes(user) + jobs).uniq
+    end
+
+    def self.registered_tab_routes(user)
+      return [] unless user
+
+      scope = user.admin? ? Repository.all : Repository.accessible_to(user)
+      samples = scope.order(:id).limit(ROUTE_SAMPLE_REPOSITORIES).select(:id, :owner, :name).to_a
+      providers = Syrus::Plugin::Surface.contributions(:repo_page_tabs)
+      samples.flat_map do |repository|
+        prefix = "/repositories/#{repository.id}"
+        providers.flat_map do |provider|
+          Repositories::PluginRepoTabsPayload.tabs_from_provider(provider, repository:, user:).flat_map do |tab|
+            children = Array(tab.dig(:navigation, :children)).pluck(:path) & tab[:paths]
+            [ tab[:path], *tab[:paths], *children ].select do |path|
+              path.is_a?(String) && path.start_with?("#{prefix}/") && !path.include?("?")
+            end.map { |path| path.sub(prefix, "/repositories/:id") }
+          end
+        end
+      end.uniq
     end
 
     # Which concrete repositories and Jobs exist is decided per request.
-    def self.navigation_for(_user = nil, pages: nil) = navigation
+    def self.navigation_for(user = nil, pages: nil) = navigation(user)
 
-    def self.navigation
-      { key: "contexts", owns: namespaces, routes:, categories: [ CATEGORY ], minQueryLength: 1, order: 2 }
+    def self.navigation(user = nil)
+      { key: "contexts", owns: namespaces, routes: routes(user), categories: [ CATEGORY ], minQueryLength: 1, order: 2 }
     end
 
     def self.search(query, context)
@@ -87,7 +111,6 @@ module Navigation
     def initialize(context)
       @context = context
       @user = context.user
-      @admin = {}
     end
 
     def search(needle)
@@ -114,16 +137,17 @@ module Navigation
       return if repositories.empty?
 
       words = needle.split
-      candidates = tab_candidates(repositories, words)
-      repositories.each do |repository|
+      prioritized(repositories, words).each do |repository|
         break if @context.cancelled?
 
         slug = Pages.normalize(repository.slug)
         qualifiers = words.select { |word| slug.include?(word) }
         remaining = (words - qualifiers).join(" ")
         # A query made only of the repository's own name finds the repository.
-        # Anything else is a view, matched on its own names.
-        rows = repository_rows(repository, plugin_tabs: candidates.include?(repository.id))
+        # Anything else is a view, matched on its own names. Plugin tabs are
+        # read for every accessible repository, current one and name matches
+        # first, so the request deadline cuts off the least relevant ones.
+        rows = repository_rows(repository, plugin_tabs: remaining.present?)
         rows.each do |row|
           root = row.id == Syrus::Host::Navigation.repository(repository.id)
           next unless root || remaining.present?
@@ -138,10 +162,10 @@ module Navigation
     end
 
     # The current repository first, then name matches, then the rest.
-    def tab_candidates(repositories, words)
+    def prioritized(repositories, words)
       matching = repositories.select { |repo| words.any? { |word| Pages.normalize(repo.slug).include?(word) } }
       current = repositories.select { |repo| repo.id == @context.repository_id }
-      (current + matching + repositories).map(&:id).uniq.first(MAX_TAB_REPOSITORIES).to_set
+      (current + matching + repositories).uniq(&:id)
     end
 
     def view_kind(row, needle)
@@ -227,8 +251,15 @@ module Navigation
       Job.visible_to(@user).where(id: ids).includes(:repository).order(:id).to_a
     end
 
+    # Repository administration in one query for all accessible repositories,
+    # the same rule as RepositoryPolicy#admin? (global admin, direct or team grant).
     def administrator?(repository)
-      @admin.fetch(repository.id) { @admin[repository.id] = RepositoryPolicy.new(@user, repository).admin? }
+      @administered ||= if @user.admin?
+        @context.repository_ids.to_set
+      else
+        RepositoryPolicy::Scope.new(@user, Repository).resolve.where(id: @context.repository_ids).pluck(:id).to_set
+      end
+      @administered.include?(repository.id)
     end
 
     def repository_rows(repository, plugin_tabs:)
@@ -260,7 +291,9 @@ module Navigation
 
         Repositories::PluginRepoTabsPayload.tabs_from_provider(provider, repository:, user: @user).flat_map do |tab|
           path = tab[:path]
-          next [] unless path.is_a?(String) && path.start_with?(prefix) && Target.safe_path?(path) && !taken.include?(path)
+          # The repository page opens a tab only through an exact `paths` entry.
+          next [] unless path.is_a?(String) && path.start_with?(prefix) && Target.safe_path?(path) &&
+            !taken.include?(path) && tab[:paths].include?(path)
 
           Array(tab_row(repository, root, plugin, tab))
         end
@@ -279,16 +312,18 @@ module Navigation
       row = build(Syrus::Host::Navigation.page("core.repository_tab", scope:), title, tab[:path], aliases, description,
         meta[:icon] || "repository", root.breadcrumbs + [ repository.slug ], root.id, scope, repository:,
         order: 100 + tab[:order].to_i)
-      [ row, *child_rows(repository, row, plugin, meta, key) ]
+      [ row, *child_rows(repository, row, plugin, meta, key, tab[:paths]) ]
     end
 
     # A tab's validated `navigation.children` are nested views under the tab.
-    def child_rows(repository, parent, plugin, meta, key)
-      prefix = %r{\A/repositories/#{repository.id}/plugin/[\w-]+(?:/[\w-]+)?\z}
+    # A child opens only when the tab itself declares its path in `paths`;
+    # otherwise the page would be unavailable or belong to another tab.
+    def child_rows(repository, parent, plugin, meta, key, paths)
       Array(meta[:children]).filter_map do |child|
         scope = "repository.#{repository.id}.#{key}.#{child[:id]}"
         title = FrontendText.t(child[:labelKey], plugin:)
-        next unless title && child[:path].match?(prefix) && PART.match?(scope)
+        next unless title && paths.include?(child[:path]) && child[:path].start_with?("/repositories/#{repository.id}/") &&
+          child[:path] != parent.url && PART.match?(scope)
 
         aliases = Array(child[:aliasKeys]).filter_map { |ref| FrontendText.t(ref, plugin:) }
         description = child[:descriptionKey] && FrontendText.t(child[:descriptionKey], plugin:)

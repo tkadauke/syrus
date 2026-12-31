@@ -128,7 +128,11 @@ RSpec.describe "Registered navigation destinations" do
 
     it "catalogues the repository edit page, the repository itself and the plugin tab route" do
       expect(routes).to include("/repositories/:id", "/repositories/:id/edit", "/repositories/:repositoryId/plugin/*")
-      expect(Navigation::Contexts.routes).to include("/repositories/:id", "/repositories/:id/edit", "/repositories/:id/plugin/:id")
+      Factories.repository(user:)
+      routes = nil
+      everything_enabled { routes = Navigation::Contexts.routes(user) }
+      expect(routes).to include("/repositories/:id", "/repositories/:id/edit", "/repositories/:id/plugin/sdlc-pipeline",
+        "/repositories/:id/scheduled_tasks")
     end
 
     it "catalogues the tabs core builds for every repository" do
@@ -142,7 +146,6 @@ RSpec.describe "Registered navigation destinations" do
     it "reaches every enabled repo_page_tabs registration through the same payload the page renders" do
       repository = Factories.repository(user:)
       tabs = Repositories::PluginRepoTabsPayload.plugin_tabs_for(repository:, user:)
-        .select { |tab| tab[:path].match?(%r{\A/repositories/#{repository.id}/plugin/[\w-]+\z}) }
       Current.api_user = user
       dispatch = Navigation::Dispatch.new(Navigation::Catalog.new(user), category: "navigation", limit: 40, repositoryId: repository.id)
 
