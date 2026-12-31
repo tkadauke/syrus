@@ -27,5 +27,7 @@
   "transcript_hide": "Hide transcript",
   "open_chat": "Open chat",
   "no_transcript": "No transcript recorded for this session.",
-  "loading_transcript": "Loading transcript…"
+  "loading_transcript": "Loading transcript…",
+  "session_title": "Agent session {{id}}",
+  "session_unavailable": "Session unavailable."
 }

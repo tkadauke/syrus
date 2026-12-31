@@ -12,6 +12,15 @@ module Api
         # RunTranscriptLogs component) can't silently drift apart -- only the
         # authorization/lookup path differs, not the JSON shape.
         class AgentActivityController < Syrus::Host::AppAdminController
+          def show
+            return head :forbidden if current_invocation_context
+
+            agent = ::AgentActivity::SessionsQuery.find_visible(id: params[:id], scope: :admin, user: Syrus::Host::Current.user)
+            return head :not_found unless agent
+
+            render json: serialize(agent)
+          end
+
           def sessions
             filter = current_filter
             if params[:section] == "chrome"

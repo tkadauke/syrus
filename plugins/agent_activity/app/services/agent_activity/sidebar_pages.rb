@@ -12,7 +12,7 @@ module AgentActivity
           label: "Agent Activity",
           label_key: "agent_activity:nav_agent_activity",
           path: "/agent_activity",
-          paths: [ "/agent_activity" ],
+          paths: [ "/agent_activity", "/agent_activity/sessions/:id" ],
           component: "agent_activity/AgentActivity",
           icon: "activity",
           smart_folder_api_path: "/api/v1/app/agent_activity/sessions",

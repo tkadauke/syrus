@@ -128,6 +128,20 @@ function setupFetchMock(sessionsOverrides: Record<string, unknown> = {}) {
       return Promise.resolve(jsonResponse({ message: "Smart folder created.", redirect_to: null }))
     }
 
+    if (url === "/api/v1/app/agent_activity/sessions/702" || url === "/api/v1/app/admin/agent_activity/sessions/702") {
+      return Promise.resolve(
+        jsonResponse(
+          session({
+            id: 702,
+            outcome_summary: "Selected session",
+            transcript_path: url.includes("/admin/") ? "/api/v1/app/admin/agent_activity/sessions/501/artifacts" : "/api/v1/app/jobs/42/runs/501/artifacts"
+          })
+        )
+      )
+    }
+    if (url === "/api/v1/app/agent_activity/sessions/703") {
+      return Promise.resolve(new Response(null, { status: 404 }))
+    }
     if (url.startsWith("/api/v1/app/agent_activity/sessions") || (url.startsWith("/api/v1/app/admin/agent_activity/sessions") && !url.includes("/artifacts"))) {
       return Promise.resolve(jsonResponse(sessionsPayload({ filter: decodeQ(url) || { and: [] }, ...sessionsOverrides })))
     }
@@ -195,6 +209,31 @@ describe("AgentActivityFeed", () => {
     else Reflect.deleteProperty(window, "matchMedia")
   })
 
+  it("opens an off-page session and its transcript directly on a fresh visit", async () => {
+    const calls = setupFetchMock()
+    renderFeed("mine", "/agent_activity/sessions/702?page=9")
+    expect(await screen.findByText("Selected session")).toBeInTheDocument()
+    expect(await screen.findByText("Looked at the aqueducts.")).toBeInTheDocument()
+    expect(calls).toContain("/api/v1/app/agent_activity/sessions/702")
+    expect(screen.getByRole("link", { name: "Agent Activity" })).toHaveAttribute("href", "/agent_activity")
+  })
+
+  it("keeps admin bookmarks and transcript reads on the admin surface", async () => {
+    const calls = setupFetchMock()
+    renderFeed("admin", "/app-shell/admin/agent_activity/sessions/702")
+    expect(await screen.findByText("Looked at the aqueducts.")).toBeInTheDocument()
+    expect(calls).toContain("/api/v1/app/admin/agent_activity/sessions/702")
+    expect(calls).toContain("/api/v1/app/admin/agent_activity/sessions/501/artifacts?artifact=transcript&page=1")
+  })
+
+  it("shows an unavailable session without falling back to a feed card", async () => {
+    const calls = setupFetchMock()
+    renderFeed("mine", "/agent_activity/sessions/703")
+    expect(await screen.findByRole("alert")).toHaveTextContent("Session unavailable.")
+    expect(screen.queryByText("Fix the aqueducts")).not.toBeInTheDocument()
+    expect(calls.some((url) => url.includes("/artifacts"))).toBe(false)
+  })
+
   it("renders the job slug as a copyable slug with hover-card wiring", async () => {
     const clipboardWrite = vi.fn().mockResolvedValue(undefined)
     Object.assign(navigator, { clipboard: { writeText: clipboardWrite } })
@@ -215,6 +254,7 @@ describe("AgentActivityFeed", () => {
     renderFeed()
 
     expect(await screen.findByText("Added the greeting helper.")).toBeInTheDocument()
+    expect(screen.getByRole("link", { name: "SESSION-501" })).toHaveAttribute("href", "/agent_activity/sessions/501")
     expect(screen.getByText("Implement")).toBeInTheDocument()
     expect(screen.getByText("JOB-42")).toBeInTheDocument()
     expect(screen.getByText("acme/widgets")).toBeInTheDocument()
