@@ -137,7 +137,7 @@ RSpec.describe "Go to slug lookup", type: :request do
   it "round trips the authorized URL through the app API and Rails router" do
     sign_in_as(user)
     text = query
-    scope = Navigation::Catalog.new(user).as_json[:scope]
+    scope = Current.set(api_user: user) { Navigation::Catalog.new(user).as_json[:scope] }
     post "/api/v1/app/navigation/search", params: { scope:, provider: provider_id, query: text }, as: :json
     expect(response).to have_http_status(:ok)
     target = response.parsed_body.fetch("targets").sole

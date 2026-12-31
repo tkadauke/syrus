@@ -7278,7 +7278,11 @@ RSpec.describe "API: /api/v1/app/chats", :ci_only, type: :request do
       extra = count - statements.call(second).fetch(statement, 0)
       "#{extra}x #{statement}" if extra.positive?
     end
-    expect(last.fetch(:sql_count)).to eq(second.fetch(:sql_count)),
+    # The regression this guards added statements per earlier running Job (16
+    # more by the 18th confirm). A handful of time-based cache refreshes
+    # (features, plugin records) may land in either request, so allow headroom
+    # well below that growth instead of pinning an exact count.
+    expect(last.fetch(:sql_count)).to be <= second.fetch(:sql_count) + 6,
       "confirming the 18th proposal ran #{last.fetch(:sql_count)} statements, the 2nd #{second.fetch(:sql_count)}; more of:\n#{grown.join("\n")}"
   end
 

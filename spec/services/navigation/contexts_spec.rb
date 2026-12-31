@@ -247,7 +247,7 @@ RSpec.describe Navigation::Contexts do
       end
       register_tabs("slow", provider)
       context = Navigation::Dispatch::Context.new(user:, repository_ids: repositories.map(&:id), repository_id: nil, page: nil,
-        category: "navigation", limit: 40, deadline: clock + 60)
+        category: "navigation", limit: 40, deadline: clock + 60, report_failure: -> {})
       expect(described_class.search("slow", context).size).to eq(3)
 
       expired = context.with(deadline: clock - 1)
