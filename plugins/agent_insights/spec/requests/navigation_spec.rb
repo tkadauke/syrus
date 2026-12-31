@@ -66,6 +66,16 @@ RSpec.describe "Agent Insights navigation", type: :request do
     expect(dispatch.search(provider_id, "prompt")[:targets]).to be_empty
   end
 
+  it "keeps the same visible match at limit one when a masked credential also matches" do
+    visible = insight(Factories.repository(user:), "Check titlesecret")
+    %w[unrelated titlesecret].each do |secret|
+      suggestion.update!(title: "Cache https://x-access-token:ghs_#{secret}@github.com/acme/widgets.git")
+      expect(dispatch(limit: 1).search(provider_id, "titlesecret")[:targets]).to contain_exactly(
+        include(id: "slug:INSIGHT:#{visible.id}", matchKind: "fuzzy")
+      )
+    end
+  end
+
   it "uses localized parents and hides credentials from both discovery and saved targets" do
     suggestion.update!(title: "Cache https://x-access-token:ghs_titlesecret@github.com/acme/widgets.git")
     expect(dispatch.search(provider_id, "titlesecret")[:targets]).to be_empty
