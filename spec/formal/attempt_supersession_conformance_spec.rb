@@ -21,7 +21,8 @@ RSpec.describe "AttemptSupersession model conformance" do
 
   let(:user) { Factories.user }
   let(:repository) { Factories.repository(user: user) }
-  let(:job) { Factories.job(user: user, repository: repository) }
+  # The cases build every Workflow the rule reads; the Job needs no launch.
+  let(:job) { Factories.job_record(user: user, repository: repository) }
   let(:base) { 10.hours.ago }
 
   # An in-flight attempt is any state but succeeded, failed and cancelled;
