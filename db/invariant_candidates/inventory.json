@@ -189,6 +189,7 @@
     "monitors_templates": "6e38f23c51d864596a1e157036b825988480a70fba6b8fdd4a81f74a249a553a",
     "mysql_connections": "2b9c71ff28499addeb7672b05cdc92af0a3bdfbff4913f863859a0d6612324cf",
     "mysql_query_audits": "708a78c71b2947028ccb88d91e012946b716e7775d24dbbee3f1363896e0776d",
+    "navigation_favorites": "553b57f78ae751844dc0f6dfa0a62e77fc9a59374bf735570bfebb1ddcc177d4",
     "notifications": "023788ed52b7c9924c4e9e8bc179cd5433bd67e1ea445b0f8f89898ab756f58d",
     "observability_event_filings": "1ae3aaede5451d30f054b4201a8f12bcd76a8c1bb7b4f820aa0de89b54a3c5a2",
     "operational_log_events": "3abf6ad54deeac18b8920ffff681c11f6ccd6d29c4adc73406392e35f17d9fb9",

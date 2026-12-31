@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react"
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import { afterEach, expect, it, vi } from "vitest"
 import { ApiError, postJson } from "../../api/client"
 import { NavigationClient } from "../../navigation/client"
@@ -171,4 +171,116 @@ it("saves a local sidebar hit under its server page identity and renders it only
   expect(api.mock.calls.at(-1)?.[1]).toMatchObject({ id: page.id, owner: page.owner })
   expect(screen.getByRole("option")).toHaveTextContent("Alpha")
   expect(screen.queryByRole("group", { name: "Navigation" })).toBeNull()
+})
+
+function pendingReply() {
+  let resolve!: (value: ReturnType<typeof reply>) => void
+  const promise = new Promise<ReturnType<typeof reply>>((done) => {
+    resolve = done
+  })
+  return { promise, resolve }
+}
+
+it("withdraws the old selection immediately and ignores a superseded focus read", async () => {
+  const old = pendingReply()
+  const current = pendingReply()
+  api.mockResolvedValueOnce(reply(alpha)).mockReturnValueOnce(old.promise).mockReturnValueOnce(current.promise)
+  const { input, navigate } = setup([])
+  await screen.findByText("Alpha")
+  fireEvent.focus(window)
+  expect(screen.queryByRole("option")).toBeNull()
+  fireEvent.keyDown(input, { key: "Enter" })
+  expect(navigate).not.toHaveBeenCalled()
+  fireEvent.focus(window)
+  await act(async () => current.resolve(reply(beta)))
+  expect(await screen.findByText("Beta")).toBeInTheDocument()
+  await act(async () => old.resolve(reply(alpha)))
+  expect(screen.queryByText("Alpha")).toBeNull()
+})
+
+it("waits for a pending write before rechecking access and never displays its pre-focus answer", async () => {
+  const write = pendingReply()
+  const fresh = pendingReply()
+  api.mockResolvedValueOnce(reply(alpha, beta)).mockReturnValueOnce(write.promise).mockReturnValueOnce(fresh.promise)
+  setup([])
+  fireEvent.click(await screen.findByRole("button", { name: "Unfavorite Beta" }))
+  fireEvent.focus(window)
+  expect(screen.queryByText("Alpha")).toBeNull()
+  await act(async () => write.resolve(reply(alpha)))
+  expect(screen.queryByText("Alpha")).toBeNull()
+  await act(async () => fresh.resolve(reply(item("Gamma"))))
+  expect(await screen.findByText("Gamma")).toBeInTheDocument()
+})
+
+const slotTwo = { key: "@", code: "Digit2", ctrlKey: true, shiftKey: true }
+
+it("keeps the original shortcut in a filtered tab and follows only a freshly resolved route", async () => {
+  api.mockResolvedValueOnce(reply(alpha, beta)).mockResolvedValueOnce(reply(alpha, { ...beta, url: "/items/new" }))
+  const { input, navigate } = setup([])
+  await screen.findByText("Beta")
+  fireEvent.click(screen.getByRole("button", { name: "Jobs" }))
+  expect(screen.getByRole("option")).toHaveAttribute("aria-keyshortcuts", "Control+Shift+2")
+  expect(screen.getByText("2")).toBeVisible()
+  fireEvent.keyDown(input, slotTwo)
+  await waitFor(() => expect(navigate).toHaveBeenCalledWith("/items/new"))
+})
+
+it("never opens a stale slot when access disappears or resolution fails", async () => {
+  const missing = pendingReply()
+  api
+    .mockResolvedValueOnce(reply(alpha, beta))
+    .mockReturnValueOnce(missing.promise)
+    .mockRejectedValueOnce(new ApiError("failed", { status: 503 }))
+  const { input, navigate } = setup([])
+  await screen.findByText("Beta")
+  fireEvent.keyDown(input, slotTwo)
+  await act(async () => missing.resolve(reply(alpha)))
+  expect(screen.queryByText("Beta")).toBeNull()
+  expect(fireEvent.keyDown(input, slotTwo)).toBe(true)
+  fireEvent.keyDown(input, { ...slotTwo, code: "Digit1" })
+  await screen.findByRole("alert")
+  expect(navigate).not.toHaveBeenCalled()
+})
+
+it("opens a saved slot outside the dialog, leaving gaps and editors alone", async () => {
+  const snapshot = { ...reply(beta), targets: [{ ...beta, position: 2 }] }
+  api.mockResolvedValue(snapshot)
+  clients.push(new NavigationClient(() => manifest, vi.fn()))
+  const navigate = vi.fn()
+  await act(async () => {
+    render(
+      <>
+        <textarea />
+        <GoToDialog open={false} persistFavorites manifest={manifest} client={clients[0]} navigate={navigate} onClose={vi.fn()} prefix="/app" targets={[]} />
+      </>
+    )
+  })
+  expect(fireEvent.keyDown(screen.getByRole("textbox"), slotTwo)).toBe(true)
+  expect(fireEvent.keyDown(window, { ...slotTwo, code: "Digit1" })).toBe(true)
+  expect(navigate).not.toHaveBeenCalled()
+  fireEvent.keyDown(window, slotTwo)
+  await waitFor(() => expect(navigate).toHaveBeenCalledWith("/app/items/Beta"))
+})
+
+it("disables both the hints and digit shortcuts from the footer", async () => {
+  api.mockResolvedValue(reply(alpha, beta))
+  const { input, navigate } = setup([])
+  await screen.findByText("Beta")
+  fireEvent.click(screen.getByRole("button", { name: "Turn off Go to shortcuts" }))
+  try {
+    expect(screen.queryByText("2")).toBeNull()
+    expect(fireEvent.keyDown(input, slotTwo)).toBe(true)
+    expect(navigate).not.toHaveBeenCalled()
+  } finally {
+    fireEvent.click(screen.getByRole("button", { name: "Turn on Go to shortcuts" }))
+  }
+})
+
+it("refreshes changed assignments without opening another device's replacement", async () => {
+  api.mockResolvedValueOnce(reply(alpha, beta)).mockResolvedValueOnce(reply(beta, alpha))
+  const { input, navigate } = setup([])
+  await screen.findByText("Beta")
+  fireEvent.keyDown(input, slotTwo)
+  await waitFor(() => expect(screen.getAllByRole("option")[0]).toHaveTextContent("Beta"))
+  expect(navigate).not.toHaveBeenCalled()
 })

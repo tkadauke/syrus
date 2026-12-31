@@ -3315,6 +3315,22 @@
       },
       "unresolved_ids": []
     },
+    "navigation_favorites": {
+      "models": [
+        "NavigationFavorite"
+      ],
+      "plugin_migrations": [],
+      "classification": "structural",
+      "rules": {
+        "navigation_favorites_orphan_user_id": {"family": "orphan","key": "user_id","sources": ["NavigationFavorite.user"],"adapters": ["mysql","sqlite"]},
+        "navigation_favorites_required_columns": {"family": "required","key": "columns","sources": ["db/schema.rb"],"adapters": ["mysql","sqlite"]},
+        "navigation_favorites_unique_index_nav_494096e9ce33": {"family": "unique","key": "index_navigation_favorites_on_user_id_and_position","sources": ["db/schema.rb"],"adapters": ["mysql","sqlite"]},
+        "navigation_favorites_unique_index_nav_df80a0dd87df": {"family": "unique","key": "index_navigation_favorites_on_user_id_and_target_id","sources": ["db/schema.rb"],"adapters": ["mysql","sqlite"]}
+      },
+      "unresolved_ids": [
+        "target_id"
+      ]
+    },
     "notifications": {
       "models": [
         "Notification"
