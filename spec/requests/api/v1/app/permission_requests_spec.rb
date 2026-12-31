@@ -240,30 +240,6 @@ RSpec.describe "API: /api/v1/app/permission_requests", type: :request do
     expect([ first.reload.state, second.reload.state ]).to eq(%w[pending pending])
   end
 
-  it "rolls back every executable request when a later decision fails" do
-    first = executable_authorization_request("batch-executable-first")
-    second = executable_authorization_request("batch-executable-second")
-    # The first approval can proceed. The second operation's tool has
-    # disappeared from the actor's surface since the request was recorded.
-    first.authorization_items.sole.update!(kind: "capability_possession")
-    second.update!(payload: second.payload.merge("tool_name" => "retired_permission_spec_tool"))
-
-    post "/api/v1/app/permission_requests/batch_decide",
-      params: { request_ids: [ first.id, second.id ], decision: "approved", duration: "invocation" }
-
-    expect(response).to have_http_status(:unprocessable_content)
-    expect([ first.reload.state, second.reload.state ]).to eq(%w[pending pending])
-    expect(first.authorization_items.sole.reload).to be_pending
-    expect(second.authorization_items.sole.reload).to be_pending
-    expect(JSON.parse(response.body).dig("error", "code")).to eq("invalid_permission_decision")
-
-    post "/api/v1/app/permission_requests/batch_decide",
-      params: { request_ids: [ first.id ], decision: "approved", duration: "invocation" }
-    expect(response).to have_http_status(:ok)
-    expect(first.reload).to be_confirming
-    expect(first.authorization_items.sole).to be_approved
-  end
-
   it "dismisses an obsolete non-actionable request without creating a denial" do
     request = authorization_request
     item = request.authorization_items.create!(item_attributes)
@@ -447,6 +423,26 @@ RSpec.describe "API: /api/v1/app/permission_requests", type: :request do
       expect(response.parsed_body.dig("requests", 0, "id")).to eq(uncertain.id)
       get "/api/v1/app/permission_requests", params: { page: 3 }
       expect(response.parsed_body.dig("requests", 0, "state")).to eq("confirmed")
+    end
+
+    it "requires a reviewed snapshot for multiple executable requests but allows an individual decision" do
+      first = read_request(1)
+      second = read_request(2)
+
+      post "/api/v1/app/permission_requests/batch_decide",
+        params: { request_ids: [ first.id, second.id ], decision: "approved", duration: "invocation" }
+
+      expect(response).to have_http_status(:unprocessable_content)
+      expect([ first.reload.state, second.reload.state ]).to eq(%w[pending pending])
+      expect(first.authorization_items.sole.reload).to be_pending
+      expect(second.authorization_items.sole.reload).to be_pending
+      expect(JSON.parse(response.body).dig("error", "code")).to eq("invalid_permission_decision")
+
+      post "/api/v1/app/permission_requests/batch_decide",
+        params: { request_ids: [ first.id ], decision: "approved", duration: "invocation" }
+      expect(response).to have_http_status(:ok)
+      expect(first.reload).to be_confirming
+      expect(first.authorization_items.sole).to be_approved
     end
 
     it "rolls back every executable request when a later decision fails" do

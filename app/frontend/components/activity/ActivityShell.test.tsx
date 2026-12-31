@@ -406,35 +406,34 @@ describe("Activity shell", () => {
       if (!remaining.length) return { pending_count: 0, raw_pending_count: 0, blocked_agent_count: 0 }
       return { ...after, raw_pending_count: remaining.length }
     }
-    vi.mocked(permissionApi.decidePermissionRequest).mockImplementation(async (id) => {
-      const approved = remaining.find((member) => member.id === id)!
-      remaining = remaining.filter((member) => member.id !== id)
-      return { request: { ...approved, state: "confirming" } }
-    })
-    vi.spyOn(permissionApi, "batchDecidePermissionRequests").mockImplementation(async (ids) => {
-      const denied = remaining.filter((member) => ids.includes(member.id))
-      remaining = remaining.filter((member) => !ids.includes(member.id))
-      return { requests: denied.map((member) => ({ ...member, state: "rejected" })) }
-    })
-    vi.mocked(permissionApi.fetchPermissionRequests).mockImplementation(async () => {
+    vi.spyOn(window, "fetch").mockImplementation(async (input, init) => {
+      const path = String(input).split("?")[0]
+      if (path.endsWith("/smart_decision")) {
+        remaining = members.filter((member) => member.origin.id === 2)
+        return jsonResponse({ request: { ...members[0], state: "confirming" }, additional_resolved: 3 })
+      }
+      if (path.endsWith("/batch_decide")) {
+        const ids = JSON.parse(String(init?.body)).request_ids
+        const denied = remaining.filter((member) => ids.includes(member.id))
+        remaining = remaining.filter((member) => !ids.includes(member.id))
+        return jsonResponse({ requests: denied.map((member) => ({ ...member, state: "rejected" })) })
+      }
+      if (path.endsWith("/decide")) {
+        const id = Number(path.split("/").at(-2))
+        const approved = remaining.find((member) => member.id === id)!
+        remaining = remaining.filter((member) => member.id !== id)
+        return jsonResponse({ request: { ...approved, state: "confirming" } })
+      }
+      if (path.endsWith("/permission_requests/count")) return jsonResponse({ summary: currentSummary() })
+      if (path.endsWith("/from_request")) return jsonResponse({ preview: { valid: true, additional_matches: 3 } })
+      if (!path.endsWith("/permission_requests")) return jsonResponse({})
       const group = {
         members: remaining,
         origin_count: new Set(remaining.map((member) => member.origin.id)).size,
         snapshot: remaining.map((member) => member.id).join("-")
       }
       const requests = remaining.length ? [{ ...remaining[0], group }] : []
-      return { requests, summary: currentSummary(), pagination: { page: 1, per_page: 5, total: requests.length, total_pages: 1 } }
-    })
-    vi.spyOn(permissionApi, "fetchPermissionRequestCount").mockImplementation(async () => ({ summary: currentSummary() }))
-    vi.spyOn(window, "fetch").mockImplementation(
-      async () =>
-        new Response(JSON.stringify({ preview: { valid: true, additional_matches: 3 } }), {
-          headers: { "Content-Type": "application/json" }
-        })
-    )
-    vi.spyOn(permissionApi, "smartDecidePermissionRequest").mockImplementation(async () => {
-      remaining = members.filter((member) => member.origin.id === 2)
-      return { request: { ...members[0], state: "confirming" }, additional_resolved: 3 }
+      return jsonResponse({ requests, summary: currentSummary(), pagination: { page: 1, per_page: 5, total: requests.length, total_pages: 1 } })
     })
     const { client } = renderChrome()
     client.setQueryData(["permission_requests", "detail", 90], { request: members[0] })

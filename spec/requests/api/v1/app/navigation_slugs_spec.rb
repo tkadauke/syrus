@@ -22,6 +22,7 @@ RSpec.describe "Go to slug lookup", type: :request do
     dispatch(**options).search(provider_id, text).fetch(:targets)
   end
 
+  include_context "navigation metadata for functional requests"
   include_examples "a navigation provider"
 
   it "uses the displayed Epic number and disambiguates bare digits before applying the limit" do
