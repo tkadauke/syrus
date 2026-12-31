@@ -86,7 +86,10 @@ RSpec.describe "Go to slug lookup", type: :request do
       def self.record_for(id, user:) = user && id
       def self.web_path(id)
         { 12 => "/jobs/4?tab=notes&page=#{id / 4}#note-#{id}", 13 => "//outside", 14 => "/s/NOTE-14",
-          16 => "/achievements", 17 => "/service-worker.js", 18 => "/metrics", 19 => "/workflows" }[id]
+          16 => "/achievements", 17 => "/service-worker.js", 18 => "/metrics", 19 => "/workflows",
+          20 => "/setup", 21 => "/repositories/4/memberships",
+          22 => "/app-shell/Setup/?step=2", 23 => "/Repositories/4/Memberships/#members",
+          24 => "/repositories/4/plugin/notes?page=2#note-24", 25 => "/setup//" }[id]
       end
     end
     Syrus::PluginRegistry.register(name: "notes_slug_fixture", version: "1.0.0",
@@ -98,6 +101,12 @@ RSpec.describe "Go to slug lookup", type: :request do
     expect(search("note1")).to be_empty
     unsafe = %w[slug:NOTE:13 slug:NOTE:14 slug:NOTE:15 slug:NOTE:1 slug:NOTE:16 slug:NOTE:17 slug:NOTE:18 slug:NOTE:19]
     expect(dispatch.resolve(unsafe + [ id ])).to include(failed: false, targets: [ include(id:) ])
+    expect(search("NOTE-20")).to be_empty
+    expect(search("NOTE-21")).to be_empty
+    saved = (20..25).map { |number| "slug:NOTE:#{number}" }
+    expect(dispatch.resolve(saved)).to include(failed: false, targets: [
+      include(id: "slug:NOTE:24", url: "/repositories/4/plugin/notes?page=2#note-24")
+    ])
     PluginRecord.find_by!(name: "notes_slug_fixture").update!(enabled: false)
     expect(search("NOTE-12")).to be_empty
     expect(dispatch.resolve([ id ])[:targets]).to be_empty

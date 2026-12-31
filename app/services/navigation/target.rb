@@ -27,8 +27,12 @@ module Navigation
       path, fragment = url.split("#", 2)
       return false unless safe_path?(path) && (!fragment || Catalog::PART.match?(fragment))
 
+      return false if path.include?("//")
+
       route = path.partition("?").first.delete_suffix("/")
-      return false if route.empty? || route.include?("//") || route == "/api" || route == "/s" || route.start_with?("/s/")
+      return false if route.empty? || route == "/api" || route == "/s" || route.start_with?("/s/")
+      # React Router redirects these legacy paths even though Rails serves the shell.
+      return false if route.match?(%r{\A/(?:app-shell/)?(?:setup|repositories/[^/]+/memberships)\z}i)
       return false if route.start_with?("/admin/") && PluginRouteResolver.guarded_sidebar_route(route)
 
       # recognize_path skips Rack redirects and can fall through to the SPA
