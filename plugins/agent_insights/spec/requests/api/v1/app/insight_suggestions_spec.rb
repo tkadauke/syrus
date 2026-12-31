@@ -459,8 +459,8 @@ RSpec.describe "App API insight suggestions", type: :request do
       single = queries_for.call(ids.take(1))
       expect(queries_for.call(ids)).to be <= single + 1
       expect(parse_body.fetch("targets").pluck("url")).to eq(
-        suggestions.values_at(0, 3, 7, 20).map.with_index do |record, index|
-          "/repositories/#{repository.id}/plugin/insights?state=all&page=#{index == 3 ? 2 : 1}#INSIGHT-#{record.id}"
+        suggestions.values_at(0, 3, 7, 20).map do |record|
+          "/s/INSIGHT-#{record.id}"
         end
       )
     end
