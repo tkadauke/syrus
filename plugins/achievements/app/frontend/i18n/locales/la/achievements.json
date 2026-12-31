@@ -75,6 +75,7 @@
     "no_match": "Nullae definitiones his colatoriis congruunt.",
     "definitions_aria": "Definitiones honorum",
     "detail_aria": "Singula de {{key}}",
+    "emblem_variants": "Omnes formae insignium ({{count}})",
     "preview_aria": "Praevisio latitudinis {{width}} elementorum",
     "filter_scope": "Ambitus",
     "filter_category": "Genus",
