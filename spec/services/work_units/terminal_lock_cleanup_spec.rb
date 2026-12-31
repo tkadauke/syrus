@@ -1,9 +1,9 @@
 require "rails_helper"
 
 RSpec.describe WorkUnits::TerminalLockCleanup do
-  let(:admin) { Factories.user(admin: true) }
-  let(:repository) { Factories.repository(user: admin) }
-  let(:job) { Factories.job_record(user: admin, repository: repository, state: "implemented", pr_number: 42) }
+  let_it_be(:admin) { Factories.user(admin: true) }
+  let_it_be(:repository) { Factories.repository(user: admin) }
+  let_it_be(:job) { Factories.job_record(user: admin, repository: repository, state: "implemented", pr_number: 42) }
 
   def leaked_unit
     workflow = Workflow.create!(job: job, trigger_kind: "initial", agent_provider: "claude", state: "blocked", finished_at: 5.minutes.ago)

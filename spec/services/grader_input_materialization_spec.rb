@@ -2,7 +2,7 @@ require "rails_helper"
 require "tmpdir"
 
 RSpec.describe GraderInputMaterialization do
-  let(:job) { Factories.job }
+  let_it_be(:job) { Factories.job }
   let(:workflow) { job.workflows.last }
   let(:step) { workflow.steps.create!(kind: "grader", position: 10, details: { "name" => "rspec" }) }
   let(:run) { step.runs.create!(job: job, trigger_kind: workflow.trigger_kind, state: "running", iteration: step.iteration) }

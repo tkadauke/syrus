@@ -1,8 +1,8 @@
 require "rails_helper"
 
 RSpec.describe App::RepositoryFeatureRecommendations do
-  let(:user) { Factories.user(github_token: "ghp_test") }
-  let(:repository) { Factories.repository(user: user, ci_health: "unknown", grader_health: "unknown") }
+  let_it_be(:user) { Factories.user(github_token: "ghp_test") }
+  let_it_be(:repository) { Factories.repository(user: user, ci_health: "unknown", grader_health: "unknown") }
   let(:snapshot) { {} }
 
   before do

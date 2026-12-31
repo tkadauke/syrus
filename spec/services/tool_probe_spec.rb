@@ -39,7 +39,7 @@ RSpec.describe ToolProbe do
       allow(ProcessRunner.backend).to receive(:run).and_call_original
     end
 
-    let(:run) { Factories.job_with_run.initial_run }
+    let_it_be(:run) { Factories.job_with_run.initial_run }
     let(:workflow) { run.workflow }
     let(:target) { { env: { "A" => "1" }, mounts: ProcessRunner.probe_mounts, run: run, workflow: workflow } }
 

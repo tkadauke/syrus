@@ -4,8 +4,8 @@ require "rails_helper"
 # Compiler is exercised via its public entry point so AST parsing
 # is part of every test path.
 RSpec.describe "Filters::Chips (new primitives)" do
-  let(:user) { Factories.user }
-  let(:repo) { Factories.repository(user: user, owner: "acme", name: "widgets") }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:repo) { Factories.repository(user: user, owner: "acme", name: "widgets") }
 
   def run(field:, op:, value:)
     Filters::Compiler.call(

@@ -1,9 +1,9 @@
 require "rails_helper"
 
 RSpec.describe AgentQuestions::PolicyResolution do
-  let(:user) { Factories.user(question_eagerness: "independent", question_answer_timeout_seconds: 2.hours.to_i) }
-  let(:repository) { Factories.repository(user: user, question_eagerness: "collaborative", question_answer_timeout_seconds: 3.hours.to_i) }
-  let(:job) { Factories.job(user: user, repository: repository) }
+  let_it_be(:user) { Factories.user(question_eagerness: "independent", question_answer_timeout_seconds: 2.hours.to_i) }
+  let_it_be(:repository) { Factories.repository(user: user, question_eagerness: "collaborative", question_answer_timeout_seconds: 3.hours.to_i) }
+  let_it_be(:job) { Factories.job(user: user, repository: repository) }
 
   it "resolves job, repository, user, then defaults and explains each source" do
     expect(described_class.for(job)).to have_attributes(eagerness: "collaborative", eagerness_source: "repository", timeout: 3.hours, timeout_source: "repository")

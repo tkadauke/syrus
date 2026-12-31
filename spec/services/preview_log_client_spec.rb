@@ -1,7 +1,7 @@
 require "rails_helper"
 
 RSpec.describe PreviewLogClient do
-  let(:job) { Factories.job }
+  let_it_be(:job) { Factories.job }
 
   def create_env(**attrs)
     PreviewEnvironment.create!({ job: job, state: "running", internal_host: "10.0.0.5" }.merge(attrs))

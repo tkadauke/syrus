@@ -1,9 +1,9 @@
 require "rails_helper"
 
 RSpec.describe PendingActions::DetachJob do
-  let(:admin) { Factories.user(admin: true) }
-  let(:repository) { Factories.repository(user: admin, default_branch: "main") }
-  let(:chat_session) { ChatSession.create!(user: admin, repository: repository) }
+  let_it_be(:admin) { Factories.user(admin: true) }
+  let_it_be(:repository) { Factories.repository(user: admin, default_branch: "main") }
+  let_it_be(:chat_session) { ChatSession.create!(user: admin, repository: repository) }
 
   def detach_action(job)
     chat_session.pending_actions.create!(

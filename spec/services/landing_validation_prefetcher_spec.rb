@@ -2,8 +2,8 @@ require "rails_helper"
 require "open3"
 
 RSpec.describe LandingValidationPrefetcher do
-  let(:user) { Factories.user(github_token: "ghp_test") }
-  let(:repository) { Factories.repository(user: user, auto_merge_enabled: true) }
+  let_it_be(:user) { Factories.user(github_token: "ghp_test") }
+  let_it_be(:repository) { Factories.repository(user: user, auto_merge_enabled: true) }
   let(:source_job) { approved_job(issue_number: 1, approved_at: 2.minutes.ago, state: "landing") }
   let(:candidate) { approved_job(issue_number: 2, approved_at: 1.minute.ago) }
   let(:git) { GitRunner.new }

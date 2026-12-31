@@ -505,8 +505,8 @@ RSpec.describe ProviderRouting::Resolver, "dedicated coworker review" do
 end
 
 RSpec.describe ProviderRoutingRule, "user condition" do
-  let(:owner) { Factories.user }
-  let(:member) { Factories.user }
+  let_it_be(:owner) { Factories.user }
+  let_it_be(:member) { Factories.user }
   let(:repository) { Factories.repository(user: owner) }
 
   it "matches only jobs acting for the listed users and rejects a malformed condition" do

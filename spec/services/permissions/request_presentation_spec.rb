@@ -1,7 +1,7 @@
 require "rails_helper"
 
 RSpec.describe Permissions::RequestPresentation do
-  let(:user) { Factories.user }
+  let_it_be(:user) { Factories.user }
 
   def build_request
     request = ChatPendingAction.create!(request_kind: "authorization_request", user:, origin: user, subject: user, deduplication_key: "presentation-spec")

@@ -1,7 +1,7 @@
 require "rails_helper"
 
 RSpec.describe PreviewEnvironment::AccessToken do
-  let(:preview_environment) { PreviewEnvironment.create!(job: Factories.job, workspace_path: "/tmp/workspace") }
+  let_it_be(:preview_environment) { PreviewEnvironment.create!(job: Factories.job, workspace_path: "/tmp/workspace") }
 
   describe ".issue" do
     it "issues a token that resolves to the preview environment id" do

@@ -1,7 +1,7 @@
 require "rails_helper"
 
 RSpec.describe Judgment do
-  let(:user) { Factories.user }
+  let_it_be(:user) { Factories.user }
 
   def agent_result(text: "{}", timed_out: false, is_error: false, exit_status: 0, outcome: "success", cost_usd: nil)
     result = AgentInvocation::Result.new(

@@ -1,8 +1,8 @@
 require "rails_helper"
 
 RSpec.describe "live chat event turn disposition" do
-  let(:user) { Factories.user(claude_oauth_token: "oat-test") }
-  let(:chat) { ChatSession.create!(user: user, chat_provider: "claude") }
+  let_it_be(:user) { Factories.user(claude_oauth_token: "oat-test") }
+  let_it_be(:chat) { ChatSession.create!(user: user, chat_provider: "claude") }
   let(:event) do
     ChatScopedEvent.create!(chat_session: chat, source_kind: "job_implemented", payload: { "job_id" => 12 },
       delivery_kind: "deterministic", delivery_state: "enqueued", evaluator_state: "completed")

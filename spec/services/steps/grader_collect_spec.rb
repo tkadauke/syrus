@@ -2,7 +2,7 @@ require "rails_helper"
 require "tmpdir"
 
 RSpec.describe Steps::GraderCollect do
-  let(:job) do
+  let_it_be(:job) do
     Factories.job(repository: Factories.repository(main_branch_health_enabled: true))
   end
   let(:workflow) { job.workflows.last }

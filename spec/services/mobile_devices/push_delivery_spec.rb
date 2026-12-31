@@ -1,7 +1,7 @@
 require "rails_helper"
 
 RSpec.describe MobileDevices::PushDelivery do
-  let(:user) { Factories.user }
+  let_it_be(:user) { Factories.user }
   let(:notification) { NotificationService.create_for(user: user, kind: "job_failed", body: "Job failed", target_path: "/jobs/1") }
   let(:requests) { [] }
   let(:responses) { {} }

@@ -5,9 +5,9 @@ RSpec.describe Permissions::AuthorizationAdapters do
     expect(Permissions::AuthorizationDecision.superclass).to eq(Object)
   end
 
-  let(:user) { Factories.user }
-  let(:repository) { Factories.repository(user:) }
-  let(:session) { ChatSession.create!(user:, repository:) }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:repository) { Factories.repository(user:) }
+  let_it_be(:session) { ChatSession.create!(user:, repository:) }
   let(:role) { AgentRole::CHAT_PLANNER }
   let(:descriptor) do
     Permissions::CapabilityDescriptorAdapter.for_registry_entry(

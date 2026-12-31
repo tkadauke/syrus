@@ -5,7 +5,7 @@ require "rails_helper"
 # no-capable-worker hold that quoted a "timed out" environment check -- and,
 # with no such text, as a non-retryable application_error.
 RSpec.describe RunFailureClassifier, "for a lost database connection" do
-  let(:job) { Factories.job }
+  let_it_be(:job) { Factories.job }
   let(:run) { job.initial_run }
 
   def classify!(error_class:, error_message:, agent_outcome: nil, logs: [], problem_evidence: nil)

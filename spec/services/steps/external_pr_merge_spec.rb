@@ -2,12 +2,12 @@ require "rails_helper"
 require "ostruct"
 
 RSpec.describe Steps::ExternalPrMerge do
-  let(:user) { Factories.user(github_token: "ghp_test") }
-  let(:repository) { Factories.repository(user: user, owner: "acme", name: "widgets", auto_merge_enabled: true) }
+  let_it_be(:user) { Factories.user(github_token: "ghp_test") }
+  let_it_be(:repository) { Factories.repository(user: user, owner: "acme", name: "widgets", auto_merge_enabled: true) }
   # external_pr Jobs must be created in :implemented state (validated on create).
   # Factories.job_record always overrides state to "closed" then update_columns,
   # so we use Job.create! directly for external_pr kind.
-  let(:job) do
+  let_it_be(:job) do
     Job.create!(
       user: user,
       owner_user: user,

@@ -1,7 +1,7 @@
 require "rails_helper"
 
 RSpec.describe MaintenanceTasks::Actions do
-  let(:admin) { Factories.user(admin: true) }
+  let_it_be(:admin) { Factories.user(admin: true) }
   let(:definition) { MaintenanceTasks::Registry.fetch("agents_backfill") }
   let(:task) do
     attributes = definition.build_task_attributes(trigger_kind: "spec", trigger_key: "actions", task_key: "spec:agents_backfill")

@@ -1,9 +1,9 @@
 require "rails_helper"
 
 RSpec.describe ChatLandingUnitOutcome do
-  let(:user) { Factories.user }
-  let(:repository) { Factories.repository(user: user) }
-  let(:epic) { Factories.epic(user: user, repository: repository, state: "in_progress") }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:repository) { Factories.repository(user: user) }
+  let_it_be(:epic) { Factories.epic(user: user, repository: repository, state: "in_progress") }
 
   def job(issue_number:, epic_record: epic, state: "landing")
     Factories.job_record(user: user, repository: repository, epic: epic_record, issue_number: issue_number, state: state)

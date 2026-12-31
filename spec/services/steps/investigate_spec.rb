@@ -2,7 +2,7 @@ require "rails_helper"
 require "tmpdir"
 
 RSpec.describe Steps::Investigate do
-  let(:job) do
+  let_it_be(:job) do
     Factories.job(
       kind: "direct",
       issue_number: nil,

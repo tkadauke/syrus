@@ -1,8 +1,8 @@
 require "rails_helper"
 
 RSpec.describe ChatPayloadContributions do
-  let(:repo) { Factories.repository }
-  let(:chat) { ChatSession.create!(repository: repo, user: repo.user) }
+  let_it_be(:repo) { Factories.repository }
+  let_it_be(:chat) { ChatSession.create!(repository: repo, user: repo.user) }
   let(:health) { Syrus::PluginRuntimeHealth.new }
 
   before { Syrus::PluginInvocation.runtime_health = health }

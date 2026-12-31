@@ -4,11 +4,11 @@ require "shellwords"
 
 RSpec.describe ChatWorkspace, :ci_only do
   let(:bare_remote_dir) { Pathname.new(Dir.mktmpdir("syrus-chatws-bare")) }
-  let(:user) { Factories.user(name: "Ada Lovelace", github_token: "ghp_test_token") }
-  let(:repository) do
+  let_it_be(:user) { Factories.user(name: "Ada Lovelace", github_token: "ghp_test_token") }
+  let_it_be(:repository) do
     Factories.repository(user: user, owner: "acme", name: "widgets", default_branch: "main")
   end
-  let(:chat_session) { ChatSession.create!(user: user) }
+  let_it_be(:chat_session) { ChatSession.create!(user: user) }
 
   before do
     seed_remote(bare_remote_dir)

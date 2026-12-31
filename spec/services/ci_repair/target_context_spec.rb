@@ -8,9 +8,9 @@ RSpec.describe CiRepair::TargetContext do
     end
   end
 
-  let(:user) { Factories.user }
-  let(:repository) { Factories.repository(user: user) }
-  let(:job) { Factories.job_record(user: user, repository: repository) }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:repository) { Factories.repository(user: user) }
+  let_it_be(:job) { Factories.job_record(user: user, repository: repository) }
   let(:head_sha) { "abc1234567890000000000000000000000000000" }
 
   it "adds target identity, source scope, project, dependencies, and repair suggestions to mapped failed checks" do

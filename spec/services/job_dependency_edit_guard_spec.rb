@@ -1,10 +1,10 @@
 require "rails_helper"
 
 RSpec.describe JobDependencyEditGuard do
-  let(:user) { Factories.user }
-  let(:repository) { Factories.repository(user: user) }
-  let(:job) { Factories.job_record(state: "running", repository: repository, user: user) }
-  let(:prerequisite) { Factories.job_record(state: "running", repository: repository, user: user, issue_number: 900) }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:repository) { Factories.repository(user: user) }
+  let_it_be(:job) { Factories.job_record(state: "running", repository: repository, user: user) }
+  let_it_be(:prerequisite) { Factories.job_record(state: "running", repository: repository, user: user, issue_number: 900) }
 
   def start_workflow(state: "running")
     Workflow.create!(job: job, trigger_kind: "initial", agent_provider: "claude", state: state).tap do |workflow|

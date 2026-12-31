@@ -1,9 +1,9 @@
 require "rails_helper"
 
 RSpec.describe WorkflowOutcomeOverrides::ReviewGate do
-  let(:user) { Factories.user }
-  let(:repository) { Factories.repository(user:) }
-  let(:job) { Factories.job_record(user:, repository:, state: "failed") }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:repository) { Factories.repository(user:) }
+  let_it_be(:job) { Factories.job_record(user:, repository:, state: "failed") }
   let(:workflow) { Workflow.create!(job:, trigger_kind: "initial", state: "failed", started_at: 1.minute.ago) }
   let(:head) { "a" * 40 }
   let!(:implementation) do

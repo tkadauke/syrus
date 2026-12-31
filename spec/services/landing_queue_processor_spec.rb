@@ -5,10 +5,10 @@ require "fileutils"
 RSpec.describe LandingQueueProcessor, :ci_only do
   include ActiveJob::TestHelper
 
-  let(:user) { Factories.user(github_token: "ghp_test") }
+  let_it_be(:user) { Factories.user(github_token: "ghp_test") }
   # New repositories no longer opt in to main-branch monitoring, repair, or work blocking,
   # so this spec enables them explicitly.
-  let(:repository) do
+  let_it_be(:repository) do
     Factories.repository(
       user: user,
       auto_merge_enabled: true,
@@ -2524,7 +2524,7 @@ RSpec.describe LandingQueueProcessor, :ci_only do
     end
 
     describe "approval: policy gating" do
-      let(:peer) { Factories.user }
+      let_it_be(:peer) { Factories.user }
 
       def approval_configured_job(syrus_yml:, owner_user: user)
         write_bare_clone(repository, syrus_yml: syrus_yml)

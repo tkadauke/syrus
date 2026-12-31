@@ -1,7 +1,7 @@
 require "rails_helper"
 
 RSpec.describe Observability::EventJobFiler do
-  let(:user) { Factories.user }
+  let_it_be(:user) { Factories.user }
 
   before do
     AppSetting.current.update!(report_issue_repo_slug: "operator/syrus")

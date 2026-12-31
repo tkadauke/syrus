@@ -1,8 +1,8 @@
 require "rails_helper"
 
 RSpec.describe ManualAgenticRun::OutcomeVerifier do
-  let(:user) { Factories.user }
-  let(:repository) { Factories.repository(user: user, owner: "acme", name: "widgets") }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:repository) { Factories.repository(user: user, owner: "acme", name: "widgets") }
   let(:job) { Factories.job_record(user: user, repository: repository, pr_number: 9, branch_name: "repair") }
   let(:workflow) { Workflow.create!(job: job, trigger_kind: "manual_agentic_run", agent_provider: "codex") }
   let(:client) { GithubClient.new(user:, access_token: "ghp_test") }

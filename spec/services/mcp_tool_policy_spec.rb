@@ -1,9 +1,9 @@
 require "rails_helper"
 
 RSpec.describe McpToolPolicy do
-  let!(:bootstrap_admin) { Factories.user(admin: true) }
-  let(:user)       { Factories.user }
-  let(:repository) { Factories.repository(user: user) }
+  let_it_be(:bootstrap_admin) { Factories.user(admin: true) }
+  let_it_be(:user)       { Factories.user }
+  let_it_be(:repository) { Factories.repository(user: user) }
 
   def context_for(chat_session)
     McpToolContext.from_chat_session(chat_session)
@@ -24,7 +24,7 @@ RSpec.describe McpToolPolicy do
   end
 
   describe "workflow roles" do
-    let(:run) { Factories.job.initial_run }
+    let_it_be(:run) { Factories.job.initial_run }
 
     it "returns submit_summary and submit_test_plan for implement roles, not submit_adversarial_review" do
       context = McpToolContext.from_run(run)

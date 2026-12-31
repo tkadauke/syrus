@@ -1,8 +1,8 @@
 require "rails_helper"
 
 RSpec.describe StackRebasePlan do
-  let(:user) { Factories.user }
-  let(:repository) { Factories.repository(user: user) }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:repository) { Factories.repository(user: user) }
 
   def epic
     Factories.epic(user: user, repository: repository, epic_dependency_policy: "linear")

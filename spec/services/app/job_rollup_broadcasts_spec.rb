@@ -1,9 +1,9 @@
 require "rails_helper"
 
 RSpec.describe App::JobRollupBroadcasts, :app_events do
-  let(:user) { Factories.user }
-  let(:repository) { Factories.repository(user: user) }
-  let(:job) { Factories.job(repository: repository, user: user) }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:repository) { Factories.repository(user: user) }
+  let_it_be(:job) { Factories.job(repository: repository, user: user) }
 
   before do
     job

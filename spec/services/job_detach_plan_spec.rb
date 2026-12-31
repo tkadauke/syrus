@@ -1,12 +1,12 @@
 require "rails_helper"
 
 RSpec.describe JobDetachPlan do
-  let(:owner) { Factories.user(github_token: "ghp_test") }
-  let(:repository) { Factories.repository(user: owner, default_branch: "main") }
-  let(:parent) do
+  let_it_be(:owner) { Factories.user(github_token: "ghp_test") }
+  let_it_be(:repository) { Factories.repository(user: owner, default_branch: "main") }
+  let_it_be(:parent) do
     Factories.job_record(user: owner, repository: repository, branch_name: "syrus/parent", pr_number: 41)
   end
-  let(:job) do
+  let_it_be(:job) do
     Factories.job_record(
       user: owner, repository: repository, branch_name: "syrus/child", pr_number: 42, parent_job: parent
     )

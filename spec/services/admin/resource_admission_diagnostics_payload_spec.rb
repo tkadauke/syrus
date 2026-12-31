@@ -1,8 +1,8 @@
 require "rails_helper"
 
 RSpec.describe Admin::ResourceAdmissionDiagnosticsPayload do
-  let(:user) { Factories.user }
-  let(:repository) { Factories.repository(user: user, name: "syrus") }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:repository) { Factories.repository(user: user, name: "syrus") }
   let(:now) { Time.zone.parse("2026-08-04T12:00:00Z") }
 
   def workflow_graph(state: "running", priority: "medium")

@@ -1,8 +1,8 @@
 require "rails_helper"
 
 RSpec.describe WorkUnits::Scheduler do
-  let(:intent) { WorkIntent.create!(kind: "initial", state: "requested", scope_type: "job", scope_id: 123) }
-  let(:unit) { WorkUnit.create!(work_intent: intent, kind: "initial", state: "queued", scope_type: "job", scope_id: 123) }
+  let_it_be(:intent) { WorkIntent.create!(kind: "initial", state: "requested", scope_type: "job", scope_id: 123) }
+  let_it_be(:unit) { WorkUnit.create!(work_intent: intent, kind: "initial", state: "queued", scope_type: "job", scope_id: 123) }
 
   it "blocks a unit when a gate returns a typed block result" do
     gate = Class.new do

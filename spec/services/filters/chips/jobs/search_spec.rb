@@ -1,8 +1,8 @@
 require "rails_helper"
 
 RSpec.describe Filters::Chips::Jobs::Search do
-  let(:user) { Factories.user }
-  let(:repository) { Factories.repository(user: user) }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:repository) { Factories.repository(user: user) }
 
   def apply(value, op: :contains)
     described_class.new(scope: Job.where(repository: repository), op: op, value: value, user: user).apply

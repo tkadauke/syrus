@@ -11,10 +11,10 @@ RSpec.describe Steps::StackBaseAgentRebase, :ci_only do
   let(:parent_clone) { tmp.join("parent") }
   let(:child) { tmp.join("child") }
   let(:parent_ref) { "syrus/parent" }
-  let(:job) { Factories.job }
-  let(:workflow) { Workflow.create!(job: job, trigger_kind: "initial", agent_provider: "claude") }
-  let(:step) { Step.create!(workflow: workflow, kind: "stack_base_agent_rebase", position: 0) }
-  let(:run) { Run.create!(job: job, step: step, trigger_kind: "initial", agent_provider: "claude") }
+  let_it_be(:job) { Factories.job }
+  let_it_be(:workflow) { Workflow.create!(job: job, trigger_kind: "initial", agent_provider: "claude") }
+  let_it_be(:step) { Step.create!(workflow: workflow, kind: "stack_base_agent_rebase", position: 0) }
+  let_it_be(:run) { Run.create!(job: job, step: step, trigger_kind: "initial", agent_provider: "claude") }
   let(:handler) { described_class.new(run) }
 
   after { FileUtils.rm_rf(tmp) }

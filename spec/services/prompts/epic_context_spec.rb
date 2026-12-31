@@ -1,7 +1,7 @@
 require "rails_helper"
 
 RSpec.describe Prompts::EpicContext do
-  let(:epic) do
+  let_it_be(:epic) do
     Factories.epic(
       title: "Syrus CLI and test planning",
       description: "Build the Go CLI and the Rails-side test planning step."

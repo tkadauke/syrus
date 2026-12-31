@@ -5,7 +5,7 @@ require "rails_helper"
 # ci_only like the rest of the resolver specs: live workers are SolidQueue
 # process rows, and the SolidQueue tables are created in-process.
 RSpec.describe RunQueueResolver, :ci_only do
-  let(:job) { Factories.job }
+  let_it_be(:job) { Factories.job }
   let(:repository) { job.repository }
 
   before { ensure_solid_queue_test_tables! }

@@ -5,9 +5,9 @@ require "rails_helper"
 # The provider is a stub; the properties under test are the core's, which must
 # hold no matter what the provider says or what the transcript contains.
 RSpec.describe "AI approval hardening" do
-  let(:user) { Factories.user }
-  let(:repository) { Factories.repository(user:) }
-  let(:job) { Factories.job_record(user:, repository:) }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:repository) { Factories.repository(user:) }
+  let_it_be(:job) { Factories.job_record(user:, repository:) }
   let(:calls) { [] }
   let(:response) { -> { { outcome: :allow, rationale: "ok", policy_factors: [], confidence: 0.95, evidence: {} } } }
   let(:provider) do
@@ -32,7 +32,7 @@ RSpec.describe "AI approval hardening" do
       normalized_arguments: { id: 7 }, invocation_fingerprint: "sha256:exact", effects: [ "operational" ],
       policy_chain: [], decisive_rule: {}, requested_durations: %w[invocation])
   end
-  let!(:delegation) do
+  let_it_be(:delegation) do
     ApprovalProviderDelegation.create!(owner_user: user, provider_key: "reviewer", capability: "k8s.workload",
       resource_type: "cluster", resource_scope: { cluster_id: 7 })
   end

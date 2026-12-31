@@ -1,9 +1,9 @@
 require "rails_helper"
 
 RSpec.describe CiRepair::CheckRefresh do
-  let(:user) { Factories.user(github_token: "ghp_test_token") }
-  let(:repository) { Factories.repository(user: user, owner: "acme", name: "widgets") }
-  let(:job) { Factories.job_record(user: user, repository: repository, state: "implemented", pr_number: 7, pr_checks_state: "pending") }
+  let_it_be(:user) { Factories.user(github_token: "ghp_test_token") }
+  let_it_be(:repository) { Factories.repository(user: user, owner: "acme", name: "widgets") }
+  let_it_be(:job) { Factories.job_record(user: user, repository: repository, state: "implemented", pr_number: 7, pr_checks_state: "pending") }
   let(:sha) { "abc1234567890000000000000000000000000000" }
   let(:base_sha) { "base123456789000000000000000000000000000" }
   def stub_checks(*checks)

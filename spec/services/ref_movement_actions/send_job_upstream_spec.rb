@@ -1,10 +1,10 @@
 require "rails_helper"
 
 RSpec.describe RefMovementActions::SendJobUpstream do
-  let(:user) { Factories.user }
-  let(:canonical) { Factories.repository(user: user, default_branch: "main") }
-  let(:fork_repo) { Factories.repository(user: user, default_branch: "main", upstream_repository: canonical) }
-  let(:job) { Factories.job_record(user: user, repository: fork_repo, issue_number: 1, state: "approved", branch_name: "syrus/issue-1") }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:canonical) { Factories.repository(user: user, default_branch: "main") }
+  let_it_be(:fork_repo) { Factories.repository(user: user, default_branch: "main", upstream_repository: canonical) }
+  let_it_be(:job) { Factories.job_record(user: user, repository: fork_repo, issue_number: 1, state: "approved", branch_name: "syrus/issue-1") }
   include_context "delivery repositories"
 
   def configure_export(branch: "main", enabled: true)

@@ -1,7 +1,7 @@
 require "rails_helper"
 
 RSpec.describe WorkUnits::AutoRetryBackoff do
-  let(:job) { Factories.job(agent_provider: "claude") }
+  let_it_be(:job) { Factories.job(agent_provider: "claude") }
   let(:workflow) { job.latest_workflow }
   let(:run) { workflow.first_step.runs.first }
   let(:intent) do

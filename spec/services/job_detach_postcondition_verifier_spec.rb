@@ -1,10 +1,10 @@
 require "rails_helper"
 
 RSpec.describe JobDetachPostconditionVerifier do
-  let(:owner) { Factories.user(github_token: "ghp_test") }
-  let(:repository) { Factories.repository(user: owner, default_branch: "main") }
-  let(:parent) { Factories.job_record(user: owner, repository: repository, branch_name: "syrus/parent") }
-  let(:job) do
+  let_it_be(:owner) { Factories.user(github_token: "ghp_test") }
+  let_it_be(:repository) { Factories.repository(user: owner, default_branch: "main") }
+  let_it_be(:parent) { Factories.job_record(user: owner, repository: repository, branch_name: "syrus/parent") }
+  let_it_be(:job) do
     Factories.job_record(
       user: owner, repository: repository, branch_name: "syrus/child", pr_number: 42, parent_job: parent
     )

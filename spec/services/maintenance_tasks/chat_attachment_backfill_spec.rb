@@ -2,7 +2,7 @@ require "rails_helper"
 
 RSpec.describe MaintenanceTasks::Definitions::ChatAttachmentBackfill do
   let(:definition) { described_class.new }
-  let(:chat) { ChatSession.create!(user: Factories.user) }
+  let_it_be(:chat) { ChatSession.create!(user: Factories.user) }
 
   it "reports dry-run units for messages, queued messages, and scratchpad items" do
     create_inline_records

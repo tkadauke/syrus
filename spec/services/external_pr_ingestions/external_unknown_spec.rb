@@ -2,8 +2,8 @@ require "rails_helper"
 require "ostruct"
 
 RSpec.describe ExternalPrIngestions::ExternalUnknown do
-  let(:user) { Factories.user }
-  let(:repository) { Factories.repository(user: user, owner: "acme") }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:repository) { Factories.repository(user: user, owner: "acme") }
   let(:pr) do
     OpenStruct.new(
       number: 10, title: "Add widget",

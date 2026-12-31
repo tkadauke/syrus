@@ -1,7 +1,7 @@
 require "rails_helper"
 
 RSpec.describe CredentialProbe do
-  let(:user) do
+  let_it_be(:user) do
     Factories.user(
       github_token: "ghp_secret",
       claude_oauth_token: "oat-secret",

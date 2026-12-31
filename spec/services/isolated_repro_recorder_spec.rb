@@ -2,8 +2,8 @@ require "rails_helper"
 require "tmpdir"
 
 RSpec.describe IsolatedReproRecorder do
-  let(:repository) { Factories.repository }
-  let(:job) { Factories.job(repository: repository) }
+  let_it_be(:repository) { Factories.repository }
+  let_it_be(:job) { Factories.job(repository: repository) }
   let(:workflow) { job.workflows.last }
   let(:git) { GitRunner.new }
   let(:sha) { git.run("rev-parse", "HEAD", chdir: @ws_path.to_s).strip }

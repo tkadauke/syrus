@@ -1,8 +1,8 @@
 require "rails_helper"
 
 RSpec.describe Filters::Compiler do
-  let(:user) { Factories.user }
-  let(:repo) { Factories.repository(user: user, owner: "acme", name: "widgets") }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:repo) { Factories.repository(user: user, owner: "acme", name: "widgets") }
 
   def compile(tree)
     # Scope to the test's own repo so leakage from prior specs in the

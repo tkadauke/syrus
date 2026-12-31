@@ -1,7 +1,7 @@
 require "rails_helper"
 
 RSpec.describe WorkflowTemplates do
-  let(:repo) { Factories.repository }
+  let_it_be(:repo) { Factories.repository }
   let(:built_in) { [ { "kind" => "implement" }, { "kind" => "pr_open" } ] }
 
   def with_repo_file(content, graph: built_in)

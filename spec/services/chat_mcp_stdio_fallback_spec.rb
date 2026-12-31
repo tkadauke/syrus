@@ -5,9 +5,9 @@ require "rack/mock"
 # chat owner starts from the Full access profile -- otherwise the first call to
 # a gated tool answers with an authorization request instead of its result.
 RSpec.describe ChatMcpStdioFallback, :ci_only, :full_chat_access do
-  let(:user) { Factories.user(claude_oauth_token: "oat-test", github_token: "ghp-test", global_role: "admin") }
-  let(:repository) { Factories.repository(user: user, owner: "acme", name: "widgets") }
-  let(:chat) { ChatSession.create!(user: user, repository: repository) }
+  let_it_be(:user) { Factories.user(claude_oauth_token: "oat-test", github_token: "ghp-test", global_role: "admin") }
+  let_it_be(:repository) { Factories.repository(user: user, owner: "acme", name: "widgets") }
+  let_it_be(:chat) { ChatSession.create!(user: user, repository: repository) }
 
   after do
     described_class.reset_for_test!

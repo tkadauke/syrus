@@ -2,7 +2,7 @@ require "rails_helper"
 
 RSpec.describe Invariants::WaitCycles do
   let(:later) { Time.current + 1.hour }
-  let(:repository) { Factories.repository }
+  let_it_be(:repository) { Factories.repository }
 
   def queued_workflow(trigger_kind: "ci_failure")
     job = Factories.job_record(state: "approved", repository: repository)

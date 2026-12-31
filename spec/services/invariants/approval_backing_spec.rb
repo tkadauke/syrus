@@ -1,8 +1,8 @@
 require "rails_helper"
 
 RSpec.describe Invariants::ApprovalBacking do
-  let(:user) { Factories.user }
-  let(:repository) { Factories.repository(user: user) }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:repository) { Factories.repository(user: user) }
 
   def job(state:, **columns)
     Factories.job_record(user: user, repository: repository, state: state, pr_number: 7).tap do |record|

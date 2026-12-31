@@ -1,7 +1,7 @@
 require "rails_helper"
 
 RSpec.describe RuntimeSessions::LivenessReconciler do
-  let(:repository) { Factories.repository }
+  let_it_be(:repository) { Factories.repository }
 
   before { register_stub_runtime_provider! }
   after { Syrus::PluginRegistry.reset! }

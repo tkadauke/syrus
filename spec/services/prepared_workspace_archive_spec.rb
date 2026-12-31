@@ -2,11 +2,11 @@ require "rails_helper"
 require "tmpdir"
 
 RSpec.describe PreparedWorkspaceArchive do
-  let(:user) { Factories.user }
-  let(:repository) { Factories.repository(user: user) }
-  let(:job) { Factories.job_record(user: user, repository: repository, state: "running") }
-  let(:workflow) { Workflow.create!(job: job, trigger_kind: "initial", state: "running") }
-  let(:creator_step) { Step.create!(workflow: workflow, kind: "prepare", position: 0, state: "succeeded") }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:repository) { Factories.repository(user: user) }
+  let_it_be(:job) { Factories.job_record(user: user, repository: repository, state: "running") }
+  let_it_be(:workflow) { Workflow.create!(job: job, trigger_kind: "initial", state: "running") }
+  let_it_be(:creator_step) { Step.create!(workflow: workflow, kind: "prepare", position: 0, state: "succeeded") }
   let(:snapshot) do
     WorkflowSourceSnapshot.create!(
       workflow: workflow,

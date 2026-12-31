@@ -2,8 +2,8 @@ require "rails_helper"
 require "ostruct"
 
 RSpec.describe AbandonedJobCleanup do
-  let(:user) { Factories.user(github_token: "ghp_test_token") }
-  let(:repository) { Factories.repository(user: user, owner: "acme", name: "widgets") }
+  let_it_be(:user) { Factories.user(github_token: "ghp_test_token") }
+  let_it_be(:repository) { Factories.repository(user: user, owner: "acme", name: "widgets") }
   let(:api) { "https://api.github.com/repos/acme/widgets" }
   let(:json) { { "Content-Type" => "application/json" } }
   let(:branch) { "syrus/issue-42-fix-widgets" }

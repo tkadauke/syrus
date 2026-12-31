@@ -121,8 +121,8 @@ RSpec.describe IosSimulatorReaper do
   end
 
   describe "simulators owned by an active runtime session" do
-    let(:user) { Factories.user }
-    let(:repository) { Factories.repository(user: user) }
+    let_it_be(:user) { Factories.user }
+    let_it_be(:repository) { Factories.repository(user: user) }
 
     def runtime_session(state: "running", metadata: {}, provider_key: "ios_simulator")
       RuntimeSession.create!(repository: repository, workspace_ref: "/ws", provider_key: provider_key,

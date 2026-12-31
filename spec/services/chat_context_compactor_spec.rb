@@ -1,7 +1,7 @@
 require "rails_helper"
 
 RSpec.describe ChatContextCompactor do
-  let(:user) { Factories.user(admin: true) }
+  let_it_be(:user) { Factories.user(admin: true) }
 
   before do
     allow(AppEvents).to receive(:broadcast)

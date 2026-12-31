@@ -2,9 +2,9 @@ require "rails_helper"
 require "tmpdir"
 
 RSpec.describe Steps::MergeTrainAgent, :ci_only do
-  let(:user) { Factories.user(github_token: "ghp_test_token") }
-  let(:repository) { Factories.repository(user: user, owner: "acme", name: "widgets") }
-  let(:job) do
+  let_it_be(:user) { Factories.user(github_token: "ghp_test_token") }
+  let_it_be(:repository) { Factories.repository(user: user, owner: "acme", name: "widgets") }
+  let_it_be(:job) do
     Factories.job_record(
       user: user,
       repository: repository,
@@ -14,7 +14,7 @@ RSpec.describe Steps::MergeTrainAgent, :ci_only do
       state: "landing"
     )
   end
-  let(:train) do
+  let_it_be(:train) do
     MergeTrain.create!(
       repository: repository,
       priority: job.priority,

@@ -1,9 +1,9 @@
 require "rails_helper"
 
 RSpec.describe AgentEnvironmentSnapshot, ".chat_tool_groups_for" do
-  let(:user) { Factories.user }
-  let(:repository) { Factories.repository(user: user) }
-  let(:chat_session) { ChatSession.create!(user: user, repository: repository) }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:repository) { Factories.repository(user: user) }
+  let_it_be(:chat_session) { ChatSession.create!(user: user, repository: repository) }
 
   def advertised_for(session) = described_class.chat_tool_groups_for(session).values.flatten
 

@@ -1,8 +1,8 @@
 require "rails_helper"
 
 RSpec.describe Filters::Chips::Jobs::State do
-  let(:user) { Factories.user }
-  let(:repository) { Factories.repository(user: user) }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:repository) { Factories.repository(user: user) }
 
   def job_in(state)
     Factories.job_record(user:, repository:, issue_number: repository.jobs.count + 1, state:)

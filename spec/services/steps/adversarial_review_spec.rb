@@ -1,7 +1,7 @@
 require "rails_helper"
 
 RSpec.describe Steps::AdversarialReview do
-  let(:job) { Factories.job(issue_title: "Add review loop", issue_body: "Review the implementation independently.") }
+  let_it_be(:job) { Factories.job(issue_title: "Add review loop", issue_body: "Review the implementation independently.") }
   let(:workflow) { job.workflows.last }
   let(:implement_step) { workflow.steps.find_by!(kind: "implement") }
   let(:implement_run) do
@@ -697,7 +697,7 @@ RSpec.describe Steps::AdversarialReview do
   end
 
   context "in a coding_handoff workflow (no implement/respond step)" do
-    let(:handoff_job) do
+    let_it_be(:handoff_job) do
       Factories.job_record(issue_title: "Add a dashboard banner", issue_body: "Show a banner on the dashboard.")
     end
     let(:handoff_workflow) do

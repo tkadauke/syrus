@@ -1,8 +1,8 @@
 require "rails_helper"
 
 RSpec.describe Workflows::StepPreloader do
-  let(:user) { Factories.user }
-  let(:repository) { Factories.repository(user: user) }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:repository) { Factories.repository(user: user) }
 
   def workflow_with_steps(issue_number, positions)
     job = Factories.job(user: user, repository: repository, issue_number: issue_number)

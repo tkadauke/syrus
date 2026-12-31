@@ -4,8 +4,8 @@ require "rails_helper"
 # AND-merges it with both the legacy flat URL params and an active
 # SmartFolder's tree.
 RSpec.describe Jobs::Filter, ".from_params with q=" do
-  let(:user) { Factories.user }
-  let(:repo) { Factories.repository(user: user, owner: "acme", name: "widgets") }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:repo) { Factories.repository(user: user, owner: "acme", name: "widgets") }
 
   def filter_for(params, smart_folder: nil)
     described_class.from_params(params, smart_folder: smart_folder, user: user).to_h

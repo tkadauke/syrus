@@ -104,7 +104,7 @@ RSpec.describe FailureProblems do
   end
 
   describe "CaptureRunDiagnostic" do
-    let(:run) { Factories.job.initial_run }
+    let_it_be(:run) { Factories.job.initial_run }
 
     it "records the declared code of a GitError that escaped the step" do
       CaptureRunDiagnostic.capture(run, transient_git_error)

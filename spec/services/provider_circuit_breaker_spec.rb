@@ -1,7 +1,7 @@
 require "rails_helper"
 
 RSpec.describe ProviderCircuitBreaker do
-  let(:user) { Factories.user }
+  let_it_be(:user) { Factories.user }
   let(:now) { Time.zone.parse("2026-06-02 12:00:00 UTC") }
   let(:codex_model_decode_failure) do
     "failed to refresh available models: stream disconnected before completion: failed to decode models response: unknown variant `max`, expected none/minimal/low/medium/high/xhigh"

@@ -1,7 +1,7 @@
 require "rails_helper"
 
 RSpec.describe JobAttachmentContext do
-  let(:job) { Factories.job }
+  let_it_be(:job) { Factories.job }
 
   it "downloads uploaded files into tmp/attachments and appends prompt context" do
     upload = job.job_attachments.build(attachment_type: "uploaded_file")

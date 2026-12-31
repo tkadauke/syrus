@@ -1,9 +1,9 @@
 require "rails_helper"
 
 RSpec.describe Jobs::ApprovalCommand do
-  let(:user) { Factories.user }
-  let(:repository) { Factories.repository(user:, auto_merge_enabled: true) }
-  let(:job) { Factories.job_record(user:, repository:, state: "implemented") }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:repository) { Factories.repository(user:, auto_merge_enabled: true) }
+  let_it_be(:job) { Factories.job_record(user:, repository:, state: "implemented") }
 
   before do
     allow(Job::ApprovalPropagator).to receive(:approve).and_return(

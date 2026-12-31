@@ -1,7 +1,7 @@
 require "rails_helper"
 
 RSpec.describe Workflows::Deploy do
-  let(:job) { Factories.job }
+  let_it_be(:job) { Factories.job }
 
   it "declares trigger_kind deploy" do
     expect(described_class.trigger_kind).to eq("deploy")

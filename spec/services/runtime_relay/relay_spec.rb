@@ -143,7 +143,7 @@ RSpec.describe RuntimeRelay do
   end
 
   describe RuntimeRelay::WorkerSelector do
-    let(:repository) { Factories.repository(user: Factories.user) }
+    let_it_be(:repository) { Factories.repository(user: Factories.user) }
 
     def create_session(worker_key, name, state: "running")
       RuntimeSession.create!(repository: repository, workspace_ref: name, provider_key: "stub", display_name: name, state: state,

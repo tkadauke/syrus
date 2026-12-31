@@ -1,8 +1,8 @@
 require "rails_helper"
 
 RSpec.describe Skills::ExplainFailingCi do
-  let(:user) { Factories.user(github_token: "ghp_test") }
-  let(:repository) { Factories.repository(user: user, owner: "acme", name: "widgets") }
+  let_it_be(:user) { Factories.user(github_token: "ghp_test") }
+  let_it_be(:repository) { Factories.repository(user: user, owner: "acme", name: "widgets") }
 
   describe ".definition" do
     it "declares a required job_id parameter" do
@@ -71,7 +71,7 @@ RSpec.describe Skills::ExplainFailingCi do
     end
 
     context "with a Job that has a pull request" do
-      let(:job) { Factories.job_record(user: user, repository: repository, state: "implemented", pr_number: 7) }
+      let_it_be(:job) { Factories.job_record(user: user, repository: repository, state: "implemented", pr_number: 7) }
       let(:sha) { "abc1234567890000000000000000000000000000" }
 
       before do

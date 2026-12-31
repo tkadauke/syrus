@@ -1,9 +1,9 @@
 require "rails_helper"
 
 RSpec.describe JobMetadataRefreshApplier do
-  let(:user) { Factories.user(github_token: "ghp_test", github_handle: "octavia") }
-  let(:repository) { Factories.repository(user: user, owner: "acme", name: "widgets", pr_cost_footer_enabled: true) }
-  let(:job) do
+  let_it_be(:user) { Factories.user(github_token: "ghp_test", github_handle: "octavia") }
+  let_it_be(:repository) { Factories.repository(user: user, owner: "acme", name: "widgets", pr_cost_footer_enabled: true) }
+  let_it_be(:job) do
     Factories.job_record(
       user: user,
       repository: repository,

@@ -1,9 +1,9 @@
 require "rails_helper"
 
 RSpec.describe PreviewPanel::Service do
-  let(:user) { Factories.user }
-  let(:repository) { Factories.repository(user: user) }
-  let(:chat_session) { ChatSession.create!(user: user, repository: repository) }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:repository) { Factories.repository(user: user) }
+  let_it_be(:chat_session) { ChatSession.create!(user: user, repository: repository) }
 
   def expect_panel_update
     allow(ActionCable.server).to receive(:broadcast).and_call_original

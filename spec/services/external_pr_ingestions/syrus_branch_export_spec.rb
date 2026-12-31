@@ -2,9 +2,9 @@ require "rails_helper"
 require "ostruct"
 
 RSpec.describe ExternalPrIngestions::SyrusBranchExport do
-  let(:user) { Factories.user }
-  let(:canonical) { Factories.repository(user: user, owner: "acme") }
-  let(:fork) { Factories.repository(user: user, owner: "bob", name: "widgets", upstream_repository: canonical) }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:canonical) { Factories.repository(user: user, owner: "acme") }
+  let_it_be(:fork) { Factories.repository(user: user, owner: "bob", name: "widgets", upstream_repository: canonical) }
   let(:pr) do
     OpenStruct.new(
       number: 30, title: "Export develop",

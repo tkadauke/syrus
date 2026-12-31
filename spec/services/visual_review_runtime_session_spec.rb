@@ -1,7 +1,7 @@
 require "rails_helper"
 
 RSpec.describe VisualReviewRuntimeSession do
-  let(:job) { Factories.job }
+  let_it_be(:job) { Factories.job }
   let(:run) { job.runs.last }
   let(:target) do
     App::VisualReviewRuntimeTargets::Target.new(

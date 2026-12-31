@@ -1,8 +1,8 @@
 require "rails_helper"
 
 RSpec.describe Steps::Base do
-  let(:job) { Factories.job_with_run(step_attrs: { kind: "manual" }, run_attrs: { state: "running", prompt: "Inspect state" }) }
-  let(:run) { job.runs.sole }
+  let_it_be(:job) { Factories.job_with_run(step_attrs: { kind: "manual" }, run_attrs: { state: "running", prompt: "Inspect state" }) }
+  let_it_be(:run) { job.runs.sole }
 
   def run_tool
     handler = Steps::Manual.new(run)

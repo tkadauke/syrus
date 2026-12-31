@@ -1,7 +1,7 @@
 require "rails_helper"
 
 RSpec.describe UrgentWorkGate do
-  let(:job) { Factories.job }
+  let_it_be(:job) { Factories.job }
 
   # Factories.job drives the real creation path, which records state
   # transitions stamped now. Backdate them too, or the Job looks like it just

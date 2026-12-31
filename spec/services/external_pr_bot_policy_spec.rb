@@ -1,8 +1,8 @@
 require "rails_helper"
 
 RSpec.describe ExternalPrBotPolicy do
-  let(:user) { Factories.user(github_token: "ghp_test_token") }
-  let(:repository) { Factories.repository(user: user, owner: "acme", name: "widgets") }
+  let_it_be(:user) { Factories.user(github_token: "ghp_test_token") }
+  let_it_be(:repository) { Factories.repository(user: user, owner: "acme", name: "widgets") }
   let(:now) { Time.zone.parse("2026-11-28 12:00:00") }
   let(:client) { GithubClient.for_user(user) }
   let!(:refresh) do
@@ -11,7 +11,7 @@ RSpec.describe ExternalPrBotPolicy do
   end
   let(:defaults) { SyrusYml::ExternalBotPrsConfig.default }
 
-  let(:job) do
+  let_it_be(:job) do
     Factories.job(
       issue_number: nil,
       user: user,

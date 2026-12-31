@@ -3,8 +3,8 @@ require "rails_helper"
 RSpec.describe DeployContinuousTrigger do
   include ActiveJob::TestHelper
 
-  let(:user) { Factories.user(github_token: "ghp_test") }
-  let(:repo) { Factories.repository(user: user, default_branch: "main") }
+  let_it_be(:user) { Factories.user(github_token: "ghp_test") }
+  let_it_be(:repo) { Factories.repository(user: user, default_branch: "main") }
 
   # `.syrus.yml` is read through RepositoryContent (RepoDefaultBranchSyrusYml),
   # never the repository's local bare clone -- web pods don't mount the

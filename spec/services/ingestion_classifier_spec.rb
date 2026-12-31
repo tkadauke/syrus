@@ -2,8 +2,8 @@ require "rails_helper"
 require "ostruct"
 
 RSpec.describe IngestionClassifier do
-  let(:user) { Factories.user(claude_oauth_token: "oat-test") }
-  let(:repository) { Factories.repository(user: user, owner: "acme", name: "widgets") }
+  let_it_be(:user) { Factories.user(claude_oauth_token: "oat-test") }
+  let_it_be(:repository) { Factories.repository(user: user, owner: "acme", name: "widgets") }
   let(:github_client) { GithubClient.new(user: user, access_token: "ghp_test") }
 
   # The classifier goes through Judgment now, so the seam is the provider call

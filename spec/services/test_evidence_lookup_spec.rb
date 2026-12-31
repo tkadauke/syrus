@@ -1,7 +1,7 @@
 require "rails_helper"
 
 RSpec.describe TestEvidenceLookup do
-  let(:run) { Factories.job_with_run(run_attrs: { state: "failed" }).initial_run }
+  let_it_be(:run) { Factories.job_with_run(run_attrs: { state: "failed" }).initial_run }
 
   def fake_provider(failed_test_cases:)
     Module.new do

@@ -1,7 +1,7 @@
 require "rails_helper"
 
 RSpec.describe Permissions::PluginContributions do
-  let(:descriptor) { Permissions::Catalog.descriptors.first }
+  let_it_be(:descriptor) { Permissions::Catalog.descriptors.first }
   let(:permission_provider) do
     Class.new do
       class << self

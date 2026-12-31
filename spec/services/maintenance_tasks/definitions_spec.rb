@@ -67,7 +67,7 @@ RSpec.describe "maintenance task definitions" do
 
   describe MaintenanceTasks::Definitions::GraderFanoutDetailsCompaction do
     let(:definition) { described_class.new }
-    let(:workflow) { Factories.job.workflows.last }
+    let_it_be(:workflow) { Factories.job.workflows.last }
     let(:entry) do
       { "name" => "rspec", "target_label" => "//:grade/rspec", "reason" => "changed", "required" => true,
         "capabilities" => { "os" => [ "linux" ] }, "target_fingerprints" => { "metadata" => { "source_file_count" => 10_000 } } }

@@ -1,8 +1,8 @@
 require "rails_helper"
 
 RSpec.describe Workflows::ExternalPrIngest do
-  let(:user) { Factories.user(github_token: "ghp_test_token") }
-  let(:repository) { Factories.repository(user: user) }
+  let_it_be(:user) { Factories.user(github_token: "ghp_test_token") }
+  let_it_be(:repository) { Factories.repository(user: user) }
 
   def same_repo_job
     Factories.job(issue_number: nil,

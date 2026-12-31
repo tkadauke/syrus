@@ -1,7 +1,7 @@
 require "rails_helper"
 
 RSpec.describe WorkflowSourceSnapshots, :ci_only do
-  let(:job) do
+  let_it_be(:job) do
     Factories.job_with_run(state: "running", workflow_attrs: { state: "running" },
       step_attrs: { state: "succeeded" }, run_attrs: { state: "succeeded" })
   end

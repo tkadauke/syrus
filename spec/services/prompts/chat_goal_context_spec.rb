@@ -1,9 +1,9 @@
 require "rails_helper"
 
 RSpec.describe Prompts::ChatGoalContext do
-  let(:user) { Factories.user }
-  let(:repository) { Factories.repository(user: user) }
-  let(:chat_session) { ChatSession.create!(user: user, repository: repository, mode: "planning") }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:repository) { Factories.repository(user: user) }
+  let_it_be(:chat_session) { ChatSession.create!(user: user, repository: repository, mode: "planning") }
 
   it "requires direct evidence before marking the active goal complete" do
     goal = chat_session.chat_goals.create!(

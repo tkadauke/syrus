@@ -2,9 +2,9 @@ require "rails_helper"
 require "tmpdir"
 
 RSpec.describe CaptureRunDiagnostic, :ci_only do
-  let(:user) { Factories.user }
-  let(:repo) { Factories.repository(user: user) }
-  let(:job)  { Factories.job(repository: repo) }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:repo) { Factories.repository(user: user) }
+  let_it_be(:job)  { Factories.job(repository: repo) }
   let(:run)  { job.initial_run }
   let(:exception) do
     err = RuntimeError.new("orphan branch nuked the run")

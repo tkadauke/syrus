@@ -1,8 +1,8 @@
 require "rails_helper"
 
 RSpec.describe Jobs::BulkApprover do
-  let(:user) { Factories.user }
-  let(:repository) { Factories.repository(user: user, owner: "acme", name: "widgets") }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:repository) { Factories.repository(user: user, owner: "acme", name: "widgets") }
 
   def implemented_job(issue_number:)
     Factories.job_record(user: user, repository: repository, issue_number: issue_number, state: "implemented")

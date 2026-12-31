@@ -1,8 +1,8 @@
 require "rails_helper"
 
 RSpec.describe Filters::Chips::Jobs::HasActiveRun do
-  let(:user) { Factories.user }
-  let(:repo) { Factories.repository(user: user, owner: "acme", name: "widgets") }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:repo) { Factories.repository(user: user, owner: "acme", name: "widgets") }
 
   def run_filter(op:)
     Filters::Compiler.call(
@@ -21,7 +21,7 @@ RSpec.describe Filters::Chips::Jobs::HasActiveRun do
     end
   end
 
-  let!(:with_finished_run) do
+  let_it_be(:with_finished_run) do
     Factories.job(user: user, repository: repo).tap do |job|
       run = job.initial_run
       run.start!

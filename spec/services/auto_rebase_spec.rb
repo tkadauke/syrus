@@ -9,14 +9,14 @@ RSpec.describe AutoRebase, :ci_only do
   # plumbing without leaving the box.
   let(:bare_remote_dir) { Pathname.new(Dir.mktmpdir("syrus-bare")) }
   let(:syrus_data_root) { Pathname.new(Dir.mktmpdir("syrus-data")) }
-  let(:user) { Factories.user(github_token: "ghp_test_token") }
-  let(:repository) do
+  let_it_be(:user) { Factories.user(github_token: "ghp_test_token") }
+  let_it_be(:repository) do
     Factories.repository(
       user: user, owner: "acme", name: "widgets",
       default_branch: "main", trigger_label: "syrus", polling_enabled: true
     )
   end
-  let(:job) do
+  let_it_be(:job) do
     Factories.job(repository: repository, issue_number: 42).tap do |j|
       j.update!(branch_name: "syrus/issue-42-#{j.id}")
     end

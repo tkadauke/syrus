@@ -1,8 +1,8 @@
 require "rails_helper"
 
 RSpec.describe HotfixSyncDispatcher do
-  let(:user) { Factories.user }
-  let(:repository) { Factories.repository(user: user, default_branch: "main") }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:repository) { Factories.repository(user: user, default_branch: "main") }
 
   before do
     allow_any_instance_of(RepositoryBareClone).to receive(:read_from_default_branch).and_call_original

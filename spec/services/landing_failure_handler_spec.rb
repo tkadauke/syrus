@@ -1,8 +1,8 @@
 require "rails_helper"
 
 RSpec.describe LandingFailureHandler do
-  let(:user) { Factories.user(github_token: "ghp_test") }
-  let(:repository) { Factories.repository(user: user, auto_merge_enabled: true) }
+  let_it_be(:user) { Factories.user(github_token: "ghp_test") }
+  let_it_be(:repository) { Factories.repository(user: user, auto_merge_enabled: true) }
 
   def landing_job
     Factories.job_record(

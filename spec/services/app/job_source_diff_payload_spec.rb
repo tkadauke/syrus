@@ -1,8 +1,8 @@
 require "rails_helper"
 
 RSpec.describe App::JobSourceDiffPayload do
-  let(:user) { Factories.user(github_token: "ghp_test_token") }
-  let(:repo) { Factories.repository(user: user, owner: "acme", name: "widgets", default_branch: "main") }
+  let_it_be(:user) { Factories.user(github_token: "ghp_test_token") }
+  let_it_be(:repo) { Factories.repository(user: user, owner: "acme", name: "widgets", default_branch: "main") }
   let(:job) { Factories.job(repository: repo, branch_name: "syrus/issue-42") }
 
   # Simulates the branch's tip commit changing between two payload builds:

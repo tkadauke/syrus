@@ -1,7 +1,7 @@
 require "rails_helper"
 
 RSpec.describe Jobs::Timeline do
-  let(:job) { Factories.job }
+  let_it_be(:job) { Factories.job }
 
   def titles_of(events) = events.map(&:title)
   def sources_of(events) = events.map(&:source)

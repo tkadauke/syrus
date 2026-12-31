@@ -3,11 +3,11 @@ require "tmpdir"
 require "open3"
 
 RSpec.describe "speculative landing build steps" do
-  let(:user) { Factories.user(github_token: "ghp_test") }
-  let(:repository) { Factories.repository(user: user, auto_merge_enabled: true) }
-  let(:source_job) { Factories.job_record(user: user, repository: repository, state: "landing", pr_number: 1, branch_name: "syrus/source") }
-  let(:candidate) { Factories.job_record(user: user, repository: repository, state: "approved", pr_number: 2, branch_name: "syrus/candidate") }
-  let(:source_workflow) { Workflow.create!(job: source_job, trigger_kind: "auto_merge") }
+  let_it_be(:user) { Factories.user(github_token: "ghp_test") }
+  let_it_be(:repository) { Factories.repository(user: user, auto_merge_enabled: true) }
+  let_it_be(:source_job) { Factories.job_record(user: user, repository: repository, state: "landing", pr_number: 1, branch_name: "syrus/source") }
+  let_it_be(:candidate) { Factories.job_record(user: user, repository: repository, state: "approved", pr_number: 2, branch_name: "syrus/candidate") }
+  let_it_be(:source_workflow) { Workflow.create!(job: source_job, trigger_kind: "auto_merge") }
   let(:source_path) { Pathname.new(Dir.mktmpdir("speculative-source")) }
   let(:workspace_path) { Pathname.new(Dir.mktmpdir("speculative-target")) }
   let(:git) { instance_double(GitRunner) }
@@ -184,7 +184,7 @@ RSpec.describe "speculative landing build steps" do
   end
 
   describe "declaring why a member could not be integrated" do
-    let(:member) { Factories.job_record(user: user, repository: repository, state: "approved", pr_number: 3, branch_name: "syrus/member") }
+    let_it_be(:member) { Factories.job_record(user: user, repository: repository, state: "approved", pr_number: 3, branch_name: "syrus/member") }
     let(:handler) do
       build_handler(
         Steps::SpeculativeMergeTrainBuild,

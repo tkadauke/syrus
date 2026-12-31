@@ -1,9 +1,9 @@
 require "rails_helper"
 
 RSpec.describe AutoMergeGate do
-  let(:user) { Factories.user(github_token: "ghp_test") }
-  let(:repository) { Factories.repository(user: user, auto_merge_enabled: true) }
-  let(:job) { Factories.job(user: user, repository: repository, pr_number: 7, branch_name: "syrus/issue-42-1") }
+  let_it_be(:user) { Factories.user(github_token: "ghp_test") }
+  let_it_be(:repository) { Factories.repository(user: user, auto_merge_enabled: true) }
+  let_it_be(:job) { Factories.job(user: user, repository: repository, pr_number: 7, branch_name: "syrus/issue-42-1") }
   let(:client) { GithubClient.for(repository:, user:) }
 
   def pr(labels: [], mergeable_state: "clean", state: "open", head_sha: "abc")

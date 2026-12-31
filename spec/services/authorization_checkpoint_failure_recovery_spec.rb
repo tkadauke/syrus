@@ -3,8 +3,8 @@ require "rails_helper"
 RSpec.describe "authorization checkpoint failure recovery", :ci_only do
   include ActiveJob::TestHelper
 
-  let(:user) { Factories.user }
-  let(:repository) { Factories.repository(user:) }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:repository) { Factories.repository(user:) }
 
   before { clear_enqueued_jobs }
 

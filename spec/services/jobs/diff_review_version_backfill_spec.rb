@@ -1,8 +1,8 @@
 require "rails_helper"
 
 RSpec.describe Jobs::DiffReviewVersionBackfill do
-  let(:user) { Factories.user(github_token: nil) }
-  let(:repo) { Factories.repository(user: user, owner: "acme", name: "widgets", default_branch: "main") }
+  let_it_be(:user) { Factories.user(github_token: nil) }
+  let_it_be(:repo) { Factories.repository(user: user, owner: "acme", name: "widgets", default_branch: "main") }
   let(:logger) { ActiveSupport::Logger.new(nil) }
 
   def legacy_job(agent_diff:, step_agent_diff: nil, base_sha: "branch-base", head_sha: "branch-head")

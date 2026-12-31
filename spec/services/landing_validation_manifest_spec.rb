@@ -1,9 +1,9 @@
 require "rails_helper"
 
 RSpec.describe LandingValidationManifest, :real_landing_validation_gate do
-  let(:user) { Factories.user }
-  let(:repository) { Factories.repository(user: user) }
-  let(:job) { Factories.job_record(user: user, repository: repository, state: "approved", pr_number: 42) }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:repository) { Factories.repository(user: user) }
+  let_it_be(:job) { Factories.job_record(user: user, repository: repository, state: "approved", pr_number: 42) }
   let(:sha) { "a" * 40 }
 
   def target(name, outcome: "passed", required: true, evidence: true, source_sha: sha, command: "c-#{name}", env: "e-#{name}", source: "ran", reason: "grader_passed")

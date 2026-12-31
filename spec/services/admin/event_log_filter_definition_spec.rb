@@ -2,7 +2,7 @@ require "rails_helper"
 
 RSpec.describe Admin::EventLogFilterDefinition do
   describe "browser error filters" do
-    let(:user) { Factories.user }
+    let_it_be(:user) { Factories.user }
     let(:definition) { Admin::EventLogFilterDefinitions.browser_errors }
 
     before do

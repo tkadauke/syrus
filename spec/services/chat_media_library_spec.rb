@@ -1,9 +1,9 @@
 require "rails_helper"
 
 RSpec.describe ChatMediaLibrary do
-  let(:user) { Factories.user }
-  let(:repository) { Factories.repository(user: user) }
-  let(:chat_session) { ChatSession.create!(user: user, repository: repository, mode: "coding") }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:repository) { Factories.repository(user: user) }
+  let_it_be(:chat_session) { ChatSession.create!(user: user, repository: repository, mode: "coding") }
   let(:png_bytes) { "\x89PNG\r\n\x1a\n".b }
 
   describe ".materialize_inline_images!" do

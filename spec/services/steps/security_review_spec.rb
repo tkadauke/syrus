@@ -3,7 +3,7 @@ require "open3"
 require "tmpdir"
 
 RSpec.describe Steps::SecurityReview do
-  let(:job) { Factories.job(issue_title: "Secure change", issue_body: "Add a protected endpoint.") }
+  let_it_be(:job) { Factories.job(issue_title: "Secure change", issue_body: "Add a protected endpoint.") }
   let(:workflow) { job.latest_workflow }
   let(:implement_step) { workflow.steps.find_by!(kind: "implement") }
   let(:review_step) { Step.create!(workflow: workflow, kind: "security_review", position: 100, iteration: 1, loop_id: "security-loop") }

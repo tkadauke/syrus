@@ -1,8 +1,8 @@
 require "rails_helper"
 
 RSpec.describe ChatPendingActionOutcomeNotification do
-  let(:user) { Factories.user }
-  let(:repository) { Factories.repository(user: user) }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:repository) { Factories.repository(user: user) }
   let(:chat_session) { ChatSession.create!(user: user, repository: repository, last_message_at: Time.current) }
 
   def build_action(attrs)

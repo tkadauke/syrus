@@ -1,8 +1,8 @@
 require "rails_helper"
 
 RSpec.describe RepositoryInfo do
-  let(:user) { Factories.user(github_token: "ghp_test_token") }
-  let(:repository) do
+  let_it_be(:user) { Factories.user(github_token: "ghp_test_token") }
+  let_it_be(:repository) do
     Factories.repository(
       user: user,
       owner: "acme",
@@ -11,7 +11,7 @@ RSpec.describe RepositoryInfo do
       github_repository_id: 123
     )
   end
-  let(:chat_session) { ChatSession.create!(user: user, repository: repository) }
+  let_it_be(:chat_session) { ChatSession.create!(user: user, repository: repository) }
   let(:client) { GithubClient.new(user) }
   let(:repo_path) { "repos/acme/widgets" }
 

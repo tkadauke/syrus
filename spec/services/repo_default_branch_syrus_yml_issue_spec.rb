@@ -3,7 +3,7 @@ require "rails_helper"
 # The configuration loader's answer for .syrus.yml opens and clears the
 # repository's configuration issue; an unreadable answer changes nothing.
 RSpec.describe RepoDefaultBranchSyrusYml, "repository config issues" do
-  let(:job) { Factories.job }
+  let_it_be(:job) { Factories.job }
   let(:repository) { job.repository }
 
   def issues = RepositoryConfigIssue.open_issues.where(repository_id: repository.id, kind: "invalid_configuration")

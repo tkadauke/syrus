@@ -4,8 +4,8 @@ RSpec.describe App::DashboardPayload, :ci_only do
   include AppRepositoryConfig
   include_context "delivery repositories"
 
-  let(:user) { Factories.user(admin: true) }
-  let(:repo) { Factories.repository(user: user) }
+  let_it_be(:user) { Factories.user(admin: true) }
+  let_it_be(:repo) { Factories.repository(user: user) }
 
   def call(params = {})
     described_class.call(user: user, params: ActionController::Parameters.new(params))
@@ -820,10 +820,10 @@ RSpec.describe App::DashboardPayload, :ci_only do
   end
 
   describe "priority sort" do
-    let(:urgent_job) { Factories.job_record(user: user, repository: repo, priority: "urgent") }
-    let(:high_job) { Factories.job_record(user: user, repository: repo, priority: "high") }
-    let(:medium_job) { Factories.job_record(user: user, repository: repo, priority: "medium") }
-    let(:low_job) { Factories.job_record(user: user, repository: repo, priority: "low") }
+    let_it_be(:urgent_job) { Factories.job_record(user: user, repository: repo, priority: "urgent") }
+    let_it_be(:high_job) { Factories.job_record(user: user, repository: repo, priority: "high") }
+    let_it_be(:medium_job) { Factories.job_record(user: user, repository: repo, priority: "medium") }
+    let_it_be(:low_job) { Factories.job_record(user: user, repository: repo, priority: "low") }
 
     before { [ urgent_job, high_job, medium_job, low_job ] }
 
@@ -856,10 +856,10 @@ RSpec.describe App::DashboardPayload, :ci_only do
   end
 
   describe "commits_behind_base column" do
-    let(:far_behind_job) { Factories.job_record(user: user, repository: repo).tap { |j| j.update_columns(commits_behind_base: 55) } }
-    let(:slightly_behind_job) { Factories.job_record(user: user, repository: repo).tap { |j| j.update_columns(commits_behind_base: 5) } }
-    let(:current_job) { Factories.job_record(user: user, repository: repo).tap { |j| j.update_columns(commits_behind_base: 0) } }
-    let(:unknown_job) { Factories.job_record(user: user, repository: repo) }
+    let_it_be(:far_behind_job) { Factories.job_record(user: user, repository: repo).tap { |j| j.update_columns(commits_behind_base: 55) } }
+    let_it_be(:slightly_behind_job) { Factories.job_record(user: user, repository: repo).tap { |j| j.update_columns(commits_behind_base: 5) } }
+    let_it_be(:current_job) { Factories.job_record(user: user, repository: repo).tap { |j| j.update_columns(commits_behind_base: 0) } }
+    let_it_be(:unknown_job) { Factories.job_record(user: user, repository: repo) }
 
     before { [ far_behind_job, slightly_behind_job, current_job, unknown_job ] }
 
@@ -1110,7 +1110,7 @@ RSpec.describe App::DashboardPayload, :ci_only do
     before { SmartFolder.ensure_builtins_for_subject!("job") }
 
     let(:landing_queue_folder) { SmartFolder.find_builtin_by_attention("landing_queue") }
-    let(:blocker_repo) { Factories.repository(user: user) }
+    let_it_be(:blocker_repo) { Factories.repository(user: user) }
 
     it "includes repository, latest workflow fields, and timestamps for blocker jobs in landing queue entries" do
       blocker_job = Factories.job_record(user: user, repository: blocker_repo, state: "implemented", issue_number: 20, issue_title: "Blocker")
@@ -2808,8 +2808,8 @@ RSpec.describe App::DashboardPayload, :ci_only do
   end
 
   describe "job_epic_json counts" do
-    let(:other_user) { Factories.user }
-    let(:epic) { Factories.epic(user: user, repository: repo) }
+    let_it_be(:other_user) { Factories.user }
+    let_it_be(:epic) { Factories.epic(user: user, repository: repo) }
 
     it "reports jobs_count as the true epic total even when some jobs are excluded by the ownership filter" do
       job1 = Factories.job_record(user: user, repository: repo, epic: epic, owner_user: user, issue_number: 101)

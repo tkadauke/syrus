@@ -1,7 +1,7 @@
 require "rails_helper"
 
 RSpec.describe Steps::AutoRebase do
-  let(:job) { Factories.job }
+  let_it_be(:job) { Factories.job }
   let(:workflow) { Workflows::Rebase.instantiate(job: job) }
   let(:auto_rebase_step) { workflow.steps.find_by!(kind: "auto_rebase") }
   let(:agent_rebase_step) { workflow.steps.find_by!(kind: "agent_rebase") }

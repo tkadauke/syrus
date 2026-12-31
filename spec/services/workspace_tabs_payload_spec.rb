@@ -8,8 +8,8 @@ RSpec.describe WorkspaceTabsPayload do
   # providers registered below from leaking into later examples.
   after { Syrus::PluginRegistry.reset! }
 
-  let(:repo) { Factories.repository }
-  let(:chat_session) { ChatSession.create!(repository: repo, user: repo.user) }
+  let_it_be(:repo) { Factories.repository }
+  let_it_be(:chat_session) { ChatSession.create!(repository: repo, user: repo.user) }
 
   def tabs
     described_class.new(chat_session).as_json

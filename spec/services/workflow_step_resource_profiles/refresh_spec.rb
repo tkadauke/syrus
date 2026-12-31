@@ -1,9 +1,9 @@
 require "rails_helper"
 
 RSpec.describe WorkflowStepResourceProfiles::Refresh do
-  let(:user) { Factories.user }
-  let(:repository) { Factories.repository(user: user) }
-  let(:other_repository) { Factories.repository(user: user) }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:repository) { Factories.repository(user: user) }
+  let_it_be(:other_repository) { Factories.repository(user: user) }
   let(:now) { Time.zone.parse("2026-08-04T12:00:00Z") }
 
   def workflow_for(job, trigger_kind: "initial")

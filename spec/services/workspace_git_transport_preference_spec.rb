@@ -22,7 +22,7 @@ class WorkspaceGitTransportPreferenceSpecFakeGit
 end
 
 RSpec.describe WorkspaceGitTransportPreference do
-  let(:repository) { Factories.repository }
+  let_it_be(:repository) { Factories.repository }
   let(:user) { repository.user }
   let(:present_shas) { [] }
 

@@ -1,8 +1,8 @@
 require "rails_helper"
 
 RSpec.describe RepositoryContent do
-  let(:user) { Factories.user }
-  let(:repository) { Factories.repository(user: user) }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:repository) { Factories.repository(user: user) }
 
   # A scripted provider: each operation either returns its value or raises.
   def provider_class(key, role: :upstream, available: true, resolve: nil, tree: nil, children: nil, read: nil, changes: nil, relation: nil, history: nil, commits: nil, tree_sha: nil, log: [])

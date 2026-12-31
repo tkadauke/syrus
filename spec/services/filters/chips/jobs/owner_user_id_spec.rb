@@ -1,9 +1,9 @@
 require "rails_helper"
 
 RSpec.describe Filters::Chips::Jobs::OwnerUserId, :ci_only do
-  let(:user) { Factories.user }
-  let(:other_user) { Factories.user }
-  let(:repo) { Factories.repository(user: user, owner: "acme", name: "widgets") }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:other_user) { Factories.user }
+  let_it_be(:repo) { Factories.repository(user: user, owner: "acme", name: "widgets") }
 
   def run(op:, value: nil, current_user: user)
     Filters::Compiler.call(
@@ -14,16 +14,16 @@ RSpec.describe Filters::Chips::Jobs::OwnerUserId, :ci_only do
     )
   end
 
-  let!(:mine) { Factories.job(user: user, repository: repo, owner_user: user) }
-  let!(:theirs) { Factories.job(user: user, repository: repo, owner_user: other_user) }
-  let!(:unclaimed) do
+  let_it_be(:mine) { Factories.job(user: user, repository: repo, owner_user: user) }
+  let_it_be(:theirs) { Factories.job(user: user, repository: repo, owner_user: other_user) }
+  let_it_be(:unclaimed) do
     Factories.job(user: other_user, repository: repo).tap { |j| j.update_columns(owner_user_id: nil) }
   end
   # Epic children have owner_user_id: nil but user_id: creator
-  let!(:epic_child_mine) do
+  let_it_be(:epic_child_mine) do
     Factories.job(user: user, repository: repo).tap { |j| j.update_columns(owner_user_id: nil) }
   end
-  let!(:epic_child_theirs) do
+  let_it_be(:epic_child_theirs) do
     Factories.job(user: other_user, repository: repo).tap { |j| j.update_columns(owner_user_id: nil) }
   end
 

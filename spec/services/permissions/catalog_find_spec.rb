@@ -1,7 +1,7 @@
 require "rails_helper"
 
 RSpec.describe Permissions::Catalog, ".find!" do
-  let(:descriptor) { described_class.descriptors.first }
+  let_it_be(:descriptor) { described_class.descriptors.first }
 
   it "resolves a descriptor by capability and operation" do
     expect(described_class.find!(capability: descriptor.capability, operation: descriptor.operation))

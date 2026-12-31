@@ -1,7 +1,7 @@
 require "rails_helper"
 
 RSpec.describe InstallationLinker do
-  let(:user) { Factories.user }
+  let_it_be(:user) { Factories.user }
 
   describe ".find_for_owner" do
     it "returns nil for a blank owner" do

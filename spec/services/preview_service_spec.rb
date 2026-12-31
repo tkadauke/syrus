@@ -1,7 +1,7 @@
 require "rails_helper"
 
 RSpec.describe PreviewService do
-  let(:job) { Factories.job }
+  let_it_be(:job) { Factories.job }
   let(:workspace_path) { Dir.mktmpdir }
 
   after { FileUtils.rm_rf(workspace_path) }

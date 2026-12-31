@@ -1,7 +1,7 @@
 require "rails_helper"
 
 RSpec.describe ChatStopReconciler do
-  let(:user) { Factories.user(claude_oauth_token: "oat-test") }
+  let_it_be(:user) { Factories.user(claude_oauth_token: "oat-test") }
 
   it "promotes the next queued message after a stopped turn is finalized" do
     chat = ChatSession.create!(user: user, workspace_path: "/tmp/chat-stop-reconciler", stop_requested_at: 10.seconds.ago)

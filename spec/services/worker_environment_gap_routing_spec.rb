@@ -10,7 +10,7 @@ require "rails_helper"
 RSpec.describe "worker environment gaps" do
   include ActiveJob::TestHelper
 
-  let(:job) { Factories.job(agent_provider: "claude") }
+  let_it_be(:job) { Factories.job(agent_provider: "claude") }
   let(:workflow) { job.latest_workflow }
   let(:prepare_step) { workflow.first_step.tap { |step| step.update!(kind: "prepare") } }
   let(:run) { prepare_step.runs.first || prepare_step.runs.create!(job: job, trigger_kind: workflow.trigger_kind) }

@@ -1,10 +1,10 @@
 require "rails_helper"
 
 RSpec.describe Permissions::AuthorizationRequestRouter, :ci_only do
-  let(:user) { Factories.user }
-  let(:repository) { Factories.repository(user:) }
-  let(:first_origin) { Factories.job_record(user:, repository:) }
-  let(:second_origin) { Factories.job_record(user:, repository:) }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:repository) { Factories.repository(user:) }
+  let_it_be(:first_origin) { Factories.job_record(user:, repository:) }
+  let_it_be(:second_origin) { Factories.job_record(user:, repository:) }
 
   def route(origin: first_origin, key: "scheduled:mysql.data/write:fingerprint", capability: "mysql.data", now: Time.current)
     described_class.route!(

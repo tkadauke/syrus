@@ -1,8 +1,8 @@
 require "rails_helper"
 
 RSpec.describe MergeLock do
-  let(:user) { Factories.user(github_token: "ghp_test") }
-  let(:repository) { Factories.repository(user: user, owner: "acme", name: "widgets", auto_merge_enabled: true) }
+  let_it_be(:user) { Factories.user(github_token: "ghp_test") }
+  let_it_be(:repository) { Factories.repository(user: user, owner: "acme", name: "widgets", auto_merge_enabled: true) }
 
   def landing_unit(started_at:, pr_number:)
     job = Factories.job(user: user, repository: repository, pr_number: pr_number, branch_name: "syrus/issue-#{pr_number}-1")

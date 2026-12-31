@@ -2,8 +2,8 @@ require "rails_helper"
 
 RSpec.describe MaintenanceTasks::Definitions::AbandonedJobPullRequestCleanup do
   let(:definition) { described_class.new }
-  let(:user) { Factories.user(github_token: "ghp_test_token") }
-  let(:repository) { Factories.repository(user:, owner: "acme", name: "widgets") }
+  let_it_be(:user) { Factories.user(github_token: "ghp_test_token") }
+  let_it_be(:repository) { Factories.repository(user:, owner: "acme", name: "widgets") }
   let(:task) { MaintenanceTask.new(checkpoint: {}) }
 
   def closed_job(reason, **attrs)

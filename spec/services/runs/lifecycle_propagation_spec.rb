@@ -14,7 +14,7 @@ RSpec.describe Runs::LifecyclePropagation, :ci_only do
   end
 
   describe ".in_place_retry_classification?" do
-    let(:job) { Factories.job }
+    let_it_be(:job) { Factories.job }
     let(:run) { job.initial_run }
     let(:step) { run.step }
 

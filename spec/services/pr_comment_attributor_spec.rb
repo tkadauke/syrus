@@ -1,9 +1,9 @@
 require "rails_helper"
 
 RSpec.describe PrCommentAttributor do
-  let(:owner) { Factories.user(github_handle: "alice") }
-  let(:repo) { Factories.repository(user: owner) }
-  let(:job) { Factories.job(user: owner, repository: repo, issue_number: 10) }
+  let_it_be(:owner) { Factories.user(github_handle: "alice") }
+  let_it_be(:repo) { Factories.repository(user: owner) }
+  let_it_be(:job) { Factories.job(user: owner, repository: repo, issue_number: 10) }
 
   def call(github_handle)
     described_class.call(github_handle: github_handle, job: job)

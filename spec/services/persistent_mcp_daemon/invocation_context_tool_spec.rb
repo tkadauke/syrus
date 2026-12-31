@@ -6,8 +6,8 @@ RSpec.describe PersistentMcpDaemon::InvocationContextTool do
   let(:data_root) { Dir.mktmpdir("syrus-persistent-mcp-daemon-invocation-context") }
   let(:daemon) { PersistentMcpDaemon.new }
   let(:worker_id) { WorkerStorageIdentity.key(data_root: data_root) }
-  let(:user) { Factories.user }
-  let(:repository) { Factories.repository(user: user) }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:repository) { Factories.repository(user: user) }
 
   before { ENV["SYRUS_DATA_ROOT"] = data_root }
 

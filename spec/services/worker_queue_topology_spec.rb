@@ -6,7 +6,7 @@ RSpec.describe WorkerQueueTopology do
   # arch: a Linux host serves the bare "runs" queue, while macOS serves only
   # "runs-macos-arm64". Hardcoding "runs" asserted the Linux shape and failed
   # on a macOS checkout, so ask for the name this host actually serves.
-  let(:run_queue) { WorkerCapabilities.queue_names_for("runs").first }
+  let_it_be(:run_queue) { WorkerCapabilities.queue_names_for("runs").first }
 
   describe "#consumes?" do
     it "is true for a queue a single-host queue.yml worker consumes" do

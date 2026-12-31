@@ -2,7 +2,7 @@ require "rails_helper"
 require "tmpdir"
 
 RSpec.describe Steps::Format do
-  let(:job)      { Factories.job }
+  let_it_be(:job)      { Factories.job }
   let(:workflow) { job.workflows.last }
   let(:step)     { workflow.steps.first.tap { |s| s.update!(kind: "format") } }
   let(:run)      { step.runs.first || step.runs.create!(job: job, trigger_kind: workflow.trigger_kind) }

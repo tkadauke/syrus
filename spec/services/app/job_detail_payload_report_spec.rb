@@ -1,8 +1,8 @@
 require "rails_helper"
 
 RSpec.describe "investigation report in job detail payload" do
-  let(:user) { Factories.user }
-  let(:repo) { Factories.repository(user: user) }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:repo) { Factories.repository(user: user) }
 
   def payload_for(job)
     App::JobDetailPayload.build(job: job, user: user)

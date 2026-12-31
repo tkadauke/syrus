@@ -1,9 +1,9 @@
 require "rails_helper"
 
 RSpec.describe App::PreviewProjects do
-  let(:user) { Factories.user(github_token: "ghp_test") }
-  let(:repository) { Factories.repository(user: user, default_branch: "main") }
-  let(:job) { Factories.job_record(repository: repository, user: user, branch_name: "feature", state: "implemented") }
+  let_it_be(:user) { Factories.user(github_token: "ghp_test") }
+  let_it_be(:repository) { Factories.repository(user: user, default_branch: "main") }
+  let_it_be(:job) { Factories.job_record(repository: repository, user: user, branch_name: "feature", state: "implemented") }
   let(:main_files) { {} }
 
   # The default-branch TargetGraph and the Job branch diff are both read

@@ -1,9 +1,9 @@
 require "rails_helper"
 
 RSpec.describe RetryJobs::Modes::RerunGraders do
-  let(:user) { Factories.user }
-  let(:repository) { Factories.repository(user:) }
-  let(:job) { Factories.job_record(user:, repository:, state: "failed") }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:repository) { Factories.repository(user:) }
+  let_it_be(:job) { Factories.job_record(user:, repository:, state: "failed") }
   let(:workflow) do
     Workflow.create!(job:, trigger_kind: "initial", agent_provider: job.agent_provider, state: "failed",
       started_at: 2.minutes.ago, finished_at: 1.minute.ago, cleaned_up_at: Time.current,

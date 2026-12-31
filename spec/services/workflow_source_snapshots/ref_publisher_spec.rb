@@ -1,7 +1,7 @@
 require "rails_helper"
 
 RSpec.describe WorkflowSourceSnapshots::RefPublisher, :ci_only do
-  let(:job) { Factories.job }
+  let_it_be(:job) { Factories.job }
   let(:workflow) { job.workflows.last }
   let(:step) { workflow.steps.first }
   let(:run) { step.runs.create!(job: job, user: job.user, trigger_kind: workflow.trigger_kind) }

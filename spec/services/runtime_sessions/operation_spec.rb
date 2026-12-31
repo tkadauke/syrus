@@ -1,8 +1,8 @@
 require "rails_helper"
 
 RSpec.describe RuntimeSessions::Operation do
-  let(:repository) { Factories.repository }
-  let(:owner) { Factories.user }
+  let_it_be(:repository) { Factories.repository }
+  let_it_be(:owner) { Factories.user }
 
   before { register_stub_runtime_provider! }
   after { Syrus::PluginRegistry.reset! }

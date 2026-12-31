@@ -3,7 +3,7 @@ require "rails_helper"
 RSpec.describe WorkflowSourceSnapshots::RerunPublisher do
   let(:remote_ref) { "refs/syrus/source-snapshots/runs/1" }
   let(:git) { GitRunner.new }
-  let(:run) { Factories.job.initial_run }
+  let_it_be(:run) { Factories.job.initial_run }
 
   around do |example|
     Dir.mktmpdir do |path|

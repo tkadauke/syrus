@@ -1,9 +1,9 @@
 require "rails_helper"
 
 RSpec.describe Timeline::WorkerAttribution do
-  let(:user) { Factories.user }
-  let(:repository) { Factories.repository(user: user) }
-  let(:job) { Factories.job_record(user: user, repository: repository, state: "running") }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:repository) { Factories.repository(user: user) }
+  let_it_be(:job) { Factories.job_record(user: user, repository: repository, state: "running") }
 
   it "prefers workflow activity queue role and pid while taking storage identity from the workflow" do
     workflow = Workflow.create!(

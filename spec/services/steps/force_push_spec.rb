@@ -2,7 +2,7 @@ require "rails_helper"
 require "open3"
 
 RSpec.describe Steps::ForcePush do
-  let(:job) { Factories.job }
+  let_it_be(:job) { Factories.job }
   let(:workflow) { Workflows::Rebase.instantiate(job: job) }
   let(:step) { workflow.steps.find_by!(kind: "force_push") }
   let(:run) { Factories.run(job: job, step: step, trigger_kind: "rebase") }

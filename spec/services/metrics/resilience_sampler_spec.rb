@@ -31,7 +31,7 @@ RSpec.describe Metrics::ResilienceSampler do
   end
 
   let(:cache) { ActiveSupport::Cache::MemoryStore.new }
-  let(:user) { Factories.user }
+  let_it_be(:user) { Factories.user }
 
   before do
     allow(Syrus::Metrics).to receive(:registry).and_return(Syrus::Metrics::Registry.new)

@@ -1,9 +1,9 @@
 require "rails_helper"
 
 RSpec.describe ChatJobStatusQuery do
-  let(:user) { Factories.user }
-  let(:repository) { Factories.repository(user: user) }
-  let(:session) { ChatSession.create!(repository: repository, user: user) }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:repository) { Factories.repository(user: user) }
+  let_it_be(:session) { ChatSession.create!(repository: repository, user: user) }
 
   def confirmed_job_proposal(title:, **job_attrs)
     job = Factories.job_record(user: user, repository: repository, **job_attrs)

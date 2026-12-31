@@ -1,8 +1,8 @@
 require "rails_helper"
 
 RSpec.describe Steps::AgentRebase do
-  let(:repository) { Factories.repository(owner: "acme", name: "widgets", default_branch: "main") }
-  let(:job) do
+  let_it_be(:repository) { Factories.repository(owner: "acme", name: "widgets", default_branch: "main") }
+  let_it_be(:job) do
     Factories.job(
       repository: repository,
       pr_number: 17,

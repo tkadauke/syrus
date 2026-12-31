@@ -1,10 +1,10 @@
 require "rails_helper"
 
 RSpec.describe ForkReviewApprover do
-  let(:user) { Factories.user(github_token: "ghp_test") }
-  let(:upstream) { Factories.repository(user: user, owner: "upstream-org", name: "widgets") }
-  let(:fork_repo) { Factories.repository(user: user, owner: "acme", name: "widgets-fork") }
-  let(:job) do
+  let_it_be(:user) { Factories.user(github_token: "ghp_test") }
+  let_it_be(:upstream) { Factories.repository(user: user, owner: "upstream-org", name: "widgets") }
+  let_it_be(:fork_repo) { Factories.repository(user: user, owner: "acme", name: "widgets-fork") }
+  let_it_be(:job) do
     j = Factories.job(repository: fork_repo, issue_number: 42, target_repository: upstream)
     j.update!(branch_name: "syrus/issue-42-#{j.id}", fork_review_pr_number: 7, state: "implemented")
     j

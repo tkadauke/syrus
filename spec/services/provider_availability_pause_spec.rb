@@ -34,8 +34,8 @@ RSpec.describe ProviderAvailabilityPause do
     end
   end
 
-  let(:user) { Factories.user(claude_oauth_token: "sk-ant-oat01-abc") }
-  let(:job) { Factories.job(user: user, repository: Factories.repository(user: user)) }
+  let_it_be(:user) { Factories.user(claude_oauth_token: "sk-ant-oat01-abc") }
+  let_it_be(:job) { Factories.job(user: user, repository: Factories.repository(user: user)) }
   let(:workflow) { job.latest_workflow.tap { |w| w.update!(agent_provider: "claude") } }
 
   before do

@@ -1,10 +1,10 @@
 require "rails_helper"
 
 RSpec.describe EpicChainSplice do
-  let(:user) { Factories.user }
-  let(:repository) { Factories.repository(user: user, owner: "acme", name: "widgets") }
-  let(:epic) { Factories.epic(user: user, repository: repository) }
-  let(:session) { ChatSession.create!(user: user, repository: repository) }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:repository) { Factories.repository(user: user, owner: "acme", name: "widgets") }
+  let_it_be(:epic) { Factories.epic(user: user, repository: repository) }
+  let_it_be(:session) { ChatSession.create!(user: user, repository: repository) }
 
   def epic_job(number, state: "queued")
     Factories.job_record(user: user, repository: repository, epic: epic, issue_number: number, state: state)

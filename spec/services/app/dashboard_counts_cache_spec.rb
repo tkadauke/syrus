@@ -9,8 +9,8 @@ require "rails_helper"
 # roll over with the TTL bucket, and a warm chrome read issues a bounded
 # number of queries independent of how many rows exist.
 RSpec.describe "dashboard counts cache" do
-  let(:user) { Factories.user }
-  let(:repo) { Factories.repository(user: user) }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:repo) { Factories.repository(user: user) }
   let(:cache_store) { ActiveSupport::Cache::MemoryStore.new }
   let(:granularity) { App::DashboardChromeCache::COUNT_REVISION_GRANULARITY }
   let(:ttl) { App::DashboardChromeCache::COUNTS_TTL }

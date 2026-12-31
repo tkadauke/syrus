@@ -1,8 +1,8 @@
 require "rails_helper"
 
 RSpec.describe BaseBranchHealth do
-  let!(:repository) { Factories.repository }
-  let!(:job) { Factories.job_record(repository: repository) }
+  let_it_be(:repository) { Factories.repository }
+  let_it_be(:job) { Factories.job_record(repository: repository) }
 
   context "with a provider" do
     it "answers from the registered provider" do

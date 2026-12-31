@@ -1,10 +1,10 @@
 require "rails_helper"
 
 RSpec.describe Admin::ChatScopedEventObservabilityPayload do
-  let(:user) { Factories.user(admin: true) }
-  let(:repository) { Factories.repository(user: user, owner: "acme", name: "widgets") }
-  let(:job) { Factories.job_record(user: user, repository: repository, issue_number: 12, issue_title: "Repair main") }
-  let(:chat_session) { ChatSession.create!(user: user, repository: repository, title: "Ops") }
+  let_it_be(:user) { Factories.user(admin: true) }
+  let_it_be(:repository) { Factories.repository(user: user, owner: "acme", name: "widgets") }
+  let_it_be(:job) { Factories.job_record(user: user, repository: repository, issue_number: 12, issue_title: "Repair main") }
+  let_it_be(:chat_session) { ChatSession.create!(user: user, repository: repository, title: "Ops") }
 
   def scoped_event(**attrs)
     ChatScopedEvent.create!({

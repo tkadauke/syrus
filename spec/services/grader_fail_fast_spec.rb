@@ -6,7 +6,7 @@ require "rails_helper"
 # finished, half an hour or more later. A fail_fast grader ends the round as
 # soon as it proves a failure.
 RSpec.describe GraderFailFast do
-  let(:job) { Factories.job }
+  let_it_be(:job) { Factories.job }
   let(:workflow) { job.workflows.last }
   let!(:fanout) { workflow.steps.create!(kind: "grader_fanout", position: 10, state: "succeeded") }
   let(:gate) { grader("rspec-consistency", position: 11, state: "running", fail_fast_phases: [ "landing" ]) }

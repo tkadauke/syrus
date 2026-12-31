@@ -3,8 +3,8 @@ require "rails_helper"
 RSpec.describe WorkUnits::DeferredPhaseResume do
   include ActiveJob::TestHelper
 
-  let(:user) { Factories.user }
-  let(:repository) { Factories.repository(user: user) }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:repository) { Factories.repository(user: user) }
 
   before do
     clear_enqueued_jobs
@@ -34,7 +34,7 @@ RSpec.describe WorkUnits::DeferredPhaseResume do
   # later admission check skips the Step and the Workflow -- here, the only
   # landing train -- stays queued forever.
   describe "a Step reopened after a Run that failed before starting" do
-    let(:job) { Factories.job_record(user: user, repository: repository, state: "queued", agent_provider: "codex") }
+    let_it_be(:job) { Factories.job_record(user: user, repository: repository, state: "queued", agent_provider: "codex") }
     let(:workflow) { WorkUnits::Launcher.instantiate(kind: "initial", job: job, agent_provider: "codex") }
     let(:first_step) { workflow.first_step }
     let!(:failed_run) do

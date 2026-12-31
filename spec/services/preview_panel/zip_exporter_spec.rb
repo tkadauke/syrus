@@ -30,9 +30,9 @@ RSpec.describe PreviewPanel::ZipExporter do
     expect { described_class.new(panel.current_version.reload).call }.to raise_error(ActiveStorage::FileNotFoundError)
   end
 
-  let(:user) { Factories.user }
-  let(:repository) { Factories.repository(user: user) }
-  let(:chat_session) { ChatSession.create!(user: user, repository: repository) }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:repository) { Factories.repository(user: user) }
+  let_it_be(:chat_session) { ChatSession.create!(user: user, repository: repository) }
 
   it "zips every attached file under its relative path" do
     panel = PreviewPanel::Service.open!(

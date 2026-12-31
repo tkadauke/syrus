@@ -1,7 +1,7 @@
 require "rails_helper"
 
 RSpec.describe VisualReviewEvidenceGuard do
-  let(:job) { Factories.job(issue_title: "Review chat", issue_body: "Review the /chats/1 route.") }
+  let_it_be(:job) { Factories.job(issue_title: "Review chat", issue_body: "Review the /chats/1 route.") }
 
   def blocked_reason(page:, verdict: "approved", skip_reason: nil, job: self.job)
     described_class.blocked_evidence_reason(

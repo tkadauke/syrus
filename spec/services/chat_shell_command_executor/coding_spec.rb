@@ -1,9 +1,9 @@
 require "rails_helper"
 
 RSpec.describe ChatShellCommandExecutor::Coding do
-  let(:user) { Factories.user }
-  let(:repository) { Factories.repository(user: user) }
-  let(:chat_session) { ChatSession.create!(user: user, repository: repository, mode: "coding", coding_checkout_branch: "syrus-chat-1") }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:repository) { Factories.repository(user: user) }
+  let_it_be(:chat_session) { ChatSession.create!(user: user, repository: repository, mode: "coding", coding_checkout_branch: "syrus-chat-1") }
   let(:executor) { described_class.new }
 
   def command_record(**attrs)

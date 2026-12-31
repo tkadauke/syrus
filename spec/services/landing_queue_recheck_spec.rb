@@ -1,8 +1,8 @@
 require "rails_helper"
 
 RSpec.describe LandingQueueRecheck do
-  let(:user) { Factories.user(github_token: "ghp_test") }
-  let(:repository) { Factories.repository(user: user, owner: "acme", name: "widgets") }
+  let_it_be(:user) { Factories.user(github_token: "ghp_test") }
+  let_it_be(:repository) { Factories.repository(user: user, owner: "acme", name: "widgets") }
   let(:head_sha) { "b" * 40 }
   let(:base_sha) { "a" * 40 }
   let(:job) do

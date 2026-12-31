@@ -1,9 +1,9 @@
 require "rails_helper"
 
 RSpec.describe Steps::TestPlan do
-  let(:user) { Factories.user }
-  let(:repository) { Factories.repository(user: user) }
-  let(:job) do
+  let_it_be(:user) { Factories.user }
+  let_it_be(:repository) { Factories.repository(user: user) }
+  let_it_be(:job) do
     Factories.job(
       repository: repository,
       issue_title: "Add durable test plans",

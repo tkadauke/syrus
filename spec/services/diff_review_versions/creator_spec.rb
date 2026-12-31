@@ -1,9 +1,9 @@
 require "rails_helper"
 
 RSpec.describe DiffReviewVersions::Creator do
-  let(:job) { Factories.job_with_run(run_attrs: { base_sha: "aabbccdd1234567", head_sha: "deadbeef12345678" }) }
-  let(:workflow) { job.workflows.first }
-  let(:run) { job.runs.first }
+  let_it_be(:job) { Factories.job_with_run(run_attrs: { base_sha: "aabbccdd1234567", head_sha: "deadbeef12345678" }) }
+  let_it_be(:workflow) { job.workflows.first }
+  let_it_be(:run) { job.runs.first }
   let(:files) do
     [
       { path: "app/models/user.rb", status: "modified", additions: 4, deletions: 1, patch: "@@ -1 +1 @@\n-old\n+new" }

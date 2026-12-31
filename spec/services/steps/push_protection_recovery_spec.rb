@@ -4,8 +4,8 @@ require "tmpdir"
 # End-to-end recovery through a real step (Steps::Push) against a real git
 # workspace. Only the network boundary (the push itself) and the agent are faked.
 RSpec.describe Steps::PushProtectionRecovery do
-  let(:user) { Factories.user }
-  let(:repository) { Factories.repository(user: user) }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:repository) { Factories.repository(user: user) }
   let(:job) do
     Factories.job_record(
       user: user, repository: repository, state: "running", branch_name: "syrus/job-test"

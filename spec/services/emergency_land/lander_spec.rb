@@ -6,11 +6,11 @@ RSpec.describe EmergencyLand::Lander do
   # (User#promote_first_user_to_admin) -- consume that slot with a decoy
   # admin first so the other lets are guaranteed non-admin regardless of
   # reference order.
-  let!(:decoy_admin) { Factories.user(admin: true) }
-  let(:owner) { Factories.user }
-  let(:repository) { Factories.repository(user: owner, owner: "acme", name: "widgets", default_branch: "main") }
-  let(:chat_session) { ChatSession.create!(user: owner, repository: repository, mode: "coding", coding_checkout_branch: "syrus/emergency-1") }
-  let(:job) do
+  let_it_be(:decoy_admin) { Factories.user(admin: true) }
+  let_it_be(:owner) { Factories.user }
+  let_it_be(:repository) { Factories.repository(user: owner, owner: "acme", name: "widgets", default_branch: "main") }
+  let_it_be(:chat_session) { ChatSession.create!(user: owner, repository: repository, mode: "coding", coding_checkout_branch: "syrus/emergency-1") }
+  let_it_be(:job) do
     Factories.job(
       user: owner,
       repository: repository,

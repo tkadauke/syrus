@@ -1,9 +1,9 @@
 require "rails_helper"
 
 RSpec.describe Timeline::MacroQuery do
-  let(:user) { Factories.user }
-  let(:repository) { Factories.repository(user: user) }
-  let(:job) { Factories.job_record(user: user, repository: repository, state: "running", issue_title: "Fix the aqueducts") }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:repository) { Factories.repository(user: user) }
+  let_it_be(:job) { Factories.job_record(user: user, repository: repository, state: "running", issue_title: "Fix the aqueducts") }
 
   def record_event(event_type:, workflow:, hostname:, pid:, occurred_at:, queue_role: nil)
     WorkflowActivity.synchronously do

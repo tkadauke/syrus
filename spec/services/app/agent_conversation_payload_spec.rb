@@ -1,8 +1,8 @@
 require "rails_helper"
 
 RSpec.describe App::AgentConversationPayload do
-  let(:repository) { Factories.repository }
-  let(:job) { Factories.job_record(repository: repository) }
+  let_it_be(:repository) { Factories.repository }
+  let_it_be(:job) { Factories.job_record(repository: repository) }
 
   def create_workflow(trigger_kind: "initial", artifacts: {})
     Workflow.create!(

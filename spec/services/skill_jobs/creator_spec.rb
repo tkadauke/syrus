@@ -1,8 +1,8 @@
 require "rails_helper"
 
 RSpec.describe SkillJobs::Creator do
-  let(:user) { Factories.user }
-  let(:repository) { Factories.repository(user: user) }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:repository) { Factories.repository(user: user) }
 
   describe ".call" do
     it "creates a direct Job carrying skill_name/skill_args and dispatches a skill Workflow" do

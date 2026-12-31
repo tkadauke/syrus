@@ -4,8 +4,8 @@ require "fileutils"
 require "open3"
 
 RSpec.describe Skills::RebaseConflictResolver do
-  let(:user) { Factories.user(github_token: "ghp_test") }
-  let(:repository) { Factories.repository(user: user, owner: "acme", name: "widgets", default_branch: "trunk") }
+  let_it_be(:user) { Factories.user(github_token: "ghp_test") }
+  let_it_be(:repository) { Factories.repository(user: user, owner: "acme", name: "widgets", default_branch: "trunk") }
 
   describe ".definition" do
     it "declares branch_name required and base_branch optional" do

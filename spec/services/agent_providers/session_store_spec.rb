@@ -1,7 +1,7 @@
 require "rails_helper"
 
 RSpec.describe AgentProviders::SessionStore do
-  let(:user) { Factories.user(codex_api_key: "sk-test") }
+  let_it_be(:user) { Factories.user(codex_api_key: "sk-test") }
   let(:job) { Factories.job(user: user) }
   let(:workflow) { Workflow.create!(job: job, trigger_kind: "initial") }
   let(:step) { Step.create!(workflow: workflow, kind: "implement", position: 0) }

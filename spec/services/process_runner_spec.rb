@@ -1221,7 +1221,7 @@ RSpec.describe ProcessRunner, :ci_only do
     # Regression: macOS refused the shared workspace lock's unlock with
     # ENOTSUP after the command had succeeded, and the raw Errno failed an
     # implement step that had already committed its work.
-    let(:job) { Factories.job_record }
+    let_it_be(:job) { Factories.job_record }
     let(:workflow) { Workflow.create!(job: job, trigger_kind: "initial", state: "running") }
 
     def run_in_workflow

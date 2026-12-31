@@ -2,7 +2,7 @@ require "rails_helper"
 require "ostruct"
 
 RSpec.describe RebaseAttemptGuard do
-  let(:job) { Factories.job }
+  let_it_be(:job) { Factories.job }
 
   def pr(head_sha: "head", base_sha: "base")
     OpenStruct.new(

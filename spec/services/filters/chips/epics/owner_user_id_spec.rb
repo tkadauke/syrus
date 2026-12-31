@@ -1,9 +1,9 @@
 require "rails_helper"
 
 RSpec.describe Filters::Chips::Epics::OwnerUserId do
-  let(:user) { Factories.user }
-  let(:other_user) { Factories.user }
-  let(:repo) { Factories.repository(user: user, owner: "acme", name: "widgets") }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:other_user) { Factories.user }
+  let_it_be(:repo) { Factories.repository(user: user, owner: "acme", name: "widgets") }
 
   def run(op:, value: nil, current_user: user)
     Filters::Compiler.call(
@@ -14,12 +14,12 @@ RSpec.describe Filters::Chips::Epics::OwnerUserId do
     )
   end
 
-  let!(:mine_by_user_id) { Factories.epic(user: user, repository: repo, owner_user: user) }
-  let!(:mine_by_owner_id) do
+  let_it_be(:mine_by_user_id) { Factories.epic(user: user, repository: repo, owner_user: user) }
+  let_it_be(:mine_by_owner_id) do
     Factories.epic(user: user, repository: repo).tap { |e| e.update_columns(owner_id: user.id, owner_user_id: nil) }
   end
-  let!(:theirs) { Factories.epic(user: user, repository: repo, owner_user: other_user) }
-  let!(:unclaimed) do
+  let_it_be(:theirs) { Factories.epic(user: user, repository: repo, owner_user: other_user) }
+  let_it_be(:unclaimed) do
     Factories.epic(user: user, repository: repo).tap { |e| e.update_columns(owner_id: nil, owner_user_id: nil) }
   end
 

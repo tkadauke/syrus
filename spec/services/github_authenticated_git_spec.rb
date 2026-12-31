@@ -1,8 +1,8 @@
 require "rails_helper"
 
 RSpec.describe GithubAuthenticatedGit do
-  let(:user) { Factories.user(github_token: "ghp_pat") }
-  let(:repository) { Factories.repository(user: user, owner: "acme", name: "widgets") }
+  let_it_be(:user) { Factories.user(github_token: "ghp_pat") }
+  let_it_be(:repository) { Factories.repository(user: user, owner: "acme", name: "widgets") }
   let(:git) { GitRunner.new }
   let(:installation) do
     Factories.installation(

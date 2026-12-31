@@ -1,8 +1,8 @@
 require "rails_helper"
 
 RSpec.describe RefMovementActions::PromoteDevelopmentToRelease do
-  let(:user) { Factories.user }
-  let(:repository) { Factories.repository(user: user, default_branch: "main") }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:repository) { Factories.repository(user: user, default_branch: "main") }
   include_context "delivery repositories"
 
   def configure_promotion(enabled: true)

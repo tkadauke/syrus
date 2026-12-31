@@ -1,9 +1,9 @@
 require "rails_helper"
 
 RSpec.describe McpToolRegistry do
-  let!(:bootstrap_admin) { Factories.user(admin: true) }
-  let(:user) { Factories.user }
-  let(:repository) { Factories.repository(user: user) }
+  let_it_be(:bootstrap_admin) { Factories.user(admin: true) }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:repository) { Factories.repository(user: user) }
 
   def chat_session(session_user: user, session_repository: repository, **attrs)
     ChatSession.create!({ user: session_user, repository: session_repository }.merge(attrs))

@@ -194,8 +194,8 @@ RSpec.describe McpToolUsageRecorder do
   end
 
   describe ".record_dispatch" do
-    let(:chat_user) { Factories.user }
-    let(:chat) { ChatSession.create!(user: chat_user, repository: Factories.repository(user: chat_user)) }
+    let_it_be(:chat_user) { Factories.user }
+    let_it_be(:chat) { ChatSession.create!(user: chat_user, repository: Factories.repository(user: chat_user)) }
 
     it "records a completed persistent-mode call+result pair from a successful MCP::Tool::Response" do
       response = described_class.record_dispatch(

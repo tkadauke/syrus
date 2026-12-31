@@ -3,9 +3,9 @@ require "open3"
 require "tmpdir"
 
 RSpec.describe CodingHandoffCapture, :ci_only do
-  let(:user) { Factories.user(github_token: "token") }
-  let(:repository) { Factories.repository(user: user, owner: "tkadauke", name: "syrus", default_branch: "main") }
-  let(:chat_session) { ChatSession.create!(user: user, repository: repository) }
+  let_it_be(:user) { Factories.user(github_token: "token") }
+  let_it_be(:repository) { Factories.repository(user: user, owner: "tkadauke", name: "syrus", default_branch: "main") }
+  let_it_be(:chat_session) { ChatSession.create!(user: user, repository: repository) }
 
   def git!(path, *args)
     out, err, status = Open3.capture3("git", *args, chdir: path.to_s)

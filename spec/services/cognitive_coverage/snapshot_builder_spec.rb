@@ -3,7 +3,7 @@ require "rails_helper"
 RSpec.describe CognitiveCoverage::SnapshotBuilder do
   include ActiveSupport::Testing::TimeHelpers
 
-  let(:repository) { Factories.repository(owner: "acme", name: "widgets", default_branch: "main") }
+  let_it_be(:repository) { Factories.repository(owner: "acme", name: "widgets", default_branch: "main") }
   let(:generated_at) { Time.zone.parse("2026-09-28 12:00:00 UTC") }
 
   def line(path, number, modified_at:, complexity: 0)

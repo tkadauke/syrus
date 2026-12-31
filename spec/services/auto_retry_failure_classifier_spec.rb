@@ -1,7 +1,7 @@
 require "rails_helper"
 
 RSpec.describe AutoRetryFailureClassifier do
-  let(:job) { Factories.job }
+  let_it_be(:job) { Factories.job }
   let(:workflow) { job.latest_workflow }
   let(:step) { workflow.first_step }
   let(:run) { step.runs.first }

@@ -3,9 +3,9 @@ require "open3"
 require "tmpdir"
 
 RSpec.describe LandingValidationPrefetchSource do
-  let(:user) { Factories.user(github_token: "ghp_test") }
-  let(:repository) { Factories.repository(user: user) }
-  let(:job) { Factories.job_record(user: user, repository: repository, state: "approved") }
+  let_it_be(:user) { Factories.user(github_token: "ghp_test") }
+  let_it_be(:repository) { Factories.repository(user: user) }
+  let_it_be(:job) { Factories.job_record(user: user, repository: repository, state: "approved") }
   let(:workflow) { Workflows::LandingValidation.instantiate(job: job) }
 
   def run_git(path, *args)

@@ -15,7 +15,7 @@ RSpec.describe RetryJobs::Modes::FailedStep do
     expect(result.error).to include("Guidance is required")
   end
 
-  let(:job) { Factories.job_record(state: "failed") }
+  let_it_be(:job) { Factories.job_record(state: "failed") }
   let(:workflow) { Workflow.create!(job: job, trigger_kind: "initial", agent_provider: job.agent_provider, state: "failed", started_at: 5.minutes.ago, finished_at: 1.minute.ago) }
 
   # The middle ground between restarting a grade loop blind and retrying

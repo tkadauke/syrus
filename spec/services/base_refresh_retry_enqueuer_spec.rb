@@ -1,9 +1,9 @@
 require "rails_helper"
 
 RSpec.describe BaseRefreshRetryEnqueuer do
-  let(:user) { Factories.user }
-  let(:repository) { Factories.repository(user: user) }
-  let(:job) { Factories.job_record(user: user, repository: repository, state: "failed", branch_name: nil) }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:repository) { Factories.repository(user: user) }
+  let_it_be(:job) { Factories.job_record(user: user, repository: repository, state: "failed", branch_name: nil) }
   let(:source) do
     Workflow.create!(job: job, trigger_kind: "initial", state: "failed", started_at: 10.minutes.ago,
       finished_at: 1.minute.ago, artifacts: { RebaseTarget::BASE_SHA_ARTIFACT => "old-base" })

@@ -6,7 +6,7 @@ require "rails_helper"
 # ladder each spent a budget of their own. They now share one per
 # (Job, step kind, fingerprint).
 RSpec.describe Runs::RepeatedFailure do
-  let(:job) { Factories.job_record(state: "running") }
+  let_it_be(:job) { Factories.job_record(state: "running") }
 
   def workflow
     Workflow.create!(job: job, user: job.user, trigger_kind: "initial", state: "failed", finished_at: Time.current)

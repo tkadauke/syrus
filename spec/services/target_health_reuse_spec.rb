@@ -2,7 +2,7 @@ require "rails_helper"
 require "tmpdir"
 
 RSpec.describe TargetHealthReuse do
-  let(:repository) { Factories.repository }
+  let_it_be(:repository) { Factories.repository }
 
   around do |example|
     Dir.mktmpdir("syrus-target-health-reuse") do |dir|

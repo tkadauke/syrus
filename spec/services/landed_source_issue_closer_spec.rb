@@ -1,9 +1,9 @@
 require "rails_helper"
 
 RSpec.describe LandedSourceIssueCloser do
-  let(:user) { Factories.user(github_token: "ghp_test") }
-  let(:repository) { Factories.repository(user: user, owner: "acme", name: "widgets") }
-  let(:job) { Factories.job_record(user: user, repository: repository, issue_number: 42, kind: "issue") }
+  let_it_be(:user) { Factories.user(github_token: "ghp_test") }
+  let_it_be(:repository) { Factories.repository(user: user, owner: "acme", name: "widgets") }
+  let_it_be(:job) { Factories.job_record(user: user, repository: repository, issue_number: 42, kind: "issue") }
   let(:client) { GithubClient.for_user(user) }
   let(:issue_url) { "https://api.github.com/repos/#{repository.slug}/issues/42" }
 

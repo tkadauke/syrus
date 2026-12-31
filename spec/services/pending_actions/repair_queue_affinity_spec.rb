@@ -3,8 +3,8 @@ require "rails_helper"
 RSpec.describe PendingActions::RepairQueueAffinity do
   include ActiveJob::TestHelper
 
-  let(:admin) { Factories.user(admin: true) }
-  let(:repository) { Factories.repository(user: admin) }
+  let_it_be(:admin) { Factories.user(admin: true) }
+  let_it_be(:repository) { Factories.repository(user: admin) }
   let(:job) { Factories.job_record(state: "running", repository: repository, user: admin, agent_provider: "claude") }
   let(:workflow) do
     Workflow.create!(

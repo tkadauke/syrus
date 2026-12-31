@@ -1,8 +1,8 @@
 require "rails_helper"
 
 RSpec.describe "checkpoint-backed blocked Workflow recovery" do
-  let(:user) { Factories.user }
-  let(:repository) { Factories.repository(user: user) }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:repository) { Factories.repository(user: user) }
   let(:job) do
     Factories.job_with_run(user:, repository:, state: "failed", branch_name: nil,
       workflow_attrs: { state: "blocked", started_at: 10.minutes.ago, finished_at: 5.minutes.ago },

@@ -5,10 +5,10 @@ require "rails_helper"
 # fallback or authorization request may block them. `default: allow` is not
 # enough: an explicit deny overrides any default.
 RSpec.describe "essential operations" do
-  let!(:_bootstrap_admin) { Factories.user(admin: true) }
-  let(:user) { Factories.user }
-  let(:repository) { Factories.repository(user:) }
-  let(:chat_session) { ChatSession.create!(user:, repository:) }
+  let_it_be(:_bootstrap_admin) { Factories.user(admin: true) }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:repository) { Factories.repository(user:) }
+  let_it_be(:chat_session) { ChatSession.create!(user:, repository:) }
   let(:server_context) { { chat_session: } }
 
   def deny_rule!(descriptor, layer: "instance", operation: descriptor.operation, delegable: true, selector: "eligible_roles")
@@ -190,8 +190,8 @@ RSpec.describe "essential operations" do
   end
 
   describe "scheduled runs" do
-    let(:job) { Factories.job_record(user:, repository:, kind: "cron", scheduled_task_id: 41, issue_number: nil) }
-    let(:run) { Factories.run(job:, user:) }
+    let_it_be(:job) { Factories.job_record(user:, repository:, kind: "cron", scheduled_task_id: 41, issue_number: nil) }
+    let_it_be(:run) { Factories.run(job:, user:) }
     let(:context) { McpToolContext.from_run(run) }
 
     it "never queues or skips essential workflow output, even under a deny rule" do

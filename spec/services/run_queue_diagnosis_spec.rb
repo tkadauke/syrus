@@ -1,8 +1,8 @@
 require "rails_helper"
 
 RSpec.describe RunQueueDiagnosis do
-  let(:job) { Factories.job_with_run(workflow_attrs: { state: "running" }, step_attrs: { state: "running" }) }
-  let(:run) { job.runs.sole }
+  let_it_be(:job) { Factories.job_with_run(workflow_attrs: { state: "running" }, step_attrs: { state: "running" }) }
+  let_it_be(:run) { job.runs.sole }
   let(:workflow) { run.workflow }
 
   before do

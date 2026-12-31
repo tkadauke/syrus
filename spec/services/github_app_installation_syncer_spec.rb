@@ -1,7 +1,7 @@
 require "rails_helper"
 
 RSpec.describe GithubAppInstallationSyncer do
-  let(:admin) { Factories.user }
+  let_it_be(:admin) { Factories.user }
   let(:installations_url) { "https://api.github.com/app/installations" }
   let(:headers) { { "Content-Type" => "application/json" } }
 

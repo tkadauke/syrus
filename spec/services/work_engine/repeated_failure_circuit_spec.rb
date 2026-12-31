@@ -1,7 +1,7 @@
 require "rails_helper"
 
 RSpec.describe WorkEngine::RepeatedFailureCircuit do
-  let(:job) { Factories.job_record(state: "failed") }
+  let_it_be(:job) { Factories.job_record(state: "failed") }
 
   def failed_attempt(finished_at:, app_revision:, error_message: "undefined method 'id' for an instance of Hash")
     workflow = Workflow.create!(

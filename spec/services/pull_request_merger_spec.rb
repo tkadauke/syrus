@@ -1,8 +1,8 @@
 require "rails_helper"
 
 RSpec.describe PullRequestMerger do
-  let(:user) { Factories.user(github_token: "ghp_test_token") }
-  let(:repository) do
+  let_it_be(:user) { Factories.user(github_token: "ghp_test_token") }
+  let_it_be(:repository) do
     Factories.repository(user: user, owner: "acme", name: "widgets", default_branch: "main")
   end
 

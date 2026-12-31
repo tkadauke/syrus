@@ -1,8 +1,8 @@
 require "rails_helper"
 
 RSpec.describe RepositoryReadiness do
-  let(:user) { Factories.user }
-  let(:repository) { Factories.repository(user:) }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:repository) { Factories.repository(user:) }
   let(:worker_decision) do
     RunQueueResolver::Decision.new(
       queue_name: "runs", requirements: { "os" => [ "linux" ] }, sticky_resume: false, blocked_reason: nil,

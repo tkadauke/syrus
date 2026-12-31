@@ -3,7 +3,7 @@ require "tmpdir"
 require "fileutils"
 
 RSpec.describe App::JobDetailPayload, :ci_only do
-  let(:user) { Factories.user }
+  let_it_be(:user) { Factories.user }
   let(:repo) { Factories.repository(user: user) }
 
   def payload_for(job)
@@ -1097,7 +1097,7 @@ RSpec.describe App::JobDetailPayload, :ci_only do
   end
 
   describe "#landing_queue_entry blocker jobs" do
-    let(:blocker_repo) { Factories.repository(user: user) }
+    let_it_be(:blocker_repo) { Factories.repository(user: user) }
 
     it "includes repository, latest workflow fields, and timestamps for each blocker job" do
       blocker_job = Factories.job_record(user: user, repository: blocker_repo, state: "implemented", issue_number: 10, issue_title: "Unfinished prerequisite")

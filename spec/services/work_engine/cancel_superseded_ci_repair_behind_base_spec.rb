@@ -6,8 +6,8 @@ require "rails_helper"
 # queued Job, whose own retry reads the latest Workflow, forever. The reconciler
 # now cancels it as superseded, without waiting out the first-Run grace period.
 RSpec.describe "Cancelling a CI repair held behind base" do
-  let(:user) { Factories.user }
-  let(:repository) { Factories.repository(user: user) }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:repository) { Factories.repository(user: user) }
   let(:head_sha) { "def1234567890000000000000000000000000000" }
   let(:job) do
     Factories.job_record(

@@ -1,9 +1,9 @@
 require "rails_helper"
 
 RSpec.describe StackChildPullRequestRetargeter do
-  let(:user) { Factories.user }
-  let(:repository) { Factories.repository(user: user, owner: "acme", name: "widgets") }
-  let(:parent) { Factories.job(user: user, repository: repository, pr_number: 10, branch_name: "syrus/parent") }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:repository) { Factories.repository(user: user, owner: "acme", name: "widgets") }
+  let_it_be(:parent) { Factories.job(user: user, repository: repository, pr_number: 10, branch_name: "syrus/parent") }
   let(:client) { GithubClient.new(user: user, access_token: "ghp_test") }
 
   def stub_retarget(number, status: 200)

@@ -1,7 +1,7 @@
 require "rails_helper"
 
 RSpec.describe Repositories::Filter do
-  let(:user) { Factories.user }
+  let_it_be(:user) { Factories.user }
 
   describe ".build_tree_from_url_params" do
     it "translates legacy dropdown params into a flat AND-of-chips tree" do
@@ -104,8 +104,8 @@ RSpec.describe Repositories::Filter do
   end
 
   describe "#apply" do
-    let(:repository) { Factories.repository(user: user, owner: "acme", name: "widgets") }
-    let(:other) { Factories.repository(user: user, owner: "bob", name: "api") }
+    let_it_be(:repository) { Factories.repository(user: user, owner: "acme", name: "widgets") }
+    let_it_be(:other) { Factories.repository(user: user, owner: "bob", name: "api") }
 
     it "filters by owner" do
       filter = described_class.from_params({ github_owner: "acme" }, user: user)

@@ -1,7 +1,7 @@
 require "rails_helper"
 
 RSpec.describe App::DashboardPayload::WorkflowProgress do
-  let(:workflow) { Workflow.create!(job: Factories.job_record, trigger_kind: "initial", state: "running") }
+  let_it_be(:workflow) { Workflow.create!(job: Factories.job_record, trigger_kind: "initial", state: "running") }
 
   def add(kind, state, position, loop_id: nil, iteration: 1, details: {})
     workflow.steps.create!(kind:, state:, position:, loop_id:, iteration:, details:)

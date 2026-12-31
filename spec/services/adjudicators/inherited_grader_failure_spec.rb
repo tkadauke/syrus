@@ -1,9 +1,9 @@
 require "rails_helper"
 
 RSpec.describe Adjudicators::InheritedGraderFailure do
-  let(:job) { Factories.job }
-  let(:workflow) { job.workflows.first }
-  let(:step) { workflow.steps.first }
+  let_it_be(:job) { Factories.job }
+  let_it_be(:workflow) { job.workflows.first }
+  let_it_be(:step) { workflow.steps.first }
 
   def classifier_result(inherited:, inherited_names: [], new_names: [])
     MainBranchFailureClassifier::Result.new(

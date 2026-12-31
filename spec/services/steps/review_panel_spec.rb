@@ -1,9 +1,9 @@
 require "rails_helper"
 
 RSpec.describe "serial review panels" do
-  let(:user) { Factories.user(claude_oauth_token: "test", codex_api_key: "test") }
-  let(:repository) { Factories.repository(user: user) }
-  let(:job) { Factories.job(repository: repository, user: user, owner_user: user) }
+  let_it_be(:user) { Factories.user(claude_oauth_token: "test", codex_api_key: "test") }
+  let_it_be(:repository) { Factories.repository(user: user) }
+  let_it_be(:job) { Factories.job(repository: repository, user: user, owner_user: user) }
   let(:workflow) { job.workflows.last }
   let(:resolution) do
     ProviderRouting::Resolver::PanelResolution.new(

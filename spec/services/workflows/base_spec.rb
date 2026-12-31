@@ -1,11 +1,11 @@
 require "rails_helper"
 
 RSpec.describe Workflows::Base do
-  let(:user) { Factories.user(github_token: "ghp_test") }
-  let(:repository) { Factories.repository(user: user) }
+  let_it_be(:user) { Factories.user(github_token: "ghp_test") }
+  let_it_be(:repository) { Factories.repository(user: user) }
 
   describe ".plugin_workflow_artifacts" do
-    let(:job) { Factories.job_record(repository:) }
+    let_it_be(:job) { Factories.job_record(repository:) }
 
     before { allow(Syrus::PluginRegistry).to receive(:providers_for).and_call_original }
 

@@ -1,8 +1,8 @@
 require "rails_helper"
 
 RSpec.describe JobStateRepair do
-  let(:user) { Factories.user }
-  let(:repository) { Factories.repository(user: user) }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:repository) { Factories.repository(user: user) }
 
   def build_job(state, **attrs)
     Factories.job_record(state: state, repository: repository, user: user, **attrs)

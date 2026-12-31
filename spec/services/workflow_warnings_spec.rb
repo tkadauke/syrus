@@ -1,7 +1,7 @@
 require "rails_helper"
 
 RSpec.describe WorkflowWarnings do
-  let(:job) { Factories.job_with_run(step_attrs: { kind: "grader" }) }
+  let_it_be(:job) { Factories.job_with_run(step_attrs: { kind: "grader" }) }
   let(:workflow) { job.latest_workflow }
   let(:step) { workflow.first_step }
 

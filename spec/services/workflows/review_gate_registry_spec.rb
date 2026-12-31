@@ -1,9 +1,9 @@
 require "rails_helper"
 
 RSpec.describe Workflows::ReviewGateRegistry do
-  let(:user) { Factories.user(github_token: "ghp_test") }
-  let(:repository) { Factories.repository(user: user, owner: "acme", name: "widgets") }
-  let(:job) { Factories.job_record(user: user, repository: repository, state: "open") }
+  let_it_be(:user) { Factories.user(github_token: "ghp_test") }
+  let_it_be(:repository) { Factories.repository(user: user, owner: "acme", name: "widgets") }
+  let_it_be(:job) { Factories.job_record(user: user, repository: repository, state: "open") }
   let(:fake_provider) do
     Class.new do
       include Syrus::Plugin::ReviewGate
