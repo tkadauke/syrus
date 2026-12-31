@@ -4,7 +4,7 @@ RSpec.describe Mcp::Tools::SubmitAdversarialReviewTool do
   # submit_adversarial_review is role-gated to WORKFLOW_ADVERSARIAL_REVIEWER,
   # which is assigned when the step.kind is "adversarial_review". Using
   # initial_run would produce WORKFLOW_IMPLEMENT and trigger the capability guard.
-  let(:run) do
+  let_it_be(:run) do
     job = Factories.job
     workflow = job.latest_workflow
     step = Step.create!(workflow: workflow, kind: "adversarial_review", position: 99)

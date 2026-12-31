@@ -1,8 +1,8 @@
 require "rails_helper"
 
 RSpec.describe Mcp::Tools::ProposalToolSupport do
-  let(:user) { Factories.user }
-  let(:chat_session) { ChatSession.create!(user: user) }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:chat_session) { ChatSession.create!(user: user) }
   let(:message) do
     chat_session.messages.create!(
       role: "assistant",

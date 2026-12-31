@@ -2,9 +2,9 @@ require "rails_helper"
 require "tmpdir"
 
 RSpec.describe Mcp::Tools::AttachRepositoryTool, :ci_only do
-  let(:user) { Factories.user(github_token: "ghp_test_token") }
-  let(:repository) { Factories.repository(user: user, owner: "tkadauke", name: "syrus", default_branch: "main") }
-  let(:chat_session) { ChatSession.create!(user: user) }
+  let_it_be(:user) { Factories.user(github_token: "ghp_test_token") }
+  let_it_be(:repository) { Factories.repository(user: user, owner: "tkadauke", name: "syrus", default_branch: "main") }
+  let_it_be(:chat_session) { ChatSession.create!(user: user) }
   let(:bare_remote_dir) { Pathname.new(Dir.mktmpdir("syrus-attach-tool-bare")) }
 
   before do

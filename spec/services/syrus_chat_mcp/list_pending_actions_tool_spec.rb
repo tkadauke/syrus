@@ -1,8 +1,8 @@
 require "rails_helper"
 
 RSpec.describe Mcp::Tools::ListPendingActionsTool, :full_chat_access do
-  let(:user) { Factories.user }
-  let(:chat_session) { ChatSession.create!(user: user) }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:chat_session) { ChatSession.create!(user: user) }
 
   def call_tool(arguments = {})
     server = MCP::Server.new(name: "syrus-chat-sidecar", tools: [ described_class ], server_context: { chat_session: chat_session })

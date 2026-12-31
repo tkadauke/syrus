@@ -1,8 +1,8 @@
 require "rails_helper"
 
 RSpec.describe Mcp::Tools::ReadWorkerHealthTool do
-  let(:admin) { Factories.user(admin: true) }
-  let(:chat) { ChatSession.create!(user: admin, title: "Operations") }
+  let_it_be(:admin) { Factories.user(admin: true) }
+  let_it_be(:chat) { ChatSession.create!(user: admin, title: "Operations") }
 
   def parsed(response)
     JSON.parse(response.content.first.fetch(:text))

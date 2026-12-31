@@ -1,7 +1,7 @@
 require "rails_helper"
 
 RSpec.describe Mcp::Tools::SubmitJobMetadataTool do
-  let(:run) { Factories.job.initial_run }
+  let_it_be(:run) { Factories.job.initial_run }
 
   before do
     run.step.update_columns(kind: "refresh_job_metadata")

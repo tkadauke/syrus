@@ -1,9 +1,9 @@
 require "rails_helper"
 
 RSpec.describe Mcp::Tools::ResetJobTool do
-  let(:user) { Factories.user(admin: true) }
-  let(:repository) { Factories.repository(user:) }
-  let(:chat_session) { ChatSession.create!(user:, repository:) }
+  let_it_be(:user) { Factories.user(admin: true) }
+  let_it_be(:repository) { Factories.repository(user:) }
+  let_it_be(:chat_session) { ChatSession.create!(user:, repository:) }
 
   it "creates a descriptive pending action for an eligible Job" do
     job = Factories.job_record(user:, repository:, state: "failed", branch_name: "syrus/feature", pr_number: 12)

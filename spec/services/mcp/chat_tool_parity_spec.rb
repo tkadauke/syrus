@@ -5,7 +5,7 @@ require "rails_helper"
 # that contributes it; this spec proves the mechanism with no participant and
 # with a synthetic one.
 RSpec.describe Mcp::ChatToolParity do
-  let(:admin) { Factories.user(admin: true) }
+  let_it_be(:admin) { Factories.user(admin: true) }
 
   def exception_attributes(overrides = {})
     { reason_code: "requires_coding_checkout", explanation: "Needs a checkout.", owner: "example",

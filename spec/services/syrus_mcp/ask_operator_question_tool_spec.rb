@@ -1,7 +1,7 @@
 require "rails_helper"
 
 RSpec.describe Mcp::Tools::AskOperatorQuestionTool do
-  let(:run) { Factories.job.initial_run }
+  let_it_be(:run) { Factories.job.initial_run }
 
   it "asks for enough context to answer each item in isolation" do
     expect(described_class.description.squish).to include(

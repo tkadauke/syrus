@@ -1,9 +1,9 @@
 require "rails_helper"
 
 RSpec.describe Mcp::Tools::OpenInCodingModeTool, full_chat_access: :all do
-  let(:user) { Factories.user(github_token: "ghp_test") }
-  let(:repository) { Factories.repository(user: user) }
-  let(:chat_session) { ChatSession.create!(user: user, repository: repository, mode: "coding") }
+  let_it_be(:user) { Factories.user(github_token: "ghp_test") }
+  let_it_be(:repository) { Factories.repository(user: user) }
+  let_it_be(:chat_session) { ChatSession.create!(user: user, repository: repository, mode: "coding") }
 
   before do
     feature = Feature.find_or_create_by!(slug: "coding_mode") do |record|

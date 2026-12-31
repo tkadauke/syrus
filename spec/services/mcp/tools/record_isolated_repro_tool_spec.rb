@@ -3,7 +3,7 @@ require "tmpdir"
 require "fileutils"
 
 RSpec.describe Mcp::Tools::RecordIsolatedReproTool do
-  let(:job) { Factories.job }
+  let_it_be(:job) { Factories.job }
   let(:workflow) { job.workflows.last }
   let(:fix_run) { job.initial_run }
 

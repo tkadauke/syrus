@@ -5,7 +5,7 @@ RSpec.describe Mcp::Tools::ReadLiveStateTool do
     Mcp::Sidecar.authorize_tool(described_class)
   end
 
-  let(:run) { Factories.job.initial_run }
+  let_it_be(:run) { Factories.job.initial_run }
 
   def call(detail: "compact", context: { run_id: run.id })
     described_class.call(detail: detail, server_context: context)

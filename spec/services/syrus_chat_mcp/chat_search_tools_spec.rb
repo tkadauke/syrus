@@ -2,17 +2,17 @@ require "rails_helper"
 
 RSpec.describe "Mcp::Tools chat search tools", :full_chat_access do
   # Consume the first-user admin-promotion slot so `user` below is not auto-promoted.
-  let!(:_bootstrap_admin) { Factories.user(admin: true) }
+  let_it_be(:_bootstrap_admin) { Factories.user(admin: true) }
 
-  let(:user) { Factories.user }
-  let(:other_user) { Factories.user }
-  let(:admin) { Factories.user(admin: true) }
-  let(:repository) { Factories.repository(user: user, name: "widgets") }
-  let(:other_repository) { Factories.repository(user: other_user, name: "other-widgets") }
-  let(:admin_repository) { Factories.repository(user: admin, name: "admin-widgets") }
-  let(:chat_session) { ChatSession.create!(user: user, repository: repository, title: "Current chat") }
-  let(:other_user_chat) { ChatSession.create!(user: other_user, repository: other_repository, title: "Other user chat") }
-  let(:admin_chat_session) { ChatSession.create!(user: admin, repository: admin_repository, title: "Admin chat") }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:other_user) { Factories.user }
+  let_it_be(:admin) { Factories.user(admin: true) }
+  let_it_be(:repository) { Factories.repository(user: user, name: "widgets") }
+  let_it_be(:other_repository) { Factories.repository(user: other_user, name: "other-widgets") }
+  let_it_be(:admin_repository) { Factories.repository(user: admin, name: "admin-widgets") }
+  let_it_be(:chat_session) { ChatSession.create!(user: user, repository: repository, title: "Current chat") }
+  let_it_be(:other_user_chat) { ChatSession.create!(user: other_user, repository: other_repository, title: "Other user chat") }
+  let_it_be(:admin_chat_session) { ChatSession.create!(user: admin, repository: admin_repository, title: "Admin chat") }
 
   before do
     allow(AppEvents).to receive(:broadcast)

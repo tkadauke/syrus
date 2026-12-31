@@ -1,12 +1,12 @@
 require "rails_helper"
 
 RSpec.describe Mcp::Tools::AdminReadOperationalLogsTool do
-  let!(:bootstrap_admin) { Factories.user(admin: true) }
-  let(:admin) { Factories.user(admin: true) }
-  let(:user) { Factories.user }
-  let(:repository) { Factories.repository(user: admin, owner: "tkadauke", name: "syrus") }
-  let(:admin_chat_session) { ChatSession.create!(user: admin, repository: repository) }
-  let(:non_admin_chat_session) { ChatSession.create!(user: user, repository: Factories.repository(user: user)) }
+  let_it_be(:bootstrap_admin) { Factories.user(admin: true) }
+  let_it_be(:admin) { Factories.user(admin: true) }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:repository) { Factories.repository(user: admin, owner: "tkadauke", name: "syrus") }
+  let_it_be(:admin_chat_session) { ChatSession.create!(user: admin, repository: repository) }
+  let_it_be(:non_admin_chat_session) { ChatSession.create!(user: user, repository: Factories.repository(user: user)) }
 
   before do
     Feature.where(slug: "operational_log_indexing").delete_all

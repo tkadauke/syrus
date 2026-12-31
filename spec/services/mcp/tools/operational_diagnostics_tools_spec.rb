@@ -1,15 +1,15 @@
 require "rails_helper"
 
 RSpec.describe Mcp::Tools::OperationalDiagnosticsTools do
-  let(:admin) { Factories.user(admin: true) }
-  let(:member) { Factories.user }
-  let(:repository) { Factories.repository(user: admin) }
-  let(:admin_chat) { ChatSession.create!(user: admin, repository: repository, title: "Operations") }
-  let(:member_chat) { ChatSession.create!(user: member, title: "Operations") }
-  let(:coworker) do
+  let_it_be(:admin) { Factories.user(admin: true) }
+  let_it_be(:member) { Factories.user }
+  let_it_be(:repository) { Factories.repository(user: admin) }
+  let_it_be(:admin_chat) { ChatSession.create!(user: admin, repository: repository, title: "Operations") }
+  let_it_be(:member_chat) { ChatSession.create!(user: member, title: "Operations") }
+  let_it_be(:coworker) do
     Coworkers::Coworker.create!(owner_user: admin, name: "Maya", handle: "maya", workspace_repo: repository.remote_url)
   end
-  let(:coworker_chat) { ChatSession.create!(user: admin, repository: repository, title: "Maya") }
+  let_it_be(:coworker_chat) { ChatSession.create!(user: admin, repository: repository, title: "Maya") }
   let(:scope) { Syrus::EffectScope.new(label: "operational diagnostics tools spec") }
 
   let(:tool_names) do

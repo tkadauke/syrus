@@ -2,7 +2,7 @@ require "rails_helper"
 
 RSpec.describe Mcp::Tools::AuthorizationSupport do
   # Consume the first-user admin-promotion slot so the test user is not auto-promoted.
-  let!(:_bootstrap_admin) { Factories.user(admin: true) }
+  let_it_be(:_bootstrap_admin) { Factories.user(admin: true) }
 
   let(:user) { Factories.user }
   let(:repository) { Factories.repository(user: user) }

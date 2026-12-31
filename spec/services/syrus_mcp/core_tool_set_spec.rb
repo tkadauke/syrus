@@ -1,7 +1,7 @@
 require "rails_helper"
 
 RSpec.describe SyrusMcp::CoreToolSet do
-  let(:run) { Factories.job.initial_run }
+  let_it_be(:run) { Factories.job.initial_run }
 
   describe ".available_for?" do
     it "returns true for any repository" do

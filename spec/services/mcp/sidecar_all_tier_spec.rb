@@ -1,7 +1,7 @@
 require "rails_helper"
 
 RSpec.describe Mcp::Sidecar, ".chat_tools tier resolution" do
-  let(:chat_session) { ChatSession.create!(user: Factories.user) }
+  let_it_be(:chat_session) { ChatSession.create!(user: Factories.user) }
 
   def names(tier)
     described_class.chat_tools(chat_session, tier: tier).map { |tool| McpToolRegistry.tool_name_for(tool).to_s }

@@ -8,8 +8,8 @@ require "rails_helper"
 # want of a descriptor. Same tool, same capability, two different answers
 # decided only by which kind of chat was asking.
 RSpec.describe "operator approval for plugin-provided chat tools" do
-  let(:user) { Factories.user }
-  let(:chat_session) { ChatSession.create!(user:) }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:chat_session) { ChatSession.create!(user:) }
   let(:context) { McpToolContext.from_chat_session(chat_session) }
   let(:server_context) { { chat_session: chat_session } }
 

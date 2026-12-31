@@ -1,7 +1,7 @@
 require "rails_helper"
 
 RSpec.describe "permission management MCP tools" do
-  let(:user) { Factories.user }
+  let_it_be(:user) { Factories.user }
   let(:chat_session) { ChatSession.create!(user: user) }
   let(:context) { { chat_session: chat_session, chat_message: chat_session.messages.create!(role: "user", content: { text: "Manage permissions" }) } }
   let(:descriptor) do

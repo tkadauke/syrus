@@ -2,7 +2,7 @@ require "rails_helper"
 
 RSpec.describe "Mcp::Tools access control", :full_chat_access do
   # Consume the first-user admin-promotion slot so subsequent users are not auto-promoted.
-  let!(:_bootstrap_admin) { Factories.user(admin: true) }
+  let_it_be(:_bootstrap_admin) { Factories.user(admin: true) }
 
   let(:user) { Factories.user }
   let(:repository) { Factories.repository(user: user, owner: "acme", name: "widgets") }
@@ -54,9 +54,9 @@ RSpec.describe "Mcp::Tools access control", :full_chat_access do
   end
 
   context "when the current user is a repository member" do
-    let(:owner) { Factories.user }
-    let(:shared_repository) { Factories.repository(user: owner, owner: "shared", name: "repo") }
-    let(:member) { Factories.user(admin: false) }
+    let_it_be(:owner) { Factories.user }
+    let_it_be(:shared_repository) { Factories.repository(user: owner, owner: "shared", name: "repo") }
+    let_it_be(:member) { Factories.user(admin: false) }
     let(:chat_session) { ChatSession.create!(user: member, repository: shared_repository) }
 
     before do

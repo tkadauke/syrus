@@ -3,7 +3,7 @@ require "base64"
 require "fileutils"
 
 RSpec.describe SyrusMcp::SubmitVisualArtifactTool do
-  let(:run) { Factories.job.initial_run }
+  let_it_be(:run) { Factories.job.initial_run }
   let(:png_bytes) { "\x89PNG\r\n\x1a\n".b }
   let(:png_base64) { Base64.strict_encode64(png_bytes) }
 

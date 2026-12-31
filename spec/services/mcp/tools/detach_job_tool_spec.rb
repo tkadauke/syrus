@@ -1,10 +1,10 @@
 require "rails_helper"
 
 RSpec.describe Mcp::Tools::DetachJobTool do
-  let(:admin) { Factories.user(admin: true) }
-  let(:repository) { Factories.repository(user: admin, default_branch: "main") }
-  let(:chat) { ChatSession.create!(user: admin, repository: repository) }
-  let(:job) { Factories.job_record(user: admin, repository: repository, issue_number: 10068, pr_number: 10068, branch_name: "syrus/child", state: "implemented") }
+  let_it_be(:admin) { Factories.user(admin: true) }
+  let_it_be(:repository) { Factories.repository(user: admin, default_branch: "main") }
+  let_it_be(:chat) { ChatSession.create!(user: admin, repository: repository) }
+  let_it_be(:job) { Factories.job_record(user: admin, repository: repository, issue_number: 10068, pr_number: 10068, branch_name: "syrus/child", state: "implemented") }
   let(:context) { { chat_session: chat } }
   let(:plan) do
     {

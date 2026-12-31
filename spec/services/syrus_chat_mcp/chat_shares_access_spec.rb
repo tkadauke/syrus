@@ -1,10 +1,10 @@
 require "rails_helper"
 
 RSpec.describe "chat MCP share access" do
-  let(:owner) { Factories.user }
-  let(:recipient) { Factories.user }
-  let(:outsider) { Factories.user }
-  let(:shared_chat) { ChatSession.create!(user: owner, title: "Shared MCP chat") }
+  let_it_be(:owner) { Factories.user }
+  let_it_be(:recipient) { Factories.user }
+  let_it_be(:outsider) { Factories.user }
+  let_it_be(:shared_chat) { ChatSession.create!(user: owner, title: "Shared MCP chat") }
 
   def call_tool(user, tool, arguments = {})
     grant_full_chat_access(user)

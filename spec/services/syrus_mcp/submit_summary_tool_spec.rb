@@ -1,7 +1,7 @@
 require "rails_helper"
 
 RSpec.describe Mcp::Tools::SubmitSummaryTool do
-  let(:run) { Factories.job.initial_run }
+  let_it_be(:run) { Factories.job.initial_run }
 
   def call(pr_title: "Add greeting helper", pr_body: "Adds a tiny greet helper.", summary: "Implemented greet.")
     described_class.call(

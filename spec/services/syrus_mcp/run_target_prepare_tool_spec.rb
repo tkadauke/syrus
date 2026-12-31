@@ -2,7 +2,7 @@ require "rails_helper"
 require "fileutils"
 
 RSpec.describe SyrusMcp::RunTargetPrepareTool do
-  let(:run) { Factories.job.initial_run }
+  let_it_be(:run) { Factories.job.initial_run }
   let(:workflow) { run.workflow }
   let(:workspace_path) { WorkflowWorkspace.path_for(workflow) }
 

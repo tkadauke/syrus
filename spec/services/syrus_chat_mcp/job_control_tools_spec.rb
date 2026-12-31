@@ -5,11 +5,11 @@ require "support/unlanding_feature"
 # revokes every rule the account holds for the selector before it writes the
 # ones it keeps, so a full grant first was only written to be revoked.
 RSpec.describe "Mcp::Tools job control tools" do
-  let!(:_bootstrap_admin) { Factories.user(admin: true) }
+  let_it_be(:_bootstrap_admin) { Factories.user(admin: true) }
 
-  let(:user) { Factories.user }
-  let(:repository) { Factories.repository(user: user) }
-  let(:chat_session) { ChatSession.create!(user: user, repository: repository) }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:repository) { Factories.repository(user: user) }
+  let_it_be(:chat_session) { ChatSession.create!(user: user, repository: repository) }
 
   before do
     grant_tool_access(
@@ -1609,10 +1609,10 @@ RSpec.describe "Mcp::Tools job control tools" do
   end
 
   context "admin bypass" do
-    let(:admin) { Factories.user(admin: true) }
-    let(:other_user) { Factories.user }
-    let(:other_repository) { Factories.repository(user: other_user) }
-    let(:admin_chat_session) { ChatSession.create!(user: admin) }
+    let_it_be(:admin) { Factories.user(admin: true) }
+    let_it_be(:other_user) { Factories.user }
+    let_it_be(:other_repository) { Factories.repository(user: other_user) }
+    let_it_be(:admin_chat_session) { ChatSession.create!(user: admin) }
 
     before { grant_tool_access(Mcp::Tools::SetJobPriorityTool, grantee: admin) }
 
