@@ -1,13 +1,17 @@
-import { useCallback, useLayoutEffect, useRef, useState } from "react"
+import { useCallback, useContext, useLayoutEffect, useRef, useState } from "react"
 import { useTranslation } from "react-i18next"
 import type { FavoriteChange, FavoriteList, NavigationClient } from "../../navigation/client"
 import type { Manifest, Target } from "../../navigation/types"
 import { subscribeToPluginContributions } from "../../pluginContributionRegistry"
 import { reportHandledError } from "../../lib/handledErrorReporting"
+import { ShortcutPreference } from "./shortcutPreference"
 import { ApiError } from "../../api/client"
 
 export function useFavorites(open: boolean, client?: NavigationClient | null, manifest?: Manifest | null) {
   const { t } = useTranslation("nav")
+  const shortcuts = useContext(ShortcutPreference)
+  const preference = useRef(shortcuts)
+  preference.current = shortcuts
   const request = useRef<{ controller: AbortController; writing: boolean; recheck: boolean } | null>(null)
   const [saved, setSaved] = useState<{ scope: string; list: FavoriteList }>()
   const [busy, setBusy] = useState(false)
@@ -18,11 +22,11 @@ export function useFavorites(open: boolean, client?: NavigationClient | null, ma
   const list = enabled && saved?.scope === scope ? saved?.list : undefined
 
   const refresh = useCallback(
-    async (change?: FavoriteChange, message = ""): Promise<FavoriteList | undefined> => {
+    async (change?: FavoriteChange, message = "", verifying = false): Promise<FavoriteList | undefined> => {
       if (!client || !scope || client.isRejected()) return
       if (change && request.current) return
       if (!change) {
-        setSaved(undefined)
+        if (!verifying) setSaved(undefined)
         announce("")
         // Reads are disposable. A write may still commit, so re-read only
         // after it settles and never publish its pre-invalidation response.
@@ -39,8 +43,19 @@ export function useFavorites(open: boolean, client?: NavigationClient | null, ma
       setError(false)
       announce("")
       try {
+        const initial = preference.current
         const answer = await client.favorites(controller.signal, change)
         if (controller.signal.aborted || pending.recheck) return
+        // Do not overwrite a local toggle with an older read from another device.
+        if (
+          typeof answer?.shortcutsEnabled === "boolean" &&
+          !initial.saving &&
+          !preference.current.saving &&
+          initial.enabled === preference.current.enabled &&
+          initial.enabled !== answer.shortcutsEnabled
+        ) {
+          initial.reconcile(answer.shortcutsEnabled)
+        }
         setSaved(answer ? { scope, list: answer } : undefined)
         if (answer) announce(message)
         return answer
@@ -120,5 +135,6 @@ export function useFavorites(open: boolean, client?: NavigationClient | null, ma
     void refresh({ operation: "order", ids, revision: list.revision }, t("nav:go_to.moved", { title: target.title, position: index + 1 }))
   }
 
-  return { enabled, list, refresh, busy, error: error || list?.failed, announcement, toggle, move, retry: () => void refresh() }
+  const verify = useCallback(() => refresh(undefined, "", true), [refresh])
+  return { enabled, list, verify, busy, error: error || list?.failed, announcement, toggle, move, retry: () => void refresh() }
 }

@@ -39,6 +39,7 @@
     "footer_close": "Claudere",
     "key_ctrl": "Ctrl",
     "key_shift": "Shift",
+    "shortcut_error": "Notae servari non potuerunt. Iterum conare.",
     "shortcut_off": "Notas navigationis exstinguere",
     "shortcut_on": "Notas navigationis accendere",
     "sidebar_crumb": "Spatium laboris",

@@ -1,13 +1,13 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { StrictMode } from "react"
-import { afterEach, describe, expect, it, vi } from "vitest"
+import { describe, expect, it, vi } from "vitest"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import type { NavigationClient } from "../../navigation/client"
 import { postJson } from "../../api/client"
 import { GoToLauncher } from "./GoToLauncher"
 import { GoToDialog, type GoToDialogProps } from "./GoToDialog"
 import { GoToExtensionsProvider, type GoToExtensions } from "./extensions"
-import { goToShortcutEnabled, setGoToShortcutEnabled, useGoToShortcut } from "./shortcut"
+import { useGoToShortcut } from "./shortcut"
 import type { Manifest, Target } from "../../navigation/types"
 
 function nav(id: string, title: string, url: string, extra: Partial<Target> = {}): Target {
@@ -32,8 +32,6 @@ vi.mock("../../api/client", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../api/client")>()),
   postJson: vi.fn()
 }))
-
-afterEach(() => window.localStorage.clear())
 
 describe("GoToDialog", () => {
   it("opens on All with a focused empty combobox and the first row selected", () => {
@@ -304,13 +302,6 @@ describe("GoToDialog", () => {
     for (const el of [tabs, bar, footer]) expect(el.classList.contains("shrink-0")).toBe(true)
     expect(screen.getByRole("listbox").classList.contains("shrink-0")).toBe(false)
   })
-
-  it("persists the shortcut opt-out from the footer", () => {
-    setup()
-    fireEvent.click(screen.getByRole("button", { name: "Turn off Go to shortcuts" }))
-    expect(goToShortcutEnabled()).toBe(false)
-    expect(screen.getByRole("button", { name: "Turn on Go to shortcuts" })).toBeInTheDocument()
-  })
 })
 
 function ShortcutProbe({ onOpen, enabled = true }: { onOpen: () => void; enabled?: boolean }) {
@@ -360,7 +351,5 @@ describe("useGoToShortcut", () => {
     rerender(<ShortcutProbe enabled={false} onOpen={onOpen} />)
     fireEvent.keyDown(document.body, { key: "g" })
     expect(onOpen).not.toHaveBeenCalled()
-    setGoToShortcutEnabled(false)
-    expect(goToShortcutEnabled()).toBe(false)
   })
 })

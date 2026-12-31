@@ -39,6 +39,7 @@
     "footer_close": "Schließen",
     "key_ctrl": "Strg",
     "key_shift": "Umschalt",
+    "shortcut_error": "Tastenkürzel konnten nicht gespeichert werden. Versuch es erneut.",
     "shortcut_off": "Navigationskürzel ausschalten",
     "shortcut_on": "Navigationskürzel einschalten",
     "sidebar_crumb": "Arbeitsbereich",
