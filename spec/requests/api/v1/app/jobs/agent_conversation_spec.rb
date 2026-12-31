@@ -10,9 +10,10 @@ RSpec.describe "App API job agent_conversation", type: :request do
 
   describe "GET /api/v1/app/jobs/:id/agent_conversation" do
     it "returns the node/edge graph for a job the requester can see" do
-      workflow = Workflow.create!(job: job, user: owner, trigger_kind: "initial", agent_provider: "claude")
-      step = Step.create!(workflow: workflow, kind: "implement", position: 0, state: "succeeded")
-      run = Run.create!(job: job, step: step, trigger_kind: "initial", agent_provider: "claude", agent_summary: "Did the thing")
+      job = Factories.job_with_run(repository: repo, agent_provider: "claude",
+        step_attrs: { state: "succeeded" }, run_attrs: { agent_summary: "Did the thing" })
+      workflow = job.workflows.sole
+      run = job.runs.sole
 
       sign_in_as(owner)
 
@@ -30,12 +31,13 @@ RSpec.describe "App API job agent_conversation", type: :request do
     end
 
     it "returns the requested workflow graph without mixing in other workflow nodes" do
-      older_workflow = Workflow.create!(job: job, user: owner, trigger_kind: "initial", agent_provider: "claude")
-      older_step = Step.create!(workflow: older_workflow, kind: "implement", position: 0, state: "succeeded")
-      older_run = Run.create!(job: job, step: older_step, trigger_kind: "initial", agent_provider: "claude", agent_summary: "Older run")
+      job = Factories.job_with_run(repository: repo, agent_provider: "claude",
+        step_attrs: { state: "succeeded" }, run_attrs: { agent_summary: "Older run" })
+      older_workflow = job.workflows.sole
+      older_run = job.runs.sole
       newer_workflow = Workflow.create!(job: job, user: owner, trigger_kind: "retry", agent_provider: "claude")
       newer_step = Step.create!(workflow: newer_workflow, kind: "implement", position: 0, state: "succeeded")
-      newer_run = Run.create!(job: job, step: newer_step, trigger_kind: "retry", agent_provider: "claude", agent_summary: "Newer run")
+      newer_run = Factories.run(job: job, step: newer_step, trigger_kind: "retry", agent_provider: "claude", agent_summary: "Newer run")
 
       sign_in_as(owner)
 

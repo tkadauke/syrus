@@ -19,6 +19,8 @@ RSpec.describe Syrus::ServerTimeZone do
 
   it "fails clearly for an invalid explicit zone" do
     expect { described_class.resolve("SYRUS_TIME_ZONE" => "Mars/Olympus") }
-      .to raise_error(ArgumentError, /SYRUS_TIME_ZONE must be a valid IANA time zone identifier/)
+      .to raise_error(ArgumentError) do |error|
+        expect(error.message).to include("SYRUS_TIME_ZONE", "IANA")
+      end
   end
 end

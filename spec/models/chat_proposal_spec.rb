@@ -97,8 +97,12 @@ RSpec.describe ChatProposal do
         media_ids: ["bogus", "snapshot:", "photo:1", "snapshot:abc"]
       )
 
-      expect(proposal).not_to be_valid
-      expect(proposal.errors[:media_ids].join).to match(/invalid entry/)
+      proposal.media_ids.each do |ref|
+        proposal.media_ids = [ ref ]
+        expect(ChatMediaRef.valid?(ref)).to be(false)
+        expect(proposal).not_to be_valid
+        expect(proposal.errors[:media_ids]).to be_present
+      end
     end
 
     it "accepts valid format entries when IDs belong to the session" do
@@ -139,8 +143,9 @@ RSpec.describe ChatProposal do
         media_ids: ["snapshot:#{snapshot.id}"]
       )
 
+      expect(ChatMediaRef.valid?(proposal.media_ids.sole)).to be(true)
       expect(proposal).not_to be_valid
-      expect(proposal.errors[:media_ids].join).to match(/does not belong to this chat session/)
+      expect(proposal.errors[:media_ids]).to be_present
     end
 
     it "rejects a chat_image ID that is not attached to the session" do
@@ -152,8 +157,9 @@ RSpec.describe ChatProposal do
         media_ids: ["chat_image:99999"]
       )
 
+      expect(ChatMediaRef.valid?(proposal.media_ids.sole)).to be(true)
       expect(proposal).not_to be_valid
-      expect(proposal.errors[:media_ids].join).to match(/does not belong to this chat session/)
+      expect(proposal.errors[:media_ids]).to be_present
     end
 
     it "accepts a preview_panel_version ID that belongs to the session" do
@@ -184,8 +190,9 @@ RSpec.describe ChatProposal do
         media_ids: ["preview_panel_version:#{version.id}"]
       )
 
+      expect(ChatMediaRef.valid?(proposal.media_ids.sole)).to be(true)
       expect(proposal).not_to be_valid
-      expect(proposal.errors[:media_ids].join).to match(/does not belong to this chat session/)
+      expect(proposal.errors[:media_ids]).to be_present
     end
   end
 
@@ -221,9 +228,9 @@ RSpec.describe ChatProposal do
     proposal = described_class.new(chat_session: chat_session, kind: "bogus", state: "lost")
 
     expect(proposal).not_to be_valid
-    expect(proposal.errors[:slug]).to include("can't be blank")
-    expect(proposal.errors[:title]).to include("can't be blank")
-    expect(proposal.errors[:body]).to include("can't be blank")
+    expect(proposal.errors.where(:slug, :blank)).to be_present
+    expect(proposal.errors.where(:title, :blank)).to be_present
+    expect(proposal.errors.where(:body, :blank)).to be_present
     expect(proposal.errors[:kind]).to be_present
     expect(proposal.errors[:state]).to be_present
   end
@@ -238,7 +245,7 @@ RSpec.describe ChatProposal do
     )
 
     expect(duplicate).not_to be_valid
-    expect(duplicate.errors[:slug]).to include("has already been taken")
+    expect(duplicate.errors.where(:slug, :taken)).to be_present
   end
 
   it "allows the same slug in different chat sessions" do
@@ -282,7 +289,7 @@ RSpec.describe ChatProposal do
       ])
 
       expect { described_class.topological_sort(described_class.where(id: [ a.id, b.id ])) }
-        .to raise_error(ArgumentError, /cycle/)
+        .to raise_error(ArgumentError)
     end
   end
 

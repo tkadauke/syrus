@@ -21,7 +21,7 @@ RSpec.describe "Admin features", type: :request do
       get "/admin/features"
 
       expect(response).to redirect_to(root_path)
-      expect(flash[:alert]).to match(/admin/i)
+      expect(flash[:alert]).to eq(I18n.t("application.admin_required"))
     end
 
     it "serves the React features shell for admins" do

@@ -8,10 +8,6 @@ RSpec.describe "API: /api/v1/app/admin/overview", type: :request do
     Rails.cache.clear
   end
 
-  def cached_stuck_snapshot(items)
-    Admin::StuckItemsCache::Snapshot.new(items: items, captured_at: Time.current)
-  end
-
   def parse_body
     JSON.parse(response.body)
   end
@@ -25,7 +21,7 @@ RSpec.describe "API: /api/v1/app/admin/overview", type: :request do
       "v" => 1,
       "error" => {
         "code" => "unauthorized",
-        "message" => "Sign in to use the app API."
+        "message" => I18n.t("api.base.sign_in_required")
       }
     )
   end
@@ -43,7 +39,7 @@ RSpec.describe "API: /api/v1/app/admin/overview", type: :request do
       "v" => 1,
       "error" => {
         "code" => "forbidden",
-        "message" => "Admin access required."
+        "message" => I18n.t("api.base.admin_forbidden")
       }
     )
   end
@@ -54,7 +50,7 @@ RSpec.describe "API: /api/v1/app/admin/overview", type: :request do
     job = Factories.job(user: admin)
     run = job.initial_run
     run.update_columns(state: "running", started_at: 10.minutes.ago, last_heartbeat_at: 10.minutes.ago)
-    allow(Admin::StuckItemsCache).to receive(:read).and_call_original
+    allow(Rails.cache).to receive(:read).and_call_original
     sign_in_as(admin)
 
     get api_v1_app_admin_overview_path
@@ -89,14 +85,14 @@ RSpec.describe "API: /api/v1/app/admin/overview", type: :request do
     expect(body).not_to have_key("resource_admission")
     expect(body).not_to have_key("chat_scoped_events")
     expect(body).not_to include("stuck", "stuck_pagination", "stuck_snapshot")
-    expect(Admin::StuckItemsCache).not_to have_received(:read)
+    expect(Rails.cache).not_to have_received(:read).with(Admin::StuckItemsCache::CACHE_KEY, any_args)
   end
 
   it "surfaces stalled classifier-pending Jobs on the admin overview" do
     admin = Factories.user(admin: true)
     repo = Factories.repository(user: admin)
-    job = Job.create!(user: admin, repository: repo, issue_number: 4846)
-    job.update_columns(created_at: 20.minutes.ago, updated_at: 20.minutes.ago)
+    job = Factories.job_record(user: admin, repository: repo, issue_number: 4846, state: "triaging",
+                               triaging_reason: "classifier_pending", created_at: 20.minutes.ago)
     sign_in_as(admin)
 
     get api_v1_app_admin_overview_path
@@ -137,16 +133,22 @@ RSpec.describe "API: /api/v1/app/admin/overview", type: :request do
     )
     sign_in_as(admin)
 
-    metrics = capture_performance_budget { get api_v1_app_admin_overview_path }
+    # The shared budget excludes queue tables. Observe those separately so
+    # a history scan cannot pass unnoticed.
+    history_reads = []
+    observe = lambda do |*, payload|
+      sql = payload[:sql].to_s
+      history_reads << sql if sql.match?(/\b(?:FROM|JOIN) ["\x60]?solid_queue_recurring_executions\b/i)
+    end
+    metrics = ActiveSupport::Notifications.subscribed(observe, "sql.active_record") do
+      capture_performance_budget { get api_v1_app_admin_overview_path }
+    end
 
     expect(response).to have_http_status(:ok)
     expect(parse_body.fetch("recurring")).to eq("count" => 1)
-    expect_performance_budget(
-      metrics,
-      max_sql: 32,
-      max_payload_bytes: 80.kilobytes,
-      forbidden_sql: [ /\bFROM "?solid_queue_recurring_executions"?/i ]
-    )
+    expect(history_reads).to be_empty
+    # The default overview takes 26 application reads. Leave ~20% for new rollups.
+    expect_performance_budget(metrics, max_sql: 32, max_payload_bytes: 80.kilobytes)
   end
 
   it "returns cadence-aware recurring overdue tasks for the recurring diagnostics page" do
@@ -216,7 +218,6 @@ RSpec.describe "API: /api/v1/app/admin/overview", type: :request do
       observed_at: 1.minute.ago,
       details: { message: message }
     )
-    allow(Admin::StuckItemsCache).to receive(:read).and_return(cached_stuck_snapshot([]))
     sign_in_as(admin)
 
     get api_v1_app_admin_overview_path
@@ -243,7 +244,6 @@ RSpec.describe "API: /api/v1/app/admin/overview", type: :request do
       cpu_used_percent: 42,
       raw_metrics: { "large" => "payload" }
     )
-    allow(Admin::StuckItemsCache).to receive(:read).and_return(cached_stuck_snapshot([]))
     sign_in_as(admin)
 
     get api_v1_app_admin_overview_path
@@ -257,14 +257,6 @@ RSpec.describe "API: /api/v1/app/admin/overview", type: :request do
 
   it "returns resource admission diagnostics only when requested for the subpage" do
     admin = Factories.user(admin: true)
-    resource_admission = {
-      windows: { recent_hours: 24, delayed_hours: 6 },
-      active_consumers: [],
-      recent_top_consumers: []
-    }
-    allow(Admin::ResourceAdmissionDiagnosticsPayload).to receive(:new)
-      .and_return(instance_double(Admin::ResourceAdmissionDiagnosticsPayload, as_json: resource_admission))
-    allow(Admin::StuckItemsCache).to receive(:read).and_return(cached_stuck_snapshot([]))
     sign_in_as(admin)
 
     get api_v1_app_admin_overview_path, params: { page: "resource_admission" }
@@ -276,12 +268,11 @@ RSpec.describe "API: /api/v1/app/admin/overview", type: :request do
       "recent_top_consumers" => []
     )
     expect(parse_body).not_to have_key("chat_scoped_events")
-    expect(parse_body.keys).to eq([ "v", "resource_admission" ])
+    expect(parse_body.keys).to contain_exactly("v", "resource_admission")
   end
 
   it "returns scoped chat event diagnostics only when requested for the subpage" do
     admin = Factories.user(admin: true)
-    allow(Admin::StuckItemsCache).to receive(:read).and_return(cached_stuck_snapshot([]))
     sign_in_as(admin)
 
     get api_v1_app_admin_overview_path, params: { page: "scoped_chat_events" }

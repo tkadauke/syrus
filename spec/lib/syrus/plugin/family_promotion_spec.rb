@@ -25,10 +25,10 @@ RSpec.describe Syrus::Plugin::FamilyPromotion do
 
   it "rejects stable capabilities missing implementation or contract evidence" do
     implementations = described_class.new(manifests: [ manifest("one") ])
-    expect(implementations.violations.first.message).to include("1 independent in-tree implementation")
+    expect(implementations.violations.sole).to have_attributes(family: :promotion_fixture, capability: :items, implementations: 1, contract_tested: true)
 
     contracts = described_class.new(manifests: [ manifest("one"), manifest("two") ], contracted_capabilities: Set.new)
-    expect(contracts.violations.first.message).to include("no generated contract test")
+    expect(contracts.violations.sole).to have_attributes(family: :promotion_fixture, capability: :items, implementations: 2, contract_tested: false)
   end
 
   it "counts mapped legacy registrations while a family is migrating" do

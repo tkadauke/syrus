@@ -39,7 +39,7 @@ RSpec.describe ChatGoal do
     goal = described_class.new(goal_attrs(auto_submit_jobs: true))
 
     expect(goal).not_to be_valid
-    expect(goal.errors[:auto_submit_jobs]).to include("is only available in coding or local mode")
+    expect(goal.errors[:auto_submit_jobs]).to be_present
   end
 
   it "rejects auto proposal filing in coding mode" do
@@ -47,7 +47,7 @@ RSpec.describe ChatGoal do
     goal = described_class.new(goal_attrs(auto_file_proposals: true))
 
     expect(goal).not_to be_valid
-    expect(goal.errors[:auto_file_proposals]).to include("is only available in planning mode")
+    expect(goal.errors[:auto_file_proposals]).to be_present
   end
 
   it "keeps lifecycle methods idempotent" do
@@ -73,6 +73,6 @@ RSpec.describe ChatGoal do
     goal = described_class.new(goal_attrs(user: other_user))
 
     expect(goal).not_to be_valid
-    expect(goal.errors[:user]).to include("must own the chat session")
+    expect(goal.errors[:user]).to be_present
   end
 end

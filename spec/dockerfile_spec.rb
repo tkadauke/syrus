@@ -55,7 +55,10 @@ RSpec.describe "Dockerfile" do
   it "probes readiness only for web/default image roles" do
     healthchecks = dockerfile.scan(/^HEALTHCHECK .+$/)
 
-    expect(healthchecks.size).to eq(2)
+    stages = dockerfile.split(/^(?=FROM )/).index_by { |stage| stage.lines.first.split.last }
+    %w[app worker-dev].each do |name|
+      expect(stages.fetch(name)).to match(/^HEALTHCHECK .+$/), "Missing readiness probe in #{name}"
+    end
     healthchecks.each do |healthcheck|
       expect(healthcheck).to include('curl -fsS http://127.0.0.1/readyz')
       expect(healthcheck).to include('[ -n "$SYRUS_ROLE" ] && [ "$SYRUS_ROLE" != "web" ]')

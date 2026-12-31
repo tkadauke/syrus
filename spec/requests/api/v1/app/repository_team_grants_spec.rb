@@ -62,7 +62,7 @@ RSpec.describe "API: /api/v1/app/repositories/:repository_id/team_grants", type:
       post "/api/v1/app/repositories/#{repository.id}/team_grants", params: { team_name: "Platform", role: "write" }, as: :json
 
       expect(response).to have_http_status(:unprocessable_content)
-      expect(parse_body.dig("error", "message")).to include("already has a grant")
+      expect(parse_body.dig("error", "message")).to eq(I18n.t("api.repository_team_grants.already_granted", team: team.name))
     end
 
     it "changes an existing grant's role" do

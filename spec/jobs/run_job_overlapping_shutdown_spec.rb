@@ -10,6 +10,7 @@ require "rails_helper"
 # The drain is now one process-wide flag set by SolidQueue's worker-stop hook.
 RSpec.describe RunJob, "overlapping jobs when the worker stops" do
   include ActiveJob::TestHelper
+  include InlineRunHandlers
 
   let(:job) { Factories.job }
   let(:workflow) { job.latest_workflow }
@@ -45,8 +46,8 @@ RSpec.describe RunJob, "overlapping jobs when the worker stops" do
     release_second = Queue.new
     ran = []
 
-    allow_any_instance_of(described_class).to receive(:perform_step) do |run_job|
-      current = run_job.instance_variable_get(:@run)
+    allow_any_instance_of(described_class).to receive(:perform_step) do
+      current = Thread.current.fetch(:syrus_current_run)
       ran << current.id
       case current.id
       when first.id
@@ -56,29 +57,31 @@ RSpec.describe RunJob, "overlapping jobs when the worker stops" do
         # Created while this job drives the Workflow, so it is held for
         # inline pickup rather than enqueued.
         successor = queued_run(92)
+        second.step.update!(next_step_id: successor.step_id)
         second_in_step << true
         release_second.pop
       end
-    end
-    allow_any_instance_of(described_class).to receive(:next_inline_run) do |run_job|
-      run_job.instance_variable_get(:@run).id == second.id ? successor : nil
     end
 
     # The first job starts first and is still in its step when the second
     # starts; the first then finishes, and only then does the worker stop.
     first_thread = Thread.new { described_class.perform_now(first.id) }
-    first_in_step.pop
+    Timeout.timeout(60, Timeout::Error, "first worker never entered its step") { first_in_step.pop }
     second_thread = Thread.new { described_class.perform_now(second.id) }
-    second_in_step.pop
+    Timeout.timeout(60, Timeout::Error, "second worker never entered its step") { second_in_step.pop }
     release_first << true
-    first_thread.join
+    Timeout.timeout(60, Timeout::Error, "first worker never finished") { first_thread.value }
     stop_worker!
     release_second << true
-    second_thread.join
+    Timeout.timeout(60, Timeout::Error, "second worker never finished") { second_thread.value }
 
     expect(ran).to contain_exactly(first.id, second.id)
     expect(successor.reload).to be_queued
     expect(enqueued_jobs.select { |entry| entry[:job] == RunJob }.map { |entry| entry[:args].first }).to include(successor.id)
+  ensure
+    release_first << true
+    release_second << true
+    [ first_thread, second_thread ].compact.each { |thread| thread.kill.join if thread.alive? }
   end
 
   # The loop read the drain flag twice: once to decide whether to keep the
@@ -86,31 +89,25 @@ RSpec.describe RunJob, "overlapping jobs when the worker stops" do
   # kept it held (so it was not handed back) and then broke out without
   # running it: queued with no queue job until the reconciler noticed (F162).
   it "hands the successor back when the worker stops between deciding and running" do
-    current = running_run(90)
-    successor = queued_run(91)
+    current = queued_run(90)
+    successor = nil
     clear_enqueued_jobs
-    ran = []
-    allow_any_instance_of(described_class).to receive(:perform_step) { |run_job| ran << run_job.instance_variable_get(:@run).id }
-    allow_any_instance_of(described_class).to receive(:next_inline_run) do |run_job|
-      run_job.instance_variable_get(:@run).id == current.id ? successor : nil
+    ran = drive_inline(current, successor_kind: "grader") do
+      successor = queued_run(91)
+      current.step.update!(next_step_id: successor.step_id)
+      allow(Syrus::QueueDrain).to receive(:local_draining?).and_return(false, true)
     end
-    allow_any_instance_of(described_class).to receive(:shutdown_requested?).and_return(false, true)
-    Thread.current[::Run::INLINE_HELD_RUN_IDS] = [ successor.id ]
-
-    described_class.perform_now(current.id)
 
     ran_successor = ran.include?(successor.id)
-    handed_back = enqueued_jobs.select { |entry| entry[:job] == RunJob }.map { |entry| entry[:args].first }.include?(successor.id)
-    expect(ran_successor || handed_back).to be(true)
+    handed_back = enqueued_jobs.any? { |entry| entry[:job] == RunJob && entry[:args].first == successor.id }
+    expect([ ran_successor, handed_back ].count(true)).to eq(1)
   end
 
   it "does not install a TERM trap of its own" do
-    run = running_run(90)
-    allow_any_instance_of(described_class).to receive(:perform_step)
-    allow_any_instance_of(described_class).to receive(:next_inline_run).and_return(nil)
+    run = queued_run(90)
     expect(Signal).not_to receive(:trap)
 
-    described_class.perform_now(run.id)
+    expect(drive_inline(run, successor_kind: "grader") { }).to include(run.id)
   end
 
   it "marks the process draining from SolidQueue's worker-stop hook" do

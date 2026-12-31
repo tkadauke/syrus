@@ -36,7 +36,7 @@ describe("admin_list_processes tool card", () => {
       processes: [
         {
           id: 1,
-          kind: "agent",
+          kind: "worker",
           hostname: "worker-1",
           pid: 4242,
           state: "running",
@@ -53,7 +53,8 @@ describe("admin_list_processes tool card", () => {
 
     render(<>{adminListProcessesToolCard.renderExpanded(context({ input: { state: "all", kind: "agent", limit: 5 }, parsedResult }))}</>)
 
-    expect(screen.getAllByText("agent")).toHaveLength(2)
+    expect(screen.getByText("agent")).toBeInTheDocument()
+    expect(within(screen.getByRole("table")).getByText("worker")).toBeInTheDocument()
     expect(screen.getByText("all")).toBeInTheDocument()
     expect(screen.getByText("5")).toBeInTheDocument()
     expect(screen.getByText("worker-1")).toBeInTheDocument()
@@ -91,7 +92,7 @@ describe("admin_list_processes tool card", () => {
     ["syrus-chat-sidecar.admin_list_processes", (payload: unknown) => ({ structured_content: payload })],
     ["admin_list_processes", (payload: unknown) => ({ content: [{ type: "text", text: JSON.stringify(payload) }] })]
   ])("normalizes and redacts %s results through the shared tool-card path", (rawName, wrapResult) => {
-    const payload = { processes: [{ id: 7, hostname: "worker-secret", kind: "agent", command: "do not render" }] }
+    const payload = { processes: [{ id: 7, hostname: "worker-secret", kind: "worker", command: "do not render" }] }
     const result = wrapResult(payload)
     const toolGroup: ChatToolGroupItem = {
       type: "tool_group",
@@ -114,13 +115,14 @@ describe("admin_list_processes tool card", () => {
       ]
     }
 
-    const { container } = render(<ToolGroup item={toolGroup} />)
-    fireEvent.click(container.querySelector("summary") as HTMLElement)
+    render(<ToolGroup item={toolGroup} />)
+    fireEvent.click(screen.getByText("Admin list processes"))
     expect(screen.getByText("worker-secret")).toBeInTheDocument()
-    expect(screen.getAllByText("agent")).toHaveLength(2)
+    expect(screen.getByText("agent")).toBeInTheDocument()
+    expect(within(screen.getByRole("table")).getByText("worker")).toBeInTheDocument()
     expect(screen.getByText("5")).toBeInTheDocument()
     expect(screen.queryByText("top-secret")).not.toBeInTheDocument()
     expect(screen.queryByText("do not render")).not.toBeInTheDocument()
-    expect(within(screen.getByRole("table")).getAllByText("ID")).not.toHaveLength(0)
+    expect(within(screen.getByRole("table")).getByRole("columnheader", { name: "ID" })).toBeInTheDocument()
   })
 })

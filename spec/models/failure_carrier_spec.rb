@@ -41,7 +41,10 @@ RSpec.describe "failure carrier" do
 
   describe "StepDispatcher hard failures" do
     it "declares the reason the dispatcher chose, including terminal_descendant_failed_after_success" do
-      StepDispatcher.new(workflow).send(:hard_fail_workflow!, "terminal_descendant_failed_after_success")
+      step.update_columns(state: "failed")
+      failed_run(step: step)
+
+      StepDispatcher.finish_workflow!(workflow)
 
       expect(workflow.reload).to be_failed
       expect(workflow.problem).to have_attributes(code: "terminal_descendant_failed_after_success", scope: :workflow,
@@ -52,7 +55,7 @@ RSpec.describe "failure carrier" do
       step.update_columns(state: "failed")
       failed_run(step: step, problem_code: "git_conflict")
 
-      StepDispatcher.new(workflow, advancing_from: step).send(:hard_fail_workflow!)
+      StepDispatcher.fail_from(step)
 
       expect(workflow.reload.problem).to have_attributes(code: "git_conflict")
       expect(workflow.problem.evidence).to include(step_id: step.id)
@@ -98,9 +101,11 @@ RSpec.describe "failure carrier" do
     it "records a typed reason when failed behind an unstarted retry" do
       prior = Step.create!(workflow: workflow, kind: "implement", position: 1, state: "queued")
       failed_run(step: prior, problem_code: "timeout")
-      unstarted = Run.create!(job: job, step: prior, trigger_kind: "initial", state: "cancelled")
+      unstarted = Run.create!(job: job, step: prior, trigger_kind: "initial", state: "queued")
 
-      workflow.send(:restore_failure_behind_unstarted_retry!, unstarted)
+      workflow.fail!
+
+      expect(unstarted.reload).to be_cancelled
 
       expect(prior.reload).to be_failed
       expect(prior.failure_problem).to have_attributes(code: "timeout", provenance: "structured")

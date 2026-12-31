@@ -88,7 +88,7 @@ RSpec.describe Syrus::PluginRoots do
 
       expect(roots.resolve("same")).to eq(app.join("plugins/same"))
       expect(roots.duplicate_names).to eq([ "same" ])
-      expect(roots.problems.fetch(0).message).to include("exists in both plugin roots", "skipping")
+      expect(roots.problems).to include(have_attributes(code: :duplicate, plugin_name: "same", path: external.join("same")))
     end
   end
 

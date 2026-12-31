@@ -30,10 +30,17 @@ RSpec.describe CredentialFenceTestChannel, type: :channel do
   end
 
   it "hands outgoing frames to Action Cable inside the locked credential fence" do
-    expect(connection).to receive(:with_current_credentials).and_call_original
+    frames = -> { transmissions }
+    inside_fence = []
+    connection.define_singleton_method(:with_current_credentials) do |&block|
+      block.call
+      inside_fence.concat(frames.call)
+      :delivered
+    end
 
     subscription.transmit({ type: "changed" })
 
+    expect(inside_fence).to include("type" => "changed")
     expect(transmissions).to include("type" => "changed")
   end
 

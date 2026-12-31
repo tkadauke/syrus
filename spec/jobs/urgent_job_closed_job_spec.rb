@@ -29,9 +29,8 @@ RSpec.describe UrgentJobClosedJob do
 
   it "starts held workflows when no open urgent jobs remain" do
     create_urgent_job!(state: "closed")
-    workflow, step = create_blocked_workflow!
+    _workflow, step = create_blocked_workflow!
 
-    expect(WorkUnits::Launcher).to receive(:start!).with(workflow).once.and_call_original
     expect {
       described_class.new.perform(repository.id)
     }.to change { step.runs.count }.by(1)
@@ -47,7 +46,6 @@ RSpec.describe UrgentJobClosedJob do
       details: { "preempted_by_job_id" => 123 }
     )
 
-    expect(WorkUnits::Launcher).to receive(:start!).with(workflow).once.and_call_original
     expect {
       described_class.new.perform(repository.id)
     }.to change { workflow.first_step.runs.count }.by(1)

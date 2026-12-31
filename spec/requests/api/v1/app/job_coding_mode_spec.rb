@@ -1,4 +1,5 @@
 require "rails_helper"
+require "support/request_git_remote"
 
 RSpec.describe "App API job coding mode", type: :request do
   let(:user) { Factories.user(github_token: "ghp_test") }
@@ -14,7 +15,7 @@ RSpec.describe "App API job coding mode", type: :request do
   def path(job_record) = "/api/v1/app/jobs/#{job_record.id}/open_in_coding_mode"
 
   context "when coding_mode feature is disabled" do
-    before { allow(Feature).to receive(:coding_mode_enabled?).and_return(false) }
+    before { Feature.find_or_initialize_by(slug: "coding_mode").update!(category: "Labs", name: "Coding Mode", enabled: false) }
 
     it "returns 422 with feature_disabled error" do
       post path(job), as: :json
@@ -25,9 +26,13 @@ RSpec.describe "App API job coding mode", type: :request do
   end
 
   context "when coding_mode feature is enabled" do
+    include RequestGitRemote
+
+    around { |example| with_local_git { example.run } }
+
     before do
-      allow(Feature).to receive(:coding_mode_enabled?).and_return(true)
-      allow(ChatWorkspace).to receive(:ensure_job_branch_checkout!)
+      create_remote(repo, branches: %w[syrus/fix-login-1 syrus/fix-login-2])
+      Feature.find_or_initialize_by(slug: "coding_mode").update!(category: "Labs", name: "Coding Mode", enabled: true)
     end
 
     it "returns 422 for a job in a non-eligible state" do
@@ -57,7 +62,7 @@ RSpec.describe "App API job coding mode", type: :request do
       expect(response).to have_http_status(:unprocessable_content)
       expect(parse_body.dig("error", "code")).to eq("validation_failed")
       expect(parse_body.dig("error", "message")).to eq(JobCodingMode::Takeover::GITHUB_TOKEN_REQUIRED_MESSAGE)
-      expect(ChatWorkspace).not_to have_received(:ensure_job_branch_checkout!)
+      expect(Dir.glob(File.join(ENV.fetch("SYRUS_DATA_ROOT"), "chat-workspaces/*/repositories/**/.git"))).to be_empty
       expect(job.reload).to be_implemented
     end
 
@@ -84,8 +89,9 @@ RSpec.describe "App API job coding mode", type: :request do
       post path(job), as: :json
 
       chat = ChatSession.last
-      expect(ChatWorkspace).to have_received(:ensure_job_branch_checkout!)
-        .with(chat, repo, "syrus/fix-login-1")
+      expect(chat.coding_checkout_branch).to eq(job.branch_name)
+      checkout = ChatWorkspace.repo_path_for(chat, repo)
+      expect(GitRunner.new.run("branch", "--show-current", chdir: checkout.to_s).strip).to eq(job.branch_name)
     end
 
     it "uses feedback as the first coding chat prompt" do
@@ -140,7 +146,6 @@ RSpec.describe "App API job coding mode", type: :request do
                                           branch_name: "syrus/fix-login-1",
                                           approved_via: "operator",
                                           approved_at: Time.current)
-      allow(Job::ApprovalPropagator).to receive(:dismiss).and_return(double(message: nil))
 
       post path(approved_job), as: :json
 
@@ -152,7 +157,6 @@ RSpec.describe "App API job coding mode", type: :request do
                                           branch_name: "syrus/fix-login-2",
                                           approved_via: "operator",
                                           approved_at: Time.current)
-      allow(Job::ApprovalPropagator).to receive(:dismiss).and_return(double(message: nil))
 
       post path(approved_job), as: :json
       first_chat_id = approved_job.reload.linked_chat_id
@@ -166,15 +170,16 @@ RSpec.describe "App API job coding mode", type: :request do
     end
 
     it "rejects a job with active workflow ownership" do
-      workflow = Workflow.create!(job: job, trigger_kind: "retry", state: "running")
-      step = Step.create!(workflow: workflow, kind: "implement", position: 0, state: "running")
-      Run.create!(job: job, user: user, step: step, trigger_kind: "retry", state: "running")
+      active = Factories.job_with_run(repository: repo, state: "implemented", branch_name: "syrus/active",
+        workflow_attrs: { trigger_kind: "retry", state: "running" },
+        step_attrs: { state: "running" }, run_attrs: { state: "running" })
 
-      post path(job), as: :json
+      post path(active), as: :json
 
       expect(response).to have_http_status(:unprocessable_content)
-      expect(parse_body.dig("error", "message")).to include("active workflow ownership")
-      expect(job.reload).to be_implemented
+      expect(parse_body.dig("error", "code")).to eq("validation_failed")
+      expect(active.reload).to be_implemented
+      expect(active.linked_chat_id).to be_nil
     end
 
     it "allows takeover when the only active workflow is a queued initial hold" do

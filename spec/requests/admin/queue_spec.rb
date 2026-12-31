@@ -17,7 +17,7 @@ RSpec.describe "Admin queue inspector", type: :request do
       get "/admin/queue"
 
       expect(response).to redirect_to(root_path)
-      expect(flash[:alert]).to match(/admin/i)
+      expect(flash[:alert]).to eq(I18n.t("application.admin_required"))
     end
 
     it "serves the React queue shell for admins" do

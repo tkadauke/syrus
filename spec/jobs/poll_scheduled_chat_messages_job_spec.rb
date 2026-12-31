@@ -22,14 +22,16 @@ RSpec.describe PollScheduledChatMessagesJob do
 
   it "enqueues due unsent scheduled messages" do
     due = create_scheduled_message(fire_at: 1.minute.ago)
-    create_scheduled_message(fire_at: 1.minute.from_now)
-    create_scheduled_message(fire_at: 1.minute.ago, sent_at: Time.current)
-    due.update_column(:fire_job_claimed_until, nil)
+    future = create_scheduled_message(fire_at: 1.minute.from_now)
+    sent = create_scheduled_message(fire_at: 1.minute.ago, sent_at: Time.current)
+    [ due, future, sent ].each { |message| message.update_column(:fire_job_claimed_until, nil) }
     clear_enqueued_jobs
 
     described_class.perform_now
 
     expect(ScheduledChatMessageFireJob).to have_been_enqueued.with(due.id).once
+    expect(ScheduledChatMessageFireJob).not_to have_been_enqueued.with(future.id)
+    expect(ScheduledChatMessageFireJob).not_to have_been_enqueued.with(sent.id)
   end
 
   it "does not duplicate a known pending fire job on repeated poll ticks" do

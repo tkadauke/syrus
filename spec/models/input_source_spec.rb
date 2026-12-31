@@ -60,7 +60,7 @@ RSpec.describe InputSource do
 
   describe "data migration backfill" do
     it "creates an InputSources::Github record automatically when a repository is created" do
-      repo = Repository.create!(user: user, owner: "acme", name: "test-#{SecureRandom.hex(4)}")
+      repo = Factories.repository(user: user)
 
       expect(repo.github_input_source).to be_present
       expect(repo.github_input_source.config["trigger_label"]).to eq("syrus")
@@ -69,18 +69,13 @@ RSpec.describe InputSource do
     end
 
     it "copies the repository trigger_label into the input source config" do
-      repo = Repository.create!(
-        user: user,
-        owner: "acme",
-        name: "test-#{SecureRandom.hex(4)}",
-        trigger_label: "automate-me"
-      )
+      repo = Factories.repository(user: user, trigger_label: "automate-me")
 
       expect(repo.github_input_source.config["trigger_label"]).to eq("automate-me")
     end
 
     it "reads trigger_label through the input source config" do
-      repo = Repository.create!(user: user, owner: "acme", name: "test-#{SecureRandom.hex(4)}", trigger_label: "deploy")
+      repo = Factories.repository(user: user, trigger_label: "deploy")
       repo.github_input_source.update_columns(config: { "trigger_label" => "ship-it" })
       repo.reload
 
@@ -88,7 +83,7 @@ RSpec.describe InputSource do
     end
 
     it "reads polling_enabled through the input source" do
-      repo = Repository.create!(user: user, owner: "acme", name: "test-#{SecureRandom.hex(4)}")
+      repo = Factories.repository(user: user)
       repo.github_input_source.update_columns(polling_enabled: false)
       repo.reload
 
@@ -96,14 +91,14 @@ RSpec.describe InputSource do
     end
 
     it "syncs polling_enabled change to the input source" do
-      repo = Repository.create!(user: user, owner: "acme", name: "test-#{SecureRandom.hex(4)}")
+      repo = Factories.repository(user: user)
       repo.update!(polling_enabled: false)
 
       expect(repo.github_input_source.reload.polling_enabled).to be false
     end
 
     it "syncs trigger_label change to the input source config" do
-      repo = Repository.create!(user: user, owner: "acme", name: "test-#{SecureRandom.hex(4)}")
+      repo = Factories.repository(user: user)
       repo.update!(trigger_label: "new-label")
 
       expect(repo.github_input_source.reload.config["trigger_label"]).to eq("new-label")

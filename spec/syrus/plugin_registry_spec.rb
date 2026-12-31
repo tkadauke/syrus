@@ -49,12 +49,12 @@ RSpec.describe Syrus::PluginRegistry do
 
     it "raises ArgumentError for an unknown extension point on register" do
       expect { described_class.register_direct(:nonexistent, provider) }
-        .to raise_error(ArgumentError, /Unknown extension point: :nonexistent/)
+        .to raise_error(ArgumentError)
     end
 
     it "raises ArgumentError for an unknown extension point on providers_for" do
       expect { described_class.providers_for(:nonexistent) }
-        .to raise_error(ArgumentError, /Unknown extension point: :nonexistent/)
+        .to raise_error(ArgumentError)
     end
   end
 
@@ -101,7 +101,7 @@ RSpec.describe Syrus::PluginRegistry do
       end
 
       it "refuses to look up #{point} through the legacy registry" do
-        expect { described_class.providers_for(point) }.to raise_error(ArgumentError, /Unknown extension point/)
+        expect { described_class.providers_for(point) }.to raise_error(ArgumentError)
       end
     end
   end

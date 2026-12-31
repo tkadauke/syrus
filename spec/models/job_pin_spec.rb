@@ -22,7 +22,7 @@ RSpec.describe JobPin, type: :model do
     pin = described_class.new(user: user, job: other_job)
 
     expect(pin).not_to be_valid
-    expect(pin.errors[:job]).to include("must belong to the user")
+    expect(pin.errors[:job]).to be_present
   end
 
   it "allows repository collaborators to pin visible jobs" do

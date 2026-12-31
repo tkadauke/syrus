@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react"
+import { fireEvent, render, screen, within } from "@testing-library/react"
 import { describe, expect, it } from "vitest"
 import type { ChatPendingActionInline } from "../../api/chats"
 import type { ToolCardContext } from "../../pluginToolCards"
@@ -16,6 +16,18 @@ import reenqueueWorkCard from "./tool_cards/reenqueue_work"
 import retryFromCurrentPrBranchCard from "./tool_cards/retry_from_current_pr_branch"
 import retryJobCard from "./tool_cards/retry_job"
 import runVisualReviewCard from "../../../../plugins/browser/app/frontend/tool_cards/run_visual_review"
+
+function expectFields(labels: string[], value: string) {
+  for (const label of labels) {
+    // Rows have no group role. Skip wrappers that contain only the label.
+    let row = screen.getByText(label)
+    while (row.parentElement && row.textContent?.trim() === label) row = row.parentElement
+    for (const other of labels) {
+      if (other !== label) expect(within(row).queryByText(other), label + " must have its own value").toBeNull()
+    }
+    expect(within(row).getByText(value)).toBeVisible()
+  }
+}
 
 function context(parsedResult: unknown, livePendingAction: ChatPendingActionInline | null = null, input?: Record<string, unknown>): ToolCardContext {
   return {
@@ -435,10 +447,7 @@ describe("override_landing_blocker_once tool card", () => {
   it("labels every unavailable request field when input is missing", () => {
     render(<>{overrideLandingBlockerOnceCard.renderExpanded(normalizedContext(standardPayload()))}</>)
 
-    expect(screen.getAllByText("Not provided")).toHaveLength(3)
-    expect(screen.getByText("Job")).toBeInTheDocument()
-    expect(screen.getByText("Blocker key")).toBeInTheDocument()
-    expect(screen.getByText("Audit reason")).toBeInTheDocument()
+    expectFields(["Job", "Blocker key", "Audit reason"], "Not provided")
   })
 })
 
@@ -557,10 +566,7 @@ describe("reconcile_job_state tool card", () => {
   it("labels every unavailable request field when input is missing", () => {
     render(<>{reconcileJobStateCard.renderExpanded(normalizedContext(standardPayload()))}</>)
 
-    expect(screen.getAllByText("Not provided")).toHaveLength(3)
-    expect(screen.getByText("Mode")).toBeInTheDocument()
-    expect(screen.getByText("Jobs")).toBeInTheDocument()
-    expect(screen.getByText("Reason")).toBeInTheDocument()
+    expectFields(["Mode", "Jobs", "Reason"], "Not provided")
   })
 })
 
@@ -769,7 +775,7 @@ describe("delegate_issue tool card", () => {
   it("calls out missing input instead of inferring issue identity from the message", () => {
     render(<>{delegateIssueCard.renderExpanded(normalizedContext(standardPayload({ message: "Delegate issue #73 in tkadauke/syrus to Syrus?" })))}</>)
 
-    expect(screen.getAllByText("Not provided")).toHaveLength(2)
+    expectFields(["Repository", "GitHub issue"], "Not provided")
     expect(screen.queryByRole("link", { name: "#73" })).not.toBeInTheDocument()
   })
 })
@@ -923,6 +929,19 @@ describe("retry_from_current_pr_branch pending action card", () => {
     dry_run: false
   }
 
+  function expectExpandableInputs() {
+    const expanded = new Set<string>()
+    for (const button of screen.getAllByRole("button", { name: "Show more" })) {
+      fireEvent.click(button)
+      const dialog = screen.getByRole("dialog")
+      if (within(dialog).queryByText("Focused repair")) expanded.add("instructions")
+      if (within(dialog).queryByText("Audit reason:")) expanded.add("reason")
+      fireEvent.click(within(dialog).getByRole("button", { name: "Close" }))
+    }
+    expect(expanded).toContain("instructions")
+    expect(expanded).toContain("reason")
+  }
+
   function retryContext(parsedResult: unknown, overrides: Partial<ToolCardContext> = {}): ToolCardContext {
     return {
       toolName: "retry_from_current_pr_branch",
@@ -945,7 +964,7 @@ describe("retry_from_current_pr_branch pending action card", () => {
     expect(screen.getByRole("link", { name: /WF-26123/ })).toHaveAttribute("href", "/jobs/4222?tab=workflows#workflow-26123")
     expect(screen.getByText("Focused repair", { selector: "strong" })).toBeInTheDocument()
     expect(screen.getByText("Audit reason:", { selector: "strong" })).toBeInTheDocument()
-    expect(screen.getAllByRole("button", { name: "Show more" })).toHaveLength(2)
+    expectExpandableInputs()
   })
 
   it("renders linked Job, Workflow, PR, and branch evidence for a dry run", () => {
@@ -964,11 +983,11 @@ describe("retry_from_current_pr_branch pending action card", () => {
     render(<>{retryFromCurrentPrBranchCard.renderExpanded(retryContext(normalizedToolCardParsedResult({ structured_content: parsedResult })))}</>)
 
     expect(screen.getByText("Dry run")).toBeInTheDocument()
-    expect(screen.getAllByRole("link", { name: "JOB-4222" })[0]).toHaveAttribute("href", "/jobs/4222")
+    for (const link of screen.getAllByRole("link", { name: "JOB-4222" })) expect(link).toHaveAttribute("href", "/jobs/4222")
     expect(screen.getByRole("link", { name: /WF-26123/ })).toHaveAttribute("href", "/jobs/4222?tab=workflows#workflow-26123")
     expect(screen.getByRole("link", { name: "PR #44" })).toHaveAttribute("href", "https://github.com/tkadauke/syrus/pull/44")
     expect(screen.getByRole("link", { name: "syrus/direct-322" })).toHaveAttribute("href", "https://github.com/tkadauke/syrus/tree/syrus%2Fdirect-322")
-    expect(screen.getAllByRole("button", { name: "Show more" })).toHaveLength(2)
+    expectExpandableInputs()
   })
 
   it("keeps a structured missing-input error useful", () => {
@@ -982,7 +1001,7 @@ describe("retry_from_current_pr_branch pending action card", () => {
     expect(screen.getByText("job_not_found")).toBeInTheDocument()
     expect(screen.getByText("Job could not be found.")).toBeInTheDocument()
     expect(screen.getByRole("link", { name: /WF-26123/ })).toHaveAttribute("href", "/admin/workflows/26123")
-    expect(screen.getAllByRole("button", { name: "Show more" })).toHaveLength(2)
+    expectExpandableInputs()
   })
 })
 
@@ -1137,7 +1156,7 @@ describe("cancel_stale_work pending action card", () => {
     const toolContext = cancelContext(standardPayload(), { input: { job_id: 4222, reason: "Nothing selected." } })
     render(<>{cancelStaleWorkCard.renderExpanded(toolContext)}</>)
 
-    expect(screen.getAllByText("None")).toHaveLength(2)
+    expectFields(["Workflows", "Runs"], "None")
     expect(screen.getByText("Yes (default)")).toBeInTheDocument()
   })
 })

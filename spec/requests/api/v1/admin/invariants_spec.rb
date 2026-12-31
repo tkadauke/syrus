@@ -35,7 +35,7 @@ RSpec.describe "API: /api/v1/admin/invariants", type: :request do
 
     expect(response).to be_successful
     body = parse_body
-    expect(body.keys.first).to eq("v")
+    expect(body.fetch("v")).to eq(ApiVersion::CURRENT)
     expect(body).to include("ok" => true, "violations" => [], "scope" => { "all" => true })
     expect(body["invariants"].map { |entry| entry["key"] }).to eq(Invariants.keys)
   end

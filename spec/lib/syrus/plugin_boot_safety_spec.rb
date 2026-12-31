@@ -3,6 +3,10 @@ require "rails_helper"
 RSpec.describe Syrus::PluginBootSafety do
   Plugin = Data.define(:name, :directory, :external)
 
+  def crash!(ledger_path, attempt_id)
+    described_class.attempt_leases.delete([ ledger_path.to_s, attempt_id ]).close
+  end
+
   def plugin(root, name, external: true, body: "one")
     directory = root.join(name)
     directory.mkpath
@@ -45,7 +49,7 @@ RSpec.describe Syrus::PluginBootSafety do
 
       3.times do
         attempt_id = ledger.begin_boot!([ candidate ])
-        ledger.send(:release_attempt_lease, attempt_id)
+        crash!(ledger.path, attempt_id)
         current_time += 1
       end
       expect(ledger.skip_reason(candidate)).to be_nil
@@ -75,10 +79,6 @@ RSpec.describe Syrus::PluginBootSafety do
   # re-created the files of attempts that had died, and nothing removed them
   # -- thousands of empty files accumulated on a worker's data root.
   describe "lease files of boots that died" do
-    def crash!(ledger_path, attempt_id)
-      described_class.attempt_leases.delete([ ledger_path.to_s, attempt_id ]).close
-    end
-
     def lease_files(root) = Dir.glob(root.join("state.json.attempt-*.lock").to_s)
 
     it "does not re-create a dead attempt's lease while counting failures" do

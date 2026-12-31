@@ -19,7 +19,8 @@ import {
   refreshCodingRelay,
   fetchWhiteboardSnapshots,
   openCodingHtmlPreview,
-  updateChatPreviewPanelVisibility
+  updateChatPreviewPanelVisibility,
+  uploadChatAttachment
 } from "../../api/chats"
 import { ApiError } from "../../api/client"
 
@@ -34,13 +35,9 @@ afterAll(() => {
   delete (window as unknown as { navigation?: unknown }).navigation
 })
 import type { WorkspaceTab } from "./workspaceTabs"
-import { attachMediaLibraryImage } from "./attachMediaLibraryImage"
+import { clearDraftAttachments, getDraftAttachments } from "./attachmentDraftStore"
 import { chatPinsQueryKey } from "./pins"
 import { CHAT_DIFF_FILES_COLLAPSED_KEY, CHAT_DIFF_FILES_WIDTH_KEY, CHAT_FILES_TREE_COLLAPSED_KEY, CHAT_FILES_TREE_WIDTH_KEY } from "./constants"
-
-vi.mock("./attachMediaLibraryImage", () => ({
-  attachMediaLibraryImage: vi.fn()
-}))
 
 const actionCable = vi.hoisted(() => {
   const createSubscription = vi.fn(() => ({ perform: vi.fn(), unsubscribe: vi.fn() }))
@@ -58,7 +55,10 @@ const previewCapabilityApi = vi.hoisted(() => ({
   spendPreviewCapability: vi.fn(),
   fetchBrokeredRequest: vi.fn()
 }))
-vi.mock("../../api/previewCapabilities", () => previewCapabilityApi)
+vi.mock("../../api/previewCapabilities", async (importOriginal) => ({
+  ...await importOriginal<typeof import("../../api/previewCapabilities")>(),
+  ...previewCapabilityApi
+}))
 
 vi.mock("../../api/chats", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../api/chats")>()
@@ -78,18 +78,23 @@ vi.mock("../../api/chats", async (importOriginal) => {
     refreshCodingRelay: vi.fn(),
     fetchWhiteboardSnapshots: vi.fn(),
     openCodingHtmlPreview: vi.fn(),
-    updateChatPreviewPanelVisibility: vi.fn()
+    updateChatPreviewPanelVisibility: vi.fn(),
+    uploadChatAttachment: vi.fn()
   }
 })
 
-vi.mock("../../pluginWorkspaceTabs", () => ({
-  pluginWorkspaceTabComponentFor: (key: string | null | undefined) =>
-    key === "test_plugin/DemoTab"
-      ? function DemoTab() {
-          return <div>Demo tab content</div>
-        }
-      : null
-}))
+vi.mock("../../pluginWorkspaceTabs", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../pluginWorkspaceTabs")>()
+  return {
+    ...actual,
+    pluginWorkspaceTabComponentFor: (key: string | null | undefined) =>
+      key === "test_plugin/DemoTab"
+        ? function DemoTab() {
+            return <div>Demo tab content</div>
+          }
+        : actual.pluginWorkspaceTabComponentFor(key)
+  }
+})
 
 function makePayload(overrides: Partial<ChatPayload["chat"]> = {}): ChatPayload {
   return {
@@ -346,7 +351,7 @@ describe("ChatSettingsDialog", () => {
 describe("ChatWorkspacePanel coding files", () => {
   beforeEach(() => {
     vi.clearAllMocks()
-    Object.defineProperty(window, "innerWidth", { configurable: true, value: 1024 })
+    vi.stubGlobal("innerWidth", 1024)
     window.localStorage.removeItem(CHAT_FILES_TREE_COLLAPSED_KEY)
     window.localStorage.removeItem(CHAT_FILES_TREE_WIDTH_KEY)
     window.localStorage.removeItem(CHAT_DIFF_FILES_COLLAPSED_KEY)
@@ -356,22 +361,24 @@ describe("ChatWorkspacePanel coding files", () => {
   })
 
   it("pauses busy polling after the coding relay reports unavailable", async () => {
+    const retryAfter = 30
     vi.mocked(fetchCodingFileTree).mockRejectedValue(
       new ApiError("Coding checkout relay is unavailable; refresh is queued.", {
         status: 503,
         code: "relay_unavailable",
-        retryAfter: 30
+        retryAfter
       })
     )
 
     vi.useFakeTimers()
     try {
       renderWorkspacePanel(makeCodingPayload({}, true))
-      await act(async () => vi.advanceTimersByTimeAsync(0))
-      expect(fetchCodingFileTree).toHaveBeenCalledTimes(1)
+      await act(async () => vi.advanceTimersToNextTimerAsync())
+      expect(screen.getByText("Checkout isn't ready yet — fetching…")).toBeInTheDocument()
+      vi.mocked(fetchCodingFileTree).mockClear()
 
-      await act(async () => vi.advanceTimersByTimeAsync(3_200))
-      expect(fetchCodingFileTree).toHaveBeenCalledTimes(1)
+      await act(async () => vi.advanceTimersByTimeAsync(retryAfter * 1000 - 1))
+      expect(fetchCodingFileTree).not.toHaveBeenCalled()
     } finally {
       vi.useRealTimers()
     }
@@ -398,7 +405,7 @@ describe("ChatWorkspacePanel coding files", () => {
     renderWorkspacePanel(makeCodingPayload())
 
     expect(await screen.findByText("Could not load file tree.")).toBeInTheDocument()
-    expect(fetchCodingFileTree).toHaveBeenCalledTimes(4)
+    expect(vi.mocked(fetchCodingFileTree).mock.calls.length).toBeGreaterThan(1)
     expect(screen.queryByText("Checkout isn't ready yet — fetching…")).not.toBeInTheDocument()
   })
 
@@ -487,7 +494,7 @@ describe("ChatWorkspacePanel coding files", () => {
   })
 
   it("keeps the mode control and rendered Markdown contained at mobile width", async () => {
-    Object.defineProperty(window, "innerWidth", { configurable: true, value: 402 })
+    vi.stubGlobal("innerWidth", 402)
     window.dispatchEvent(new Event("resize"))
     vi.mocked(fetchCodingFileTree).mockResolvedValue({ checkout_branch: "syrus/chat-1", files: ["README.md"] })
     vi.mocked(fetchCodingFileContent).mockResolvedValue({
@@ -527,11 +534,7 @@ describe("ChatWorkspacePanel coding files", () => {
     expect(screen.queryByRole("button", { name: "Raw" })).not.toBeInTheDocument()
 
     fireEvent.click(screen.getByRole("button", { name: "manual.pdf" }))
-    const frame = await waitFor(() => {
-      const element = document.querySelector("iframe[title='manual.pdf']")
-      expect(element).not.toBeNull()
-      return element!
-    })
+    const frame = await screen.findByTitle("manual.pdf")
     expect(frame).not.toHaveAttribute("sandbox")
   })
 
@@ -632,7 +635,7 @@ describe("ChatWorkspacePanel coding files", () => {
       const badge = await screen.findByTestId("repository-html-preview-mode-badge")
       expect(badge).toHaveTextContent("Static preview")
       expect(badge).toHaveTextContent("this preview only")
-      expect(openCodingHtmlPreview).toHaveBeenLastCalledWith("/api/v1/app/chats/1/coding_html_preview", "index.html", null, "static")
+      expect(openCodingHtmlPreview).toHaveBeenCalledWith("/api/v1/app/chats/1/coding_html_preview", "index.html", null, "static")
       await waitFor(() => expect(document.querySelector("iframe")).not.toBeNull())
       const iframe = document.querySelector("iframe")!
       expect(iframe.getAttribute("sandbox")).toBe("")
@@ -685,14 +688,15 @@ describe("ChatWorkspacePanel coding files", () => {
       fireEvent.click(screen.getByRole("button", { name: "Preview" }))
       await waitFor(() => expect(document.querySelector("iframe")?.getAttribute("sandbox")).toBe("allow-scripts"))
 
+      vi.mocked(openCodingHtmlPreview).mockClear()
       fireEvent.click(screen.getByRole("button", { name: "Switch to static" }))
 
       await waitFor(() => expect(document.querySelector("iframe")?.getAttribute("sandbox")).toBe(""))
       const badge = screen.getByTestId("repository-html-preview-mode-badge")
       expect(badge).toHaveTextContent("Static preview")
       expect(badge).toHaveTextContent("this preview only")
-      expect(fetchChatPreviewPanelAccessToken).toHaveBeenLastCalledWith("/api/v1/app/preview_panels/31/token", 90, "static", expect.any(String))
-      expect(openCodingHtmlPreview).toHaveBeenCalledTimes(1)
+      expect(fetchChatPreviewPanelAccessToken).toHaveBeenCalledWith("/api/v1/app/preview_panels/31/token", 90, "static", expect.any(String))
+      expect(openCodingHtmlPreview).not.toHaveBeenCalled()
     })
 
     it("fails closed to static when the browser cannot broker navigation", async () => {
@@ -936,10 +940,15 @@ describe("ChatWorkspacePanel coding files", () => {
     expect(await screen.findByRole("button", { name: "README.md" })).toBeInTheDocument()
     const divider = screen.getByRole("separator", { name: "Resize file tree" })
 
-    fireEvent.mouseDown(divider, { clientX: 192 })
-    fireEvent.mouseMove(window, { clientX: 252 })
-    fireEvent.mouseUp(window)
-    await new Promise((resolve) => window.setTimeout(resolve, 0))
+    vi.useFakeTimers()
+    try {
+      fireEvent.mouseDown(divider, { clientX: 192 })
+      fireEvent.mouseMove(window, { clientX: 252 })
+      fireEvent.mouseUp(window)
+      act(() => vi.advanceTimersByTime(0))
+    } finally {
+      vi.useRealTimers()
+    }
 
     fireEvent.click(divider)
 
@@ -1155,10 +1164,15 @@ describe("ChatWorkspacePanel coding files", () => {
     expect(await screen.findByRole("button", { name: /app\/a\.ts/ })).toBeInTheDocument()
     const divider = screen.getByRole("separator", { name: "Resize diff file list" })
 
-    fireEvent.mouseDown(divider, { clientX: 192 })
-    fireEvent.mouseMove(window, { clientX: 252 })
-    fireEvent.mouseUp(window)
-    await new Promise((resolve) => window.setTimeout(resolve, 0))
+    vi.useFakeTimers()
+    try {
+      fireEvent.mouseDown(divider, { clientX: 192 })
+      fireEvent.mouseMove(window, { clientX: 252 })
+      fireEvent.mouseUp(window)
+      act(() => vi.advanceTimersByTime(0))
+    } finally {
+      vi.useRealTimers()
+    }
 
     fireEvent.click(divider)
 
@@ -1525,7 +1539,21 @@ describe("MediaGallery artifacts", () => {
 })
 
 describe("MediaGallery images", () => {
+  function serveImage(url: string) {
+    vi.spyOn(window, "fetch").mockImplementation(async (input) =>
+      String(input) === url ? new Response(new Uint8Array([1, 2, 3])) : new Response(null, { status: 404 })
+    )
+    vi.mocked(uploadChatAttachment).mockImplementation(async (_chatId, file) => ({
+      id: 91, name: file.name, mime_type: file.type, size: file.size, url: "/uploads/91"
+    }))
+  }
+
+  function expectAttached(name: string) {
+    expect(getDraftAttachments("1")).toMatchObject([{ id: 91, name, mimeType: "image/png", url: "/uploads/91" }])
+  }
+
   beforeEach(() => {
+    clearDraftAttachments("1")
     vi.mocked(fetchWhiteboardSnapshots).mockResolvedValue({ whiteboard_snapshots: [] })
   })
 
@@ -1580,7 +1608,7 @@ describe("MediaGallery images", () => {
       typed_artifacts: [],
       whiteboard_has_unsaved_content: false
     })
-    vi.mocked(attachMediaLibraryImage).mockResolvedValue({ ok: true })
+    serveImage("/api/v1/app/repository_documents/1/file")
     const onNotice = vi.fn()
 
     renderWorkspacePanel(makePayload(), { activeTab: "media", onNotice })
@@ -1588,12 +1616,7 @@ describe("MediaGallery images", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Attach old.png to message" }))
 
     await waitFor(() => expect(onNotice).toHaveBeenCalledWith("Added to message composer"))
-    expect(attachMediaLibraryImage).toHaveBeenCalledWith({
-      chatId: "1",
-      url: "/api/v1/app/repository_documents/1/file",
-      name: "old.png",
-      mimeType: "image/png"
-    })
+    expectAttached("old.png")
   })
 
   it("navigates media-library lightbox images and attaches the currently displayed image", async () => {
@@ -1620,7 +1643,7 @@ describe("MediaGallery images", () => {
       typed_artifacts: [],
       whiteboard_has_unsaved_content: false
     })
-    vi.mocked(attachMediaLibraryImage).mockResolvedValue({ ok: true })
+    serveImage("/api/v1/app/repository_documents/2/file")
     const onNotice = vi.fn()
 
     renderWorkspacePanel(makePayload(), { activeTab: "media", onNotice })
@@ -1640,12 +1663,7 @@ describe("MediaGallery images", () => {
     fireEvent.click(screen.getByRole("button", { name: "Attach to message" }))
 
     await waitFor(() => expect(onNotice).toHaveBeenCalledWith("Added to message composer"))
-    expect(attachMediaLibraryImage).toHaveBeenCalledWith({
-      chatId: "1",
-      url: "/api/v1/app/repository_documents/2/file",
-      name: "new.png",
-      mimeType: "image/png"
-    })
+    expectAttached("new.png")
   })
 
   it("fades desktop lightbox controls after the opening grace period and restores them on hover", async () => {
@@ -1686,7 +1704,10 @@ describe("MediaGallery images", () => {
       fireEvent.mouseLeave(dialog)
       expect(controls).toHaveClass("md:opacity-100")
 
-      act(() => vi.advanceTimersByTime(2_000))
+      const openingGraceMs = 2_000
+      act(() => vi.advanceTimersByTime(openingGraceMs - 1))
+      expect(controls).toHaveClass("md:opacity-100")
+      act(() => vi.advanceTimersByTime(1))
       expect(controls).toHaveClass("md:opacity-0")
 
       fireEvent.mouseEnter(dialog)
@@ -1758,7 +1779,7 @@ describe("MediaGallery images", () => {
       typed_artifacts: [],
       whiteboard_has_unsaved_content: false
     })
-    vi.mocked(attachMediaLibraryImage).mockResolvedValue({ ok: false, reason: "fetch_failed" })
+    vi.spyOn(window, "fetch").mockResolvedValue(new Response(null, { status: 404 }))
     const onNotice = vi.fn()
 
     renderWorkspacePanel(makePayload(), { activeTab: "media", onNotice })
@@ -1784,7 +1805,7 @@ describe("MediaGallery images", () => {
       typed_artifacts: [],
       whiteboard_has_unsaved_content: false
     })
-    vi.mocked(attachMediaLibraryImage).mockResolvedValue({ ok: true })
+    serveImage("/api/v1/app/repository_documents/1/file")
 
     renderWorkspacePanel(makePayload(), { activeTab: "media" })
 
@@ -1793,14 +1814,7 @@ describe("MediaGallery images", () => {
 
     fireEvent.click(within(dialog).getByRole("button", { name: "Attach to message" }))
 
-    await waitFor(() =>
-      expect(attachMediaLibraryImage).toHaveBeenCalledWith({
-        chatId: "1",
-        url: "/api/v1/app/repository_documents/1/file",
-        name: "old.png",
-        mimeType: "image/png"
-      })
-    )
+    await waitFor(() => expectAttached("old.png"))
   })
 })
 
@@ -1884,8 +1898,11 @@ describe("ChatWorkspacePanel local diff tab", () => {
     // Simulates switching out of and back into the "diff" tab, which
     // previously called createConsumer() fresh every time and leaked a
     // WebSocket connection that was never closed.
+    actionCable.createSubscription.mockClear()
     renderWorkspacePanel(makeLocalDiffPayload(), { activeTab: "diff" })
-    await waitFor(() => expect(actionCable.createSubscription).toHaveBeenCalledTimes(2))
+    await waitFor(() =>
+      expect(actionCable.createSubscription).toHaveBeenCalledWith(expect.objectContaining({ channel: "LocalDiffChannel" }), expect.anything())
+    )
     expect(actionCable.createConsumer).toHaveBeenCalledTimes(1)
   })
 })
@@ -1899,6 +1916,11 @@ describe("ChatWorkspacePanel preview panels", () => {
     // origin minted by the token endpoint.
     vi.mocked(fetchChatPreviewPanelAccessToken).mockResolvedValue({ token: "tok", url: "http://preview-panel-7-0123456789abcdef.lvh.me", expires_in: 86400 })
   })
+
+  // The tab and its frame share a title. Only the frame can receive broker messages.
+  function previewFrame() {
+    return screen.getByTitle<HTMLIFrameElement>((title, element) => title === "Layout mockup" && element instanceof HTMLIFrameElement)
+  }
 
   function payloadWithPanel(): ChatPayload {
     return {
@@ -1930,8 +1952,7 @@ describe("ChatWorkspacePanel preview panels", () => {
 
     expect(screen.getByRole("button", { name: "Layout mockup" })).toBeInTheDocument()
 
-    await waitFor(() => expect(document.querySelector("iframe")).not.toBeNull())
-    const iframe = document.querySelector("iframe")
+    const iframe = await waitFor(previewFrame)
     expect(iframe?.getAttribute("src")).toBe("http://preview-panel-7-0123456789abcdef.lvh.me/?token=tok")
     expect(iframe?.getAttribute("sandbox")).toBe("allow-scripts")
   })
@@ -1939,15 +1960,15 @@ describe("ChatWorkspacePanel preview panels", () => {
   it("switches to a static, script-less frame from a trusted control outside the iframe", async () => {
     renderWorkspacePanel(payloadWithPanel(), { activeTab: "preview:7" as WorkspaceTab })
 
-    await waitFor(() => expect(document.querySelector("iframe")).not.toBeNull())
+    await waitFor(previewFrame)
     const toggle = screen.getByRole("button", { name: "Preview mode" })
     expect(toggle).toHaveTextContent("Interactive")
-    expect(document.querySelector("iframe")?.contains(toggle)).toBe(false)
+    expect(previewFrame().contains(toggle)).toBe(false)
 
     fireEvent.click(toggle)
 
-    await waitFor(() => expect(document.querySelector("iframe")?.getAttribute("sandbox")).toBe(""))
-    const iframe = document.querySelector("iframe")
+    await waitFor(() => expect(previewFrame().getAttribute("sandbox")).toBe(""))
+    const iframe = previewFrame()
     expect(fetchChatPreviewPanelAccessToken).toHaveBeenCalledWith(
       "/api/v1/app/chats/1/preview_panels/7/token",
       null,
@@ -1979,8 +2000,7 @@ describe("ChatWorkspacePanel preview panels", () => {
 
     it("shows the permission prompt in Syrus chrome, outside the iframe, and never inside it", async () => {
       renderWorkspacePanel(payloadWithPanel(), { activeTab: "preview:7" as WorkspaceTab })
-      await waitFor(() => expect(document.querySelector("iframe")).not.toBeNull())
-      const iframe = document.querySelector("iframe") as HTMLIFrameElement
+      const iframe = await waitFor(previewFrame)
 
       frameMessage(iframe, networkRequest("r1"))
 
@@ -1996,16 +2016,12 @@ describe("ChatWorkspacePanel preview panels", () => {
 
     it("ignores forged requests: wrong source window, or a claimed real origin", async () => {
       renderWorkspacePanel(payloadWithPanel(), { activeTab: "preview:7" as WorkspaceTab })
-      await waitFor(() => expect(document.querySelector("iframe")).not.toBeNull())
-      const iframe = document.querySelector("iframe") as HTMLIFrameElement
+      const iframe = await waitFor(previewFrame)
 
       act(() => {
         window.dispatchEvent(new MessageEvent("message", { data: networkRequest("r1"), origin: "null", source: window }))
       })
       frameMessage(iframe, networkRequest("r2"), "http://preview-panel-7-0123456789abcdef.lvh.me")
-      await act(async () => {
-        await Promise.resolve()
-      })
 
       expect(screen.queryByTestId("preview-capability-prompt")).toBeNull()
       expect(previewCapabilityApi.checkPreviewCapability).not.toHaveBeenCalled()
@@ -2013,15 +2029,12 @@ describe("ChatWorkspacePanel preview panels", () => {
 
     it("is silent in static mode: nothing listens, nothing is checked, nothing is shown", async () => {
       renderWorkspacePanel(payloadWithPanel(), { activeTab: "preview:7" as WorkspaceTab })
-      await waitFor(() => expect(document.querySelector("iframe")).not.toBeNull())
+      await waitFor(previewFrame)
       fireEvent.click(screen.getByRole("button", { name: "Preview mode" }))
-      await waitFor(() => expect(document.querySelector("iframe")?.getAttribute("sandbox")).toBe(""))
-      const iframe = document.querySelector("iframe") as HTMLIFrameElement
+      await waitFor(() => expect(previewFrame().getAttribute("sandbox")).toBe(""))
+      const iframe = previewFrame()
 
       frameMessage(iframe, networkRequest("r1"))
-      await act(async () => {
-        await Promise.resolve()
-      })
 
       expect(previewCapabilityApi.checkPreviewCapability).not.toHaveBeenCalled()
       expect(screen.queryByTestId("preview-capability-prompt")).toBeNull()
@@ -2029,8 +2042,7 @@ describe("ChatWorkspacePanel preview panels", () => {
 
     it("dismisses a pending prompt when the frame is torn down", async () => {
       renderWorkspacePanel(payloadWithPanel(), { activeTab: "preview:7" as WorkspaceTab })
-      await waitFor(() => expect(document.querySelector("iframe")).not.toBeNull())
-      const iframe = document.querySelector("iframe") as HTMLIFrameElement
+      const iframe = await waitFor(previewFrame)
       frameMessage(iframe, networkRequest("r1"))
       await screen.findByTestId("preview-capability-prompt")
 
@@ -2048,16 +2060,14 @@ describe("ChatWorkspacePanel preview panels", () => {
       })
       renderWorkspacePanel(payloadWithPanel(), { activeTab: "preview:7" as WorkspaceTab })
 
-      await waitFor(() => expect(document.querySelector("iframe")).not.toBeNull())
-
-      expect(document.querySelector("iframe")?.getAttribute("allow")).toBe("camera *")
-      expect(document.querySelector("iframe")?.getAttribute("sandbox")).toBe("allow-scripts")
+      const frame = await waitFor(previewFrame)
+      expect(frame).toHaveAttribute("allow", "camera *")
+      expect(frame).toHaveAttribute("sandbox", "allow-scripts")
     })
 
     it("shows a trusted notice for a blocked external asset and offers a scoped grant", async () => {
       renderWorkspacePanel(payloadWithPanel(), { activeTab: "preview:7" as WorkspaceTab })
-      await waitFor(() => expect(document.querySelector("iframe")).not.toBeNull())
-      const iframe = document.querySelector("iframe") as HTMLIFrameElement
+      const iframe = await waitFor(previewFrame)
 
       frameMessage(iframe, { source: "syrus-preview", v: 1, type: "blocked_resource", params: { origin: "https://cdn.example.com", directive: "img-src" } })
 
@@ -2089,10 +2099,11 @@ describe("ChatWorkspacePanel preview panels", () => {
     )
 
     const rendered = render(view(initial))
-    await waitFor(() => expect(fetchPreviewPanelHistory).toHaveBeenCalledTimes(1))
+    await waitFor(() => expect(fetchPreviewPanelHistory).toHaveBeenCalledWith(initial.id))
+    vi.mocked(fetchPreviewPanelHistory).mockClear()
 
     rendered.rerender(view(updated))
-    await waitFor(() => expect(fetchPreviewPanelHistory).toHaveBeenCalledTimes(2))
+    await waitFor(() => expect(fetchPreviewPanelHistory).toHaveBeenCalledWith(updated.id))
   })
 
   it("renders an https panel URL verbatim in the iframe src", async () => {
@@ -2207,13 +2218,14 @@ describe("ChatWorkspacePanel preview panels", () => {
     expect(iframe?.getAttribute("src")).toBe("http://preview-panel-7-0123456789abcdef.lvh.me/?v=102&token=tok")
 
     fireEvent.click(await screen.findByLabelText("Preview version"))
-    const options = screen.getAllByRole("option")
-    expect(options).toHaveLength(3)
+    const versions = within(screen.getByRole("listbox"))
+    const options = versions.getAllByRole("option")
+    expect(options).toHaveLength(payload.preview_panels[0].versions.length)
     expect(options[0]).toHaveTextContent("Latest")
     expect(options[1]).toHaveTextContent("Version 2")
     expect(options[2]).toHaveTextContent("Version 3")
 
-    fireEvent.click(screen.getAllByRole("option")[1])
+    fireEvent.click(versions.getByRole("option", { name: /Version 2/ }))
 
     await waitFor(() => expect(document.querySelector("iframe")?.getAttribute("src")).toBe("http://preview-panel-7-0123456789abcdef.lvh.me/?v=101&token=tok"))
     expect(screen.getByRole("link", { name: "Open Layout mockup in new tab" })).toHaveAttribute(

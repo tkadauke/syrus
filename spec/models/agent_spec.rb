@@ -56,22 +56,14 @@ RSpec.describe Agent do
     it "returns the existing Agent when the uniqueness validation loses a creation race" do
       Agent.where(resumable: run).delete_all
       existing = described_class.create!(resumable: run)
-      duplicate = described_class.new(resumable: run)
-      duplicate.valid?
-      error = ActiveRecord::RecordInvalid.new(duplicate)
-
-      allow(described_class).to receive(:create!).and_raise(error)
 
       expect(described_class.find_or_create_for!(run)).to eq(existing)
     end
 
     it "reraises unrelated validation failures" do
-      invalid = described_class.new
-      invalid.valid?
-
-      allow(described_class).to receive(:create!).and_raise(ActiveRecord::RecordInvalid.new(invalid))
-
-      expect { described_class.find_or_create_for!(run) }.to raise_error(ActiveRecord::RecordInvalid)
+      expect { described_class.find_or_create_for!(nil) }.to raise_error(ActiveRecord::RecordInvalid) do |error|
+        expect(error.record.errors[:resumable]).to be_present
+      end
     end
   end
 

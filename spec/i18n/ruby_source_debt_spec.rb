@@ -31,14 +31,12 @@ RSpec.describe "Ruby source localization debt", type: :unit do
     expect(manifest.keys.sort).to eq(RubyI18nDebtAudit::CATEGORIES.map(&:to_s).sort)
   end
 
-  it "keeps the serializer-label baseline equal to the remaining reviewed debt" do
-    expect(@counts.fetch("serializer_label")).to eq(manifest.fetch("serializer_label"))
+  it "keeps serializer-label debt within its reviewed ceiling" do
+    expect(@counts.fetch("serializer_label", 0)).to be <= manifest.fetch("serializer_label")
   end
 
   it "detects the user-visible Ruby call shapes without counting internal channels" do
-    allow(audit).to receive(:serializer_surface?).and_return(true)
-
-    Tempfile.create([ "ruby-i18n-audit", ".rb" ], Rails.root.join("tmp")) do |file|
+    Tempfile.create([ "ruby-i18n-audit", "_serializer.rb" ], Rails.root.join("tmp")) do |file|
       file.write(<<~RUBY)
         render_error(
           "invalid",

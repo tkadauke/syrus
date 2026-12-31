@@ -363,13 +363,13 @@ describe("mobile message actions", () => {
 
   it("opens the existing live-message toolbar after a deliberate long press and keeps desktop hover visibility", () => {
     renderMessage("Complete live message")
-    const message = screen.getByText("Complete live message").closest("article")!
+    const message = screen.getByRole("article")
     const copyButton = screen.getByRole("button", { name: "Copy" })
     const toolbar = copyButton.parentElement!
 
     expect(toolbar).toHaveClass("hidden", "group-hover/message:flex", "group-focus-within/message:flex")
     fireEvent.pointerDown(message, { pointerType: "touch", clientX: 20, clientY: 20 })
-    act(() => vi.advanceTimersByTime(500))
+    act(() => vi.runOnlyPendingTimers())
 
     expect(toolbar).toHaveClass("flex")
     expect(copyButton).toHaveFocus()
@@ -377,34 +377,34 @@ describe("mobile message actions", () => {
 
   it("does not open for a short tap or a press cancelled by movement", () => {
     renderMessage("Gesture target")
-    const message = screen.getByText("Gesture target").closest("article")!
+    const message = screen.getByRole("article")
     const toolbar = screen.getByRole("button", { name: "Copy" }).parentElement!
 
     fireEvent.pointerDown(message, { pointerType: "touch", clientX: 10, clientY: 10 })
     act(() => vi.advanceTimersByTime(200))
     fireEvent.pointerUp(message, { pointerType: "touch" })
-    act(() => vi.advanceTimersByTime(500))
+    act(() => vi.runOnlyPendingTimers())
     expect(toolbar).toHaveClass("hidden")
 
     fireEvent.pointerDown(message, { pointerType: "touch", clientX: 10, clientY: 10 })
     fireEvent.pointerMove(message, { pointerType: "touch", clientX: 30, clientY: 10 })
-    act(() => vi.advanceTimersByTime(500))
+    act(() => vi.runOnlyPendingTimers())
     expect(toolbar).toHaveClass("hidden")
   })
 
   it("dismisses an open toolbar outside and closes it after copying the full text", () => {
     renderMessage("First line\nsecond line")
-    const message = screen.getByText(/First line/).closest("article")!
+    const message = screen.getByRole("article")
     const copyButton = screen.getByRole("button", { name: "Copy" })
     const toolbar = copyButton.parentElement!
 
     fireEvent.pointerDown(message, { pointerType: "touch", clientX: 5, clientY: 5 })
-    act(() => vi.advanceTimersByTime(500))
+    act(() => vi.runOnlyPendingTimers())
     fireEvent.pointerDown(document.body, { pointerType: "touch" })
     expect(toolbar).toHaveClass("hidden")
 
     fireEvent.pointerDown(message, { pointerType: "touch", clientX: 5, clientY: 5 })
-    act(() => vi.advanceTimersByTime(500))
+    act(() => vi.runOnlyPendingTimers())
     fireEvent.click(copyButton)
     expect(navigator.clipboard.writeText).toHaveBeenCalledWith("First line\nsecond line")
     expect(toolbar).toHaveClass("hidden")
@@ -599,8 +599,12 @@ describe("user message markdown heuristic", () => {
 
     expect(screen.getByText("Environment").tagName).toBe("STRONG")
     expect(screen.getByText("Feature flags").tagName).toBe("STRONG")
-    expect(screen.getAllByRole("list")).toHaveLength(2)
-    expect(screen.getByText(/URL:/)).toBeInTheDocument()
+    const lists = screen.getAllByRole("list")
+    const environment = lists.find((list) => within(list).queryByText(/Browser: Mobile Safari/))
+    expect(environment).toHaveTextContent("URL: https://example.test/jobs/1")
+    const flags = lists.find((list) => within(list).queryByText("chat_markdown_user_messages"))
+    expect(flags).toBeDefined()
+    expect(flags).not.toBe(environment)
     expect(shouldRenderUserMarkdown(body)).toBe(true)
   })
 
@@ -699,10 +703,9 @@ describe("assistant message URL links", () => {
   it("keeps existing markdown links as the only link for their URL", () => {
     renderMessage("Here is [the chat](https://example.test/chats/517).")
 
-    const links = screen.getAllByRole("link")
-    expect(links).toHaveLength(1)
-    expect(links[0]).toHaveAccessibleName("the chat")
-    expect(links[0]).toHaveAttribute("href", "https://example.test/chats/517")
+    const link = screen.getByRole("link", { name: "the chat" })
+    expect(link).toHaveAttribute("href", "https://example.test/chats/517")
+    expect(screen.getAllByRole("link").filter((candidate) => candidate.getAttribute("href") === link.getAttribute("href"))).toEqual([link])
   })
 })
 
@@ -1506,8 +1509,8 @@ describe("tool result rendering", () => {
   })
 
   it("keeps an 18-call group to one collapsed line and preserves full expanded details", () => {
-    Object.defineProperty(window, "innerWidth", { configurable: true, value: 402 })
-    Object.defineProperty(window, "innerHeight", { configurable: true, value: 812 })
+    vi.stubGlobal("innerWidth", 402)
+    vi.stubGlobal("innerHeight", 812)
     const detail = "a very long source path and query that must remain available after expansion"
     const calls: ChatToolGroupItem["calls"] = Array.from({ length: 18 }, (_, index) => ({
       message_id: index + 1,
@@ -1883,8 +1886,9 @@ describe("tool result rendering", () => {
     expect(within(snapshotTile).getByText("snapshot")).toBeInTheDocument()
 
     fireEvent.click(imageTile)
-    expect(screen.getByRole("dialog", { name: "desktop.png" })).toBeInTheDocument()
-    expect(screen.getAllByRole("img", { name: "desktop.png" })).toHaveLength(2)
+    const preview = screen.getByRole("dialog", { name: "desktop.png" })
+    expect(within(preview).getByRole("img", { name: "desktop.png" })).toHaveAttribute("src", "/api/v1/app/chats/12/media/chat_images/3/file")
+    expect(within(imageTile).getByRole("img", { name: "desktop.png" })).toBeInTheDocument()
     expect(screen.getByText("Content type")).toBeInTheDocument()
     expect(screen.getByText("chat_image:3")).toBeInTheDocument()
 
@@ -2434,7 +2438,7 @@ describe("tool result rendering", () => {
     expandToolGroup("Read artifact")
 
     expect(screen.getByRole("img", { name: "visual_review_screenshot" })).toHaveAttribute("src", "data:image/png;base64,iVBORw0KGgo=")
-    expect(screen.getAllByText("WF-28622").some((label) => label.closest("a")?.getAttribute("href") === "/jobs/7705?tab=workflows#workflow-28622")).toBe(true)
+    expect(screen.getByRole("link", { name: /WF-28622/ })).toHaveAttribute("href", "/jobs/7705?tab=workflows#workflow-28622")
   })
 
   it("renders registered pending-card input before a tool result exists", () => {
@@ -2725,8 +2729,8 @@ describe("tool result rendering", () => {
   })
 
   it("truncates long registered-card summaries on every width", () => {
-    Object.defineProperty(window, "innerWidth", { configurable: true, value: 402 })
-    Object.defineProperty(window, "innerHeight", { configurable: true, value: 812 })
+    vi.stubGlobal("innerWidth", 402)
+    vi.stubGlobal("innerHeight", 812)
     const title = "Rebuild the repository search index while preserving visibility across a deliberately long maintenance-task title"
     const item: ChatToolGroupItem = {
       type: "tool_group",

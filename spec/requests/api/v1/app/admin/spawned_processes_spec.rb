@@ -123,25 +123,15 @@ RSpec.describe "API: /api/v1/app/admin/processes", type: :request do
   it "reuses the built-in process count for the running total" do
     sign_in_as(admin)
     fixture
-    payload_class = Class.new(Admin::SpawnedProcesses::Payload) do
-      class << self
-        attr_accessor :running_count_reads
-      end
-      self.running_count_reads = 0
-
-      private
-
-      def spawned_process_counts
-        self.class.running_count_reads += 1 unless instance_variable_defined?(:@spawned_process_counts)
-        super
-      end
-    end
-    stub_const("Admin::SpawnedProcesses::Payload", payload_class)
-
-    get "/api/v1/app/admin/processes"
+    # The All view keeps the pagination count separate from the Running folder.
+    queries = capture_sql { get "/api/v1/app/admin/processes", params: { smart_folder_id: "" } }
 
     expect(response).to have_http_status(:ok)
-    expect(payload_class.running_count_reads).to eq(1)
+    running = parse_body.fetch("smart_folders").find { |folder| folder["name"] == "Running" }
+    expect(running.fetch("count")).to eq(1)
+    expect(parse_body.fetch("running_total")).to eq(running.fetch("count"))
+    counts = queries.grep(/SELECT COUNT.*FROM .*spawned_processes.*finished_at.*IS NULL/i)
+    expect(counts.tally.select { |_, count| count > 1 }).to be_empty
   end
 
   it "shows the unfiltered active+recent view when the All folder is explicitly requested" do
@@ -417,7 +407,10 @@ RSpec.describe "API: /api/v1/app/admin/processes", type: :request do
 
   it "batches design-doc agent process owners on the index" do
     sign_in_as(admin)
-    processes = 4.times.map { |index| design_doc_agent_process(requested_by_user: admin, title: "Design #{index}") }
+    processes = [ design_doc_agent_process(requested_by_user: admin, title: "First") ]
+    baseline = capture_sql { get "/api/v1/app/admin/processes", params: { smart_folder_id: "" } }
+    expect(response).to have_http_status(:ok)
+    3.times { |index| processes << design_doc_agent_process(requested_by_user: admin, title: "Design #{index}") }
 
     queries = capture_sql do
       get "/api/v1/app/admin/processes", params: { smart_folder_id: "" }
@@ -426,10 +419,12 @@ RSpec.describe "API: /api/v1/app/admin/processes", type: :request do
     expect(response).to have_http_status(:ok)
     body = parse_body
     serialized = body.fetch("processes").select { |process| processes.map(&:id).include?(process.fetch("id")) }
-    expect(serialized.map { |process| process.dig("owner", "type") }.uniq).to eq([ "design_doc_agent_run" ])
-    expect(serialized.map { |process| process.dig("user", "id") }.uniq).to eq([ admin.id ])
-    expect(queries.grep(/FROM "?design_doc_agent_runs"?/).count).to eq(1)
-    expect(queries.grep(/FROM "?design_docs"?/).count).to eq(1)
+    expect(serialized.pluck("id")).to match_array(processes.map(&:id))
+    expect(serialized).to all(include("owner" => include("type" => "design_doc_agent_run"), "user" => include("id" => admin.id)))
+    %w[design_doc_agent_runs design_docs].each do |table|
+      pattern = /FROM ["`]?#{table}\b/i
+      expect(queries.grep(pattern).size).to be <= baseline.grep(pattern).size
+    end
   end
 
   it "reports no owner when a process carries no run/workflow/chat attribution" do
@@ -469,10 +464,9 @@ RSpec.describe "API: /api/v1/app/admin/processes", type: :request do
 
   it "does not write smart-folder builtins while serving the index" do
     sign_in_as(admin)
-    expect(SmartFolder).not_to receive(:ensure_spawned_process_builtins!)
+    queries = capture_sql { get "/api/v1/app/admin/processes", params: { smart_folder_id: "" } }
 
-    get "/api/v1/app/admin/processes", params: { smart_folder_id: "" }
-
+    expect(queries.grep(/(?:INSERT INTO|UPDATE|DELETE FROM) .*smart_folders/i)).to be_empty
     expect(response).to have_http_status(:ok)
   end
 

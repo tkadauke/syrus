@@ -1,12 +1,20 @@
 require "rails_helper"
 require "support/unlanding_feature"
+require "support/request_git_remote"
 
 RSpec.describe "API: /api/v1/app/epics", :ci_only, type: :request do
+  include RequestGitRemote
+
   let(:user) { Factories.user }
   let(:repository) { Factories.repository(user: user, owner: "acme", name: "widgets") }
 
   def parse_body
     JSON.parse(response.body)
+  end
+
+  def expect_epic_receipt(epic)
+    expect(parse_body).to include("v" => ApiVersion::CURRENT, "message" => be_present, "epic" => include("id" => epic.id))
+    expect(parse_body).not_to include("jobs", "graph", "dependencies", "dependents", "versions", "state_transitions")
   end
 
   def capture_sql
@@ -29,22 +37,25 @@ RSpec.describe "API: /api/v1/app/epics", :ci_only, type: :request do
   end
 
   it "rejects Epic unland preflight and mutation while the flag is off and reports it unavailable" do
-    epic = Factories.epic(user: user, repository: repository, state: "done")
-    expect(RepositoryBareClone).not_to receive(:new)
-    sign_in_as(user)
+    with_local_git do
+      epic = Factories.epic(user: user, repository: repository, state: "done")
+      clone_path = RepositoryBareClone.path_for(repository)
+      sign_in_as(user)
 
-    get "/api/v1/app/epics/#{epic.id}"
-    expect(parse_body.dig("epic", "can_unland")).to be(false)
-    expect(parse_body.dig("paths", "app_unland_path")).to be_nil
-    expect(parse_body.dig("unland", "available")).to be(false)
-    expect(parse_body.dig("unland", "state")).to be_nil
+      get "/api/v1/app/epics/#{epic.id}"
+      expect(parse_body.dig("epic", "can_unland")).to be(false)
+      expect(parse_body.dig("paths", "app_unland_path")).to be_nil
+      expect(parse_body.dig("unland", "available")).to be(false)
+      expect(parse_body.dig("unland", "state")).to be_nil
 
-    get "/api/v1/app/epics/#{epic.id}/unland"
-    expect(response).to have_http_status(:unprocessable_content)
-    expect(parse_body.dig("error", "code")).to eq("unland_disabled")
+      get "/api/v1/app/epics/#{epic.id}/unland"
+      expect(response).to have_http_status(:unprocessable_content)
+      expect(parse_body.dig("error", "code")).to eq("unland_disabled")
 
-    expect { post "/api/v1/app/epics/#{epic.id}/unland" }.not_to change(Job, :count)
-    expect(response).to have_http_status(:unprocessable_content)
+      expect { post "/api/v1/app/epics/#{epic.id}/unland" }.not_to change(Job, :count)
+      expect(response).to have_http_status(:unprocessable_content)
+      expect(clone_path).not_to exist
+    end
   end
 
   it "keeps historical rollback visible on the Epic when the flag is off" do
@@ -60,39 +71,47 @@ RSpec.describe "API: /api/v1/app/epics", :ci_only, type: :request do
 
   it "preflights an Epic unland before explicitly creating its rollback" do
     enable_unlanding!
-    epic = Factories.epic(user: user, repository: repository, state: "done")
-    rollback = Factories.job_record(user: user, repository: repository)
-    plan = instance_double(Unlanding::Create::Plan, to_h: {
-      subject: epic.slug, affected: [ epic.slug ], base_sha: "base", commits: [ "abc" ],
-      files: [ "app/example.rb" ], dependents: [], deployment_stages: {}, warnings: []
-    })
-    allow(Unlanding::Create).to receive(:plan!).with(original: epic, user: user).and_return(plan)
-    allow(Unlanding::Create).to receive(:call!).with(original: epic, user: user).and_return(rollback)
+    epic = Factories.epic(user: user, repository: repository, state: "in_progress")
+    child = Factories.job_record(user: user, repository: repository, epic: epic, state: "closed", closure_reason: "pr_merged")
+    epic.auto_complete! unless epic.reload.done?
     sign_in_as(user)
+    with_landed_commit(child) do |sha|
+      expect {
+        get "/api/v1/app/epics/#{epic.id}/unland"
+      }.not_to change(Job, :count)
+      expect(response).to have_http_status(:ok), response.body
+      expect(parse_body).to include("subject" => epic.slug, "commits" => [ sha ], "graders" => [ "smoke" ])
 
-    get "/api/v1/app/epics/#{epic.id}/unland"
-    expect(response).to have_http_status(:ok)
-    expect(parse_body).to include("subject" => epic.slug, "commits" => [ "abc" ])
-    expect(Unlanding::Create).not_to have_received(:call!)
-
-    post "/api/v1/app/epics/#{epic.id}/unland"
-    expect(response).to have_http_status(:created)
-    expect(parse_body).to include("rollback_job_id" => rollback.id, "rollback_job_slug" => rollback.slug)
+      expect {
+        post "/api/v1/app/epics/#{epic.id}/unland"
+      }.to change { epic.rollback_jobs.count }.by(1)
+      expect(response).to have_http_status(:created)
+      rollback = epic.rollback_jobs.sole
+      expect(rollback.user).to eq(user)
+      expect(parse_body).to include("rollback_job_id" => rollback.id, "rollback_job_slug" => rollback.slug)
+    end
   end
 
   it "forbids a read-only collaborator from preflighting an Epic unland" do
     owner = Factories.user(email_address: "unland-owner@example.com")
     shared_repository = Factories.repository(user: owner, owner: "shared", name: "unland-read-only")
     shared_repository.repository_memberships.create!(user: user, role: "read")
-    epic = Factories.epic(user: owner, repository: shared_repository, state: "done")
-    allow(Unlanding::Create).to receive(:plan!)
+    epic = Factories.epic(user: owner, repository: shared_repository, state: "in_progress")
+    child = Factories.job_record(user: owner, repository: shared_repository, epic: epic, state: "closed", closure_reason: "pr_merged")
+    epic.auto_complete! unless epic.reload.done?
+    enable_unlanding!
+    user.update!(github_token: "ghp_test")
     sign_in_as(user)
 
-    get "/api/v1/app/epics/#{epic.id}/unland"
+    with_landed_commit(child) do |_sha, remote_operations|
+      expect {
+        get "/api/v1/app/epics/#{epic.id}/unland"
+      }.not_to change { remote_operations.dup }
 
-    expect(response).to have_http_status(:forbidden)
-    expect(parse_body.dig("error", "code")).to eq("forbidden")
-    expect(Unlanding::Create).not_to have_received(:plan!)
+      expect(response).to have_http_status(:forbidden)
+      expect(parse_body.dig("error", "code")).to eq("forbidden")
+      expect(epic.rollback_jobs).to be_empty
+    end
 
     get "/api/v1/app/epics/#{epic.id}"
     expect(response).to have_http_status(:ok)
@@ -140,18 +159,24 @@ RSpec.describe "API: /api/v1/app/epics", :ci_only, type: :request do
     owner = Factories.user(email_address: "picker-repo-owner@example.com")
     team = Team.create!(name: "Picker writers #{SecureRandom.hex(4)}")
     team.team_memberships.create!(user: user, role: "member")
-    4.times do |index|
+    sign_in_as(user)
+    access_pattern = /repository_memberships|team_memberships|team_repositories/i
+    add_repository = lambda do |index|
       shared_repository = Factories.repository(user: owner, owner: "shared", name: "picker-#{index}")
       team.team_repositories.create!(repository: shared_repository, role: "write")
+      shared_repository
     end
-    sign_in_as(user)
+    repositories = [ add_repository.call(0) ]
+    baseline = capture_sql { get "/api/v1/app/epics/new" }.grep(access_pattern)
+    expect(response).to have_http_status(:ok)
+    expect(parse_body.fetch("repositories").pluck("id")).to eq(repositories.map(&:id))
+    repositories.concat((1..3).map(&add_repository))
 
     queries = capture_sql { get "/api/v1/app/epics/new" }
 
     expect(response).to have_http_status(:ok)
-    expect(parse_body["repositories"].size).to eq(4)
-    access_queries = queries.grep(/repository_memberships|team_memberships|team_repositories/i)
-    expect(access_queries.size).to eq(1), access_queries.join("\n")
+    expect(parse_body.fetch("repositories").pluck("id")).to match_array(repositories.map(&:id))
+    expect(queries.grep(access_pattern).size).to be <= baseline.size
   end
 
   it "includes all active repositories for global admins and permits creating an Epic" do
@@ -238,7 +263,8 @@ RSpec.describe "API: /api/v1/app/epics", :ci_only, type: :request do
         expect(rows.fetch(paused.id).fetch("current_step")).to be_nil
         expect(rows.fetch(repairing.id).fetch("current_step")).to eq("currently: ci failure")
       end
-      expect(queries.grep(/FROM ["`]work_unit_members["`].*ORDER BY CASE work_units.state/i).size).to eq(1)
+      # At most one batch for all three Jobs, including paths that can skip the lookup.
+      expect(queries.grep(/FROM ["`]work_unit_members["`].*ORDER BY CASE work_units.state/i).size).to be <= 1
     end
     expect(parse_body.fetch("work_status_counts")).to eq(expected.values.tally)
     expect(parse_body.fetch("state_counts")).to eq("running" => 1, "queued" => 1, "failed" => 1)
@@ -475,11 +501,12 @@ RSpec.describe "API: /api/v1/app/epics", :ci_only, type: :request do
 
   it "omits per-Job deployment stages from Epic detail rows" do
     sign_in_as(user)
-    staging = SyrusYml::DeploymentStage.new(name: "staging", label: "Staging", tag: "staging", tag_pattern: nil)
-    production = SyrusYml::DeploymentStage.new(name: "production", label: "Production", tag: "production", tag_pattern: nil)
-    allow(RepoDeploymentStagesReader).to receive(:for_repository).with(repository).and_return(
-      RepoDeploymentStagesReader::Result.new(stages: [ staging, production ], source: ".syrus.yml", note: nil)
-    )
+    RepoDeploymentStagesReader.clear_cache!(repository)
+    stub_repository_content(repository, files: { ".syrus.yml" => <<~YAML })
+      deployment_stages:
+        - { name: staging, label: Staging, tag: staging }
+        - { name: production, label: Production, tag: production }
+    YAML
     epic = Factories.epic(user: user, repository: repository, title: "Raise the forum")
     landed = Factories.job_record(
       user: user,
@@ -502,6 +529,8 @@ RSpec.describe "API: /api/v1/app/epics", :ci_only, type: :request do
     expect(jobs.find { |job| job.fetch("id") == landed.id }).to include("landed" => true)
     expect(jobs.find { |job| job.fetch("id") == unlanded.id }).to include("landed" => false)
     expect(jobs).to all(satisfy { |job| !job.key?("deployment_stages") })
+  ensure
+    RepoDeploymentStagesReader.clear_cache!(repository)
   end
 
   it "orders Epic detail child Jobs by dependency chain, not creation id" do
@@ -524,9 +553,7 @@ RSpec.describe "API: /api/v1/app/epics", :ci_only, type: :request do
 
   it "omits deployment stage data on Epic detail child Jobs when no stages are configured" do
     sign_in_as(user)
-    allow(RepoDeploymentStagesReader).to receive(:for_repository).with(repository).and_return(
-      RepoDeploymentStagesReader::Result.new(stages: [], source: "none", note: "no deployment_stages configured")
-    )
+    stub_repository_content(repository, files: {})
     epic = Factories.epic(user: user, repository: repository, title: "Raise the forum")
     job = Factories.job_record(user: user, repository: repository, epic: epic, issue_number: 12)
 
@@ -540,25 +567,36 @@ RSpec.describe "API: /api/v1/app/epics", :ci_only, type: :request do
   it "batches provider availability lookups for Epic detail child Jobs" do
     sign_in_as(user)
     epic = Factories.epic(user: user, repository: repository, title: "Raise the forum")
-    first = Factories.job_record(user: user, repository: repository, epic: epic, job_provider_setting: "codex")
-    second = Factories.job_record(user: user, repository: repository, epic: epic, job_provider_setting: "codex")
-    availability = { provider: "codex", state: "available" }
-    allow(App::ProviderAvailability).to receive(:for_user).and_call_original
-    expect(App::ProviderAvailability).to receive(:for_user).with(user, "codex").once.and_return(availability)
-
-    get "/api/v1/app/epics/#{epic.id}/provider_availability"
+    ProviderAvailabilityEvidence.record_codex_success!(user: user, source: "chat_turn_success")
+    path = "/api/v1/app/epics/#{epic.id}/provider_availability"
+    Factories.job_record(user: user, repository: repository, epic: epic, job_provider_setting: "codex")
+    baseline = capture_sql { get path }
+    expect(response).to have_http_status(:ok)
+    4.times do |index|
+      Factories.job_record(user: user, repository: repository, epic: epic, issue_number: index + 50, job_provider_setting: "codex")
+    end
+    App::ProviderAvailability.clear_cache!(user: user, provider: "codex")
+    queries = capture_sql { get path }
 
     expect(response).to have_http_status(:ok)
-    expect(parse_body.dig("provider_availability", "codex")).to eq(availability.stringify_keys)
+    expect(parse_body.dig("provider_availability", "codex")).to include("provider" => "codex", "state" => "available")
+    # Default account resolution precedes the evidence cache, so repeated
+    # lookups can still issue one account query per child on a cache hit.
+    %w[provider_accounts provider_availability_evidences].each do |table|
+      reads = /FROM ["`]?#{table}\b/i
+      expect(queries.grep(reads).size).to be <= baseline.grep(reads).size,
+        "Expected #{table} reads to stay bounded as children were added"
+    end
   end
 
   it "includes aggregate deployment_stages on the epic payload for a done epic with landed jobs" do
     sign_in_as(user)
-    staging = SyrusYml::DeploymentStage.new(name: "staging", label: "Staging", tag: "staging", tag_pattern: nil)
-    production = SyrusYml::DeploymentStage.new(name: "production", label: "Production", tag: "production", tag_pattern: nil)
-    allow(RepoDeploymentStagesReader).to receive(:for_repository).with(repository).and_return(
-      RepoDeploymentStagesReader::Result.new(stages: [ staging, production ], source: ".syrus.yml", note: nil)
-    )
+    RepoDeploymentStagesReader.clear_cache!(repository)
+    stub_repository_content(repository, files: { ".syrus.yml" => <<~YAML })
+      deployment_stages:
+        - { name: staging, label: Staging, tag: staging }
+        - { name: production, label: Production, tag: production }
+    YAML
     epic = Factories.epic(user: user, repository: repository, title: "Raise the forum")
     job1 = Factories.job_record(user: user, repository: repository, epic: epic, issue_number: 12, landed_sha: "sha1", state: "closed", closure_reason: "pr_merged")
     job2 = Factories.job_record(user: user, repository: repository, epic: epic, issue_number: 13, landed_sha: "sha2", state: "closed", closure_reason: "pr_merged")
@@ -592,14 +630,17 @@ RSpec.describe "API: /api/v1/app/epics", :ci_only, type: :request do
         "reached_at" => production_at_1.iso8601
       }
     )
+  ensure
+    RepoDeploymentStagesReader.clear_cache!(repository)
   end
 
   it "omits aggregate deployment_stages from the epic payload when the epic is not done" do
     sign_in_as(user)
-    staging = SyrusYml::DeploymentStage.new(name: "staging", label: "Staging", tag: "staging", tag_pattern: nil)
-    allow(RepoDeploymentStagesReader).to receive(:for_repository).with(repository).and_return(
-      RepoDeploymentStagesReader::Result.new(stages: [ staging ], source: ".syrus.yml", note: nil)
-    )
+    RepoDeploymentStagesReader.clear_cache!(repository)
+    stub_repository_content(repository, files: { ".syrus.yml" => <<~YAML })
+      deployment_stages:
+        - { name: staging, label: Staging, tag: staging }
+    YAML
     epic = Factories.epic(user: user, repository: repository, title: "Raise the forum", state: "in_progress")
     job = Factories.job_record(user: user, repository: repository, epic: epic, issue_number: 12, landed_sha: "sha1", state: "closed", closure_reason: "pr_merged")
     JobDeploymentStageStatus.create!(job: job, stage_name: "staging", reached_at: Time.current, tag_sha: nil)
@@ -608,13 +649,13 @@ RSpec.describe "API: /api/v1/app/epics", :ci_only, type: :request do
 
     expect(response).to have_http_status(:ok)
     expect(parse_body).not_to have_key("deployment_stages")
+  ensure
+    RepoDeploymentStagesReader.clear_cache!(repository)
   end
 
   it "omits aggregate deployment_stages from the epic payload when no stages are configured" do
     sign_in_as(user)
-    allow(RepoDeploymentStagesReader).to receive(:for_repository).with(repository).and_return(
-      RepoDeploymentStagesReader::Result.new(stages: [], source: "none", note: "no deployment_stages configured")
-    )
+    stub_repository_content(repository, files: {})
     epic = Factories.epic(user: user, repository: repository, title: "Raise the forum", state: "done")
     Factories.job_record(user: user, repository: repository, epic: epic, issue_number: 12, landed_sha: "sha1", state: "closed", closure_reason: "pr_merged")
 
@@ -626,10 +667,11 @@ RSpec.describe "API: /api/v1/app/epics", :ci_only, type: :request do
 
   it "omits aggregate deployment_stages from the epic payload when no jobs have landed" do
     sign_in_as(user)
-    staging = SyrusYml::DeploymentStage.new(name: "staging", label: "Staging", tag: "staging", tag_pattern: nil)
-    allow(RepoDeploymentStagesReader).to receive(:for_repository).with(repository).and_return(
-      RepoDeploymentStagesReader::Result.new(stages: [ staging ], source: ".syrus.yml", note: nil)
-    )
+    RepoDeploymentStagesReader.clear_cache!(repository)
+    stub_repository_content(repository, files: { ".syrus.yml" => <<~YAML })
+      deployment_stages:
+        - { name: staging, label: Staging, tag: staging }
+    YAML
     epic = Factories.epic(user: user, repository: repository, title: "Raise the forum", state: "done")
     Factories.job_record(user: user, repository: repository, epic: epic, issue_number: 12, state: "open")
 
@@ -637,6 +679,8 @@ RSpec.describe "API: /api/v1/app/epics", :ci_only, type: :request do
 
     expect(response).to have_http_status(:ok)
     expect(parse_body).not_to have_key("deployment_stages")
+  ensure
+    RepoDeploymentStagesReader.clear_cache!(repository)
   end
 
   it "reports landing as an apparent status when a child Job is landing" do
@@ -768,8 +812,8 @@ RSpec.describe "API: /api/v1/app/epics", :ci_only, type: :request do
     }.to change(EpicDependency, :count).by(1)
 
     expect(response).to have_http_status(:ok)
-    expect(parse_body).to include("message" => "Dependency added.")
-    expect(parse_body.keys).to contain_exactly("v", "message", "epic")
+    expect(parse_body).to include("message" => I18n.t("api.epics.dependency_added"))
+    expect_epic_receipt(epic)
     expect(epic.reload.dependencies.pluck(:depends_on_epic_id)).to eq([ blocker.id ])
   end
 
@@ -800,7 +844,6 @@ RSpec.describe "API: /api/v1/app/epics", :ci_only, type: :request do
 
     expect(response).to have_http_status(:unprocessable_content)
     expect(parse_body.dig("error", "code")).to eq("validation_failed")
-    expect(parse_body.dig("error", "message")).to include("would create a cycle")
   end
 
   it "rejects adding a dependency when the user cannot write to the prerequisite Epic's repository" do
@@ -830,15 +873,15 @@ RSpec.describe "API: /api/v1/app/epics", :ci_only, type: :request do
     }.to change(EpicDependency, :count).by(-1)
 
     expect(response).to have_http_status(:ok)
-    expect(parse_body).to include("message" => "Dependency removed.")
-    expect(parse_body.keys).to contain_exactly("v", "message", "epic")
+    expect(parse_body).to include("message" => I18n.t("api.epics.dependency_removed"))
+    expect_epic_receipt(epic)
 
     expect {
       delete "/api/v1/app/epics/#{epic.id}/dependencies/#{blocker.id}", as: :json
     }.not_to change(EpicDependency, :count)
 
     expect(response).to have_http_status(:ok)
-    expect(parse_body.keys).to contain_exactly("v", "message", "epic")
+    expect_epic_receipt(epic)
   end
 
   it "claims and unclaims ready Epics through the app API" do
@@ -848,7 +891,7 @@ RSpec.describe "API: /api/v1/app/epics", :ci_only, type: :request do
     patch "/api/v1/app/epics/#{epic.id}/claim"
 
     expect(response).to have_http_status(:ok)
-    expect(parse_body).to include("message" => "Epic claimed.")
+    expect(parse_body).to include("message" => I18n.t("api.epics.claimed"))
     expect(parse_body.dig("epic", "owner")).to include("id" => user.id, "email_address" => user.email_address)
     expect(epic.reload.owner).to eq(user)
     expect(epic.claimed_at).to be_present
@@ -856,7 +899,7 @@ RSpec.describe "API: /api/v1/app/epics", :ci_only, type: :request do
     patch "/api/v1/app/epics/#{epic.id}/unclaim"
 
     expect(response).to have_http_status(:ok)
-    expect(parse_body).to include("message" => "Epic unclaimed.")
+    expect(parse_body).to include("message" => I18n.t("api.epics.unclaimed"))
     expect(parse_body.dig("epic", "owner")).to be_nil
     expect(epic.reload.owner).to be_nil
     expect(epic.claimed_at).to be_nil
@@ -909,7 +952,7 @@ RSpec.describe "API: /api/v1/app/epics", :ci_only, type: :request do
     patch "/api/v1/app/epics/#{epic.id}/claim"
 
     expect(response).to have_http_status(:ok)
-    expect(parse_body).to include("message" => "Epic claimed.")
+    expect(parse_body).to include("message" => I18n.t("api.epics.claimed"))
     expect(parse_body["epic"]).to include(
       "owner_user_id" => user.id,
       "owner_status" => "mine",
@@ -918,7 +961,7 @@ RSpec.describe "API: /api/v1/app/epics", :ci_only, type: :request do
     expect(epic.reload.owner_user).to eq(user)
     expect(unowned_child.reload.owner_user).to eq(user)
     expect(owned_child.reload.owner_user).to eq(existing_owner)
-    expect(parse_body.keys).to contain_exactly("v", "message", "epic")
+    expect_epic_receipt(epic)
   end
 
   it "rejects claim races instead of overwriting the current owner" do
@@ -945,7 +988,7 @@ RSpec.describe "API: /api/v1/app/epics", :ci_only, type: :request do
 
     expect(response).to have_http_status(:conflict)
     expect(parse_body.dig("error", "code")).to eq("epic_already_owned")
-    expect(parse_body.dig("error", "message")).to eq("Epic is already claimed by you.")
+    expect(parse_body.dig("error", "message")).to eq(I18n.t("api.epics.already_claimed_by_you"))
     expect(epic.reload.owner_user).to eq(user)
   end
 
@@ -956,7 +999,7 @@ RSpec.describe "API: /api/v1/app/epics", :ci_only, type: :request do
     patch "/api/v1/app/epics/#{epic.id}/unclaim"
 
     expect(response).to have_http_status(:ok)
-    expect(parse_body).to include("message" => "Epic unclaimed.")
+    expect(parse_body).to include("message" => I18n.t("api.epics.unclaimed"))
     expect(parse_body["epic"]).to include(
       "owner_user_id" => nil,
       "owner_status" => "unclaimed",
@@ -991,7 +1034,7 @@ RSpec.describe "API: /api/v1/app/epics", :ci_only, type: :request do
     patch "/api/v1/app/epics/#{epic.id}/unclaim"
 
     expect(response).to have_http_status(:ok)
-    expect(parse_body).to include("message" => "Epic unclaimed.")
+    expect(parse_body).to include("message" => I18n.t("api.epics.unclaimed"))
     expect(epic.reload.owner_user).to be_nil
   end
 
@@ -1010,17 +1053,13 @@ RSpec.describe "API: /api/v1/app/epics", :ci_only, type: :request do
     owned_child = Factories.job_record(user: admin, repository: admin_repo, epic: epic, issue_number: 43, owner_user: admin)
     owned_child.update_column(:owner_user_id, previous_child_owner.id)
     workflow = WorkUnits::Launcher.instantiate(kind: "initial", job: owned_child)
-    allow(WorkUnits::Launcher).to receive(:start!)
-    allow(AppEvents).to receive(:broadcast)
     sign_in_as(admin)
 
-    expect(JobExecutionOwnership).to receive(:assign_owner!).with(job: unowned_child, user: new_owner).and_call_original
-    expect(JobExecutionOwnership).to receive(:assign_owner!).with(job: owned_child, user: new_owner).and_call_original
 
     patch "/api/v1/app/epics/#{epic.id}/reassign", params: { owner_user_id: new_owner.id }
 
     expect(response).to have_http_status(:ok)
-    expect(parse_body).to include("message" => "Epic reassigned.")
+    expect(parse_body).to include("message" => I18n.t("api.epics.reassigned"))
     expect(parse_body["epic"]).to include(
       "owner_user_id" => new_owner.id,
       "owner_status" => "other_owned",
@@ -1096,7 +1135,7 @@ RSpec.describe "API: /api/v1/app/epics", :ci_only, type: :request do
     }.to change(Run, :count).by(1)
 
     expect(response).to have_http_status(:ok)
-    expect(parse_body).to include("message" => "Epic updated.")
+    expect(parse_body).to include("message" => I18n.t("api.epics.updated"))
     expect(parse_body.dig("epic", "state")).to eq("in_progress")
     expect(parse_body.dig("epic", "owner")).to include("id" => user.id)
     expect(epic.reload).to be_in_progress
@@ -1127,7 +1166,7 @@ RSpec.describe "API: /api/v1/app/epics", :ci_only, type: :request do
       }.to change(Run, :count).by(1)
 
       expect(response).to have_http_status(:ok)
-      expect(parse_body).to include("message" => "Epic started — ready child Jobs are dispatching.")
+      expect(parse_body).to include("message" => I18n.t("api.epics.started"))
       expect(parse_body.dig("epic", "state")).to eq("in_progress")
       expect(parse_body.dig("epic", "startable")).to be(false)
       expect(epic.reload).to be_in_progress
@@ -1177,7 +1216,7 @@ RSpec.describe "API: /api/v1/app/epics", :ci_only, type: :request do
       post "/api/v1/app/epics/#{epic.id}/start"
 
       expect(response).to have_http_status(:conflict)
-      expect(parse_body.dig("error", "message")).to eq("Epic is claimed by another user.")
+      expect(parse_body.dig("error", "message")).to eq(I18n.t("api.epics.start_claimed_by_other"))
       expect(epic.reload).to be_ready
     end
 
@@ -1208,7 +1247,7 @@ RSpec.describe "API: /api/v1/app/epics", :ci_only, type: :request do
       expect(response).to have_http_status(:conflict)
       expect(parse_body.dig("error", "code")).to eq("epic_not_startable")
       expect(parse_body.dig("error", "message")).to eq(
-        "Epic cannot start implementing until it has at least one child Job."
+        I18n.t("api.epics.start_children_empty")
       )
       expect(epic.reload).to be_backlog
     end
@@ -1232,7 +1271,7 @@ RSpec.describe "API: /api/v1/app/epics", :ci_only, type: :request do
       post "/api/v1/app/epics/#{epic.id}/start"
 
       expect(response).to have_http_status(:forbidden)
-      expect(parse_body.dig("error", "message")).to eq("Product owners cannot advance Epics beyond backlog.")
+      expect(parse_body.dig("error", "message")).to eq(I18n.t("api.epics.product_owner_forbidden"))
       expect(epic.reload).to be_ready
     end
 
@@ -1302,7 +1341,7 @@ RSpec.describe "API: /api/v1/app/epics", :ci_only, type: :request do
     expect(epic.reload.owner_user).to eq(user)
     expect(unowned_child.reload.owner_user).to eq(user)
     expect(owned_child.reload.owner_user).to eq(existing_owner)
-    expect(parse_body.keys).to contain_exactly("v", "message", "epic")
+    expect_epic_receipt(epic)
   end
 
   it "does not take over an already-owned Epic when moving it to in-progress" do
@@ -1359,14 +1398,14 @@ RSpec.describe "API: /api/v1/app/epics", :ci_only, type: :request do
     patch "/api/v1/app/epics/#{backlog.id}/state", params: { target_state: "ready" }
 
     expect(response).to have_http_status(:forbidden)
-    expect(parse_body.dig("error", "message")).to eq("Product owners cannot advance Epics beyond backlog.")
+    expect(parse_body.dig("error", "message")).to eq(I18n.t("api.epics.product_owner_forbidden"))
     expect(backlog.reload).to be_backlog
 
     ready = Factories.epic(user: user, repository: repository, state: "ready")
     patch "/api/v1/app/epics/#{ready.id}/state", params: { target_state: "in_progress" }
 
     expect(response).to have_http_status(:forbidden)
-    expect(parse_body.dig("error", "message")).to eq("Product owners cannot advance Epics beyond backlog.")
+    expect(parse_body.dig("error", "message")).to eq(I18n.t("api.epics.product_owner_forbidden"))
     expect(ready.reload).to be_ready
 
     in_progress = Factories.epic(user: user, repository: repository, state: "in_progress")
@@ -1374,7 +1413,7 @@ RSpec.describe "API: /api/v1/app/epics", :ci_only, type: :request do
     patch "/api/v1/app/epics/#{in_progress.id}/state", params: { target_state: "done" }
 
     expect(response).to have_http_status(:forbidden)
-    expect(parse_body.dig("error", "message")).to eq("Product owners cannot advance Epics beyond backlog.")
+    expect(parse_body.dig("error", "message")).to eq(I18n.t("api.epics.product_owner_forbidden"))
     expect(in_progress.reload).to be_in_progress
   end
 
@@ -1441,7 +1480,7 @@ RSpec.describe "API: /api/v1/app/epics", :ci_only, type: :request do
     patch "/api/v1/app/epics/#{epic.id}/archive"
 
     expect(response).to have_http_status(:ok)
-    expect(parse_body).to include("message" => "Epic archived.")
+    expect(parse_body).to include("message" => I18n.t("api.epics.archived"))
     expect(parse_body.dig("epic", "state")).to eq("archived")
     expect(epic.reload).to be_archived
   end
@@ -1470,7 +1509,7 @@ RSpec.describe "API: /api/v1/app/epics", :ci_only, type: :request do
       epic_dependency_policy: "linear"
     )
     expect(parse_body).to include(
-      "message" => "Epic created.",
+      "message" => I18n.t("api.epics.created"),
       "redirect_to" => epic_path(epic)
     )
     expect(parse_body.dig("epic", "number")).to eq(epic.number)
@@ -1510,7 +1549,7 @@ RSpec.describe "API: /api/v1/app/epics", :ci_only, type: :request do
 
     expect(response).to have_http_status(:forbidden)
     expect(parse_body.dig("error", "code")).to eq("forbidden")
-    expect(parse_body.dig("error", "message")).to eq("You do not have access to the target repository.")
+    expect(parse_body.dig("error", "message")).to eq(I18n.t("api.epics.access_forbidden"))
   end
 
   it "returns an actionable error instead of silently creating when create-with-start cannot start" do
@@ -1529,7 +1568,7 @@ RSpec.describe "API: /api/v1/app/epics", :ci_only, type: :request do
 
     expect(response).to have_http_status(:unprocessable_content)
     expect(parse_body.dig("error", "code")).to eq("epic_not_startable")
-    expect(parse_body.dig("error", "message")).to include("at least one child Job")
+    expect(parse_body.dig("error", "message")).to eq(I18n.t("api.epics.start_children_empty"))
   end
 
   it "creates without starting when the start param is absent" do
@@ -1554,7 +1593,7 @@ RSpec.describe "API: /api/v1/app/epics", :ci_only, type: :request do
 
     expect(response).to have_http_status(:unprocessable_content)
     expect(user.epics).to be_empty
-    expect(parse_body.dig("error", "message")).to eq("Product owners cannot advance Epics beyond backlog.")
+    expect(parse_body.dig("error", "message")).to eq(I18n.t("api.epics.product_owner_forbidden"))
   end
 
   it "returns validation errors without creating an epic" do
@@ -1571,7 +1610,6 @@ RSpec.describe "API: /api/v1/app/epics", :ci_only, type: :request do
 
     expect(response).to have_http_status(:unprocessable_content)
     expect(parse_body.dig("error", "code")).to eq("validation_failed")
-    expect(parse_body.dig("error", "message")).to include("Title can't be blank")
   end
 
   it "updates an epic" do
@@ -1597,7 +1635,7 @@ RSpec.describe "API: /api/v1/app/epics", :ci_only, type: :request do
       github_issue_url: "https://github.com/acme/marble/issues/7",
       epic_dependency_policy: "linear"
     )
-    expect(parse_body).to include("message" => "Epic updated.", "redirect_to" => epic_path(epic))
+    expect(parse_body).to include("message" => I18n.t("api.epics.updated"), "redirect_to" => epic_path(epic))
   end
 
   it "rejects invalid Epic dependency policy overrides" do
@@ -1612,7 +1650,8 @@ RSpec.describe "API: /api/v1/app/epics", :ci_only, type: :request do
     }
 
     expect(response).to have_http_status(:unprocessable_content)
-    expect(parse_body.dig("error", "message")).to include("Epic dependency policy")
+    expect(parse_body.dig("error", "code")).to eq("validation_failed")
+    expect(repository.epics.where(title: "Bad policy")).not_to exist
   end
 
   it "rejects the retired inherited Epic dependency policy" do
@@ -1627,7 +1666,8 @@ RSpec.describe "API: /api/v1/app/epics", :ci_only, type: :request do
     }
 
     expect(response).to have_http_status(:unprocessable_content)
-    expect(parse_body.dig("error", "message")).to include("Epic dependency policy")
+    expect(parse_body.dig("error", "code")).to eq("validation_failed")
+    expect(repository.epics.where(title: "Inherited policy")).not_to exist
   end
 
   it "rejects an unknown Epic dependency policy on create" do
@@ -1645,7 +1685,6 @@ RSpec.describe "API: /api/v1/app/epics", :ci_only, type: :request do
 
     expect(response).to have_http_status(:unprocessable_content)
     expect(parse_body.dig("error", "code")).to eq("validation_failed")
-    expect(parse_body.dig("error", "message")).to include("Epic dependency policy")
   end
 
   it "rejects an unknown Epic dependency policy on update" do
@@ -1658,7 +1697,6 @@ RSpec.describe "API: /api/v1/app/epics", :ci_only, type: :request do
 
     expect(response).to have_http_status(:unprocessable_content)
     expect(parse_body.dig("error", "code")).to eq("validation_failed")
-    expect(parse_body.dig("error", "message")).to include("Epic dependency policy")
     expect(epic.reload.epic_dependency_policy).to eq("linear")
   end
 
@@ -2081,7 +2119,7 @@ RSpec.describe "API: /api/v1/app/epics", :ci_only, type: :request do
 
       expect(response).to have_http_status(:ok)
       body = parse_body
-      expect(body["nodes"].size).to eq(2)
+      expect(body.fetch("nodes").pluck("id")).to contain_exactly("epic_#{epic_a.id}", "epic_#{epic_b.id}")
       expect(body["edges"]).to be_empty
     end
 

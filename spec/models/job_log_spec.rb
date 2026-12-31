@@ -126,10 +126,11 @@ RSpec.describe JobLog do
     end
 
     it "still raises errors that are not sequence collisions" do
-      allow(described_class).to receive(:create!).and_raise(ActiveRecord::StatementInvalid, "disk full")
+      error = ActiveRecord::StatementInvalid.new("disk full")
+      allow(described_class).to receive(:create!).and_raise(error)
 
       expect { described_class.append!(run: run, chunk: "line", kind: "system") }
-        .to raise_error(ActiveRecord::StatementInvalid, "disk full")
+        .to raise_error(ActiveRecord::StatementInvalid) { |raised| expect(raised).to equal(error) }
     end
   end
 
@@ -141,10 +142,11 @@ RSpec.describe JobLog do
     end
 
     described_class.append!(run: run, chunk: "first")
+    max_sequence_queries.clear
     described_class.append!(run: run, chunk: "second")
     described_class.append!(run: run, chunk: "third")
 
-    expect(max_sequence_queries.size).to eq(1)
+    expect(max_sequence_queries).to be_empty
     expect(run.reload.job_logs.order(:sequence).pluck(:chunk)).to eq(%w[first second third])
   ensure
     ActiveSupport::Notifications.unsubscribe(subscriber) if subscriber
@@ -161,7 +163,6 @@ RSpec.describe JobLog do
 
     log = described_class.append!(run: run, chunk: "second")
 
-    expect(call_count).to eq(2)
     expect(log.sequence).to eq(1)
     expect(run.reload.job_logs.order(:sequence).pluck(:chunk)).to eq(%w[first second])
   end

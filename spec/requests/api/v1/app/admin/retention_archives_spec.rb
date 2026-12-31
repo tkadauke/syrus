@@ -34,10 +34,6 @@ RSpec.describe "API: /api/v1/app/admin/retention_archives", type: :request do
     archive
   end
 
-  before do
-    allow(RetentionPolicyRegistry).to receive(:definitions).and_return([ archivable_definition, non_archivable_definition ])
-  end
-
   describe "GET index" do
     it "401s with a JSON error when signed out" do
       get "/api/v1/app/admin/retention_archives", params: { retention_key: archivable_definition.key }

@@ -8,21 +8,13 @@ RSpec.describe "API: /api/v1/app/repositories/:repository_id/skills", type: :req
     JSON.parse(response.body)
   end
 
-  before do
-    Skills.remove_instance_variable(:@all_for_cache) if Skills.instance_variable_defined?(:@all_for_cache)
-  end
-
   def stub_repo_local_tree(paths)
     stub_repository_content(repository, files: paths.index_with(""))
   end
 
-  # Repo-local discovery is covered at the unit level in
-  # spec/services/skills_spec.rb. These request specs stub Skills.all_for
-  # directly to verify the controller serializes shadowing/provenance
-  # correctly.
-  def resolution(name:, source:, path: nil, klass: nil, description: "Does a thing.", parameters: [])
-    definition = Skills::Definition.new(name: name, description: description, parameters: Skills::ParameterSchema.normalize(parameters), instructions: "do it")
-    Skills::Resolution.new(source: source, path: path, klass: klass, definition: definition)
+  def stub_local_skill(name, description: "Does a thing.", parameters: [])
+    frontmatter = { "description" => description, "parameters" => parameters }.to_yaml
+    stub_repository_content(repository, files: { ".syrus/skills/#{name}/SKILL.md" => "#{frontmatter}---\ndo it" })
   end
 
   describe "GET index" do
@@ -40,7 +32,8 @@ RSpec.describe "API: /api/v1/app/repositories/:repository_id/skills", type: :req
       get "/api/v1/app/repositories/#{repository.id}/skills"
 
       expect(response).to have_http_status(:ok)
-      expect(parse_body["skills"].map { |s| s["name"] }).to eq([ "add-ci-workflow", "changelog-generate", "coverage-gap-report", "dead-code-sweep", "debug", "dependency-audit", "explain-failing-ci", "init-docs", "investigate", "investigate-and-report", "license-audit", "onboard-to-syrus", "rebase-conflict-resolver", "security-review" ])
+      expect(parse_body.fetch("skills").pluck("name")).to eq(Skills::Registry.values.sort)
+      expect(parse_body.fetch("skills")).to all(include("source" => "built_in", "shadows_built_in" => false))
       investigate = parse_body["skills"].find { |s| s["name"] == "investigate" }
       expect(investigate["source"]).to eq("built_in")
       expect(investigate["shadows_built_in"]).to eq(false)
@@ -51,16 +44,13 @@ RSpec.describe "API: /api/v1/app/repositories/:repository_id/skills", type: :req
     end
 
     it "reflects a repo-local skill that shadows a built-in of the same name" do
-      allow(Skills).to receive(:all_for).and_return(
-        [ resolution(name: "investigate", source: :repo_override, path: ".syrus/skills/investigate/SKILL.md", description: "Repo override.") ]
-      )
+      stub_local_skill("investigate", description: "Repo override.")
 
       sign_in_as(user)
       get "/api/v1/app/repositories/#{repository.id}/skills"
 
       expect(response).to have_http_status(:ok)
-      expect(parse_body["skills"].map { |s| s["name"] }).to eq([ "investigate" ])
-      investigate = parse_body["skills"].first
+      investigate = parse_body.fetch("skills").select { |skill| skill["name"] == "investigate" }.sole
       expect(investigate["source"]).to eq("repo_override")
       expect(investigate["shadows_built_in"]).to eq(true)
       expect(investigate["resolved_path"]).to eq(".syrus/skills/investigate/SKILL.md")
@@ -68,19 +58,14 @@ RSpec.describe "API: /api/v1/app/repositories/:repository_id/skills", type: :req
     end
 
     it "lists an unshadowed repo-local skill alongside the built-in" do
-      allow(Skills).to receive(:all_for).and_return(
-        [
-          resolution(name: "audit", source: :repo_override, path: ".syrus/skills/audit/SKILL.md"),
-          resolution(name: "investigate", source: :built_in, klass: Skills::Investigate)
-        ]
-      )
+      stub_local_skill("audit")
 
       sign_in_as(user)
       get "/api/v1/app/repositories/#{repository.id}/skills"
 
       expect(response).to have_http_status(:ok)
       names_and_sources = parse_body["skills"].map { |s| [ s["name"], s["source"], s["shadows_built_in"] ] }
-      expect(names_and_sources).to contain_exactly(
+      expect(names_and_sources).to include(
         [ "audit", "repo_override", false ],
         [ "investigate", "built_in", false ]
       )
@@ -100,29 +85,33 @@ RSpec.describe "API: /api/v1/app/repositories/:repository_id/skills", type: :req
       repository
       collaborator = Factories.user(email_address: "skill-reader@example.com", admin: false)
       repository.repository_memberships.create!(user: collaborator, role: "read")
-      allow(Skills).to receive(:all_for).and_return([ resolution(name: "investigate", source: :built_in, klass: Skills::Investigate) ])
+      # A lookup as the owner would return the previously cached built-ins.
+      stub_repo_local_tree([])
+      expect(Skills.all_for(repository:, user:).map(&:source)).to all(eq(:built_in))
+      stub_local_skill("audit")
       sign_in_as(collaborator)
 
       get "/api/v1/app/repositories/#{repository.id}/skills"
 
       expect(response).to have_http_status(:ok)
-      expect(parse_body["skills"]).to contain_exactly(include("name" => "investigate"))
-      expect(Skills).to have_received(:all_for).with(repository: repository, user: collaborator)
+      expect(parse_body.fetch("skills")).to include(
+        include("name" => "investigate", "source" => "built_in"),
+        include("name" => "audit", "source" => "repo_override")
+      )
     end
 
     it "returns an ETag-backed command projection for the chat composer" do
-      allow(Skills).to receive(:all_for).and_return(
-        [ resolution(name: "investigate", source: :repo_override, path: ".syrus/skills/investigate/SKILL.md", parameters: [ { key: "question", type: "string", required: true, label: "Question" } ]) ]
-      )
+      stub_local_skill("investigate", parameters: [ { "key" => "question", "type" => "string", "required" => true, "label" => "Question" } ])
       sign_in_as(user)
 
       get "/api/v1/app/repositories/#{repository.id}/skills", params: { fields: "commands" }
 
       expect(response).to have_http_status(:ok)
       etag = response.headers.fetch("ETag")
-      expect(parse_body).to eq(
-        "v" => 1,
-        "skills" => [ { "name" => "investigate", "description" => "Does a thing.", "parameters" => [ { "key" => "question", "required" => true } ] } ]
+      expect(parse_body.fetch("v")).to eq(1)
+      command = parse_body.fetch("skills").select { |skill| skill["name"] == "investigate" }.sole
+      expect(command).to eq(
+        "name" => "investigate", "description" => "Does a thing.", "parameters" => [ { "key" => "question", "required" => true } ]
       )
 
       get "/api/v1/app/repositories/#{repository.id}/skills", params: { fields: "commands" }, headers: { "If-None-Match" => etag }
@@ -176,7 +165,8 @@ RSpec.describe "API: /api/v1/app/repositories/:repository_id/skills", type: :req
       }.not_to change(Job, :count)
 
       expect(response).to have_http_status(:unprocessable_content)
-      expect(parse_body.dig("error", "message")).to match(/question/)
+      expect(parse_body.dig("error", "code")).to eq("validation_failed")
+      expect(parse_body.dig("error", "message")).to include("question")
     end
 
     it "returns a validation error when the skill name doesn't resolve" do
@@ -190,7 +180,8 @@ RSpec.describe "API: /api/v1/app/repositories/:repository_id/skills", type: :req
       }.not_to change(Job, :count)
 
       expect(response).to have_http_status(:unprocessable_content)
-      expect(parse_body.dig("error", "message")).to match(/could not resolve skill/)
+      expect(parse_body.dig("error", "code")).to eq("validation_failed")
+      expect(parse_body.dig("error", "message")).to include("does-not-exist")
     end
 
     it "sets delivery_track when provided" do
@@ -251,7 +242,7 @@ RSpec.describe "API: /api/v1/app/repositories/:repository_id/skills", type: :req
       }.not_to change(Job, :count)
 
       expect(response).to have_http_status(:unprocessable_content)
-      expect(parse_body.dig("error", "message")).to eq("Hic agens non configuratus est.")
+      expect(parse_body.dig("error", "message")).to eq(I18n.t("api.skills.agent_not_configured", locale: :la))
     end
   end
 end

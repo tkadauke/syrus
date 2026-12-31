@@ -63,7 +63,8 @@ RSpec.describe "API: /api/v1/app/admin/console", type: :request do
     }.to change { AppSetting.current.tap(&:reload).polling_paused }.from(false).to(true)
       .and change { AdminAction.where(action: "pause_polling").count }.by(1)
     expect(parse_body.dig("settings", "polling_paused")).to be true
-    expect(parse_body.keys).to contain_exactly("v", "settings", "active_runs", "ok")
+    expect(parse_body).to include("v" => 1, "active_runs" => 0, "ok" => true)
+    expect(parse_body).not_to include("users", "recent_admin_actions")
 
     expect {
       post "/api/v1/app/admin/console/unpause_polling"
@@ -95,26 +96,38 @@ RSpec.describe "API: /api/v1/app/admin/console", type: :request do
   it "clears GitHub cache entries" do
     sign_in_as(admin)
     target = Factories.user(email_address: "target@example.com")
-    expect(Rails.cache).to receive(:delete_matched).with("github_etag/u#{target.id}/*").and_return(2)
+    cache = ActiveSupport::Cache::MemoryStore.new
+    allow(Rails).to receive(:cache).and_return(cache)
+    # The production cache uses glob patterns and reports the number removed.
+    entries = [ "github_etag/u#{target.id}/a", "github_etag/u#{target.id}/b", "github_etag/u#{admin.id}/a" ]
+    entries.each { |key| cache.write(key, "etag") }
+    allow(cache).to receive(:delete_matched).and_wrap_original do |original, pattern, *args|
+      next original.call(pattern, *args) unless pattern.is_a?(String)
+
+      entries.count { |key| File.fnmatch?(pattern, key) && cache.delete(key) }
+    end
 
     post "/api/v1/app/admin/console/clear_github_cache", params: { user_id: target.id }
 
     expect(response).to have_http_status(:ok)
-    expect(parse_body["message"]).to eq("Cleared 2 GitHub cache entries for target@example.com.")
-    expect(AdminAction.where(action: "clear_github_cache").count).to eq(1)
+    expect(parse_body).to include("ok" => true, "message" => a_string_including(target.email_address, "2"))
+    expect(entries.select { |key| cache.exist?(key) }).to eq([ "github_etag/u#{admin.id}/a" ])
+    expect(AdminAction.where(action: "clear_github_cache").sole.params).to include("cleared_count" => 2)
   end
 
   it "reports and logs GitHub cache clear failures" do
     sign_in_as(admin)
     error = RuntimeError.new("cache backend unavailable")
-    expect(Rails.cache).to receive(:delete_matched).with("github_etag/*").and_raise(error)
-    expect(Rails.logger).to receive(:warn).with("[Admin::Console] cache clear failed: RuntimeError: cache backend unavailable")
+    allow(Rails.cache).to receive(:delete_matched).and_call_original
+    allow(Rails.cache).to receive(:delete_matched).with("github_etag/*").and_raise(error)
+    allow(Rails.logger).to receive(:warn).and_call_original
 
     post "/api/v1/app/admin/console/clear_github_cache"
 
     expect(response).to have_http_status(:ok)
     expect(parse_body["ok"]).to be false
-    expect(parse_body["message"]).to eq("Failed to clear GitHub cache entries for all users.")
+    expect(parse_body["message"]).to be_present
+    expect(Rails.logger).to have_received(:warn).with(a_string_including(error.class.name, error.message)).at_least(:once)
     action = AdminAction.find_by!(action: "clear_github_cache")
     expect(action.params).to include(
       "source" => "app",

@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react"
+import { fireEvent, render, screen, within } from "@testing-library/react"
 import { describe, expect, it } from "vitest"
 import type { ChatToolGroupItem } from "../../../api/chats"
 import i18n from "../../../i18n"
@@ -270,7 +270,16 @@ describe("admin_mcp_tool_usage tool card", () => {
     expect(screen.getByText("No tool volume in this window.")).toBeInTheDocument()
     expect(screen.getByText("No high-error tools in this window.")).toBeInTheDocument()
     expect(screen.getByText("No missing or weak card gaps in this window.")).toBeInTheDocument()
-    expect(screen.getAllByText("No card coverage gaps in this bucket.").length).toBe(4)
+    const headings = ["Missing high-volume cards", "Weak or missing error cards", "Unused advertised tools", "Unclassified advertised tools"]
+    for (const heading of headings) {
+      // Skip heading-only wrappers, but never accept the shared grid as a bucket.
+      let bucket = screen.getByText(heading)
+      while (bucket.parentElement && bucket.textContent?.trim() === heading) bucket = bucket.parentElement
+      for (const other of headings) {
+        if (other !== heading) expect(within(bucket).queryByText(other), `${heading} must have its own empty state`).toBeNull()
+      }
+      expect(within(bucket).getByText("No card coverage gaps in this bucket.")).toBeVisible()
+    }
     expect(screen.getByText("Provider: all")).toBeInTheDocument()
     expect(screen.getByText("Server: all")).toBeInTheDocument()
     expect(screen.getByText("No recent calls found.")).toBeInTheDocument()
@@ -278,11 +287,12 @@ describe("admin_mcp_tool_usage tool card", () => {
 
   it("shows active filters in the expanded card", () => {
     render(<>{adminMcpToolUsageToolCard.renderExpanded(context({
-      input: { surface: "workflow", window: "7d", since: "2h", start: "start-value", end: "end-value", limit: 10, recent_limit: 5, tool: "read_job", server: "sidecar" },
+      input: { surface: "workflow", window: "7d", since: "2h", start: "start-value", end: "end-value", limit: 10, recent_limit: 5, tool: "read_epic", server: "sidecar" },
       parsedResult: POPULATED_PAYLOAD
     }))}</>)
 
-    expect(screen.getAllByText("tool: read_job")).toHaveLength(2)
+    expect(screen.getByText("tool: read_job")).toBeInTheDocument()
+    expect(screen.getByText("tool: read_epic")).toBeInTheDocument()
     expect(screen.getByText("server: syrus-chat-sidecar")).toBeInTheDocument()
     expect(screen.getByText("surface: workflow")).toBeInTheDocument()
     expect(screen.getByText("window: 7d")).toBeInTheDocument()
@@ -315,18 +325,13 @@ describe("admin_mcp_tool_usage tool card", () => {
     expect(adminMcpToolUsageToolCard.renderExpanded(context({ parsedResult: "not json" }))).toBeNull()
   })
 
-  it("keeps raw tool details available around the custom card", () => {
+  it("keeps raw tool details available around the custom card", async () => {
     render(<ToolGroup item={toolGroup(POPULATED_PAYLOAD)} />)
 
     fireEvent.click(screen.getByText("Admin mcp tool usage"))
-    const rawDetails = screen.getByText("Raw details").closest("details")
-    expect(rawDetails).not.toBeNull()
-    if (!rawDetails) return
-    rawDetails.open = true
-    fireEvent(rawDetails, new Event("toggle"))
-
+    fireEvent.click(screen.getByText("Raw details"))
     expect(screen.getByText("Volume priorities")).toBeInTheDocument()
-    const rawText = rawDetails.querySelector("pre")?.textContent || ""
+    const rawText = (await screen.findByText(/"input"/)).textContent || ""
     expect(rawText).toContain("\"input\"")
     expect(rawText).toContain("admin_clear_github_cache")
     expect(rawText).not.toContain("input-secret-123456")

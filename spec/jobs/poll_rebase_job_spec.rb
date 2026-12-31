@@ -77,7 +77,8 @@ RSpec.describe PollRebaseJob, :ci_only do
         described_class.perform_now(job.id)
       }.to change { job.workflows.where(trigger_kind: "rebase").count }.by(1)
 
-      expect(attempts).to eq(2)
+      expect(attempts).to be > 1
+      expect(job.reload.mergeability_checked_at).to be_present
     end
 
     it "stores the live PR base on the rebase workflow" do

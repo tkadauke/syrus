@@ -13,16 +13,14 @@ RSpec.describe "App API diff review comments", type: :request do
   def comment_path(comment, record = job) = "#{comments_path(record)}/#{comment.id}"
 
   def create_version(job:, base_sha:, head_sha:, index:)
-    DiffReviewVersion.create!(
+    DiffReviewVersions::Creator.call(
       job: job,
-      version_index: index,
       base_sha: base_sha,
       head_sha: head_sha,
       source_key: "spec:#{job.id}:#{index}",
       trigger_kind: index == 1 ? "initial" : "chat_feedback",
       label: "Version #{index}",
-      files_snapshot: [],
-      metadata: {}
+      files: []
     )
   end
 
@@ -141,10 +139,10 @@ RSpec.describe "App API diff review comments", type: :request do
     end
 
     it "can scope run artifact comments to a concrete workflow and run" do
-      workflow = Workflow.create!(job: job, user: user, trigger_kind: "initial", agent_provider: "claude")
-      step = Step.create!(workflow: workflow, kind: "implement", position: 1)
-      run = Run.create!(job: job, step: step, user: user, trigger_kind: "initial", agent_provider: "claude")
-      other_run = Run.create!(job: job, step: step, user: user, trigger_kind: "initial", agent_provider: "claude")
+      workflow = WorkUnits::Launcher.instantiate(kind: "initial", job: job, agent_provider: "claude")
+      step = workflow.steps.find_by!(kind: "implement")
+      run = Factories.run(job: job, step: step, user: user, agent_provider: "claude")
+      other_run = Factories.run(job: job, step: step, user: user, trigger_kind: "initial", agent_provider: "claude")
       matching = create_comment(surface: "run_agent_diff", workflow: workflow, run: run)
       create_comment(surface: "run_agent_diff", workflow: workflow, run: other_run)
 
@@ -161,21 +159,21 @@ RSpec.describe "App API diff review comments", type: :request do
     it "allows read-tier repository members to list comments" do
       reader = Factories.user
       RepositoryMembership.create!(repository: repo, user: reader, role: "read")
-      create_comment
+      comment = create_comment
       sign_in_as(reader)
 
       get comments_path
 
       expect(response).to have_http_status(:ok)
-      expect(parse_body["comments"].size).to eq(1)
+      expect(parse_body.fetch("comments").pluck("id")).to eq([ comment.id ])
     end
   end
 
   describe "POST /api/v1/app/jobs/:job_id/diff_review_comments" do
     it "creates a comment for the current user" do
-      workflow = Workflow.create!(job: job, user: user, trigger_kind: "initial", agent_provider: "claude")
-      step = Step.create!(workflow: workflow, kind: "implement", position: 1)
-      run = Run.create!(job: job, step: step, user: user, trigger_kind: "initial", agent_provider: "claude")
+      workflow = WorkUnits::Launcher.instantiate(kind: "initial", job: job, agent_provider: "claude")
+      step = workflow.steps.find_by!(kind: "implement")
+      run = Factories.run(job: job, step: step, user: user, agent_provider: "claude")
 
       expect {
         post comments_path,
@@ -304,7 +302,8 @@ RSpec.describe "App API diff review comments", type: :request do
            as: :json
 
       expect(response).to have_http_status(:unprocessable_content)
-      expect(parse_body.dig("error", "message")).to include("left-side comments require old_line")
+      expect(parse_body.dig("error", "code")).to eq("validation_failed")
+      expect(job.diff_review_comments).to be_empty
     end
   end
 
@@ -364,7 +363,7 @@ RSpec.describe "App API diff review comments", type: :request do
       }.not_to change { job.diff_review_comments.count }
 
       expect(response).to have_http_status(:unprocessable_content)
-      expect(parse_body.dig("error", "message")).to eq("Only draft comments can be deleted.")
+      expect(parse_body.dig("error", "code")).to eq("validation_failed")
       expect(comment.reload).to be_present
     end
 
@@ -451,7 +450,7 @@ RSpec.describe "App API diff review comments", type: :request do
       post "#{comment_path(comment)}/reply", params: { body: "  " }, as: :json
 
       expect(response).to have_http_status(:unprocessable_content)
-      expect(job.diff_review_comments.count).to eq(1)
+      expect(job.diff_review_comments.reload).to contain_exactly(comment)
     end
 
     it "blocks read-tier repository members from replying" do
@@ -463,7 +462,7 @@ RSpec.describe "App API diff review comments", type: :request do
       post "#{comment_path(comment)}/reply", params: { body: "Nope." }, as: :json
 
       expect(response).to have_http_status(:forbidden)
-      expect(job.diff_review_comments.count).to eq(1)
+      expect(job.diff_review_comments.reload).to contain_exactly(comment)
     end
   end
 
@@ -537,7 +536,8 @@ RSpec.describe "App API diff review comments", type: :request do
       post "#{comments_path}/submit", params: { comment_ids: [] }, as: :json
 
       expect(response).to have_http_status(:unprocessable_content)
-      expect(parse_body.dig("error", "message")).to include("Select at least one")
+      expect(parse_body.dig("error", "code")).to eq("validation_failed")
+      expect(job.workflows.where(trigger_kind: "chat_feedback")).not_to exist
     end
 
     it "rejects when an active chat feedback workflow already exists" do
@@ -549,7 +549,7 @@ RSpec.describe "App API diff review comments", type: :request do
       post "#{comments_path}/submit", params: { comment_ids: [ comment.id ] }, as: :json
 
       expect(response).to have_http_status(:unprocessable_content)
-      expect(parse_body.dig("error", "message")).to eq("a chat_feedback workflow is already queued or running for this job")
+      expect(parse_body.dig("error", "code")).to eq("validation_failed")
       expect(comment.reload.state).to eq("draft")
     end
 

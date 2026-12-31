@@ -12,17 +12,15 @@ RSpec.describe "API: /api/v1/admin/worker_health", type: :request do
   end
 
   it "rejects invalid time ranges with a bounded error" do
-    expect(WorkerHostHealthSample).not_to receive(:worker_role)
-
-    get "/api/v1/admin/worker_health",
-        params: { since: "2026-12-10T17:03:00Z", until: "2026-12-10T17:02:00Z" },
-        headers: auth
+    metrics = capture_performance_budget do
+      get "/api/v1/admin/worker_health",
+          params: { since: "2026-12-10T17:03:00Z", until: "2026-12-10T17:02:00Z" },
+          headers: auth
+    end
+    expect(metrics[:queries]).not_to include(a_string_matching(/worker_host_health_samples/i))
 
     expect(response).to have_http_status(:bad_request)
-    expect(parse_body.fetch("error")).to eq(
-      "code" => "worker_health_range_invalid",
-      "message" => "since must be before until"
-    )
+    expect(parse_body.fetch("error")).to include("code" => "worker_health_range_invalid", "message" => be_present)
   end
 
   it "returns live worker status and compact historical windows" do

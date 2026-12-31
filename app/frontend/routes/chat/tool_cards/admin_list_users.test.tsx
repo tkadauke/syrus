@@ -61,7 +61,7 @@ describe("admin_list_users tool card", () => {
     fireEvent.click(screen.getByRole("button", { name: "Copy 1 to clipboard" }))
     expect(navigator.clipboard.writeText).toHaveBeenCalledWith("1")
 
-    const emailCell = screen.getByText("admin@example.com").closest("td")
+    const emailCell = screen.getByRole("cell", { name: /admin@example.com/ })
     expect(emailCell).toHaveClass("whitespace-normal", "break-words")
     expect(emailCell).toHaveAttribute("data-label", "Email")
     expect(screen.getAllByText("ID").some((label) => label.classList.contains("sm:hidden"))).toBe(true)
