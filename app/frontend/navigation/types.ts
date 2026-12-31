@@ -9,6 +9,8 @@ export type Descriptor = {
   order: number
   minQueryLength: number
   pattern?: string
+  indexed?: boolean
+  resolveOnly?: boolean
   local?: boolean
   owns: string[]
   routes: string[]
