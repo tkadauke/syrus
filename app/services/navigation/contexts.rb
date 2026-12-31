@@ -229,8 +229,10 @@ module Navigation
     # --- rows ---------------------------------------------------------------
 
     def repositories(ids = nil)
-      # The catalog's repository ids already encode who may see which repository.
-      scope = Repository.where(id: @context.repository_ids)
+      # Every repository page, core view and tab loads through the repository
+      # grant scope, so a global administrator without a direct or team grant
+      # cannot open any of them; intersect once for all rows.
+      scope = Repository.accessible_to(@user).where(id: @context.repository_ids)
       scope = scope.where(id: ids) if ids
       scope.select(:id, :owner, :name).order(:id).to_a
     end
@@ -248,12 +250,6 @@ module Navigation
         RepositoryPolicy::Scope.new(@user, Repository).resolve.where(id: @context.repository_ids).pluck(:id).to_set
       end
       @administered.include?(repository.id)
-    end
-
-    # One query for every repository the user holds a direct or team grant on.
-    def tab_accessible?(repository)
-      @tab_accessible ||= Repository.accessible_to(@user).where(id: @context.repository_ids).pluck(:id).to_set
-      @tab_accessible.include?(repository.id)
     end
 
     def repository_rows(repository, plugin_tabs:)
@@ -287,10 +283,6 @@ module Navigation
     # Registered `repo_page_tabs`, per repository and user, so enablement and
     # each plugin's own access rules apply exactly as on the repository page.
     def tab_rows(repository, root)
-      # The repository page and its tab API list tabs only for repositories the
-      # user holds a grant on; a global administrator without one cannot open them.
-      return [] unless tab_accessible?(repository)
-
       prefix = "/repositories/#{repository.id}/"
       tab_providers.flat_map do |provider, plugin|
         Repositories::PluginRepoTabsPayload.tabs_from_provider(provider, repository:, user: @user, navigation: true).flat_map do |tab|
