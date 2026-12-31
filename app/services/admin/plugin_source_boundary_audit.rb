@@ -95,6 +95,36 @@ module Admin
       %r{\Aapp/frontend/components/credentials/CredentialCard\.tsx\z}
     ].freeze
 
+    # A pattern for any of tokens, with prefix before and suffix after
+    # whichever token matched.
+    def self.token_pattern(tokens, prefix: nil, suffix: nil)
+      return if tokens.empty?
+
+      Regexp.new("#{prefix}(?:#{alternation_source(tokens)})#{suffix}")
+    end
+
+    # Every token as one alternation, factored on the prefixes the tokens
+    # share. As a flat union of the eighteen hundred plugin constants, the
+    # regex engine tried each one at every position of every scanned line,
+    # which was most of what a whole-tree audit cost; the factored form
+    # matches the same strings several times faster.
+    def self.alternation_source(tokens)
+      trie = {}
+      tokens.each do |token|
+        token.each_char.inject(trie) { |node, char| node[char] ||= {} }[:end] = true
+      end
+      factored_source(trie)
+    end
+
+    def self.factored_source(node)
+      branches = node.except(:end).map { |char, child| Regexp.escape(char) + factored_source(child) }
+      return "" if branches.empty?
+
+      body = branches.one? ? branches.first : "(?:#{branches.join("|")})"
+      node.key?(:end) ? "(?:#{body})?" : body
+    end
+    private_class_method :alternation_source, :factored_source
+
     def self.bundled_manifests(root: Rails.root)
       new(root: root).bundled_manifests
     end
@@ -383,11 +413,7 @@ module Admin
       )
     end
 
-    def pattern_for(tokens, prefix: nil, suffix: nil)
-      return if tokens.empty?
-
-      Regexp.new("#{prefix}#{Regexp.union(tokens).source}#{suffix}")
-    end
+    def pattern_for(tokens, prefix: nil, suffix: nil) = self.class.token_pattern(tokens, prefix:, suffix:)
 
     def reference_reason(line, unquoted_line, manifest)
       return "plugin source path" if line.include?("plugins/#{manifest.dir_name}/")
