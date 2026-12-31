@@ -70,7 +70,7 @@ module Admin
       def events_for(context)
         session = context.provider_session
         transcript = ClaudeTranscript.new(session&.transcript_jsonl)
-        events = transcript.events.to_a
+        events = PrivateTools.new.project(transcript)
         events.concat(context.fallback_events) if context.include_fallback_events?(session, events)
         [ events, transcript ]
       end

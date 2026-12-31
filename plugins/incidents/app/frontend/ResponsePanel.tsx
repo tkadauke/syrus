@@ -1,3 +1,4 @@
+import { Evidence } from "./Timeline"
 import { useState, type FormEvent } from "react"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { postJson } from "@app/api/client"
@@ -21,10 +22,17 @@ export type LiveResponse = {
   lead_user_id?: number
   lead_coworker_id?: number
 }
-type RecordInfo = { display_id: string; level: string; planned: boolean; impact: string | null }
+type RecordInfo = {
+  matches?: { display_id: string; title: string; web_path: string }[]
+  display_id: string
+  level: string
+  planned: boolean
+  impact: string | null
+}
 
 const summary = ["summary", "hypotheses", "next_action", "next_update"]
 const forms: Record<string, string[]> = {
+  merge: ["canonical"],
   update: summary,
   activate: [],
   mitigate: ["intervention", "impact"],
@@ -42,17 +50,20 @@ const actions: Record<string, string[]> = {
 }
 const times = ["next_update", "impact_ended_at", "started_at"]
 
-export function ResponsePanel({ record, live }: { record: RecordInfo; live: LiveResponse }) {
+export function ResponsePanel({ record, live, onMergeRequested }: { record: RecordInfo; live: LiveResponse; onMergeRequested: (id: number) => void }) {
   const { t } = useT("incidents")
   const client = useQueryClient()
   const [draft, setDraft] = useState<{ operation: string; revision: string; key: string }>()
-  const operations = record.planned && live.state === "active" ? ["update", "complete"] : (actions[live.state] ?? [])
+  const operations = [...(record.planned && live.state === "active" ? ["update", "complete"] : (actions[live.state] ?? [])), "merge"]
   const operation = draft?.operation ?? ""
   const fields = operation === "update" && !record.planned ? [...summary, "impact", "level"] : (forms[operation] ?? [])
-  const approval = ["resolve", "reopen", "complete"].includes(operation)
+  const approval = ["resolve", "reopen", "complete", "merge"].includes(operation)
   const change = useMutation({
-    mutationFn: (body: object) => postJson("/api/v1/app/incidents/" + record.display_id + "/response", body),
-    onSuccess: () => setDraft(undefined),
+    mutationFn: (body: object) => postJson<{ request_id: number }>("/api/v1/app/incidents/" + record.display_id + "/response", body),
+    onSuccess: ({ request_id }) => {
+      setDraft(undefined)
+      if (operation === "merge") onMergeRequested(request_id)
+    },
     onSettled: () => Promise.all(["incidents", "incidentDecisions"].map((key) => client.invalidateQueries({ queryKey: [key] })))
   })
   const defaults: Record<string, string> = { ...live.fields, impact: record.impact ?? "", level: record.level }
@@ -100,7 +111,9 @@ export function ResponsePanel({ record, live }: { record: RecordInfo; live: Live
         {[...summary, "evidence", ...["intervention", "outcome", "verification", "risks"].filter((key) => live.fields[key])].map((key) => (
           <div key={key} className="min-w-0">
             <dt className="text-sm font-medium text-text-secondary">{t("fields." + key)}</dt>
-            <dd className="whitespace-pre-wrap">{key === "next_update" ? format(live.fields[key]) : live.fields[key] || "—"}</dd>
+            <dd className="whitespace-pre-wrap">
+              {key === "next_update" ? format(live.fields[key]) : key === "evidence" ? <Evidence value={live.fields[key] || "—"} /> : live.fields[key] || "—"}
+            </dd>
           </div>
         ))}
       </dl>
@@ -133,6 +146,24 @@ export function ResponsePanel({ record, live }: { record: RecordInfo; live: Live
       {draft && (
         <form onSubmit={submit} className="space-y-3">
           <h3 className="font-semibold">{t(operation)}</h3>
+          {operation === "merge" && (
+            <div className="space-y-1 text-sm">
+              <p>{t("mergeHelp")}</p>
+              <datalist id="merge-matches">
+                {record.matches?.map((row) => (
+                  <option key={row.display_id} value={row.display_id}>
+                    {row.title}
+                  </option>
+                ))}
+              </datalist>
+              {!!record.matches?.length && <h4 className="font-semibold">{t("matches")}</h4>}
+              {record.matches?.map((row) => (
+                <a key={row.display_id} href={row.web_path} className="block text-brand hover:underline" target="_blank" rel="noreferrer">
+                  {row.display_id} · {row.title}
+                </a>
+              ))}
+            </div>
+          )}
           <p className="text-sm">{t("shareEvidence", { count: live.readers })}</p>
           {fields.some((name) => times.includes(name)) && <p className="text-sm">{t("responseTimes")}</p>}
           <fieldset disabled={change.isPending || draft.revision !== live.revision || !live.responding} className="min-w-0 space-y-2">
@@ -141,7 +172,9 @@ export function ResponsePanel({ record, live }: { record: RecordInfo; live: Live
               return (
                 <label className="block" key={name}>
                   {t("fields." + name)}
-                  {name === "level" ? (
+                  {name === "canonical" ? (
+                    <Input required name={name} list="merge-matches" />
+                  ) : name === "level" ? (
                     <Select name={name} defaultValue={value}>
                       {["L1", "L2", "L3"].map((level) => (
                         <option key={level} value={level}>
@@ -152,7 +185,13 @@ export function ResponsePanel({ record, live }: { record: RecordInfo; live: Live
                   ) : times.includes(name) ? (
                     <Input name={name} type="datetime-local" step="1" required={name === "impact_ended_at"} defaultValue={value} />
                   ) : (
-                    <Textarea name={name} rows={2} required={!summary.includes(name)} defaultValue={value} />
+                    <Textarea
+                      name={name}
+                      placeholder={name === "evidence" ? t("cite") : undefined}
+                      rows={2}
+                      required={!summary.includes(name)}
+                      defaultValue={value}
+                    />
                   )}
                 </label>
               )

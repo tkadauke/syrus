@@ -591,6 +591,83 @@ RSpec.describe ChatQueuedMessagePromoter do
 
       before { chat.chat_participants.create!(user: Factories.user, role: "member") }
 
+      it "drains ordinary messages after a busy turn and starts only the first addressed turn" do
+        chat.update!(turn_in_flight: true)
+        enqueue_message("Checking")
+        enqueue_message("Still checking")
+        enqueue_message("@syrus help")
+        later = enqueue_message("@syrus next")
+        expect(described_class.deliver_one_if_idle!(chat)).to be(false)
+
+        chat.update!(turn_in_flight: false)
+        expect {
+          expect(described_class.deliver_one_if_idle!(chat)).to be(true)
+        }.to have_enqueued_job(ChatTurnJob).exactly(:once)
+        messages = chat.messages.order(:id).to_a
+        expect(messages.map { |message| message.content["text"] }).to eq([ "Checking", "Still checking", "@syrus help" ])
+        expect(ChatTurnJob).to have_been_enqueued.with(chat.id, messages.last.id)
+        expect(chat.reload).to be_turn_in_flight
+        expect(chat.queued_messages.sole).to eq(later)
+      end
+
+      it "bounds queue reads and resumes quiet batches through the first mention" do
+        stub_const("ChatQueuedMessagePromoter::BATCH_SIZE", 3)
+        chat.update!(turn_in_flight: true)
+        7.times { |index| enqueue_message("quiet #{index}") }
+        enqueue_message("@syrus help")
+        later = enqueue_message("@syrus next")
+        chat.update!(turn_in_flight: false)
+
+        reads = []
+        capture = lambda do |*args|
+          sql = args.last.fetch(:sql)
+          reads << sql if sql.match?(/SELECT .* FROM .chat_queued_messages. .*ORDER BY .*LIMIT/i)
+        end
+        expect {
+          ActiveSupport::Notifications.subscribed(capture, "sql.active_record") do
+            expect(described_class.deliver_one_if_idle!(chat)).to be(true)
+          end
+        }.to have_enqueued_job(ChatQueuePromotionJob).with(chat.id).on_queue("chat").exactly(:once)
+        expect(reads.size).to eq(1)
+        expect(chat.messages.count).to eq(3)
+        expect(chat.reload).not_to be_turn_in_flight
+        expect(ChatTurnJob).not_to have_been_enqueued
+
+        2.times { perform_enqueued_jobs(only: ChatQueuePromotionJob) }
+        messages = chat.messages.order(:id).to_a
+        expect(messages.map(&:extract_text_from_content)).to eq(Array.new(7) { |i| "quiet #{i}" } + [ "@syrus help" ])
+        expect(chat.reload.queued_messages.sole).to eq(later)
+        expect(ChatTurnJob).to have_been_enqueued.with(chat.id, messages.last.id).exactly(:once)
+        expect(chat.reload).to be_turn_in_flight
+      end
+
+      it "rechecks admission on continuation and leaves a blocked head pending" do
+        stub_const("ChatQueuedMessagePromoter::BATCH_SIZE", 1)
+        enqueue_message("quiet")
+        held = enqueue_message("@syrus help")
+        allow(ChatQueuePromotionGates).to receive(:allow?).and_return(true, false)
+
+        described_class.deliver_one_if_idle!(chat)
+        perform_enqueued_jobs(only: ChatQueuePromotionJob)
+        expect(ChatQueuePromotionGates).to have_received(:allow?).twice
+        expect(chat.reload.queued_messages.sole).to eq(held)
+        expect(ChatTurnJob).not_to have_been_enqueued
+        expect(ChatQueuePromotionJob).not_to have_been_enqueued
+      end
+
+      it "stops after an ordinary message if a promotion gate closes" do
+        enqueue_message("Checking")
+        held = enqueue_message("@syrus help")
+        allow(ChatQueuePromotionGates).to receive(:allow?).and_return(true, false)
+
+        expect {
+          expect(described_class.deliver_one_if_idle!(chat)).to be(true)
+        }.not_to have_enqueued_job(ChatTurnJob)
+        expect(chat.reload).not_to be_turn_in_flight
+        expect(chat.messages.sole.content["text"]).to eq("Checking")
+        expect(chat.queued_messages.sole).to eq(held)
+      end
+
       it "promotes but does not trigger the agent for an unmentioned queued message" do
         enqueue_message("no mention here")
         expect_any_instance_of(ChatSession).to receive(:record_message_turn_state!)

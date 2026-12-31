@@ -14,3 +14,26 @@ de:
       completed: Abgeschlossen
       resolved: Behoben
       reviewed: Geprüft
+    link: Mit Vorfall verknüpfen
+    propose: Vorfall vorschlagen
+    relations:
+      primary: Hauptursache
+      introduced: Mitursache
+      suspected: Vermutet
+      confirmed: Bestätigt
+      investigated: Untersuchung
+      mitigated: Abmilderung
+      fixed: Behebung
+      prevents: Vorbeugung
+      detected: Erkennung
+      verified_recovery: Bestätigte Wiederherstellung
+      evidence: Beleg
+      explains: Erklärung
+      proposes_prevention: Vorgeschlagene Vorbeugung
+      guides_recovery: Wiederherstellungsanleitung
+      affected: Betroffen
+      implicated: Beteiligt
+      related_to: Verwandt mit
+      duplicate_of: Duplikat von
+      recurred_from: Wiederholung von
+      occurred_during: Aufgetreten während

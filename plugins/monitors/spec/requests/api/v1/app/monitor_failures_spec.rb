@@ -29,6 +29,63 @@ RSpec.describe "Monitor failure compatibility", :monitors, type: :request do
     expect(response.parsed_body.fetch("open").sole.fetch("id")).to eq(Monitors::Failure.sole.id)
   end
 
+  it "includes an explicitly linked historical failure only on its own monitor" do
+    2.times { failure.record_pass! }
+    Monitors::MonitorFailures::PAST_LIMIT.times { failure.dup.save! }
+    get "#{base}/#{monitor.id}"
+    expect(response.parsed_body.dig("failures", "past").pluck("id")).not_to include(failure.id)
+    get "#{base}/#{monitor.id}", params: { failure_id: "0#{failure.id}" }
+    expect(response.parsed_body.dig("failures", "past").pluck("id")).not_to include(failure.id)
+    get "#{base}/#{monitor.id}", params: { failure_id: failure.id }
+    expect(response.parsed_body.dig("failures", "past").pluck("id").count(failure.id)).to eq(1)
+    other = investigated_monitor(alert_policy: "alert_only")
+    get "#{base}/#{other.id}", params: { failure_id: failure.id }
+    expect(response.parsed_body.dig("failures", "past")).to be_empty
+  end
+
+  it "connects multiple failures and projects only opted-in recovery without resolving the incident" do
+    PluginRecord.find_or_create_by!(name: "incidents").update!(enabled: true, disableable: true)
+    first = failure
+    sign_in_as(investigation_owner)
+    second = incident_for(investigated_monitor(alert_policy: "alert_only"))
+    timeout = incident_for(monitor, outcome: "timeout")
+    intake = "/api/v1/app/incident_decisions"
+    draft = { from: "failure", ref: first.id.to_s, evidence: "Checks failed", rationale: "Investigate", idempotency_key: "failures",
+      proposal: { title: "Slow site", level: "L2", impact: "Timeout", repository_ids: [ investigation_repository.id ] } }
+    post "#{intake}/preview", params: draft, as: :json
+    expect(response.status).to eq(200), response.body
+    post "#{intake}/file", params: draft.merge(revision: response.parsed_body.fetch("revision")), as: :json
+    id = response.parsed_body.fetch("event").fetch("result_incident_id")
+    incident = "/api/v1/app/incidents/#{id}"
+    attrs = { target_type: "failure", target_ref: second.id.to_s }
+    post "#{incident}/work", params: attrs.merge(relationship: "detected", show_recovery: true), as: :json
+    expect(response.status).to eq(200), response.body
+    get "/api/v1/app/incident_backlinks", params: attrs
+    expect(response.body).to include("Slow site")
+    post "#{incident}/work", params: attrs.merge(target_ref: timeout.id.to_s, relationship: "detected"), as: :json
+    expect(response.status).to eq(200), response.body
+    [ first, second ].each { |row| 2.times { row.record_pass! } }
+    reads = []
+    capture = lambda do |event|
+      table = event.payload[:sql][/FROM ["`]?(monitors_incidents|monitors_monitors|monitors_targets)\b/i, 1]
+      reads << table if table
+    end
+    ActiveSupport::Notifications.subscribed(capture, "sql.active_record") { get "#{incident}/work" }
+    expect(reads).to contain_exactly("monitors_incidents", "monitors_monitors", "monitors_targets")
+    links = response.parsed_body.fetch("links").index_by { |row| row["target_ref"] }
+    expect(links.keys).to contain_exactly(first.id.to_s, second.id.to_s, timeout.id.to_s)
+    expect(links[first.id.to_s]["target"]["title"]).to eq("##{first.id} · #{monitor.name} · health · assertion failed")
+    expect(links[timeout.id.to_s]["target"]["title"]).to eq("##{timeout.id} · #{monitor.name} · health · timed out")
+    expect(links[first.id.to_s]["target"]).not_to have_key("recovered_at")
+    expect(links[second.id.to_s]["target"]["recovered_at"]).to eq(second.closed_at.iso8601)
+    get incident
+    expect(response.parsed_body.dig("incident", "response", "state")).to eq("active")
+    PluginRecord.find_by!(name: "monitors").update!(enabled: false)
+    get "#{incident}/work"
+    expect(response.parsed_body.fetch("links")).to be_empty
+    expect(response.body).not_to include(monitor.name)
+  end
+
   it "keeps both routes behind the plugin gate" do
     failure
     PluginRecord.find_by!(name: "monitors").update!(enabled: false)

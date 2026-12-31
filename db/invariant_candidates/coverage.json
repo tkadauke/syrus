@@ -1959,6 +1959,27 @@
       },
       "unresolved_ids": []
     },
+    "incident_chat_links": {
+      "models": [
+        "Incidents::ChatLink"
+      ],
+      "plugin_migrations": [
+        "plugins/incidents/db/migrate/20261230082656_add_group_chat_to_incidents.rb"
+      ],
+      "classification": "structural",
+      "rules": {
+        "incident_chat_links_orphan_incident_id": {"family": "orphan","key": "incident_id","sources": ["Incidents::ChatLink.incident"],"adapters": ["mysql","sqlite"]},
+        "incident_chat_links_required_columns": {"family": "required","key": "columns","sources": ["db/schema.rb"],"adapters": ["mysql","sqlite"]},
+        "incident_chat_links_unique_index_inci_b12fdfd04ed7": {"family": "unique","key": "index_incident_chat_links_on_incident_id","sources": ["db/schema.rb"],"adapters": ["mysql","sqlite"]}
+      },
+      "unresolved_ids": [
+        "chat_session_id",
+        "coworker_id",
+        "group_id",
+        "run_id",
+        "user_id"
+      ]
+    },
     "incident_coworker_responders": {
       "models": [
         "Incidents::CoworkerResponder"
@@ -2017,6 +2038,39 @@
       },
       "unresolved_ids": [
         "replaces_id"
+      ]
+    },
+    "incident_media": {
+      "models": [
+        "Incidents::Upload"
+      ],
+      "plugin_migrations": [
+        "plugins/incidents/db/migrate/20261230065250_create_incident_media.rb"
+      ],
+      "classification": "structural",
+      "rules": {
+        "incident_media_orphan_timeline_entry_id": {"family": "orphan","key": "timeline_entry_id","sources": ["Incidents::Upload.timeline_entry"],"adapters": ["mysql","sqlite"]},
+        "incident_media_required_columns": {"family": "required","key": "columns","sources": ["db/schema.rb"],"adapters": ["mysql","sqlite"]},
+        "incident_media_unique_index_incident__d7f55e2a836c": {"family": "unique","key": "index_incident_media_on_upload_key","sources": ["db/schema.rb"],"adapters": ["mysql","sqlite"]},
+        "incident_media_unique_index_incident__e8ceaf8214a5": {"family": "unique","key": "index_incident_media_on_timeline_entry_id","sources": ["db/schema.rb"],"adapters": ["mysql","sqlite"]}
+      },
+      "unresolved_ids": []
+    },
+    "incident_mentions": {
+      "models": [
+        "Incidents::Mention"
+      ],
+      "plugin_migrations": [
+        "plugins/incidents/db/migrate/20261230024747_create_incident_timeline_entries.rb"
+      ],
+      "classification": "structural",
+      "rules": {
+        "incident_mentions_orphan_timeline_entry_id": {"family": "orphan","key": "timeline_entry_id","sources": ["Incidents::Mention.timeline_entry"],"adapters": ["mysql","sqlite"]},
+        "incident_mentions_required_columns": {"family": "required","key": "columns","sources": ["db/schema.rb"],"adapters": ["mysql","sqlite"]},
+        "incident_mentions_unique_index_incide_5d121085377c": {"family": "unique","key": "index_incident_mentions_on_user_id_and_timeline_entry_id","sources": ["db/schema.rb"],"adapters": ["mysql","sqlite"]}
+      },
+      "unresolved_ids": [
+        "user_id"
       ]
     },
     "incident_participation_events": {
@@ -2103,6 +2157,61 @@
         "user_id"
       ]
     },
+    "incident_timeline_changes": {
+      "models": [
+        "Incidents::TimelineChange"
+      ],
+      "plugin_migrations": [
+        "plugins/incidents/db/migrate/20261230024747_create_incident_timeline_entries.rb"
+      ],
+      "classification": "structural",
+      "rules": {
+        "incident_timeline_changes_orphan_timeline_entry_id": {"family": "orphan","key": "timeline_entry_id","sources": ["Incidents::TimelineChange.timeline_entry"],"adapters": ["mysql","sqlite"]},
+        "incident_timeline_changes_required_columns": {"family": "required","key": "columns","sources": ["db/schema.rb"],"adapters": ["mysql","sqlite"]}
+      },
+      "unresolved_ids": [
+        "chat_session_id",
+        "coworker_id",
+        "run_id",
+        "user_id"
+      ]
+    },
+    "incident_timeline_entries": {
+      "models": [
+        "Incidents::TimelineEntry"
+      ],
+      "plugin_migrations": [
+        "plugins/incidents/db/migrate/20261230024747_create_incident_timeline_entries.rb",
+        "plugins/incidents/db/migrate/20261230082656_add_group_chat_to_incidents.rb"
+      ],
+      "classification": "structural",
+      "rules": {
+        "incident_timeline_entries_orphan_incident_id": {"family": "orphan","key": "incident_id","sources": ["Incidents::TimelineEntry.incident"],"adapters": ["mysql","sqlite"]},
+        "incident_timeline_entries_required_columns": {"family": "required","key": "columns","sources": ["db/schema.rb"],"adapters": ["mysql","sqlite"]},
+        "incident_timeline_entries_unique_inde_309cf500e237": {"family": "unique","key": "index_incident_timeline_entries_on_promotion_revision","sources": ["db/schema.rb"],"adapters": ["mysql","sqlite"]}
+      },
+      "unresolved_ids": [
+        "chat_session_id",
+        "coworker_id",
+        "parent_id",
+        "run_id",
+        "user_id"
+      ]
+    },
+    "incident_work_links": {
+      "models": [
+        "Incidents::WorkLink"
+      ],
+      "plugin_migrations": [
+        "plugins/incidents/db/migrate/20261230112344_create_incident_work_links.rb"
+      ],
+      "classification": "structural",
+      "rules": {
+        "incident_work_links_orphan_incident_id": {"family": "orphan","key": "incident_id","sources": ["Incidents::WorkLink.incident"],"adapters": ["mysql","sqlite"]},
+        "incident_work_links_required_columns": {"family": "required","key": "columns","sources": ["db/schema.rb"],"adapters": ["mysql","sqlite"]}
+      },
+      "unresolved_ids": []
+    },
     "incidents": {
       "models": [
         "Incidents::Incident"
@@ -2111,6 +2220,7 @@
         "plugins/incidents/db/migrate/20261229180316_create_incidents.rb",
         "plugins/incidents/db/migrate/20261229205523_add_incident_proposal_origins.rb",
         "plugins/incidents/db/migrate/20261229234624_add_incident_participation.rb",
+        "plugins/incidents/db/migrate/20261230155701_add_merged_into_id_to_incidents.rb",
         "plugins/incidents/db/migrate/20261231051449_add_navigation_title_to_incidents.rb"
       ],
       "classification": "structural",
@@ -2120,7 +2230,8 @@
       },
       "unresolved_ids": [
         "lead_coworker_id",
-        "lead_user_id"
+        "lead_user_id",
+        "merged_into_id"
       ]
     },
     "input_sources": {

@@ -1,3 +1,4 @@
+import { PluginBacklinks } from "../../components/PluginBacklinks"
 import { RelativeTimestamp } from "../../components/RelativeTimestamp"
 import { useMutation, useQuery } from "@tanstack/react-query"
 import type { ReactNode } from "react"
@@ -624,6 +625,7 @@ function WorkflowCard({
             {workflow.trigger_kind} · {workflow.agent_provider || t("workflow_default_agent")} · {t("workflow_created")}{" "}
             <RelativeTimestamp value={workflow.created_at} />
           </p>
+          <PluginBacklinks type="workflow" id={workflow.id} />
           <ProviderFailoverNotice className="mt-1" failover={workflow.provider_failover} />
           {detectedPlugins.length > 0 ? (
             <p className="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs text-text-muted">
@@ -2496,6 +2498,7 @@ function RunRow({
             {redundantStatus && !diagnosticRun ? null : <StatusPill state={run.state} />}
             {run.rate_limited ? <SmallPill>{t("run_rate_limited")}</SmallPill> : null}
           </div>
+          <PluginBacklinks type="run" id={run.id} />
           {showAgentMetadataInline ? (
             <p className="mt-1 text-xs text-text-muted">{agentMetadataLine}</p>
           ) : (

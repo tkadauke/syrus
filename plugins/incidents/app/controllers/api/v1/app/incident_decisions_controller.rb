@@ -14,6 +14,127 @@ module Api
           render_error("invalid_request", I18n.t("incidents.invalid"), status: :unprocessable_content)
         end
 
+        def work
+          id = Integer(params[:link_id], 10) if params[:link_id]
+          render json: ::Incidents::Work.new(params[:id]).list(link_id: id)
+        rescue ArgumentError, TypeError
+          raise ::Incidents::Decisions::Invalid
+        end
+
+        def link_work
+          args = params.permit(:target_type, :target_ref, :relationship, :certainty, :rationale, :show_recovery).to_h.symbolize_keys
+          render json: ::Incidents::Work.new(params[:id]).link(**args)
+        rescue ArgumentError
+          raise ::Incidents::Decisions::Invalid
+        end
+
+        def unlink_work
+          render json: ::Incidents::Work.new(params[:id]).unlink(link_id: params[:link_id])
+        end
+
+        def backlinks
+          type = params.require(:target_type)
+          scope = ::Incidents::Policy.new(@human)
+          resolver = ::Incidents::WorkTargets.new(@human, scope)
+          if params.key?(:target_refs)
+            refs = params.require(:target_refs)
+            raise ::Incidents::Decisions::Invalid unless refs.is_a?(String) && refs.match?(/\A[1-9]\d{0,17}(?:,[1-9]\d{0,17}){0,99}\z/)
+
+            targets = resolver.resolve_many(type, refs.split(","))
+          else
+            ref = params.require(:target_ref)
+            target = resolver.resolve(type, ref) || raise(ActiveRecord::RecordNotFound)
+            targets = { ref => target }
+          end
+          incoming = ::Incidents::Work.backlinks_by_ref(scope, type, targets.keys)
+          results = targets.to_h do |id, resource|
+            [ id, backlink_payload(type, id, resource, incoming.fetch(id, [])) ]
+          end
+          render json: params.key?(:target_refs) ? { targets: results } : results.fetch(ref)
+        end
+
+        def linked_incidents
+          records = ::Incidents::ChatLink.context(@human, params[:group_id]).order(id: :desc)
+          render json: { incidents: records.map { |row|
+            { display_id: row.display_id, title: ::Incidents::SharedText.redact(row.title), level: row.level, web_path: row.web_path }
+          } }
+        end
+
+        def chat
+          render json: ::Incidents::GroupChat.new(params[:id]).status
+        end
+
+        def connect_chat
+          render json: ::Incidents::GroupChat.new(params[:id]).connect(group_id: params[:group_id],
+            member_id: params[:member_id], idempotency_key: params[:idempotency_key])
+        end
+
+        def chat_messages
+          before = Integer(params[:before], 10) if params[:before]
+          render json: ::Incidents::GroupChat.new(params[:id]).choices(before: before)
+        rescue ArgumentError, TypeError
+          raise ::Incidents::Decisions::Invalid
+        end
+
+        def chat_preview
+          render json: ::Incidents::GroupChat.new(params[:id]).preview(message_id: params[:message_id], attachment_id: params[:attachment_id])
+        end
+
+        def promote
+          render json: ::Incidents::GroupChat.new(params[:id]).promote(message_id: params[:message_id],
+            attachment_id: params[:attachment_id], revision: params[:revision], confirmed: params[:confirmed])
+        end
+
+        def media
+          before = Integer(params[:before], 10) if params[:before]
+          render json: ::Incidents::Media.new(params[:id]).list(before: before)
+        rescue ArgumentError, TypeError
+          raise ::Incidents::Decisions::Invalid
+        end
+
+        def upload
+          service = ::Incidents::Media.new(params[:id])
+          file = params[:payload]
+          raise ::Incidents::Decisions::Invalid unless file.is_a?(ActionDispatch::Http::UploadedFile) && file.size <= ::Incidents::MediaFile::LIMIT
+
+          parent = Integer(params[:parent_id], 10) if params[:parent_id]
+          render json: service.publish_file(::Incidents::MediaFile.new(file.original_filename, file.read),
+            body: params[:body], idempotency_key: params[:idempotency_key], parent_id: parent)
+        rescue ArgumentError, TypeError
+          raise ::Incidents::Decisions::Invalid
+        end
+
+        def download
+          upload = ::Incidents::Media.new(params[:id]).find(Integer(params[:media_id], 10))
+          blob = upload.file.blob
+          response.headers["X-Content-Type-Options"] = "nosniff"
+          response.headers["Content-Security-Policy"] = "default-src 'none'; sandbox"
+          if params[:preview] == "1" && blob.image?
+            send_data ::Incidents::MediaFile.thumbnail(blob.download), type: "image/png", disposition: "inline"
+          elsif params[:preview] == "1" && blob.video?
+            send_clip(blob)
+          else
+            send_data blob.download, filename: blob.filename.to_s, type: "application/octet-stream", disposition: "attachment"
+          end
+        rescue ArgumentError, TypeError, ActiveStorage::FileNotFoundError
+          head :not_found
+        end
+
+        def timeline
+          entry = Integer(params[:entry_id], 10) if params[:entry_id]
+          render json: ::Incidents::Timeline.new(params[:id]).page(
+            before: params[:before], digest: params[:digest] == "1", entry_id: entry)
+        rescue ArgumentError, TypeError
+          raise ::Incidents::Decisions::Invalid
+        end
+
+        def publish
+          args = params.permit(:operation, :body, :parent_id, :entry_id, :version, :occurred_at, :reason).to_h
+          render json: ::Incidents::Timeline.new(params[:id]).publish!(**args.symbolize_keys)
+        rescue ArgumentError
+          raise ::Incidents::Decisions::Invalid
+        end
+
         def respond
           team = ::Incidents::Participation.new(params[:id])
           args = params.permit(:operation, :rationale, :evidence, :revision, :idempotency_key, proposal: {}).to_h
@@ -43,6 +164,8 @@ module Api
         def index
           incident = ::Incidents::Policy.new(@human).find!(params[:incident_id]) if params[:incident_id].present?
           page = ::Incidents::DecisionPage.new(@human, incident: incident, before: params[:before], history: params[:history] == "1")
+          ids = page.rows.filter_map { |row| row.proposal["canonical_id"] }
+          @destination_titles = ::Incidents::Policy.new(@human).scope.where(id: ids).pluck(:id, :title).to_h
           rows = page.rows.map { |row| serialize(row, eligible: page.eligible?(row), decision: page.decision_for(row)) }
           render json: { decisions: rows, state: incident&.decision_state, next_before: page.next_before }
         end
@@ -55,7 +178,7 @@ module Api
         end
 
         def show
-          row = ::Incidents::DecisionRequest.find_by!(action: %w[file expand_audience resolve reopen complete update mitigate reactivate activate], id: params[:id])
+          row = ::Incidents::DecisionRequest.find_by!(action: %w[file expand_audience merge resolve reopen complete update mitigate reactivate activate], id: params[:id])
           raise ::Incidents::Decisions::Forbidden unless row.policy.visible?(@human)
 
           decision = serialize(row.filed_revision(@human))
@@ -101,13 +224,43 @@ module Api
 
         private
 
+        def backlink_payload(type, ref, target, incoming)
+          links = incoming.map do |row|
+            label = [ row[:display_id], row[:title], I18n.t("incidents.relations.#{row[:relationship]}"),
+              (I18n.t("incidents.relations.#{row[:certainty]}") if row[:certainty]) ].compact.join(" · ")
+            { label: label, path: row[:path] }
+          end
+          if %w[job failure].include?(type)
+            query = { from: type, ref: ref, repo: target[:repository_id] }.compact.to_query
+            links << { label: I18n.t("incidents.link"), path: "/incidents?#{query}&link=1" }
+            links << { label: I18n.t("incidents.propose"), path: "/incidents?#{query}" }
+          end
+          { links: links }
+        end
+
+        def send_clip(blob)
+          response.headers["Accept-Ranges"] = "bytes"
+          ranges = Rack::Utils.byte_ranges(request.env, blob.byte_size, max_ranges: 1)
+          return send_data(blob.download, type: blob.content_type, disposition: "inline") unless ranges
+
+          if ranges.empty?
+            response.headers["Content-Range"] = "bytes */#{blob.byte_size}"
+            return head :range_not_satisfiable
+          end
+
+          range = ranges.first
+          response.headers["Content-Range"] = "bytes #{range.begin}-#{range.end}/#{blob.byte_size}"
+          send_data blob.download_chunk(range), type: blob.content_type, disposition: "inline", status: :partial_content
+        end
+
         def attachment
           ::Incidents::EvidenceAttachment.new(reference: params.require(:incident_id), evidence: params.require(:evidence),
             replaces_id: params[:replaces_id], replaces_revision: params[:replaces_revision])
         end
 
         def filing
-          ::Incidents::Filing.new(proposal: params.expect(proposal: {}).to_h,
+          source = params.permit(:from, :ref, :relation).to_h if params[:from]
+          ::Incidents::Filing.new(proposal: params.expect(proposal: {}).to_h, source: source,
             rationale: params.require(:rationale), evidence: params.require(:evidence))
         end
 
@@ -119,8 +272,13 @@ module Api
         def serialize(row, eligible: row.policy.eligible?(@human), decision: row.decision)
           data = ::Incidents::SharedText.fields(row.slice(:id, :action, :revision, :rationale, :evidence))
           preview = row.audience_preview || {}
-          data[:proposal] = ::Incidents::SharedText.fields(row.proposal.except("repository_ids", "repository_id"))
-            .merge(preview.except("repositories"))
+          data[:proposal] = ::Incidents::SharedText.fields(row.proposal.except("repository_ids", "repository_id", "canonical_id"))
+            .merge(::Incidents::SharedText.fields(preview.except("repositories")))
+          if (destination = row.proposal["canonical_id"])
+            title = @destination_titles ? @destination_titles[destination] : ::Incidents::Policy.new(@human).scope.find(destination).title
+            raise ActiveRecord::RecordNotFound unless title
+            data[:proposal]["canonical_title"] = ::Incidents::SharedText.redact(title)
+          end
           data[:repository_ids] = row.proposal["repository_ids"] if row.action == "file"
           data[:repositories] = preview["repositories"]
           data[:requester] = row.requester.attribution

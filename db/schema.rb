@@ -2286,6 +2286,21 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_31_051449) do
     t.index ["owner_type", "owner_id"], name: "index_handles_on_owner_type_and_owner_id", unique: true
   end
 
+  create_table "incident_chat_links", force: :cascade do |t|
+    t.integer "incident_id", null: false
+    t.bigint "group_id", null: false
+    t.string "actor_kind", null: false
+    t.bigint "user_id", null: false
+    t.bigint "chat_session_id"
+    t.bigint "run_id"
+    t.bigint "coworker_id"
+    t.string "request_key", null: false
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["group_id"], name: "index_incident_chat_links_on_group_id"
+    t.index ["incident_id"], name: "index_incident_chat_links_on_incident_id", unique: true
+  end
+
   create_table "incident_coworker_responders", force: :cascade do |t|
     t.integer "incident_id", null: false
     t.bigint "user_id", null: false
@@ -2325,6 +2340,22 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_31_051449) do
     t.index ["idempotency_key"], name: "index_incident_decision_requests_on_idempotency_key", unique: true
     t.index ["incident_id"], name: "index_incident_decision_requests_on_incident_id"
     t.index ["replaces_id"], name: "index_incident_decision_requests_on_replaces_id", unique: true
+  end
+
+  create_table "incident_media", force: :cascade do |t|
+    t.integer "timeline_entry_id", null: false
+    t.string "upload_key", null: false
+    t.string "fingerprint"
+    t.index ["timeline_entry_id"], name: "index_incident_media_on_timeline_entry_id", unique: true
+    t.index ["upload_key"], name: "index_incident_media_on_upload_key", unique: true
+  end
+
+  create_table "incident_mentions", force: :cascade do |t|
+    t.integer "timeline_entry_id", null: false
+    t.bigint "user_id", null: false
+    t.datetime "created_at", null: false
+    t.index ["timeline_entry_id"], name: "index_incident_mentions_on_timeline_entry_id"
+    t.index ["user_id", "timeline_entry_id"], name: "index_incident_mentions_on_user_id_and_timeline_entry_id", unique: true
   end
 
   create_table "incident_participation_events", force: :cascade do |t|
@@ -2372,6 +2403,59 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_31_051449) do
     t.index ["incident_id", "user_id"], name: "index_incident_subscriptions_on_incident_id_and_user_id", unique: true
   end
 
+  create_table "incident_timeline_changes", force: :cascade do |t|
+    t.integer "timeline_entry_id", null: false
+    t.bigint "user_id", null: false
+    t.string "actor_kind", null: false
+    t.bigint "coworker_id"
+    t.bigint "chat_session_id"
+    t.bigint "run_id"
+    t.string "operation", null: false
+    t.text "previous_body"
+    t.string "reason"
+    t.datetime "created_at", null: false
+    t.index ["timeline_entry_id"], name: "index_incident_timeline_changes_on_timeline_entry_id"
+  end
+
+  create_table "incident_timeline_entries", force: :cascade do |t|
+    t.integer "incident_id", null: false
+    t.bigint "parent_id"
+    t.bigint "user_id", null: false
+    t.string "actor_kind", null: false
+    t.bigint "coworker_id"
+    t.bigint "chat_session_id"
+    t.bigint "run_id"
+    t.text "body"
+    t.datetime "occurred_at", null: false
+    t.datetime "created_at", null: false
+    t.boolean "event", default: false, null: false
+    t.boolean "highlighted", default: false, null: false
+    t.boolean "suggested", default: false, null: false
+    t.integer "lock_version", default: 0, null: false
+    t.string "promotion_revision"
+    t.index ["incident_id", "occurred_at", "id"], name: "idx_on_incident_id_occurred_at_id_c918f8d12f"
+    t.index ["incident_id", "parent_id", "id"], name: "idx_on_incident_id_parent_id_id_61f825b219"
+    t.index ["promotion_revision"], name: "index_incident_timeline_entries_on_promotion_revision", unique: true
+  end
+
+  create_table "incident_work_links", force: :cascade do |t|
+    t.integer "incident_id", null: false
+    t.string "target_type", null: false
+    t.text "target_ref", null: false
+    t.string "target_key", null: false
+    t.string "relationship", null: false
+    t.string "certainty"
+    t.text "rationale"
+    t.boolean "show_recovery", default: false, null: false
+    t.json "author", null: false
+    t.json "removed_by"
+    t.datetime "removed_at"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["incident_id"], name: "index_incident_work_links_on_incident_id"
+    t.index ["target_type", "target_key", "removed_at"], name: "idx_incident_work_backlinks"
+  end
+
   create_table "incidents", force: :cascade do |t|
     t.string "title", null: false
     t.string "slug", limit: 120, null: false
@@ -2384,6 +2468,8 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_31_051449) do
     t.json "intake"
     t.bigint "lead_coworker_id"
     t.text "navigation_title"
+    t.bigint "merged_into_id"
+    t.index ["merged_into_id"], name: "index_incidents_on_merged_into_id"
   end
 
   create_table "input_sources", force: :cascade do |t|

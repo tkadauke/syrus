@@ -7,6 +7,7 @@ module Incidents
     def initialize(user, policy)
       @subscriptions = Subscription.where(user_id: user.id, incident_id: policy.scope.select(:id))
       @repositories = policy.repositories
+      @mentions = Mention.where(user_id: user.id).joins(:timeline_entry).merge(TimelineEntry.where(incident_id: policy.scope.select(:id)))
     end
 
     def recent
@@ -15,6 +16,11 @@ module Incidents
         .merge(DecisionRequest.with_readable_target(@repositories))
 
       updates = entries(transfers, :operation) + entries(decisions, "incident_decision_requests.action", :outcome)
+      @mentions.order(id: :desc).limit(LIMIT).preload(timeline_entry: :incident).each do |mention|
+        entry = mention.timeline_entry
+        updates << { display_id: entry.incident.display_id, title: SharedText.redact(entry.incident.title),
+          entry_id: entry.id, action: "mention", created_at: mention.created_at }
+      end
       updates.sort_by { |entry| entry[:created_at] }.reverse.first(LIMIT)
     end
 

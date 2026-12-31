@@ -9,11 +9,17 @@ module Monitors
       @monitor = monitor
     end
 
-    def call
+    def call(failure_id: nil)
+      past = scope.closed.order(closed_at: :desc, id: :desc).limit(PAST_LIMIT).to_a
+      linked_id = parse_linked_id(failure_id.to_s)
+      if linked_id && past.none? { |row| row.id == linked_id }
+        linked = scope.closed.find_by(id: linked_id)
+        past << linked if linked
+      end
       {
         available: true,
         open: scope.opened.order(opened_at: :desc, id: :desc).map { |failure| self.class.entry(failure) },
-        past: scope.closed.order(closed_at: :desc, id: :desc).limit(PAST_LIMIT).map { |failure| self.class.entry(failure) }
+        past: past.map { |failure| self.class.entry(failure) }
       }
     end
 
@@ -44,6 +50,13 @@ module Monitors
     end
 
     private
+
+    def parse_linked_id(value)
+      return unless value.bytesize.between?(1, 18)
+
+      id = Integer(value, 10, exception: false)
+      id if id&.positive? && id.to_s == value
+    end
 
     def scope = Failure.where(monitor_id: @monitor.id).includes(:investigation, monitor: :target)
   end

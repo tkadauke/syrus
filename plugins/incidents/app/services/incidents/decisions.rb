@@ -22,7 +22,7 @@ module Incidents
                 rationale: SharedText.redact(rationale), evidence: SharedText.redact(evidence),
                 idempotency_key: idempotency_key, incident_id: incident_id, replaces_id: replaces&.id }
       DecisionRequest.transaction do
-        incident = Incident.lock.find(incident_id) if incident_id
+        incident = lock_incidents(incident_id, attrs[:proposal]) if incident_id
         policy = DecisionPolicy.for(action).new(incident, attrs[:proposal])
         raise Invalid unless policy.requires_incident? == incident.present?
         raise Invalid unless policy.proposable? || (policy.direct? && response_revision && agent)
@@ -53,7 +53,9 @@ module Incidents
         end
         if request.previously_new_record?
           raise Conflict if response_revision && policy.response_revision(snapshot) != response_revision
+          raise Conflict if incident&.merged_into_id
           policy.validate!
+          TimelineEntry.validate_evidence!(incident, request.evidence) if response_revision
           if replaces
             DecisionEvent.create!(**actor, decision_request: replaces, outcome: "superseded", terminal: true)
           end
@@ -96,16 +98,27 @@ module Incidents
       ]))
     end
 
+    # Lock both endpoints in the same order even for opposing requests.
+    # Request contents are immutable, so the lookup can precede the locks.
+    def self.lock_incidents(source, proposal)
+      destination = proposal["canonical_id"]
+      return Incident.lock.find(source) unless destination.is_a?(Integer)
+
+      records = Incident.where(id: [ source, destination ]).order(:id).lock.index_by(&:id)
+      records[source.to_i] || raise(ActiveRecord::RecordNotFound)
+    end
+    private_class_method :lock_incidents
+
     def self.decide!(id:, revision:, outcome:, reason: nil)
       raise Invalid unless %w[accepted denied withdrawn superseded].include?(outcome)
       raise Invalid unless reason.nil? || reason.is_a?(String)
       reason = SharedText.redact(reason)
 
       result = DecisionRequest.uncached do
-        target = DecisionRequest.where(id: id).pick(:incident_id)
+        target, proposal = DecisionRequest.where(id: id).pick(:incident_id, :proposal)
         DecisionRequest.transaction do
           # Lock the shared target first so competing requests see the winning event.
-          Incident.lock.find(target) if target
+          lock_incidents(target, proposal) if target
           request = DecisionRequest.lock.find(id)
           user = human!
           policy = request.policy
@@ -125,7 +138,7 @@ module Incidents
             next prior
           end
 
-          stale = request.revision != self.revision(request, policy.snapshot)
+          stale = policy.incident&.merged_into_id || request.revision != self.revision(request, policy.snapshot)
           if stale
             outcome = "superseded"
             reason = nil

@@ -1,4 +1,5 @@
-import { useState } from "react"
+import { Evidence } from "./Timeline"
+import { useCallback, useRef, useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { Link } from "react-router-dom"
 import { getJson, postJson } from "@app/api/client"
@@ -22,7 +23,7 @@ export type Request = {
   action: string
   revision: string
   source?: { display_id: string; title: string; web_path: string }
-  proposal: Record<string, string | number>
+  proposal: Record<string, string | number | boolean>
   repository_ids?: number[]
   repositories?: string[]
   rationale: string
@@ -59,15 +60,35 @@ export function DecisionCard({ row }: { row: Request }) {
           {row.source.display_id} · {row.source.title}
         </Link>
       )}
+      {row.action === "merge" && (
+        <div className="my-2 space-y-1">
+          <p>{t("mergeEffect")}</p>
+          {row.proposal.different_audience && <strong>{t("differentAudience")}</strong>}
+        </div>
+      )}
       {row.action === "expand_audience" && <p className="mt-2">{t("exposure")}</p>}
       <p className="text-sm text-text-secondary">{actor(row.requester)}</p>
       <dl className="my-3 space-y-2">
-        {Object.entries({ ...row.proposal, rationale: row.rationale, evidence: row.evidence }).map(([field, value]) => (
-          <div key={field}>
-            <dt className="text-sm text-text-secondary">{t(`fields.${field}`)}</dt>
-            <dd className="whitespace-pre-wrap">{field === "template" ? t(String(value)) : value}</dd>
-          </div>
-        ))}
+        {Object.entries({ ...row.proposal, rationale: row.rationale, evidence: row.evidence })
+          .filter(([field]) => field !== "different_audience")
+          .map(([field, value]) => (
+            <div key={field}>
+              <dt className="text-sm text-text-secondary">{t(`fields.${field}`)}</dt>
+              <dd className="whitespace-pre-wrap">
+                {field === "canonical" ? (
+                  <Link to={`/incidents/${value}`} className="text-brand hover:underline">
+                    {value}
+                  </Link>
+                ) : field === "template" ? (
+                  t(String(value))
+                ) : field === "evidence" && row.action === "update" ? (
+                  <Evidence value={row.evidence} path={row.source?.web_path} />
+                ) : (
+                  value
+                )}
+              </dd>
+            </div>
+          ))}
         {row.repositories && (
           <div>
             <dt>{t("audience")}</dt>
@@ -100,7 +121,7 @@ export function DecisionCard({ row }: { row: Request }) {
                     {row.action === "file" ? (
                       <Button onClick={() => setEditing(true)}>{t("review")}</Button>
                     ) : (
-                      <Button onClick={() => decide.mutate("accepted")}>{t("accept")}</Button>
+                      <Button onClick={() => decide.mutate("accepted")}>{t(row.action === "merge" ? "confirmMerge" : "accept")}</Button>
                     )}
                     <Button variant="danger" disabled={!reason.trim()} onClick={() => decide.mutate("denied")}>
                       {t(row.action === "file" ? "dismiss" : "deny")}
@@ -122,9 +143,21 @@ export function DecisionCard({ row }: { row: Request }) {
   )
 }
 
-export function Decisions({ reference }: { reference?: string }) {
+export function Decisions({ reference, revealId }: { reference?: string; revealId?: number }) {
   const { t } = useT("incidents")
-  const [before, setBefore] = useState<number | null>(null)
+  const [page, setPage] = useState<{ before: number | null; revealId?: number }>({ before: null })
+  // A new request belongs on the latest page, even when browsing older decisions.
+  const before = page.revealId === revealId ? page.before : null
+  const setBefore = (cursor: number | null) => setPage({ before: cursor, revealId })
+  const revealed = useRef<number | undefined>(undefined)
+  const reveal = useCallback(
+    (card: HTMLDivElement | null) => {
+      if (!card || revealed.current === revealId) return
+      revealed.current = revealId
+      card.scrollIntoView?.({ block: "start" })
+    },
+    [revealId]
+  )
   const [history, setHistory] = useState(false)
   const params = new URLSearchParams()
   if (reference) params.set("incident_id", reference)
@@ -141,14 +174,16 @@ export function Decisions({ reference }: { reference?: string }) {
   if (isError) return <p role="alert">{t("unavailable")}</p>
   if (!data?.decisions || (reference && !before && !data.decisions.length)) return null
   return (
-    <section className="space-y-3 break-words">
+    <section id="incident-decisions" className="scroll-mt-16 space-y-3 break-words">
       <h2 className="font-semibold">
         {t(reference ? "decisions" : history ? "history" : "inbox")}
         {data.state && ` · ${t(data.state)}`}
       </h2>
       {!data.decisions.length && <p>{t("noRequests")}</p>}
       {data.decisions.map((row) => (
-        <DecisionCard key={row.id} row={row} />
+        <div key={row.id} ref={row.id === revealId ? reveal : undefined} className="scroll-mt-16">
+          <DecisionCard row={row} />
+        </div>
       ))}
       <div className="flex flex-wrap gap-2">
         {!reference && (

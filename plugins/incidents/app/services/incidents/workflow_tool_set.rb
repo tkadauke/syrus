@@ -12,11 +12,11 @@ module Incidents
     def self.tool_definitions(context: nil)
       return [] if context && !available_for_context?(context)
 
-      definitions = super(tier: :deferred)
+      definitions = super(tier: :deferred).reject { |tool| tool[:name] == "preview_incident_chat" }
       return definitions unless context && !Participation::WRITE_ROLES.include?(context.role)
 
       definitions.filter_map do |definition|
-        next if RESPONSE.key?(definition[:name])
+        next if RESPONSE.key?(definition[:name]) || %w[link_incident_resource unlink_incident_resource write_incident_timeline attach_incident_media connect_incident_chat].include?(definition[:name])
         next definition unless definition[:name] == PARTICIPANTS
 
         definition.deep_merge(description: "Use status to inspect responders and recent handovers.",

@@ -1,7 +1,10 @@
+import { highlighterCacheStatsForTest, resetHighlighterCachesForTest } from "@app/lib/highlighter"
+import { Timeline, useTimelineComposer } from "./Timeline"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { fireEvent, render, screen, waitFor } from "@testing-library/react"
-import { MemoryRouter, Route, Routes } from "react-router-dom"
+import { Link, MemoryRouter, Route, Routes } from "react-router-dom"
 import { afterEach, expect, it, vi } from "vitest"
+import { stubScrollIntoView } from "@app/test/app/domGlobals"
 import { jsonResponse } from "@app/testSupport"
 import { resetApiClientStateForTests } from "@app/api/clientTestState"
 import Incidents from "./routes/Incidents"
@@ -9,6 +12,11 @@ import RepositoryIncidents from "./repo_tabs/RepositoryIncidents"
 import IncidentPreviewCard from "./slugPreviewCards/INC.IncidentPreviewCard"
 
 const incident = { display_id: "INC-7", title: "Delayed builds", level: "L2", web_path: "/incidents/INC-7" }
+
+function TestTimeline() {
+  const composer = useTimelineComposer()
+  return <Timeline reference="INC-7" composer={composer} />
+}
 
 function visit(path: string) {
   render(
@@ -268,4 +276,479 @@ it("edits findings without resending long mitigated impact or an invalid stored 
     const call = fetch.mock.calls.find(([url]) => String(url).endsWith("/response"))
     expect(JSON.parse(String(call?.[1]?.body)).proposal).toEqual({ summary: "Recovery confirmed" })
   })
+})
+
+it("shows the audience, links evidence, and replies to a Markdown entry as a reader", async () => {
+  const item = { entry_id: 11, version: 0, operation: "comment", body: "**Reproduced**", user_id: 4, occurred_at: "2026-01-01T12:00:00Z" }
+  const fetch = vi.spyOn(window, "fetch").mockImplementation(async (url) => {
+    if (String(url).includes("/timeline")) return jsonResponse({ items: [item], readers: 3 })
+    return jsonResponse({
+      incident: { ...incident, repositories: [], response: { state: "active", fields: { evidence: "timeline:11" }, intervals: [] } },
+      decisions: []
+    })
+  })
+  visit("/incidents/INC-7")
+  expect(await screen.findByText("Reproduced")).toHaveProperty("tagName", "STRONG")
+  expect(screen.getByRole("link", { name: "timeline:11" })).toHaveAttribute("href", "?entry=11#timeline")
+  expect(screen.queryByRole("button", { name: "Highlight" })).not.toBeInTheDocument()
+  fireEvent.click(screen.getByRole("button", { name: "Reply" }))
+  expect(screen.getByText(/all 3 readers/)).toBeInTheDocument()
+  fireEvent.change(screen.getByLabelText(/Markdown/), { target: { value: "Investigating" } })
+  fireEvent.click(screen.getByRole("button", { name: "Comment" }))
+  await waitFor(() => expect(fetch.mock.calls.some(([, init]) => String(init?.body).includes('"parent_id":11'))).toBe(true))
+})
+
+it("keeps an unsent comment and the current digest page when toggling a highlight", async () => {
+  const item = { entry_id: 2, operation: "event", body: "Recovered", user_id: 4, occurred_at: "2026-01-01T12:00:00Z" }
+  let version = 0
+  const fetch = vi.spyOn(window, "fetch").mockImplementation(async (_, init) => {
+    if (init?.method === "POST") return jsonResponse({ entry_id: 2, version: ++version })
+    return jsonResponse({ readers: 2, responding: true, items: [{ ...item, version, highlighted: version === 1 }] })
+  })
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <MemoryRouter initialEntries={["/incidents/INC-7?digest=1&cursor=100/0/3"]}>
+        <TestTimeline />
+      </MemoryRouter>
+    </QueryClientProvider>
+  )
+  const text = "Still checking payment retries"
+  fireEvent.change(await screen.findByLabelText(/Markdown/), { target: { value: text } })
+  for (const [action, next] of [
+    ["Highlight", "Remove highlight"],
+    ["Remove highlight", "Highlight"]
+  ]) {
+    fireEvent.click(screen.getByRole("button", { name: action }))
+    expect(await screen.findByRole("button", { name: next })).toBeEnabled()
+    expect(screen.getByLabelText(/Markdown/)).toHaveValue(text)
+    expect(screen.getByRole("button", { name: "Digest" })).toHaveAttribute("aria-pressed", "true")
+    expect(String(fetch.mock.calls.at(-1)?.[0])).toContain("digest=1&before=100%2F0%2F3")
+  }
+})
+
+it.each([false, true])("locks only the edited reply's highlight control until cancel (highlighted %s)", async (highlighted) => {
+  const client = new QueryClient()
+  const parent = { entry_id: 2, version: 0, operation: "comment", body: "Parent", user_id: 4, occurred_at: "2026-01-01T12:00:00Z" }
+  const reply = { ...parent, entry_id: 3, parent_id: 2, body: "Checking", editable: true, highlighted }
+  let redacted = false
+  vi.spyOn(window, "fetch").mockImplementation(async () =>
+    jsonResponse({
+      responding: true,
+      readers: 2,
+      items: [{ ...parent, highlighted: !highlighted }, redacted ? { ...reply, version: 1, body: null, editable: false } : reply]
+    })
+  )
+  render(
+    <QueryClientProvider client={client}>
+      <MemoryRouter>
+        <TestTimeline />
+      </MemoryRouter>
+    </QueryClientProvider>
+  )
+  const toggle = () => screen.getByRole("button", { name: highlighted ? "Remove highlight" : "Highlight" })
+  fireEvent.click(await screen.findByRole("button", { name: "Edit" }))
+  const text = "Checking. Follow-up in progress."
+  fireEvent.change(screen.getByLabelText(/Markdown/), { target: { value: text } })
+  expect(toggle()).toBeDisabled()
+  expect(screen.getByRole("button", { name: highlighted ? "Highlight" : "Remove highlight" })).toBeEnabled()
+  fireEvent.click(toggle())
+  expect(screen.getByLabelText(/Markdown/)).toHaveValue(text)
+  fireEvent.click(screen.getByRole("button", { name: "Cancel" }))
+  expect(toggle()).toBeEnabled()
+
+  fireEvent.click(screen.getByRole("button", { name: "Edit" }))
+  redacted = true
+  await client.invalidateQueries({ queryKey: ["incidents", "timeline"] })
+  expect(await screen.findByText("Content redacted")).toBeInTheDocument()
+  expect(screen.queryByLabelText(/Markdown/)).not.toBeInTheDocument()
+})
+
+it("removes current and previous text from the page and query cache after confirmed redaction", async () => {
+  const client = new QueryClient()
+  resetHighlighterCachesForTest()
+  const item = { entry_id: 12, version: 1, operation: "comment", user_id: 4, occurred_at: "2026-01-01T12:00:00Z" }
+  let removed = false
+  const fetch = vi.spyOn(window, "fetch").mockImplementation(async (_, init) => {
+    if (init?.method === "POST") {
+      removed = true
+      return jsonResponse({ entry_id: 12, version: 2 })
+    }
+    return jsonResponse({
+      readers: 2,
+      can_redact: true,
+      responding: true,
+      items: removed
+        ? [{ ...item, body: null }]
+        : [
+            { ...item, body: "```ruby\nSensitive text\n```" },
+            { operation: "edit", target_id: 12, previous_body: "```js\nEarlier text\n```", user_id: 4, occurred_at: item.occurred_at }
+          ]
+    })
+  })
+  render(
+    <QueryClientProvider client={client}>
+      <MemoryRouter>
+        <TestTimeline />
+      </MemoryRouter>
+    </QueryClientProvider>
+  )
+  expect(await screen.findByText("Sensitive text")).toBeInTheDocument()
+  expect(screen.getByText("Earlier text").tagName).toBe("CODE")
+  expect(highlighterCacheStatsForTest().entries).toBe(0)
+  fireEvent.click(screen.getByRole("button", { name: "Redact" }))
+  const confirmation = screen.getByRole("combobox").closest("form")
+  expect(confirmation).toHaveTextContent("#12")
+  expect(confirmation).toHaveTextContent(new Date(item.occurred_at).toLocaleString())
+  expect(confirmation).not.toHaveTextContent(/Sensitive text|Earlier text/)
+  fireEvent.change(screen.getByRole("combobox"), { target: { value: "secret" } })
+  fireEvent.click(screen.getAllByRole("button", { name: "Redact" })[0])
+  expect(await screen.findByText("Content redacted")).toBeInTheDocument()
+  expect(JSON.parse(String(fetch.mock.calls.find(([, init]) => init?.method === "POST")?.[1]?.body))).toEqual({
+    operation: "redact",
+    entry_id: 12,
+    version: 1,
+    reason: "secret"
+  })
+  expect(JSON.stringify(client.getQueriesData({ queryKey: ["incidents"] }))).not.toMatch(/Sensitive text|Earlier text/)
+})
+
+it("retains the pasted screenshot and retry key after an interrupted comment upload", async () => {
+  const attempts: FormData[] = []
+  vi.spyOn(window, "fetch").mockImplementation(async (url, init) => {
+    if (init?.method === "POST") {
+      expect(String(url)).toContain("/INC-7/media")
+      attempts.push(init.body as FormData)
+      if (attempts.length === 1) return new Response("", { status: 503 })
+    }
+    return jsonResponse({ readers: 2, items: [] })
+  })
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <MemoryRouter>
+        <TestTimeline />
+      </MemoryRouter>
+    </QueryClientProvider>
+  )
+  const input = await screen.findByLabelText(/Markdown/)
+  fireEvent.change(input, { target: { value: "Network trace" } })
+  const screenshot = new File(["png"], "trace.png", { type: "image/png" })
+  fireEvent.paste(input, { clipboardData: { files: [screenshot] } })
+  expect(screen.getByText("trace.png")).toBeInTheDocument()
+  fireEvent.click(screen.getByRole("button", { name: "Comment" }))
+  expect(await screen.findByRole("alert")).toHaveTextContent("Could not attach")
+  expect(input).toHaveValue("Network trace")
+  fireEvent.click(screen.getByRole("button", { name: "Comment" }))
+  await waitFor(() => expect(attempts).toHaveLength(2))
+  expect(attempts[1].get("body")).toBe("Network trace")
+  expect(attempts[1].get("payload")).toBe(screenshot)
+  expect(attempts[1].get("idempotency_key")).toBeTruthy()
+  expect(attempts[1].get("idempotency_key")).toBe(attempts[0].get("idempotency_key"))
+})
+
+it("shows one responsive media card per upload, links to its source and accepts a direct drop", async () => {
+  const item = {
+    id: 4,
+    entry_id: 9,
+    caption: "Observed spike",
+    content_type: "image/png",
+    filename: "x".repeat(150) + ".png",
+    byte_size: 123,
+    user_id: 1,
+    recorded_at: "2026-01-01T12:00:00Z"
+  }
+  const fetch = vi.spyOn(window, "fetch").mockImplementation(async (url) => jsonResponse({ readers: 2, items: String(url).includes("/media") ? [item] : [] }))
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <MemoryRouter>
+        <TestTimeline />
+      </MemoryRouter>
+    </QueryClientProvider>
+  )
+  fireEvent.click(await screen.findByRole("button", { name: "Media" }))
+  const image = await screen.findByRole("img")
+  expect(screen.getByText("1 KiB")).toBeInTheDocument()
+  expect(image).toHaveAttribute("src", "/api/v1/app/incidents/INC-7/media/4?preview=1")
+  expect(image.closest("ol")).toHaveClass("grid-cols-1", "sm:grid-cols-2")
+  expect(image.closest("li")).toHaveClass("min-w-0", "[overflow-wrap:anywhere]")
+  expect(screen.getByText("Observed spike")).toBeInTheDocument()
+  expect(screen.getByRole("link", { name: /Download/ })).toHaveAttribute("href", "/api/v1/app/incidents/INC-7/media/4")
+  expect(screen.getByRole("link", { name: "View source entry" })).toHaveAttribute("href", "?entry=9#timeline")
+  const caption = screen.getByLabelText("Caption")
+  fireEvent.change(caption, { target: { value: "Recording" } })
+  fireEvent.drop(caption, { dataTransfer: { files: [new File(["clip"], "recording.mp4")] } })
+  fireEvent.click(screen.getByRole("button", { name: "Attach file" }))
+  await waitFor(() => expect(fetch.mock.calls.some(([, init]) => init?.body instanceof FormData && init.body.get("body") === "Recording")).toBe(true))
+})
+
+it("scrolls to the source comment when its thread loads and stays put on refresh", async () => {
+  const scroll = stubScrollIntoView()
+  const client = new QueryClient()
+  const source = { entry_id: 9, operation: "comment", body: "Observed spike", user_id: 1, occurred_at: "2026-01-01T12:00:00Z" }
+  const reply = { ...source, entry_id: 10, parent_id: 9, body: "Investigating" }
+  vi.spyOn(window, "fetch").mockImplementation(async () => jsonResponse({ readers: 2, items: [source, reply] }))
+  render(
+    <QueryClientProvider client={client}>
+      <MemoryRouter initialEntries={["/incidents/INC-7?entry=9#timeline"]}>
+        <TestTimeline />
+      </MemoryRouter>
+    </QueryClientProvider>
+  )
+  const row = (await screen.findByText("Observed spike")).closest("li")
+  expect(scroll.mock.contexts).toEqual([row])
+  await client.invalidateQueries({ queryKey: ["incidents"] })
+  expect(scroll).toHaveBeenCalledTimes(1)
+})
+
+it("retries the same reply upload after a lost response and failed incident refreshes", async () => {
+  const client = new QueryClient()
+  const attempts: FormData[] = []
+  const failed = new Set<string>()
+  let offline = false
+  let revoked = false
+  vi.spyOn(window, "fetch").mockImplementation(async (url, init) => {
+    const path = String(url).split("?")[0]
+    if (init?.method === "POST") {
+      attempts.push(init.body as FormData)
+      if (attempts.length === 1) {
+        offline = true
+        throw new TypeError("Response lost")
+      }
+      return jsonResponse({ media_id: 4, entry_id: 9 })
+    }
+    if (offline) {
+      failed.add(path)
+      throw new TypeError("Offline")
+    }
+    if (revoked) return new Response("", { status: 404 })
+    if (path.endsWith("/timeline"))
+      return jsonResponse({ readers: 2, items: [{ entry_id: 8, operation: "comment", body: "Original", user_id: 1, occurred_at: "2026-01-01T12:00:00Z" }] })
+    return jsonResponse({ incident: { ...incident, repositories: [] } })
+  })
+  render(
+    <QueryClientProvider client={client}>
+      <MemoryRouter initialEntries={[incident.web_path]}>
+        <Routes>
+          <Route path="/incidents/:id" element={<Incidents />} />
+        </Routes>
+      </MemoryRouter>
+    </QueryClientProvider>
+  )
+  fireEvent.click(await screen.findByRole("button", { name: "Reply" }))
+  const input = screen.getByLabelText(/Markdown/)
+  const file = new File(["png"], "plot.png", { type: "image/png" })
+  fireEvent.change(input, { target: { value: "Trace" } })
+  fireEvent.paste(input, { clipboardData: { files: [file] } })
+  fireEvent.click(screen.getByRole("button", { name: "Comment" }))
+  await waitFor(() => expect(screen.queryByText(incident.title)).not.toBeInTheDocument())
+  expect(failed.has("/api/v1/app/incidents/INC-7")).toBe(true)
+  expect(failed.has("/api/v1/app/incidents/INC-7/timeline")).toBe(true)
+  offline = false
+  await client.invalidateQueries({ queryKey: ["incidents"] })
+  expect(await screen.findByLabelText(/Markdown/)).toHaveValue("Trace")
+  expect(screen.getByText("plot.png")).toBeInTheDocument()
+  fireEvent.click(screen.getByRole("button", { name: "Comment" }))
+  await waitFor(() => expect(attempts).toHaveLength(2))
+  expect(attempts[1].get("payload")).toBe(file)
+  expect(attempts[1].get("parent_id")).toBe("8")
+  expect(attempts[1].get("body")).toBe("Trace")
+  expect(attempts[1].get("idempotency_key")).toBeTruthy()
+  expect(attempts[1].get("idempotency_key")).toBe(attempts[0].get("idempotency_key"))
+  await waitFor(() => expect(screen.queryByText("plot.png")).not.toBeInTheDocument())
+  revoked = true
+  await client.invalidateQueries({ queryKey: ["incidents"] })
+  await waitFor(() => expect(screen.queryByText(incident.title)).not.toBeInTheDocument())
+  expect(screen.queryByText("Original")).not.toBeInTheDocument()
+  expect(screen.queryByLabelText(/Markdown/)).not.toBeInTheDocument()
+})
+
+it("discards the pending attachment when navigating to a different incident", async () => {
+  vi.spyOn(window, "fetch").mockImplementation(async (url) => {
+    const id = String(url).includes("INC-8") ? "INC-8" : "INC-7"
+    return jsonResponse({ incident: { ...incident, display_id: id, title: id, repositories: [] }, readers: 2, items: [] })
+  })
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <MemoryRouter initialEntries={[incident.web_path]}>
+        <Link to="/incidents/INC-8">Next incident</Link>
+        <Routes>
+          <Route path="/incidents/:id" element={<Incidents />} />
+        </Routes>
+      </MemoryRouter>
+    </QueryClientProvider>
+  )
+  const input = await screen.findByLabelText(/Markdown/)
+  fireEvent.change(input, { target: { value: "Private trace" } })
+  fireEvent.paste(input, { clipboardData: { files: [new File(["png"], "private.png")] } })
+  expect(screen.getByText("private.png")).toBeInTheDocument()
+  fireEvent.click(screen.getByRole("link", { name: "Next incident" }))
+  await screen.findByRole("heading", { name: "INC-8" })
+  expect(await screen.findByLabelText(/Markdown/)).toHaveValue("")
+  expect(screen.queryByText("private.png")).not.toBeInTheDocument()
+})
+
+it.each([
+  [1, 0, /only reader of INC-7 \(0 outside the chat\)/],
+  [5, 2, /5 readers of INC-7, including 2 outside/]
+] as const)("previews a screenshot for %i readers and sends only identifiers and revision after confirmation", async (readers, outside, audience) => {
+  const fetch = vi.spyOn(window, "fetch").mockImplementation(async (input) => {
+    const url = String(input)
+    if (url.endsWith("/chat")) return jsonResponse({ group_id: 8, title: "Operations" })
+    if (url.endsWith("/messages")) return jsonResponse({ messages: [{ id: 3, excerpt: "Private note", images: [[4, "chart.png"]] }] })
+    if (url.endsWith("/chat/preview"))
+      return jsonResponse({
+        body: "Author · chart.png",
+        image: "data:image/png;base64,AA==",
+        destination: "INC-7",
+        revision: "current",
+        readers,
+        outside_chat: outside
+      })
+    if (url.endsWith("/promote")) return jsonResponse({ entry_id: 1 })
+    return jsonResponse({ incident: { ...incident, repositories: [] }, items: [], decisions: [], responders: [], handovers: [] })
+  })
+  visit("/incidents/INC-7")
+  fireEvent.click(await screen.findByText("Group chat"))
+  fireEvent.click(await screen.findByText("Select evidence"))
+  fireEvent.click(await screen.findByText(/Preview evidence · chart.png/))
+  expect(await screen.findByText(audience)).toBeInTheDocument()
+  expect(screen.getByRole("img", { name: "Preview evidence" })).toHaveAttribute("src", "data:image/png;base64,AA==")
+  expect(screen.queryByText("Private note")).not.toBeInTheDocument()
+  const writes = () => fetch.mock.calls.filter(([url]) => String(url).endsWith("/promote"))
+  expect(writes()).toHaveLength(0)
+  fireEvent.click(screen.getByText("Confirm and share"))
+  await waitFor(() => expect(writes()).toHaveLength(1))
+  expect(JSON.parse(String(writes()[0][1]?.body))).toEqual({ message_id: 3, attachment_id: 4, revision: "current", confirmed: true })
+})
+
+it("separates suspected causes from investigations and sends only the selected link for removal", async () => {
+  const author = { actor_kind: "human", user_id: 3 }
+  const row = { author, created_at: "2026-01-01T00:00:00Z", target_type: "job", target: { title: "Change", path: "/jobs/3" } }
+  const fetch = vi.spyOn(window, "fetch").mockImplementation(async (input) => {
+    if (String(input).endsWith("/work"))
+      return jsonResponse({
+        responding: true,
+        relations: { job: ["primary", "evidence"] },
+        incoming: [],
+        links: [
+          { ...row, id: 42, relationship: "primary", certainty: "suspected" },
+          { ...row, id: 43, relationship: "investigated" }
+        ]
+      })
+    return jsonResponse({ incident: { ...incident, repositories: [] }, decisions: [], items: [] })
+  })
+  visit("/incidents/INC-7?work=1")
+  expect(await screen.findByText(/Suspected/)).toBeInTheDocument()
+  expect(screen.getByText(/Investigation/)).toBeInTheDocument()
+  fireEvent.click(screen.getByRole("button", { name: "Unlink Job · Change Primary cause" }))
+  await waitFor(() =>
+    expect(fetch.mock.calls.some(([url, init]) => String(url).endsWith("/work/unlink") && JSON.parse(String(init?.body)).link_id === 42)).toBe(true)
+  )
+})
+
+it("distinguishes failures of the same step in links and unlink controls", async () => {
+  const failures = [
+    { id: 51, ref: 8, outcome: "timed out" },
+    { id: 52, ref: 9, outcome: "assertion failed" }
+  ]
+  const links = failures.map(({ id, ref, outcome }) => ({
+    id,
+    author: { actor_kind: "human", user_id: 3 },
+    created_at: "2026-01-01T00:00:00Z",
+    target_type: "failure",
+    target_ref: String(ref),
+    relationship: "detected",
+    target: { title: `#${ref} · Checkout health · health · ${outcome}`, path: `/monitors/4#failure-${ref}` }
+  }))
+  const fetch = vi.spyOn(window, "fetch").mockImplementation(async (input) => {
+    if (String(input).endsWith("/work")) return jsonResponse({ responding: true, relations: { job: ["evidence"], failure: ["detected"] }, incoming: [], links })
+    return jsonResponse({ incident: { ...incident, repositories: [] }, decisions: [], items: [] })
+  })
+  visit("/incidents/INC-7?work=1")
+  for (const { target } of links) {
+    const name = "Monitor Failure · " + target.title
+    expect(await screen.findByRole("link", { name })).toHaveAttribute("href", target.path)
+    expect(screen.getByRole("button", { name: `Unlink ${name} Detection` })).toBeEnabled()
+  }
+  fireEvent.click(screen.getByRole("button", { name: /Unlink Monitor Failure · #9 / }))
+  await waitFor(() =>
+    expect(fetch.mock.calls.some(([url, init]) => String(url).endsWith("/work/unlink") && JSON.parse(String(init?.body)).link_id === 52)).toBe(true)
+  )
+})
+
+it("previews the selected incident and audience difference before explicit merge confirmation", async () => {
+  const scroll = stubScrollIntoView()
+  const live = { state: "active", peak_level: "L2", version: 1, revision: "seen", readers: 3, responding: true, fields: {}, intervals: [] }
+  const target = { display_id: "INC-8", title: "Build queue", web_path: "/incidents/INC-8" }
+  const row = {
+    id: 9,
+    action: "merge",
+    revision: "both",
+    rationale: "Same outage",
+    evidence: "Probe",
+    requester: { user_id: 1, created_at: "2026-01-01T00:00:00Z" },
+    proposal: { canonical: target.display_id, canonical_title: target.title, different_audience: true },
+    can_decide: true
+  }
+  let requested = false
+  const fetch = vi.spyOn(window, "fetch").mockImplementation(async (url) => {
+    if (String(url).endsWith("/response")) {
+      requested = true
+      return jsonResponse({ request_id: 9 })
+    }
+    if (String(url).includes("incident_decisions"))
+      return jsonResponse({ decisions: requested ? [{ ...row, id: 10, action: "resolve", proposal: {}, can_decide: false }, row] : [] })
+    return jsonResponse({ incident: { ...incident, repositories: [], response: live, matches: [target] } })
+  })
+  visit(incident.web_path)
+  fireEvent.click(await screen.findByRole("button", { name: "Merge duplicate" }))
+  expect(screen.getByRole("link", { name: "INC-8 · Build queue" })).toHaveAttribute("href", target.web_path)
+  for (const [label, value] of Object.entries({ "Incident to keep": "INC-8", Rationale: "Same outage", Evidence: "Probe" })) {
+    fireEvent.change(screen.getByLabelText(label), { target: { value } })
+  }
+  fireEvent.click(screen.getByRole("button", { name: "Request confirmation" }))
+  const warning = await screen.findByText(/The audiences differ/)
+  await waitFor(() => expect(scroll).toHaveBeenCalledTimes(1))
+  const preview = scroll.mock.contexts[0] as HTMLElement
+  expect(preview).toContainElement(warning)
+  expect(preview).toContainElement(screen.getByRole("button", { name: "Confirm merge" }))
+  expect(preview).not.toContainElement(screen.getByRole("heading", { name: "Decisions" }))
+  expect(fetch.mock.calls.some(([url]) => String(url).endsWith("/decide"))).toBe(false)
+  fireEvent.click(screen.getByRole("button", { name: "Confirm merge" }))
+  await waitFor(() => {
+    const call = fetch.mock.calls.find(([url]) => String(url).endsWith("/9/decide"))
+    expect(JSON.parse(String(call?.[1]?.body))).toMatchObject({ outcome: "accepted", revision: "both" })
+  })
+})
+
+it("keeps All entries on the original incident after opening a merged thread link", async () => {
+  stubScrollIntoView()
+  const entry = { entry_id: 9, operation: "comment", user_id: 1, occurred_at: "2026-01-01T12:00:00Z", body: "Original thread" }
+  vi.spyOn(window, "fetch").mockImplementation(async (url) => {
+    const path = String(url)
+    if (path.endsWith("/old-name")) return jsonResponse({ redirect_to: incident.web_path })
+    if (path.endsWith("/old-name?source=1")) {
+      return jsonResponse({ incident: { ...incident, display_id: "INC-3", merged: true, canonical: incident, repositories: [], title: "Original report" } })
+    }
+    if (path.includes("/INC-3/timeline")) {
+      const earlier = { ...entry, entry_id: 8, body: "Earlier observation" }
+      return jsonResponse({ readers: 2, items: path.includes("entry_id=9") ? [entry] : [entry, earlier] })
+    }
+    return jsonResponse({ incident: { ...incident, repositories: [] }, items: [], decisions: [] })
+  })
+  visit("/incidents/old-name?entry=9#timeline")
+  expect(await screen.findByText("Original thread")).toBeInTheDocument()
+  fireEvent.click(screen.getByRole("button", { name: "All entries" }))
+  expect(await screen.findByText("Earlier observation")).toBeInTheDocument()
+  expect(screen.getByRole("heading", { name: "Original report" })).toBeInTheDocument()
+})
+
+it("replaces an old slug and keeps an explicit path back to the original history", async () => {
+  vi.spyOn(window, "fetch").mockImplementation(async (url) => {
+    if (String(url).endsWith("/old-name")) return jsonResponse({ redirect_to: incident.web_path })
+    return jsonResponse({
+      incident: { ...incident, repositories: [], sources: [{ display_id: "INC-3", title: "Earlier report", web_path: "/incidents/INC-3" }] }
+    })
+  })
+  visit("/incidents/old-name")
+  expect(await screen.findByRole("link", { name: /Earlier report/ })).toHaveAttribute("href", "/incidents/INC-3?source=1")
 })

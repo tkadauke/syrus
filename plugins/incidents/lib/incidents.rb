@@ -16,10 +16,12 @@ module Incidents
     category "collaboration"
     default_enabled false
     disableable true
-    provides sidebar_pages: "Incidents::SidebarPages", repo_page_tabs: "Incidents::RepoPageTabs"
+    hosts [ :work_target ]
+    provides workspace_tabs: "Incidents::WorkspaceTabs", sidebar_pages: "Incidents::SidebarPages", repo_page_tabs: "Incidents::RepoPageTabs"
     provides navigation_provider: "Incidents::NavigationProvider"
     slug_type prefix: "INC", display_label: "Incident", preview_available: true,
               client_path: "/incidents/INC-:id", resolver: "Incidents::SlugType"
+    private_transcript_tools "list_incident_links", "link_incident_resource", "unlink_incident_resource", "connect_incident_chat", "preview_incident_chat", "read_incident_timeline", "write_incident_timeline", "list_incident_media", "attach_incident_media", "read_incident_media"
     toolkit chat_tools: "Incidents::ChatToolSet", workflow_tools: "Incidents::WorkflowToolSet", permissions: "Incidents::PermissionProvider"
     route :get, "/api/v1/app/incident_decisions", to: "api/v1/app/incident_decisions#index"
     route :get, "/api/v1/app/incident_decisions/options", to: "api/v1/app/incident_decisions#options"
@@ -30,6 +32,21 @@ module Incidents
     route :post, "/api/v1/app/incident_decisions/file", to: "api/v1/app/incident_decisions#file"
     route :post, "/api/v1/app/incident_decisions", to: "api/v1/app/incident_decisions#create"
     route :post, "/api/v1/app/incident_decisions/:id/decide", to: "api/v1/app/incident_decisions#decide"
+    route :get, "/api/v1/app/incident_backlinks", to: "api/v1/app/incident_decisions#backlinks"
+    route :get, "/api/v1/app/incidents/:id/work", to: "api/v1/app/incident_decisions#work"
+    route :post, "/api/v1/app/incidents/:id/work", to: "api/v1/app/incident_decisions#link_work"
+    route :post, "/api/v1/app/incidents/:id/work/unlink", to: "api/v1/app/incident_decisions#unlink_work"
+    route :get, "/api/v1/app/incident_chats/:group_id", to: "api/v1/app/incident_decisions#linked_incidents"
+    route :get, "/api/v1/app/incidents/:id/chat", to: "api/v1/app/incident_decisions#chat"
+    route :post, "/api/v1/app/incidents/:id/chat", to: "api/v1/app/incident_decisions#connect_chat"
+    route :get, "/api/v1/app/incidents/:id/chat/messages", to: "api/v1/app/incident_decisions#chat_messages"
+    route :post, "/api/v1/app/incidents/:id/chat/preview", to: "api/v1/app/incident_decisions#chat_preview"
+    route :post, "/api/v1/app/incidents/:id/chat/promote", to: "api/v1/app/incident_decisions#promote"
+    route :get, "/api/v1/app/incidents/:id/media", to: "api/v1/app/incident_decisions#media"
+    route :post, "/api/v1/app/incidents/:id/media", to: "api/v1/app/incident_decisions#upload"
+    route :get, "/api/v1/app/incidents/:id/media/:media_id", to: "api/v1/app/incident_decisions#download"
+    route :get, "/api/v1/app/incidents/:id/timeline", to: "api/v1/app/incident_decisions#timeline"
+    route :post, "/api/v1/app/incidents/:id/timeline", to: "api/v1/app/incident_decisions#publish"
     route :post, "/api/v1/app/incidents/:id/response", to: "api/v1/app/incident_decisions#respond"
     route :get, "/api/v1/app/incidents/:id/participants", to: "api/v1/app/incident_decisions#participants"
     route :post, "/api/v1/app/incidents/:id/participants", to: "api/v1/app/incident_decisions#participate"
@@ -37,7 +54,8 @@ module Incidents
     route :get, "/api/v1/app/incidents/:id", to: "api/v1/app/incidents#show"
     route :get, "/api/v1/app/incidents/:id/preview", to: "api/v1/app/incidents#preview"
     route :get, "/api/v1/app/repositories/:repository_id/incidents", to: "api/v1/app/incidents#repository_index"
-    frontend routes: { "incidents/Incidents" => "app/frontend/routes/Incidents.tsx" },
+    frontend workspace_tabs: { "incidents/LinkedIncidents" => "app/frontend/workspaceTabs/LinkedIncidents.tsx" },
+             routes: { "incidents/Incidents" => "app/frontend/routes/Incidents.tsx" },
              repo_tabs: { "incidents/RepositoryIncidents" => "app/frontend/repo_tabs/RepositoryIncidents.tsx" },
              slug_preview_cards: { "INC" => "app/frontend/slugPreviewCards/INC.IncidentPreviewCard.tsx" },
              i18n: [ "app/frontend/i18n/locales/*/incidents.json" ]

@@ -1,3 +1,6 @@
+import { LinkSource } from "./Work"
+import { GroupChat } from "./GroupChat"
+import { Timeline, useTimelineComposer } from "./Timeline"
 import { ResponsePanel, type LiveResponse } from "./ResponsePanel"
 import { Participants } from "./Participants"
 import { useState } from "react"
@@ -5,7 +8,7 @@ import { Filing } from "./Filing"
 import { Button } from "@app/components/Button"
 import { Decisions } from "./Decisions"
 import { useQuery } from "@tanstack/react-query"
-import { Link, useSearchParams } from "react-router-dom"
+import { Link, Navigate, useSearchParams } from "react-router-dom"
 import { getJson } from "@app/api/client"
 import { Card, Skeleton } from "@app/components/Card"
 import { CopyableSlug } from "@app/components/CopyableSlug"
@@ -19,6 +22,10 @@ type Summary = {
 }
 
 type Detail = Summary & {
+  merged?: boolean
+  canonical?: Summary
+  sources?: Summary[]
+  matches?: Summary[]
   response?: LiveResponse
   intake?: Record<string, string>
   lead_user_id?: number
@@ -28,7 +35,7 @@ type Detail = Summary & {
   repositories: { id: number; slug: string }[]
 }
 
-type Update = { display_id: string; title: string; action: string; outcome: string | null; created_at: string }
+type Update = { entry_id?: number; display_id: string; title: string; action: string; outcome: string | null; created_at: string }
 type Page = { updates?: Update[]; incidents: Summary[]; next_before: number | null }
 
 function useIncidentData<T>(path: string) {
@@ -67,8 +74,14 @@ function Entry({ record }: { record: Summary }) {
 
 export function IncidentList({ repositoryId }: { repositoryId?: string }) {
   const { t } = useT("incidents")
+  const [params, setParams] = useSearchParams()
+  const from = params.get("from")
+  const ref = params.get("ref")
+  const source =
+    !repositoryId && from && ["job", "failure", "incident"].includes(from) && ref && /^[1-9]\d*$/.test(ref)
+      ? { from, ref, relation: params.get("relation") ?? undefined }
+      : undefined
   const [filing, setFiling] = useState(false)
-  const [params] = useSearchParams()
   const before = params.get("before")
   const path = repositoryId ? `repositories/${encodeURIComponent(repositoryId)}/incidents` : "incidents"
   const { data, isFetching, isError } = useIncidentData<Page>(before ? `${path}?before=${encodeURIComponent(before)}` : path)
@@ -78,20 +91,37 @@ export function IncidentList({ repositoryId }: { repositoryId?: string }) {
     <section className="mx-auto max-w-3xl space-y-4 p-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-xl font-semibold">{t("title")}</h1>
-        {!filing && <Button onClick={() => setFiling(true)}>{t("file")}</Button>}
+        {!filing && !source && <Button onClick={() => setFiling(true)}>{t("file")}</Button>}
       </div>
-      {filing && <Filing repositoryId={repositoryId} close={() => setFiling(false)} />}
+      {source && params.has("link") ? (
+        <LinkSource source={source} />
+      ) : (
+        (filing || source) && (
+          <Filing
+            key={params.toString()}
+            origin={source}
+            repositoryId={repositoryId ?? params.get("repo") ?? undefined}
+            close={() => {
+              setFiling(false)
+              if (source) setParams({})
+            }}
+          />
+        )
+      )}
       {!!data.updates?.length && (
         <Card>
           <h2 className="font-semibold">{t("updates")}</h2>
           <ul className="divide-y divide-border">
             {data.updates.map((update, index) => (
               <li key={index} className="break-words py-2 text-sm">
-                <Link className="text-brand hover:underline" to={`/incidents/${update.display_id}`}>
+                <Link
+                  className="text-brand hover:underline"
+                  to={`/incidents/${update.display_id}${update.entry_id ? "?entry=" + update.entry_id + "#timeline" : ""}`}
+                >
                   {update.display_id} · {update.title}
                 </Link>
                 <p>
-                  {update.outcome ? `${t(update.action)} · ${t(update.outcome)}` : t("leadChanged")} ·{" "}
+                  {update.outcome ? `${t(update.action)} · ${t(update.outcome)}` : t(update.entry_id ? "mention" : "leadChanged")} ·{" "}
                   <time dateTime={update.created_at}>{new Date(update.created_at).toLocaleString()}</time>
                 </p>
               </li>
@@ -123,15 +153,28 @@ export function IncidentList({ repositoryId }: { repositoryId?: string }) {
 
 export function IncidentDetail({ reference }: { reference: string }) {
   const { t } = useT("incidents")
-  const { data, isFetching, isError } = useIncidentData<{ incident: Detail }>(`incidents/${encodeURIComponent(reference)}`)
+  const composer = useTimelineComposer()
+  const [mergeRequest, setMergeRequest] = useState<number>()
+  const [params] = useSearchParams()
+  const source = ["source", "entry", "media", "work", "digest", "cursor"].some((key) => params.has(key))
+  const { data, isFetching, isError } = useIncidentData<{ incident: Detail } | { redirect_to: string }>(
+    `incidents/${encodeURIComponent(reference)}${source ? "?source=1" : ""}`
+  )
   if (isFetching && !data) return <Skeleton className="h-16" />
   if (isError || !data) return <p>{t("unavailable")}</p>
+  if ("redirect_to" in data) return <Navigate replace to={data.redirect_to} />
   const record = data.incident
   return (
     <article className="mx-auto max-w-3xl space-y-4 break-words p-4">
       <Link className="text-sm text-brand hover:underline" to="/incidents">
         {t("title")}
       </Link>
+      {record.merged && (
+        <Card>
+          <p>{t("mergedSource")}</p>
+          {record.canonical && <Entry record={record.canonical} />}
+        </Card>
+      )}
       <Heading record={record} />
       <h1 className="text-2xl font-semibold">{record.title}</h1>
       <Card>
@@ -148,7 +191,17 @@ export function IncidentDetail({ reference }: { reference: string }) {
           </li>
         ))}
       </ul>
-      {record.response && <ResponsePanel key={record.display_id} record={record} live={record.response} />}
+      {!!record.sources?.length && (
+        <Card>
+          <h2 className="font-semibold">{t("mergedSources")}</h2>
+          {record.sources.map((row) => (
+            <Link key={row.display_id} className="block break-words text-brand hover:underline" to={row.web_path + "?source=1"}>
+              {row.display_id} · {row.title}
+            </Link>
+          ))}
+        </Card>
+      )}
+      {record.response && <ResponsePanel record={record} live={record.response} onMergeRequested={setMergeRequest} />}
       <details>
         <summary className="cursor-pointer font-semibold">{t("intake")}</summary>
         <dl className="grid gap-3 sm:grid-cols-2">
@@ -161,8 +214,10 @@ export function IncidentDetail({ reference }: { reference: string }) {
         </dl>
         {!record.planned && !record.intake?.cause && <p>{t("unknownCause")}</p>}
       </details>
-      <Decisions reference={record.display_id} />
-      <Participants key={record.display_id} reference={record.display_id} repositories={record.repositories} />
+      <GroupChat key={record.display_id} reference={record.display_id} />
+      <Timeline planned={record.planned} merged={record.merged} reference={record.display_id} composer={composer} />
+      <Decisions reference={record.display_id} revealId={mergeRequest} />
+      <Participants reference={record.display_id} repositories={record.repositories} />
     </article>
   )
 }

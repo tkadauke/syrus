@@ -1,6 +1,6 @@
 class ChatQueuedMessagePromoter
   BATCH_SOURCE = "queued_internal_notice_batch".freeze
-  MAX_STALE_LOOP_MESSAGES_PER_DELIVERY = 100
+  BATCH_SIZE = 20
 
   def self.deliver_one_if_idle!(chat_session)
     new(chat_session).deliver_one_if_idle!
@@ -11,63 +11,75 @@ class ChatQueuedMessagePromoter
   end
 
   def deliver_one_if_idle!
-    user_message = nil
-    turn_triggered = false
+    message = nil
+    resume = false
 
     ApplicationRecord.transaction do
       chat = ChatSession.lock.find(@chat_session.id)
-      return false if chat.stop_requested_at?
-      return false if chat.turn_in_flight?
-      return false if chat.agent_busy?
-      return false unless chat.queued_messages.exists?
-      return false unless ChatQueuePromotionGates.allow?(chat_session: chat)
+      return false if chat.stop_requested_at? || chat.turn_in_flight? || chat.agent_busy?
 
-      queued_messages = next_promotable_messages(chat)
-      return false unless queued_messages
+      remaining = BATCH_SIZE
+      rows = chat.queued_messages.limit(remaining).lock.to_a
+      return false if rows.empty?
 
-      promoted_role = queued_messages.first.promoted_role
-      mentions = mentions_for(chat, queued_messages.first, promoted_role)
-      turn_triggered = turn_triggered?(chat, queued_messages.first, mentions)
-      mark_loop_turn_started!(queued_messages.first) if turn_triggered
-      user_message = chat.messages.create!(
-        role: promoted_role,
-        content: promoted_content_for(queued_messages),
-        mentions: mentions,
-        sender_user_id: queued_messages.one? ? queued_messages.first.promoted_sender_user_id : nil,
-        client_idempotency_key: queued_messages.one? ? queued_messages.first.client_idempotency_key : nil,
-        skip_turn_trigger: !turn_triggered
-      )
-      delivered_at = Time.current
-      queued_messages.each { |queued_message| queued_message.update!(delivered_at: delivered_at) }
-      link_ingress_receipt!(queued_messages.first, user_message) if queued_messages.one?
-      chat.update!(
-        last_message_at: Time.current,
-        turn_in_flight: turn_triggered
-      )
-      chat.pin_chat_provider!
+      participant_count = chat.chat_participants.count
+      while rows.any? && ChatQueuePromotionGates.allow?(chat_session: chat)
+        batch = queued_messages_to_promote(chat, rows)
+        break if batch.empty?
+
+        case prepare_loop_iteration!(chat, batch.first)
+        when :halt
+          break
+        when :discarded
+          # Expiring a loop can remove other pending iterations too.
+          remaining -= 1
+          rows = chat.queued_messages.limit(remaining).lock.to_a
+          next
+        end
+
+        message = promote!(chat, batch, participant_count)
+        remaining -= batch.size
+        break unless message.skip_turn_trigger
+
+        rows.shift(batch.size)
+      end
+      resume = remaining.zero? && !chat.turn_in_flight? && chat.queued_messages.exists?
     end
 
-    ChatTurnJob.perform_later(@chat_session.id, user_message.id) if turn_triggered
-    true
+    # A quiet batch has no turn finisher. Resume in a fresh transaction so
+    # other writers can acquire the lock and all admission checks run again.
+    if resume
+      ActiveRecord.after_all_transactions_commit { ChatQueuePromotionJob.perform_later(@chat_session.id) }
+    elsif message && !message.skip_turn_trigger
+      ChatTurnJob.perform_later(@chat_session.id, message.id)
+    end
+    message.present?
   end
 
   private
 
-  def next_promotable_messages(chat)
-    MAX_STALE_LOOP_MESSAGES_PER_DELIVERY.times do
-      queued_messages = queued_messages_to_promote(chat)
-      return if queued_messages.empty?
-
-      case prepare_loop_iteration!(chat, queued_messages.first)
-      when :ready
-        return queued_messages
-      when :halt
-        return
-      when :discarded
-        chat.queued_messages.reset
-      end
-    end
-    nil
+  def promote!(chat, queued_messages, participant_count)
+    promoted_role = queued_messages.first.promoted_role
+    mentions = mentions_for(chat, queued_messages.first, promoted_role)
+    turn_triggered = turn_triggered?(chat, queued_messages.first, mentions, participant_count)
+    mark_loop_turn_started!(queued_messages.first) if turn_triggered
+    user_message = chat.messages.create!(
+      role: promoted_role,
+      content: promoted_content_for(queued_messages),
+      mentions: mentions,
+      sender_user_id: queued_messages.one? ? queued_messages.first.promoted_sender_user_id : nil,
+      client_idempotency_key: queued_messages.one? ? queued_messages.first.client_idempotency_key : nil,
+      skip_turn_trigger: !turn_triggered
+    )
+    delivered_at = Time.current
+    queued_messages.each { |queued_message| queued_message.update!(delivered_at: delivered_at) }
+    link_ingress_receipt!(queued_messages.first, user_message) if queued_messages.one?
+    chat.update!(
+      last_message_at: Time.current,
+      turn_in_flight: turn_triggered
+    )
+    chat.pin_chat_provider!
+    user_message
   end
 
   def link_ingress_receipt!(queued_message, message)
@@ -81,8 +93,7 @@ class ChatQueuedMessagePromoter
 
   # This batches only notices that already flow through chat_queued_messages.
   # Direct ChatWakeupFireJob turns keep their separate per-wakeup semantics.
-  def queued_messages_to_promote(chat)
-    queued_messages = chat.queued_messages.to_a
+  def queued_messages_to_promote(chat, queued_messages)
     first = queued_messages.first
     return [] unless first
     return [] unless ready_to_promote?(chat, first)
@@ -178,11 +189,11 @@ class ChatQueuedMessagePromoter
     PROMPT
   end
 
-  def turn_triggered?(chat, queued_message, mentions)
-    return chat.should_trigger_agent?(mentions) if queued_message.loop_iteration?
+  def turn_triggered?(chat, queued_message, mentions, participant_count)
+    return chat.should_trigger_agent?(mentions, participant_count: participant_count) if queued_message.loop_iteration?
     return true if queued_message.promoted_role == "system"
 
-    chat.should_trigger_agent?(mentions)
+    chat.should_trigger_agent?(mentions, participant_count: participant_count)
   end
 
   def ready_to_promote?(chat, queued_message)

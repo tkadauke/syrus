@@ -414,6 +414,14 @@ The legacy `GET /api/v1/app/jobs/:id/transcript` endpoint accepts `limit`
 (capped at 200) and `tail=true|false`, applies a 1 MB response cap, and reports
 `lines_truncated`. New clients should use the artifacts endpoint.
 
+Admins can inspect captured events at `GET /api/v1/admin/runs/:run_id/transcript`
+and fetch a single event at `GET /api/v1/admin/runs/:run_id/transcript/events/:event_index`.
+Private tool calls keep their event positions but omit arguments and results.
+The `GET /api/v1/admin/runs/:run_id/transcript/raw` download replaces each
+affected JSONL record with `{"type":"redacted"}`. If a potentially private
+capture cannot be separated into bounded JSONL records, the download contains
+just that marker.
+
 ## Target Graph Inspection
 
 User-scoped app API clients can inspect compiled project and target graph data

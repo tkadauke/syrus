@@ -8,9 +8,9 @@ module Monitors
       @now = now
     end
 
-    def call
+    def call(failure_id: nil)
       summary = MonitorSummaries.new([ @monitor ], now: @now).call.fetch(@monitor.id)
-      failures = MonitorFailures.new(@monitor).call
+      failures = MonitorFailures.new(@monitor).call(failure_id: failure_id)
       {
         monitor: settings(summary),
         steps: steps(definition["steps"]),

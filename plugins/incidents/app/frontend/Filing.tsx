@@ -1,3 +1,4 @@
+import type { Source } from "./Work"
 import { useState, type FormEvent } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { Link, useNavigate } from "react-router-dom"
@@ -31,7 +32,7 @@ export function localTime(value: string) {
   return new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0, 19)
 }
 
-export function Filing({ row, repositoryId, close }: { row?: Request; repositoryId?: string; close: () => void }) {
+export function Filing({ row, repositoryId, close, origin }: { origin?: Source; row?: Request; repositoryId?: string; close: () => void }) {
   const { t } = useT("incidents")
   const client = useQueryClient()
   const navigate = useNavigate()
@@ -47,9 +48,10 @@ export function Filing({ row, repositoryId, close }: { row?: Request; repository
     retry: false
   })
   const preview = useMutation({
-    mutationFn: (draft: Draft) => postJson<Preview>(path + "/preview", draft),
+    mutationFn: (draft: Draft) => postJson<Preview>(path + "/preview", { ...draft, ...origin }),
     retry: false
   })
+  const [destination, setDestination] = useState("")
   const [target, setTarget] = useState("")
   const [excerpt, setExcerpt] = useState("")
   const source = { replaces_id: row?.id, replaces_revision: row?.revision }
@@ -62,6 +64,7 @@ export function Filing({ row, repositoryId, close }: { row?: Request; repository
       const confirmation = attachment.data ? attachment : preview
       return postJson<{ event: { result_incident_id: number } }>(path + (attachment.data ? "/attach" : "/file"), {
         ...confirmation.variables,
+        ...(!attachment.data && origin),
         revision: confirmation.data?.revision,
         idempotency_key: key,
         ...source
@@ -120,6 +123,12 @@ export function Filing({ row, repositoryId, close }: { row?: Request; repository
   }
   return (
     <Card>
+      {origin && (
+        <p>
+          {t("addLink")} · {t("resources." + origin.from)} #{origin.ref} ·{" "}
+          {t("relations." + (origin.relation ?? (origin.from === "failure" ? "detected" : "evidence")))}
+        </p>
+      )}
       <form onSubmit={submit} className="space-y-4 break-words">
         <fieldset disabled={preview.isPending || file.isPending} hidden={!!preview.data} className="min-w-0 space-y-3">
           <legend className="font-semibold">{t("file")}</legend>
@@ -128,16 +137,18 @@ export function Filing({ row, repositoryId, close }: { row?: Request; repository
             <label>
               {t("fields.level")}
               <Select name="level" value={level} onChange={(e) => setLevel(e.target.value)}>
-                {["L1", "L2", "L3", "L4"].map((l) => (
-                  <option key={l} value={l}>
-                    {l} · {t(l)}
-                  </option>
-                ))}
+                {["L1", "L2", "L3", "L4"]
+                  .filter((level) => level !== "L4" || origin?.from !== "incident")
+                  .map((l) => (
+                    <option key={l} value={l}>
+                      {l} · {t(l)}
+                    </option>
+                  ))}
               </Select>
             </label>
             <label>
               {t("fields.lead_user_id")}
-              <Select name="lead_user_id" defaultValue={row?.proposal.lead_user_id ?? operator} required>
+              <Select name="lead_user_id" defaultValue={String(row?.proposal.lead_user_id ?? operator)} required>
                 <option value={operator}>{t("human", { user: operator })}</option>
                 {options.data.leads
                   ?.filter((lead) => lead.id !== operator && lead.repository_ids.some((id) => selected.includes(id)))
@@ -228,6 +239,23 @@ export function Filing({ row, repositoryId, close }: { row?: Request; repository
             </dl>
             <h4 className="font-semibold">{t("matches")}</h4>
             {preview.data.matches.length === 0 && <p>{t("empty")}</p>}
+            <label>
+              {t("destination")}
+              <Input value={destination} onChange={(event) => setDestination(event.target.value.trim())} />
+            </label>
+            {destination && (
+              <Button
+                variant="secondary"
+                disabled={file.isPending}
+                onClick={() => {
+                  setTarget(destination)
+                  setExcerpt(preview.variables?.evidence ?? "")
+                  file.reset()
+                }}
+              >
+                {t("selectEvidence", { id: destination })}
+              </Button>
+            )}
             {preview.data.matches.map((match) => (
               <div key={match.display_id} className="flex flex-wrap items-center justify-between gap-2">
                 <Link className="min-w-0 text-brand" target="_blank" rel="noopener noreferrer" to={match.web_path}>

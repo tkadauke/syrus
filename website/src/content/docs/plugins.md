@@ -545,9 +545,37 @@ Record impact and any known historical times, or choose an L4 migration
 or exercise and specify its window, success criteria, abort conditions and
 rollback plan. The filing operator becomes a responder and defaults to lead.
 Preview the evidence, audience and similar active incidents before filing.
-For a duplicate, select the evidence to share with an active match, check
+For a duplicate, choose a match or enter another active incident reference.
+Select the evidence to share, check
 its reader count and choose **Attach evidence**. This closes the request
 without creating another incident or adding a responder.
+
+If both reports are already filed, open the duplicate and choose **Merge
+duplicate**. Review similar incidents or enter the reference to keep. Add
+your reason and evidence, then choose **Request confirmation**. In
+**Decisions**, check the destination and reader counts. A human responder
+on both reports must choose **Confirm merge**. Only the selected report
+remains in incident lists. Suggestions for different destinations can stay
+pending together until a responder confirms the merge.
+
+Old addresses open the selected incident when you have access to both.
+Readers who can only see the original stay there. **Merged source records**
+links back to the original discussion, evidence and decisions for readers
+with access. When you open a link to an original comment, replying or
+choosing **All entries** keeps you on that incident. Each record keeps
+its authors, history and access rules.
+
+From a Job or Monitor Failure, choose **Link to incident** or **Propose
+incident**. In **Work**, responders can distinguish suspected and confirmed
+causes, identify a primary Job and connect investigations, fixes and
+prevention work. Each linked Monitor Failure shows its number, monitor,
+step and outcome so you can tell repeated failures apart. You can also show
+when each monitor recovered. Recovery never resolves the incident.
+Readers see linked targets and backlinks only while they have access.
+Responders can replace a deleted primary Job. Opening a linked Failure
+shows it even after it leaves the monitor’s recent history.
+External URLs are shared with the incident audience. From an L4 exercise,
+file real impact as a separate linked incident with its own start time.
 
 Chat agents, coworkers and workflows can propose, revise, withdraw and
 check drafts within their repository scope. Review the editable chat card
@@ -569,6 +597,56 @@ The incident page keeps the lead, current and peak level, impact, findings,
 hypotheses, evidence and next steps together. Responders use **Update response**
 to revise the summary and schedule the next update. Decisions retains earlier
 versions and the reason for each change.
+
+Open **Timeline** to discuss an incident in Markdown. Check the reader count
+before posting. Select a post number to follow replies, or mention a reader
+with `@user-42` using their user number. Responders can record an earlier
+event and see both its occurrence and recording times. **Digest** brings
+together significant events and highlighted posts. Agents can suggest a
+highlight for a human responder to apply. Adding or removing a highlight
+keeps your draft and your place in the timeline. Save or cancel an edit
+before changing the highlight on that same post.
+
+Paste a screenshot into a comment or reply, drop a file on the composer,
+or choose a file. To upload directly, select **Media**, add a caption and
+choose **Attach file**. Each submission accepts one file up to 20 MiB.
+Images are limited to 40 megapixels.
+Use PNG, JPEG, WebP, MP4, WebM, PDF or UTF-8 TXT, LOG, CSV or JSON.
+Remove secrets before sharing, especially from images, recordings and PDFs.
+Syrus masks recognized secrets in text files and captions. If an upload
+fails, retry with the same file selected.
+
+**Media** shows each upload once. Select **View source entry** to follow the
+discussion, edit your caption or redact the entry if authorized. Redacting
+the source removes the file, preview and caption history. New readers can
+see earlier uploads. Downloads and previews require current incident access.
+
+Open **Group chat** to link a group you belong to or create an empty one
+with another incident reader. Manage members in the chat. Linking copies
+no history and grants no access. Members who can read the incident can
+open it from the chat’s **Incidents** tab. With two or more people in a
+group, mention the agent to request a turn.
+
+Choose **Select evidence** to preview one message or screenshot. Check the
+author, source, content and number of readers outside the chat. **Confirm
+and share** publishes a separate copy to the timeline and adds a shared
+screenshot to **Media**. Future readers can see the copy even if the
+original disappears. If access or the audience changes, preview again.
+You can keep working on the incident if the chat becomes unavailable.
+
+In a summary update, enter `timeline:42` as evidence to link to entry 42.
+Authors can edit their posts. A human responder with write access to an
+affected repository can redact a post and its earlier versions. Check the
+entry number and occurrence time before confirming. The timeline
+keeps the reason, actor and time. Redaction cannot recall independent copies.
+
+Agents receive timeline content during a live call. Syrus omits timeline tool
+arguments and results from chat messages, workflow logs and admin transcript
+views. Downloads replace each affected provider record with a redaction
+marker, including any other content in that record. If Syrus cannot safely
+separate the records, the download contains only a marker. The original
+provider session remains available internally for resume. Read the timeline
+again for current content.
 
 Readers of any affected repository can see response updates and evidence.
 Syrus masks recognized credentials in response text, including token assignments
