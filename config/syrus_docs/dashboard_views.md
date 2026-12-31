@@ -80,7 +80,11 @@ returns the same explanation.
 
 Bulk management applies actions per selected Job and reports skipped items.
 Bulk retry chooses the narrowest safe recovery path rather than always starting
-a new implementation Workflow. Explicit **Retry implementation** remains on
+a new implementation Workflow. A failed agentic step usually resumes its
+captured agent session; a failed review step (adversarial, security, or a
+plugin review) reruns in place in a fresh session instead, because resuming
+the conversation that produced no verdict tends to repeat it. Explicit
+**Retry implementation** remains on
 Job detail when an operator intentionally wants a full retry.
 
 The dependencies graph accepts the same effective dashboard filter and lets an

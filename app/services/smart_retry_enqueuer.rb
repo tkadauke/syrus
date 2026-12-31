@@ -167,15 +167,20 @@ class SmartRetryEnqueuer
     return unless failed_step&.agentic?
     return unless session
 
+    # The captured session is what asks RetryFailedStepEnqueuer to rerun this
+    # Step in place. A Step that declares a fresh recovery session still gets
+    # that in-place rerun, but its new Run must not resume the conversation.
+    fresh = declared_fresh_session?
     result = RetryFailedStepEnqueuer.call(
       workflow: latest_workflow,
       parent_session_id: session.session_id,
-      prompt: Prompts::Resume.new.to_s,
+      disable_session_resume: fresh,
+      prompt: (Prompts::Resume.new.to_s unless fresh),
       agent_provider: session.provider.presence || effective_agent_provider
     )
     return skipped(:not_retryable, result.error) unless result.success?
 
-    succeeded(:resume_failed_step, result)
+    succeeded(fresh ? :failed_step : :resume_failed_step, result)
   end
 
   def retry_diverged_pr_open_as_new_workflow
@@ -188,10 +193,43 @@ class SmartRetryEnqueuer
     return unless latest_workflow&.retry_available?
     return unless failed_step
 
-    result = RetryFailedStepEnqueuer.call(workflow: latest_workflow, agent_provider: effective_agent_provider)
+    result = RetryFailedStepEnqueuer.call(
+      workflow: latest_workflow,
+      agent_provider: effective_agent_provider,
+      disable_session_resume: declared_fresh_session?
+    )
     return skipped(:not_retryable, result.error) unless result.success?
 
     succeeded(latest_workflow.landing_workflow? ? :landing : :failed_step, result)
+  end
+
+  # Review gates declare that a review which failed without a verdict reruns
+  # in a fresh session (Steps::ReviewGate): resuming the conversation that
+  # produced no verdict tends to produce the same answer again. Other step
+  # kinds keep resuming their own session -- an implement step usually gains
+  # from its context -- so only review gates honour the declared session here.
+  def declared_fresh_session?
+    return @declared_fresh_session if defined?(@declared_fresh_session)
+
+    @declared_fresh_session = review_gate_failed_step? && declared_recovery_session == :fresh
+  end
+
+  def review_gate_failed_step?
+    failed_step.present? && Step::Kind.recovery_handler_for(failed_step.kind).include?(Steps::ReviewGate)
+  end
+
+  # Read from the same evidence the retry's remediation is resolved from: the
+  # failure evidence Run's classification, then the Step's recorded failure
+  # code. Nil when neither names a declared recovery.
+  def declared_recovery_session
+    handler = Step::Kind.recovery_handler_for(failed_step.kind)
+    evidence_run = RetryFailedStepEnqueuer.failure_evidence_run(failed_step)
+    codes = [ evidence_run&.run_failure_classification&.classification, failed_step.details.to_h["failure_code"] ]
+    codes.compact_blank.uniq.each do |code|
+      declaration = handler.recovery_for(code)
+      return declaration.session unless declaration.equal?(Steps::Base::UNDECLARED)
+    end
+    nil
   end
 
   def retry_landing

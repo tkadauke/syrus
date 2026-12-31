@@ -1891,7 +1891,8 @@ overwrite newer edits.
 Dashboard bulk retry acts only on the Jobs an operator explicitly selects. It
 can use each Job's configured provider or a provider chosen for that retry, and
 chooses a narrower recovery path first: resume a failed agentic step when
-possible, retry the failed step while its workspace remains available, retry
+possible (a failed review instead reruns in a fresh agent session, as its
+recovery declares), retry the failed step while its workspace remains available, retry
 or rebuild landing workflows for landing failures, and use a full
 implementation retry only as the fallback. Bulk retry responses include action
 and skipped-reason counts, including active Runs, already-current passing PRs,

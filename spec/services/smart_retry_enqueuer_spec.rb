@@ -136,6 +136,56 @@ RSpec.describe SmartRetryEnqueuer do
     expect(workflow.reload).to be_running
   end
 
+  def classify_failure!(run, classification)
+    RunFailureClassification.create!(run: run, classification: classification,
+      retryable: true, confidence: 1.0, reason: "structured test evidence", classified_at: Time.current)
+  end
+
+  # A review that answered without calling its submit tool produced no
+  # verdict. Steps::ReviewGate declares that this reruns the review in a fresh
+  # session; resuming the failed conversation just repeats the same answer.
+  it "reruns a failed review gate in a fresh session even when its session was captured" do
+    job, workflow, step, run = failed_job(step_kind: "security_review", provider: "codex")
+    ProviderSession.create!(resumable: run, session_id: "review-session-123", provider: "codex")
+    classify_failure!(run, "missing_required_tool_call")
+
+    result = described_class.call(job: job, automatic: false, by_user: user)
+
+    expect(result).to be_success, "smart retry skipped the review: #{result.error}"
+    retry_run = step.runs.reorder(:created_at, :id).last
+    expect(retry_run).not_to eq(run)
+    expect(retry_run.parent_session_id).to eq(Steps::Base::DISABLE_AGENT_RESUME),
+      "the retried review resumed session #{retry_run.parent_session_id.inspect} instead of starting fresh"
+    expect(retry_run.prompt).not_to eq(Prompts::Resume.new.to_s)
+    expect(result.action).to eq(:failed_step)
+    expect(retry_run.agent_provider).to eq("codex")
+    expect(step.reload).to be_queued
+    expect(workflow.reload).to be_running
+  end
+
+  it "reruns a failed review gate without a captured session in a fresh session" do
+    job, _workflow, step, run = failed_job(step_kind: "security_review", provider: "codex")
+    classify_failure!(run, "worker_died")
+
+    result = described_class.call(job: job, automatic: true)
+
+    expect(result).to be_success, "smart retry skipped the review: #{result.error}"
+    expect(step.runs.reorder(:created_at, :id).last.parent_session_id).to eq(Steps::Base::DISABLE_AGENT_RESUME),
+      "a review retried without a captured session may still resume an earlier reviewer's session"
+    expect(result.action).to eq(:failed_step)
+  end
+
+  it "still resumes a failed implement step whose declared recovery is a fresh session" do
+    job, _workflow, step, run = failed_job(step_kind: "implement")
+    ProviderSession.create!(resumable: run, session_id: "implement-session-123", provider: "claude")
+    classify_failure!(run, "missing_required_tool_call")
+
+    result = described_class.call(job: job, automatic: false, by_user: user)
+
+    expect(result.action).to eq(:resume_failed_step)
+    expect(step.runs.reorder(:created_at, :id).last.parent_session_id).to eq("implement-session-123")
+  end
+
   it "starts a fresh retry workflow for branch-diverged pr_open failures" do
     job, workflow, step, run = failed_job(step_kind: "pr_open")
     run.create_run_failure_classification!(
