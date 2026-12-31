@@ -2090,10 +2090,11 @@ RSpec.describe Syrus::PluginRegistry, :reset_plugin_registry do
   # on every request and every example. These specs pin the two properties
   # that make caching it safe.
   describe ".beta_mode_enabled?" do
+    # Any read of app_settings: a load of the row or a pick of one column.
     def count_app_setting_loads
       count = 0
       subscriber = ActiveSupport::Notifications.subscribe("sql.active_record") do |*, payload|
-        count += 1 if payload[:name] == "AppSetting Load" && !payload[:cached]
+        count += 1 if payload[:name].to_s.start_with?("AppSetting ") && !payload[:cached]
       end
       yield
       count
@@ -2112,6 +2113,32 @@ RSpec.describe Syrus::PluginRegistry, :reset_plugin_registry do
 
       expect(count_app_setting_loads { described_class.beta_mode_enabled? }).to be_positive
       expect(count_app_setting_loads { 25.times { described_class.beta_mode_enabled? } }).to be_zero
+    end
+
+    # Every experimental manifest in every registry lookup asks; only a miss
+    # needs the schema checks in front of the read.
+    it "answers from the memo without consulting the schema" do
+      AppSetting.current.update!(beta_mode_enabled: true)
+      described_class.clear_beta_mode_cache!
+      expect(described_class.beta_mode_enabled?).to be(true)
+
+      allow(AppSetting).to receive(:table_exists?).and_raise("schema consulted")
+
+      expect(described_class.beta_mode_enabled?).to be(true)
+    end
+
+    it "reads the flag without loading the settings row" do
+      AppSetting.current.update!(beta_mode_enabled: true)
+      described_class.clear_beta_mode_cache!
+      loaded = []
+      subscriber = ActiveSupport::Notifications.subscribe("instantiation.active_record") do |*, payload|
+        loaded << payload[:class_name]
+      end
+
+      expect(described_class.beta_mode_enabled?).to be(true)
+      expect(loaded).not_to include("AppSetting")
+    ensure
+      ActiveSupport::Notifications.unsubscribe(subscriber) if subscriber
     end
 
     it "rechecks a stale negative app settings table lookup" do

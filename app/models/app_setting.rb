@@ -164,7 +164,19 @@ class AppSetting < ApplicationRecord
   end
 
   def self.beta_mode_enabled?
-    current.beta_mode_enabled
+    stored = stored_beta_mode_enabled
+    stored.nil? ? current.beta_mode_enabled : stored
+  end
+
+  # The flag alone, or nil before the settings row exists. Feature reads it
+  # to build every flag cache, and the plugin registry per lookup; loading
+  # the singleton row for it -- some fifty columns, encrypted ones among
+  # them -- was the most expensive part of both. A request that caches its
+  # settings row reads that row instead, once, since it will need it anyway.
+  def self.stored_beta_mode_enabled
+    return current.beta_mode_enabled if Thread.current[:syrus_app_setting_current_cache_enabled]
+
+    where(singleton_key: SINGLETON_KEY).pick(:beta_mode_enabled)
   end
 
   def self.ui_engagement_telemetry_enabled?

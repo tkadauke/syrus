@@ -42,6 +42,43 @@ RSpec.describe AppSetting, :reset_plugin_registry do
     expect(race_loser.polling_paused).to be true
   end
 
+  describe ".beta_mode_enabled?" do
+    def instantiated_app_settings
+      loaded = []
+      subscriber = ActiveSupport::Notifications.subscribe("instantiation.active_record") do |*, payload|
+        loaded << payload[:class_name]
+      end
+      yield
+      loaded.count("AppSetting")
+    ensure
+      ActiveSupport::Notifications.unsubscribe(subscriber) if subscriber
+    end
+
+    it "reads the flag without loading the settings row" do
+      AppSetting.current.update!(beta_mode_enabled: true)
+
+      expect(instantiated_app_settings { expect(AppSetting.beta_mode_enabled?).to be(true) }).to eq(0)
+    end
+
+    it "answers false for a row that does not exist yet, and creates it as current does" do
+      reset_app_settings!
+
+      expect(AppSetting.beta_mode_enabled?).to be(false)
+      expect(AppSetting.where(singleton_key: AppSetting::SINGLETON_KEY).count).to eq(1)
+      reset_app_settings!
+    end
+
+    it "answers from the settings a request has cached" do
+      AppSetting.current.update!(beta_mode_enabled: false)
+
+      AppSetting.with_current_cache do
+        AppSetting.current.beta_mode_enabled = true
+
+        expect(AppSetting.beta_mode_enabled?).to be(true)
+      end
+    end
+  end
+
   it "rejects non-sentinel singleton keys" do
     setting = AppSetting.new(singleton_key: 2)
 

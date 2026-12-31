@@ -930,15 +930,21 @@ module Syrus
       # Current is reset per request and per example, so the cache has the same
       # lifetime as the existing feature_enabled_cache beside it, and
       # AppSetting invalidates it on save when the flag actually changes.
+      #
+      # The cache is consulted first: plugin_enabled? asks once per
+      # experimental manifest, so the table and column checks below -- each a
+      # schema-cache lookup -- ran on every one of those calls although only a
+      # miss needs them. A miss reads the one column, not the settings row
+      # (AppSetting.stored_beta_mode_enabled).
       def beta_mode_enabled?
+        cached = cached_beta_mode_enabled
+        return cached unless cached.nil?
+
         return true unless defined?(AppSetting) && AppSetting.respond_to?(:current)
         return true if ENV["SECRET_KEY_BASE_DUMMY"].present?
         return true unless model_table_available?(AppSetting) && AppSetting.column_names.include?("beta_mode_enabled")
 
-        cached = cached_beta_mode_enabled
-        return cached unless cached.nil?
-
-        value = AppSetting.find_by(singleton_key: AppSetting::SINGLETON_KEY)&.beta_mode_enabled? || false
+        value = AppSetting.stored_beta_mode_enabled == true
         store_cached_beta_mode_enabled(value)
         value
       rescue ActiveRecord::ActiveRecordError => e
