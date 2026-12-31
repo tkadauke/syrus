@@ -7,8 +7,8 @@ module Incidents
       @repositories = repositories.where(id: delegated_repository_ids) unless delegated_repository_ids.nil?
     end
 
-    def scope
-      incidents_in(repositories)
+    def scope(repository_ids: nil)
+      incidents_in(repository_ids ? repositories.where(id: repository_ids) : repositories)
     end
 
     def for_repository(id)

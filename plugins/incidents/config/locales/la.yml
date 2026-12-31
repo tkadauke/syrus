@@ -7,3 +7,10 @@ la:
     conflict: Petitio mutata aut iam iudicata est. Paginam renova.
     invalid: Mutationem propositam, testimonia et causam examina.
     last_responder: Saltem unum auxiliatorem humanum qui aditum ad repositorium affectum habet retine.
+    status:
+      active: Activus
+      scheduled: Constitutus
+      mitigated: Mitigatus
+      completed: Perfectus
+      resolved: Solutus
+      reviewed: Recognitus
