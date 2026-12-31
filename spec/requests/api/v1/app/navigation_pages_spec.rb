@@ -169,6 +169,9 @@ RSpec.describe "Navigation pages catalog", type: :request do
       hits = search(scope, "plugin services").select { |target| target["url"] == "/admin/plugin_services" }
       expect(hits.size).to eq(1)
       expect(hits.first["id"]).to start_with("page:core.plugin:")
+      expect(hits.first["breadcrumbs"]).to eq([ I18n.t("navigation.groups.admin"), I18n.t("navigation.groups.admin_observability") ])
+      grouped = search(scope, "observability plugin services").pluck("url")
+      expect(grouped).to include("/admin/plugin_services")
       expect(Navigation::Pages.navigation_for(admin)[:routes]).to include("/admin/plugin_services")
     ensure
       plugin&.update!(enabled: false)
