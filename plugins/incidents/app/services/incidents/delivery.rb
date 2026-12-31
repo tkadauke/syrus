@@ -1,5 +1,7 @@
 module Incidents
   class Delivery
+    def self.dedupe_key(identity) = "incidents:#{identity}"
+
     def initialize(user, preference = nil)
       @user = user
       @preference = preference
@@ -79,7 +81,7 @@ module Incidents
       return unless repository
 
       Syrus::Host::NotificationService.create_for(user: @user, kind: "incident_activity",
-        repository: repository, dedupe_key: "incidents:#{key}", body: body, delivery_scope: { incident.display_id => references },
+        repository: repository, dedupe_key: self.class.dedupe_key(key), body: body, delivery_scope: { incident.display_id => references },
         target_path: digest ? "/incidents?overdue=1" : incident.web_path, channels: @preference&.channels)
       true
     end
