@@ -19,7 +19,7 @@ module Coworkers
     end
 
     def entries
-      grouped = loaded_rules.group_by { |rule| grant_name_for(unversioned(rule.capability)) }
+      grouped = loaded_rules.group_by { |rule| grant_name_for(unversioned(rule.capability), rule.operation) }
       Coworkers::GrantCatalog.all.map do |descriptor|
         matching = grouped.fetch(descriptor.name, [])
         policy = matching.map(&:policy).min_by { |value| policy_rank(value) }
@@ -103,8 +103,25 @@ module Coworkers
     #
     # Capabilities that are their own grant name -- the common case -- fall
     # through to themselves without consulting the map.
-    def grant_name_for(capability)
-      grant_names_by_capability.fetch(capability, capability)
+    #
+    # Several grants can share one capability and differ only by operation
+    # (`incidents.propose` and `incidents.participate` both store
+    # `incidents.records@v1` rows). The rule's operation then names its grant
+    # exactly; the capability map is only the fallback.
+    def grant_name_for(capability, operation = nil)
+      grant_names_by_operation[operation.to_s] || grant_names_by_capability.fetch(capability, capability)
+    end
+
+    # Operations claimed by exactly one grant; ambiguous operations are omitted.
+    def grant_names_by_operation
+      @grant_names_by_operation ||= begin
+        claimed = Hash.new { |hash, key| hash[key] = Set.new }
+        Mcp::CoworkerToolCatalog.all.each do |tool|
+          descriptor = catalog_tool_descriptor(tool)
+          claimed[descriptor.operation.to_s] << tool.capability.to_s if descriptor&.operation.present?
+        end
+        claimed.select { |_, grants| grants.one? }.transform_values(&:first)
+      end
     end
 
     def grant_names_by_capability

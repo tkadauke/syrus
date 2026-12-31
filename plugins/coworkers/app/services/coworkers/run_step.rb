@@ -21,7 +21,7 @@ module Coworkers
     def execute
       workspace.setup
       @base_sha = workspace_head
-      run.update!(prompt: prompt) if run.prompt.blank?
+      run.update!(prompt: prompt_with_guidance)
       log("invoking coworker for background run (#{workflow.slug})")
       result = run_agent(prompt: run.prompt, workload_policy: Syrus::Host::AgentRuntime.chat_workload_policy)
       run.update!(agent_summary: result.final_text.to_s.strip.presence)
@@ -135,6 +135,18 @@ module Coworkers
     # Plugin guidance (for example incident history) for this coworker's grants.
     def injected_context_text
       collect_injected_context.map(&:to_s).map(&:strip).reject(&:empty?).join("\n\n")
+    end
+
+    # A launcher may have stored the prompt already (the first run of a workflow
+    # whose prepare step was removed), which skips `prompt` entirely. Guidance is
+    # appended to such a prompt exactly once.
+    def prompt_with_guidance
+      return prompt if run.prompt.blank?
+
+      extra = injected_context_text
+      return run.prompt if extra.blank? || run.prompt.include?(extra)
+
+      "#{run.prompt}\n\n#{extra}"
     end
 
     def prompt
