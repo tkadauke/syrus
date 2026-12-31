@@ -35,7 +35,7 @@ RSpec.describe Steps::MergeTrainRebase do
       allow(handler).to receive(:workspace).and_return(prepared_step_workspace(handler.workflow, path: path))
       git = GitRunner.new
       allow(git).to receive(:run) { |command, *| command == "rev-parse" ? "rebased" : "" }
-      allow(handler).to receive(:streaming_git).and_return(git)
+      allow(handler).to receive_messages(streaming_git: git, quiet_git: git)
       allow(GithubAuthenticatedGit).to receive(:run).and_yield("https://example.test/train.git")
       allow(LandingValidationCache).to receive(:carry_forward_source_for) do |grader_fingerprint:, **|
         throw :lookup, grader_fingerprint
