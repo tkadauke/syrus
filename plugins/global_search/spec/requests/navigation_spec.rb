@@ -103,6 +103,16 @@ RSpec.describe "Global Search navigation", type: :request do
     expect(search(" a ")).to be_empty
   end
 
+  it "keeps search available when an unrelated slug declaration cannot identify its owner" do
+    unrelated = Class.new do
+      def self.declaration? = true
+      def self.declaring_plugin = raise "offline"
+    end
+    Syrus::PluginRegistry.register_direct(:slug_type, unrelated)
+
+    expect(search).to include(include(id: target_id), include(viewAll: true))
+  end
+
   it "uses the displayed Epic number for description and slug hits in the Epics tab" do
     epic = Factories.epic(user:, repository:, number: 87123, description: "cobalt rollout")
     GlobalSearch::EpicIndex.upsert(epic)
