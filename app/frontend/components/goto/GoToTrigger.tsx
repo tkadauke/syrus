@@ -3,7 +3,7 @@ import { styles } from "./styles"
 import { GoToIcon } from "./icons"
 import { useGoToShortcutEnabled } from "./shortcut"
 
-/** Visible Go to… entry point: a labelled `G` button on desktop, an icon button for touch. */
+/** Visible quick-navigation entry point: a labelled `G` button on desktop, an icon button for touch. */
 export function GoToTrigger({ onOpen, compact = false }: { onOpen: () => void; compact?: boolean }) {
   const { t } = useTranslation("nav")
   const shortcutEnabled = useGoToShortcutEnabled()

@@ -4,7 +4,7 @@ import { keys, safePath } from "./catalog"
 import type { PageMetadata, Target } from "./types"
 
 /**
- * Shared adapter from sidebar/admin navigation *definitions* to Go to… targets.
+ * Shared adapter from sidebar/admin navigation *definitions* to quick-navigation targets.
  * Definitions are read before personal hiding or ordering so a hidden sidebar
  * entry stays reachable. The dialog never owns this data: whoever mounts it
  * passes in the targets, and richer catalog contributions can replace this
