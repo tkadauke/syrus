@@ -57,13 +57,7 @@ function EmblemCatalog() {
             HONOR_METALS.flatMap((rarity) =>
               HONOR_SCOPES.flatMap((scope) =>
                 HONOR_STATES.map((state) => (
-                  <span
-                    data-glyph={glyph}
-                    data-rarity={rarity}
-                    data-scope={scope}
-                    data-state={state}
-                    key={`${glyph}-${rarity}-${scope}-${state}`}
-                  >
+                  <span data-glyph={glyph} data-rarity={rarity} data-scope={scope} data-state={state} key={`${glyph}-${rarity}-${scope}-${state}`}>
                     <AchievementBadge glyph={glyph} rarity={rarity} scope={scope} size="sm" state={state} />
                   </span>
                 ))
