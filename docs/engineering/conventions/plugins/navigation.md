@@ -185,3 +185,29 @@ define `user`, `provider_id`, `owner_id`, `query`, `target_id`, and
 registry snapshot harness and add plugin-specific visibility and deletion
 examples. The frontend client tests exercise the same contract with local
 and delayed providers.
+
+## Core page catalog
+
+`Navigation::Pages` (`core.pages`, category Navigation) is the core provider
+for page destinations. It is registered directly in
+`config/initializers/plugin_registry.rb`; no plugin registers it and no plugin
+registers its own pages a second time.
+
+- `Navigation::CorePages` defines every human-facing core page once: stable
+  key (`page:core.<key>:global`), canonical path, area, breadcrumb group, order,
+  icon, access (`user` or `admin`) and an optional flag. Titles, descriptions,
+  searchable aliases and breadcrumb groups are Rails I18n keys under
+  `navigation.pages.*` and `navigation.groups.*` in English, German and Latin.
+  Redirects, API paths, single-record templates and create/change actions are
+  not destinations. Adding a menu entry or route without a definition fails
+  `spec/services/navigation/core_pages_spec.rb`, which reads the SPA menus.
+- `Navigation::PluginPages` reads the same `sidebar_pages` and `admin_pages`
+  surface contributions the SPA already consumes (`page:core.plugin:<plugin>.<id>`,
+  children from the `navigation` hash). Disabling a plugin withdraws its pages;
+  a page's `authorize_path` hook and admin-only status are checked on every
+  search and resolve. Plugins contribute top-level pages only. Records such as
+  individual reviews, events or memories need their own provider.
+- Authorization is decided on the server per request. A destination the user
+  hides in their sidebar stays in the catalog, a forbidden one is never returned
+  or resolvable. Plugin page titles are the plugin's declared label, because
+  plugin i18next keys are not available to the server.
