@@ -83,7 +83,6 @@ module Navigation
       page("admin_retention_settings", "/admin/retention_settings", area: :admin, group: "admin_system", order: 500, access: :admin),
       page("admin_features", "/admin/features", area: :admin, group: "admin_system", order: 510, access: :admin, flag: :features_declared),
       page("admin_plugins", "/admin/plugins", area: :admin, group: "admin_system", order: 520, icon: "server", access: :admin),
-      page("admin_plugin_services", "/admin/plugin_services", area: :admin, group: "admin_system", order: 530, access: :admin),
       page("admin_scoped_chat_events", "/admin/scoped_chat_events", area: :admin, group: "admin_product_data", order: 540, access: :admin)
     ].freeze
 
