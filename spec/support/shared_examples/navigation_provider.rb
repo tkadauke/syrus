@@ -8,6 +8,19 @@ RSpec.shared_context "navigation metadata for functional requests" do
   end
 end
 
+RSpec.shared_context "navigation provider requests" do
+  # A cold catalog may time out and omit a version that recovers on search.
+  # These examples exercise authorization and results under a complete catalog.
+  include_context "navigation metadata for functional requests"
+
+  # Sidebar providers consult Current.user when declaring routes in the scope.
+  def navigation_manifest
+    get api_v1_app_bootstrap_path
+    expect(response).to have_http_status(:ok)
+    response.parsed_body.fetch("go_to")
+  end
+end
+
 RSpec.shared_examples "a navigation provider" do
   it "discovers a destination and rehydrates its identity without trusting saved presentation" do
     catalog = Navigation::Catalog.new(user)
