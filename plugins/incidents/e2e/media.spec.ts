@@ -81,3 +81,51 @@ test("incident media fits a narrow phone and jumps to the original comment", asy
   await expect(page).toHaveURL(/entry=12#timeline$/)
   await expect(panel.getByText(caption)).toBeInViewport()
 })
+
+test("dashboard duties bring the requested heading into view below the header", async ({ page }) => {
+  const incident = { display_id: "INC-7", title: "Delayed builds", level: "L2", impact: "Slow requests\n".repeat(45), repositories: [] }
+  const unknown = { seconds: null, unknown: 1 }
+  const total = { incidents: 1, episodes: 1, recurrences: 0, detection: unknown, mitigation: unknown, recovery: unknown, impact: null }
+  await page.route("**/api/v1/app/incidents?report=1**", (route) => {
+    const group = new URL(route.request().url()).searchParams.get("group")
+    return route.fulfill({
+      json: {
+        group,
+        counts: { approvals: 1, reviews: 1 },
+        filter: { and: [] },
+        offset: 0,
+        page_size: 25,
+        rows: [{ ...incident, state: group === "reviews" ? "resolved" : "active", action: group === "approvals" ? "resolve" : undefined }],
+        impact: { total, areas: [], levels: [], months: [] }
+      }
+    })
+  })
+  await page.route("**/api/v1/app/incidents/INC-7**", (route) =>
+    route.fulfill({ json: { incident, items: [], versions: [], required: [], owners: [], follow_ups: [], responders: [], handovers: [] } })
+  )
+  await page.route("**/api/v1/app/incident_decisions?**", (route) =>
+    route.fulfill({
+      json: {
+        decisions: [{ id: 8, action: "resolve", proposal: {}, requester: { user_id: 4, created_at: "2026-01-01T00:00:00Z" }, can_decide: true }]
+      }
+    })
+  )
+  for (const [width, group, heading] of [
+    [360, "approvals", "Decisions"],
+    [1280, "reviews", "Review"]
+  ] as const) {
+    await page.setViewportSize({ width, height: 720 })
+    await page.goto("/incidents?report=1&group=" + group)
+    await page.getByRole("link", { name: /Delayed builds/ }).click()
+    const target = page.getByRole("heading", { name: heading, exact: true })
+    await expect(target).toBeInViewport({ ratio: 1 })
+    await expect
+      .poll(() =>
+        target.evaluate((node) => {
+          const rect = node.getBoundingClientRect()
+          return node.contains(document.elementFromPoint(rect.left + 1, rect.top + 1))
+        })
+      )
+      .toBe(true)
+  }
+})
