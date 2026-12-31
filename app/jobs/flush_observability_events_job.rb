@@ -17,7 +17,16 @@ class FlushObservabilityEventsJob < ApplicationJob
 
   private
 
+  # Pruning is housekeeping that the next scheduled run repeats. Losing a MySQL
+  # lock race on one table must not abort the job and starve the tables after it.
   def prune_expired(model, index: nil)
+    prune_expired!(model, index: index)
+  rescue ActiveRecord::LockWaitTimeout, ActiveRecord::Deadlocked => e
+    Rails.logger.warn("[FlushObservabilityEventsJob] skipped pruning #{model.name} after lock contention: #{e.class}")
+    0
+  end
+
+  def prune_expired!(model, index: nil)
     prune_expired_index(index, model::RETENTION.ago) if index
 
     # The retention sweep can be pruning performance events concurrently.
