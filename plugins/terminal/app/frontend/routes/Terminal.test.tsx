@@ -248,7 +248,7 @@ describe("TerminalRoute", () => {
     fireEvent.click(await screen.findByRole("button", { name: "+" }))
     fireEvent.click(await screen.findByRole("menuitem", { name: /WF-99 - Build terminal/ }))
 
-    expect(await screen.findByRole("tab", { name: "WF-100 - Follow-up" })).toBeInTheDocument()
+    await waitFor(() => expect(screen.getByRole("tab", { name: "WF-100 - Follow-up", selected: true })).toBeInTheDocument())
     const request = fetchSpy.mock.calls.find(([url, init]) => String(url) === "/api/v1/app/terminal_sessions" && init?.method === "POST")
     expect(request).toBeDefined()
     expect(JSON.parse(String(request?.[1]?.body))).toMatchObject({ terminal_session: { candidate_key: "workflow:99" } })
