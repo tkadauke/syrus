@@ -2,6 +2,8 @@ module Api
   module V1
     module App
       class NavigationController < BaseController
+        class StaleScope < StandardError; end
+
         def search
           dispatch_navigation(source: params[:provider]) { |service| service.search(params[:provider], params[:query]) }
         end
@@ -30,10 +32,16 @@ module Api
 
         def with_favorites
           dispatch_navigation do |_service, catalog|
-            list = ::Navigation::Favorites.new(catalog)
+            list = ::Navigation::Favorites.new(catalog) do
+              fresh = ActiveRecord::Base.uncached { ::Navigation::Catalog.new(Current.user.reload) }
+              raise StaleScope unless fresh.matches_scope?(params[:scope])
+              raise ::Navigation::Favorites::Conflict if fresh.incomplete?
+            end
             yield list if block_given?
             list.snapshot
           end
+        rescue StaleScope
+          head :conflict
         rescue ::Navigation::Favorites::Conflict, ActiveRecord::RecordNotUnique, ActiveRecord::Deadlocked
           head :precondition_failed
         rescue ::Navigation::Favorites::Unavailable
