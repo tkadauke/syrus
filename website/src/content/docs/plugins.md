@@ -674,6 +674,8 @@ approval and starts a separate impact interval. Leave an unknown start blank.
 Earlier resolutions, signed reviews and peak severity remain in the history.
 
 After resolution, open **Review** to draft a lesson and choose a follow-up.
+Use **Older versions** to inspect earlier drafts and signed reviews, then
+**Latest** to return to the current draft.
 Track a preventive Job with an owner and due date, accept a risk with a
 reason, or explain why no action is needed. If impact ever reached L1 or
 L2, also document its scope and duration, detection, timeline, causes,
