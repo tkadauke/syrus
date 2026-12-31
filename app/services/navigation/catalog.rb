@@ -162,6 +162,7 @@ module Navigation
       if routes.include?(query_route) && Target.safe_path?(query_route) && !query_route.include?("?")
         descriptor[:queryRoute] = query_route
       end
+      descriptor[:pageIds] = options[:pageIds].slice(*routes) if provider == Pages
       anchor_param = options[:anchorParam]
       descriptor[:anchorParam] = anchor_param if anchor_param.is_a?(String) && anchor_param.match?(/\A[a-z][a-z0-9_]{0,39}\z/)
       Entry.new(provider:, descriptor:, namespaces:, routes:, access_version:,
