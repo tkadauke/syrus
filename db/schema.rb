@@ -14,7 +14,7 @@
 # MySQL schema authority is the migration history; do not load this SQLite
 # snapshot into MySQL.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_31_181344) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_31_182717) do
 
   create_table "achievements_acknowledgments", force: :cascade do |t|
     t.bigint "unlock_id", null: false
@@ -4456,6 +4456,8 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_31_181344) do
     t.index ["repaired_by_user_id"], name: "index_provider_availability_evidences_on_repaired_by_user_id"
     t.index ["run_id"], name: "index_provider_availability_evidences_on_run_id"
     t.index ["user_id", "provider", "account_id", "model", "observed_at"], name: "idx_provider_evidence_scope_observed"
+    t.index ["user_id", "provider", "account_id", "observed_at", "id"], name: "idx_provider_evidence_account_recent"
+    t.index ["user_id", "provider", "observed_at", "id"], name: "idx_provider_evidence_provider_recent"
     t.index ["user_id", "provider", "source", "observed_at", "id"], name: "idx_provider_evidence_user_provider_source_recent"
     t.index ["user_id", "provider", "status", "observed_at", "id"], name: "idx_provider_evidence_user_provider_status_recent"
     t.index ["user_id", "provider", "status", "repair_status", "observed_at", "id"], name: "idx_provider_evidence_user_status_repair_recent"

@@ -406,6 +406,40 @@ RSpec.describe App::ProviderAvailability do
       .to include(state: "auth_error", open: true)
   end
 
+  describe "evidence reads" do
+    # Regression: each availability computation found the latest evidence by
+    # sorting all of the user's evidence for the provider. A production user
+    # with 72,000 rows paid 300 ms a computation, and routing a new Job
+    # computes it for each step.
+    def evidence_reads
+      reads = []
+      subscriber = ActiveSupport::Notifications.subscribe("sql.active_record") do |*, payload|
+        reads << payload[:sql] if payload[:sql].match?(/\ASELECT\b.*\bFROM "provider_availability_evidences"/m)
+      end
+      yield
+      reads.uniq
+    ensure
+      ActiveSupport::Notifications.unsubscribe(subscriber) if subscriber
+    end
+
+    it "reads a provider's evidence in index order, with an account and without one" do
+      user.update!(codex_auth_mode: "api_key", codex_api_key: "key")
+      account = user.default_provider_account("codex")
+      ProviderAvailabilityEvidence.create!(user: user, provider: "codex", account_id: account.public_id, model: "gpt-5.5",
+                                           status: "available", source: "chat_turn_success", observed_at: now - 1.minute, details: {})
+
+      reads = evidence_reads do
+        described_class.for_user(user, "codex", provider_account: account, now: now, cached: false)
+        described_class.for_user(user, "codex", now: now, cached: false, resolve_default_account: false)
+      end
+      sorted = reads.to_h { |sql| [ sql, ActiveRecord::Base.connection.select_rows("EXPLAIN QUERY PLAN #{sql}").map(&:last) ] }
+        .select { |_sql, plan| plan.any? { |step| step.include?("TEMP B-TREE FOR ORDER BY") } }
+
+      expect(reads).to include(match(/"account_id" = /))
+      expect(sorted).to be_empty, "Sorted evidence rows instead of reading them in index order:\n#{sorted.map { |sql, plan| "#{sql}\n  #{plan.join("\n  ")}" }.join("\n")}"
+    end
+  end
+
   it "isolates recovery between default and named provider accounts" do
     user.update!(codex_auth_mode: "api_key", codex_api_key: "default-key")
     default_account = user.default_provider_account("codex")
