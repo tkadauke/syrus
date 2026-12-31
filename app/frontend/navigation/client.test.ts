@@ -62,7 +62,7 @@ describe("navigation", () => {
     vi.mocked(postJson).mockResolvedValueOnce({ targets: [workflow], failed: false, scope: manifest.scope })
     const [saved] = await client.resolve([workflow.id], ctx)
     expect(withRoutePrefix(saved.url, "/app-shell")).toBe("/app-shell/jobs/4?tab=workflows#workflow-9")
-    for (const url of ["//outside", "/api/jobs", "/s/WF-9", "/jobs/../admin", "/jobs/4#x#y"]) {
+    for (const url of ["//outside", "/api/jobs", "/s/WF-9", "/jobs/../admin", "/jobs/4#x#y", "/achievements", "/service-worker.js", "/metrics"]) {
       vi.mocked(postJson).mockResolvedValueOnce({ targets: [{ ...workflow, url }], failed: false, scope: manifest.scope })
       expect(await client.resolve([workflow.id], ctx)).toEqual([])
     }

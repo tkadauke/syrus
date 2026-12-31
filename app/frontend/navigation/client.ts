@@ -48,9 +48,12 @@ function authorizedRoute(url: string, routes: string[]) {
 function validSlugPath(url: string) {
   if (typeof url !== "string" || url.length > 1024) return false
   const [path, fragment, extra] = url.split("#")
+  const route = path.split("?")[0]
   return (
     safePath(path) &&
-    !/^\/(?:s(?:\/|$)|api$|(?:[A-Z][A-Z0-9_]*-\d+|workflows|epics)\/?$)/.test(path.split("?")[0]) &&
+    route !== "/" &&
+    !route.includes("//") &&
+    !/^\/(?:s(?:\/|$)|api$|(?:[A-Z][A-Z0-9_]*-\d+|workflows|epics|achievements|service-worker\.js|metrics|up|readyz|manifest\.json)\/?$)/.test(route) &&
     extra === undefined &&
     (fragment === undefined || /^[\w.-]{1,80}$/.test(fragment))
   )
