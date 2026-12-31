@@ -51,6 +51,25 @@ RSpec.describe "Global search provider access scopes", type: :request do
     SyrusSearchDatabaseTasks.prepare!
   end
 
+  it "discovers authorized contributed records by their canonical slug or originating index key" do
+    user = Factories.user
+    context = Navigation::Dispatch::Context.new(user:, category: "all", limit: 20, page: nil,
+      repository_ids: Repository.accessible_to(user).ids, repository_id: nil, deadline: Float::INFINITY)
+    expected = GlobalSearch::Query.search_source_providers.map do |source|
+      fixture = PROVIDER_CASES.fetch(source.name).call(user)
+      row = { source.row_id_key => fixture.visible_id, rank: 0, snippet: "" }
+      result = source.result_json(row:, user:)
+      if result[:slug]
+        "slug:#{result[:slug].tr('-', ':')}"
+      else
+        "entity:#{Syrus::PluginRegistry.plugin_name_for(source)}.#{source.search_type}:#{fixture.visible_id}"
+      end
+    end
+
+    hits = GlobalSearch::NavigationProvider.search("scoped", context)
+    expect(hits.reject { |hit| hit[:viewAll] }.pluck(:id)).to match_array(expected)
+  end
+
   it "returns only policy-visible records from every registered result provider" do
     user = Factories.user
     providers = Api::V1::App::SearchController.search_source_providers
