@@ -2,6 +2,13 @@
 
 Agent insight jobs are infrastructure-flavored analysis runs that inspect a repository's recent workflow history and surface improvement suggestions to the operator. They are read-only: no code changes are committed and no pull request is opened.
 
+## Finding an insight
+
+In **Go to…**, search **All** by title across repositories you can access.
+Results include dismissed and retired suggestions. Opening an `INSIGHT-123`
+bookmark takes you to the suggestion’s current page in the repository’s
+Insights tab. Opening a suggestion leaves its review state unchanged.
+
 ## Enabling
 
 Agent insights ship as the `agent_insights` plugin, disabled by default. The
