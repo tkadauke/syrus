@@ -41,3 +41,12 @@ end
 RSpec.configure do |config|
   config.include FormalFixtureCoverage, file_path: %r{/spec/formal/}
 end
+
+# Opt in only for replays whose inputs leave plugin enablement unchanged.
+# The normal test TTL of zero reloads every plugin for each event on every
+# row. The registry clears its cache both before and after each example.
+RSpec.shared_context "stable plugin enablement during replay" do
+  around do |example|
+    Syrus::PluginRegistry.with_plugin_record_cache_ttl(60) { example.run }
+  end
+end

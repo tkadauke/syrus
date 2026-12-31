@@ -54,11 +54,11 @@ RSpec.describe "RepositoryContentChain model conformance" do
     expect_input_coverage(cases, answers: sequences_of(answers, 0..3))
   end
 
-  cases.each do |example|
-    answers, result = example.values_at("answers", "result")
-
-    it "maps #{answers.inspect} to #{result}" do
-      expect(observed_result(answers)).to eq(result)
+  it "returns the modeled answer for every provider chain" do
+    cases.each do |example|
+      answers = example.fetch("answers")
+      actual = observed_result(answers)
+      expect(actual).to eq(example.fetch("result")), -> { "Provider chain #{answers.inspect} returned #{actual.inspect}, expected #{example.fetch("result").inspect}" }
     end
   end
 end
