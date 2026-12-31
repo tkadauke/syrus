@@ -51,6 +51,13 @@ module Navigation
         entry
       end.sort_by { |entry| [ entry.descriptor[:order], entry.id ] }
       @entries = @entries.group_by(&:id).values.filter_map { |group| group.first if group.one? }
+      # An explicit owner can supply richer presentation. Advertise only
+      # otherwise unclaimed prefixes through the server slug resolver.
+      fallback = entries.find { |entry| entry.provider == Slugs }
+      if fallback
+        claimed = (entries - [ fallback ]).flat_map(&:namespaces)
+        fallback.namespaces.reject! { |namespace| claimed.include?(namespace) }
+      end
       categories = CATEGORIES.drop(1) + entries.filter_map { |entry| entry.id if entry.descriptor[:tab] }
       entries.each { |entry| entry.descriptor[:categories] &= categories }
     end

@@ -179,6 +179,12 @@ la:
         terminal_states_mutually_exclusive: "exceptio simul consumpta et infirmata esse non potest"
 
   services:
+    navigation:
+      slugs:
+        job: Opus
+        epic: Epos
+        chat: Colloquium
+        workflow: Fluxus operis
     proposal_dependencies:
       tracking_disabled: "requirit ut deployment_stages in repositorio priore definiantur"
       unknown_stage: "in repositorio priore definitus non est"
