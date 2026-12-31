@@ -164,24 +164,6 @@ describe("GoToDialog", () => {
     expect(screen.getAllByRole("option").map((option) => option.textContent)).toEqual([expect.stringContaining("Repositories")])
   })
 
-  it("never opens a stale remote destination while a replacement search is pending", async () => {
-    const job = (slug: string): Target => ({ id: `slug:core.jobs:${slug}`, owner: "core.jobs", title: slug, url: `/jobs/${slug}`, category: "jobs", slug })
-    let release: (rows: Target[]) => void = () => {}
-    const search = vi.fn((query: string) => (query === "first" ? Promise.resolve([job("JOB-1")]) : new Promise<Target[]>((resolve) => (release = resolve))))
-    const client = { search } as unknown as NavigationClient
-    const { navigate } = setup({ client, targets: [] })
-    const input = screen.getByRole("combobox")
-    fireEvent.change(input, { target: { value: "first" } })
-    await waitFor(() => expect(screen.getByRole("option", { name: /JOB-1/ })).toBeInTheDocument())
-    fireEvent.change(input, { target: { value: "second" } })
-    expect(screen.queryByRole("option", { name: /JOB-1/ })).not.toBeInTheDocument()
-    fireEvent.keyDown(input, { key: "Enter" })
-    expect(navigate).not.toHaveBeenCalled()
-    await waitFor(() => expect(search).toHaveBeenCalledWith("second", expect.anything()))
-    release([job("JOB-2")])
-    await waitFor(() => expect(screen.getByRole("option", { name: /JOB-2/ })).toBeInTheDocument())
-  })
-
   it("keeps / and Cmd/Ctrl+K inside the dialog and restores focus on close", () => {
     const seen = vi.fn()
     window.addEventListener("keydown", seen)

@@ -29,7 +29,16 @@
     "shortcut_off": "Turn off G shortcut",
     "shortcut_on": "Turn on G shortcut",
     "sidebar_crumb": "Workspace",
-    "admin_crumb": "Admin"
+    "admin_crumb": "Admin",
+    "view_all": "View all search results for “{{query}}”",
+    "advanced_label": "Advanced search",
+    "searching_more": "Searching more sources…",
+    "partial_note": "Some results could not be loaded. Showing what is available.",
+    "unavailable_title": "Search is temporarily unavailable",
+    "unavailable_body": "Pages you can open and your recent destinations still work.",
+    "unavailable_some": "Search is temporarily unavailable. Showing pages you can open.",
+    "partial_one": "{{count}} destination; some results could not be loaded",
+    "partial_other": "{{count}} destinations; some results could not be loaded"
   },
   "dashboard": "Dashboard",
   "setup": "Setup",

@@ -13,6 +13,7 @@ export const styles = {
   list: "min-h-[235px] flex-1 overflow-auto overscroll-contain px-2.5 pb-2.5 max-[620px]:min-h-[200px] max-[620px]:px-1.5 max-[620px]:pb-2",
   heading:
     "mx-3 mb-1.5 mt-3.5 flex min-h-5 items-center justify-between text-[11px] font-semibold uppercase tracking-[1.1px] text-text-muted max-[620px]:mx-[9px]",
+  status: "mx-3 mt-2 flex items-center gap-2 text-xs text-text-muted",
   tool: "rounded-md p-[5px] text-text-muted hover:bg-black/10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand max-[620px]:p-2",
   footer:
     "flex shrink-0 items-center gap-[18px] border-t border-border bg-surface-raised px-[21px] py-[13px] text-xs text-text-muted max-[620px]:px-3.5 max-[620px]:py-2",
