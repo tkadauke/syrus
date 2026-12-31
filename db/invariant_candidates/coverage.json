@@ -2068,6 +2068,27 @@
         "replaces_id"
       ]
     },
+    "incident_follow_ups": {
+      "models": [
+        "Incidents::FollowUp"
+      ],
+      "plugin_migrations": [
+        "plugins/incidents/db/migrate/20261230215329_create_incident_follow_ups.rb"
+      ],
+      "classification": "structural",
+      "rules": {
+        "incident_follow_ups_orphan_chat_proposal_id": {"family": "orphan","key": "chat_proposal_id","sources": ["plugins/incidents/db/migrate/20261230215329_create_incident_follow_ups.rb"],"adapters": ["mysql","sqlite"]},
+        "incident_follow_ups_orphan_incident_id": {"family": "orphan","key": "incident_id","sources": ["Incidents::FollowUp.incident"],"adapters": ["mysql","sqlite"]},
+        "incident_follow_ups_orphan_work_link_id": {"family": "orphan","key": "work_link_id","sources": ["Incidents::FollowUp.work_link"],"adapters": ["mysql","sqlite"]},
+        "incident_follow_ups_required_columns": {"family": "required","key": "columns","sources": ["db/schema.rb"],"adapters": ["mysql","sqlite"]},
+        "incident_follow_ups_unique_index_inci_67d868ff9a00": {"family": "unique","key": "index_incident_follow_ups_on_chat_proposal_id","sources": ["db/schema.rb"],"adapters": ["mysql","sqlite"]},
+        "incident_follow_ups_unique_index_inci_d5f473695a04": {"family": "unique","key": "index_incident_follow_ups_on_work_link_id","sources": ["db/schema.rb"],"adapters": ["mysql","sqlite"]}
+      },
+      "unresolved_ids": [
+        "owner_user_id",
+        "repository_id"
+      ]
+    },
     "incident_media": {
       "models": [
         "Incidents::Upload"
@@ -2101,6 +2122,26 @@
         "user_id"
       ]
     },
+    "incident_notices": {
+      "models": [
+        "Incidents::Notice"
+      ],
+      "plugin_migrations": [
+        "plugins/incidents/db/migrate/20261231023609_add_incident_notifications.rb"
+      ],
+      "classification": "structural",
+      "rules": {
+        "incident_notices_orphan_decision_request_id": {"family": "orphan","key": "decision_request_id","sources": ["Incidents::Notice.decision_request"],"adapters": ["mysql","sqlite"]},
+        "incident_notices_orphan_follow_up_id": {"family": "orphan","key": "follow_up_id","sources": ["Incidents::Notice.follow_up"],"adapters": ["mysql","sqlite"]},
+        "incident_notices_orphan_incident_id": {"family": "orphan","key": "incident_id","sources": ["Incidents::Notice.incident"],"adapters": ["mysql","sqlite"]},
+        "incident_notices_orphan_mention_id": {"family": "orphan","key": "mention_id","sources": ["Incidents::Notice.mention"],"adapters": ["mysql","sqlite"]},
+        "incident_notices_required_columns": {"family": "required","key": "columns","sources": ["db/schema.rb"],"adapters": ["mysql","sqlite"]}
+      },
+      "unresolved_ids": [
+        "actor_id",
+        "batch_id"
+      ]
+    },
     "incident_participation_events": {
       "models": [
         "Incidents::ParticipationEvent"
@@ -2119,6 +2160,36 @@
         "run_id",
         "user_id"
       ]
+    },
+    "incident_preferences": {
+      "models": [
+        "Incidents::Preference"
+      ],
+      "plugin_migrations": [
+        "plugins/incidents/db/migrate/20261231023609_add_incident_notifications.rb"
+      ],
+      "classification": "structural",
+      "rules": {
+        "incident_preferences_required_columns": {"family": "required","key": "columns","sources": ["db/schema.rb"],"adapters": ["mysql","sqlite"]},
+        "incident_preferences_unique_index_inc_bc253e30c0b8": {"family": "unique","key": "index_incident_preferences_on_user_id","sources": ["db/schema.rb"],"adapters": ["mysql","sqlite"]}
+      },
+      "unresolved_ids": [
+        "user_id"
+      ]
+    },
+    "incident_reminder_receipts": {
+      "models": [
+        "Incidents::ReminderReceipt"
+      ],
+      "plugin_migrations": [
+        "plugins/incidents/db/migrate/20261231023609_add_incident_notifications.rb"
+      ],
+      "classification": "structural",
+      "rules": {
+        "incident_reminder_receipts_required_columns": {"family": "required","key": "columns","sources": ["db/schema.rb"],"adapters": ["mysql","sqlite"]},
+        "incident_reminder_receipts_unique_ind_860d508a1177": {"family": "unique","key": "index_incident_reminder_receipts_on_identity","sources": ["db/schema.rb"],"adapters": ["mysql","sqlite"]}
+      },
+      "unresolved_ids": []
     },
     "incident_repositories": {
       "models": [
