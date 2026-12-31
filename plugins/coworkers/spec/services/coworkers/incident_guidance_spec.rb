@@ -166,9 +166,10 @@ RSpec.describe "Coworker incident guidance" do
       expect(Incidents::WorkflowToolSet.new.handle("propose_incident", filing, { run: background }).error?).to be(false)
       expect { review_tool("propose_incident", filing.merge(idempotency_key: "reviewer-attempt")) }.not_to change(Incidents::DecisionRequest, :count)
       expect(review_tool("propose_incident", filing.merge(idempotency_key: "reviewer-attempt"))).to eq(:refused)
-      expect { review_tool("write_incident_timeline", { incident: found["incidents"].first["display_id"], operation: "suggest", body: "x" }) }
-        .not_to change(Incidents::TimelineEntry, :count)
-      expect(review_tool("write_incident_timeline", { incident: found["incidents"].first["display_id"], operation: "suggest", body: "x" })).to eq(:refused)
+      comment = { incident: found["incidents"].first["display_id"], operation: "comment", body: "Seen during review" }
+      expect(Incidents::WorkflowToolSet.new.handle("write_incident_timeline", comment, { run: background }).error?).to be(false)
+      expect { review_tool("write_incident_timeline", comment) }.not_to change(Incidents::TimelineEntry, :count)
+      expect(review_tool("write_incident_timeline", comment)).to eq(:refused)
     end
 
     it "keeps the reviewer on code.read when it holds no incident grant" do
