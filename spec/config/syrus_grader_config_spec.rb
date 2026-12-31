@@ -819,6 +819,25 @@ RSpec.describe "Syrus grader configuration" do
     expect(root_graph.target("//plugins/monitors:grade/rspec").timeout_minutes).to be >= 30
   end
 
+  # Regression: on the one core a plugin grader received, the
+  # main_branch_health plugin's CI suite took 20-25 minutes and was the last
+  # grader to finish in many landing rounds.
+  it "runs the main_branch_health plugin's RSpec suite on parallel workers" do
+    %w[ruby javascript].each { |plugin_name| PluginRecord.find_by!(name: plugin_name).update!(enabled: true) }
+    Syrus::PluginRegistry.clear_plugin_record_cache!
+
+    %w[rspec rspec-ci].each do |name|
+      grader = root_graph.target("//plugins/main_branch_health:grade/#{name}")
+      expect(grader.command).to include("bundle exec parallel_rspec"), name
+      # Several cores, without waiting for a host with half its cores free.
+      expect(grader.resources.cpu).to be > 1
+      expect(grader.resources).not_to be_unbounded_cpu
+    end
+    # Its CI-only examples run in the parallel pass rather than a serial one.
+    expect(root_graph.target("//plugins/main_branch_health:grade/rspec-ci").command)
+      .to include("RSPEC_TAG_ARGS=--tag\\ \\~syrus_no_such_tag RUN_CI_ONLY_SPECS=true bundle exec parallel_rspec")
+  end
+
   it "declares every bundled plugin as an individual plugin project with a local grader" do
     # Typed graders are resolved through enabled plugin providers. Establish
     # that prerequisite here instead of inheriting mutable suite-wide plugin
