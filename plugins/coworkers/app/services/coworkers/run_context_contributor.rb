@@ -42,8 +42,7 @@ module Coworkers
     # incident tools refuse non-participant roles and the proposal grant is
     # never added.
     def self.reviewer_attributes(coworker, job)
-      scope = authorize_reviewer!(coworker, owner_id: job.effective_owner_id, repository_id: job.repository_id)
-      allowed = Coworkers::GrantCatalog.allowed_capabilities(coworker.permission_rules.entries)
+      scope, allowed = authorize_reviewer!(coworker, owner_id: job.effective_owner_id, repository_id: job.repository_id)
       granted = [ "code.read" ]
       scopes = { "code.read" => [ job.repository_id ] }
       incident_scope = scope["incidents.participate"]
@@ -66,10 +65,11 @@ module Coworkers
       raise Syrus::Host::ReviewerTargets::TargetUnavailable, "coworker reviewer is not active" unless coworker.state == "active"
       raise ArgumentError, "coworker reviewer owner does not match the Job owner" unless coworker.owner_user_id == owner_id
       permission_entries = coworker.permission_rules.entries
-      scope = capability_scopes(permission_entries, Coworkers::GrantCatalog.allowed_capabilities(permission_entries))
+      allowed = Coworkers::GrantCatalog.allowed_capabilities(permission_entries)
+      scope = capability_scopes(permission_entries, allowed)
       raise ArgumentError, "coworker reviewer is not authorized for this repository" unless Array(scope["code.read"]).map(&:to_i).include?(repository_id)
 
-      scope
+      [ scope, allowed ]
     end
     private_class_method :authorize_reviewer!
 
