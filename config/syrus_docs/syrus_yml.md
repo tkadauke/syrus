@@ -522,6 +522,7 @@ most once per workflow workspace.
 | `ci` | no | — | Legacy alternate command; expanded into a `<name>-ci` grader in the `ci` phase |
 | `description` | no | — | Human-readable label |
 | `required` | no | `true` | Non-required failures warn but don't block |
+| `fail_fast` | no | `false` | `true`, or a phase or list of phases. In those phases a genuine test failure of this required grader stops the rest of its grading round instead of waiting for it. See [fail_fast](#fail_fast) |
 | `technically_overridable` | no | `false` | Allows an authorized exact-evidence override of a reproducible test failure. Infrastructure failures remain non-overridable; the failed result and output remain recorded and never become reusable passing evidence. |
 | `timeout_minutes` | no | 15 | Clamped to 150 max. A grader that prints nothing is also stopped early: after half its timeout, capped at 20 minutes and never under 10 (see "Silent and stalled graders" below) |
 | `<mode>_timeout_minutes` / `timeouts` | no | `timeout_minutes` | Plugin-defined graders can override generated `full`, `focused`, or `ci` grader timeouts |
@@ -831,6 +832,55 @@ for the normal Syrus grader loop but still important in GitHub Actions. They
 should run during `ci_failure` workflows so the agent can verify that a CI
 failure is actually fixed. Main-grader workflows also use the `ci` phase so
 main-branch health reflects the GitHub CI suite.
+
+### fail_fast
+
+Every grader of a grading round starts at once, and the round's verdict waits
+for all of them. A round that fails on a quick check in its first minutes still
+waits for its slowest grader before the repair can start. Set `fail_fast` on a
+required grader whose failure is common and decisive to end the round as soon
+as it fails:
+
+```yaml
+grade:
+  - type: rspec
+    name: rspec-consistency
+    fixed_full_path: true
+    paths: [spec/architecture/]
+    fail_fast: [landing]
+```
+
+`fail_fast: true` applies in every phase the grader runs in; a phase or a list
+of phases applies in those only. Naming a phase the grader does not run in is a
+configuration error. For a typed grader that expands into one grader per
+phase, only the generated graders that run in a listed phase fail fast.
+
+In a phase where it applies:
+
+- The grader is admitted ahead of the round's other graders, so it does not
+  queue behind them.
+- When it fails with a genuine test failure, the round's other unfinished
+  graders are stopped: queued ones never start, and running ones are cancelled
+  and their processes stopped within seconds. A genuine test failure means the
+  command exited non-zero with output, and neither the base-revision retry nor
+  the known-flaky record accepted it. Other `fail_fast` graders of the round
+  are left to finish.
+- The round then fails on this grader and goes to repair as usual. The stopped
+  graders run again in the next round; only a passing grader carries its result
+  forward.
+- A timeout, a lost worker, or a failure of an optional grader stops nothing.
+- If a round's failure is accepted after the grader stopped it, for example as
+  inherited from the base branch, the stopped graders made that round
+  inconclusive and it is graded again. The grader then stops no further rounds
+  of that workflow.
+
+The cost is the stopped graders' results: a round that fails fast reports only
+this grader's failures, so another failure elsewhere surfaces one round later.
+Fail fast in `landing`, where a waiting round holds the landing slot. Leave
+`review` and `ci` rounds, whose results feed the repair and main-branch health,
+to wait for every grader. A workflow that runs its graders one after another
+rather than all at once has nothing to stop, and `fail_fast` changes nothing
+there.
 
 ### ci (legacy)
 

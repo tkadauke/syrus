@@ -818,6 +818,70 @@ RSpec.describe SyrusYml do
     expect(config.grade.steps.second.phases).to eq(%w[landing ci])
   end
 
+  # A fail_fast grader's genuine failure stops the rest of its round
+  # (GraderFailFast); each grade step records the phases it does that in.
+  describe "fail_fast" do
+    def fail_fast_phases(step) = step.metadata[GraderFailFast::PHASES_KEY]
+
+    def grader_with(fail_fast)
+      parse(<<~YAML).grade.steps.sole
+        grade:
+          - name: consistency
+            run: bin/consistency
+            phases: [review, landing]
+            fail_fast: #{fail_fast}
+      YAML
+    end
+
+    it "fails fast in every phase the grader runs in with true" do
+      expect(fail_fast_phases(grader_with("true"))).to eq(%w[review landing])
+    end
+
+    it "fails fast only in the phases listed" do
+      expect(fail_fast_phases(grader_with("[landing]"))).to eq(%w[landing])
+      expect(fail_fast_phases(grader_with("landing"))).to eq(%w[landing])
+    end
+
+    it "leaves a grader that does not ask for it, or says false, unmarked" do
+      expect(fail_fast_phases(grader_with("false"))).to be_nil
+      expect(fail_fast_phases(parse("grade:\n  - name: tests\n    run: bin/rspec\n").grade.steps.sole)).to be_nil
+    end
+
+    it "rejects a phase the grader does not run in" do
+      expect { grader_with("[ci]") }.to raise_error(described_class::ParseError, /fail_fast: names ci, which this grader does not run in/)
+    end
+
+    it "rejects anything but a boolean or phases" do
+      [ "3", "[]", "{landing: true}" ].each do |value|
+        expect { grader_with(value) }.to raise_error(described_class::ParseError, /fail_fast: must be true, false, or a phase or list of phases/)
+      end
+    end
+
+    # A typed grader expands into a grade step per phase (focused in review,
+    # the full suite at landing); only the steps that run in a listed phase
+    # stop their round.
+    it "marks only the expanded steps of a typed grader that run in a listed phase" do
+      provider = Class.new do
+        def self.grader_types(_context)
+          [ %w[checks-focused review], %w[checks landing] ].map do |name, phase|
+            SyrusYml::GradeStep.new(name: name, run: "bin/#{name}", ci: nil, phases: [ phase ], description: nil, required: true,
+                                    timeout_minutes: 15, when_files_changed: nil, junit_output: nil, failures: "strict",
+                                    base_retry: nil, deps: [])
+          end
+        end
+      end
+      register_ecosystem_provider(name: "phased-grader", provider:, implements: %i[grader_types], key: :phased)
+
+      steps = parse(<<~YAML).grade.steps
+        grade:
+          - type: phased
+            fail_fast: [landing]
+      YAML
+
+      expect(steps.to_h { |step| [ step.name, fail_fast_phases(step) ] }).to eq("checks-focused" => nil, "checks" => %w[landing])
+    end
+  end
+
   it "accepts the promotion grader phase (Workflows::Promotion's grade loop selects graders by it)" do
     config = parse(<<~YAML)
       grade:

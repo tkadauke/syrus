@@ -1047,6 +1047,41 @@ RSpec.describe Steps::GraderFanout, :ci_only do
     expect(details["phase"]).to eq("landing")
   end
 
+  # GraderFailFast reads the marker from the grader Step, against the phase
+  # the round runs in.
+  it "carries a grader's fail_fast phases onto its Step" do
+    write_config(<<~YAML)
+      grade:
+        - name: consistency
+          run: bin/consistency
+          fail_fast: [landing]
+        - name: rspec
+          run: bin/rspec
+    YAML
+
+    handler.call
+
+    graders = workflow.steps.where(kind: "grader").index_by { |step| step.details["name"] }
+    expect(graders.fetch("consistency").details).to include(GraderFailFast::PHASES_KEY => [ "landing" ], "phase" => "review")
+    expect(graders.fetch("rspec").details[GraderFailFast::PHASES_KEY]).to be_nil
+    # A review round keeps every grader's evidence.
+    expect(graders.values.map { |step| GraderFailFast.marked?(step) }).to all(be(false))
+  end
+
+  it "marks a fail_fast grader of a landing round" do
+    workflow.update!(trigger_kind: "auto_merge")
+    write_config(<<~YAML)
+      grade:
+        - name: consistency
+          run: bin/consistency
+          fail_fast: [landing]
+    YAML
+
+    handler.call
+
+    expect(GraderFailFast.marked?(workflow.steps.find_by!(kind: "grader"))).to be(true)
+  end
+
   it "uses only changed-file-matching unland graders" do
     run
     workflow.update_column(:trigger_kind, "unland")
