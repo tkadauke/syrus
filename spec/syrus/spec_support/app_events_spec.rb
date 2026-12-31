@@ -16,6 +16,48 @@ RSpec.describe "Spec harness app events" do
     end
   end
 
+  describe "an example that reads them without asking" do
+    let(:user) { Factories.user }
+    let(:stream) { AppUserChannel.broadcasting_for(user) }
+
+    def broadcast = AppEvents.broadcast(user: user, type: "job.updated", resource: "job", id: 1)
+
+    it "gets the broadcasts made after it looks at the test adapter" do
+      seen = ActionCable.server.pubsub.broadcasts(stream).size
+
+      broadcast
+
+      expect(ActionCable.server.pubsub.broadcasts(stream).drop(seen).map { |message| JSON.parse(message) })
+        .to contain_exactly(include("type" => "job.updated", "resource" => "job", "id" => 1))
+    end
+
+    it "gets the broadcasts made while it subscribes to ActionCable's instrumentation" do
+      streams = []
+      subscriber = ->(*, payload) { streams << payload[:broadcasting] }
+
+      ActiveSupport::Notifications.subscribed(subscriber, "broadcast.action_cable") { broadcast }
+
+      expect(streams).to eq([ stream ])
+    end
+
+    it "sends a broadcast to a double on ActionCable.server" do
+      allow(ActionCable.server).to receive(:broadcast)
+
+      broadcast
+
+      expect(ActionCable.server).to have_received(:broadcast).with(stream, include("type" => "job.updated"))
+    end
+
+    it "reaches a double on AppEvents from the Job rollup" do
+      job = Factories.job_record
+      allow(AppEvents).to receive(:broadcast)
+
+      App::JobRollupBroadcasts.job_updated(job, changed: "state")
+
+      expect(AppEvents).to have_received(:broadcast).with(include(type: "job.updated", resource: "job", id: job.id))
+    end
+  end
+
   describe "an example that asks for them", :app_events do
     let_it_be(:silenced_while_built) { AppEvents.silenced? }
 
