@@ -1,5 +1,12 @@
 la:
   monitors:
+    navigation:
+      root: Monitores
+      monitor: Monitor
+      target: Meta
+      targets: Metae
+      module: Modulus communis
+      modules: Moduli communes
     confirm:
       acknowledge: "Defectum monitoris %{id} agnoscere?"
       investigate: "Defectum monitoris %{id} investigare?"

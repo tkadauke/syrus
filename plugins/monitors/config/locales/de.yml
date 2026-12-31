@@ -1,5 +1,12 @@
 de:
   monitors:
+    navigation:
+      root: Monitore
+      monitor: Monitor
+      target: Ziel
+      targets: Ziele
+      module: Gemeinsames Modul
+      modules: Gemeinsame Module
     confirm:
       acknowledge: "Monitorfehler %{id} quittieren?"
       investigate: "Monitorfehler %{id} untersuchen?"
