@@ -5,6 +5,10 @@ description: How Syrus plugins extend UI, tools, prompts, graders, previews, and
 
 # Plugins
 
+## Navigation providers
+
+Plugins can register read-only destinations through `navigation_provider`. A provider can contribute to All, join a standard category, or declare an ordered, localized tab. The SDK supports local matching and server search without requiring a search index. Saved identities resolve through the enabled owner under current permissions. A search plugin can discover a destination without owning it.
+
 ## Prebuilt frontend bundles
 
 An externally installed plugin may ship its UI as a prebuilt ESM bundle and

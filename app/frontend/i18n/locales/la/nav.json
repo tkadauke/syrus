@@ -1,4 +1,11 @@
 {
+  "go_to": {
+    "all": "Omnia",
+    "navigation": "Navigatio",
+    "epics": "Epica",
+    "jobs": "Opera",
+    "chats": "Colloquia"
+  },
   "dashboard": "Tabula",
   "setup": "Constitutio",
   "repositories": "Horrea",

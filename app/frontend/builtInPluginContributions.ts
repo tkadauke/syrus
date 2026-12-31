@@ -77,3 +77,8 @@ registerModules("slug_preview_card", "slugPreviewCards", slugPreviewCardModules)
 registerModules("review_contribution", "review_contributions", reviewContributionModules)
 registerModules("review_annotation", "review_annotations", reviewAnnotationModules)
 registerModules("ui_slot", "ui_slots", uiSlotModules)
+registerEagerModules(
+  "navigation_provider",
+  "navigation",
+  import.meta.glob<PluginModule>(["../../plugins/*/app/frontend/navigation/*.tsx", "!../../plugins/*/app/frontend/navigation/*.test.tsx"], { eager: true })
+)

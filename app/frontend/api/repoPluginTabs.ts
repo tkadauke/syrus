@@ -2,6 +2,7 @@ import { getJson } from "./client"
 
 export type RepoPluginTab = {
   id: string
+  navigation?: import("../navigation/types").PageMetadata
   key: string
   label: string
   label_key?: string | null

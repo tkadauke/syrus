@@ -64,6 +64,7 @@ RSpec.describe "API: /api/v1/app/bootstrap", type: :request do
       )
     )
     expect(parse_body).not_to have_key("navigation")
+    expect(parse_body).not_to have_key("go_to")
   end
 
   it "returns the signed-in user's browser bootstrap payload" do
@@ -88,6 +89,7 @@ RSpec.describe "API: /api/v1/app/bootstrap", type: :request do
     expect(response.media_type).to eq("application/json")
 
     body = parse_body
+    expect(body["go_to"]).to include("scope" => be_present, "providers" => be_an(Array), "tabs" => be_an(Array))
     expect(body["current_user"]).to include(
       "id" => user.id,
       "email_address" => "operator@example.com",

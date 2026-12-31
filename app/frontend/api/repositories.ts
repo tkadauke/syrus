@@ -659,6 +659,7 @@ export type RepositoryOwnerUser = {
 }
 
 export type RepositoryTab = {
+  navigation?: import("../navigation/types").PageMetadata
   key: string
   label: string
   path: string

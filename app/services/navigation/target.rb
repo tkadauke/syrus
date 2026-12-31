@@ -1,0 +1,54 @@
+module Navigation
+  module Target
+    module_function
+
+    def text(value)
+      value.first(320) if value.is_a?(String) && value.valid_encoding? && value.present?
+    end
+
+    def metadata(row)
+      data = row.slice(:description, :icon, :parentId, :scope, :subtitle, :slug, :status, :repository)
+        .transform_values { |value| text(value) }.compact
+      %i[aliases breadcrumbs].each do |field|
+        data[field] = row[field].first(12).filter_map { |item| text(item) } if row[field].is_a?(Array)
+      end
+      data
+    end
+
+    def safe_path?(path)
+      path.is_a?(String) && path.bytesize <= 1024 &&
+        path.match?(%r{\A/(?!/|api(?:/|$))[a-zA-Z0-9_./~-]*(?:\?[a-zA-Z0-9_=&.~-]+)?\z}) &&
+        (path.split(/[\/?]/) & %w[. ..]).empty?
+    end
+
+    def authorized_route?(url, routes)
+      return false unless safe_path?(url)
+
+      routes.any? do |template|
+        pattern = Regexp.escape(template).gsub(":id", "[a-zA-Z0-9_.~-]+")
+        url.match?(/\A#{pattern}\z/)
+      end
+    end
+
+    def render(row, entry, context, hit)
+      return unless row.is_a?(Hash) && text(row[:title]) && authorized_route?(row[:url], entry.routes)
+      return unless (entry.descriptor[:categories] + [ "all" ]).include?(row[:category])
+      return unless context.category == "all" || row[:category] == context.category
+      return if row.key?(:repositoryId) && !row[:repositoryId].nil? && !context.repository_ids.include?(row[:repositoryId])
+
+      result = metadata(row).merge(id: row[:id], title: text(row[:title]), owner: entry.id,
+        url: row[:url], category: row[:category], repositoryId: row[:repositoryId]).compact
+      if hit
+        result[:matchKind] = hit[:matchKind] if %w[exact prefix fuzzy content].include?(hit[:matchKind])
+        result[:excerpt] = text(hit[:excerpt])
+        anchor = hit[:anchor]
+        if anchor.is_a?(String) && Catalog::PART.match?(anchor)
+          param = entry.descriptor[:anchorParam]
+          separator = row[:url].include?("?") ? "&" : "?"
+          result[:deepLink] = param ? "#{row[:url]}#{separator}#{param}=#{anchor}" : "#{row[:url]}##{anchor}"
+        end
+      end
+      result.compact
+    end
+  end
+end

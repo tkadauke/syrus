@@ -21,6 +21,7 @@ module Admin
     def page_payload(page)
       page = page.to_h.symbolize_keys
       {
+        **Navigation::Page.metadata(page[:navigation]),
         id: page.fetch(:id).to_s,
         label: page.fetch(:label).to_s,
         label_key: page[:label_key].presence&.to_s,
