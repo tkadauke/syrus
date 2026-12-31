@@ -49,7 +49,7 @@ module Api
         # the panel's own rule -- not a second, looser one defined here.
         def base_scope
           Mockups::Mockup
-            .where(preview_panel_id: Syrus::Host::PreviewPanelRecord.accessible_to(Syrus::Host::Current.user).select(:id))
+            .accessible_to(Syrus::Host::Current.user)
             .includes(preview_panel: :latest_version)
         end
 
