@@ -20,8 +20,7 @@ export type LiveStatus = {
 
 type State = { key: string; batches: Record<string, Batch>; done: boolean }
 
-// "JOB-4812", "job4812", "job 4812" and bare numbers. Whether anything resolves them is up to the
-// providers' declared patterns; this only decides whether waiting 150 ms would be pointless.
+// Slugs may use a space, a hyphen or no separator. Providers decide which slugs and bare numbers they resolve.
 const IDENTIFIER_SHAPE = /^(?:[a-z][a-z0-9]*[\s-]?\d+|\d+)$/i
 
 export type LiveSearchInput = {
