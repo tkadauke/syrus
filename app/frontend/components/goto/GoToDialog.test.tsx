@@ -225,6 +225,7 @@ describe("GoToDialog", () => {
             navigate={navigate}
             onOpenChange={vi.fn()}
             open
+            pathname="/dashboard"
             prefix=""
             sidebarItems={[]}
             sidebarPages={[]}
@@ -237,6 +238,48 @@ describe("GoToDialog", () => {
     expect(row).toHaveTextContent("Remote Book")
     fireEvent.click(row)
     expect(navigate).toHaveBeenCalledWith("/books/1")
+  })
+
+  it("re-scopes searches when the route changes while the dialog stays open", async () => {
+    vi.mocked(postJson).mockResolvedValue({ scope: "user-a", failed: false, targets: [] })
+    const manifest: Manifest = {
+      scope: "user-a",
+      tabs: [],
+      providers: [
+        {
+          id: "library.books",
+          plugin: "library",
+          categories: ["navigation"],
+          minQueryLength: 2,
+          order: 1,
+          owns: ["entity:library.book"],
+          routes: ["/books/:id"]
+        }
+      ]
+    }
+    const launcher = (pathname: string) => (
+      <QueryClientProvider client={new QueryClient()}>
+        <GoToLauncher
+          admin={false}
+          featureFlags={{}}
+          manifest={manifest}
+          navigate={vi.fn()}
+          onOpenChange={vi.fn()}
+          open
+          pathname={pathname}
+          prefix=""
+          sidebarItems={[]}
+          sidebarPages={[]}
+        />
+      </QueryClientProvider>
+    )
+    const { rerender } = render(launcher("/repositories/1/jobs"))
+    fireEvent.change(screen.getByRole("combobox"), { target: { value: "remote" } })
+    await waitFor(() => expect(postJson).toHaveBeenCalled())
+    const sentRepository = () => vi.mocked(postJson).mock.calls.map((call) => (call[1] as { repositoryId?: number }).repositoryId)
+    await waitFor(() => expect(sentRepository()).toContain(1))
+    rerender(launcher("/repositories/2/jobs"))
+    await waitFor(() => expect(sentRepository()).toContain(2))
   })
 
   it("wraps Tab from the visible opt-out back into the dialog at narrow width", () => {
