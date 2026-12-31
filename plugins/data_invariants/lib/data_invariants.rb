@@ -54,6 +54,7 @@ module DataInvariants
       "status" => "DataInvariants::ViolationFilter::Status"
     } } }
     provides sidebar_pages: "DataInvariants::SidebarPages"
+    provides navigation_provider: "DataInvariants::RuleNavigation"
     frontend routes: { "data_invariants/Rules" => "app/frontend/routes/Rules.tsx" },
       i18n: [ "app/frontend/i18n/locales/*/data_invariants.json" ]
     DataInvariants::PATHS.each do |path|
