@@ -10,6 +10,7 @@ Rails.application.config.after_initialize do
   # Core pages and the pages enabled plugins already declare are one catalog.
   Syrus::PluginRegistry.register_direct(:navigation_provider, Navigation::Pages)
   Syrus::PluginRegistry.register_direct(:navigation_provider, Navigation::Folders)
+  Syrus::PluginRegistry.register_direct(:navigation_provider, Navigation::Contexts)
 
   Syrus::PluginRegistry.register_direct(:navigation_provider, Navigation::Slugs)
 
