@@ -1205,6 +1205,7 @@ en:
       audio_too_long: "Audio uploads must be 120 seconds or shorter."
 
     repository_documents:
+      unavailable: "This document is unavailable."
       added: "Document added."
       removed: "Document removed."
 
