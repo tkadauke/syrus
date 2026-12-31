@@ -27,6 +27,7 @@ module Terminal
 
     lifecycle callback_providers: "Terminal::Callbacks"
     provides sidebar_pages: "Terminal::SidebarPages",
+             navigation_provider: "Terminal::SessionNavigation",
              ui_slots:      "Terminal::UiSlots"
 
     route :get,    "/api/v1/app/terminal_sessions", to: "api/v1/app/terminal_sessions#index"

@@ -133,6 +133,11 @@ sessions (sessions only, with an `ETag` for cheap polling),
 `GET /api/v1/app/terminal_sessions/workspaces?query=` lists the workspace
 candidates for the new-session picker, and
 `GET /api/v1/app/terminal_sessions/open_count` returns just the count. With the plugin disabled these endpoints return `plugin_disabled`.
+Use the returned session ID in `/terminal?session=42` to bookmark a running
+session. Go to… also finds your own running sessions by name or ID. If the
+session becomes unavailable, the link leaves all tabs unselected and never
+starts a shell.
+
 Admins can use `POST /api/v1/app/terminal_sessions` to create a session with
 an optional `workflow_id`, `candidate_key`, and `name`. Syrus selects the
 working directory from the chosen workspace; scratch sessions use the app

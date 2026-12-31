@@ -2,7 +2,7 @@ import { jsonResponse } from "@app/testSupport"
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { beforeEach, describe, expect, it, vi } from "vitest"
-import { MemoryRouter } from "react-router-dom"
+import { MemoryRouter, useLocation } from "react-router-dom"
 import type { ReactElement } from "react"
 import { AppChromeV2 } from "@app/routes/AppChromeV2"
 import { TerminalPane, TerminalRoute } from "./Terminal"
@@ -126,14 +126,98 @@ describe("TerminalRoute", () => {
     expect(screen.getByText("/syrus-home/.syrus/workflows/99")).toBeInTheDocument()
   })
 
+  it("opens the bookmarked session through the app shell and reloads its query URL", async () => {
+    mockFetchBody(terminalSessionsPayload())
+    function Location() {
+      const location = useLocation()
+      return <output>{location.pathname + location.search}</output>
+    }
+    const view = renderWithClient(
+      <MemoryRouter initialEntries={["/app-shell/terminal/sessions/2"]}>
+        <Location />
+        <TerminalRoute />
+      </MemoryRouter>
+    )
+    const bookmark = "/app-shell/terminal?session=2"
+    await screen.findByText(bookmark)
+    await screen.findByRole("tab", { selected: true, name: "Deploy shell" })
+    await waitFor(() => expect(actionCable.createSubscription).toHaveBeenCalledWith(expect.objectContaining({ session_id: 2 }), expect.anything()))
+    view.unmount()
+    actionCable.createSubscription.mockClear()
+    renderTerminalRoute(bookmark)
+    await screen.findByRole("tab", { selected: true, name: "Deploy shell" })
+    await waitFor(() => expect(actionCable.createSubscription).toHaveBeenCalledWith(expect.objectContaining({ session_id: 2 }), expect.anything()))
+    expect(actionCable.createSubscription).not.toHaveBeenCalledWith(expect.objectContaining({ session_id: 1 }), expect.anything())
+  })
+
+  it.each(["99", "", "bad", "1&session=2", "1e0"])("keeps an unavailable explicit session %s disconnected", async (id) => {
+    const requests = mockFetchBody(terminalSessionsPayload())
+    renderTerminalRoute(`/terminal?session=${id}`)
+    await screen.findByText("This terminal session is unavailable.")
+    expect(screen.queryByRole("tab", { selected: true })).toBeNull()
+    expect(actionCable.createSubscription).not.toHaveBeenCalled()
+    for (const [path, options] of requests.mock.calls) {
+      expect(String(path)).toBe("/api/v1/app/terminal_sessions")
+      expect(options?.method ?? "GET").toBe("GET")
+    }
+  })
+
+  it("ignores stale cached sessions and disconnects when a refresh removes access", async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const key = ["terminal_sessions"]
+    client.setQueryData(key, terminalSessionsPayload())
+    const remaining = { sessions: [terminalSession()] }
+    const requests = mockFetchBody(remaining)
+    render(
+      <QueryClientProvider client={client}>
+        <MemoryRouter initialEntries={["/terminal?session=2"]}>
+          <TerminalRoute />
+        </MemoryRouter>
+      </QueryClientProvider>
+    )
+    await screen.findByText("This terminal session is unavailable.")
+    expect(actionCable.createSubscription).not.toHaveBeenCalled()
+    const unsubscribe = vi.fn()
+    actionCable.createSubscription.mockReturnValueOnce({ perform: vi.fn(), unsubscribe })
+    requests.mockResolvedValueOnce(jsonResponse(terminalSessionsPayload()))
+    await client.invalidateQueries({ queryKey: key })
+    await screen.findByRole("tab", { selected: true, name: "Deploy shell" })
+    await waitFor(() => expect(actionCable.createSubscription).toHaveBeenCalledWith(expect.objectContaining({ session_id: 2 }), expect.anything()))
+    await client.invalidateQueries({ queryKey: key })
+    await screen.findByText("This terminal session is unavailable.")
+    expect(unsubscribe).toHaveBeenCalled()
+    expect(screen.queryByRole("tab", { selected: true })).toBeNull()
+    expect(actionCable.createSubscription).not.toHaveBeenCalledWith(expect.objectContaining({ session_id: 1 }), expect.anything())
+  })
+
+  it("leaves the other tabs unselected after closing the bookmarked session", async () => {
+    const requests = mockFetchBody(terminalSessionsPayload())
+    renderTerminalRoute("/terminal?session=2")
+    const close = await screen.findByRole("button", { name: "Close Deploy shell" })
+    requests.mockResolvedValueOnce(jsonResponse({ session: terminalSession({ id: 2, outcome: "killed", finished_at: "2026-06-27T12:05:00Z" }) }))
+    fireEvent.click(close)
+    await screen.findByText("This terminal session is unavailable.")
+    expect(screen.getByRole("tab", { name: "Scratch", selected: false })).toBeInTheDocument()
+    expect(actionCable.createSubscription).not.toHaveBeenCalledWith(expect.objectContaining({ session_id: 1 }), expect.anything())
+  })
+
+  it("selects the first running session on an unqualified visit", async () => {
+    mockFetchBody(terminalSessionsPayload())
+    renderTerminalRoute()
+    await screen.findByRole("tab", { selected: true, name: "Scratch" })
+  })
+
   it("creates a session from the workspace picker", async () => {
+    const payload = terminalSessionsPayload()
     const fetchSpy = vi.spyOn(window, "fetch").mockImplementation((input, init) => {
       const path = String(input)
       if (path === "/api/v1/app/terminal_sessions" && init?.method === "POST") {
-        return Promise.resolve(jsonResponse({ session: terminalSession({ id: 3, name: "WF-100 - Follow-up" }) }, 201))
+        const session = terminalSession({ id: 3, name: "WF-100 - Follow-up" })
+        payload.sessions.unshift(session)
+        return Promise.resolve(jsonResponse({ session }, 201))
       }
 
-      return Promise.resolve(jsonResponse(terminalSessionsPayload()))
+      return Promise.resolve(jsonResponse(payload))
     })
 
     renderTerminalRoute()

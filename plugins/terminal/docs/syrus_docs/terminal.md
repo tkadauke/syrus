@@ -14,6 +14,10 @@ Once enabled, a Terminal entry appears in the sidebar (badged with the number of
 
 The plugin owns `Terminal::Session` (table `terminal_sessions`), `TerminalChannel`, `TerminalSessionJob`, `Terminal::Relay`, its controller, and the SPA route. It reaches the sidebar through `:sidebar_page` and the Job page through the `job.workflow.actions` `:ui_slot`.
 
+## Returning to a session
+
+In Go to… under All, search your running sessions by name or enter a session ID such as `#42`. A result opens the existing session at `/terminal?session=42`. If it has ended or you no longer have access, Terminal leaves all tabs unselected. You can choose another tab yourself. Opening `/terminal` without an ID selects the first running session.
+
 ## Architecture
 
 The terminal relay is a TCP server that the worker-side PTY session advertises. The web container connects to it through Docker internal DNS or Kubernetes CNI networking.
