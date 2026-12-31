@@ -424,8 +424,8 @@ RSpec.describe "App API unified search", type: :request do
 
   context "when the first full-text matches are inaccessible" do
     before do
-      stub_const("Api::V1::App::SearchController::FTS_BATCH_SIZE", 2)
-      stub_const("Api::V1::App::SearchController::MAX_FTS_BATCHES", 2)
+      stub_const("GlobalSearch::Query::FTS_BATCH_SIZE", 2)
+      stub_const("GlobalSearch::Query::MAX_FTS_BATCHES", 2)
     end
 
     it "caps candidate batches when chat matches are not accessible" do
@@ -544,7 +544,7 @@ RSpec.describe "App API unified search", type: :request do
       )
     end
     (inaccessible_jobs + [ job ]).each { |record| GlobalSearch::JobIndex.upsert(record) }
-    stub_const("Api::V1::App::SearchController::FTS_BATCH_SIZE", 3)
+    stub_const("GlobalSearch::Query::FTS_BATCH_SIZE", 3)
 
     get "/api/v1/app/search", params: { query: "needle", types: [ "job" ], limit: 1 }
 

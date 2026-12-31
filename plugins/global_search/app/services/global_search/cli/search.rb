@@ -33,21 +33,7 @@ module GlobalSearch
       end
 
       def search(query:, types:, limit:, user:)
-        controller = Api::V1::App::SearchController.new
-        controller.request = ActionDispatch::Request.new(Rack::MockRequest.env_for("/"))
-        controller.params = ActionController::Parameters.new
-        rows = types.flat_map do |type|
-          source = Api::V1::App::SearchController.source_for(type, controller: controller)
-          Array(source.search_rows(query: query, user: user, limit: limit)).each_with_index.map do |row, index|
-            row.merge(type: type, type_order: types.index(type), priority: row.fetch(:priority, 0), ordinal: index)
-          end
-        end
-        rows = controller.send(:grouped_chat_rows, rows)
-        rows = controller.send(:normalized_rows, rows)
-        rows.sort_by! { |row| [ row.fetch(:priority), row.fetch(:rank), row.fetch(:type_order), row.fetch(:ordinal) ] }
-        rows = rows.first(limit)
-        controller.instance_variable_set(:@search_result_rows, rows)
-        { results: rows.filter_map { |row| Api::V1::App::SearchController.source_for(row.fetch(:type), controller: controller)&.result_json(row: row, user: user) }, filter: {} }
+        { results: Query.new(user: user).results(query, types, limit), filter: {} }
       end
 
       def render(results)
