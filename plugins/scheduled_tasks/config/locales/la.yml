@@ -1,0 +1,10 @@
+---
+la:
+  scheduled_tasks:
+    navigation:
+      tasks:
+        parent: Consilia
+        type: Opus ordinatum
+      templates:
+        parent: Exemplaria consiliorum
+        type: Exemplar cron

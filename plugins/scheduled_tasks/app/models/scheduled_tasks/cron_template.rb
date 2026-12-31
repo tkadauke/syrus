@@ -64,6 +64,7 @@ module ScheduledTasks
     ].freeze
 
     belongs_to :user
+    scope :owned_by, ->(user) { where(user_id: user.id) }
     has_many :scheduled_tasks, class_name: "ScheduledTasks::Task",
              foreign_key: :cron_template_id, inverse_of: :cron_template, dependent: :nullify
 

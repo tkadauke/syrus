@@ -64,7 +64,7 @@ module Api
         private
 
         def find_template
-          ScheduledTasks::CronTemplate.where(user_id: Syrus::Host::Current.user.id).find(params[:id])
+          ScheduledTasks::CronTemplate.owned_by(Syrus::Host::Current.user).find(params[:id])
         end
 
         def template_detail_payload(template)
@@ -126,7 +126,7 @@ module Api
             repository_id: task.repository_id,
             repository_slug: task.repository.slug,
             last_fired_at: task.last_fired_at&.utc&.iso8601,
-            scheduled_task_path: "/scheduled_tasks/#{task.id}",
+            scheduled_task_path: ScheduledTasks::SidebarPages.task_path(task.id),
             repository_path: repository_path(task.repository)
           }
         end
