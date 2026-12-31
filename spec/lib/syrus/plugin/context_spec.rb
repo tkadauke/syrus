@@ -14,7 +14,10 @@ RSpec.describe "plugin capability contexts" do
     )
     job_context = Syrus::Plugin::Context::JobContext.new(repository:, job:)
 
-    expect(repo).to have_attributes(repo_path: "/repo", repository:)
+    expect(repo).to have_attributes(repo_path: "/repo", repository:, job: nil, changed_files: [])
+    reviewed = Syrus::Plugin::Context::RepoContext.new(repo_path: "/repo", job:, changed_files: [ "app.rb" ])
+    expect(reviewed).to have_attributes(job:, changed_files: [ "app.rb" ])
+    expect(reviewed.changed_files).to be_frozen
     expect(workspace).to have_attributes(workspace_path: "/work", changed_files: [ "app.rb" ], repository:)
     expect(grader).to have_attributes(name: "rspec", command: "bin/rspec", failed_cases: [ "one" ], base_retry: false)
     expect(job_context).to have_attributes(repository:, job:)

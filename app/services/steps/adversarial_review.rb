@@ -267,7 +267,9 @@ module Steps
     end
 
     def plugin_review_criteria
-      context = Syrus::Plugin::Context::RepoContext.new(repo_path: workspace.path)
+      context = Syrus::Plugin::Context::RepoContext.new(
+        repo_path: workspace.path, repository: job.repository, job: job, changed_files: latest_agentic_changed_files
+      )
       Syrus::Plugin::Dispatch.call(:ecosystem, :review_criteria, context)
         .map(&:to_s)
         .map(&:strip)
