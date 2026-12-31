@@ -24,17 +24,18 @@ module AgentActivity
     author "Thomas Kadauke"
     category "observability"
 
-    provides sidebar_pages: "AgentActivity::SidebarPages",
+    provides navigation_provider: "AgentActivity::SessionNavigation",
+             sidebar_pages: "AgentActivity::SidebarPages",
              admin_pages: "AgentActivity::AdminPages"
     surface filter_subjects: { agent_activity: { model: "Agent", chips: FILTER_CHIPS } }
 
     route :get, "/api/v1/app/agent_activity/sessions", to: "api/v1/app/agent_activity#sessions"
     route :get, "/api/v1/app/admin/agent_activity/sessions", to: "api/v1/app/admin/agent_activity#sessions"
     route :get, "/api/v1/app/admin/agent_activity/sessions/:run_id/artifacts", to: "api/v1/app/admin/agent_activity#artifacts"
-    # /agent_activity (operator page) is registered in config/routes.rb --
-    # there's no generic top-level SPA-page wildcard the way /admin/*path
-    # exists for admin pages. /admin/agent_activity relies on that wildcard,
-    # matched via this declared route (see PluginRouteResolver.spa_route_declared?).
+    route :get, "/api/v1/app/agent_activity/sessions/:id", to: "api/v1/app/agent_activity#show"
+    route :get, "/api/v1/app/admin/agent_activity/sessions/:id", to: "api/v1/app/admin/agent_activity#show"
+    route :get, "/agent_activity/sessions/:id", to: "spa#show"
+    route :get, "/admin/agent_activity/sessions/:id", to: "spa#show"
     route :get, "/admin/agent_activity", to: "spa#show"
 
     frontend routes: {
