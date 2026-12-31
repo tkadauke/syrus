@@ -103,6 +103,15 @@ export type GoToDialogProps = {
   navigate: (to: string) => void
 }
 
+/** Trims to the cap but never evicts the best-ranked row, even when a hovered list appended it past the cap. */
+function capKeeping(rows: Target[], limit: number, keepId?: string): Target[] {
+  if (rows.length <= limit) return rows
+  const head = rows.slice(0, limit)
+  const keep = keepId ? rows.find((row) => row.id === keepId) : undefined
+  if (!keep || head.includes(keep)) return head
+  return [...head.slice(0, limit - 1), keep]
+}
+
 export function GoToDialog(props: GoToDialogProps) {
   const { t } = useTranslation("nav")
   const keyboardHeight = useKeyboardHeight(props.open)
@@ -182,7 +191,7 @@ function GoToPanel({ onClose, prefix, targets, manifest, client, repositoryId, p
       const byRank = rank(pool, trimmed, context, live.trusted)
       // The best match is tracked by identity, independent of how the list is displayed while steering.
       bestId = byRank[0]?.id
-      const ranked = stabilize(byRank, previous, frozen).slice(0, TOTAL_LIMIT)
+      const ranked = capKeeping(stabilize(byRank, previous, frozen), TOTAL_LIMIT, selection.moved ? (selection.id ?? undefined) : bestId)
       groups = ranked.length ? [{ id: "results", label: t("nav:go_to.results"), rows: ranked }] : []
       if (live.advanced) {
         const link = live.advanced
@@ -203,14 +212,14 @@ function GoToPanel({ onClose, prefix, targets, manifest, client, repositoryId, p
     const restLabel = category === "all" ? t("nav:go_to.navigation") : tab ? tabLabel(tab) : t("nav:go_to.results")
     const shownFavorites = dedupe(favorites, seen)
     const shownRecents = dedupe(recents, seen)
-    const rest = stabilize(dedupe(mergeSources([local, remoteRows], Infinity), seen), previous, frozen).slice(0, TOTAL_LIMIT)
+    const rest = capKeeping(stabilize(dedupe(mergeSources([local, remoteRows], Infinity), seen), previous, frozen), TOTAL_LIMIT)
     const browse = [
       { id: "favorites", label: t("nav:go_to.favorites"), rows: shownFavorites },
       { id: "recent", label: t("nav:go_to.recent"), rows: shownRecents },
       { id: "rest", label: restLabel, rows: category === "all" ? rest.filter((target) => target.category === "navigation") : rest }
     ].filter((group) => group.rows.length > 0)
     return { groups: browse, bestId: undefined }
-  }, [allTabs, category, extensions, frozen, live.advanced, live.rows, live.trusted, orderKey, repositoryId, t, tabLabel, targets, trimmed])
+  }, [allTabs, category, extensions, frozen, selection.id, selection.moved, live.advanced, live.rows, live.trusted, orderKey, repositoryId, t, tabLabel, targets, trimmed])
 
   const rows = useMemo(() => groups.flatMap((group) => group.rows), [groups])
   const found = rows.filter((row) => !row.id.startsWith("advanced:")).length
@@ -239,9 +248,11 @@ function GoToPanel({ onClose, prefix, targets, manifest, client, repositoryId, p
   useLayoutEffect(() => {
     if (!activeId) return
     const element = document.getElementById(activeId)
+    // A late default under a stationary pointer must not scroll the list out from under it.
+    if (pointerInside.current && !selection.moved) return
     if (activeIndex === 0 && listRef.current) listRef.current.scrollTop = 0
     else element?.scrollIntoView?.({ block: "nearest" })
-  }, [activeId, activeIndex])
+  }, [activeId, activeIndex, selection.moved])
 
   const activate = useCallback(
     (target: Target | undefined, mode: GoToActivation) => {
