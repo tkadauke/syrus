@@ -1,0 +1,21 @@
+{
+  "format": 1,
+  "owner": "incidents",
+  "tables": {
+    "incident_chat_links": "plugin_incidents/v1/incident_chat_links",
+    "incident_coworker_responders": "plugin_incidents/v1/incident_coworker_responders",
+    "incident_decision_events": "plugin_incidents/v1/incident_decision_events",
+    "incident_decision_requests": "plugin_incidents/v1/incident_decision_requests",
+    "incident_media": "plugin_incidents/v1/incident_media",
+    "incident_mentions": "plugin_incidents/v1/incident_mentions",
+    "incident_participation_events": "plugin_incidents/v1/incident_participation_events",
+    "incident_repositories": "plugin_incidents/v1/incident_repositories",
+    "incident_responders": "plugin_incidents/v1/incident_responders",
+    "incident_slugs": "plugin_incidents/v1/incident_slugs",
+    "incident_subscriptions": "plugin_incidents/v1/incident_subscriptions",
+    "incident_timeline_changes": "plugin_incidents/v1/incident_timeline_changes",
+    "incident_timeline_entries": "plugin_incidents/v1/incident_timeline_entries",
+    "incident_work_links": "plugin_incidents/v1/incident_work_links",
+    "incidents": "plugin_incidents/v1/incidents"
+  }
+}

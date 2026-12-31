@@ -1,0 +1,202 @@
+{
+  "incident_chat_links": {
+    "valid": {
+      "incident_id": 2
+    },
+    "invalid": {
+      "incident_id": 3
+    },
+    "related": {
+      "incidents": {
+        "id": 2
+      }
+    }
+  },
+  "incident_coworker_responders": {
+    "valid": {
+      "incident_id": 2
+    },
+    "invalid": {
+      "incident_id": 3
+    },
+    "related": {
+      "incidents": {
+        "id": 2
+      }
+    }
+  },
+  "incident_decision_events": {
+    "valid": {
+      "decision_request_id": 2
+    },
+    "invalid": {
+      "decision_request_id": 3
+    },
+    "related": {
+      "incident_decision_requests": {
+        "id": 2
+      }
+    }
+  },
+  "incident_decision_requests": {
+    "valid": {
+      "incident_id": 2
+    },
+    "invalid": {
+      "incident_id": 3
+    },
+    "related": {
+      "incidents": {
+        "id": 2
+      }
+    }
+  },
+  "incident_media": {
+    "valid": {
+      "timeline_entry_id": 2
+    },
+    "invalid": {
+      "timeline_entry_id": 3
+    },
+    "related": {
+      "incident_timeline_entries": {
+        "id": 2
+      }
+    }
+  },
+  "incident_mentions": {
+    "valid": {
+      "timeline_entry_id": 2
+    },
+    "invalid": {
+      "timeline_entry_id": 3
+    },
+    "related": {
+      "incident_timeline_entries": {
+        "id": 2
+      }
+    }
+  },
+  "incident_participation_events": {
+    "valid": {
+      "incident_id": 2
+    },
+    "invalid": {
+      "incident_id": 3
+    },
+    "related": {
+      "incidents": {
+        "id": 2
+      }
+    }
+  },
+  "incident_repositories": {
+    "valid": {
+      "incident_id": 2
+    },
+    "invalid": {
+      "incident_id": 3
+    },
+    "related": {
+      "incidents": {
+        "id": 2
+      }
+    }
+  },
+  "incident_responders": {
+    "valid": {
+      "incident_id": 2
+    },
+    "invalid": {
+      "incident_id": 3
+    },
+    "related": {
+      "incidents": {
+        "id": 2
+      }
+    }
+  },
+  "incident_slugs": {
+    "valid": {
+      "incident_id": 2
+    },
+    "invalid": {
+      "incident_id": 3
+    },
+    "related": {
+      "incidents": {
+        "id": 2
+      }
+    }
+  },
+  "incident_subscriptions": {
+    "valid": {
+      "incident_id": 2
+    },
+    "invalid": {
+      "incident_id": 3
+    },
+    "related": {
+      "incidents": {
+        "id": 2
+      }
+    }
+  },
+  "incident_timeline_changes": {
+    "valid": {
+      "timeline_entry_id": 2
+    },
+    "invalid": {
+      "timeline_entry_id": 3
+    },
+    "related": {
+      "incident_timeline_entries": {
+        "id": 2
+      }
+    }
+  },
+  "incident_timeline_entries": {
+    "valid": {
+      "incident_id": 2
+    },
+    "invalid": {
+      "incident_id": 3
+    },
+    "related": {
+      "incidents": {
+        "id": 2
+      }
+    }
+  },
+  "incident_work_links": {
+    "valid": {
+      "incident_id": 2
+    },
+    "invalid": {
+      "incident_id": 3
+    },
+    "related": {
+      "incidents": {
+        "id": 2
+      }
+    }
+  },
+  "incidents": {
+    "valid": {
+      "merged_into_id": 2
+    },
+    "invalid": {
+      "merged_into_id": 1
+    },
+    "additional_invalid": [
+      {
+        "merged_into_id": 3
+      }
+    ],
+    "related": {
+      "incidents": {
+        "id": 2
+      }
+    }
+  }
+}
