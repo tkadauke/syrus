@@ -1449,9 +1449,9 @@ de:
           aliases: ["Dokus", "Dateien"]
       job:
         workflows:
-          title: "Workflows und Runs"
-          description: "Alle Workflow-Versuche dieses Jobs und die Runs ihrer Schritte."
-          aliases: ["Runs", "Versuche", "Schritte", "Workflows"]
+          title: "Workflows und Läufe"
+          description: "Alle Workflow-Versuche dieses Jobs und die Läufe ihrer Schritte."
+          aliases: ["Läufe", "Versuche", "Schritte", "Workflows"]
         review:
           title: "Review"
           description: "Pull-Request-Diff und Review-Kommentare dieses Jobs."
