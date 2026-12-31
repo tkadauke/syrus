@@ -32,6 +32,12 @@ module BeforeAll
       connection = pool.lease_connection
       connection.rollback_transaction if connection.transaction_open?
     end
+    # Every example clears its process caches before it starts
+    # (spec/support/process_caches.rb), but the harness keeps the
+    # plugin-record snapshot across the examples it vouches for
+    # (spec/support/bundled_plugins.rb). One read while the group's rows were
+    # visible may hold rows this rollback just undid.
+    Syrus::SpecSupport::BundledPlugins.distrust_plugin_record_snapshot!
   end
 
   def writing_pools = ActiveRecord::Base.connection_handler.connection_pool_list(:writing)

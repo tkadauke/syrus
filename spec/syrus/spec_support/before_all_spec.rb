@@ -67,4 +67,22 @@ RSpec.describe BeforeAll do
       end
     end
   end
+
+  describe ".rollback_transaction!" do
+    it "drops a plugin-record snapshot read while the group's rows were visible" do
+      record = PluginRecord.find_by!(name: "codex_agent")
+
+      Syrus::PluginRegistry.with_plugin_record_cache_ttl(1.hour) do
+        described_class.begin_transaction!
+        record.update_column(:enabled, false)
+        expect(Syrus::PluginRegistry.all_plugins).to include(have_attributes(name: "codex_agent", enabled?: false))
+        Syrus::SpecSupport::BundledPlugins.trust_plugin_record_snapshot!
+
+        described_class.rollback_transaction!
+        Syrus::SpecSupport::BundledPlugins.forget_plugin_records_read_since_trusted
+
+        expect(Syrus::PluginRegistry.all_plugins).to include(have_attributes(name: "codex_agent", enabled?: true))
+      end
+    end
+  end
 end
