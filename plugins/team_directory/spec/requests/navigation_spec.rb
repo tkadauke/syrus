@@ -15,10 +15,10 @@ RSpec.describe "Team Directory navigation", type: :request do
 
   before { sign_in_as(user) }
 
-  def manifest = Navigation::Catalog.new(user).as_json
+  include_context "navigation provider requests"
 
   def targets(action, **params)
-    post "/api/v1/app/navigation/#{action}", params: { scope: manifest[:scope], **params }, as: :json
+    post "/api/v1/app/navigation/#{action}", params: { scope: navigation_manifest.fetch("scope"), **params }, as: :json
     expect(response).to have_http_status(:ok)
     expect(response.parsed_body.fetch("failed")).to be(false)
     response.parsed_body.fetch("targets")
@@ -70,14 +70,15 @@ RSpec.describe "Team Directory navigation", type: :request do
 
     it "hides the directory even for an otherwise addressable profile" do
       user.update!(name: "Solo")
-      expect(manifest[:providers].pluck(:id)).not_to include(provider_id)
+      expect(navigation_manifest.fetch("providers").pluck("id")).not_to include(provider_id)
       expect(search("Solo")).to be_empty
       expect(targets(:resolve, ids: [ "entity:team_directory.profile:#{user.id}" ])).to be_empty
     end
   end
 
   it "rejects saved identities submitted under another viewer's scope" do
-    scope = Navigation::Catalog.new(person).as_json[:scope]
+    scope = navigation_manifest.fetch("scope")
+    sign_in_as(person)
     post "/api/v1/app/navigation/resolve", params: { scope:, ids: [ target_id ] }, as: :json
     expect(response).to have_http_status(:conflict)
   end
@@ -85,11 +86,14 @@ RSpec.describe "Team Directory navigation", type: :request do
   it "drops discovery and saved profiles when disabled or unloaded" do
     plugin = PluginRecord.find_by!(name: "team_directory")
     expect(search("Ada").pluck("id")).to include(target_id)
+    scope = navigation_manifest.fetch("scope")
     plugin.update!(enabled: false)
+    post "/api/v1/app/navigation/resolve", params: { scope:, ids: [ target_id ] }, as: :json
+    expect(response).to have_http_status(:conflict)
     expect(search("Ada")).to be_empty
     expect(targets(:resolve, ids: [ target_id ])).to be_empty
     plugin.update!(enabled: true)
-    expect(manifest[:providers].pluck(:id)).to include(provider_id)
+    expect(navigation_manifest.fetch("providers").pluck("id")).to include(provider_id)
     Syrus::PluginRegistry.reset!
     expect(search("Ada")).to be_empty
     expect(targets(:resolve, ids: [ target_id ])).to be_empty
@@ -98,7 +102,7 @@ RSpec.describe "Team Directory navigation", type: :request do
   it "rejects an invocation token even with a signed-in viewer's scope" do
     job = Factories.job_with_run(user:, issue_number: 101, run_attrs: { state: "running" })
     token = McpInvocationContext.issue_for_app_run(job.runs.first, expires_in: 5.minutes)
-    post "/api/v1/app/navigation/search", params: { scope: manifest[:scope], provider: provider_id, query: },
+    post "/api/v1/app/navigation/search", params: { scope: navigation_manifest.fetch("scope"), provider: provider_id, query: },
       headers: { "Authorization" => "Bearer #{token}" }, as: :json
     expect(response).to have_http_status(:forbidden)
   end
