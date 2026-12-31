@@ -20,6 +20,7 @@
     "merged": "Zusammengeführt",
     "cancelled": "Abgebrochen",
     "decision_needed": "Entscheidung nötig",
+    "restricted": "Eingeschränkte Folgemaßnahme. Du kannst die Details nicht sehen.",
     "accepted_risk": "Risiko akzeptiert",
     "proposal_pending": "Vorschlag wartet auf Bestätigung"
   },
@@ -119,6 +120,7 @@
   "reviewed": "Geprüft",
   "file": "Vorfall erfassen",
   "resolve": "Vorfall als behoben markieren",
+  "confirmRestricted": "Mir ist klar, dass ich auch die eingeschränkte Entscheidung zur Folgemaßnahme bestätige. Sie kann die Annahme eines Risikos einschließen.",
   "sign_off": "Prüfung bestätigen",
   "reopen": "Vorfall erneut öffnen",
   "human": "Benutzer Nr. {{user}}",
