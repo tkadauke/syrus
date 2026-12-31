@@ -86,7 +86,15 @@ RSpec.describe "Navigation", type: :request do
     add_provider("ready") do |ids, _context|
       [ { id: ids.first, title: "Ready", category: "all", url: "/items/1" } ]
     end
-    scope = manifest[:scope]
+    # A missing bootstrap version correctly conflicts when that owner recovers.
+    # Give setup headroom, then use the real budgets for both request checks.
+    scope = RSpec::Mocks.with_temporary_scope do
+      stub_const("Navigation::Catalog::METADATA_BUDGET", 12.0)
+      stub_const("Navigation::Catalog::PROVIDER_METADATA_LIMIT", 1.0)
+      catalog = Navigation::Catalog.new(user)
+      expect(catalog).not_to be_incomplete
+      catalog.as_json[:scope]
+    end
     blocked = true
     started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
     post "/api/v1/app/navigation/resolve", params: { scope:, ids: [ "entity:ready:1" ] }, as: :json
