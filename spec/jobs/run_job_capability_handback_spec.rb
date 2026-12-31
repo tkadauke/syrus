@@ -10,7 +10,7 @@ require "rails_helper"
 RSpec.describe RunJob, "handing back a Run no live worker satisfies" do
   include ActiveJob::TestHelper
 
-  let(:job) { Factories.job }
+  let_it_be(:job) { Factories.job }
   let(:workflow) { job.workflows.last }
   let(:run) { workflow.first_step.runs.first }
   let(:blocked) do

@@ -3,7 +3,7 @@ require "rails_helper"
 RSpec.describe ReconcileJobStatesJob do
   include ActiveJob::TestHelper
 
-  let(:job) do
+  let_it_be(:job) do
     j = Factories.job
     j.runs.destroy_all
     j.workflows.destroy_all

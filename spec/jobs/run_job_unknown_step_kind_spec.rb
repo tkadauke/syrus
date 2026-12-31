@@ -10,9 +10,9 @@ require "rails_helper"
 RSpec.describe RunJob, "with a step kind this worker does not provide" do
   include ActiveJob::TestHelper
 
-  let(:job) { Factories.job_with_run(state: "running", workflow_attrs: { state: "running" }) }
-  let(:step) { job.workflows.first.steps.first }
-  let(:run) { step.runs.first }
+  let_it_be(:job) { Factories.job_with_run(state: "running", workflow_attrs: { state: "running" }) }
+  let_it_be(:step) { job.workflows.first.steps.first }
+  let_it_be(:run) { step.runs.first }
 
   before do
     step.update_columns(kind: "fleet_plugin_only_step")

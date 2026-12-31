@@ -1,7 +1,7 @@
 require "rails_helper"
 
 RSpec.describe RunJob, "tolerating a duplicate RunDiagnostic" do
-  let(:job) { Factories.job }
+  let_it_be(:job) { Factories.job }
   let(:run) { job.initial_run }
 
   let(:failure) { Steps::Base::StepFailed.new("step failed") }

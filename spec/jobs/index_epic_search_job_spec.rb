@@ -1,7 +1,7 @@
 require "rails_helper"
 
 RSpec.describe IndexEpicSearchJob do
-  let(:repo) { Factories.repository }
+  let_it_be(:repo) { Factories.repository }
 
   before do
     allow(AppEvents).to receive(:broadcast)

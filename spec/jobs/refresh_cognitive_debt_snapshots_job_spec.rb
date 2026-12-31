@@ -1,7 +1,7 @@
 require "rails_helper"
 
 RSpec.describe RefreshCognitiveDebtSnapshotsJob do
-  let(:user) { Factories.user }
+  let_it_be(:user) { Factories.user }
 
   before { allow(Rails).to receive(:cache).and_return(ActiveSupport::Cache::MemoryStore.new) }
 

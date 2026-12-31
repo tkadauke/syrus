@@ -11,7 +11,7 @@ RSpec.describe RunJob, "handing back Runs it will not drive inline" do
   include ActiveJob::TestHelper
   include InlineRunHandlers
 
-  let(:job) { Factories.job }
+  let_it_be(:job) { Factories.job }
   let(:workflow) { job.latest_workflow }
   let(:step) { workflow.steps.create!(kind: "prepare", position: 90) }
   let(:run) do

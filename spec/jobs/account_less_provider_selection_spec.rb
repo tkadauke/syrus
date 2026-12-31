@@ -7,7 +7,7 @@ require "rails_helper"
 RSpec.describe "account-less provider selection at job entry points" do
   include ActiveJob::TestHelper
 
-  let(:job) { Factories.job }
+  let_it_be(:job) { Factories.job }
   let(:workflow) { job.latest_workflow }
   let(:noop_handler_class) { Class.new(Steps::Base) { def call; nil; end } }
 

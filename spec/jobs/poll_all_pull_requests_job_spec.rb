@@ -1,8 +1,8 @@
 require "rails_helper"
 
 RSpec.describe PollAllPullRequestsJob do
-  let(:user) { Factories.user }
-  let(:repo) { Factories.repository(user: user) }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:repo) { Factories.repository(user: user) }
 
   it "fans out to PollPullRequestJob only over open Jobs that have a Syrus PR" do
     open_with_pr = Factories.job(repository: repo, issue_number: 1).tap do |j|

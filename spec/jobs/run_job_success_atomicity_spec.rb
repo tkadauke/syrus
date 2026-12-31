@@ -7,7 +7,7 @@ require "rails_helper"
 # planned a repair for it on almost every pass and then skipped it ("Step is
 # succeeded, not active") once the second commit landed.
 RSpec.describe RunJob, "recording a successful step" do
-  let(:job) { Factories.job }
+  let_it_be(:job) { Factories.job }
   let(:run) { job.initial_run }
   let(:step) { run.step }
   let(:completed) { [] }

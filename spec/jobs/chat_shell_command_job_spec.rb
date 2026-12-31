@@ -4,8 +4,8 @@ require "tmpdir"
 RSpec.describe ChatShellCommandJob do
   include ActiveJob::TestHelper
 
-  let(:user) { Factories.user }
-  let(:repository) { Factories.repository(user: user, owner: "acme", name: "widgets") }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:repository) { Factories.repository(user: user, owner: "acme", name: "widgets") }
   let(:chat_session) do
     ChatSession.create!(user: user, repository: repository, mode: "coding", coding_checkout_branch: "syrus-chat-1")
   end

@@ -1,7 +1,7 @@
 require "rails_helper"
 
 RSpec.describe UpstreamExportDispatchJob do
-  let(:user) { Factories.user }
+  let_it_be(:user) { Factories.user }
   it "dispatches an upstream export for the approved job" do
     canonical = Factories.repository(user: user)
     repository = Factories.repository(user: user, upstream_repository: canonical)

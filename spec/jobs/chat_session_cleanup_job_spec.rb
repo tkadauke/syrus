@@ -2,7 +2,7 @@ require "rails_helper"
 require "tmpdir"
 
 RSpec.describe ChatSessionCleanupJob do
-  let(:user) { Factories.user }
+  let_it_be(:user) { Factories.user }
 
   before do
     @data_root = Dir.mktmpdir("syrus-chat-cleanup")

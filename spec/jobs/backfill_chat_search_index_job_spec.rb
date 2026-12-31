@@ -1,8 +1,8 @@
 require "rails_helper"
 
 RSpec.describe BackfillChatSearchIndexJob do
-  let(:repo) { Factories.repository }
-  let(:session) { ChatSession.create!(repository: repo, user: repo.user) }
+  let_it_be(:repo) { Factories.repository }
+  let_it_be(:session) { ChatSession.create!(repository: repo, user: repo.user) }
 
   before do
     allow(AppEvents).to receive(:broadcast)
@@ -109,7 +109,7 @@ RSpec.describe BackfillChatSearchIndexJob do
   end
 
   context "when the first search index write fails" do
-    let!(:message) { session.messages.create!(role: "user", content: { "text" => "retryneedle" }) }
+    let_it_be(:message) { session.messages.create!(role: "user", content: { "text" => "retryneedle" }) }
 
     def with_failed_insert(error, cause: nil)
       pending = true

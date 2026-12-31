@@ -1,8 +1,8 @@
 require "rails_helper"
 
 RSpec.describe PollInputSourceJob do
-  let(:user) { Factories.user(github_token: "ghp_test_token") }
-  let(:repository) { Factories.repository(user: user, polling_enabled: true) }
+  let_it_be(:user) { Factories.user(github_token: "ghp_test_token") }
+  let_it_be(:repository) { Factories.repository(user: user, polling_enabled: true) }
   let(:source) { repository.github_input_source }
 
   it "calls poll! on the input source" do

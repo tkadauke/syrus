@@ -2,9 +2,9 @@ require "rails_helper"
 require "ostruct"
 
 RSpec.describe PollRebaseJob, :ci_only do
-  let(:user) { Factories.user(github_token: "ghp_test") }
-  let(:repository) { Factories.repository(user: user, owner: "acme", name: "widgets", default_branch: "main") }
-  let(:job) { Factories.job(user: user, repository: repository, issue_number: 42, pr_number: 7, branch_name: "syrus/issue-42-1") }
+  let_it_be(:user) { Factories.user(github_token: "ghp_test") }
+  let_it_be(:repository) { Factories.repository(user: user, owner: "acme", name: "widgets", default_branch: "main") }
+  let_it_be(:job) { Factories.job(user: user, repository: repository, issue_number: 42, pr_number: 7, branch_name: "syrus/issue-42-1") }
 
   # Build a Sawyer-ish PR resource using OpenStruct so the job can call
   # pr.merged, pr.state, pr.mergeable, pr.head.repo.full_name, etc.

@@ -3,7 +3,7 @@ require "rails_helper"
 RSpec.describe UrgentJobClosedJob do
   include ActiveJob::TestHelper
 
-  let(:repository) { Factories.repository }
+  let_it_be(:repository) { Factories.repository }
   let(:user) { repository.user }
 
   def create_urgent_job!(state: "closed")

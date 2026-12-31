@@ -3,8 +3,8 @@ require "tmpdir"
 require "fileutils"
 
 RSpec.describe SwitchChatProviderJob do
-  let(:user) { Factories.user(claude_oauth_token: "oat-test", agent_provider: "claude") }
-  let(:chat) { ChatSession.create!(user: user) }
+  let_it_be(:user) { Factories.user(claude_oauth_token: "oat-test", agent_provider: "claude") }
+  let_it_be(:chat) { ChatSession.create!(user: user) }
 
   before { allow(ChatWorkspace).to receive(:path_for).and_call_original }
 

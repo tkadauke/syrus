@@ -28,7 +28,7 @@ RSpec.describe "Pause behavior" do
   end
 
   describe "runs pause" do
-    let(:job) { Factories.job }
+    let_it_be(:job) { Factories.job }
     let(:run) { job.initial_run }
 
     it "RunJob.perform re-enqueues itself with a delay instead of working" do

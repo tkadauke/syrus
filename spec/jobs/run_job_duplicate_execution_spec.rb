@@ -14,7 +14,7 @@ require "rails_helper"
 RSpec.describe RunJob, "duplicate execution of one Run" do
   include ActiveJob::TestHelper
 
-  let(:job) { Factories.job }
+  let_it_be(:job) { Factories.job }
   let(:workflow) { job.latest_workflow }
 
   before do

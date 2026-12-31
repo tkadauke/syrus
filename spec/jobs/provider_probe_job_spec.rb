@@ -1,8 +1,8 @@
 require "rails_helper"
 
 RSpec.describe ProviderProbeJob do
-  let(:user) { Factories.user(agent_provider: "codex", codex_api_key: "test-key") }
-  let(:probe) { ProviderProbe.create!(user:, provider: "codex", worker_os: "linux") }
+  let_it_be(:user) { Factories.user(agent_provider: "codex", codex_api_key: "test-key") }
+  let_it_be(:probe) { ProviderProbe.create!(user:, provider: "codex", worker_os: "linux") }
 
   it "runs the registered provider probe and persists its typed result" do
     result = ProviderProbes::ResultMapper::Result.new(code: "wrong_arguments", provider_error_code: nil, details: { "actual" => {} })

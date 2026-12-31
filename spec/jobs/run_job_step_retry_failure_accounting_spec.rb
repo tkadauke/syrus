@@ -5,10 +5,10 @@ require "rails_helper"
 # short of the limit reopened the Step with a fresh Run and then failed in the
 # same second, cancelling that Run and leaving its failing Step queued.
 RSpec.describe RunJob, "failure accounting for a dispatcher step retry" do
-  let(:job) { Factories.job(issue_number: 4242) }
-  let!(:workflow) { Workflow.create!(job: job, trigger_kind: "initial") }
-  let!(:implement) { Step.create!(workflow: workflow, kind: "implement", position: 0) }
-  let!(:pr_open) { Step.create!(workflow: workflow, kind: "pr_open", position: 1) }
+  let_it_be(:job) { Factories.job(issue_number: 4242) }
+  let_it_be(:workflow) { Workflow.create!(job: job, trigger_kind: "initial") }
+  let_it_be(:implement) { Step.create!(workflow: workflow, kind: "implement", position: 0) }
+  let_it_be(:pr_open) { Step.create!(workflow: workflow, kind: "pr_open", position: 1) }
 
   let(:missing_tool_handler) do
     Class.new(Steps::Base) do

@@ -4,9 +4,9 @@ require "tmpdir"
 RSpec.describe ChatWorkspacePrepareJob do
   include ActiveJob::TestHelper
 
-  let(:user) { Factories.user }
-  let(:repository) { Factories.repository(user: user, owner: "acme", name: "widgets") }
-  let(:chat_session) { ChatSession.create!(user: user) }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:repository) { Factories.repository(user: user, owner: "acme", name: "widgets") }
+  let_it_be(:chat_session) { ChatSession.create!(user: user) }
 
   before do
     @previous_data_root = ENV["SYRUS_DATA_ROOT"]

@@ -3,8 +3,8 @@ require "rails_helper"
 RSpec.describe ScheduledChatMessageFireJob do
   include ActiveJob::TestHelper
 
-  let(:user) { Factories.user }
-  let(:chat_session) { ChatSession.create!(user: user, title: "Planning") }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:chat_session) { ChatSession.create!(user: user, title: "Planning") }
 
   def create_scheduled_message(chat: chat_session, body: "Check JOB-123 and report back.", sent_at: nil)
     ScheduledChatMessage.create!(

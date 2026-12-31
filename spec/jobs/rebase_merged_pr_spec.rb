@@ -1,9 +1,9 @@
 require "rails_helper"
 
 RSpec.describe "Workflow merged PR guard" do
-  let(:user) { Factories.user(github_token: "ghp_test") }
-  let(:repository) { Factories.repository(user: user, owner: "acme", name: "widgets") }
-  let(:job) do
+  let_it_be(:user) { Factories.user(github_token: "ghp_test") }
+  let_it_be(:repository) { Factories.repository(user: user, owner: "acme", name: "widgets") }
+  let_it_be(:job) do
     Factories.job(user: user, repository: repository, issue_number: 42,
                   pr_number: 7, branch_name: "syrus/issue-42-1")
   end
