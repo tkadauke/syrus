@@ -118,6 +118,39 @@ RSpec.describe "Chat proposal batches", type: :request do
     end
   end
 
+  it "keeps destination and notice reads bounded when retrying several pending chats" do
+    unavailable = false
+    allow(ChatTurnJob.queue_adapter).to receive(:enqueue).and_wrap_original do |enqueue, job|
+      raise ActiveJob::EnqueueError, "unavailable" if unavailable && job.is_a?(ChatTurnJob)
+
+      enqueue.call(job)
+    end
+
+    reads = [ 1, 6 ].map do |size|
+      destinations = Array.new(size) { new_chat }
+      cards = destinations.map { |target| proposal("work-#{target.id}", response_chat_session: target) }
+      unavailable = true
+      post path, params: { proposal_ids: cards.map(&:id), route_to_backlog: true, request_key: SecureRandom.uuid }, as: :json
+      perform_enqueued_jobs(only: ChatProposalBatchJob)
+      unavailable = false
+
+      queries = []
+      observe = lambda do |*, payload|
+        sql = payload[:sql]
+        queries << sql if !payload[:cached] && sql.match?(/SELECT .*FROM ["`]?chat_(sessions|messages)\b/i)
+      end
+      ActiveSupport::Notifications.subscribed(observe, "sql.active_record") do
+        perform_enqueued_jobs(only: ChatProposalBatchJob)
+      end
+      destinations.each do |target|
+        expect(ChatTurnJob).to have_been_enqueued.with(target.id, target.messages.sole.id).once
+      end
+      queries.size
+    end
+    expect(reads.first).to be_positive
+    expect(reads.last).to be <= reads.first
+  end
+
   it "attributes newly cascaded prerequisites to their own chats and omits previously filed work" do
     remote = new_chat
     existing = proposal("existing")
