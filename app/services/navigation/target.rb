@@ -59,7 +59,8 @@ module Navigation
     end
 
     def render(row, entry, context, hit, query: nil)
-      return unless row.is_a?(Hash) && text(row[:title]) && authorized_route?(row[:url], entry.routes)
+      return unless row.is_a?(Hash) && text(row[:title]) && safe_path?(row[:url])
+      return unless authorized_route?(row[:url], entry.routes) || (entry.descriptor[:indexed] && IndexedOwner.selection(row))
       return unless (entry.descriptor[:categories] + [ "all" ]).include?(row[:category])
       return unless context.category == "all" || row[:category] == context.category
       return if row.key?(:repositoryId) && !row[:repositoryId].nil? && !context.repository_ids.include?(row[:repositoryId])

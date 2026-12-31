@@ -35,8 +35,27 @@ module GlobalSearch
       hits.first(context.limit - 1) << { id: RESULTS, viewAll: true }
     end
 
-    # The index discovers other owners' records. Only the advanced search
-    # page belongs to this provider. The query is transient discovery data.
+    def self.indexed_sources = Query.search_source_providers
+
+    def self.resolve_indexed(source, ids, context)
+      return [] unless context.category == "all" && indexed_sources.include?(source)
+
+      ids.first(context.limit).filter_map do |id|
+        return [] if context.cancelled?
+
+        key = id.rpartition(":").last
+        next unless key.match?(/\A[1-9]\d{0,18}\z/)
+
+        row = { source.row_id_key => key.to_i, rank: 0, snippet: "" }
+        result = source.result_json(row:, user: context.user)
+        next unless result && Syrus::Host::Navigation.indexed_id(source, row, canonical_slug: result[:slug]) == id
+
+        { id:, category: "all", title: result[:title], url: result[:path], slug: result[:slug],
+          repository: result[:repository_slug], status: result[:state],
+          breadcrumbs: [ I18n.t("global_search.navigation.parent"), result[:repository_slug] ].compact }
+      end
+    end
+
     def self.resolve(ids, context)
       return [] if context.cancelled? || context.category != "all" || !ids.first(context.limit).include?(RESULTS)
 

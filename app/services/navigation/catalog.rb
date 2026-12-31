@@ -11,7 +11,7 @@ module Navigation
     Entry = Data.define(:provider, :descriptor, :routes, :pattern, :namespaces, :access_version) do
       def id = descriptor.fetch(:id)
       def eligible?(query, category)
-        (category == "all" || descriptor[:categories].include?(category)) &&
+        !descriptor[:resolveOnly] && (category == "all" || descriptor[:categories].include?(category)) &&
           query.length >= descriptor[:minQueryLength] && (!pattern || pattern.match?(query))
       rescue Regexp::TimeoutError
         false
@@ -41,15 +41,25 @@ module Navigation
           extension_point: :navigation_provider, provider:, operation: :navigation, timeout:
         ) do
           entry = build(provider)
+          indexed = entry && provider.respond_to?(:indexed_sources) ? IndexedOwner.entries(provider, provider.indexed_sources) : []
           # Fingerprint before filtering other plugins' tabs. Explicit denials
           # have a digest too. Only a failed lookup leaves a missing version.
-          version = Digest::SHA256.hexdigest([ entry&.descriptor, entry&.access_version ].to_json)
-          [ entry, version ]
+          version = Digest::SHA256.hexdigest([ entry&.descriptor, entry&.access_version, indexed.map(&:descriptor) ].to_json)
+          [ [ entry, *indexed ].compact, version ]
         end
         entry, version = Syrus::PluginInvocation.value(response)
         @versions[index] = version
         entry
-      end.sort_by { |entry| [ entry.descriptor[:order], entry.id ] }
+      end.flatten
+      # A dedicated owner takes precedence over source-based rehydration.
+      claimed = @entries.reject { |entry| entry.descriptor[:indexed] }.flat_map(&:namespaces)
+      @entries.select! do |entry|
+        next true unless entry.descriptor[:indexed]
+
+        entry.namespaces.reject! { |namespace| claimed.include?(namespace) }
+        entry.namespaces.any?
+      end
+      @entries.sort_by! { |entry| [ entry.descriptor[:order], entry.id ] }
       @entries = @entries.group_by(&:id).values.filter_map { |group| group.first if group.one? }
       categories = CATEGORIES.drop(1) + entries.filter_map { |entry| entry.id if entry.descriptor[:tab] }
       entries.each { |entry| entry.descriptor[:categories] &= categories }
@@ -117,6 +127,7 @@ module Navigation
         id:, plugin:, categories:, tab:, local: options[:local] == true, order: options[:order].to_i,
         minQueryLength: options[:minQueryLength].to_i.clamp(0, 256), pattern:
       }.compact
+      descriptor[:resolveOnly] = true if options[:resolveOnly]
       namespaces = Array(options[:owns]).select do |namespace|
         next true if plugin == "core"
         next true if namespace.match?(/\A(?:entity|page|folder):#{Regexp.escape(plugin)}[.][\w.-]+\z/)

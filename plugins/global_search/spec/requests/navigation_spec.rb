@@ -1,18 +1,17 @@
 require "rails_helper"
 require Rails.root.join("spec/support/shared_examples/navigation_provider")
 
-RSpec.describe "Global Search navigation", type: :request, reset_plugin_registry: true do
+RSpec.describe "Global Search navigation", type: :request do
   let(:user) { Factories.user }
   let(:repository) { Factories.repository(user: user) }
   let(:provider_id) { "global_search.index" }
   let(:query) { "cobalt" }
   let(:job) { Factories.job_record(user:, repository:, issue_title: "Ship", issue_body: "prepare cobalt tomorrow") }
   let(:target_id) { "slug:JOB:#{job.id}" }
-  let(:owner_id) { "core.jobs" }
+  let(:owner_id) { "core.records" }
   let(:canonical_url) { "/jobs/#{job.slug}" }
 
   before do
-    GlobalSearch.register!
     allow(AppEvents).to receive(:broadcast)
     SyrusSearchDatabaseTasks.prepare!
     GlobalSearch::JobIndex.upsert(job)
@@ -38,15 +37,7 @@ RSpec.describe "Global Search navigation", type: :request, reset_plugin_registry
     Syrus::PluginRegistry.register_direct(:navigation_provider, provider)
   end
 
-  context "with an independent Job owner" do
-    before do
-      owner("jobs", "slug:JOB", "/jobs/:id") do |ids, context|
-        Job.visible_to(context.user).where(id: ids.map { |id| id.split(":").last }).map do |record|
-          { id: "slug:JOB:#{record.id}", title: record.issue_title, category: "jobs", url: "/jobs/#{record.slug}" }
-        end
-      end
-    end
-
+  context "with the built-in record resolver" do
     include_examples "a navigation provider"
 
     it "shares one identity across prompt, title and slug matches and rechecks access" do
@@ -72,9 +63,37 @@ RSpec.describe "Global Search navigation", type: :request, reset_plugin_registry
     end
   end
 
-  it "omits unowned hits and adds only the original query to the localized final link" do
+  it "resolves repository names and saved Jobs together without the index" do
+    id = "repository:#{repository.id}"
+    expect(search(repository.slug)).to include(include(id:, url: "/repositories/#{repository.id}"))
+    PluginRecord.find_by!(name: "global_search").update!(enabled: false)
+    sign_in_as(user)
+    scope = Navigation::Catalog.new(user).as_json[:scope]
+    post "/api/v1/app/navigation/resolve", params: { scope:, ids: [ id, target_id ] }, as: :json
+    expect(response).to have_http_status(:ok)
+    expect(response.parsed_body.fetch("targets")).to match([
+      include("id" => id, "title" => repository.slug),
+      include("id" => target_id, "owner" => owner_id, "breadcrumbs" => include(repository.slug))
+    ])
+  end
+
+  it "rejects a contributor pointing at another plugin's repository tab" do
+    source = Class.new do
+      def self.search_type = "foreign"
+      def self.row_id_key = :foreign_id
+      def self.search_rows(**) = [ { foreign_id: 7, rank: 0 } ]
+    end
+    path = "/repositories/#{repository.id}/plugin/tests?item_id=7"
+    source.define_singleton_method(:result_json) { |**| { title: "Foreign", path: } }
+    Syrus::PluginRegistry.register(name: "foreign", version: "1.0.0", default_enabled: true, disableable: true,
+      experimental: false, requires_syrus: nil, provides: { "global_search:source" => source })
+    expect(search("foreign")).to contain_exactly(include(viewAll: true))
+    expect(dispatch.resolve([ "entity:foreign.foreign:7" ])[:targets]).to be_empty
+  end
+
+  it "adds only the original query to the localized final link" do
     I18n.with_locale(:de) do
-      expect(search).to contain_exactly(include(viewAll: true))
+      expect(search.last).to include(viewAll: true)
       hit = search("cobalt & x=1/ä?").last
       expect(hit).to include(title: "Alle Suchergebnisse anzeigen", breadcrumbs: [ "Suche" ],
         url: "/search", deepLink: "/search?query=cobalt+%26+x%3D1%2F%C3%A4%3F")
@@ -87,9 +106,6 @@ RSpec.describe "Global Search navigation", type: :request, reset_plugin_registry
   it "uses the displayed Epic number for description and slug hits in the Epics tab" do
     epic = Factories.epic(user:, repository:, number: 87123, description: "cobalt rollout")
     GlobalSearch::EpicIndex.upsert(epic)
-    owner("epics", "slug:EPIC", "/epics/:id") do |ids, _|
-      ids.map { |id| { id:, title: "Epic", category: "epics", url: "/epics/#{id.split(':').last}" } }
-    end
     [ query, epic.slug ].each do |text|
       expect(search(text, category: "epics")).to contain_exactly(include(id: "slug:EPIC:#{epic.number}"))
     end
@@ -102,14 +118,13 @@ RSpec.describe "Global Search navigation", type: :request, reset_plugin_registry
     messages = [ [ chat, "cobalt cobalt cobalt" ], [ chat, "a long cobalt message about planning" ], [ hidden, "cobalt" ] ].map do |session, text|
       ChatMessage.create!(chat_session: session, role: "user", content: { "text" => text }).tap { |m| ChatMessageSearchIndex.insert(m) }
     end
-    owner("chats", "slug:CHAT", "/chats/:id") do |ids, _|
-      ids.map { |id| { id:, title: "Chat", category: "chats", url: "/chats/#{id.split(':').last}" } }
-    end
     id = "slug:CHAT:#{chat.id}"
     expect(search(query, category: "chats")).to contain_exactly(
       include(id:, deepLink: "/chats/#{chat.id}?message_id=#{messages.first.id}", excerpt: "cobalt cobalt cobalt")
     )
     expect(dispatch.resolve([ id ])[:targets].first).not_to have_key(:deepLink)
+    chat.chat_participants.find_by!(user:).update!(hidden_at: Time.current)
+    expect(dispatch.resolve([ id ])[:targets]).to be_empty
   end
 
   it "uses the authorized source row key, strips active markup and stops publishing disabled sources" do
@@ -128,10 +143,10 @@ RSpec.describe "Global Search navigation", type: :request, reset_plugin_registry
     owner("notes", "entity:notes.note", "/notes/:id") do |ids, _|
       ids.map { |id| { id:, category: "all", title: "Authorized", url: "/notes/#{id.split(':').last}" } }
     end
-    expect(search).to match([ include(id: "entity:notes.note:7", url: "/notes/7", excerpt: "safe text",
+    expect(search("safe")).to match([ include(id: "entity:notes.note:7", url: "/notes/7", excerpt: "safe text",
       excerptParts: [ { text: "safe", highlight: true }, { text: " text", highlight: false } ]), include(viewAll: true) ])
     PluginRecord.find_by!(name: "notes").update!(enabled: false)
-    expect(search).to contain_exactly(include(viewAll: true))
+    expect(search("safe")).to contain_exactly(include(viewAll: true))
   end
 
   it "reports a timed-out index without publishing partial excerpts" do

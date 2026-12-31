@@ -112,6 +112,19 @@ describe("navigation", () => {
     expect(publish).toHaveBeenCalledWith(expect.objectContaining({ source: "remote.index", failed: true }))
   })
 
+  it("only resolves server-owned tab selections with a single matching record ID", async () => {
+    const { client } = setup([{ ...books, local: false, indexed: true, resolveOnly: true, routes: [] }])
+    expect(await client.search("book", ctx)).toEqual([])
+    expect(postJson).not.toHaveBeenCalled()
+    const match = { ...row, url: "/repositories/7/plugin/books?book_id=1" }
+    vi.mocked(postJson).mockResolvedValueOnce({
+      scope: "user-a",
+      failed: false,
+      targets: [match, { ...row, url: match.url + "&other=1" }, { ...row, url: match.url + "2" }, { ...row, url: "/admin?book_id=1" }]
+    })
+    expect(await client.resolve([row.id], ctx)).toEqual([match])
+  })
+
   it("matches whole route segments with exact queries and ignores malformed templates", async () => {
     const routes = ["/shelves/:id/books/:id?view=full", "/items/:id:id", "/items/pre:id", "/items/:id.json", "/find?q=:id"]
     const { client } = setup([{ ...books, routes }])
