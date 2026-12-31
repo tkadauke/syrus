@@ -1,7 +1,7 @@
-import { Evidence } from "./Timeline"
+import { Evidence, scrollToAnchor } from "./Timeline"
 import { useCallback, useRef, useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { Link } from "react-router-dom"
+import { Link, useLocation } from "react-router-dom"
 import { getJson, postJson } from "@app/api/client"
 import { Button } from "@app/components/Button"
 import { Checkbox } from "@app/components/Checkbox"
@@ -168,6 +168,7 @@ export function DecisionCard({ row }: { row: Request }) {
 
 export function Decisions({ reference, revealId }: { reference?: string; revealId?: number }) {
   const { t } = useT("incidents")
+  const { hash } = useLocation()
   const [page, setPage] = useState<{ before: number | null; revealId?: number }>({ before: null })
   // A new request belongs on the latest page, even when browsing older decisions.
   const before = page.revealId === revealId ? page.before : null
@@ -197,7 +198,7 @@ export function Decisions({ reference, revealId }: { reference?: string; revealI
   if (isError) return <p role="alert">{t("unavailable")}</p>
   if (!data?.decisions || (reference && !before && !data.decisions.length)) return null
   return (
-    <section id="incident-decisions" className="scroll-mt-16 space-y-3 break-words">
+    <section ref={hash === "#incident-decisions" ? scrollToAnchor : undefined} id="incident-decisions" className="scroll-mt-16 space-y-3 break-words">
       <h2 className="font-semibold">
         {t(reference ? "decisions" : history ? "history" : "inbox")}
         {data.state && ` · ${t(data.state)}`}
