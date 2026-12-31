@@ -279,6 +279,7 @@ RSpec.describe "admin API prefix ownership" do
     syrus_dev GET /api/v1/app/admin/operational_logs api/v1/app/admin/operational_logs#index
     syrus_dev GET /api/v1/app/admin/performance api/v1/app/admin/performance#show
     syrus_dev GET /api/v1/app/admin/performance/events api/v1/app/admin/performance#events
+    syrus_dev GET /api/v1/app/admin/permission_factory_resets/targets api/v1/app/admin/permission_factory_resets#targets
     syrus_dev POST /api/v1/app/admin/permission_factory_resets api/v1/app/admin/permission_factory_resets#create
     syrus_dev POST /api/v1/app/admin/permission_factory_resets/preview api/v1/app/admin/permission_factory_resets#preview
     syrus_dev POST /api/v1/app/admin/performance/explain api/v1/app/admin/performance#explain
