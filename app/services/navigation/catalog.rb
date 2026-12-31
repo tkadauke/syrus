@@ -5,6 +5,9 @@ module Navigation
     # request overhead within the client's 1.5 second timeout.
     METADATA_BUDGET = 0.15
     PROVIDER_METADATA_LIMIT = 0.1
+    # Core page metadata reads every enabled plugin's page registrations, so it
+    # gets its own allowance that does not reduce the plugins' shared budget.
+    CORE_METADATA_LIMIT = 0.15
     PART = Syrus::Host::Navigation::PART
     # Keep in sync with the client. Only the final atom may repeat.
     QUERY_PATTERN = /\A\^?(?:[A-Za-z0-9_ .-]|\\[dws]|\[[A-Za-z0-9_ -]+\])+[+*]?\$?\z/
@@ -32,11 +35,13 @@ module Navigation
       @versions = Array.new(providers.size)
       deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + METADATA_BUDGET
       @entries = providers.each_with_index.filter_map do |provider, index|
-        remaining = deadline - Process.clock_gettime(Process::CLOCK_MONOTONIC)
-        next if remaining <= 0
+        started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+        core = provider == Navigation::Pages
+        remaining = deadline - started
+        next if remaining <= 0 && !core
 
         # Share unused time while reserving a slice for later registrations.
-        timeout = [ remaining / (providers.size - index), PROVIDER_METADATA_LIMIT ].min
+        timeout = core ? CORE_METADATA_LIMIT : [ remaining / (providers.size - index), PROVIDER_METADATA_LIMIT ].min
         response = Syrus::PluginInvocation.call(
           extension_point: :navigation_provider, provider:, operation: :navigation, timeout:
         ) do
@@ -47,6 +52,7 @@ module Navigation
           [ entry, version ]
         end
         entry, version = Syrus::PluginInvocation.value(response)
+        deadline += Process.clock_gettime(Process::CLOCK_MONOTONIC) - started if core
         @versions[index] = version
         entry
       end.sort_by { |entry| [ entry.descriptor[:order], entry.id ] }
@@ -99,7 +105,7 @@ module Navigation
       plugin = Syrus::PluginRegistry.plugin_name_for(provider) || "core"
       return if provider.respond_to?(:available?) && !provider.available?(user)
       access_version = provider.access_version(user).to_s if provider.respond_to?(:access_version)
-      options = provider.navigation
+      options = provider.respond_to?(:navigation_for) ? provider.navigation_for(user) : provider.navigation
       key = options.fetch(:key).to_s
       return unless PART.match?(key)
       id = "#{plugin}.#{key}"

@@ -122,6 +122,146 @@ RSpec.describe "Navigation pages catalog", type: :request do
     end
   end
 
+  describe "bootstrap descriptor" do
+    def descriptor(user)
+      sign_in_as(user)
+      get api_v1_app_bootstrap_path
+      response.parsed_body.dig("go_to", "providers").find { |entry| entry["id"] == "core.pages" }
+    end
+
+    it "declares only the namespaces and routes the member may open" do
+      forbidden = Navigation::CorePages::DEFINITIONS.select(&:admin?)
+      provider = descriptor(member)
+
+      expect(provider["owns"]).not_to include(*forbidden.map { |definition| "page:core.#{definition.key}" })
+      expect(provider["routes"]).not_to include(*forbidden.map(&:path))
+      expect(provider["routes"]).to include("/dashboard", "/credentials")
+      expect(provider["routes"].grep(%r{\A/admin})).to be_empty
+    end
+
+    it "declares admin routes to an admin" do
+      expect(descriptor(admin)["routes"]).to include("/admin/queue", "/admin/queue/failed")
+    end
+  end
+
+  describe "plugin registration identities" do
+    def admin_page_paths = Syrus::Plugin::Surface.contributions(:admin_pages).flat_map { |p| Array(p.admin_pages) }.map { |page| page[:path] }
+
+    it "keeps one destination per path and a unique stable id for every plugin page" do
+      pages = Navigation::PluginPages.all
+
+      expect(pages.map(&:key)).to eq(pages.map(&:key).uniq)
+      expect(pages.map(&:path)).to eq(pages.map(&:path).uniq)
+    end
+
+    it "offers every admin-registered page to an admin, even when a sidebar page shares its id" do
+      scope = sign_in_and_scope(admin)
+      offered = targets(:resolve, scope, ids: Navigation::Pages.rows(admin).map(&:id)).pluck("url")
+
+      expect(offered).to include(*admin_page_paths.select { |path| Navigation::Target.safe_path?(path) })
+    end
+
+    it "lists a path registered by core and by a plugin once" do
+      urls = Navigation::Pages.rows(admin).map(&:url)
+
+      expect(urls.count("/admin/plugin_services")).to eq(1)
+      expect(urls).to eq(urls.uniq)
+    end
+
+    it "gives an admin-surface page an identity distinct from a sidebar page with the same registration id" do
+      sidebar = { id: "dup.index", label: "Sidebar", path: "/dup", component: "dup/Page" }
+      admin_page = { id: "dup.index", label: "Admin", path: "/admin/dup", component: "dup/Page" }
+      provider = Class.new do
+        define_singleton_method(:sidebar_pages) { [ sidebar ] }
+        define_singleton_method(:admin_pages) { [ admin_page ] }
+      end
+      allow(Syrus::Plugin::Surface).to receive(:contributions).and_call_original
+      allow(Syrus::Plugin::Surface).to receive(:contributions).with(:sidebar_pages).and_return([ provider ])
+      allow(Syrus::Plugin::Surface).to receive(:contributions).with(:admin_pages).and_return([ provider ])
+
+      pages = Navigation::PluginPages.all
+      expect(pages.map(&:path)).to contain_exactly("/dup", "/admin/dup")
+      expect(pages.map(&:key).uniq.size).to eq(2)
+    end
+  end
+
+  describe "profile destination" do
+    it "is withheld when no plugin declares the profile detail route" do
+      allow(Navigation::PluginPages).to receive(:all).and_return([])
+      scope = sign_in_and_scope(member)
+
+      expect(targets(:resolve, scope, ids: [ core_id("profile") ])).to be_empty
+      expect(Navigation::Pages.navigation_for(member)[:routes]).not_to include("/profiles/#{member.id}")
+    end
+
+    it "is withheld once the plugin that serves it is disabled" do
+      plugin = PluginRecord.find_by!(name: "team_directory")
+      expect(Navigation::Pages.rows(member).map(&:url)).to include("/profiles/#{member.id}")
+
+      plugin.update!(enabled: false)
+      expect(Navigation::Pages.rows(member).map(&:url)).not_to include("/profiles/#{member.id}")
+    ensure
+      plugin&.update!(enabled: true)
+    end
+  end
+
+  describe "registration enrichment" do
+    it "resolves localized label keys from the plugin's own locale files" do
+      member # the directory only registers once the instance has two people
+      page = Navigation::PluginPages.all.find { |entry| entry.label_key == "team_directory:nav_team" }
+      expect(page).to be_present
+
+      expect(Navigation::Pages.title_for(page)).to eq("Team")
+      expect(Navigation::FrontendText.t("team_directory:profiles.team_directory", plugin: "team_directory")).to eq("Team directory")
+      expect(Navigation::FrontendText.t("team_directory:missing.key", plugin: "team_directory")).to be_nil
+      expect(Navigation::FrontendText.t("not a reference")).to be_nil
+    end
+
+    it "uses navigation hash aliases, descriptions, icon and children, and never invents titles" do
+      Dir.mktmpdir do |dir|
+        locale = Pathname(dir).join("app/frontend/i18n/locales/en")
+        locale.mkpath
+        locale.join("shelf.json").write({ title: "Shelf", reading: "reading list", about: "Browse books", child: "Shelves" }.to_json)
+        record = Struct.new(:name, :plugin_root).new("shelf", dir)
+        allow(Syrus::PluginRegistry).to receive(:all_plugins).and_return([ record ])
+        Navigation::FrontendText.instance_variable_set(:@plugin_roots, nil)
+        provider = Class.new do
+          define_singleton_method(:sidebar_pages) do
+            [ { id: "books", label: "Legacy", label_key: "shelf:title", path: "/books", component: "shelf/Books",
+                navigation: { aliasKeys: [ "shelf:reading" ], descriptionKey: "shelf:about", icon: "document",
+                  children: [ { id: "shelves", path: "/books/shelves", labelKey: "shelf:child" },
+                              { id: "ghost", path: "/books/ghost", labelKey: "shelf:absent" } ] } } ]
+          end
+        end
+        allow(Syrus::PluginRegistry).to receive(:plugin_name_for).and_call_original
+        allow(Syrus::PluginRegistry).to receive(:plugin_name_for).with(provider).and_return("shelf")
+        allow(Syrus::Plugin::Surface).to receive(:contributions).and_call_original
+        allow(Syrus::Plugin::Surface).to receive(:contributions).with(:sidebar_pages).and_return([ provider ])
+        allow(Syrus::Plugin::Surface).to receive(:contributions).with(:admin_pages).and_return([])
+
+        rows = Navigation::Pages.rows(member).select { |row| row.url.start_with?("/books") }
+        expect(rows.map(&:url)).to eq(%w[/books /books/shelves])
+        expect(rows.first).to have_attributes(title: "Shelf", aliases: [ "reading list" ], description: "Browse books", icon: "document")
+        expect(rows.last).to have_attributes(title: "Shelves", parent_id: rows.first.id)
+      ensure
+        Navigation::FrontendText.instance_variable_set(:@plugin_roots, nil)
+      end
+    end
+
+    it "keeps a page's id when its route is renamed" do
+      page = ->(path) { { id: "books", label: "Books", path:, component: "shelf/Books" } }
+      provider = Class.new { define_singleton_method(:sidebar_pages) { [ page.call(@path) ] } }
+      ids = %w[/books /library].map do |path|
+        provider.instance_variable_set(:@path, path)
+        allow(Syrus::Plugin::Surface).to receive(:contributions).and_call_original
+        allow(Syrus::Plugin::Surface).to receive(:contributions).with(:sidebar_pages).and_return([ provider ])
+        Navigation::PluginPages.all.find { |entry| entry.path == path }.then { |entry| Navigation::PluginPages.id(entry) }
+      end
+
+      expect(ids.uniq.size).to eq(1)
+    end
+  end
+
   describe "feature flags" do
     it "hides the admin Features page until the instance declares features" do
       allow(Features::SyncFromYaml).to receive(:declarations).and_return([])
@@ -135,7 +275,7 @@ RSpec.describe "Navigation pages catalog", type: :request do
   describe "plugin pages" do
     it "adds top-level pages only for review and memories and no plugin-specific records" do
       scope = sign_in_and_scope(member)
-      urls = search(scope, "re").pluck("url") + search(scope, "memories").pluck("url")
+      urls = search(scope, "review").pluck("url") + search(scope, "memories").pluck("url")
 
       expect(urls).to include("/review", "/memories")
       expect(urls.grep(%r{\A/(?:review|calendar|memories)/})).to be_empty

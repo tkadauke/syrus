@@ -191,8 +191,14 @@ registers its own pages a second time.
   not destinations. Adding a menu entry or route without a definition fails
   `spec/services/navigation/core_pages_spec.rb`, which reads the SPA menus.
 - `Navigation::PluginPages` reads the same `sidebar_pages` and `admin_pages`
-  surface contributions the SPA already consumes (`page:core.plugin:<plugin>.<id>`,
-  children from the `navigation` hash). Disabling a plugin withdraws its pages;
+  surface contributions the SPA already consumes (`page:core.plugin:<plugin>.<id>`;
+  admin-surface pages append `.admin` so a sidebar and an admin page sharing a
+  registration id keep distinct identities, and registrations pointing at one
+  path, including a path core defines, are one destination). Titles, aliases and
+  descriptions come from the registration's `label_key` and `navigation` keys,
+  resolved from the plugin's frontend locale files (`Navigation::FrontendText`),
+  with the plain `label` as the legacy default. Children come from the validated
+  `navigation.children` and are withheld when their label key cannot be resolved. Disabling a plugin withdraws its pages;
   a page's `authorize_path` hook and admin-only status are checked on every
   search and resolve. Plugins contribute top-level pages only. Records such as
   individual reviews, events or memories need their own provider.
@@ -200,3 +206,10 @@ registers its own pages a second time.
   hides in their sidebar stays in the catalog, a forbidden one is never returned
   or resolvable. Plugin page titles are the plugin's declared label, because
   plugin i18next keys are not available to the server.
+
+The descriptor bootstrap sends (`Pages.navigation_for(user)`) lists only the
+namespaces and routes the signed-in user may open; forbidden destinations never
+appear in it. The profile destination exists only while some enabled
+registration declares the `/profiles/:id` route. Because building it reads every
+plugin's page registrations, `Navigation::Pages` has its own metadata allowance
+(`Catalog::CORE_METADATA_LIMIT`) outside the plugins' shared budget.
