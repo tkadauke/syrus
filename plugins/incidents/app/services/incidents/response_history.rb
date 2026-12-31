@@ -42,7 +42,7 @@ module Incidents
         @intervals.last[:impact_ended_at] = row.proposal.fetch("impact_ended_at") if row.action == "resolve"
         if row.action == "reopen"
           @intervals << { started_at: row.proposal["started_at"] }
-          @fields.except!("verification", "risks", "intervention")
+          @fields.except!("verification", "risks", "intervention", "next_update")
         end
       end
     end

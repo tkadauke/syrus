@@ -13,17 +13,17 @@ module NotificationChannels
   end
 
   # Returns the channels the notification was handed to.
-  def self.deliver(user:, body:, channels:, target_path: nil)
+  def self.deliver(user:, body:, channels:, target_path: nil, authorization: nil)
     Array(channels).map(&:to_s).uniq.select do |channel|
-      deliver_to(channel, user: user, body: body, target_path: target_path)
+      deliver_to(channel, user: user, body: body, target_path: target_path, authorization: authorization)
     rescue StandardError => e
       Rails.logger.warn("[NotificationChannels] #{channel} delivery for user #{user.id} failed: #{e.class}: #{e.message}")
       false
     end
   end
 
-  def self.deliver_to(channel, user:, body:, target_path:)
-    return deliver_mail(user, body, target_path) if channel == MAIL
+  def self.deliver_to(channel, user:, body:, target_path:, authorization:)
+    return deliver_mail(user, body, target_path, authorization) if channel == MAIL
     return false unless PlatformDelivery::Registry.registered?(channel)
 
     identity = user.platform_identities.find_by(platform: channel)
@@ -34,10 +34,10 @@ module NotificationChannels
   end
   private_class_method :deliver_to
 
-  def self.deliver_mail(user, body, target_path)
+  def self.deliver_mail(user, body, target_path, authorization)
     return false if user.email_address.blank?
 
-    NotificationChannelMailer.with(locale: user.locale).notice(user, body, target_path).deliver_later
+    NotificationChannelMailer.with(locale: user.locale, authorization: authorization).notice(user, body, target_path).deliver_later
     true
   end
   private_class_method :deliver_mail
