@@ -519,6 +519,7 @@
   "step_latest": "latest",
   "step_execution_details_toggle": "Execution details",
   "run_execution_details_toggle": "Execution details",
+  "run_unavailable": "This Run is unavailable.",
   "run_number": "Run #{{id}}",
   "run_rate_limited": "rate limited",
   "run_started_at": "Started",

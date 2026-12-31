@@ -1,3 +1,4 @@
+import { routePrefix } from "../lib/routing"
 import { TrainRepairs } from "../components/TrainRepairs"
 import { PluginBacklinks } from "../components/PluginBacklinks"
 import { keepPreviousDataWithin } from "../lib/placeholderData"
@@ -40,6 +41,7 @@ import {
   deleteJobCommand,
   fetchJobDependencyOptions,
   fetchJobDetail,
+  fetchJobRun,
   fetchJobUnlandPlan,
   fetchJobWorkflows,
   fetchJobTab,
@@ -139,6 +141,36 @@ import { useConfirm } from "../hooks/useConfirm"
 
 const TimelineTab = lazy(() => import("./jobDetail/Timeline").then((module) => ({ default: module.TimelineTab })))
 const HIDE_UNSATISFIED_DEPENDENCIES_STATES = new Set(["running", "coding", "implemented", "approved", "landing", "closed", "no_change_needed"])
+
+export function JobRunRoute() {
+  const { t } = useT("jobs")
+  const { id = "", runId = "" } = useParams()
+  const prefix = routePrefix(useLocation().pathname)
+  const valid = /^[1-9]\d*$/.test(id) && /^[1-9]\d*$/.test(runId)
+  const summary = useQuery({
+    queryKey: ["jobRun", id, runId],
+    queryFn: () => fetchJobRun(id, runId),
+    enabled: valid,
+    refetchOnMount: "always",
+    retry: false
+  })
+  if (!valid || summary.isError) return <PanelMessage tone="error">{t("run_unavailable")}</PanelMessage>
+  if (summary.isPending || !summary.isFetchedAfterMount) return <PanelMessage>{t("run_loading")}</PanelMessage>
+
+  const run = summary.data
+  return (
+    <section className="space-y-3">
+      <Link className="text-brand hover:underline" to={withRoutePrefix(`/jobs/${run.job_id}`, prefix)}>
+        {jobSlug(run.job_id)} · {run.job_title}
+      </Link>
+      <div className="flex flex-wrap items-center gap-2">
+        <PageHeading>{t("run_number", { id: run.id })}</PageHeading>
+        <StatusPill state={run.state} />
+      </div>
+      <p className="font-mono">{workflowSlug(run.workflow_id)}</p>
+    </section>
+  )
+}
 
 export function JobDetailRoute() {
   const { t } = useT("jobs")
