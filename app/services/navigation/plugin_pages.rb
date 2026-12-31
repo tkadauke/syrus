@@ -8,15 +8,21 @@ module Navigation
       :navigation, :authorize_path, :parent)
 
     # Sidebar pages first, then admin pages. Failed providers contribute nothing.
+    # A sidebar and an admin page may share a plugin's id, so admin identities
+    # carry their surface. Registrations that point at one path are one
+    # destination, whichever surface declared it first.
     def self.all
       sidebar = collect(:sidebar_pages, :sidebar_page, admin: false)
       admin = collect(:admin_pages, :admin_page, admin: true)
       (sidebar + admin).flat_map { |page| [ page, *children(page) ] }
         .select { |page| Syrus::Host::Navigation::PART.match?(page.key) }
-        .uniq(&:key)
+        .uniq(&:key).uniq(&:path)
     end
 
+    # A page whose path is a template ("/profiles/:id") is not a destination.
     def self.routes = all.map(&:path).select { |path| Target.safe_path?(path) }
+
+    def self.route?(path) = routes.include?(path)
 
     def self.collect(capability, extension_point, admin:)
       Syrus::Plugin::Surface.contributions(capability).flat_map do |provider|
@@ -34,19 +40,24 @@ module Navigation
       return unless id.present? && Target.safe_path?(path)
 
       plugin = Syrus::PluginRegistry.plugin_name_for(provider) || page[:component].to_s.split("/").first.presence || "plugin"
-      Page.new(key: qualified(plugin, id), plugin:, section: page[:section].presence&.to_s || "primary",
+      key = qualified(plugin, id)
+      key = "#{key}.admin" if admin
+      Page.new(key:, plugin:, section: page[:section].presence&.to_s || "primary",
         label: page[:label].to_s, label_key: page[:label_key].presence&.to_s, path:,
         paths: Array(page[:paths].presence || path).map(&:to_s), order: page[:order].to_i,
         icon: page[:icon].presence&.to_s, admin:, navigation: page[:navigation].is_a?(Hash) ? page[:navigation] : {},
         authorize_path: page[:authorize_path], parent: nil)
     end
 
+    # Children come from the validated navigation metadata, which already
+    # requires an id, a safe path and a label key. A child whose label cannot be
+    # resolved is withheld rather than given an invented title.
     def self.children(page)
-      Array(page.navigation[:children]).first(40).filter_map do |child|
-        next unless child.is_a?(Hash) && Target.safe_path?(child[:path]) && child[:id].is_a?(String)
+      Array(Navigation::Page.metadata(page.navigation).dig(:navigation, :children)).filter_map do |child|
+        label = Navigation::FrontendText.t(child[:labelKey], plugin: page.plugin) or next
 
         Page.new(key: "#{page.key}.#{child[:id]}", plugin: page.plugin, section: page.section,
-          label: child[:id].tr("_-", "  ").strip.capitalize, label_key: child[:labelKey], path: child[:path], paths: [ child[:path] ],
+          label:, label_key: child[:labelKey], path: child[:path], paths: [ child[:path] ],
           order: child[:order].to_i, icon: child[:icon].presence&.to_s, admin: page.admin,
           navigation: child, authorize_path: page.authorize_path, parent: page.key)
       end
