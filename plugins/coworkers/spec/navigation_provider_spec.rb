@@ -38,6 +38,15 @@ RSpec.describe "Coworker navigation", type: :request do
     expect(search("@love")).to be_empty
   end
 
+  it "matches Unicode display names across case changes and ranks them before limiting" do
+    profile.update!(name: "Élodie")
+    coworker("design", name: "A team with élodie")
+
+    expect(search("Élodie", limit: 1)).to contain_exactly(include(id: target_id, matchKind: "exact"))
+    expect(search("élODIE", limit: 1)).to contain_exactly(include(id: target_id, matchKind: "exact"))
+    expect(search("élo", limit: 1)).to contain_exactly(include(id: target_id, matchKind: "prefix"))
+  end
+
   it "distinguishes duplicate names by current handle and exposes only public profile data" do
     sibling = coworker("maya-design")
     expect(search("mAyA")).to contain_exactly(
