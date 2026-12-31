@@ -24,6 +24,19 @@ RSpec.describe "Briefing topic navigation", type: :request do
 
   include_examples "a navigation provider"
 
+  it "ranks exact and prefix matches ahead of earlier alphabetical substrings before limiting" do
+    OperatorBriefing::BriefingTopic.create!(repository:, slug: "april", title: "April Release")
+    OperatorBriefing::BriefingTopic.create!(repository:, slug: "release", title: "Release")
+
+    expect(dispatch(limit: 1).search(provider_id, "release")[:targets]).to match([
+      include(title: "Release", matchKind: "exact")
+    ])
+    expect(dispatch(limit: 2).search(provider_id, "release")[:targets]).to match([
+      include(title: "Release", matchKind: "exact"),
+      include(id: target_id, matchKind: "prefix")
+    ])
+  end
+
   it "applies the invocation's narrower repository scope before limiting either lookup" do
     allowed = Factories.repository(user:)
     visible = OperatorBriefing::BriefingTopic.create!(repository: allowed, slug: "web", title: "Web release")
