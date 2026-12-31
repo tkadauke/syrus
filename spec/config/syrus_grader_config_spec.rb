@@ -190,6 +190,13 @@ RSpec.describe "Syrus grader configuration" do
     expect(resolved).to match_array(configured)
   end
 
+  it "allows time for large diff captures alongside the other browser flows" do
+    config = SyrusYml.new(Rails.root.join(".syrus.yml").read).parse
+    capture_shard = config.grade.steps.find { |step| step.name == "e2e-2-of-3" }
+
+    expect(capture_shard.timeout_minutes).to be >= 15 + 20
+  end
+
   # Regression: undeclared, the browser suite was charged one generic memory
   # unit while it used several gigabytes, and concurrent graders OOM-killed
   # worker pods. A declared working set is what admission reserves.
