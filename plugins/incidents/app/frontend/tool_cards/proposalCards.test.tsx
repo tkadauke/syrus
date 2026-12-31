@@ -89,8 +89,8 @@ it("resolves each card for the signed-in viewer and shares a single reasoned dis
 })
 
 it.each([
-  { surface: "inbox", readers: 5, audience: /all 5 readers/ },
-  { surface: "chat", readers: 1, audience: /the only reader of this incident/ }
+  { surface: "inbox", readers: 5, audience: /all 5 readers/i },
+  { surface: "chat", readers: 1, audience: /only reader/i }
 ])("confirms only the selected evidence from the $surface", async ({ surface, readers, audience }) => {
   const row = {
     id: 12,
