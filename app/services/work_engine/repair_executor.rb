@@ -934,7 +934,8 @@ module WorkEngine
 
         def prepare_for_reclassification!(job)
           original_reason = job.triaging_reason.to_s
-          job.with_lock do
+          # A blocked enqueue is rescued per Job inside the outer repair fence.
+          job.with_lock(requires_new: true) do
             job.reload(lock: true)
             return false unless job.triaging?
             return false unless Job::Kind.classifiable?(job.kind)

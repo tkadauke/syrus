@@ -8,6 +8,8 @@ models:
       Vary running and repair owners, direct and indirect membership through
       a stack Workflow, Step or Run, the locked retry check and a surrendered
       repository key. The common Job lock serializes reservation and mutation.
+      Classifier retries execute under that lock. The stalled intake specs
+      check rollback of an individual blocked enqueue inside the fence.
   mirrors:
   - path: app/services/break_glass/fence.rb
     owner: Fence
@@ -117,3 +119,7 @@ models:
     owner: FinishWorkflowFromTerminalDescendants
     method: perform
     sha: 3bc68c4f7273e8af
+  - path: app/services/work_engine/repair_executor.rb
+    owner: ReclassifyStalledIntake
+    method: prepare_for_reclassification!
+    sha: d2c13638d7eb9c45
