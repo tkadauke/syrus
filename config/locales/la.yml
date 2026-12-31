@@ -781,6 +781,7 @@ la:
     landing_lanes:
       feature_disabled: "Viae imponendi in hac instantia non activatae sunt."
     chats:
+      proposal_batch_summary: "Confirmata sunt opera singula (%{jobs}) et epica (%{epics}) cum operibus subiectis (%{children})."
       groups:
         shared_with_me: "Mecum communicata"
       messages:
@@ -825,6 +826,8 @@ la:
         pending_action_confirmation_failed: "Pending action confirmari non potuit."
         pending_action_group_inactive: "Pending action group iam activa non est."
         pending_action_group_unresolved: "Pending action group soluta non est."
+        invalid_batch: "Elige usque ad 500 proposita et iterum conare."
+        filing_failed: "Propositum inscribi non potuit. Singula inspice et iterum conare."
         proposal_already_confirmed: "Proposal iam confirmata est."
         proposal_inactive: "Proposal iam proposita non est."
         repository_not_attached: "Nullum Repository huic Chat adiunctum est."

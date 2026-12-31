@@ -94,6 +94,8 @@ class ChatQueuedMessagePromoter
   end
 
   def batchable_system_notice?(queued_message)
+    return false if queued_message.content.is_a?(Hash) && queued_message.content["proposal_batch_id"]
+
     queued_message.promoted_role == "system" && !queued_message.authorization_continuation? && !queued_message.loop_iteration?
   end
 

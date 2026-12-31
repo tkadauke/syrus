@@ -781,6 +781,7 @@ de:
     landing_lanes:
       feature_disabled: "Landing-Lanes sind auf dieser Instanz nicht aktiviert."
     chats:
+      proposal_batch_summary: "Bestätigt wurden eigenständige Jobs (%{jobs}) und Epics (%{epics}) mit %{children} untergeordneten Jobs."
       groups:
         shared_with_me: "Mit mir geteilt"
       messages:
@@ -825,6 +826,8 @@ de:
         pending_action_confirmation_failed: "Die ausstehende Aktion konnte nicht bestätigt werden."
         pending_action_group_inactive: "Die Gruppe ausstehender Aktionen ist nicht mehr aktiv."
         pending_action_group_unresolved: "Die Gruppe ausstehender Aktionen ist nicht abgeschlossen."
+        invalid_batch: "Wähle bis zu 500 Vorschläge aus und versuche es erneut."
+        filing_failed: "Der Vorschlag konnte nicht eingereicht werden. Prüfe die Angaben und versuche es erneut."
         proposal_already_confirmed: "Der Vorschlag wurde bereits bestätigt."
         proposal_inactive: "Der Vorschlag ist nicht mehr vorgeschlagen."
         repository_not_attached: "Mit diesem Chat ist kein Repository verknüpft."
