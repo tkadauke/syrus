@@ -291,6 +291,8 @@ RSpec.describe RuntimeSessions::Operation do
       expect(runtime_session.metadata).not_to include("pid")
       expect(described_class.current(runtime_session)).to include("state" => "timed_out", "outcome" => "provider_gone")
       expect(cleaned).to include({ pid: 3 })
+    ensure
+      release << true if release
     end
 
     it "renews the lifecycle lease while the provider operation heartbeats" do
