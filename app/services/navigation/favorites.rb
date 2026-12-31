@@ -3,7 +3,8 @@ module Navigation
     class Conflict < StandardError; end
     class Unavailable < StandardError; end
 
-    def initialize(catalog)
+    def initialize(catalog, &authorize_write)
+      @authorize_write = authorize_write
       @user = catalog.user
       @catalog = catalog
       @records = records
@@ -47,24 +48,28 @@ module Navigation
     def order(ids, expected)
       check_revision!(expected)
       active = visible.index_by(&:target_id)
-      raise Conflict unless ids.is_a?(Array) && ids.tally == active.keys.tally
+      raise Conflict unless ids.is_a?(Array) && ids.any? && ids.tally == active.keys.tally
 
       # Only explicit reordering reclaims slots. Keep displaced identities
       # after the visible list so they can still return on re-enable.
       ordered = active.values_at(*ids) + (@records - active.values)
       persist do
         NavigationFavorite.where(user: @user).update_all("position = -position")
-        ordered.each_with_index { |record, index| record.update_columns(position: index + 1) }
+        ordered.each_with_index do |record, index|
+          raise Conflict unless record.update_columns(position: index + 1, updated_at: Time.current)
+        end
       end
     end
 
     private
 
     def resolve(ids)
-      ids.each_slice(Dispatch::MAX).flat_map do |batch|
-        result = Dispatch.new(@catalog, limit: Dispatch::MAX).resolve(batch)
-        @failed ||= result[:failed]
-        result[:targets]
+      ids.group_by { |id| @catalog.owner(id) }.except(nil).values.flat_map do |owned|
+        owned.each_slice(Dispatch::MAX).flat_map do |batch|
+          result = Dispatch.new(@catalog, limit: Dispatch::MAX).resolve(batch)
+          @failed ||= result[:failed]
+          result[:targets]
+        end
       end
     end
 
@@ -87,8 +92,10 @@ module Navigation
     # Provider calls happen outside the lock. Compare the complete database
     # snapshot again under the owner lock, including rows invisible to clients.
     def persist
-      @user.with_lock do
-        raise Conflict unless records.map(&:attributes) == @records.map(&:attributes)
+      @authorize_write&.call
+      @user.with_lock(requires_new: true) do
+        current = NavigationFavorite.uncached { records }
+        raise Conflict unless current.map(&:attributes) == @records.map(&:attributes)
         yield
         @records = records
       end
