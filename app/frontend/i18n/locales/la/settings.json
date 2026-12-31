@@ -1049,6 +1049,7 @@
     "recent_pr_ingestions_heading": "Recentes Susceptiones PR"
   },
   "repository_documents": {
+    "unavailable": "Hoc documentum praesto non est.",
     "loading": "Documenta receptaculi onerantur...",
     "description": "Documenta auxiliaria operationibus agentis in hoc receptaculo praebita.",
     "documentation": "Documentatio",

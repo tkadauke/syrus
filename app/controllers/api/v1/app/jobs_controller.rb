@@ -377,6 +377,8 @@ module Api
             .find(params[:run_id])
           render json: { id: run.id, state: run.state, workflow_id: run.parent_workflow_id,
             job_id: job.id, job_title: job.title }
+        rescue ActiveRecord::RecordNotFound
+          render_error("not_found", I18n.t("api.jobs.errors.run_not_found"), status: :not_found)
         end
 
         def run_artifacts

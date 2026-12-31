@@ -142,6 +142,14 @@ const TimelineTab = lazy(() => import("./jobDetail/Timeline").then((module) => (
 const HIDE_UNSATISFIED_DEPENDENCIES_STATES = new Set(["running", "coding", "implemented", "approved", "landing", "closed", "no_change_needed"])
 
 export function JobRunRoute() {
+  return (
+    <Page.Root size="wide">
+      <JobRunSummary />
+    </Page.Root>
+  )
+}
+
+function JobRunSummary() {
   const { t } = useT("jobs")
   const { id = "", runId = "" } = useParams()
   const prefix = routePrefix(useLocation().pathname)

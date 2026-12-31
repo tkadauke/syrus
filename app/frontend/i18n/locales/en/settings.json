@@ -1049,6 +1049,7 @@
     "recent_pr_ingestions_heading": "Recent PR ingestions"
   },
   "repository_documents": {
+    "unavailable": "This document is unavailable.",
     "loading": "Loading repository documents...",
     "description": "Supporting documents available to agent runs for this repository.",
     "documentation": "Documentation",

@@ -12,6 +12,8 @@ module Api
           repository = find_repository
           document = repository.repository_documents.where(kind: "file").joins(:file_blob).find(params[:document_id])
           render json: { repository: repository_json(repository), document: document_json(document) }
+        rescue ActiveRecord::RecordNotFound
+          render_error("not_found", I18n.t("api.repository_documents.unavailable"), status: :not_found)
         end
 
         def create
