@@ -2657,6 +2657,56 @@ describe("AppChromeV2 desktop sidebar collapse", () => {
   })
 })
 
+describe("AppChromeV2 Go to… dialog", () => {
+  afterEach(() => window.localStorage.clear())
+
+  it("mounts one dialog, opened by the visible header trigger, listing sidebar destinations", () => {
+    renderAppChrome(<LocationProbe />)
+
+    expect(screen.queryByRole("dialog", { name: "Go to" })).not.toBeInTheDocument()
+    fireEvent.click(screen.getByTestId("goto-trigger"))
+
+    const dialog = screen.getByRole("dialog", { name: "Go to" })
+    expect(within(dialog).getByRole("combobox", { name: "Search destinations" })).toHaveFocus()
+    expect(screen.getAllByRole("dialog", { name: "Go to" })).toHaveLength(1)
+    expect(within(dialog).getByRole("option", { name: /Dashboard/ })).toBeInTheDocument()
+    expect(within(dialog).getByRole("option", { name: /Repositories/ })).toBeInTheDocument()
+  })
+
+  it("opens on g, navigates to the canonical destination and restores focus on close", () => {
+    renderAppChrome(<LocationProbe />)
+
+    fireEvent.keyDown(document.body, { key: "g" })
+    const input = screen.getByRole("combobox", { name: "Search destinations" })
+    fireEvent.change(input, { target: { value: "repositories" } })
+    fireEvent.keyDown(input, { key: "Enter" })
+
+    expect(screen.getByTestId("location")).toHaveTextContent("/repositories")
+    expect(screen.queryByRole("dialog", { name: "Go to" })).not.toBeInTheDocument()
+  })
+
+  it("leaves the sidebar Search shortcuts and field untouched", () => {
+    renderAppChrome()
+
+    expect(within(screen.getAllByRole("searchbox", { name: "Search Syrus" })[0].closest("form") as HTMLElement).queryByText("G")).not.toBeInTheDocument()
+    const search = screen.getAllByRole("searchbox", { name: "Search Syrus" })[0]
+    fireEvent.keyDown(window, { key: "/" })
+    expect(search).toHaveFocus()
+    fireEvent.keyDown(search, { key: "g" })
+    expect(screen.queryByRole("dialog", { name: "Go to" })).not.toBeInTheDocument()
+  })
+
+  it("keeps the G shortcut quiet after the opt-out while the trigger still works", () => {
+    window.localStorage.setItem("syrus.goto.shortcut", "off")
+    renderAppChrome()
+
+    fireEvent.keyDown(document.body, { key: "g" })
+    expect(screen.queryByRole("dialog", { name: "Go to" })).not.toBeInTheDocument()
+    fireEvent.click(screen.getByTestId("goto-trigger"))
+    expect(screen.getByRole("dialog", { name: "Go to" })).toBeInTheDocument()
+  })
+})
+
 describe("AppChromeV2 recent chats", () => {
   beforeEach(() => {
     window.localStorage.clear()

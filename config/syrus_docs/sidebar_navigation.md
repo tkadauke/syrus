@@ -5,6 +5,29 @@ Schedules, Team, plus pages contributed by enabled plugins). Each user can
 customize it; preferences are stored per user and only affect the sidebar, not
 routes.
 
+## Go to… dialog
+
+Press **G** or choose **Go to…** in the page header (or the search icon in the
+mobile header) to open a quick navigation dialog. It lists the pages you can
+use, including enabled plugins' pages and, for admins, admin pages. Pages you
+hid from the sidebar stay reachable. The sidebar **Search…** field and its
+`/` and Cmd/Ctrl+K shortcuts are unchanged.
+
+- Tabs: **All**, **Navigation**, **Epics**, **Jobs**, **Chats**, plus any tabs
+  enabled plugins add. Click a tab or press **Tab** / **Shift+Tab**; your
+  query stays.
+- **↑** and **↓** move through results, **Enter** opens the selected one, and
+  **Cmd/Ctrl+Enter** opens it in a new tab. **Esc**, the close button or a
+  click outside closes the dialog and returns focus to where you were.
+- **F6** (Shift+F6 backwards) moves focus between the search field, the
+  selected row's tools and the tabs.
+- **G** does nothing while you type, compose text with an input method, use a
+  terminal or code editor, or have another dialog open, and ignores held keys.
+  Choose **Turn off G shortcut** in the dialog footer to disable it; the
+  header button keeps working.
+
+Go to… only navigates. It does not start chats or run actions.
+
 ## Go to… documents and Runs
 
 In **All**, enter part of a repository document title or filename to open
