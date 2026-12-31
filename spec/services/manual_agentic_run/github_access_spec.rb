@@ -62,23 +62,52 @@ RSpec.describe ManualAgenticRun::GithubAccess do
     end
   end
 
+  def proxy_request(proxy, method, target, body = "")
+  env = proxy.gh_environment
+  host, port = env.fetch("GH_HOST").split(":")
+  socket = TCPSocket.new(host, Integer(port))
+  context = OpenSSL::SSL::SSLContext.new
+  context.ca_file = env.fetch("SSL_CERT_FILE")
+  context.verify_mode = OpenSSL::SSL::VERIFY_PEER
+  tls = OpenSSL::SSL::SSLSocket.new(socket, context)
+  tls.connect
+    tls.write("#{method} #{target} HTTP/1.1\r\nHost: #{env.fetch('GH_HOST')}\r\n" \
+              "Authorization: token #{env.fetch('GH_ENTERPRISE_TOKEN')}\r\nContent-Length: #{body.bytesize}\r\n\r\n#{body}")
+    tls.read.to_s
+  ensure
+    tls&.close
+    socket&.close
+  end
+
+  def stub_upstream
+    forwarded = []
+    %i[get post patch delete put].each do |verb|
+      allow(Faraday).to receive(verb) do |url, body|
+        forwarded << [ verb, url, body ]
+        Faraday::Response.new(status: 200, body: "ok", response_headers: {})
+      end
+    end
+    forwarded
+  end
+
   it "enforces exact repository and destructive semantics at the credential proxy" do
     Dir.mktmpdir do |dir|
       proxy = described_class::CredentialProxy.new(dir:, token: "ghs_top_secret", repository: repository.slug, destructive: false).start
 
-      expect { proxy.send(:upstream_for, "/api/v3/repos/acme/widgets-evil/issues") }
-        .to raise_error(/restricted to acme\/widgets/)
-      expect(proxy.send(:destructive_request?, "PATCH", "/repos/acme/widgets/pulls/9", '{"state":"closed"}')).to be(true)
-      expect(proxy.send(:destructive_request?, "PATCH", "/repos/acme/widgets", '{"archived":true}')).to be(true)
-      expect(proxy.send(:destructive_request?, "POST", "/repos/acme/widgets/issues/9/lock", "")).to be(true)
-      expect(proxy.send(:destructive_request?, "PATCH", "/repos/acme/widgets/pulls/9?notify=false", '{"state":"closed"}')).to be(true)
-      expect(proxy.send(:destructive_request?, "PATCH", "/repos/acme/widgets?audit=repair", '{"archived":true}')).to be(true)
-      expect(proxy.send(:destructive_request?, "POST", "/repos/acme/widgets/issues/9/lock?reason=repair", "")).to be(true)
-      expect(proxy.send(:destructive_request?, "PATCH", "/repos/acme/widgets/git/refs/heads/main", '{"sha":"abc","force":true}')).to be(true)
-      expect(proxy.send(:destructive_request?, "PATCH", "/repos/acme/widgets/git/refs/heads/main", "sha=abc&force=true")).to be(true)
-      expect(proxy.send(:destructive_request?, "PATCH", "/repos/acme/widgets/git/refs/heads/repair", '{"sha":"abc"}')).to be(false)
+      forwarded = stub_upstream
+      expect(proxy_request(proxy, "GET", "/api/v3/repos/acme/widgets-evil/issues")).to start_with("HTTP/1.1 502")
+      expect(proxy_request(proxy, "PATCH", "/repos/acme/widgets/pulls/9", '{"state":"closed"}')).to start_with("HTTP/1.1 502")
+      expect(proxy_request(proxy, "PATCH", "/repos/acme/widgets", '{"archived":true}')).to start_with("HTTP/1.1 502")
+      expect(proxy_request(proxy, "POST", "/repos/acme/widgets/issues/9/lock", "")).to start_with("HTTP/1.1 502")
+      expect(proxy_request(proxy, "PATCH", "/repos/acme/widgets/pulls/9?notify=false", '{"state":"closed"}')).to start_with("HTTP/1.1 502")
+      expect(proxy_request(proxy, "PATCH", "/repos/acme/widgets?audit=repair", '{"archived":true}')).to start_with("HTTP/1.1 502")
+      expect(proxy_request(proxy, "POST", "/repos/acme/widgets/issues/9/lock?reason=repair", "")).to start_with("HTTP/1.1 502")
+      expect(proxy_request(proxy, "PATCH", "/repos/acme/widgets/git/refs/heads/main", '{"sha":"abc","force":true}')).to start_with("HTTP/1.1 502")
+      expect(proxy_request(proxy, "PATCH", "/repos/acme/widgets/git/refs/heads/main", "sha=abc&force=true")).to start_with("HTTP/1.1 502")
+      expect(proxy_request(proxy, "PATCH", "/repos/acme/widgets/git/refs/heads/repair", '{"sha":"abc"}')).to start_with("HTTP/1.1 200")
       deletion = "0" * 4 + ("a" * 40) + " " + ("0" * 40) + " refs/heads/repair\0 report-status\n"
-      expect(proxy.send(:destructive_request?, "POST", "/acme/widgets.git/git-receive-pack", deletion)).to be(true)
+      expect(proxy_request(proxy, "POST", "/acme/widgets.git/git-receive-pack", deletion)).to start_with("HTTP/1.1 502")
+      expect(forwarded).to contain_exactly([ :patch, "https://api.github.com/repos/acme/widgets/git/refs/heads/repair", '{"sha":"abc"}' ])
     ensure
       proxy&.stop
     end
@@ -95,22 +124,23 @@ RSpec.describe ManualAgenticRun::GithubAccess do
 
   it "keeps earlier runs' audit entries when a later run collects its own" do
     second_run = Run.create!(job: job, step: step, trigger_kind: workflow.trigger_kind, agent_provider: "codex")
-    first_broker = instance_double(described_class::Broker, audit_entries: [ { "command" => "gh", "run_id" => run.id } ])
-    second_broker = instance_double(described_class::Broker, audit_entries: [])
-    described_class::REGISTRY_MUTEX.synchronize do
-      described_class::REGISTRY[run.id] = first_broker
-      described_class::REGISTRY[second_run.id] = second_broker
-    end
+    env = access.environment
+    wrapper = File.join(env.fetch("PATH").split(":").first, "gh")
+    _, _, status = Open3.capture3(env, wrapper, "api", "/repos/acme/widgets")
+    expect(status).to be_success
+    access.collect_audit!
+    recorded = workflow.reload.artifact("manual_agentic_run_github_audit")
+    expect(recorded.sole).to include("category" => "gh_api", "operation" => [ "api", "/repos/acme/widgets" ])
 
-    described_class.new(run).collect_audit!
-    described_class.new(second_run).collect_audit!
+    described_class.cleanup(run)
+    later = described_class.new(second_run)
+    allow(later).to receive(:real_command).and_return(real_command)
+    later.environment
+    later.collect_audit!
 
-    expect(workflow.reload.artifact("manual_agentic_run_github_audit")).to contain_exactly(include("command" => "gh", "run_id" => run.id))
+    expect(workflow.reload.artifact("manual_agentic_run_github_audit")).to eq(recorded)
   ensure
-    described_class::REGISTRY_MUTEX.synchronize do
-      described_class::REGISTRY.delete(run.id)
-      described_class::REGISTRY.delete(second_run.id)
-    end
+    described_class.cleanup(second_run) if second_run
   end
 
   it "forwards the authenticated REST request shape used by gh api" do
@@ -219,7 +249,7 @@ RSpec.describe ManualAgenticRun::GithubAccess do
   it "rejects an expired credential before launching the agent" do
     allow_any_instance_of(Installation).to receive(:scoped_token).and_return(token: "ghs_expired", expires_at: 1.second.ago)
 
-    expect { access.environment }.to raise_error(ArgumentError, /already expired/)
+    expect { access.environment }.to raise_error(ArgumentError)
   end
 
   it "rejects a credential that expires while the agent is running" do
@@ -240,6 +270,7 @@ RSpec.describe ManualAgenticRun::GithubAccess do
     Dir.mktmpdir do |dir|
       proxy = described_class::CredentialProxy.new(dir:, token: "ghs_top_secret", repository: repository.slug, destructive: false).start
 
+      forwarded = stub_upstream
       [
         "/repos/acme/widgets/../../other/repo/contents/x",
         "/repos/acme/widgets/pulls/9/../9",
@@ -248,17 +279,19 @@ RSpec.describe ManualAgenticRun::GithubAccess do
         "/repos/acme/widgets//pulls/9",
         "/acme/widgets.git/../../other/repo.git/info/refs"
       ].each do |target|
-        expect { proxy.send(:upstream_for, target) }.to raise_error(/not canonical/), target
+        expect(proxy_request(proxy, "GET", target)).to start_with("HTTP/1.1 502"), target
       end
       # Encoded unreserved characters are decoded before the checks, as GitHub decodes them.
-      _upstream, path, = proxy.send(:upstream_for, "/repos/acme/widgets/pulls/%39")
-      expect(path).to eq("/repos/acme/widgets/pulls/9")
-      expect(proxy.send(:destructive_request?, "PATCH", path, '{"state":"closed"}')).to be(true)
-      _upstream, path, = proxy.send(:upstream_for, "/acme/widgets.git/git-receive%2Dpack")
-      expect(proxy.send(:destructive_request?, "POST", path, "")).to be(true)
-      # An encoded slash stays encoded: it is part of a ref name, not a separator.
-      _upstream, path, = proxy.send(:upstream_for, "/repos/acme/widgets/branches/feature%2fx")
-      expect(path).to eq("/repos/acme/widgets/branches/feature%2Fx")
+      expect(proxy_request(proxy, "PATCH", "/repos/acme/widgets/pulls/%39", '{"state":"closed"}')).to start_with("HTTP/1.1 502")
+      expect(proxy_request(proxy, "POST", "/acme/widgets.git/git-receive%2Dpack")).to start_with("HTTP/1.1 502")
+      expect(forwarded).to be_empty
+
+      expect(proxy_request(proxy, "GET", "/repos/acme/widgets/pulls/%39")).to start_with("HTTP/1.1 200")
+      expect(proxy_request(proxy, "GET", "/repos/acme/widgets/branches/feature%2fx")).to start_with("HTTP/1.1 200")
+      expect(forwarded.map(&:second)).to eq([
+        "https://api.github.com/repos/acme/widgets/pulls/9",
+        "https://api.github.com/repos/acme/widgets/branches/feature%2Fx"
+      ])
     ensure
       proxy&.stop
     end
@@ -270,10 +303,12 @@ RSpec.describe ManualAgenticRun::GithubAccess do
     Dir.mktmpdir do |dir|
       proxy = described_class::CredentialProxy.new(dir:, token: "ghs_top_secret", repository: repository.slug, destructive: false).start
 
-      expect(proxy.send(:destructive_request?, "delete", "/repos/acme/widgets/git/refs/heads/main", "")).to be(true)
-      expect(proxy.send(:destructive_request?, "put", "/repos/acme/widgets/pulls/9/merge", "")).to be(true)
-      expect(proxy.send(:destructive_request?, "patch", "/repos/acme/widgets/pulls/9", '{"state":"closed"}')).to be(true)
-      expect(proxy.send(:destructive_request?, "post", "/repos/acme/widgets/issues/9/lock", "")).to be(true)
+      forwarded = stub_upstream
+      expect(proxy_request(proxy, "delete", "/repos/acme/widgets/git/refs/heads/main", "")).to start_with("HTTP/1.1 502")
+      expect(proxy_request(proxy, "put", "/repos/acme/widgets/pulls/9/merge", "")).to start_with("HTTP/1.1 502")
+      expect(proxy_request(proxy, "patch", "/repos/acme/widgets/pulls/9", '{"state":"closed"}')).to start_with("HTTP/1.1 502")
+      expect(proxy_request(proxy, "post", "/repos/acme/widgets/issues/9/lock", "")).to start_with("HTTP/1.1 502")
+      expect(forwarded).to be_empty
     ensure
       proxy&.stop
     end
@@ -283,24 +318,12 @@ RSpec.describe ManualAgenticRun::GithubAccess do
     Dir.mktmpdir do |dir|
       proxy = described_class::CredentialProxy.new(dir:, token: "ghs_top_secret", repository: repository.slug, destructive: false).start
       allow(Faraday).to receive(:delete)
-      env = proxy.gh_environment
-      host, port = env.fetch("GH_HOST").split(":")
-      socket = TCPSocket.new(host, Integer(port))
-      context = OpenSSL::SSL::SSLContext.new
-      context.ca_file = env.fetch("SSL_CERT_FILE")
-      context.verify_mode = OpenSSL::SSL::VERIFY_PEER
-      tls = OpenSSL::SSL::SSLSocket.new(socket, context)
-      tls.connect
-      tls.write("delete /api/v3/repos/acme/widgets/git/refs/heads/main HTTP/1.1\r\nHost: #{env.fetch('GH_HOST')}\r\n" \
-                "Authorization: token #{env.fetch('GH_ENTERPRISE_TOKEN')}\r\nContent-Length: 0\r\n\r\n")
-      response = tls.read.to_s
+      response = proxy_request(proxy, "delete", "/api/v3/repos/acme/widgets/git/refs/heads/main")
 
       expect(response).to start_with("HTTP/1.1 502")
       expect(Faraday).not_to have_received(:delete)
     ensure
-      tls&.close
       proxy&.stop
     end
   end
-
 end

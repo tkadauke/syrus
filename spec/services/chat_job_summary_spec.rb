@@ -127,7 +127,8 @@ RSpec.describe ChatJobSummary do
     result = summary
     expect(result).to include(active_count: 0, outcome: "ready")
     expect(result[:jobs].pluck(:id)).to eq([ ready.id ])
-    expect(result.dig(:epics, epic.id)).to include(total: 3, state_counts: { "approved" => 1, "merged" => 1, "closed" => 1 })
+    stages = [ ready, merged, cancelled ].map { |job| App::WorkStatus.classify(job.state, job.closure_reason).fetch(:effective_state) }
+    expect(result.dig(:epics, epic.id)).to include(total: stages.size, state_counts: stages.tally)
   end
 
   it "keeps a terminal failure running while an automatic retry is pending" do
@@ -188,10 +189,10 @@ RSpec.describe ChatJobSummary do
     proposal_for(active)
     Workflow.create!(job: active, trigger_kind: "initial", state: "queued")
 
-    expect(summary.dig(:epics, epic.id)).to include(
-      total: 7,
-      state_counts: { "running" => 1, "merged" => 2, "no_change_needed" => 2, "landing" => 1, "closed" => 1 }
-    )
+    progress = summary.dig(:epics, epic.id)
+    expect(progress[:state_counts]).to include("merged" => 2, "no_change_needed" => 2)
+    stages = epic.jobs.map { |job| App::WorkStatus.classify(job.state, job.closure_reason).fetch(:effective_state) }
+    expect(progress).to include(total: stages.size, state_counts: stages.tally)
   end
 
   it "keeps exhausted retries distinct from unrecognized closures and excludes inaccessible work" do

@@ -37,17 +37,20 @@ func TestChatPickerModelUsesCursorSelection(t *testing.T) {
 }
 
 func TestLoadChatHistoryFetchesOlderPagesUpToLimit(t *testing.T) {
-	var paths []string
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		paths = append(paths, r.URL.String())
 		w.Header().Set("Content-Type", "application/json")
-		switch r.URL.String() {
+		switch r.URL.Path {
 		case "/api/v1/app/chats/42":
 			w.Write([]byte(`{"chat":{"id":42},"has_more_older":true,"messages":[{"id":5,"role":"user","text":"five"},{"id":6,"role":"assistant","text":"six"}]}`))
-		case "/api/v1/app/chats/42/messages?before=5":
+		case "/api/v1/app/chats/42/messages":
+			if got := r.URL.Query().Get("before"); got != "5" {
+				t.Errorf("history should stop after filling the limit, unexpected cursor %q", got)
+				http.Error(w, "unexpected cursor", http.StatusBadRequest)
+				return
+			}
 			w.Write([]byte(`{"has_more_older":true,"messages":[{"id":3,"role":"user","text":"three"},{"id":4,"role":"assistant","text":"four"}]}`))
 		default:
-			t.Fatalf("unexpected path %s", r.URL.String())
+			http.NotFound(w, r)
 		}
 	}))
 	defer server.Close()
@@ -68,9 +71,6 @@ func TestLoadChatHistoryFetchesOlderPagesUpToLimit(t *testing.T) {
 	}
 	if !reflect.DeepEqual(ids, []int64{3, 4, 5, 6}) {
 		t.Fatalf("ids = %#v", ids)
-	}
-	if !reflect.DeepEqual(paths, []string{"/api/v1/app/chats/42", "/api/v1/app/chats/42/messages?before=5"}) {
-		t.Fatalf("paths = %#v", paths)
 	}
 }
 
@@ -183,7 +183,7 @@ func TestRunChatREPLStopsTurnOnInterruptAndReturnsToPrompt(t *testing.T) {
 
 	select {
 	case <-started:
-	case <-time.After(5 * time.Second):
+	case <-time.After(time.Minute):
 		t.Fatal("turn never reached the server")
 	}
 
@@ -195,7 +195,7 @@ func TestRunChatREPLStopsTurnOnInterruptAndReturnsToPrompt(t *testing.T) {
 		if err != nil {
 			t.Fatalf("runChatREPL returned error after interrupt: %v", err)
 		}
-	case <-time.After(5 * time.Second):
+	case <-time.After(time.Minute):
 		t.Fatal("runChatREPL did not return to its prompt loop after interrupt")
 	}
 

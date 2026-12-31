@@ -762,7 +762,7 @@ export function AppChromeV2({ children, initialBootstrap }: { children?: ReactNo
             <GlobalShortcutsHelp />
             {user ? <GlobalBugReportShortcut onOpenBugReport={openBugReport} /> : null}
             <div
-              className="flex h-[var(--syrus-app-viewport-height,100dvh)] overflow-hidden bg-gray-50 text-gray-900 dark:bg-gray-900 dark:text-white"
+              className="app-chrome flex h-[var(--syrus-app-viewport-height,100dvh)] overflow-hidden bg-gray-50 text-gray-900 dark:bg-gray-900 dark:text-white"
               data-testid="app-chrome-root"
               style={appViewportStyle}
             >
@@ -1120,7 +1120,7 @@ function SidebarHeader({
   }
 
   return (
-    <div className={`shrink-0 border-b border-gray-200 py-4 dark:border-gray-800 ${collapsed ? "px-0" : "px-4"}`}>
+    <div className={`sidebar-header shrink-0 border-b border-gray-200 py-4 dark:border-gray-800 ${collapsed ? "px-0" : "px-4"}`}>
       <div className={`flex items-center gap-3 ${collapsed ? "justify-center" : "justify-between"}`} data-sidebar-header-mode={mode} ref={containerRef}>
         <div className={`flex min-w-0 items-center gap-2 ${collapsed ? "justify-center" : ""}`}>
           <span aria-hidden="true" className="text-gray-900 dark:text-white lg:hidden">

@@ -52,8 +52,10 @@ RSpec.describe InvestigationJobs::Creator do
       expect {
         result = described_class.call(user: user, repository: repository, prompt: "  ")
         expect(result).not_to be_success
-        expect(result.error).to match(/prompt is required/)
+        expect(result).to have_attributes(job: nil, error: be_present)
       }.not_to change(Job, :count)
+
+      expect(described_class.call(user:, repository:, prompt: "  Investigate  ")).to be_success
     end
   end
 end

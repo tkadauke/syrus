@@ -41,7 +41,6 @@ RSpec.describe Execution::Router do
   end
 
   it "uses the local fallback when no enabled provider accepts the request" do
-    local = instance_double(Execution::Local, run: :local_result)
     backend = Class.new do
       include Syrus::Plugin::ExecutionBackend
 
@@ -54,14 +53,15 @@ RSpec.describe Execution::Router do
       provides: { execution_backend: backend }
     )
 
-    expect(described_class.new(local: local).run(request)).to eq(:local_result)
+    expect(described_class.new.run(request)).to eq(:local_result)
   end
 
   it "fails closed when a workload forbids local execution" do
-    policy = double(name: "chat agent", fail_closed?: true)
+    AppSetting.current.update!(contained_chat_execution: "required")
+    policy = Execution::ChatWorkloadPolicy.for_current_setting
 
     expect { described_class.new.run(request.with(workload_policy: policy)) }
-      .to raise_error(Execution::Router::BackendUnavailable, /chat agent/)
+      .to raise_error(Execution::Router::BackendUnavailable)
   end
 
   # The distinction the contained_chat_execution setting rests on. Core's own
@@ -71,10 +71,10 @@ RSpec.describe Execution::Router do
   # requirement to it took every coworker chat turn down on an instance where
   # the plugin was off.
   it "falls back to local when a workload prefers containment but does not require it" do
-    local = instance_double(Execution::Local, run: :local_result)
-    policy = double(name: "chat agent", fail_closed?: false)
+    AppSetting.current.update!(contained_chat_execution: "preferred")
+    policy = Execution::ChatWorkloadPolicy.for_current_setting
 
-    expect(described_class.new(local: local).run(request.with(workload_policy: policy))).to eq(:local_result)
+    expect(described_class.new.run(request.with(workload_policy: policy))).to eq(:local_result)
   end
 
   it "supports directly registered provider instances" do
@@ -117,7 +117,7 @@ RSpec.describe Execution::Router do
       display_command: nil,
       on_spawned_process: nil,
       workload_policy: nil,
-      local_runner: nil
+      local_runner: double("local process runner", run_with_local_backend: :local_result)
     )
   end
 end

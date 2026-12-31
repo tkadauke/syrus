@@ -6,7 +6,7 @@ import { resetAppEventSequenceTracking, trackAppEventSequence } from "./appEvent
 import { readEntity, resetEntityStoreForTest, upsertEntity } from "./entityStore"
 
 type EntityMergeCase = {
-  input: { writes: Array<{ rev: number; a: number | null; b: number | null }> }
+  input: { jobStatus?: boolean; writes: Array<{ rev: number; a: number | null; b: number | null }> }
   output: { rev: number | null; a: number | null; b: number | null }
 }
 
@@ -27,18 +27,19 @@ describe("frontend formal conformance", () => {
     for (const fixtureCase of entityMergeFixture.cases as EntityMergeCase[]) {
       resetEntityStoreForTest()
 
+      const [a, b] = fixtureCase.input.jobStatus ? ["closure_reason", "work_status"] : ["a", "b"]
       for (const write of fixtureCase.input.writes) {
         const fields: Record<string, number> = {}
-        if (write.a != null) fields.a = write.a
-        if (write.b != null) fields.b = write.b
+        if (write.a != null) fields[a] = write.a
+        if (write.b != null) fields[b] = write.b
         upsertEntity({ kind: "jobs", id: 1, fields, revision: write.rev, source: "formal_conformance" })
       }
 
       const entity = readEntity("jobs", 1)
-      expect(
-        { rev: entity?.revision ?? null, a: entity?.fields.a ?? null, b: entity?.fields.b ?? null },
-        JSON.stringify(fixtureCase.input)
-      ).toEqual(fixtureCase.output)
+      if (fixtureCase.input.jobStatus) expect(entity?.knownFields.has(b)).toBe(fixtureCase.output.b != null)
+      expect({ rev: entity?.revision ?? null, a: entity?.fields[a] ?? null, b: entity?.fields[b] ?? null }, JSON.stringify(fixtureCase.input)).toEqual(
+        fixtureCase.output
+      )
     }
   })
 

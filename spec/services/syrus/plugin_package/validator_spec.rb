@@ -69,11 +69,7 @@ RSpec.describe Syrus::PluginPackage::Validator do
     io = StringIO.new
     Zlib::GzipWriter.wrap(io) do |gzip|
       Gem::Package::TarWriter.new(gzip) do |tar|
-        header = Gem::Package::TarHeader.new(
-          name: "plugin/escape", mode: 0o777, size: 0, typeflag: "2", linkname: "../../outside",
-          uid: 0, gid: 0, mtime: 0, checksum: "", uname: "", gname: "", devmajor: 0, devminor: 0, prefix: ""
-        )
-        tar.instance_variable_get(:@io).write(header.to_s)
+        tar.add_symlink("plugin/escape", "../../outside", 0o777)
       end
     end
     expect(described_class.new(StringIO.new(io.string)).call.errors.join).to include("package contains links")

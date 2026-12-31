@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest"
-import * as performanceMarkers from "./performanceMarkers"
+import { flushPerformanceMarkerQueue, resetPerformanceMarkersForTest } from "./performanceMarkers"
+import { jsonResponse } from "../testSupport"
 import {
   HIGHLIGHTER_CSS_VARIABLE_PREFIX,
   detectFenceLanguage,
@@ -105,12 +106,25 @@ describe("tokenizeLines", () => {
 
   it("attributes shared highlighter initialization once across concurrent callers", async () => {
     resetHighlighterCachesForTest()
-    const startMarker = vi.spyOn(performanceMarkers, "startMarker")
-
-    await Promise.all([tokenizeLines("class Job; end", "ruby"), tokenizeLines("const job = {}", "typescript")])
-
-    expect(startMarker.mock.calls.filter(([name]) => name === "diff_review.highlighter_initialize")).toHaveLength(1)
-    startMarker.mockRestore()
+    resetPerformanceMarkersForTest()
+    const bootstrap = document.createElement("script")
+    bootstrap.type = "application/json"
+    bootstrap.id = "syrus-bootstrap-data"
+    bootstrap.textContent = JSON.stringify({ feature_flags: { performance_logging: true } })
+    document.body.append(bootstrap)
+    const events: Array<{ name: string }> = []
+    vi.spyOn(window, "fetch").mockImplementation(async (url, init) => {
+      if (url === "/api/v1/app/performance_events") events.push(...JSON.parse(String(init?.body)).performance_events)
+      return jsonResponse({})
+    })
+    try {
+      await Promise.all([tokenizeLines("class Job; end", "ruby"), tokenizeLines("const job = {}", "typescript")])
+      flushPerformanceMarkerQueue()
+      expect(events.filter(({ name }) => name === "diff_review.highlighter_initialize")).toHaveLength(1)
+    } finally {
+      bootstrap.remove()
+      resetPerformanceMarkersForTest()
+    }
   })
 
   it("colors tokens with var(--shiki-*) custom properties, not literal colors", async () => {

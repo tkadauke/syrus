@@ -28,7 +28,7 @@ RSpec.describe App::JobRollupBroadcasts do
       described_class.job_updated(job, changed: [ "run.updated", "state" ])
       described_class.chat_status(job)
 
-      expect(AppEvents).not_to have_received(:broadcast)
+      expect(AppEvents).not_to have_received(:broadcast).with(hash_including(type: "job.updated", id: job.id))
       expect(status_deliveries).to eq(0)
     end
 
@@ -38,12 +38,13 @@ RSpec.describe App::JobRollupBroadcasts do
   end
 
   it "still sends the recorded rollups when the block raises" do
+    error = ArgumentError.new("boom")
     expect {
       described_class.coalescing do
         described_class.job_updated(job, changed: [ "state" ])
-        raise ArgumentError, "boom"
+        raise error
       end
-    }.to raise_error(ArgumentError, "boom")
+    }.to raise_error(ArgumentError) { |raised| expect(raised).to equal(error) }
 
     expect(AppEvents).to have_received(:broadcast).with(hash_including(type: "job.updated", id: job.id)).once
   end
@@ -52,7 +53,7 @@ RSpec.describe App::JobRollupBroadcasts do
     described_class.coalescing do
       described_class.coalescing { described_class.job_updated(job, changed: [ "state" ]) }
 
-      expect(AppEvents).not_to have_received(:broadcast)
+      expect(AppEvents).not_to have_received(:broadcast).with(hash_including(type: "job.updated", id: job.id))
     end
 
     expect(AppEvents).to have_received(:broadcast).with(hash_including(type: "job.updated", id: job.id)).once

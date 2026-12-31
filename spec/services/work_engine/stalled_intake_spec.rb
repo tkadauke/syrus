@@ -30,14 +30,14 @@ RSpec.describe "Stalled intake reconciliation" do
     ActiveJob::Base.queue_adapter = previous_adapter
   end
 
-  def failed_solid_queue_classify(stalled_job)
+  def failed_solid_queue_classify(stalled_job, error_class: "SolidQueue::Processes::ProcessPrunedError")
     active_job = ClassifyIssueJob.new(stalled_job.id)
     solid_queue_job = SolidQueue::Job.enqueue(active_job)
     SolidQueue::ReadyExecution.where(job_id: solid_queue_job.id).delete_all
     SolidQueue::FailedExecution.create!(
       job_id: solid_queue_job.id,
       error: {
-        "exception_class" => "SolidQueue::Processes::ProcessPrunedError",
+        "exception_class" => error_class,
         "message" => "Process was found dead and pruned"
       }
     )
@@ -259,32 +259,31 @@ RSpec.describe "Stalled intake reconciliation" do
       expect(issue(reconcile)).to be_nil
     end
 
-    it "loads latest classifier attempt timestamps in one query for the batch" do
-      second_job = Factories.job_record
-      [ job, second_job ].each do |stalled_job|
-        stalled_job.update_columns(
-          state: "triaging", triaging_reason: "classifier_pending",
-          created_at: 30.minutes.ago, updated_at: 30.minutes.ago
-        )
-        stalled_job.classification_attempts.create!(
-          started_at: 20.minutes.ago,
-          agent_provider: stalled_job.agent_provider
-        )
-      end
-      attempt_queries = []
-      callback = lambda do |_name, _started, _finished, _id, payload|
-        next if payload[:name] == "SCHEMA" || payload[:cached]
+    it "loads latest classifier attempt timestamps without extra queries as the batch grows" do
+      attempt_reads = lambda do
+        queries = []
+        callback = lambda do |*, payload|
+          next if payload[:name] == "SCHEMA" || payload[:cached]
 
-        sql = payload[:sql].to_s
-        attempt_queries << sql if sql.include?("job_classification_attempts")
+          queries << payload[:sql] if payload[:sql].include?("job_classification_attempts")
+        end
+        result = ActiveSupport::Notifications.subscribed(callback, "sql.active_record") do
+          WorkEngine::Reconciler.call(source: "stalled_intake_spec")
+        end
+        expect(issue(result)).to be_present
+        queries.size
       end
 
-      ActiveSupport::Notifications.subscribed(callback, "sql.active_record") do
-        WorkEngine::Reconciler.call(source: "stalled_intake_spec")
+      stall!
+      job.classification_attempts.create!(started_at: 20.minutes.ago, agent_provider: job.agent_provider)
+      single = attempt_reads.call
+      3.times do
+        other = Factories.job_record(state: "triaging", triaging_reason: "classifier_pending",
+          created_at: 30.minutes.ago, updated_at: 30.minutes.ago)
+        other.classification_attempts.create!(started_at: 20.minutes.ago, agent_provider: other.agent_provider)
       end
 
-      expect(attempt_queries.size).to eq(1)
-      expect(attempt_queries.first).to include("MAX")
+      expect(attempt_reads.call).to eq(single)
     end
 
     it "continues the batch when one classifier enqueue is blocked" do
@@ -296,24 +295,21 @@ RSpec.describe "Stalled intake reconciliation" do
         )
       end
       plan = repair_plan_for(*stalled_jobs)
-      calls = []
-      allow(ClassifyIssueJob).to receive(:enqueue_for_job!) do |stalled_job|
-        calls << stalled_job.id
-        if stalled_job == stalled_jobs.first
-          raise ClassifyIssueJob::EnqueueBlockedError.new(
-            job_id: stalled_job.id,
-            concurrency_key: ClassifyIssueJob.concurrency_key_for(stalled_job.id),
-            blocking_solid_queue_job_ids: [ 123 ]
-          )
-        end
+      ensure_solid_queue_test_tables!
+      clear_solid_queue_test_tables!
+      with_solid_queue_adapter do
+        blocked = failed_solid_queue_classify(job, error_class: "RuntimeError")
+
+        result = WorkEngine::RepairExecutor::Policies::Base.for(plan.action).new(plan: plan, now: Time.current).execute
+
+        expect(result.status).to eq("applied")
+        expect(blocked.reload.failed_execution).to be_present
+        ready = SolidQueue::ReadyExecution.joins(:job).where(solid_queue_jobs: { class_name: "ClassifyIssueJob" })
+        expect(ready.map(&:job).map(&:concurrency_key)).to contain_exactly(ClassifyIssueJob.solid_queue_concurrency_key_for(stalled_jobs.last.id))
+        expect(stalled_jobs.map { |stalled_job| stalled_job.reload.classifier_attempts }).to all(eq(0))
       end
-
-      result = WorkEngine::RepairExecutor::Policies::Base.for(plan.action).new(plan: plan, now: Time.current).execute
-
-      expect(result.status).to eq("applied")
-      expect(result.message).to include("1 Job(s) remain blocked")
-      expect(calls).to match_array(stalled_jobs.map(&:id))
-      expect(stalled_jobs.map { |stalled_job| stalled_job.reload.classifier_attempts }).to all(eq(0))
+    ensure
+      clear_solid_queue_test_tables! if ActiveRecord::Base.connection.table_exists?(:solid_queue_jobs)
     end
 
     it "rolls back an uncertain Job when its classifier enqueue is blocked" do
@@ -323,20 +319,20 @@ RSpec.describe "Stalled intake reconciliation" do
         created_at: 30.minutes.ago, updated_at: 30.minutes.ago
       )
       plan = repair_plan_for(job)
-      allow(ClassifyIssueJob).to receive(:enqueue_for_job!).and_raise(
-        ClassifyIssueJob::EnqueueBlockedError.new(
-          job_id: job.id,
-          concurrency_key: ClassifyIssueJob.concurrency_key_for(job.id),
-          blocking_solid_queue_job_ids: [ 123 ]
-        )
-      )
+      ensure_solid_queue_test_tables!
+      clear_solid_queue_test_tables!
+      with_solid_queue_adapter do
+        failed_solid_queue_classify(job, error_class: "RuntimeError")
 
-      result = WorkEngine::RepairExecutor::Policies::Base.for(plan.action).new(plan: plan, now: Time.current).execute
+        result = WorkEngine::RepairExecutor::Policies::Base.for(plan.action).new(plan: plan, now: Time.current).execute
 
-      expect(result.status).to eq("skipped")
-      expect(job.reload.triaging_reason).to eq("classifier_uncertain")
-      expect(job.triaging_uncertainty_reason).to eq("provider timeout")
-      expect(job.classifier_attempts).to eq(1)
+        expect(result.status).to eq("skipped")
+        expect(job.reload.triaging_reason).to eq("classifier_uncertain")
+        expect(job.triaging_uncertainty_reason).to eq("provider timeout")
+        expect(job.classifier_attempts).to eq(1)
+      end
+    ensure
+      clear_solid_queue_test_tables! if ActiveRecord::Base.connection.table_exists?(:solid_queue_jobs)
     end
 
     it "clears a pruned failed classifier execution so the repair creates a runnable attempt" do

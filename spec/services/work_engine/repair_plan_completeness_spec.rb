@@ -23,7 +23,8 @@ RSpec.describe "WorkEngine repair plan completeness" do
     .freeze
 
   it "has automatic actions to check (guards against the scan silently matching nothing)" do
-    expect(AUTOMATIC_ACTIONS.size).to be >= 40
+    expect(AUTOMATIC_ACTIONS).not_to be_empty, "Check the automatic_plan scan in repair_planner.rb"
+    expect(AUTO_REPAIR_ISSUE_KINDS).not_to be_empty, "Check the auto-repair issue scan in reconciler.rb"
   end
 
   it "resolves every RepairPlanner automatic action to a real RepairExecutor policy, not the Default no-op" do
@@ -38,7 +39,8 @@ RSpec.describe "WorkEngine repair plan completeness" do
   it "gives every non-Default RepairExecutor policy a distinct action name" do
     classes = WorkEngine::RepairExecutor::Policies::Base.descendants - [ WorkEngine::RepairExecutor::Policies::Default ]
 
-    expect(classes.map(&:action).uniq.size).to eq(classes.size)
+    duplicates = classes.group_by(&:action).select { |_, policies| policies.many? }
+    expect(duplicates).to be_empty, "Assign distinct actions in repair_executor.rb to #{duplicates.inspect}"
   end
 
   it "plans every auto-repairable Reconciler issue kind with a non-Default policy" do

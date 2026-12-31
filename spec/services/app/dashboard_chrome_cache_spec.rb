@@ -7,11 +7,17 @@ RSpec.describe App::DashboardChromeCache do
 
   it "does not break model commits when the cache store is unavailable" do
     allow(Rails.cache).to receive(:write).and_raise(ActiveRecord::StatementInvalid, "cache schema is unavailable")
-    allow(Rails.logger).to receive(:warn)
+    warnings = []
+    allow(Rails.logger).to receive(:warn).and_wrap_original do |original, *args, &block|
+      warnings << args.first.to_s
+      original.call(*args, &block)
+    end
 
-    expect { described_class.invalidate_all! }.not_to raise_error
-    expect { described_class.invalidate_user!(123) }.not_to raise_error
-    expect(Rails.logger).to have_received(:warn).twice.with(/Dashboard chrome cache invalidation skipped/)
+    [ -> { described_class.invalidate_all! }, -> { described_class.invalidate_user!(123) } ].each do |invalidate|
+      warnings.clear
+      expect { invalidate.call }.not_to raise_error
+      expect(warnings).to include(match(/ActiveRecord::StatementInvalid/))
+    end
   end
 
   it "isolates count revisions by repository and subject while sharing visibility revisions with chrome" do
@@ -70,15 +76,20 @@ RSpec.describe App::DashboardChromeCache do
   end
 
   it "does not rewrite an unchanged plugin record on re-registration" do
-    metadata = { version: "1.0.0", display_name: "Chrome Cache", category: :workflow, extension_points: [ :ui_slots ], nested: { key: :value } }
-    upsert = lambda do
-      Syrus::PluginRegistry.send(:upsert_plugin_record!, name: "chrome-cache-reregister", default_enabled: true,
-        disableable: true, experimental: false, metadata: metadata)
+    registry = Syrus::PluginRegistry.snapshot
+    user = Factories.user
+    provider = Class.new { include Syrus::Plugin::UiSlot }
+    register = lambda do
+      Syrus::PluginRegistry.register(name: "chrome-cache-reregister", version: "1.0.0",
+        default_enabled: true, disableable: true, experimental: false, requires_syrus: nil,
+        display_name: "Chrome Cache", category: :tooling, nested: { key: :value }, provides: { ui_slot: provider })
     end
-    upsert.call
-    allow(described_class).to receive(:invalidate_all!)
+    register.call
+    record = PluginRecord.find_by!(name: "chrome-cache-reregister")
 
-    expect { upsert.call }.not_to change { PluginRecord.find_by!(name: "chrome-cache-reregister").updated_at }
-    expect(described_class).not_to have_received(:invalidate_all!)
+    expect { travel(1.minute) { register.call } }
+      .not_to change { [ record.reload.updated_at, described_class.revision_for(user).first ] }
+  ensure
+    Syrus::PluginRegistry.restore(registry)
   end
 end

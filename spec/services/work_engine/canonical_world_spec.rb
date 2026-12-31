@@ -66,13 +66,15 @@ RSpec.describe WorkEngine::CanonicalWorld do
     workflow = Workflow.create!(job:, trigger_kind: aux_kind, state: "blocked")
     publication_kind = WorkDefinitions.for_existing("initial").review_publication_step_kinds.first
     review = Workflow.create!(job:, trigger_kind: "initial", state: "failed")
-    Step.create!(workflow: review, kind: publication_kind, position: 0)
-    Step.create!(workflow: review, kind: "prepare", position: 1)
+    publication = Step.create!(workflow: review, kind: publication_kind, position: 0)
+    prepare = Step.create!(workflow: review, kind: "prepare", position: 1)
 
     world = described_class.export(jobs: [ job ])
 
     expect(world.fetch("workflows").detect { |row| row["id"] == workflow.id }).to include("implemented_state_compatible" => true)
-    expect(world.fetch("steps").map { |row| row["publication"] }).to eq([ true, false ])
+    steps = world.fetch("steps").index_by { |row| row.fetch("id") }
+    expect(steps.fetch(publication.id)).to include("publication" => true)
+    expect(steps.fetch(prepare.id)).to include("publication" => false)
   end
 
   it "includes the Workflow of a unit found only through its members" do

@@ -108,47 +108,45 @@ RSpec.describe BackfillChatSearchIndexJob do
     expect(ChatMessageSearchIndex.search("omitted", chat_session_id: session.id)).to be_empty
   end
 
-  it "retries transient SQLite busy errors" do
-    job = described_class.new
-    calls = 0
+  context "when the first search index write fails" do
+    let!(:message) { session.messages.create!(role: "user", content: { "text" => "retryneedle" }) }
 
-    job.send(:with_sqlite_busy_retries) do
-      calls += 1
-      raise ActiveRecord::StatementTimeout, "SQLite3::BusyException: database is locked" if calls == 1
+    def with_failed_insert(error, cause: nil)
+      pending = true
+      allow(SearchRecord.connection).to receive(:exec_insert).and_wrap_original do |original, sql, *args, **kwargs|
+        if pending && sql.match?(/INSERT INTO chat_message_fts/i)
+          pending = false
+          raise error, cause: cause
+        end
+        original.call(sql, *args, **kwargs)
+      end
+      yield
+      expect(pending).to be(false), "expected a search index insert to exercise the failure"
     end
 
-    expect(calls).to eq(2)
-  end
-
-  it "does not retry a statement error that only says the database is locked in its message" do
-    job = described_class.new
-    calls = 0
-
-    expect {
-      job.send(:with_sqlite_busy_retries) do
-        calls += 1
-        raise ActiveRecord::StatementInvalid, "SQLite3::BusyException: database is locked"
+    it "retries transient SQLite busy errors" do
+      with_failed_insert(ActiveRecord::StatementTimeout.new("database is locked")) do
+        described_class.perform_now
       end
-    }.to raise_error(ActiveRecord::StatementInvalid)
-    expect(calls).to eq(1)
-  end
-
-  it "retries when the cause is a SQLite busy exception" do
-    job = described_class.new
-    calls = 0
-
-    job.send(:with_sqlite_busy_retries) do
-      calls += 1
-      next if calls > 1
-
-      begin
-        raise SQLite3::BusyException, "busy"
-      rescue SQLite3::BusyException
-        raise ActiveRecord::StatementInvalid, "wrapped"
-      end
+      expect(indexed_message_ids).to include(message.id)
     end
 
-    expect(calls).to eq(2)
+    it "does not retry a statement error that only says the database is locked in its message" do
+      error = ActiveRecord::StatementInvalid.new("SQLite3::BusyException: database is locked")
+      with_failed_insert(error) do
+        expect { described_class.perform_now }.to raise_error(ActiveRecord::StatementInvalid) do |raised|
+          expect(raised).to equal(error)
+        end
+      end
+      expect(indexed_message_ids).not_to include(message.id)
+    end
+
+    it "retries when the cause is a SQLite busy exception" do
+      with_failed_insert(ActiveRecord::StatementInvalid.new("wrapped"), cause: SQLite3::BusyException.new("busy")) do
+        described_class.perform_now
+      end
+      expect(indexed_message_ids).to include(message.id)
+    end
   end
 
   def indexed_message_ids

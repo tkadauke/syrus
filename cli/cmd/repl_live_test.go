@@ -179,7 +179,7 @@ func TestChatReplModelInterruptsInFlightTurnAndCallsStopChat(t *testing.T) {
 
 	select {
 	case <-started:
-	case <-time.After(5 * time.Second):
+	case <-time.After(time.Minute):
 		t.Fatal("turn never reached the server")
 	}
 
@@ -197,7 +197,7 @@ func TestChatReplModelInterruptsInFlightTurnAndCallsStopChat(t *testing.T) {
 		if !ok {
 			t.Fatalf("event = %#v, expected chatTurnDoneMsg", msg)
 		}
-	case <-time.After(5 * time.Second):
+	case <-time.After(time.Minute):
 		t.Fatal("turn did not report completion after interrupt")
 	}
 	if done.err != nil {

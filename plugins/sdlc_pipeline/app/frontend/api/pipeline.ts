@@ -1,8 +1,9 @@
 import { getJson } from "@app/api/client"
 import type { AdminSmartFolder } from "@app/api/adminSmartFolders"
 import type { FilterSchemaField } from "@app/components/FilterBar"
+import type { JobStatusInput } from "@app/lib/workStatus"
 
-export type PipelineItem = {
+export type PipelineItem = Pick<JobStatusInput, "closure_reason" | "manual_paused" | "work_status"> & {
   id: number
   slug: string
   title: string
@@ -61,7 +62,7 @@ export type PipelinePayload = {
 export type HistoricalPlacement = {
   job_id: number
   stage: string
-  item: Pick<PipelineItem, "id" | "slug" | "title" | "state" | "paths"> & {
+  item: Pick<PipelineItem, "id" | "slug" | "title" | "state" | "closure_reason" | "work_status" | "paths"> & {
     epic?: { id: number; slug: string; title: string }
     metadata_as_of: string
   }

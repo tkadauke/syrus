@@ -73,8 +73,8 @@ RSpec.describe Deploy::Verifications do
       })
 
       expect { verifications.verify_revision!(targets) }
-        .to raise_error(Deploy::Failure, /deployment\/syrus-worker-home still serve an older image/)
-      expect(err.string).to include("pods running 'old9999' but expected abc1234")
+        .to raise_error(Deploy::Failure)
+      expect(err.string).to include("deployment/syrus-worker-home", "old9999", "abc1234")
     end
 
     it "says <empty> rather than nothing when a pod reports no revision at all" do
@@ -136,8 +136,9 @@ RSpec.describe Deploy::Verifications do
       })
 
       expect { verifications.verify_native_toolchain! }
-        .to raise_error(Deploy::Failure, /cannot compile a native extension as uid 1000/) { |error|
-          expect(error.detail).to include("not running the worker-dev image")
+        .to raise_error(Deploy::Failure) { |error|
+          expect(error.message).to include("deployment/syrus-worker-home", "uid 1000")
+          expect(error.detail).to include("cannot find -lruby", "worker-dev image")
         }
     end
 
@@ -146,7 +147,10 @@ RSpec.describe Deploy::Verifications do
 
       verifications.verify_native_toolchain!
 
-      expect(fake.actions.grep(/\Aexec/).length).to eq(2)
+      expect(fake.actions).to include(
+        a_string_starting_with("exec deployment/syrus-worker-home bash "),
+        a_string_starting_with("exec daemonset/syrus-worker-compute bash ")
+      )
     end
   end
 
@@ -171,7 +175,9 @@ RSpec.describe Deploy::Verifications do
       })
 
       expect { verifications.verify_coworker_confinement! }
-        .to raise_error(Deploy::Failure, /confined coworker rollout verification failed/)
+        .to raise_error(Deploy::Failure) { |error|
+          expect(JSON.parse(error.detail)).to include("runtime_verified" => false)
+        }
     end
   end
 

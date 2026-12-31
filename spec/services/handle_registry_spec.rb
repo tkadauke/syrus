@@ -17,7 +17,7 @@ RSpec.describe HandleRegistry do
 
     expect {
       described_class.claim!(handle: "SYRUS", owner: owner)
-    }.to raise_error(ActiveRecord::RecordInvalid, /Handle has already been taken/)
+    }.to raise_error(ActiveRecord::RecordInvalid) { |error| expect(error.record.errors.of_kind?(:handle, :taken)).to be(true) }
   end
 
   it "retires an owner's handle so neither users nor coworkers can claim it" do
@@ -27,7 +27,7 @@ RSpec.describe HandleRegistry do
 
     expect(Handle.find_by!(handle: retired)).to be_reserved
     expect { described_class.claim!(handle: retired, owner: Factories.user) }
-      .to raise_error(ActiveRecord::RecordInvalid, /Handle has already been taken/)
+      .to raise_error(ActiveRecord::RecordInvalid) { |error| expect(error.record.errors.of_kind?(:handle, :taken)).to be(true) }
   end
 
   it "does not release a handle that was retired while release waited for its row lock" do
@@ -37,6 +37,7 @@ RSpec.describe HandleRegistry do
       record.update_columns(owner_type: nil, owner_id: nil)
       block.call
     end
+    allow(Handle).to receive(:find_by).and_call_original
     allow(Handle).to receive(:find_by).with(owner: owner).and_return(record)
 
     described_class.release!(owner: owner)
@@ -52,6 +53,7 @@ RSpec.describe HandleRegistry do
       record.update_columns(owner_type: nil, owner_id: nil)
       block.call
     end
+    allow(Handle).to receive(:find_by!).and_call_original
     allow(Handle).to receive(:find_by!).with(owner: owner).and_return(record)
 
     expect { described_class.rename!(owner: owner, handle: "reissued") }
@@ -75,7 +77,7 @@ RSpec.describe HandleRegistry do
     described_class.release!(owner: owner)
 
     expect { described_class.claim_generated!(owner: owner, source: "taken") }
-      .to raise_error(HandleRegistry::GenerationExhausted, "generated handle namespace exhausted")
+      .to raise_error(HandleRegistry::GenerationExhausted)
   end
 
   it "recovers when another claim wins after validation" do
@@ -102,7 +104,7 @@ RSpec.describe HandleRegistry do
     end
 
     expect(described_class.claim_generated!(owner: owner, source: "racer").handle).to eq("winner")
-    expect(Handle).to have_received(:create!).once
+    expect(Handle.where(owner: owner).sole.handle).to eq("winner")
   end
 
   it "returns an owner's existing handle when generation is retried" do

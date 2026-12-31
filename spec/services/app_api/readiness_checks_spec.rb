@@ -102,7 +102,7 @@ RSpec.describe AppApi::ReadinessChecks do
     end
 
     before do
-      allow(GithubClient).to receive(:for_user).and_return(instance_double(GithubClient, readiness_check!: true))
+      stub_request(:get, "https://api.github.com/rate_limit").to_return_json(body: { resources: { core: { remaining: 100 } } })
     end
 
     it "passes when an active installation is linked" do

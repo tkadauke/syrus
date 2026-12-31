@@ -70,8 +70,9 @@ for (const viewport of [
     // 3 + 4: seven days scroll rather than compress; ticks stay separate and several labels exist.
     const metrics = await rail.evaluate((node) => ({ scroll: node.scrollHeight, client: node.clientHeight }))
     expect(metrics.scroll).toBeGreaterThan(metrics.client * 2)
-    expect(await page.getByTestId("history-rail-label").count()).toBeGreaterThan(6)
+    await expect(page.getByTestId("history-rail-label").nth(6)).toBeAttached()
     const tops = await rail.locator("button[data-event-kind]").evaluateAll((nodes) => nodes.map((node) => node.getBoundingClientRect().top))
+    expect(tops.length, "the rail needs adjacent events to check spacing").toBeGreaterThan(1)
     for (let i = 1; i < tops.length; i++) expect(Math.abs(tops[i] - tops[i - 1])).toBeGreaterThanOrEqual(13)
     await page.screenshot({ path: test.info().outputPath(`pipeline-modal-${viewport.name.replace(" ", "-")}.png`) })
   })

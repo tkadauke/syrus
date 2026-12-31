@@ -1,5 +1,7 @@
+import { WorkStatusPill, WorkStatusProgress, WorkStatusStripe } from "../../components/WorkStatus"
+import { resolveEpicStatus, resolveJobStatus, type EpicStatusInput, type JobStatusInput } from "../../lib/workStatus"
 import { RelativeTimestamp } from "../../components/RelativeTimestamp"
-import { dashboardColumnLabel, humanizeOption, sortableColumnFor, withRoutePrefix, type DashboardSortState } from "./helpers"
+import { dashboardColumnLabel, sortableColumnFor, withRoutePrefix, type DashboardSortState } from "./helpers"
 import type { ReactNode } from "react"
 import { Children, useEffect, useState } from "react"
 import { Link } from "react-router-dom"
@@ -120,7 +122,7 @@ export function EpicStuckBadge({ stuck }: { stuck: boolean }) {
   return (
     <span
       aria-label={t("needs_attention")}
-      className="inline-flex items-center rounded bg-amber-100 px-1.5 py-0.5 text-xs font-medium text-amber-800 ring-1 ring-amber-200 dark:bg-amber-950/60 dark:text-amber-200 dark:ring-amber-800"
+      className="inline-flex items-center rounded bg-warning-surface px-1.5 py-0.5 text-xs font-medium text-warning-text ring-1 ring-warning-border"
       title={t("needs_attention_title")}
     >
       {t("needs_attention")}
@@ -132,7 +134,7 @@ export function EpicExecutionBlockedHint({ names }: { names: string[] }) {
   const { t } = useT("dashboard")
   if (names.length === 0) return null
 
-  return <p className="mt-1 text-xs text-amber-700 dark:text-amber-300">{t("epic_implementation_waiting_on_dependencies", { names: names.join(", ") })}</p>
+  return <p className="mt-1 text-xs text-warning-text">{t("epic_implementation_waiting_on_dependencies", { names: names.join(", ") })}</p>
 }
 
 export function ExternalPrBadge({ external }: { external?: boolean }) {
@@ -169,18 +171,32 @@ export function NeutralStatePill({ state }: { state: string }) {
   const { t } = useT()
   const label = t(`status.${state.toLowerCase()}`, { defaultValue: state.replace(/_/g, " ") })
   return (
-    <span className="inline-flex whitespace-nowrap rounded-full bg-gray-100 px-2 py-0.5 text-xs font-medium capitalize text-gray-700 ring-1 ring-gray-200 dark:bg-gray-800 dark:text-gray-200 dark:ring-gray-700">
+    <span className="inline-flex whitespace-nowrap rounded-full bg-neutral-surface px-2 py-0.5 text-xs font-medium capitalize text-neutral-text ring-1 ring-neutral-border">
       {label}
     </span>
   )
 }
 
-// Landing isn't a real Epic state (it's a Job-level AASM state), but while at
-// least one child Job is landing the Epic is effectively landing too, so the
-// dashboard shows "landing" in place of the Epic's underlying state pill.
-export function EpicStatePill({ epic }: { epic: Pick<DashboardEpicItem, "landing" | "state"> }) {
-  const { t } = useT()
-  return epic.landing ? <TonePill tone="blue">{t("common:status.landing")}</TonePill> : <NeutralStatePill state={epic.state} />
+export function DashboardJobStatus({ job, striped = false }: { job: JobStatusInput; striped?: boolean }) {
+  // The dashboard already reconciles queue blocks with running work. Keep
+  // the reason available for its own badge without reapplying it to the pill.
+  const { state, work_status, restricted, summary_state, needs_attention } = job
+  const status = resolveJobStatus(
+    work_status?.effective_state && work_status.state === state ? { state, work_status, restricted, summary_state, needs_attention } : job
+  )
+  return (
+    <>
+      {striped && <WorkStatusStripe status={status} />}
+      <WorkStatusPill status={status} striped={striped} />
+      {status.key === "landing_failed" && job.landing_failure_reason && (
+        <span className="block max-w-xs whitespace-normal text-xs text-danger-text [overflow-wrap:anywhere]">{job.landing_failure_reason}</span>
+      )}
+    </>
+  )
+}
+
+export function EpicStatePill({ epic }: { epic: EpicStatusInput }) {
+  return <WorkStatusPill status={resolveEpicStatus(epic)} />
 }
 
 export function OwnerBadge({ badge, fallback = null }: { badge: { label: string; kind: string } | null; fallback?: string | null }) {
@@ -190,7 +206,8 @@ export function OwnerBadge({ badge, fallback = null }: { badge: { label: string;
   return <TonePill tone={badge?.kind === "claimable" ? "amber" : "gray"}>{label}</TonePill>
 }
 
-export const EPIC_PROGRESS_SEGMENTS = [
+// The chat sidebar embeds bare segments inside its own fixed-height progressbar.
+const sidebarSegments = [
   { state: "merged", barColor: "bg-emerald-700" },
   { state: "landing", barColor: "bg-info" },
   { state: "approved", barColor: "bg-green-500" },
@@ -201,7 +218,7 @@ export const EPIC_PROGRESS_SEGMENTS = [
 export function EpicProgressSegments({ counts, total }: { counts: Record<string, number>; total: number }) {
   return (
     <>
-      {EPIC_PROGRESS_SEGMENTS.map(({ state, barColor }) => {
+      {sidebarSegments.map(({ state, barColor }) => {
         const percent = total > 0 ? ((counts[state] ?? 0) / total) * 100 : 0
         return percent > 0 ? <div className={`h-1.5 transition-[width] ${barColor}`} key={state} style={{ width: `${percent}%` }} /> : null
       })}
@@ -210,32 +227,11 @@ export function EpicProgressSegments({ counts, total }: { counts: Record<string,
 }
 
 export function EpicProgressBar({ epic, fullWidth = false }: { epic: DashboardEpicItem; fullWidth?: boolean }) {
-  const { t } = useT("dashboard")
-  if (epic.state !== "in_progress" || epic.jobs_count === 0) return null
-
-  const segments = EPIC_PROGRESS_SEGMENTS.map(({ state, barColor }) => {
-    const count = epic.job_state_counts[state] ?? 0
-    return { state, barColor, count, percent: (count / epic.jobs_count) * 100 }
-  })
-
-  const titleText =
-    segments
-      .filter((s) => s.count > 0)
-      .map((s) => `${s.count} ${humanizeOption(s.state)}`)
-      .join(", ") || undefined
+  if (epic.state !== "in_progress" || epic.jobs_count === 0 || resolveEpicStatus(epic).key === "restricted") return null
 
   return (
-    <div
-      aria-label={t("epic_progress_label")}
-      className={
-        fullWidth
-          ? "flex h-1.5 w-full overflow-hidden rounded-b bg-gray-200 dark:bg-gray-700"
-          : "flex h-1.5 w-20 overflow-hidden rounded-full bg-gray-200 dark:bg-gray-700"
-      }
-      role="progressbar"
-      title={titleText}
-    >
-      <EpicProgressSegments counts={epic.job_state_counts} total={epic.jobs_count} />
+    <div className={fullWidth ? "w-full whitespace-normal" : "w-20 whitespace-normal"}>
+      <WorkStatusProgress counts={epic.job_state_counts} total={epic.jobs_count} />
     </div>
   )
 }

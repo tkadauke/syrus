@@ -3,7 +3,6 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { describe, expect, it, vi } from "vitest"
 import { MemoryRouter } from "react-router-dom"
 import { App } from "./App"
-import * as useConfirmModule from "../hooks/useConfirm"
 import { actionCable } from "../test/app/appMocks"
 import { credentialsPayload, notificationPreferencesPayload, personalDocumentsPayload } from "../test/app/settingsPayloads"
 import { installAppTestLifecycle } from "../test/app/lifecycle"
@@ -652,7 +651,6 @@ describe("App settings routes", () => {
 
   it("rotates an admin API token from the credentials route", async () => {
     vi.spyOn(window, "confirm").mockReturnValue(true)
-    vi.spyOn(useConfirmModule, "useConfirm").mockReturnValue({ confirm: vi.fn().mockImplementation(async () => true), dialog: <></> })
     const fetchSpy = vi.spyOn(window, "fetch").mockImplementation((input, init) => {
       const path = String(input)
       if (path === "/api/v1/app/notification_preferences") {
@@ -682,6 +680,7 @@ describe("App settings routes", () => {
 
     expect(await screen.findByRole("button", { name: "Rotate token" })).toBeInTheDocument()
     fireEvent.click(screen.getByRole("button", { name: "Rotate token" }))
+    fireEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Confirm" }))
 
     await waitFor(() => {
       expect(fetchSpy).toHaveBeenCalledWith(

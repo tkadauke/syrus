@@ -27,18 +27,22 @@ module SdlcPipeline
         .where("created_at <= ?", to).order(:created_at, :id).to_a.group_by(&:subject_id)
 
       checkpoint = jobs.filter_map do |job|
-        stage = stage_at(job, from, entries, transitions.fetch(job.id, []))
-        placement(job, stage) if stage
+        events = transitions.fetch(job.id, [])
+        stage = stage_at(job, from, entries, events)
+        placement(job, stage, JobStatus.at(events, from)) if stage
       end
       deltas = jobs.flat_map do |job|
-        event_times(job, transitions.fetch(job.id, [])).filter_map do |time|
-          before = stage_at(job, time - 0.000001.seconds, entries, transitions.fetch(job.id, []))
-          after = stage_at(job, time, entries, transitions.fetch(job.id, []))
-          next if before&.key == after&.key
+        events = transitions.fetch(job.id, [])
+        event_times(job, events).filter_map do |time|
+          prior = time - 0.000001.seconds
+          before = stage_at(job, prior, entries, events)
+          after = stage_at(job, time, entries, events)
+          status = JobStatus.at(events, time) if after
+          next if before&.key == after&.key && (!after || status == JobStatus.at(events, prior))
 
           {
             at: time.iso8601(6), job_id: job.id, from_stage: before&.key,
-            to_stage: after&.key, item: after && placement(job, after)
+            to_stage: after&.key, item: after && placement(job, after, status)
           }
         end
       end.sort_by { |delta| delta[:at] }
@@ -159,12 +163,12 @@ module SdlcPipeline
       nil
     end
 
-    def placement(job, stage)
+    def placement(job, stage, status)
       {
         job_id: job.id,
         stage: stage.key,
         item: {
-          id: job.id, slug: job.slug, title: job.issue_title, state: job.state,
+          id: job.id, slug: job.slug, title: job.issue_title, **status,
           epic: job.epic && { id: job.epic.id, slug: job.epic.slug, title: job.epic.title },
           paths: { job: "/jobs/#{job.slug}" }, metadata_as_of: now.iso8601
         }
@@ -178,6 +182,8 @@ module SdlcPipeline
         stage = initial.dig(job_id, :stage)
         segments = []
         deltas.select { |delta| delta[:job_id] == job_id }.each do |delta|
+          next if delta[:from_stage] == delta[:to_stage]
+
           left_at = Time.zone.parse(delta[:at])
           segments << trace_segment(stage, entered_at, left_at) if stage
           stage = delta[:to_stage]

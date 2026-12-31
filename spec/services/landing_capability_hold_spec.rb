@@ -104,10 +104,8 @@ RSpec.describe LandingCapabilityHold do
   end
 
   it "keeps the merge-train dispatcher from launching a train for a held Epic" do
-    epic = Factories.epic(repository: job.repository, user: job.user)
-    job.update_columns(epic_id: epic.id)
-    allow_any_instance_of(Epic).to receive(:releases_jobs_for_execution?).and_return(true)
-    allow_any_instance_of(Epic).to receive(:landing_dependencies_satisfied?).and_return(true)
+    epic = Factories.epic(repository: job.repository, user: job.user, state: "in_progress")
+    job.update!(epic: epic)
     StepDispatcher.capability_worker_deferred?(step, workflow, backoff: 1.minute)
 
     expect(MergeTrainDispatcher.blocker_reason(epic)).to start_with(LandingFailureCode::NO_CAPABLE_WORKER)

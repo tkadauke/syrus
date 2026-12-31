@@ -9,31 +9,13 @@ import { SourceDiffBrowser } from "./SourceBrowser"
 
 stubVirtualizerMeasurements()
 
-vi.mock("./DiffReviewFeedback", () => ({
-  useDiffReviewFeedback: () => ({
-    commentCounts: {},
-    diffThreads: {},
-    panel: null,
-    composingBody: "",
-    composingDiscussError: null,
-    composingDiscussPending: false,
-    composingError: null,
-    composingPending: false,
-    composingSelection: null,
-    editingThreadBody: "",
-    editingThreadId: null,
-    selectedCommentPath: null,
-    onCancelComposing: vi.fn(),
-    onCancelEditThread: vi.fn(),
-    onChangeComposingBody: vi.fn(),
-    onChangeEditingThreadBody: vi.fn(),
-    onCommentLine: vi.fn(),
-    onDiscussComposing: vi.fn(),
-    onSaveComposing: vi.fn(),
-    onSaveEditThread: vi.fn(),
-    onStartEditThread: vi.fn()
+function stubDiffRequests() {
+  vi.spyOn(window, "fetch").mockImplementation(async (url, init) => {
+    if (String(url).includes("/diff_review_comments")) return jsonResponse({ job_id: 42, comments: [] })
+    const patch = init?.method === "PATCH" ? JSON.parse(String(init.body)).review_diff_settings : {}
+    return jsonResponse({ review_diff_settings: { ...DEFAULT_REVIEW_DIFF_SETTINGS, metric_gutter: "off", ...patch } })
   })
-}))
+}
 
 function renderBrowser(payload: JobSourceDiffPayload) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })
@@ -97,17 +79,7 @@ afterEach(() => {
 
 describe("SourceDiffBrowser", () => {
   it("exposes and renders PR coverage metric gutters when the source diff payload has annotations", async () => {
-    vi.spyOn(window, "fetch").mockImplementation(async (_url, init) => {
-      const patch = init?.method === "PATCH" ? JSON.parse(String(init.body)).review_diff_settings : {}
-      return jsonResponse({
-        review_diff_settings: {
-          ...DEFAULT_REVIEW_DIFF_SETTINGS,
-          metric_gutter: "off",
-          ...patch
-        }
-      })
-    })
-
+    stubDiffRequests()
     renderBrowser(
       payload({
         coverage_annotations: {
@@ -132,12 +104,7 @@ describe("SourceDiffBrowser", () => {
   })
 
   it("keeps metric gutter controls hidden when source diff coverage annotations are empty", async () => {
-    vi.spyOn(window, "fetch").mockResolvedValue(
-      jsonResponse({
-        review_diff_settings: DEFAULT_REVIEW_DIFF_SETTINGS
-      })
-    )
-
+    stubDiffRequests()
     renderBrowser(payload())
 
     fireEvent.click(await screen.findByRole("button", { name: "Review settings" }))

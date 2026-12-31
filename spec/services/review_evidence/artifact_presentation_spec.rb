@@ -59,17 +59,23 @@ RSpec.describe ReviewEvidence::ArtifactPresentation do
       prompt_version: "1", checklist_version: "d" * 64, tool_policy_version: "1",
       target_envelope: { "type" => "example", "reference" => "opaque-1" }
     )
-    links = { "journal" => "/journal/1", "restricted_context" => "/context/1" }
-    allow(ReviewContextContributions).to receive(:operator_links).and_return(links)
+    provider = Class.new do
+      def self.target_type = "example"
+
+      def self.operator_links(target:, run:, user:)
+        { "journal" => "/journal/#{target.fetch("reference")}", "restricted_context" => "/context/#{run.id}/#{user.id}" }
+      end
+    end
+    allow(Syrus::Plugin::ReviewContributions).to receive(:contributions).and_call_original
+    allow(Syrus::Plugin::ReviewContributions).to receive(:contributions).with(:review_context_contributors).and_return([ provider ])
 
     presented = described_class.call(
       [ { "review_evidence_id" => evidence.id, "verdict" => "approved" } ], user:
     ).sole
 
-    expect(ReviewContextContributions).to have_received(:operator_links).with(
-      target: evidence.target_envelope, run:, user:
+    expect(presented.fetch("operator_links")).to include(
+      "journal" => "/journal/opaque-1", "restricted_context" => "/context/#{run.id}/#{user.id}"
     )
-    expect(presented).to include("operator_links" => links)
   end
 
   it "renders opaque evidence without links when its plugin is unavailable" do
@@ -81,8 +87,8 @@ RSpec.describe ReviewEvidence::ArtifactPresentation do
       prompt_version: "1", checklist_version: "d" * 64, tool_policy_version: "1",
       target_envelope: { "type" => "removed_plugin", "reference" => "opaque-1" }
     )
-    allow(ReviewContextContributions).to receive(:operator_links)
-      .and_raise(ReviewContextContributions::Unavailable)
+    allow(Syrus::Plugin::ReviewContributions).to receive(:contributions).and_call_original
+    allow(Syrus::Plugin::ReviewContributions).to receive(:contributions).with(:review_context_contributors).and_return([])
 
     presented = described_class.call(
       [ { "review_evidence_id" => evidence.id, "verdict" => "approved" } ], user:

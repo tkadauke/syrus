@@ -84,15 +84,18 @@ RSpec.describe "desktop shell-notice bridge" do
     expect(guard).to include("resolveInstanceOrigin(getServerUrl())")
     expect(guard).to include("new URL(frame.url).origin")
     expect(guard).to match(/instanceOrigin === null \|\| senderOrigin !== instanceOrigin/)
-    expect(guard.scan(/console\.warn\(\s*`\[shell-ipc\] refused/).length).to eq(3)
-    expect(guard.scan("return false").length).to eq(3)
+    [ "event.sender !== contents", "frame !== contents.mainFrame", "senderOrigin !== instanceOrigin" ].each do |condition|
+      refusal = guard[/if \([^\n]*#{Regexp.escape(condition)}\) \{.*?^  \}/m]
+      expect(refusal).to match(/console\.warn\(\s*`\[shell-ipc\] refused.*?return false/m), "#{condition} must log and reject"
+    end
     # A destroyed/absent senderFrame is a refusal, not a crash.
     expect(guard).to match(/if \(!frame \|\| frame !== contents\.mainFrame\)/)
 
-    # Each of the four handlers runs the guard BEFORE any action.
-    %w[shell:get-state shell:relaunch-to-update shell:install-skill shell:dismiss-skill-offer].each do |channel|
-      handler = main[/ipcMain\.handle\("#{Regexp.escape(channel)}", (?:async )?\(event\) => \{[\s\S]{0,300}/]
-      expect(handler).to include("if (!shellSenderAllowed(event, \"#{channel}\"))"),
+    channels = main.scan(/ipcMain\.handle\("(shell:[^"]+)"/).flatten
+    expect(channels).to include("shell:get-state", "shell:relaunch-to-update", "shell:install-skill", "shell:dismiss-skill-offer")
+    channels.each do |channel|
+      handler = main[/ipcMain\.handle\("#{Regexp.escape(channel)}", .*?=> \{(.*?)^\}\)/m, 1]
+      expect(handler.strip).to start_with("if (!shellSenderAllowed(event, \"#{channel}\"))"),
         "#{channel} must validate the sender first"
     end
 

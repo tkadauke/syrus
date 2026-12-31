@@ -1,29 +1,6 @@
 require "rails_helper"
 
 RSpec.describe JobManualPause do
-  def attach_work_unit(job, workflow, state: "queued")
-    intent = WorkIntent.create!(
-      kind: workflow.trigger_kind,
-      state: "requested",
-      repository: job.repository,
-      scope_type: "job",
-      scope_id: job.id,
-      actor: job.user,
-      source_type: "spec"
-    )
-    unit = WorkUnit.create!(
-      work_intent: intent,
-      kind: workflow.trigger_kind,
-      state: state,
-      repository: job.repository,
-      scope_type: "job",
-      scope_id: job.id,
-      workflow: workflow
-    )
-    unit.work_unit_members.create!(job: job, role: "primary")
-    unit
-  end
-
   it "preserves manual pause on the Job when there are no active WorkUnits" do
     job = Factories.job_record
 
@@ -35,7 +12,7 @@ RSpec.describe JobManualPause do
   it "requests pause on active work units" do
     job = Factories.job_record
     workflow = Workflow.create!(job: job, trigger_kind: "initial", state: "queued")
-    unit = attach_work_unit(job, workflow)
+    unit = attach_work_unit(workflow)
 
     described_class.pause!(job, by_user: job.user)
 
@@ -46,9 +23,8 @@ RSpec.describe JobManualPause do
   it "clears active work unit pause requests when unpausing" do
     job = Factories.job_record(manual_paused: true, manual_paused_at: Time.current)
     workflow = Workflow.create!(job: job, trigger_kind: "initial", state: "queued")
-    unit = attach_work_unit(job, workflow)
+    unit = attach_work_unit(workflow)
     unit.request_pause!
-    allow(StepDispatcher).to receive(:resume_deferred_phase)
 
     described_class.unpause!(job)
 
@@ -75,8 +51,6 @@ RSpec.describe JobManualPause do
       [ job, unit, landing_key ]
     end
 
-    before { allow(WorkUnits::DeferredPhaseResume).to receive(:call) }
-
     it "takes the landing slot back on unpause when it is free" do
       job, unit, landing_key = paused_started_landing
       expect(unit.work_unit_locks.active.where(lock_key: landing_key)).not_to exist
@@ -93,6 +67,10 @@ RSpec.describe JobManualPause do
       other = WorkUnits::Launcher.instantiate(kind: "auto_merge", job: other_job).work_unit
       expect(other.work_unit_locks.active.where(lock_key: landing_key)).to exist
 
+      # Observe the queue handoff before deferred admission rechecks the occupied slot.
+      allow(WorkUnits::DeferredPhaseResume).to receive(:call).and_call_original
+      allow(WorkUnits::DeferredPhaseResume).to receive(:call).with(unit.workflow_id)
+
       expect { described_class.unpause!(job) }.not_to raise_error
 
       expect(job.reload.manual_paused?).to be false
@@ -105,10 +83,9 @@ RSpec.describe JobManualPause do
   it "restores a running unit after a mid-workflow manual pause" do
     job = Factories.job_record(manual_paused: true, manual_paused_at: Time.current)
     workflow = Workflow.create!(job: job, trigger_kind: "initial", state: "running", started_at: 2.minutes.ago)
-    unit = attach_work_unit(job, workflow, state: "running")
+    unit = attach_work_unit(workflow, state: "running")
     unit.request_pause!
     unit.block!(reason: "manual_pause")
-    allow(WorkUnits::DeferredPhaseResume).to receive(:call)
 
     described_class.unpause!(job)
 

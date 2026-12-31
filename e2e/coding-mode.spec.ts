@@ -10,7 +10,7 @@ async function openCodingModeFixture(page: Page) {
 }
 
 function pendingActionCard(page: Page, name: string | RegExp): Locator {
-  return page.locator("article").filter({ hasText: name })
+  return page.getByRole("article").filter({ hasText: name })
 }
 
 test("enables Coding Mode and shows the writable checkout workspace state", async ({ page }) => {

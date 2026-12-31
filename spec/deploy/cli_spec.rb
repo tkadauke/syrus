@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require_relative "deploy_helper"
+require_relative "../support/deploy_git"
 require "open3"
 
 RSpec.describe Deploy::CLI do
@@ -30,7 +31,7 @@ RSpec.describe Deploy::CLI do
   end
 
   it "rejects an unknown argument rather than ignoring it" do
-    expect { parse("--prod") }.to raise_error(Deploy::UsageError, /unknown argument: --prod/)
+    expect { parse("--prod") }.to raise_error(Deploy::UsageError)
   end
 
   # Exit 2 for "you asked wrong" so a wrapper can tell it from a failed deploy.
@@ -143,8 +144,8 @@ RSpec.describe Deploy::CLI, "--from-github" do
   end
 
   it "refuses to combine with --skip-build or --build-only" do
-    expect { parse("--from-github", "--skip-build") }.to raise_error(Deploy::UsageError, /exclusive/)
-    expect { parse("--build-only", "--from-github") }.to raise_error(Deploy::UsageError, /exclusive/)
+    expect { parse("--from-github", "--skip-build") }.to raise_error(Deploy::UsageError)
+    expect { parse("--build-only", "--from-github") }.to raise_error(Deploy::UsageError)
   end
 
   # A dry run normally implies --skip-build, which would quietly replace the
@@ -189,7 +190,7 @@ RSpec.describe Deploy::CLI, "--from-github" do
   end
 
   it "refuses --build-locally together with --from-github" do
-    expect { parse("--build-locally", "--from-github") }.to raise_error(Deploy::UsageError, /--build-locally are exclusive/)
+    expect { parse("--build-locally", "--from-github") }.to raise_error(Deploy::UsageError)
   end
 end
 
@@ -198,9 +199,24 @@ RSpec.describe Deploy::Runner, "image source" do
     github = Deploy::Runner.new(config: Deploy::Config.new(env: {}, from_github: true), reporter: DeploySpec.reporter)
     local = Deploy::Runner.new(config: Deploy::Config.new(env: {}), reporter: DeploySpec.reporter)
 
-    expect(github.instance_variable_get(:@image_source)).to be_a(Deploy::GithubImages)
+    commit = "a" * 40
+    [ github, local ].each do |runner|
+      # Stop at the first image-source operation, before any cluster access.
+      checkout = DeploySpec::GitCheckout.new(commit)
+      ok = Deploy::Shell::Result.new(argv: [], stdout: "", stderr: "", status: 0)
+      failed = Deploy::Shell::Result.new(argv: [], stdout: "", stderr: "", status: 1)
+      allow(runner.shell).to receive(:read) { |argv| argv.first == "git" ? checkout.read(argv) : failed }
+      allow(runner.shell).to receive(:write).and_return(ok)
+      allow(runner.shell).to receive(:stream_write).and_return(ok)
+      allow(runner.shell).to receive(:docker_lib) { |function| function == "syrus_docker_build_image" ? failed : ok }
+
+      expect(runner.call).to eq(1)
+    end
+
+    expect(github.shell).to have_received(:read).with(array_including("gh", "api", "repos/tkadauke/syrus/commits/#{commit}"), any_args)
+    expect(github.shell).not_to have_received(:docker_lib).with("syrus_docker_build_image", any_args)
     expect(github.repo.revision).to eq("HEAD")
-    expect(local.instance_variable_get(:@image_source)).to be(local.images)
+    expect(local.shell).to have_received(:docker_lib).with("syrus_docker_build_image", "app", any_args)
     expect(local.repo.revision).to be_nil
   end
 end

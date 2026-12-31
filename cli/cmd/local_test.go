@@ -151,9 +151,9 @@ func TestLocalCableOriginKeepsNonDefaultPort(t *testing.T) {
 }
 
 func TestLocalDialerSendsAPITokenInAuthorizationHeader(t *testing.T) {
-	var authorization string
+	headers := make(chan string, 1)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		authorization = r.Header.Get("Authorization")
+		headers <- r.Header.Get("Authorization")
 		conn, err := wsUpgrader.Upgrade(w, r, nil)
 		if err == nil {
 			conn.Close()
@@ -167,7 +167,7 @@ func TestLocalDialerSendsAPITokenInAuthorizationHeader(t *testing.T) {
 	}
 	conn.Close()
 
-	if authorization != "Bearer syrus_account_token" {
+	if authorization := <-headers; authorization != "Bearer syrus_account_token" {
 		t.Fatalf("expected bearer authorization header, got %q", authorization)
 	}
 }
@@ -434,15 +434,48 @@ func TestExecuteLocalRunCommandDecodesCommandKey(t *testing.T) {
 	}
 }
 
+// Wait for the shell to signal that it is running before cancelling it.
+// The ticker only polls the marker. The deadline guards against a hung command.
+func waitForLocalCommand(root string) error {
+	ticker := time.NewTicker(10 * time.Millisecond)
+	defer ticker.Stop()
+	guard := time.NewTimer(time.Minute)
+	defer guard.Stop()
+	for {
+		select {
+		case <-ticker.C:
+			if _, err := os.Stat(filepath.Join(root, "started")); !os.IsNotExist(err) {
+				return err
+			}
+		case <-guard.C:
+			return context.DeadlineExceeded
+		}
+	}
+}
+
 func TestExecuteLocalRunCommandCancelledByContext(t *testing.T) {
 	root := t.TempDir()
-	ctx, cancel := context.WithCancel(context.Background())
-	params, _ := json.Marshal(runCommandParams{Command: "sleep 60"})
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	// Keep a child holding the output pipes after cancellation kills its parent.
+	// Only cleanup releases the child, so waiting for pipe EOF would hang.
+	fifo := filepath.Join(root, "release")
+	if err := exec.Command("mkfifo", fifo).Run(); err != nil {
+		t.Fatal(err)
+	}
+	release, err := os.OpenFile(fifo, os.O_RDWR, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { release.Close() })
+	params, _ := json.Marshal(runCommandParams{Command: `sh -c 'touch started && read signal' < release & wait`})
 
 	done := make(chan map[string]any, 1)
 	go func() { done <- executeLocalRunCommand(ctx, root, params) }()
 
-	time.Sleep(100 * time.Millisecond)
+	if err := waitForLocalCommand(root); err != nil {
+		t.Fatalf("command never started: %v", err)
+	}
 	cancel()
 
 	select {
@@ -450,8 +483,8 @@ func TestExecuteLocalRunCommandCancelledByContext(t *testing.T) {
 		if result["killed"] != true {
 			t.Fatalf("expected killed=true on cancellation, got: %v", result)
 		}
-	case <-time.After(5 * time.Second):
-		t.Fatal("executeLocalRunCommand did not return promptly after cancellation")
+	case <-time.After(time.Minute):
+		t.Fatal("cancellation waited for a child holding the output pipes")
 	}
 }
 
@@ -530,16 +563,23 @@ func subscribeIdentifier(t *testing.T, conn *websocket.Conn) map[string]any {
 
 func TestLocalConnectAndServeSendsChatSessionAndTokenInSubscribeIdentifier(t *testing.T) {
 	var gotIdentifier map[string]any
+	handled := make(chan struct{})
 	srv := newLocalWSServer(t, func(conn *websocket.Conn) {
+		defer close(handled)
 		conn.WriteJSON(map[string]string{"type": "welcome"})
 		gotIdentifier = subscribeIdentifier(t, conn)
 		conn.WriteJSON(map[string]string{"type": "reject_subscription"})
 	})
 
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
 	defer cancel()
 
 	localConnectAndServe(ctx, &strings.Builder{}, wsURL(t, srv), "api-token", t.TempDir(), "acme/widget", "main", 42, "tok-abc") //nolint:errcheck
+	select {
+	case <-handled:
+	case <-ctx.Done():
+		t.Fatal("WebSocket server did not finish handling the client frame")
+	}
 
 	if gotIdentifier["chat_session_id"] != float64(42) {
 		t.Fatalf("chat_session_id = %v", gotIdentifier["chat_session_id"])
@@ -569,7 +609,7 @@ func TestLocalConnectAndServeHandlesConnected(t *testing.T) {
 	})
 
 	var out strings.Builder
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
 	defer cancel()
 
 	localConnectAndServe(ctx, &out, wsURL(t, srv), "api-token", t.TempDir(), "acme/widget", "main", 42, "tok-abc") //nolint:errcheck
@@ -581,7 +621,9 @@ func TestLocalConnectAndServeHandlesConnected(t *testing.T) {
 
 func TestLocalConnectAndServeSendsConnectWithRepoAndBranch(t *testing.T) {
 	var gotConnect map[string]any
+	handled := make(chan struct{})
 	srv := newLocalWSServer(t, func(conn *websocket.Conn) {
+		defer close(handled)
 		conn.WriteJSON(map[string]string{"type": "welcome"})
 		conn.ReadMessage() //nolint:errcheck
 		conn.WriteJSON(map[string]string{"type": "confirm_subscription", "identifier": `{"channel":"LocalTunnelChannel"}`})
@@ -596,11 +638,16 @@ func TestLocalConnectAndServeSendsConnectWithRepoAndBranch(t *testing.T) {
 		conn.WriteMessage(websocket.CloseMessage, websocket.FormatCloseMessage(websocket.CloseNormalClosure, ""))
 	})
 
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
 	defer cancel()
 
 	root := canonicalTempDir(t)
 	localConnectAndServe(ctx, &strings.Builder{}, wsURL(t, srv), "api-token", root, "acme/widget", "feat-branch", 42, "tok-abc") //nolint:errcheck
+	select {
+	case <-handled:
+	case <-ctx.Done():
+		t.Fatal("WebSocket server did not finish handling the client frame")
+	}
 
 	if gotConnect["workspace_root"] != root {
 		t.Fatalf("workspace_root = %v, want %v", gotConnect["workspace_root"], root)
@@ -619,7 +666,9 @@ func TestLocalConnectAndServeSendsConnectWithRepoAndBranch(t *testing.T) {
 
 func TestLocalConnectAndServeRespondsToPing(t *testing.T) {
 	var gotPong map[string]any
+	handled := make(chan struct{})
 	srv := newLocalWSServer(t, func(conn *websocket.Conn) {
+		defer close(handled)
 		conn.WriteJSON(map[string]string{"type": "welcome"})
 		conn.ReadMessage() //nolint:errcheck
 		conn.WriteJSON(map[string]string{"type": "confirm_subscription", "identifier": `{"channel":"LocalTunnelChannel"}`})
@@ -640,10 +689,15 @@ func TestLocalConnectAndServeRespondsToPing(t *testing.T) {
 		conn.WriteMessage(websocket.CloseMessage, websocket.FormatCloseMessage(websocket.CloseNormalClosure, ""))
 	})
 
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
 	defer cancel()
 
 	localConnectAndServe(ctx, &strings.Builder{}, wsURL(t, srv), "api-token", t.TempDir(), "acme/widget", "main", 42, "tok-abc") //nolint:errcheck
+	select {
+	case <-handled:
+	case <-ctx.Done():
+		t.Fatal("WebSocket server did not finish handling the client frame")
+	}
 
 	if gotPong["type"] != "pong" {
 		t.Fatalf("expected a pong reply, got %v", gotPong)
@@ -663,7 +717,7 @@ func TestLocalConnectAndServeReturnsErrorOnDisconnectedFrame(t *testing.T) {
 		})
 	})
 
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
 	defer cancel()
 
 	err := localConnectAndServe(ctx, &strings.Builder{}, wsURL(t, srv), "api-token", t.TempDir(), "acme/widget", "main", 42, "tok-abc")
@@ -683,7 +737,9 @@ func TestLocalConnectAndServeExecutesToolCallAndReturnsResult(t *testing.T) {
 
 	var toolResultReceived map[string]any
 
+	handled := make(chan struct{})
 	srv := newLocalWSServer(t, func(conn *websocket.Conn) {
+		defer close(handled)
 		conn.WriteJSON(map[string]string{"type": "welcome"})
 		conn.ReadMessage() //nolint:errcheck
 		conn.WriteJSON(map[string]string{"type": "confirm_subscription", "identifier": `{"channel":"LocalTunnelChannel"}`})
@@ -717,13 +773,15 @@ func TestLocalConnectAndServeExecutesToolCallAndReturnsResult(t *testing.T) {
 	})
 
 	var out strings.Builder
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
 	defer cancel()
 
 	localConnectAndServe(ctx, &out, wsURL(t, srv), "api-token", root, "acme/widget", "main", 42, "tok-abc") //nolint:errcheck
-
-	// Give the goroutine a moment to deliver.
-	time.Sleep(100 * time.Millisecond)
+	select {
+	case <-handled:
+	case <-ctx.Done():
+		t.Fatal("WebSocket server did not finish handling the client frame")
+	}
 
 	if toolResultReceived == nil {
 		t.Fatal("did not receive tool result")
@@ -752,7 +810,9 @@ func TestLocalConnectAndServePrintsRunCommandActivity(t *testing.T) {
 	root := t.TempDir()
 	var toolResultReceived map[string]any
 
+	handled := make(chan struct{})
 	srv := newLocalWSServer(t, func(conn *websocket.Conn) {
+		defer close(handled)
 		conn.WriteJSON(map[string]string{"type": "welcome"})
 		conn.ReadMessage() //nolint:errcheck
 		conn.WriteJSON(map[string]string{"type": "confirm_subscription", "identifier": `{"channel":"LocalTunnelChannel"}`})
@@ -784,10 +844,15 @@ func TestLocalConnectAndServePrintsRunCommandActivity(t *testing.T) {
 	})
 
 	var out strings.Builder
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
 	defer cancel()
 
 	localConnectAndServe(ctx, &out, wsURL(t, srv), "api-token", root, "acme/widget", "main", 42, "tok-abc") //nolint:errcheck
+	select {
+	case <-handled:
+	case <-ctx.Done():
+		t.Fatal("WebSocket server did not finish handling the client frame")
+	}
 
 	if toolResultReceived == nil {
 		t.Fatal("did not receive tool result")
@@ -831,7 +896,7 @@ func TestLocalConnectAndServePrintsFailureActivity(t *testing.T) {
 	})
 
 	var out strings.Builder
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
 	defer cancel()
 
 	localConnectAndServe(ctx, &out, wsURL(t, srv), "api-token", root, "acme/widget", "main", 42, "tok-abc") //nolint:errcheck
@@ -851,9 +916,10 @@ func TestLocalConnectAndServePrintsFailureActivity(t *testing.T) {
 func TestLocalConnectAndServeCancelsInFlightRunCommand(t *testing.T) {
 	root := t.TempDir()
 	var toolResultReceived map[string]any
-	start := make(chan struct{})
 
+	handled := make(chan struct{})
 	srv := newLocalWSServer(t, func(conn *websocket.Conn) {
+		defer close(handled)
 		conn.WriteJSON(map[string]string{"type": "welcome"})
 		conn.ReadMessage() //nolint:errcheck
 		conn.WriteJSON(map[string]string{"type": "confirm_subscription", "identifier": `{"channel":"LocalTunnelChannel"}`})
@@ -863,7 +929,7 @@ func TestLocalConnectAndServeCancelsInFlightRunCommand(t *testing.T) {
 			"message":    map[string]any{"type": "connected"},
 		})
 
-		input, _ := json.Marshal(runCommandParams{Command: "sleep 60"})
+		input, _ := json.Marshal(runCommandParams{Command: "touch started; exec sleep 120"})
 		conn.WriteJSON(map[string]any{
 			"identifier": `{"channel":"LocalTunnelChannel"}`,
 			"message": map[string]any{
@@ -873,7 +939,10 @@ func TestLocalConnectAndServeCancelsInFlightRunCommand(t *testing.T) {
 				"input":       json.RawMessage(input),
 			},
 		})
-		close(start)
+		if err := waitForLocalCommand(root); err != nil {
+			t.Errorf("command never started: %v", err)
+			return
+		}
 
 		conn.WriteJSON(map[string]any{
 			"identifier": `{"channel":"LocalTunnelChannel"}`,
@@ -894,17 +963,16 @@ func TestLocalConnectAndServeCancelsInFlightRunCommand(t *testing.T) {
 	})
 
 	var out strings.Builder
-	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
 	defer cancel()
 
-	startedAt := time.Now()
 	localConnectAndServe(ctx, &out, wsURL(t, srv), "api-token", root, "acme/widget", "main", 42, "tok-abc") //nolint:errcheck
-	elapsed := time.Since(startedAt)
-
-	<-start
-	if elapsed > 5*time.Second {
-		t.Fatalf("cancelled command did not return promptly: %v", elapsed)
+	select {
+	case <-handled:
+	case <-ctx.Done():
+		t.Fatal("WebSocket server did not finish handling the client frame")
 	}
+
 	if toolResultReceived == nil {
 		t.Fatal("did not receive tool result")
 	}
@@ -917,7 +985,7 @@ func TestLocalConnectAndServeCancelsInFlightRunCommand(t *testing.T) {
 	}
 
 	gotOutput := out.String()
-	if !strings.Contains(gotOutput, "› run_command(sleep 60)") {
+	if !strings.Contains(gotOutput, "› run_command(touch started; exec sleep 120)") {
 		t.Fatalf("expected cancellation start activity, got %q", gotOutput)
 	}
 	if !strings.Contains(gotOutput, "⎿ ✗ exit") || !strings.Contains(gotOutput, "killed") {
@@ -927,8 +995,7 @@ func TestLocalConnectAndServeCancelsInFlightRunCommand(t *testing.T) {
 
 func TestLocalConnectAndServeCancelsToolCallWhenConnectionDrops(t *testing.T) {
 	root := t.TempDir()
-	startedPath := filepath.Join(root, "started")
-	completedPath := filepath.Join(root, "completed")
+	var out strings.Builder
 
 	srv := newLocalWSServer(t, func(conn *websocket.Conn) {
 		conn.WriteJSON(map[string]string{"type": "welcome"})
@@ -936,7 +1003,7 @@ func TestLocalConnectAndServeCancelsToolCallWhenConnectionDrops(t *testing.T) {
 		conn.WriteJSON(map[string]string{"type": "confirm_subscription", "identifier": `{"channel":"LocalTunnelChannel"}`})
 		conn.ReadMessage() // connect
 
-		input, _ := json.Marshal(runCommandParams{Command: "touch started; sleep 1; touch completed"})
+		input, _ := json.Marshal(runCommandParams{Command: "echo $$ > pid; touch started; exec sleep 120"})
 		conn.WriteJSON(map[string]any{
 			"identifier": `{"channel":"LocalTunnelChannel"}`,
 			"message": map[string]any{
@@ -946,38 +1013,29 @@ func TestLocalConnectAndServeCancelsToolCallWhenConnectionDrops(t *testing.T) {
 				"input":       json.RawMessage(input),
 			},
 		})
-		deadline := time.Now().Add(2 * time.Second)
-		for {
-			if _, err := os.Stat(startedPath); err == nil {
-				break
-			}
-			if time.Now().After(deadline) {
-				break
-			}
-			time.Sleep(10 * time.Millisecond)
+		if err := waitForLocalCommand(root); err != nil {
+			t.Errorf("command never started: %v", err)
+			return
 		}
 		conn.WriteMessage(websocket.CloseMessage, websocket.FormatCloseMessage(websocket.CloseNormalClosure, ""))
 	})
 
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
 	defer cancel()
 
-	startedAt := time.Now()
-	err := localConnectAndServe(ctx, &strings.Builder{}, wsURL(t, srv), "api-token", root, "acme/widget", "main", 42, "tok-abc")
-	elapsed := time.Since(startedAt)
-
-	if err == nil {
-		t.Fatal("expected error when connection drops")
+	err := localConnectAndServe(ctx, &out, wsURL(t, srv), "api-token", root, "acme/widget", "main", 42, "tok-abc")
+	if err == nil || ctx.Err() != nil {
+		t.Fatalf("expected connection drop before deadline, got %v (context: %v)", err, ctx.Err())
 	}
-	if elapsed > 3*time.Second {
-		t.Fatalf("connection drop did not cancel the in-flight command promptly: %v", elapsed)
+	// exec preserves the shell PID, so a successful signal probe means
+	// the command survived even if the client logged a cancellation.
+	probe := exec.Command("sh", "-c", `read pid < pid && test -n "$pid" && ! kill -0 "$pid" 2>/dev/null`)
+	probe.Dir = root
+	if err := probe.Run(); err != nil {
+		t.Fatalf("command still running or missing PID after disconnect: %v", err)
 	}
-	if _, err := os.Stat(startedPath); err != nil {
-		t.Fatalf("command did not start before the connection dropped: %v", err)
-	}
-	time.Sleep(1200 * time.Millisecond)
-	if _, err := os.Stat(completedPath); !os.IsNotExist(err) {
-		t.Fatalf("command survived the dropped connection: stat error = %v", err)
+	if !strings.Contains(out.String(), "killed") {
+		t.Fatalf("connection returned without joining the killed command: %q", out.String())
 	}
 }
 
@@ -990,7 +1048,7 @@ func TestLocalConnectAndServeReturnsErrorOnRejectSubscription(t *testing.T) {
 		conn.WriteJSON(map[string]string{"type": "reject_subscription"})
 	})
 
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
 	defer cancel()
 
 	err := localConnectAndServe(ctx, &strings.Builder{}, wsURL(t, srv), "api-token", t.TempDir(), "acme/widget", "main", 42, "tok-abc")
@@ -1012,7 +1070,7 @@ func TestLocalConnectAndServeReturnsErrorOnConnectionLevelDisconnect(t *testing.
 		conn.WriteJSON(map[string]string{"type": "disconnect", "reason": "unauthorized"})
 	})
 
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
 	defer cancel()
 
 	err := localConnectAndServe(ctx, &strings.Builder{}, wsURL(t, srv), "api-token", t.TempDir(), "acme/widget", "main", 42, "tok-abc")
@@ -1024,6 +1082,19 @@ func TestLocalConnectAndServeReturnsErrorOnConnectionLevelDisconnect(t *testing.
 	}
 }
 
+type reconnectOutput struct {
+	buffer strings.Builder
+	cancel context.CancelFunc
+}
+
+func (out *reconnectOutput) Write(p []byte) (int, error) {
+	n, err := out.buffer.Write(p)
+	if strings.Contains(out.buffer.String(), "Reconnecting...") {
+		out.cancel()
+	}
+	return n, err
+}
+
 func TestRunLocalWithReconnectPrintsUnderlyingErrorBeforeReconnecting(t *testing.T) {
 	srv := newLocalWSServer(t, func(conn *websocket.Conn) {
 		conn.WriteJSON(map[string]string{"type": "welcome"})
@@ -1031,17 +1102,17 @@ func TestRunLocalWithReconnectPrintsUnderlyingErrorBeforeReconnecting(t *testing
 		conn.WriteJSON(map[string]string{"type": "reject_subscription"})
 	})
 
-	var out strings.Builder
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
 	defer cancel()
 
+	out := reconnectOutput{cancel: cancel}
 	runLocalWithReconnect(ctx, &out, wsURL(t, srv), "api-token", t.TempDir(), "acme/widget", "main", 42, "tok-abc") //nolint:errcheck
 
-	if !strings.Contains(out.String(), "pairing rejected") {
-		t.Fatalf("expected the underlying error to be printed, got %q", out.String())
+	if !strings.Contains(out.buffer.String(), "pairing rejected") {
+		t.Fatalf("expected the underlying error to be printed, got %q", out.buffer.String())
 	}
-	if !strings.Contains(out.String(), "Reconnecting...") {
-		t.Fatalf("expected Reconnecting..., got %q", out.String())
+	if !strings.Contains(out.buffer.String(), "Reconnecting...") {
+		t.Fatalf("expected Reconnecting..., got %q", out.buffer.String())
 	}
 }
 

@@ -1,9 +1,11 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import { useState } from "react"
-import { afterEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { stubVirtualizerMeasurements } from "../../test/virtualizerMeasurements"
 import * as highlighterLib from "../../lib/highlighter"
-import * as performanceMarkers from "../../lib/performanceMarkers"
+import { flushPerformanceMarkerQueue, recordCount, resetPerformanceMarkersForTest } from "../../lib/performanceMarkers"
+import type { BrowserTracePayload } from "../../lib/performanceTrace"
+import { jsonResponse } from "../../testSupport"
 import { DEFAULT_REVIEW_DIFF_SETTINGS } from "../../api/reviewDiffSettings"
 import {
   AgentDiff,
@@ -52,6 +54,15 @@ function findCodeCellText(text: string) {
 }
 function getCodeCellText(text: string) {
   return screen.getByText((_, element) => Boolean(element && element.tagName === "TD" && element.textContent === text))
+}
+
+function expectAnnotatedLines(start: number, end: number, title: string) {
+  const markers = screen.getAllByTitle(title)
+  for (let line = start; line <= end; line++) {
+    const row = getCodeCellText(`line ${line}`).closest("tr")!
+    expect(within(row).getByTitle(title)).toBeInTheDocument()
+  }
+  expect(markers).toHaveLength(end - start + 1)
 }
 
 function getCodeToken(text: string) {
@@ -1714,7 +1725,8 @@ describe("ReviewableDiff", () => {
     await vi.advanceTimersToNextTimerAsync()
     const firstChunkCount = tokenizeSpy.mock.calls.length
     expect(firstChunkCount).toBeGreaterThan(0)
-    expect(firstChunkCount).toBeLessThan(14) // seven mounted files, two hunks each
+    const mountedHunks = screen.getAllByText(/^@@ /)
+    expect(firstChunkCount).toBeLessThan(mountedHunks.length)
     const collapseButton = screen.getAllByRole("button", { name: "Collapse file" })[0]
     fireEvent.click(collapseButton)
     expect(collapseButton).toHaveAttribute("aria-expanded", "false")
@@ -1957,7 +1969,7 @@ describe("ReviewableDiff", () => {
 
     const paths = screen.getByTestId("diff-file-move-paths")
     expect(paths).toHaveClass("min-w-0")
-    expect(paths.querySelectorAll(".truncate")).toHaveLength(2)
+    for (const path of [movedFile.previous_path, movedFile.path]) expect(within(paths).getByText(path)).toHaveClass("truncate")
     expect(paths.parentElement).toHaveClass("min-w-0")
   })
 
@@ -2613,8 +2625,7 @@ describe("hidden-context expansion", () => {
     await findCodeCellText("line 40")
 
     expect(onLoadFileContext).toHaveBeenCalledTimes(1)
-    expect(getCodeCellText("line 42")).toBeInTheDocument()
-    expect(screen.getAllByTitle("Inspect cross-hunk range")).toHaveLength(15)
+    expectAnnotatedLines(32, 46, "Inspect cross-hunk range")
   })
 
   it("reveals every covered line when a review note spans the Dashboard preview hunk gap", async () => {
@@ -2667,10 +2678,7 @@ describe("hidden-context expansion", () => {
 
     await findCodeCellText("line 19")
 
-    for (const lineNumber of [19, 20, 21, 22, 23]) {
-      expect(getCodeCellText(`line ${lineNumber}`)).toBeInTheDocument()
-    }
-    expect(screen.getAllByTitle("Inspect preview dashboard states")).toHaveLength(14)
+    expectAnnotatedLines(13, 26, "Inspect preview dashboard states")
   })
 
   it("does not retry annotation-forced context loading after the automatic fetch fails", async () => {
@@ -2695,8 +2703,7 @@ describe("hidden-context expansion", () => {
       />
     )
 
-    await waitFor(() => expect(onLoadFileContext).toHaveBeenCalledTimes(1))
-    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(await screen.findByRole("button", { name: "Load whole file" })).toBeEnabled()
 
     expect(onLoadFileContext).toHaveBeenCalledTimes(1)
   })
@@ -2725,13 +2732,13 @@ describe("hidden-context expansion", () => {
   })
 
   it("degrades to plain text without an unhandled rejection when the highlighter fails to load (e.g. CSP-blocked WASM)", async () => {
-    const tokenizeSpy = vi.spyOn(highlighterLib, "tokenizeLines").mockRejectedValue(new Error("wasm-unsafe-eval blocked"))
+    const failure = new Error("wasm-unsafe-eval blocked")
+    const tokenizeSpy = vi.spyOn(highlighterLib, "tokenizeLines").mockRejectedValue(failure)
     const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {})
 
     render(<ReviewableDiff files={files} mode="continuous" showFileHeaders />)
 
-    await waitFor(() => expect(tokenizeSpy).toHaveBeenCalled())
-    await waitFor(() => expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining("Diff syntax highlighting failed"), expect.any(Error)))
+    await waitFor(() => expect(warnSpy.mock.calls.some((args) => args.includes(failure))).toBe(true))
 
     expect(getCodeCellText("old")).toBeInTheDocument()
     expect(getCodeCellText("new")).toBeInTheDocument()
@@ -2759,10 +2766,10 @@ describe("hidden-context expansion", () => {
       ...firstFile,
       patch: ["diff --git a/f.rb b/f.rb", "--- a/f.rb", "+++ b/f.rb", "@@ -6,1 +6,2 @@", " keep", "+added again"].join("\n")
     }
-    const onLoadFileContext = vi
-      .fn()
-      .mockResolvedValueOnce(Array.from({ length: 10 }, (_, i) => `old revision line ${i + 1}`).join("\n"))
-      .mockResolvedValueOnce(Array.from({ length: 10 }, (_, i) => `new revision line ${i + 1}`).join("\n"))
+    const onLoadFileContext = vi.fn(async ({ patch }: { patch?: string | null }) => {
+      const revision = patch === secondFile.patch ? "new" : "old"
+      return Array.from({ length: 10 }, (_, i) => `${revision} revision line ${i + 1}`).join("\n")
+    })
 
     const { rerender } = render(<ReviewableDiff files={[firstFile]} mode="continuous" onLoadFileContext={onLoadFileContext} showFileHeaders />)
 
@@ -2774,7 +2781,6 @@ describe("hidden-context expansion", () => {
     fireEvent.click(screen.getByRole("button", { name: "Load whole file" }))
 
     await findCodeCellText("new revision line 1")
-    expect(onLoadFileContext).toHaveBeenCalledTimes(2)
     expect(screen.queryByText("old revision line 1")).not.toBeInTheDocument()
   })
 
@@ -2932,14 +2938,47 @@ describe("changed files menu placement", () => {
 })
 
 describe("performance markers", () => {
+  let bootstrap: HTMLScriptElement
+  let events: BrowserTracePayload[]
+
+  beforeEach(() => {
+    bootstrap = document.createElement("script")
+    bootstrap.id = "syrus-bootstrap-data"
+    bootstrap.type = "application/json"
+    bootstrap.textContent = JSON.stringify({ feature_flags: { performance_logging: true } })
+    document.body.appendChild(bootstrap)
+    events = []
+    vi.spyOn(window, "fetch").mockImplementation(async (url, init) => {
+      if (url === "/api/v1/app/performance_events") events.push(...JSON.parse(String(init?.body)).performance_events)
+      return jsonResponse({})
+    })
+    // Parsing samples below the duration threshold are intentionally discarded.
+    let now = 0
+    vi.spyOn(performance, "now").mockImplementation(() => (now += 5))
+  })
+
   afterEach(() => {
+    flushPerformanceMarkerQueue()
+    resetPerformanceMarkersForTest()
+    bootstrap.remove()
     vi.restoreAllMocks()
   })
 
-  it("marks parsing, viewport rendering, and comment thread rendering while the diff renders", () => {
-    const startMarkerSpy = vi.spyOn(performanceMarkers, "startMarker")
-    const recordCountSpy = vi.spyOn(performanceMarkers, "recordCount")
+  // Exercise the session limits without mounting hundreds of diffs.
+  function leaveOneSample(name: string, limit: number) {
+    for (let i = 1; i < limit; i++) recordCount(name, { maxPerSession: limit })
+    flushPerformanceMarkerQueue()
+    events.length = 0
+  }
 
+  it("limits parsing reports to 300 per session", () => {
+    leaveOneSample("diff_review.parse_diff", 300)
+    render(<ReviewableDiff files={files} mode="continuous" />)
+    flushPerformanceMarkerQueue()
+    expect(events.filter(({ name }) => name === "diff_review.parse_diff")).toHaveLength(1)
+  })
+
+  it("marks parsing, viewport rendering, and comment thread rendering while the diff renders", () => {
     render(
       <ReviewableDiff
         comments={{ "app/models/job.rb": { anchor: [{ author: "reviewer", body: "look here", id: 1, state: "draft" }] } }}
@@ -2948,45 +2987,44 @@ describe("performance markers", () => {
       />
     )
 
-    expect(startMarkerSpy).toHaveBeenCalledWith("diff_review.parse_diff", expect.objectContaining({ maxPerSession: 300 }))
-    expect(recordCountSpy).toHaveBeenCalledWith(
-      "diff_review.viewport_render",
-      expect.objectContaining({
-        metadata: expect.objectContaining({ total_files: files.length })
-      })
-    )
-    expect(recordCountSpy).toHaveBeenCalledWith(
-      "diff_review.comment_threads_render",
-      expect.objectContaining({
-        metadata: expect.objectContaining({ thread_count: 1 })
-      })
-    )
+    flushPerformanceMarkerQueue()
+    for (const file of files) {
+      expect(events).toContainEqual(
+        expect.objectContaining({
+          name: "diff_review.parse_diff",
+          metadata: expect.objectContaining({ path: file.path })
+        })
+      )
+    }
+    expect(events.find(({ name }) => name === "diff_review.viewport_render")?.metadata).toMatchObject({ total_files: files.length })
+    expect(events.find(({ name }) => name === "diff_review.comment_threads_render")?.metadata).toMatchObject({ thread_count: 1 })
   })
 
   it("times the Files menu from open to render as one span", () => {
-    const startMarkerSpy = vi.spyOn(performanceMarkers, "startMarker")
-    const endMarkerSpy = vi.spyOn(performanceMarkers, "endMarker")
-
+    leaveOneSample("diff_review.files_menu_open", 200)
     render(<ReviewableDiff changedFilesPopup files={files} mode="continuous" showFileHeaders />)
     fireEvent.click(screen.getAllByRole("button", { name: "Browse changed files" })[0])
 
-    expect(startMarkerSpy).toHaveBeenCalledWith("diff_review.files_menu_open", expect.objectContaining({ maxPerSession: 200 }))
-    expect(endMarkerSpy).toHaveBeenCalledWith(
-      expect.objectContaining({ name: "diff_review.files_menu_open" }),
-      expect.objectContaining({ metadata: { total_files: files.length } })
-    )
+    flushPerformanceMarkerQueue()
+    const spans = events.filter(({ name }) => name === "diff_review.files_menu_open")
+    expect(spans).toMatchObject([{ metadata: { total_files: files.length } }])
+    expect(spans[0].duration_ms).toBeGreaterThan(0)
+
+    fireEvent.keyDown(window, { key: "Escape" })
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
+    fireEvent.click(screen.getAllByRole("button", { name: "Browse changed files" })[0])
+    expect(screen.getByRole("dialog")).toBeVisible()
+    flushPerformanceMarkerQueue()
+    expect(events.filter(({ name }) => name === "diff_review.files_menu_open")).toHaveLength(1)
   })
 
   it("marks navigating to a selected file as an anchor_scroll span", () => {
-    const measureSyncSpy = vi.spyOn(performanceMarkers, "measureSync")
-
     render(<ReviewableDiff files={files} mode="continuous" selectedPath="app/models/run.rb" />)
 
-    expect(measureSyncSpy).toHaveBeenCalledWith(
-      "diff_review.anchor_scroll",
-      expect.any(Function),
-      expect.objectContaining({ metadata: expect.objectContaining({ selected_path: "app/models/run.rb" }) })
-    )
+    flushPerformanceMarkerQueue()
+    const span = events.find(({ name }) => name === "diff_review.anchor_scroll")
+    expect(span?.metadata).toMatchObject({ selected_path: "app/models/run.rb" })
+    expect(span?.duration_ms).toBeGreaterThan(0)
   })
 })
 

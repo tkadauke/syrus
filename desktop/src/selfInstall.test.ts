@@ -1,4 +1,7 @@
-import { afterEach, describe, expect, it, vi } from "vitest"
+import fs from "node:fs/promises"
+import { tmpdir } from "node:os"
+import path from "node:path"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import {
   bundlePathFromExecPath,
   chooseInstallTarget,
@@ -29,15 +32,6 @@ const { execFileAsyncMock, execFileMock, spawnMock, unrefMock } = vi.hoisted(() 
   return { execFileAsyncMock, execFileMock, spawnMock, unrefMock }
 })
 
-// installBundle/resolveInstallTarget touch the filesystem through the
-// fs/promises default export; the mock keeps the suite hermetic.
-const { accessMock, mkdirMock, renameMock, rmMock } = vi.hoisted(() => ({
-  accessMock: vi.fn(async (..._args: unknown[]) => undefined),
-  mkdirMock: vi.fn(async (..._args: unknown[]) => undefined),
-  renameMock: vi.fn(async (..._args: unknown[]) => undefined),
-  rmMock: vi.fn(async (..._args: unknown[]) => undefined)
-}))
-
 // Vitest's node-builtin interop resolves through the default export, so the
 // factory must provide both the default object and the named exports.
 vi.mock("node:child_process", () => ({
@@ -45,17 +39,6 @@ vi.mock("node:child_process", () => ({
   execFile: execFileMock,
   spawn: spawnMock
 }))
-
-vi.mock("node:fs/promises", () => {
-  const fsMock = {
-    access: accessMock,
-    mkdir: mkdirMock,
-    rename: renameMock,
-    rm: rmMock,
-    constants: { W_OK: 2 }
-  }
-  return { default: fsMock, ...fsMock }
-})
 
 const home = "/Users/operator"
 const base = { isPackaged: true, platform: "darwin" as NodeJS.Platform, homeDir: home }
@@ -65,8 +48,7 @@ afterEach(() => {
   // Some tests swap implementations (rejections, per-path behavior); restore
   // the benign defaults so ordering never leaks between tests.
   execFileAsyncMock.mockImplementation(async (..._args: unknown[]) => ({ stdout: "", stderr: "" }))
-  accessMock.mockImplementation(async (..._args: unknown[]) => undefined)
-  renameMock.mockImplementation(async (..._args: unknown[]) => undefined)
+  vi.restoreAllMocks()
 })
 
 describe("bundlePathFromExecPath", () => {
@@ -184,23 +166,21 @@ describe("chooseInstallTarget", () => {
 })
 
 describe("resolveInstallTarget", () => {
-  it("probes both Applications folders plus writability and delegates to the chooser", async () => {
-    accessMock.mockImplementation(async (...args: unknown[]) => {
-      const [target, mode] = args as [string, number?]
-      // /Applications exists but is not writable; no install anywhere.
-      if (target === "/Applications" && mode === 2) throw new Error("EACCES")
-      if (target.endsWith("Syrus.app")) throw new Error("ENOENT")
-      return undefined
+  it.each([
+    { writable: false, existing: "", expected: home + "/Applications/Syrus.app" },
+    { writable: true, existing: "/Applications/Syrus.app", expected: "/Applications/Syrus.app" },
+    { writable: true, existing: home + "/Applications/Syrus.app", expected: home + "/Applications/Syrus.app" }
+  ])("chooses $expected with writable system folder $writable and existing copy '$existing'", async ({ writable, existing, expected }) => {
+    vi.spyOn(fs, "access").mockImplementation(async (target, mode) => {
+      if (target === "/Applications") {
+        if (!writable && mode === fs.constants.W_OK) throw new Error("EACCES")
+      } else if (target !== existing) throw new Error("ENOENT")
     })
 
     await expect(resolveInstallTarget("/Volumes/Syrus 0.1.4/Syrus.app", home)).resolves.toEqual({
-      path: `${home}/Applications/Syrus.app`,
-      existingInstall: false
+      path: expected,
+      existingInstall: Boolean(existing)
     })
-
-    expect(accessMock).toHaveBeenCalledWith("/Applications/Syrus.app", undefined)
-    expect(accessMock).toHaveBeenCalledWith(`${home}/Applications/Syrus.app`, undefined)
-    expect(accessMock).toHaveBeenCalledWith("/Applications", 2)
   })
 })
 
@@ -355,83 +335,123 @@ describe("launchFailedPrompt", () => {
 })
 
 describe("installBundle", () => {
-  const target = "/Applications/Syrus.app"
-  const staging = `${target}.installing-${process.pid}`
-  const previous = `${target}.previous-${process.pid}`
+  let directory: string
+  let target: string
+  let stagedBundle: string
+  const source = "/Volumes/Syrus 0.1.4/Syrus.app"
+
+  beforeEach(async () => {
+    directory = await fs.mkdtemp(path.join(tmpdir(), "syrus-install-"))
+    target = path.join(directory, "Applications", "Syrus.app")
+    await fs.mkdir(target, { recursive: true })
+    await fs.writeFile(path.join(target, "version"), "old")
+    // Stand in for macOS ditto. Leave staging, swapping and recovery to the installer.
+    execFileAsyncMock.mockImplementation(async (binary, args) => {
+      if (binary === "/usr/bin/ditto") {
+        const [from, destination] = args as string[]
+        expect(from).toBe(source)
+        expect(destination).not.toBe(target)
+        expect(path.dirname(destination)).toBe(path.dirname(target))
+        stagedBundle = destination
+        await fs.mkdir(destination)
+        await fs.writeFile(path.join(destination, "version"), "new")
+      }
+      return { stdout: "", stderr: "" }
+    })
+  })
+
+  afterEach(async () => {
+    await fs.rm(directory, { recursive: true, force: true })
+  })
+
+  const expectOnlyInstall = async (version: string) => {
+    expect(await fs.readFile(path.join(target, "version"), "utf8")).toBe(version)
+    expect(await fs.readdir(path.dirname(target))).toEqual(["Syrus.app"])
+  }
 
   it("stages via signature-preserving ditto, swaps by rename, and strips quarantine", async () => {
-    await expect(installBundle("/Volumes/Syrus 0.1.4/Syrus.app", target)).resolves.toBe(target)
-
-    expect(mkdirMock).toHaveBeenCalledWith("/Applications", { recursive: true })
-    expect(execFileAsyncMock).toHaveBeenCalledWith("/usr/bin/ditto", ["/Volumes/Syrus 0.1.4/Syrus.app", staging])
-    // Destroy-then-copy is the forbidden shape: the FULL copy must exist in
-    // staging before the existing install is touched, and the target is only
-    // ever renamed aside — never rm'd.
-    const dittoIndex = execFileAsyncMock.mock.calls.findIndex((call) => call[0] === "/usr/bin/ditto")
-    const dittoOrder = execFileAsyncMock.mock.invocationCallOrder[dittoIndex]
-    expect(renameMock.mock.invocationCallOrder.every((order) => order > dittoOrder)).toBe(true)
-    expect(renameMock.mock.calls).toEqual([
-      [target, previous],
-      [staging, target]
-    ])
-    expect(rmMock.mock.calls).not.toContainEqual([target, { recursive: true, force: true }])
-    // The moved-aside previous install is dropped only after the swap.
-    expect(rmMock).toHaveBeenCalledWith(previous, { recursive: true, force: true })
+    const original = await fs.stat(target)
+    const rename = fs.rename
+    let previous: string | undefined
+    vi.spyOn(fs, "rename").mockImplementation(async (from, to) => {
+      if (from === target) {
+        expect(await fs.readFile(path.join(stagedBundle, "version"), "utf8")).toBe("new")
+        previous = String(to)
+      }
+      if (to === target) {
+        expect(await fs.readFile(path.join(String(from), "version"), "utf8")).toBe("new")
+        expect((await fs.stat(previous!)).ino).toBe(original.ino)
+      }
+      await rename(from, to)
+    })
+    const remove = vi.spyOn(fs, "rm")
+    await expect(installBundle(source, target)).resolves.toBe(target)
+    expect(previous).toBeDefined()
+    expect(remove.mock.calls.some(([file]) => file === target)).toBe(false)
+    await expectOnlyInstall("new")
     expect(execFileAsyncMock).toHaveBeenCalledWith("/usr/bin/xattr", ["-dr", "com.apple.quarantine", target])
   })
 
   it("leaves the existing install untouched when the copy itself fails", async () => {
-    execFileAsyncMock.mockImplementation(async (...args: unknown[]) => {
-      if (args[0] === "/usr/bin/ditto") throw new Error("disk full")
+    const failure = new Error("disk full")
+    const rename = vi.spyOn(fs, "rename")
+    execFileAsyncMock.mockImplementation(async (binary, args) => {
+      if (binary === "/usr/bin/ditto") {
+        await fs.mkdir((args as string[])[1])
+        throw failure
+      }
       return { stdout: "", stderr: "" }
     })
 
-    await expect(installBundle("/Volumes/Syrus/Syrus.app", target)).rejects.toThrow("disk full")
-    // No rename ever happened; only the half-written staging copy is removed.
-    expect(renameMock).not.toHaveBeenCalled()
-    expect(rmMock).toHaveBeenCalledWith(staging, { recursive: true, force: true })
-    expect(rmMock.mock.calls).not.toContainEqual([target, { recursive: true, force: true }])
+    await expect(installBundle(source, target)).rejects.toBe(failure)
+    expect(rename.mock.calls.some(([from, to]) => from === target || to === target)).toBe(false)
+    await expectOnlyInstall("old")
   })
 
   it("restores the previous install when the final swap fails — never zero installs", async () => {
-    renameMock.mockImplementation(async (...args: unknown[]) => {
-      if (args[0] === staging) throw new Error("rename blocked")
-      return undefined
+    const failure = new Error("rename blocked")
+    const original = await fs.stat(target)
+    const rename = fs.rename
+    vi.spyOn(fs, "rename").mockImplementation(async (from, to) => {
+      if (to === target && (await fs.stat(from)).ino !== original.ino) {
+        await expect(fs.stat(target)).rejects.toMatchObject({ code: "ENOENT" })
+        throw failure
+      }
+      await rename(from, to)
     })
 
-    await expect(installBundle("/Volumes/Syrus/Syrus.app", target)).rejects.toThrow("rename blocked")
-    expect(renameMock.mock.calls).toEqual([
-      [target, previous], // move the existing install aside
-      [staging, target], // failed swap
-      [previous, target] // restore the existing install
-    ])
-    expect(rmMock).toHaveBeenCalledWith(staging, { recursive: true, force: true })
+    await expect(installBundle(source, target)).rejects.toBe(failure)
+    await expectOnlyInstall("old")
+    expect((await fs.stat(target)).ino).toBe(original.ino)
   })
 
   it("skips the move-aside dance when nothing is installed at the target", async () => {
-    renameMock.mockImplementation(async (...args: unknown[]) => {
-      if (args[1] === previous) throw Object.assign(new Error("ENOENT"), { code: "ENOENT" })
-      return undefined
-    })
-
-    await expect(installBundle("/Volumes/Syrus/Syrus.app", target)).resolves.toBe(target)
-    // Fresh install: no previous to clean up (and none to restore).
-    expect(rmMock.mock.calls).not.toContainEqual([previous, { recursive: true, force: true }])
+    await fs.rm(path.dirname(target), { recursive: true })
+    const rename = vi.spyOn(fs, "rename")
+    const remove = vi.spyOn(fs, "rm")
+    await expect(installBundle(source, target)).resolves.toBe(target)
+    await expectOnlyInstall("new")
+    for (const [from, to] of rename.mock.calls) {
+      if (from === target) expect(remove.mock.calls.some(([file]) => file === to)).toBe(false)
+    }
   })
 
   it("treats the quarantine strip as best-effort", async () => {
-    execFileAsyncMock.mockImplementation(async (...args: unknown[]) => {
+    const copy = execFileAsyncMock.getMockImplementation()!
+    execFileAsyncMock.mockImplementation(async (...args) => {
       if (args[0] === "/usr/bin/xattr") throw new Error("xattr sad")
-      return { stdout: "", stderr: "" }
+      return copy(...args)
     })
 
-    await expect(installBundle("/Volumes/Syrus/Syrus.app", `${home}/Applications/Syrus.app`)).resolves.toBe(`${home}/Applications/Syrus.app`)
+    await expect(installBundle(source, target)).resolves.toBe(target)
+    await expectOnlyInstall("new")
   })
 
   it("propagates a failed copy so the caller can explain and quit", async () => {
-    execFileAsyncMock.mockRejectedValueOnce(new Error("read-only volume"))
+    const failure = new Error("read-only volume")
+    execFileAsyncMock.mockRejectedValueOnce(failure)
 
-    await expect(installBundle("/Volumes/Syrus/Syrus.app", target)).rejects.toThrow("read-only volume")
+    await expect(installBundle(source, target)).rejects.toBe(failure)
   })
 })
 
@@ -463,8 +483,8 @@ describe("launchInstalledCopy", () => {
 
     // Detached + unref: the new copy must outlive this (about-to-quit)
     // process — the instance-takeover "Switch" path depends on it.
-    expect(spawnMock).toHaveBeenCalledWith(exe, [], { detached: true, stdio: "ignore" })
-    expect(unrefMock).toHaveBeenCalledTimes(1)
+    expect(spawnMock).toHaveBeenCalledWith(exe, [], expect.objectContaining({ detached: true, stdio: "ignore" }))
+    expect(unrefMock).toHaveBeenCalled()
     expect(execFileAsyncMock).not.toHaveBeenCalled()
   })
 })

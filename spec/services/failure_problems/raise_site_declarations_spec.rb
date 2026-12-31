@@ -95,15 +95,34 @@ RSpec.describe "Problems declared at their raise sites" do
 
   describe "WorkflowSourceSnapshots::RefPublisher" do
     it "decides transience from the git adapter's Problem, not from the message" do
-      publisher = WorkflowSourceSnapshots::RefPublisher.allocate
+      run = Factories.run
+      git = GitRunner.new
+      sleeper = class_double(Kernel, sleep: nil)
+      allow(GithubAuthenticatedGit).to receive(:run) { |**_, &block| block.call("https://example.test/repo.git") }
+      allow(git).to receive(:run).with("ls-remote", any_args).and_return("")
+      publish = lambda do
+        WorkflowSourceSnapshots::RefPublisher.publish!(run:, workspace: WorkflowWorkspace.new(run.step.workflow),
+          git:, sleeper:, source_sha: "a" * 40, remote_ref: "refs/syrus/test")
+      end
 
       transient = GitRunner::GitError.new([ "push" ], 128, "opaque", kind: :transport_transient)
       permanent = GitRunner::GitError.new([ "push" ], 1, "opaque", kind: :auth_denied)
       unrelated = StandardError.new("connection reset by peer")
+      failures = [ transient ]
+      allow(git).to receive(:run).with("push", any_args) do
+        raise failures.shift if failures.any?
 
-      expect(publisher.send(:transient?, transient)).to be(true)
-      expect(publisher.send(:transient?, permanent)).to be(false)
-      expect(publisher.send(:transient?, unrelated)).to be(false)
+        ""
+      end
+
+      expect(publish.call).to eq("refs/syrus/test")
+      expect(sleeper).to have_received(:sleep).at_least(:once)
+      failures << permanent
+      expect { publish.call }.to raise_error(WorkflowSourceSnapshots::InfrastructureStateError) do |error|
+        expect(error.cause).to equal(permanent)
+      end
+      failures << unrelated
+      expect { publish.call }.to raise_error(StandardError) { |error| expect(error).to equal(unrelated) }
     end
   end
 end

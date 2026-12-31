@@ -116,11 +116,15 @@ RSpec.describe "bin/seed-lean-toolchain" do
     lock = File.join(home, ".elan/.install.lock")
     Dir.mkdir(lock)
 
-    waiter = Thread.new { seed! }
-    sleep 1.5
-    expect(waiter).to be_alive
-    Dir.rmdir(lock)
-    _out, err, status = waiter.value
+    # Release the competing seed only when this process enters lock backoff.
+    write_executable(File.join(tools, "sleep"), <<~SH)
+      #!/bin/sh
+      rmdir "#{lock}" || exit 1
+      touch "#{root}/waited"
+    SH
+    _out, err, status = seed!
+
+    expect(File).to exist(File.join(root, "waited"))
 
     expect(status).to be_success, err
     expect(calls).to eq(before)

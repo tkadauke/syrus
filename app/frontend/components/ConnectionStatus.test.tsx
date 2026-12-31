@@ -14,15 +14,17 @@ describe("ConnectionStatusButton", () => {
 
     render(
       <MemoryRouter>
-        <ConnectionContext.Provider value={{
-          events: [
-            { id: 1, kind: "reconnecting", at: Date.now() },
-            { id: 2, kind: "disconnected", at: Date.now() - 1000 }
-          ],
-          isDisconnected: true,
-          reconnectAt: null,
-          status: "reconnecting"
-        }}>
+        <ConnectionContext.Provider
+          value={{
+            events: [
+              { id: 1, kind: "reconnecting", at: Date.now() },
+              { id: 2, kind: "disconnected", at: Date.now() - 1000 }
+            ],
+            isDisconnected: true,
+            reconnectAt: null,
+            status: "reconnecting"
+          }}
+        >
           <ConnectionStatusButton prefix="" />
         </ConnectionContext.Provider>
       </MemoryRouter>
@@ -31,11 +33,11 @@ describe("ConnectionStatusButton", () => {
     const button = screen.getByRole("button", { name: "Reconnecting" })
     fireEvent.click(button)
 
-    const dialog = screen.getByText("Live updates are paused while Syrus reconnects. Chat views may use fallback polling.").closest("div")
-    expect(dialog).not.toBeNull()
+    expect(screen.getByText("Live updates are paused while Syrus reconnects. Chat views may use fallback polling.")).toBeVisible()
     expect(screen.getByRole("heading", { name: "Reconnecting" })).toBeInTheDocument()
-    expect(screen.getByText("Recent events")).toBeInTheDocument()
-    expect(screen.getAllByText("Reconnecting")).toHaveLength(2)
+    const eventsHeading = screen.getByRole("heading", { name: "Recent events" })
+    const recent = screen.getAllByText("Reconnecting").find((item) => eventsHeading.compareDocumentPosition(item) & Node.DOCUMENT_POSITION_FOLLOWING)
+    expect(recent).toBeVisible()
     expect(screen.getByText("Disconnected")).toBeInTheDocument()
   })
 
@@ -57,12 +59,14 @@ describe("ConnectionStatusButton", () => {
 describe("ConnectionStatusRoute", () => {
   it("renders the full-page mobile-style panel", () => {
     render(
-      <ConnectionContext.Provider value={{
-        events: [{ id: 1, kind: "connected", at: Date.now() }],
-        isDisconnected: false,
-        reconnectAt: Date.now(),
-        status: "connected"
-      }}>
+      <ConnectionContext.Provider
+        value={{
+          events: [{ id: 1, kind: "connected", at: Date.now() }],
+          isDisconnected: false,
+          reconnectAt: Date.now(),
+          status: "connected"
+        }}
+      >
         <MemoryRouter initialEntries={["/app-shell/connection"]}>
           <Routes>
             <Route element={<ConnectionStatusRoute />} path="/app-shell/connection" />

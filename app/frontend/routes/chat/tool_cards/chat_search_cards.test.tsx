@@ -25,8 +25,9 @@ describe("chat search/history tool cards", () => {
 
   it("uses a preview-safe stored image in the read-chat catalog example", () => {
     const example = readChatMessagesExamples.find(({ id }) => id === "markdown_media_and_deletion")
-    const attachment = (example?.parsedResult as { messages?: Array<{ content?: { attachments?: Array<Record<string, unknown>> } }> })?.messages?.[0]?.content
-      ?.attachments?.[0]
+    const result = example?.parsedResult as { messages?: Array<{ content?: { attachments?: Array<Record<string, unknown>> } }> }
+    const attachments = result?.messages?.flatMap((message) => message.content?.attachments ?? []) ?? []
+    const attachment = attachments.find(({ id }) => id === 91)
 
     expect(attachment).toMatchObject({ id: 91, mime_type: "image/png", url: "/icon.png" })
     expect(attachment).not.toHaveProperty("data")
@@ -54,7 +55,7 @@ describe("chat search/history tool cards", () => {
     render(<>{listChatsToolCard.renderExpanded(context("list_chats", { input: { mode: "coding", job_id: 101, has_attached_jobs: true }, parsedResult }))}</>)
 
     expect(screen.getByRole("link", { name: "Landing queue notes" })).toHaveAttribute("href", "/chats/42")
-    expect(screen.getAllByRole("link", { name: "acme/widgets" })[0]).toHaveAttribute("href", "/repositories/7")
+    for (const link of screen.getAllByRole("link", { name: "acme/widgets" })) expect(link).toHaveAttribute("href", "/repositories/7")
     expect(screen.getByRole("link", { name: "repair-queue" })).toHaveAttribute("href", "/jobs/101")
     expect(screen.getByText("Repair queue")).toBeInTheDocument()
     expect(screen.getByText("Running")).toBeInTheDocument()
@@ -161,12 +162,17 @@ describe("chat search/history tool cards", () => {
     expect(searchChatsToolCard.collapsedSummary?.(context("search_chats", { input: { query: "needle" }, parsedResult }))).toBe('"needle" - 2 hits')
     render(<>{searchChatsToolCard.renderExpanded(context("search_chats", { input: { query: "needle", limit: 20 }, parsedResult }))}</>)
 
-    expect(screen.getAllByRole("link", { name: "Landing queue notes" })[0]).toHaveAttribute("href", "/chats/42#message-100")
-    expect(screen.getAllByText("2 matches in chat")).toHaveLength(2)
-    expect(document.querySelectorAll("strong")).toHaveLength(2)
+    const hits = screen.getAllByRole("article")
+    for (const result of parsedResult.results) {
+      const href = `/chats/${result.chat_session_id}#message-${result.message_id}`
+      const hit = hits.find((item) => within(item).queryByRole("link", { name: result.chat_title })?.getAttribute("href") === href)
+      if (!hit) throw new Error(`Missing search result for ${href}`)
+      expect(within(hit).getByText("2 matches in chat")).toBeInTheDocument()
+      expect(within(hit).getByRole("strong")).toHaveTextContent("needle")
+    }
     expect(screen.getByText("assistant")).toBeInTheDocument()
     expect(screen.getByText("coding")).toBeInTheDocument()
-    expect(screen.getAllByRole("link", { name: "acme/widgets" })[0]).toHaveAttribute("href", "/repositories/7")
+    for (const link of screen.getAllByRole("link", { name: "acme/widgets" })) expect(link).toHaveAttribute("href", "/repositories/7")
     expect(screen.getByRole("link", { name: "repair-queue" })).toHaveAttribute("href", "/jobs/101")
     expect(screen.getByRole("link", { name: "acme/worker" })).toHaveAttribute("href", "/repositories/8")
     expect(screen.getByText("20")).toBeInTheDocument()
@@ -321,23 +327,28 @@ describe("chat search/history tool cards", () => {
     expect(readChatMessagesToolCard.collapsedSummary?.(cardContext)).toBe("Canonical transcript - 3 messages")
     render(<>{readChatMessagesToolCard.renderExpanded(cardContext)}</>)
 
-    const assistantRow = screen.getByRole("link", { name: "message 10" }).closest("li")
+    function messageRow(id: number) {
+      const row = screen.getAllByRole("listitem").find((item) => within(item).queryByRole("link", { name: `message ${id}` }))
+      if (!row) throw new Error(`Missing transcript row for message ${id}`)
+      return row
+    }
+    const assistantRow = messageRow(10)
     expect(assistantRow).toHaveTextContent("First paragraph.")
     expect(assistantRow).toHaveTextContent("[Thinking block omitted]")
     expect(screen.queryByText("private chain of thought")).not.toBeInTheDocument()
     expect(screen.queryByText("cGl4ZWxz")).not.toBeInTheDocument()
     expect(assistantRow).toHaveTextContent("[image block]")
-    expect(within(assistantRow!).getByRole("img", { name: "Attachment 1" })).toHaveAttribute("src", "data:image/png;base64,cGl4ZWxz")
-    fireEvent.click(within(assistantRow!).getByRole("button", { name: "Show more" }))
+    expect(within(assistantRow).getByRole("img", { name: "Attachment 1" })).toHaveAttribute("src", "data:image/png;base64,cGl4ZWxz")
+    fireEvent.click(within(assistantRow).getByRole("button", { name: "Show more" }))
     const assistantDialog = screen.getByRole("dialog", { name: "Message 10" })
     expect(assistantDialog).toHaveTextContent("Second paragraph.")
     expect(assistantDialog).not.toHaveTextContent("private chain of thought")
     fireEvent.click(within(assistantDialog).getByRole("button", { name: "Close" }))
 
-    const toolUseRow = screen.getByRole("link", { name: "message 11" }).closest("li")
+    const toolUseRow = messageRow(11)
     expect(toolUseRow).toHaveTextContent("Tool call: read_file")
     expect(toolUseRow).toHaveTextContent("README.md")
-    const toolResultRow = screen.getByRole("link", { name: "message 12" }).closest("li")
+    const toolResultRow = messageRow(12)
     expect(toolResultRow).toHaveTextContent("Tool result Loaded file. [resource block]")
   })
 
@@ -353,8 +364,7 @@ describe("chat search/history tool cards", () => {
     const toolName = normalizedToolName("mcp__custom-provider__read_chat_messages")
     const rendered = readChatMessagesToolCard.renderExpanded(context(toolName, { input: { chat_session_id: 9 }, parsedResult }))
     render(<>{rendered}</>)
-    const card = screen.getByText("Envelope transcript").closest("div")?.parentElement
-    expect(card).not.toBeNull()
+    expect(screen.getByText("Envelope transcript")).toBeInTheDocument()
     expect(screen.getByRole("link", { name: "message 3" })).toHaveAttribute("href", "/chats/9#message-3")
     expect(within(screen.getByRole("list")).getByText("Plain payload")).toBeInTheDocument()
   })

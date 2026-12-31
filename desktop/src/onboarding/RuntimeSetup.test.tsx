@@ -32,7 +32,7 @@ describe("RuntimeSetup on Windows", () => {
   it("offers the one-click WSL 2 install when WSL is missing", () => {
     const { onInstallWsl } = renderRuntimeSetup({ wslMissing: true })
 
-    expect(screen.getByTestId("wsl-step")).toBeTruthy()
+    expect(screen.getByText("First: install WSL 2")).toBeTruthy()
     fireEvent.click(screen.getByRole("button", { name: "Install WSL 2" }))
     expect(onInstallWsl).toHaveBeenCalledTimes(1)
   })
@@ -40,7 +40,8 @@ describe("RuntimeSetup on Windows", () => {
   it("hides the WSL step when WSL is already present", () => {
     renderRuntimeSetup({ wslMissing: false })
 
-    expect(screen.queryByTestId("wsl-step")).toBeNull()
+    expect(screen.queryByText("First: install WSL 2")).toBeNull()
+    expect(screen.queryByRole("button", { name: "Install WSL 2" })).toBeNull()
   })
 
   it("recommends Docker Desktop and never mentions Podman", () => {
@@ -58,8 +59,7 @@ describe("RuntimeSetup on Windows", () => {
     // license dialog). Manual download stays available but secondary.
     const { onInstallRuntime, onDownload } = renderRuntimeSetup({ wslMissing: false })
 
-    const card = screen.getByTestId("runtime-auto-install")
-    expect(card.textContent).toMatch(/install Docker Desktop for you/)
+    const card = screen.getByText(/install Docker Desktop for you/)
     expect(card.textContent).toMatch(/No admin permission/)
     expect(card.textContent).toMatch(/service\s*agreement is accepted for you/)
     fireEvent.click(screen.getByRole("button", { name: "Install Docker Desktop" }))
@@ -82,12 +82,12 @@ describe("RuntimeSetup on Windows", () => {
   it("surfaces a failed auto-install attempt with the retry/manual guidance", () => {
     renderRuntimeSetup({ wslMissing: false, installError: "The download failed. You can retry, or download Docker Desktop manually." })
 
-    expect(screen.getByTestId("runtime-install-error").textContent).toMatch(/download failed/)
+    expect(screen.getByText(/download failed.*retry.*manually/)).toBeTruthy()
   })
 
   it("shows download progress, then an indeterminate installing state", () => {
     renderRuntimeSetup({ mode: "installing", installStep: "downloading", installPercent: 42 })
-    expect(screen.getByTestId("runtime-install-progress").textContent).toMatch(/42%/)
+    expect(screen.getByText(/42%/)).toBeTruthy()
   })
 
   it("narrates the unattended install (nothing for the user to click)", () => {
@@ -101,7 +101,8 @@ describe("RuntimeSetup on Windows", () => {
     renderRuntimeSetup({ mode: "starting", polling: true, needsAttention: false })
 
     expect(screen.getByText("Starting your Docker runtime...")).toBeTruthy()
-    expect(screen.queryByTestId("runtime-attention")).toBeNull()
+    expect(screen.queryByText(/service agreement/)).toBeNull()
+    expect(screen.queryByRole("button", { name: "Open Docker Desktop" })).toBeNull()
   })
 
   it("tells the user to finish Docker Desktop's first-run setup when the daemon stays quiet", () => {
@@ -112,9 +113,8 @@ describe("RuntimeSetup on Windows", () => {
     const onOpenRuntime = vi.fn()
     renderRuntimeSetup({ mode: "starting", polling: true, needsAttention: true, onOpenRuntime })
 
-    const attention = screen.getByTestId("runtime-attention")
+    const attention = screen.getByText(/service agreement/)
     expect(attention.textContent).toMatch(/Accept/)
-    expect(attention.textContent).toMatch(/service agreement/)
     expect(attention.textContent).toMatch(/optional/)
     fireEvent.click(screen.getByRole("button", { name: "Open Docker Desktop" }))
     expect(onOpenRuntime).toHaveBeenCalledTimes(1)

@@ -1,54 +1,28 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import type { ReactNode } from "react"
-import { afterEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest"
 import { MemoryRouter } from "react-router-dom"
 import { EpicsTable, WorkflowsTable } from "./EpicWorkflowTables"
 import { JobsDashboardTable } from "./JobsTable"
 import type { DashboardEpicItem, DashboardJobItem, DashboardPayload, DashboardRepository, DashboardWorkflowItem } from "../../api/dashboard"
 import type { DashboardSortState } from "./helpers"
 
-vi.mock("../../pluginUiSlots", async () => {
-  const React = await import("react")
+import { registerPluginContribution } from "../../pluginContributionRegistry"
+import { jsonResponse } from "../../testSupport"
 
-  return {
-    PluginUiSlotCarousel: ({
-      labels,
-      panels
-    }: {
-      labels: {
-        region: string
-        position: (index: number, count: number) => string
-        previous: string
-        next: string
-      }
-      panels?: Array<{ id: string; order: number }>
-    }) => {
-      const visiblePanels = (panels || []).filter((panel) => panel.id !== "test.hidden").sort((left, right) => left.order - right.order)
-      const [index, setIndex] = React.useState(0)
-      const activeIndex = Math.min(index, Math.max(visiblePanels.length - 1, 0))
-      const activePanel = visiblePanels[activeIndex]
-      if (!activePanel) return null
-
-      return (
-        <section aria-label={labels.region}>
-          {visiblePanels.length > 1 ? (
-            <div>
-              <span role="status">{labels.position(activeIndex + 1, visiblePanels.length)}</span>
-              <button aria-label={labels.previous} onClick={() => setIndex((activeIndex - 1 + visiblePanels.length) % visiblePanels.length)} type="button">
-                previous
-              </button>
-              <button aria-label={labels.next} onClick={() => setIndex((activeIndex + 1) % visiblePanels.length)} type="button">
-                next
-              </button>
-            </div>
-          ) : null}
-          <div role="status">plugin notice {activePanel.id}</div>
-        </section>
-      )
-    }
-  }
+// jsdom does not load the Tailwind utility sheet.
+beforeAll(() => {
+  const style = document.createElement("style")
+  style.textContent = ".hidden { display: none }"
+  document.head.append(style)
+  return () => style.remove()
 })
+
+registerPluginContribution("ui_slot", "test", "Notice", {
+  default: ({ message }: { message: string }) => <div role="status">{message}</div>
+})
+registerPluginContribution("ui_slot", "test", "HiddenNotice", { default: () => null })
 
 const repository: DashboardRepository = {
   id: 1,
@@ -435,22 +409,20 @@ describe("dashboard DataTable migrations", () => {
 
   it("continues after an individual bulk request fails and refreshes the dashboard", async () => {
     setDesktop(true)
-    let request = 0
-    const fetchSpy = vi.spyOn(window, "fetch").mockImplementation(() => {
-      request += 1
-      if (request === 2)
-        return Promise.resolve(
-          new Response(JSON.stringify({ error: { message: "Job changed state." } }), { status: 422, headers: { "Content-Type": "application/json" } })
-        )
-      return Promise.resolve(
-        new Response(JSON.stringify({ message: "Approved 1 job.", affected_job_ids: [request], skipped_job_ids: [] }), {
-          status: 200,
-          headers: { "Content-Type": "application/json" }
-        })
-      )
+    const attempted: number[] = []
+    vi.spyOn(window, "fetch").mockImplementation(async (url, init) => {
+      if (!String(url).endsWith("/api/v1/app/dashboard/jobs/bulk")) return jsonResponse({})
+      const { job_ids, bulk_action } = JSON.parse(String(init?.body))
+      expect(bulk_action).toBe("approve")
+      expect(job_ids).toHaveLength(1)
+      const [id] = job_ids
+      attempted.push(id)
+      if (id === 2) return jsonResponse({ error: { message: "Job changed state." } }, 422)
+      return jsonResponse({ message: "Done", affected_job_ids: [id], skipped_job_ids: [] })
     })
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-    const invalidateSpy = vi.spyOn(queryClient, "invalidateQueries")
+    const chrome = ["dashboard", "chrome", "?state=open"]
+    queryClient.setQueryData(chrome, {})
     render(
       <QueryClientProvider client={queryClient}>
         <MemoryRouter>
@@ -474,11 +446,11 @@ describe("dashboard DataTable migrations", () => {
     fireEvent.click(screen.getByRole("checkbox", { name: "select_all_jobs" }))
     fireEvent.click(screen.getByRole("button", { name: "Approve" }))
     expect(await screen.findByText("Bulk action completed for 2 of 3 jobs; 1 failed or were skipped.")).toBeInTheDocument()
-    expect(fetchSpy).toHaveBeenCalledTimes(3)
-    expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ["dashboard", "chrome"] })
+    expect(attempted).toEqual([1, 2, 3])
+    expect(queryClient.getQueryState(chrome)?.isInvalidated).toBe(true)
   })
 
-  it("renders dashboard plugin panels directly above the data table", () => {
+  it("renders dashboard plugin panels directly above the data table", async () => {
     setDesktop(true)
 
     renderWithProviders(
@@ -490,16 +462,16 @@ describe("dashboard DataTable migrations", () => {
         prefix=""
         sortState={sortState()}
         t={(key) => key}
-        uiPanels={[{ id: "test.notice", component: "test/Notice", order: 10 }]}
+        uiPanels={[{ id: "test.notice", component: "test/Notice", order: 10, props: { message: "plugin notice test.notice" } }]}
       />
     )
 
-    const banner = screen.getByRole("status")
+    const banner = await screen.findByRole("status")
     expect(banner).toHaveTextContent("plugin notice test.notice")
     expect(banner.compareDocumentPosition(screen.getByRole("table"))).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
   })
 
-  it("cycles multiple dashboard plugin panels in panel order and ignores empty panels", () => {
+  it("cycles multiple dashboard plugin panels in panel order and ignores empty panels", async () => {
     setDesktop(true)
 
     renderWithProviders(
@@ -512,32 +484,33 @@ describe("dashboard DataTable migrations", () => {
         sortState={sortState()}
         t={(key, opts) => (key === "notice_position" ? `Notice ${opts?.index} of ${opts?.count}` : key)}
         uiPanels={[
-          { id: "test.second", component: "test/Notice", order: 20 },
+          { id: "test.second", component: "test/Notice", order: 20, props: { message: "plugin notice test.second" } },
           { id: "test.hidden", component: "test/HiddenNotice", order: 30 },
-          { id: "test.first", component: "test/Notice", order: 10 }
+          { id: "test.first", component: "test/Notice", order: 10, props: { message: "plugin notice test.first" } }
         ]}
       />
     )
 
     const notices = screen.getByRole("region", { name: "notice_panels" })
-    expect(within(notices).getByText("Notice 1 of 2")).toBeInTheDocument()
-    expect(within(notices).getByText("plugin notice test.first")).toBeInTheDocument()
-    expect(screen.queryByText("plugin notice test.second")).not.toBeInTheDocument()
+    await within(notices).findByText("Notice 1 of 2")
+    expect(within(notices).getByText("Notice 1 of 2")).toBeVisible()
+    expect(within(notices).getByText("plugin notice test.first")).toBeVisible()
+    expect(within(notices).getByText("plugin notice test.second")).not.toBeVisible()
     expect(screen.queryByText("plugin notice test.hidden")).not.toBeInTheDocument()
 
     fireEvent.click(within(notices).getByRole("button", { name: "next_notice" }))
 
-    expect(within(notices).getByText("Notice 2 of 2")).toBeInTheDocument()
-    expect(within(notices).getByText("plugin notice test.second")).toBeInTheDocument()
-    expect(screen.queryByText("plugin notice test.first")).not.toBeInTheDocument()
+    expect(within(notices).getByText("Notice 2 of 2")).toBeVisible()
+    expect(within(notices).getByText("plugin notice test.second")).toBeVisible()
+    expect(within(notices).getByText("plugin notice test.first")).not.toBeVisible()
 
     fireEvent.click(within(notices).getByRole("button", { name: "previous_notice" }))
 
-    expect(within(notices).getByText("Notice 1 of 2")).toBeInTheDocument()
-    expect(within(notices).getByText("plugin notice test.first")).toBeInTheDocument()
+    expect(within(notices).getByText("Notice 1 of 2")).toBeVisible()
+    expect(within(notices).getByText("plugin notice test.first")).toBeVisible()
   })
 
-  it("orders dashboard plugin notices in the same carousel", () => {
+  it("orders dashboard plugin notices in the same carousel", async () => {
     setDesktop(true)
 
     renderWithProviders(
@@ -550,22 +523,28 @@ describe("dashboard DataTable migrations", () => {
         sortState={sortState()}
         t={(key, opts) => (key === "notice_position" ? `Notice ${opts?.index} of ${opts?.count}` : key)}
         uiPanels={[
-          { id: "github_source.untagged_issues", component: "github_source/UntaggedIssuesBanner", order: 10 },
-          { id: "test.first_notice", component: "test/Notice", order: 5 }
+          {
+            id: "github_source.untagged_issues",
+            component: "github_source/UntaggedIssuesBanner",
+            order: 10,
+            props: { untagged_issues: { total: 1, repositories: [{ id: 1, slug: "acme/widgets", count: 1, issues_path: "/issues" }] } }
+          },
+          { id: "test.first_notice", component: "test/Notice", order: 5, props: { message: "plugin notice test.first_notice" } }
         ]}
       />
     )
 
     const notices = screen.getByRole("region", { name: "notice_panels" })
-    expect(within(notices).getByText("Notice 1 of 2")).toBeInTheDocument()
-    expect(within(notices).getByText("plugin notice test.first_notice")).toBeInTheDocument()
-    expect(screen.queryByText("plugin notice github_source.untagged_issues")).not.toBeInTheDocument()
+    await within(notices).findByText("Notice 1 of 2")
+    expect(within(notices).getByText("Notice 1 of 2")).toBeVisible()
+    expect(within(notices).getByText("plugin notice test.first_notice")).toBeVisible()
+    expect(await within(notices).findByText(/1 unlabeled open issue/)).not.toBeVisible()
 
     fireEvent.click(within(notices).getByRole("button", { name: "next_notice" }))
 
-    expect(within(notices).getByText("Notice 2 of 2")).toBeInTheDocument()
-    expect(within(notices).getByText("plugin notice github_source.untagged_issues")).toBeInTheDocument()
-    expect(screen.queryByText("plugin notice test.first_notice")).not.toBeInTheDocument()
+    expect(within(notices).getByText("Notice 2 of 2")).toBeVisible()
+    expect(within(notices).getByText(/1 unlabeled open issue/)).toBeVisible()
+    expect(within(notices).getByText("plugin notice test.first_notice")).not.toBeVisible()
   })
 
   it("omits dashboard plugin panels when none are resolved", () => {
@@ -578,9 +557,13 @@ describe("dashboard DataTable migrations", () => {
     expect(screen.queryByRole("status")).not.toBeInTheDocument()
   })
 
-  it("preserves landing-queue grouping and expandable blocker rows", () => {
-    setDesktop(true)
+  it.each([true, false])("preserves landing-queue grouping and expandable blocker rows on desktop=%s", (desktop) => {
+    setDesktop(desktop)
     const approved = job({
+      state: "approved",
+      summary_state: "landing",
+      start_blocked_reason: "provider_availability",
+      work_status: { state: "approved", effective_state: "landing", active_work: "landing", outcome: null },
       epic: { display_number: "EPIC-1", id: 1, jobs_count: 2, landed_jobs_count: 0, number: 1, path: "/epics/1" },
       landing_queue_entry_key: "epic:1",
       landing_queue_position: 1
@@ -605,8 +588,25 @@ describe("dashboard DataTable migrations", () => {
                 pr_path: null,
                 repository,
                 started_at: null,
-                state: "open",
+                state: "failed",
+                work_status: { state: "failed", effective_state: "repairing", outcome: null },
                 title: "Blocking job"
+              },
+              {
+                created_at: "2026-01-01T00:00:00Z",
+                id: 10,
+                job_path: "/jobs/10",
+                latest_workflow_id: null,
+                latest_workflow_state: null,
+                latest_workflow_trigger_kind: null,
+                pr_number: null,
+                pr_path: null,
+                repository,
+                started_at: null,
+                state: "landing",
+                work_status: { state: "landing", effective_state: "landing_failed", blocker: "landing_failed", outcome: null },
+                landing_failure_reason: "Required checks failed",
+                title: "Blocked landing"
               }
             ],
             dependency_edges: [],
@@ -617,17 +617,23 @@ describe("dashboard DataTable migrations", () => {
         ]}
         prefix=""
         sortState={sortState({ column: "landing_queue_position" })}
-        t={(key, opts) => (key === "blocker_one" ? `${opts?.count} blocker` : key)}
+        t={(key, opts) => (key === "blocker_other" ? `${opts?.count} blockers` : key)}
       />
     )
 
-    expect(screen.getByRole("button", { name: "1 blocker" })).toHaveAttribute("aria-expanded", "false")
+    expect(screen.getByRole("button", { name: "2 blockers" })).toHaveAttribute("aria-expanded", "false")
     expect(screen.queryByText("Blocking job")).not.toBeInTheDocument()
 
-    fireEvent.click(screen.getByRole("button", { name: "1 blocker" }))
+    fireEvent.click(screen.getByRole("button", { name: "2 blockers" }))
 
-    expect(screen.getByRole("button", { name: "1 blocker" })).toHaveAttribute("aria-expanded", "true")
+    expect(screen.getByRole("button", { name: "2 blockers" })).toHaveAttribute("aria-expanded", "true")
     expect(screen.getByText("Blocking job")).toBeInTheDocument()
+    expect(screen.getByText("Repairing")).toBeInTheDocument()
+    const blocked = screen.getByText("Blocked landing").closest<HTMLElement>("article, tr")!
+    expect(within(blocked).getByText("Required checks failed")).toBeInTheDocument()
+    expect(within(blocked).getByText("Landing failed").closest("[data-work-tone]")).toHaveAttribute("data-work-tone", "danger")
+    expect(blocked.querySelector("[data-work-motion]")).toBeNull()
+    expect(screen.getByText("Landing")).toBeInTheDocument()
   })
 
   it("preserves epic checkbox selection and sortable headers", () => {
@@ -720,19 +726,16 @@ describe("dashboard DataTable migrations", () => {
 
   it("continues epic bulk actions after an individual request fails", async () => {
     setDesktop(true)
-    let request = 0
-    const fetchSpy = vi.spyOn(window, "fetch").mockImplementation(() => {
-      request += 1
-      if (request === 2)
-        return Promise.resolve(
-          new Response(JSON.stringify({ error: { message: "Epic changed state." } }), { status: 422, headers: { "Content-Type": "application/json" } })
-        )
-      return Promise.resolve(
-        new Response(JSON.stringify({ message: "Started 1 epic.", affected_epic_ids: [request], skipped_epic_ids: [] }), {
-          status: 200,
-          headers: { "Content-Type": "application/json" }
-        })
-      )
+    const attempted: number[] = []
+    vi.spyOn(window, "fetch").mockImplementation(async (url, init) => {
+      if (!String(url).endsWith("/api/v1/app/dashboard/epics/bulk")) return jsonResponse({})
+      const { epic_ids, bulk_action } = JSON.parse(String(init?.body))
+      expect(bulk_action).toBe("start")
+      expect(epic_ids).toHaveLength(1)
+      const [id] = epic_ids
+      attempted.push(id)
+      if (id === 2) return jsonResponse({ error: { message: "Epic changed state." } }, 422)
+      return jsonResponse({ message: "Done", affected_epic_ids: [id], skipped_epic_ids: [] })
     })
 
     renderWithProviders(
@@ -743,7 +746,7 @@ describe("dashboard DataTable migrations", () => {
     fireEvent.click(screen.getByRole("button", { name: "Move to In Progress" }))
 
     expect(await screen.findByText("Bulk action completed for 2 of 3 epics; 1 failed or were skipped.")).toBeInTheDocument()
-    expect(fetchSpy).toHaveBeenCalledTimes(3)
+    expect(attempted).toEqual([1, 2, 3])
   })
 
   it("preserves workflow mobile fallback while desktop uses DataTable", () => {

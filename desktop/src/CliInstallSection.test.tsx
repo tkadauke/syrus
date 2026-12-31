@@ -48,7 +48,8 @@ describe("CliInstallSection", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Reinstall CLI" }))
     // The skill is a separate ask (its own button / post-setup dialog) —
     // the repair path never smuggles it in.
-    expect(bridge.installSyrusCli).toHaveBeenCalledWith(undefined)
+    expect(bridge.installSyrusCli).toHaveBeenCalled()
+    expect(bridge.installSyrusCli.mock.calls.some(([options]) => options?.withSkill)).toBe(false)
 
     await waitFor(() => expect(screen.queryByText(/Installed to \/Users\/op\/.local\/bin\/syrus/)).not.toBeNull())
     expect(screen.queryByText(/already signed in via this app.s credentials/)).not.toBeNull()
@@ -72,7 +73,7 @@ describe("CliInstallSection", () => {
     render(<CliInstallSection />)
 
     fireEvent.click(await screen.findByRole("button", { name: "Add Claude Code skill" }))
-    expect(bridge.installSyrusCli).toHaveBeenCalledWith({ withSkill: true })
+    expect(bridge.installSyrusCli).toHaveBeenCalledWith(expect.objectContaining({ withSkill: true }))
     await waitFor(() => expect(screen.queryByText(/Claude Code skill added/)).not.toBeNull())
   })
 

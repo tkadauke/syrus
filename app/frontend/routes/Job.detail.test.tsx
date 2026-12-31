@@ -80,7 +80,7 @@ describe("App Job detail", () => {
     gradeStep.details = { name: "tests", command: "bin/rspec" }
     gradeStep.runs[0].grade_log_available = true
     const clipboardWrite = mockClipboardWrite()
-    let artifactFetchCount = 0
+    let newLogAvailable = false
     const fetchSpy = vi.spyOn(window, "fetch").mockImplementation((input, init) => {
       const path = String(input)
       if (path === "/api/v1/app/jobs/42/claim" && init?.method === "POST") {
@@ -111,14 +111,13 @@ describe("App Job detail", () => {
         )
       }
       if (path === "/api/v1/app/jobs/42/runs/9/artifacts?artifact=transcript&page=1") {
-        artifactFetchCount += 1
         return Promise.resolve(
           new Response(
             JSON.stringify({
               job_id: 42,
               run_id: 9,
               artifact: "transcript",
-              logs_count: artifactFetchCount > 1 ? 3 : 2,
+              logs_count: newLogAvailable ? 3 : 2,
               logs_page: 1,
               logs_per_page: 100,
               logs_total_pages: 1,
@@ -126,7 +125,7 @@ describe("App Job detail", () => {
               logs: [
                 { id: 1, sequence: 0, kind: "assistant_text", chunk: "digging trench", created_at: "2026-05-30T10:02:00Z" },
                 { id: 2, sequence: 1, kind: "tool_call", chunk: "found marble", created_at: "2026-05-30T10:03:00Z" },
-                ...(artifactFetchCount > 1 ? [{ id: 3, sequence: 2, kind: "system", chunk: "new marble", created_at: "2026-05-30T10:04:00Z" }] : [])
+                ...(newLogAvailable ? [{ id: 3, sequence: 2, kind: "system", chunk: "new marble", created_at: "2026-05-30T10:04:00Z" }] : [])
               ]
             }),
             { status: 200, headers: { "Content-Type": "application/json" } }
@@ -228,19 +227,19 @@ describe("App Job detail", () => {
     fireEvent.scroll(transcriptStream)
     setScrollMetrics(transcriptStream, { scrollHeight: 1200, clientHeight: 400, scrollTop: 600 })
 
-    const subscriptionCalls = actionCable.createSubscription.mock.calls as unknown[][]
-    const appEventSubscription = subscriptionCalls.at(-1)?.[1] as { received?: (event: unknown) => void } | undefined
+    expect(screen.queryByText("new marble")).not.toBeInTheDocument()
+    newLogAvailable = true
+    const subscriptionCalls = actionCable.createSubscription.mock.calls as unknown as [{ channel: string }, { received(event: unknown): void }][]
+    const appEventSubscription = subscriptionCalls.find(([params]) => params.channel === "AppUserChannel")?.[1]
+    expect(appEventSubscription).toBeDefined()
     act(() => {
-      appEventSubscription?.received?.({
+      appEventSubscription!.received({
         type: "job.updated",
         resource: "job",
         id: 42,
         changed: ["run.updated", "job_logs"],
         occurred_at: "2026-05-30T10:04:00.000Z"
       })
-    })
-    await waitFor(() => {
-      expect(fetchSpy.mock.calls.filter(([path]) => String(path) === "/api/v1/app/jobs/42/runs/9/artifacts?artifact=transcript&page=1")).toHaveLength(2)
     })
     expect(await screen.findByText("new marble")).toBeInTheDocument()
     expect(screen.getByText("System")).toBeInTheDocument()
@@ -518,7 +517,8 @@ describe("App Job detail", () => {
     expect(
       within(screen.getByRole("menu"))
         .getAllByRole("menuitem")
-        .map((item) => item.textContent)
+        .map((item) => item.textContent ?? "")
+        .filter((label) => overflowLabels.includes(label))
     ).toEqual(overflowLabels)
     expect(within(screen.getByRole("menu")).getByRole("menuitem", { name: "Retry with ..." })).toBeInTheDocument()
     fireEvent.keyDown(window, { key: "Escape" })
@@ -543,7 +543,11 @@ describe("App Job detail", () => {
       fireEvent.click(screen.getByRole("button", { name: "More actions" }))
       fireEvent.click(within(screen.getByRole("menu")).getByRole("menuitem", { name: label }))
       // Some commands guard with a ConfirmDialog; click through it when present
-      const confirmBtn = await screen.findByRole("button", { name: "Confirm" }, { timeout: 200 }).catch(() => null)
+      const confirmBtn = await waitFor(() => {
+        const button = screen.queryByRole("button", { name: "Confirm" })
+        if (!button) expect(fetchSpy).toHaveBeenCalledWith(path, expect.objectContaining({ method }))
+        return button
+      })
       if (confirmBtn) await act(async () => fireEvent.click(confirmBtn))
       await waitFor(() => {
         expect(fetchSpy).toHaveBeenCalledWith(path, expect.objectContaining({ method }))

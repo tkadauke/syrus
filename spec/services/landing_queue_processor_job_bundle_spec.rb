@@ -15,7 +15,7 @@ RSpec.describe LandingQueueProcessor, "epicless job bundle integration" do
 
   def approved_external_pr_job(external_pr_number:)
     # external_pr Jobs must be created in :implemented state (validated on create).
-    Job.create!(
+    Factories.job(
       user: user, owner_user: user, repository: repository,
       kind: "external_pr", issue_number: nil,
       external_pr_number: external_pr_number, state: "implemented"
@@ -154,11 +154,10 @@ RSpec.describe LandingQueueProcessor, "epicless job bundle integration" do
       enable_flag
       approved_job(1)
       approved_job(2)
-      allow(JobBundleDispatcher).to receive(:try_dispatch!).and_return(Object.new)
 
       described_class.call
 
-      expect(JobBundleDispatcher).to have_received(:try_dispatch!).with(repository)
+      expect(Workflow.where(trigger_kind: "merge_train").sole.work_unit.kind).to eq("job_bundle")
       expect(Workflow.where(trigger_kind: "auto_merge").count).to eq(0)
     end
 
@@ -167,7 +166,6 @@ RSpec.describe LandingQueueProcessor, "epicless job bundle integration" do
       approved_job(1)
       approved_job(2)
       external = approved_external_pr_job(external_pr_number: 7)
-      allow(JobBundleDispatcher).to receive(:try_dispatch!).and_return(Object.new)
 
       described_class.try_land!(external)
 
@@ -179,11 +177,10 @@ RSpec.describe LandingQueueProcessor, "epicless job bundle integration" do
       enable_flag
       a = approved_job(1)
       approved_job(2)
-      allow(JobBundleDispatcher).to receive(:try_dispatch!).and_return(nil)
 
       described_class.new.try_land!(a)
 
-      expect(JobBundleDispatcher).to have_received(:try_dispatch!).with(repository)
+      expect(Workflow.where(trigger_kind: "merge_train").sole.work_unit.kind).to eq("job_bundle")
     end
 
     it "routes try_land! for a same-partition Job beyond the bundle cap to the bundle dispatcher" do
@@ -192,11 +189,10 @@ RSpec.describe LandingQueueProcessor, "epicless job bundle integration" do
       approved_job(1)
       approved_job(2)
       outside_cap = approved_job(3)
-      allow(JobBundleDispatcher).to receive(:try_dispatch!).and_return(nil)
 
       described_class.new.try_land!(outside_cap)
 
-      expect(JobBundleDispatcher).to have_received(:try_dispatch!).with(repository)
+      expect(Workflow.where(trigger_kind: "merge_train").sole.work_unit.kind).to eq("job_bundle")
       expect(Workflow.where(job: outside_cap, trigger_kind: "auto_merge").count).to eq(0)
     end
 
@@ -206,11 +202,10 @@ RSpec.describe LandingQueueProcessor, "epicless job bundle integration" do
       approved_job(1)
       approved_job(2)
       approved_job(3)
-      allow(JobBundleDispatcher).to receive(:try_dispatch!).and_return(Object.new)
 
       described_class.call
 
-      expect(JobBundleDispatcher).to have_received(:try_dispatch!).with(repository)
+      expect(Workflow.where(trigger_kind: "merge_train").sole.work_unit.kind).to eq("job_bundle")
       expect(Workflow.where(trigger_kind: "auto_merge").count).to eq(0)
     end
 
@@ -220,11 +215,10 @@ RSpec.describe LandingQueueProcessor, "epicless job bundle integration" do
       solo = approved_job(1, owner_user: user)
       approved_job(2, owner_user: other_owner)
       approved_job(3, owner_user: other_owner)
-      allow(JobBundleDispatcher).to receive(:try_dispatch!).and_return(Object.new)
 
       described_class.new.try_land!(solo)
 
-      expect(JobBundleDispatcher).not_to have_received(:try_dispatch!)
+      expect(MergeTrain.where(repository: repository)).to be_empty
       expect(Workflow.where(job: solo, trigger_kind: "auto_merge").count).to eq(1)
     end
   end

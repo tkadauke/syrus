@@ -83,11 +83,11 @@ describe("provider availability copy", () => {
 
     expect(screen.getByText("Policy: Claude Code")).toBeInTheDocument()
     expect(screen.queryByText(/Codex unavailable/)).not.toBeInTheDocument()
-    const disclosure = screen.getByRole("group").querySelector("summary")!
+    const disclosure = screen.getByLabelText("Show provider routing details for Policy: Claude Code")
     expect(disclosure).toHaveAccessibleName("Show provider routing details for Policy: Claude Code")
-    expect(disclosure.closest("details")).not.toHaveAttribute("open")
+    expect(screen.getByRole("group")).not.toHaveAttribute("open")
     fireEvent.click(disclosure)
-    expect(disclosure.closest("details")).toHaveAttribute("open")
+    expect(screen.getByRole("group")).toHaveAttribute("open")
     expect(screen.getByText(/Routing policy selected Claude Code instead of Codex/)).toBeVisible()
     const details = screen.getByText(/Routing rule 7 matched/)
     expect(details).toBeVisible()

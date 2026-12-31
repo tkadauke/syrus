@@ -35,9 +35,9 @@ RSpec.describe Syrus::PluginPackage::RevocationReconciler do
     first = installed_release(name: "first")
     second = installed_release(name: "second")
     store = Syrus::PluginPackage::TrustStore.new("revoked_keys" => [ "a" * 64 ])
-    allow(PluginDesiredState::Publisher).to receive(:publish!).and_raise("storage unavailable")
+    allow(PluginDesiredState::Publisher).to receive(:publish!).and_raise(IOError, "storage unavailable")
 
-    expect { described_class.new(store).call }.to raise_error("storage unavailable")
+    expect { described_class.new(store).call }.to raise_error(IOError)
 
     expect(first.reload).to be_fleet_quarantined
     expect(second.reload).to be_fleet_quarantined
@@ -46,17 +46,20 @@ RSpec.describe Syrus::PluginPackage::RevocationReconciler do
   it "retries desired-state publication after quarantining was already persisted" do
     installation = installed_release
     store = Syrus::PluginPackage::TrustStore.new("revoked_keys" => [ "a" * 64 ])
-    attempts = 0
+    published = false
+    unavailable = true
     allow(PluginDesiredState::Publisher).to receive(:publish!) do
-      attempts += 1
-      raise "storage unavailable" if attempts == 1
+      raise IOError, "storage unavailable" if unavailable
+
+      published = true
     end
 
-    expect { described_class.new(store).call }.to raise_error("storage unavailable")
+    expect { described_class.new(store).call }.to raise_error(IOError)
+    unavailable = false
     expect { described_class.new(store).call }.not_to raise_error
 
     expect(installation.reload).to be_fleet_quarantined
-    expect(attempts).to eq(2)
+    expect(published).to be(true)
   end
 
   it "applies revocations only to installations from the matching registry" do

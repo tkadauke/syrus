@@ -8,10 +8,6 @@ RSpec.describe ChatTurnJob do
   let(:chat) { ChatSession.create!(repository: repository, user: user) }
   let(:workspace_root) { Pathname.new(Dir.mktmpdir("syrus-chat-workspace")) }
   let(:workspace_path) { workspace_root.join("chat") }
-  # A bare double (not is_a?(GithubClient)) so Skills' repo-local lookup
-  # short-circuits straight to the built-in registry without hitting the
-  # network, while with_git_askpass_env's `.access_token` call still works.
-  let(:github_client_double) { double("GithubClient", access_token: "tok") }
 
   before do
     ChatTurnJob.agent_runner = nil
@@ -19,7 +15,7 @@ RSpec.describe ChatTurnJob do
     allow(ChatWorkspace).to receive(:path_for).with(chat).and_return(workspace_path)
     allow(ChatWorkspace).to receive(:ensure_root!).with(chat).and_return(workspace_path)
     allow(ChatWorkspace).to receive(:ensure_coding_checkout!)
-    allow(GithubClient).to receive(:for).and_return(github_client_double)
+    stub_repository_content(repository, files: {})
   end
 
   after do

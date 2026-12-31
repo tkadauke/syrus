@@ -28,8 +28,8 @@ RSpec.describe PersistentMcpDaemon::WorkflowContextResolver do
       chat = ChatSession.create!(user: user, repository: repository)
       token = McpInvocationContext.issue_for_chat(chat, worker_id: worker_id)
 
-      expect { described_class.resolve(raw_context(token)) }
-        .to raise_error(McpInvocationContext::Malformed, /not run/)
+      expect(McpInvocationContext.resolve(token, worker_id: worker_id).surface).to eq(:chat)
+      expect { described_class.resolve(raw_context(token)) }.to raise_error(McpInvocationContext::Malformed)
     end
 
     it "does not authorize plugin workflow tools for a coworker run through direct dispatch" do
@@ -81,9 +81,8 @@ RSpec.describe PersistentMcpDaemon::WorkflowContextResolver do
         raise KeyError, "missing context"
       end
     end
-    resolved = instance_double(
-      PersistentMcpDaemon::WorkflowContextResolver::Resolved,
-      tool_context: instance_double(McpToolContext, run: run),
+    resolved = described_class::Resolved.new(
+      tool_context: McpToolContext.from_run(run),
       allowed_tool_names: [ "broken_persistent_tool" ],
       server_context: { run: run },
       provider: "claude"

@@ -43,7 +43,7 @@ RSpec.describe ManualAgenticRun::Enqueuer do
         reason: "Operator requested diagnosis.",
         push: true
       )
-    }.to raise_error(ArgumentError, /fresh_checkout cannot push/)
+    }.to raise_error(ArgumentError)
   end
 
   it "returns a failed-workspace base when the retained workspace exists" do

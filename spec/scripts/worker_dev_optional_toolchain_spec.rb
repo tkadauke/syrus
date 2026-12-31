@@ -39,8 +39,9 @@ RSpec.describe "worker-dev optional toolchain" do
   # A silently missing toolchain is its own kind of incident, so the absence
   # has to be observable rather than inferred from a grader's odd output.
   it "records whether mull is present" do
-    expect(optional_layer).to include("/opt/syrus/mull-status")
-    expect(optional_layer.scan("/opt/syrus/mull-status").length).to eq(2)
+    installed, missing = optional_layer.split("if install_mull; then").last.split("else", 2)
+    expect(installed).to match(/installed".*> \/opt\/syrus\/mull-status/)
+    expect(missing).to match(/unavailable:.*> \/opt\/syrus\/mull-status/)
   end
 
   # Leaving a broken source configured would poison any later apt-get update in

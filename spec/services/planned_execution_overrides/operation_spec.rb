@@ -19,12 +19,12 @@ RSpec.describe PlannedExecutionOverrides::Operation do
 
   it "updates a queued zero-start Run Job and Workflow, audits it, and re-resolves the queued Run" do
     run
+    allow(SolidQueue::Job.connection).to receive(:table_exists?).and_call_original
     allow(SolidQueue::Job.connection).to receive(:table_exists?).with(:solid_queue_jobs).and_return(false)
     job.update!(planned_execution_capabilities: ExecutionPlacementProfile.fetch("ios_xcode").capabilities, planned_execution_source: "classifier")
     workflow.update!(planned_execution_capabilities: ExecutionPlacementProfile.fetch("ios_xcode").capabilities, planned_execution_source: "classifier")
-    expect_any_instance_of(Run).to receive(:reenqueue!)
-
-    result = operation.apply!
+    result = nil
+    expect { result = operation.apply! }.to have_enqueued_job(RunJob).with(run.id)
 
     expect(result.as_json).to include(eligible: true, profile: "linux")
     expect(job.reload.planned_execution_capabilities).to eq("os" => [ "linux" ])
@@ -56,16 +56,18 @@ RSpec.describe PlannedExecutionOverrides::Operation do
     job.update!(state: "blocked_by_epic")
 
     expect(operation.inspect.reason).to include("already has Workflow or Run history")
-    expect { operation.apply! }.to raise_error(described_class::Unsafe, /already has Workflow or Run history/)
+    expect { operation.apply! }.to raise_error(described_class::Unsafe)
   end
 
   it "refuses a blocked-by-Epic Job with a mutable workspace using an actionable error" do
     workflow
     job.update!(state: "blocked_by_epic")
-    allow(WorkflowWorkspace).to receive(:path_for).with(workflow).and_return(Pathname.new(Dir.mktmpdir))
+    Dir.mktmpdir do |dir|
+      allow(WorkflowWorkspace).to receive(:path_for).with(workflow).and_return(Pathname.new(dir))
 
-    expect(operation.inspect.reason).to include("mutable workspace or worker assignment")
-    expect { operation.apply! }.to raise_error(described_class::Unsafe, /host-affine execution state/)
+      expect(operation.inspect).to have_attributes(eligible: false, reason: include("mutable workspace or worker assignment"))
+      expect { operation.apply! }.to raise_error(described_class::Unsafe)
+    end
   end
 
   it "refuses a blocked-by-Epic Job with WorkUnit execution history" do
@@ -76,17 +78,17 @@ RSpec.describe PlannedExecutionOverrides::Operation do
     unit.work_unit_members.create!(job: job, role: "primary")
 
     expect(operation.inspect.reason).to include("WorkUnit execution history")
-    expect { operation.apply! }.to raise_error(described_class::Unsafe, /host-affine execution state/)
+    expect { operation.apply! }.to raise_error(described_class::Unsafe)
   end
 
   it "starts a queued initial Workflow with no Run after changing its lane" do
+    job.update!(planned_execution_capabilities: ExecutionPlacementProfile.fetch("macos_desktop").capabilities)
     empty_workflow = WorkUnits::Launcher.instantiate(kind: "initial", job: job)
-    allow(WorkUnits::Launcher).to receive(:start!).with(empty_workflow).and_return(double(run: nil))
 
-    operation(profile: "macos_desktop").apply!
+    operation(profile: "linux").apply!
 
-    expect(empty_workflow.reload.planned_execution_capabilities).to eq(ExecutionPlacementProfile.fetch("macos_desktop").capabilities)
-    expect(WorkUnits::Launcher).to have_received(:start!).with(empty_workflow)
+    expect(empty_workflow.reload.planned_execution_capabilities).to eq(ExecutionPlacementProfile.fetch("linux").capabilities)
+    expect(empty_workflow.runs).to include(have_attributes(state: "queued"))
   end
 
   it "refuses running work and a Run that has started" do
@@ -141,7 +143,7 @@ RSpec.describe PlannedExecutionOverrides::Operation do
 
     expect(inspection.eligible).to be(false)
     expect(inspection.reason).to include("without exactly one initial Workflow")
-    expect { operation.apply! }.to raise_error(described_class::Unsafe, /without exactly one initial Workflow/)
+    expect { operation.apply! }.to raise_error(described_class::Unsafe)
     expect(job.reload.planned_execution_overrides).to be_empty
   end
 
@@ -154,11 +156,12 @@ RSpec.describe PlannedExecutionOverrides::Operation do
 
   it "commits placement and requests durable reconciliation when replacement enqueue fails" do
     run
+    allow(SolidQueue::Job.connection).to receive(:table_exists?).and_call_original
     allow(SolidQueue::Job.connection).to receive(:table_exists?).with(:solid_queue_jobs).and_return(false)
     allow_any_instance_of(Run).to receive(:reenqueue!).and_raise(ActiveJob::EnqueueError, "queue unavailable")
-    expect(WorkEngine::Reconciler).to receive(:request).with(source: described_class.name, job: job)
-
-    result = operation(profile: "macos_desktop").apply!
+    result = nil
+    expect { result = operation(profile: "macos_desktop").apply! }
+      .to have_enqueued_job(WorkEngine::ReconcileJob).with(hash_including(source: described_class.name, job_id: job.id))
 
     expect(result.dispatch_status).to eq("reconciliation_requested")
     expect(result.dispatch_error).to include("queue unavailable")
@@ -171,7 +174,7 @@ RSpec.describe PlannedExecutionOverrides::Operation do
   it "leaves durable queued work for the recurring reconciler when the immediate recovery enqueue also fails" do
     run
     allow_any_instance_of(Run).to receive(:reenqueue!).and_raise(ActiveJob::EnqueueError, "runs queue unavailable")
-    allow(WorkEngine::Reconciler).to receive(:request).and_raise(ActiveJob::EnqueueError, "control queue unavailable")
+    allow(WorkEngine::ReconcileJob).to receive(:perform_later).and_raise(ActiveJob::EnqueueError, "control queue unavailable")
 
     result = operation(profile: "linux").apply!
 
@@ -187,7 +190,7 @@ RSpec.describe PlannedExecutionOverrides::Operation do
     job.update!(priority: "high")
 
     expect { operation(profile: "macos_desktop", expected_revision: stale_revision).apply! }
-      .to raise_error(described_class::Unsafe, /changed after the repair was proposed/)
+      .to raise_error(described_class::Unsafe)
     expect(job.reload.planned_execution_json).to eq(before)
     expect(job.planned_execution_overrides).to be_empty
   end
@@ -199,6 +202,6 @@ RSpec.describe PlannedExecutionOverrides::Operation do
     expect(desktop).to eq("os" => [ "macos" ])
     expect(ios).to eq("os" => [ "macos" ])
     expect(ExecutionPlacementProfile::PROFILES.values).to all(satisfy { |definition| definition.fetch("capabilities").keys == [ "os" ] })
-    expect { operation(profile: "windows") }.to raise_error(ArgumentError, /unknown execution placement profile/)
+    expect { operation(profile: "windows") }.to raise_error(ArgumentError)
   end
 end

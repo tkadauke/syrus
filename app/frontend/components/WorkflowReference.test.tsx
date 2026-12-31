@@ -1,11 +1,8 @@
 import { act, fireEvent, render, screen } from "@testing-library/react"
 import { MemoryRouter } from "react-router-dom"
 import { afterEach, describe, expect, it, vi } from "vitest"
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { WorkflowReference } from "./WorkflowReference"
-
-vi.mock("./WorkflowPreviewCard", () => ({
-  WorkflowPreviewCard: ({ id }: { id: number }) => <div data-testid="workflow-preview">WF-{id} preview</div>
-}))
 
 function mockPointer(fine: boolean) {
   Object.defineProperty(window, "matchMedia", {
@@ -19,10 +16,17 @@ function mockPointer(fine: boolean) {
 }
 
 function renderReference() {
+  const client = new QueryClient({ defaultOptions: { queries: { gcTime: Infinity } } })
+  const path = "/app-shell/jobs/7?tab=workflows#workflow-42"
+  client.setQueryData(["workflow-preview", 42], {
+    workflow: { id: 42, slug: "WF-42", path, trigger_label: "Initial implementation", state: "running", steps: [] }
+  })
   render(
-    <MemoryRouter>
-      <WorkflowReference path="/app-shell/jobs/7?tab=workflows#workflow-42" slug="WF-42" />
-    </MemoryRouter>
+    <QueryClientProvider client={client}>
+      <MemoryRouter>
+        <WorkflowReference path={path} slug="WF-42" />
+      </MemoryRouter>
+    </QueryClientProvider>
   )
 }
 
@@ -39,13 +43,14 @@ describe("WorkflowReference", () => {
     const link = screen.getByRole("link", { name: "WF-42" })
 
     fireEvent.mouseEnter(link)
-    await act(async () => vi.advanceTimersByTime(300))
-    expect(screen.getByTestId("workflow-preview")).toHaveTextContent("WF-42 preview")
+    await act(async () => vi.runOnlyPendingTimers())
+    expect(screen.getByRole("link", { name: "WF-42 Initial implementation" })).toHaveTextContent("Initial implementation")
 
     fireEvent.mouseLeave(link)
-    await act(async () => vi.advanceTimersByTime(100))
+    await act(async () => vi.runOnlyPendingTimers())
+    expect(screen.queryByText("Initial implementation")).not.toBeInTheDocument()
     fireEvent.focus(link)
-    expect(screen.getByTestId("workflow-preview")).toBeInTheDocument()
+    expect(screen.getByRole("link", { name: "WF-42 Initial implementation" })).toBeInTheDocument()
   })
 
   it("opens touch actions with the caller-provided destination", () => {
@@ -57,6 +62,6 @@ describe("WorkflowReference", () => {
     expect(screen.getByRole("dialog", { name: "Actions for WF-42" })).toBeInTheDocument()
     expect(screen.getByRole("link", { name: "Open WF-42" })).toHaveAttribute("href", "/app-shell/jobs/7?tab=workflows#workflow-42")
     expect(screen.getByRole("button", { name: "Copy WF-42" })).toBeInTheDocument()
-    expect(screen.getByTestId("workflow-preview")).toBeInTheDocument()
+    expect(screen.getByRole("link", { name: "WF-42 Initial implementation" })).toBeInTheDocument()
   })
 })

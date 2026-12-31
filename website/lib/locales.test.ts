@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  defaultLocale,
+  publishedLocales,
   isLocale,
   isPublishedLocale,
   localizedHref,
@@ -29,5 +31,6 @@ test("localizes internal paths but preserves English, fragments, and external UR
 });
 
 test("generates prefixed parameters only for published non-English locales", () => {
-  assert.deepEqual(localizedStaticParams(), [{ locale: "de" }]);
+  const expected = publishedLocales.filter((locale) => locale !== defaultLocale);
+  assert.deepEqual(localizedStaticParams().map(({ locale }) => locale).sort(), expected.sort());
 });

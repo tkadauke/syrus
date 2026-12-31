@@ -1,33 +1,20 @@
 import fs from "node:fs/promises"
-import os from "node:os"
 import path from "node:path"
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { afterEach, describe, expect, it } from "vitest"
+import { home } from "../spec/support/localBackend"
 
-let credentialsFile = ""
-
-vi.mock("../electron/settings.js", () => ({
-  currentStackIdentity: () => ({ credentialsFile }),
-}))
+const credentialsFile = path.join(home, ".syrus", "credentials")
 
 const { readCredentialsFile, writeCredentialsFile } = await import("../electron/credentialsStore")
 
 describe("writeCredentialsFile", () => {
-  let dir = ""
-
-  beforeEach(async () => {
-    dir = await fs.mkdtemp(path.join(os.tmpdir(), "syrus-credentials-"))
-    credentialsFile = path.join(dir, ".syrus", "credentials")
-  })
-
-  afterEach(async () => {
-    await fs.rm(dir, { recursive: true, force: true })
-  })
+  afterEach(() => fs.rm(path.dirname(credentialsFile), { recursive: true, force: true }))
 
   // The file is shared with the CLI. Writing the path directly followed a
   // symlink into its target, and a pre-existing loose file kept its mode
   // (writeFile's mode applies only on create) while it held the new token.
   it("never writes the token through a symlink", async () => {
-    const target = path.join(dir, "elsewhere")
+    const target = path.join(home, "elsewhere")
     await fs.writeFile(target, "unrelated\n", { mode: 0o644 })
     await fs.mkdir(path.dirname(credentialsFile), { recursive: true })
     await fs.symlink(target, credentialsFile)

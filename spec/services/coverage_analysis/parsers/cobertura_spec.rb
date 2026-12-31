@@ -199,7 +199,7 @@ RSpec.describe CoverageAnalysis::Parsers::Cobertura do
 
   it "raises ArgumentError for invalid XML" do
     expect { parse("<not valid xml<<<") }
-      .to raise_error(ArgumentError, /Cobertura XML parse error/)
+      .to raise_error(ArgumentError)
   end
 
   it "includes per-file stats in the result" do

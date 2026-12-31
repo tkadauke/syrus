@@ -5,7 +5,7 @@ RSpec.describe Formal::PluginDeletion do
     Admin::PluginSourceBoundaryAudit::Violation.new(source:, target:, path:, line: 1, evidence: "Coworkers::Thing", reason: "constant")
   end
 
-  let(:audit) { instance_double(Admin::PluginSourceBoundaryAudit, bundled_manifests: []) }
+  let(:audit) { Admin::PluginSourceBoundaryAudit.new(manifests: []) }
 
   before do
     allow(audit).to receive(:removed_plugin_names_for) { |name| name == "coworkers" ? %w[coworkers coworkers_extra] : [ name ] }

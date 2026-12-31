@@ -170,7 +170,9 @@ RSpec.describe WorkEngine::Simulation::GitWorld do
       expect(git.run("rev-list", "--count", "#{world.sha_for('parent_1')}..HEAD").strip).to eq("1")
       expect { git.run("cat-file", "-e", "#{world.sha_for('parent_1')}^{commit}") }.not_to raise_error
 
-      expect { git.run("rebase", rewritten) }.to raise_error(GitRunner::GitError, /CONFLICT/)
+      expect { git.run("rebase", rewritten) }.to raise_error(GitRunner::GitError) { |error|
+        expect(error.exit_status).to eq(1)
+      }
       expect(git.run("diff", "--name-only", "--diff-filter=U")).to eq("lib/parent.rb\n")
       git.run("rebase", "--abort")
       expect(checkout.head).to eq(world.sha_for("child_1"))
@@ -195,7 +197,8 @@ RSpec.describe WorkEngine::Simulation::GitWorld do
     end
 
     it "refuses commands it does not model" do
-      expect { git.run("gc") }.to raise_error(NotImplementedError, /git gc/)
+      expect { git.run("gc") }.to raise_error(NotImplementedError)
+      expect(git.commands.last).to eq([ "gc" ])
     end
   end
 end
