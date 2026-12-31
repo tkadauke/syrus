@@ -1,3 +1,5 @@
+require_relative "spec_world"
+
 # A repository content provider backed by an in-memory snapshot, for core
 # specs. Core code reads repository files through RepositoryContent, whose
 # real providers are plugins; stubbing through this keeps core specs passing
@@ -358,19 +360,19 @@ end
 
 RSpec.configure do |config|
   config.include RepositoryContentHelpers
-  # Every spec reads repository content through the fake unless it opts out
-  # (`RepositoryContent.provider_classes_override = nil`, as a provider
-  # plugin's own specs do). Core code must never depend on a particular
-  # provider plugin -- they are removable -- and a repository nothing has
-  # stubbed then reads as "no provider serves it", which every caller already
-  # treats as unavailable. Without this, any spec that doubles GithubClient
-  # and happens to build a Workflow (which reads .syrus.yml) would hand the
-  # double calls it does not expect.
-  config.before do
-    RepositoryContent.provider_classes_override = [ FakeRepositoryContentProvider ]
-  end
-  config.after do
-    RepositoryContent.provider_classes_override = nil
-    FakeRepositoryContentProvider.reset!
-  end
+end
+
+# Every spec reads repository content through the fake unless it opts out
+# (`RepositoryContent.provider_classes_override = nil`, as a provider
+# plugin's own specs do). Core code must never depend on a particular
+# provider plugin -- they are removable -- and a repository nothing has
+# stubbed then reads as "no provider serves it", which every caller already
+# treats as unavailable. Without this, any spec that doubles GithubClient
+# and happens to build a Workflow (which reads .syrus.yml) would hand the
+# double calls it does not expect.
+SpecWorld.part(:repository_content, leave: proc {
+  RepositoryContent.provider_classes_override = nil
+  FakeRepositoryContentProvider.reset!
+}) do
+  RepositoryContent.provider_classes_override = [ FakeRepositoryContentProvider ]
 end

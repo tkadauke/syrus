@@ -6,8 +6,6 @@
 # specs that query recent activity, making event ordering depend on run
 # order. Reset before every example to keep each spec's view of recent
 # activity independent of what ran before it.
-RSpec.configure do |config|
-  config.before do
-    Observability::EventSink.clear!
-  end
-end
+require_relative "spec_world"
+
+SpecWorld.part(:observability_event_sink) { Observability::EventSink.clear! }

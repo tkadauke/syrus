@@ -1,3 +1,5 @@
+require_relative "spec_world"
+
 # WorkerCapabilities memoizes its capability and version probe results for the life of the process
 # (see app/services/worker_capabilities.rb): detection spawns a subprocess per
 # probe and fingerprints run for every immutable checkout, so re-probing would
@@ -36,8 +38,4 @@ end
 
 WorkerCapabilities.singleton_class.prepend(WorkerCapabilitiesProbeCache)
 
-RSpec.configure do |config|
-  config.before do
-    WorkerCapabilities.reset_detection_cache!
-  end
-end
+SpecWorld.part(:worker_capabilities_detection_cache) { WorkerCapabilities.reset_detection_cache! }

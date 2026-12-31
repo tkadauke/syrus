@@ -87,6 +87,16 @@ RSpec.describe BeforeAll do
     end
   end
 
+  describe "the world shared records are built in" do
+    let_it_be(:job) { Factories.job }
+
+    it "is the one an example runs in: a launched Job gets the Steps it gets in an example" do
+      kinds = ->(launched) { launched.workflows.sole.steps.order(:position).pluck(:kind) }
+
+      expect(kinds.call(job)).to eq(kinds.call(Factories.job))
+    end
+  end
+
   describe ".rollback_transaction!" do
     it "drops a plugin-record snapshot read while the group's rows were visible" do
       record = PluginRecord.find_by!(name: "codex_agent")

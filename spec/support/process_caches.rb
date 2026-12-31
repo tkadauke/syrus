@@ -7,10 +7,10 @@
 # example's records, and a frozen clock their timestamps, so a cache keyed on
 # both would answer for a different record. The plugin record cache is cleared
 # by spec/support/bundled_plugins.rb, which restores plugin records first.
-RSpec.configure do |config|
-  config.before do
-    Feature.clear_enabled_cache!
-    OperationalLogging.reset_instance_configuration_cache!
-    RuntimeSessions::LivenessReconciler.clear_live_cache!
-  end
+require_relative "spec_world"
+
+SpecWorld.part(:process_caches) do
+  Feature.clear_enabled_cache!
+  OperationalLogging.reset_instance_configuration_cache!
+  RuntimeSessions::LivenessReconciler.clear_live_cache!
 end

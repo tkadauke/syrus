@@ -5,8 +5,6 @@
 # this cached path now, so a decision cached by an earlier example can leak into
 # a later one that expects a fresh read. Reset before every example to keep
 # circuit-breaker specs independent of run order.
-RSpec.configure do |config|
-  config.before do
-    ProviderCircuitBreaker.clear_read_cache!
-  end
-end
+require_relative "spec_world"
+
+SpecWorld.part(:provider_circuit_breaker_cache) { ProviderCircuitBreaker.clear_read_cache! }

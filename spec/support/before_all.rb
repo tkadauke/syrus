@@ -1,3 +1,5 @@
+require_relative "spec_world"
+
 # Shared setup for an example group.
 #
 # `before_all { ... }` runs its block once, before the group's first example,
@@ -54,7 +56,15 @@ module BeforeAll
     def before_all(&block)
       before(:context) do
         BeforeAll.begin_transaction!
-        instance_exec(&block)
+        # Built outside any example, the records are built in the world an
+        # example runs in (spec/support/spec_world.rb); its stubs need a mock
+        # scope of their own here.
+        RSpec::Mocks.with_temporary_scope do
+          SpecWorld.enter(self, self.class.metadata)
+          instance_exec(&block)
+        ensure
+          SpecWorld.leave(self, self.class.metadata)
+        end
       end
       after(:context) { BeforeAll.rollback_transaction! }
     end

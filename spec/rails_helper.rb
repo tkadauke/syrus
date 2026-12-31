@@ -72,7 +72,13 @@ RSpec.configure do |config|
 
   # Never actually sleep while waiting for GitHub mergeability to
   # settle in the auto_merge step (see Steps::AutoMerge).
-  config.before do
+  SpecWorld.part(:current_and_agent_runners, leave: proc {
+    RunJob.agent_runner = nil
+    ChatTurnJob.agent_runner = nil
+    ChatTitleJob.agent_runner = nil
+    App::ProviderAvailability.clear_cache!
+    Current.reset
+  }) do
     Current.reset
     App::ProviderAvailability.clear_cache!
     # JobLog caches each run's next append sequence in Thread.current (see
@@ -83,14 +89,6 @@ RSpec.configure do |config|
     # run's logs start numbering above 0.
     JobLog.clear_sequence_cache!
     Steps::AutoMerge.mergeability_settle_delay = 0
-  end
-
-  config.after do
-    RunJob.agent_runner = nil
-    ChatTurnJob.agent_runner = nil
-    ChatTitleJob.agent_runner = nil
-    App::ProviderAvailability.clear_cache!
-    Current.reset
   end
 
   # You can uncomment this line to turn off ActiveRecord support entirely.
