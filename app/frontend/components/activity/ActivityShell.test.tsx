@@ -360,6 +360,119 @@ describe("Activity shell", () => {
     await waitFor(() => expect(screen.queryByRole("dialog", { name: "Activity" })).not.toBeInTheDocument())
   })
 
+  it.each([true, false])("refreshes grouped reads and blocked indicators immediately on mobile=%s", async (isMobile) => {
+    mobile = isMobile
+    const members = Array.from({ length: 7 }, (_, index) => ({
+      ...request(index + 1, "List chats"),
+      executable: true,
+      origin: { type: "ChatSession", id: (index % 2) + 1, label: index % 2 ? "Research" : "Main" },
+      items: [
+        {
+          id: index + 20,
+          kind: "operation",
+          state: "pending",
+          capability: "chats.read_shared",
+          operation: "list",
+          resource_type: "none",
+          resource_scope: {},
+          arguments: { page: index + 1 },
+          effects: ["confidential_read"],
+          risk: "medium",
+          purpose: null,
+          policy_chain: [],
+          decisive_rule: {},
+          requested_durations: ["invocation", "chat_session"],
+          selected_duration: null,
+          decision_reason: null,
+          decided_at: null,
+          smart_option: {
+            kind: "allow_chat" as const,
+            duration: "chat_session" as const,
+            breadth: "tool" as const,
+            digest: "review",
+            draft: { duration: "chat_session", chat_session_id: (index % 2) + 1 },
+            ceiling: {},
+            summary: { allows: [], excludes: [] },
+            context: { coworker: "Maya", operation: "list", repository: null, resource_scope_label: null, duration: "chat_session" }
+          }
+        }
+      ]
+    }))
+    const before = { pending_count: 1, raw_pending_count: 7, blocked_agent_count: 2 }
+    const after = { pending_count: 1, raw_pending_count: 3, blocked_agent_count: 1 }
+    let remaining = members
+    const currentSummary = () => {
+      if (remaining === members) return before
+      if (!remaining.length) return { pending_count: 0, raw_pending_count: 0, blocked_agent_count: 0 }
+      return { ...after, raw_pending_count: remaining.length }
+    }
+    vi.spyOn(window, "fetch").mockImplementation(async (input, init) => {
+      const path = String(input).split("?")[0]
+      if (path.endsWith("/smart_decision")) {
+        remaining = members.filter((member) => member.origin.id === 2)
+        return jsonResponse({ request: { ...members[0], state: "confirming" }, additional_resolved: 3 })
+      }
+      if (path.endsWith("/batch_decide")) {
+        const ids = JSON.parse(String(init?.body)).request_ids
+        const denied = remaining.filter((member) => ids.includes(member.id))
+        remaining = remaining.filter((member) => !ids.includes(member.id))
+        return jsonResponse({ requests: denied.map((member) => ({ ...member, state: "rejected" })) })
+      }
+      if (path.endsWith("/decide")) {
+        const id = Number(path.split("/").at(-2))
+        const approved = remaining.find((member) => member.id === id)!
+        remaining = remaining.filter((member) => member.id !== id)
+        return jsonResponse({ request: { ...approved, state: "confirming" } })
+      }
+      if (path.endsWith("/permission_requests/count")) return jsonResponse({ summary: currentSummary() })
+      if (path.endsWith("/from_request")) return jsonResponse({ preview: { valid: true, additional_matches: 3 } })
+      if (!path.endsWith("/permission_requests")) return jsonResponse({})
+      const group = {
+        members: remaining,
+        origin_count: new Set(remaining.map((member) => member.origin.id)).size,
+        snapshot: remaining.map((member) => member.id).join("-")
+      }
+      const requests = remaining.length ? [{ ...remaining[0], group }] : []
+      return jsonResponse({ requests, summary: currentSummary(), pagination: { page: 1, per_page: 5, total: requests.length, total_pages: 1 } })
+    })
+    const { client } = renderChrome()
+    client.setQueryData(["permission_requests", "detail", 90], { request: members[0] })
+    const trigger = await screen.findByRole("button", { name: /Approvals, 1 pending.*2 blocked/ })
+    fireEvent.click(trigger)
+    const panel = within(await screen.findByRole(isMobile ? "dialog" : "complementary"))
+    const disclosure = await panel.findByRole("button", { name: "7 requests · 2 origins" })
+    expect(disclosure).toHaveAttribute("aria-expanded", "false")
+    fireEvent.click(disclosure)
+    expect(disclosure).toHaveAttribute("aria-expanded", "true")
+    expect(panel.getByRole("button", { name: "Allow all 7" })).toBeVisible()
+    expect(panel.getByRole("button", { name: "Deny all 7" })).toBeVisible()
+    const first = within(panel.getByTestId("permission-request-1"))
+    expect(first.getByRole("button", { name: "Allow once" })).toBeVisible()
+    fireEvent.change(first.getByLabelText("Remember this decision"), { target: { value: "chat_session:tool" } })
+    expect(await first.findByText("Estimated additional matches: 3")).toBeVisible()
+    expect(first.getByText(/Chat #1/)).toBeVisible()
+    fireEvent.click(first.getByRole("button", { name: "Confirm" }))
+    expect(await panel.findByText("Additional requests resolved: 3")).toBeVisible()
+    const nextGroup = await panel.findByRole("button", { name: "3 requests · 1 origin" })
+    expect(nextGroup).toBeVisible()
+    expect(panel.queryByTestId("permission-request-1")).toBeNull()
+    await waitFor(() => expect(trigger.getAttribute("aria-label")).toMatch(/Approvals, 1 pending.*1 blocked/))
+    expect(client.getQueryData(["permission_requests", "count"])).toEqual({ summary: after })
+    expect(client.getQueryState(["permission_requests", "detail", 90])?.isInvalidated).toBe(true)
+
+    fireEvent.click(nextGroup)
+    if (isMobile) {
+      fireEvent.click(within(panel.getByTestId("permission-request-2")).getByRole("button", { name: "Allow once" }))
+      const pair = await panel.findByRole("button", { name: /2 requests/ })
+      expect(panel.queryByText("Additional requests resolved: 3")).toBeNull()
+      expect(pair).toHaveAccessibleName("2 requests · 1 origin")
+      fireEvent.click(pair)
+    }
+    fireEvent.click(panel.getByRole("button", { name: isMobile ? "Deny all 2" : "Deny all 3" }))
+    expect(await panel.findByText("No permission requests need attention.")).toBeVisible()
+    expect(panel.queryByText("Additional requests resolved: 3")).toBeNull()
+  })
+
   it("retires a resolved approval even when the refreshed inbox still includes it", async () => {
     const { client } = renderChrome()
     fireEvent.click(await screen.findByRole("button", { name: /^Approvals/ }))

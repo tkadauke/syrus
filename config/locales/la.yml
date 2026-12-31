@@ -184,11 +184,43 @@ la:
 
   services:
     navigation:
+      jobs: "Jobs"
+      epics: "Epics"
+      chats: "Chats"
+      repositories: "Repositoria"
+      states:
+        active: "Activum"
+        archived: "In archivo"
+        backlog: "Exspectans"
+        ready: "Paratum"
+        in_progress: "In cursu"
+        done: "Perfectum"
+        needs_triage: "Examen requiritur"
+        triaging: "Sub examine"
+        blocked_by_epic: "Ab Epic impeditum"
+        queued: "In ordine"
+        running: "Currit"
+        implemented: "Effectum"
+        coding: "Codex scribitur"
+        failed: "Defecit"
+        no_change_needed: "Nulla mutatio necessaria"
+        approved: "Approbatum"
+        landing: "Integratur"
+        closed: "Clausum"
       slugs:
         job: Opus
         epic: Epos
         chat: Colloquium
         workflow: Fluxus operis
+    admin_navigation:
+      admin: "Administratio"
+      users: "Utentes"
+      teams: "Societates"
+      maintenance_tasks: "Opera Curae"
+      processes: "Processus"
+      plugins: "Plugin"
+      user: "Utens #%{id}"
+      process: "Processus #%{id}"
     proposal_dependencies:
       tracking_disabled: "requirit ut deployment_stages in repositorio priore definiantur"
       unknown_stage: "in repositorio priore definitus non est"

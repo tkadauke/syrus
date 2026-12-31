@@ -35,12 +35,27 @@ module Permissions
         [ subject&.try(:name), subject&.try(:title) ].find(&:present?) || I18n.t("permission_presentation.agent_fallback")
       end
 
-      def lookup_key(value) = value.to_s.sub(/@v\d+\z/, "").gsub(/[^a-zA-Z0-9_]/, "_")
+      # Some descriptors use the default JSON label. Keep structured evidence
+      # in technical details and show a simple named scope when available.
+      def scope_label(schema, scope, user)
+        return if scope.blank?
+
+        result = schema.label(scope, context: { user: })
+        return unless result.success?
+
+        label = result.value
+        label = scope["scope"] if label == scope.to_json
+        ToolPayloadRedactor.redact(label) if label.is_a?(String)
+      end
+
+      def unversioned(value) = value.to_s.sub(/@v\d+\z/, "")
+      def lookup_key(value) = unversioned(value).gsub(/[^a-zA-Z0-9_]/, "_")
     end
 
-    def initialize(request, current_user: nil)
+    def initialize(request, current_user: nil, descriptors: nil)
       @request = request
       @current_user = current_user
+      @descriptors = descriptors
     end
 
     # Request-level card copy. Optional context is omitted when blank.
@@ -94,12 +109,13 @@ module Permissions
     end
 
     def scope_label(item)
-      descriptor = Catalog.find!(capability: item.capability, operation: item.operation)
       scope = item.resource_scope
       return if scope.blank?
 
-      result = descriptor.resource_scope.label(scope, context: { user: @current_user })
-      result.success? ? result.value : nil
+      descriptor = Catalog.find!(capability: item.versioned_capability, operation: item.versioned_operation,
+        from: @descriptors ||= Catalog.descriptors)
+
+      self.class.scope_label(descriptor.resource_scope, scope, @current_user)
     rescue Catalog::UnknownCapability
       nil
     end

@@ -14,11 +14,13 @@ RSpec.describe AuthorizationContinuations::ChatOrigin do
   before { Coworkers::Chat.create!(coworker:, chat_session: chat, role: "main") }
 
   it "gives coworker chats the interactive authorization-continuation contract" do
-    described_class.new(chat).deliver!(
+    request = ChatPendingAction.new(origin: chat, subject: coworker, user: owner, request_kind: "authorization_request")
+    payload = {
       "type" => "authorization_continuation",
       "outcome" => "approved",
       "tool_result" => { "value" => 7 }
-    )
+    }
+    described_class.new(chat).deliver!(payload, request:)
 
     queued = chat.chat_queued_messages.sole
     expect(queued.promoted_role).to eq("system")

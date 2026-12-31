@@ -63,6 +63,9 @@ export type PermissionRequestItem = {
   resulting_authority?: PermissionAuthorityReference | null
 }
 export type PermissionRequest = {
+  group?: { members: PermissionRequest[]; snapshot: string; origin_count: number }
+  grant_only?: boolean
+  executable?: boolean
   presentation?: PermissionPresentation
   id: number
   state: string
@@ -84,7 +87,7 @@ export type PermissionFilterOptions = Record<"state" | "subject" | "action" | "e
 export type PermissionRequestsPayload = {
   requests: PermissionRequest[]
   filter_options?: PermissionFilterOptions
-  summary: { pending_count: number; blocked_agent_count: number }
+  summary: { pending_count: number; raw_pending_count?: number; blocked_agent_count: number }
   pagination: { page: number; per_page: number; total: number; total_pages: number }
 }
 export type SlimPermissionRequest = Pick<PermissionRequest, "id" | "state" | "checkpoint_state">
@@ -109,10 +112,14 @@ export const decidePermissionRequest = (id: number, decision: "approved" | "deni
 export const dismissPermissionRequest = (id: number) => {
   return deleteJson<{ request: MutationPermissionRequest }>(`/api/v1/app/permission_requests/${id}`)
 }
-export const batchDecidePermissionRequests = (requestIds: number[], decision: "approved" | "denied", duration?: string) =>
-  postJson<{ requests: MutationPermissionRequest[] }>("/api/v1/app/permission_requests/batch_decide", { request_ids: requestIds, decision, duration })
-export const smartDecidePermissionRequest = (id: number, itemId: number, option: Pick<SmartPermissionOption, "duration" | "digest" | "prefix"> & Partial<Pick<SmartPermissionOption, "breadth">>) =>
-  postJson<{ request: MutationPermissionRequest }>(`/api/v1/app/permission_requests/${id}/items/${itemId}/smart_decision`, {
+export const batchDecidePermissionRequests = (requestIds: number[], decision: "approved" | "denied", duration?: string, snapshot?: string) =>
+  postJson<{ requests: MutationPermissionRequest[] }>("/api/v1/app/permission_requests/batch_decide", { request_ids: requestIds, decision, duration, snapshot })
+export const smartDecidePermissionRequest = (
+  id: number,
+  itemId: number,
+  option: Pick<SmartPermissionOption, "duration" | "digest" | "prefix"> & Partial<Pick<SmartPermissionOption, "breadth">>
+) =>
+  postJson<{ request: MutationPermissionRequest; additional_resolved?: number }>(`/api/v1/app/permission_requests/${id}/items/${itemId}/smart_decision`, {
     duration: option.duration,
     ...(option.breadth ? { breadth: option.breadth } : {}),
     digest: option.digest,

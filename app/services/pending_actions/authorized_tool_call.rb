@@ -55,7 +55,7 @@ module PendingActions
       claim = invocation.claim!(
         fingerprint:, claimant: action.subject, claim_key:,
         origin_resumable: ->(_) { origin_resumable? },
-        revalidate: ->(_) { revalidate_authority(context) }
+        revalidate: ->(issued) { revalidate_authority(context, issued) }
       )
       unless claim.claimed?
         error = LAPSED_CLAIM_STATUSES.include?(claim.status) ? AuthorizationLapsed : ArgumentError
@@ -64,6 +64,7 @@ module PendingActions
 
       authorized_context = server_context.merge(
         pending_action_id: action.id,
+        authorized_resource_scope: operation_item.resource_scope,
         authorized_invocation_id: invocation.id,
         authorized_invocation_claim_key: claim_key
       )
@@ -147,7 +148,10 @@ module PendingActions
     end
 
     def replay_server_context
-      return { chat_session: chat_session, agent_actor: action.subject } if payload["run_id"].blank?
+      if payload["run_id"].blank?
+        session = action.origin_type == "ChatSession" ? action.origin : chat_session
+        return { chat_session: session, agent_actor: action.subject }
+      end
 
       run = Run.find_by(id: payload["run_id"])
       raise ArgumentError, "originating run is no longer available" unless run
@@ -156,7 +160,12 @@ module PendingActions
     end
 
     def origin_resumable?
-      action.confirming? && action.origin.present? && action.subject.present?
+      return false unless action.confirming? && action.origin && action.subject
+      return true unless action.origin.is_a?(Run)
+
+      run = action.origin.reload
+      run.id == payload["run_id"] && AuthorizationContinuations::RunOrigin.new(run).resumable? &&
+        !run.job.state.in?(Job::TERMINAL_STATES)
     end
 
     # Must name the same subject selector the grant was issued under
@@ -171,10 +180,18 @@ module PendingActions
       [ "workflow_role", context.role ]
     end
 
-    def revalidate_authority(context)
+    def revalidate_authority(context, invocation)
+      descriptor = permission_descriptor
+      return "resource_changed" unless Permissions::RequestResource.current?(action, operation_item, descriptor)
+
+      if invocation.audit_payload["permission_lease_id"]
+        reserved_lease = invocation.authority
+        return "reservation_unavailable" unless reserved_lease.is_a?(PermissionLease) &&
+          reserved_lease.id == invocation.audit_payload["permission_lease_id"] && reserved_lease.duration_kind.in?(%w[chat_session job])
+      end
       selector_type, selector_id = subject_selector(context)
       authorization = Permissions::Management.new(context.user).authorize(
-        descriptor: permission_descriptor,
+        descriptor:, reserved_lease:,
         role: context.role,
         resource_scope: operation_item.resource_scope,
         arguments: payload.fetch("arguments"),
@@ -188,6 +205,8 @@ module PendingActions
           job_id: context.job&.id
         }.compact
       )
+      return "reservation_unavailable" if reserved_lease && authorization.lease != reserved_lease
+
       authorization.authorized? || authorization.decision.decisive_rule&.id || "permission_revalidation_failed"
     end
   end

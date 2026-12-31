@@ -93,6 +93,25 @@ the repository or Job it was saved for; switching repositories never retargets
 it. A page or tab disappears when the plugin that provides it is disabled, the
 parent is deleted or you lose access.
 
+## Admin destinations in Go to…
+
+Only admins can look up admin records through Go to…. Search by user name,
+Syrus or GitHub handle, team name, maintenance task title or key, or installed
+plugin name. You can use a plugin’s translated name or its default name.
+A bare number checks user, team and maintenance task IDs. If a query like
+`team 42` also matches a name exactly, the ID match comes first.
+Use `process 42` for a process record ID. Saved destinations are checked
+again for access and availability. Disabling a plugin removes its own
+destinations while keeping its core management page available to admins.
+
+## Go to… lookup
+
+Search Jobs, Epics and visible Chats by title, or find a repository in All
+by name or `owner/name`. The current repository gets preference among equal
+matches. Other accessible repositories remain in scope. Empty Jobs, Epics
+and Chats tabs offer recently updated records. These lookups work without
+Global Search and do not search prompts, descriptions or messages.
+
 ## Order
 
 `sidebar_nav_order` is the user's preferred ordering of nav item ids. Items

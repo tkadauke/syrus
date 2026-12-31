@@ -12,6 +12,7 @@ import { usePageTitle } from "@app/hooks/usePageTitle"
 import { routePrefix, withRoutePrefix } from "@app/lib/routing"
 import { createTarget, fetchTargets, updateTarget, type CredentialOption, type RepositoryOption, type TargetInput, type TargetRecord } from "../api/monitors"
 import { MONITORS_QUERY_KEY } from "../api/monitorsLive"
+import { selectedRow } from "./selectedRow"
 import { RefusalList } from "../components/RefusalList"
 
 type RefDraft = { name: string; credential: string }
@@ -78,7 +79,7 @@ function inputOf(draft: TargetDraft): TargetInput {
   }
 }
 
-export function MonitorTargetsPage() {
+export function MonitorTargetsPage({ selectedId }: { selectedId?: string }) {
   const { t } = useT("monitors")
   usePageTitle(t("targets_heading"))
   const prefix = routePrefix(useLocation().pathname)
@@ -116,7 +117,12 @@ export function MonitorTargetsPage() {
           {query.data.targets.length === 0 ? <p className="text-sm text-text-muted">{t("targets_empty")}</p> : null}
           <ul aria-label={t("targets_list_aria")} className="divide-y divide-border rounded-[var(--radius-panel)] border border-border bg-surface">
             {query.data.targets.map((target) => (
-              <li className="flex flex-wrap items-start gap-3 px-4 py-3 text-sm" data-target-id={target.id} key={target.id}>
+              <li
+                {...selectedRow(target.id, selectedId)}
+                className="aria-[current=location]:bg-brand/10 flex flex-wrap items-start gap-3 px-4 py-3 text-sm"
+                data-target-id={target.id}
+                key={target.id}
+              >
                 <div className="min-w-0 flex-1 space-y-1">
                   <div className="font-medium text-text-primary">{target.name}</div>
                   <div className="font-mono text-xs text-text-muted">{target.base_url}</div>

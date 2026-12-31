@@ -2,22 +2,111 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { useState } from "react"
 import { Link } from "react-router-dom"
 import {
+  batchDecidePermissionRequests,
   decidePermissionRequest,
   dismissPermissionRequest,
   fetchPermissionRequest,
   smartDecidePermissionRequest,
   type PermissionRequest,
-  type PermissionRequestsPayload,
-  type SlimPermissionRequest,
   type SmartPermissionOption
 } from "../api/permissionRequests"
 import { useT } from "../hooks/useT"
 import { errorMessage } from "../lib/errorMessage"
+import { refreshApprovals } from "../lib/refreshApprovals"
 import { Select } from "./Select"
 import { PermissionDecisionSummary, permissionActionPhrase, type TechnicalDetail } from "./PermissionDecisionSummary"
 import { LinkedPermissionRule, SmartPermissionActions } from "./SmartPermissionActions"
 
-export function PermissionRequestCard({ request, jobId }: { request: PermissionRequest; jobId?: number }) {
+type CardProps = { request: PermissionRequest; jobId?: number; onResolved?: (count: number | null) => void }
+
+export function PermissionRequestCard(props: CardProps) {
+  const group = props.request.group
+  return group ? <ReadGroup key={group.snapshot} group={group} {...props} /> : <IndividualRequest {...props} />
+}
+
+function ReadGroup({ request, group, onResolved }: CardProps & { group: NonNullable<PermissionRequest["group"]> }) {
+  const { t } = useT("settings")
+  const client = useQueryClient()
+  const [expanded, setExpanded] = useState(false)
+  const members = group.members
+  const batch = useMutation({
+    onMutate: () => onResolved?.(null),
+    mutationFn: (decision: "approved" | "denied") =>
+      batchDecidePermissionRequests(
+        members.map((member) => member.id),
+        decision,
+        "invocation",
+        group.snapshot
+      ),
+    onSettled: () => refreshApprovals(client)
+  })
+  const args = members.map((member) => member.items[0].arguments)
+  const keys = [...new Set(args.flatMap((values) => Object.keys(values)))].filter((key) => new Set(args.map((values) => JSON.stringify(values[key]))).size > 1)
+  return (
+    <article className="min-w-0 space-y-3 rounded-xl border border-border bg-surface-raised p-3 [overflow-wrap:anywhere]">
+      <PermissionDecisionSummary
+        presentation={{ ...request.presentation, origin: undefined }}
+        fallbackStatement={request.purpose || t("approval_inbox.fallback_purpose")}
+      />
+      <button
+        type="button"
+        className="w-full rounded-md border border-border p-2 text-left text-sm font-semibold text-brand"
+        aria-expanded={expanded}
+        onClick={() => setExpanded(!expanded)}
+      >
+        <span aria-hidden="true">{expanded ? "▾ " : "▸ "}</span>
+        {t("approval_inbox.group", { count: members.length, origins: t("approval_inbox.origins", { count: group.origin_count }) })}
+      </button>
+      {expanded ? (
+        <>
+          {members.map((member, index) => (
+            <section key={member.id} className="min-w-0 space-y-1">
+              <h4 className="text-sm font-semibold">
+                {member.origin?.label} · #{member.origin?.id}
+              </h4>
+              {keys.length ? (
+                <dl className="text-xs text-text-secondary" aria-label={t("approval_inbox.differences")}>
+                  {keys.map((key) => (
+                    <div key={key} className="flex flex-wrap gap-x-2">
+                      <dt className="font-medium">{key}</dt>
+                      <dd className="min-w-0 font-mono">{JSON.stringify(args[index][key]) ?? "—"}</dd>
+                    </div>
+                  ))}
+                </dl>
+              ) : null}
+              <IndividualRequest request={member} onResolved={onResolved} />
+            </section>
+          ))}
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              className="rounded-md bg-brand px-3 py-2 text-sm font-semibold text-on-brand"
+              disabled={batch.isPending}
+              onClick={() => batch.mutate("approved")}
+            >
+              {t("approval_inbox.allow_all", { count: members.length })}
+            </button>
+            <button
+              type="button"
+              className="rounded-md border border-danger px-3 py-2 text-sm font-semibold text-danger"
+              disabled={batch.isPending}
+              onClick={() => batch.mutate("denied")}
+            >
+              {t("approval_inbox.deny_all", { count: members.length })}
+            </button>
+          </div>
+          {batch.error ? (
+            <p role="alert" className="text-sm text-danger">
+              {t("approval_inbox.batch_changed")}
+            </p>
+          ) : null}
+        </>
+      ) : null}
+    </article>
+  )
+}
+
+function IndividualRequest({ request, onResolved }: CardProps) {
   const { t } = useT("settings")
   const queryClient = useQueryClient()
   const needsDetail = request.items.some((item) => !("smart_option" in item))
@@ -27,57 +116,32 @@ export function PermissionRequestCard({ request, jobId }: { request: PermissionR
     enabled: needsDetail && request.state === "pending",
     staleTime: 5 * 60_000
   })
-  const displayedRequest = detailQuery.data?.request ?? request
+  const displayedRequest = needsDetail && request.state === "pending" ? (detailQuery.data?.request ?? request) : request
   const durationChoices = displayedRequest.items.reduce<string[]>(
     (choices, item, index) => (index === 0 ? item.requested_durations : choices.filter((choice) => item.requested_durations.includes(choice))),
     []
   )
   const [duration, setDuration] = useState(durationChoices[0] || "invocation")
-  const refresh = (resolved?: SlimPermissionRequest) => {
-    if (resolved) {
-      const wasPending = request.state === "pending"
-      const wasBlocked = wasPending && request.checkpoint_state === "waiting"
-      queryClient.setQueriesData<PermissionRequestsPayload>(
-        {
-          predicate: ({ queryKey }) => queryKey[0] === "permission_requests" && queryKey[1] !== "count" && queryKey[1] !== "detail"
-        },
-        (current) => {
-          if (!current) return current
-          return {
-            ...current,
-            requests: current.requests.map((item) => (item.id === resolved.id ? { ...item, ...resolved } : item)),
-            summary: {
-              pending_count: Math.max(0, current.summary.pending_count - (wasPending ? 1 : 0)),
-              blocked_agent_count: Math.max(0, current.summary.blocked_agent_count - (wasBlocked ? 1 : 0))
-            }
-          }
-        }
-      )
-      queryClient.setQueryData<Pick<PermissionRequestsPayload, "summary">>(["permission_requests", "count"], (current) =>
-        current
-          ? {
-              summary: {
-                pending_count: Math.max(0, current.summary.pending_count - (wasPending ? 1 : 0)),
-                blocked_agent_count: Math.max(0, current.summary.blocked_agent_count - (wasBlocked ? 1 : 0))
-              }
-            }
-          : current
-      )
-    }
-    void queryClient.invalidateQueries({ queryKey: ["permission_requests"], refetchType: "inactive" })
-    if (jobId) void queryClient.invalidateQueries({ queryKey: ["jobs", String(jobId), "detail"] })
-  }
+  const refresh = () => refreshApprovals(queryClient)
   const decide = useMutation({
-    mutationFn: (decision: "approved" | "denied") => decidePermissionRequest(request.id, decision, decision === "approved" ? duration : undefined),
-    onSuccess: ({ request: resolved }) => refresh(resolved)
+    mutationFn: (decision: "approved" | "denied") =>
+      decidePermissionRequest(request.id, decision, decision === "approved" ? (request.executable ? "invocation" : duration) : undefined),
+    onSettled: refresh
   })
+  function decideIndividually(decision: "approved" | "denied") {
+    onResolved?.(null)
+    decide.mutate(decision)
+  }
   const smartItem = displayedRequest.items.find((item) => item.smart_options?.length || item.smart_option)
   const smartDecide = useMutation({
+    onMutate: () => onResolved?.(null),
     mutationFn: (option: SmartPermissionOption) => smartDecidePermissionRequest(request.id, smartItem!.id, option),
-    onSuccess: ({ request: resolved }) => refresh(resolved)
+    onSuccess: ({ additional_resolved }) => onResolved?.(additional_resolved ?? 0),
+    onSettled: refresh
   })
-  const dismiss = useMutation({ mutationFn: () => dismissPermissionRequest(request.id), onSuccess: ({ request: resolved }) => refresh(resolved) })
+  const dismiss = useMutation({ mutationFn: () => dismissPermissionRequest(request.id), onSettled: refresh })
   const pending = displayedRequest.state === "pending" && displayedRequest.actionable
+  const smartControls = pending && (smartItem || request.grant_only || request.executable)
   const failure = decide.error || dismiss.error
   const linkedAuthority = displayedRequest.items.find((item) => item.resulting_authority)?.resulting_authority
 
@@ -114,29 +178,30 @@ export function PermissionRequestCard({ request, jobId }: { request: PermissionR
           technical={technical}
         />
       </div>
-      {pending && smartItem ? (
+      {smartControls ? (
         <div className="mt-3">
           <SmartPermissionActions
+            grantOnly={request.grant_only}
+            onResolved={onResolved}
             busy={decide.isPending || smartDecide.isPending}
             error={smartDecide.error || decide.error}
             onAllowOnce={() => {
               smartDecide.reset()
-              decide.mutate("approved")
+              decideIndividually("approved")
             }}
             onConfirm={(option) => smartDecide.mutate(option)}
             onDeny={() => {
               smartDecide.reset()
-              decide.mutate("denied")
+              decideIndividually("denied")
             }}
             onCustomized={(decision) => {
               smartDecide.reset()
               decide.mutate(decision)
             }}
-            actionPhrase={permissionActionPhrase(smartItem.presentation?.statement || summary.statement)}
-            onStale={() => refresh()}
-            option={smartItem.smart_option}
-            options={smartItem.smart_options}
-            request={{ requestId: request.id, itemId: smartItem.id }}
+            actionPhrase={permissionActionPhrase(smartItem?.presentation?.statement || summary.statement)}
+            option={smartItem?.smart_option}
+            options={smartItem?.smart_options}
+            request={smartItem ? { requestId: request.id, itemId: smartItem.id } : undefined}
           />
         </div>
       ) : pending ? (
@@ -153,14 +218,14 @@ export function PermissionRequestCard({ request, jobId }: { request: PermissionR
           <button
             className="rounded-md bg-brand px-3 py-1.5 text-sm font-semibold text-on-brand"
             disabled={decide.isPending}
-            onClick={() => decide.mutate("approved")}
+            onClick={() => decideIndividually("approved")}
           >
             {t("approval_inbox.approve")}
           </button>
           <button
             className="rounded-md border border-danger px-3 py-1.5 text-sm font-semibold text-danger"
             disabled={decide.isPending}
-            onClick={() => decide.mutate("denied")}
+            onClick={() => decideIndividually("denied")}
           >
             {t("approval_inbox.deny")}
           </button>
@@ -175,7 +240,7 @@ export function PermissionRequestCard({ request, jobId }: { request: PermissionR
           <LinkedPermissionRule authority={linkedAuthority} />
         </div>
       ) : null}
-      {failure && !(pending && smartItem) ? <p className="mt-2 text-xs text-danger">{errorMessage(failure, t("approval_inbox.action_error"))}</p> : null}
+      {failure && !smartControls ? <p className="mt-2 text-xs text-danger">{errorMessage(failure, t("approval_inbox.action_error"))}</p> : null}
     </article>
   )
 }

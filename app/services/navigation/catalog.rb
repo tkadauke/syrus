@@ -40,8 +40,11 @@ module Navigation
         remaining = deadline - started
         next if remaining <= 0 && !core
 
-        # Share unused time while reserving a slice for later registrations.
-        timeout = core ? CORE_METADATA_LIMIT : [ remaining / (providers.size - index), PROVIDER_METADATA_LIMIT ].min
+        # Reserve one extra share for timeout delivery and failure recording
+        # so blocked providers cannot consume the last healthy owner's slice.
+        pending = providers.size - index
+        shares = pending > 1 ? pending + 1 : pending
+        timeout = core ? CORE_METADATA_LIMIT : [ remaining / shares, PROVIDER_METADATA_LIMIT ].min
         response = Syrus::PluginInvocation.call(
           extension_point: :navigation_provider, provider:, operation: :navigation, timeout:
         ) do

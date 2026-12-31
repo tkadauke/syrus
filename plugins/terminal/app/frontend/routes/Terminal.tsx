@@ -1,6 +1,6 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { useEffect, useMemo, useState } from "react"
-import { useLocation, useNavigate } from "react-router-dom"
+import { matchPath, Navigate, useLocation, useNavigate } from "react-router-dom"
 import {
   createTerminalSession,
   fetchTerminalSessions,
@@ -22,27 +22,42 @@ const terminalWorkspacesQueryKey = ["terminal_workspaces"] as const
 const pickerSections: TerminalWorkspaceRecord["section"][] = ["interesting_workflows", "coding_chats", "workers"]
 
 export function TerminalRoute() {
+  const location = useLocation()
+  const root = location.pathname.startsWith("/app-shell/") ? "/app-shell/terminal" : "/terminal"
+  if (!matchPath(root, location.pathname)) {
+    // The sidebar also renders this page for unknown nested paths. An empty
+    // explicit ID keeps those disconnected while allowing manual tab selection.
+    const bookmark = matchPath(`${root}/sessions/:id`, location.pathname)
+    const id = bookmark?.params.id ?? ""
+    return <Navigate replace to={{ pathname: root, search: `?session=${encodeURIComponent(id)}` }} />
+  }
+
+  const ids = new URLSearchParams(location.search).getAll("session")
+  const requested = ids.length === 0 ? null : ids.length === 1 ? ids[0] : ""
+  // Recheck the running list on each visit, including browser history navigation.
+  return <TerminalPage key={location.key} requested={requested} />
+}
+
+function TerminalPage({ requested }: { requested: string | null }) {
   const { t } = useT("terminal")
   const { t: tCommon } = useT("common")
   usePageTitle(tCommon("page_title_terminal"))
-  const location = useLocation()
   const navigate = useNavigate()
   const queryClient = useQueryClient()
   const canCreate = queryClient.getQueryData<BootstrapPayload>(["bootstrap"])?.current_user?.admin === true
-  const [activeSessionId, setActiveSessionId] = useState<number | null>(() => {
-    const id = Number(new URLSearchParams(location.search).get("session"))
-    return Number.isFinite(id) && id > 0 ? id : null
-  })
+  const [defaultId, setDefaultId] = useState<number | null>(null)
   const [workspacePickerOpen, setWorkspacePickerOpen] = useState(false)
 
   const sessionsQuery = useQuery({
     queryKey: terminalSessionsQueryKey,
     queryFn: ({ signal }) => fetchTerminalSessions({ signal }),
+    retry: requested === null ? undefined : false,
     staleTime: 0,
     refetchInterval: 5000
   })
 
-  const sessions = sessionsQuery.data?.sessions ?? []
+  const checking = sessionsQuery.isPending || (requested !== null && !sessionsQuery.isFetchedAfterMount && !sessionsQuery.isError)
+  const sessions = checking || sessionsQuery.isError ? [] : (sessionsQuery.data?.sessions ?? [])
   const [workspaceSearch, setWorkspaceSearch] = useState("")
   const workspacesQuery = useQuery({
     queryKey: [...terminalWorkspacesQueryKey, workspaceSearch.trim()],
@@ -53,7 +68,10 @@ export function TerminalRoute() {
   })
   const workspaces = workspacesQuery.data?.workspaces ?? []
   const pickerGroups = useMemo(() => workspacePickerGroups(workspaces, workspaceSearch), [workspaces, workspaceSearch])
-  const activeSession = sessions.find((session) => session.id === activeSessionId) ?? sessions[0] ?? null
+  const activeSession =
+    requested === null
+      ? (sessions.find((session) => session.id === defaultId) ?? sessions[0])
+      : sessions.find((session) => String(session.id) === requested && !session.finished_at)
 
   const createMutation = useMutation({
     mutationFn: createTerminalSession,
@@ -65,7 +83,6 @@ export function TerminalRoute() {
           sessions: [payload.session, ...current.sessions.filter((session) => session.id !== payload.session.id)]
         }
       })
-      setActiveSessionId(payload.session.id)
       setWorkspacePickerOpen(false)
       navigate(`?session=${payload.session.id}`, { replace: true })
     }
@@ -81,21 +98,12 @@ export function TerminalRoute() {
           sessions: current.sessions.filter((session) => session.id !== payload.session.id)
         }
       })
-      if (activeSessionId === payload.session.id) {
-        const remaining = sessions.filter((session) => session.id !== payload.session.id)
-        setActiveSessionId(remaining[0]?.id ?? null)
-      }
     }
   })
 
   useEffect(() => {
-    const id = Number(new URLSearchParams(location.search).get("session"))
-    if (Number.isFinite(id) && id > 0) setActiveSessionId(id)
-  }, [location.search])
-
-  useEffect(() => {
-    if (!activeSessionId && sessions[0]) setActiveSessionId(sessions[0].id)
-  }, [activeSessionId, sessions])
+    if (requested === null && activeSession) setDefaultId(activeSession.id)
+  }, [requested, activeSession])
 
   return (
     <main aria-label={tCommon("terminal_aria")} className="flex h-screen flex-col overflow-hidden bg-gray-950 text-gray-100">
@@ -111,7 +119,6 @@ export function TerminalRoute() {
                   aria-selected={activeSession?.id === session.id}
                   className="min-w-0 truncate"
                   onClick={() => {
-                    setActiveSessionId(session.id)
                     navigate(`?session=${session.id}`, { replace: true })
                   }}
                   role="tab"
@@ -198,14 +205,16 @@ export function TerminalRoute() {
           ) : null}
         </div>
 
-        {sessionsQuery.isPending ? (
+        {checking ? (
           <div className="flex flex-1 items-center justify-center text-sm text-gray-400">{tCommon("terminal.loading")}</div>
         ) : sessionsQuery.isError ? (
           <div className="flex flex-1 items-center justify-center text-sm text-red-300">{tCommon("terminal.load_error")}</div>
         ) : activeSession ? (
           <TerminalPane key={activeSession.id} session={activeSession} />
         ) : (
-          <div className="flex flex-1 items-center justify-center text-sm text-gray-400">{tCommon("terminal.empty")}</div>
+          <div className="flex flex-1 items-center justify-center text-sm text-gray-400">
+            {requested === null ? tCommon("terminal.empty") : t("session_unavailable")}
+          </div>
         )}
       </div>
     </main>

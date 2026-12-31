@@ -4,13 +4,13 @@ import SyrusModel.PendingActionOnce
 # Multi-item authorization executes once, only after every item is approved
 
 This extends `PendingActionOnce` with the approval gate before its `start`
-event. An operator approves one item at a time; the permanent-authority
-reconciler atomically approves every still-pending item covered by its rule.
+event. An operator approves one item at a time; the reconciler approves the remaining
+items together when the remembered rule or live lease covers all of them.
 An execution attempt starts the existing pending-action protocol only when all
 items are approved.
 
 The proof covers lists of any length and schedules of any length. It abstracts
-denials, unavailable items, uncovered rules, invalid requests, transaction
+denials (which deliver a refusal without issuing an invocation), unavailable items, uncovered rules, invalid requests, transaction
 failure, and invocation execution after the pending action is claimed: those
 events are no-ops in this approval-only domain, while `PendingActionOnce`
 proves the downstream effect remains at most once. The mirror manifest states
@@ -56,6 +56,46 @@ def step (s : State) : Event → State
   | .downstream event =>
     if event = .start then s
     else { s with execution := PendingActionOnce.step s.execution event }
+
+/-- Coverage includes policy and prerequisite checks under the request lock.
+A lease also needs a live, matching execution context. -/
+inductive Authority where
+  | permanent
+  | scoped (live sameOrigin : Bool)
+
+def reconciliation (authority : Authority) (individualReview fullyCovered : Bool) (items : List Nat) : Event :=
+  let available := match authority with
+    | .permanent => true
+    | .scoped live sameOrigin => live && sameOrigin
+  .reconcile (if !individualReview && available && fullyCovered then items else [])
+
+/-- The individual-review flag includes legacy autonomy refusals. The request
+lock serializes this check with changes to that flag. Policy, prerequisites,
+item validity, and capacity are inputs to fullyCovered. Reservation and claim
+are outside this approval gate. -/
+theorem individual_review_preserves_state (s : State) (a : Authority) (covered : Bool) (items : List Nat) :
+    step s (reconciliation a true covered items) = s := by
+  simp [reconciliation, step, approveCovered]
+
+theorem expired_or_foreign_lease_preserves_state (s : State) (live sameOrigin individual covered : Bool)
+    (items : List Nat) (h : (live && sameOrigin) = false) :
+    step s (reconciliation (.scoped live sameOrigin) individual covered items) = s := by
+  simp [reconciliation, h, step, approveCovered]
+
+theorem partial_coverage_preserves_state (s : State) (a : Authority) (individual : Bool) (items : List Nat) :
+    step s (reconciliation a individual false items) = s := by
+  simp [reconciliation, step, approveCovered]
+
+/-- The batched scan can only narrow the work. Under lock, every live
+resource must still agree with its reviewed identity. -/
+def checkedReconciliation (a : Authority) (individual selected policyCovered sameResource : Bool)
+    (items : List Nat) : Event :=
+  reconciliation a individual (selected && policyCovered && sameResource) items
+
+theorem changed_resource_preserves_state (s : State) (a : Authority) (individual selected covered : Bool)
+    (items : List Nat) :
+    step s (checkedReconciliation a individual selected covered false items) = s := by
+  simp [checkedReconciliation, partial_coverage_preserves_state]
 
 def run : State → List Event → State
   | s, [] => s

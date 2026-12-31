@@ -10,7 +10,7 @@ models:
       real conformance spec races those callers through separate database
       connections and the request row lock. Denials, non-actionable or
       non-operation items, uncovered/revoked rules, invalid requests,
-      transaction and queue failures, prerequisite graphs, and permission-only
+      forced individual reviews, transaction and queue failures, prerequisite graphs, and permission-only
       requests are outside the model. Those Ruby branches fail closed and do
       not execute the request. The model treats dispatch as the start of the
       existing PendingActionOnce protocol, whose separate proof and
@@ -19,14 +19,34 @@ models:
       serialization is assumed; SQLite supplies it in conformance and
       production MySQL supplies the same guarantee.
   mirrors:
+  - path: app/services/permissions/permanent_authority_reconciler.rb
+    owner: PermanentAuthorityReconciler
+    method: covered?
+    sha: f97ecc9e80dfffe8
+  - path: app/services/permissions/authorization_decision.rb
+    owner: AuthorizationDecision
+    method: issue_invocation!
+    sha: fbba9f58d48d3b2b
+  - path: app/services/permissions/request_resource.rb
+    owner: RequestResource
+    method: current?
+    sha: 767a6c7d3f92fee3
   - path: app/services/permissions/authorization_decision.rb
     owner: AuthorizationDecision
     method: call
-    sha: 5b7d338afb941219
+    sha: c4f94f545b99abdd
   - path: app/services/permissions/permanent_authority_reconciler.rb
     owner: PermanentAuthorityReconciler
     method: reconcile
-    sha: 5fd0d5e2034b0308
+    sha: 81f3a0ea27686806
+  - path: app/services/permissions/permanent_authority_reconciler.rb
+    owner: PermanentAuthorityReconciler
+    method: covered_items
+    sha: c7703d2fed201368
+  - path: app/services/permissions/authorization_request.rb
+    owner: AuthorizationRequest
+    method: self.individual_review?
+    sha: f789a9600aa9b7e0
   - path: app/models/chat_pending_action.rb
     owner: ChatPendingAction
     method: ready_for_authorized_invocation?

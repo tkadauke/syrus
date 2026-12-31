@@ -43,6 +43,12 @@ class PendingActionItem < ApplicationRecord
   after_create :record_creation_transition!
   after_update :record_state_transition!, if: :saved_change_to_state?
 
+  # Scheduled requests store the complete identifier for routing and cooldowns.
+  # Other producers store the name alone. Only collapse a matching suffix so
+  # conflicting versions cannot resolve to a different catalog entry.
+  def versioned_capability = versioned_identifier(capability, capability_version)
+  def versioned_operation = operation && versioned_identifier(operation, operation_version)
+
   def prerequisites_approved?
     prerequisites.where.not(state: "approved").none?
   end
@@ -80,6 +86,11 @@ class PendingActionItem < ApplicationRecord
   end
 
   private
+
+  def versioned_identifier(name, version)
+    suffix = "@v#{version}"
+    name.end_with?(suffix) ? name : "#{name}#{suffix}"
+  end
 
   def canonicalize_json
     self.resource_scope = Permissions::CanonicalJson.value(resource_scope) if resource_scope.is_a?(Hash)

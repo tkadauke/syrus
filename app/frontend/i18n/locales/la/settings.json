@@ -15,6 +15,18 @@
     "permissions": "Permissiones"
   },
   "approval_inbox": {
+    "group": "{{count}} petitiones · {{origins}}",
+    "origins_one": "{{count}} origo",
+    "origins_other": "{{count}} origines",
+    "differences": "Argumenta diversa",
+    "allow_all": "Omnes {{count}} permitte",
+    "deny_all": "Omnes {{count}} nega",
+    "batch_changed": "Sententia ferri non potuit. Petitiones renovatas inspice.",
+    "estimate": "Aliae petitiones congruentes aestimatae: {{count}}",
+    "estimating": "Aliae petitiones examinantur…",
+    "resolved": "Aliae petitiones solutae: {{count}}",
+    "chat_scope": "Colloquium № {{id}}",
+    "job_scope": "Opus № {{id}}",
     "title": "Capsa approbationum",
     "description": "Petitiones potestatis operativas ab omnibus agentibus et originibus inspice.",
     "drawer_title": "Attentionem tuam requirit",

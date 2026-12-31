@@ -40,6 +40,36 @@ const CHOICE_ACTIVE = `${CHOICE_BASE} border-brand bg-brand text-on-brand`
 const CHOICE_IDLE = `${CHOICE_BASE} border-border bg-surface text-text-secondary hover:bg-surface-raised`
 const REVEAL_FRAME = "mx-auto w-full max-w-md overflow-hidden rounded-[var(--radius-panel)] bg-surface p-6 text-center shadow-[var(--shadow-panel)]"
 
+function EmblemCatalog() {
+  const { t } = useT("achievements")
+  const [expanded, setExpanded] = useState(false)
+  const count = ACHIEVEMENT_GLYPHS.length * HONOR_METALS.length * HONOR_SCOPES.length * HONOR_STATES.length
+
+  return (
+    <div className="space-y-3">
+      <Button aria-expanded={expanded} onClick={() => setExpanded(!expanded)} size="sm" variant="secondary">
+        <span aria-hidden="true">{expanded ? "▾" : "▸"}</span>
+        {t("workbench.emblem_variants", { count })}
+      </Button>
+      {expanded ? (
+        <div className="grid grid-cols-4 gap-2 sm:grid-cols-8" data-testid="workbench-emblem-catalog">
+          {ACHIEVEMENT_GLYPHS.flatMap((glyph) =>
+            HONOR_METALS.flatMap((rarity) =>
+              HONOR_SCOPES.flatMap((scope) =>
+                HONOR_STATES.map((state) => (
+                  <span data-glyph={glyph} data-rarity={rarity} data-scope={scope} data-state={state} key={`${glyph}-${rarity}-${scope}-${state}`}>
+                    <AchievementBadge glyph={glyph} rarity={rarity} scope={scope} size="sm" state={state} />
+                  </span>
+                ))
+              )
+            )
+          )}
+        </div>
+      ) : null}
+    </div>
+  )
+}
+
 function ChoiceLinks<T extends string>({
   label,
   options,
@@ -348,25 +378,6 @@ export default function AchievementsWorkbench() {
                           />
                         ))}
                       </div>
-                      <div className="grid grid-cols-4 gap-2 sm:grid-cols-8" data-testid="workbench-emblem-catalog">
-                        {ACHIEVEMENT_GLYPHS.flatMap((glyph) =>
-                          HONOR_METALS.flatMap((rarity) =>
-                            HONOR_SCOPES.flatMap((scope) =>
-                              HONOR_STATES.map((state) => (
-                                <span
-                                  data-glyph={glyph}
-                                  data-rarity={rarity}
-                                  data-scope={scope}
-                                  data-state={state}
-                                  key={`${glyph}-${rarity}-${scope}-${state}`}
-                                >
-                                  <AchievementBadge glyph={glyph} rarity={rarity} scope={scope} size="sm" state={state} />
-                                </span>
-                              ))
-                            )
-                          )
-                        )}
-                      </div>
                       <ul className="grid gap-3">
                         {(() => {
                           const fixture = buildFixture(selected, selection.state)
@@ -380,6 +391,7 @@ export default function AchievementsWorkbench() {
                       <RevealPreview definition={selected} phase={phase} reducedMotion={reducedMotion} replayKey={replayKey} />
                     </div>
                   </div>
+                  <EmblemCatalog />
                 </section>
               ) : null}
             </div>

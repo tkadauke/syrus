@@ -58,12 +58,12 @@ module Permissions
       raise ActiveRecord::RecordNotFound, "authorization request belongs to another user" unless request.user_id == user.id
       raise ArgumentError, "authorization item belongs to another request" unless item.chat_pending_action_id == request.id
 
-      lifecycle = { "chat_session_id" => request.chat_session_id&.to_s,
-                    "job_id" => (request.origin_id.to_s if request.origin_type == "Job") }.compact
+      lifecycle = { "chat_session_id" => RequestLifetime.chat_id(request)&.to_s,
+                    "job_id" => RequestLifetime.job_id(request)&.to_s }.compact
       new(user:, attributes: {
         "policy" => policy, "duration" => duration.to_s,
-        "role" => request.runtime_role, "capability" => "#{item.capability}@v#{item.capability_version}",
-        "operation" => ("#{item.operation}@v#{item.operation_version}" if item.operation),
+        "role" => request.runtime_role, "capability" => item.versioned_capability,
+        "operation" => item.versioned_operation,
         "resource_scope" => item.resource_scope, "constraints" => constraints,
         "breadth" => breadth.to_s
       }.merge(request_subject(request)).merge(lifecycle), request_scope: item.resource_scope)
@@ -116,8 +116,8 @@ module Permissions
     # Only descriptor-declared, correctly typed, non-secret arguments become
     # constraints; everything else is omitted so the draft never over-claims.
     def self.request_constraints(item)
-      descriptor = Catalog.find!(capability: "#{item.capability}@v#{item.capability_version}",
-        operation: ("#{item.operation}@v#{item.operation_version}" if item.operation))
+      descriptor = Catalog.find!(capability: item.versioned_capability,
+        operation: item.versioned_operation)
       item.normalized_arguments.to_h.stringify_keys.select do |key, value|
         type = descriptor.constraint_fields[key]
         # A prefix field is never pinned automatically. Carrying it here would
@@ -159,6 +159,15 @@ module Permissions
       Preview.new(valid: true, errors: [], warnings: warnings_for(resolved), draft: public_draft(resolved),
         summary: summary_for(resolved), ceiling: ceiling_for(resolved), examples: examples_for(resolved),
         digest: digest_for(resolved))
+    end
+
+    # The same unsaved authority used to evaluate the draft, for a read-only
+    # estimate before the operator decides.
+    def additional_matches(request)
+      return 0 unless @resolved && @grant
+
+      authority = @grant.build_record(@resolved.scope, effects: @resolved.decision.invocation.effects)
+      PermanentAuthorityReconciler.new(rule: authority, source_request: request).estimate
     end
 
     def apply!(digest:, actor:)
@@ -385,14 +394,14 @@ module Permissions
     def evaluate(descriptor, role:, repository:, scope:, constraints:, chat_session:, job:, errors:)
       return [ nil, nil ] unless attributes["policy"] == "allow"
 
-      grant = AuthorityGrant.build(
+      @grant = AuthorityGrant.build(
         duration: attributes["duration"].to_sym, descriptor:, owner: user, actor: user, role:,
         subject_selector_type: attributes["subject_selector_type"], subject_selector_id: attributes["subject_selector_id"],
         subject_repository: repository, resource_scope: scope, constraints:, context: { user: },
         rules: Management.new(user).rules.map(&:to_policy_rule), chat_session:, job:,
         family_wide: attributes["breadth"] == "family"
       )
-      evaluation = grant.evaluate!
+      evaluation = @grant.evaluate!
       [ evaluation.decision, evaluation.expires_at ]
     rescue AuthorityGrant::CeilingExceeded => e
       errors << error(:exceeds_policy_ceiling, rule: e.decision.decisive_rule&.id)
@@ -441,11 +450,11 @@ module Permissions
     end
 
     def scope_label(resolved)
-      result = resolved.descriptor.resource_scope.label(resolved.scope, context: { user: })
-      return ToolPayloadRedactor.redact(result.value) if result.success?
+      label = RequestPresentation.scope_label(resolved.descriptor.resource_scope, resolved.scope, user)
+      return label if label.present?
 
       # An unscoped rule has no resource to name; never surface a raw "{}".
-      resolved.scope.present? ? ToolPayloadRedactor.redact(resolved.scope.to_json) : ""
+      resolved.scope.present? ? ToolPayloadRedactor.redact(resolved.scope).to_json : ""
     end
 
     # Human wording for the resource in summaries and examples.

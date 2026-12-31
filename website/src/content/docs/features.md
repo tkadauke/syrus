@@ -40,6 +40,21 @@ Repeated landing and rebase failures can stop automatic launches. Changing
 providers or seeing different error wording does not reset that limit.
 Reconciler activity records changes in the repair decision and outcome.
 
+## Admin records in Go to…
+
+Admins can find users by name or @handle, teams by name, maintenance tasks
+by title or key, and installed plugins by their translated or default name.
+A disabled plugin still has
+its management page while it remains installed. These lookups work without
+Global Search.
+
+Enter a number to find matching users, teams and maintenance tasks, or narrow
+the lookup with `user 42`, `team 42` or `task 42`. If a team is named
+“Team 42”, it appears alongside the team with ID 42, with the ID match
+first. For a process, enter
+`process 42` using the record number from Admin → Processes. Ordinary text
+and bare numbers leave processes out.
+
 ## Operator questions
 
 Workflow agents can pause and ask structured single-choice, multiple-choice,
@@ -121,6 +136,29 @@ raw `kubectl`, and SSH commands only for a named database, cluster, or
 destination. Syrus then resumes the exact fingerprinted call once. Denials
 stop before execution and explain why. A transaction that already has its own
 confirmation card keeps that card as its only decision.
+
+Activity, the desktop drawer and the approval inbox group comparable pending
+reads from the same agent. Badges count decisions. Several requests from
+one agent in the same chat or Run count as one blocked agent. Expand a group to compare
+origins and redacted arguments. **Allow once** applies to one call. **Allow
+all** and **Deny all** apply only to the calls shown. A changed request
+requires a fresh review. Each call keeps its own history and execution.
+Calls that require individual confirmation stay separate and pending even
+when a remembered approval covers the same operation. If a name now refers
+to a different coworker, Syrus removes those reads from the group and
+refuses to run them under the previous approval.
+
+Before you remember an approval, check its scope and the estimated number of
+other pending requests it covers. A chat or Job grant stays within that chat
+or Job. A permanent rule can cover calls across chats. Syrus checks each
+request against the saved authority and current policy, then shows how many
+additional requests it resolved. A request for permission alone runs no tool.
+For scheduled work, a Job approval covers matching calls from that Job’s Runs.
+It does not carry over to the next scheduled Job. Workflow and repository
+denials still apply. Cancelling a Run also prevents its queued approvals
+from starting tools, even if the Job remains open.
+When several calls from one Run are ready together, the agent receives each
+result or denial in one turn. Denied calls do not run.
 
 The approval inbox at `/permissions/inbox` collects operational requests from
 chats and background work. A compact global drawer and inline Job cards show
@@ -492,6 +530,18 @@ the full Job. Transcript access remains separate.
 These lookups work without Global Search and skip file contents and
 transcripts. Saved destinations are checked against your current access.
 If a record disappears, its link never opens a different file or Run.
+
+## Go to… destinations
+
+Go to… can find Jobs, Epics and Chats by title and repositories by name or
+`owner/name` without Global Search. Use **All** to search across repositories
+or choose **Jobs**, **Epics** or **Chats** to narrow the results. With the
+field empty, those tabs offer recently updated items. Exact titles come
+before prefixes and partial matches. The current repository breaks ties.
+
+Closed Jobs and archived Epics and repositories remain reachable. Hidden
+Chats stay out of results until you unhide them. A saved destination opens
+the same record after a rename and disappears if you lose access.
 
 ## Primary Sidebar Navigation
 

@@ -3,7 +3,7 @@ module Permissions
   # resolved through registered adapters; the transaction, invocation, and
   # continuation machinery remains available when those plugins are absent.
   class AuthorizationDecision
-    Result = Data.define(:request, :execution_enqueued)
+    Result = Data.define(:request, :execution_enqueued, :additional_resolved)
 
     def initialize(request:, item:, user:)
       @request = request
@@ -25,12 +25,12 @@ module Permissions
         raise ArgumentError, I18n.t("api.permission_requests.smart_decision.duration_required")
       end
 
-      permanent_rule = nil
+      rule = nil
       ready = request.with_lock do
         unless request.pending? && item.reload(lock: true).actionable?
           raise SmartDecision::AlreadyDecided, I18n.t("api.permission_requests.smart_decision.stale") if smart
 
-          return Result.new(request:, execution_enqueued: false)
+          return Result.new(request:, execution_enqueued: false, additional_resolved: 0)
         end
 
         if decision == "denied"
@@ -38,7 +38,7 @@ module Permissions
           request.authorization_items.pending.where.not(id: item.id).find_each do |pending|
             pending.mark_non_actionable!("Another authorization prerequisite was denied")
           end
-          request.update!(state: "rejected", rejected_at: Time.current)
+          request.reject_with_authorization_denial!
           audit(:coworker_permission_request_denied)
           if request.checkpoint_state.present?
             ActiveRecord.after_all_transactions_commit do
@@ -47,14 +47,13 @@ module Permissions
               )
             end
           end
-          return Result.new(request:, execution_enqueued: false)
+          return Result.new(request:, execution_enqueued: false, additional_resolved: 0)
         end
 
         # The rule (or lease) and the approval share this transaction: a stale
         # preview, ceiling or failed invocation rolls back both.
         rule = SmartDecision.new(request:, item:, user:).apply_rule!(duration: smart.fetch(:duration), digest: smart[:digest], prefix: smart[:prefix],
           breadth: smart[:breadth]) if smart
-        permanent_rule = rule if smart&.fetch(:duration) == "permanent" && rule.is_a?(PermissionRule)
         item.decide!(decision, principal: user, duration: smart ? smart.fetch(:duration) : "invocation", resulting_authority: rule)
         if permission_request
           # Nothing is waiting to run: the approval is the rule or lease itself.
@@ -67,8 +66,8 @@ module Permissions
         end
       end
       enqueued = ready && request.enqueue_confirmation!(user: user)
-      PermanentAuthorityReconciler.call(rule: permanent_rule, source_request: request) if permanent_rule
-      Result.new(request:, execution_enqueued: enqueued)
+      resolved = rule ? PermanentAuthorityReconciler.call(rule:, source_request: request) : []
+      Result.new(request:, execution_enqueued: enqueued, additional_resolved: resolved.size)
     end
 
     private
@@ -84,6 +83,10 @@ module Permissions
 
     def issue_invocation!(operation, authority: nil)
       descriptor = permission_descriptor
+      unless RequestResource.current?(request, operation, descriptor)
+        raise RequestResource::Changed, I18n.t("api.permission_requests.smart_decision.stale")
+      end
+
       arguments = request.payload.fetch("arguments")
       selector_type, selector_id = subject_selector
       authority ||= Management.new(user).grant_authority!(
@@ -135,8 +138,8 @@ module Permissions
         subject_selector_type: selector_type,
         subject_selector_id: selector_id,
         subject_repository_id: request.repository_id,
-        chat_session_id: request.chat_session_id,
-        job_id: (request.origin_id if request.origin_type == "Job")
+        chat_session_id: RequestLifetime.chat_id(request),
+        job_id: RequestLifetime.job_id(request)
       }.compact
     end
 
