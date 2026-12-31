@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { excerptWindow, rankTargets, safeText, scoreTarget, TIER } from "./ranking"
+import { excerptWindow, rankTargets, safeText, scoreTarget, usageScore, TIER } from "./ranking"
 import { mergeSources, mergeTarget, PER_SOURCE_LIMIT } from "./merge"
 import type { Target } from "./types"
 
@@ -131,5 +131,34 @@ describe("mergeSources", () => {
     expect(mergeSources([[a], [b]])).toHaveLength(2)
     const many = Array.from({ length: PER_SOURCE_LIMIT + 10 }, (_, i) => target(`n${i}`, `N${i}`, { id: `entity:n:${i}` }))
     expect(mergeSources([many])).toHaveLength(PER_SOURCE_LIMIT)
+  })
+})
+
+describe("personalized ties", () => {
+  const jobs = target("work", "Blocked", { parentId: "work", breadcrumbs: ["Jobs"] })
+  const docs = target("design", "Blocked", { parentId: "design", breadcrumbs: ["Design Docs"] })
+  const frequent = { frequency: 0.9, picks: 0, recency: 1 }
+
+  it("uses parent habits for new folders, yields to direct visits, and protects qualifiers and exact identifiers", () => {
+    const usage = { work: frequent }
+    const learned = { ...usage, [docs.id]: frequent }
+    const favorites = new Set([jobs.id])
+    const options = { personal: usageScore(learned, favorites) }
+    expect(rankTargets([docs, jobs], "blocked", undefined, { personal: usageScore({}, new Set()) })[0]).toBe(docs)
+    expect(rankTargets([docs, jobs], "blocked", undefined, { personal: usageScore(usage, new Set()) })[0]).toBe(jobs)
+    expect(rankTargets([jobs, docs], "blocked", undefined, { personal: usageScore(learned, new Set()) })[0]).toBe(docs)
+    expect(rankTargets([docs, jobs], "blocked", undefined, options)[0]).toBe(jobs)
+    expect(rankTargets([jobs, docs], "docs blocked", undefined, options)[0]).toBe(docs)
+    const exact = target("record", "Other", { id: "slug:DOC:12", slug: "DOC-12" })
+    expect(rankTargets([{ ...jobs, title: "DOC-12", slug: "DOC-12" }, exact], "doc-12", undefined, options)[0]).toBe(exact)
+    expect(rankTargets([jobs, docs], "unrelated", undefined, options)).toEqual([])
+  })
+
+  it("distinguishes picks from passive visits and prefers recent visits among equally frequent peers", () => {
+    const usage = { [jobs.id]: frequent, [docs.id]: { ...frequent, recency: 0 } }
+    const options = { personal: usageScore(usage, new Set()) }
+    expect(rankTargets([docs, jobs], "blocked", undefined, options)[0]).toBe(jobs)
+    usage[docs.id].picks = 0.5
+    expect(rankTargets([jobs, docs], "blocked", undefined, options)[0]).toBe(docs)
   })
 })

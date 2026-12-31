@@ -17,7 +17,7 @@ import { keyboardVisualViewport } from "../../lib/visualViewport"
 import { tabs as manifestTabs } from "../../navigation/catalog"
 import type { NavigationClient } from "../../navigation/client"
 import { mergeSources, TOTAL_LIMIT } from "../../navigation/merge"
-import { excerptWindow, highlightParts, rankTargets, safeText, type Rank } from "../../navigation/ranking"
+import { usageScore, excerptWindow, highlightParts, rankTargets, safeText, type Rank } from "../../navigation/ranking"
 import { sidebarPageMatches } from "../../navigation/sidebarAdapter"
 import { standardCategories, type Category, type Manifest, type Tab, type Target } from "../../navigation/types"
 import { useFavorites } from "./useFavorites"
@@ -102,6 +102,7 @@ export type GoToDialogProps = {
   /** Authorized local destinations (e.g. from the shared sidebar adapter). */
   targets: readonly Target[]
   persistFavorites?: boolean
+  onPick?: (target: Target, newTab: boolean) => void
   manifest?: Manifest | null
   client?: NavigationClient | null
   /** Current route context: the repository being viewed gets a modest preference, never exclusivity. */
@@ -135,7 +136,7 @@ export function GoToDialog(props: GoToDialogProps) {
   const preference = useContext(ShortcutPreference)
   const shortcutEnabled = preference.enabled
   const saved = useFavorites(props.open, props.persistFavorites && (props.open || shortcutEnabled) ? props.client : null, props.manifest)
-  const { open, navigate, prefix, onClose } = props
+  const { open, navigate, prefix, onClose, onPick } = props
   const { list, busy, verify } = saved
   const activation = useRef<AbortController | null>(null)
   const queuedEnter = useRef<QueuedEnter>(null)
@@ -175,12 +176,13 @@ export function GoToDialog(props: GoToDialogProps) {
         const current = fresh.targets.find((row) => row.position === position)
         if (current?.id !== assigned.id || current.owner !== assigned.owner) return
         if (open) onClose()
+        onPick?.(current, false)
         navigate(withRoutePrefix(current.url, prefix))
       })
     }
     window.addEventListener("keydown", onKeyDown)
     return () => window.removeEventListener("keydown", onKeyDown)
-  }, [open, editing, busy, list, shortcutEnabled, verify, navigate, onClose, prefix])
+  }, [open, editing, busy, list, shortcutEnabled, verify, navigate, onClose, onPick, prefix])
   useEffect(() => {
     if (!props.open) {
       setEditing(false)
@@ -206,6 +208,7 @@ function GoToPanel({
   setEditing,
   queuedEnter,
   persistFavorites,
+  onPick,
   onClose,
   prefix,
   targets,
@@ -278,7 +281,7 @@ function GoToPanel({
   const { groups, bestId } = useMemo<{ groups: Group[]; bestId: string | undefined }>(() => {
     const context = { category, repositoryId, limit: REMOTE_LIMIT, signal: new AbortController().signal }
     const favorites = (favoriteRows ?? []).filter((target) => inCategory(target, category))
-    const recents = (extensions.recents ?? []).filter((target) => inCategory(target, category))
+    const recents = (saved.list?.recents ?? extensions.recents ?? []).filter((target) => inCategory(target, category))
     const local = client?.isRejected() ? [] : targets.filter((target) => inCategory(target, category)).map((target) => matches.get(target.id) ?? target)
     const remoteRows = live.rows.filter((target) => inCategory(target, category))
     const previous = orderRef.current.key === orderKey ? orderRef.current.ids.map(canonicalId) : undefined
@@ -286,14 +289,13 @@ function GoToPanel({
     let bestId: string | undefined
     if (trimmed) {
       const favoriteIds = new Set(favorites.map((target) => target.id))
-      const recentIds = new Set(recents.map((target) => target.id))
+      const personal = usageScore(saved.list?.usage, favoriteIds, page, manifest)
       const rank: Rank =
         extensions.rank ??
         ((rows, text, ctx, trusted) =>
           rankTargets(rows, text, ctx, {
             trusted,
-            personal: (target, text) =>
-              (favoriteIds.has(target.id) ? 60 : 0) + (recentIds.has(target.id) ? 20 : 0) + (extensions.personalScore?.(target, text) ?? 0)
+            personal: (target, text) => personal(target) + (extensions.personalScore?.(target, text) ?? 0)
           }))
       // Local rows come first so an equally good local match keeps its place; the same canonical
       // id found by several sources collapses into one row carrying the best match.
@@ -327,7 +329,8 @@ function GoToPanel({
     const tab = allTabs.find((entry) => entry.id === category)
     const restLabel = category === "all" ? t("nav:go_to.navigation") : tab ? tabLabel(tab) : t("nav:go_to.results")
     const shownFavorites = dedupe(favorites, seen)
-    const shownRecents = dedupe(recents, seen)
+    const shownRecents = dedupe(recents, new Set(seen)).slice(0, 5)
+    shownRecents.forEach((row) => seen.add(row.id))
     const rest = capKeeping(stabilize(dedupe(mergeSources([local, remoteRows], Infinity), seen), previous, frozen), TOTAL_LIMIT)
     const browse = [
       { id: "favorites", label: t("nav:go_to.favorites"), rows: shownFavorites },
@@ -344,6 +347,9 @@ function GoToPanel({
     extensions,
     editing,
     favoriteRows,
+    saved.list,
+    page,
+    manifest,
     client,
     frozen,
     selection.id,
@@ -399,6 +405,7 @@ function GoToPanel({
       const href = withRoutePrefix(target.deepLink ?? target.url, prefix)
       onClose()
       if (extensions.onActivate?.(target, mode) === false) return
+      onPick?.(target, mode === "new_tab")
       if (mode === "new_tab") {
         window.open(href, "_blank", "noopener,noreferrer")
         return
@@ -406,7 +413,7 @@ function GoToPanel({
       navigate(href)
       if (!target.id.startsWith("advanced:")) extensions.onVisit?.({ id: target.id, owner: target.owner, parentId: target.parentId }, true)
     },
-    [editing, extensions, navigate, onClose, prefix]
+    [editing, extensions, navigate, onClose, onPick, prefix]
   )
 
   // Enter pressed while a slug lookup is still in flight waits for that answer instead of opening

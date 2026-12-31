@@ -780,6 +780,7 @@ export function AppChromeV2({ children, initialBootstrap }: { children?: ReactNo
                   onOpenChange={setGoToOpen}
                   open={goToOpen}
                   pathname={location.pathname}
+                  search={location.search}
                   prefix={prefix}
                   sidebarItems={allSidebarNavItems}
                   sidebarPages={sidebarPluginPages.data?.pages ?? []}

@@ -50,7 +50,7 @@ function authorizedRoute({ url, id }: Target, owner: Descriptor) {
   return matchesRoute(path, query, owner.routes)
 }
 
-function matchesRoute(path: string, query: string | undefined, routes: string[]) {
+export function matchesRoute(path: string, query: string | undefined, routes: string[]) {
   const segments = path.split("/")
   return routes.some((template) => {
     if (typeof template !== "string" || template.length > 1024) return false
@@ -145,7 +145,8 @@ function validTarget(row: Target, manifest: Manifest, context: Context, local?: 
 }
 
 export type Favorite = Target & { position: number }
-export type FavoriteList = { shortcutsEnabled: boolean; targets: Favorite[]; revision: string; failed: boolean }
+export type Usage = Record<string, { frequency: number; recency: number; picks: number }>
+export type FavoriteList = { recents?: Target[]; usage?: Usage; shortcutsEnabled: boolean; targets: Favorite[]; revision: string; failed: boolean }
 export type FavoriteChange =
   | { operation: "add"; id: string; owner: string }
   | { operation: "remove"; id: string; revision: string }
@@ -208,14 +209,40 @@ export class NavigationClient {
     this.onStale()
   }
 
-  async favorites(cancel: AbortSignal, change?: FavoriteChange): Promise<FavoriteList | undefined> {
+  async visit(navigation_route: string, foreground: boolean, selected?: Target) {
+    const manifest = this.current()
+    if (!manifest || this.isRejected()) return
+    const signal = this.epoch.signal
+    try {
+      await postJson(
+        "/api/v1/app/navigation/visit",
+        {
+          scope: manifest.scope,
+          navigation_route,
+          foreground,
+          ...(selected && { id: selected.id, owner: selected.owner })
+        },
+        signal
+      )
+    } catch (error) {
+      if (signal.aborted || this.current()?.scope !== manifest.scope) return
+      if (error instanceof ApiError && [401, 403, 409].includes(error.status)) this.rejectScope(manifest)
+      else reportHandledError(error, { surface: "navigation", operation: "visit", stage: "request", recoverability: "retryable" })
+    }
+  }
+
+  async favorites(cancel: AbortSignal, change?: FavoriteChange, favoritesOnly = false): Promise<FavoriteList | undefined> {
     const manifest = this.current()
     if (!manifest || this.isRejected()) return
     const signal = AbortSignal.any([cancel, this.epoch.signal])
     const active = () => !signal.aborted && manifest.scope === this.current()?.scope
     const path = "/api/v1/app/navigation/favorites" + (change ? "/" + change.operation : "")
     try {
-      const result = await postJson<FavoriteList & { scope: string }>(path, { scope: manifest.scope, ...change }, signal)
+      const result = await postJson<FavoriteList & { scope: string }>(
+        path,
+        { scope: manifest.scope, ...change, ...(favoritesOnly && { favoritesOnly }) },
+        signal
+      )
       if (!active()) return
       if (result.scope !== manifest.scope) {
         this.rejectScope(manifest)
@@ -226,6 +253,8 @@ export class NavigationClient {
       const unique = new Set(targets.map((row) => row.position)).size === targets.length && new Set(targets.map((row) => row.id)).size === targets.length
       return {
         targets,
+        recents: result.recents?.filter((row) => validTarget(row, manifest, context)),
+        usage: result.usage,
         shortcutsEnabled: result.shortcutsEnabled,
         revision: result.revision,
         failed: result.failed !== false || !unique || targets.length !== result.targets.length

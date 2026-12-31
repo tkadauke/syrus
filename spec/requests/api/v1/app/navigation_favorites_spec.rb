@@ -26,6 +26,58 @@ RSpec.describe "Navigation favorites", type: :request do
     response.parsed_body if status == :ok
   end
 
+  def visit(route, **options)
+    post "/api/v1/app/navigation/visit", params: {
+      scope: Navigation::Catalog.new(user.reload).as_json[:scope], navigation_route: route, foreground: true, **options
+    }, as: :json
+    expect(response).to have_http_status(:ok)
+  end
+
+  it "learns ordinary and explicit transitions across devices and rechecks availability" do
+    expect(request_list.fetch("recents")).to be_empty
+    visit("/books/1", query: "private text", parentId: "untrusted", user_id: Factories.user.id)
+    visit("/books/2", id: other, owner: "library.books")
+    visit("/books/99")
+    visit("/books/1", id: other, owner: "library.books")
+    visit("/books/1", foreground: false)
+    expect(user.navigation_usages.order(:target_id).pluck(:target_id, :parent_id, :selections)).to eq(
+      [ [ book, nil, 0 ], [ other, nil, 1 ] ]
+    )
+    expect(user.navigation_usages.to_json).not_to include("private text", "/books/", "Book 1")
+    device = ActionDispatch::Integration::Session.new(Rails.application)
+    device.post session_path, params: { email_address: user.email_address, password: "supersecret" }
+    device.post "/api/v1/app/navigation/favorites", params: { scope: Navigation::Catalog.new(user).as_json[:scope] }, as: :json
+    expect(device.response.parsed_body.fetch("recents").pluck("id")).to eq([ other, book ])
+    expect(add(book).fetch("recents").pluck("id")).to eq([ other ])
+    PluginRecord.find_by!(name: "library").update!(enabled: false)
+    expect(request_list.to_json).not_to include(book, other, "Book 2")
+  end
+
+  it "decays and caps aggregates independently of favorite positions" do
+    freeze_time do
+      add(other)
+      add(book)
+      visit("/books/1", id: book, owner: "library.books")
+      row = user.navigation_usages.sole
+      expect(row.last_selected_at).to eq(Time.current)
+      travel 14.days
+      expect(request_list.dig("usage", book, "frequency")).to be_within(0.001).of(0.2)
+      visit("/books/1")
+      expect(row.reload.visits).to eq(1.5)
+      expect(row.selections).to eq(0.5)
+      expect(row.last_selected_at).to eq(14.days.ago)
+      stub_const("NavigationUsage::LIMIT", 1)
+      travel 1.day
+      visit("/books/2")
+      expect(user.navigation_usages.pluck(:target_id)).to eq([ other ])
+      travel 91.days
+      expect(request_list.fetch("usage")).to be_empty
+      visit("/books/1")
+      expect(user.navigation_usages.pluck(:target_id)).to eq([ book ])
+      expect(request_list.fetch("targets").pluck("id", "position")).to eq([ [ other, 1 ], [ book, 2 ] ])
+    end
+  end
+
   it "persists shortcut changes for only the signed-in user and reports them on verification and reload" do
     stranger = Factories.user
     user.update_sidebar_nav_hidden!([ "repositories" ])

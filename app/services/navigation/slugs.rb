@@ -3,7 +3,16 @@ module Navigation
     module_function
 
     def navigation
-      { key: "slugs", owns: types.keys.map { |prefix| "slug:#{prefix}" },
+      registered = types
+      # Slug-only owners also participate in passive visits to their detail pages.
+      # Exclude generic redirects, which are not the destination.
+      paths = registered.filter_map do |prefix, type|
+        next unless type.respond_to?(:client_path)
+
+        route = type.client_path(":id")
+        [ prefix, route ] if Target.safe_template?(route) && route.include?("/:id") && !route.start_with?("/s/")
+      end.to_h
+      { key: "slugs", owns: registered.keys.map { |prefix| "slug:#{prefix}" }, routes: paths.values.uniq, slugPaths: paths,
         categories: %w[jobs epics chats], minQueryLength: 1, order: -10 }
     end
 

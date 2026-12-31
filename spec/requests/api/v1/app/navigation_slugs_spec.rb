@@ -25,6 +25,27 @@ RSpec.describe "Go to slug lookup", type: :request do
   include_context "navigation metadata for functional requests"
   include_examples "a navigation provider"
 
+  it "learns registered slug-only routes and concrete Job tabs without storing their paths" do
+    notes = Class.new do
+      include Syrus::Plugin::SlugType
+      def self.prefix = "NOTE"
+      def self.display_label = "Note"
+      def self.client_path(id) = "/notes/#{id}"
+      def self.record_for(id, user:) = user && id
+      def self.web_path(id) = client_path(id)
+    end
+    Syrus::PluginRegistry.register_direct(:slug_type, notes)
+    sign_in_as(user)
+    scope = Current.set(api_user: user) { Navigation::Catalog.new(user).as_json[:scope] }
+    [ "/notes/12", canonical_url, "/jobs/#{job.slug}?tab=workflows" ].each do |route|
+      post "/api/v1/app/navigation/visit", params: { scope:, foreground: true, navigation_route: route }, as: :json
+      expect(response).to have_http_status(:ok)
+    end
+    expect(user.navigation_usages.pluck(:target_id)).to contain_exactly(
+      "slug:NOTE:12", target_id, "page:core.job.workflows:job.#{job.id}"
+    )
+  end
+
   it "uses the displayed Epic number and disambiguates bare digits before applying the limit" do
     epic = Factories.epic(user:, repository:, title: "Arches", number: job.id)
     [ "JOB-#{job.id}", " job#{job.id} ", " JoB  #{job.id} ", query ].each do |text|
