@@ -405,6 +405,25 @@ window is open (or it hasn't granted permission yet) — it stands down
 whenever the app window is already showing notifications itself, so you get
 exactly one native notification per event either way.
 
+## Go to…
+
+**Go to…** is a keyboard and touch dialog for jumping to a page. Press `g` anywhere
+outside a text field, terminal, code editor or another dialog, or use the compass
+button in the sidebar header (and the mobile header). It is separate from the
+sidebar **Search...** field, whose behavior and `/` / `Cmd+K` shortcuts are unchanged.
+
+- Type to filter. The dialog lists every page you may open, including sidebar entries
+  you have hidden, plus Admin pages if you are an admin. Pages from disabled plugins
+  never appear.
+- The tabs **All**, **Navigation**, **Epics**, **Jobs** and **Chats** (and any tab a
+  plugin adds) keep your query when you switch with a click or `Tab` / `Shift+Tab`.
+- `↑` / `↓` move, `Enter` opens the page, and `Cmd/Ctrl+Enter` (or a modified click)
+  opens it in a new tab. `Esc`, the close button or a click outside closes the dialog
+  and returns focus to where it was. `F6` moves between the input, the tabs and the
+  highlighted row's tools.
+- If a single-letter shortcut is in your way, turn it off with **Turn off G shortcut**
+  in the dialog footer. The header button keeps working.
+
 ## Primary Sidebar Navigation
 
 The primary sidebar nav (Dashboard, Repositories, Schedules, Team, and any

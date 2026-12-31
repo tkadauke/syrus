@@ -2144,6 +2144,39 @@ describe("AppChromeV2 primary nav reordering", () => {
     expect(within(primaryNav).queryByRole("link", { name: "Repositories" })).toBeNull()
   })
 
+  describe("Go to… dialog", () => {
+    it("opens from the header trigger and from g, and finds a sidebar entry the user hid", async () => {
+      const bootstrap = bootstrapPayload({ team_user_count: 2 })
+      bootstrap.current_user = { ...bootstrap.current_user!, sidebar_nav_hidden: ["repositories"] }
+
+      renderAppChrome(<LocationProbe />, { initialEntries: ["/dashboard/jobs"], bootstrap })
+      expect(screen.queryByRole("link", { name: "Repositories" })).toBeNull()
+
+      fireEvent.click(screen.getAllByTestId("go-to-trigger")[0])
+      const dialog = await screen.findByRole("dialog", { name: "Go to…" })
+      fireEvent.change(within(dialog).getByRole("combobox"), { target: { value: "repositories" } })
+      expect(
+        within(dialog)
+          .getAllByRole("option")
+          .map((option) => option.textContent)
+      ).toEqual([expect.stringContaining("Repositories")])
+      fireEvent.keyDown(within(dialog).getByRole("combobox"), { key: "Escape" })
+      await waitFor(() => expect(screen.queryByRole("dialog", { name: "Go to…" })).toBeNull())
+
+      fireEvent.keyDown(document.body, { key: "g" })
+      expect(await screen.findByRole("dialog", { name: "Go to…" })).toBeTruthy()
+    })
+
+    it("leaves the sidebar search shortcuts alone and does not open from a repeated g", () => {
+      renderAppChrome(<div>Dashboard</div>)
+
+      fireEvent.keyDown(document.body, { key: "g", repeat: true })
+      expect(screen.queryByRole("dialog", { name: "Go to…" })).toBeNull()
+      fireEvent.keyDown(window, { key: "/" })
+      expect(document.activeElement).toBe(screen.getAllByRole("searchbox", { name: "Search Syrus" })[0])
+    })
+  })
+
   describe("sidebar edit mode", () => {
     function enterSidebarEditMode(sidebar: HTMLElement = screen.getByTestId("sidebar-content")) {
       const accountNav = within(sidebar).getByRole("navigation", { name: "Account" })
@@ -2432,18 +2465,18 @@ describe("AppChromeV2 desktop sidebar collapse", () => {
     const more = within(header).getByRole("button", { name: /More actions/ })
     expect(more).toHaveTextContent("3")
     fireEvent.click(more)
-    for (const name of ["Live update status", "Approvals", "Questions", "Notifications"]) {
+    for (const name of ["Go to…", "Report a bug", "Live update status", "Approvals", "Questions", "Notifications"]) {
       expect(within(header).getByRole("menuitem", { name })).toBeInTheDocument()
     }
-    expect(within(header).getByRole("menuitem", { name: "Report a bug" })).toHaveFocus()
+    expect(within(header).getByRole("menuitem", { name: "Go to…" })).toHaveFocus()
 
     fireEvent.keyDown(window, { key: "Escape" })
     expect(within(header).queryByRole("menu")).toBeNull()
     expect(more).toHaveFocus()
 
-    act(() => resize?.([{ contentRect: { width: 300 } } as ResizeObserverEntry], {} as ResizeObserver))
+    act(() => resize?.([{ contentRect: { width: 330 } } as ResizeObserverEntry], {} as ResizeObserver))
     expect(header).toHaveAttribute("data-sidebar-header-mode", "compact-brand")
-    act(() => resize?.([{ contentRect: { width: 380 } } as ResizeObserverEntry], {} as ResizeObserver))
+    act(() => resize?.([{ contentRect: { width: 400 } } as ResizeObserverEntry], {} as ResizeObserver))
     expect(header).toHaveAttribute("data-sidebar-header-mode", "wide")
     expect(within(header).getByText("Syrus")).not.toHaveClass("sr-only")
 
