@@ -25,6 +25,7 @@ module Incidents
     validates :slug, format: { with: SLUG_FORMAT }, length: { maximum: 120 }
     validate :preserve_type, on: :update
     before_validation :generate_slug, on: :create
+    before_save :project_navigation_title, if: :will_save_change_to_title?
     after_save :reserve_slug, if: :saved_change_to_slug?
 
     def self.decision_states(records)
@@ -48,6 +49,10 @@ module Incidents
     def web_path = "/incidents/#{display_id}"
 
     private
+
+    def project_navigation_title
+      self.navigation_title = SharedText.navigation_title(title)
+    end
 
     def preserve_type
       errors.add(:level, :invalid) if (level_in_database == "L4") != planned?
