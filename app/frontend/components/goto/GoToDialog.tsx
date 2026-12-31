@@ -128,7 +128,7 @@ function GoToPanel({ onClose, prefix, targets, manifest, client, repositoryId, p
   // After that the choice is held by identity and never follows the ordering.
   const [selection, setSelection] = useState<{ id: string | null; moved: boolean }>({ id: null, moved: false })
   const pointerInside = useRef(false)
-  const queuedEnter = useRef<GoToActivation | null>(null)
+  const queuedEnter = useRef<{ mode: GoToActivation; key: string } | null>(null)
   const orderRef = useRef<{ key: string; ids: string[] }>({ key: "", ids: [] })
   const previousIndex = useRef(0)
 
@@ -177,7 +177,8 @@ function GoToPanel({ onClose, prefix, targets, manifest, client, repositoryId, p
       // Local rows come first so an equally good local match keeps its place; the same canonical
       // id found by several sources collapses into one row carrying the best match.
       const pool = mergeSources([favorites, recents, local, remoteRows], Infinity)
-      const ranked = stabilize(rank(pool, trimmed, context, live.trusted).slice(0, TOTAL_LIMIT), previous, frozen)
+      // Keep on-screen rows first, then trim: a selected row must not be evicted by a stronger late arrival.
+      const ranked = stabilize(rank(pool, trimmed, context, live.trusted), previous, frozen).slice(0, TOTAL_LIMIT)
       groups = ranked.length ? [{ id: "results", label: t("nav:go_to.results"), rows: ranked }] : []
       if (live.advanced) {
         const link = live.advanced
@@ -251,11 +252,17 @@ function GoToPanel({ onClose, prefix, targets, manifest, client, repositoryId, p
   // Enter pressed while a slug lookup is still in flight waits for that answer instead of opening
   // whatever local row happened to be first a moment ago.
   useEffect(() => {
-    const mode = queuedEnter.current
-    if (!mode || loading) return
+    const queued = queuedEnter.current
+    if (!queued) return
+    // Bound to the search it was pressed in: any other query, tab, scope or provider set drops it.
+    if (queued.key !== live.key) {
+      queuedEnter.current = null
+      return
+    }
+    if (loading) return
     queuedEnter.current = null
-    activate(rowsRef.current[activeRef.current], mode)
-  }, [activate, loading, rows])
+    activate(rowsRef.current[activeRef.current], queued.mode)
+  }, [activate, live.key, loading, rows])
 
   const switchTab = useCallback(
     (index: number, focus: "input" | "tab" = "input") => {
@@ -298,7 +305,7 @@ function GoToPanel({ onClose, prefix, targets, manifest, client, repositoryId, p
     } else if (key === "Enter") {
       event.preventDefault()
       const mode = event.ctrlKey || event.metaKey ? "new_tab" : "same_tab"
-      if (loading && identifier && !selection.moved) queuedEnter.current = mode
+      if (loading && identifier && !selection.moved) queuedEnter.current = { mode, key: live.key }
       else activate(rows[activeIndex], mode)
     }
   }
