@@ -29,8 +29,6 @@ module Api
         CODING_TREE_MAX_BYTES = 16.megabytes
         CODING_DIFF_MAX_BYTES = 64.megabytes
         CODING_FILE_MAX_BYTES = 500.kilobytes
-        PRODUCT_OWNER_EPIC_JOB_MESSAGE = "Product owners cannot add Jobs to Epics directly — " \
-          "claim the Epic as a developer to elaborate it.".freeze
 
         def index
           return unless validate_chat_index_settings
@@ -1114,59 +1112,62 @@ module Api
           end
         end
 
+        def create_proposal_batch
+          chat = find_chat_session
+          # A worker cannot inherit a delegated invocation's restricted scope.
+          if current_invocation_context
+            return render_error("forbidden", t("api.base.invocation_scope_forbidden"), status: :forbidden)
+          end
+
+          ids = params[:proposal_ids]
+          key = params[:request_key]
+          backlog = params[:route_to_backlog]
+          unless ids.is_a?(Array) && ids.size.between?(1, 500) && ids.all? { |id| id.is_a?(Integer) && id.positive? && id.bit_length <= 63 } &&
+              key.is_a?(String) && key.match?(/\A[a-z0-9-]{1,64}\z/) && [ true, false ].include?(backlog)
+            return render_error("validation_failed", t("api.chats.errors.invalid_batch"), status: :unprocessable_content)
+          end
+
+          batch = chat.proposal_batches.find_or_create_by!(user: Current.user, request_key: key) do |record|
+            record.assign_attributes(proposal_ids: ids.uniq, route_to_backlog: backlog, results: [])
+          end
+          unless batch.proposal_ids == ids.uniq && batch.route_to_backlog == backlog
+            return render_error("conflict", t("api.chats.errors.invalid_batch"), status: :conflict)
+          end
+
+          ChatProposalBatchJob.perform_later(batch.id, locale: I18n.locale.to_s) unless batch.completed_at
+          render json: batch.payload, status: batch.completed_at ? :ok : :accepted
+        end
+
+        def proposal_batch
+          batch = find_chat_session.proposal_batches.where(user: Current.user).find(params[:batch_id])
+          render json: batch.payload
+        end
+
         def confirm_proposal
           chat_session = find_chat_session
           proposal = find_proposal(chat_session)
-          if proposal.confirmed?
-            render_error("validation_failed", t("api.chats.errors.proposal_already_confirmed"), status: :unprocessable_content)
-            return
-          end
-
-          unless proposal.proposed?
-            render_error("validation_failed", t("api.chats.errors.proposal_inactive"), status: :unprocessable_content)
-            return
-          end
-
-          if product_owner_proposal_adds_jobs_to_epics?(proposal)
-            render_error("forbidden", PRODUCT_OWNER_EPIC_JOB_MESSAGE, status: :forbidden)
-            return
-          end
-
-          result = nil
-          epic_started = false
-          confirmation_message = nil
-          ApplicationRecord.transaction do
-            if params.key?(:route_to_backlog)
-              proposal.update!(route_to_backlog: route_to_backlog_confirmation_value(proposal))
-            end
-
-            result = if proposal.epic_bundle?
-              ChatEpicProposalMaterializer.new(user: Current.user).file!(proposal)
-            else
-              ChatProposalFiler.new(user: Current.user, repository: proposal.effective_repository).file!([ proposal ])
-            end
-            epic_started = maybe_start_confirmed_epic!(proposal, result)
-
-            confirmation_message = chat_session.messages.create!(
+          boolean = ActiveModel::Type::Boolean.new
+          confirmation = ChatProposalConfirmation.new(
+            user: Current.user, route_to_backlog: boolean.cast(params[:route_to_backlog]), start: boolean.cast(params[:start])
+          )
+          result, epic_started, confirmation_message = confirmation.confirm!(proposal) do |card, filed, started|
+            message = chat_session.messages.create!(
               role: "system",
               content: proposal_outcome_control_content(
-                proposal.reload,
-                text: proposal_confirmation_text(proposal, result, epic_started: epic_started),
-                outcome: :confirmed
+                card, text: proposal_confirmation_text(card, filed, epic_started: started), outcome: :confirmed
               ),
               skip_turn_trigger: true
             )
+            [ filed, started, message ]
           end
           notify_agent_of_proposal_outcome(confirmation_message)
-          publish_goal_proposal_confirmed_event(proposal.reload, result)
-          broadcast_proposal_updated(chat_session, proposal.reload)
-
+          confirmation.publish!(proposal, result)
           render json: proposal_action_payload(
-            chat_session,
-            proposal.reload,
-            confirmation_message,
+            chat_session, proposal, confirmation_message,
             message: proposal_confirmed_notice(proposal, result, epic_started: epic_started)
           )
+        rescue ChatProposalConfirmation::Forbidden => e
+          render_error("forbidden", e.message, status: :forbidden)
         rescue Epic::NotStartable => e
           render_error("epic_not_startable", e.message, status: :unprocessable_content)
         rescue ActiveRecord::RecordInvalid => e
@@ -1198,7 +1199,7 @@ module Api
               skip_turn_trigger: true
             )
             notify_agent_of_proposal_outcome(rejection_message)
-            broadcast_proposal_updated(chat_session, proposal.reload)
+            ChatProposalConfirmation.broadcast_proposal_updated(chat_session, proposal.reload)
             render json: proposal_action_payload(chat_session, proposal.reload, rejection_message, message: "Proposal rejected.")
           else
             render_error("validation_failed", t("api.chats.errors.proposal_inactive"), status: :unprocessable_content)
@@ -1257,7 +1258,7 @@ module Api
 
           proposal.reload
           card = proposal.parent_proposal || proposal
-          card_payload = broadcast_proposal_updated(chat_session, card)
+          card_payload = ChatProposalConfirmation.broadcast_proposal_updated(chat_session, card)
           payload = chat_mutation_payload(chat_session, message: "Proposal updated.")
           if proposal.parent_proposal_id
             payload[:parent_proposal] = card_payload
@@ -2066,14 +2067,6 @@ module Api
           ActiveModel::Type::Boolean.new.cast(attrs[:route_to_backlog])
         end
 
-        def route_to_backlog_confirmation_value(proposal)
-          unless backlog_routable_proposal?(proposal)
-            raise ArgumentError, "Backlog routing is only available for standalone Job and Epic proposals."
-          end
-
-          ActiveModel::Type::Boolean.new.cast(params[:route_to_backlog])
-        end
-
         def backlog_routable_proposal?(proposal)
           proposal.parent_proposal_id.nil? && (proposal.direct_job_proposal? || proposal.epic_bundle?)
         end
@@ -2086,63 +2079,6 @@ module Api
             messages: ::App::ChatMessagePayload.messages([ system_message ], repository: repository),
             pending_proposal_count: chat_session.proposals.where(state: "proposed").count
           }
-        end
-
-        def broadcast_proposal_updated(chat_session, proposal)
-          repository = chat_session.repository
-          payload = {
-            action: "update_proposal",
-            proposal_id: proposal.id,
-            proposal: ::App::ChatMessagePayload.proposal(proposal, chat_session: chat_session, repository: repository),
-            pending_proposal_count: chat_session.proposals.where(state: "proposed").count
-          }
-          if ::App::ChatMessagePayload.job_status_pending_proposal_kind?(proposal)
-            payload[:job_status_proposal] = ::App::ChatMessagePayload.job_status_proposal_json(proposal)
-          end
-          event_args = {
-            type: "updated",
-            resource: "chat",
-            id: chat_session.id,
-            changed: [ "proposal" ],
-            payload: payload
-          }
-          chat_session.app_event_readers.find_each do |p|
-            AppEvents.broadcast(user: p, **event_args)
-          end
-          payload.fetch(:proposal)
-        end
-
-        def publish_goal_proposal_confirmed_event(proposal, result)
-          goal = proposal.chat_goal
-          return unless goal&.active?
-
-          jobs = result.respond_to?(:jobs) ? Array(result.jobs) : []
-          epics = if result.respond_to?(:epics)
-            Array(result.epics)
-          elsif result.respond_to?(:epic)
-            Array(result.epic)
-          else
-            []
-          end
-          materialized = [
-            *jobs.map { |job| "#{job.slug}:#{job.state}" },
-            *epics.map { |epic| "#{epic.slug}:#{epic.state}" }
-          ]
-          ChatGoalWakeup.publish_work_event!(
-            goal: goal,
-            kind: "proposal_confirmed",
-            subject: "Proposal confirmed",
-            summary: "Proposal #{proposal.slug} was confirmed.",
-            repository: proposal.effective_repository,
-            proposal: proposal,
-            work_state: {
-              "proposal_id" => proposal.id,
-              "proposal_slug" => proposal.slug,
-              "state" => proposal.state,
-              "materialized" => materialized
-            },
-            dedupe_key: "goal:#{goal.id}:proposal:#{proposal.id}:confirmed"
-          )
         end
 
         def find_pending_action(chat_session)
@@ -2165,28 +2101,6 @@ module Api
 
         def validate_proposal_dependency_targets!(targets)
           targets.each { |target| ProposalDependencyValidator.validate!(target) }
-        end
-
-        def product_owner_proposal_adds_jobs_to_epics?(proposal)
-          return false unless Current.user.product_owner?
-
-          if proposal.epic_bundle?
-            # A brand-new Epic (no target_epic) must include at least one child
-            # Job to be confirmable at all -- ChatEpicProposalMaterializer
-            # rejects zero-child Epics outright. Product owners are still
-            # blocked from elaborating an EXISTING Epic with more Jobs (that's
-            # the developer's job once they claim it); they are not blocked
-            # from proposing an Epic's own required initial child Job(s).
-            return false unless proposal.target_epic.present?
-
-            return proposal.child_proposals.where(state: "proposed").exists?
-          end
-
-          ChatProposalFiler.ordered_closure([ proposal ]).any? do |candidate|
-            candidate.proposed? &&
-              candidate.target_epic_id.present? &&
-              (candidate.syrus_issue? || candidate.job?)
-          end
         end
 
         def chat_json(chat_session, counts: nil, turn_in_flight: nil, agent_busy: nil, turn_retry_state: nil)
