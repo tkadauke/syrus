@@ -6,7 +6,7 @@ RSpec.describe "AppEvents.broadcast recipient contracts" do
   # to line numbers. Adding a call without deciding its read policy fails this
   # spec.
   CALL_SITES = {
-    "app/controllers/api/v1/app/chats_controller.rb" => %i[chat_readers],
+    "app/services/chat_proposal_confirmation.rb" => %i[chat_readers],
     "app/controllers/api/v1/app/dashboard_controller.rb" => %i[requesting_user requesting_user],
     "app/controllers/api/v1/app/job_attachments_controller.rb" => %i[requesting_user],
     "app/controllers/api/v1/app/job_claims_controller.rb" => %i[requesting_user],
@@ -15,7 +15,6 @@ RSpec.describe "AppEvents.broadcast recipient contracts" do
     "app/controllers/api/v1/app/job_pins_controller.rb" => %i[requesting_user],
     "app/controllers/api/v1/app/job_ref_movement_actions_controller.rb" => %i[requesting_user],
     "app/controllers/api/v1/app/job_run_commands_controller.rb" => %i[requesting_user],
-    "app/controllers/concerns/chat_proposal_mutation.rb" => %i[chat_owner],
     "app/jobs/branch_divergence_recovery_job.rb" => %i[job_owner],
     "app/models/chat_agent_question.rb" => %i[chat_owner],
     "app/models/chat_message.rb" => %i[chat_readers],
@@ -40,7 +39,7 @@ RSpec.describe "AppEvents.broadcast recipient contracts" do
   }.freeze
 
   FANOUT_CALL_SITES = {
-    [ "app/controllers/api/v1/app/chats_controller.rb", 1 ] => [ :chat_readers, "chat_session.app_event_readers.find_each" ],
+    [ "app/services/chat_proposal_confirmation.rb", 1 ] => [ :chat_readers, "chat_session.app_event_readers.find_each" ],
     [ "app/models/chat_message.rb", 1 ] => [ :chat_readers, "recipients = chat.app_event_readers.to_a" ],
     [ "app/models/chat_session.rb", 1 ] => [ :chat_readers, "app_event_readers.find_each" ],
     [ "app/models/chat_session.rb", 2 ] => [ :chat_readers, "(recipients || app_event_readers).each" ],
