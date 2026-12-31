@@ -95,6 +95,7 @@
     "no_match": "Keine Definitionen passen zu diesen Filtern.",
     "definitions_aria": "Achievement-Definitionen",
     "detail_aria": "Details zu {{key}}",
+    "emblem_variants": "Alle Emblemvarianten ({{count}})",
     "preview_aria": "Vorschau mit {{width}} Pixel Breite",
     "filter_scope": "Geltungsbereich",
     "filter_category": "Kategorie",

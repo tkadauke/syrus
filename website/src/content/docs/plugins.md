@@ -495,7 +495,9 @@ fixtures (locked, unlocked, acknowledged, and reset) with the same badge,
 collection card, and reveal components the rest of the product uses, and can
 replay animation phases, play a stack of reveals, and switch between phone,
 tablet, and desktop widths and between system, reduced, and full motion. Sound
-testing is offered once reveals have sound. **Discuss with an agent** starts a
+testing is offered once reveals have sound. Below the preview, expand **All
+emblem variants** to compare every glyph, metal, scope, and badge state.
+The catalog stays out of screenshots. **Discuss with an agent** starts a
 chat with a screenshot (optionally annotated), a link back to the exact view, and
 the selected definition, state, viewport, and motion settings. Disabling either
 plugin removes the page; normal achievements keep working.
