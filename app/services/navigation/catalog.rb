@@ -45,7 +45,7 @@ module Navigation
         response = Syrus::PluginInvocation.call(
           extension_point: :navigation_provider, provider:, operation: :navigation, timeout:
         ) do
-          entry = build(provider, core:)
+          entry = build(provider, registrations[index].first || "core", core:)
           indexed = entry && provider.respond_to?(:indexed_sources) ? IndexedOwner.entries(provider, provider.indexed_sources) : []
           # Fingerprint before filtering other plugins' tabs. Explicit denials
           # have a digest too. Only a failed lookup leaves a missing version.
@@ -118,8 +118,7 @@ module Navigation
       ].to_json)
     end
 
-    def build(provider, core:)
-      plugin = Syrus::PluginRegistry.plugin_name_for(provider) || "core"
+    def build(provider, plugin, core:)
       return if provider.respond_to?(:available?) && !provider.available?(user)
       access_version = provider.access_version(user).to_s if provider.respond_to?(:access_version)
       options = if core
@@ -148,12 +147,14 @@ module Navigation
         minQueryLength: options[:minQueryLength].to_i.clamp(0, 256), pattern:
       }.compact
       descriptor[:resolveOnly] = true if options[:resolveOnly]
+      prefixes = nil
       namespaces = Array(options[:owns]).select do |namespace|
         next true if plugin == "core"
         next true if namespace.match?(/\A(?:entity|page|folder):#{Regexp.escape(plugin)}[.][\w.-]+\z/)
-        Syrus::PluginRegistry.providers_for(:slug_type).any? do |type|
-          Syrus::PluginRegistry.plugin_name_for(type) == plugin && namespace == "slug:#{type.prefix}"
-        end
+        next false unless namespace.start_with?("slug:")
+
+        prefixes ||= slug_prefixes(plugin)
+        prefixes.include?(namespace.delete_prefix("slug:"))
       end
       routes = Array(options[:routes]).select { |route| Target.safe_template?(route) }
       descriptor.merge!(owns: namespaces, routes:)
@@ -165,6 +166,13 @@ module Navigation
       descriptor[:anchorParam] = anchor_param if anchor_param.is_a?(String) && anchor_param.match?(/\A[a-z][a-z0-9_]{0,39}\z/)
       Entry.new(provider:, descriptor:, namespaces:, routes:, access_version:,
         pattern: pattern && Regexp.new(pattern, timeout: 0.01))
+    end
+
+    def slug_prefixes(plugin)
+      manifest = Syrus::PluginRegistry.registered_manifest(plugin)
+      return [] unless manifest
+
+      Syrus::PluginRegistry.manifest_providers_for(manifest, :slug_type).map { |type| type.prefix.to_s }
     end
   end
 end
