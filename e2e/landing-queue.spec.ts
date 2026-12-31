@@ -33,10 +33,10 @@ test("renders approved and landing queue states with blocker messaging", async (
 
   await expect(page.getByRole("button", { name: /\d+ blockers/ })).toBeVisible()
   const approvedRow = page.getByRole("row").filter({ has: page.getByRole("link", { name: "Approve trigger label rollout", exact: true }) })
-  await expect(approvedRow).toContainText("approved")
+  await expect(approvedRow.getByRole("cell", { name: "Approved", exact: true })).toBeVisible()
 
   const landingRow = page.getByRole("row").filter({ has: page.getByRole("link", { name: "Land approval queue fixture", exact: true }) })
-  await expect(landingRow).toContainText("landing")
+  await expect(landingRow.getByRole("cell", { name: "Landing", exact: true })).toBeVisible()
   await expect(landingRow).toContainText(/#\d+/)
 })
 
