@@ -1,22 +1,24 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
 
-vi.mock("../api/browserErrors", async (importOriginal) => {
-  const original = await importOriginal<typeof import("../api/browserErrors")>()
-  return { ...original, recordBrowserError: vi.fn().mockResolvedValue({ id: 1, fingerprint: "fp", occurrence_count: 1 }) }
-})
-
-import { recordBrowserError } from "../api/browserErrors"
+import type { BrowserErrorPayload } from "../api/browserErrors"
+import { jsonResponse } from "../testSupport"
 import { ApiError } from "../api/client"
 import { isReportableHandledError, reportHandledError, sanitizeHandledErrorContext } from "./handledErrorReporting"
 
-const mockRecordBrowserError = vi.mocked(recordBrowserError)
+function captureReports() {
+  const reports: BrowserErrorPayload[] = []
+  vi.spyOn(window, "fetch").mockImplementation(async (url, init) => {
+    if (url === "/api/v1/app/browser_errors") reports.push(JSON.parse(String(init?.body)).browser_error)
+    return jsonResponse({ id: 1, fingerprint: "fp", occurrence_count: 1 })
+  })
+  return reports
+}
 
-afterEach(() => {
-  mockRecordBrowserError.mockReset().mockResolvedValue({ id: 1, fingerprint: "fp", occurrence_count: 1 })
-})
+afterEach(() => vi.restoreAllMocks())
 
 describe("handled error reporting", () => {
   it("reports a scrubbed error through the browser-error pipeline with safe operation context", () => {
+    const reports = captureReports()
     const error = new Error("upload failed https://example.test/file?token=secret")
     error.stack = "Error at /chats/shared/private-token"
 
@@ -30,8 +32,8 @@ describe("handled error reporting", () => {
       })
     ).toBe(true)
 
-    expect(mockRecordBrowserError).toHaveBeenCalledTimes(1)
-    const payload = mockRecordBrowserError.mock.calls[0][0]
+    expect(reports).toHaveLength(1)
+    const [payload] = reports
     expect(payload.message).toContain("?[FILTERED]")
     expect(payload.stack).toContain("/chats/shared/[FILTERED]")
     expect(payload.metadata.handled_error).toEqual({
@@ -92,6 +94,7 @@ describe("handled error reporting", () => {
   })
 
   it("excludes cancellation and deliberate control-flow outcomes", () => {
+    const reports = captureReports()
     expect(isReportableHandledError(new DOMException("aborted", "AbortError"))).toBe(false)
     expect(isReportableHandledError(new ApiError("validation", { status: 422 }))).toBe(false)
     expect(isReportableHandledError(new ApiError("reconnecting", { status: 503, code: "relay_unavailable" }))).toBe(false)
@@ -104,11 +107,11 @@ describe("handled error reporting", () => {
         expectedOutcome: "user_declined"
       })
     ).toBe(false)
-    expect(mockRecordBrowserError).not.toHaveBeenCalled()
+    expect(reports).toEqual([])
   })
 
-  it("contains synchronous and asynchronous telemetry failures", async () => {
-    mockRecordBrowserError.mockRejectedValueOnce(new Error("telemetry failed"))
+  it("contains synchronous and asynchronous telemetry failures", () => {
+    vi.spyOn(window, "fetch").mockRejectedValueOnce(new Error("telemetry failed"))
     expect(
       reportHandledError(new Error("product failed"), {
         surface: "test_surface",
@@ -117,31 +120,33 @@ describe("handled error reporting", () => {
         recoverability: "retryable"
       })
     ).toBe(true)
-    await Promise.resolve()
 
-    mockRecordBrowserError.mockImplementationOnce(() => {
+    vi.spyOn(crypto, "randomUUID").mockImplementationOnce(() => {
       throw new Error("synchronous telemetry failure")
     })
-    expect(() =>
+    expect(
       reportHandledError(new Error("another failure"), {
         surface: "test_surface",
         operation: "save",
         stage: "request",
         recoverability: "retryable"
       })
-    ).not.toThrow()
+    ).toBe(false)
   })
 
   it("prevents recursive reporting while telemetry submission is active", () => {
-    mockRecordBrowserError.mockImplementationOnce(() => {
-      reportHandledError(new Error("telemetry itself failed"), {
-        surface: "telemetry",
-        operation: "submit",
-        stage: "request",
-        recoverability: "unknown"
+    const send = vi
+      .spyOn(window, "fetch")
+      .mockResolvedValue(jsonResponse({}))
+      .mockImplementationOnce(() => {
+        reportHandledError(new Error("telemetry itself failed"), {
+          surface: "telemetry",
+          operation: "submit",
+          stage: "request",
+          recoverability: "unknown"
+        })
+        return Promise.reject(new Error("submission failed"))
       })
-      return Promise.reject(new Error("submission failed"))
-    })
 
     reportHandledError(new Error("product failed"), {
       surface: "job_editor",
@@ -150,6 +155,6 @@ describe("handled error reporting", () => {
       recoverability: "retryable"
     })
 
-    expect(mockRecordBrowserError).toHaveBeenCalledTimes(1)
+    expect(send.mock.calls.filter(([url]) => url === "/api/v1/app/browser_errors")).toHaveLength(1)
   })
 })

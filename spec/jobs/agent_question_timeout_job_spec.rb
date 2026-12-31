@@ -10,9 +10,8 @@ RSpec.describe AgentQuestionTimeoutJob do
       questions: [ { "question" => "Which path?", "options" => nil, "multiple" => false } ],
       defaults: [ "Careful" ], asked_at: 2.hours.ago, times_out_at: 1.hour.ago
     )
-    allow_any_instance_of(Run).to receive(:reenqueue!)
 
-    described_class.perform_now(question.id)
+    expect { described_class.perform_now(question.id) }.to have_enqueued_job(RunJob).with(run.id)
 
     expect(question.reload).to have_attributes(answers: [ "Careful" ], answer_source: "timeout")
     expect(question.timed_out_at).to be_present

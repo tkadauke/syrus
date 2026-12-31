@@ -1,3 +1,4 @@
+import { expectCatalogExamples } from "../../../../../spec/support/toolCardAssertions"
 import { fireEvent, render, screen } from "@testing-library/react"
 import { describe, expect, it } from "vitest"
 import type { ToolCardContext } from "@app/pluginToolCards"
@@ -81,7 +82,7 @@ describe("explain_stuck_job tool card", () => {
   it("registers under the normalized MCP tool name and publishes catalog states", () => {
     expect(explainStuckJobToolCard.toolName).toBe("explain_stuck_job")
     expect(normalizedToolName("mcp__syrus-chat-sidecar__explain_stuck_job")).toBe("explain_stuck_job")
-    expect(examples.map((example) => example.id)).toEqual(["stale_run_with_repair", "healthy_without_diagnostics", "authorization_error"])
+    expectCatalogExamples(examples, ["stale_run_with_repair", "healthy_without_diagnostics", "authorization_error"])
   })
 
   it("renders real reasons, intent, metadata, linked entities, markdown, and wrapping", () => {
@@ -90,13 +91,13 @@ describe("explain_stuck_job tool card", () => {
     expect(screen.getByRole("link", { name: /JOB-5/ })).toHaveAttribute("href", "/jobs/5")
     expect(screen.getByText("Fix the thing")).toBeInTheDocument()
     expect(screen.getByText("syrus/fix-the-thing")).toHaveClass("break-all", "min-w-0")
-    expect(screen.getAllByRole("link", { name: "PR #17" })[0]).toHaveAttribute("href", "https://github.com/acme/widget/pull/17")
+    for (const link of screen.getAllByRole("link", { name: "PR #17" })) expect(link).toHaveAttribute("href", "https://github.com/acme/widget/pull/17")
     expect(screen.getByText("stale heartbeat")).toBeInTheDocument()
     expect(screen.getByText("worker missing")).toBeInTheDocument()
     expect(screen.getByText("Intent 22")).toHaveAttribute("href", "/admin/work_units?job_id=5")
     expect(screen.getAllByText("WorkUnit 31")[0]).toHaveAttribute("href", "/admin/work_units?job_id=5")
-    expect(screen.getAllByRole("link", { name: /WF-3/ })[0]).toHaveAttribute("href", "/jobs/5?tab=workflows#workflow-3")
-    expect(screen.getAllByRole("link", { name: /RUN-9/ })[0]).toHaveAttribute("href", "/jobs/5?tab=workflows#workflow-3")
+    for (const link of screen.getAllByRole("link", { name: /WF-3/ })) expect(link).toHaveAttribute("href", "/jobs/5?tab=workflows#workflow-3")
+    for (const link of screen.getAllByRole("link", { name: /RUN-9/ })) expect(link).toHaveAttribute("href", "/jobs/5?tab=workflows#workflow-3")
     expect(screen.getByRole("link", { name: /JOB-4/ })).toHaveAttribute("href", "/jobs/4")
     expect(screen.getByText("running Run").tagName).toBe("STRONG")
     expect(screen.getAllByRole("button", { name: "Show more" }).length).toBeGreaterThan(0)

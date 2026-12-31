@@ -203,9 +203,14 @@ describe("DiffReviewVersionSelector", () => {
       allChangesVersion({ id: 2, version_index: 2, head_sha: "codex-head" })
     ]
 
-    render(<DiffReviewVersionSelector onChange={() => {}} selectedVersionId={2} versions={versions} />)
+    const { rerender } = render(<DiffReviewVersionSelector onChange={() => {}} selectedVersionId={2} versions={versions} />)
+    expect(screen.getByRole("button", { name: /Version.*All changes/ })).toBeDisabled()
 
-    expect(screen.getAllByText("All changes")).toHaveLength(1)
+    // Give the reviewer a second, distinct range so the dropdown can open.
+    const repair = rangeVersion({ id: 3, version_index: 3 })
+    rerender(<DiffReviewVersionSelector onChange={() => {}} selectedVersionId={2} versions={[...versions, repair]} />)
+    fireEvent.click(screen.getByRole("button", { name: /Version.*All changes/ }))
+    expect(screen.getByRole("option", { name: /All changes/ })).toHaveAttribute("aria-selected", "true")
   })
 
   it("gives a resumed Run's two versions distinguishable dropdown row labels instead of showing the same Run identifier twice", () => {

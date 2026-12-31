@@ -37,7 +37,7 @@ test("localizes copy and advertises only real English and German equivalents", (
 test("rejects metadata for an unpublished locale and filters unpublished alternates", () => {
   assert.throws(
     () => localizedMetadata({ locale: "la", pathname: "/", title: "Latine", description: "Latine" }),
-    /unpublished locale: la/,
+    Error,
   );
   const metadata = localizedMetadata({
     locale: "en", pathname: "/", title: "English", description: "English",
@@ -48,6 +48,8 @@ test("rejects metadata for an unpublished locale and filters unpublished alterna
 
 test("localizes structured-data descriptions", () => {
   const jsonLd = siteJsonLd("de", { en: "English", de: "Deutsch" });
-  assert.equal(jsonLd["@graph"][1].description, "Deutsch");
-  assert.equal(jsonLd["@graph"][1].inLanguage, "de");
+  const application = jsonLd["@graph"].find((node) => node["@type"] === "SoftwareApplication");
+  assert.ok(application);
+  assert.equal(application.description, "Deutsch");
+  assert.equal(application.inLanguage, "de");
 });

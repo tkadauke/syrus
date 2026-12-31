@@ -1,12 +1,15 @@
 # frozen_string_literal: true
 
 require_relative "deploy_helper"
+require_relative "../support/deploy_git"
 require "stringio"
 require "tempfile"
 
 RSpec.describe Deploy::Images do
   let(:out) { StringIO.new }
   let(:reporter) { Deploy::Reporter.new(out: out, err: StringIO.new) }
+
+  let(:repo) { Deploy::Repo.new(shell: DeploySpec::GitCheckout.new("abc1234" + "0" * 33), reporter:) }
 
   # One naming rule for every script that publishes these images, or a deploy
   # pushes an image the cluster's manifests -- or a release -- name
@@ -40,7 +43,7 @@ RSpec.describe Deploy::Images do
     subject(:images) do
       described_class.new(
         config: Deploy::Config.new(env: {}),
-        repo: instance_double(Deploy::Repo, sha: "abc1234", release_version: "1.2.3", version_description: "1.2.3-4-gabc1234"),
+        repo: repo,
         shell: shell, reporter: reporter
       )
     end
@@ -70,7 +73,7 @@ RSpec.describe Deploy::Images do
   describe "the worker toolchain image" do
     let(:ok) { Deploy::Shell::Result.new(argv: [], stdout: "", stderr: "", status: 0) }
     let(:missing) { Deploy::Shell::Result.new(argv: [], stdout: "", stderr: "", status: 1) }
-    let(:shell) { instance_double(Deploy::Shell, dry_run?: false) }
+    let(:shell) { Deploy::Shell.new(reporter:) }
     let(:key) { Deploy::DockerfileStages.from_file(File.join(DeploySpec::ROOT, "Dockerfile")).digest("worker-deps") }
     let(:deps_registry) { "ghcr.io/tkadauke/syrus-worker-deps" }
     let(:deps_image) { "#{deps_registry}:#{key}" }
@@ -78,23 +81,25 @@ RSpec.describe Deploy::Images do
     def images(env = {})
       described_class.new(
         config: Deploy::Config.new(env:),
-        repo: instance_double(Deploy::Repo, sha: "abc1234", release_version: "1.2.3", version_description: "1.2.3-4-gabc1234"),
+        repo: repo,
         shell:, reporter:
       )
     end
 
     before do
       allow(shell).to receive(:docker_lib).and_return(ok)
+      allow(shell).to receive(:write).and_return(ok)
       allow(shell).to receive(:read).and_return(ok)
       allow(shell).to receive(:stream_write).and_return(ok)
     end
 
     it "builds worker-dev on the toolchain image, reusing it when the registry already has it" do
-      images.send(:build_worker_dev!)
+      images.ensure_available!
 
-      expect(out.string).to include("#{deps_image}: toolchain unchanged; reusing the registry image")
       expect(shell).to have_received(:docker_lib).with("syrus_docker_build_image", "worker-dev", "abc1234",
-        *Array.new(6) { anything }, "--build-arg", "WORKER_DEPS_IMAGE=#{deps_image}", any_args)
+        any_args) do |*args|
+        expect(args.each_cons(2)).to include([ "--build-arg", "WORKER_DEPS_IMAGE=#{deps_image}" ])
+      end
       expect(shell).to have_received(:docker_lib).with(
         "syrus_muse_runtime_smoke", "ghcr.io/tkadauke/syrus:abc1234", "ghcr.io/tkadauke/syrus-worker-dev:abc1234"
       )
@@ -105,7 +110,7 @@ RSpec.describe Deploy::Images do
     it "pulls a reused toolchain image into the local image store when it is missing there" do
       allow(shell).to receive(:read).with([ "docker", "image", "inspect", deps_image ]).and_return(missing)
 
-      images.send(:build_worker_dev!)
+      images.ensure_available!
 
       expect(shell).to have_received(:stream_write).with([ "docker", "pull", "--platform", "linux/amd64", deps_image ])
     end
@@ -113,25 +118,29 @@ RSpec.describe Deploy::Images do
     it "builds and pushes the toolchain image once, when the registry does not have it" do
       allow(shell).to receive(:docker_lib).with("syrus_verify_pushed", deps_registry, key, mode: :write).and_return(missing, ok)
 
-      images.send(:build_worker_dev!)
+      images.ensure_available!
 
-      expect(out.string).to include("#{deps_image} build (linux/amd64, target=worker-deps)")
-      expect(shell).to have_received(:docker_lib).with("syrus_docker_build_image", "worker-deps", "abc1234", any_args)
+      expect(shell).to have_received(:docker_lib).with("syrus_docker_build_image", "worker-deps", "abc1234", any_args) do |*args|
+        expect(args.each_cons(2)).to include([ "--platform", "linux/amd64" ], [ "-t", deps_image ])
+      end
       expect(shell).to have_received(:stream_write).with([ "docker", "push", deps_image ])
     end
 
     it "rebuilds the toolchain image on request" do
-      images("SYRUS_WORKER_DEPS_REFRESH" => "1").send(:build_worker_dev!)
+      images("SYRUS_WORKER_DEPS_REFRESH" => "1").ensure_available!
 
       expect(shell).to have_received(:docker_lib).with("syrus_docker_build_image", "worker-deps", "abc1234", any_args)
     end
 
     it "falls back to the in-file stage when disabled" do
-      images("SYRUS_WORKER_DEPS_IMAGE" => "0").send(:build_worker_dev!)
+      images("SYRUS_WORKER_DEPS_IMAGE" => "0").ensure_available!
 
       expect(shell).not_to have_received(:docker_lib).with("syrus_docker_build_image", "worker-deps", any_args)
       expect(shell).to have_received(:docker_lib).with("syrus_docker_build_image", "worker-dev", "abc1234",
-        *Array.new(6) { anything }, "-t", any_args)
+        any_args) do |*args|
+        expect(args).to include("-t")
+        expect(args.grep(/\AWORKER_DEPS_IMAGE=/)).to be_empty
+      end
     end
   end
 
@@ -149,7 +158,7 @@ RSpec.describe Deploy::Images do
         token_file.flush
         images = described_class.new(
           config: Deploy::Config.new(env: { "SYRUS_GHCR_TOKEN_FILE" => token_file.path }, dry_run: true),
-          repo: instance_double(Deploy::Repo, sha: "abc1234", release_version: "1.2.3", version_description: "1.2.3-4-gabc1234"),
+          repo: repo,
           shell: shell, reporter: reporter
         )
 

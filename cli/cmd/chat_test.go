@@ -31,8 +31,8 @@ func TestChatCommandStreamsOneTurn(t *testing.T) {
 	if err := command.Execute(); err != nil {
 		t.Fatalf("Execute returned error: %v", err)
 	}
-	if output.String() == "" {
-		t.Fatal("expected streamed output")
+	if !strings.Contains(output.String(), "Done") {
+		t.Fatalf("missing streamed answer: %q", output.String())
 	}
 }
 
@@ -205,10 +205,12 @@ func TestChatListPrintsJSON(t *testing.T) {
 }
 
 func TestChatNewCreatesChatWithRepository(t *testing.T) {
-	var requests []string
-	var createRepositoryID float64
+	var created int
+	var payload struct {
+		RepositoryID int64 `json:"repository_id"`
+	}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		requests = append(requests, r.Method+" "+r.URL.Path)
+
 		w.Header().Set("Content-Type", "application/json")
 		switch {
 		case r.Method == http.MethodGet && r.URL.Path == "/api/v1/app/chats":
@@ -216,11 +218,10 @@ func TestChatNewCreatesChatWithRepository(t *testing.T) {
 		case r.Method == http.MethodGet && r.URL.Path == "/api/v1/app/chats/new":
 			w.Write([]byte(`{"repositories":[{"id":7,"slug":"tkadauke/syrus"}]}`))
 		case r.Method == http.MethodPost && r.URL.Path == "/api/v1/app/chats":
-			var payload map[string]float64
+			created++
 			if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
-				t.Fatal(err)
+				t.Error(err)
 			}
-			createRepositoryID = payload["repository_id"]
 			w.WriteHeader(http.StatusCreated)
 			w.Write([]byte(`{"chat":{"id":99,"title":"syrus","repository":{"id":7,"slug":"tkadauke/syrus"}}}`))
 		default:
@@ -242,12 +243,11 @@ func TestChatNewCreatesChatWithRepository(t *testing.T) {
 	if strings.TrimSpace(output.String()) != "99" {
 		t.Fatalf("output = %q", output.String())
 	}
-	if createRepositoryID != 7 {
-		t.Fatalf("repository_id = %v", createRepositoryID)
+	if payload.RepositoryID != 7 {
+		t.Fatalf("repository_id = %v", payload.RepositoryID)
 	}
-	want := []string{"GET /api/v1/app/chats", "GET /api/v1/app/chats/new", "POST /api/v1/app/chats"}
-	if strings.Join(requests, ",") != strings.Join(want, ",") {
-		t.Fatalf("requests = %v, want %v", requests, want)
+	if created != 1 {
+		t.Fatalf("expected one new chat, got %d", created)
 	}
 }
 

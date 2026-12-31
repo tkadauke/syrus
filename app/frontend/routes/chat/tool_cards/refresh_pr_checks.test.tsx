@@ -1,5 +1,8 @@
-import { fireEvent, render, screen } from "@testing-library/react"
-import { beforeEach, describe, expect, it, vi } from "vitest"
+import { stubClipboardWriteText } from "@app/test/app/domGlobals"
+import { restoreAppTestGlobals } from "@app/test/app/lifecycle"
+import { expectCatalogExamples } from "../../../../../spec/support/toolCardAssertions"
+import { fireEvent, render, screen, waitFor } from "@testing-library/react"
+import { afterEach, describe, expect, it } from "vitest"
 import type { ToolCardContext } from "@app/pluginToolCards"
 import { normalizedToolCardParsedResult, normalizedToolName } from "../toolRendering"
 import refreshPrChecksToolCard, { examples } from "./refresh_pr_checks"
@@ -14,11 +17,9 @@ function context(overrides: Partial<ToolCardContext> = {}): ToolCardContext {
   }
 }
 
-describe("refresh_pr_checks tool card", () => {
-  beforeEach(() => {
-    Object.assign(navigator, { clipboard: { writeText: vi.fn().mockResolvedValue(undefined) } })
-  })
+afterEach(restoreAppTestGlobals)
 
+describe("refresh_pr_checks tool card", () => {
   it("registers under the exact MCP tool name", () => {
     expect(refreshPrChecksToolCard.toolName).toBe("refresh_pr_checks")
   })
@@ -29,7 +30,7 @@ describe("refresh_pr_checks tool card", () => {
     expect(refreshPrChecksToolCard.collapsedSummary?.(context({ parsedResult }))).toBe("JOB-42 (repair-ci) PR #314 checks refreshed: failing")
   })
 
-  it("renders linked entities, commit SHAs, refreshed check states, markdown summaries, and next action", () => {
+  it("renders linked entities, commit SHAs, refreshed check states, markdown summaries, and next action", async () => {
     const parsedResult = {
       job_id: 42,
       slug: "repair-ci",
@@ -67,17 +68,21 @@ describe("refresh_pr_checks tool card", () => {
     expect(screen.getAllByText("GitHub Actions").length).toBeGreaterThan(0)
     expect(screen.getByRole("link", { name: "frontend-lint" })).toHaveAttribute("href", "https://github.com/acme/widgets/actions/runs/2")
     expect(screen.getByText("success")).toBeInTheDocument()
-    expect(screen.getByTestId("markdown-preview-content").querySelector("strong")).toHaveTextContent("1 example failed")
+    expect(screen.getByRole("strong")).toHaveTextContent("1 example failed")
     expect(screen.getByRole("button", { name: "Show more" })).toBeInTheDocument()
     expect(screen.getByText(/inspect the failing checks/i)).toBeInTheDocument()
 
     expect(screen.getByRole("link", { name: "abc123456789" })).toHaveAttribute("href", `https://github.com/acme/widgets/commit/${parsedResult.head_sha}`)
     expect(screen.getByRole("link", { name: "def123456789" })).toHaveAttribute("href", `https://github.com/acme/widgets/commit/${parsedResult.base_sha}`)
+    let copied = ""
+    stubClipboardWriteText(async (text) => {
+      copied = text
+    })
     fireEvent.click(screen.getByRole("button", { name: `Copy ${parsedResult.head_sha} to clipboard` }))
-    expect(navigator.clipboard.writeText).toHaveBeenCalledWith(parsedResult.head_sha)
+    await waitFor(() => expect(copied).toBe(parsedResult.head_sha))
 
     expect(screen.getAllByRole("link", { name: "rspec" })).toHaveLength(2)
-    expect(screen.getAllByRole("link", { name: "rspec" })[0]).toHaveAttribute("href", "https://github.com/acme/widgets/actions/runs/1")
+    for (const link of screen.getAllByRole("link", { name: "rspec" })) expect(link).toHaveAttribute("href", "https://github.com/acme/widgets/actions/runs/1")
   })
 
   it("rejects unsafe check links and wraps long names", () => {
@@ -91,7 +96,7 @@ describe("refresh_pr_checks tool card", () => {
     render(<>{refreshPrChecksToolCard.renderExpanded(context({ parsedResult }))}</>)
 
     const name = screen.getByText("a-very-long-check-name-that-needs-to-wrap-on-mobile")
-    expect(name.closest("a")).toBeNull()
+    for (const link of screen.queryAllByRole("link", { hidden: true })) expect(link).not.toContainElement(name)
     expect(name).toHaveClass("min-w-0", "break-words", "[overflow-wrap:anywhere]")
     expect(screen.queryByRole("link", { name: /a-very-long/ })).not.toBeInTheDocument()
   })
@@ -154,6 +159,6 @@ describe("refresh_pr_checks tool card", () => {
   })
 
   it("includes catalog examples for required scenarios", () => {
-    expect(examples.map((example) => example.id)).toEqual(["successful_refresh", "already_current", "missing_pr", "provider_failure"])
+    expectCatalogExamples(examples, ["successful_refresh", "already_current", "missing_pr", "provider_failure"])
   })
 })

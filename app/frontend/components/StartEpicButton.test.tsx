@@ -7,11 +7,30 @@ import type { ChatProposal } from "../api/chats"
 
 function proposal(overrides: Partial<ChatProposal> = {}): ChatProposal {
   return {
-    id: 1, kind: "epic", kind_label: "Epic", state: "confirmed", state_label: "Confirmed",
-    title: "Onboarding", slug: "onboarding", body: "", proposed: false, resolved: true,
-    epic_bundle: true, scoped_repository_slug: "acme/widgets", dependency_slugs: [], dependencies: [], has_dependencies: false, target_epic_id: null, target_epic_label: null,
-    app_update_path: "", app_confirm_path: "", app_reject_path: "", materialized_label: "EPIC-1", materialized_path: "/epics/3",
-    materialized_epic_state: "backlog", materialized_epic_state_path: "/api/v1/app/epics/3/state",
+    id: 1,
+    kind: "epic",
+    kind_label: "Epic",
+    state: "confirmed",
+    state_label: "Confirmed",
+    title: "Onboarding",
+    slug: "onboarding",
+    body: "",
+    proposed: false,
+    resolved: true,
+    epic_bundle: true,
+    scoped_repository_slug: "acme/widgets",
+    dependency_slugs: [],
+    dependencies: [],
+    has_dependencies: false,
+    target_epic_id: null,
+    target_epic_label: null,
+    app_update_path: "",
+    app_confirm_path: "",
+    app_reject_path: "",
+    materialized_label: "EPIC-1",
+    materialized_path: "/epics/3",
+    materialized_epic_state: "backlog",
+    materialized_epic_state_path: "/api/v1/app/epics/3/state",
     ...overrides
   }
 }
@@ -70,10 +89,9 @@ describe("StartEpicButton", () => {
 
     await waitFor(() => expect(screen.getByText("In progress")).toBeInTheDocument())
     expect(onNotice).toHaveBeenCalledWith("Epic moved to In Progress — its Jobs will start.")
-    const [url, init] = fetchSpy.mock.calls[0]
-    expect(url).toBe("/api/v1/app/epics/3/state")
-    expect(init?.method).toBe("PATCH")
-    expect(JSON.parse(init?.body as string)).toEqual({ target_state: "in_progress", override: true })
+    const request = fetchSpy.mock.calls.find(([url, init]) => url === "/api/v1/app/epics/3/state" && init?.method === "PATCH")
+    expect(request).toBeDefined()
+    expect(JSON.parse(String(request?.[1]?.body))).toMatchObject({ target_state: "in_progress", override: true })
   })
 
   it("hides the Start button for product owners", () => {

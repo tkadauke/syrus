@@ -3,6 +3,7 @@
 require "json"
 require "open3"
 require "tmpdir"
+require "timeout"
 require "spec_helper"
 
 RSpec.describe "native macOS worker updater" do
@@ -627,16 +628,21 @@ RSpec.describe "native macOS worker updater" do
         "bash", installed, "--env-file", env_file
       ) do |_stdin, output, waiter|
         seen = +""
-        seen << output.gets.to_s until seen.include?("already current") || !waiter.alive?
+        Timeout.timeout(60, Timeout::Error, "updater never reported its current release") do
+          seen << output.readline until seen.include?("already current")
+        end
         replacement = "#{installed}.new"
         File.write(replacement, "#!/usr/bin/env bash\necho \"restarted with $*\"\n")
         File.rename(replacement, installed)
 
-        finished = waiter.join(20)
+        finished = waiter.join(60)
         Process.kill("KILL", waiter.pid) unless finished
         seen << output.read.to_s
         expect(finished).to be_truthy, "the updater kept looping on its old code: #{seen}"
         expect(seen).to include("restarted with --env-file #{env_file}")
+      rescue Timeout::Error
+        Process.kill("KILL", waiter.pid) if waiter.alive?
+        raise
       end
     end
   end

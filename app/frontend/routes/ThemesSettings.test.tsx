@@ -132,7 +132,8 @@ describe("ThemesSettingsRoute", () => {
     fireEvent.change(screen.getByLabelText("Light text-primary"), { target: { value: "#ffffff" } })
     fireEvent.click(screen.getByRole("button", { name: "Save" }))
 
-    expect(await screen.findAllByText(/light text-primary/)).toHaveLength(2)
+    const alerts = await screen.findAllByRole("alert")
+    expect(alerts.filter((alert) => alert.textContent?.includes("light text-primary"))).toHaveLength(2)
     expect(screen.getByLabelText("Light text-primary")).toHaveAttribute("aria-invalid", "true")
     expect(screen.getByLabelText("Light surface")).toHaveAttribute("aria-invalid", "true")
   })

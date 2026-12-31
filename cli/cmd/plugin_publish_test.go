@@ -3,12 +3,15 @@ package cmd
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -17,12 +20,16 @@ import (
 
 type fakePublisher struct {
 	uploads         []string
+	packageBytes    []byte
 	path            string
 	entry           []byte
 	indexRepository string
 }
 
-func (publisher *fakePublisher) Upload(_ context.Context, repository, tag, name string, _ []byte) (string, error) {
+func (publisher *fakePublisher) Upload(_ context.Context, repository, tag, name string, data []byte) (string, error) {
+	if strings.HasSuffix(name, ".tar.gz") {
+		publisher.packageBytes = data
+	}
 	publisher.uploads = append(publisher.uploads, repository+"/"+tag+"/"+name)
 	return "https://downloads.example.test/" + name, nil
 }
@@ -122,7 +129,8 @@ func TestPluginPublishUsesHostingInterfaceAndRequiresSubmissionConsent(t *testin
 	if err := command.Execute(); err != nil {
 		t.Fatal(err)
 	}
-	if len(publisher.uploads) != 2 || publisher.path != "" {
+	const archive = "acme/weather/v1.2.3/acme_weather-1.2.3.syrus-plugin.tar.gz"
+	if !slices.Contains(publisher.uploads, archive) || !slices.Contains(publisher.uploads, archive+".sig") || publisher.path != "" {
 		t.Fatalf("uploads=%v submitted=%q", publisher.uploads, publisher.path)
 	}
 	if runner.request.Mode != "build" {
@@ -139,7 +147,11 @@ func TestPluginPublishUsesHostingInterfaceAndRequiresSubmissionConsent(t *testin
 	if err := command.Execute(); err != nil {
 		t.Fatal(err)
 	}
-	if publisher.path != "acme_weather/1.2.3.json" || !bytes.Contains(publisher.entry, []byte(`"package_digest": "sha256:`)) {
+	var release pluginRegistryRelease
+	if err := json.Unmarshal(publisher.entry, &release); err != nil {
+		t.Fatal(err)
+	}
+	if publisher.path != "acme_weather/1.2.3.json" || len(publisher.packageBytes) == 0 || release.PackageDigest != fmt.Sprintf("sha256:%x", sha256.Sum256(publisher.packageBytes)) {
 		t.Fatalf("submission path=%q entry=%s", publisher.path, publisher.entry)
 	}
 }
@@ -174,8 +186,7 @@ func TestPluginPublishDefaultsAndSelectsRegistryUnlessExplicitlyOverridden(t *te
 		{ID: 2, Name: "partners", URL: "git+https://github.com/acme/plugin-index.git"},
 		{ID: 3, Name: "mirror", URL: "https://registry.example.test"},
 	}
-	api := &fakePluginRegistryAPI{registries: registries}
-	useFakePluginRegistryAPI(t, api)
+	servePluginRegistries(t, registries, nil)
 	if repository, err := resolveSubmissionRepository(t.Context(), "", ""); err != nil || repository != "tkadauke/syrus-plugins" {
 		t.Fatalf("canonical repository=%q error=%v", repository, err)
 	}

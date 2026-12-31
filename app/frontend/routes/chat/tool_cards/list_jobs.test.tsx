@@ -65,7 +65,11 @@ describe("list_jobs tool card", () => {
       "tool_card_search_docs_"
     ]
     const englishKeys = Object.keys(enChat).filter((key) => prefixes.some((prefix) => key.startsWith(prefix)))
-    expect(englishKeys.length).toBeGreaterThan(50)
+    for (const prefix of prefixes)
+      expect(
+        englishKeys.some((key) => key.startsWith(prefix)),
+        prefix
+      ).toBe(true)
     for (const locale of [deChat, laChat]) {
       for (const key of englishKeys) expect(locale[key as keyof typeof locale], key).toBeTruthy()
     }
@@ -95,32 +99,30 @@ describe("list_jobs tool card", () => {
       ]
     }
 
-    const { container } = render(
-      <>{listJobsToolCard.renderExpanded(context({ input: { state: "open", label: "syrus:skip-prepare", limit: 10 }, parsedResult }))}</>
-    )
+    render(<>{listJobsToolCard.renderExpanded(context({ input: { state: "open", label: "syrus:skip-prepare", limit: 10 }, parsedResult }))}</>)
 
     expect(screen.getByRole("table")).toBeInTheDocument()
     expect(screen.getByRole("link", { name: "JOB-4048" })).toHaveAttribute("href", "/jobs/4048")
     expect(screen.getByText("readable")).toBeInTheDocument()
     expect(screen.getByRole("link", { name: "PR #12" })).toHaveAttribute("href", "https://github.com/tkadauke/syrus/pull/12")
-    expect(screen.getAllByRole("link", { name: "tkadauke/syrus" })[0]).toHaveAttribute("href", "https://github.com/tkadauke/syrus")
+    for (const link of screen.getAllByRole("link", { name: "tkadauke/syrus" })) expect(link).toHaveAttribute("href", "https://github.com/tkadauke/syrus")
     expect(screen.getByRole("link", { name: "syrus/cards/mobile-layout" })).toHaveAttribute(
       "href",
       "https://github.com/tkadauke/syrus/tree/syrus%2Fcards%2Fmobile-layout"
     )
-    expect(screen.getByText("Kind:").parentElement).toHaveTextContent("issue")
-    expect(screen.getByText("Issue:").parentElement).toHaveTextContent("#91")
+    expect(screen.getByRole("cell", { name: /Kind:/ })).toHaveTextContent(/Kind:\s*issue/)
+    expect(screen.getByRole("cell", { name: /Issue:/ })).toHaveTextContent(/Issue:\s*#91/)
     expect(screen.getByText("implemented")).toBeInTheDocument()
-    expect(screen.getByText("Agent:").parentElement).toHaveTextContent("codex")
-    expect(screen.getByText("Setting:").parentElement).toHaveTextContent("default")
-    expect(screen.getByText("Goal:").parentElement).toHaveTextContent("#77")
-    expect(screen.getByText("Created:").parentElement).toHaveTextContent("2026-10-18T10:00:00Z")
-    expect(screen.getByText("Updated:").parentElement).toHaveTextContent("2026-10-19T11:30:00Z")
+    expect(screen.getByRole("cell", { name: /Agent:/ })).toHaveTextContent(/Agent:\s*codex/)
+    expect(screen.getByRole("cell", { name: /Setting:/ })).toHaveTextContent(/Setting:\s*default/)
+    expect(screen.getByRole("cell", { name: /Goal:/ })).toHaveTextContent(/Goal:\s*#77/)
+    expect(screen.getByRole("cell", { name: /Created:/ })).toHaveTextContent(/Created:\s*2026-10-18T10:00:00Z/)
+    expect(screen.getByRole("cell", { name: /Updated:/ })).toHaveTextContent(/Updated:\s*2026-10-19T11:30:00Z/)
     expect(screen.getByRole("link", { name: "JOB-4049" })).toHaveAttribute("href", "/jobs/4049")
     expect(screen.getByText("Fix bug")).toBeInTheDocument()
-    expect(container.querySelector("table")).toHaveClass("block", "sm:table")
-    expect(container.querySelector('td[data-label="Source"]')).toBeInTheDocument()
-    expect(container.querySelector('td[data-label="Lifecycle"]')).toBeInTheDocument()
+    expect(screen.getByRole("table")).toHaveClass("block", "sm:table")
+    expect(screen.getByRole("cell", { name: /Kind:/ })).toHaveAttribute("data-label", "Source")
+    expect(screen.getByRole("cell", { name: /Created:/ })).toHaveAttribute("data-label", "Lifecycle")
     expect(screen.getByText(/Showing 2, limit 10/)).toHaveTextContent("Label: syrus:skip-prepare")
   })
 

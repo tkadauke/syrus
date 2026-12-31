@@ -1,62 +1,29 @@
-import { EventEmitter } from "node:events"
 import os from "node:os"
 import path from "node:path"
-import { PassThrough } from "node:stream"
 import { afterEach, describe, expect, it, vi } from "vitest"
+import { spawn } from "../spec/support/dockerProcess"
+import { home } from "../spec/support/localBackend"
 
-const stateDir = path.join(os.tmpdir(), `syrus-installer-cancel-${process.pid}`)
-
-vi.mock("electron", () => ({ app: { getAppPath: () => "/app", isPackaged: false }, dialog: {}, shell: {} }))
-vi.mock("../electron/settings.js", () => ({
-  currentStackIdentity: () => ({ project: "syrus", dataVolume: "syrus_syrus-data", defaultPort: 3000 }),
-  localStateDir: () => stateDir,
-  saveBackendConfig: vi.fn(),
-  setOnboardingResumeLocal: vi.fn()
-}))
-vi.mock("../electron/installer/installPaths.js", () => ({
-  installerCommand: () => ({ command: "/bin/sh", args: ["install.sh"] }),
-  installerScriptPath: () => "install.sh",
-  readBackendManifest: async () => null
-}))
+const stateDir = path.join(home, ".syrus", "local")
 
 // The lock open is held until the test releases it, so a cancel can land
 // while the driver is still acquiring the install lock.
-let releaseLockOpen: () => void = () => {}
+let holdLock: (() => Promise<void>) | undefined
 vi.mock("node:fs/promises", async () => {
   const actual = await vi.importActual<typeof import("node:fs/promises")>("node:fs/promises")
   const open: typeof actual.open = async (...args) => {
-    if (String(args[1]) === "wx") {
-      await new Promise<void>((resolve) => {
-        releaseLockOpen = resolve
-      })
-    }
+    if (args[0] === path.join(stateDir, "install.pid") && args[1] === "wx") await holdLock?.()
     return actual.open(...args)
   }
   const fs = { ...actual, open }
   return { ...fs, default: fs }
 })
 
-const spawned: EventEmitter[] = []
-vi.mock("node:child_process", async () => {
-  const actual = await vi.importActual<typeof import("node:child_process")>("node:child_process")
-  const spawn = () => {
-    const child = Object.assign(new EventEmitter(), {
-      pid: 999_999,
-      stdout: new PassThrough(),
-      stderr: new PassThrough(),
-      kill: vi.fn()
-    })
-    spawned.push(child)
-    return child
-  }
-  const childProcess = { ...actual, spawn }
-  return { ...childProcess, default: childProcess }
-})
-
 const { OnboardingDriver } = await import("../electron/installer/installerDriver")
 
 describe("OnboardingDriver cancellation", () => {
   afterEach(async () => {
+    holdLock = undefined
     const fs = await vi.importActual<typeof import("node:fs/promises")>("node:fs/promises")
     await fs.rm(stateDir, { recursive: true, force: true })
   })
@@ -69,20 +36,26 @@ describe("OnboardingDriver cancellation", () => {
     const states: string[] = []
     const driver = new OnboardingDriver({ onState: (state) => states.push(state.phase), onLogLine: () => {} })
 
+    let releaseLockOpen!: () => void
+    const lockPending = new Promise<void>((entered) => {
+      holdLock = () => new Promise<void>((release) => {
+        releaseLockOpen = release
+        entered()
+      })
+    })
     const install = driver.startInstall()
-    await vi.waitFor(() => expect(releaseLockOpen).not.toBe(undefined))
-    await new Promise((resolve) => setTimeout(resolve, 10))
+    await lockPending
     const cancelled = driver.cancelInstall()
     releaseLockOpen()
     await install
     await cancelled
 
-    expect(spawned).toEqual([])
+    expect(spawn).not.toHaveBeenCalled()
     expect(driver.getState().phase).toBe("welcome")
     expect(states).not.toContain("local.installing")
     expect(driver.installRunning()).toBe(false)
     const fs = await vi.importActual<typeof import("node:fs/promises")>("node:fs/promises")
-    await expect(fs.stat(path.join(stateDir, "install.pid"))).rejects.toThrow()
+    await expect(fs.stat(path.join(stateDir, "install.pid"))).rejects.toMatchObject({ code: "ENOENT" })
   })
 
   // A stale lock was broken only when its PID was dead. An install
@@ -100,14 +73,11 @@ describe("OnboardingDriver cancellation", () => {
     await fs.utimes(lockPath, beforeBoot, beforeBoot)
 
     const driver = new OnboardingDriver({ onState: () => {}, onLogLine: () => {} })
-    const install = driver.startInstall()
-    for (let attempt = 0; attempt < 50 && spawned.length === 0; attempt += 1) {
-      releaseLockOpen()
-      await new Promise((resolve) => setTimeout(resolve, 5))
-    }
-    await install
+    await driver.startInstall()
 
     expect(driver.getState().phase).toBe("local.installing")
-    expect(spawned).toHaveLength(1)
+    expect(spawn).toHaveBeenCalledTimes(1)
+    spawn.mock.results[0].value.emit("close", 1)
+    await driver.cancelInstall()
   })
 })

@@ -43,8 +43,10 @@ RSpec.describe "desktop recording HUD" do
 
   it "tears the HUD down on every lifecycle exit (close, crash, reload, quit)" do
     main = read("electron/main.ts")
-    # At least the window-close, render-process-gone, navigation, and quit paths.
-    expect(main.scan("recorderHudController?.hide()").size).to be >= 4
+    [ "onClosed: () =>", 'on("render-process-gone",', 'on("did-start-navigation",', 'app.on("before-quit",' ].each do |event|
+      handlers = main.scan(/^([ ]*)[^\n]*#{Regexp.escape(event)}[^\n]*\{\n(.*?)^\1\}/m).map(&:last)
+      expect(handlers).to include(a_string_including("recorderHudController?.hide()")), "#{event} must dismiss the recording HUD"
+    end
   end
 
   it "exposes the recorderHud bridge on window.syrusShell" do

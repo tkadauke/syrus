@@ -1,3 +1,4 @@
+import { expectCatalogExamples } from "../../../../../spec/support/toolCardAssertions"
 import { render, screen } from "@testing-library/react"
 import { describe, expect, it } from "vitest"
 import type { ToolCardContext } from "@app/pluginToolCards"
@@ -18,7 +19,7 @@ describe("get_job_diff tool card", () => {
   it("registers under the exact MCP tool name", () => {
     expect(getJobDiffToolCard.toolName).toBe("get_job_diff")
     expect(normalizedToolName("mcp__syrus-chat-sidecar__get_job_diff")).toBe("get_job_diff")
-    expect(examples.map((example) => example.id)).toEqual(["paginated_diff", "missing_diff", "page_out_of_range"])
+    expectCatalogExamples(examples, ["paginated_diff", "missing_diff", "page_out_of_range"])
   })
 
   it("summarizes the collapsed row with page info", () => {

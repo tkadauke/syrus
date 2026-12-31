@@ -1,14 +1,21 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import { MemoryRouter } from "react-router-dom"
-import { describe, expect, it, vi } from "vitest"
+import { afterEach, describe, expect, it, vi } from "vitest"
 import type { AdminSmartFolder } from "../api/adminSmartFolders"
 import { AdminSmartFolderNav } from "./AdminSmartFolderNav"
 
+function folderUpdate(id: number) {
+  const request = vi.mocked(window.fetch).mock.calls.find(([url, init]) => url === "/api/v1/app/smart_folders/" + id && init?.method === "PATCH")
+  return request && JSON.parse(String(request[1]?.body)).smart_folder
+}
+
 describe("AdminSmartFolderNav", () => {
+  afterEach(() => vi.restoreAllMocks())
+
   it("renames user-defined smart folders inline", async () => {
     const onMutationSuccess = vi.fn()
-    const fetchSpy = mockSmartFolderFetch()
+    mockSmartFolderFetch()
     renderNav({ onMutationSuccess })
 
     showSavedFolderActions("Saved queue", 3)
@@ -18,13 +25,7 @@ describe("AdminSmartFolderNav", () => {
     fireEvent.keyDown(screen.getByLabelText("Rename Saved queue"), { key: "Enter" })
 
     await waitFor(() => {
-      expect(fetchSpy).toHaveBeenCalledWith(
-        "/api/v1/app/smart_folders/10",
-        expect.objectContaining({
-          method: "PATCH",
-          body: JSON.stringify({ smart_folder: { name: "Needs attention", position: 0 } })
-        })
-      )
+      expect(folderUpdate(10)).toMatchObject({ name: "Needs attention", position: 0 })
     })
     await waitFor(() => {
       expect(onMutationSuccess).toHaveBeenCalledTimes(1)
@@ -33,7 +34,7 @@ describe("AdminSmartFolderNav", () => {
 
   it("deletes user-defined smart folders after confirmation", async () => {
     const onMutationSuccess = vi.fn()
-    const fetchSpy = mockSmartFolderFetch()
+    mockSmartFolderFetch()
     renderNav({ onMutationSuccess })
 
     showSavedFolderActions("Saved queue", 3)
@@ -42,10 +43,7 @@ describe("AdminSmartFolderNav", () => {
     fireEvent.click(within(screen.getByRole("menu")).getByRole("menuitem", { name: "Confirm delete" }))
 
     await waitFor(() => {
-      expect(fetchSpy).toHaveBeenCalledWith(
-        "/api/v1/app/smart_folders/10",
-        expect.objectContaining({ method: "DELETE" })
-      )
+      expect(window.fetch).toHaveBeenCalledWith("/api/v1/app/smart_folders/10", expect.objectContaining({ method: "DELETE" }))
     })
     await waitFor(() => {
       expect(onMutationSuccess).toHaveBeenCalledTimes(1)
@@ -73,29 +71,17 @@ describe("AdminSmartFolderNav", () => {
 
   it("patches positions when user-defined smart folders are reordered by drag and drop", async () => {
     const onMutationSuccess = vi.fn()
-    const fetchSpy = mockSmartFolderFetch()
+    mockSmartFolderFetch()
     renderNav({ folders: smartFolders(), onMutationSuccess })
     const dataTransfer = dataTransferStub()
 
-    fireEvent.dragStart(screen.getByRole("link", { name: "Saved queue 3" }).parentElement!, { dataTransfer })
-    fireEvent.dragOver(screen.getByRole("link", { name: "Escalations 1" }).parentElement!, { dataTransfer })
-    fireEvent.drop(screen.getByRole("link", { name: "Escalations 1" }).parentElement!, { dataTransfer })
+    fireEvent.dragStart(screen.getByRole("link", { name: "Saved queue 3" }), { dataTransfer })
+    fireEvent.dragOver(screen.getByRole("link", { name: "Escalations 1" }), { dataTransfer })
+    fireEvent.drop(screen.getByRole("link", { name: "Escalations 1" }), { dataTransfer })
 
     await waitFor(() => {
-      expect(fetchSpy).toHaveBeenCalledWith(
-        "/api/v1/app/smart_folders/11",
-        expect.objectContaining({
-          method: "PATCH",
-          body: JSON.stringify({ smart_folder: { name: "Escalations", position: 0 } })
-        })
-      )
-      expect(fetchSpy).toHaveBeenCalledWith(
-        "/api/v1/app/smart_folders/10",
-        expect.objectContaining({
-          method: "PATCH",
-          body: JSON.stringify({ smart_folder: { name: "Saved queue", position: 1 } })
-        })
-      )
+      expect(folderUpdate(11)).toMatchObject({ name: "Escalations", position: 0 })
+      expect(folderUpdate(10)).toMatchObject({ name: "Saved queue", position: 1 })
     })
     await waitFor(() => {
       expect(onMutationSuccess).toHaveBeenCalledTimes(1)
@@ -142,7 +128,7 @@ describe("AdminSmartFolderNav", () => {
   it("uses the shared compact spacing contract for plugin saved folders", () => {
     renderNav({
       activeFolderId: 10,
-      folders: smartFolders().map((folder) => folder.id === 10 ? { ...folder, active: true } : folder)
+      folders: smartFolders().map((folder) => (folder.id === 10 ? { ...folder, active: true } : folder))
     })
 
     const sidebar = screen.getByRole("heading", { name: "Queues" }).parentElement
@@ -362,37 +348,35 @@ function smartFolders(): AdminSmartFolder[] {
 
 function savedFilter() {
   return {
-    and: [
-      { value: "runs", op: "is", field: "queue_name" }
-    ]
+    and: [{ value: "runs", op: "is", field: "queue_name" }]
   }
 }
 
 function changedFilter() {
   return {
-    and: [
-      { field: "queue_name", op: "is", value: "merges" }
-    ]
+    and: [{ field: "queue_name", op: "is", value: "merges" }]
   }
 }
 
 function showSavedFolderActions(name: string, count: number) {
-  fireEvent.mouseEnter(screen.getByRole("link", { name: `${name} ${count}` }).parentElement!)
+  fireEvent.mouseEnter(screen.getByRole("link", { name: `${name} ${count}` }))
 }
 
 function mockSmartFolderFetch() {
-  return vi.spyOn(window, "fetch").mockImplementation(() => Promise.resolve(
-    new Response(
-      JSON.stringify({
-        subject_type: "admin_queue",
-        subject_label: "Admin queue",
-        dashboard_path: "/admin/queue",
-        smart_folders: [],
-        message: "Smart folder updated."
-      }),
-      { status: 200, headers: { "Content-Type": "application/json" } }
+  return vi.spyOn(window, "fetch").mockImplementation(() =>
+    Promise.resolve(
+      new Response(
+        JSON.stringify({
+          subject_type: "admin_queue",
+          subject_label: "Admin queue",
+          dashboard_path: "/admin/queue",
+          smart_folders: [],
+          message: "Smart folder updated."
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } }
+      )
     )
-  ))
+  )
 }
 
 function dataTransferStub() {

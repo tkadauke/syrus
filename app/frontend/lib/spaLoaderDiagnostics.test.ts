@@ -1,43 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest"
-
-const upstream = vi.hoisted(() => ({
-  warmupListener: null as (() => void) | null,
-  stopWarmup: vi.fn(),
-  warmEverythingNow: vi.fn(),
-  clearWarmupState: vi.fn(),
-  snapshot: vi.fn(() => ({
-    entries: [
-      {
-        id: "route:Chat",
-        group: null,
-        priority: 0,
-        state: "queued",
-        source: null,
-        startedAt: null,
-        durationMs: null,
-        manifestKey: "app/frontend/routes/Chat.tsx",
-        size: null
-      }
-    ],
-    queue: ["route:Chat"],
-    loading: null,
-    paused: false,
-    pauseReasons: [],
-    stoppedAfterFailure: false
-  }))
-}))
-
-vi.mock("./chunkWarmup", () => ({
-  chunkWarmup: {
-    snapshot: upstream.snapshot,
-    subscribe: (listener: () => void) => {
-      upstream.warmupListener = listener
-      return upstream.stopWarmup
-    },
-    warmEverythingNow: upstream.warmEverythingNow,
-    clearWarmupState: upstream.clearWarmupState
-  }
-}))
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 function startupSnapshot() {
   return {
@@ -58,13 +19,13 @@ function startupSnapshot() {
 }
 
 describe("spaLoaderDiagnostics", () => {
-  beforeEach(() => {
+  beforeEach(async () => {
     vi.resetModules()
-    upstream.warmupListener = null
-    upstream.stopWarmup.mockClear()
-    upstream.warmEverythingNow.mockClear()
-    upstream.clearWarmupState.mockClear()
-    upstream.snapshot.mockClear()
+    const { chunkWarmup } = await import("./chunkWarmup")
+    chunkWarmup.register("route:Chat", async () => ({}), { priority: 0, manifestKey: "app/frontend/routes/Chat.tsx" })
+  })
+
+  afterEach(() => {
     delete window.SyrusStartupDiagnostics
   })
 
@@ -87,27 +48,36 @@ describe("spaLoaderDiagnostics", () => {
 
     const snapshot = spaLoaderDiagnostics.snapshot()
     expect(spaLoaderDiagnostics.snapshot()).toBe(snapshot)
-    expect(snapshot.warmup.entries[0].size).toBe(8192)
-    upstream.warmupListener?.()
+    expect(snapshot.warmup.entries).toContainEqual(expect.objectContaining({ id: "route:Chat", size: 8192 }))
+    const { chunkWarmup } = await import("./chunkWarmup")
+    chunkWarmup.disable("signed_out")
     expect(first).toHaveBeenCalledOnce()
     expect(second).toHaveBeenCalledOnce()
+    expect(spaLoaderDiagnostics.snapshot().warmup.pauseReasons).toContain("signed_out")
+    first.mockClear()
     startupListener()
-    expect(first).toHaveBeenCalledTimes(2)
+    expect(first).toHaveBeenCalledOnce()
 
     unsubscribeFirst()
-    expect(upstream.stopWarmup).not.toHaveBeenCalled()
+    first.mockClear()
+    second.mockClear()
+    chunkWarmup.disable("dev_server")
+    expect(first).not.toHaveBeenCalled()
+    expect(second).toHaveBeenCalledOnce()
     unsubscribeSecond()
-    expect(upstream.stopWarmup).toHaveBeenCalledOnce()
     expect(stopStartup).toHaveBeenCalledOnce()
+    const detached = spaLoaderDiagnostics.snapshot()
+    chunkWarmup.disable("signed_out")
+    expect(spaLoaderDiagnostics.snapshot()).toBe(detached)
   })
 
-  it("delegates the in-tab testing actions", async () => {
+  it("queues registered chunks and clears the queue through the in-tab testing actions", async () => {
     const { spaLoaderDiagnostics } = await import("./spaLoaderDiagnostics")
-
+    const unsubscribe = spaLoaderDiagnostics.subscribe(() => {})
     spaLoaderDiagnostics.warmEverythingNow()
+    expect(spaLoaderDiagnostics.snapshot().warmup.queue).toContain("route:Chat")
     spaLoaderDiagnostics.clearWarmupState()
-
-    expect(upstream.warmEverythingNow).toHaveBeenCalledOnce()
-    expect(upstream.clearWarmupState).toHaveBeenCalledOnce()
+    expect(spaLoaderDiagnostics.snapshot().warmup.queue).not.toContain("route:Chat")
+    unsubscribe()
   })
 })

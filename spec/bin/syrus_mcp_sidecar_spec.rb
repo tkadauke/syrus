@@ -60,25 +60,23 @@ RSpec.describe "bin/syrus-mcp-sidecar" do
   end
 
   def run_proxy(url:, input:)
-    stdout = +""
-    stderr = +""
-    status = nil
-    Timeout.timeout(5) do
-      Open3.popen3(
-        clean_env.merge("SYRUS_MCP_PROXY_URL" => url, "SYRUS_MCP_PROXY_INVOCATION_CONTEXT" => "proxy-token"),
-        RbConfig.ruby,
-        "bin/syrus-mcp-proxy",
-        chdir: root,
-        unsetenv_others: true
-      ) do |stdin, out, err, wait_thread|
+    Open3.popen3(
+      clean_env.merge("SYRUS_MCP_PROXY_URL" => url, "SYRUS_MCP_PROXY_INVOCATION_CONTEXT" => "proxy-token"),
+      RbConfig.ruby,
+      "bin/syrus-mcp-proxy",
+      chdir: root,
+      unsetenv_others: true
+    ) do |stdin, out, err, wait_thread|
+      Timeout.timeout(60, Timeout::Error, "MCP proxy did not finish the JSON-RPC exchange") do
+        stderr = Thread.new { err.read }
         stdin.write(input)
         stdin.close
-        stdout = out.read
-        stderr = err.read
-        status = wait_thread.value
+        [ out.read, stderr.value, wait_thread.value ]
       end
+    rescue Timeout::Error
+      Process.kill("KILL", wait_thread.pid) if wait_thread.alive?
+      raise
     end
-    [ stdout, stderr, status ]
   end
 
   it "does not log successful SystemExit shutdown as a startup failure" do
@@ -220,7 +218,7 @@ RSpec.describe "bin/syrus-mcp-sidecar" do
       expect(lines).not_to include("")
       frames = lines.map { |line| JSON.parse(line) }
       expect(frames.map { |frame| frame.fetch("id") }).to eq([ 1, 2 ])
-      expect(3.times.map { requests.pop.fetch("method") }).to eq([ "initialize", "notifications/initialized", "tools/list" ])
+      expect(Array.new(requests.size) { requests.pop(true).fetch("method") }).to eq([ "initialize", "notifications/initialized", "tools/list" ])
     end
   end
 

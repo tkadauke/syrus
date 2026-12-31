@@ -2,7 +2,7 @@ package cmd
 
 import (
 	"bytes"
-	"io"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -23,20 +23,37 @@ func TestNormalizeJobIDAcceptsSlugs(t *testing.T) {
 		{"JOB-", "", true},
 	}
 	for _, tc := range cases {
-		got, err := normalizeJobID(tc.input)
-		if tc.isErr {
-			if err == nil {
-				t.Errorf("normalizeJobID(%q) expected error, got %q", tc.input, got)
+		t.Run(tc.input, func(t *testing.T) {
+			var approved string
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if tc.isErr {
+					t.Errorf("invalid job reference reached %s", r.URL)
+				}
+				if r.Method == http.MethodGet {
+					w.Write([]byte(`{"job":{"entity_revision":7}}`))
+					return
+				}
+				if r.Method == http.MethodPost {
+					approved = r.URL.Path
+				}
+				w.WriteHeader(http.StatusNoContent)
+			}))
+			defer server.Close()
+			writeTestCredentials(t, server.URL)
+			cmd := NewApproveCommand()
+			cmd.SetArgs([]string{tc.input})
+			cmd.SetOut(&bytes.Buffer{})
+			err := cmd.Execute()
+			if tc.isErr {
+				if err == nil {
+					t.Errorf("accepted invalid reference %q", tc.input)
+				}
+				return
 			}
-			continue
-		}
-		if err != nil {
-			t.Errorf("normalizeJobID(%q) error: %v", tc.input, err)
-			continue
-		}
-		if got != tc.want {
-			t.Errorf("normalizeJobID(%q) = %q, want %q", tc.input, got, tc.want)
-		}
+			if err != nil || approved != "/api/v1/app/jobs/"+tc.want+"/approve" {
+				t.Errorf("approval of %q: path=%q, want job %s, err=%v", tc.input, approved, tc.want, err)
+			}
+		})
 	}
 }
 
@@ -45,15 +62,18 @@ func TestApproveCommandAcceptsNumericJobID(t *testing.T) {
 	t.Setenv("HOME", home)
 
 	var requestedURL string
-	var requestedBody string
+	var requestedBody struct {
+		ExpectedRevision int64 `json:"expected_revision"`
+	}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodGet {
 			_, _ = w.Write([]byte(`{"job":{"id":42,"entity_revision":7}}`))
 			return
 		}
 		requestedURL = r.URL.String()
-		body, _ := io.ReadAll(r.Body)
-		requestedBody = string(body)
+		if err := json.NewDecoder(r.Body).Decode(&requestedBody); err != nil {
+			t.Error(err)
+		}
 		w.WriteHeader(http.StatusNoContent)
 	}))
 	defer server.Close()
@@ -72,8 +92,8 @@ func TestApproveCommandAcceptsNumericJobID(t *testing.T) {
 	if requestedURL != "/api/v1/app/jobs/42/approve" {
 		t.Fatalf("unexpected request URL: %s", requestedURL)
 	}
-	if requestedBody != `{"expected_revision":7}` {
-		t.Fatalf("unexpected request body: %s", requestedBody)
+	if requestedBody.ExpectedRevision != 7 {
+		t.Fatalf("unexpected request body: %v", requestedBody)
 	}
 	if got := output.String(); got != "Approved JOB-42. Landing will begin shortly.\n" {
 		t.Fatalf("output = %q", got)

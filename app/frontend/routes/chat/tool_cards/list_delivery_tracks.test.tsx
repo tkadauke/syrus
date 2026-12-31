@@ -1,3 +1,4 @@
+import { expectCatalogExamples } from "../../../../../spec/support/toolCardAssertions"
 import { render, screen } from "@testing-library/react"
 import { describe, expect, it } from "vitest"
 import type { ToolCardContext } from "@app/pluginToolCards"
@@ -11,7 +12,7 @@ const payload = {
   repository: "tkadauke/syrus",
   tracks: [
     {
-      name: "default",
+      name: "production",
       default: true,
       branch: "main",
       review_grade_phase: "review",
@@ -44,12 +45,13 @@ describe("list_delivery_tracks tool card", () => {
   })
 
   it("renders every grade phase, sync target, and responsive cell labels", () => {
-    const { container } = render(<>{listDeliveryTracksToolCard.renderExpanded(context({ parsedResult: payload }))}</>)
-    expect(screen.getAllByText("default")).toHaveLength(2)
+    render(<>{listDeliveryTracksToolCard.renderExpanded(context({ parsedResult: payload }))}</>)
+    expect(screen.getByRole("cell", { name: /production/ })).toHaveTextContent("default")
+    expect(screen.getByRole("cell", { name: /Track\s*staging/ })).not.toHaveTextContent("default")
     for (const value of ["review", "landing", "ci-failure", "branch-health"]) expect(screen.getByText(value)).toBeInTheDocument()
     expect(screen.getByRole("link", { name: "develop" })).toHaveAttribute("href", "https://github.com/tkadauke/syrus/tree/develop")
-    expect(container.querySelector('[data-label="CI failure phase"]')).toBeInTheDocument()
-    expect(container.querySelector('[data-label="Sync after landing"]')).toBeInTheDocument()
+    expect(screen.getByRole("cell", { name: /ci-failure/ })).toHaveAttribute("data-label", "CI failure phase")
+    expect(screen.getByRole("cell", { name: /develop/ })).toHaveAttribute("data-label", "Sync after landing")
   })
 
   it("renders the linked repository with an empty state", () => {
@@ -71,6 +73,6 @@ describe("list_delivery_tracks tool card", () => {
   })
 
   it("provides catalog examples for populated, empty, and error results", () => {
-    expect(examples.map((example) => example.id)).toEqual(["multiple_tracks", "empty", "error"])
+    expectCatalogExamples(examples, ["multiple_tracks", "empty", "error"])
   })
 })

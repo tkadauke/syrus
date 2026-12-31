@@ -1,31 +1,24 @@
 import { fireEvent, render, screen } from "@testing-library/react"
-import { MemoryRouter } from "react-router-dom"
+import { MemoryRouter, useLocation } from "react-router-dom"
 import { beforeEach, describe, expect, it, vi } from "vitest"
-import {
-  type GraphEdge,
-  type GraphNode,
-  TopoDepGraph,
-  computeNodeLayers,
-  computeOrderedColumns,
-} from "./TopoDepGraph"
+import { type GraphEdge, type GraphNode, TopoDepGraph, computeNodeLayers, computeOrderedColumns } from "./TopoDepGraph"
 
-const mockNavigate = vi.fn()
-vi.mock("react-router-dom", async (importOriginal) => {
-  const mod = await importOriginal<typeof import("react-router-dom")>()
-  return { ...mod, useNavigate: () => mockNavigate }
-})
+function CurrentPath() {
+  return <output aria-label="Current path">{useLocation().pathname}</output>
+}
 
-function node(id: string, overrides: Partial<GraphNode> = {}): GraphNode {
-  return {
+type NodeOverrides = Partial<Extract<GraphNode, { kind: "epic" }>> | (Partial<Extract<GraphNode, { kind: "job" }>> & { kind: "job" })
+
+function node(id: string, overrides: NodeOverrides = {}): GraphNode {
+  const defaults = {
     id,
-    kind: "epic",
     label: `${id} Test label`,
     state: "open",
     epic_id: 1,
     url: `/epics/${id}`,
-    is_focal: false,
-    ...overrides,
+    is_focal: false
   }
+  return overrides.kind === "job" ? { ...defaults, ...overrides } : { ...defaults, kind: "epic", ...overrides }
 }
 
 function edge(from_id: string, to_id: string): GraphEdge {
@@ -36,6 +29,7 @@ function renderGraph(nodes: GraphNode[], edges: GraphEdge[]) {
   render(
     <MemoryRouter>
       <TopoDepGraph edges={edges} nodes={nodes} />
+      <CurrentPath />
     </MemoryRouter>
   )
 }
@@ -131,7 +125,10 @@ describe("computeOrderedColumns", () => {
 
     const columns = computeOrderedColumns(nodes, edges)
 
-    expect(columnIds(columns)).toEqual([["a", "b"], ["d", "c"]])
+    expect(columnIds(columns)).toEqual([
+      ["a", "b"],
+      ["d", "c"]
+    ])
   })
 
   it("routes a multi-layer edge through dummy layers without distorting unrelated card order", () => {
@@ -175,7 +172,6 @@ describe("computeOrderedColumns", () => {
 
 describe("TopoDepGraph", () => {
   beforeEach(() => {
-    mockNavigate.mockReset()
     Object.assign(navigator, {
       clipboard: { writeText: vi.fn().mockResolvedValue(undefined) }
     })
@@ -191,13 +187,7 @@ describe("TopoDepGraph", () => {
   })
 
   it("renders a button for each node showing its label", () => {
-    renderGraph(
-      [
-        node("epic_1", { label: "EPIC-1 My Epic" }),
-        node("epic_2", { label: "EPIC-2 Other Epic" }),
-      ],
-      []
-    )
+    renderGraph([node("epic_1", { label: "EPIC-1 My Epic" }), node("epic_2", { label: "EPIC-2 Other Epic" })], [])
     expect(screen.getByText("My Epic")).toBeInTheDocument()
     expect(screen.getByText("Other Epic")).toBeInTheDocument()
   })
@@ -209,8 +199,30 @@ describe("TopoDepGraph", () => {
   })
 
   it("renders the state pill for each node", () => {
-    renderGraph([node("n", { state: "open" })], [])
-    expect(screen.getByText("open")).toBeInTheDocument()
+    renderGraph(
+      [
+        node("epic_1", { state: "in_progress", work_status: { state: "in_progress", effective_state: "landing", outcome: null } }),
+        node("job_2", { kind: "job", state: "closed", work_status: { state: "closed", effective_state: "merged", outcome: "merged" } }),
+        node("job_3", { kind: "job", state: "closed" }),
+        node("job_4", { kind: "job", state: "queued" }),
+        node("job_5", { kind: "job", state: "running" }),
+        node("job_6", { kind: "job", state: "failed" })
+      ],
+      []
+    )
+    for (const [label, tone] of [
+      ["Landing", "info"],
+      ["Merged", "success"],
+      ["Closed", "neutral"],
+      ["Queued", "info"],
+      ["Running", "info"],
+      ["Failed", "danger"]
+    ]) {
+      expect(screen.getByText(label).closest("[data-work-tone]")).toHaveAttribute("data-work-tone", tone)
+    }
+    expect(document.querySelectorAll("[data-work-motion=spin]")).toHaveLength(1)
+    expect(document.querySelectorAll("[data-work-motion=dock]")).toHaveLength(1)
+    expect(document.querySelector("[data-work-motion=fade]")).toBeNull()
   })
 
   it("applies focal ring styling to the focal node", () => {
@@ -240,19 +252,20 @@ describe("TopoDepGraph", () => {
 
   it("navigates to the node url when clicked", () => {
     renderGraph([node("n", { url: "/epics/EPIC-7" })], [])
-    fireEvent.click(screen.getByTestId("epic-compact-card"))
-    expect(mockNavigate).toHaveBeenCalledWith("/epics/EPIC-7")
+    fireEvent.click(screen.getByRole("link", { name: "n Test label" }))
+    expect(screen.getByRole("status", { name: "Current path" })).toHaveTextContent("/epics/EPIC-7")
   })
 
   it("navigates to job url for job nodes", () => {
     renderGraph([node("j", { kind: "job", url: "/jobs/JOB-42" })], [])
-    fireEvent.click(screen.getByTestId("job-compact-card"))
-    expect(mockNavigate).toHaveBeenCalledWith("/jobs/JOB-42")
+    fireEvent.click(screen.getByRole("link", { name: "j Test label" }))
+    expect(screen.getByRole("status", { name: "Current path" })).toHaveTextContent("/jobs/JOB-42")
   })
 
   it("renders all nodes as compact cards", () => {
-    renderGraph([node("a"), node("b"), node("c")], [])
-    expect(screen.getAllByTestId("epic-compact-card")).toHaveLength(3)
+    const nodes = [node("a"), node("b"), node("c")]
+    renderGraph(nodes, [])
+    for (const { label } of nodes) expect(screen.getByRole("link", { name: label })).toHaveAttribute("data-testid", "epic-compact-card")
   })
 
   it("renders graph slugs as copyable controls without navigating the card", () => {
@@ -261,7 +274,7 @@ describe("TopoDepGraph", () => {
     fireEvent.click(screen.getByRole("button", { name: "Copy EPIC-7 to clipboard" }))
 
     expect(navigator.clipboard.writeText).toHaveBeenCalledWith("EPIC-7")
-    expect(mockNavigate).not.toHaveBeenCalled()
+    expect(screen.getByRole("status", { name: "Current path" })).toHaveTextContent(/^\/$/)
   })
 
   it("removes old arrows immediately when the graph changes", () => {
@@ -284,8 +297,9 @@ describe("TopoDepGraph", () => {
 
   it("places nodes with edges in separate columns", () => {
     renderGraph([node("a"), node("b")], [edge("a", "b")])
-    // Both nodes rendered in separate layer-columns
-    expect(screen.getAllByTestId("epic-compact-card")).toHaveLength(2)
+    const first = screen.getByRole("link", { name: "a Test label" })
+    const second = screen.getByRole("link", { name: "b Test label" })
+    expect(first.parentElement).not.toBe(second.parentElement)
   })
 
   it("accepts a className prop applied to the container", () => {
