@@ -53,6 +53,7 @@ function validSlugPath(url: string) {
     safePath(path) &&
     route !== "/" &&
     !route.includes("//") &&
+    !/^\/(?:app-shell\/)?(?:setup|repositories\/[^/]+\/memberships)\/?$/i.test(route) &&
     !/^\/(?:s(?:\/|$)|api$|(?:[A-Z][A-Z0-9_]*-\d+|workflows|epics|achievements|service-worker\.js|metrics|up|readyz|manifest\.json)\/?$)/.test(route) &&
     extra === undefined &&
     (fragment === undefined || /^[\w.-]{1,80}$/.test(fragment))
