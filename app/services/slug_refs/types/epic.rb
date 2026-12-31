@@ -8,9 +8,18 @@ module SlugRefs
       def self.preview_available? = true
       def self.client_path(number) = "/epics/#{canonical_slug(number)}"
 
-      def self.record_for(number, user:)
-        scope = user&.admin? ? ::Epic.all : ::Epic.accessible_to(user)
-        scope.find_by(number: number)
+      def self.navigation_category = "epics"
+      def self.navigation_title(record) = record.title
+
+      def self.record_for(id, user:)
+        records_for([ id ], user:)[id]
+      end
+
+      def self.records_for(ids, user:)
+        return {} unless user
+
+        scope = user.admin? ? ::Epic.all : ::Epic.accessible_to(user)
+        scope.where(number: ids).index_by(&:number)
       end
 
       def self.web_path(record)
