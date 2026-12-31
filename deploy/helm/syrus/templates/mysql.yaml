@@ -47,6 +47,9 @@ spec:
         - --slow-query-log=ON
         - --long-query-time=1
         - --log-output=TABLE
+        {{- range $m.extraArgs }}
+        - {{ . | quote }}
+        {{- end }}
         env:
         - name: TZ
           value: {{ .Values.timezone | quote }}

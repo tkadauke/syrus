@@ -371,6 +371,9 @@ mysql:
   # -- [environment] Compute workers surge during a rollout, so each deploy
   # briefly doubles their connection pools; size for that peak.
   maxConnections: 600
+  # -- [environment] More mysqld flags, after the chart's own (a small
+  # environment may turn off the performance schema, for example).
+  extraArgs: []
   # -- [environment]
   resources: {}
   # -- [environment]
