@@ -1715,12 +1715,27 @@ class ImmutableSourceCheckout
       return [] unless packages.is_a?(Hash)
 
       packages.flat_map do |package_path, package|
-        next [] unless package_path.to_s.start_with?("node_modules/")
+        bin_dir = node_bin_dir_for(package_path.to_s)
+        next [] unless bin_dir
 
-        node_bin_paths(package, fallback_name: package_path.to_s.delete_prefix("node_modules/"))
+        node_bin_paths(package, bin_dir: bin_dir, fallback_name: package_path.to_s)
       end.uniq.sort
     rescue JSON::ParserError
       []
+    end
+
+    # npm links a package's executables into the `.bin` of the node_modules
+    # directory that holds the package: `node_modules/.bin` for a top-level
+    # package, `node_modules/a/node_modules/.bin` for a copy nested under `a`.
+    # Expecting every bin at the top level demanded a `node_modules/.bin/sass`
+    # that a lock holding only a nested sass never produces, so every restore
+    # of the local prepare cache failed validation and each grader on a host
+    # reinstalled the dependencies its neighbour had just installed.
+    NODE_PACKAGE_PATH = %r{\A(?<modules>(?:.+/)?node_modules)/(?:@[^/]+/)?[^/]+\z}
+
+    def node_bin_dir_for(package_path)
+      match = NODE_PACKAGE_PATH.match(package_path)
+      match && "#{match[:modules]}/.bin"
     end
 
     def installed_node_bins
@@ -1747,7 +1762,10 @@ class ImmutableSourceCheckout
       []
     end
 
-    def node_bin_paths(package, fallback_name:)
+    # Named as npm names the links: a string `bin` takes the package's name,
+    # and every name is reduced to its last segment, so `@scope/tool` links as
+    # `tool`.
+    def node_bin_paths(package, fallback_name:, bin_dir: "node_modules/.bin")
       return [] unless package.is_a?(Hash)
 
       raw = package["bin"]
@@ -1755,15 +1773,16 @@ class ImmutableSourceCheckout
         if raw.is_a?(Hash)
           raw.keys
         elsif raw.is_a?(String)
-          [ fallback_name ]
+          [ package["name"].presence || fallback_name ]
         else
           []
         end
 
       names.filter_map do |name|
-        next if name.blank?
+        name = File.basename(name.to_s.tr("\\:", "//"))
+        next if name.blank? || name == "/"
 
-        "node_modules/.bin/#{name}"
+        "#{bin_dir}/#{name}"
       end
     end
   end
