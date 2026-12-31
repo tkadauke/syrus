@@ -1,4 +1,4 @@
-// Class strings for the Go to… dialog, kept out of JSX so each layout decision is named.
+// Class strings for the quick-navigation dialog, kept out of JSX so each layout decision is named.
 // Values follow the approved mockup: 680px panel, 49px rows, 32px icon tiles, 620px mobile breakpoint.
 export const styles = {
   panel:
