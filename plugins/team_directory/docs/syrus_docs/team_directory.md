@@ -1,7 +1,7 @@
 # Team Directory
 
 The `team_directory` plugin provides a read-only directory of people using a
-Syrus instance. It is enabled by default and can be toggled in **Admin →
+Syrus instance. It is disabled by default and can be toggled in **Admin →
 Plugins**.
 
 ## What operators can see
@@ -19,6 +19,14 @@ Every page and API endpoint requires an authenticated operator. The directory
 does not grant access to linked work, allow editing another operator, or alter
 core team authorization. Its self-profile action only links to the existing
 account editor.
+
+## Go to…
+
+On multi-user instances, **All** can find directory profiles by name or GitHub
+handle. Start a query with `@` to search handles only. A result opens the
+person’s read-only profile. Profiles without a public name or handle are
+omitted, and email addresses are never used as search terms or labels.
+Disabling Team Directory also makes saved profile destinations unavailable.
 
 ## Single-operator instances
 

@@ -3256,7 +3256,9 @@ specific agent.
 
 When more than one user exists and the default-disabled Team Directory plugin
 has been enabled, the app shows a team directory with each
-member's role, profile link, and lightweight workload counts. Single-user
+member's role, profile link, and lightweight workload counts. Team Directory
+also supplies **Go to…** with profile links searchable by name or GitHub
+handle in **All**. Email addresses stay out of these results. Single-user
 instances keep the primary navigation focused on the solo operator's work.
 
 That model keeps solo operation simple and team operation centralized
