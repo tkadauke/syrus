@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import { afterEach, expect, it, vi } from "vitest"
 import { ApiError, postJson } from "../../api/client"
+import i18n from "../../i18n"
 import { NavigationClient } from "../../navigation/client"
 import type { Manifest, Target } from "../../navigation/types"
 import { GoToDialog } from "./GoToDialog"
@@ -213,6 +214,22 @@ it("waits for a pending write before rechecking access and never displays its pr
 })
 
 const slotTwo = { key: "@", code: "Digit2", ctrlKey: true, shiftKey: true }
+
+it("localizes favorite keycaps while retaining the standard accessible binding", async () => {
+  const language = i18n.language
+  await i18n.changeLanguage("de")
+  try {
+    api.mockResolvedValueOnce(reply(alpha))
+    setup([])
+    expect(await screen.findByRole("option")).toHaveAttribute("aria-keyshortcuts", "Control+Shift+1")
+    expect(screen.getByText("Strg")).toBeVisible()
+    expect(screen.getByText("Umschalt")).toBeVisible()
+  } finally {
+    await act(async () => {
+      await i18n.changeLanguage(language)
+    })
+  }
+})
 
 it("keeps the original shortcut in a filtered tab and follows only a freshly resolved route", async () => {
   api.mockResolvedValueOnce(reply(alpha, beta)).mockResolvedValueOnce(reply(alpha, { ...beta, url: "/items/new" }))
