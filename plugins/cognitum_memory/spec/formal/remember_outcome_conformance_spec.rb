@@ -1,4 +1,5 @@
 require "rails_helper"
+require_relative "../support/cognitum_requests"
 
 # Conformance (formal/ORACLE.md): plugins/cognitum_memory/formal/fixtures/
 # remember_outcome.json is RememberOutcome.classify, one case per kind of
@@ -7,49 +8,21 @@ require "rails_helper"
 #
 # Each case runs the real cognitum_write_memory tool
 # (CognitumMemory::WriteMemoryTool.call) with a connected write-capable
-# account and the real CognitumMemory::Client. Cognitum itself is stubbed
-# (WebMock), and so is the connected-accounts broker's permission check, which
-# only hands the Client its token. Every answer carries a message worded to
+# account and the real CognitumMemory::Client. WebMock supplies Cognitum's
+# responses. Every answer carries a message worded to
 # mislead ("Memory saved."): the tool must report the model's status from the
 # structured status alone, and claim a save ("Saved to Cognitum.") exactly
 # when the model does.
 RSpec.describe "RememberOutcome model conformance" do
+  include CognitumRequests
+
   cases = FormalConformance.cases("remember_outcome")
 
   let(:user) { Factories.user }
 
-  def stub_cognition(status)
-    content = JSON.generate({ message: "Memory saved." }.merge(status.empty? ? {} : { status: status }))
-    stub_request(:post, CognitumMemory::Client::ENDPOINT.to_s).to_return(
-      { status: 200, body: Rails.root.join("plugins/cognitum_memory/spec/fixtures/mcp/initialize.json").read,
-        headers: { "Mcp-Session-Id" => "session-1" } },
-      { status: 202, body: "" },
-      { status: 200, body: JSON.generate(jsonrpc: "2.0", id: 2, result: { content: [ { type: "text", text: content } ] }) }
-    )
-  end
-
-  def create_write_account
-    credential = CredentialStore::Credential.create!(name: "cognition-write-#{user.id}",
-      credential_type: "connected_accounts.oauth", scope_type: "user", scope_id: user.id,
-      owner_user: user, created_by: user, payload: JSON.generate(access_token: "stored-secret"),
-      safe_metadata: { "refreshable" => false },
-      target_constraints: { "allowed_url_prefixes" => [ CognitumMemory::Client::ENDPOINT.to_s ] },
-      allowed_surfaces: [ "api" ], allowed_tools: [ "connected_accounts.broker" ])
-    ConnectedAccounts::Account.create!(provider: "cognitum", display_label: "Cognitum account",
-      granted_scopes: %w[cognition.read cognition.write], scope_ceiling: %w[cognition.read cognition.write],
-      status: "connected", owner_kind: "user", owner_user: user,
-      credential_store_credential: credential, read_only: false, acting_modes: [ "as_owner" ])
-  end
-
   before do
     user.update!(memory_store_provider: "cognitum")
-    create_write_account
-    allow(Syrus::Host::ToolContext).to receive(:from_server_context).and_return(instance_double(McpToolContext, user:))
-    # The connected-accounts broker decides whether the write may happen at
-    # all, not what Cognitum's answer means; it hands the real Client a token.
-    access = instance_double(ConnectedAccounts::Access)
-    allow(ConnectedAccounts::AccountClient).to receive(:with_access).and_yield(access)
-    allow(access).to receive(:with_token).and_yield("remote-secret")
+    create_account(user, scopes: %w[cognition.read cognition.write], read_only: false)
   end
 
   it "covers every kind of structured status" do
@@ -61,9 +34,9 @@ RSpec.describe "RememberOutcome model conformance" do
     status, claims_save = example.values_at("status", "claims_save")
 
     it "reports #{status} for the status #{input_status.inspect}" do
-      stub_cognition(input_status)
+      stub_cognitum({ message: "Memory saved." }.merge(input_status.empty? ? {} : { status: input_status }))
 
-      result = CognitumMemory::WriteMemoryTool.call(content: "I have six dogs", server_context: Object.new)
+      result = CognitumMemory::WriteMemoryTool.call(content: "I have six dogs", server_context:)
 
       expect(result).not_to be_error
       reply = result.content.sole

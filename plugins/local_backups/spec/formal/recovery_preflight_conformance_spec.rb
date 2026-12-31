@@ -52,12 +52,17 @@ RSpec.describe "RecoveryPreflight model conformance" do
   end
 
   it "covers every set of missing facts against every set of accepted codes" do
-    expect(cases.size).to eq(32 * 32)
-    expect(cases.flat_map { |c| c.fetch("missing") + c.fetch("accepted") }.uniq).to match_array(codes)
+    subsets = (0..codes.size).flat_map { |size| codes.sort.combination(size).to_a }
+    pairs = cases.map { |c| [ c.fetch("missing").sort, c.fetch("accepted").sort ] }
+    expect(pairs).to match_array(subsets.product(subsets))
   end
 
-  it "reaches exactly the 18 sets of missing facts the checks can report together" do
-    expect(cases.map { |c| c.fetch("missing") }.uniq.count(&reachable)).to eq(3 * 3 * 2)
+  it "reaches all sets of missing facts the checks can report together" do
+    choices = exclusive.map { |pair| [ nil, *pair ] }
+    independent = codes.to_a - exclusive.flatten
+    combinations = choices.first.product(*choices.drop(1), *independent.map { |code| [ nil, code ] })
+    expect(cases.map { |c| c.fetch("missing").sort }.uniq.select(&reachable))
+      .to match_array(combinations.map { |set| set.compact.sort })
   end
 
   cases.group_by { |c| c.fetch("missing") }.select { |missing, _| reachable.call(missing) }.each do |missing, examples|

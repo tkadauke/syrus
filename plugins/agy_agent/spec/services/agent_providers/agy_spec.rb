@@ -41,17 +41,20 @@ RSpec.describe AgentProviders::Agy do
   end
 
   it "resolves its configured default model for immutable provenance" do
-    allow(AgyInvocation).to receive(:configured_model).and_return("gemini-configured")
+    previous = ENV["SYRUS_AGY_MODEL"]
+    ENV["SYRUS_AGY_MODEL"] = "gemini-configured"
 
     expect(described_class.resolve_model(nil)).to eq("gemini-configured")
+  ensure
+    ENV["SYRUS_AGY_MODEL"] = previous
   end
 
   let(:user) { Factories.user(gemini_api_key: "AIza-test") }
   let(:job) { Factories.job(user: user) }
-  let(:workflow) { Workflow.create!(job: job, trigger_kind: "initial") }
-  let(:step) { Step.create!(workflow: workflow, kind: "implement", position: 0) }
-  let(:run) { Run.create!(job: job, step: step, trigger_kind: "initial") }
-  let(:workspace) { instance_double(WorkflowWorkspace, path: "/tmp/worktree") }
+  let(:run) { job.runs.last }
+  let(:workflow) { run.workflow }
+  let(:step) { run.step }
+  let(:workspace) { WorkflowWorkspace.new(workflow) }
 
   def set_persistent_mcp_feature(enabled)
     Feature.find_or_create_by!(slug: "persistent_mcp_sidecar") do |feature|
@@ -98,7 +101,7 @@ RSpec.describe AgentProviders::Agy do
 
     expect(result).to be_success
     expect(received).to include(
-      workspace_path: "/tmp/worktree",
+      workspace_path: workspace.path.to_s,
       prompt: "do it",
       api_key: "AIza-test",
       mcp_server: hash_including(
@@ -236,7 +239,7 @@ RSpec.describe AgentProviders::Agy do
     expect {
       described_class.new(run: run, workspace: workspace, parent_session_id: nil)
                      .run(prompt: "do it", log_sink: ->(*, **) { })
-    }.to raise_error(AgentProviders::ConfigurationError, /Gemini API key/)
+    }.to raise_error(AgentProviders::ConfigurationError)
   end
 
   it "passes captured parent transcript JSONL for workflow resume" do
@@ -319,27 +322,25 @@ RSpec.describe AgentProviders::Agy do
 
   describe "#session_capture" do
     it "reads Antigravity's canonical JSONL path when the invocation result omitted transcript data" do
-      Dir.mktmpdir do |home|
-        allow(WorkflowWorkspace).to receive(:agent_home_for).with(workflow, "agy").and_return(home)
-        path = AgyAgent::SessionPaths.canonical_path_for(
-          home: home,
-          cwd: workspace.path,
-          session_id: "S-captured"
-        )
-        FileUtils.mkdir_p(File.dirname(path))
-        File.write(path, "{\"event\":\"init\"}\n")
-        result = AgentInvocation::Result.new(turns: 1, exit_status: 0, timed_out: false,
-                                             is_error: false, outcome: "success",
-                                             final_text: nil, session_id: "S-captured")
+      home = WorkflowWorkspace.agent_home_for(workflow, "agy")
+      path = AgyAgent::SessionPaths.canonical_path_for(
+        home: home,
+        cwd: workspace.path,
+        session_id: "S-captured"
+      )
+      FileUtils.mkdir_p(File.dirname(path))
+      File.write(path, "{\"event\":\"init\"}\n")
+      result = AgentInvocation::Result.new(turns: 1, exit_status: 0, timed_out: false,
+                                           is_error: false, outcome: "success",
+                                           final_text: nil, session_id: "S-captured")
 
-        capture = described_class.new(run: run, workspace: workspace, parent_session_id: nil)
-                              .session_capture(result)
+      capture = described_class.new(run: run, workspace: workspace, parent_session_id: nil)
+                            .session_capture(result)
 
-        expect(capture.provider).to eq("agy")
-        expect(capture.session_id).to eq("S-captured")
-        expect(capture.transcript_jsonl).to include("init")
-        expect(capture.missing_message).to be_nil
-      end
+      expect(capture.provider).to eq("agy")
+      expect(capture.session_id).to eq("S-captured")
+      expect(capture.transcript_jsonl).to include("init")
+      expect(capture.missing_message).to be_nil
     end
 
     it "returns clear diagnostics when the captured session id is unsafe" do
@@ -366,15 +367,14 @@ RSpec.describe AgentProviders::Agy do
     end
 
     it "uses the routed account credentials instead of the user's default" do
-      invocation = double(:invocation, run: :ran)
-      expect(AgyInvocation).to receive(:new).with(anything, hash_including(api_key: "routed-secret")).and_return(invocation)
+      runner = ->(api_key:, **) { api_key }
 
       Dir.mktmpdir do |dir|
         result = described_class.invoke_one_shot(
-          workspace_path: dir, user: user, runner: nil, scope: "chat_title", prompt: "p",
+          workspace_path: dir, user: user, runner:, scope: "chat_title", prompt: "p",
           log_sink: ->(*, **) { }, timeout: 5, max_turns: 1, provider_account: routed
         )
-        expect(result).to eq(:ran)
+        expect(result).to eq("routed-secret")
       end
     end
   end

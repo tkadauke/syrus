@@ -32,9 +32,9 @@ RSpec.describe AgyCredentialProbe do
 
   it "runs a safe stream-json agy probe using the saved Gemini key" do
     captured = {}
-    allow(ProcessRunner).to receive(:new) do |kwargs|
-      captured = kwargs
-      instance_double(ProcessRunner, run: runner_result)
+    allow(ProcessRunner.backend).to receive(:run) do |request|
+      captured = request.to_h
+      runner_result
     end
 
     result = CredentialProbe.call(user: user, credential: "agy")
@@ -58,9 +58,9 @@ RSpec.describe AgyCredentialProbe do
   end
 
   it "classifies auth rejection without leaking the key" do
-    allow(ProcessRunner).to receive(:new) do |kwargs|
-      kwargs[:on_output_chunk].call({ type: "error", message: "rejected AIza-secret", code: 401, status: "UNAUTHENTICATED" }.to_json + "\n")
-      instance_double(ProcessRunner, run: runner_result(exit_status: 1))
+    allow(ProcessRunner.backend).to receive(:run) do |request|
+      request.on_output_chunk.call({ type: "error", message: "rejected AIza-secret", code: 401, status: "UNAUTHENTICATED" }.to_json + "\n")
+      runner_result(exit_status: 1)
     end
 
     result = CredentialProbe.call(user: user, credential: "agy")
@@ -79,9 +79,9 @@ RSpec.describe AgyCredentialProbe do
       { type: "error", code: 429 } => "warning",
       { type: "error", message: "401 unauthorized, usage limit, 429 rate limit" } => "probe_inconclusive"
     }.each do |event, status|
-      allow(ProcessRunner).to receive(:new) do |kwargs|
-        kwargs[:on_output_chunk].call(event.to_json + "\n")
-        instance_double(ProcessRunner, run: runner_result(exit_status: 1))
+      allow(ProcessRunner.backend).to receive(:run) do |request|
+        request.on_output_chunk.call(event.to_json + "\n")
+        runner_result(exit_status: 1)
       end
 
       expect(CredentialProbe.call(user: user, credential: "agy").details).to include(status: status)
@@ -89,9 +89,9 @@ RSpec.describe AgyCredentialProbe do
   end
 
   it "reports timeout/network/process failures as inconclusive" do
-    allow(ProcessRunner).to receive(:new) do |kwargs|
-      kwargs[:on_output_chunk].call("network unreachable\n")
-      instance_double(ProcessRunner, run: runner_result(timed_out: true))
+    allow(ProcessRunner.backend).to receive(:run) do |request|
+      request.on_output_chunk.call("network unreachable\n")
+      runner_result(timed_out: true)
     end
 
     result = CredentialProbe.call(user: user, credential: "agy")
@@ -102,7 +102,7 @@ RSpec.describe AgyCredentialProbe do
   end
 
   it "records provider availability evidence from refresh_for" do
-    allow(ProcessRunner).to receive(:new).and_return(instance_double(ProcessRunner, run: runner_result))
+    allow(ProcessRunner.backend).to receive(:run).and_return(runner_result)
 
     expect {
       result = described_class.refresh_for(user: user, force: true)

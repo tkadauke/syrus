@@ -11,7 +11,7 @@ RSpec.describe ReviewWorkspacePlugin::UiSlots do
     panel = described_class.ui_slots(
       slot: "dashboard.jobs.notice",
       context: { user:, subject: "job", accessible_jobs_scope: Job.all }
-    ).sole
+    ).select { |entry| entry[:id] == "review_workspace.ready_jobs" }.sole
 
     expect(panel).to include(
       id: "review_workspace.ready_jobs",
@@ -35,7 +35,7 @@ RSpec.describe ReviewWorkspacePlugin::UiSlots do
     panel = described_class.ui_slots(
       slot: "dashboard.jobs.notice",
       context: { user:, subject: "job", accessible_jobs_scope: Job.where(id: included.id) }
-    ).sole
+    ).select { |entry| entry[:id] == "review_workspace.ready_jobs" }.sole
 
     expect(panel.dig(:props, :count)).to eq(1)
   end

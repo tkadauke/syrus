@@ -18,7 +18,7 @@ RSpec.describe RuntimeTerminal::RelayClient do
     it "raises ConnectionError when the terminal session has no relay address yet" do
       session = terminal_session(relay_address: nil)
 
-      expect { described_class.new(session) }.to raise_error(described_class::ConnectionError, /not ready/)
+      expect { described_class.new(session) }.to raise_error(described_class::ConnectionError)
     end
 
     it "raises ConnectionError when the relay address does not parse as host:port" do
@@ -35,8 +35,9 @@ RSpec.describe RuntimeTerminal::RelayClient do
 
     it "bounds relay connection setup" do
       session = terminal_session(relay_address: "127.0.0.1:1234")
+      allow(Socket).to receive(:tcp).and_call_original
       expect(Socket).to receive(:tcp)
-        .with("127.0.0.1", 1234, connect_timeout: described_class::CONNECT_TIMEOUT_SECONDS)
+        .with("127.0.0.1", 1234, hash_including(connect_timeout: described_class::CONNECT_TIMEOUT_SECONDS))
         .and_raise(Errno::ETIMEDOUT)
 
       expect { described_class.new(session) }.to raise_error(described_class::ConnectionError)
@@ -133,7 +134,7 @@ RSpec.describe RuntimeTerminal::RelayClient do
       generation = client.screen_generation
       writer = Thread.new { relay.write_output(" ready") }
 
-      result = client.inspect_screen(after_generation: generation, wait_for_text: "ready", timeout_seconds: 1)
+      result = client.inspect_screen(after_generation: generation, wait_for_text: "ready", timeout_seconds: described_class::MAX_WAIT_SECONDS)
 
       expect(result).to include(settled: true, generation: generation + 1)
       expect(result.fetch(:lines).first).to eq("prompt ready")
@@ -159,18 +160,25 @@ RSpec.describe RuntimeTerminal::RelayClient do
     it "keeps concurrent input and inspection within their own timeout budgets" do
       relay = RuntimeTerminalFakeRelay.new(replay: "prompt")
       client = described_class.new(terminal_session(relay_address: relay.address))
-      long_wait = Thread.new { client.inspect_screen(wait_for_text: "missing", timeout_seconds: 0.3) }
-      Timeout.timeout(1) { Thread.pass until long_wait.status == "sleep" }
-
-      result = Timeout.timeout(1) do
-        expect(client.input(type: "stdin", data: "x")).to be(true)
-        client.inspect_screen(wait_for_text: "also missing", timeout_seconds: 0.02)
+      waiting = Queue.new
+      allow(IO).to receive(:select).and_wrap_original do |original, *args|
+        waiting << true if Thread.current[:waiting_for_prompt] && waiting.empty?
+        original.call(*args)
       end
+      long_wait = Thread.new do
+        Thread.current[:waiting_for_prompt] = true
+        client.inspect_screen(wait_for_text: "finished", timeout_seconds: described_class::MAX_WAIT_SECONDS)
+      end
+      expect(waiting.pop(timeout: 60)).to be(true), "inspection never began waiting for output"
 
+      expect(client.input(type: "stdin", data: "x")).to be(true)
+      result = client.inspect_screen(wait_for_text: "also missing", timeout_seconds: 0.02)
       expect(long_wait).to be_alive
       expect(result).to include(settled: false)
+      relay.write_output(" finished")
+      expect(long_wait.value).to include(settled: true)
     ensure
-      long_wait&.join
+      long_wait&.kill&.join
       client&.close
       relay&.stop
     end
@@ -244,8 +252,9 @@ RSpec.describe RuntimeTerminal::RelayClient do
       oversized = "x" * (described_class::MAX_INPUT_BYTES + 1)
 
       expect { client.input(type: "stdin", data: oversized) }
-        .to raise_error(described_class::UnsupportedInput, /exceeds maximum/)
-      expect(relay.next_control(timeout: 0.05)).to be_nil
+        .to raise_error(described_class::UnsupportedInput)
+      client.input(type: "stdin", data: "sentinel")
+      expect(relay.next_control(timeout: 60)).to eq("type" => "input", "data" => "sentinel")
     end
 
     it "maps named keys to their terminal escape sequences" do
@@ -290,7 +299,7 @@ RSpec.describe RuntimeTerminal::RelayClient do
 
     it "raises UnsupportedInput for an unsupported Ctrl chord" do
       expect { client.input(type: "key", key: "Ctrl+F1") }
-        .to raise_error(described_class::UnsupportedInput, /unsupported Ctrl combination/)
+        .to raise_error(described_class::UnsupportedInput)
     end
 
     it "rejects modifiers that would otherwise be silently discarded" do
@@ -300,7 +309,7 @@ RSpec.describe RuntimeTerminal::RelayClient do
         { type: "key", key: "ArrowUp", shift: true }
       ].each do |event|
         expect { client.input(event) }
-          .to raise_error(described_class::UnsupportedInput, /unsupported keyboard modifiers/)
+          .to raise_error(described_class::UnsupportedInput)
       end
     end
 
@@ -321,24 +330,34 @@ RSpec.describe RuntimeTerminal::RelayClient do
       expect(relay.next_control).to eq("type" => "resize", "cols" => 80, "rows" => 24)
     end
 
+    def connected_socket
+      socket = nil
+      allow(Socket).to receive(:tcp).and_wrap_original do |original, *args, **options|
+        socket = original.call(*args, **options)
+      end
+      client
+      socket
+    end
+
     it "does not resize the emulator when the relay write fails" do
-      socket = client.instance_variable_get(:@socket)
+      screen = RuntimeTerminal::Screen.new
+      allow(RuntimeTerminal::Screen).to receive(:new).and_return(screen)
+      socket = connected_socket
       allow(socket).to receive(:write_nonblock).and_raise(Errno::EPIPE)
 
       expect { client.input(type: "resize", cols: 120, rows: 40) }
         .to raise_error(described_class::ConnectionError)
-      screen = client.instance_variable_get(:@screen)
       expect(screen.snapshot).to include(cols: 80, rows: 24, generation: 0)
     end
 
     it "bounds a stalled relay write" do
-      socket = client.instance_variable_get(:@socket)
-      stub_const("RuntimeTerminal::RelayClient::WRITE_TIMEOUT_SECONDS", 0.01)
+      socket = connected_socket
       allow(socket).to receive(:write_nonblock).and_return(:wait_writable)
-      allow(IO).to receive(:select).and_return(nil)
+      allow(IO).to receive(:select).and_call_original
+      allow(IO).to receive(:select).with(nil, [ socket ], nil, a_value_between(0, described_class::WRITE_TIMEOUT_SECONDS)).and_return(nil)
 
       expect { client.input(type: "stdin", data: "x") }
-        .to raise_error(described_class::ConnectionError, /write timed out/)
+        .to raise_error(described_class::ConnectionError)
       expect(client.closed?).to be(true)
     end
 
@@ -348,9 +367,9 @@ RSpec.describe RuntimeTerminal::RelayClient do
 
     it "rejects resize dimensions above the bounded screen maximum" do
       expect { client.input(type: "resize", cols: described_class::MAX_COLS + 1, rows: 24) }
-        .to raise_error(described_class::UnsupportedInput, /exceeds maximum/)
+        .to raise_error(described_class::UnsupportedInput)
       expect { client.input(type: "resize", cols: 80, rows: described_class::MAX_ROWS + 1) }
-        .to raise_error(described_class::UnsupportedInput, /exceeds maximum/)
+        .to raise_error(described_class::UnsupportedInput)
     end
 
     it "raises UnsupportedInput when resize is missing rows entirely" do

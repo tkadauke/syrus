@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
@@ -14,6 +15,7 @@ import (
 	"path/filepath"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -167,23 +169,24 @@ func TestRejectsOutOfOrderAndOversizedChunks(t *testing.T) {
 }
 
 func TestCancelAndTimeoutReapingCloseSessions(t *testing.T) {
-	s, d, _ := newTestService(t, 10*time.Millisecond)
-	_, created := request(t, s, "POST", "/stream/sessions", []byte(`{"content_type":"audio/webm"}`))
-	id := created["id"].(string)
-	status, _ := request(t, s, "DELETE", "/stream/sessions/"+id, nil)
-	if status != 200 || !d.isClosed() {
-		t.Fatalf("cancel=%d closed=%v", status, d.isClosed())
-	}
-	d2 := &fakeDecoder{}
-	s.factory = func(string) (decoder, error) { return d2, nil }
-	_, _ = request(t, s, "POST", "/stream/sessions", []byte(`{"content_type":"audio/webm"}`))
-	deadline := time.Now().Add(time.Second)
-	for !d2.isClosed() && time.Now().Before(deadline) {
-		time.Sleep(5 * time.Millisecond)
-	}
-	if !d2.isClosed() {
-		t.Fatal("expired decoder was not closed")
-	}
+	synctest.Test(t, func(t *testing.T) {
+		s, d, _ := newTestService(t, 10*time.Millisecond)
+		_, created := request(t, s, "POST", "/stream/sessions", []byte(`{"content_type":"audio/webm"}`))
+		id := created["id"].(string)
+		status, _ := request(t, s, "DELETE", "/stream/sessions/"+id, nil)
+		if status != 200 || !d.isClosed() {
+			t.Fatalf("cancel=%d closed=%v", status, d.isClosed())
+		}
+		d2 := &fakeDecoder{}
+		s.factory = func(string) (decoder, error) { return d2, nil }
+		_, _ = request(t, s, "POST", "/stream/sessions", []byte(`{"content_type":"audio/webm"}`))
+		// Advance virtual time past expiry and allow the reaper to finish.
+		time.Sleep(time.Second)
+		synctest.Wait()
+		if !d2.isClosed() {
+			t.Fatal("expired decoder was not closed")
+		}
+	})
 }
 
 func TestDisconnectAndServiceShutdownCloseSessions(t *testing.T) {
@@ -377,23 +380,60 @@ func TestMediaDecoderFinishKeepsOutputBufferedWhenProcessExits(t *testing.T) {
 	}
 }
 
+// Signal after the child pipe accepts data, before the rest of the large write.
+type observedPipe struct {
+	io.WriteCloser
+	started chan struct{}
+}
+
+func (p observedPipe) Write(data []byte) (int, error) {
+	n, err := p.WriteCloser.Write(data[:1])
+	if err != nil {
+		return n, err
+	}
+	close(p.started)
+	m, err := p.WriteCloser.Write(data[n:])
+	return n + m, err
+}
+
+// Expire a deadline explicitly once the decoder is writing to the pipe.
+type writeDeadline struct{ context.Context }
+
+func (c writeDeadline) Err() error {
+	if c.Context.Err() != nil {
+		return context.DeadlineExceeded
+	}
+	return nil
+}
+
 func TestMediaDecoderCancellationUnblocksPipeWriteAndReapsProcess(t *testing.T) {
 	if _, err := exec.LookPath("sleep"); err != nil {
 		t.Skip("sleep unavailable")
 	}
-	media, err := startMediaDecoder(exec.Command("sleep", "30"))
+	media, err := startMediaDecoder(exec.Command("sleep", "120"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
-	defer cancel()
-	started := time.Now()
-	err = media.Feed(ctx, make([]byte, 4*1024*1024))
+	t.Cleanup(media.Close)
+	started := make(chan struct{})
+	media.stdin = observedPipe{media.stdin, started}
+	ctx, expire := context.WithCancel(context.Background())
+	defer expire()
+	done := make(chan error, 1)
+	go func() { done <- media.Feed(writeDeadline{ctx}, make([]byte, 4*1024*1024)) }()
+	select {
+	case <-started:
+		expire()
+	case <-time.After(time.Minute):
+		t.Fatal("decoder never wrote to the child pipe")
+	}
+	select {
+	case err = <-done:
+	case <-time.After(time.Minute):
+		t.Fatal("decoder write remained blocked after deadline")
+	}
 	if err != context.DeadlineExceeded {
 		t.Fatalf("feed error = %v, want deadline exceeded", err)
-	}
-	if elapsed := time.Since(started); elapsed > 3*time.Second {
-		t.Fatalf("cancelled feed took %s", elapsed)
 	}
 	if media.cmd.ProcessState == nil || !media.processExited {
 		t.Fatal("decoder process was not reaped")
@@ -404,11 +444,13 @@ func TestClientCancellationUnblocksSessionFeedAndRemovesSession(t *testing.T) {
 	if _, err := exec.LookPath("sleep"); err != nil {
 		t.Skip("sleep unavailable")
 	}
-	media, err := startMediaDecoder(exec.Command("sleep", "30"))
+	media, err := startMediaDecoder(exec.Command("sleep", "120"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	s := NewService(Config{Upstream: "http://127.0.0.1:1"})
+	started := make(chan struct{})
+	media.stdin = observedPipe{media.stdin, started}
 	s.factory = func(string) (decoder, error) { return media, nil }
 	s.transcriber = &fakeTranscriber{}
 	t.Cleanup(s.Close)
@@ -423,11 +465,16 @@ func TestClientCancellationUnblocksSessionFeedAndRemovesSession(t *testing.T) {
 		s.ServeHTTP(httptest.NewRecorder(), r)
 		close(done)
 	}()
-	time.Sleep(50 * time.Millisecond) // the child does not read stdin, so its pipe fills
+	select {
+	case <-started:
+	case <-time.After(time.Minute):
+		cancel()
+		t.Fatal("decoder never wrote to the child pipe")
+	}
 	cancel()
 	select {
 	case <-done:
-	case <-time.After(3 * time.Second):
+	case <-time.After(time.Minute):
 		t.Fatal("disconnected chunk request remained blocked")
 	}
 	if media.cmd.ProcessState == nil || !media.processExited {
@@ -440,7 +487,7 @@ func TestClientCancellationUnblocksSessionFeedAndRemovesSession(t *testing.T) {
 
 func TestUnsupportedStreamingFormat(t *testing.T) {
 	_, err := newMediaDecoder("audio/mp4")
-	if err == nil || fmt.Sprint(err) != "content type does not support streaming" {
+	if failure, ok := err.(protocolError); !ok || failure.Status != http.StatusUnsupportedMediaType {
 		t.Fatalf("error=%v", err)
 	}
 }

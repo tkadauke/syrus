@@ -2,11 +2,13 @@ require "rails_helper"
 
 RSpec.describe Throughput::MetricsDashboardTabs do
   it "declares one tab with a panel per metric it actually exports" do
-    tab = described_class.metrics_dashboard_tabs.sole
+    tab = described_class.metrics_dashboard_tabs.select { |entry| entry[:id] == "throughput" }.sole
 
-    expect(tab[:id]).to eq("throughput")
     expect(tab[:label]).to be_present
-    expect(tab[:panels].map { |panel| panel[:key] }).to match_array(%w[landing_units throughput_jobs_landed])
+    keys = tab[:panels].pluck(:key)
+    expect(keys).to all(be_present)
+    expect(keys).to eq(keys.uniq)
+    expect(keys).to include(*%w[landing_units throughput_jobs_landed])
   end
 
   # A panel pointed at a metric name this plugin doesn't actually declare

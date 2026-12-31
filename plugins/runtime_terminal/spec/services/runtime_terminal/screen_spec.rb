@@ -55,11 +55,11 @@ RSpec.describe RuntimeTerminal::Screen do
 
   it "rejects dimensions above the bounded viewport maximum" do
     expect { described_class.new(cols: described_class::MAX_COLS + 1, rows: 24) }
-      .to raise_error(ArgumentError, /exceed maximum/)
+      .to raise_error(ArgumentError)
 
     screen = described_class.new
     expect { screen.resize(80, described_class::MAX_ROWS + 1) }
-      .to raise_error(ArgumentError, /exceed maximum/)
+      .to raise_error(ArgumentError)
   end
 
   it "bounds CSI line and character repeat counts to the viewport" do

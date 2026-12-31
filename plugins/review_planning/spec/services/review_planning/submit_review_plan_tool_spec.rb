@@ -3,7 +3,7 @@ require "rails_helper"
 RSpec.describe ReviewPlanning::Tools::SubmitReviewPlanTool do
   let(:job) { Factories.job }
   let(:step) { Step.create!(workflow: job.workflows.last, kind: "review_plan", position: 100) }
-  let(:run) { Run.create!(job: job, step: step, trigger_kind: "initial") }
+  let(:run) { Factories.run(job: job, step: step, trigger_kind: "initial") }
 
   def call(items: [ { file: "app/models/user.rb", line: 10, note: "Tricky retry logic." } ], summary: nil)
     described_class.call(items: items, summary: summary, server_context: { run: run })
@@ -77,8 +77,9 @@ RSpec.describe ReviewPlanning::Tools::SubmitReviewPlanTool do
   end
 
   it "writes a JobLog audit line" do
-    expect { call }.to change { run.job_logs.count }.by(1)
-    expect(run.job_logs.last.chunk).to include("[mcp] submit_review_plan received: 1 item(s)")
+    existing = run.job_logs.ids
+    call
+    expect(run.job_logs.where.not(id: existing).pluck(:chunk)).to include(a_string_including("[mcp] submit_review_plan received: 1 item(s)"))
   end
 
   it "exposes the expected tool name and required schema" do
@@ -87,7 +88,7 @@ RSpec.describe ReviewPlanning::Tools::SubmitReviewPlanTool do
   end
 
   it "refuses to run outside the review_plan step" do
-    other = Run.create!(job: job, step: Step.create!(workflow: job.workflows.last, kind: "summarize", position: 101), trigger_kind: "initial")
+    other = Factories.run(job: job, step: Step.create!(workflow: job.workflows.last, kind: "summarize", position: 101), trigger_kind: "initial")
 
     response = described_class.call(items: [], server_context: { run: other })
 

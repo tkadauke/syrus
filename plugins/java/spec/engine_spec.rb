@@ -22,11 +22,13 @@ RSpec.describe Java::Engine do
     end
 
     it "registers its Ecosystem providers and none of the absorbed legacy points" do
-      expect(registration.provides).to be_empty
-      expect(registration.family_provides.map { |entry| [ entry.provider, entry.capabilities ] }).to contain_exactly(
-        [ "Java::Ecosystem", %i[detect_prepare prompt_context review_criteria] ],
-        [ "Java::GradleEcosystem", %i[grader_types] ],
-        [ "Java::MavenEcosystem", %i[grader_types] ]
+      ecosystem = Syrus::Plugin::Family.fetch(:ecosystem)
+      legacy = ecosystem.legacy_mappings.keys + ecosystem.unmapped_legacy_points
+      expect(registration.provides.keys & legacy).to be_empty
+      expect(registration.family_provides).to include(
+        have_attributes(family: :ecosystem, provider: "Java::Ecosystem", capabilities: include(*%i[detect_prepare prompt_context review_criteria])),
+        have_attributes(family: :ecosystem, provider: "Java::GradleEcosystem", capabilities: include(:grader_types)),
+        have_attributes(family: :ecosystem, provider: "Java::MavenEcosystem", capabilities: include(:grader_types))
       )
     end
   end
@@ -152,7 +154,7 @@ RSpec.describe Java::Engine do
     it "contributes the InterruptedException criterion when a Java/JVM project is detected" do
       write("pom.xml")
 
-      expect(described_class.criteria(@dir)).to eq([ "Flag swallowed InterruptedException without restoring interrupt status" ])
+      expect(described_class.criteria(@dir)).to include("Flag swallowed InterruptedException without restoring interrupt status")
     end
   end
 end

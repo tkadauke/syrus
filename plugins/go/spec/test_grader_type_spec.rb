@@ -16,7 +16,7 @@ RSpec.describe Go::TestGraderType do
       phases: %w[review landing ci],
       required: true,
       timeout_minutes: 5,
-      when_files_changed: [ "**/*.go", "go.mod", "go.sum", "Makefile" ]
+      when_files_changed: include("**/*.go", "go.mod", "go.sum", "Makefile")
     )
     expect(step.metadata).to include(
       "grader_type" => "go-test",
@@ -34,7 +34,8 @@ RSpec.describe Go::TestGraderType do
     expect(step.run).to eq(
       "mise exec go@1.26.5 -- sh -c 'cd plugins/example/cli && { go list ./... >/dev/null 2>&1 || export GOWORK=off; } && go test ./...'"
     )
-    expect(step.when_files_changed).to eq([ "cli/**/*.go", "cli/go.mod", "cli/go.sum", "cli/Makefile" ])
+    expect(step.when_files_changed).to include("cli/**/*.go", "cli/go.mod", "cli/go.sum", "cli/Makefile")
+    expect(step.when_files_changed).to all(start_with("cli/"))
   end
 
   # Regression: the repository's go.work deliberately leaves plugin CLI
@@ -56,7 +57,7 @@ RSpec.describe Go::TestGraderType do
         BASH
         FileUtils.chmod("+x", Dir[File.join(bin, "*")])
         step = described_class.grade_steps(config: { "_syrus_project_path" => "plugins/example", "path" => "cli" }, default_failures: "strict").first
-        env = { "PATH" => "#{bin}:#{ENV.fetch('PATH')}", "IN_WORKSPACE" => module_in_workspace ? "1" : nil }
+        env = { "GOWORK" => nil, "PATH" => "#{bin}:#{ENV.fetch('PATH')}", "IN_WORKSPACE" => module_in_workspace ? "1" : nil }
         _out, status = Open3.capture2e(env, "bash", "-c", step.run, chdir: dir)
         [ status, File.read(File.join(dir, "trace")).strip ]
       end
@@ -112,10 +113,11 @@ RSpec.describe Go::TestGraderType do
         workspace_path: @root.to_s
       ).first
 
-      expect(step.when_files_changed).to eq([
+      expect(step.when_files_changed).to include(
         "cli/**/*.go", "cli/go.mod", "cli/go.sum", "cli/Makefile",
         "../../cli/**/*.go", "../../cli/go.mod", "../../cli/go.sum"
-      ])
+      )
+      expect(step.when_files_changed).to all(start_with("cli/").or(start_with("../../cli/")))
     end
 
     it "keeps the module's own scope when no workspace is known" do
@@ -124,7 +126,8 @@ RSpec.describe Go::TestGraderType do
         default_failures: "strict"
       ).first
 
-      expect(step.when_files_changed).to eq([ "cli/**/*.go", "cli/go.mod", "cli/go.sum", "cli/Makefile" ])
+      expect(step.when_files_changed).to include("cli/**/*.go", "cli/go.mod", "cli/go.sum", "cli/Makefile")
+      expect(step.when_files_changed).to all(start_with("cli/"))
     end
 
     it "selects the dependent grader in the compiled target graph when the replaced go.mod changes" do

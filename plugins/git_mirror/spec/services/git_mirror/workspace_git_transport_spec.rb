@@ -19,6 +19,7 @@ RSpec.describe GitMirror::WorkspaceGitTransport do
   end
 
   before do
+    allow(PluginRuntime::Services).to receive(:endpoint_for).and_call_original
     allow(PluginRuntime::Services).to receive(:endpoint_for).with("git-mirror").and_return(endpoint)
     RepositoryContent.provider_classes_override = [ GitMirror::ContentProvider, upstream ]
   end
@@ -34,6 +35,7 @@ RSpec.describe GitMirror::WorkspaceGitTransport do
 
   describe ".build" do
     it "returns nil when the mirror service isn't reachable" do
+      allow(PluginRuntime::Services).to receive(:endpoint_for).and_call_original
       allow(PluginRuntime::Services).to receive(:endpoint_for).with("git-mirror").and_return(nil)
 
       expect(described_class.build(repository: repository, user: repository.user)).to be_nil
@@ -70,6 +72,7 @@ RSpec.describe GitMirror::WorkspaceGitTransport do
     let(:source) { RepositoryContent::Source.new(vcs: "git", url: "https://example.test/r.git", password: "short-lived") }
 
     it "registers the repository with the mirror when an upstream can supply a source" do
+      allow(RepositoryContent).to receive(:upstream_source_for).and_call_original
       allow(RepositoryContent).to receive(:upstream_source_for).with(repository).and_return(source)
       register = stub_request(:put, "#{endpoint}/v1/repositories/#{repository.id}")
         .with(body: hash_including("url" => "https://example.test/r.git"), headers: { "Authorization" => "Bearer #{token}" })
@@ -81,6 +84,7 @@ RSpec.describe GitMirror::WorkspaceGitTransport do
     end
 
     it "does nothing when there is no upstream to register with" do
+      allow(RepositoryContent).to receive(:upstream_source_for).and_call_original
       allow(RepositoryContent).to receive(:upstream_source_for).with(repository).and_return(nil)
 
       expect { described_class.build(repository: repository, user: repository.user).register! }.not_to raise_error

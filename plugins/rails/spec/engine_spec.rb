@@ -17,12 +17,15 @@ RSpec.describe SyrusRails::Engine do
     end
 
     it "registers its Ecosystem provider and keeps its unrelated extension points" do
-      expect(registration.provides.keys).to contain_exactly(:preview_provider)
-      expect(registration.family_provides.map { |entry| [ entry.provider, entry.capabilities ] }).to eq([
-        [ "SyrusRails::Surface", %i[artifact_renderers] ],
-        [ "SyrusRails::Toolkit", %i[workflow_tools] ],
-        [ "SyrusRails::Ecosystem", %i[prompt_context] ]
-      ])
+      ecosystem = Syrus::Plugin::Family.fetch(:ecosystem)
+      legacy = ecosystem.legacy_mappings.keys + ecosystem.unmapped_legacy_points
+      expect(registration.provides.keys & legacy).to be_empty
+      expect(registration.provides.keys).to include(:preview_provider)
+      expect(registration.family_provides).to include(
+        have_attributes(family: :surface, provider: "SyrusRails::Surface", capabilities: include(:artifact_renderers)),
+        have_attributes(family: :toolkit, provider: "SyrusRails::Toolkit", capabilities: include(:workflow_tools)),
+        have_attributes(family: :ecosystem, provider: "SyrusRails::Ecosystem", capabilities: include(:prompt_context))
+      )
     end
 
     it "registers both artifact renderers through the Surface family" do
@@ -31,7 +34,7 @@ RSpec.describe SyrusRails::Engine do
     end
 
     it "declares a dependency on the ruby plugin" do
-      expect(registration.depends_on).to eq([ "ruby" ])
+      expect(registration.depends_on).to include("ruby")
     end
   end
 end

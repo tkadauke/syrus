@@ -116,15 +116,16 @@ RSpec.describe RuntimeTerminal::Renderer do
   end
 
   it "preserves row headroom when Pango returns an exactly cell-height line box" do
-    renderer = described_class.allocate
-    glyph = Vips::Image.black(10, described_class::CELL_HEIGHT).new_from_image(255)
+    require "vips"
+    # Simulate a full-height Pango line for both the metrics probe and the glyphs.
+    allow(Vips::Image).to receive(:text) do |markup, **|
+      width = markup.include?("A") || markup.include?("─") ? 2 : 1
+      Vips::Image.black(width * described_class::CELL_WIDTH, described_class::CELL_HEIGHT).new_from_image(255)
+    end
 
-    mask = renderer.send(:clip_to_cell, glyph, 10, anchor_width: 0, line_top: 0)
-    edge_mask = renderer.send(:clip_to_cell, glyph, 10, anchor_width: 0, line_top: 0, reaches_row_edge: true)
-
-    expect(mask.getpoint(5, described_class::CELL_HEIGHT - 1).first).to eq(0)
-    expect(mask.getpoint(5, described_class::CELL_HEIGHT - 2).first).to be_positive
-    expect(edge_mask.getpoint(5, described_class::CELL_HEIGHT - 1).first).to be_positive
+    rendered = image("\e[?25lA─", cols: 2, rows: 1)
+    expect(ink_bounds(rendered, col: 0).fetch(:y).last).to eq(described_class::CELL_HEIGHT - 2)
+    expect(ink_bounds(rendered, col: 1).fetch(:y).last).to eq(described_class::CELL_HEIGHT - 1)
   end
 
   it "keeps styled, combining, box-drawing, wide, and cursor cells on the row metrics" do

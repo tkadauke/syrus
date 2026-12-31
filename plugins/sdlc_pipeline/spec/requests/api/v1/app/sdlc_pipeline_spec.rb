@@ -24,7 +24,7 @@ RSpec.describe "API: repository SDLC pipeline", type: :request do
     end
 
     before do
-      allow(RepoDeploymentStagesReader).to receive(:for_repository).and_return(double(stages: []))
+      stub_repository_content(repository, files: {})
       sign_in_as(user)
     end
 
@@ -35,7 +35,7 @@ RSpec.describe "API: repository SDLC pipeline", type: :request do
     user = Factories.user
     repository = Factories.repository(user: user)
     Factories.job_record(repository: repository, user: user, state: "running", issue_title: "Build it")
-    allow(RepoDeploymentStagesReader).to receive(:for_repository).and_return(double(stages: []))
+    stub_repository_content(repository, files: {})
     sign_in_as(user)
 
     get "/api/v1/app/repositories/#{repository.id}/sdlc_pipeline", params: { stage: "implementing", limit: 1 }
@@ -61,15 +61,17 @@ RSpec.describe "API: repository SDLC pipeline", type: :request do
   it "skips historical reconstruction for the live polling request" do
     user = Factories.user
     repository = Factories.repository(user: user)
-    allow(RepoDeploymentStagesReader).to receive(:for_repository).and_return(double(stages: []))
-    allow(SdlcPipeline::History).to receive(:new)
+    stub_repository_content(repository, files: {})
+    Factories.job_record(repository:, user:, state: "running")
     sign_in_as(user)
 
-    get "/api/v1/app/repositories/#{repository.id}/sdlc_pipeline", params: { history: "0" }
+    metrics = capture_performance_budget do
+      get "/api/v1/app/repositories/#{repository.id}/sdlc_pipeline", params: { history: "0" }
+    end
 
     expect(response).to have_http_status(:ok)
     expect(response.parsed_body).not_to have_key("history")
-    expect(SdlcPipeline::History).not_to have_received(:new)
+    expect(metrics[:queries].grep(/FROM ["`]?state_transitions\b/i)).to be_empty
   end
 
   it "resolves the same SmartFolder cohort and range for live and history requests" do
@@ -79,7 +81,7 @@ RSpec.describe "API: repository SDLC pipeline", type: :request do
     included = Factories.job_record(repository: repository, user: user, owner_user: user, state: "queued")
     included.update_columns(created_at: 1.hour.ago, updated_at: 1.hour.ago)
     Factories.job_record(repository: repository, user: user, owner_user: other_user, state: "queued", issue_number: 43)
-    allow(RepoDeploymentStagesReader).to receive(:for_repository).and_return(double(stages: []))
+    stub_repository_content(repository, files: {})
     SmartFolder.ensure_builtins_for_subject!(SdlcPipeline::SmartFolders::SUBJECT)
     mine = SmartFolder.builtins(SdlcPipeline::SmartFolders::SUBJECT).find_by!(name: "Mine")
     sign_in_as(user)
@@ -110,7 +112,7 @@ RSpec.describe "API: repository SDLC pipeline", type: :request do
     attached = Factories.job_record(repository: repository, user: user, state: "running")
     chat.proposals.create!(kind: "job", slug: "proposed", title: "Proposed", body: "Body", state: "confirmed", job: proposed)
     attached.chat_attachments.create!(chat_session: chat)
-    allow(RepoDeploymentStagesReader).to receive(:for_repository).and_return(double(stages: []))
+    stub_repository_content(repository, files: {})
     sign_in_as(user)
 
     tree = { "and" => [ { "field" => "associated_chat_id", "op" => "is", "value" => chat.id } ] }
@@ -127,7 +129,7 @@ RSpec.describe "API: repository SDLC pipeline", type: :request do
     chat = ChatSession.create!(user: user, title: "Release planning")
     job = Factories.job_record(repository: repository, user: user, state: "running")
     chat.proposals.create!(kind: "job", slug: "release", title: "Release", body: "Body", state: "confirmed", job: job)
-    allow(RepoDeploymentStagesReader).to receive(:for_repository).and_return(double(stages: []))
+    stub_repository_content(repository, files: {})
     sign_in_as(user)
     tree = { "and" => [ { "field" => "associated_chat_id", "op" => "is", "value" => chat.id } ] }
 
@@ -148,7 +150,7 @@ RSpec.describe "API: repository SDLC pipeline", type: :request do
     chat = ChatSession.create!(user: user, title: "Release planning")
     job = Factories.job_record(repository: repository, user: user, state: "running")
     chat.proposals.create!(kind: "job", slug: "release", title: "Release", body: "Body", state: "confirmed", job: job)
-    allow(RepoDeploymentStagesReader).to receive(:for_repository).and_return(double(stages: []))
+    stub_repository_content(repository, files: {})
     sign_in_as(user)
 
     action = SdlcPipeline::ChatJobStatusExtension.payload(chat_session: chat, jobs: [ job ]).fetch(:actions).sole
@@ -167,8 +169,7 @@ RSpec.describe "API: repository SDLC pipeline", type: :request do
     chat = ChatSession.create!(user: user, title: "Release planning")
     job = Factories.job_record(repository: repository, user: user, state: "running")
     chat.proposals.create!(kind: "job", slug: "release", title: "Release", body: "Body", state: "confirmed", job: job)
-    allow(RepoDeploymentStagesReader).to receive(:for_repository).and_return(double(stages: []))
-    allow(AppEvents).to receive(:broadcast_chat_resource)
+    stub_repository_content(repository, files: {})
     sign_in_as(user)
     filter = { "and" => [ { "field" => "associated_chat_id", "op" => "is", "value" => chat.id } ] }
 

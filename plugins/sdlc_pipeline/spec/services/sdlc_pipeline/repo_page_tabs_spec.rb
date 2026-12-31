@@ -1,12 +1,16 @@
 require "rails_helper"
 
 RSpec.describe SdlcPipeline::RepoPageTabs do
+  def pipeline_tab(repository, owner)
+    described_class.repo_page_tabs(repository:, user: owner).select { |tab| tab[:id] == "sdlc_pipeline.repository" }.sole
+  end
+
   it "shows the tab only for an accessible repository" do
     owner = Factories.user
     repository = Factories.repository(user: owner)
     other = Factories.user
 
-    expect(described_class.repo_page_tabs(repository: repository, user: owner).first).to include(
+    expect(pipeline_tab(repository, owner)).to include(
       id: "sdlc_pipeline.repository",
       path: "/repositories/#{repository.id}/plugin/sdlc-pipeline",
       component: "sdlc_pipeline/RepositoryPipeline"
@@ -18,8 +22,8 @@ RSpec.describe SdlcPipeline::RepoPageTabs do
     owner = Factories.user
     repository = Factories.repository(user: owner)
 
-    expect(I18n.with_locale(:en) { described_class.repo_page_tabs(repository: repository, user: owner).first[:label] }).to eq("Pipeline")
-    expect(I18n.with_locale(:de) { described_class.repo_page_tabs(repository: repository, user: owner).first[:label] }).to eq("Pipeline")
-    expect(I18n.with_locale(:la) { described_class.repo_page_tabs(repository: repository, user: owner).first[:label] }).to eq("Canalis")
+    expect(I18n.with_locale(:en) { pipeline_tab(repository, owner)[:label] }).to eq("Pipeline")
+    expect(I18n.with_locale(:de) { pipeline_tab(repository, owner)[:label] }).to eq("Pipeline")
+    expect(I18n.with_locale(:la) { pipeline_tab(repository, owner)[:label] }).to eq("Canalis")
   end
 end

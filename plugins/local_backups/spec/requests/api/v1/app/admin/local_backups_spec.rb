@@ -70,9 +70,15 @@ RSpec.describe "API: local backup inventory", type: :request do
   it "validates, pins, unpins, and queues eligible deletion" do
     sign_in_as(admin)
     backup = create_backup
-    allow_any_instance_of(LocalBackups::Validator).to receive(:call) { |_, record| record.update!(verification_state: "valid") }
+    backup.update!(verification_state: "invalid", validated_at: nil)
+    artifact = Pathname.new(ENV.fetch("SYRUS_BACKUP_ROOT")).join(backup.artifact_relative_path)
+    artifact.join("payload").write("safe")
+    artifact.join("checksums.sha256").write("#{Digest::SHA256.hexdigest('safe')}  payload\n")
+    LocalBackups::Manifest.write(artifact, backup_id: backup.uuid, completed_at: backup.completed_at.iso8601,
+      artifact: { stored_bytes: 4 }, checksum: Digest::SHA256.file(artifact.join("checksums.sha256")).hexdigest)
     post "/api/v1/app/admin/local_backups/#{backup.uuid}/validate"
     expect(response).to have_http_status(:ok)
+    expect(backup.reload).to have_attributes(verification_state: "valid", validated_at: be_present)
     post "/api/v1/app/admin/local_backups/#{backup.uuid}/pin"
     expect(backup.reload).to be_pinned
     delete "/api/v1/app/admin/local_backups/#{backup.uuid}/pin"
@@ -86,12 +92,13 @@ RSpec.describe "API: local backup inventory", type: :request do
     sign_in_as(admin)
     backup = create_backup
     Pathname.new(ENV.fetch("SYRUS_BACKUP_ROOT")).join(backup.artifact_relative_path, "payload.txt").write("recovery payload")
-    get "/api/v1/app/admin/local_backups/#{backup.uuid}/download"
+    audits = AdminAction.where(action: "local_backup_downloaded")
+    expect { get "/api/v1/app/admin/local_backups/#{backup.uuid}/download" }.to change(audits, :count).by(1)
     full = response.body
     expect(response).to have_http_status(:ok)
-    expect(AdminAction.where(action: "local_backup_downloaded").count).to eq(1)
     expect(full).to include("payload.txt", "recovery payload")
-    get "/api/v1/app/admin/local_backups/#{backup.uuid}/download", headers: { "Range" => "bytes=0-31" }
+    expect { get "/api/v1/app/admin/local_backups/#{backup.uuid}/download", headers: { "Range" => "bytes=0-31" } }
+      .to change(audits, :count).by(1)
     expect(response).to have_http_status(:partial_content)
     expect(response.headers.fetch("Content-Range")).to match(/\Abytes 0-31\/\d+\z/)
     expect(response.body).to eq(full.byteslice(0, 32))

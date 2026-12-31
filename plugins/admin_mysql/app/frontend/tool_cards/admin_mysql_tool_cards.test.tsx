@@ -29,7 +29,7 @@ const healthyPayload = {
     aborted_connects: 0,
     max_connection_errors: 0,
     wait_timeout: 28800,
-    interactive_timeout: 28800
+    interactive_timeout: 5400
   },
   variables: {
     slow_query_log: "ON",
@@ -97,7 +97,8 @@ describe("Admin MySQL tool cards", () => {
     expect(screen.getByText("42")).toBeInTheDocument()
     expect(screen.getByText("Wait timeout")).toBeInTheDocument()
     expect(screen.getByText("Interactive timeout")).toBeInTheDocument()
-    expect(screen.getAllByText("8h 0m")).toHaveLength(2)
+    expect(screen.getByText("8h 0m")).toBeInTheDocument()
+    expect(screen.getByText("1h 30m")).toBeInTheDocument()
     expect(screen.getByText("SELECT COUNT(*) FROM jobs")).toBeInTheDocument()
     expect(screen.getByText("Statement digests")).toBeInTheDocument()
     expect(screen.getByText("No recent slow-SQL events.")).toBeInTheDocument()

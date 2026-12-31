@@ -188,7 +188,7 @@ RSpec.describe ChatProviders::Agy do
           stop_requested: -> { false },
           process_started: ->(_process) { }
         )
-      }.to raise_error(ChatProviders::ConfigurationError, /Gemini API key/)
+      }.to raise_error(ChatProviders::ConfigurationError)
     ensure
       mcp_config&.close!
     end

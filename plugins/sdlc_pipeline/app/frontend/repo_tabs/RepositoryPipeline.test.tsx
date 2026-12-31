@@ -273,7 +273,7 @@ describe("RepositoryPipelineRoute", () => {
     )
 
     expect(await screen.findByText(/Delivery evidence is partial/)).toBeInTheDocument()
-    const opener = screen.getByRole("region", { name: "Production, 1 items" }).querySelector("button") as HTMLButtonElement
+    const opener = within(screen.getByRole("region", { name: "Production, 1 items" })).getByRole("button", { name: /Production/ })
     const merged = screen.getByText("Merged").closest("[data-work-tone]")!
     expect(merged).toHaveAttribute("data-work-tone", "success")
     expect(merged.closest("[style*=opacity]")).toBeNull()
@@ -435,14 +435,14 @@ describe("RepositoryPipelineRoute", () => {
     expect(screen.getByText("Trace for JOB-9").parentElement?.querySelector('[data-work-motion="dock"]')).toBeInTheDocument()
     expect(screen.getByText(/entered/)).toBeInTheDocument()
     fireEvent.change(screen.getByLabelText(/History window/), { target: { value: "30" } })
-    await waitFor(() =>
-      expect(
-        fetchSpy.mock.calls.some(
-          ([url]) => String(url).includes("q=associated-chat") && String(url).includes("range_start=") && String(url).includes("range_end=")
-        )
-      ).toBe(true)
-    )
-    expect(String(fetchSpy.mock.calls[0][0])).not.toContain("at=")
+    const pipelineRequests = () =>
+      fetchSpy.mock.calls.map(([url]) => new URL(String(url), window.location.origin)).filter((url) => url.pathname.endsWith("/sdlc_pipeline"))
+    await waitFor(() => {
+      const ranged = pipelineRequests().filter(
+        ({ searchParams }) => searchParams.get("q") === "associated-chat" && searchParams.has("range_start") && searchParams.has("range_end")
+      )
+      expect(ranged.map(({ searchParams }) => searchParams.get("history"))).toEqual(expect.arrayContaining(["0", "1"]))
+    })
     fireEvent.click(screen.getByRole("button", { name: /deployment/ }))
     await waitFor(() => expect(screen.queryByText("Historical card")).not.toBeInTheDocument())
     expect(screen.getByTestId("selected-history-time")).toHaveTextContent(/Oct 31/)
@@ -450,7 +450,7 @@ describe("RepositoryPipelineRoute", () => {
     await waitFor(() => expect(screen.getByText("Historical card")).toBeInTheDocument())
     fireEvent.click(await screen.findByRole("button", { name: /Return to now/ }))
     await waitFor(() => expect(screen.queryByText(/This view is read-only/)).not.toBeInTheDocument())
-    expect(fetchSpy.mock.calls.length).toBeGreaterThanOrEqual(4)
+    for (const request of pipelineRequests()) expect(request.searchParams.has("at")).toBe(false)
   })
   describe("history states", () => {
     const base = {
@@ -511,7 +511,8 @@ describe("RepositoryPipelineRoute", () => {
       mockFetch(() => Promise.resolve(jsonResponse(historyBody(["2026-10-31T10:00:00Z", "2026-10-31T11:00:00Z"]))))
       renderRoute()
       await screen.findByRole("region", { name: "Pipeline stages" })
-      await waitFor(() => expect(screen.getByTestId("history-rail-scroll").querySelectorAll("button")).toHaveLength(2))
+      const rail = await screen.findByRole("group", { name: /^History/ })
+      await waitFor(() => expect(within(rail).getAllByRole("button", { name: /changes|View pipeline at/ })).toHaveLength(2))
       expect(screen.queryByRole("heading", { name: "SDLC Pipeline" })).not.toBeInTheDocument()
       expect(screen.queryByLabelText("Pipeline summary")).not.toBeInTheDocument()
       expect(screen.getByTestId("pipeline-filter-row")).toBeInTheDocument()

@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
+import { act, fireEvent, render, screen } from "@testing-library/react"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { jsonResponse } from "@app/testSupport"
 import ConnectedAccountsAdmin from "./ConnectedAccountsAdmin"
@@ -75,12 +75,16 @@ describe("ConnectedAccountsAdmin", () => {
 
   it("keeps batched scope edits in the saved configuration", async () => {
     const config = { authorize_url: "https://oauth.example/authorize", scope_catalog: [], read_only_scopes: [], api_origins: [] }
-    const fetchMock = vi
-      .spyOn(window, "fetch")
-      .mockResolvedValueOnce(
-        jsonResponse({ providers: [{ ...config, provider_key: "generic_oauth2", display_name: "Generic OAuth 2", managed_settings: false }] })
-      )
-      .mockResolvedValueOnce(jsonResponse({ provider_config: config }))
+    const submissions: unknown[] = []
+    vi.spyOn(window, "fetch").mockImplementation(async (url, init) => {
+      if (url === "/api/v1/app/admin/connected_accounts/provider_configs")
+        return jsonResponse({ providers: [{ ...config, provider_key: "generic_oauth2", display_name: "Generic OAuth 2", managed_settings: false }] })
+      if (url === "/api/v1/app/admin/connected_accounts/provider_configs/generic_oauth2" && init?.method === "PATCH") {
+        submissions.push(JSON.parse(String(init.body)))
+        return jsonResponse({ provider_config: config })
+      }
+      throw new Error(`Unexpected request ${url}`)
+    })
 
     renderPage()
     const scopeCatalog = await screen.findByRole("textbox", { name: "Scope catalog" })
@@ -94,9 +98,9 @@ describe("ConnectedAccountsAdmin", () => {
     })
     fireEvent.click(screen.getByRole("button", { name: "Save configuration" }))
 
-    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2))
-    const request = fetchMock.mock.calls[1]?.[1]
-    expect(JSON.parse(String(request?.body))).toMatchObject({
+    expect(await screen.findByText("Provider configuration saved.")).toBeInTheDocument()
+    expect(submissions).toHaveLength(1)
+    expect(submissions[0]).toMatchObject({
       provider_config: {
         scope_catalog: ["profile", "calendar.write"],
         read_only_scopes: ["profile"],
@@ -154,59 +158,69 @@ describe("ConnectedAccountsAdmin", () => {
   })
 
   it("submits an instance token once and clears the secret field", async () => {
-    const fetchMock = vi
-      .spyOn(window, "fetch")
-      .mockResolvedValueOnce(
-        jsonResponse({ providers: [{ provider_key: "delivery", display_name: "Delivery", managed_settings: true, authorization_kind: "token" }] })
-      )
-      .mockResolvedValueOnce(jsonResponse({ accounts: [], providers: [{ key: "delivery", display_name: "Delivery" }] }))
-      .mockResolvedValueOnce(jsonResponse({ account: { id: 1, provider: "delivery", display_label: "Bot", status: "connected" } }, 201))
-      .mockResolvedValueOnce(
-        jsonResponse({
-          accounts: [{ id: 1, provider: "delivery", display_label: "Bot", status: "connected" }],
-          providers: [{ key: "delivery", display_name: "Delivery" }]
-        })
-      )
+    const submissions: unknown[] = []
+    vi.spyOn(window, "fetch").mockImplementation(async (url, init) => {
+      if (url === "/api/v1/app/admin/connected_accounts/provider_configs")
+        return jsonResponse({ providers: [{ provider_key: "delivery", display_name: "Delivery", managed_settings: true, authorization_kind: "token" }] })
+      if (url === "/api/v1/app/admin/connected_accounts/instance_accounts" && (!init?.method || init.method === "GET")) {
+        return submissions.length
+          ? jsonResponse({
+              accounts: [{ id: 1, provider: "delivery", display_label: "Bot", status: "connected" }],
+              providers: [{ key: "delivery", display_name: "Delivery" }]
+            })
+          : jsonResponse({ accounts: [], providers: [{ key: "delivery", display_name: "Delivery" }] })
+      }
+      if (url === "/api/v1/app/admin/connected_accounts/instance_accounts" && init?.method === "POST") {
+        submissions.push(JSON.parse(String(init.body)))
+        return jsonResponse({ account: { id: 1, provider: "delivery", display_label: "Bot", status: "connected" } }, 201)
+      }
+      throw new Error(`Unexpected request ${url}`)
+    })
 
     renderPage()
     const token = await screen.findByLabelText("Provider token")
     fireEvent.change(token, { target: { value: "one-time-secret" } })
     fireEvent.click(screen.getByRole("button", { name: "Connect token" }))
 
-    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(4))
-    expect(JSON.parse(String(fetchMock.mock.calls[2]?.[1]?.body))).toMatchObject({ account: { provider: "delivery", token: "one-time-secret" } })
+    expect(await screen.findByRole("heading", { name: "Bot" })).toBeInTheDocument()
+    expect(submissions).toHaveLength(1)
+    expect(submissions[0]).toMatchObject({ account: { provider: "delivery", token: "one-time-secret" } })
     expect(token).toHaveValue("")
   })
 
   it("rotates the provider belonging to the account instead of the selected connect provider", async () => {
-    const fetchMock = vi
-      .spyOn(window, "fetch")
-      .mockResolvedValueOnce(
-        jsonResponse({
+    const submissions: unknown[] = []
+    vi.spyOn(window, "fetch").mockImplementation(async (url, init) => {
+      if (url === "/api/v1/app/admin/connected_accounts/provider_configs")
+        return jsonResponse({
           providers: [
             { provider_key: "delivery", display_name: "Delivery", managed_settings: true, authorization_kind: "token" },
             { provider_key: "warehouse", display_name: "Warehouse", managed_settings: true, authorization_kind: "token" }
           ]
         })
-      )
-      .mockResolvedValueOnce(
-        jsonResponse({
-          accounts: [{ id: 2, provider: "warehouse", display_label: "Warehouse bot", status: "connected" }],
+      if (url === "/api/v1/app/admin/connected_accounts/instance_accounts" && (!init?.method || init.method === "GET")) {
+        return jsonResponse({
+          accounts: [{ id: 2, provider: "warehouse", display_label: submissions.length ? "Updated warehouse bot" : "Warehouse bot", status: "connected" }],
           providers: [
             { key: "delivery", display_name: "Delivery" },
             { key: "warehouse", display_name: "Warehouse" }
           ]
         })
-      )
-      .mockResolvedValueOnce(jsonResponse({ account: { id: 2, provider: "warehouse", display_label: "Warehouse bot", status: "connected" } }))
-      .mockResolvedValueOnce(jsonResponse({ accounts: [], providers: [] }))
+      }
+      if (url === "/api/v1/app/admin/connected_accounts/instance_accounts" && init?.method === "POST") {
+        submissions.push(JSON.parse(String(init.body)))
+        return jsonResponse({ account: { id: 2, provider: "warehouse", display_label: "Warehouse bot", status: "connected" } })
+      }
+      throw new Error(`Unexpected request ${url}`)
+    })
 
     renderPage()
     fireEvent.change(await screen.findByLabelText("Provider token"), { target: { value: "replacement-secret" } })
     fireEvent.click(screen.getByRole("button", { name: "Rotate token" }))
 
-    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(4))
-    expect(JSON.parse(String(fetchMock.mock.calls[2]?.[1]?.body))).toMatchObject({
+    expect(await screen.findByRole("heading", { name: "Updated warehouse bot" })).toBeInTheDocument()
+    expect(submissions).toHaveLength(1)
+    expect(submissions[0]).toMatchObject({
       account: { provider: "warehouse", token: "replacement-secret" }
     })
   })

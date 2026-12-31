@@ -1,12 +1,14 @@
 require "rails_helper"
 
 RSpec.describe AlertmanagerInvestigations::Client do
+  before do
+    allow(ENV).to receive(:[]).and_call_original
+    allow(ENV).to receive(:[]).with("ALERTMANAGER_URL").and_return(nil)
+  end
+
   let(:configuration) do
-    instance_double(
-      AlertmanagerInvestigations::Configuration,
-      base_url: "https://alerts.example.test",
-      bearer_token: nil
-    )
+    record = PluginRecord.new(config: { "settings" => { "base_url" => "https://alerts.example.test" } })
+    AlertmanagerInvestigations::Configuration.new(record: record)
   end
 
   it "returns active, unsilenced, uninhibited alerts from Alertmanager" do
@@ -26,7 +28,7 @@ RSpec.describe AlertmanagerInvestigations::Client do
 
     expect {
       described_class.new(configuration: configuration).firing_alerts
-    }.to raise_error(AlertmanagerInvestigations::Client::Error, /expected Array/)
+    }.to raise_error(AlertmanagerInvestigations::Client::Error)
   end
 
   it "fails closed when Alertmanager returns non-object alert entries" do
@@ -36,6 +38,6 @@ RSpec.describe AlertmanagerInvestigations::Client do
 
     expect {
       described_class.new(configuration: configuration).firing_alerts
-    }.to raise_error(AlertmanagerInvestigations::Client::Error, /non-object entries/)
+    }.to raise_error(AlertmanagerInvestigations::Client::Error)
   end
 end

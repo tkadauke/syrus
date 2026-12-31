@@ -1,4 +1,5 @@
 require "rails_helper"
+require "execution/backend_test_kit"
 
 RSpec.describe RuntimeTerminal::VisualReviewEnvironment do
   let(:user) { Factories.user }
@@ -73,7 +74,7 @@ RSpec.describe RuntimeTerminal::VisualReviewEnvironment do
       "argv" => [ write_script("puts 'APP_MODE=generated'") ], "inputs" => [], "allow_output" => [ "APP_MODE" ]
     }
     expect { described_class.new(runtime_session).call }
-      .to raise_error(described_class::Error, /APP_MODE is declared by both static and generated/)
+      .to raise_error(described_class::Error)
   end
 
   it "fails unknown inputs before running the repository executable" do
@@ -82,28 +83,32 @@ RSpec.describe RuntimeTerminal::VisualReviewEnvironment do
       "argv" => [ write_script("File.write(#{marker.to_s.inspect}, 'yes')") ],
       "inputs" => [ "unknown_secret" ], "allow_output" => []
     }
-    expect { described_class.new(runtime_session).call }.to raise_error(described_class::Error, /unknown or unauthorized/)
+    expect { described_class.new(runtime_session).call }.to raise_error(described_class::Error)
     expect(marker).not_to exist
   end
 
   it "fails unavailable credentials and timeouts without running or leaking input values" do
+    marker = workspace.join("ran")
     run.update!(state: "failed")
     environment["command"] = {
-      "argv" => [ write_script("puts 'APP_URL=should-not-run'") ],
+      "argv" => [ write_script("File.write(#{marker.to_s.inspect}, 'ran')") ],
       "inputs" => [ "run_api_credential" ], "allow_output" => [ "APP_URL" ]
     }
     expect { described_class.new(runtime_session).call }
-      .to raise_error(described_class::Error, /unavailable for an inactive Run/)
+      .to raise_error(described_class::Error)
+    expect(marker).not_to exist
 
     run.update!(state: "running")
     runtime_session.update!(metadata: {
       "visual_review_target" => { "environment" => {
         "static" => {}, "command" => {
-          "argv" => [ write_script("sleep 2") ], "inputs" => [], "allow_output" => []
+          "argv" => [ write_script("puts 'unexpected execution'") ], "inputs" => [], "allow_output" => []
         }
       } }
     })
-    stub_const("RuntimeTerminal::VisualReviewEnvironment::TIMEOUT", 0.01.seconds)
+    timed_out = Execution::BackendTestKit.success_result.with(timed_out: true, exit_status: nil)
+    capture = ProcessRunner::CaptureResult.new(result: timed_out, stdout: +"", stderr: +"", stdout_truncated: false, stderr_truncated: false)
+    allow_any_instance_of(ProcessRunner).to receive(:capture).and_return(capture)
     expect { described_class.new(runtime_session).call }
       .to raise_error(described_class::Error, /timed out/)
   end

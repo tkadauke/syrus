@@ -128,9 +128,10 @@ RSpec.describe ContainerExecution::ExecClient do
     )
     forwarder.install
     Process.kill("USR2", Process.pid)
-    server.join(5)
-    forwarder.uninstall
+    expect(server.join(60)).to be(server), "broker never received the forwarded signal"
 
     expect(requests.first[:head]).to start_with("POST /v1/runs/syrus-exec-a/signal?signal=USR2 HTTP/1.1")
+  ensure
+    forwarder&.uninstall
   end
 end

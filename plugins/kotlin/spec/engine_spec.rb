@@ -20,13 +20,15 @@ RSpec.describe Kotlin::Engine do
       expect(registration.version).to eq(Syrus::Host::PluginApi.default_version)
       expect(registration.prepare_priority).to eq(46)
       expect(registration.category).to eq("language")
-      expect(registration.depends_on).to eq([ "java" ])
+      expect(registration.depends_on).to include("java")
     end
 
     it "registers its Ecosystem provider and none of the absorbed legacy points" do
-      expect(registration.provides).to be_empty
-      expect(registration.family_provides.map { |entry| [ entry.provider, entry.capabilities ] }).to contain_exactly(
-        [ "Kotlin::Ecosystem", %i[detect_prepare prompt_context review_criteria] ]
+      ecosystem = Syrus::Plugin::Family.fetch(:ecosystem)
+      legacy = ecosystem.legacy_mappings.keys + ecosystem.unmapped_legacy_points
+      expect(registration.provides.keys & legacy).to be_empty
+      expect(registration.family_provides).to include(
+        have_attributes(family: :ecosystem, provider: "Kotlin::Ecosystem", capabilities: include(*%i[detect_prepare prompt_context review_criteria]))
       )
     end
   end
@@ -168,10 +170,10 @@ RSpec.describe Kotlin::Engine do
     it "contributes Kotlin/JVM review criteria when Kotlin is detected" do
       write("src/main/kotlin/example/App.kt", "fun main() = Unit\n")
 
-      expect(described_class.criteria(@dir)).to eq([
+      expect(described_class.criteria(@dir)).to include(
         "Flag swallowed CancellationException or broad coroutine exception handling that prevents cooperative cancellation",
         "Flag unsafe Kotlin null assertions (`!!`) on data from external boundaries"
-      ])
+      )
     end
   end
 

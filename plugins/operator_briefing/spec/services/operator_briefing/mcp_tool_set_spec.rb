@@ -6,10 +6,10 @@ RSpec.describe OperatorBriefing::McpToolSet do
   let!(:operator_briefing_plugin) do
     PluginRecord.find_or_create_by!(name: "operator_briefing").update!(enabled: true, disableable: true)
   end
-  let(:job) { Job.create!(user: user, owner_user: user, repository: repository, kind: "briefing_generate", priority: "low") }
+  let(:job) { Factories.job_record(user: user, repository: repository, kind: "briefing_generate", issue_number: nil, priority: "low") }
   let(:workflow) { OperatorBriefing::Workflow.instantiate(job: job) }
   let(:step) { workflow.steps.find_by!(kind: "briefing_generate_run") }
-  let(:run) { Run.create!(job: job, user: user, step: step, trigger_kind: "briefing_generate", agent_provider: user.agent_provider) }
+  let(:run) { Factories.run(job: job, user: user, step: step, trigger_kind: "briefing_generate", agent_provider: user.agent_provider) }
   let(:briefing) do
     OperatorBriefing::Briefing.create!(
       job: job,
@@ -30,13 +30,16 @@ RSpec.describe OperatorBriefing::McpToolSet do
   end
 
   def context_for(step_kind)
-    instance_double(McpToolContext, run?: true, run: instance_double(Run, step: instance_double(Step, kind: step_kind)))
+    dive = OperatorBriefing::DiveWorkflow.instantiate(job: job)
+    dive_step = dive.steps.find_by!(kind: step_kind)
+    McpToolContext.from_run(Factories.run(job: job, step: dive_step, trigger_kind: "briefing_dive"))
   end
 
   it "advertises generation tools only for briefing generation runs" do
-    expect(described_class.tool_definitions(context: context_for("briefing_generate_run")).map { |definition| definition[:name] })
+    expect(described_class.tool_definitions(context: McpToolContext.from_run(run)).map { |definition| definition[:name] })
       .to contain_exactly("submit_briefing_block", "read_briefing_git_diff", "list_briefing_recent_workflows")
-    expect(described_class.tool_definitions(context: context_for("implement"))).to eq([])
+    implementation = Factories.job_with_run(step_attrs: { kind: "implement" }).runs.sole
+    expect(described_class.tool_definitions(context: McpToolContext.from_run(implementation))).to be_empty
   end
 
   it "advertises briefing topic tools only for dive report runs" do
@@ -68,7 +71,7 @@ RSpec.describe OperatorBriefing::McpToolSet do
       narrative: "The migration window needs a closer look.",
       evidence: [ { "workflow_id" => workflow.id } ]
     )
-    other_job = Job.create!(user: user, owner_user: user, repository: repository, kind: "briefing_generate", priority: "low")
+    other_job = Factories.job_record(user: user, repository: repository, kind: "briefing_generate", issue_number: nil, priority: "low")
     OperatorBriefing::Briefing.create!(
       job: other_job,
       repository: repository,
@@ -81,7 +84,7 @@ RSpec.describe OperatorBriefing::McpToolSet do
       artifacts: { "briefing_dive_context" => { "briefing_id" => briefing.id } }
     )
     dive_step = dive_workflow.steps.find_by!(kind: "briefing_dive_investigate")
-    dive_run = Run.create!(job: job, user: user, step: dive_step, trigger_kind: "briefing_dive", agent_provider: user.agent_provider)
+    dive_run = Factories.run(job: job, user: user, step: dive_step, trigger_kind: "briefing_dive", agent_provider: user.agent_provider)
 
     response = described_class.new.handle("read_briefing", {}, { run_id: dive_run.id })
 
@@ -127,7 +130,8 @@ RSpec.describe OperatorBriefing::McpToolSet do
     )
 
     expect(response).to be_error
-    expect(response.content.first[:text]).to include("no active Operator Briefing revision")
+    expect(briefing.revisions.reload).to be_empty
+    expect(workflow.reload.artifact("briefing_revision_id")).to be_nil
   end
 
   it "creates a topic revision from a submitted dive report" do
@@ -141,7 +145,7 @@ RSpec.describe OperatorBriefing::McpToolSet do
       }
     )
     dive_step = dive_workflow.steps.find_by!(kind: "submit_dive_report")
-    dive_run = Run.create!(job: job, user: user, step: dive_step, trigger_kind: "briefing_dive", agent_provider: user.agent_provider)
+    dive_run = Factories.run(job: job, user: user, step: dive_step, trigger_kind: "briefing_dive", agent_provider: user.agent_provider)
 
     response = described_class.new.handle(
       "submit_dive_report",

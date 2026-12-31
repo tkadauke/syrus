@@ -8,6 +8,7 @@ RSpec.describe GitHistory::CommitLog do
   let(:repository) { Factories.repository(default_branch: "main") }
 
   before do
+    @previous_data_root = ENV["SYRUS_DATA_ROOT"]
     ENV["SYRUS_DATA_ROOT"] = syrus_data_root.to_s
     FileUtils.mkdir_p(origin_dir)
     `git init -b main #{origin_dir} 2>&1`
@@ -16,7 +17,7 @@ RSpec.describe GitHistory::CommitLog do
   end
 
   after do
-    ENV.delete("SYRUS_DATA_ROOT")
+    ENV["SYRUS_DATA_ROOT"] = @previous_data_root
     FileUtils.rm_rf(syrus_data_root)
     FileUtils.rm_rf(origin_dir)
   end

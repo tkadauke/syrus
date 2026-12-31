@@ -13,7 +13,7 @@ describe("render_preview tool card", () => {
   })
 
   it("summarizes and renders the unpublished screenshot with metadata", () => {
-    const ctx = context({ parsedResult: examples[0].parsedResult })
+    const ctx = context({ parsedResult: examples.find(({ id }) => id === "mobile_render")?.parsedResult })
     expect(renderPreviewToolCard.collapsedSummary?.(ctx)).toBe("Rendered panel #42 (unpublished)")
     render(<>{renderPreviewToolCard.renderExpanded(ctx)}</>)
     expect(screen.getByText("Unpublished")).toBeInTheDocument()

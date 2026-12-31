@@ -8,10 +8,22 @@ import * as useConfirmModule from "@app/hooks/useConfirm"
 import type { PluginServicesPayload } from "../api/pluginServices"
 import { AdminPluginServices } from "./AdminPluginServices"
 
-function mockUseConfirm(confirmed: boolean) {
-  const mockConfirm = vi.fn<ReturnType<typeof useConfirmModule.useConfirm>["confirm"]>().mockResolvedValue(confirmed)
-  vi.spyOn(useConfirmModule, "useConfirm").mockReturnValue({ confirm: mockConfirm, dialog: <></> })
-  return mockConfirm
+// The danger treatment has no accessible attribute. Record that option while
+// keeping the real dialog, its buttons and its promise resolution in the test.
+function observeConfirmation() {
+  const useRealConfirm = useConfirmModule.useConfirm
+  const options = vi.fn()
+  vi.spyOn(useConfirmModule, "useConfirm").mockImplementation(function useObservedConfirm() {
+    const { confirm, dialog } = useRealConfirm()
+    return {
+      dialog,
+      confirm: (request) => {
+        options(request)
+        return confirm(request)
+      }
+    }
+  })
+  return options
 }
 
 function payload(overrides: Partial<PluginServicesPayload> = {}): PluginServicesPayload {
@@ -60,7 +72,7 @@ describe("AdminPluginServices", () => {
 
     renderRoute(<AdminPluginServices />)
 
-    const row = (await screen.findByText("git-mirror")).closest("tr") as HTMLElement
+    const row = await screen.findByRole("row", { name: /^git-mirror\b/ })
     expect(within(row).getByText("Running")).toBeInTheDocument()
     expect(within(row).getByText("http://git-mirror:8080")).toBeInTheDocument()
     expect(within(row).getByRole("button", { name: "Stop" })).toBeInTheDocument()
@@ -83,46 +95,55 @@ describe("AdminPluginServices", () => {
   })
 
   it("asks before stopping, then stops the service", async () => {
-    const confirm = mockUseConfirm(true)
+    const confirmation = observeConfirmation()
     const fetchSpy = mockApi(payload(), (path, method) =>
-      path.endsWith("/git-mirror/stop") && method === "POST" ? jsonResponse({ service: { service: "git-mirror", state: "stopped" } }) : undefined)
+      path.endsWith("/git-mirror/stop") && method === "POST" ? jsonResponse({ service: { service: "git-mirror", state: "stopped" } }) : undefined
+    )
 
     renderRoute(<AdminPluginServices />)
     fireEvent.click(await screen.findByRole("button", { name: "Stop" }))
 
+    const dialog = await screen.findByRole("dialog", { name: /Stop git-mirror/ })
+    expect(fetchSpy.mock.calls.some(([, init]) => init?.method === "POST")).toBe(false)
+    expect(confirmation).toHaveBeenCalledWith(expect.objectContaining({ destructive: true }))
+    fireEvent.click(within(dialog).getByRole("button", { name: "Confirm" }))
     await waitFor(() => expect(fetchSpy).toHaveBeenCalledWith("/api/v1/app/admin/plugin_services/git-mirror/stop", expect.objectContaining({ method: "POST" })))
-    expect(confirm).toHaveBeenCalledWith(expect.objectContaining({ destructive: true }))
   })
 
   it("does nothing when the stop is not confirmed", async () => {
-    mockUseConfirm(false)
     const fetchSpy = mockApi(payload())
 
     renderRoute(<AdminPluginServices />)
     fireEvent.click(await screen.findByRole("button", { name: "Stop" }))
 
-    await waitFor(() => expect(fetchSpy.mock.calls.some(([, init]) => init?.method === "POST")).toBe(false))
+    const dialog = await screen.findByRole("dialog", { name: /Stop git-mirror/ })
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }))
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument())
+    expect(fetchSpy.mock.calls.some(([, init]) => init?.method === "POST")).toBe(false)
   })
 
   it("starts a stopped service without asking", async () => {
-    const confirm = mockUseConfirm(true)
-    const stopped = payload({ services: [ { ...payload().services[0], state: "stopped", held: true, actions: [ "start", "logs" ] } ] })
+    const stopped = payload({ services: [{ ...payload().services[0], state: "stopped", held: true, actions: ["start", "logs"] }] })
     const fetchSpy = mockApi(stopped, (path, method) =>
-      path.endsWith("/git-mirror/start") && method === "POST" ? jsonResponse({ service: { service: "git-mirror", state: "running" } }) : undefined)
+      path.endsWith("/git-mirror/start") && method === "POST" ? jsonResponse({ service: { service: "git-mirror", state: "running" } }) : undefined
+    )
 
     renderRoute(<AdminPluginServices />)
     expect(await screen.findByText("Stopped by an admin")).toBeInTheDocument()
     fireEvent.click(screen.getByRole("button", { name: "Start" }))
 
-    await waitFor(() => expect(fetchSpy).toHaveBeenCalledWith("/api/v1/app/admin/plugin_services/git-mirror/start", expect.objectContaining({ method: "POST" })))
-    expect(confirm).not.toHaveBeenCalled()
+    await waitFor(() =>
+      expect(fetchSpy).toHaveBeenCalledWith("/api/v1/app/admin/plugin_services/git-mirror/start", expect.objectContaining({ method: "POST" }))
+    )
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
   })
 
   it("shows a service's logs", async () => {
     mockApi(payload(), (path) =>
       path.startsWith("/api/v1/app/admin/plugin_services/git-mirror/logs?tail=200")
         ? jsonResponse({ service: "git-mirror", logs: "GET /v1/repositories/1/blob 200 13B 2ms\n", cursor: "2026-01-01T00:00:00Z" })
-        : undefined)
+        : undefined
+    )
 
     renderRoute(<AdminPluginServices />)
     fireEvent.click(await screen.findByRole("button", { name: "Logs" }))
@@ -132,15 +153,15 @@ describe("AdminPluginServices", () => {
   })
 
   it("badges a privileged service so an operator can spot elevated capabilities at a glance", async () => {
-    mockApi(payload({
-      services: [
-        { ...payload().services[0], service: "tailscale", plugin: "tailscale", endpoint: "http://tailscale:8080", privileged: true }
-      ]
-    }))
+    mockApi(
+      payload({
+        services: [{ ...payload().services[0], service: "tailscale", plugin: "tailscale", endpoint: "http://tailscale:8080", privileged: true }]
+      })
+    )
 
     renderRoute(<AdminPluginServices />)
 
-    const row = (await screen.findByText("http://tailscale:8080")).closest("tr") as HTMLElement
+    const row = await screen.findByRole("row", { name: /http:\/\/tailscale:8080/ })
     expect(within(row).getByText("Privileged")).toBeInTheDocument()
   })
 
@@ -168,7 +189,7 @@ describe("AdminPluginServices", () => {
   })
 
   it("explains that externally managed services cannot be controlled", async () => {
-    mockApi(payload({ mode: "external", manageable: false, services: [ { ...payload().services[0], actions: [] } ] }))
+    mockApi(payload({ mode: "external", manageable: false, services: [{ ...payload().services[0], actions: [] }] }))
 
     renderRoute(<AdminPluginServices />)
 
@@ -177,47 +198,59 @@ describe("AdminPluginServices", () => {
   })
 
   it("lists stored data and deletes only what no running service uses, after asking", async () => {
-    const confirm = mockUseConfirm(true)
-    const fetchSpy = mockApi(payload({
-      volumes: [
-        { name: "syrus_plugin_git-mirror_data", service: "git-mirror", plugin: "git_mirror", in_use: true, size_bytes: 1_288_490_189 },
-        { name: "syrus_plugin_old-service_data", service: "old-service", plugin: "old_plugin", in_use: false, size_bytes: 2048 }
-      ]
-    }), (path, method) =>
-      method === "DELETE" ? new Response(null, { status: 204 }) : undefined)
+    const confirmation = observeConfirmation()
+    const fetchSpy = mockApi(
+      payload({
+        volumes: [
+          { name: "syrus_plugin_git-mirror_data", service: "git-mirror", plugin: "git_mirror", in_use: true, size_bytes: 1_288_490_189 },
+          { name: "syrus_plugin_old-service_data", service: "old-service", plugin: "old_plugin", in_use: false, size_bytes: 2048 }
+        ]
+      }),
+      (path, method) => (method === "DELETE" ? new Response(null, { status: 204 }) : undefined)
+    )
 
     renderRoute(<AdminPluginServices />)
 
-    const inUse = (await screen.findByText("syrus_plugin_git-mirror_data")).closest("tr") as HTMLElement
+    const inUse = await screen.findByRole("row", { name: /syrus_plugin_git-mirror_data/ })
     expect(within(inUse).getByText("1.2 GB")).toBeInTheDocument()
     expect(within(inUse).queryByRole("button", { name: "Delete data" })).not.toBeInTheDocument()
 
-    const unused = screen.getByText("syrus_plugin_old-service_data").closest("tr") as HTMLElement
+    const unused = screen.getByRole("row", { name: /syrus_plugin_old-service_data/ })
     fireEvent.click(within(unused).getByRole("button", { name: "Delete data" }))
 
-    await waitFor(() => expect(fetchSpy).toHaveBeenCalledWith(
-      "/api/v1/app/admin/plugin_services/volumes/syrus_plugin_old-service_data",
-      expect.objectContaining({ method: "DELETE" })
-    ))
-    expect(confirm).toHaveBeenCalledWith(expect.objectContaining({ destructive: true }))
+    const dialog = await screen.findByRole("dialog", { name: /Delete syrus_plugin_old-service_data/ })
+    expect(fetchSpy.mock.calls.some(([, init]) => init?.method === "DELETE")).toBe(false)
+    expect(confirmation).toHaveBeenCalledWith(expect.objectContaining({ destructive: true }))
+    fireEvent.click(within(dialog).getByRole("button", { name: "Confirm" }))
+    await waitFor(() =>
+      expect(fetchSpy).toHaveBeenCalledWith(
+        "/api/v1/app/admin/plugin_services/volumes/syrus_plugin_old-service_data",
+        expect.objectContaining({ method: "DELETE" })
+      )
+    )
   })
 
   it("shows what a service says about itself under Details", async () => {
-    mockApi(payload({ services: [ { ...payload().services[0], actions: [ "stop", "restart", "details", "logs" ] } ] }), (path) =>
+    mockApi(payload({ services: [{ ...payload().services[0], actions: ["stop", "restart", "details", "logs"] }] }), (path) =>
       path === "/api/v1/app/admin/plugin_services/git-mirror/details"
         ? jsonResponse({
-          service: "git-mirror",
-          details: {
-            summary: [ { label_key: "git_mirror:details.repositories", value: 2, format: "number" },
-              { label_key: "git_mirror:details.mirror_size", value: 5_242_880, format: "bytes" } ],
-            table: {
-              columns: [ { key: "repository", label_key: "git_mirror:details.col_repository", format: "text" },
-                { key: "size", label_key: "git_mirror:details.col_size", format: "bytes" } ],
-              rows: [ { repository: "acme/widgets", size: 4_194_304 } ]
+            service: "git-mirror",
+            details: {
+              summary: [
+                { label_key: "git_mirror:details.repositories", value: 2, format: "number" },
+                { label_key: "git_mirror:details.mirror_size", value: 5_242_880, format: "bytes" }
+              ],
+              table: {
+                columns: [
+                  { key: "repository", label_key: "git_mirror:details.col_repository", format: "text" },
+                  { key: "size", label_key: "git_mirror:details.col_size", format: "bytes" }
+                ],
+                rows: [{ repository: "acme/widgets", size: 4_194_304 }]
+              }
             }
-          }
-        })
-        : undefined)
+          })
+        : undefined
+    )
 
     renderRoute(<AdminPluginServices />)
     fireEvent.click(await screen.findByRole("button", { name: "Details" }))
@@ -231,26 +264,31 @@ describe("AdminPluginServices", () => {
 
   it("resets details pagination when switching services", async () => {
     const services: PluginServicesPayload["services"] = [
-      { ...payload().services[0], actions: [ "details" ] },
-      { ...payload().services[0], service: "whisper", plugin: "whisper_stt", actions: [ "details" ] }
+      { ...payload().services[0], actions: ["details"] },
+      { ...payload().services[0], service: "whisper", plugin: "whisper_stt", actions: ["details"] }
     ]
     const requests: string[] = []
     mockApi(payload({ services }), (path) => {
       if (!path.includes("/details")) return undefined
       requests.push(path)
       const page = path.includes("page=2") ? 2 : 1
-      return jsonResponse({ service: path.includes("/whisper/") ? "whisper" : "git-mirror", details: {
-        summary: [], table: { columns: [], rows: [] }, pagination: { page, per_page: 100, total: 101, total_pages: 2 }
-      } })
+      return jsonResponse({
+        service: path.includes("/whisper/") ? "whisper" : "git-mirror",
+        details: {
+          summary: [],
+          table: { columns: [], rows: [] },
+          pagination: { page, per_page: 100, total: 101, total_pages: 2 }
+        }
+      })
     })
 
     renderRoute(<AdminPluginServices />)
-    const mirrorRow = (await screen.findByText("git-mirror")).closest("tr") as HTMLElement
+    const mirrorRow = await screen.findByRole("row", { name: /^git-mirror\b/ })
     fireEvent.click(within(mirrorRow).getByRole("button", { name: "Details" }))
     fireEvent.click(await screen.findByRole("button", { name: "Next" }))
     await waitFor(() => expect(requests).toContain("/api/v1/app/admin/plugin_services/git-mirror/details?page=2"))
 
-    const whisperRow = screen.getByText("whisper").closest("tr") as HTMLElement
+    const whisperRow = screen.getByRole("row", { name: /whisper/ })
     fireEvent.click(within(whisperRow).getByRole("button", { name: "Details" }))
     await waitFor(() => expect(requests).toContain("/api/v1/app/admin/plugin_services/whisper/details"))
     expect(requests).not.toContain("/api/v1/app/admin/plugin_services/whisper/details?page=2")

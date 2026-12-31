@@ -23,7 +23,7 @@ RSpec.describe "API: /api/v1/admin/throughput", type: :request do
 
     expect(response).to have_http_status(:not_found)
     expect(parse_body.dig("error", "code")).to eq("plugin_disabled")
-    expect(parse_body.dig("error", "message")).to eq("Das Plugin throughput ist deaktiviert.")
+    expect(parse_body.dig("error", "message")).to eq(I18n.t!("api.plugins.disabled", locale: :de, plugin: "throughput"))
   end
 
   it "buckets instance-wide jobs created, closed, implemented, and pr_merged cycle time" do

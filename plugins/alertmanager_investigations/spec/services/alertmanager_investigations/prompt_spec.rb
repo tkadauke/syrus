@@ -2,7 +2,7 @@ require "rails_helper"
 
 RSpec.describe AlertmanagerInvestigations::Prompt do
   it "labels and bounds attacker-controlled alert data without using breakable fences" do
-    repository = instance_double(Repository, slug: "acme/infra")
+    repository = Factories.repository(owner: "acme", name: "infra")
     runbook = AlertmanagerInvestigations::RunbookResolver::Result.new(
       repository: repository,
       ref: "main",

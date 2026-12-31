@@ -2,8 +2,8 @@ require "rails_helper"
 
 RSpec.describe SyrusRails::PromptContext do
   let(:context)    { described_class.new }
-  let(:repository) { double("repository") }
-  let(:job)        { double("job") }
+  let(:repository) { job.repository }
+  let(:job)        { Factories.job_with_run }
 
   describe "#call" do
     subject(:result) { context.call(repository: repository, job: job) }

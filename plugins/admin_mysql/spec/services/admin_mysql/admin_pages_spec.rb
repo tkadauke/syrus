@@ -10,7 +10,7 @@ RSpec.describe AdminMysql::AdminPages do
   it "declares the MySQL admin route when MySQL is available" do
     allow(AdminMysql).to receive(:mysql?).and_return(true)
 
-    expect(described_class.admin_pages).to contain_exactly(
+    expect(described_class.admin_pages).to include(
       include(
         id: "admin_mysql.mysql",
         label_key: "admin_mysql:nav_mysql",

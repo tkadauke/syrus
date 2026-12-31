@@ -58,8 +58,8 @@ RSpec.describe ContainerExecution::Backend do
     configure_container_execution
     ENV.delete("SYRUS_CONTAINER_EXECUTION_IMAGE")
     ENV["SYRUS_CONTAINER_EXECUTION_DEVCONTAINER"] = "true"
-    job = instance_double(Job, repository: Object.new)
-    allow(ContainerExecution::DevcontainerSpec).to receive(:for_job).with(job).and_return(Object.new)
+    job = Factories.job
+    stub_repository_content(job.repository, files: { ".devcontainer.json" => '{"image":"ruby:3.4"}' })
 
     expect(described_class.available_for?(request(kind: "grader", job: job))).to be(true)
   end
@@ -67,15 +67,14 @@ RSpec.describe ContainerExecution::Backend do
   it "translates mounts, network policy, resource limits, env, workdir, and the MCP socket into docker run args" do
     configure_container_execution
     backend = described_class.new(container_name: -> { "syrus-exec-test" })
-    runner = instance_double(ProcessRunner, run: success_result)
     nested = File.join(@container_workspace, "app")
     FileUtils.mkdir_p(nested)
     activity_probe = -> { "active" }
     captured = nil
 
-    expect(ProcessRunner).to receive(:new) do |kwargs|
+    stub_docker do |kwargs|
       captured = kwargs
-      runner
+      success_result
     end
 
     result = backend.run(request(
@@ -99,55 +98,52 @@ RSpec.describe ContainerExecution::Backend do
     expect(captured[:backend]).to be_a(Execution::Local)
     expect(captured[:network]).to eq("grader")
     expect(captured[:activity_probe]).to be(activity_probe)
-    expect(captured[:command]).to eq([
-      fake_docker_path, "run", "--rm", "--init",
-      "--name", "syrus-exec-test", "--label", "io.syrus.execution=true",
-      "--network", "none",
-      "--user", "1000:1000", "--cap-drop", "ALL", "--security-opt", "no-new-privileges",
-      "--security-opt", "seccomp=builtin",
-      "--memory", "268435456",
-      "--cpu-quota", "50000",
-      "--cpu-period", "100000",
-      "--blkio-weight", "200",
-      "--mount", "type=bind,src=#{@host_workspace},dst=/workspace",
-      "--mount", "type=bind,src=#{@workspace}/cache,dst=/cache,readonly",
-      "--mount", "type=bind,src=#{File.join(@host_workspace, "artifacts")},dst=/artifacts",
-      "--mount", "type=bind,src=#{@host_workspace}/mcp.sock,dst=/run/syrus/mcp.sock,readonly",
-      "--env", "CI",
-      "--env", "SYRUS_PERSISTENT_MCP_SOCKET",
-      "--workdir", "/workspace/app",
-      "syrus-worker:test",
-      "bash", "-c", "bin/rspec"
-    ])
+    command = captured.fetch(:command)
+    expect(command.first(2)).to eq([ fake_docker_path, "run" ])
+    expect(command.last(4)).to eq([ "syrus-worker:test", "bash", "-c", "bin/rspec" ])
+    options = docker_options(command[2...-4])
+    %w[--rm --init].each { |flag| expect(options.fetch(flag)).to eq(["true"]) }
+    {
+      "--name" => "syrus-exec-test", "--network" => "none", "--user" => "1000:1000",
+      "--memory" => "268435456", "--cpu-quota" => "50000", "--cpu-period" => "100000",
+      "--blkio-weight" => "200", "--workdir" => "/workspace/app"
+    }.each do |flag, value|
+      expect(options.fetch(flag)).to eq([ value ]), "wrong Docker option #{flag}"
+    end
+    expect(options.fetch("--label")).to include("io.syrus.execution=true")
+    expect(options.fetch("--cap-drop")).to contain_exactly("ALL")
+    expect(options.keys).not_to include("--privileged", "--cap-add", "--device", "--volume", "--volumes-from", "--env-file")
+    expect(options.fetch("--security-opt")).to contain_exactly("no-new-privileges", "seccomp=builtin")
+    expect(options.fetch("--env")).to contain_exactly("CI", "SYRUS_PERSISTENT_MCP_SOCKET")
+    expect(options.fetch("--mount")).to contain_exactly(
+      "type=bind,src=#{@host_workspace},dst=/workspace",
+      "type=bind,src=#{@workspace}/cache,dst=/cache,readonly",
+      "type=bind,src=#{File.join(@host_workspace, "artifacts")},dst=/artifacts",
+      "type=bind,src=#{@host_workspace}/mcp.sock,dst=/run/syrus/mcp.sock,readonly"
+    )
   end
 
   it "removes the container by name when the Docker client is killed before it exits" do
     configure_container_execution
     killed = success_result.with(exit_status: nil, timed_out: true)
-    runs = []
-    allow(ProcessRunner).to receive(:new) do |kwargs|
-      runs << kwargs
-      kwargs[:command].include?("rm") ? instance_double(ProcessRunner, capture: nil) : instance_double(ProcessRunner, run: killed)
+    commands = []
+    stub_docker do |options|
+      commands << options.fetch(:command)
+      killed
     end
 
     result = described_class.new(container_name: -> { "syrus-exec-killed" }).run(request)
 
     expect(result).to be(killed)
-    expect(runs.last[:command]).to eq([ fake_docker_path, "rm", "--force", "syrus-exec-killed" ])
+    expect(commands.last).to eq([ fake_docker_path, "rm", "--force", "syrus-exec-killed" ])
   end
 
   it "removes the container when launching raises" do
     configure_container_execution
     commands = []
-    allow(ProcessRunner).to receive(:new) do |kwargs|
-      commands << kwargs[:command]
-      if kwargs[:command].include?("rm")
-        instance_double(ProcessRunner, capture: nil)
-      else
-        runner = instance_double(ProcessRunner)
-        allow(runner).to receive(:run).and_raise(Interrupt)
-        runner
-      end
+    stub_docker do |options|
+      commands << options.fetch(:command)
+      raise Interrupt if options.fetch(:command).include?("run")
     end
 
     expect { described_class.new(container_name: -> { "syrus-exec-raised" }).run(request) }.to raise_error(Interrupt)
@@ -158,21 +154,22 @@ RSpec.describe ContainerExecution::Backend do
     configure_container_execution
     commands = []
     failed = success_result.with(exit_status: 1)
-    allow(ProcessRunner).to receive(:new) do |kwargs|
-      commands << kwargs[:command]
-      instance_double(ProcessRunner, run: failed)
+    stub_docker do |options|
+      commands << options.fetch(:command)
+      failed
     end
 
     described_class.new.run(request)
 
-    expect(commands.length).to eq(1)
+    expect(commands).to include(a_collection_including("run", "--rm"))
+    expect(commands).not_to include(a_collection_including("rm"))
   end
 
   it "gives the Docker client the worker's daemon address without forwarding it into the container" do
     configure_container_execution
     ENV["DOCKER_HOST"] = "tcp://127.0.0.1:2375"
     captured = nil
-    allow(ProcessRunner).to receive(:new) { |kwargs| captured = kwargs; instance_double(ProcessRunner, run: success_result) }
+    stub_docker { |kwargs| captured = kwargs; success_result }
 
     described_class.new.run(request(env: { "CI" => "true" }))
 
@@ -187,7 +184,7 @@ RSpec.describe ContainerExecution::Backend do
     ].join(","))
     ENV["SYRUS_CONTAINER_EXECUTION_READ_ONLY_PATHS"] = "/syrus-home/.local/share/mise"
     captured = nil
-    allow(ProcessRunner).to receive(:new) { |kwargs| captured = kwargs; instance_double(ProcessRunner, run: success_result) }
+    stub_docker { |kwargs| captured = kwargs; success_result }
 
     expect(described_class.available_for?(request)).to be(true)
     described_class.new.run(request)
@@ -208,13 +205,12 @@ RSpec.describe ContainerExecution::Backend do
       configure_container_execution(host_paths: "#{@container_workspace}=#{@host_workspace}")
       agent_home = File.join(@container_workspace, "agent-home-#{provider}")
       FileUtils.mkdir_p(agent_home)
-      policy = instance_double(Execution::ChatWorkloadPolicy, chat_agent?: true, fail_closed?: true, name: "chat agent")
-      runner = instance_double(ProcessRunner, run: success_result)
+      policy = Execution::ChatWorkloadPolicy.new
       captured = nil
-      allow(ProcessRunner).to receive(:new) { |kwargs| captured = kwargs; runner }
+      stub_docker { |kwargs| captured = kwargs; success_result }
 
       configure_coworker_egress(provider)
-      chat = instance_double(ChatSession, effective_chat_provider: provider)
+      chat = ChatSession.new(chat_provider: provider)
       coworker_request = request(
         kind: "agent", network: "agent", chat_session: chat,
         workload_policy: policy,
@@ -266,17 +262,14 @@ RSpec.describe ContainerExecution::Backend do
     agent_home = File.join(@container_workspace, "agent-home")
     FileUtils.mkdir_p(agent_home)
     digest = "sha256:#{'a' * 64}"
-    policy = instance_double(Execution::ChatWorkloadPolicy, chat_agent?: true, fail_closed?: true,
-      name: "chat agent", runtime_image: nil, runtime_image_digest: digest)
-    seed_image = instance_double(ContainerExecution::SeedImage)
-    allow(seed_image).to receive(:with_image).and_yield("registry.example/coworker@#{digest}")
-    allow(ContainerExecution::SeedImage).to receive(:new).and_return(seed_image)
-    attributions = []
-    allow(ProcessRunner).to receive(:new) do |kwargs|
-      attributions << kwargs.fetch(:resource_attribution)
-      instance_double(ProcessRunner, run: success_result)
+    policy = Execution::ChatWorkloadPolicy.new(runtime_image_digest: digest)
+    ENV["SYRUS_CONTAINER_EXECUTION_IMAGE"] = "registry.example/coworker@#{digest}"
+    attributions = {}
+    stub_docker do |kwargs|
+      attributions[kwargs.fetch(:kind)] = kwargs.fetch(:resource_attribution)
+      success_result
     end
-    chat = instance_double(ChatSession, effective_chat_provider: "claude")
+    chat = ChatSession.new(chat_provider: "claude")
     mounts = ProcessRunner.agent_mounts(@container_workspace, agent_home)
 
     described_class.new.run(request(kind: "agent", network: "agent", chat_session: chat,
@@ -285,7 +278,8 @@ RSpec.describe ContainerExecution::Backend do
 
     # The inner runner's registration is the revocation admission check;
     # without the digest a revoked image would launch and evade termination.
-    expect(attributions).to eq([ { "runtime_image_digest" => digest }, {} ])
+    expect(attributions.fetch("agent")).to include("runtime_image_digest" => digest)
+    expect(attributions.fetch("grader")).not_to have_key("runtime_image_digest")
   end
 
   it "adds only the fixed bounded executable scratch mount when the administrator selects that profile" do
@@ -295,11 +289,10 @@ RSpec.describe ContainerExecution::Backend do
     ENV["SYRUS_CONTAINER_EXECUTION_CHAT_AGENT_SCRATCH"] = "768m"
     agent_home = File.join(@container_workspace, "agent-home")
     FileUtils.mkdir_p(agent_home)
-    policy = instance_double(Execution::ChatWorkloadPolicy, chat_agent?: true)
-    chat = instance_double(ChatSession, effective_chat_provider: "codex")
-    runner = instance_double(ProcessRunner, run: success_result)
+    policy = Execution::ChatWorkloadPolicy.new
+    chat = ChatSession.new(chat_provider: "codex")
     command = nil
-    allow(ProcessRunner).to receive(:new) { |kwargs| command = kwargs.fetch(:command); runner }
+    stub_docker { |kwargs| command = kwargs.fetch(:command); success_result }
 
     described_class.new.run(request(kind: "agent", chat_session: chat, workload_policy: policy,
       mounts: ProcessRunner.agent_mounts(@container_workspace, agent_home), env: { "HOME" => agent_home }))
@@ -315,8 +308,8 @@ RSpec.describe ContainerExecution::Backend do
     ENV["SYRUS_CONTAINER_EXECUTION_CHAT_AGENT_MOUNT_PROFILE"] = "coworker-supplied"
     agent_home = File.join(@container_workspace, "agent-home")
     FileUtils.mkdir_p(agent_home)
-    policy = instance_double(Execution::ChatWorkloadPolicy, chat_agent?: true)
-    chat = instance_double(ChatSession, effective_chat_provider: "codex")
+    policy = Execution::ChatWorkloadPolicy.new
+    chat = ChatSession.new(chat_provider: "codex")
 
     expect(described_class.available_for?(request(kind: "agent", chat_session: chat, workload_policy: policy,
       mounts: ProcessRunner.agent_mounts(@container_workspace, agent_home), env: { "HOME" => agent_home }))).to be(false)
@@ -326,8 +319,8 @@ RSpec.describe ContainerExecution::Backend do
     configure_container_execution(host_paths: "#{@container_workspace}=#{@host_workspace}")
     agent_home = File.join(@container_workspace, "agent-home")
     FileUtils.mkdir_p(agent_home)
-    policy = instance_double(Execution::ChatWorkloadPolicy, chat_agent?: true)
-    chat = instance_double(ChatSession, effective_chat_provider: "codex")
+    policy = Execution::ChatWorkloadPolicy.new
+    chat = ChatSession.new(chat_provider: "codex")
     coworker_request = request(kind: "agent", chat_session: chat, workload_policy: policy,
       mounts: ProcessRunner.agent_mounts(@container_workspace, agent_home), env: { "HOME" => agent_home })
 
@@ -339,7 +332,7 @@ RSpec.describe ContainerExecution::Backend do
     agent_home = File.join(@container_workspace, "agent-home")
     other_workspace = File.join(@container_workspace, "other-workspace")
     FileUtils.mkdir_p([ agent_home, other_workspace ])
-    policy = instance_double(Execution::ChatWorkloadPolicy, chat_agent?: true)
+    policy = Execution::ChatWorkloadPolicy.new
     unsafe_mounts = ProcessRunner.mounts(
       @container_workspace,
       read_write: [ @container_workspace, other_workspace ]
@@ -358,8 +351,8 @@ RSpec.describe ContainerExecution::Backend do
     configure_coworker_egress("codex")
     agent_home = File.join(@container_workspace, "agent-home")
     FileUtils.mkdir_p(agent_home)
-    policy = instance_double(Execution::ChatWorkloadPolicy, chat_agent?: true)
-    chat = instance_double(ChatSession, effective_chat_provider: "codex")
+    policy = Execution::ChatWorkloadPolicy.new
+    chat = ChatSession.new(chat_provider: "codex")
     base = { kind: "agent", chat_session: chat, workload_policy: policy, env: { "HOME" => agent_home } }
 
     read_only = ProcessRunner.mounts(@container_workspace,
@@ -376,8 +369,8 @@ RSpec.describe ContainerExecution::Backend do
     configure_coworker_egress("codex")
     agent_home = File.join(@container_workspace, "agent-home")
     FileUtils.mkdir_p(agent_home)
-    policy = instance_double(Execution::ChatWorkloadPolicy, chat_agent?: true)
-    chat = instance_double(ChatSession, effective_chat_provider: "codex")
+    policy = Execution::ChatWorkloadPolicy.new
+    chat = ChatSession.new(chat_provider: "codex")
 
     [
       File.join(@container_workspace, "docker.sock"),
@@ -400,12 +393,12 @@ RSpec.describe ContainerExecution::Backend do
     configure_coworker_egress("codex")
     agent_home = File.join(@container_workspace, "agent-home")
     FileUtils.mkdir_p(agent_home)
-    policy = instance_double(Execution::ChatWorkloadPolicy, chat_agent?: true)
-    chat = instance_double(ChatSession, effective_chat_provider: "codex")
+    policy = Execution::ChatWorkloadPolicy.new
+    chat = ChatSession.new(chat_provider: "codex")
     command = nil
-    allow(ProcessRunner).to receive(:new) do |kwargs|
+    stub_docker do |kwargs|
       command = kwargs.fetch(:command)
-      instance_double(ProcessRunner, run: success_result)
+      success_result
     end
 
     described_class.new.run(request(kind: "agent", chat_session: chat, workload_policy: policy,
@@ -423,12 +416,44 @@ RSpec.describe ContainerExecution::Backend do
     configure_coworker_egress("codex")
     agent_home = File.join(@container_workspace, "agent-home")
     FileUtils.mkdir_p(agent_home)
-    policy = instance_double(Execution::ChatWorkloadPolicy, chat_agent?: true)
-    chat = instance_double(ChatSession, effective_chat_provider: "codex")
+    policy = Execution::ChatWorkloadPolicy.new
+    chat = ChatSession.new(chat_provider: "codex")
 
     expect(described_class.available_for?(request(kind: "agent", chat_session: chat, workload_policy: policy,
       chdir: @workspace, mounts: ProcessRunner.agent_mounts(@container_workspace, agent_home),
       env: { "HOME" => agent_home }))).to be(false)
+  end
+
+  # Preserve repeated flags and embedded '=' in bind mounts and environment values.
+  def docker_options(arguments)
+    aliases = { "--net" => "--network", "-u" => "--user", "-m" => "--memory", "-w" => "--workdir",
+                "-l" => "--label", "-e" => "--env", "-v" => "--volume" }
+    options = {}
+    arguments.each_with_index do |token, index|
+      next unless token.start_with?("-")
+
+      flag, value = token.split("=", 2)
+      if aliases.key?(token.first(2)) && token.length > 2
+        flag = token.first(2)
+        value = token[2..].delete_prefix("=")
+      end
+      flag = aliases.fetch(flag, flag)
+      value ||= %w[--rm --init --privileged].include?(flag) ? "true" : arguments[index + 1]
+      (options[flag] ||= []) << value
+    end
+    options
+  end
+
+  # Observe launches at the Docker boundary, including cleanup via capture.
+  def stub_docker(&execute)
+    allow(ProcessRunner).to receive(:new).and_wrap_original do |build, **options|
+      runner = build.call(**options)
+      if options.fetch(:command).first == fake_docker_path
+        allow(runner).to receive(:run) { execute.call(options) }
+        allow(runner).to receive(:capture) { execute.call(options) }
+      end
+      runner
+    end
   end
 
   def configure_container_execution(host_paths: nil)
@@ -594,11 +619,10 @@ class ContainerBackendContractAdapter
   def capture(request)
     command = nil
     env = nil
-    runner = @example.instance_double(ProcessRunner, run: Execution::BackendTestKit.success_result)
-    @example.allow(ProcessRunner).to @example.receive(:new) do |kwargs|
-      command = kwargs.fetch(:command)
-      env = kwargs.fetch(:env)
-      runner
+    @example.allow_any_instance_of(Execution::Local).to @example.receive(:run) do |_backend, launch|
+      command = launch.command
+      env = launch.env
+      Execution::BackendTestKit.success_result
     end
     result = ContainerExecution::Backend.new.run(request)
     [ command, result, env ]

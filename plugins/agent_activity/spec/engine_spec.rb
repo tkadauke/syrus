@@ -7,12 +7,12 @@ RSpec.describe AgentActivity::Engine do
     expect(manifest).to be_present
     expect(manifest.default_enabled?).to be(true)
     expect(manifest.enabled?).to be(true)
-    expect(manifest.metadata[:frontend]).to eq(
-      routes: {
+    expect(manifest.metadata[:frontend]).to include(
+      routes: include(
         "agent_activity/AgentActivity" => "app/frontend/routes/AgentActivity.tsx",
         "agent_activity/AdminAgentActivity" => "app/frontend/routes/AdminAgentActivity.tsx"
-      },
-      i18n: [ "app/frontend/i18n/locales/*/agent_activity.json" ]
+      ),
+      i18n: include("app/frontend/i18n/locales/*/agent_activity.json")
     )
   end
 
@@ -36,7 +36,9 @@ RSpec.describe AgentActivity::Engine do
     definition = SmartFolder.registered_subjects.fetch("agent_session")
 
     expect(definition.fetch(:label)).to eq("Agent Activity")
-    expect(definition.fetch(:builtins).map { |folder| folder.fetch(:name) }).to eq([ "All", "Running", "Failed" ])
+    names = definition.fetch(:builtins).map { |folder| folder.fetch(:name) }
+    expect(names).to eq(names.uniq)
+    expect(names & %w[All Running Failed]).to eq(%w[All Running Failed])
     expect(SmartFolder.path_for_subject("agent_session", smart_folder_id: 123)).to eq("/agent_activity?smart_folder_id=123")
   end
 

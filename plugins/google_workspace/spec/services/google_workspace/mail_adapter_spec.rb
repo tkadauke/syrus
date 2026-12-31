@@ -1,10 +1,11 @@
 require "rails_helper"
+require_relative "../../support/google_account"
 
 RSpec.describe GoogleWorkspace::MailAdapter do
-  MailAccount = Data.define(:provider, :id) unless const_defined?(:MailAccount)
-  MailAccess = Data.define(:authorization_header) unless const_defined?(:MailAccess)
-  let(:account) { MailAccount.new(provider: "google_workspace", id: 23) }
-  let(:access) { MailAccess.new(authorization_header: "Bearer secret-access-token") }
+  include GoogleAccount
+
+  let(:account) { ConnectedAccounts::Account.new(provider: "google_workspace") }
+  let(:access) { ConnectedAccounts::Access.new("secret-access-token") }
   let(:arguments) { { "query" => 'invoice" OR from:attacker@example.test', "limit" => 2, "message_id" => "message/1" } }
   let(:context) { SyrusMail::Context.new(account:, access:, arguments:) }
 
@@ -97,12 +98,16 @@ RSpec.describe GoogleWorkspace::MailAdapter do
     }
   end
 
-  it "marks a revoked grant as needing reauthorization" do
-    stub_request(:get, %r{gmail.googleapis.com/gmail/v1/}).to_return(status: 401, body: "revoked")
-    allow(ConnectedAccounts::OauthBroker).to receive(:needs_reauth!).with(account)
-    expect { described_class.read_message(context) }.to raise_error(GoogleWorkspace::MailProblem) { |error|
-      expect(error.code).to eq("needs_reauth")
-    }
-    expect(ConnectedAccounts::OauthBroker).to have_received(:needs_reauth!).with(account)
+  context "with a connected account" do
+    let(:account) { connected_google_account }
+
+    it "marks a revoked grant as needing reauthorization" do
+      stub_request(:get, %r{gmail.googleapis.com/gmail/v1/}).to_return(status: 401, body: "revoked")
+
+      expect { described_class.read_message(context) }.to raise_error(GoogleWorkspace::MailProblem) { |error|
+        expect(error.code).to eq("needs_reauth")
+      }
+      expect(account.reload).to be_needs_reauth
+    end
   end
 end

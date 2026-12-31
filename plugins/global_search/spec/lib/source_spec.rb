@@ -113,14 +113,26 @@ RSpec.describe "search_source plugin tables", :reset_plugin_registry do
   end
 
   it "prepares tables before backfilling when global_search is enabled" do
-    calls = []
+    # Preparing a new table can itself trigger a rebuild. Only the explicit
+    # backfill should populate the already compatible table from the new one.
+    SearchRecord.connection.execute("CREATE VIRTUAL TABLE existing_fts USING fts5(body)")
+    source = provider({
+      "existing_fts" => "CREATE VIRTUAL TABLE IF NOT EXISTS existing_fts USING fts5(body)",
+      "enabled_fts" => "CREATE VIRTUAL TABLE IF NOT EXISTS enabled_fts USING fts5(body)"
+    })
+    source.define_singleton_method(:backfill_search_table) do |name|
+      next unless name == "existing_fts"
 
-    allow(SyrusSearchDatabaseTasks).to receive(:prepare!) { calls << :prepare }
-    allow(GlobalSearch::SourceBackfill).to receive(:run!) { calls << :backfill }
+      SearchRecord.connection.execute("INSERT INTO existing_fts(body) SELECT 'indexed' WHERE NOT EXISTS (SELECT 1 FROM enabled_fts)")
+    end
+    register(source)
 
     GlobalSearch::Callbacks.on_enable
 
-    expect(calls).to eq([ :prepare, :backfill ])
+    expect(SearchRecord.connection.select_values("SELECT body FROM existing_fts")).to include("indexed")
+  ensure
+    SearchRecord.connection.execute("DROP TABLE IF EXISTS existing_fts")
+    SearchRecord.connection.execute("DROP TABLE IF EXISTS enabled_fts")
   end
 
   it "exposes job and epic search sources through the search source host" do

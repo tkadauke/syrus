@@ -1,6 +1,8 @@
 require "rails_helper"
 
 RSpec.describe Tailscale::RemoteStatus do
+  before { allow(PluginRuntime::Services).to receive(:endpoint_for).and_call_original }
+
   describe ".call" do
     it "returns nil when the service has no endpoint" do
       allow(PluginRuntime::Services).to receive(:endpoint_for).with("tailscale").and_return(nil)
@@ -18,10 +20,9 @@ RSpec.describe Tailscale::RemoteStatus do
       )
     end
 
-    it "returns nil and logs a warning when the container answers with an error" do
+    it "returns nil when the container answers with an error" do
       allow(PluginRuntime::Services).to receive(:endpoint_for).with("tailscale").and_return("http://tailscale:8080")
       stub_request(:get, "http://tailscale:8080/status").to_return(status: 502)
-      allow(Rails.logger).to receive(:warn)
 
       expect(described_class.call).to be_nil
     end
@@ -30,7 +31,9 @@ RSpec.describe Tailscale::RemoteStatus do
       allow(PluginRuntime::Services).to receive(:endpoint_for).with("tailscale").and_return("http://tailscale:8080")
       stub_request(:get, "http://tailscale:8080/status").to_raise(Errno::ECONNREFUSED)
 
-      expect { expect(described_class.call).to be_nil }.not_to raise_error
+      allow(Rails.logger).to receive(:warn).and_call_original
+      expect(described_class.call).to be_nil
+      expect(Rails.logger).to have_received(:warn).with(include("Errno::ECONNREFUSED"))
     end
   end
 end

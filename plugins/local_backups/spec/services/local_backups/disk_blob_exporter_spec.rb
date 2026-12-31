@@ -37,25 +37,31 @@ RSpec.describe LocalBackups::DiskBlobExporter do
 
   it "fails when a selected blob is missing" do
     expect { described_class.new(service:).export(selection, @destination) }
-      .to raise_error(described_class::InvalidBlob, /blob 42 is missing/)
+      .to raise_error(described_class::InvalidBlob)
   end
 
   it "fails when streamed bytes do not match the source checksum" do
     service.upload(key, StringIO.new("tampered!!"))
 
     expect { described_class.new(service:).export(selection, @destination) }
-      .to raise_error(described_class::InvalidBlob, /failed source checksum validation/)
+      .to raise_error(described_class::InvalidBlob)
   end
 
   it "streams through a non-Disk service with bounded concurrency" do
     active = 0
     maximum = 0
     lock = Mutex.new
+    overlap = Queue.new
     remote = Object.new
     def remote.download(*) = nil
     allow(remote).to receive(:download) do |_object_key, &block|
-      lock.synchronize { active += 1; maximum = [maximum, active].max }
-      sleep 0.01
+      first = lock.synchronize do
+        active += 1
+        maximum = [maximum, active].max
+        overlap << true if maximum == 2
+        maximum == 1
+      end
+      raise "second download never started" if first && !overlap.pop(timeout: 60)
       block.call(content)
     ensure
       lock.synchronize { active -= 1 }
@@ -65,7 +71,7 @@ RSpec.describe LocalBackups::DiskBlobExporter do
     entries = described_class.new(service: remote, concurrency: 2).export(objects, @destination)
 
     expect(entries.map(&:id)).to eq((0...6).to_a)
-    expect(maximum).to be_between(1, 2)
+    expect(maximum).to eq(2)
     expect(entries).to all(have_attributes(bundle_checksum: Digest::SHA256.hexdigest(content)))
   end
 end

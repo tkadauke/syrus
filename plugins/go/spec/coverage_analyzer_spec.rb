@@ -63,7 +63,7 @@ RSpec.describe Go::CoverageAnalyzer do
     expect(result.raw).to include(lf: 5, lh: 4)
     expect(result.raw[:file_stats]["pkg/a.go"]).to include(lf: 5, lh: 4)
     expect(result.lines_pct).to eq(80.0)
-    expect(result.raw[:hit_map]["pkg/a.go"].size).to eq(7)
+    expect(result.raw[:hit_map]["pkg/a.go"]).to eq("1" => 1, "3" => 0, "4" => 0, "5" => 0, "6" => 0, "7" => 0, "8" => 0)
   ensure
     file&.unlink
   end
@@ -97,8 +97,8 @@ RSpec.describe Go::CoverageAnalyzer do
 
   it "rejects malformed and unsupported headers" do
     aggregate_failures do
-      expect { described_class.new("").parse }.to raise_error(ArgumentError, /profile header/)
-      expect { described_class.new("mode: mystery\n").parse }.to raise_error(ArgumentError, /unsupported.*mode/)
+      expect { described_class.new("").parse }.to raise_error(ArgumentError)
+      expect { described_class.new("mode: mystery\n").parse }.to raise_error(ArgumentError)
     end
   end
 

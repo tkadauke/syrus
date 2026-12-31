@@ -47,7 +47,10 @@ function payload(overrides: Partial<AttentionReportPayload> = {}): AttentionRepo
 }
 
 function renderReport(value: AttentionReportPayload) {
-  const fetchMock = vi.spyOn(window, "fetch").mockResolvedValue(jsonResponse(value))
+  vi.spyOn(window, "fetch").mockImplementation(async (input) => {
+    const days = new URL(String(input), window.location.origin).searchParams.get("window_days")
+    return jsonResponse(days === "30" ? payload({ window: { ...value.window, days: 30 } }) : value)
+  })
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   render(
     <QueryClientProvider client={client}>
@@ -56,7 +59,6 @@ function renderReport(value: AttentionReportPayload) {
       </MemoryRouter>
     </QueryClientProvider>
   )
-  return fetchMock
 }
 
 describe("AttentionReportRoute", () => {
@@ -109,13 +111,13 @@ describe("AttentionReportRoute", () => {
       p90_active_ms: { status: "available", value_ms: 180_000, sample_count: 6 }
     }
     value.machine_time.agent_runtime.value_ms = 3_600_000
-    const fetchMock = renderReport(value)
+    renderReport(value)
     expect(await screen.findByRole("link", { name: "Job 42" })).toHaveAttribute("href", "/app-shell/jobs/42")
     expect(screen.getByText("1m")).toBeInTheDocument()
     expect(screen.getByText("3m")).toBeInTheDocument()
     expect(screen.getByText("Your data, on your instance. This report never includes another operator's activity.")).toBeInTheDocument()
     fireEvent.click(screen.getByRole("button", { name: "30 days" }))
-    expect(await vi.waitFor(() => fetchMock.mock.calls.some(([url]) => String(url).includes("window_days=30")))).toBe(true)
+    expect(await screen.findByText("No attention signals were found in this window.")).toBeInTheDocument()
   })
 
   it("localizes duration units", async () => {

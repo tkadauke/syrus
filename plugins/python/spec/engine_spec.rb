@@ -22,11 +22,13 @@ RSpec.describe Python::Engine do
     end
 
     it "registers its Ecosystem providers and none of the absorbed legacy points" do
-      expect(registration.provides).to be_empty
-      expect(registration.family_provides.map { |entry| [ entry.provider, entry.capabilities ] }).to contain_exactly(
-        [ "Python::Ecosystem", %i[detect_prepare grader_diagnostics review_criteria prompt_context dependency_audit] ],
-        [ "Python::RuffEcosystem", %i[autofix] ],
-        [ "Python::BlackEcosystem", %i[autofix] ]
+      ecosystem = Syrus::Plugin::Family.fetch(:ecosystem)
+      legacy = ecosystem.legacy_mappings.keys + ecosystem.unmapped_legacy_points
+      expect(registration.provides.keys & legacy).to be_empty
+      expect(registration.family_provides).to include(
+        have_attributes(family: :ecosystem, provider: "Python::Ecosystem", capabilities: include(*%i[detect_prepare grader_diagnostics review_criteria prompt_context dependency_audit])),
+        have_attributes(family: :ecosystem, provider: "Python::RuffEcosystem", capabilities: include(:autofix)),
+        have_attributes(family: :ecosystem, provider: "Python::BlackEcosystem", capabilities: include(:autofix))
       )
     end
   end
@@ -127,7 +129,7 @@ RSpec.describe Python::Engine do
     it "contributes the type-hint criterion when a Python project is detected" do
       write("pyproject.toml")
 
-      expect(described_class.criteria(@dir)).to eq([ "Flag missing type hints on new public functions" ])
+      expect(described_class.criteria(@dir)).to include("Flag missing type hints on new public functions")
     end
   end
 

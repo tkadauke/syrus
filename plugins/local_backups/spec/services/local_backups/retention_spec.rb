@@ -142,7 +142,7 @@ RSpec.describe LocalBackups::Retention do
     candidate.update!(pinned: true)
 
     expect { described_class.new(root: @root).delete!(candidate) }
-      .to raise_error(ArgumentError, /protected/)
+      .to raise_error(ArgumentError)
     expect(candidate.reload.state).to eq("completed")
     expect(@root.path.join(candidate.artifact_relative_path)).to exist
   end

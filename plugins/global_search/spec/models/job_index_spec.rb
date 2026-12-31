@@ -64,7 +64,9 @@ RSpec.describe GlobalSearch::JobIndex do
       issue_body: "body #{'b' * 100}"
     )
 
-    fields = described_class.send(:index_fields, job)
+    described_class.upsert(job)
+    fields = SearchRecord.connection.select_one("SELECT title, body FROM job_fts WHERE job_id = #{job.id}")
+    expect(fields.fetch("title")).to start_with("title")
 
     expect(fields.values.sum(&:bytesize)).to be <= SearchIndexWriteLimits::MAX_ROW_BYTES
   end
@@ -160,12 +162,19 @@ RSpec.describe GlobalSearch::JobIndex do
   end
 
   it "parses FTS queries without quoting the whole search string" do
-    expect(described_class.send(:parse_fts_query, 'foo "bar baz" JOB-123')).to eq('foo "bar baz" "JOB-123"')
+    matching = Factories.job_record(user: user, repository: repo, issue_title: "JOB-123 foo release bar baz")
+    scattered = Factories.job_record(user: user, repository: repo, issue_title: "foo bar release baz JOB-123")
+    missing = Factories.job_record(user: user, repository: repo, issue_title: "foo bar baz JOB-456")
+    [ matching, scattered, missing ].each { |job| described_class.upsert(job) }
+
+    expect(described_class.search('foo "bar baz" JOB-123').pluck(:job_id)).to eq([ matching.id ])
   end
 
   it "parses input with no searchable tokens into an empty phrase, which is valid FTS5 and matches nothing" do
-    expect(described_class.send(:parse_fts_query, '"')).to eq('""')
-    expect(described_class.send(:parse_fts_query, "   ")).to eq('""')
+    described_class.upsert(Factories.job_record(user: user, repository: repo, issue_title: "Indexed title"))
+
+    expect(described_class.search('"')).to be_empty
+    expect(described_class.search("   ")).to be_empty
   end
 
   def prepare_search_tables

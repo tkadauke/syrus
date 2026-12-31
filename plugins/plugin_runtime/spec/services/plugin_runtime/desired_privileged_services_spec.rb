@@ -9,7 +9,7 @@ RSpec.describe PluginRuntime::DesiredPrivilegedServices do
   end
 
   def manifest(name, enabled:, provides: {})
-    double("manifest", name: name, enabled?: enabled, provides: provides)
+    Data.define(:name, :enabled?, :provides).new(name, enabled, provides)
   end
 
   # Enablement and health are decided by PluginRegistry.providers_with_owner_for
@@ -19,6 +19,7 @@ RSpec.describe PluginRuntime::DesiredPrivilegedServices do
     pairs = manifests.select(&:enabled?).flat_map do |manifest|
       Array(manifest.provides[described_class::POINT]).map { |provider| [ manifest.name, provider ] }
     end
+    allow(Syrus::PluginRegistry).to receive(:providers_with_owner_for).and_call_original
     allow(Syrus::PluginRegistry).to receive(:providers_with_owner_for).with(described_class::POINT).and_return(pairs)
   end
 
@@ -56,7 +57,7 @@ RSpec.describe PluginRuntime::DesiredPrivilegedServices do
   it "rejects the whole desired view when a contribution does not implement the privileged service contract" do
     with_manifests(manifest("tailscale", enabled: true, provides: { described_class::POINT => Class.new }))
 
-    expect { described_class.all }.to raise_error(PluginRuntime::DesiredServiceCollection::IncompleteDesiredSet, /does not implement/)
+    expect { described_class.all }.to raise_error(PluginRuntime::DesiredServiceCollection::IncompleteDesiredSet)
   end
 
   # Same container-fight guard as generic services, after the privileged

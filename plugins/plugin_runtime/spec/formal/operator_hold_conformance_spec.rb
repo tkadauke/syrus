@@ -111,9 +111,19 @@ RSpec.describe "OperatorHold model conformance" do
   end
 
   it "covers every start, operator sequence and interleaving with one tick" do
-    expect(cases.size).to eq(680)
-    expect(cases.map { |c| c["events"] - tick_events }.uniq)
-      .to contain_exactly(%w[hold stop], %w[release start_ensure], %w[hold stop release start_ensure], %w[release start_ensure hold stop])
+    stop = %w[hold stop]
+    start = %w[release start_ensure]
+    schedules = [ stop, start, stop + start, start + stop ].flat_map do |actions|
+      slots = (0...(tick_events.size + actions.size)).to_a
+      slots.combination(actions.size).map do |positions|
+        operator = actions.each
+        tick = tick_events.each
+        slots.map { |slot| positions.include?(slot) ? operator.next : tick.next }
+      end
+    end
+    states = [ true, false ]
+    expect(cases.map { |c| c.values_at("start_running", "start_held", "events") })
+      .to match_array(states.product(states, schedules))
   end
 
   cases.each do |example|

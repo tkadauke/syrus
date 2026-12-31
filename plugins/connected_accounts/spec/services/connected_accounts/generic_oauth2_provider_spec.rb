@@ -33,14 +33,11 @@ RSpec.describe ConnectedAccounts::GenericOauth2Provider do
   end
 
   it "classifies invalid grants as permanent without including response bodies" do
-    response = instance_double(Net::HTTPBadRequest, code: "400", body: "access-token-secret")
-    http = class_double(Net::HTTP)
-    allow(http).to receive(:start).and_yield(instance_double(Net::HTTP, request: response))
-    described_class.http = http
+    stub_request(:post, config.token_url).to_return(status: 400, body: "access-token-secret")
     expect {
       described_class.exchange_code(ConnectedAccounts::Provider::ExchangeCodeContext.new(code: "bad", redirect_uri: "https://syrus.example/callback", code_verifier: "verifier"))
-    }.to raise_error(ConnectedAccounts::Provider::PermanentError, /HTTP 400/)
-  ensure
-    described_class.http = nil
+    }.to raise_error(ConnectedAccounts::Provider::PermanentError) { |error|
+      expect(error.message).not_to include("access-token-secret")
+    }
   end
 end

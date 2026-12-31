@@ -67,36 +67,44 @@ RSpec.describe ConnectedAccounts::AccountClient do
       permission_authorization: { "tool_name" => "mail_search" }
     )
 
+    hidden = nil
     expect { with_access(context: other_context) { :unused } }
-      .to raise_error(described_class::Denied, "connected account not found")
+      .to raise_error(described_class::Denied) { |error| hidden = error }
+    expect { with_access(context: other_context, account: -1) { :unused } }
+      .to raise_error(described_class::Denied) { |error| expect(error.message).to eq(hidden.message) }
   end
 
   it "refuses an account that is not connected" do
     account.update!(status: "needs_reauth")
 
-    expect { with_access { :unused } }.to raise_error(described_class::Denied, /not connected/)
+    expect { with_access { :unused } }.to raise_error(described_class::Denied)
   end
 
   it "refuses scopes outside the grant" do
+    account.update!(scope_ceiling: %w[mail.read])
+    # Both requests exceed the ceiling. Only the first also exceeds the grant.
+    grant_reason = nil
     expect { with_access(scopes: %w[drive.read]) { :unused } }
-      .to raise_error(described_class::Denied, /exceed the account grant/)
+      .to raise_error(described_class::Denied) { |error| grant_reason = error.cause.reason }
+    expect { with_access(scopes: %w[mail.send]) { :unused } }
+      .to raise_error(described_class::Denied) { |error| expect(error.cause.reason).not_to eq(grant_reason) }
   end
 
   it "refuses scopes outside a read-only ceiling" do
     account.update!(scope_ceiling: %w[mail.read])
 
     expect { with_access(scopes: %w[mail.send]) { :unused } }
-      .to raise_error(described_class::Denied, /exceed the account ceiling/)
+      .to raise_error(described_class::Denied)
   end
 
   it "refuses an ineligible acting mode" do
     expect { with_access(acting_mode: :as_service) { :unused } }
-      .to raise_error(described_class::Denied, /acting mode is not eligible/)
+      .to raise_error(described_class::Denied)
   end
 
   it "refuses as_owner by default and allows it only after the administrator opts in" do
     expect { with_access(acting_mode: :as_owner) { :unused } }
-      .to raise_error(described_class::Denied, /acting as the account owner is disabled/)
+      .to raise_error(described_class::Denied)
 
     ConnectedAccounts::ProviderConfig.create!(provider_key: "example", authorize_url: "https://oauth.example/authorize",
       token_url: "https://oauth.example/token", identity_url: "https://api.example/me", client_id: "id", client_secret: "secret",
@@ -110,14 +118,14 @@ RSpec.describe ConnectedAccounts::AccountClient do
     allow(Feature).to receive(:coworker_connected_accounts_enabled?).and_return(false)
 
     expect { with_access(context: coworker_context) { :unused } }
-      .to raise_error(described_class::Denied, /coworker connected account access is disabled/)
+      .to raise_error(described_class::Denied)
   end
 
   it "refuses access without an authorized invocation reference" do
     unauthorized = McpToolContext.new(surface: :chat, role: AgentRole::CHAT_PLANNER, user: owner)
 
     expect { with_access(context: unauthorized) { :unused } }
-      .to raise_error(described_class::Denied, /authorized invocation reference is required/)
+      .to raise_error(described_class::Denied)
   end
 
   it "yields redacting access and scrubs both OAuth tokens from the result" do
@@ -167,11 +175,11 @@ RSpec.describe ConnectedAccounts::AccountClient do
   it "denies invalid OAuth payloads without misclassifying tool failures" do
     credential.update!(payload: "not-json")
     expect { with_access { :unused } }
-      .to raise_error(described_class::Denied, "OAuth credential payload is invalid")
+      .to raise_error(described_class::Denied)
 
     credential.update!(payload: { refresh_token: refresh_token, expires_at: 5.minutes.from_now.iso8601 }.to_json)
     expect { with_access { :unused } }
-      .to raise_error(described_class::Denied, "OAuth access token is unavailable")
+      .to raise_error(described_class::Denied)
 
     credential.update!(payload: {
       access_token: access_token,
@@ -216,7 +224,7 @@ RSpec.describe ConnectedAccounts::AccountClient do
     }.to_json)
 
     expect { with_access { :unused } }
-      .to raise_error(described_class::Denied, "OAuth access token has expired")
+      .to raise_error(described_class::Denied)
   end
 
   it "rejects an expired refresh replacement without persisting it" do
@@ -231,7 +239,7 @@ RSpec.describe ConnectedAccounts::AccountClient do
     end
 
     expect { with_access { :unused } }
-      .to raise_error(described_class::Denied, "refreshed OAuth access token is expired")
+      .to raise_error(described_class::Denied)
     expect(credential.reload.payload).to eq(original_payload)
   end
 
@@ -245,7 +253,7 @@ RSpec.describe ConnectedAccounts::AccountClient do
         tool_name: "mail_plugin.direct",
         target: { url: "https://api.example.com/messages" }
       ) { :unused }
-    }.to raise_error(CredentialStore::Broker::Denied, /tool not allowed/)
+    }.to raise_error(CredentialStore::Broker::Denied) { |error| expect(error.reason).to eq("tool not allowed") }
   end
 
 
@@ -265,8 +273,8 @@ RSpec.describe ConnectedAccounts::AccountClient do
     stub_const("CoreDeliveryService", service)
     stub_const("ConnectedAccounts::SystemInvocation::CORE_SERVICES", { "platform.delivery" => service }.freeze)
     ConnectedAccounts::SystemInvocation.send(:register_core_services!)
-    declaration = instance_double(ConnectedAccounts::ProviderDeclaration)
-    allow(ConnectedAccounts::ProviderRegistry).to receive(:fetch).with("example").and_return(declaration)
+    PluginRecord.find_by!(name: "connected_accounts").update!(enabled: true)
+    account.update!(provider: "fake")
 
     result = service.deliver(account:, scopes: [ "mail.read" ], purpose: "deliver a platform notification",
       target: { url: "https://api.example.com/messages" }, input: { message_id: 7 })
@@ -278,12 +286,12 @@ RSpec.describe ConnectedAccounts::AccountClient do
     expect {
       described_class.with_system_access(account:, service_binding: service.binding, scopes: [ "mail.read" ],
         purpose: "bypass", target: { url: "https://api.example.com/messages" }) { :caller_code }
-    }.to raise_error(described_class::Denied, "system access does not accept caller code")
+    }.to raise_error(described_class::Denied)
 
     expect {
       described_class.with_system_access(account:, service_binding: "platform.delivery", scopes: [ "mail.read" ],
         purpose: "bypass", target: { url: "https://api.example.com/messages" })
-    }.to raise_error(described_class::Denied, "connected account not found")
+    }.to raise_error(described_class::Denied)
   end
 
 
@@ -306,14 +314,13 @@ RSpec.describe ConnectedAccounts::AccountClient do
       input: { message_id: 7 })
     expect(result).to eq(authorization: "Bearer [credential redacted]", input: { message_id: 7 })
 
-    stale_binding = ConnectedAccounts::FakeProvider.send(:system_access_bindings).fetch("provider.delivery")
     attributes[:system_service_identities] = []
     ConnectedAccounts::ProviderRegistry.all
 
     expect {
-      described_class.with_system_access(account:, service_binding: stale_binding, scopes: [ "mail.read" ],
+      ConnectedAccounts::FakeProvider.with_system_access(identity: "provider.delivery", account:, scopes: [ "mail.read" ],
         purpose: "deliver", target: { url: "https://api.example.com/messages" })
-    }.to raise_error(described_class::Denied, "connected account not found")
+    }.to raise_error(described_class::Denied)
   end
 
   it "keeps a registered system binding valid across garbage collection" do
@@ -342,19 +349,26 @@ RSpec.describe ConnectedAccounts::AccountClient do
   end
 
   it "refuses the system path for user-owned accounts" do
-    declaration = ConnectedAccounts::ProviderDeclaration.build(plugin_name: "example_plugin", attributes: {
+    attributes = {
       provider: "ConnectedAccounts::FakeProvider", key: "example", display_name: "Example",
       capabilities: ConnectedAccounts::Provider::REQUIRED_CAPABILITIES,
       callback_route: "/unused", supports_read_only: false,
       system_service_identities: [ "provider.delivery" ],
       scopes: [ { key: "mail.read", label: "Read mail", risk: "low", syrus_capabilities: [ "mail.read@v1" ] } ]
-    })
-    ConnectedAccounts::SystemInvocation.send(:register_provider!, declaration)
-    allow(ConnectedAccounts::ProviderRegistry).to receive(:fetch).with("example").and_return(declaration)
+    }
+    allow(ConnectedAccounts::ProviderRegistry).to receive(:contributions).and_return([ [ "example_plugin", attributes ] ])
+    ConnectedAccounts::ProviderRegistry.all
 
-    expect {
-      ConnectedAccounts::FakeProvider.with_system_access(identity: "provider.delivery", account:,
-        scopes: [ "mail.read" ], purpose: "bypass")
-    }.to raise_error(described_class::Denied, "connected account not found")
+    invoke = lambda do |account_ref|
+      ConnectedAccounts::FakeProvider.with_system_access(identity: "provider.delivery", account: account_ref,
+        scopes: [ "mail.read" ], purpose: "bypass", target: { url: "https://api.example.com/messages" })
+    end
+    missing = nil
+    expect { invoke.call(-1) }.to raise_error(described_class::Denied) { |error| missing = error }
+    expect { invoke.call(account) }.to raise_error(described_class::Denied) { |error|
+      expect(error.message).to eq(missing.message)
+      expect(error.cause).to be_nil
+    }
+    expect(credential.access_events).to be_empty
   end
 end

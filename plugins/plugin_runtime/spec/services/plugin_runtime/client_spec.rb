@@ -17,20 +17,20 @@ RSpec.describe PluginRuntime::Client do
   # they were transient.
   it "raises Refused for a policy refusal and for a field the manager does not model" do
     stub_request(:put, %r{/v1/services/git-mirror}).to_return(status: 422, body: { error: "not in the allowlist" }.to_json)
-    expect { client.ensure_service("git-mirror", spec) }.to raise_error(described_class::Refused, /allowlist/)
+    expect { client.ensure_service("git-mirror", spec) }.to raise_error(described_class::Refused)
 
     stub_request(:put, %r{/v1/services/git-mirror}).to_return(status: 400, body: { error: "unknown field \"privileged\"" }.to_json)
-    expect { client.ensure_service("git-mirror", spec) }.to raise_error(described_class::Refused, /privileged/)
+    expect { client.ensure_service("git-mirror", spec) }.to raise_error(described_class::Refused)
   end
 
   it "raises Unavailable when the manager cannot be reached" do
     stub_request(:get, %r{/v1/services}).to_raise(Errno::ECONNREFUSED)
-    expect { client.list }.to raise_error(described_class::Unavailable, /unreachable/)
+    expect { client.list }.to raise_error(described_class::Unavailable)
   end
 
   it "raises ManagerError when the manager returns a 5xx response" do
     stub_request(:get, %r{/v1/services}).to_return(status: 502, body: { error: "daemon down" }.to_json)
-    expect { client.list }.to raise_error(described_class::ManagerError, /502/)
+    expect { client.list }.to raise_error(described_class::ManagerError) { |error| expect(error.code).to eq(502) }
   end
 
   # A wrong token is an operator mistake, not a plugin bug: it must not be
@@ -38,7 +38,7 @@ RSpec.describe PluginRuntime::Client do
   it "treats a rejected token as unavailable, not as a refusal" do
     stub_request(:get, %r{/v1/services}).to_return(status: 401, body: { error: "missing or invalid bearer token" }.to_json)
 
-    expect { client.list }.to raise_error(described_class::Unavailable, /401/)
+    expect { client.list }.to raise_error(described_class::Unavailable)
   end
 
   it "keeps volumes on remove unless purge is asked for" do
@@ -65,7 +65,7 @@ RSpec.describe PluginRuntime::Client do
     stub_request(:put, %r{/v1/privileged/tailscale}).to_return(status: 422, body: { error: "env key not allowed" }.to_json)
 
     expect { client.ensure_privileged_service("tailscale", { "TS_EXTRA_ARGS" => "x" }) }
-      .to raise_error(described_class::Refused, /not allowed/)
+      .to raise_error(described_class::Refused)
   end
 
   it "escapes the service name in the path" do

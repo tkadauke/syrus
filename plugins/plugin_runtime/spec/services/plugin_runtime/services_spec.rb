@@ -61,9 +61,8 @@ RSpec.describe PluginRuntime::Services do
     # It runs on request paths; it must never reach for the network.
     it "answers without contacting the runtime manager" do
       record(state: "running")
-      expect(PluginRuntime::Client).not_to receive(:new)
-
-      described_class.endpoint_for("git-mirror")
+      expect(described_class.endpoint_for("git-mirror")).to eq("http://git-mirror:8080")
+      expect(WebMock).not_to have_requested(:any, %r{/v1/services})
     end
   end
 

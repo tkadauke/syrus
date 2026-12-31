@@ -1,4 +1,5 @@
 require "rails_helper"
+require_relative "../../support/backup_artifacts"
 
 # NY21 (decided A): retention never deletes a backup that has an uploading
 # replication, and an upload whose worker died stays "uploading" until the
@@ -6,6 +7,7 @@ require "rails_helper"
 # protected forever. The sweep releases only an abandoned upload: its lease
 # expired and no enabled, configured destination claims its identity.
 RSpec.describe LocalBackups::AbandonedReplicationSweep do
+  include BackupArtifacts
   let(:now) { Time.zone.parse("2026-11-23 12:00:00") }
 
   def destination(identity, configured: true)
@@ -75,15 +77,19 @@ RSpec.describe LocalBackups::AbandonedReplicationSweep do
   end
 
   it "runs before retention in the maintenance job, so the released backup can be reclaimed" do
-    sweep = instance_double(described_class, call: [])
-    allow(described_class).to receive(:new).and_return(sweep)
-    allow(LocalBackups::PartialCleanup).to receive(:new).and_return(instance_double(LocalBackups::PartialCleanup, call: nil))
-    retention = instance_double(LocalBackups::Retention)
-    allow(LocalBackups::Retention).to receive(:new).and_return(retention)
-    allow(retention).to receive(:call) { expect(sweep).to have_received(:call) }
+    with_destinations
+    with_backup_storage do |root|
+      abandoned = uploading("retired:v1", lease_expires_at: 1.hour.ago)
+      backup = abandoned.backup
+      backup.update!(completed_at: 2.hours.ago)
+      artifact = root.join(backup.artifact_relative_path).tap(&:mkdir)
+      completed_backup(root, at: 1.hour.ago)
 
-    LocalBackups::MaintenanceJob.perform_now
+      LocalBackups::MaintenanceJob.perform_now
 
-    expect(retention).to have_received(:call)
+      expect(abandoned.reload.state).to eq("failed")
+      expect(backup.reload.state).to eq("deleted")
+      expect(artifact).not_to exist
+    end
   end
 end

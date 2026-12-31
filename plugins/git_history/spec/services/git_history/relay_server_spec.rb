@@ -10,6 +10,7 @@ RSpec.describe GitHistory::RelayServer do
   let(:repository) { Factories.repository(default_branch: "main") }
 
   before do
+    @previous_data_root = ENV["SYRUS_DATA_ROOT"]
     ENV["SYRUS_DATA_ROOT"] = syrus_data_root.to_s
     FileUtils.mkdir_p(origin_dir)
     `git init -b main #{origin_dir} 2>&1`
@@ -18,7 +19,7 @@ RSpec.describe GitHistory::RelayServer do
   end
 
   after do
-    ENV.delete("SYRUS_DATA_ROOT")
+    ENV["SYRUS_DATA_ROOT"] = @previous_data_root
     FileUtils.rm_rf(syrus_data_root)
     FileUtils.rm_rf(origin_dir)
   end
@@ -173,49 +174,43 @@ RSpec.describe GitHistory::RelayServer do
   end
 
   describe ".ensure_running!" do
-    after do
-      described_class.instance_variable_set(:@instance, nil)
-      described_class.remove_instance_variable(:@polling_queue_consumer) if described_class.instance_variable_defined?(:@polling_queue_consumer)
+    # Each worker boots with its own relay and topology cache.
+    let(:relay) { Class.new(described_class) }
+
+    before do
+      allow(WorkerQueueTopology).to receive(:consumes?).and_call_original
+      allow(Puma::Server).to receive(:new).and_return(spy("Puma server"))
     end
 
     it "starts the relay when this process consumes the polling queue" do
       allow(WorkerQueueTopology).to receive(:consumes?).with(described_class::POLLING_QUEUE).and_return(true)
-      fake_instance = instance_double(described_class)
-      allow(described_class).to receive(:start).and_return(fake_instance)
 
-      result = described_class.ensure_running!
-
-      expect(result).to eq(fake_instance)
-      expect(described_class).to have_received(:start)
+      expect(relay.ensure_running!).to be_a(described_class)
+      expect(Puma::Server).to have_received(:new)
     end
 
     it "does not start the relay when this process does not consume the polling queue" do
       allow(WorkerQueueTopology).to receive(:consumes?).with(described_class::POLLING_QUEUE).and_return(false)
-      allow(described_class).to receive(:start)
 
-      result = described_class.ensure_running!
-
-      expect(result).to be_nil
-      expect(described_class).not_to have_received(:start)
+      expect(relay.ensure_running!).to be_nil
+      expect(Puma::Server).not_to have_received(:new)
     end
 
     it "does not re-derive queue topology once already running" do
-      described_class.instance_variable_set(:@instance, instance_double(described_class))
-      allow(WorkerQueueTopology).to receive(:consumes?)
+      allow(WorkerQueueTopology).to receive(:consumes?).with(described_class::POLLING_QUEUE).and_return(true)
+      running = relay.ensure_running!
+      expect(running).to be_a(described_class)
 
-      described_class.ensure_running!
-
-      expect(WorkerQueueTopology).not_to have_received(:consumes?)
+      expect(relay.ensure_running!).to equal(running)
+      expect(WorkerQueueTopology).to have_received(:consumes?).with(described_class::POLLING_QUEUE).once
     end
 
     it "memoizes the polling-queue-consumer check instead of re-deriving it on every call" do
-      allow(WorkerQueueTopology).to receive(:consumes?).with(described_class::POLLING_QUEUE).and_return(false)
-      allow(described_class).to receive(:start)
+      allow(WorkerQueueTopology).to receive(:consumes?).with(described_class::POLLING_QUEUE).and_return(false, true)
 
-      described_class.ensure_running!
-      described_class.ensure_running!
-
-      expect(WorkerQueueTopology).to have_received(:consumes?).once
+      expect(relay.ensure_running!).to be_nil
+      expect(relay.ensure_running!).to be_nil
+      expect(WorkerQueueTopology).to have_received(:consumes?).with(described_class::POLLING_QUEUE).once
     end
   end
 end

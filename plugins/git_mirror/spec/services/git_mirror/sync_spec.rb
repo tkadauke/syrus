@@ -9,6 +9,7 @@ RSpec.describe GitMirror::Sync do
   end
 
   before do
+    allow(PluginRuntime::Services).to receive(:endpoint_for).and_call_original
     allow(PluginRuntime::Services).to receive(:endpoint_for).with("git-mirror").and_return(endpoint)
     allow(RepositoryContent).to receive(:upstream_source_for).and_return(nil)
     allow(RepositoryContent).to receive(:upstream_source_for).with(repository).and_return(source)
@@ -132,6 +133,7 @@ RSpec.describe GitMirror::Sync do
   end
 
   it "does nothing while the service is not available" do
+    allow(PluginRuntime::Services).to receive(:endpoint_for).and_call_original
     allow(PluginRuntime::Services).to receive(:endpoint_for).with("git-mirror").and_return(nil)
 
     expect(described_class.run!).to be_nil

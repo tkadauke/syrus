@@ -33,9 +33,9 @@ RSpec.describe Java::GradleGraderType do
       "grader_framework" => "gradle",
       "grader_mode" => "test"
     )
-    expect(step.metadata["result_outputs"]).to eq([
-      { "artifact" => ".syrus/grade-output/gradle-test-junit.xml", "format" => "junit" }
-    ])
+    expect(step.metadata["result_outputs"]).to include(
+      include({ "artifact" => ".syrus/grade-output/gradle-test-junit.xml", "format" => "junit" })
+    )
     expect(step.metadata.dig("filter_capabilities", "failed_cases")).to be(true)
   end
 
@@ -109,9 +109,10 @@ RSpec.describe Java::GradleGraderType do
 
       expect(status.exitstatus).to eq(3), stderr
       output = File.read(File.join(dir, ".syrus/grade-output/gradle-test-junit.xml"))
-      expect(output).to include("<testsuites>")
-      expect(output).to include("<testsuite name=\"ExampleTest\"")
-      expect(output.scan("<testcase ").size).to eq(1)
+      report = Nokogiri::XML(output) { |config| config.strict.nonet }
+      cases = report.xpath("/testsuites/testsuite[@name='ExampleTest']/testcase")
+      expect(cases.map { |node| [ node["classname"], node["name"] ] }).to eq([ [ "ExampleTest", "passes" ] ])
+      expect(report.xpath("//testcase")).to match_array(cases.to_a)
       expect(output).not_to include("<?xml")
     end
   end

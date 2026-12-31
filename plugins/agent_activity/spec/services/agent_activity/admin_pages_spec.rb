@@ -18,13 +18,11 @@ RSpec.describe AgentActivity::AdminPages do
   it "declares the admin-wide page for an admin" do
     Current.api_user = admin
 
-    expect(described_class.admin_pages).to contain_exactly(
-      include(
-        id: "agent_activity.admin",
-        path: "/admin/agent_activity",
-        component: "agent_activity/AdminAgentActivity",
-        group_id: "operations"
-      )
+    page = described_class.admin_pages.select { |entry| entry[:id] == "agent_activity.admin" }.sole
+    expect(page).to include(
+      path: "/admin/agent_activity",
+      component: "agent_activity/AdminAgentActivity",
+      group_id: "operations"
     )
   end
 
