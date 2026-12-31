@@ -10,6 +10,8 @@ module Terminal
     belongs_to :workflow, optional: true
     belongs_to :chat_session, optional: true
 
+    scope :running_for, ->(user) { running.where(user: user) }
+
     before_validation :default_auth_token, on: :create
 
     validates :name, :working_directory, :auth_token, :started_at, presence: true
