@@ -1476,6 +1476,48 @@ en:
       admin_users_access: "Users and access"
       admin_system: "System"
       admin_product_data: "Product data"
+    contexts:
+      repository:
+        overview:
+          description: "Repository overview, Jobs and activity."
+        settings:
+          title: "Repository settings"
+          description: "Settings, access and automation options of this repository."
+          aliases: ["edit repository", "repository configuration", "repo settings"]
+        cognitive_debt:
+          description: "Cognitive debt measured for this repository."
+          aliases: ["understanding", "code comprehension"]
+        target_graph:
+          description: "Build and test targets of this repository."
+          aliases: ["targets", "monorepo"]
+        documents:
+          description: "Documents attached to this repository."
+          aliases: ["docs", "files"]
+      job:
+        workflows:
+          title: "Workflows and Runs"
+          description: "Every Workflow attempt of this Job and the Runs of its steps."
+          aliases: ["runs", "attempts", "steps", "workflows"]
+        review:
+          title: "Review"
+          description: "Pull request diff and review comments of this Job."
+          aliases: ["diff", "pull request", "code review"]
+        conversation:
+          title: "Agent conversation"
+          description: "What the agent said and did while working on this Job."
+          aliases: ["transcript", "agent chat"]
+        target_graph:
+          title: "Target graph"
+          description: "Targets this Job touched."
+          aliases: ["targets"]
+        attachments:
+          title: "Attachments"
+          description: "Files attached to this Job."
+          aliases: ["files", "uploads", "mockups"]
+        source:
+          title: "Source"
+          description: "Browse the repository files at this Job's revision."
+          aliases: ["code", "files", "browse"]
     pages:
       dashboard:
         title: "Dashboard"

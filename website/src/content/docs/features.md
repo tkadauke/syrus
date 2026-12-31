@@ -13,6 +13,21 @@ same name. Type `jobs blocked` or `epics blocked` to narrow the results.
 Repository folders show the repository they open. Only folders you can access
 appear, even when their sidebar section is collapsed or hidden.
 
+## Repository pages and Job views in Go to…
+
+Search **All** or **Navigation** for a repository, its pages and the tabs
+enabled plugins add to it. Equal names stay distinct: `documents` lists the
+Documents page of each repository you can open, with the repository shown next
+to it, and the repository you are viewing comes first. Add part of a name to
+narrow it, for example `documents alpha`. Repository settings appear only for
+repositories you administer.
+
+Name a Job to open one of its views, for example `job 42 runs` for its
+Workflows and Runs, or `job 42 source`. A saved destination stays attached to
+the repository or Job it was saved for; switching repositories never retargets
+it. A page or tab disappears when the plugin that provides it is disabled, the
+parent is deleted or you lose access.
+
 ## Automatic recovery
 
 Syrus chooses repairs from the recorded cause of a failure. For example, after
