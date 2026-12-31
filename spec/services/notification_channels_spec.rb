@@ -25,6 +25,16 @@ RSpec.describe NotificationChannels do
     expect(delivered).to eq([ [ "U1", "Something broke" ] ])
   end
 
+  it "withholds scoped messages from linked platforms when the target cannot be resolved" do
+    link_slack
+    notification = user.notifications.create!(kind: "job_failed", body: "Update")
+    authorization = { notification_id: notification.id, scope: { "missing-target" => {} } }
+
+    described_class.deliver(user: user, body: notification.body, channels: %w[slack], authorization: authorization)
+
+    expect(delivered).to be_empty
+  end
+
   it "skips a platform the user has not linked" do
     expect(described_class.deliver(user: user, body: "x", channels: %w[slack])).to eq([])
     expect(delivered).to be_empty
