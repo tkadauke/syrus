@@ -123,6 +123,19 @@ RSpec.describe Navigation::Contexts do
       end
     end
 
+    it "offers a plugin tab to a global administrator only once they hold a grant on the repository" do
+      owner = Factories.user(admin: false)
+      foreign = Factories.repository(user: owner, name: "foreign")
+      with_plugin("sdlc_pipeline", true) do
+        expect(search("pipeline", admin).pluck(:id)).not_to include(tab_id(foreign))
+        expect(resolve([ tab_id(foreign) ], admin)).to be_empty
+
+        foreign.repository_memberships.create!(user: admin, role: "read")
+        expect(search("pipeline", admin).pluck(:id)).to include(tab_id(foreign))
+        expect(resolve([ tab_id(foreign) ], admin).pluck(:id)).to eq([ tab_id(foreign) ])
+      end
+    end
+
     def register_tabs(plugin, provider)
       allow(Syrus::Plugin::Surface).to receive(:contributions).and_call_original
       allow(Syrus::Plugin::Surface).to receive(:contributions).with(:repo_page_tabs).and_return([ provider ])
