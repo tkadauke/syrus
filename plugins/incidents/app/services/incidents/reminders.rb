@@ -1,3 +1,5 @@
+require "digest"
+
 module Incidents
   class Reminders
     def initialize(now)
@@ -85,7 +87,13 @@ module Incidents
           key = update(incident, anchors[incident.id] || incident.created_at, explicit.dig(incident.id, "next_update").presence)
           topic = "update"
         end
-        pending["#{lead.id}:#{key}"] = [ lead, incident, topic ] if key
+        next unless key
+
+        # Keep existing receipt identities when they fit. An exact fractional
+        # deadline can exceed the notification key limit once prefixed.
+        identity = "#{lead.id}:#{key}"
+        identity = Digest::SHA256.hexdigest(identity) if "incidents:#{identity}".bytesize > 191
+        pending[identity] = [ lead, incident, topic ]
       end
       pending
     end

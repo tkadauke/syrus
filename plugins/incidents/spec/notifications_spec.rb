@@ -307,11 +307,90 @@ RSpec.describe "Incident notifications", type: :request do
     expect(device.reload.last_delivered_at).to be_present
   end
 
-  def select_count
+  def select_count(pattern = /\ASELECT/i)
     queries = []
-    capture = ->(*args) { queries << args.last[:sql] if args.last[:sql].match?(/\ASELECT/i) }
+    capture = ->(*args) { queries << args.last[:sql] if args.last[:sql].match?(pattern) }
     ActiveSupport::Notifications.subscribed(capture, "sql.active_record") { yield }
     queries.size
+  end
+
+  it "batches repository access reads for matching milestone recipients" do
+    watchers = []
+    counts = [ 1, 5 ].map do |size|
+      size.times do
+        user = Factories.user(admin: false)
+        RepositoryMembership.create!(repository: repo, user: user, role: "read")
+        Incidents::Preference.create!(user_id: user.id, levels: [ "L2" ], repository_ids: [ repo.id ], channels: [])
+        watchers << user.id
+      end
+      respond_to_incident("update", { impact: SecureRandom.uuid })
+      previous = Notification.maximum(:id) || 0
+      reads = select_count(/\ASELECT.*\b(?:repositories|repository_memberships|incident_repositories)\b/i) { tick }
+      expect(Notification.where(target_path: incident.web_path).where("id > ?", previous).pluck(:user_id)).to match_array(watchers)
+      reads
+    end
+    expect(counts.last).to be <= counts.first
+  end
+
+  it "delivers a precise deadline once without blocking another owner's daily digest" do
+    Incidents::Responder.create!(incident: incident, user_id: reader.id)
+    job = Factories.job_record(repository: repo)
+    post "#{path}/work", params: { target_type: "job", target_ref: job.id.to_s, relationship: "prevents" }, as: :json
+    post "#{path}/work/disposition", params: { link_id: response.parsed_body.fetch("id"), disposition: "track",
+      due_on: Date.yesterday.iso8601, owner_user_id: reader.id }, as: :json
+    expect(response.status).to eq(200), response.body
+    respond_to_incident("update", { next_update: "#{Time.current.utc.strftime("%FT%T")}.#{"1" * 100}Z" })
+    travel 1.minute
+    2.times { tick }
+    expect(alerts(lead).sole.target_path).to eq(incident.web_path)
+    expect(alerts(reader).where(target_path: "/incidents?overdue=1").sole).to be_present
+  end
+
+  def queue_approval
+    set_mail(true)
+    device = register_push(reader)
+    Incidents::Responder.create!(incident: incident, user_id: reader.id)
+    target = Factories.repository(user: lead)
+    grant = RepositoryMembership.create!(repository: target, user: reader, role: "write")
+    post "/api/v1/app/incident_decisions", params: { operation: "expand_audience", incident_id: incident.id,
+      rationale: "Shared service", evidence: "Metrics", idempotency_key: SecureRandom.uuid,
+      proposal: { repository_id: target.id } }, as: :json
+    id = response.parsed_body.fetch("decision").fetch("id")
+    expect { tick }.to have_enqueued_mail(NotificationChannelMailer, :notice).and have_enqueued_job(MobilePushDeliveryJob)
+    [ device, grant, id ]
+  end
+
+  it "delivers pending approvals to eligible responders" do
+    device, = queue_approval
+    expect { deliver_queued }.to change(ActionMailer::Base.deliveries, :size).by(1)
+    expect(device.reload.last_delivered_at).to be_present
+  end
+
+  it "drops queued approvals after target access is revoked" do
+    device, grant = queue_approval
+    grant.destroy!
+    expect(Incidents::Policy.new(reader).find!(incident.display_id)).to eq(incident)
+    expect_suppressed(device)
+  end
+
+  it "drops queued approvals when the target becomes read-only" do
+    device, grant = queue_approval
+    grant.update_role!("read")
+    expect_suppressed(device)
+  end
+
+  it "drops queued approvals when the responder leaves" do
+    device, = queue_approval
+    sign_in_as(reader)
+    post "#{path}/participants", params: { operation: "leave" }, as: :json
+    expect(response.status).to eq(200), response.body
+    expect_suppressed(device)
+  end
+
+  it "drops queued approvals once the request has been decided" do
+    device, _, id = queue_approval
+    accept_decision(id)
+    expect_suppressed(device)
   end
 
   it "batches previously delivered reminders across incidents and owners" do
