@@ -19,7 +19,7 @@ RSpec.describe ChatPendingAction, :ci_only do
   end
 
   it "can reject a pending action without applying it" do
-    job = Factories.job(repository: repository)
+    job = Factories.job_with_run(repository: repository)
     action = chat_session.pending_actions.create!(
       action: "cancel_job",
       payload: { "job_id" => job.id }

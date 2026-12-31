@@ -34,7 +34,7 @@ RSpec.describe RetryWorkflowEnqueuer do
   end
 
   def record_provider_transient_failure!(provider: "claude", issue_number:)
-    failed_job = Factories.job(repository: repository, issue_number: issue_number, agent_provider: provider)
+    failed_job = Factories.job_with_run(repository: repository, issue_number: issue_number, agent_provider: provider)
     Run.create!(
       job: failed_job,
       step: failed_job.latest_workflow.first_step,

@@ -326,8 +326,8 @@ RSpec.describe App::ChatMessagePayload do
 
   it "omits bulk retry Workflow outcomes for resolved actions without querying Workflows" do
     jobs = [
-      Factories.job(user: user, repository: repository, issue_number: 41),
-      Factories.job(user: user, repository: repository, issue_number: 42)
+      Factories.job_with_run(user: user, repository: repository, issue_number: 41),
+      Factories.job_with_run(user: user, repository: repository, issue_number: 42)
     ]
     workflows = jobs.map(&:latest_workflow)
     group = PendingActionGroup.create_with_members!(
@@ -351,7 +351,7 @@ RSpec.describe App::ChatMessagePayload do
   end
 
   it "omits live visual review screenshots from resolved actions" do
-    job = Factories.job(user: user, repository: repository, issue_number: 43)
+    job = Factories.job_with_run(user: user, repository: repository, issue_number: 43)
     workflow = job.latest_workflow
     image_url = "/api/v1/app/workflows/#{workflow.id}/visual_artifact?type=visual_review_screenshot_run_1_1"
     workflow.set_artifact!("typed_artifacts", [
@@ -377,7 +377,7 @@ RSpec.describe App::ChatMessagePayload do
   end
 
   it "serializes resolved visual diff pending actions as slim terminal records" do
-    job = Factories.job(user: user, repository: repository, issue_number: 44)
+    job = Factories.job_with_run(user: user, repository: repository, issue_number: 44)
     workflow = job.latest_workflow
     workflow.update!(trigger_kind: "visual_diff")
     comparison = {

@@ -2572,8 +2572,8 @@ RSpec.describe "App API dashboard commands", :ci_only, type: :request do
     end
 
     it "returns review payloads for selected implemented jobs" do
-      first = Factories.job(repository: repo, issue_number: 1, issue_title: "Review the aqueduct")
-      second = Factories.job(repository: repo, issue_number: 2, issue_title: "Review the forum")
+      first = Factories.job_with_run(repository: repo, issue_number: 1, issue_title: "Review the aqueduct")
+      second = Factories.job_with_run(repository: repo, issue_number: 2, issue_title: "Review the forum")
       first.update!(state: "implemented")
       second.update!(state: "implemented")
       first.initial_run.update!(agent_diff: "diff --git a/a.txt b/a.txt\n+first")

@@ -79,7 +79,7 @@ RSpec.describe Syrus::LockOrder::Checker do
   end
 
   it "allows several locks on one model in any order" do
-    other = Factories.job(repository: job.repository, issue_number: 99)
+    other = Factories.job_record(repository: job.repository, issue_number: 99)
 
     expect {
       ActiveRecord::Base.transaction do
@@ -119,7 +119,7 @@ RSpec.describe Syrus::LockOrder::Checker do
   end
 
   it "still rejects another row of a lower-ranked model after a higher-ranked lock" do
-    other = Factories.job(repository: job.repository, issue_number: 98)
+    other = Factories.job_record(repository: job.repository, issue_number: 98)
 
     expect {
       ActiveRecord::Base.transaction do

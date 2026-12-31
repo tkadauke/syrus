@@ -672,7 +672,7 @@ RSpec.describe "App API job run commands", type: :request do
   it "does not expose another user's job" do
     other_user = Factories.user
     other_repo = Factories.repository(user: other_user, owner: "globex", name: "private")
-    other_job = Factories.job(repository: other_repo, issue_number: 99)
+    other_job = Factories.job_with_run(repository: other_repo, issue_number: 99)
 
     post "/api/v1/app/jobs/#{other_job.id}/poll_feedback", as: :json
 

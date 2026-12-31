@@ -32,7 +32,7 @@ RSpec.describe Workflows::JobLifecyclePropagation do
   end
 
   it "fails the Job when a retried run fails for a reason other than no changes" do
-    job = Factories.job
+    job = Factories.job_with_run
     workflow = job.workflows.last
     step = workflow.steps.first
     no_changes_run = job.initial_run
@@ -121,7 +121,7 @@ RSpec.describe Workflows::JobLifecyclePropagation do
   end
 
   it "does not overwrite a Job state owned by later lifecycle phases" do
-    job = Factories.job
+    job = Factories.job_with_run
     workflow = job.workflows.last
     run = job.initial_run
 

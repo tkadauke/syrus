@@ -150,7 +150,7 @@ RSpec.describe "Mcp::Tools admin tools" do
   end
 
   it "returns MCP usage stats with chat as the default surface and no raw payload data" do
-    job = Factories.job(user: admin, repository: repository)
+    job = Factories.job_with_run(user: admin, repository: repository)
     run = job.initial_run
     workflow_chat = ChatSession.create!(user: admin, repository: repository)
     now = Time.zone.parse("2026-09-01 12:00:00")
@@ -212,7 +212,7 @@ RSpec.describe "Mcp::Tools admin tools" do
   end
 
   it "allows admins to query workflow usage with time, tool, server, and limit filters" do
-    job = Factories.job(user: admin, repository: repository)
+    job = Factories.job_with_run(user: admin, repository: repository)
     run = job.initial_run
     chat = ChatSession.create!(user: admin, repository: repository)
     now = Time.zone.parse("2026-09-01 12:00:00")
@@ -295,7 +295,7 @@ RSpec.describe "Mcp::Tools admin tools" do
   end
 
   it "honors explicit start and end bounds through the MCP tool" do
-    job = Factories.job(user: admin, repository: repository)
+    job = Factories.job_with_run(user: admin, repository: repository)
     run = job.initial_run
     now = Time.zone.parse("2026-09-01 12:00:00")
 
@@ -440,8 +440,8 @@ RSpec.describe "Mcp::Tools admin tools" do
   end
 
   it "creates one grouped repair for a bounded set of dead-queue Runs" do
-    first = Factories.job(user: admin, repository: repository).initial_run
-    second = Factories.job(user: admin, repository: repository).initial_run
+    first = Factories.job_with_run(user: admin, repository: repository).initial_run
+    second = Factories.job_with_run(user: admin, repository: repository).initial_run
 
     response = call_tool(admin_session, "repair_queue_affinity", {
       run_ids: [ first.id, second.id, first.id ],
@@ -535,7 +535,7 @@ RSpec.describe "Mcp::Tools admin tools" do
   end
 
   it "rejects duplicate cancel_stale_work target job ids" do
-    workflow = Factories.job(user: admin, repository: repository).initial_run.step.workflow
+    workflow = Factories.job_with_run(user: admin, repository: repository).initial_run.step.workflow
 
     response = call_tool(
       admin_session,
@@ -710,7 +710,7 @@ RSpec.describe "Mcp::Tools admin tools" do
   end
 
   it "rejects reconcile_job_state up front when the mode's AASM guard does not hold, without creating a pending action" do
-    job = Factories.job(user: admin, repository: repository)
+    job = Factories.job_with_run(user: admin, repository: repository)
     job.update_columns(state: "triaging")
 
     expect {
@@ -726,7 +726,7 @@ RSpec.describe "Mcp::Tools admin tools" do
   end
 
   it "rejects force_state_transition up front when the event's AASM guard does not hold, without creating a pending action" do
-    job = Factories.job(user: admin, repository: repository)
+    job = Factories.job_with_run(user: admin, repository: repository)
     job.update_columns(state: "approved")
 
     expect {
@@ -772,7 +772,7 @@ RSpec.describe "Mcp::Tools admin tools" do
   end
 
   it "repairs false provider-usage evidence and wakes queued zero-run workflows" do
-    failed_job = Factories.job(user: admin, repository: repository, agent_provider: "codex")
+    failed_job = Factories.job_with_run(user: admin, repository: repository, agent_provider: "codex")
     failed_step = failed_job.latest_workflow.steps.find_by(kind: "implement") || failed_job.latest_workflow.first_step
     failed_run = Factories.run(
       job: failed_job,
@@ -1322,12 +1322,12 @@ RSpec.describe "Mcp::Tools admin tools" do
     end
 
     it "creates a grouped pending action for repair_provider_circuit_evidence evidence_ids sharing one repair_status/reason" do
-      job = Factories.job(user: admin, repository: repository, agent_provider: "codex")
+      job = Factories.job_with_run(user: admin, repository: repository, agent_provider: "codex")
       run = job.initial_run
       classification_one = run.create_run_failure_classification!(
         classification: "provider_usage_limit", confidence: 0.9, retryable: false, reason: "bad evidence one", classified_at: Time.current
       )
-      other_job = Factories.job(user: admin, repository: repository, agent_provider: "codex", issue_number: 47)
+      other_job = Factories.job_with_run(user: admin, repository: repository, agent_provider: "codex", issue_number: 47)
       classification_two = other_job.initial_run.create_run_failure_classification!(
         classification: "provider_usage_limit", confidence: 0.9, retryable: false, reason: "bad evidence two", classified_at: Time.current
       )
@@ -1359,7 +1359,7 @@ RSpec.describe "Mcp::Tools admin tools" do
     end
 
     it "carries reclassify_as into the repair_provider_circuit_evidence pending action and refuses unknown codes" do
-      job = Factories.job(user: admin, repository: repository, agent_provider: "codex")
+      job = Factories.job_with_run(user: admin, repository: repository, agent_provider: "codex")
       classification = job.initial_run.create_run_failure_classification!(
         classification: "provider_usage_limit", confidence: 0.9, retryable: false, reason: "bad", classified_at: Time.current
       )
@@ -1374,7 +1374,7 @@ RSpec.describe "Mcp::Tools admin tools" do
     end
 
     it "rejects repair_provider_circuit_evidence evidence_ids with a blank reason" do
-      job = Factories.job(user: admin, repository: repository, agent_provider: "codex")
+      job = Factories.job_with_run(user: admin, repository: repository, agent_provider: "codex")
       classification = job.initial_run.create_run_failure_classification!(
         classification: "provider_usage_limit", confidence: 0.9, retryable: false, reason: "bad evidence", classified_at: Time.current
       )
@@ -1751,7 +1751,7 @@ RSpec.describe "Mcp::Tools admin tools" do
   end
 
   it "returns Run rows with cross-Job metadata" do
-    job = Factories.job(user: admin, repository: repository)
+    job = Factories.job_with_run(user: admin, repository: repository)
     run = job.initial_run
     run.update_columns(
       state: "succeeded",
@@ -1774,7 +1774,7 @@ RSpec.describe "Mcp::Tools admin tools" do
   end
 
   it "lists Runs without a COALESCE effective timestamp scan" do
-    job = Factories.job(user: admin, repository: repository)
+    job = Factories.job_with_run(user: admin, repository: repository)
     run = job.initial_run
     run.update_columns(
       state: "succeeded",
@@ -1798,7 +1798,7 @@ RSpec.describe "Mcp::Tools admin tools" do
   end
 
   it "keeps since filtering on finished, started, or created time even when updated_at is stale" do
-    job = Factories.job(user: admin, repository: repository)
+    job = Factories.job_with_run(user: admin, repository: repository)
     run = job.initial_run
     run.update_columns(
       state: "cancelled",
@@ -1813,7 +1813,7 @@ RSpec.describe "Mcp::Tools admin tools" do
   end
 
   it "returns users with account flags and Job counts" do
-    Factories.job(user: admin, repository: repository)
+    Factories.job_with_run(user: admin, repository: repository)
     user.update!(scheduling_paused: true)
 
     response = call_tool(admin_session, "admin_list_users")

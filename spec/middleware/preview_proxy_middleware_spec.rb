@@ -6,7 +6,7 @@ require "zlib"
 RSpec.describe PreviewProxyMiddleware do
   let(:inner_app) { ->(_env) { [200, { "Content-Type" => "text/plain" }, ["upstream"]] } }
   let(:middleware) { described_class.new(inner_app) }
-  let_it_be(:job) { Factories.job }
+  let_it_be(:job) { Factories.job_record }
 
   def session_host(panel, token)
     "preview-panel-#{panel.id}-#{PreviewPanel::AccessToken.session_id_for(token)}.lvh.me"
@@ -313,7 +313,7 @@ RSpec.describe PreviewProxyMiddleware do
       custom_middleware = described_class.new(inner_app)
 
       other_preview = PreviewEnvironment.create!(
-        job: Factories.job,
+        job: Factories.job_record,
         workspace_path: "/tmp/workspace",
         state: "running",
         internal_host: "127.0.0.1",
@@ -340,7 +340,7 @@ RSpec.describe PreviewProxyMiddleware do
     end
 
     it "rejects a running preview request with the wrong token" do
-      other_preview = create_running_env(job: Factories.job, port: 25001)
+      other_preview = create_running_env(job: Factories.job_record, port: 25001)
       status, _, _ = middleware.call(env_for(host: "preview-#{preview_env.id}.lvh.me", query: "token=#{Rack::Utils.escape(token_for(other_preview))}"))
 
       expect(status).to eq(401)

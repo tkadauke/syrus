@@ -473,7 +473,7 @@ RSpec.describe PollRebaseJob, :ci_only do
       stub_pr(pr_resource(mergeable: false))
 
       PollRebaseJob::CONCURRENT_REBASES_PER_REPO.times do |i|
-        sibling = Factories.job(user: user, repository: repository, issue_number: 100 + i, pr_number: 200 + i)
+        sibling = Factories.job_with_run(user: user, repository: repository, issue_number: 100 + i, pr_number: 200 + i)
         workflow = Workflows::Rebase.instantiate(job: sibling)
         attach_work_unit(workflow, state: "queued")
         workflow.first_step.runs.create!(job: sibling, trigger_kind: "rebase", agent_provider: sibling.agent_provider)

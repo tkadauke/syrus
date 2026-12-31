@@ -105,7 +105,7 @@ RSpec.describe "Mcp::Tools job control tools" do
 
   # RetryWorkflowEligibility requires a prior initial workflow run before a
   # Job is eligible for a retry workflow, so retry_job specs need a Job whose
-  # initial workflow has actually run rather than the bare Factories.job(_record).
+  # initial workflow has actually run rather than the bare Factories.job_with_run(_record).
   def make_retryable_job(**attrs)
     Factories.job_with_run(
       repository:, **attrs,
@@ -123,7 +123,7 @@ RSpec.describe "Mcp::Tools job control tools" do
   end
 
   it "creates a pending cancel_job confirmation without executing it" do
-    job = Factories.job(repository: repository)
+    job = Factories.job_with_run(repository: repository)
 
     response = call_tool("cancel_job", job_id: job.id, reason: "No longer needed.")
     body = payload(response)
@@ -311,7 +311,7 @@ RSpec.describe "Mcp::Tools job control tools" do
   end
 
   it "requires a registered close_job reason and its declared evidence" do
-    job = Factories.job(repository: repository)
+    job = Factories.job_with_run(repository: repository)
 
     expect(call_tool("close_job", job_id: job.id, reason: "made_up").dig(:result, :content, 0, :text))
       .to match(/not one of|unknown closure reason/)
@@ -322,7 +322,7 @@ RSpec.describe "Mcp::Tools job control tools" do
   end
 
   it "rejects a PR reference that is not recorded in the Job repository" do
-    job = Factories.job(repository: repository)
+    job = Factories.job_with_run(repository: repository)
 
     response = call_tool(
       "close_job", job_id: job.id, reason: "implemented_elsewhere",
@@ -540,8 +540,8 @@ RSpec.describe "Mcp::Tools job control tools" do
   end
 
   it "creates a grouped pending action for cancel_job job_ids" do
-    job_one = Factories.job(repository: repository)
-    job_two = Factories.job(repository: repository, issue_number: 43)
+    job_one = Factories.job_with_run(repository: repository)
+    job_two = Factories.job_with_run(repository: repository, issue_number: 43)
 
     response = call_tool("cancel_job", job_ids: [ job_one.id, job_two.id ], reason: "No longer needed.")
     body = payload(response)
@@ -606,7 +606,7 @@ RSpec.describe "Mcp::Tools job control tools" do
   end
 
   it "anchors a pending action to the current assistant message" do
-    job = Factories.job(repository: repository)
+    job = Factories.job_with_run(repository: repository)
     message = chat_session.messages.create!(role: "assistant", content: { "text" => "I can cancel that." })
 
     allow(AppEvents).to receive(:broadcast).and_call_original
@@ -1002,7 +1002,7 @@ RSpec.describe "Mcp::Tools job control tools" do
   end
 
   it "rejects updating jobs owned by another user" do
-    other_job = Factories.job(repository: Factories.repository)
+    other_job = Factories.job_with_run(repository: Factories.repository)
 
     response = call_tool("update_job", job_id: other_job.id, title: "New title")
 
@@ -1565,7 +1565,7 @@ RSpec.describe "Mcp::Tools job control tools" do
   end
 
   it "creates a pending rebase_job confirmation without executing it" do
-    job = Factories.job(repository: repository, pr_number: 12)
+    job = Factories.job_with_run(repository: repository, pr_number: 12)
 
     response = call_tool("rebase_job", job_id: job.id, reason: "Bring the branch current.")
     pending_action = chat_session.pending_actions.find(payload(response)[:pending_action_id])
@@ -1576,7 +1576,7 @@ RSpec.describe "Mcp::Tools job control tools" do
   end
 
   it "allows canceling jobs outside the chat repository when they belong to the chat user" do
-    other_job = Factories.job(repository: Factories.repository(user: user))
+    other_job = Factories.job_with_run(repository: Factories.repository(user: user))
 
     response = call_tool("cancel_job", job_id: other_job.id, reason: "No longer needed.")
     pending_action = chat_session.pending_actions.find(payload(response)[:pending_action_id])

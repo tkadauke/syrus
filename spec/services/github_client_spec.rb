@@ -191,7 +191,7 @@ RSpec.describe GithubClient do
       allow(installation).to receive(:invalidate_cached_token!)
       allow(installation).to receive(:fresh_token).and_return("install-token")
       repository.update!(installation: installation)
-      job = Factories.job(repository: repository, user: user, kind: "main_grader", issue_number: nil)
+      job = Factories.job_with_run(repository: repository, user: user, kind: "main_grader", issue_number: nil)
       workflow = job.workflows.create!(user: user, trigger_kind: "main_grader", agent_provider: job.agent_provider)
       step = workflow.steps.create!(kind: "implement", position: 1)
       run = step.runs.create!(job: job, user: user, trigger_kind: workflow.trigger_kind)
@@ -236,7 +236,7 @@ RSpec.describe GithubClient do
       allow(installation).to receive(:invalidate_cached_token!)
       allow(installation).to receive(:fresh_token).and_return("install-token")
       repository.update!(installation: installation)
-      job = Factories.job(repository: repository, user: user, kind: "main_grader", issue_number: nil)
+      job = Factories.job_with_run(repository: repository, user: user, kind: "main_grader", issue_number: nil)
       workflow = job.workflows.create!(user: user, trigger_kind: "main_grader", agent_provider: job.agent_provider)
       step = workflow.steps.create!(kind: "implement", position: 1)
       run = step.runs.create!(job: job, user: user, trigger_kind: workflow.trigger_kind)
@@ -358,7 +358,7 @@ RSpec.describe GithubClient do
     end
 
     it "uses the owner's PAT for an ordinary Job even though the App installation is active" do
-      job = Factories.job(repository: repository, user: user, kind: "direct", issue_number: nil)
+      job = Factories.job_with_run(repository: repository, user: user, kind: "direct", issue_number: nil)
       stub = stub_request(:get, "https://api.github.com/repos/acme/widgets/issues/42")
         .with(headers: { "Authorization" => "token ghp_test_token" })
         .to_return(status: 200, headers: { "Content-Type" => "application/json" },
@@ -371,7 +371,7 @@ RSpec.describe GithubClient do
 
     it "uses the App installation for an ordinary Job when the owner has no connected PAT" do
       owner = Factories.user(github_token: nil)
-      job = Factories.job(repository: repository, user: owner, kind: "direct", issue_number: nil)
+      job = Factories.job_with_run(repository: repository, user: owner, kind: "direct", issue_number: nil)
       stub = stub_request(:get, "https://api.github.com/repos/acme/widgets/issues/42")
         .with(headers: { "Authorization" => "token install-token" })
         .to_return(status: 200, headers: { "Content-Type" => "application/json" },
@@ -384,7 +384,7 @@ RSpec.describe GithubClient do
 
     it "keeps using the captured App identity when the owner connects a PAT later" do
       owner = Factories.user(github_token: nil)
-      job = Factories.job(repository: repository, user: owner, kind: "direct", issue_number: nil)
+      job = Factories.job_with_run(repository: repository, user: owner, kind: "direct", issue_number: nil)
       expect(job.credential_mode).to eq("app")
       owner.update!(github_token: "ghp_connected_later")
 
@@ -827,7 +827,7 @@ RSpec.describe GithubClient do
         cached_token_expires_at: 1.hour.from_now
       )
       repository.update!(installation: installation)
-      run = Factories.job(repository: repository, issue_number: 77).initial_run
+      run = Factories.job_with_run(repository: repository, issue_number: 77).initial_run
       Thread.current[:syrus_current_run] = run
       stub_request(:get, "https://api.github.com/repos/acme/widgets/issues/42")
         .with(headers: { "Authorization" => "token install-token" })
@@ -872,7 +872,7 @@ RSpec.describe GithubClient do
     it "falls back to PAT when initial token minting fails" do
       installation = Factories.installation(user: user, github_installation_id: 987)
       repository.update!(installation: installation)
-      job = Factories.job(repository: repository, user: user, kind: "main_grader", issue_number: nil)
+      job = Factories.job_with_run(repository: repository, user: user, kind: "main_grader", issue_number: nil)
       workflow = job.workflows.create!(user: user, trigger_kind: "main_grader", agent_provider: job.agent_provider)
       step = workflow.steps.create!(kind: "implement", position: 1)
       run = step.runs.create!(job: job, user: user, trigger_kind: workflow.trigger_kind)

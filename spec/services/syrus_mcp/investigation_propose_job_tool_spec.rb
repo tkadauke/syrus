@@ -186,7 +186,7 @@ RSpec.describe Mcp::Tools::InvestigationProposeJobTool do
       end
 
       it "rejects unknown, inaccessible and invalid targets without leaving a Job" do
-        other_user_job = Factories.job(user: Factories.user, repository: Factories.repository(user: Factories.user))
+        other_user_job = Factories.job_with_run(user: Factories.user, repository: Factories.repository(user: Factories.user))
         [
           { depends_on_job_ids: [ 0 ] },
           { depends_on_job_ids: [ other_user_job.id ] },

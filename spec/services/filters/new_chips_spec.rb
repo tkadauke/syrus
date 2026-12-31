@@ -171,10 +171,10 @@ RSpec.describe "Filters::Chips (new primitives)" do
     end
 
     it "latest_workflow_trigger_kind is_one_of" do
-      job = Factories.job(repository: repo, issue_number: 1)
-      Factories.job(repository: repo, issue_number: 2)
+      job = Factories.job_with_run(repository: repo, issue_number: 1)
+      Factories.job_with_run(repository: repo, issue_number: 2)
 
-      # `Factories.job` triggers the initial workflow, so this job
+      # `Factories.job_with_run` triggers the initial workflow, so this job
       # matches "initial" by default.
       expect(run(field: "latest_workflow_trigger_kind", op: "is_one_of", value: %w[ initial retry ])).to include(job)
     end

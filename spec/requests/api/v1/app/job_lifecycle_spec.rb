@@ -157,7 +157,7 @@ RSpec.describe "App API job lifecycle commands", :ci_only, type: :request do
     writer = Factories.user
     RepositoryMembership.create!(repository: repo, user: writer, role: "write")
     prerequisite = Factories.job_record(user: user, repository: repo, issue_number: 50, state: "queued")
-    direct = Factories.job(
+    direct = Factories.job_with_run(
       user: user,
       repository: repo,
       kind: "direct",
@@ -202,7 +202,7 @@ RSpec.describe "App API job lifecycle commands", :ci_only, type: :request do
   it "rejects release from backlog for read-tier repository members" do
     reader = Factories.user
     RepositoryMembership.create!(repository: repo, user: reader, role: "read")
-    direct = Factories.job(
+    direct = Factories.job_with_run(
       user: user,
       repository: repo,
       kind: "direct",
@@ -249,7 +249,7 @@ RSpec.describe "App API job lifecycle commands", :ci_only, type: :request do
   it "rejects cancel for a backlogged job from a read-tier repository member" do
     reader = Factories.user
     RepositoryMembership.create!(repository: repo, user: reader, role: "read")
-    direct = Factories.job(
+    direct = Factories.job_with_run(
       user: user,
       repository: repo,
       kind: "direct",
@@ -1220,7 +1220,7 @@ RSpec.describe "App API job lifecycle commands", :ci_only, type: :request do
     user.update!(global_role: "user")
     other_user = Factories.user
     other_repo = Factories.repository(user: other_user, owner: "globex", name: "private")
-    other_job = Factories.job(repository: other_repo, issue_number: 99)
+    other_job = Factories.job_with_run(repository: other_repo, issue_number: 99)
 
     post app_job_path(other_job, "cancel"), as: :json
 
@@ -1450,7 +1450,7 @@ RSpec.describe "App API job lifecycle commands", :ci_only, type: :request do
     end
 
     it "404s for a workflow that does not belong to the job" do
-      other = Workflow.create!(job: Factories.job(repository: repo, issue_number: 43), trigger_kind: "rebase", state: "blocked")
+      other = Workflow.create!(job: Factories.job_with_run(repository: repo, issue_number: 43), trigger_kind: "rebase", state: "blocked")
 
       post dismiss_path(job, other), as: :json
 

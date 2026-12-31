@@ -16,7 +16,7 @@ RSpec.describe Mcp::Tools::ReadJobTool do
   end
 
   it "returns state transition history without querying each transition user separately" do
-    job = Factories.job(repository: repository)
+    job = Factories.job_with_run(repository: repository)
     transition_users = Array.new(10) { Factories.user }
     user_reads = /SELECT [`"]?users[`"]?\.\* FROM [`"]?users[`"]? WHERE/i
     one = nil
@@ -349,7 +349,7 @@ RSpec.describe Mcp::Tools::ReadJobTool do
   end
 
   it "returns the underlying database error when Job inspection SQL fails" do
-    job = Factories.job(repository: repository)
+    job = Factories.job_with_run(repository: repository)
     allow(described_class).to receive(:workflow_index_for).and_raise(
       ActiveRecord::StatementInvalid, "Out of sort memory, consider increasing server sort buffer size"
     )

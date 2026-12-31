@@ -1102,7 +1102,7 @@ RSpec.describe WorkEngine::RepairExecutor do
   # takes, as CancelStarvedGrader does (F179).
   describe "fail_run_after_repeated_queue_failure" do
     it "leaves a Run alone that a worker claimed while the repair waited for its lock" do
-      run = Factories.job.initial_run
+      run = Factories.job_with_run.initial_run
       run.workflow.update_columns(state: "running", started_at: 5.minutes.ago)
       run.update_columns(state: "queued")
       plan = WorkEngine::RepairPlanner::Plan.new(
