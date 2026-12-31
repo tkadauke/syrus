@@ -5,6 +5,12 @@ class Repository < ApplicationRecord
   ].freeze
 
   after_commit -> { App::DashboardChromeCache.invalidate_all! }, if: :dashboard_chrome_cache_relevant_change?
+  # What OperationalLogging's "is the Syrus repository registered on this
+  # instance" answer reads. It caches that answer for a few seconds; a write
+  # that can change it clears this process's copy at once.
+  OPERATIONAL_LOGGING_REGISTRATION_COLUMNS = %w[archived_at name owner upstream_name upstream_owner].freeze
+
+  after_commit -> { OperationalLogging.reset_instance_configuration_cache! }, if: :operational_logging_registration_change?
   include AutoApproveModes
   include PluginDataCleanup
   include ValidatesAgentProvider
@@ -632,5 +638,9 @@ class Repository < ApplicationRecord
 
   def dashboard_chrome_cache_relevant_change?
     previous_changes.key?("id") || previous_changes.keys.intersect?(DASHBOARD_CHROME_CONFIGURATION_COLUMNS)
+  end
+
+  def operational_logging_registration_change?
+    destroyed? || previous_changes.key?("id") || previous_changes.keys.intersect?(OPERATIONAL_LOGGING_REGISTRATION_COLUMNS)
   end
 end
