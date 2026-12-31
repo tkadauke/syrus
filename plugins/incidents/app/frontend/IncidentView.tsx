@@ -10,7 +10,8 @@ import { Filing } from "./Filing"
 import { Button } from "@app/components/Button"
 import { Decisions } from "./Decisions"
 import { useQuery } from "@tanstack/react-query"
-import { Link, Navigate, useSearchParams } from "react-router-dom"
+import { FilterBar, type FilterSchemaField } from "@app/components/FilterBar"
+import { Link, Navigate, useLocation, useSearchParams } from "react-router-dom"
 import { getJson } from "@app/api/client"
 import { Card, Skeleton } from "@app/components/Card"
 import { CopyableSlug } from "@app/components/CopyableSlug"
@@ -20,6 +21,7 @@ type Summary = {
   display_id: string
   level: "L1" | "L2" | "L3" | "L4"
   title: string
+  snippet?: string
   overdue?: number
   web_path: string
 }
@@ -39,7 +41,14 @@ type Detail = Summary & {
 }
 
 type Update = { entry_id?: number; display_id: string; title: string; action: string; outcome: string | null; created_at: string }
-type Page = { updates?: Update[]; incidents: Summary[]; next_before: number | null }
+type Page = {
+  updates?: Update[]
+  incidents: Summary[]
+  next_before?: number | null
+  next_offset?: number | null
+  filter: Record<string, unknown>
+  filter_schema: FilterSchemaField[]
+}
 
 function useIncidentData<T>(path: string) {
   return useQuery({
@@ -71,6 +80,7 @@ function Entry({ record }: { record: Summary }) {
       <Link className="mt-1 block break-words font-medium text-brand hover:underline" to={record.web_path}>
         {record.title}
       </Link>
+      {record.snippet && <p className="mt-1 break-words text-sm text-text-secondary">{record.snippet}</p>}
     </>
   )
 }
@@ -85,12 +95,21 @@ export function IncidentList({ repositoryId }: { repositoryId?: string }) {
       ? { from, ref, relation: params.get("relation") ?? undefined }
       : undefined
   const [filing, setFiling] = useState(false)
+  const { pathname } = useLocation()
+  const filters = new URLSearchParams(params)
+  filters.delete("before")
+  filters.delete("offset")
+  const query = params.get("q")
   const before = params.get("before")
   const overdue = !repositoryId && params.get("overdue") === "1"
   const path = repositoryId ? `repositories/${encodeURIComponent(repositoryId)}/incidents` : "incidents"
   const report = params.get("report") === "1"
+  const page = new URLSearchParams()
+  if (query) page.set("q", query)
+  if (params.has("offset")) page.set("offset", params.get("offset")!)
+  if (before) page.set("before", before)
   const { data, isFetching, isError } = useIncidentData<Page | Report>(
-    report ? `${path}?${params}` : overdue ? "incidents?overdue=1" : before ? `${path}?before=${encodeURIComponent(before)}` : path
+    report ? `${path}?${params}` : overdue ? "incidents?overdue=1" : page.size ? `${path}?${page}` : path
   )
   if (isFetching && !data) return <Skeleton className="h-16" />
   if (isError || !data) return <p>{t("unavailable")}</p>
@@ -160,7 +179,9 @@ export function IncidentList({ repositoryId }: { repositoryId?: string }) {
           </ul>
         </Card>
       )}
-      {!repositoryId && !before && <Decisions />}
+      {!repositoryId && !before && !query && <Decisions />}
+      <p className="text-sm text-text-secondary">{t("searchHint")}</p>
+      <FilterBar pathname={pathname} search={filters.toString()} filter={data.filter} filterSchema={data.filter_schema ?? []} />
       {data.incidents.length === 0 ? (
         <p>{t("empty")}</p>
       ) : (
@@ -175,6 +196,8 @@ export function IncidentList({ repositoryId }: { repositoryId?: string }) {
         </Card>
       )}
       <div className="flex gap-4 text-brand">
+        {params.has("offset") && <Link to={`?${filters}`}>{t("firstResults")}</Link>}
+        {data.next_offset && <Link to={`?${filters}&offset=${data.next_offset}`}>{t("moreResults")}</Link>}
         {before && <Link to="?">{t("latest")}</Link>}
         {data.next_before && <Link to={`?before=${data.next_before}`}>{t("older")}</Link>}
       </div>

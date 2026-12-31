@@ -982,3 +982,22 @@ it("keeps repository filters when switching to personal duties and opening cance
   expect(screen.getByText("team/queue")).toBeVisible()
   expect(screen.getByText("1 incident · 1 episode · 0 linked recurrences")).toBeVisible()
 })
+
+it("searches the repository history with FilterBar and links the matching comment", async () => {
+  const schema = [{ field: "search", label: "Search", bucket: "string", operators: ["contains"], values: [], free_text_search: true }]
+  const path = incident.web_path + "?entry=12#timeline"
+  vi.spyOn(window, "fetch").mockImplementation(async (url) => {
+    const query = new URL(String(url), location.origin).searchParams.get("q")
+    return jsonResponse({
+      filter_schema: schema,
+      filter: query ? { and: [{ field: "search", op: "contains", value: "backlog" }] } : { and: [] },
+      incidents: query ? [{ ...incident, web_path: path, snippet: "Backlog cleared" }] : []
+    })
+  })
+  visit("/repositories/3/plugin/incidents")
+  fireEvent.click(await screen.findByRole("button", { name: "+ Add filter" }))
+  fireEvent.change(screen.getByPlaceholderText("Search filters..."), { target: { value: "backlog" } })
+  fireEvent.click(screen.getByText("Search for backlog"))
+  expect(await screen.findByText("Backlog cleared")).toBeInTheDocument()
+  expect(screen.getByRole("link", { name: incident.title })).toHaveAttribute("href", path)
+})
