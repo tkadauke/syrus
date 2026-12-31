@@ -2711,6 +2711,75 @@ describe("AppChromeV2 Go to… dialog", () => {
     expect(screen.queryByRole("dialog", { name: "Go to" })).not.toBeInTheDocument()
   })
 
+  it("opens from the touch trigger on a narrow viewport, wraps focus and restores it on close", () => {
+    const restoreMatchMedia = mockNarrowViewport()
+    try {
+      renderAppChrome(<LocationProbe />)
+      const touch = screen.getByTestId("goto-trigger-touch")
+      touch.focus()
+      fireEvent.click(touch)
+      const dialog = screen.getByRole("dialog", { name: "Go to" })
+      const optOut = within(dialog).getByRole("button", { name: "Turn off G shortcut" })
+      optOut.focus()
+      fireEvent.keyDown(optOut, { key: "Tab" })
+      expect(dialog).toContainElement(document.activeElement as HTMLElement)
+      fireEvent.click(within(dialog).getByRole("button", { name: "Close" }))
+      expect(screen.queryByRole("dialog", { name: "Go to" })).not.toBeInTheDocument()
+      expect(touch).toHaveFocus()
+    } finally {
+      restoreMatchMedia()
+    }
+  })
+
+  it("lists admin destinations only for admins", () => {
+    const { unmount } = renderAppChrome()
+    fireEvent.click(screen.getByTestId("goto-trigger"))
+    fireEvent.change(screen.getByRole("combobox"), { target: { value: "queue" } })
+    expect(screen.getAllByRole("option").some((option) => option.textContent?.includes("/admin/queue") || option.textContent?.includes("Queue"))).toBe(true)
+    unmount()
+
+    const base = bootstrapPayload()
+    renderAppChrome(<div>Dashboard</div>, { bootstrap: { ...base, current_user: { ...base.current_user!, admin: false } } })
+    fireEvent.click(screen.getByTestId("goto-trigger"))
+    fireEvent.change(screen.getByRole("combobox"), { target: { value: "queue" } })
+    const names = screen.queryAllByRole("option").map((option) => option.textContent ?? "")
+    expect(names.some((name) => /queue/i.test(name))).toBe(false)
+  })
+
+  it("keeps / and Cmd/Ctrl+K inside the dialog on a chat route without touching the composer", () => {
+    renderAppChrome(
+      <div>
+        <textarea aria-label="Chat composer" />
+      </div>,
+      { initialEntries: ["/chats/5"] }
+    )
+    const composer = screen.getByLabelText("Chat composer")
+    fireEvent.keyDown(composer, { key: "g" })
+    expect(screen.queryByRole("dialog", { name: "Go to" })).not.toBeInTheDocument()
+
+    fireEvent.keyDown(document.body, { key: "g" })
+    const dialog = screen.getByRole("dialog", { name: "Go to" })
+    const tab = within(dialog).getByRole("button", { name: "All" })
+    tab.focus()
+    fireEvent.keyDown(tab, { key: "k", ctrlKey: true })
+    fireEvent.keyDown(tab, { key: "/" })
+    expect(tab).toHaveFocus()
+    for (const search of screen.getAllByRole("searchbox", { name: "Search Syrus" })) expect(search).not.toHaveFocus()
+    expect(composer).toHaveValue("")
+  })
+
+  it("navigates sidebar destinations when no provider manifest (Global Search) is available", () => {
+    const base = bootstrapPayload()
+    expect(base.go_to ?? null).toBeNull()
+    renderAppChrome(<LocationProbe />, { bootstrap: base })
+    fireEvent.keyDown(document.body, { key: "g" })
+    const input = screen.getByRole("combobox", { name: "Search destinations" })
+    expect(screen.queryByRole("button", { name: "Epics" })).toBeInTheDocument()
+    fireEvent.change(input, { target: { value: "dashboard" } })
+    fireEvent.keyDown(input, { key: "Enter" })
+    expect(screen.getByTestId("location")).toHaveTextContent("/dashboard")
+  })
+
   it("keeps the G shortcut quiet after the opt-out while the trigger still works", () => {
     window.localStorage.setItem("syrus.goto.shortcut", "off")
     renderAppChrome()
