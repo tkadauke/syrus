@@ -1,9 +1,7 @@
 import { render, screen } from "@testing-library/react"
-import { describe, expect, it, vi } from "vitest"
+import { describe, expect, it } from "vitest"
 import { TimeZoneProvider } from "../contexts/TimeZoneContext"
 import { AbsoluteTimestamp } from "./AbsoluteTimestamp"
-
-vi.mock("../i18n", () => ({ default: { language: "en" } }))
 
 describe("AbsoluteTimestamp", () => {
   it("shows one zoned value when user and server zones match", () => {

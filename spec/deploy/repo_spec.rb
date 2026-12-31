@@ -6,19 +6,26 @@ require "tmpdir"
 
 RSpec.describe Deploy::Repo do
   it "moves a release tag with a lease on the observed remote tag" do
-    shell = instance_double(Deploy::Shell)
-    reporter = Deploy::Reporter.new(out: StringIO.new, err: StringIO.new)
-    repo = described_class.new(shell: shell, reporter: reporter)
-    allow(repo).to receive(:sha).and_return("new-sha")
-    allow(shell).to receive(:write)
-    allow(shell).to receive(:read)
-      .with([ "git", "ls-remote", "--tags", "origin", "refs/tags/production" ], label: "git")
-      .and_return(Deploy::Shell::Result.new(argv: [], stdout: "old-sha\trefs/tags/production\n", stderr: "", status: 0))
+    Dir.mktmpdir do |dir|
+      git = ->(*args) { system("git", "-C", dir, *args, exception: true, out: File::NULL) }
+      git.call("init", "-q")
+      remote = File.join(dir, "remote.git")
+      git.call("init", "--bare", "-q", remote)
+      git.call("remote", "add", "origin", remote)
+      git.call("-c", "user.email=spec@example.com", "-c", "user.name=Spec", "commit", "--allow-empty", "-m", "initial")
+      git.call("tag", "production")
+      git.call("push", "--quiet", "origin", "production")
+      git.call("tag", "-d", "production")
+      previous = `git -C #{dir} rev-parse HEAD`.strip
+      git.call("-c", "user.email=spec@example.com", "-c", "user.name=Spec", "commit", "--allow-empty", "-m", "next")
+      reporter = DeploySpec.reporter
+      shell = Deploy::Shell.new(reporter:, chdir: dir, dry_run: true, stream: StringIO.new)
+      described_class.new(shell:, reporter:).move_release_tag("production")
 
-    repo.move_release_tag("production")
-
-    expect(shell).to have_received(:write)
-      .with([ "git", "push", "--force-with-lease=refs/tags/production:old-sha", "origin", "production" ])
+      push = shell.recorded.find { |line| line.start_with?("DRYRUN git push ") }
+      expect(push).not_to be_nil, "the release tag was never pushed to origin"
+      expect(push.split).to include("--force-with-lease=refs/tags/production:#{previous}", "origin", "production")
+    end
   end
 
   # Regression: Repo#release_version called ActiveSupport's `presence`. In this
@@ -90,7 +97,9 @@ RSpec.describe Deploy::Repo do
     end
 
     it "fails readably for a commit this checkout does not have" do
-      expect { repo("f" * 40).commit }.to raise_error(Deploy::Failure, /is not a commit in this checkout/)
+      expect { repo("f" * 40).commit }.to raise_error(Deploy::Failure) { |error|
+        expect(error.detail).to include("git fetch origin")
+      }
     end
   end
 end

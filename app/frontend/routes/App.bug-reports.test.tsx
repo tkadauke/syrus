@@ -1,8 +1,10 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react"
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { describe, expect, it, vi } from "vitest"
 import { MemoryRouter } from "react-router-dom"
 import { App } from "./App"
+// Load the real chat module before the screenshot tests start timing UI updates.
+import "./Chat"
 import { html2canvasMock } from "../test/app/appMocks"
 import { bootstrapPayload } from "../test/app/bootstrap"
 import { chatPayload } from "../test/app/chatPayloads"
@@ -41,18 +43,19 @@ describe("App bug reports", () => {
         </QueryClientProvider>
       )
 
-      fireEvent.click((await screen.findAllByRole("button", { name: "Report a bug" }))[0])
+      fireEvent.click(await within(await screen.findByTestId("desktop-sidebar")).findByRole("button", { name: "Report a bug" }))
       const dialog = await screen.findByRole("dialog", { name: "Report a bug" })
       expect(dialog).toBeInTheDocument()
-      expect(dialog.parentElement).toHaveAttribute("data-html2canvas-ignore")
+      expect(dialog.closest("[data-html2canvas-ignore]")).toBeInTheDocument()
       expect(screen.getByLabelText("Title")).toHaveValue("Dashboard bug")
-      expect(html2canvasMock).toHaveBeenCalledTimes(1)
+      expect(html2canvasMock).toHaveBeenCalledWith(document.body, expect.objectContaining({ width: window.innerWidth, height: window.innerHeight }))
       expect(screen.getByRole("radio", { name: "Viewport" })).toBeChecked()
       expect(screen.getByRole("radio", { name: "Full page" })).toBeInTheDocument()
       expect(screen.getByRole("radio", { name: "No screenshot" })).toBeInTheDocument()
+      html2canvasMock.mockClear()
       fireEvent.click(screen.getByRole("radio", { name: "Full page" }))
-      await waitFor(() => expect(html2canvasMock).toHaveBeenCalledTimes(2))
-      expect(html2canvasMock).toHaveBeenLastCalledWith(
+      await waitFor(() => expect(html2canvasMock).toHaveBeenCalled())
+      expect(html2canvasMock).toHaveBeenCalledWith(
         document.body,
         expect.objectContaining({
           x: 0,
@@ -106,11 +109,10 @@ describe("App bug reports", () => {
         </QueryClientProvider>
       )
 
-      fireEvent.click((await screen.findAllByRole("button", { name: "Report a bug" }))[0])
+      fireEvent.click(await within(await screen.findByTestId("desktop-sidebar")).findByRole("button", { name: "Report a bug" }))
       expect(await screen.findByRole("dialog", { name: "Report a bug" })).toBeInTheDocument()
 
-      expect(html2canvasMock).toHaveBeenCalledTimes(1)
-      expect(html2canvasMock).toHaveBeenLastCalledWith(
+      expect(html2canvasMock).toHaveBeenCalledWith(
         document.body,
         expect.objectContaining({
           width: window.innerWidth,
@@ -150,7 +152,7 @@ describe("App bug reports", () => {
       )
 
       expect(await screen.findByRole("main", { name: "Chat" })).toBeInTheDocument()
-      fireEvent.click((await screen.findAllByRole("button", { name: "Report a bug" }))[0])
+      fireEvent.click(await within(await screen.findByTestId("desktop-sidebar")).findByRole("button", { name: "Report a bug" }))
       expect(await screen.findByRole("dialog", { name: "Report a bug" })).toBeInTheDocument()
 
       Object.defineProperty(document.body, "scrollWidth", { configurable: true, value: 4000 })
@@ -158,23 +160,19 @@ describe("App bug reports", () => {
       Object.defineProperty(document.documentElement, "scrollWidth", { configurable: true, value: 4000 })
       Object.defineProperty(document.documentElement, "scrollHeight", { configurable: true, value: 4000 })
 
+      html2canvasMock.mockClear()
       fireEvent.click(screen.getByRole("radio", { name: "Full page" }))
-      await waitFor(() => expect(html2canvasMock).toHaveBeenCalledTimes(2))
-      const fullPageCall = html2canvasMock.mock.calls[1] as unknown as [
-        HTMLElement,
-        { scale?: number; scrollX?: number; scrollY?: number; width?: number; height?: number }
-      ]
-      const options = fullPageCall[1]
-
-      expect(options).toEqual(
+      await waitFor(() => expect(html2canvasMock).toHaveBeenCalled())
+      expect(html2canvasMock).toHaveBeenCalledWith(
+        document.body,
         expect.objectContaining({
           width: 4000,
           height: 4000,
           scrollX: 0,
-          scrollY: 0
+          scrollY: 0,
+          scale: expect.closeTo(Math.sqrt(8_000_000 / 16_000_000))
         })
       )
-      expect(options.scale).toBeCloseTo(Math.sqrt(8_000_000 / 16_000_000))
       expect(screen.getByRole("radio", { name: "Full page" })).toBeChecked()
       expect(screen.queryByText("Full-page screenshot capture failed. The viewport screenshot is still available.")).not.toBeInTheDocument()
     } finally {
@@ -213,7 +211,7 @@ describe("App bug reports", () => {
         </QueryClientProvider>
       )
 
-      fireEvent.click((await screen.findAllByRole("button", { name: "Report a bug" }))[0])
+      fireEvent.click(await within(await screen.findByTestId("desktop-sidebar")).findByRole("button", { name: "Report a bug" }))
       await screen.findByRole("dialog", { name: "Report a bug" })
       fireEvent.click(screen.getByRole("radio", { name: "No screenshot" }))
       fireEvent.click(screen.getByRole("button", { name: "Create Job" }))
@@ -257,7 +255,7 @@ describe("App bug reports", () => {
         </QueryClientProvider>
       )
 
-      fireEvent.click((await screen.findAllByRole("button", { name: "Report a bug" }))[0])
+      fireEvent.click(await within(await screen.findByTestId("desktop-sidebar")).findByRole("button", { name: "Report a bug" }))
       await screen.findByRole("dialog", { name: "Report a bug" })
       fireEvent.change(screen.getByLabelText("Description"), { target: { value: "The toga modal has fallen." } })
       fireEvent.keyDown(screen.getByLabelText("Description"), { key: "Enter", metaKey: true })

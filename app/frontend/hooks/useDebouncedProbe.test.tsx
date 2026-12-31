@@ -1,5 +1,5 @@
-import { renderHook, waitFor } from "@testing-library/react"
-import { describe, expect, it, vi } from "vitest"
+import { act, renderHook, waitFor } from "@testing-library/react"
+import { afterEach, describe, expect, it, vi } from "vitest"
 import { useDebouncedProbe } from "./useDebouncedProbe"
 import type { CredentialTestResult } from "../api/credentials"
 
@@ -9,14 +9,17 @@ const okResult: CredentialTestResult = { credential: "github_token", ok: true, m
 const OPTIONS = { delayMs: 10, errorFallback: "Could not verify." }
 
 describe("useDebouncedProbe", () => {
+  afterEach(() => vi.useRealTimers())
+
   it("stays idle for an empty value and never calls the probe", async () => {
+    vi.useFakeTimers()
     const probe = vi.fn()
     const { result } = renderHook(({ value }) => useDebouncedProbe(value, probe, OPTIONS), {
       initialProps: { value: "   " }
     })
 
     expect(result.current).toEqual({ status: "idle" })
-    await new Promise((resolve) => setTimeout(resolve, 30))
+    await act(() => vi.runOnlyPendingTimersAsync())
     expect(probe).not.toHaveBeenCalled()
   })
 
@@ -47,7 +50,12 @@ describe("useDebouncedProbe", () => {
     let resolveFirst: (result: CredentialTestResult) => void = () => {}
     const probe = vi
       .fn()
-      .mockImplementationOnce(() => new Promise<CredentialTestResult>((resolve) => { resolveFirst = resolve }))
+      .mockImplementationOnce(
+        () =>
+          new Promise<CredentialTestResult>((resolve) => {
+            resolveFirst = resolve
+          })
+      )
       .mockResolvedValueOnce(okResult)
 
     const { result, rerender } = renderHook(({ value }) => useDebouncedProbe(value, probe, OPTIONS), {
@@ -55,33 +63,40 @@ describe("useDebouncedProbe", () => {
     })
 
     // Let the first probe fire, then supersede it before it resolves.
-    await waitFor(() => expect(probe).toHaveBeenCalledTimes(1))
+    await waitFor(() => expect(probe).toHaveBeenCalledWith("ghp_first"))
     rerender({ value: "ghp_second" })
-    await waitFor(() => expect(probe).toHaveBeenCalledTimes(2))
+    await waitFor(() => expect(probe).toHaveBeenCalledWith("ghp_second"))
     await waitFor(() => expect(result.current).toEqual({ status: "done", result: okResult }))
 
     // The stale first response lands late — it must NOT overwrite the newer state.
-    resolveFirst(staleResult)
-    await new Promise((resolve) => setTimeout(resolve, 30))
+    await act(async () => {
+      resolveFirst(staleResult)
+    })
     expect(result.current).toEqual({ status: "done", result: okResult })
   })
 
   it("stays idle when the value is cleared while a probe is in flight", async () => {
     let resolveProbe: (result: CredentialTestResult) => void = () => {}
-    const probe = vi.fn(() => new Promise<CredentialTestResult>((resolve) => { resolveProbe = resolve }))
+    const probe = vi.fn(
+      () =>
+        new Promise<CredentialTestResult>((resolve) => {
+          resolveProbe = resolve
+        })
+    )
     const { result, rerender } = renderHook(({ value }) => useDebouncedProbe(value, probe, OPTIONS), {
       initialProps: { value: "ghp_token" }
     })
 
     // Let the probe fire, then clear the input before it resolves.
-    await waitFor(() => expect(probe).toHaveBeenCalledTimes(1))
+    await waitFor(() => expect(probe).toHaveBeenCalledWith("ghp_token"))
     rerender({ value: "" })
     expect(result.current).toEqual({ status: "idle" })
 
     // The stale response lands late — it must NOT resurrect a green result
     // over the emptied input (which would re-enable Save with nothing typed).
-    resolveProbe(okResult)
-    await new Promise((resolve) => setTimeout(resolve, 30))
+    await act(async () => {
+      resolveProbe(okResult)
+    })
     expect(result.current).toEqual({ status: "idle" })
   })
 

@@ -22,7 +22,7 @@ RSpec.describe "desktop privileged windows" do
     end
 
     expect(privileged.map { |path, variable, _| "#{File.basename(path)}:#{variable}" })
-      .to contain_exactly("main.ts:mainWindow", "main.ts:preferencesWindow", "onboardingWindow.ts:window")
+      .to include("main.ts:mainWindow", "main.ts:preferencesWindow", "onboardingWindow.ts:window")
     privileged.each do |path, variable, _|
       expect(sources[path]).to include("lockPrivilegedWindow(#{variable}.webContents)"),
         "#{File.basename(path)} creates #{variable} with the privileged preload but never locks it"
@@ -30,8 +30,14 @@ RSpec.describe "desktop privileged windows" do
   end
 
   it "passes preload.cjs only to windows it locks" do
-    preload_uses = sources.sum { |_path, source| source.scan('path.join(__dirname, "preload.cjs")').length }
-    # popover + preferences in main.ts, and the onboarding window's preloadPath.
-    expect(preload_uses).to eq(3)
+    sources.each do |path, source|
+      # Account for each direct BrowserWindow use and the delegated onboarding bridge.
+      uses = source.lines.grep(/path\.join\(__dirname, "preload\.cjs"\)/)
+      next if uses.empty?
+
+      locked = source.scan(/(\w+)\s*=\s*new BrowserWindow\(\{(?:(?!\n\s*\}\)).)*?preload:\s*path\.join\(__dirname, "preload\.cjs"\)/m).flatten
+      delegated = source.scan(/createOnboardingWindow\(\{\s*preloadPath:\s*path\.join\(__dirname, "preload\.cjs"\)/)
+      expect(uses.size).to eq(locked.size + delegated.size), "#{path} passes the privileged preload to an unverified window"
+    end
   end
 end

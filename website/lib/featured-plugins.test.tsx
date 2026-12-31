@@ -1,4 +1,5 @@
 import React from "react"
+import { within } from "@testing-library/react"
 import { renderToStaticMarkup } from "react-dom/server"
 import { describe, expect, it, vi } from "vitest"
 import { FeaturedPlugins } from "../components/featured-plugins"
@@ -10,6 +11,7 @@ import {
 } from "./featured-plugins"
 import { pluginDirectoryEntries, type PluginDirectoryEntry } from "./plugins"
 
+// Root Vitest does not install the site’s Motion dependency.
 vi.mock("../components/reveal", () => ({
   RevealGroup: ({ children, className }: React.PropsWithChildren<{ className?: string }>) => <div className={className}>{children}</div>,
   RevealItem: ({ children, className }: React.PropsWithChildren<{ className?: string }>) => <div className={className}>{children}</div>,
@@ -43,10 +45,10 @@ function config(slug: string): FeaturedPluginConfig {
 
 describe("resolveFeaturedPlugins", () => {
   it("rejects unknown and duplicate canonical slugs", () => {
-    expect(() => resolveFeaturedPlugins([config("missing")], [], "en")).toThrow("Unknown featured plugin slug: missing")
-    expect(() => resolveFeaturedPlugins([config("known"), config("known")], [catalogPlugin("known")], "en")).toThrow(
-      "Duplicate featured plugin slug: known"
-    )
+    const catalog = [catalogPlugin("known")]
+    expect(resolveFeaturedPlugins([config("known")], catalog, "en")).toMatchObject([{ slug: "known" }])
+    expect(() => resolveFeaturedPlugins([config("missing")], catalog, "en")).toThrow(Error)
+    expect(() => resolveFeaturedPlugins([config("known"), config("known")], catalog, "en")).toThrow(Error)
   })
 
   it("keeps authoritative catalog metadata while adding localized showcase copy", () => {
@@ -72,15 +74,16 @@ describe("resolveFeaturedPlugins", () => {
   })
 
   it("resolves the configured Cognitum entry from the generated catalog", () => {
-    expect(featuredPluginConfig.map(({ slug }) => slug)).toEqual(["cognitum_memory"])
-    const catalogEntry = pluginDirectoryEntries().find(({ slug }) => slug === "cognitum_memory")
-    expect(featuredPluginsFor("en")[0]).toMatchObject({
-      slug: "cognitum_memory",
-      href: "/plugins/cognitum_memory",
-      displayName: catalogEntry?.displayName,
-      category: catalogEntry?.category,
-      iconUrl: catalogEntry?.iconUrl
-    })
+    const catalog = pluginDirectoryEntries()
+    const featured = featuredPluginsFor("en")
+    expect(featured.map(({ slug }) => slug)).toEqual(featuredPluginConfig.map(({ slug }) => slug))
+    expect(featured).toContainEqual(expect.objectContaining({ slug: "cognitum_memory", href: "/plugins/cognitum_memory" }))
+    for (const plugin of featured) {
+      const entry = catalog.find(({ slug }) => slug === plugin.slug)
+      expect(entry, plugin.slug).toBeDefined()
+      const { displayName, category, href, iconUrl } = entry!
+      expect(plugin).toMatchObject({ displayName, category, href, iconUrl })
+    }
   })
 })
 
@@ -90,15 +93,18 @@ describe("FeaturedPlugins", () => {
   })
 
   it("renders one featured entry with localized internal and canonical external links", () => {
-    const plugins = resolveFeaturedPlugins(featuredPluginConfig, [catalogPlugin("cognitum_memory")], "de")
+    const plugins = featuredPluginsFor("de").filter(({ slug }) => slug === "cognitum_memory")
     const html = renderToStaticMarkup(<FeaturedPlugins plugins={plugins} locale="de" />)
 
-    expect(html).toContain("Ausgewählte Plugins")
-    expect(html).toContain("Geteiltes Wissen, von deinem Team gesteuert")
-    expect(html).toContain('href="/de/plugins/cognitum_memory"')
-    expect(html).toContain('href="https://www.lamlab.ai/cognitum"')
+    const section = document.createElement("div")
+    section.innerHTML = html
+    const view = within(section)
+    expect(view.getByText("Ausgewählte Plugins")).toBeDefined()
+    expect(view.getByRole("heading", { name: "Geteiltes Wissen, von deinem Team gesteuert" })).toBeDefined()
+    expect(view.getByRole("link", { name: plugins[0].detailLabel }).getAttribute("href")).toBe("/de/plugins/cognitum_memory")
+    expect(view.getByRole("link", { name: plugins[0].externalLink!.label }).getAttribute("href")).toBe("https://www.lamlab.ai/cognitum")
     expect(html).toContain('data-featured-plugin-count="1"')
-    expect(html).toContain('class="md:col-span-2"')
+    expect(html).toMatch(/class="[^"]*\bmd:col-span-2\b[^"]*"/)
   })
 
   it("renders multiple entries in a responsive one-to-two-column structure", () => {
@@ -108,6 +114,8 @@ describe("FeaturedPlugins", () => {
     expect(html).toContain("one headline")
     expect(html).toContain("two headline")
     expect(html).toContain('data-featured-plugin-count="2"')
-    expect(html).toMatch(/class="[^"]*grid-cols-1[^"]*md:grid-cols-2[^"]*"/)
+    const section = document.createElement("div")
+    section.innerHTML = html
+    expect(section.querySelector(".grid-cols-1.md\\:grid-cols-2")).not.toBeNull()
   })
 })

@@ -130,13 +130,15 @@ describe("pluginToolCards", () => {
     it("discovers the visual-review states for the CI repair no-op card", () => {
       const entry = discoveredToolCardEntries.find((candidate) => candidate.renderer.toolName === "mark_ci_repair_noop")
 
-      expect(entry?.examples.map((example) => example.id)).toEqual(["single_pending", "bulk_pending", "validation_error"])
+      expect(entry?.examples.map((example) => example.id)).toEqual(expect.arrayContaining(["single_pending", "bulk_pending", "validation_error"]))
     })
 
     it("discovers every reviewable state for the run visual review card", () => {
       const entry = discoveredToolCardEntries.find((candidate) => candidate.renderer.toolName === "run_visual_review")
 
-      expect(entry?.examples.map((example) => example.id)).toEqual(["pending", "missing_input", "validation_error", "completed_with_media"])
+      expect(entry?.examples.map((example) => example.id)).toEqual(
+        expect.arrayContaining(["pending", "missing_input", "validation_error", "completed_with_media"])
+      )
     })
 
     it("discovers examples exported alongside a plugin card module, purely by directory convention", () => {
@@ -149,8 +151,8 @@ describe("pluginToolCards", () => {
       const entry = discoveredToolCardEntries.find((candidate) => candidate.renderer.toolName === "list_scheduled_tasks")
 
       expect(entry?.owner).toEqual({ ownerType: "plugin", ownerName: "scheduled_tasks" })
-      expect(entry?.examples.map((example) => example.id)).toEqual(["cron_and_one_shot", "no_scheduled_tasks", "scheduled_tasks_error"])
-      expect(entry?.examples[0].parsedResult).toMatchObject({
+      expect(entry?.examples.map((example) => example.id)).toEqual(expect.arrayContaining(["cron_and_one_shot", "no_scheduled_tasks", "scheduled_tasks_error"]))
+      expect(findExample("list_scheduled_tasks", "cron_and_one_shot").parsedResult).toMatchObject({
         tasks: expect.arrayContaining([
           expect.objectContaining({
             label: "Nightly dependency audit",

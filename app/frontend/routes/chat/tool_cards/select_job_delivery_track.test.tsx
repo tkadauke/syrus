@@ -1,3 +1,4 @@
+import { exampleById, expectCardField, expectCatalogExamples } from "../../../../../spec/support/toolCardAssertions"
 import { render, screen } from "@testing-library/react"
 import { MemoryRouter } from "react-router-dom"
 import { afterEach, describe, expect, it } from "vitest"
@@ -54,8 +55,9 @@ describe("select_job_delivery_track tool card", () => {
     const parsedResult = { job_id: 4225, previous_delivery_track: "staging", delivery_track: "canary", resolved_delivery_track: "default" }
     renderCard(context({ input: { job_id: 4225, track: "canary" }, parsedResult }))
 
-    expect(screen.getAllByText("canary")).toHaveLength(2)
-    expect(screen.getByText("default")).toBeInTheDocument()
+    expectCardField("Requested track", "canary")
+    expectCardField("Stored track", "canary")
+    expectCardField("Resolved track", "default")
   })
 
   it("uses shared normalizers for an mcp-prefixed text-content envelope", () => {
@@ -69,7 +71,7 @@ describe("select_job_delivery_track tool card", () => {
     expect(cardContext.toolName).toBe("select_job_delivery_track")
     expect(selectJobDeliveryTrackToolCard.collapsedSummary?.(cardContext)).toContain("→ staging")
     renderCard(cardContext)
-    expect(screen.getAllByText("staging")).toHaveLength(3)
+    for (const field of ["Requested track", "Stored track", "Resolved track"]) expectCardField(field, "staging")
   })
 
   it("uses the shared structured-content normalization", () => {
@@ -80,8 +82,9 @@ describe("select_job_delivery_track tool card", () => {
     const cardContext = normalizedContext("select_job_delivery_track", payload, { job_id: 4225, track: "canary" })
 
     renderCard(cardContext)
-    expect(screen.getAllByText("canary")).toHaveLength(2)
-    expect(screen.getByText("default")).toBeInTheDocument()
+    expectCardField("Requested track", "canary")
+    expectCardField("Stored track", "canary")
+    expectCardField("Resolved track", "default")
   })
 
   it("renders an explicit error state", () => {
@@ -97,12 +100,12 @@ describe("select_job_delivery_track tool card", () => {
   it("resolves localized delivery-track copy while retaining maintenance-card debt", async () => {
     const cardContext = context({ input: { job_id: 4225, track: "staging" }, resultBody: "Error: job is not open", resultError: true })
 
-    expect(examples[0].label).toBe("Configured delivery track")
+    expect(exampleById(examples, "configured_track").label).toBe("Configured delivery track")
     await i18n.changeLanguage("de")
 
     expect(selectJobDeliveryTrackToolCard.collapsedSummary?.(cardContext)).toBe("Auswahl des Auslieferungspfads fehlgeschlagen: Error: job is not open")
-    expect(examples[0].label).toBe("Konfigurierter Auslieferungspfad")
-    expect(addEpicDependencyExamples[0].label).toBe("Abhängigkeit hinzugefügt")
+    expect(exampleById(examples, "configured_track").label).toBe("Konfigurierter Auslieferungspfad")
+    expect(exampleById(addEpicDependencyExamples, "dependency_added").label).toBe("Abhängigkeit hinzugefügt")
     expect(
       addEpicDependencyToolCard.collapsedSummary?.({
         toolName: "add_epic_dependency",
@@ -135,6 +138,6 @@ describe("select_job_delivery_track tool card", () => {
   })
 
   it("includes catalog examples for configured, cleared, fallback, and error states", () => {
-    expect(examples.map((example) => example.id)).toEqual(["configured_track", "cleared_to_default", "unconfigured_fallback", "closed_job_error"])
+    expectCatalogExamples(examples, ["configured_track", "cleared_to_default", "unconfigured_fallback", "closed_job_error"])
   })
 })

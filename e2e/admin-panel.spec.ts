@@ -90,7 +90,7 @@ async function openAdminNav(page: Page, name: "Queue" | "Stuck" | "Plugins" | "P
 }
 
 function pluginCard(page: Page, heading: string) {
-  return page.locator("article").filter({ has: page.getByRole("heading", { name: heading, exact: true }) })
+  return page.getByRole("article").filter({ has: page.getByRole("heading", { name: heading, exact: true }) })
 }
 
 function skipWhenRemote() {
@@ -142,6 +142,8 @@ function adminPanelCleanupScript(fixture: AdminPanelFixture & { stuckDetail: str
 
 function adminPanelFixtureScript(fixture: Omit<AdminPanelFixture, "stuckRunLabel"> & { stuckDetail: string }): string {
   return `
+    require "rspec/core"
+    require Rails.root.join("spec/support/factories")
     user = User.find_by!(email_address: "demo@syrus.local")
     repository = Repository.find_by!(owner: "demo", name: "syrus-preview")
 
@@ -164,7 +166,8 @@ function adminPanelFixtureScript(fixture: Omit<AdminPanelFixture, "stuckRunLabel
     )
     SolidQueue::ClaimedExecution.create!(job: job, process: process, created_at: Time.current)
 
-    stale_job = Job.create!(
+    stale_job = Factories.job(
+      issue_number: nil,
       user: user,
       owner_user: user,
       repository: repository,
@@ -175,17 +178,20 @@ function adminPanelFixtureScript(fixture: Omit<AdminPanelFixture, "stuckRunLabel
       agent_provider: "codex",
       credential_mode: "app"
     )
-    stale_job.advance_after_triage! if stale_job.may_advance_after_triage?
     stale_run = stale_job.runs.first
     raise "expected stale fixture run" unless stale_run
 
     stale_workflow = stale_run.step.workflow
     stale_step = stale_run.step
+    stale_workflow.start! if stale_workflow.may_start?
+    stale_step.start! if stale_step.may_start?
+    stale_run.start! if stale_run.may_start?
+    # Backdate the real execution to simulate a worker that stopped reporting.
     stale_time = 10.minutes.ago
-    stale_job.update_columns(state: "running", started_at: stale_time, updated_at: stale_time)
-    stale_workflow.update_columns(state: "running", started_at: stale_time, updated_at: stale_time)
-    stale_step.update_columns(state: "running", started_at: stale_time, updated_at: stale_time)
-    stale_run.update_columns(state: "running", started_at: stale_time, last_heartbeat_at: stale_time, updated_at: stale_time)
+    stale_job.update_columns(started_at: stale_time, updated_at: stale_time)
+    stale_workflow.update_columns(started_at: stale_time, updated_at: stale_time)
+    stale_step.update_columns(started_at: stale_time, updated_at: stale_time)
+    stale_run.update_columns(started_at: stale_time, last_heartbeat_at: stale_time, updated_at: stale_time)
 
     SpawnedProcess.create!(
       kind: "agent",

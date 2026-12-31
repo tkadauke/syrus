@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 const bootstrap = {
   current_user: { locale: "de" },
@@ -17,10 +17,19 @@ const bootstrap = {
   }
 }
 
-vi.mock("../api/bootstrap", () => ({ readInitialBootstrap: () => bootstrap }))
-
 describe("external plugin locales", () => {
-  afterEach(() => vi.unstubAllGlobals())
+  beforeEach(() => {
+    const script = document.createElement("script")
+    script.id = "syrus-bootstrap-data"
+    script.type = "application/json"
+    script.textContent = JSON.stringify(bootstrap)
+    document.body.append(script)
+  })
+
+  afterEach(() => {
+    document.getElementById("syrus-bootstrap-data")?.remove()
+    vi.unstubAllGlobals()
+  })
 
   it("loads and uses the active locale", async () => {
     vi.resetModules()

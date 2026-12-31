@@ -1,3 +1,4 @@
+import { expectCatalogExamples } from "../../../../../spec/support/toolCardAssertions"
 import { fireEvent, render, screen, within } from "@testing-library/react"
 import { MemoryRouter } from "react-router-dom"
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
@@ -108,7 +109,7 @@ describe("chat helper tool cards", () => {
       </MemoryRouter>
     )
 
-    expect(screen.getByText("JOB-42").closest("a")).toHaveAttribute("href", "/jobs/42")
+    expect(screen.getByRole("link", { name: "JOB-42" })).toHaveAttribute("href", "/jobs/42")
     expect(screen.getByRole("link", { name: "DOC-7" })).toHaveAttribute("href", "/design_docs/7")
     expect(screen.getByRole("link", { name: "https://example.test/details" })).toHaveAttribute("href", "https://example.test/details")
     expect(screen.getByText("the operator").tagName).toBe("STRONG")
@@ -248,7 +249,7 @@ describe("chat helper tool cards", () => {
     expect(screen.getByText("paused -> completed")).toBeInTheDocument()
     expect(screen.getByRole("link", { name: "Goal #19 · Release planning" })).toHaveAttribute("href", "/chats/8")
     expect(screen.getByText("all checks pass").tagName).toBe("STRONG")
-    expect(screen.getByText("JOB-42").closest("a")).toHaveAttribute("href", "/jobs/42")
+    expect(screen.getByRole("link", { name: "JOB-42" })).toHaveAttribute("href", "/jobs/42")
     expect(screen.getByRole("link", { name: "https://example.test/checks" })).toHaveAttribute("href", "https://example.test/checks")
     expect(screen.getByRole("button", { name: "Show more" })).toBeInTheDocument()
 
@@ -304,7 +305,7 @@ describe("chat helper tool cards", () => {
     expect(screen.getByText("paused -> blocked")).toBeInTheDocument()
     expect(screen.getByRole("link", { name: "Goal #17 · Release planning" })).toHaveAttribute("href", "/chats/8")
     expect(screen.getByText("repository access").tagName).toBe("STRONG")
-    expect(screen.getByText("JOB-42").closest("a")).toHaveAttribute("href", "/jobs/42")
+    expect(screen.getByRole("link", { name: "JOB-42" })).toHaveAttribute("href", "/jobs/42")
     expect(screen.getByRole("link", { name: "https://example.test/access" })).toHaveAttribute("href", "https://example.test/access")
     expect(screen.getByRole("button", { name: "Show more" })).toBeInTheDocument()
 
@@ -419,13 +420,13 @@ describe("chat helper tool cards", () => {
   it("renders chat pinning state changes", () => {
     const pinned = { session_id: 42, title: "Release planning", pinned: true, position: 2, message: "Chat pinned." }
     expect(pinChatToolCard.collapsedSummary?.(context("pin_chat", { parsedResult: pinned }))).toBe("Chat pinned.")
-    const { container } = render(<>{pinChatToolCard.renderExpanded(context("pin_chat", { input: { chat_session_id: 42 }, parsedResult: pinned }))}</>)
+    render(<>{pinChatToolCard.renderExpanded(context("pin_chat", { input: { chat_session_id: 42 }, parsedResult: pinned }))}</>)
     expect(screen.getByText("Chat pin")).toBeInTheDocument()
     expect(screen.getByText("pinned")).toBeInTheDocument()
     expect(screen.getAllByText("CHAT-42").length).toBeGreaterThan(0)
     expect(screen.getByRole("link", { name: "Release planning" })).toHaveAttribute("href", "/chats/42")
     expect(screen.getByText("2")).toBeInTheDocument()
-    expect(container.querySelector(".break-words")).toHaveTextContent("Release planning")
+    expect(screen.getByRole("link", { name: "Release planning" }).closest(".break-words")).toBeInTheDocument()
 
     const unpinned = { session_id: 42, title: "Release planning", pinned: false, message: "Chat unpinned." }
     expect(unpinChatToolCard.collapsedSummary?.(context("unpin_chat", { parsedResult: unpinned }))).toBe("Chat unpinned.")
@@ -436,12 +437,12 @@ describe("chat helper tool cards", () => {
 
   it("renders an explicit unpin target and linked, wrapping result details", () => {
     const unpinned = { session_id: 43, title: "A release-planning title long enough to wrap", pinned: false, message: "Chat unpinned." }
-    const { container } = render(<>{unpinChatToolCard.renderExpanded(context("unpin_chat", { input: { chat_session_id: 43 }, parsedResult: unpinned }))}</>)
+    render(<>{unpinChatToolCard.renderExpanded(context("unpin_chat", { input: { chat_session_id: 43 }, parsedResult: unpinned }))}</>)
 
     expect(screen.getByText("Requested target")).toBeInTheDocument()
     expect(screen.getAllByRole("link", { name: "CHAT-43" })).toHaveLength(2)
     expect(screen.getByRole("link", { name: unpinned.title })).toHaveAttribute("href", "/chats/43")
-    expect(container.querySelector(".break-words")).toHaveTextContent(unpinned.title)
+    expect(screen.getByRole("link", { name: unpinned.title }).closest(".break-words")).toBeInTheDocument()
     expect(screen.getByText("Unpinned")).toBeInTheDocument()
     expect(screen.getByText("Chat unpinned.")).toBeInTheDocument()
   })
@@ -538,8 +539,8 @@ describe("chat helper tool cards", () => {
   })
 
   it("publishes catalog examples for explicit, pending, empty, and authorization states", () => {
-    expect(pinChatExamples.map((example) => example.id)).toEqual(["explicit_target", "pending", "empty_result", "not_authorized"])
-    expect(unpinChatExamples.map((example) => example.id)).toEqual(["explicit_target", "pending", "empty_result", "not_authorized"])
+    expectCatalogExamples(pinChatExamples, ["explicit_target", "pending", "empty_result", "not_authorized"])
+    expectCatalogExamples(unpinChatExamples, ["explicit_target", "pending", "empty_result", "not_authorized"])
   })
 
   it("renders missing payload fields as malformed cards instead of throwing", () => {

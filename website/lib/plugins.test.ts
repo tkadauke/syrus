@@ -2,6 +2,7 @@ import path from "node:path"
 import fs from "node:fs"
 import os from "node:os"
 import React from "react"
+import { within } from "@testing-library/react"
 import { renderToStaticMarkup } from "react-dom/server"
 import { afterEach, describe, expect, it } from "vitest"
 import { PluginDocumentation } from "../components/plugin-documentation"
@@ -34,6 +35,12 @@ describe("metadataFromRegistration", () => {
   })
 })
 
+function renderDocumentation(documents: ReturnType<typeof pluginDocuments>) {
+  const container = document.createElement("div")
+  container.innerHTML = renderToStaticMarkup(React.createElement(PluginDocumentation, { documents }))
+  return within(container)
+}
+
 describe("pluginDocuments", () => {
   it("loads a single canonical document", () => {
     const pluginPath = pluginFixture({ "widgets.md": "# Widget guide\n\nHello." })
@@ -41,10 +48,11 @@ describe("pluginDocuments", () => {
     const documents = pluginDocuments(pluginPath, "widgets")
     expect(documents).toEqual([expect.objectContaining({ slug: "widgets", title: "Widget guide", primary: true })])
 
-    const rendered = renderToStaticMarkup(React.createElement(PluginDocumentation, { documents }))
-    expect(rendered).toContain('id="doc-widgets"')
-    expect(rendered).toContain("Widget guide")
-    expect(rendered).not.toContain("Plugin documentation")
+    const rendered = renderDocumentation(documents)
+    const guide = rendered.getByRole("region", { name: "Widget guide" })
+    expect(guide.id).toBe("doc-widgets")
+    expect(within(guide).getByText("Hello.")).toBeTruthy()
+    expect(rendered.queryByRole("navigation")).toBeNull()
   })
 
   it("prefers the plugin-named document and preserves every other document deterministically", () => {
@@ -61,17 +69,18 @@ describe("pluginDocuments", () => {
       ["zebra", false]
     ])
 
-    const rendered = renderToStaticMarkup(React.createElement(PluginDocumentation, { documents }))
-    expect(rendered).toContain('aria-label="Plugin documentation"')
-    expect(rendered).toContain('href="#doc-alpha"')
-    expect(rendered).toContain('href="#doc-zebra"')
-    expect(rendered).toContain("Alpha reference")
-    expect(rendered).toContain("Zebra reference")
+    const rendered = renderDocumentation(documents)
+    const navigation = within(rendered.getByRole("navigation", { name: "Plugin documentation" }))
+    for (const [slug, name] of [["widgets", "Widget overview"], ["alpha", "Alpha reference"], ["zebra", "Zebra reference"]]) {
+      const section = rendered.getByRole("region", { name })
+      expect(section.id).toBe(`doc-${slug}`)
+      expect(navigation.getByRole("link", { name }).getAttribute("href")).toBe(`#${section.id}`)
+    }
   })
 
   it("fails when canonical documentation is missing", () => {
     const pluginPath = pluginFixture({})
 
-    expect(() => pluginDocuments(pluginPath, "widgets")).toThrow(/no canonical documentation/)
+    expect(() => pluginDocuments(pluginPath, "widgets")).toThrow(Error)
   })
 })

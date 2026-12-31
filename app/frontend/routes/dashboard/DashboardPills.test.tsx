@@ -49,23 +49,23 @@ describe("CommitsBehindBadge", () => {
 
   it("renders a gray badge for a small count (1-9)", () => {
     render(<CommitsBehindBadge count={5} />)
-    const badge = screen.getByText("5 behind")
-    expect(badge).toBeInTheDocument()
-    expect(badge.closest("[data-status-pill]")).toHaveClass("bg-neutral-surface")
+    const badge = screen.getByRole("generic", { name: "5 commits behind base" })
+    expect(badge).toHaveTextContent("5 behind")
+    expect(badge).toHaveClass("bg-neutral-surface")
   })
 
   it("renders an amber badge for a mid-range count (10-19)", () => {
     render(<CommitsBehindBadge count={15} />)
-    const badge = screen.getByText("15 behind")
-    expect(badge).toBeInTheDocument()
-    expect(badge.closest("[data-status-pill]")).toHaveClass("bg-warning-surface")
+    const badge = screen.getByRole("generic", { name: "15 commits behind base" })
+    expect(badge).toHaveTextContent("15 behind")
+    expect(badge).toHaveClass("bg-warning-surface")
   })
 
   it("renders a red badge for a high count (20+)", () => {
     render(<CommitsBehindBadge count={25} />)
-    const badge = screen.getByText("25 behind")
-    expect(badge).toBeInTheDocument()
-    expect(badge.closest("[data-status-pill]")).toHaveClass("bg-danger-surface")
+    const badge = screen.getByRole("generic", { name: "25 commits behind base" })
+    expect(badge).toHaveTextContent("25 behind")
+    expect(badge).toHaveClass("bg-danger-surface")
   })
 
   it("includes an aria-label describing the count", () => {

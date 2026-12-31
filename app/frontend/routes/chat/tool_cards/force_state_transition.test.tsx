@@ -1,3 +1,4 @@
+import { exampleById, expectCatalogExamples, expectExpandedPreviews } from "../../../../../spec/support/toolCardAssertions"
 import { render, screen } from "@testing-library/react"
 import { describe, expect, it } from "vitest"
 import { toolCardContextForExample, type ToolCardContext } from "@app/pluginToolCards"
@@ -17,16 +18,19 @@ function context(overrides: Partial<ToolCardContext> = {}): ToolCardContext {
 
 describe("force_state_transition tool card", () => {
   it("registers visual catalog examples for pending, confirmed, and error states", () => {
-    expect(examples.map((example) => example.id)).toEqual(["pending_confirmation", "confirmed_transition", "tool_error"])
+    expectCatalogExamples(examples, ["pending_confirmation", "confirmed_transition", "tool_error"])
 
     for (const example of examples) {
       const exampleContext = toolCardContextForExample(forceStateTransitionToolCard.toolName, example)
       expect(forceStateTransitionToolCard.renderExpanded(exampleContext), example.id).not.toBeNull()
     }
 
-    const pendingContext = toolCardContextForExample(forceStateTransitionToolCard.toolName, examples[0])
+    const pendingContext = toolCardContextForExample(forceStateTransitionToolCard.toolName, exampleById(examples, "pending_confirmation"))
     render(<>{forceStateTransitionToolCard.renderExpanded(pendingContext)}</>)
-    expect(screen.getAllByRole("button", { name: "Show more" })).toHaveLength(2)
+    expectExpandedPreviews({
+      "Full reason": "Repair state drift",
+      "Pending action message": "force fail"
+    })
   })
 
   it("registers under the exact MCP tool name", () => {
@@ -68,7 +72,10 @@ describe("force_state_transition tool card", () => {
     expect(screen.getByText("pending")).toBeInTheDocument()
     expect(screen.getByText("Audit reason:", { selector: "strong" })).toBeInTheDocument()
     expect(screen.getByText("force fail", { selector: "strong" })).toBeInTheDocument()
-    expect(screen.getAllByRole("button", { name: "Show more" })).toHaveLength(2)
+    expectExpandedPreviews({
+      "Full reason": "Audit reason:",
+      "Pending action message": "force fail"
+    })
   })
 
   it("shows the live Job state transition after the pending action executes", () => {
@@ -95,7 +102,7 @@ describe("force_state_transition tool card", () => {
   })
 
   it("keeps closure evidence tied to the matching action, Job and side of the transition", () => {
-    const ctx = toolCardContextForExample("force_state_transition", examples[1])
+    const ctx = toolCardContextForExample("force_state_transition", exampleById(examples, "confirmed_transition"))
     const action = {
       ...ctx.livePendingAction!,
       before_snapshot: { jobs: [{ id: 4048, state: "closed" }] },
@@ -107,8 +114,8 @@ describe("force_state_transition tool card", () => {
       }
     }
     const { rerender } = render(<>{forceStateTransitionToolCard.renderExpanded({ ...ctx, livePendingAction: action })}</>)
-    expect(screen.getByText("Closed").parentElement).toHaveAttribute("data-work-tone", "neutral")
-    expect(screen.getByText("Gave up").parentElement).toHaveAttribute("data-work-tone", "danger")
+    expect(screen.getByText("Closed").closest("[data-work-tone]")).toHaveAttribute("data-work-tone", "neutral")
+    expect(screen.getByText("Gave up").closest("[data-work-tone]")).toHaveAttribute("data-work-tone", "danger")
     expect(screen.queryByText("Merged")).toBeNull()
     rerender(<>{forceStateTransitionToolCard.renderExpanded({ ...ctx, livePendingAction: { ...action, id: 999 } })}</>)
     expect(screen.queryByText("Transition")).toBeNull()

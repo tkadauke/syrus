@@ -455,6 +455,15 @@ trains. Combining branches is when generated files most often go stale: each
 branch kept them current on its own, but the combined result needs them
 rebuilt.
 
+During landing, Syrus reads generator commands and `generates` patterns from
+the default branch. Each pass starts with a clean checkout. Landing stops if
+Syrus cannot verify the configuration, a generator changes HEAD, or Git
+reports changes outside the outputs declared by the generators that ran.
+Include every checked-in output in `generates`, including files the command
+deletes. If generation stops after changing HEAD, restore the clean
+pre-generation revision before retrying in place. Grading and publication
+stay blocked until generation succeeds.
+
 ### `coverage`
 
 `coverage` enables test coverage tracking, threshold enforcement, and PR

@@ -72,33 +72,30 @@ describe("EpicForm create buttons", () => {
   })
 
   it("submits a plain create without the start flag", async () => {
-    const fetchSpy = vi.spyOn(window, "fetch").mockResolvedValue(
-      jsonResponse({ message: "Epic created.", redirect_to: "/epics/3", epic: formPayload().epic })
-    )
+    const fetchSpy = vi.spyOn(window, "fetch").mockResolvedValue(jsonResponse({ message: "Epic created.", redirect_to: "/epics/3", epic: formPayload().epic }))
     renderForm("new")
 
     fireEvent.click(screen.getByRole("button", { name: "Create Epic" }))
 
-    await waitFor(() => expect(fetchSpy).toHaveBeenCalled())
-    const [, init] = fetchSpy.mock.calls[0]
-    expect(JSON.parse(init?.body as string)).not.toHaveProperty("start")
+    await waitFor(() => {
+      const create = fetchSpy.mock.calls.find(([url, init]) => url === "/api/v1/app/epics" && init?.method === "POST")
+      expect(JSON.parse(String(create?.[1]?.body))).not.toHaveProperty("start")
+    })
   })
 
   it("plain-creates on implicit form submission (Enter key) — never create-and-start", async () => {
-    const fetchSpy = vi.spyOn(window, "fetch").mockResolvedValue(
-      jsonResponse({ message: "Epic created.", redirect_to: "/epics/3", epic: formPayload().epic })
-    )
+    const fetchSpy = vi.spyOn(window, "fetch").mockResolvedValue(jsonResponse({ message: "Epic created.", redirect_to: "/epics/3", epic: formPayload().epic }))
     renderForm("new")
 
     expect(screen.getByRole("button", { name: "Create Epic" })).toHaveAttribute("type", "submit")
 
-    const form = screen.getByRole("button", { name: "Create Epic" }).closest("form")
-    expect(form).not.toBeNull()
-    fireEvent.submit(form as HTMLFormElement)
+    const submit = screen.getByRole<HTMLButtonElement>("button", { name: "Create Epic" })
+    fireEvent.submit(submit.form!)
 
-    await waitFor(() => expect(fetchSpy).toHaveBeenCalled())
-    const [, init] = fetchSpy.mock.calls[0]
-    expect(JSON.parse(init?.body as string)).not.toHaveProperty("start")
+    await waitFor(() => {
+      const create = fetchSpy.mock.calls.find(([url, init]) => url === "/api/v1/app/epics" && init?.method === "POST")
+      expect(JSON.parse(String(create?.[1]?.body))).not.toHaveProperty("start")
+    })
   })
 
   it("does not offer create-and-start in edit mode", () => {

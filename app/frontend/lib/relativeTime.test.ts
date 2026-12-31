@@ -1,8 +1,4 @@
-import { afterEach, describe, expect, it, vi } from "vitest"
-
-vi.mock("../i18n", () => ({
-  default: { language: "en" }
-}))
+import { afterEach, describe, expect, it } from "vitest"
 
 import i18n from "../i18n"
 import { calendarDayKey, formatRelativeDate, intlLocale, validTimeZone } from "./relativeTime"
@@ -10,8 +6,9 @@ import { calendarDayKey, formatRelativeDate, intlLocale, validTimeZone } from ".
 const ONE_DAY_MS = 24 * 60 * 60 * 1000
 
 describe("relativeTime", () => {
+  const initialLanguage = i18n.language
   afterEach(() => {
-    ;(i18n as any).language = "en"
+    i18n.language = initialLanguage
   })
 
   describe("intlLocale", () => {
@@ -20,17 +17,17 @@ describe("relativeTime", () => {
     })
 
     it("passes 'de' through unchanged", () => {
-      ;(i18n as any).language = "de"
+      i18n.language = "de"
       expect(intlLocale()).toBe("de")
     })
 
     it("maps 'la' to 'en' since Latin is not represented in browser Intl ICU data", () => {
-      ;(i18n as any).language = "la"
+      i18n.language = "la"
       expect(intlLocale()).toBe("en")
     })
 
     it("defaults to 'en' when language is not yet set", () => {
-      ;(i18n as any).language = ""
+      i18n.language = ""
       expect(intlLocale()).toBe("en")
     })
   })
@@ -42,19 +39,19 @@ describe("relativeTime", () => {
     })
 
     it("formats in the user's Syrus locale — German 'gestern' for yesterday", () => {
-      ;(i18n as any).language = "de"
+      i18n.language = "de"
       const yesterday = new Date(Date.now() - ONE_DAY_MS)
       expect(formatRelativeDate(yesterday)).toBe("gestern")
     })
 
     it("formats in English for Latin locale (Intl has no Latin data)", () => {
-      ;(i18n as any).language = "la"
+      i18n.language = "la"
       const yesterday = new Date(Date.now() - ONE_DAY_MS)
       expect(formatRelativeDate(yesterday)).toBe("yesterday")
     })
 
     it("formats hours with the active locale", () => {
-      ;(i18n as any).language = "de"
+      i18n.language = "de"
       const twoHoursAgo = new Date(Date.now() - 2 * 60 * 60 * 1000)
       expect(formatRelativeDate(twoHoursAgo)).toBe("vor 2 Stunden")
     })

@@ -1,10 +1,11 @@
+import { exampleById, expectCatalogExamples } from "../../../../../spec/support/toolCardAssertions"
 import { render, screen } from "@testing-library/react"
 import { describe, expect, it } from "vitest"
 import type { ToolCardContext } from "@app/pluginToolCards"
 import { normalizedToolCardParsedResult, normalizedToolName } from "../toolRendering"
 import card, { examples } from "./retire_terminal_work_unit"
 
-const eligibility = examples[0].parsedResult!
+const eligibility = exampleById(examples, "eligible_dry_run").parsedResult!
 
 function context(envelope: unknown, overrides: Partial<ToolCardContext> = {}): ToolCardContext {
   return {
@@ -20,7 +21,7 @@ function context(envelope: unknown, overrides: Partial<ToolCardContext> = {}): T
 describe("retire_terminal_work_unit tool card", () => {
   it("registers the normalized MCP tool and publishes catalog examples", () => {
     expect(card.toolName).toBe(normalizedToolName("mcp__provider__retire_terminal_work_unit"))
-    expect(examples.map((example) => example.id)).toEqual(["eligible_dry_run", "pending_retirement", "ineligible"])
+    expectCatalogExamples(examples, ["eligible_dry_run", "pending_retirement", "ineligible"])
   })
 
   it.each([

@@ -17,7 +17,7 @@ are computed at read time with `rate()`.
 
 | Metric | Type | Labels | Shared | Description |
 |---|---|---|---|---|
-| `syrus_active_agent_runs` | gauge | — | no | Currently running agentic Runs, subject to the global concurrency cap (GLOBAL -- aggregate with max by, never sum) |
+| `syrus_active_agent_runs` | gauge | — | no | Currently running agentic Runs, subject to the per-subscription concurrency caps (GLOBAL -- aggregate with max by, never sum) |
 | `syrus_admission_decisions_total` | counter | `decision`, `reason` | no | Workflow- and host-level admission decisions, tagged by the action taken and the reason (GLOBAL -- aggregate replicas with max, not sum) |
 | `syrus_app_events_delivered_total` | counter | `resource` | no | Application events broadcast to a user channel or a Job/Chat resource channel, by resource, from every process -- the event half of the event-to-request amplification signal (GLOBAL -- aggregate with max by, never sum). See Metrics::AmplificationSampler. |
 | `syrus_auto_retry_attempts_total` | counter | `skip_reason` | no | Auto-retry attempts by settled outcome -- "none" means the retry was performed, any other value is a bounded AutoRetryAttempt skip-reason category (see AutoRetryAttempt.skip_reason_category) |
@@ -46,7 +46,7 @@ are computed at read time with `rate()`.
 | `syrus_job_state` | gauge | `state` | no | Jobs grouped by state (GLOBAL -- aggregate with max by, never sum) |
 | `syrus_jobs_landed_total` | counter | — | no | Jobs whose PR reached the base branch |
 | `syrus_landing_queue_depth` | gauge | `blocked_reason` | no | Approved/landing Jobs by why they are not landing yet, "none" meaning eligible (GLOBAL -- aggregate with max by, never sum) |
-| `syrus_max_concurrent_agent_runs` | gauge | — | no | Configured ceiling on concurrent agent Runs, 0 meaning unlimited, so the dashboard panel shows capacity alongside utilization (GLOBAL -- aggregate with max by, never sum) |
+| `syrus_max_concurrent_agent_runs` | gauge | — | no | Sum of the enabled subscriptions' caps on concurrent agent Runs, 0 meaning unlimited, so the dashboard panel shows capacity alongside utilization (GLOBAL -- aggregate with max by, never sum) |
 | `syrus_provider_circuit_state` | gauge | `provider` | no | Circuit state per configured agent provider: 0=closed, 1=open, 2=open (usage limit exhausted) (GLOBAL -- aggregate with max by, never sum) |
 | `syrus_provider_sessions_bytes` | gauge | — | no | Approximate provider_sessions storage bytes (GLOBAL -- aggregate with max by, never sum) |
 | `syrus_provider_sessions_rows` | gauge | — | no | Total provider_sessions row count (GLOBAL -- aggregate with max by, never sum) |
