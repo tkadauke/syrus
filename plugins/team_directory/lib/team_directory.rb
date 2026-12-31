@@ -14,6 +14,7 @@ module TeamDirectory
     default_enabled false
     disableable true
     provides sidebar_pages: "TeamDirectory::SidebarPages"
+    provides navigation_provider: "TeamDirectory::ProfileNavigation"
     route :get, "/api/v1/app/profiles", to: "api/v1/app/profiles#index"
     route :get, "/api/v1/app/profiles/:id", to: "api/v1/app/profiles#show"
     frontend routes: {
