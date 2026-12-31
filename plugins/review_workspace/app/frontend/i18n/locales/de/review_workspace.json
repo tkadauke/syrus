@@ -1,4 +1,6 @@
 {
+  "dashboard_review_one": "{{count}} Job prüfen",
+  "dashboard_review_other": "{{count}} Jobs prüfen",
   "nav_review": "Review",
   "title": "Review",
   "position": "{{current}} von {{count}} jetzt bereit",

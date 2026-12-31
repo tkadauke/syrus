@@ -41,7 +41,7 @@ RSpec.describe Job do
     it "rejects investigation on a kind that is not investigable" do
       job = Job.new(user: user, repository: repository, kind: "main_grader", investigation: true)
       expect(job).not_to be_valid
-      expect(job.errors[:investigation]).to include("requires an investigable Job kind")
+      expect(job.errors.where(:investigation, :requires_investigable_kind)).to be_present
     end
 
     it "allows investigation on a direct Job" do
@@ -103,7 +103,7 @@ RSpec.describe Job do
     it "rejects investigation combined with a skill_name" do
       job = Job.new(user: user, repository: repository, kind: "direct", issue_number: nil, investigation: true, skill_name: "investigate")
       expect(job).not_to be_valid
-      expect(job.errors[:investigation]).to include("cannot be combined with skill_name")
+      expect(job.errors.where(:investigation, :incompatible_with_skill_name)).to be_present
     end
   end
 

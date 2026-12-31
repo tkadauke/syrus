@@ -41,6 +41,16 @@ export type RepositoryRow = {
   can_edit: boolean
 }
 
+export type RepositoryConfigIssue = {
+  id: number
+  kind: "base_branch_missing" | "invalid_configuration"
+  state: string
+  evidence: { branch?: string; note?: string }
+  detected_at: string | null
+  last_probed_at: string | null
+  last_probe_code: string | null
+}
+
 export type RepositoriesPayload = {
   active_repositories: RepositoryRow[]
   archived_repositories: RepositoryRow[]
@@ -304,6 +314,7 @@ export type RepositoryDetailPayload = {
   cognitive_debt?: RepositoryCognitiveDebtPayload
   delivery?: RepositoryDeliveryPayload | null
   recommended_actions?: RepositoryFeatureRecommendation[]
+  config_issues?: RepositoryConfigIssue[]
   provider_retry_status: {
     agent_provider: string
     agent_provider_label: string
@@ -648,6 +659,7 @@ export type RepositoryOwnerUser = {
 }
 
 export type RepositoryTab = {
+  navigation?: import("../navigation/types").PageMetadata
   key: string
   label: string
   path: string

@@ -6,23 +6,51 @@ RSpec.describe RuntimeImageVerificationReevaluationJob do
   end
 
   it "re-evaluates only due attestations with preloaded build evidence" do
-    attestation = instance_double(RuntimeImageVerificationAttestation, runtime_image_id: 7, id: 9)
-    relation = instance_double(ActiveRecord::Relation)
-    allow(RuntimeImageVerificationAttestation).to receive(:reevaluation_candidates).and_return(relation)
-    allow(relation).to receive(:includes).and_return(relation)
-    allow(relation).to receive(:order).and_return(relation)
-    allow(relation).to receive(:limit).and_return([ attestation ])
-    result = instance_double(RuntimeImageBuildResult, runtime_image_id: 7)
-    results = instance_double(ActiveRecord::Relation)
-    allow(RuntimeImageBuildResult).to receive(:includes).and_return(results)
-    allow(results).to receive(:where).and_return(results)
-    allow(results).to receive(:index_by).and_return(7 => result)
-    reevaluator = instance_double(RuntimeImages::Verifications::Reevaluator, due?: true, call: nil)
-    allow(RuntimeImages::Verifications::Reevaluator).to receive(:new).and_return(reevaluator)
-    allow(RuntimeImages::Verifications::Policy).to receive(:current).and_return({})
+    provider = SyntheticRuntimeImageProvider.new
+    namespace = RuntimeImageNamespace.create!(name: "acme/widgets", owner_kind: "test", owner_ref: "1", provider_key: provider.key)
+    service = RuntimeImages::Service.new(provider: provider)
+    orchestrator = RuntimeImages::Builds::Orchestrator.new
+    due = 5.times.map do |index|
+      source = RuntimeImages::Builds::SourceCapture.capture(kind: "git", ref: "git://repo", revision: index.to_s.rjust(40, "d"))
+      request = orchestrator.submit(namespace: namespace, source: source, recipe: {}, platform: "linux/amd64", requester_kind: "test", requester_ref: "1")
+      request, attempt = orchestrator.claim(request.id)
+      orchestrator.begin_verifying(attempt)
+      image = service.publish(namespace: namespace, source_kind: "test", source_ref: index.to_s, platform: "linux/amd64", payload: "built-#{index}", verification_state: "candidate")
+      attest_runtime_image(image, expires_at: 1.minute.ago)
+      orchestrator.succeed(attempt) { image }
+      evidence = RuntimeImages::Builds::EvidenceRecorder.new.record(request: request, attempt: attempt, evidence: RuntimeImages::Builds::Evidence.new)
+      expect(evidence).to be_persisted
+      [ request, image, evidence ]
+    end
 
-    described_class.perform_now(database_version: "db-2")
+    fresh = service.publish(namespace: namespace, source_kind: "test", source_ref: "fresh", platform: "linux/amd64", payload: "fresh", verification_state: "candidate")
+    attest_runtime_image(fresh)
+    policy = fresh.runtime_image_verification_attempts.sole.policy_snapshot
+    allow(RuntimeImages::Verifications::Policy).to receive(:current).and_return(policy)
 
-    expect(reevaluator).to have_received(:call).with(attestation, policy: {}, now: kind_of(Time), build_result: result)
+    # Stop at verification so no external scanner is launched.
+    verified = []
+    allow_any_instance_of(RuntimeImages::Builds::Runner).to receive(:verify_candidate) do |_runner, build, candidate, proof, **options|
+      verified << [ build, candidate, proof, options.fetch(:policy) ]
+    end
+    allow_any_instance_of(RuntimeImages::Verifications::Orchestrator).to receive(:verify) do |_runner, candidate, **|
+      verified << candidate
+    end
+
+    reads = []
+    observe = lambda do |*args|
+      payload = args.last
+      next if payload[:cached] || payload[:name] == "SCHEMA"
+
+      reads << payload[:sql] if payload[:sql].match?(/SELECT .*\b#{RuntimeImageBuildEvidence.table_name}\b/i)
+    end
+    ActiveSupport::Notifications.subscribed(observe, "sql.active_record") do
+      described_class.perform_now(database_version: nil)
+    end
+
+    expect(verified).to match_array(due.map { |build| [ *build, policy ] })
+    # Allow a second bulk read for adapter differences, while rejecting a read per image.
+    expect(reads.size).to be <= 2
+    expect(fresh.reload).to be_candidate
   end
 end

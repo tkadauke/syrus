@@ -123,12 +123,12 @@ func TestReviewSubmitPostsSelectedCommentIDs(t *testing.T) {
 }
 
 func TestReviewResolvePostsResolveEndpoint(t *testing.T) {
-	var requested string
+	var requested, version string
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {
 			t.Fatalf("method = %s", r.Method)
 		}
-		requested = r.URL.String()
+		requested, version = r.URL.Path, r.URL.Query().Get("diff_review_version_id")
 		w.Header().Set("Content-Type", "application/json")
 		w.Write([]byte(`{"job_id":7,"comments":[{"id":12,"state":"resolved"}]}`))
 	}))
@@ -137,8 +137,8 @@ func TestReviewResolvePostsResolveEndpoint(t *testing.T) {
 
 	output := executeReviewCommand(t, []string{"review", "resolve", "7", "12", "--version", "3"})
 
-	if requested != "/api/v1/app/jobs/7/diff_review_comments/12/resolve?diff_review_version_id=3" {
-		t.Fatalf("requested = %q", requested)
+	if requested != "/api/v1/app/jobs/7/diff_review_comments/12/resolve" || version != "3" {
+		t.Fatalf("requested = %q, version = %q", requested, version)
 	}
 	if output != "Resolved review comment 12 on JOB-7.\n" {
 		t.Fatalf("output = %q", output)
@@ -147,12 +147,12 @@ func TestReviewResolvePostsResolveEndpoint(t *testing.T) {
 
 func TestReviewReplyPostsReplyBody(t *testing.T) {
 	var payload map[string]string
-	var requested string
+	var requested, version string
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {
 			t.Fatalf("method = %s", r.Method)
 		}
-		requested = r.URL.String()
+		requested, version = r.URL.Path, r.URL.Query().Get("diff_review_version_id")
 		if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
 			t.Fatal(err)
 		}
@@ -165,8 +165,8 @@ func TestReviewReplyPostsReplyBody(t *testing.T) {
 
 	output := executeReviewCommand(t, []string{"review", "reply", "JOB-7", "12", "--body", "Fixed.", "--version", "3"})
 
-	if requested != "/api/v1/app/jobs/7/diff_review_comments/12/reply?diff_review_version_id=3" {
-		t.Fatalf("requested = %q", requested)
+	if requested != "/api/v1/app/jobs/7/diff_review_comments/12/reply" || version != "3" {
+		t.Fatalf("requested = %q, version = %q", requested, version)
 	}
 	if payload["body"] != "Fixed." {
 		t.Fatalf("payload = %#v", payload)

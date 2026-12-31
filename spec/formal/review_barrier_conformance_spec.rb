@@ -19,7 +19,7 @@ RSpec.describe "ReviewBarrier model conformance" do
   end
 
   it "covers every combination of one required review's evidence" do
-    expect(cases.size).to eq(2**5)
+    expect_input_coverage(cases, flags: %w[approved exhausted_for_head reacted_without_head_change succeeded tracked_head])
   end
 
   cases.each do |example|

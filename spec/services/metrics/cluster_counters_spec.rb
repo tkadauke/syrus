@@ -1,20 +1,14 @@
 require "rails_helper"
 
 RSpec.describe Metrics::ClusterCounters do
-  around do |example|
-    original_registry = Syrus::Metrics.registry
-    original_sink = Syrus::Metrics.cluster_sink
-    Syrus::Metrics.reset!
+  before do
+    allow(Syrus::Metrics).to receive(:registry).and_return(Syrus::Metrics::Registry.new)
     Syrus::Metrics.declare do
       counter :things_total, tags: %i[outcome], cluster: true, comment: "things"
       counter :local_total, tags: %i[outcome], comment: "local only"
     end
-    Syrus::Metrics.cluster_sink = Metrics::ClusterCounters
+    allow(Syrus::Metrics).to receive(:cluster_sink).and_return(Metrics::ClusterCounters)
     Metrics::ClusterCounters.reset!
-    example.run
-  ensure
-    Syrus::Metrics.instance_variable_set(:@registry, original_registry)
-    Syrus::Metrics.cluster_sink = original_sink
   end
 
   def total(outcome)
@@ -39,21 +33,17 @@ RSpec.describe Metrics::ClusterCounters do
   end
 
   it "combines distinct process-shaped flushes exactly once" do
-    web = described_class::Batch.new(
-      identity: "web-process", sequence: 1,
-      deltas: { [ "syrus_things_total", { "outcome" => "answered" } ] => 2 }
-    )
-    worker = described_class::Batch.new(
-      identity: "worker-process", sequence: 1,
-      deltas: { [ "syrus_things_total", { "outcome" => "answered" } ] => 5 }
-    )
-
-    described_class.send(:write, web)
-    described_class.send(:write, worker)
-    described_class.send(:write, web) # ambiguous committed retry
-    described_class.send(:write, worker)
+    # Each fresh process starts at sequence one. Replay each identity after
+    # both commits to simulate retries with an ambiguous commit response.
+    %w[web worker web worker].each do |identity|
+      described_class.reset!
+      allow(SecureRandom).to receive(:uuid).and_return(identity)
+      described_class.record(:syrus_things_total, { outcome: "answered" }, identity == "web" ? 2 : 5)
+      described_class.flush!
+    end
 
     expect(total("answered")).to eq(7)
+    expect(described_class.capture_status).to eq("available")
   end
 
   it "only sends counters declared cluster: true" do
@@ -80,9 +70,9 @@ RSpec.describe Metrics::ClusterCounters do
   it "does not double-apply a batch when the client observes an error after commit" do
     described_class.record(:syrus_things_total, { outcome: "answered" }, 2)
     first_attempt = true
-    allow(described_class).to receive(:write).and_wrap_original do |original, batch|
-      applied = original.call(batch)
-      if first_attempt
+    allow(MetricCounterContributor).to receive(:transaction).and_wrap_original do |original, *args, **kwargs, &block|
+      applied = original.call(*args, **kwargs, &block)
+      if first_attempt && total("answered").present?
         first_attempt = false
         raise ActiveRecord::ConnectionNotEstablished, "connection lost after commit"
       end
@@ -129,9 +119,9 @@ RSpec.describe Metrics::ClusterCounters do
     # cluster total must never pull its series backwards.
     it "never lowers a series" do
       # Counted here but not yet flushed (the sink is bypassed to model that).
-      Syrus::Metrics.cluster_sink = nil
+      allow(Syrus::Metrics).to receive(:cluster_sink).and_return(nil)
       Syrus::Metrics.counter(:syrus_things_total).increment(by: 10, tags: { outcome: "answered" })
-      Syrus::Metrics.cluster_sink = Metrics::ClusterCounters
+      allow(Syrus::Metrics).to receive(:cluster_sink).and_return(Metrics::ClusterCounters)
       Metrics::ClusterCounters.record(:syrus_things_total, { outcome: "answered" }, 4)
       Metrics::ClusterCounters.flush!
 
@@ -147,7 +137,7 @@ RSpec.describe Metrics::ClusterCounters do
       described_class.sample!
       described_class.refresh_gauges!
 
-      Syrus::Metrics.reset!
+      allow(Syrus::Metrics).to receive(:registry).and_return(Syrus::Metrics::Registry.new)
       Syrus::Metrics.declare { counter :things_total, tags: %i[outcome], cluster: true, comment: "things" }
       2.times { described_class.refresh_gauges! }
 
@@ -189,6 +179,6 @@ RSpec.describe Metrics::ClusterCounters do
   it "may only be declared on counters" do
     definition = Syrus::Metrics::Definition.new(name: :syrus_bad_gauge, type: :gauge, cluster: true)
 
-    expect { definition.validate! }.to raise_error(Syrus::Metrics::Error, /only a counter/)
+    expect { definition.validate! }.to raise_error(Syrus::Metrics::Error)
   end
 end

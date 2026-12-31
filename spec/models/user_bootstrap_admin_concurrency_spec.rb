@@ -23,30 +23,16 @@ RSpec.describe "first-signup admin concurrency" do
   end
 
   def create_users_concurrently(attribute_sets)
-    errors = Queue.new
     users = Queue.new
-    ready = Queue.new
-    start = Queue.new
-
-    threads = attribute_sets.map do |attributes|
-      Thread.new do
-        ActiveRecord::Base.connection_pool.with_connection do
-          ready << true
-          start.pop
-          users << User.create!(attributes)
-        rescue StandardError => e
-          errors << e
-        end
+    writers = attribute_sets.map do |attributes|
+      lambda do |barrier|
+        barrier.wait(:before_signup)
+        users << User.create!(attributes)
       end
     end
+    run_concurrent_writers(writers, timeout: 60, barrier_timeout: 60)
 
-    attribute_sets.size.times { ready.pop }
-    attribute_sets.size.times { start << true }
-    threads.each(&:join)
-
-    raise errors.pop unless errors.empty?
-
-    Array.new(attribute_sets.size) { users.pop }
+    Array.new(attribute_sets.size) { users.pop(true) }
   end
 
   def clear_user_records!

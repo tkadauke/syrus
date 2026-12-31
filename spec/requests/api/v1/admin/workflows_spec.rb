@@ -58,7 +58,7 @@ RSpec.describe "API: /api/v1/admin/workflows/:id/*", type: :request do
     # that stopped for no measurable progress) was refused even with it.
     context "when the failure's recovery requires guidance" do
       before do
-        allow(RetryJobs::Modes::FailedStep).to receive(:guidance_required?).and_return(true)
+        workflow.update!(failure_reason: GraderLoopProgress::NO_PROGRESS_REASON)
       end
 
       it "refuses without retry_context" do
@@ -92,7 +92,7 @@ RSpec.describe "API: /api/v1/admin/workflows/:id/*", type: :request do
       post "/api/v1/admin/workflows/#{workflow.id}/retry_step", headers: auth
       expect(response).to have_http_status(:unprocessable_content)
       expect(parse_body.dig("error", "code")).to eq("workspace_cleaned_up")
-      expect(parse_body.dig("error", "message")).to eq("Workspace already cleaned up - use Start over.")
+      expect(parse_body.dig("error", "message")).to eq(I18n.t!("api.admin_workflows.workspace_cleaned_up"))
     end
 
     it "refuses when the workflow isn't failed" do

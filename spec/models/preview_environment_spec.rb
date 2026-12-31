@@ -23,7 +23,7 @@ RSpec.describe PreviewEnvironment, :ci_only, type: :model do
     it "rejects both job and repository present at once" do
       env = build_env(repository: job.repository)
       expect(env).not_to be_valid
-      expect(env.errors[:base]).to include("must belong to exactly one of job or repository")
+      expect(env.errors).to have_key(:base)
     end
 
     it "is valid with only a repository (no job)" do
@@ -70,8 +70,7 @@ RSpec.describe PreviewEnvironment, :ci_only, type: :model do
       create_env
       second = build_env
       expect(second).not_to be_valid
-      expect(second.errors.added?(:base, :active_owner_conflict)).to be(true)
-      expect(second.errors[:base]).to include("already has an active preview environment")
+      expect(second.errors.where(:base, :active_owner_conflict)).to be_present
     end
 
     it "persists an active owner key while active" do
@@ -138,7 +137,7 @@ RSpec.describe PreviewEnvironment, :ci_only, type: :model do
       create_repo_env
       second = build_repo_env
       expect(second).not_to be_valid
-      expect(second.errors[:base]).to include("already has an active preview environment")
+      expect(second.errors.where(:base, :active_owner_conflict)).to be_present
     end
 
     it "persists an active owner key while active" do

@@ -1,5 +1,7 @@
-import { fireEvent, render, screen } from "@testing-library/react"
-import { beforeEach, describe, expect, it, vi } from "vitest"
+import { stubClipboardWriteText } from "@app/test/app/domGlobals"
+import { restoreAppTestGlobals } from "@app/test/app/lifecycle"
+import { fireEvent, render, screen, waitFor } from "@testing-library/react"
+import { afterEach, describe, expect, it } from "vitest"
 import type { ToolCardContext } from "@app/pluginToolCards"
 import { normalizedToolCardParsedResult, normalizedToolName } from "../toolRendering"
 import listRepositoriesToolCard from "./list_repositories"
@@ -8,13 +10,9 @@ function context(overrides: Partial<ToolCardContext> = {}): ToolCardContext {
   return { toolName: "list_repositories", resultBody: "", resultError: false, parsedResult: null, ...overrides }
 }
 
-describe("list_repositories tool card", () => {
-  beforeEach(() => {
-    Object.assign(navigator, {
-      clipboard: { writeText: vi.fn().mockResolvedValue(undefined) }
-    })
-  })
+afterEach(restoreAppTestGlobals)
 
+describe("list_repositories tool card", () => {
   it("registers under the exact MCP tool name", () => {
     expect(listRepositoriesToolCard.toolName).toBe("list_repositories")
   })
@@ -35,7 +33,7 @@ describe("list_repositories tool card", () => {
     expect(screen.getByText("No repositories found.")).toBeInTheDocument()
   })
 
-  it("renders every repository field, input filters, and complete pagination", () => {
+  it("renders every repository field, input filters, and complete pagination", async () => {
     const parsedResult = {
       repositories: [
         {
@@ -53,9 +51,13 @@ describe("list_repositories tool card", () => {
 
     render(<>{listRepositoriesToolCard.renderExpanded(context({ input: { page: 2, per_page: 20 }, parsedResult }))}</>)
 
-    expect(screen.getAllByRole("link", { name: "tkadauke/syrus" })[0]).toHaveAttribute("href", "/repositories/1")
+    for (const link of screen.getAllByRole("link", { name: "tkadauke/syrus" })) expect(link).toHaveAttribute("href", "/repositories/1")
+    let copied = ""
+    stubClipboardWriteText(async (text) => {
+      copied = text
+    })
     fireEvent.click(screen.getAllByRole("button", { name: "Copy tkadauke/syrus to clipboard" })[0])
-    expect(navigator.clipboard.writeText).toHaveBeenCalledWith("tkadauke/syrus")
+    await waitFor(() => expect(copied).toBe("tkadauke/syrus"))
     for (const value of ["tkadauke", "syrus", "main", "linear", "2026-01-08T12:30:00Z"]) {
       expect(screen.getAllByText(value).length).toBeGreaterThan(0)
     }
@@ -69,9 +71,11 @@ describe("list_repositories tool card", () => {
       pagination: { page: 1, per_page: 20, total_count: 1, total_pages: 1, has_next_page: false }
     }
     render(<>{listRepositoriesToolCard.renderExpanded(context({ parsedResult }))}</>)
-    expect(screen.getAllByRole("link", { name: "tkadauke/syrus" })[0]).toHaveAttribute("href", "/repositories/1")
-    expect(screen.getAllByRole("link", { name: "Open tkadauke/syrus on GitHub" })[0]).toHaveAttribute("href", "https://github.com/tkadauke/syrus")
-    expect(screen.getAllByRole("link", { name: "Open tkadauke/syrus on GitHub" })[0]).toHaveAttribute("target", "_blank")
+    for (const link of screen.getAllByRole("link", { name: "tkadauke/syrus" })) expect(link).toHaveAttribute("href", "/repositories/1")
+    for (const link of screen.getAllByRole("link", { name: "Open tkadauke/syrus on GitHub" })) {
+      expect(link).toHaveAttribute("href", "https://github.com/tkadauke/syrus")
+      expect(link).toHaveAttribute("target", "_blank")
+    }
   })
 
   it("uses stacked mobile rows and a fixed wrapping desktop table without overflow containers", () => {
@@ -92,9 +96,17 @@ describe("list_repositories tool card", () => {
     const { container } = render(<>{listRepositoriesToolCard.renderExpanded(context({ parsedResult }))}</>)
     const mobileRows = container.querySelector(".sm\\:hidden")
     expect(mobileRows).toBeInTheDocument()
-    expect(mobileRows?.querySelectorAll("dd.break-all")).toHaveLength(5)
+    const row = parsedResult.repositories[0]
+    const fields = screen.getAllByRole("definition")
+    for (const value of [row.owner, row.name, row.default_branch, row.epic_dependency_policy, row.created_at]) {
+      expect(
+        fields.find((field) => field.textContent === value),
+        value
+      ).toHaveClass("break-all")
+    }
+    for (const field of fields) expect(mobileRows).toContainElement(field)
     expect(mobileRows?.querySelector(".truncate")).not.toBeInTheDocument()
-    expect(container.querySelector("table")).toHaveClass("hidden", "table-fixed", "sm:table")
+    expect(screen.getByRole("table")).toHaveClass("hidden", "table-fixed", "sm:table")
     expect(container.querySelector(".overflow-x-auto")).not.toBeInTheDocument()
   })
 

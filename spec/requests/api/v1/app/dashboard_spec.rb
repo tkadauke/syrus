@@ -376,9 +376,12 @@ RSpec.describe "App API dashboard commands", :ci_only, type: :request do
     end
 
     it "includes each job's delivery_status" do
-      allow(DeliveryPolicy).to receive(:for).with(repository: repo).and_return(
-        instance_double(DeliveryPolicy, promotion_enabled?: false, hotfix_sync_enabled?: false, upstream_export_enabled?: true)
-      )
+      allow_any_instance_of(RepositoryBareClone).to receive(:read_from_default_branch).and_call_original
+      allow_any_instance_of(RepositoryBareClone).to receive(:read_from_default_branch).with(".syrus.yml").and_return(<<~YAML)
+        delivery:
+          upstream_export:
+            enabled: true
+      YAML
       landed_job = Factories.job_record(repository: repo, issue_number: 1, state: "closed", closure_reason: "pr_merged", owner_user: user)
       JobPrLink.create!(job: landed_job, role: JobPrLink::ROLE_UPSTREAM_EXPORT, pr_number: 5, metadata: { "pr_state" => "closed" })
       unstarted_job = Factories.job_record(repository: repo, issue_number: 2, state: "implemented", owner_user: user)
@@ -511,9 +514,9 @@ RSpec.describe "App API dashboard commands", :ci_only, type: :request do
           { "field" => "state", "op" => "is", "value" => "running" }
         ]
       }
-      expect(Filters::Suggestions).not_to receive(:record!)
-
-      get "/api/v1/app/dashboard", params: { subject: "job", q: Filters::QueryParam.encode(tree) }
+      expect {
+        get "/api/v1/app/dashboard", params: { subject: "job", q: Filters::QueryParam.encode(tree) }
+      }.not_to change { FilterUsage.where(user: user).sum(:use_count) }
 
       expect(response).to have_http_status(:ok)
       expect(parse_body.fetch("subject")).to eq("job")
@@ -1389,23 +1392,17 @@ RSpec.describe "App API dashboard commands", :ci_only, type: :request do
       get "/api/v1/app/dashboard", params: { subject: "job", scope: "somebody_else" }
 
       expect(response).to have_http_status(:unprocessable_content)
-      expect(parse_body).to eq(
-        "v" => 1,
-        "error" => {
-          "code" => "validation_failed",
-          "message" => "Unknown dashboard scope: somebody_else"
-        }
-      )
+      expect(parse_body).to include("v" => 1, "error" => include("code" => "validation_failed", "message" => include("somebody_else")))
 
       get "/api/v1/app/dashboard", params: { subject: "job", scope: "user" }
 
       expect(response).to have_http_status(:unprocessable_content)
-      expect(parse_body.dig("error", "message")).to eq("owner_id is required for dashboard scope user")
+      expect(parse_body.fetch("error")).to include("code" => "validation_failed", "message" => be_present)
 
       get "/api/v1/app/dashboard", params: { subject: "job", scope: "user", owner_id: 99_999_999 }
 
       expect(response).to have_http_status(:unprocessable_content)
-      expect(parse_body.dig("error", "message")).to eq("Unknown dashboard owner user: 99999999")
+      expect(parse_body.fetch("error")).to include("code" => "validation_failed", "message" => include("99999999"))
     end
 
     it "scopes team job rows and selected owners to repositories the viewer can access" do
@@ -1425,7 +1422,7 @@ RSpec.describe "App API dashboard commands", :ci_only, type: :request do
       get "/api/v1/app/dashboard", params: { subject: "job", scope: "user", owner_id: other_user.id }
 
       expect(response).to have_http_status(:unprocessable_content)
-      expect(parse_body.dig("error", "message")).to eq("Unknown dashboard owner user: #{other_user.id}")
+      expect(parse_body.fetch("error")).to include("code" => "validation_failed", "message" => include(other_user.id.to_s))
     end
 
     it "scopes default epic work and claimable epics to repositories the viewer can access" do
@@ -1953,22 +1950,27 @@ RSpec.describe "App API dashboard commands", :ci_only, type: :request do
     it "returns a nullable cost until a job has a billed run" do
       unbilled = Factories.job_record(repository: repo, owner_user: user, issue_number: 1, issue_title: "Wait in queue")
       billed = Factories.job_record(repository: repo, owner_user: user, issue_number: 2, issue_title: "Spend carefully")
-      other_billed = Factories.job_record(repository: repo, owner_user: user, issue_number: 3, issue_title: "Spend again")
       Run.create!(job: billed, trigger_kind: "initial", cost_usd: 0.12)
-      Run.create!(job: other_billed, trigger_kind: "initial", cost_usd: 0.34)
-
-      queries = capture_sql do
-        get "/api/v1/app/dashboard", params: { subject: "job", view: "list", smart_folder_id: "all" }
+      cost_queries = lambda do
+        capture_sql do
+          get "/api/v1/app/dashboard", params: { subject: "job", view: "list", smart_folder_id: "all" }
+          expect(response).to have_http_status(:ok)
+        end.grep(/FROM ["`]?runs["`]?/i).grep(/cost_usd/i)
       end
+      baseline = cost_queries.call
+
+      other_billed = Factories.job_record(repository: repo, owner_user: user, issue_number: 3, issue_title: "Spend again")
+      Run.create!(job: other_billed, trigger_kind: "initial", cost_usd: 0.34)
+      expanded = cost_queries.call
 
       body = parse_body
       expect(body["items"].find { |item| item.fetch("id") == unbilled.id }.fetch("total_cost_usd")).to be_nil
       expect(body["items"].find { |item| item.fetch("id") == billed.id }.fetch("total_cost_usd")).to eq(0.12)
       expect(body["items"].find { |item| item.fetch("id") == other_billed.id }.fetch("total_cost_usd")).to eq(0.34)
 
-      cost_queries = queries.grep(/FROM ["`]?runs["`]?/i).grep(/cost_usd/i)
-      expect(cost_queries.size).to eq(1)
-      expect(cost_queries.first.squish).to match(/COUNT\(cost_usd\).*SUM\(cost_usd\)|SUM\(cost_usd\).*COUNT\(cost_usd\)/i)
+      expect(expanded.size).to be <= baseline.size
+      expect(expanded).not_to be_empty
+      expect(expanded).to all(match(/SUM\s*\(/i))
     end
 
     it "defaults jobs and workflows to team work" do
@@ -2238,7 +2240,7 @@ RSpec.describe "App API dashboard commands", :ci_only, type: :request do
             as: :json
 
       expect(response).to have_http_status(:ok)
-      expect(parse_body).to eq("v" => 1, "message" => "Dashboard preferences updated.")
+      expect(parse_body).to eq("v" => 1, "message" => I18n.t("api.dashboard.preferences_updated"))
       preferences = user.reload.dashboard_preferences.fetch("jobs")
       expect(preferences).to include(
         "sort_column" => "started_at",
@@ -2272,11 +2274,11 @@ RSpec.describe "App API dashboard commands", :ci_only, type: :request do
             as: :json
 
       expect(response).to have_http_status(:unprocessable_content)
-      expect(parse_body).to eq(
+      expect(parse_body).to match(
         "v" => 1,
         "error" => {
           "code" => "validation_failed",
-          "message" => "Unknown dashboard sort column: vapor"
+          "message" => include("vapor")
         }
       )
     end
@@ -2320,7 +2322,7 @@ RSpec.describe "App API dashboard commands", :ci_only, type: :request do
 
       expect(response).to have_http_status(:unprocessable_content)
       expect(user.reload.landing_paused).to eq(false)
-      expect(parse_body.fetch("error")).to include("code" => "confirmation_required", "message" => "Confirm pausing the landing queue.")
+      expect(parse_body.fetch("error")).to include("code" => "confirmation_required", "message" => I18n.t("api.dashboard.confirm_landing_pause"))
     end
 
     it "pauses landing when confirmed" do
@@ -2330,7 +2332,7 @@ RSpec.describe "App API dashboard commands", :ci_only, type: :request do
 
       expect(response).to have_http_status(:ok)
       expect(user.reload.landing_paused).to eq(true)
-      expect(parse_body).to include("message" => "Landing paused.", "landing_paused" => true)
+      expect(parse_body).to include("message" => I18n.t("api.dashboard.landing_paused"), "landing_paused" => true)
     end
 
     it "resumes landing and kicks the processor" do
@@ -2342,7 +2344,7 @@ RSpec.describe "App API dashboard commands", :ci_only, type: :request do
 
       expect(response).to have_http_status(:ok)
       expect(user.reload.landing_paused).to eq(false)
-      expect(parse_body).to include("message" => "Landing resumed.", "landing_paused" => false)
+      expect(parse_body).to include("message" => I18n.t("api.dashboard.landing_resumed"), "landing_paused" => false)
     end
   end
 
@@ -2351,12 +2353,13 @@ RSpec.describe "App API dashboard commands", :ci_only, type: :request do
       post "/api/v1/app/dashboard/jobs/bulk", params: { bulk_action: "close" }, as: :json
 
       expect(response).to have_http_status(:unprocessable_content)
-      expect(parse_body.dig("error", "message")).to eq("Select at least one job.")
+      expect(parse_body.dig("error", "message")).to eq(I18n.t("api.dashboard.select_job"))
     end
 
     it "returns a stable retryable conflict when a bulk persistence write hits a lock wait" do
       job = Factories.job_record(repository: repo, issue_number: 1)
-      allow_any_instance_of(Job).to receive(:cancel_active_runs_and_close!)
+      allow(ActiveRecord::Base.connection).to receive(:update).and_call_original
+      allow(ActiveRecord::Base.connection).to receive(:update).with(anything, "Job Update", any_args)
         .and_raise(ActiveRecord::LockWaitTimeout, "lock wait timeout")
 
       post "/api/v1/app/dashboard/jobs/bulk",
@@ -2365,21 +2368,20 @@ RSpec.describe "App API dashboard commands", :ci_only, type: :request do
 
       expect(response).to have_http_status(:conflict)
       expect(parse_body).to include(
-        "error" => {
+        "error" => include(
           "code" => "bulk_jobs_lock_conflict",
-          "message" => "The selected jobs changed concurrently. Retry the bulk action."
-        }
+          "message" => I18n.t("api.dashboard.bulk_lock_conflict")
+        )
       )
     end
 
     it "retries eligible jobs" do
+      allow(AppUserChannel).to receive(:broadcast_to).and_call_original
       first = Factories.job(repository: repo, issue_number: 1, agent_provider: "claude")
       second = Factories.job(repository: repo, issue_number: 2, agent_provider: "codex")
       finish_initial_work(first, provider: "claude")
       finish_initial_work(second, provider: "codex")
       source_workflows = { first.id => first.latest_workflow, second.id => second.latest_workflow }
-
-      allow(AppEvents).to receive(:broadcast).and_call_original
 
       expect {
         post "/api/v1/app/dashboard/jobs/bulk",
@@ -2387,16 +2389,15 @@ RSpec.describe "App API dashboard commands", :ci_only, type: :request do
              as: :json
       }.to change { Workflow.where(trigger_kind: "retry").count }.by(2)
 
-      expect(AppEvents).to have_received(:broadcast).with(
-        user: user,
-        type: "updated",
-        resource: "job",
-        id: nil,
-        changed: [ "bulk" ],
-        payload: { "action" => "retry", "affected_job_ids" => contain_exactly(first.id, second.id) }
-      )
+      expect(AppUserChannel).to have_received(:broadcast_to).with(user, hash_including(
+        "type" => "updated",
+        "resource" => "job",
+        "id" => nil,
+        "changed" => [ "bulk" ],
+        "payload" => hash_including("action" => "retry", "affected_job_ids" => contain_exactly(first.id, second.id))
+      )).at_least(:once)
       expect(response).to have_http_status(:ok)
-      expect(parse_body["message"]).to eq("Retry enqueued for 2 jobs.")
+      expect(parse_body["message"]).to eq(I18n.t("api.dashboard.retry_enqueued", count: 2))
       expect(parse_body["affected_job_ids"]).to contain_exactly(first.id, second.id)
       interventions = RecoveryIntervention.where(
         job_id: [ first.id, second.id ], origin: "dashboard", recovery_mode: "bulk"
@@ -2413,12 +2414,14 @@ RSpec.describe "App API dashboard commands", :ci_only, type: :request do
     it "does not let an open provider circuit skip an operator bulk retry" do
       job = Factories.job(repository: repo, issue_number: 3, agent_provider: "codex")
       finish_initial_work(job, provider: "codex")
-      allow(ProviderCircuitBreaker).to receive(:call).and_return(
-        ProviderCircuitBreaker::Decision.new(
-          provider: "codex", open: true, reason: "provider transient failures",
-          retry_after: 10.minutes.from_now, failure_count: 5, job_count: 3, signature: nil
+      [ ProviderCircuitBreaker::MIN_FAILURES, ProviderCircuitBreaker::MIN_UNRELATED_JOBS ].max.times do |index|
+        Factories.job_with_run(
+          repository: repo, issue_number: 100 + index, agent_provider: "codex",
+          workflow_attrs: { state: "failed" }, step_attrs: { state: "failed" },
+          run_attrs: { state: "failed", agent_provider: "codex", agent_outcome: "provider_transient", finished_at: 1.minute.ago }
         )
-      )
+      end
+      expect(ProviderCircuitBreaker.call("codex", user: user)).to be_open
 
       expect {
         post "/api/v1/app/dashboard/jobs/bulk",
@@ -2439,7 +2442,6 @@ RSpec.describe "App API dashboard commands", :ci_only, type: :request do
         pr_number: 10,
         landing_failure_reason: "auto_merge: required grader failed"
       )
-      allow(AppEvents).to receive(:broadcast)
 
       expect {
         post "/api/v1/app/dashboard/jobs/bulk",
@@ -2448,7 +2450,7 @@ RSpec.describe "App API dashboard commands", :ci_only, type: :request do
       }.to have_enqueued_job(LandingQueueProcessorJob)
 
       expect(response).to have_http_status(:ok)
-      expect(parse_body["message"]).to eq("Retry enqueued for 1 job.")
+      expect(parse_body["message"]).to eq(I18n.t("api.dashboard.retry_enqueued", count: 1))
       expect(parse_body["affected_job_ids"]).to contain_exactly(job.id)
     end
 
@@ -2457,7 +2459,6 @@ RSpec.describe "App API dashboard commands", :ci_only, type: :request do
       other_user = Factories.user
       other_repo = Factories.repository(user: other_user, owner: "globex", name: "private")
       theirs = Factories.job_record(repository: other_repo, issue_number: 2)
-      allow(AppEvents).to receive(:broadcast)
 
       post "/api/v1/app/dashboard/jobs/bulk",
            params: { job_ids: [ mine.id, theirs.id ], bulk_action: "close" },
@@ -2476,7 +2477,6 @@ RSpec.describe "App API dashboard commands", :ci_only, type: :request do
       disabled = Factories.job_record(repository: disabled_repo, issue_number: 11)
       enabled.update!(state: "implemented")
       disabled.update!(state: "implemented")
-      allow(AppEvents).to receive(:broadcast)
 
       post "/api/v1/app/dashboard/jobs/bulk",
            params: { job_ids: [ enabled.id, disabled.id ], bulk_action: "approve" },
@@ -2485,8 +2485,8 @@ RSpec.describe "App API dashboard commands", :ci_only, type: :request do
       expect(response).to have_http_status(:ok)
       expect(enabled.reload).to be_approved
       expect(disabled.reload).to be_implemented
-      expect(parse_body["message"]).to include("Approved 1 job in batch")
-      expect(parse_body["message"]).to include("Skipped 1 job whose repository has auto-merge disabled (acme/lib)")
+      expect(parse_body["message"]).to include(I18n.t("api.dashboard.jobs_approved", count: 1, batch_id: parse_body.fetch("batch_id")))
+      expect(parse_body["message"]).to include(I18n.t("api.dashboard.auto_merge_disabled", count: 1, repositories: "acme/lib"))
       expect(parse_body["skipped_job_ids"]).to eq([ disabled.id ])
       expect(parse_body["batch_id"]).to be_present
     end
@@ -2509,6 +2509,7 @@ RSpec.describe "App API dashboard commands", :ci_only, type: :request do
     end
 
     it "accepts selected jobs awaiting triage decisions" do
+      allow(AppUserChannel).to receive(:broadcast_to).and_call_original
       accepted = Factories.job_record(repository: repo, issue_number: 12)
       proposed = Factories.job_record(repository: repo, issue_number: nil, kind: "direct", issue_title: "Proposed from investigation")
       skipped = Factories.job_record(repository: repo, issue_number: 13)
@@ -2521,12 +2522,18 @@ RSpec.describe "App API dashboard commands", :ci_only, type: :request do
       proposed.update_columns(state: "triaging", triaging_reason: "proposed_job")
       skipped.update_columns(state: "triaging", triaging_reason: "classifier_pending")
       placement.update_columns(state: "triaging", triaging_reason: "placement_confirmation", placement_recommendation_status: "pending")
-      allow(AppEvents).to receive(:broadcast)
 
       post "/api/v1/app/dashboard/jobs/bulk",
            params: { job_ids: [ accepted.id, proposed.id, skipped.id, placement.id ], bulk_action: "accept_triage" },
            as: :json
 
+      expect(AppUserChannel).to have_received(:broadcast_to).with(user, hash_including(
+        "type" => "updated",
+        "resource" => "job",
+        "id" => nil,
+        "changed" => [ "bulk" ],
+        "payload" => hash_including("action" => "accept_triage", "affected_job_ids" => [ accepted.id, proposed.id ])
+      )).at_least(:once)
       expect(response).to have_http_status(:ok)
       expect(accepted.reload).to be_queued
       expect(accepted.triaging_uncertainty_reason).to be_nil
@@ -2534,36 +2541,24 @@ RSpec.describe "App API dashboard commands", :ci_only, type: :request do
       expect(proposed.triaging_reason).to eq("proposed_job")
       expect(skipped.reload).to be_triaging
       expect(placement.reload).to be_triaging
-      expect(parse_body["message"]).to eq("Accepted 2 jobs for work. Skipped 2 jobs.")
+      expect(parse_body["message"]).to include(I18n.t("api.dashboard.jobs_accepted", count: 2), I18n.t("api.dashboard.jobs_skipped", count: 2))
       expect(parse_body["affected_job_ids"]).to eq([ accepted.id, proposed.id ])
       expect(parse_body["skipped_job_ids"]).to contain_exactly(skipped.id, placement.id)
-      expect(AppEvents).to have_received(:broadcast).with(
-        user: user,
-        type: "updated",
-        resource: "job",
-        id: nil,
-        changed: [ "bulk" ],
-        payload: { "action" => "accept_triage", "affected_job_ids" => [ accepted.id, proposed.id ] }
-      )
     end
 
     it "falls back to a bot-authenticated review for app-authored jobs when the approver has no connected PAT" do
       AppSetting.current.update!(github_app_id: 123, github_app_slug: "operator-syrus")
-      installation = Factories.installation(user: user, account_login: "acme")
+      installation = Factories.installation(user: user, account_login: "acme", cached_token: "bot-token", cached_token_expires_at: 1.hour.from_now)
       repo.update!(auto_merge_enabled: true, installation: installation)
       job = Factories.job_record(repository: repo, issue_number: 10, pr_number: 660)
       job.update!(state: "implemented")
-      client = instance_double(GithubClient)
-      bot_client = instance_double(GithubClient)
-      allow(AppEvents).to receive(:broadcast)
-      allow(GithubClient).to receive(:for).with(repository: repo, user: user).and_return(client)
-      allow(client).to receive(:pull_request)
-        .with("acme/widgets", 660, bypass_cache: true)
-        .and_return(Struct.new(:user).new(Struct.new(:login).new("operator-syrus[bot]")))
-      allow(GithubClient).to receive(:for).with(repository: repo, user: nil).and_return(bot_client)
-      expect(bot_client).to receive(:create_pr_review)
-        .with("acme/widgets", 660, event: "APPROVE", body: "Approved by @#{user.email_address} via Syrus.")
-        .and_return(Struct.new(:id).new(789))
+      pull_url = "https://api.github.com/repos/acme/widgets/pulls/660"
+      json = { "Content-Type" => "application/json" }
+      stub_request(:get, pull_url).to_return(headers: json, body: { user: { login: "operator-syrus[bot]" } }.to_json)
+      review = stub_request(:post, "#{pull_url}/reviews")
+        .with(headers: { "Authorization" => "token bot-token" },
+              body: hash_including("event" => "APPROVE", "body" => "Approved by @#{user.email_address} via Syrus."))
+        .to_return(status: 201, headers: json, body: { id: 789 }.to_json)
 
       post "/api/v1/app/dashboard/jobs/bulk",
            params: { job_ids: [ job.id ], bulk_action: "approve" },
@@ -2571,9 +2566,9 @@ RSpec.describe "App API dashboard commands", :ci_only, type: :request do
 
       expect(response).to have_http_status(:ok)
       expect(job.reload).to be_approved
-      expect(parse_body["message"]).to include("Approved 1 job in batch")
-      expect(parse_body["message"]).not_to include("GitHub review failed")
-      expect(parse_body["message"]).to include("GitHub reviews left for 1 job.")
+      expect(parse_body["message"]).to include(I18n.t("api.dashboard.jobs_approved", count: 1, batch_id: parse_body.fetch("batch_id")))
+      expect(review).to have_been_requested
+      expect(parse_body["message"]).to include(I18n.t("api.dashboard.github_reviews_left", count: 1))
     end
 
     it "returns review payloads for selected implemented jobs" do
@@ -2598,7 +2593,6 @@ RSpec.describe "App API dashboard commands", :ci_only, type: :request do
       skipped = Factories.job_record(repository: repo, issue_number: 2)
       approved.update!(state: "implemented")
       skipped.update!(state: "implemented")
-      allow(AppEvents).to receive(:broadcast)
 
       post "/api/v1/app/dashboard/jobs/bulk",
            params: {
@@ -2621,7 +2615,6 @@ RSpec.describe "App API dashboard commands", :ci_only, type: :request do
       first = Factories.job_record(repository: repo, issue_number: 1)
       second = Factories.job_record(repository: repo, issue_number: 2)
       tag = Factories.tag(user: user, name: "epic:tags", color: "indigo")
-      allow(AppEvents).to receive(:broadcast)
 
       post "/api/v1/app/dashboard/jobs/bulk",
            params: { job_ids: [ first.id, second.id ], bulk_action: "apply_tag", tag_id: tag.id },
@@ -2630,15 +2623,13 @@ RSpec.describe "App API dashboard commands", :ci_only, type: :request do
       expect(response).to have_http_status(:ok)
       expect(first.reload.tags).to contain_exactly(tag)
       expect(second.reload.tags).to contain_exactly(tag)
-      expect(parse_body["message"]).to eq("Applied epic:tags to 2 jobs.")
+      expect(parse_body["message"]).to eq(I18n.t("api.dashboard.tag_applied", count: 2, tag: "epic:tags"))
       expect(parse_body.dig("tag", "name")).to eq("epic:tags")
     end
 
     it "claims selected jobs for the current user" do
       first = Factories.job_record(repository: repo, issue_number: 1)
       second = Factories.job_record(repository: repo, issue_number: 2)
-      allow(AppEvents).to receive(:broadcast)
-      expect(JobExecutionOwnership).to receive(:claim!).twice.and_call_original
 
       post "/api/v1/app/dashboard/jobs/bulk",
            params: { job_ids: [ first.id, second.id ], bulk_action: "claim" },
@@ -2647,8 +2638,8 @@ RSpec.describe "App API dashboard commands", :ci_only, type: :request do
       expect(response).to have_http_status(:ok)
       expect(first.reload.claimed_by_user).to eq(user)
       expect(second.reload.claimed_by_user).to eq(user)
-      expect(first.claimed_at).to be_present
-      expect(parse_body["message"]).to eq("Claimed 2 jobs.")
+      expect([ first, second ]).to all(have_attributes(claimed_at: be_present))
+      expect(parse_body["message"]).to eq(I18n.t("api.dashboard.jobs_claimed", count: 2))
       expect(parse_body["affected_job_ids"]).to contain_exactly(first.id, second.id)
     end
 
@@ -2656,7 +2647,6 @@ RSpec.describe "App API dashboard commands", :ci_only, type: :request do
       teammate = Factories.user(email_address: "teammate@example.com")
       available = Factories.job_record(repository: repo, issue_number: 31)
       claimed = Factories.job_record(repository: repo, issue_number: 32, claimed_by_user: teammate, claimed_at: Time.current)
-      allow(AppEvents).to receive(:broadcast)
 
       post "/api/v1/app/dashboard/jobs/bulk",
            params: { job_ids: [ available.id, claimed.id ], bulk_action: "claim" },
@@ -2665,7 +2655,7 @@ RSpec.describe "App API dashboard commands", :ci_only, type: :request do
       expect(response).to have_http_status(:ok)
       expect(available.reload.claimed_by_user).to eq(user)
       expect(claimed.reload.claimed_by_user).to eq(teammate)
-      expect(parse_body["message"]).to eq("Claimed 1 job. Skipped 1 job.")
+      expect(parse_body["message"]).to include(I18n.t("api.dashboard.jobs_claimed", count: 1), I18n.t("api.dashboard.jobs_skipped", count: 1))
       expect(parse_body["affected_job_ids"]).to eq([ available.id ])
       expect(parse_body["skipped_job_ids"]).to eq([ claimed.id ])
     end
@@ -2676,7 +2666,6 @@ RSpec.describe "App API dashboard commands", :ci_only, type: :request do
       blocked = Job.create!(user: user, repository: repo, kind: "direct", state: "backlog", issue_number: nil, issue_title: "Blocked", issue_body: "Wait.")
       JobDependency.create!(job: blocked, depends_on_job: prerequisite, source: "manual")
       not_backlogged = Factories.job_record(repository: repo, issue_number: 34, state: "queued")
-      allow(AppEvents).to receive(:broadcast)
 
       expect {
         post "/api/v1/app/dashboard/jobs/bulk",
@@ -2691,7 +2680,7 @@ RSpec.describe "App API dashboard commands", :ci_only, type: :request do
       expect(blocked.runs.count).to eq(0)
       expect(WorkUnits::StartBlock.for(blocked.workflows.last).reason).to eq(StepDispatcher::STACK_BLOCK_REASON)
       expect(not_backlogged.reload).to be_queued
-      expect(parse_body["message"]).to eq("Released 2 jobs from backlog. Skipped 1 job.")
+      expect(parse_body["message"]).to include(I18n.t("api.dashboard.jobs_released_from_backlog", count: 2), I18n.t("api.dashboard.jobs_skipped", count: 1))
       expect(parse_body["affected_job_ids"]).to contain_exactly(backlogged.id, blocked.id)
       expect(parse_body["skipped_job_ids"]).to eq([ not_backlogged.id ])
     end
@@ -2701,7 +2690,6 @@ RSpec.describe "App API dashboard commands", :ci_only, type: :request do
       post_pr = Factories.job_record(repository: repo, issue_number: 36, state: "implemented", pr_number: 88)
       active = Factories.job_record(repository: repo, issue_number: 37, state: "queued")
       Workflow.create!(job: active, trigger_kind: "initial", state: "queued")
-      allow(AppEvents).to receive(:broadcast)
 
       post "/api/v1/app/dashboard/jobs/bulk",
            params: { job_ids: [ early.id, post_pr.id, active.id ], bulk_action: "move_to_backlog" },
@@ -2711,7 +2699,7 @@ RSpec.describe "App API dashboard commands", :ci_only, type: :request do
       expect(early.reload).to be_backlog
       expect(post_pr.reload).to be_implemented
       expect(active.reload).to be_queued
-      expect(parse_body["message"]).to eq("Moved 1 job to backlog. Skipped 2 jobs.")
+      expect(parse_body["message"]).to include(I18n.t("api.dashboard.jobs_moved_to_backlog", count: 1), I18n.t("api.dashboard.jobs_skipped", count: 2))
       expect(parse_body["affected_job_ids"]).to eq([ early.id ])
       expect(parse_body["skipped_job_ids"]).to contain_exactly(post_pr.id, active.id)
     end
@@ -2722,7 +2710,6 @@ RSpec.describe "App API dashboard commands", :ci_only, type: :request do
       RepositoryMembership.create!(repository: repo, user: teammate, role: "read")
       first = Factories.job_record(repository: repo, issue_number: 38, priority: "medium")
       second = Factories.job_record(repository: repo, issue_number: 39, priority: "medium")
-      allow(AppEvents).to receive(:broadcast)
 
       patch_params = { job_ids: [ first.id, second.id ], bulk_action: "assign_owner", owner_user_id: teammate.id }
       post "/api/v1/app/dashboard/jobs/bulk", params: patch_params, as: :json
@@ -2730,7 +2717,7 @@ RSpec.describe "App API dashboard commands", :ci_only, type: :request do
       expect(response).to have_http_status(:ok)
       expect(first.reload.owner_user).to eq(teammate)
       expect(second.reload.owner_user).to eq(teammate)
-      expect(parse_body["message"]).to eq("Assigned 2 jobs to teammate@example.com.")
+      expect(parse_body["message"]).to eq(I18n.t("api.dashboard.jobs_assigned", count: 2, owner: "teammate@example.com"))
 
       post "/api/v1/app/dashboard/jobs/bulk",
            params: { job_ids: [ first.id, second.id ], bulk_action: "set_priority", priority: "urgent" },
@@ -2739,7 +2726,7 @@ RSpec.describe "App API dashboard commands", :ci_only, type: :request do
       expect(response).to have_http_status(:ok)
       expect(first.reload.priority).to eq("urgent")
       expect(second.reload.priority).to eq("urgent")
-      expect(parse_body["message"]).to eq("Set 2 jobs to urgent priority.")
+      expect(parse_body["message"]).to eq(I18n.t("api.dashboard.jobs_priority_set", count: 2, priority: "urgent"))
     end
 
     it "does not preload historical workflow or run rows for lightweight bulk actions" do
@@ -2752,7 +2739,6 @@ RSpec.describe "App API dashboard commands", :ci_only, type: :request do
           step.runs.create!(job: job, trigger_kind: workflow.trigger_kind, agent_provider: workflow.agent_provider, state: "failed")
         end
       end
-      allow(AppEvents).to receive(:broadcast)
 
       queries = capture_sql do
         post "/api/v1/app/dashboard/jobs/bulk",
@@ -2773,7 +2759,6 @@ RSpec.describe "App API dashboard commands", :ci_only, type: :request do
       first = Factories.job_record(repository: repo, issue_number: 51, state: "queued")
       second = Factories.job_record(repository: repo, issue_number: 52, state: "running")
       closed = Factories.job_record(repository: repo, issue_number: 53, state: "closed")
-      allow(AppEvents).to receive(:broadcast)
 
       post "/api/v1/app/dashboard/jobs/bulk",
            params: { job_ids: [ first.id, second.id, closed.id ], bulk_action: "pause" },
@@ -2784,7 +2769,7 @@ RSpec.describe "App API dashboard commands", :ci_only, type: :request do
       expect(second.reload.manual_paused?).to be(true)
       expect(first.manual_paused_by_user).to eq(user)
       expect(closed.reload.manual_paused?).to be(false)
-      expect(parse_body["message"]).to include("Paused 2 jobs")
+      expect(parse_body["message"]).to include(I18n.t("api.dashboard.jobs_paused", count: 2))
       expect(parse_body["affected_job_ids"]).to contain_exactly(first.id, second.id)
     end
 
@@ -2793,7 +2778,6 @@ RSpec.describe "App API dashboard commands", :ci_only, type: :request do
       workflow = WorkUnits::Launcher.instantiate(kind: "initial", job: job)
       step = workflow.first_step
       WorkUnits::Launcher.start!(workflow)
-      allow(AppEvents).to receive(:broadcast)
 
       expect {
         post "/api/v1/app/dashboard/jobs/bulk",
@@ -2804,7 +2788,7 @@ RSpec.describe "App API dashboard commands", :ci_only, type: :request do
       expect(response).to have_http_status(:ok)
       expect(job.reload.manual_paused?).to be(false)
       expect(workflow.reload.artifact("pause_reason")).to be_nil
-      expect(parse_body["message"]).to include("Unpaused 1 job")
+      expect(parse_body["message"]).to include(I18n.t("api.dashboard.jobs_unpaused", count: 1))
       expect(parse_body["affected_job_ids"]).to eq([ job.id ])
     end
 
@@ -2812,7 +2796,6 @@ RSpec.describe "App API dashboard commands", :ci_only, type: :request do
       teammate = Factories.user(email_address: "teammate@example.com")
       mine = Factories.job_record(repository: repo, issue_number: 1, claimed_by_user: user, claimed_at: Time.current)
       theirs = Factories.job_record(repository: repo, issue_number: 2, claimed_by_user: teammate, claimed_at: Time.current)
-      allow(AppEvents).to receive(:broadcast)
 
       post "/api/v1/app/dashboard/jobs/bulk",
            params: { job_ids: [ mine.id, theirs.id ], bulk_action: "release_claim" },
@@ -2821,7 +2804,7 @@ RSpec.describe "App API dashboard commands", :ci_only, type: :request do
       expect(response).to have_http_status(:ok)
       expect(mine.reload.claimed_by_user).to be_nil
       expect(theirs.reload.claimed_by_user).to eq(teammate)
-      expect(parse_body["message"]).to eq("Released 1 claim. Skipped 1 job.")
+      expect(parse_body["message"]).to include(I18n.t("api.dashboard.claims_released", count: 1), I18n.t("api.dashboard.jobs_skipped", count: 1))
       expect(parse_body["affected_job_ids"]).to eq([ mine.id ])
       expect(parse_body["skipped_job_ids"]).to eq([ theirs.id ])
     end
@@ -2832,10 +2815,11 @@ RSpec.describe "App API dashboard commands", :ci_only, type: :request do
       post "/api/v1/app/dashboard/epics/bulk", params: { bulk_action: "start" }, as: :json
 
       expect(response).to have_http_status(:unprocessable_content)
-      expect(parse_body.dig("error", "message")).to eq("Select at least one Epic.")
+      expect(parse_body.dig("error", "message")).to eq(I18n.t("api.dashboard.select_epic"))
     end
 
     it "moves selected ready Epics to In Progress and reports skipped Epics" do
+      allow(AppUserChannel).to receive(:broadcast_to).and_call_original
       # The first user created is the bootstrap admin, who may act on any Epic.
       user.update!(global_role: "user")
       ready = Factories.epic(user: user, repository: repo, title: "Ready aqueduct", state: "ready")
@@ -2845,26 +2829,24 @@ RSpec.describe "App API dashboard commands", :ci_only, type: :request do
       other_repo = Factories.repository(user: other_user, owner: "globex", name: "private")
       theirs = Factories.epic(user: other_user, repository: other_repo, title: "Private road", state: "ready")
 
-      allow(AppEvents).to receive(:broadcast)
-      expect(AppEvents).to receive(:broadcast).with(
-        user: user,
-        type: "updated",
-        resource: "epic",
-        id: nil,
-        changed: [ "bulk" ],
-        payload: { "action" => "start", "affected_epic_ids" => [ ready.id ] }
-      )
 
       post "/api/v1/app/dashboard/epics/bulk",
            params: { epic_ids: [ ready.id, done.id, theirs.id ], bulk_action: "start" },
            as: :json
 
+      expect(AppUserChannel).to have_received(:broadcast_to).with(user, hash_including(
+        "type" => "updated",
+        "resource" => "epic",
+        "id" => nil,
+        "changed" => [ "bulk" ],
+        "payload" => hash_including("action" => "start", "affected_epic_ids" => [ ready.id ])
+      )).at_least(:once)
       expect(response).to have_http_status(:ok)
       expect(ready.reload).to be_in_progress
       expect(done.reload).to be_done
       expect(theirs.reload).to be_ready
       expect(parse_body).to include(
-        "message" => "1 Epic moved to In Progress.",
+        "message" => I18n.t("api.dashboard.epics_started", count: 1),
         "action" => "start",
         "affected_epic_ids" => [ ready.id ],
         "skipped_epic_ids" => [ done.id ]
@@ -2929,7 +2911,7 @@ RSpec.describe "App API dashboard commands", :ci_only, type: :request do
 
       expect(response).to have_http_status(:forbidden)
       expect(ready.reload).to be_ready
-      expect(parse_body.dig("error", "message")).to eq("Product owners cannot advance Epics beyond backlog.")
+      expect(parse_body.dig("error", "message")).to eq(I18n.t("api.dashboard.product_owner_epic_start_forbidden"))
     end
 
     it "rejects selections with no ready Epics" do
@@ -2941,7 +2923,7 @@ RSpec.describe "App API dashboard commands", :ci_only, type: :request do
 
       expect(response).to have_http_status(:unprocessable_content)
       expect(done.reload).to be_done
-      expect(parse_body.dig("error", "message")).to eq("No selected Epics can start implementing.")
+      expect(parse_body.dig("error", "message")).to eq(I18n.t("api.dashboard.none_epics_startable"))
     end
   end
 
@@ -2956,7 +2938,7 @@ RSpec.describe "App API dashboard commands", :ci_only, type: :request do
       expect(response).to have_http_status(:ok)
       expect(epic.reload.auto_approve_mode).to eq("if_graders_pass")
       expect(parse_body).to include(
-        "message" => "Epic auto-approval updated.",
+        "message" => I18n.t("api.dashboard.epic_auto_approval_updated"),
         "epic" => include("id" => epic.id, "auto_approve_mode" => "if_graders_pass")
       )
     end

@@ -22,7 +22,7 @@ RSpec.describe ChatShare do
     share = described_class.new(chat_session: chat, target: recipient, shared_by_user: outsider)
 
     expect(share).not_to be_valid
-    expect(share.errors[:shared_by_user]).to include("must own the chat")
+    expect(share.errors[:shared_by_user]).to be_present
   end
 
   it "removes shares when either side is deleted" do

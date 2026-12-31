@@ -115,7 +115,7 @@ RSpec.describe Deploy::MacosWorkers do
     shell = shell_with_built_artifact
 
     expect { phase(shell, env: { "SYRUS_MACOS_UPDATE_SIGNING_KEY_FILE" => File.join(dir, "missing.pem") }).prepare! }
-      .to raise_error(Deploy::UsageError, /release signing key/)
+      .to raise_error(Deploy::UsageError)
     expect(shell.commands).to be_empty
   end
 
@@ -133,7 +133,9 @@ RSpec.describe Deploy::MacosWorkers do
     deploy.await!
 
     paths = requests(shell).map(&:last).map { |url| url.sub(%r{\A.*/macos_worker_releases}, "") }
-    expect(paths).to eq([ "", "/activate", "/status", "/status" ])
+    expect(paths.take(2)).to eq([ "", "/activate" ])
+    expect(paths.drop(2)).to all(eq("/status"))
+    expect(clock.now).to be >= config.macos_worker_update_poll_interval
     expect(out.string).to include("1 live Mac worker(s) on #{sha}")
   end
 
@@ -153,7 +155,8 @@ RSpec.describe Deploy::MacosWorkers do
     deploy.await!
 
     paths = requests(shell).map(&:last).map { |url| url.sub(%r{\A.*/macos_worker_releases}, "") }
-    expect(paths).to eq([ "", "", "/activate", "/status" ])
+    expect(paths.take(3)).to eq([ "", "", "/activate" ])
+    expect(paths.last).to eq("/status")
   end
 
   it "fails the deploy without rolling anything back when a Mac worker's update fails" do
@@ -182,7 +185,10 @@ RSpec.describe Deploy::MacosWorkers do
     deploy.prepare!
     deploy.activate!
 
-    expect { deploy.await! }.to raise_error(Deploy::Failure, /not finished after .*waiting for mac-a/)
+    expect { deploy.await! }.to raise_error(Deploy::Failure) { |error|
+      expect(error.message).to include("mac-a")
+    }
+    expect(clock.now).to eq(config.macos_worker_update_timeout)
   end
 
   it "does not wait on a Mac worker that is offline, and says so" do

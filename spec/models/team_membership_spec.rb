@@ -40,11 +40,12 @@ RSpec.describe TeamMembership do
 
   it "invalidates dashboard chrome for the affected user after permission changes" do
     membership = team.team_memberships.create!(user: user, role: "member")
-    allow(App::DashboardChromeCache).to receive(:invalidate_user!)
+    allow(Rails).to receive(:cache).and_return(ActiveSupport::Cache::MemoryStore.new)
+    other = Factories.user
+    other_revision = App::DashboardChromeCache.revision_for(other)
 
-    membership.update!(role: "owner")
-
-    expect(App::DashboardChromeCache).to have_received(:invalidate_user!).with(user.id)
+    expect { membership.update!(role: "owner") }.to change { App::DashboardChromeCache.revision_for(user) }
+    expect(App::DashboardChromeCache.revision_for(other)).to eq(other_revision)
   end
 
   describe "protected owner mutations" do

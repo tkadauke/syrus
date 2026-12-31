@@ -34,7 +34,8 @@ module Steps
 
       # What the agent's resolution is later measured against when the
       # mechanical rebase conflicts (Steps::MergeTrainAgentRebase).
-      workflow.set_artifact!("merge_train_rebase_pre_head_sha", git.run("rev-parse", "HEAD", chdir: chdir).to_s.strip.presence)
+      pre_head_sha = git.run("rev-parse", "HEAD", chdir: chdir).to_s.strip.presence
+      workflow.set_artifact!("merge_train_rebase_pre_head_sha", pre_head_sha)
 
       begin
         GitMergeDrivers.register!(git: git, path: chdir)
@@ -68,7 +69,7 @@ module Steps
 
       log("merge_train_rebase: rebased #{train.integration_branch} to " \
           "#{new_integration_sha.first(9)} (new base #{new_base_sha.first(9)})")
-      carry_forward_landing_validation!(git, chdir, train, head_sha: new_integration_sha, tree_sha: tree_sha, base_sha: new_base_sha, old_base_sha: old_base_sha)
+      carry_forward_landing_validation!(chdir, train, head_sha: new_integration_sha, tree_sha: tree_sha, base_sha: new_base_sha, old_base_sha: old_base_sha, pre_head_sha: pre_head_sha)
     end
 
     # The decision half of the clean-rebase carry-forward, separated from the
@@ -83,8 +84,24 @@ module Steps
     # grader configuration and the train's changed files are unchanged.
     # Without the setting this step never runs the carry-forward, and the
     # grade loop after it grades the exact tree that will land.
-    def apply_landing_validation_carry_forward!(train, head_sha:, tree_sha:, base_sha:, old_base_sha:, grader_fingerprint:, changed_files_fingerprint:)
+    #
+    # `rebased_selection` is the train's diff before and after this rebase,
+    # and the head it replayed (LandingValidationCache::RebasedSelection). A
+    # file whose change the new base already carries drops out of the diff,
+    # so the train's own green grade of that head was recorded for a larger
+    # file set than the rebased diff; with both sides the cache can see that
+    # the grade covers the rebased diff.
+    # Without them a dropped file declined every such carry as "changed-file
+    # selection changed".
+    def apply_landing_validation_carry_forward!(train, head_sha:, tree_sha:, base_sha:, old_base_sha:, grader_fingerprint:, changed_files_fingerprint:, rebased_selection: nil)
       return unless repository.trust_clean_rebase_grade?
+
+      # An unknown diff cannot be shown to be the one graded; the cache would
+      # otherwise skip the changed-file comparison and carry.
+      if changed_files_fingerprint.blank?
+        log("merge_train_rebase: did not carry green grade across clean rebase - current changed-file selection could not be determined", kind: "system")
+        return
+      end
 
       source = LandingValidationCache.carry_forward_source_for(
         job: job,
@@ -92,11 +109,12 @@ module Steps
         base_sha: base_sha,
         grader_fingerprint: grader_fingerprint,
         changed_files_fingerprint: changed_files_fingerprint,
+        rebased_selection: rebased_selection,
         allow_base_move: true
       )
       unless source.reusable?
         log("merge_train_rebase: did not carry green grade across clean rebase - #{source.reason}", kind: "system")
-        log_carry_forward_decline!(grader_fingerprint, changed_files_fingerprint)
+        log_carry_forward_decline!(source, grader_fingerprint, changed_files_fingerprint, rebased_selection)
         return
       end
 
@@ -129,9 +147,16 @@ module Steps
 
     private
 
-    def carry_forward_landing_validation!(git, chdir, train, head_sha:, tree_sha:, base_sha:, old_base_sha:)
+    # Both diffs are measured the way Steps::GraderFanout measures the one it
+    # records with a merge train's grade: three-dot, from the merge-train base
+    # to the head. Before the rebase that is the base the integration branch
+    # left and the head it was rebased from -- the selection the train's own
+    # grade recorded, when that grade was for this head.
+    def carry_forward_landing_validation!(chdir, train, head_sha:, tree_sha:, base_sha:, old_base_sha:, pre_head_sha:)
       return unless repository.trust_clean_rebase_grade?
 
+      after = changed_files_between(chdir, base_sha, "HEAD")
+      before = changed_files_between(chdir, old_base_sha, pre_head_sha) if after && old_base_sha.present? && pre_head_sha.present?
       apply_landing_validation_carry_forward!(
         train,
         head_sha: head_sha,
@@ -139,7 +164,8 @@ module Steps
         base_sha: base_sha,
         old_base_sha: old_base_sha,
         grader_fingerprint: current_landing_grader_fingerprint,
-        changed_files_fingerprint: current_changed_files_fingerprint(git, chdir, base_sha)
+        changed_files_fingerprint: after && LandingValidationCache.changed_files_fingerprint(after),
+        rebased_selection: (LandingValidationCache::RebasedSelection.new(rebased_from: pre_head_sha, before: before, after: after) if before)
       )
     end
 
@@ -157,17 +183,29 @@ module Steps
     # changed or the two fingerprints were simply built different ways. That
     # ambiguity cost four wrong diagnoses here, and a fix that matched the
     # fingerprints by hand and passed its specs still declined in production.
-    # Record both sides so one log line settles it next time.
-    def log_carry_forward_decline!(grader_fingerprint, changed_files_fingerprint)
-      candidates = LandingValidationCache.carry_forward_candidates(job)
+    # Record both sides so one log line settles it next time, with each
+    # candidate's own rejection reason beside it.
+    def log_carry_forward_decline!(source, grader_fingerprint, changed_files_fingerprint, rebased_selection)
+      rejected = source.rejections.to_h { |rejection| [ rejection["workflow_id"], rejection["reason"] ] }
+      candidates = LandingValidationCache.carry_forward_candidates(job).map do |candidate|
+        candidate.merge("rejected" => rejected[candidate["workflow_id"]]).compact
+      end
       log(
         "merge_train_rebase: carry-forward compared grader_fingerprint=#{grader_fingerprint.to_s.first(12).presence || '(none)'} " \
-        "changed_files_fingerprint=#{changed_files_fingerprint.to_s.first(12).presence || '(none)'} " \
+        "changed_files_fingerprint=#{changed_files_fingerprint.to_s.first(12).presence || '(none)'}" \
+        "#{rebased_selection_description(rebased_selection)} " \
         "against #{candidates.size} candidate validation(s): #{candidates.to_json}",
         kind: "system"
       )
     rescue StandardError => e
       log("merge_train_rebase: could not describe carry-forward candidates: #{e.class}: #{e.message}", kind: "system")
+    end
+
+    def rebased_selection_description(rebased_selection)
+      return " (diff before the rebase unknown)" unless rebased_selection
+
+      " (before the rebase #{rebased_selection.before_fingerprint.first(12)}: " \
+        "#{rebased_selection.dropped.size} file(s) dropped, #{rebased_selection.gained.size} added)"
     end
 
     def current_landing_grader_fingerprint
@@ -183,13 +221,18 @@ module Steps
       nil
     end
 
-    def current_changed_files_fingerprint(git, chdir, base_sha)
-      files = git.run("diff", "--name-only", "#{base_sha}...HEAD", chdir: chdir)
+    def changed_files_between(chdir, base, head)
+      quiet_git.run("diff", "--name-only", "#{base}...#{head}", chdir: chdir)
         .split("\n").map(&:strip).reject(&:empty?)
-      LandingValidationCache.changed_files_fingerprint(files)
     rescue StandardError => e
-      log("merge_train_rebase: could not fingerprint current changed-file selection for carry-forward: #{e.message}", kind: "system")
+      log("merge_train_rebase: could not list changed files #{base.to_s.first(9)}...#{head.to_s.first(9)} for carry-forward: #{e.message}", kind: "system")
       nil
+    end
+
+    # The file lists are inputs, not progress: streamed, every changed path
+    # of a large train became its own job log line.
+    def quiet_git
+      GitRunner.new(env: { "GIT_TERMINAL_PROMPT" => "0" }, workflow: workflow)
     end
 
     def skip_revalidated_grade_steps!(sha, source)

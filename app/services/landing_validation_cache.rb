@@ -4,8 +4,28 @@ class LandingValidationCache
   ARTIFACT_KEY = "landing_validation".freeze
   MAX_AGE = 7.days
 
-  Decision = Data.define(:reusable, :reason, :match_type, :artifact, :workflow) do
+  # `rejections` lists, for a declined carry-forward, every candidate
+  # validation it compared and why that one could not seed the carry
+  # ({ "workflow_id", "reason" }, newest first). Every other decision has none.
+  Decision = Data.define(:reusable, :reason, :match_type, :artifact, :workflow, :rejections) do
+    def initialize(reusable:, reason:, match_type:, artifact:, workflow:, rejections: [])
+      super
+    end
+
     def reusable? = reusable
+  end
+
+  # A train's changed files on both sides of a clean rebase: measured against
+  # the base the rebase left (`before`) and the base it landed on (`after`),
+  # for the head the rebase replayed (`rebased_from`). Replaying the train's
+  # commits can drop a file from that diff -- one whose change the new base
+  # already carries no longer differs from it -- but should not add one; a
+  # file it adds means the diff is not the one graded.
+  RebasedSelection = Data.define(:rebased_from, :before, :after) do
+    def before_fingerprint = LandingValidationCache.changed_files_fingerprint(before)
+    def after_fingerprint = LandingValidationCache.changed_files_fingerprint(after)
+    def gained = Array(after).map(&:to_s) - Array(before).map(&:to_s)
+    def dropped = Array(before).map(&:to_s) - Array(after).map(&:to_s)
   end
 
   def self.record!(workflow:, head_sha:, base_sha:, base_ref:, tree_sha: nil, base_tree_sha: nil, grader_fingerprint: nil, changed_files_fingerprint: nil, validation_source: "graders")
@@ -127,7 +147,21 @@ class LandingValidationCache
   # scope a base-changed file reaches), or for a clean rebase in a repository
   # whose operator trusts clean rebases (Repository#trust_clean_rebase_grade)
   # and so accepts that the base's changes may break the rebased tree.
-  def self.carry_forward_source_for(job:, base_ref:, base_sha:, grader_fingerprint:, changed_files_fingerprint:, base_tree_sha: nil, allow_base_move: false)
+  #
+  # `rebased_selection:` (a RebasedSelection) lets a clean rebase carry a
+  # grade of the head it replayed, whose changed-file selection was the
+  # train's diff before the rebase, when the rebase only dropped files from
+  # it. Grader selection only
+  # grows with the changed files (TargetGraph#affected), so the graders that
+  # grade selected for the larger set include every grader the rebased diff
+  # selects. The dropped files now hold the base's content, which is the risk
+  # the operator accepted by trusting clean rebases.
+  #
+  # A decline names every candidate's reason. Keeping only the last one
+  # reported the oldest validation -- a PR graded on its stack parent's
+  # branch -- and hid why the train's own green grade on the same base ref
+  # was refused.
+  def self.carry_forward_source_for(job:, base_ref:, base_sha:, grader_fingerprint:, changed_files_fingerprint:, base_tree_sha: nil, allow_base_move: false, rebased_selection: nil)
     return miss("current base ref could not be determined") if base_ref.blank?
     return miss("current base SHA could not be determined") if base_sha.blank?
     return miss("current required grader configuration could not be fingerprinted") if grader_fingerprint.blank?
@@ -135,11 +169,9 @@ class LandingValidationCache
     artifacts = validation_artifacts(job)
     return miss("no cached landing validation found") if artifacts.empty?
 
-    stale = nil
+    rejections = []
     artifacts.each do |entry|
       artifact = entry.fetch(:artifact)
-      next unless artifact["validation_source"].blank? || artifact["validation_source"] == "graders"
-
       stale = carry_forward_stale_reason(
         artifact,
         base_ref: base_ref,
@@ -147,14 +179,18 @@ class LandingValidationCache
         base_tree_sha: base_tree_sha,
         grader_fingerprint: grader_fingerprint,
         changed_files_fingerprint: changed_files_fingerprint,
-        allow_base_move: allow_base_move
+        allow_base_move: allow_base_move,
+        rebased_selection: rebased_selection
       )
-      next if stale
+      if stale
+        rejections << { "workflow_id" => entry.fetch(:workflow)&.id, "reason" => stale }
+        next
+      end
 
-      return hit(entry, "clean_rebase_carry_forward_source", "prior required-grader validation matches current grader configuration")
+      return hit(entry, "clean_rebase_carry_forward_source", carry_forward_match_reason(artifact, changed_files_fingerprint, rebased_selection))
     end
 
-    miss(stale || "no prior required-grader validation matched current grader configuration")
+    carry_forward_miss(rejections)
   end
 
   # Any workflow with a successful grader_collect writes the validation;
@@ -177,6 +213,7 @@ class LandingValidationCache
       {
         "workflow_id" => entry.fetch(:workflow)&.id,
         "grader_fingerprint" => artifact["grader_fingerprint"].to_s.first(12).presence,
+        "changed_files_fingerprint" => artifact["changed_files_fingerprint"].to_s.first(12).presence,
         "base_ref" => artifact["base_ref"].to_s.presence,
         "base_sha" => artifact["base_sha"].to_s.first(12).presence,
         "validation_source" => artifact["validation_source"].to_s.presence,
@@ -249,7 +286,12 @@ class LandingValidationCache
   end
   private_class_method :stale_reason
 
-  def self.carry_forward_stale_reason(artifact, base_ref:, base_sha:, base_tree_sha:, grader_fingerprint:, changed_files_fingerprint:, allow_base_move:)
+  def self.carry_forward_stale_reason(artifact, base_ref:, base_sha:, base_tree_sha:, grader_fingerprint:, changed_files_fingerprint:, allow_base_move:, rebased_selection: nil)
+    # Only graders' own evidence seeds a carry: carrying an already-carried
+    # grade would chain trust across rebases nothing graded.
+    unless artifact["validation_source"].blank? || artifact["validation_source"] == "graders"
+      return "validation came from #{artifact["validation_source"]}, not from running the graders"
+    end
     return "cached validation is older than #{MAX_AGE.inspect}" if stale_checked_at?(artifact)
     return "cached validation is missing base ref" if artifact["base_ref"].blank?
     return "base ref changed from #{artifact["base_ref"]} to #{base_ref}" if artifact["base_ref"] != base_ref
@@ -260,14 +302,68 @@ class LandingValidationCache
     end
     return "cached validation is missing required grader configuration" if artifact["grader_fingerprint"].blank?
     return "required grader configuration changed" if artifact["grader_fingerprint"] != grader_fingerprint
-    if changed_files_fingerprint.present? && artifact["changed_files_fingerprint"].present? &&
-        artifact["changed_files_fingerprint"] != changed_files_fingerprint
-      return "changed-file selection changed"
-    end
 
-    nil
+    carry_forward_changed_files_reason(artifact, changed_files_fingerprint, rebased_selection)
   end
   private_class_method :carry_forward_stale_reason
+
+  # The grade's changed-file selection covers the current one when it is the
+  # same file set, or when it is the train's diff from before a clean rebase
+  # that only dropped files (see .carry_forward_source_for).
+  def self.carry_forward_changed_files_reason(artifact, changed_files_fingerprint, rebased_selection)
+    recorded = artifact["changed_files_fingerprint"]
+    return nil if changed_files_fingerprint.blank? || recorded.blank? || recorded == changed_files_fingerprint
+    return "changed-file selection changed" unless graded_before_rebase?(artifact, changed_files_fingerprint, rebased_selection)
+
+    gained = rebased_selection.gained
+    return nil if gained.empty?
+
+    "changed-file selection changed: the rebase added #{gained.size} file(s) to the train's diff (#{file_sample(gained)})"
+  end
+  private_class_method :carry_forward_changed_files_reason
+
+  # Whether `artifact` graded the head the rebase that produced the current
+  # selection replayed, with the selection that head had before it. A grade of
+  # any other head -- one an agent's conflict resolution rewrote since, say --
+  # vouches for nothing about the replayed commits, however alike the file
+  # sets look; so does a selection that does not describe the current diff.
+  def self.graded_before_rebase?(artifact, changed_files_fingerprint, rebased_selection)
+    return false if rebased_selection.nil?
+    return false unless rebased_selection.after_fingerprint == changed_files_fingerprint
+    return false if artifact["head_sha"].blank? || artifact["head_sha"] != rebased_selection.rebased_from
+
+    artifact["changed_files_fingerprint"] == rebased_selection.before_fingerprint
+  end
+  private_class_method :graded_before_rebase?
+
+  def self.carry_forward_match_reason(artifact, changed_files_fingerprint, rebased_selection)
+    reason = "prior required-grader validation matches current grader configuration"
+    recorded = artifact["changed_files_fingerprint"]
+    return reason if changed_files_fingerprint.blank? || recorded.blank? || recorded == changed_files_fingerprint
+
+    # Only the before-rebase selection gets past a differing fingerprint.
+    dropped = rebased_selection.dropped
+    "#{reason}; the rebase only dropped #{dropped.size} file(s) the new base already carries (#{file_sample(dropped)})"
+  end
+  private_class_method :carry_forward_match_reason
+
+  def self.carry_forward_miss(rejections)
+    reason = if rejections.empty?
+      "no prior required-grader validation matched current grader configuration"
+    elsif rejections.one?
+      rejections.first.fetch("reason")
+    else
+      rejections.map { |rejection| "workflow ##{rejection["workflow_id"]}: #{rejection["reason"]}" }.join("; ")
+    end
+    Decision.new(false, reason, nil, nil, nil, rejections)
+  end
+  private_class_method :carry_forward_miss
+
+  def self.file_sample(files, limit: 3)
+    sample = files.first(limit).join(", ")
+    files.size > limit ? "#{sample}, ..." : sample
+  end
+  private_class_method :file_sample
 
   def self.stale_checked_at?(artifact)
     checked_at = Time.iso8601(artifact["checked_at"].to_s)

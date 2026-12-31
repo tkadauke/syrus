@@ -64,6 +64,11 @@ export type AgentActivityRunArtifacts = {
 
 const SESSIONS_PER_PAGE = 20
 
+export function fetchAgentActivitySession(scope: "mine" | "admin", id: string) {
+  const base = scope === "admin" ? "/api/v1/app/admin/agent_activity" : "/api/v1/app/agent_activity"
+  return getJson<AgentActivitySession>(`${base}/sessions/${id}`)
+}
+
 export function fetchAgentActivitySessions(scope: "mine" | "admin", search = "", section?: "chrome" | "rows") {
   const path = scope === "admin" ? "/api/v1/app/admin/agent_activity/sessions" : "/api/v1/app/agent_activity/sessions"
   const params = new URLSearchParams(search.startsWith("?") ? search.slice(1) : search)

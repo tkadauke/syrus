@@ -50,32 +50,49 @@ RSpec.describe "Syrus::Host facades replacing legacy plugin constants" do
   end
 
   it "delegates delivery, turns, limits, and workspace helpers" do
-    chat = instance_double(ChatSession)
-    allow(ChatQueuedMessagePromoter).to receive(:deliver_one_if_idle!)
+    chat = ChatSession.create!(user: Factories.user)
+    queued = chat.chat_queued_messages.create!(content: { "text" => "Follow up" })
     Syrus::Host::ChatDelivery.deliver_next_if_idle!(chat)
-    expect(ChatQueuedMessagePromoter).to have_received(:deliver_one_if_idle!).with(chat)
+    expect(queued.reload.delivered_at).to be_present
+    message = chat.messages.find_by!(role: "user")
+    expect(message.content).to include("text" => "Follow up")
     expect(Syrus::Host::ChatDelivery.internal_role_key).to eq(ChatQueuedMessage::INTERNAL_ROLE_KEY)
 
-    allow(ChatTurnJob).to receive(:perform_later)
-    Syrus::Host::ChatTurns.enqueue(1, 2)
-    expect(ChatTurnJob).to have_received(:perform_later).with(1, 2)
+    expect {
+      Syrus::Host::ChatTurns.enqueue(chat.id, message.id)
+    }.to have_enqueued_job(ChatTurnJob).with(chat.id, message.id)
 
     expect(Syrus::Host::RetentionLimits.default_batch_size).to eq(RetentionPruner::DEFAULT_BATCH_SIZE)
     expect(Syrus::Host::RetentionLimits.default_max_batches).to eq(RetentionPruner::DEFAULT_MAX_BATCHES)
 
-    allow(ChatWorkspace).to receive(:repo_path_for).and_return(Pathname.new("/tmp/x"))
-    expect(Syrus::Host::ChatWorkspaces.repo_path_for(chat, nil)).to eq(Pathname.new("/tmp/x"))
+    repository = Factories.repository(user: chat.user)
+    expect(Syrus::Host::ChatWorkspaces.repo_path_for(chat, repository)).to eq(ChatWorkspace.repo_path_for(chat, repository))
   end
 
   it "installs and removes the after-commit-on-create observer" do
-    mod = Module.new { def noop_callback = nil }
-    allow(ChatMessage).to receive(:include)
-    allow(ChatMessage).to receive(:set_callback)
-    allow(ChatMessage).to receive(:skip_callback)
-    Syrus::Host::ChatMessages.install_after_commit_on_create(mod, :noop_callback)
-    Syrus::Host::ChatMessages.remove_after_commit_on_create(:noop_callback)
-    expect(ChatMessage).to have_received(:set_callback).with(:commit, :after, :noop_callback, on: :create)
-    expect(ChatMessage).to have_received(:skip_callback).with(:commit, :after, :noop_callback, on: :create)
+    chat = ChatSession.create!(user: Factories.user)
+    observed = []
+    observer = Module.new do
+      define_method(:record_facade_message) { observed << id }
+    end
+    Syrus::Host::ChatMessages.install_after_commit_on_create(observer, :record_facade_message)
+    first = ChatMessage.transaction do
+      message = chat.messages.create!(role: "assistant", content: { "text" => "First" })
+      expect(observed).to be_empty, "Observer fired before the creation transaction committed"
+      message
+    end
+    expect(observed).to eq([ first.id ])
+
+    first.update!(content: { "text" => "Edited" })
+    expect(observed).to eq([ first.id ]), "Creation observer fired again on update"
+
+    Syrus::Host::ChatMessages.remove_after_commit_on_create(:record_facade_message)
+    removed = true
+    chat.messages.create!(role: "assistant", content: { "text" => "Second" })
+    expect(observed).to eq([ first.id ])
+  ensure
+    Syrus::Host::ChatMessages.remove_after_commit_on_create(:record_facade_message) if observer && !removed
+    observer&.remove_method(:record_facade_message)
   end
 
   describe "service aliases for the coworkers, review and briefing plugins" do
@@ -229,9 +246,9 @@ RSpec.describe "Syrus::Host facades replacing legacy plugin constants" do
       stub_const("ChatMessageSearchIndex", double(top_matches_by_chat_session: { 1 => 2 }))
       expect(Syrus::Host::ChatSearch.top_matches_by_chat_session("q")).to eq({ 1 => 2 })
 
-      policy = instance_double(RepositoryPolicy, write?: true)
-      allow(RepositoryPolicy).to receive(:new).with(user, :repo).and_return(policy)
-      expect(Syrus::Host::RepositoryAccess.write?(user, :repo)).to be(true)
+      repository = Factories.repository(user:)
+      expect(Syrus::Host::RepositoryAccess.write?(user, repository)).to be(true)
+      expect(Syrus::Host::RepositoryAccess.write?(Factories.user, repository)).to be(false)
     end
 
     it "claims and checks handles through the handle facade" do

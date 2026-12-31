@@ -1,13 +1,12 @@
 require "rails_helper"
-require "ostruct"
 
 RSpec.describe Jobs::PreemptedExternalPrBackfill do
   let(:user) { Factories.user(github_token: "ghp_test_token") }
   let(:repository) { Factories.repository(user: user, owner: "acme", name: "widgets") }
-  let(:logger) { instance_double(ActiveSupport::Logger, info: nil, warn: nil) }
+  let(:logger) { ActiveSupport::Logger.new(nil) }
 
   def preempted_job(external_pr_number:)
-    Job.create!(
+    Factories.job(
       user: user,
       repository: repository,
       issue_number: external_pr_number,
@@ -19,21 +18,25 @@ RSpec.describe Jobs::PreemptedExternalPrBackfill do
   end
 
   def service_for(responses)
-    client = double("GithubClient")
-    allow(client).to receive(:pull_request) do |_slug, number, bypass_cache:|
-      expect(bypass_cache).to be true
-      response = responses.fetch(number)
-      raise response if response.is_a?(Exception)
-
-      response
+    responses.each do |number, response|
+      stub_request(:get, "https://api.github.com/repos/#{repository.slug}/pulls/#{number}")
+        .to_return(body: response.to_json, headers: { "Content-Type" => "application/json" })
     end
 
-    described_class.new(client_factory: ->(_job) { client }, logger: logger)
+    described_class.new(logger:)
   end
 
   it "reopens preempted issue Jobs whose external PR is still open" do
     job = preempted_job(external_pr_number: 9)
-    service = service_for(9 => OpenStruct.new(state: "open", merged: false))
+    # A recent closed response must not hide a PR that has since reopened.
+    stub_const("GithubClient::ScopedCache::STORE", ActiveSupport::Cache::MemoryStore.new)
+    url = "https://api.github.com/repos/#{repository.slug}/pulls/9"
+    stub_request(:get, url).to_return(
+      body: { state: "closed", merged: false }.to_json,
+      headers: { "Content-Type" => "application/json", "Cache-Control" => "private, max-age=600", "ETag" => %("closed") }
+    )
+    expect(GithubClient.for(repository:, user:).pull_request(repository.slug, 9).state).to eq("closed")
+    service = service_for(9 => { state: "open", merged: false })
 
     result = service.call
 
@@ -48,8 +51,8 @@ RSpec.describe Jobs::PreemptedExternalPrBackfill do
     merged = preempted_job(external_pr_number: 9)
     closed = preempted_job(external_pr_number: 10)
     service = service_for(
-      9 => OpenStruct.new(state: "closed", merged: true),
-      10 => OpenStruct.new(state: "closed", merged: false)
+      9 => { state: "closed", merged: true },
+      10 => { state: "closed", merged: false }
     )
 
     result = service.call
@@ -63,9 +66,9 @@ RSpec.describe Jobs::PreemptedExternalPrBackfill do
 
   it "does not touch non-issue or non-preempted Jobs" do
     issue = preempted_job(external_pr_number: 9)
-    Job.create!(user: user, repository: repository, kind: "external_pr", external_pr_number: 10, state: "implemented")
-    Job.create!(user: user, repository: repository, issue_number: 11, state: "closed", closure_reason: "manual", external_pr_number: 11, finished_at: Time.current)
-    service = service_for(9 => OpenStruct.new(state: "open", merged: false))
+    Factories.job(user: user, repository: repository, kind: "external_pr", issue_number: nil, external_pr_number: 10, state: "implemented")
+    Factories.job(user: user, repository: repository, issue_number: 11, state: "closed", closure_reason: "manual", external_pr_number: 11, finished_at: Time.current)
+    service = service_for(9 => { state: "open", merged: false })
 
     result = service.call
 
@@ -75,7 +78,7 @@ RSpec.describe Jobs::PreemptedExternalPrBackfill do
 
   it "supports dry runs without reopening the Job" do
     job = preempted_job(external_pr_number: 9)
-    service = service_for(9 => OpenStruct.new(state: "open", merged: false))
+    service = service_for(9 => { state: "open", merged: false })
 
     result = service.call(dry_run: true)
 

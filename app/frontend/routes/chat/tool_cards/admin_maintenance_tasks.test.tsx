@@ -64,7 +64,9 @@ describe("admin_maintenance_tasks tool card", () => {
 
   it("renders every list-row field in a responsive table without truncating titles", () => {
     render(<>{adminMaintenanceTasksToolCard.renderExpanded(context({ parsedResult: { tasks: [task()] } }))}</>)
-    expect(screen.getAllByText(/Backfill widget owners with a deliberately long title/)[0]).toHaveClass("whitespace-normal", "break-words")
+    for (const title of screen.getAllByText(/Backfill widget owners with a deliberately long title/)) {
+      expect(title).toHaveClass("whitespace-normal", "break-words")
+    }
     for (const value of [
       "backfill_widgets",
       "backfill_widgets:2026-09-01",
@@ -194,7 +196,9 @@ describe("admin_maintenance_tasks tool card", () => {
   })
 
   it("publishes visually reviewable catalog fixtures for every important state", () => {
-    expect(examples.map((example) => example.id)).toEqual(["pending_pause", "populated_list", "rich_detail", "empty_filtered_list", "tool_error"])
+    const ids = examples.map((example) => example.id)
+    expect(ids).toEqual(expect.arrayContaining(["pending_pause", "populated_list", "rich_detail", "empty_filtered_list", "tool_error"]))
+    expect(new Set(ids).size).toBe(ids.length)
 
     for (const example of examples) {
       const view = render(<>{adminMaintenanceTasksToolCard.renderExpanded(toolCardContextForExample("admin_maintenance_tasks", example))}</>)

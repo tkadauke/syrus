@@ -104,7 +104,7 @@ RSpec.describe TargetHealthCiCheckRecorder do
     ]).first
 
     expect(passed.id).to eq(failed.id)
-    expect(TargetHealthRecord.count).to eq(1)
+    expect(TargetHealthRecord.where(repository: repository, target_label: "//:backend").sole).to eq(passed)
     expect(passed.reload).to have_attributes(status: "passed")
     expect(passed.artifacts).to include("summary" => "retry passed")
   end
@@ -138,7 +138,7 @@ RSpec.describe TargetHealthCiCheckRecorder do
       )
     end
 
-    expect(TargetHealthRecord.count).to eq(1)
+    expect(TargetHealthRecord.where(repository: repository, target_label: "//:backend").sole.status).to eq("failed")
   end
 
   it "records a target as inconclusive while one of its mapped checks is pending" do

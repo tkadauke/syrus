@@ -26,19 +26,17 @@ RSpec.describe "EnablementRead model conformance", :reset_plugin_registry do
   end
 
   it "covers every read sequence, default, record and build mode" do
-    expect(cases.size).to eq(2720)
-    expect(cases.map { |c| c.values_at("build_time", "defaults", "records", "reads") }.uniq.size).to eq(2720)
+    settings = [ true, false ].repeated_permutation(2).to_a
+    expect_input_coverage(cases, flags: %w[build_time], defaults: settings, records: settings,
+      reads: sequences_of(%w[ok no_database no_table transient], 0..Syrus::PluginRegistry::ENABLEMENT_READ_ATTEMPTS))
   end
 
   it "uses the attempt budget the model does" do
     expect(Syrus::PluginRegistry::ENABLEMENT_READ_ATTEMPTS).to eq(3)
   end
 
-  cases.each do |example|
-    build_time, defaults, records, reads, enabled = example.values_at("build_time", "defaults", "records", "reads", "enabled")
-
-    it "answers #{enabled.inspect} for reads #{reads.inspect}, defaults #{defaults.inspect}, " \
-       "records #{records.inspect}#{' in an asset build' if build_time}" do
+  cases.group_by { |row| row.values_at("build_time", "defaults", "records") }.each do |(build_time, defaults, records), rows|
+    it "checks every read sequence for defaults #{defaults.inspect}, records #{records.inspect}#{' in an asset build' if build_time}" do
       registry = Syrus::PluginRegistry
       providers = Array.new(2) { Class.new { include Syrus::Plugin::AgentProvider } }
       providers.each_with_index do |provider, index|
@@ -46,10 +44,9 @@ RSpec.describe "EnablementRead model conformance", :reset_plugin_registry do
           disableable: true, experimental: false, requires_syrus: nil, provides: { agent_provider: provider })
         PluginRecord.find_by!(name: "enablement_probe_#{index}").update!(enabled: records[index])
       end
-      registry.clear_plugin_record_cache!
 
       allow(registry).to receive(:enablement_retry_sleep)
-      outcomes = reads.dup
+      outcomes = []
       table_missing = false
       allow(PluginRecord).to receive(:table_exists?) { !table_missing }
       allow(PluginRecord).to receive(:all).and_wrap_original do |original, *args|
@@ -65,11 +62,19 @@ RSpec.describe "EnablementRead model conformance", :reset_plugin_registry do
       end
       stub_const("ENV", ENV.to_h.merge("SECRET_KEY_BASE_DUMMY" => build_time ? "1" : nil))
 
-      if enabled.nil?
-        expect { registry.providers_for(:agent_provider) }.to raise_error(registry::EnablementUnavailable)
-      else
-        expected = providers.select.with_index { |_, index| enabled[index] }
-        expect(registry.providers_for(:agent_provider)).to match_array(expected)
+      rows.each do |row|
+        registry.clear_plugin_record_cache!
+        table_missing = false
+        outcomes = row.fetch("reads").dup
+        enabled = row.fetch("enabled")
+        aggregate_failures("reads #{outcomes.inspect}") do
+          if enabled.nil?
+            expect { registry.providers_for(:agent_provider) }.to raise_error(registry::EnablementUnavailable)
+          else
+            expected = providers.select.with_index { |_, index| enabled[index] }
+            expect(registry.providers_for(:agent_provider)).to match_array(expected)
+          end
+        end
       end
     end
   end

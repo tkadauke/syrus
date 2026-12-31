@@ -40,9 +40,9 @@ RSpec.describe Workflows::CancellationAttribution do
     def cancel_root_and_descendant!
       child = descendant[0]
       root_id = root[0].id
-      allow_any_instance_of(Workflows::LifecyclePropagation).to receive(:dispatch_hook).and_wrap_original do |m, name|
-        m.call(name)
-        if name == :after_cancel && m.receiver.send(:workflow).id == root_id
+      allow(Workflows::Initial).to receive(:after_cancel).and_wrap_original do |original, workflow|
+        original.call(workflow)
+        if workflow.id == root_id
           WorkUnits::WorkflowCancellation.cancel!(child.reload, reason: "job_closed")
         end
       end
@@ -137,12 +137,13 @@ RSpec.describe Workflows::CancellationAttribution do
     it "serializes through the read_workflow tool" do
       cancel_root_and_descendant!
       workflow = root[0].reload
-      tool = Mcp::Tools::ReadWorkflowTool
-      payload = tool.send(:workflow_detail_payload, workflow)
+      session = ChatSession.create!(user:, repository:)
+      response = Mcp::Tools::ReadWorkflowTool.call(workflow_id: workflow.id, server_context: { chat_session: session })
+      payload = JSON.parse(response.content.first.fetch(:text)).fetch("workflow")
 
-      expect(payload[:cancellation]).to include("kind" => "operator_cancellation", "attribution_available" => true)
-      expect(payload[:cancellation]["descendants"].size).to eq(1)
-      expect(payload[:steps].first[:runs].first[:cancellation]).to include("attribution_available" => true)
+      expect(payload["cancellation"]).to include("kind" => "operator_cancellation", "attribution_available" => true)
+      expect(payload.dig("cancellation", "descendants")).to contain_exactly(include("workflow_id" => descendant[0].id))
+      expect(payload.dig("steps", 0, "runs", 0, "cancellation")).to include("attribution_available" => true)
     end
   end
 

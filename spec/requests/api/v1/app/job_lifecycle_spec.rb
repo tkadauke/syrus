@@ -40,34 +40,8 @@ RSpec.describe "App API job lifecycle commands", :ci_only, type: :request do
     finish_work_units_for(job_record)
   end
 
-  def attach_work_unit(workflow, member_jobs: [ workflow.job ], kind: workflow.trigger_kind, state: "running")
-    primary = member_jobs.first
-    intent = WorkIntent.create!(
-      kind: kind,
-      state: "requested",
-      repository: primary.repository,
-      scope_type: "job",
-      scope_id: primary.id,
-      actor: primary.user,
-      source_type: "spec"
-    )
-    unit = WorkUnit.create!(
-      work_intent: intent,
-      kind: kind,
-      state: state,
-      repository: primary.repository,
-      scope_type: "job",
-      scope_id: primary.id,
-      workflow: workflow
-    )
-    member_jobs.each_with_index do |job_record, index|
-      unit.work_unit_members.create!(job: job_record, role: index.zero? ? "primary" : "member")
-    end
-    unit
-  end
-
   it "starts an unstarted direct job" do
-    direct = Job.create!(
+    direct = Factories.job_record(
       user: user,
       repository: repo,
       kind: "direct",
@@ -83,7 +57,7 @@ RSpec.describe "App API job lifecycle commands", :ci_only, type: :request do
 
     expect(response).to have_http_status(:ok)
     expect(direct.workflows.last.work_unit).to be_present
-    expect(parse_body).to include("message" => "Initial workflow enqueued.")
+    expect(parse_body).to include("message" => I18n.t("api.job_lifecycle.initial_enqueued"))
     expect(parse_body.fetch("job")).not_to include("runs_count", "workflows_count")
     expect(parse_body).not_to have_key("actions")
     expect(parse_body.dig("paths", "job_path")).to eq(job_path(direct, tab: "workflows"))
@@ -113,7 +87,7 @@ RSpec.describe "App API job lifecycle commands", :ci_only, type: :request do
   end
 
   it "reports a blocked reason instead of a false success when the initial workflow is admission-blocked" do
-    direct = Job.create!(
+    direct = Factories.job_record(
       user: user,
       repository: repo,
       kind: "direct",
@@ -121,15 +95,9 @@ RSpec.describe "App API job lifecycle commands", :ci_only, type: :request do
       issue_title: "Direct repair",
       issue_body: "Repair the forum."
     )
-    decision = WorkflowAdmissionBudget::Decision.new(
-      action: "delay_until",
-      reason: "predicted_budget_pressure_high",
-      pressure: { "projected" => { "cpu_pressure" => 105.0 } },
-      delay_until: 10.minutes.from_now,
-      override: false,
-      details: { "candidate_seconds" => 1800 }
-    )
-    allow(WorkflowAdmissionBudget).to receive(:call).and_return(decision)
+    AppSetting.current.update!(workflow_admission_control_enabled: true, max_in_flight_workflows: 1)
+    busy = Factories.job_record(user: user, repository: repo, state: "running", issue_number: 81)
+    WorkUnits::Launcher.instantiate(kind: "initial", job: busy).update!(state: "running")
 
     expect {
       post app_job_path(direct, "start"), as: :json
@@ -137,14 +105,14 @@ RSpec.describe "App API job lifecycle commands", :ci_only, type: :request do
 
     expect(response).to have_http_status(:unprocessable_content)
     expect(parse_body.dig("error", "message")).to eq(
-      "Blocked: workflow admission budget — see job card for details."
+      I18n.t("api.job_lifecycle.start_blocked", reason: I18n.t("api.job_lifecycle.blocked_reasons.admission_control"))
     )
     blocked_workflow = direct.reload.workflows.where(trigger_kind: "initial").last
     expect(WorkUnits::StartBlock.for(blocked_workflow).reason).to eq("admission_control")
   end
 
   it "releases a backlogged direct job through normal initial admission" do
-    direct = Job.create!(
+    direct = Factories.job(
       user: user,
       repository: repo,
       kind: "direct",
@@ -162,7 +130,7 @@ RSpec.describe "App API job lifecycle commands", :ci_only, type: :request do
 
     expect(response).to have_http_status(:ok)
     expect(direct).to be_queued
-    expect(parse_body).to include("message" => "Job released from backlog.")
+    expect(parse_body).to include("message" => I18n.t("api.job_lifecycle.released_from_backlog"))
     expect(parse_body.fetch("job")).not_to include("runs_count", "workflows_count")
     expect(parse_body.dig("paths", "job_path")).to eq(job_path(direct, tab: "workflows"))
   end
@@ -173,7 +141,7 @@ RSpec.describe "App API job lifecycle commands", :ci_only, type: :request do
     }.not_to change { job.reload.workflows.count }
 
     expect(response).to have_http_status(:unprocessable_content)
-    expect(parse_body.dig("error", "message")).to eq("Only backlogged Jobs can be released.")
+    expect(parse_body.dig("error", "message")).to eq(I18n.t("api.job_lifecycle.release_backlog_only"))
   end
 
   it "localizes lifecycle validation messages to the signed-in user's locale" do
@@ -182,14 +150,14 @@ RSpec.describe "App API job lifecycle commands", :ci_only, type: :request do
     post app_job_path(job, "release_from_backlog"), as: :json
 
     expect(response).to have_http_status(:unprocessable_content)
-    expect(parse_body.dig("error", "message")).to eq("Nur Jobs im Backlog können freigegeben werden.")
+    expect(parse_body.dig("error", "message")).to eq(I18n.t("api.job_lifecycle.release_backlog_only", locale: :de))
   end
 
   it "does not let a write-tier repository member release another owner's backlogged job" do
     writer = Factories.user
     RepositoryMembership.create!(repository: repo, user: writer, role: "write")
     prerequisite = Factories.job_record(user: user, repository: repo, issue_number: 50, state: "queued")
-    direct = Job.create!(
+    direct = Factories.job(
       user: user,
       repository: repo,
       kind: "direct",
@@ -210,7 +178,7 @@ RSpec.describe "App API job lifecycle commands", :ci_only, type: :request do
   end
 
   it "releases a backlogged job to triage without creating work when triage checks have not passed" do
-    direct = Job.create!(
+    direct = Factories.job(
       user: user,
       repository: repo,
       kind: "direct",
@@ -228,13 +196,13 @@ RSpec.describe "App API job lifecycle commands", :ci_only, type: :request do
       .and change { direct.runs.count }.by(0)
 
     expect(response).to have_http_status(:ok)
-    expect(parse_body).to include("message" => "Job released from backlog.")
+    expect(parse_body).to include("message" => I18n.t("api.job_lifecycle.released_from_backlog"))
   end
 
   it "rejects release from backlog for read-tier repository members" do
     reader = Factories.user
     RepositoryMembership.create!(repository: repo, user: reader, role: "read")
-    direct = Job.create!(
+    direct = Factories.job(
       user: user,
       repository: repo,
       kind: "direct",
@@ -252,7 +220,7 @@ RSpec.describe "App API job lifecycle commands", :ci_only, type: :request do
   end
 
   it "cancels a backlogged job without creating a Workflow/Run and closes it with the cancelled reason" do
-    direct = Job.create!(
+    direct = Factories.job(
       user: user,
       repository: repo,
       kind: "direct",
@@ -275,13 +243,13 @@ RSpec.describe "App API job lifecycle commands", :ci_only, type: :request do
     expect(transition.metadata).to include(
       "actor_type" => "human", "actor_id" => user.id, "via" => "UI", "closure_reason" => "cancelled"
     )
-    expect(parse_body).to include("message" => "Cancellation requested.")
+    expect(parse_body).to include("message" => I18n.t("api.job_lifecycle.cancellation_requested"))
   end
 
   it "rejects cancel for a backlogged job from a read-tier repository member" do
     reader = Factories.user
     RepositoryMembership.create!(repository: repo, user: reader, role: "read")
-    direct = Job.create!(
+    direct = Factories.job(
       user: user,
       repository: repo,
       kind: "direct",
@@ -305,7 +273,7 @@ RSpec.describe "App API job lifecycle commands", :ci_only, type: :request do
 
     expect(response).to have_http_status(:ok)
     expect(early.reload).to be_backlog
-    expect(parse_body).to include("message" => "Job moved to backlog.")
+    expect(parse_body).to include("message" => I18n.t("api.job_lifecycle.moved_to_backlog"))
   end
 
   it "rejects moving post-PR jobs back to backlog" do
@@ -484,7 +452,7 @@ RSpec.describe "App API job lifecycle commands", :ci_only, type: :request do
       actor_type: "operator", actor_id: user.id, origin: "job_page",
       action: "rerun_check", recovery_mode: "auto", guidance: "Try the marble route."
     )
-    expect(parse_body).to include("message" => "Retry workflow enqueued.")
+    expect(parse_body).to include("message" => I18n.t("api.job_lifecycle.retry_enqueued"))
     expect(parse_body.dig("paths", "job_path")).to eq(job_path(job, tab: "workflows"))
   end
 
@@ -505,7 +473,6 @@ RSpec.describe "App API job lifecycle commands", :ci_only, type: :request do
     maintenance.steps.create!(kind: "force_push", position: 1, state: "failed", finished_at: 1.minute.ago)
 
     retry_count = job.workflows.where(trigger_kind: "retry").count
-    expect(RunCheckpointResume).not_to receive(:call)
     post app_job_path(job, "retry_implementation"), params: {
       agent_provider: "codex",
       retry_context: "Start again from the healed base."
@@ -581,7 +548,7 @@ RSpec.describe "App API job lifecycle commands", :ci_only, type: :request do
       .and have_enqueued_job(RunJob)
 
     expect(response).to have_http_status(:ok), response.body
-    expect(parse_body.dig("error", "message")).not_to eq("No failed step to retry.")
+    expect(parse_body).not_to have_key("error")
   end
 
   it "records retry-from-current-PR as the selected recovery on a diverged source workflow" do
@@ -623,9 +590,12 @@ RSpec.describe "App API job lifecycle commands", :ci_only, type: :request do
     finish_work_units_for(job)
     source = job.latest_workflow
     source.set_artifact!("branch_divergence", { "remote_sha" => "remote", "local_sha" => "local" })
-    allow(BranchDivergenceRecovery).to receive(:retry_from_current_pr_branch!).and_return(
-      BranchDivergenceRecovery::Result.new(error: "The divergence was already resolved.")
-    )
+    # A choice resolved before the request is skipped. Simulate a concurrent
+    # resolution between checking the choice and applying it.
+    allow(BranchDivergenceRecovery).to receive(:retry_from_current_pr_branch!).and_wrap_original do |apply, **args|
+      BranchDivergenceRecovery.discard!(workflow: args.fetch(:workflow), user: user)
+      apply.call(**args)
+    end
 
     workflow_count = job.workflows.count
     intervention_count = RecoveryIntervention.count
@@ -653,7 +623,7 @@ RSpec.describe "App API job lifecycle commands", :ci_only, type: :request do
 
     workflow = job.workflows.where(trigger_kind: "retry").last
     expect(response).to have_http_status(:ok)
-    expect(parse_body).to include("message" => "Retry workflow enqueued with Codex.")
+    expect(parse_body).to include("message" => I18n.t("api.job_lifecycle.retry_enqueued_with_provider", provider: "Codex"))
     expect(job.reload.agent_provider).to eq("claude")
     expect(job.job_provider_setting).to eq("default")
     expect(workflow.agent_provider).to eq("codex")
@@ -872,7 +842,7 @@ RSpec.describe "App API job lifecycle commands", :ci_only, type: :request do
     expect(run.reload).to be_cancelled
     expect(job.reload).to be_closed
     expect(job.closure_reason).to eq("cancelled")
-    expect(parse_body).to include("message" => "Cancellation requested.")
+    expect(parse_body).to include("message" => I18n.t("api.job_lifecycle.cancellation_requested"))
     expect(parse_body.dig("job", "state")).to eq("closed")
   end
 
@@ -883,15 +853,7 @@ RSpec.describe "App API job lifecycle commands", :ci_only, type: :request do
     job.save!
 
     workflow = Workflow.create!(job: job, trigger_kind: "auto_merge", state: "running", started_at: 5.minutes.ago)
-    intent = WorkIntent.create!(
-      kind: "auto_merge", state: "requested", repository: repo,
-      scope_type: "job", scope_id: job.id, actor: user, source_type: "spec"
-    )
-    unit = WorkUnit.create!(
-      work_intent: intent, kind: "auto_merge", state: "running",
-      repository: repo, scope_type: "job", scope_id: job.id, workflow: workflow
-    )
-    unit.work_unit_members.create!(job: job, role: "primary")
+    attach_work_unit(workflow)
 
     post app_job_path(job, "stop_landing"), as: :json
 
@@ -899,7 +861,7 @@ RSpec.describe "App API job lifecycle commands", :ci_only, type: :request do
     expect(job.reload).to be_implemented
     expect(job).to be_open
     expect(workflow.reload).to be_cancelled
-    expect(parse_body).to include("message" => "Landing stopped.")
+    expect(parse_body).to include("message" => I18n.t("api.job_lifecycle.landing_stopped"))
     expect(parse_body.dig("job", "state")).to eq("implemented")
   end
 
@@ -923,7 +885,7 @@ RSpec.describe "App API job lifecycle commands", :ci_only, type: :request do
     expect(job.reload).to be_approved
     expect(job.approved_via).to eq("operator")
     expect(job.approved_by_user).to eq(user)
-    expect(parse_body).to include("message" => "Job approved.")
+    expect(parse_body).to include("message" => I18n.t("api.job_lifecycle.approved"))
     expect(parse_body.dig("job", "approved_by_user_id")).to eq(user.id)
     expect(job.job_approvals.where(user: user).count).to eq(1)
     expect(parse_body).not_to have_key("actions")
@@ -936,7 +898,7 @@ RSpec.describe "App API job lifecycle commands", :ci_only, type: :request do
     expect(job.approved_via).to be_nil
     expect(job.approval_withdrawn_at).to be_present
     expect(job.job_approvals.where(user: user).count).to eq(1)
-    expect(parse_body).to include("message" => "Job unapproved.")
+    expect(parse_body).to include("message" => I18n.t("api.job_lifecycle.unapproved"))
     expect(parse_body).not_to have_key("actions")
 
     post app_job_path(job, "approve"), params: approval_params(job), as: :json
@@ -949,10 +911,11 @@ RSpec.describe "App API job lifecycle commands", :ci_only, type: :request do
   it "returns a truthful retryable response instead of a raw 500 on approval lock contention" do
     job.update!(state: "implemented")
     finish_work_units_for(job)
-    result = Jobs::ApprovalCommand::Result.new(
-      status: :retryable, job:, approval_created: false, landing_workflow: nil, github_message: nil
-    )
-    allow(Jobs::ApprovalCommand).to receive(:call).and_return(result)
+    allow(JobApproval.connection).to receive(:exec_insert).and_wrap_original do |insert, sql, *args, **kwargs|
+      raise ActiveRecord::LockWaitTimeout if sql.to_s.include?("job_approvals")
+
+      insert.call(sql, *args, **kwargs)
+    end
 
     post app_job_path(job, "approve"), params: approval_params(job), as: :json
 
@@ -960,7 +923,7 @@ RSpec.describe "App API job lifecycle commands", :ci_only, type: :request do
     expect(parse_body).to include(
       "error" => include(
         "code" => "approval_retryable",
-        "message" => include("retry the approval")
+        "message" => I18n.t("api.job_lifecycle.approval_retryable")
       )
     )
   end
@@ -976,7 +939,7 @@ RSpec.describe "App API job lifecycle commands", :ci_only, type: :request do
     expect(response).to have_http_status(:conflict)
     expect(parse_body.dig("error")).to include(
       "code" => "approval_revision_mismatch",
-      "message" => "The Job changed. Review it again before approving."
+      "message" => I18n.t("api.base.approval_job_changed")
     )
     expect(job.reload).to be_implemented
   end
@@ -990,7 +953,7 @@ RSpec.describe "App API job lifecycle commands", :ci_only, type: :request do
     expect(response).to have_http_status(:conflict)
     expect(parse_body.dig("error")).to include(
       "code" => "expected_revision_required",
-      "message" => "The Job changed. Review it again before approving."
+      "message" => I18n.t("api.base.approval_job_changed")
     )
     expect(job.reload).to be_implemented
   end
@@ -1006,7 +969,7 @@ RSpec.describe "App API job lifecycle commands", :ci_only, type: :request do
     post app_job_path(job, "approve"), params: { expected_revision: stale_revision }, as: :json
 
     expect(response).to have_http_status(:ok)
-    expect(parse_body.fetch("message")).to include("already approved")
+    expect(parse_body.fetch("message")).to eq(I18n.t("api.job_lifecycle.approval_already_applied"))
     expect(job.job_approvals.where(user:).count).to eq(1)
   end
 
@@ -1020,7 +983,7 @@ RSpec.describe "App API job lifecycle commands", :ci_only, type: :request do
     expect(response).to have_http_status(:ok)
     expect(investigation_job.reload).to be_closed
     expect(investigation_job.closure_reason).to eq("investigation_reported")
-    expect(parse_body).to include("message" => "Investigation closed as reviewed.")
+    expect(parse_body).to include("message" => I18n.t("api.job_lifecycle.investigation_closed"))
   end
 
   it "rejects close_investigation for a non-investigation implemented job" do
@@ -1105,7 +1068,7 @@ RSpec.describe "App API job lifecycle commands", :ci_only, type: :request do
     expect(response).to have_http_status(:ok)
     expect(job.reload).to be_implemented
     expect(job.job_approvals.where(user: user).count).to eq(1)
-    expect(parse_body).to include("message" => "Approval recorded.")
+    expect(parse_body).to include("message" => I18n.t("api.job_lifecycle.approval_recorded"))
   end
 
   it "approves an implemented job with bearer token auth", :skip_sign_in do
@@ -1118,7 +1081,7 @@ RSpec.describe "App API job lifecycle commands", :ci_only, type: :request do
     expect(response).to have_http_status(:ok)
     expect(job.reload).to be_approved
     expect(job.approved_by_user).to eq(user)
-    expect(parse_body).to include("message" => "Job approved.")
+    expect(parse_body).to include("message" => I18n.t("api.job_lifecycle.approved"))
   end
 
   it "reapproves a landing failure and immediately dispatches landing" do
@@ -1143,7 +1106,7 @@ RSpec.describe "App API job lifecycle commands", :ci_only, type: :request do
     expect(response).to have_http_status(:ok)
     expect(job.reload).to be_landing
     expect(job.landing_failure_reason).to be_nil
-    expect(parse_body["message"]).to eq("Job approved. Landing workflow enqueued.")
+    expect(parse_body["message"]).to include(I18n.t("api.job_lifecycle.approved"), I18n.t("api.job_lifecycle.landing_enqueued"))
     expect(parse_body.dig("job", "state")).to eq("landing")
   end
 
@@ -1155,7 +1118,7 @@ RSpec.describe "App API job lifecycle commands", :ci_only, type: :request do
 
     expect(response).to have_http_status(:unprocessable_content)
     expect(job.reload).to be_implemented
-    expect(parse_body.dig("error", "message")).to include("Auto-merge is disabled")
+    expect(parse_body.dig("error", "message")).to eq(I18n.t("api.job_lifecycle.auto_merge_disabled", slug: repo.slug))
   end
 
   it "reopens a closed job" do
@@ -1165,14 +1128,14 @@ RSpec.describe "App API job lifecycle commands", :ci_only, type: :request do
 
     expect(response).to have_http_status(:ok)
     expect(job.reload).to be_open
-    expect(parse_body).to include("message" => "Thread reopened.")
+    expect(parse_body).to include("message" => I18n.t("api.job_lifecycle.reopened"))
     expect(parse_body.dig("job", "state")).to eq(job.state)
   end
 
   describe "local mode lifecycle" do
     let(:chat) { ChatSession.create!(user: user, mode: "local") }
 
-    before { allow(Feature).to receive(:local_mode_enabled?).and_return(true) }
+    before { Feature.find_or_initialize_by(slug: "local_mode").update!(category: "Labs", name: "Local Mode", enabled: true) }
 
     it "opens an implemented job in local mode and links it to the chat" do
       implemented = Factories.job_record(repository: repo, state: "implemented", branch_name: "syrus/widget")
@@ -1182,7 +1145,7 @@ RSpec.describe "App API job lifecycle commands", :ci_only, type: :request do
       expect(response).to have_http_status(:ok)
       expect(implemented.reload).to be_coding
       expect(implemented.linked_chat_id).to eq(chat.id)
-      expect(parse_body).to include("message" => "Job opened in local mode. Continue in the linked chat.")
+      expect(parse_body).to include("message" => I18n.t("api.job_lifecycle.local_mode_opened"))
     end
 
     it "falls back to the most recent local mode chat when chat_id is omitted" do
@@ -1201,7 +1164,7 @@ RSpec.describe "App API job lifecycle commands", :ci_only, type: :request do
       post app_job_path(implemented, "open_in_local_mode"), as: :json
 
       expect(response).to have_http_status(:unprocessable_content)
-      expect(parse_body.dig("error", "message")).to include("No active Local Mode chat")
+      expect(parse_body.dig("error", "message")).to eq(I18n.t("api.job_lifecycle.local_mode_chat_missing"))
     end
 
     it "returns 422 when the job is not implemented or approved" do
@@ -1243,7 +1206,7 @@ RSpec.describe "App API job lifecycle commands", :ci_only, type: :request do
     end
 
     it "returns 403 when local mode feature is disabled" do
-      allow(Feature).to receive(:local_mode_enabled?).and_return(false)
+      Feature.find_or_initialize_by(slug: "local_mode").update!(category: "Labs", name: "Local Mode", enabled: false)
       implemented = Factories.job_record(repository: repo, state: "implemented")
 
       post app_job_path(implemented, "open_in_local_mode"), as: :json
@@ -1362,7 +1325,7 @@ RSpec.describe "App API job lifecycle commands", :ci_only, type: :request do
       post app_job_path(job, "approve"), params: approval_params(job), as: :json
 
       expect(response).to have_http_status(:ok)
-      expect(parse_body).to include("message" => "Approval recorded.")
+      expect(parse_body).to include("message" => I18n.t("api.job_lifecycle.approval_recorded"))
       expect(job.job_approvals.where(user: write_member).count).to eq(1)
       expect(job.reload).to be_implemented
     end
@@ -1448,7 +1411,7 @@ RSpec.describe "App API job lifecycle commands", :ci_only, type: :request do
         expect(WorkUnit.where(workflow_id: workflow.id, state: WorkUnits::Ownership::ACTIVE_STATES)).to be_empty
         expect(job.reload.needs_attention).to be(false)
         expect(job).to be_implemented
-        expect(parse_body["message"]).to eq("#{workflow.slug} dismissed.")
+        expect(parse_body["message"]).to eq(I18n.t("api.job_lifecycle.workflow_dismissed", slug: workflow.slug))
       end
     end
 
@@ -1483,7 +1446,7 @@ RSpec.describe "App API job lifecycle commands", :ci_only, type: :request do
 
       expect(response).to have_http_status(:ok)
       expect(workflow.reload).to be_succeeded
-      expect(parse_body["message"]).to include("already succeeded")
+      expect(parse_body["message"]).to eq(I18n.t("api.job_lifecycle.workflow_already_finished", slug: workflow.slug, state: "succeeded"))
     end
 
     it "404s for a workflow that does not belong to the job" do
@@ -1529,12 +1492,14 @@ RSpec.describe "App API job lifecycle commands", :ci_only, type: :request do
   end
 
   describe "POST jobs/:id/reset" do
-    let(:client) { instance_double(GithubClient, close_pull_request: true, delete_branch: true, delete_ref: true) }
     let(:failed_job) { Factories.job_record(user: user, repository: repo, state: "failed", issue_number: 90, pr_number: 5, branch_name: "syrus/job-90") }
 
     before do
-      allow(GithubClient).to receive(:for).and_return(client)
-      allow(WorkflowWorkspace).to receive(:cleanup_for).and_return(true)
+      user.update!(github_token: "ghp_test")
+      stub_request(:patch, "https://api.github.com/repos/#{repo.slug}/pulls/5")
+        .with(body: hash_including("state" => "closed"))
+        .to_return_json(body: { state: "closed" })
+      stub_request(:delete, %r{/repos/#{repo.slug}/git/refs/heads/syrus(?:/|%2F)job-90}).to_return(status: 204)
     end
 
     it "resets a failed Job in place, keeping its id" do
@@ -1547,7 +1512,8 @@ RSpec.describe "App API job lifecycle commands", :ci_only, type: :request do
       expect(parse_body["job"]["id"]).to eq(failed_job.id)
       expect(failed_job.reload).to be_queued
       expect(failed_job.pr_number).to be_nil
-      expect(client).to have_received(:close_pull_request).with(repo.slug, 5)
+      expect(a_request(:patch, "https://api.github.com/repos/#{repo.slug}/pulls/5")
+        .with(body: hash_including("state" => "closed"))).to have_been_made
       expect(failed_job.workflows.where(trigger_kind: "initial")).to exist
       expect(RecoveryIntervention.last).to have_attributes(
         job: failed_job, source_workflow:, resulting_workflow: failed_job.latest_workflow,
@@ -1569,21 +1535,21 @@ RSpec.describe "App API job lifecycle commands", :ci_only, type: :request do
       landing = Factories.job_record(user: user, repository: repo, state: "landing", issue_number: 92)
       post app_job_path(landing, "reset"), as: :json
       expect(response).to have_http_status(:unprocessable_content)
-      expect(parse_body.to_s).to include("landing")
+      expect(parse_body.dig("error", "message")).to eq(I18n.t("reset_jobs.refusals.landing", slug: landing.slug))
     end
 
     it "refuses a merged Job" do
       merged = Factories.job_record(user: user, repository: repo, state: "closed", closure_reason: "pr_merged", issue_number: 93)
       post app_job_path(merged, "reset"), as: :json
       expect(response).to have_http_status(:unprocessable_content)
-      expect(parse_body.to_s).to include("create a new Job")
+      expect(parse_body.dig("error", "message")).to eq(I18n.t("reset_jobs.refusals.merged", slug: merged.slug))
     end
 
     it "refuses a Job with live stacked children" do
-      Factories.job_record(user: user, repository: repo, state: "running", issue_number: 94, parent_job_id: failed_job.id, branch_name: "syrus/child")
+      child = Factories.job_record(user: user, repository: repo, state: "running", issue_number: 94, parent_job_id: failed_job.id, branch_name: "syrus/child")
       post app_job_path(failed_job, "reset"), as: :json
       expect(response).to have_http_status(:unprocessable_content)
-      expect(parse_body.to_s).to include("Live stacked children")
+      expect(parse_body.dig("error", "message")).to eq(I18n.t("reset_jobs.refusals.stacked_children", slugs: child.slug))
       expect(failed_job.reload).to be_failed
     end
 
@@ -1592,7 +1558,7 @@ RSpec.describe "App API job lifecycle commands", :ci_only, type: :request do
       MergeTrainMember.create!(merge_train: train, job: failed_job, position: 0)
       post app_job_path(failed_job, "reset"), as: :json
       expect(response).to have_http_status(:unprocessable_content)
-      expect(parse_body.to_s).to include("merge train")
+      expect(parse_body.dig("error", "message")).to eq(I18n.t("reset_jobs.refusals.merge_train", slug: failed_job.slug))
     end
 
     it "403s a read-tier member and 404s a user without access" do

@@ -219,7 +219,12 @@ class LandingQueueProcessor
   def entries(scope = Job.all)
     reset_blockage_caches!
     position = 0
-    landing_units(scope.preload(:job_approvals)).flat_map do |unit|
+    units = landing_units(scope.preload(:job_approvals))
+    jobs = units.flat_map(&:jobs)
+    exhausted = exhausted_job_ids(jobs.group_by { |job| landing_definition(job) })
+    rebases = RebaseWorkflowSelector.group_by_definition(jobs.select { |job| RebaseAttemptGuard.rebase_needed?(job) })
+    rebase_exhausted = exhausted_job_ids(rebases)
+    units.flat_map do |unit|
       unit.jobs.map do |job|
         position += 1
         Entry.new(
@@ -228,7 +233,8 @@ class LandingQueueProcessor
           landing_unit_key: unit.key,
           blocker_jobs: unit.blocker_jobs,
           dependency_edges: unit.dependency_edges,
-          **blockage_for(job, approvals: job.job_approvals.to_a)
+          **blockage_for(job, approvals: job.job_approvals.to_a,
+            exhausted: exhausted.include?(job.id), rebase_exhausted: rebase_exhausted.include?(job.id))
         )
       end
     end
@@ -598,6 +604,22 @@ class LandingQueueProcessor
        .find_each(&:start_pending_workflows_if_dependencies_satisfied!)
   end
 
+  def exhausted_job_ids(groups)
+    groups.each_with_object(Set.new) do |(definition, jobs), ids|
+      ids.merge(WorkEngine::RelaunchCircuit.open_job_ids(jobs.map(&:id), definition:))
+    end
+  end
+
+  # Bundle eligibility is checked before the solo circuit, and the bundle
+  # dispatcher checks its assembled members against the bundle definition.
+  def landing_definition(job)
+    merge_train_for_epic_child?(job) ? MergeTrainDispatcher::TRAIN_KIND : solo_definition(job)
+  end
+
+  def solo_definition(job)
+    job.external_pr? ? "external_pr_merge" : "auto_merge"
+  end
+
   def land(job)
     workflow = nil
     landed = false
@@ -632,7 +654,7 @@ class LandingQueueProcessor
       job.landing_failure_code = nil
       job.start_landing!
       job.save!
-      work_kind = job.external_pr? ? "external_pr_merge" : "auto_merge"
+      work_kind = solo_definition(job)
       workflow = WorkUnits::Launcher.instantiate(
         kind: work_kind,
         job: job,
@@ -753,11 +775,6 @@ class LandingQueueProcessor
       repository_id: repair_job.repository_id,
       except_job_id: repair_job.id,
       start_blocked_reason: StepDispatcher::MAIN_HEALTH_BLOCK_REASON,
-      failure_reason: "landing start blocked: #{StepDispatcher::MAIN_HEALTH_BLOCK_REASON}",
-      details: {
-        "preempted_by_job_id" => repair_job.id,
-        "preempted_by_job_slug" => repair_job.slug
-      },
       audit_reason: "so #{repair_job.slug} can repair broken main"
     )
   end
@@ -794,7 +811,7 @@ class LandingQueueProcessor
     end
   end
 
-  def release_blocked_landing_slots!(repository_id:, except_job_id:, start_blocked_reason:, failure_reason:, details:, audit_reason:)
+  def release_blocked_landing_slots!(repository_id:, except_job_id:, start_blocked_reason:, audit_reason:)
     released = []
     active_blocked_landing_workflows(repository_id, except_job_id: except_job_id, start_blocked_reason: start_blocked_reason).each do |workflow|
       Job.transaction do
@@ -809,20 +826,16 @@ class LandingQueueProcessor
         next unless workflow_blocked_for_start_reason?(workflow, start_blocked_reason)
         next if workflow.first_step&.runs&.exists?
         next unless blocked_job.landing?
-        next unless blocked_job.may_defer_landing?
 
-        StateTransition.with_source("system") do
-          StepDispatcher.fail_unstartable_landing_workflow!(
-            workflow,
-            failure_reason,
-            details: details
-          )
-          blocked_job.defer_landing!
-          blocked_job.save!
-        end
+        # Parked, never failed: the Workflow stays queued with its start block
+        # and only gives the repository slot back, as the urgent release does.
+        unit = workflow.work_unit
+        next unless unit&.work_unit_locks&.active&.where("lock_key LIKE ?", "#{WorkUnit::LANDING_LOCK_KEY_PREFIX}%")&.exists?
+
+        unit.release_landing_locks!
         audit(
           blocked_job,
-          "landing_queue: deferred #{workflow.trigger_kind} #{workflow.slug} #{audit_reason}"
+          "landing_queue: released #{workflow.trigger_kind} #{workflow.slug}'s repository landing slot #{audit_reason}"
         )
         released << workflow
       end
@@ -874,7 +887,7 @@ class LandingQueueProcessor
     LandingBundleAssembler.ready_for_job?(job)
   end
 
-  def blockage_for(job, consume_override: false, approvals: nil)
+  def blockage_for(job, consume_override: false, approvals: nil, exhausted: nil, rebase_exhausted: nil)
     if job.landing?
       return blocked({ key: "landing_paused" }) if job.user.landing_paused? || job.owner_user&.landing_paused?
 
@@ -908,6 +921,10 @@ class LandingQueueProcessor
     # Job in :approved with a clear reason instead of letting it try to
     # land solo — JobBundleDispatcher picks the group up atomically.
     check_blocker.call(epicless_bundle_wait_reason(job)) if bundle_eligible_epicless_job?(job)
+    exhausted = WorkEngine::RelaunchCircuit.open?(job, definition: landing_definition(job)) if exhausted.nil?
+    if exhausted
+      return blocked({ key: "landing_repair_exhausted" })
+    end
     if (retry_after = landing_start_blocker_retry_after(job) || transient_landing_retry_after(job))
       return blocked({ key: "landing_start_blocked_retrying", params: { retry_at: retry_after.iso8601 } })
     end
@@ -1020,7 +1037,7 @@ class LandingQueueProcessor
     end
     check_blocker.call(MERGEABILITY_WAIT_REASON) if waiting_for_github_mergeability?(job)
     check_blocker.call({ key: "waiting_github_mergeability_noop" }) if RebaseLoopGuard.waiting_after_noop?(job)
-    check_blocker.call({ key: "rebase_cap_reached" }) if RebaseAttemptGuard.blocking_landing?(job)
+    check_blocker.call({ key: "rebase_cap_reached" }) if RebaseAttemptGuard.blocking_landing?(job, exhausted: rebase_exhausted)
     if job.epic
       if (blocker = ci_failure_workflow_epic_sibling(job))
         check_blocker.call({ key: "ci_failure_in_progress", params: { slug: blocker.slug } }, waiting_for_jobs: [blocker])

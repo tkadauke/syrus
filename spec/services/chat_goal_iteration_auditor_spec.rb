@@ -151,17 +151,16 @@ RSpec.describe ChatGoalIterationAuditor, type: :service do
       issue_number: 12
     )
     state_changes = [
-      [ { state: "implemented" }, :publish_goal_implemented_event ],
-      [ { state: "approved" }, :publish_goal_approved_event ],
-      [ { state: "closed", closure_reason: "pr_merged" }, :publish_goal_closed_event ]
+      -> { job.mark_implemented! },
+      -> { job.approve!(via: "operator") },
+      -> { job.closure_reason = "pr_merged"; job.close! }
     ]
     signatures = []
     base_time = Time.current
 
-    state_changes.each_with_index do |(attributes, publish_event), index|
+    state_changes.each_with_index do |transition, index|
       travel_to(base_time + index + 1) do
-        job.update!(attributes)
-        job.send(publish_event)
+        transition.call
         message = chat.chat_queued_messages.order(:id).last
 
         described_class.after_turn!(chat_session: chat, user_message: message)

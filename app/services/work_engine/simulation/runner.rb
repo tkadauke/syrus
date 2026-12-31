@@ -1068,6 +1068,10 @@ module WorkEngine
         end
         gap_checks = WorkerEnvironmentGap.uncleared.where(hostname: hostname).map(&:check_name)
         record_worker_environment!(hostname, [], passed: previously_failed | gap_checks)
+        # A repaired worker is a change a parked start waits on, though no row
+        # the state fingerprint reads moves: let the admissions already run
+        # against the broken world look again.
+        @phase_admission_states = {}
         events << "repaired worker environment on #{hostname}"
       end
 
@@ -1807,8 +1811,13 @@ module WorkEngine
       # decision (Steps::MergeTrainRebase#apply_landing_validation_carry_forward!)
       # runs with the grader configuration and changed-file selection of the
       # prior validation -- the most permissive inputs, so only the base move
-      # itself can decline it. Only repositories that trust clean rebases have
-      # anything to decide, so every other scenario keeps its plain success.
+      # itself can decline it. An outcome may instead script the train's diff
+      # on both sides of the rebase (`changed_files_before_rebase:`,
+      # `changed_files_after_rebase:`), which is what the real step measures;
+      # the rebase then replays the prior validation's head unless the outcome
+      # names another (`rebased_from:`).
+      # Only repositories that trust clean rebases have anything to decide, so
+      # every other scenario keeps its plain success.
       def simulate_merge_train_rebase!(run, outcome)
         workflow = run.workflow
         return unless workflow.job.repository.trust_clean_rebase_grade?
@@ -1822,6 +1831,8 @@ module WorkEngine
         prior = run.job.workflows.reorder(id: :desc).filter_map { |candidate| candidate.artifact(LandingValidationCache::ARTIFACT_KEY) }
           .find { |artifact| artifact.is_a?(Hash) && artifact["required_graders_passed"] == true }.to_h
 
+        rebased_selection = simulated_rebased_selection(outcome, prior)
+
         workflow.set_artifact!(Steps::MergeTrainLand::BASE_SHA_ARTIFACT, new_base_sha)
         train.update!(integration_sha: head_sha)
         Steps::MergeTrainRebase.new(run).apply_landing_validation_carry_forward!(
@@ -1831,9 +1842,21 @@ module WorkEngine
           base_sha: new_base_sha,
           old_base_sha: old_base_sha,
           grader_fingerprint: prior["grader_fingerprint"],
-          changed_files_fingerprint: prior["changed_files_fingerprint"]
+          changed_files_fingerprint: rebased_selection&.after_fingerprint || prior["changed_files_fingerprint"],
+          rebased_selection: rebased_selection
         )
         nil
+      end
+
+      def simulated_rebased_selection(outcome, prior)
+        before = simulated_outcome_field(outcome, "changed_files_before_rebase")
+        after = simulated_outcome_field(outcome, "changed_files_after_rebase")
+        return nil if before.nil? || after.nil?
+
+        LandingValidationCache::RebasedSelection.new(
+          rebased_from: simulated_outcome_field(outcome, "rebased_from").presence || prior["head_sha"],
+          before: Array(before), after: Array(after)
+        )
       end
 
       # The final clean rebase a solo auto_merge runs when the base moved after

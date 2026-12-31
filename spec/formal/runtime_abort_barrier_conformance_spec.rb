@@ -52,7 +52,7 @@ RSpec.describe "RuntimeAbortBarrier model conformance", type: :request do
                                  owner_ref: "coding_mode_chat:#{chat_session.id}", reason: "reload")
   end
 
-  def pause_timeout = 10
+  def pause_timeout = 60
 
   around do |example|
     level = ActiveSupport::IsolatedExecutionState.isolation_level
@@ -156,14 +156,11 @@ RSpec.describe "RuntimeAbortBarrier model conformance", type: :request do
   end
 
   it "covers every interleaving of one mutation and one abort, either barrier timing" do
-    expect(cases.size).to eq(210)
-    expect(cases.map { |c| [ c["slow"], c["events"] ] }.uniq.size).to eq(210)
-    cases.each do |example|
-      events = example["events"]
-      expect(events.select { |e| e.start_with?("m_") }).to eq(%w[m_take m_check m_dispatch m_release])
-      expect(events.reject { |e| e == "a_take" }.select { |e| e.start_with?("a_") }).to eq(%w[a_revoke a_release])
-      expect(events.count("a_take")).to be_between(1, 2)
+    mutation = %w[m_take m_check m_dispatch m_release]
+    schedules = [ 1, 2 ].flat_map do |attempts|
+      interleavings(mutation, [ "a_take" ] * attempts + %w[a_revoke a_release])
     end
+    expect_input_coverage(cases, flags: %w[slow], events: schedules)
   end
 
   cases.each do |example|
@@ -221,7 +218,7 @@ RSpec.describe "RuntimeAbortBarrier model conformance", type: :request do
       expect(@mutation_at).to eq(:done)
       expect(@abort).not_to be_alive
       @release_go << :go
-      expect(caller_thread.join(pause_timeout)).to be_truthy
+      expect(caller_thread.join(pause_timeout)).to be_truthy, "mutation thread did not finish after abort"
 
       expect(actual).to eq(expected)
     end

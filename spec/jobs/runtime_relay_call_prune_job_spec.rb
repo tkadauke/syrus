@@ -17,23 +17,21 @@ RSpec.describe RuntimeRelayCallPruneJob do
     pending = relay_call("pending", state: "pending", completed_at: old)
     dispatched = relay_call("dispatched", state: "dispatched", completed_at: old)
 
-    batches = 0
-    allow(RuntimeRelayCall).to receive(:prunable).and_wrap_original do |method, **arguments|
-      method.call(**arguments).tap do |scope|
-        allow(scope).to receive(:in_batches).and_wrap_original do |batch_method, **batch_arguments, &block|
-          batch_method.call(**batch_arguments) do |batch|
-            batches += 1
-            block.call(batch)
-          end
-        end
-      end
+    # Observe actual deletes so an unbounded sweep cannot masquerade as batching.
+    batch_size = 2
+    deletions = []
+    observe = lambda do |*args|
+      payload = args.last
+      deletions << payload[:affected_rows] if payload[:sql].match?(/DELETE FROM .*runtime_relay_calls/i)
+    end
+    ActiveSupport::Notifications.subscribed(observe, "sql.active_record") do
+      described_class.perform_now(batch_size: batch_size, before: 24.hours.ago)
     end
 
-    described_class.perform_now(batch_size: 2, before: 24.hours.ago)
-
-    expect(batches).to eq(2)
+    expect(deletions).to all(be <= batch_size)
+    expect(deletions.sum).to eq(prunable.size)
     expect(RuntimeRelayCall.where(id: prunable.map(&:id))).to be_empty
-    expect(RuntimeRelayCall.where(id: [ fresh.id, pending.id, dispatched.id ]).count).to eq(3)
+    expect(RuntimeRelayCall.where(id: [ fresh.id, pending.id, dispatched.id ])).to contain_exactly(fresh, pending, dispatched)
   end
 
   it "never prunes a live call even when its completion timestamp is old" do
@@ -43,7 +41,7 @@ RSpec.describe RuntimeRelayCallPruneJob do
 
     described_class.perform_now(before: 1.day.ago)
 
-    expect(RuntimeRelayCall.where(id: live.map(&:id)).count).to eq(2)
+    expect(RuntimeRelayCall.where(id: live.map(&:id))).to match_array(live)
   end
 
   it "clears a byte channel after its last retained call is pruned" do

@@ -127,7 +127,7 @@ describe("ToolErrorCard", () => {
   })
 
   it("renders recovery copy and keeps raw debugging details collapsed by default", () => {
-    const { container } = render(<ToolErrorCard call={call({
+    render(<ToolErrorCard call={call({
       result_json: { message: "GitHub unavailable", retryable: true }
     })} />)
     const recovery = screen.getByText("Safe to retry after the transient dependency recovers.")
@@ -136,8 +136,7 @@ describe("ToolErrorCard", () => {
     expect(screen.getByText("Recovery")).toBeInTheDocument()
     expect(recovery.tagName).toBe("P")
     expect(recovery).not.toHaveClass("truncate")
-    expect(screen.getByText("Error details")).toBeInTheDocument()
-    expect(container.querySelector("details")?.open).toBe(false)
+    expect(screen.getByText("Error details").closest("details")).not.toHaveAttribute("open")
   })
 
   it("preserves the tool group's collapsed-by-default behavior and exposes raw details after expansion", async () => {

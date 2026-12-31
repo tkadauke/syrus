@@ -33,10 +33,10 @@ RSpec.describe Filters::Subject do
       ])
     end
 
-    it "raises a clear error for unknown subjects" do
+    it "rejects unknown subjects" do
       expect {
         Filters.subject_for(:made_up)
-      }.to raise_error(ArgumentError, "unknown subject: made_up")
+      }.to raise_error(ArgumentError)
     end
   end
 

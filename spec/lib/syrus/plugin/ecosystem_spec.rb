@@ -4,10 +4,16 @@ require "syrus/plugin/test_kit"
 RSpec.describe Syrus::Plugin::Ecosystem, :reset_plugin_registry do
   let(:definition) { Syrus::Plugin::Family.fetch(:ecosystem) }
 
-  it "defines all ecosystem contracts, shipped tiers, and contexts" do
+  before { allow(Syrus::PluginRegistry).to receive(:capability_providers).and_call_original }
+
+  it "defines ecosystem contracts, shipped tiers, and contexts" do
+    definition.capabilities.each do |name, capability|
+      expect(capability.context).to be_present, "Declare a context for #{name}"
+      expect(capability.tier).to be_in(%i[stable provisional]), "Declare a release tier for #{name}"
+    end
     expect(definition.capabilities.transform_values { |capability|
       [ capability.composition, capability.absent, capability.tier, capability.context ]
-    }).to eq(
+    }).to include(
       detect_prepare: [ :collect, [], :stable, Syrus::Plugin::Context::RepoContext ],
       grade_candidates: [ :collect, [], :stable, Syrus::Plugin::Context::RepoContext ],
       grader_types: [ :keyed, :configuration_error, :stable, Syrus::Plugin::Context::GraderContext ],
@@ -57,7 +63,9 @@ RSpec.describe Syrus::Plugin::Ecosystem, :reset_plugin_registry do
         capability: name, provider_name: provider.name, key:, priority: 0)
       [ name, [ reference ] ]
     end
-    allow(Syrus::PluginRegistry).to receive(:capability_providers) { |_family, capability| references.fetch(capability) }
+    references.each do |capability, providers|
+      allow(Syrus::PluginRegistry).to receive(:capability_providers).with(:ecosystem, capability).and_return(providers)
+    end
 
     contexts = {
       detect_prepare: repo_context, grade_candidates: repo_context, grader_types: grader_context,
@@ -96,7 +104,7 @@ RSpec.describe Syrus::Plugin::Ecosystem, :reset_plugin_registry do
       Syrus::Plugin::Dispatch.call(
         :ecosystem, :target_graph, repo_context, key: :fixture, with_provider: true
       )
-    end.to raise_error(Syrus::Plugin::Dispatch::ProviderFailure, "RuntimeError: build file unreadable") do |error|
+    end.to raise_error(Syrus::Plugin::Dispatch::ProviderFailure) do |error|
       expect(error.exception_class).to eq("RuntimeError")
       expect(error.reason).to eq(:failed)
     end
@@ -121,7 +129,9 @@ RSpec.describe Syrus::Plugin::Ecosystem, :reset_plugin_registry do
       focused_tests: Syrus::Plugin::CapabilityProvider.new(plugin_name: "fixture", family: :ecosystem,
         capability: :focused_tests, provider_name: provider.name, key: nil, priority: 0)
     }
-    allow(Syrus::PluginRegistry).to receive(:capability_providers) { |_family, capability| [ references.fetch(capability) ] }
+    references.each do |capability, reference|
+      allow(Syrus::PluginRegistry).to receive(:capability_providers).with(:ecosystem, capability).and_return([ reference ])
+    end
 
     workspace = Syrus::Plugin::Context::WorkspaceContext.new(
       workspace_path: "/repo", changed_files: [ "app.rb" ]

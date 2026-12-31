@@ -18,8 +18,12 @@ RSpec.describe "BundleSelection model conformance" do
   graphs = cases.group_by { |example| example.values_at("n", "edges") }
 
   it "covers every graph and every cap" do
-    expect(graphs.size).to eq(1158)
-    expect(graphs.values.map { |examples| examples.map { |e| e.fetch("cap") } }.uniq).to eq([ [ 1, 2, 3, 4, 5 ] ])
+    by_size = cases.group_by { |row| row.fetch("n") }
+    (0..5).each do |size|
+      links = (0...size).to_a.permutation(2).select { |from, to| size <= 3 || from > to }
+      rows = by_size.fetch(size).map { |row| row.merge("edges" => row.fetch("edges").sort) }
+      expect_input_coverage(rows, edges: edge_sets(links), cap: (1..5).to_a)
+    end
     expect(cases.count { |c| c.fetch("members") != (0...c.fetch("n")).first(c.fetch("cap")) }).to be > 100
   end
 
@@ -41,20 +45,21 @@ RSpec.describe "BundleSelection model conformance" do
     jobs
   end
 
-  graphs.each do |(n, edges), examples|
-    it "caps #{n} Jobs linked by #{edges.inspect} as the model does" do
+  it "caps every graph for both dependency and parent links" do
+    cap = nil
+    allow(AppSetting).to receive(:merge_train_max_size) { cap }
+    graphs.each do |(n, edges), examples|
       scope = LandingBundleAssembler::Scopes::PriorityTier.new(nil)
       mismatches = [ false, true ].flat_map do |parents|
         jobs = candidates_for(n, edges, parents:)
         examples.filter_map do |example|
           cap, members = example.values_at("cap", "members")
-          allow(AppSetting).to receive(:merge_train_max_size).and_return(cap)
           actual = scope.finalize(jobs).members.map { |job| jobs.index(job) }
           "cap #{cap}#{' (parent links)' if parents}: ruby #{actual.inspect}, model #{members.inspect}" unless actual == members
         end
       end
 
-      expect(mismatches).to be_empty, mismatches.join("\n")
+      expect(mismatches).to be_empty, -> { "#{n} Jobs linked by #{edges.inspect}: #{mismatches.join("\n")}" }
     end
   end
 end

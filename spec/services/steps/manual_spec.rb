@@ -6,7 +6,7 @@ RSpec.describe Steps::Manual, :ci_only do
   let(:step) { workflow.steps.find_by!(kind: "manual") }
   let(:run) { step.runs.create!(job: job, trigger_kind: workflow.trigger_kind, prompt: "Tighten the review UI copy.") }
   let(:handler) { described_class.new(run) }
-  let(:workspace) { instance_double(WorkflowWorkspace, setup: nil, path: Pathname.new("/tmp/workspace")) }
+  let(:workspace) { prepared_step_workspace(workflow, path: Pathname.new("/tmp/workspace")) }
 
   before do
     allow(handler).to receive(:workspace).and_return(workspace)
@@ -56,14 +56,10 @@ RSpec.describe Steps::Manual, :ci_only do
 
   it "logs and continues when best-effort diff capture fails" do
     allow(handler).to receive(:diff_against_default).and_raise(StandardError, "git exploded")
-    allow(handler).to receive(:log).and_call_original
 
-    expect(handler).to receive(:log).with(
-      "manual: could not capture diff against default: StandardError: git exploded",
-      kind: "system"
-    )
+    handler.call
 
-    expect { handler.call }.not_to raise_error
+    expect(run.job_logs.where(kind: "system").pluck(:chunk)).to include(a_string_including("StandardError", "git exploded"))
     expect(job.diff_review_versions).to be_empty
     expect(run.reload.agent_diff).to be_nil
   end

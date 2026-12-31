@@ -55,6 +55,14 @@ RSpec.describe StorageConnectivity do
     expect(described_class.transient_error?(error)).to be(false)
   end
 
+  # Regression: MinIO answered IncompleteBody (a 400) while its drive stalled,
+  # and the thumbnail requests that hit it surfaced as 500s.
+  it "treats an S3 IncompleteBody from a stalled upload as transient" do
+    error = Aws::S3::Errors::IncompleteBody.new(nil, "You did not provide the number of bytes specified by the Content-Length HTTP header.")
+
+    expect(described_class.transient_error?(error)).to be(true)
+  end
+
   it "does not treat an unrelated error whose message mentions a timeout as transient" do
     expect(described_class.transient_error?(RuntimeError.new("connection refused: try again, timed out"))).to be(false)
   end

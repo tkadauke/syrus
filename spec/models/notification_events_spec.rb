@@ -8,9 +8,9 @@ RSpec.describe "notification event generation" do
       job.notify_job_implemented_on_transition = true
       job.mark_implemented!
       job.save!
-    }.to change(Notification, :count).by(1)
+    }.to change(Notification.where(kind: "job_implemented", job: job), :count).by(1)
 
-    expect(Notification.last).to have_attributes(
+    expect(Notification.where(kind: "job_implemented", job: job).sole).to have_attributes(
       user: job.user,
       kind: "job_implemented",
       job: job,
@@ -25,7 +25,7 @@ RSpec.describe "notification event generation" do
     expect {
       job.mark_implemented!
       job.save!
-    }.not_to change(Notification, :count)
+    }.not_to change(Notification.where(kind: "job_implemented", job: job), :count)
   end
 
   it "creates a job_failed notification when repeated failures close a job" do
@@ -34,9 +34,9 @@ RSpec.describe "notification event generation" do
 
     expect {
       job.record_run_failure!
-    }.to change(Notification, :count).by(1)
+    }.to change(Notification.where(kind: "job_failed", job: job), :count).by(1)
 
-    expect(Notification.last).to have_attributes(
+    expect(Notification.where(kind: "job_failed", job: job).sole).to have_attributes(
       user: job.user,
       kind: "job_failed",
       job: job,
@@ -60,9 +60,9 @@ RSpec.describe "notification event generation" do
 
     expect {
       Workflows::PrFeedback.after_success(workflow)
-    }.to change(Notification, :count).by(1)
+    }.to change(Notification.where(kind: "pr_comment_addressed", job: job), :count).by(1)
 
-    expect(Notification.last).to have_attributes(
+    expect(Notification.where(kind: "pr_comment_addressed", job: job).sole).to have_attributes(
       user: job.user,
       kind: "pr_comment_addressed",
       job: job,
@@ -77,9 +77,9 @@ RSpec.describe "notification event generation" do
 
     expect {
       job.close!
-    }.to change(Notification, :count).by(1)
+    }.to change(Notification.where(kind: "pr_merged", job: job), :count).by(1)
 
-    expect(Notification.last).to have_attributes(
+    expect(Notification.where(kind: "pr_merged", job: job).sole).to have_attributes(
       user: job.user,
       kind: "pr_merged",
       job: job,
@@ -96,15 +96,15 @@ RSpec.describe "notification event generation" do
     epic = Factories.epic(user: user, repository: repository, state: "in_progress", title: "Ship notifications")
     Factories.job_record(user: user, repository: repository, epic: epic, state: "closed", closure_reason: "pr_merged")
     Factories.job_record(user: user, owner_user: other, repository: repository, epic: epic, state: "closed", closure_reason: "external_pr_merged")
-    Notification.delete_all
+    previous_ids = Notification.where(kind: "epic_completed").ids
     epic.update_columns(state: "in_progress", done_at: nil)
 
     expect {
       epic.reload
       epic.auto_complete!
-    }.to change(Notification, :count).by(2)
+    }.to change(Notification.where(kind: "epic_completed"), :count).by(2)
 
-    expect(Notification.where(kind: "epic_completed").pluck(:user_id, :body)).to contain_exactly(
+    expect(Notification.where(kind: "epic_completed").where.not(id: previous_ids).pluck(:user_id, :body)).to contain_exactly(
       [ user.id, "Epic \"Ship notifications\" completed" ],
       [ other.id, "Epic \"Ship notifications\" completed" ]
     )

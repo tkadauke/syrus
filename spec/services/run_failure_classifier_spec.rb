@@ -337,7 +337,7 @@ RSpec.describe RunFailureClassifier, :ci_only do
 
     expect(classification.classification).to eq("timeout")
     expect(classification.retryable).to eq(true)
-    expect(classification.reason).to include("timed out")
+    expect(classification.classifier_inputs).to include("error_class" => "Timeout::Error", "diagnostic_id" => run.run_diagnostic.id)
     expect(classification.diagnostic_summary).to include("Timeout::Error")
   end
 
@@ -1147,7 +1147,7 @@ RSpec.describe RunFailureClassifier, :ci_only do
 
     expect(result.classification).to eq("workspace_clone_timeout")
     expect(result.retryable).to eq(true)
-    expect(result.reason).to include("clone timed out")
+    expect(result.classifier_inputs.fetch("spawned_process_outcomes")).to include("timed_out")
   end
 
   it "classifies failed grader steps before worker-death noise" do
@@ -1329,7 +1329,7 @@ RSpec.describe RunFailureClassifier, :ci_only do
 
     expect(result.classification).to eq("database_lock")
     expect(result.retryable).to eq(true)
-    expect(result.reason).to include("connection exhaustion")
+    expect(result.classifier_inputs).to include("error_class" => "ActiveRecord::ConnectionNotEstablished")
   end
 
   it "classifies a declared table-full error as retryable database capacity" do
@@ -1393,7 +1393,7 @@ RSpec.describe RunFailureClassifier, :ci_only do
 
     expect(result.classification).to eq("disk_full")
     expect(result.retryable).to eq(true)
-    expect(result.reason).to include("disk was full")
+    expect(result.classifier_inputs).to include("error_class" => "Errno::ENOSPC")
   end
 
   it "classifies worker and agent process death" do
@@ -1849,7 +1849,9 @@ RSpec.describe RunFailureClassifier, :ci_only do
       authored!(described_class::UNCLASSIFIED, retryable: false, confidence: described_class::UNCLASSIFIED_CONFIDENCE,
                 inputs: { "run_state" => "failed", "step_kind" => "implement" })
 
-      expect(classification.reason).to include("unclassified application error")
+      result = classification
+      expect(result.classification).to eq(described_class::UNCLASSIFIED)
+      expect(result.classifier_inputs).to include("run_id" => run.id, "workflow_id" => run.workflow_id)
     end
   end
 

@@ -10,17 +10,10 @@ RSpec.describe "API: /api/v1/app/admin/retention_settings", type: :request do
   # (plugin-extendable) registry list core specs must not enumerate.
   let(:definition) { RetentionPolicyRegistry.fetch(:notification) }
 
-  # A real archivable entry, for the archive-before-delete toggle paths.
-  # `let!` so this resolves against the real (unstubbed) registry before the
-  # `before` block below narrows `.definitions` down to just `definition`.
-  let!(:archivable_definition) { RetentionPolicyRegistry.fetch(:run_diagnostic) }
+  let(:archivable_definition) { RetentionPolicyRegistry.fetch(:run_diagnostic) }
 
   def parse_body
     JSON.parse(response.body)
-  end
-
-  before do
-    allow(RetentionPolicyRegistry).to receive(:definitions).and_return([ definition ])
   end
 
   it "401s with a JSON error when signed out" do
@@ -43,6 +36,7 @@ RSpec.describe "API: /api/v1/app/admin/retention_settings", type: :request do
     sign_in_as(admin)
     set_retention(:notification, 10)
     allow(Rails).to receive(:cache).and_return(ActiveSupport::Cache::MemoryStore.new)
+    allow(TableSizeEstimator).to receive(:estimate).and_call_original
     allow(TableSizeEstimator).to receive(:estimate).with("notifications").and_return(
       TableSizeEstimator::Result.new(table_name: "notifications", row_count_estimate: 1000, byte_size_estimate: 200_000)
     )
@@ -102,14 +96,15 @@ RSpec.describe "API: /api/v1/app/admin/retention_settings", type: :request do
   it "decodes JSON-encoded worker budget scalars returned by MySQL" do
     sign_in_as(admin)
     observed_at = 1.minute.ago
-    worker_samples = double("worker samples query")
-    allow(WorkerHostHealthSample).to receive(:worker_role).and_return(worker_samples)
-    allow(worker_samples).to receive(:where).and_return(worker_samples)
-    allow(worker_samples).to receive(:recent).and_return(worker_samples)
-    allow(worker_samples).to receive(:limit).with(500).and_return(worker_samples)
-    allow(worker_samples).to receive(:pluck).and_return([
-      [ "worker-a", "storage-a", observed_at, 3.gigabytes.to_s, '"worker_environment"' ]
-    ])
+    # SQLite extracts string scalars as-is. Store the encoded values that
+    # MySQL returns for the same projection to exercise decoding on both.
+    source = "worker_environment"
+    source = source.to_json unless ActiveRecord::Base.connection.adapter_name.match?(/mysql/i)
+    WorkerHostHealthSample.create!(
+      hostname: "worker-a", worker_storage_key: "storage-a", role: "worker", version: "abc123",
+      observed_at: observed_at,
+      raw_metrics: { prepared_layer_cache_budget_bytes: 3.gigabytes.to_s, prepared_layer_cache_budget_source: source }
+    )
 
     get "/api/v1/app/admin/retention_settings"
 
@@ -144,7 +139,7 @@ RSpec.describe "API: /api/v1/app/admin/retention_settings", type: :request do
 
     expect(response).to have_http_status(:ok)
     expect(definition.setting.reload.retention_seconds).to eq(60.days.to_i)
-    expect(parse_body["message"]).to eq("Retention settings updated.")
+    expect(parse_body["message"]).to eq(I18n.t("api.admin_retention_settings.updated"))
   end
 
   it "permits 0 as the infinite-retention sentinel when the infinite flag is explicit" do
@@ -169,7 +164,7 @@ RSpec.describe "API: /api/v1/app/admin/retention_settings", type: :request do
 
     expect(response).to have_http_status(:unprocessable_content)
     expect(parse_body.dig("error", "code")).to eq("validation_failed")
-    expect(parse_body.dig("error", "message")).to include("Choose infinite retention explicitly")
+    expect(parse_body.dig("error", "message")).to include(I18n.t("api.admin_retention_settings.infinite_flag_required", table: definition.table_name))
     expect(definition.retention_value).to eq(30)
   end
 
@@ -183,7 +178,7 @@ RSpec.describe "API: /api/v1/app/admin/retention_settings", type: :request do
 
     expect(response).to have_http_status(:unprocessable_content)
     expect(parse_body.dig("error", "code")).to eq("validation_failed")
-    expect(parse_body.dig("error", "message")).to include("Enter a retention window")
+    expect(parse_body.dig("error", "message")).to include(I18n.t("api.admin_retention_settings.retention_value_required", table: definition.table_name))
     expect(definition.retention_value).to eq(30)
   end
 
@@ -224,7 +219,6 @@ RSpec.describe "API: /api/v1/app/admin/retention_settings", type: :request do
   end
 
   it "includes archive-before-delete fields for an archivable table, and omits the toggle for a non-archivable one" do
-    allow(RetentionPolicyRegistry).to receive(:definitions).and_return([ definition, archivable_definition ])
     sign_in_as(admin)
 
     get "/api/v1/app/admin/retention_settings"
@@ -246,7 +240,6 @@ RSpec.describe "API: /api/v1/app/admin/retention_settings", type: :request do
   end
 
   it "enables archive-before-delete for a table" do
-    allow(RetentionPolicyRegistry).to receive(:definitions).and_return([ definition, archivable_definition ])
     sign_in_as(admin)
 
     patch "/api/v1/app/admin/retention_settings", params: {
@@ -260,7 +253,6 @@ RSpec.describe "API: /api/v1/app/admin/retention_settings", type: :request do
   end
 
   it "disables archive-before-delete for a table (false is not treated as a blank/absent value)" do
-    allow(RetentionPolicyRegistry).to receive(:definitions).and_return([ definition, archivable_definition ])
     sign_in_as(admin)
     set_retention_archive(archivable_definition.key, true)
 

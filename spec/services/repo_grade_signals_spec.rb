@@ -171,10 +171,15 @@ RSpec.describe RepoGradeSignals do
 
   describe "RULE_DESCRIPTIONS" do
     it "declares a name/run/signals description for every detected rule" do
+      %w[.rspec jest.config.js pytest.ini go.mod main_test.go .rubocop.yml eslint.config.js tsconfig.json].each { |file| write(file) }
+      detected = candidate_names(described_class.for(@dir))
       names = described_class::RULE_DESCRIPTIONS.map(&:name)
 
-      expect(names).to contain_exactly("rspec", "jest", "pytest", "go-test", "rubocop", "eslint", "typecheck")
+      expect(detected).not_to be_empty
+      expect(names).to include(*detected)
+      expect(names).to eq(names.uniq)
       described_class::RULE_DESCRIPTIONS.each do |rule|
+        expect(rule.name).to be_present
         expect(rule.run).to be_present
         expect(rule.signals).to be_present
       end

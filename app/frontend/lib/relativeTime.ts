@@ -24,6 +24,12 @@ const RELATIVE_UNITS: Array<[Intl.RelativeTimeFormatUnit, number]> = [
   ["second", 1]
 ]
 
+export function formatCompactAge(date: Date, now = Date.now()): string {
+  const seconds = Math.max(0, Math.floor((now - date.getTime()) / 1000))
+  const [unit, divisor] = RELATIVE_UNITS.find(([, duration]) => seconds >= duration) ?? ["second", 1]
+  return new Intl.NumberFormat(intlLocale(), { style: "unit", unit, unitDisplay: "narrow" }).format(Math.floor(seconds / divisor))
+}
+
 // Short, locale-formatted UTC offset for the viewer's timezone (e.g. "GMT-4").
 // Used to disambiguate dense local-time displays -- like TimeAxis's tick
 // labels -- where there's no single timestamp to sanity-check via hover,

@@ -68,8 +68,8 @@ RSpec.describe Permissions::ApprovalProviderLifecycle do
     expect(result).to be_denied
     expect(request.reload).to be_rejected
     expect(item.reload).to be_denied
-    expect(PermissionRule.count).to eq(0)
-    expect(AuthorizedInvocation.count).to eq(0)
+    expect(PermissionRule.for_owner(user)).to be_empty
+    expect(AuthorizedInvocation.where(pending_action_item: item)).to be_empty
 
     routed = Permissions::AuthorizationRequestRouter.route!(user:, repository:, origin: job, subject: user,
       runtime_role: "implementer", deduplication_key: request.deduplication_key, purpose: "Restart again",
@@ -89,7 +89,7 @@ RSpec.describe Permissions::ApprovalProviderLifecycle do
     expect(calls.size).to eq(1)
     expect(item.reload).to be_pending
     expect(request.reload).to be_pending
-    expect(ChatPendingAction.count).to eq(1)
+    expect(ChatPendingAction.where(deduplication_key: request.deduplication_key)).to contain_exactly(request)
     expect(request.transitions.where(event_type: described_class::EVALUATED_EVENT).count).to eq(1)
   end
 
@@ -105,7 +105,7 @@ RSpec.describe Permissions::ApprovalProviderLifecycle do
     result = run(transcript: later)
 
     expect(result).to be_approved
-    expect(calls.last["transcript"].size).to eq(2)
+    expect(calls.last["transcript"].pluck("content")).to eq(later.pluck(:content))
     expect(request.transitions.where(event_type: described_class::EVALUATED_EVENT).count).to eq(2)
     expect(AuthorizedInvocation.where(pending_action_item: item).count).to eq(1)
   end
@@ -166,6 +166,6 @@ RSpec.describe Permissions::AuthorizationRequestRouter, "AI approval wiring", :c
         policy_chain: [], decisive_rule: {}, requested_durations: %w[invocation] })
 
     expect(result.request.reload).to be_confirmed
-    expect(AuthorizedInvocation.count).to eq(1)
+    expect(AuthorizedInvocation.where(pending_action_item: result.request.authorization_items).sole).to be_issued
   end
 end

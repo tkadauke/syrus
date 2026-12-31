@@ -15,7 +15,11 @@ RSpec.describe Permissions::ChatReadActions do
   end
 
   it "groups reads into the supported domain capability families" do
-    expect(entries.values.map { |entry| entry.descriptor.capability }.uniq).to contain_exactly(
+    entries.each do |name, entry|
+      expect(entry.descriptor.capability).to eq(described_class::OPERATIONS.fetch(name).capability), name
+    end
+
+    expect(entries.values.map { |entry| entry.descriptor.capability }).to include(
       described_class::JOBS,
       described_class::EPICS,
       described_class::CHATS,

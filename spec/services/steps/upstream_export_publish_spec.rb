@@ -10,15 +10,17 @@ RSpec.describe Steps::UpstreamExportPublish do
   let(:step) { workflow.steps.find_by!(kind: "upstream_export_publish") }
   let(:run) { Run.create!(job: job, step: step, trigger_kind: "upstream_export") }
   let(:handler) { described_class.new(run) }
-  let(:client) { instance_double(GithubClient) }
+  let(:client) { GithubClient.new(user: user, access_token: "ghp_test") }
 
   def stub_policy(target_branch:)
-    allow(DeliveryPolicy).to receive(:for).with(repository: repository, job: job).and_return(
-      instance_double(DeliveryPolicy, upstream_export_target_branch: target_branch)
-    )
+    policy = DeliveryPolicy.new(repository: repository, job: job)
+    allow(policy).to receive(:upstream_export_target_branch).and_return(target_branch)
+    allow(DeliveryPolicy).to receive(:for).and_call_original
+    allow(DeliveryPolicy).to receive(:for).with(repository: repository, job: job).and_return(policy)
   end
 
   before do
+    allow(GithubClient).to receive(:for).and_call_original
     allow(GithubClient).to receive(:for).with(repository: canonical, user: user).and_return(client)
     allow(client).to receive(:open_pull_request_for_head).and_return(nil)
     allow(client).to receive(:pull_request).and_return(OpenStruct.new(state: "open", merged: false, merged_at: nil))
@@ -28,13 +30,17 @@ RSpec.describe Steps::UpstreamExportPublish do
     repository.update!(upstream_repository: nil)
     stub_policy(target_branch: "main")
 
-    expect { handler.call }.to raise_error(Steps::Base::StepFailed, /has no in-instance upstream_repository/)
+    expect { handler.call }.to raise_error(Steps::Base::StepFailed)
+    expect(client).not_to have_received(:open_pull_request_for_head)
+    expect(job.pr_links).to be_empty
   end
 
   it "raises StepFailed when the resolved target branch is blank" do
     stub_policy(target_branch: nil)
 
-    expect { handler.call }.to raise_error(Steps::Base::StepFailed, /could not resolve/)
+    expect { handler.call }.to raise_error(Steps::Base::StepFailed)
+    expect(client).not_to have_received(:open_pull_request_for_head)
+    expect(job.pr_links).to be_empty
   end
 
   context "opening a new PR (canonical has a configured intake/development branch)" do

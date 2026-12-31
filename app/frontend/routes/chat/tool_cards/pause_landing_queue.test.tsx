@@ -1,3 +1,4 @@
+import { expectCatalogExamples } from "../../../../../spec/support/toolCardAssertions"
 import { render, screen } from "@testing-library/react"
 import { describe, expect, it } from "vitest"
 import type { ChatPendingActionInline } from "../../../api/chats"
@@ -32,7 +33,7 @@ function liveAction(state: ChatPendingActionInline["state"], executionStatus?: s
 
 describe("pause_landing_queue tool card", () => {
   it("registers pending, paused, and rejected catalog fixtures", () => {
-    expect(examples.map((example) => example.id)).toEqual(["pending_confirmation", "paused", "rejected"])
+    expectCatalogExamples(examples, ["pending_confirmation", "paused", "rejected"])
   })
 
   it.each([

@@ -143,9 +143,9 @@ RSpec.describe Workflows::MergeTrain do
       train = MergeTrain.create!(epic: epic, repository: repository, base_branch: "master")
       workflow = described_class.instantiate(job: tip, artifacts: { "merge_train_id" => train.id })
 
-      expect(DeployContinuousTrigger).to receive(:after_landing!).with(repository)
+      stub_repository_content(repository, files: { SyrusYml::CONFIG_FILE => "deploy:\n  run: bin/deploy\n  mode: continuous\n" })
 
-      described_class.after_success(workflow)
+      expect { described_class.after_success(workflow) }.to have_enqueued_job(MaybeDeployJob).with(repository.id)
     end
   end
 end

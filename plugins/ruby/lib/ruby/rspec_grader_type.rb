@@ -31,6 +31,8 @@ module Ruby
     end
 
     def grade_steps
+      validate_excluded_spec_paths!
+      validate_include_ci_tags!
       return fixed_full_path_grade_steps if fixed_full_path?
 
       landing_coverage = coverage_for_phases?(coverage?, landing_phases)
@@ -332,6 +334,17 @@ module Ruby
     end
 
     def full_command(coverage:)
+      if include_ci_tags?
+        return rspec_command(
+          mode: "full",
+          junit_output: junit_output(full_name),
+          json_output: json_output(full_name),
+          coverage: coverage,
+          env: { "RUN_CI_ONLY_SPECS" => "true" },
+          args: [ *combined_ci_tag_args, *rspec_paths ]
+        )
+      end
+
       rspec_command(
         mode: "full",
         junit_output: junit_output(full_name),
@@ -339,6 +352,20 @@ module Ruby
         coverage: coverage,
         args: [ *tag_args_for("full"), *rspec_paths ]
       )
+    end
+
+    # A fixed_full_path grader that runs files the CI suite leaves to it (see
+    # exclude_paths) runs their CI-tag examples too, the way the combined CI
+    # pass does: otherwise those examples ran nowhere once the suite stopped
+    # running the files.
+    def include_ci_tags?
+      ActiveModel::Type::Boolean.new.cast(config["include_ci_tags"])
+    end
+
+    def validate_include_ci_tags!
+      return unless include_ci_tags?
+      raise ArgumentError, "include_ci_tags requires fixed_full_path" unless fixed_full_path?
+      raise ArgumentError, "include_ci_tags requires tags.ci.include" if tags_for("ci", "include").empty?
     end
 
     def ci_command(coverage:, shard: nil)
@@ -415,7 +442,7 @@ module Ruby
         args: [ *combined_tags, SHARD_FILES_EXPANSION ],
         shell_expand_args: true,
         exclude_paths: serial_paths,
-        pre_command: shard_files_command(index, count, serial_paths),
+        pre_command: shard_files_command(index, count, serial_paths + excluded_spec_paths),
         guard_empty_shard: true,
         # The serial paths run once: in a grader of their own with
         # `serial_shard`, otherwise in the last shard.
@@ -434,13 +461,23 @@ module Ruby
     # paths (minus the serial paths), assigned longest-first to the lightest
     # shard. A file's weight is its recorded runtime from the suite-wide
     # profile when one was materialized (one snapshot per round, identical for
-    # every shard); files without history are weighted by size, scaled to
-    # seconds by the profiled files' runtime per byte. Without a profile the
-    # split is by file size alone. Balancing by size left shards between six
+    # every shard). A file without history is estimated at the mean runtime of
+    # the profiled files under its nearest directory that has any, or, with
+    # none, by size at the profiled files' runtime per byte. Without a profile
+    # the split is by file size alone.
+    #
+    # The estimate matters most for a long spec just split into parts: the
+    # parts are small files with no history, and weighed by size they were
+    # near-weightless, so the longest-first fill dealt them all to the same
+    # lightest shard. Within the shard parallel_rspec's runtime grouping then
+    # gave every file missing from its per-process log the same token runtime
+    # and piled them onto one process again. So the shard also records its
+    # files' weights in that log where it has none (a file new to the suite,
+    # or one the partition moved here from another shard). Balancing by size left shards between six
     # and seventeen minutes apart, and the round waits for the slowest.
     def shard_files_command(index, count, excluded)
       script = Base64.strict_encode64(<<~'RUBY')
-        index, count, profile = Integer(ARGV.shift), Integer(ARGV.shift), ARGV.shift
+        index, count, profile, process_log = Integer(ARGV.shift), Integer(ARGV.shift), ARGV.shift, ARGV.shift
         paths, excluded = ARGV.join("\0").split("\0--\0", 2).map { |part| part.to_s.split("\0") }
         excluded = Array(excluded).map { |path| path.delete_prefix("./") }
         files = Array(paths).flat_map do |path|
@@ -461,7 +498,26 @@ module Ruby
         profiled = files.select { |file| runtimes.key?(file) }
         profiled_bytes = profiled.sum { |file| File.size(file) }
         rate = profiled_bytes.positive? ? profiled.sum { |file| runtimes[file] } / profiled_bytes : nil
-        weight = ->(file) { runtimes.fetch(file) { rate ? File.size(file) * rate : File.size(file).to_f } }
+        directories = {}
+        profiled.each do |file|
+          directory = file
+          until directory == File.dirname(directory)
+            directory = File.dirname(directory)
+            totals = (directories[directory] ||= [ 0.0, 0 ])
+            totals[0] += runtimes[file]
+            totals[1] += 1
+          end
+        end
+        estimate = lambda do |file|
+          directory = file
+          until directory == File.dirname(directory)
+            directory = File.dirname(directory)
+            totals = directories[directory]
+            return totals[0] / totals[1] if totals
+          end
+          rate ? File.size(file) * rate : File.size(file).to_f
+        end
+        weight = ->(file) { runtimes.fetch(file) { estimate.call(file) } }
         loads = Array.new(count, 0.0)
         buckets = Array.new(count) { [] }
         files.sort_by { |file| [ -weight.call(file), file ] }.each do |file|
@@ -469,11 +525,18 @@ module Ruby
           buckets[target] << file
           loads[target] += weight.call(file)
         end
-        puts buckets.fetch(index - 1).sort.join(" ")
+        shard = buckets.fetch(index - 1).sort
+        if !process_log.empty? && File.file?(process_log) && runtimes.any?
+          logged = File.foreach(process_log).map { |line| line.strip.rpartition(":").first.delete_prefix("./") }.to_set
+          missing = shard.reject { |file| logged.include?(file) }
+          File.open(process_log, "a") { |log| missing.each { |file| log.puts("#{file}:#{weight.call(file).round(3)}") } } if missing.any?
+        end
+        puts shard.join(" ")
       RUBY
-      args = Shellwords.join([ index.to_s, count.to_s, shard_runtime_profile_path, *rspec_paths, "--", *excluded ])
+      process_log = parallel_runtime_grouping? ? parallel_runtime_log("ci") : ""
+      args = Shellwords.join([ index.to_s, count.to_s, shard_runtime_profile_path, process_log, *rspec_paths, "--", *excluded ])
       <<~BASH.squish
-        #{SHARD_FILES_VARIABLE}="$(ruby -rbase64 -e 'eval(Base64.strict_decode64(ARGV.shift))' #{script} #{args})" ||
+        #{SHARD_FILES_VARIABLE}="$(ruby -rbase64 -rset -e 'eval(Base64.strict_decode64(ARGV.shift))' #{script} #{args})" ||
         { echo "[rspec] could not compute shard #{index}/#{count}'s spec files"; exit 1; };
         echo "[rspec] shard #{index}/#{count}: $(echo $#{SHARD_FILES_VARIABLE} | wc -w | tr -d ' ') spec file(s)";
       BASH
@@ -518,6 +581,49 @@ module Ruby
     # same file. The full RSpec graders still run these before landing.
     def focused_exclude
       Array(config["focused_exclude"]).map(&:to_s).map(&:strip).reject(&:empty?).map { |path| project_relative(path) }
+    end
+
+    # Spec paths this grader never runs, in any mode, because another grader
+    # of the same rounds runs them: `exclude_paths`. The repository-wide
+    # consistency specs have a grader of their own that runs them once and
+    # fails its round fast; the suite leaves them to it, so the shards, the
+    # unsharded passes and the focused selection all skip them. A directory
+    # ends in "/", a file in "_spec.rb"; any other entry names a directory.
+    def excluded_spec_paths
+      Array(config["exclude_paths"]).map(&:to_s).map(&:strip).reject(&:empty?).map do |path|
+        relative = project_relative(path).delete_prefix("./")
+        relative.end_with?("/", "_spec.rb") ? relative : "#{relative}/"
+      end
+    end
+
+    # The suite's other path lists must not overlap what it leaves to another
+    # grader: an explicit serial path still runs, and an always-included one
+    # would be run here as well. A path the suite is configured to run may
+    # contain an excluded one -- `spec` contains every one of them -- but not
+    # lie inside one: RSpec runs a file named on its command line whatever it
+    # excludes.
+    def validate_excluded_spec_paths!
+      excluded = excluded_spec_paths
+      return if excluded.empty?
+
+      unsafe = excluded.grep(/[,*?\[\]{}]/)
+      raise ArgumentError, "exclude_paths must name plain paths, not patterns: #{unsafe.join(', ')}" if unsafe.any?
+
+      { "parallel_rspec.serial_paths" => parallel_serial_paths, "focused_always_include" => focused_always_include }.each do |key, paths|
+        overlap = paths.select { |path| excluded.any? { |owned| spec_path_within?(path, owned) || spec_path_within?(owned, path) } }
+        raise ArgumentError, "exclude_paths overlaps #{key}: #{overlap.join(', ')}" if overlap.any?
+      end
+
+      inside = rspec_paths.select { |path| excluded.any? { |owned| spec_path_within?(path, owned) } }
+      raise ArgumentError, "exclude_paths covers the paths this grader runs: #{inside.join(', ')}" if inside.any?
+    end
+
+    def spec_path_within?(path, prefix)
+      path = path.delete_prefix("./")
+      prefix = prefix.delete_prefix("./")
+      return path.start_with?(prefix) if prefix.end_with?("/")
+
+      path == prefix || path.start_with?("#{prefix}/")
     end
 
     def focused_always_include_snippet
@@ -615,9 +721,9 @@ module Ruby
         rm -f #{junit} #{json} &&
         #{database_prepare_command}
         if bundle exec ruby -e 'gem "rspec_junit_formatter"' >/dev/null 2>&1; then
-          #{env_prefix} bundle exec rspec --format progress --format json --out #{json} --format RspecJunitFormatter --out #{junit} #{static_args};
+          #{env_prefix} bundle exec rspec --format progress --format json --out #{json} --format RspecJunitFormatter --out #{junit} #{serial_exclude_args} #{static_args};
         else
-          #{env_prefix} bundle exec rspec --format progress --format json --out #{json} #{static_args};
+          #{env_prefix} bundle exec rspec --format progress --format json --out #{json} #{serial_exclude_args} #{static_args};
         fi
       BASH
       skip_setup ? command : "#{setup_prefix} && #{command}"
@@ -806,7 +912,7 @@ module Ruby
     def previous_failure_gate(mode, junit_output:)
       junit = Shellwords.escape(junit_output)
       junit_dir = Shellwords.escape(File.dirname(junit_output))
-      ci_mode = mode.to_s == "ci"
+      ci_mode = mode.to_s == "ci" || (mode.to_s == "full" && include_ci_tags?)
       gate_env = ci_mode ? "RUN_CI_ONLY_SPECS=true " : "RUN_CI_ONLY_SPECS=false "
       # A CI grader has two passes: the parallel pass excludes ci_only and the
       # serial pass includes it. Previous failures can therefore come from
@@ -877,12 +983,31 @@ module Ruby
 
     PARALLEL_PROCESS_PLACEHOLDER = "__SYRUS_RSPEC_PROCESSES__"
 
-    # parallel_rspec matches --exclude-pattern against each spec file path.
+    # parallel_rspec matches --exclude-pattern against each spec file path it
+    # finds under a directory argument, and keeps only the last pattern given,
+    # so the serial paths and the paths left to another grader share one.
     def parallel_exclude_args(paths)
-      return [] if paths.empty?
+      alternatives = paths.map { |path| Regexp.escape(path.delete_prefix("./")) } +
+        excluded_spec_paths.map { |path| path.end_with?("/") ? Regexp.escape(path) : "#{Regexp.escape(path)}\\z" }
+      return [] if alternatives.empty?
 
-      alternatives = paths.map { |path| Regexp.escape(path.delete_prefix("./")) }
-      [ "--exclude-pattern", "\\A(?:\\./)?(?:#{alternatives.join("|")})" ]
+      [ "--exclude-pattern", "\\A(?:\\./)?(?:#{alternatives.uniq.join("|")})" ]
+    end
+
+    # RSpec's own --exclude-pattern, for a serial run: a glob it subtracts
+    # from the files it finds under each directory argument. Absolute, because
+    # RSpec joins a pattern that does not start with the directory it is
+    # searching onto that directory, and a pattern list is judged by its first
+    # entry. RSpec compares expanded paths, so the prefix is the physical
+    # working directory, as Ruby sees it, rather than a symlinked $PWD.
+    def serial_exclude_args
+      return "" if excluded_spec_paths.empty?
+
+      globs = excluded_spec_paths.map do |path|
+        quoted = path.gsub(/["\\`$]/) { |character| "\\#{character}" }
+        "$(pwd -P)/#{quoted}#{'**/*_spec.rb' if path.end_with?('/')}"
+      end
+      %(--exclude-pattern "#{globs.join(',')}")
     end
 
     def parallel_static_group_args
@@ -1046,7 +1171,7 @@ module Ruby
       replacements = {
         "__SYRUS_SCOPE__" => focused_scope.inspect,
         "__SYRUS_PROJECT_PATH__" => project_path.to_s.inspect,
-        "__SYRUS_FOCUSED_EXCLUDE__" => focused_exclude.inspect
+        "__SYRUS_FOCUSED_EXCLUDE__" => (focused_exclude + excluded_spec_paths).uniq.inspect
       }
       replacements.reduce(focused_selector_template) { |script, (marker, value)| script.sub(marker) { value } }
     end
@@ -1144,7 +1269,7 @@ module Ruby
         skipped = selected.select { |spec| excluded.call(spec) }
         if skipped.any?
           warn "[rspec] focused selection: not running #{skipped.size} spec file(s) listed in focused_exclude " \
-               "(another grader runs them; the full RSpec graders cover them before landing): #{skipped.join(", ")}"
+               "or exclude_paths (another grader runs them): #{skipped.join(", ")}"
           selected -= skipped
         end
         # The base is known and Ruby changed, but no spec covers it. The full

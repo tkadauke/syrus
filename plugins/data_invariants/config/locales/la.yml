@@ -17,6 +17,9 @@ la:
         missing_credentials: "Restitue documenta accessus, deinde regulam proba et activa."
         invalid_query: "Emenda SQL et versionem novam publica, deinde eam proba et activa."
   data_invariants:
+    navigation:
+      title: "Invariabilia datorum"
+      rules: "Regulae"
     monitor:
       title: "Invariabilia datorum"
       summary: "Violationes apertae in basi datorum Syrus: %{count}"

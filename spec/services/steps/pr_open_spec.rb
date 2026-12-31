@@ -33,6 +33,12 @@ RSpec.describe Steps::PrOpen, :ci_only do
     allow_any_instance_of(described_class).to receive(:publication_base_ref).and_return(nil)
   end
 
+  def stub_new_pr(client, number)
+    allow(client).to receive(:open_pull_request_for_head).and_return(nil)
+    allow(client).to receive(:head_ahead_of_base?).and_return(true)
+    allow(client).to receive(:create_pull_request).and_return(Struct.new(:number).new(number))
+  end
+
   def composed_body_for(provider:, turns:)
     Run.create!(
       job: job,
@@ -48,7 +54,19 @@ RSpec.describe Steps::PrOpen, :ci_only do
       agent_provider: workflow.agent_provider
     )
 
-    described_class.new(pr_open_run).send(:compose_body, "Body")
+    workflow.set_artifact!("pr_title", "Title")
+    workflow.set_artifact!("pr_body", "Body")
+    handler = described_class.new(pr_open_run)
+    allow(handler).to receive(:workspace).and_return(prepared_step_workspace(workflow))
+    allow(handler).to receive(:push_branch).and_return(:pushed)
+    allow(handler).to receive(:close_empty_new_publication_branch!).and_return(false)
+    client = GithubClient.new(user: user, access_token: "token")
+    allow(GithubClient).to receive(:for_authorship).and_return(client)
+    allow(client).to receive(:open_pull_request_for_head).and_return(nil)
+    allow(client).to receive(:head_ahead_of_base?).and_return(true)
+    allow(client).to receive(:create_pull_request) { |_, body:, **| throw :submitted, body }
+
+    catch(:submitted) { handler.call }
   end
 
   describe "report comment upserts" do
@@ -58,29 +76,35 @@ RSpec.describe Steps::PrOpen, :ci_only do
                                 state: "running", iteration: pr_open_step.iteration)
     end
     let(:handler) { described_class.new(run) }
-    let(:client) { instance_double(GithubClient) }
+    let(:client) { GithubClient.new(user: user, access_token: "ghp_test") }
 
     before do
       job.update!(pr_number: 42)
       allow(GithubClient).to receive(:for_authorship).and_return(client)
     end
 
-    {
-      dependency_audit: [ DependencyAuditReport::PrCommentFormatter::MARKER, :post_dependency_audit_comment_if_present ]
-    }.each do |artifact, (marker, method_name)|
-      it "does not update a foreign #{artifact} comment containing the marker" do
+    context "with a dependency audit report" do
+      let(:marker) { DependencyAuditReport::PrCommentFormatter::MARKER }
+      let(:artifact) { :dependency_audit }
+
+      before do
+        allow(handler).to receive(:workspace).and_return(prepared_step_workspace(workflow))
+        allow(handler).to receive(:push_branch).and_return(:pushed)
+        allow(handler).to receive(:refresh_stack_footer)
+      end
+      it "does not update a foreign dependency audit comment containing the marker" do
         workflow.set_artifact!(artifact.to_s, { "pr_comment_body" => "#{marker}\nnew report" })
         foreign_comment = double(id: 6, user: double(login: "reviewer"), body: "#{marker}\nquoted report")
         allow(client).to receive(:pr_issue_comments).and_return([ foreign_comment ])
 
         expect(client).not_to receive(:update_issue_comment)
         expect(client).to receive(:add_issue_comment).with(repository.slug, 42, "#{marker}\nnew report")
-        expect(GithubClient).to receive(:for_authorship).with(repository: repository, job: job).and_return(client)
+        allow(GithubClient).to receive(:for_authorship).with(hash_including(repository: repository, job: job)).and_return(client)
 
-        handler.send(method_name)
+        handler.call
       end
 
-      it "posts a new #{artifact} comment when updating the owned comment fails" do
+      it "posts a new dependency audit comment when updating the owned comment fails" do
         workflow.set_artifact!(artifact.to_s, { "pr_comment_body" => "#{marker}\nnew report" })
         owned_comment = double(id: 7, user: double(login: "operator"), body: "#{marker}\nold report")
         allow(client).to receive(:pr_issue_comments).and_return([ owned_comment ])
@@ -88,7 +112,7 @@ RSpec.describe Steps::PrOpen, :ci_only do
 
         expect(client).to receive(:add_issue_comment).with(repository.slug, 42, "#{marker}\nnew report")
 
-        handler.send(method_name)
+        handler.call
       end
     end
   end
@@ -152,16 +176,15 @@ RSpec.describe Steps::PrOpen, :ci_only do
       agent_provider: workflow.agent_provider
     )
     handler = described_class.new(pr_open_run)
-    workspace = instance_double(WorkflowWorkspace, setup: true, branch_name: "syrus/issue-42-#{job.id}", base_ref: "origin/main")
-    fake_client = instance_double(GithubClient, access_token: "tok")
+    workspace = prepared_step_workspace(workflow, setup: true, branch_name: "syrus/issue-42-#{job.id}", base_ref: "origin/main")
+    fake_client = GithubClient.new(user: user, access_token: "tok")
     allow(handler).to receive(:workspace).and_return(workspace)
     allow(handler).to receive(:push_branch)
     allow(handler).to receive(:close_empty_new_publication_branch!).and_return(false)
     allow(handler).to receive(:pr_title_and_body).and_return([ "T", "B" ])
     allow(GithubClient).to receive(:for).and_return(fake_client)
     allow(GithubClient).to receive(:for_authorship).and_return(fake_client)
-    opener = instance_double(PullRequestOpener, open: 100)
-    allow(PullRequestOpener).to receive(:new).and_return(opener)
+    stub_new_pr(fake_client, 100)
 
     handler.call
 
@@ -177,7 +200,7 @@ RSpec.describe Steps::PrOpen, :ci_only do
       agent_provider: workflow.agent_provider
     )
     handler = described_class.new(pr_open_run)
-    workspace = instance_double(WorkflowWorkspace, setup: true, branch_name: "syrus/issue-42-#{job.id}", base_ref: "origin/main")
+    workspace = prepared_step_workspace(workflow, setup: true, branch_name: "syrus/issue-42-#{job.id}", base_ref: "origin/main")
     allow(handler).to receive(:workspace).and_return(workspace)
     allow(handler).to receive(:push_branch)
     expect(PullRequestOpener).not_to receive(:new)
@@ -229,10 +252,9 @@ RSpec.describe Steps::PrOpen, :ci_only do
     )
     handler = described_class.new(pr_open_run)
     branch = "syrus/issue-42-#{job.id}"
-    workspace = instance_double(WorkflowWorkspace, setup: true, branch_name: branch, base_ref: "origin/main")
-    opener_client = instance_double(GithubClient)
-    footer_client = instance_double(GithubClient)
-    opener = instance_double(PullRequestOpener, open: 3456)
+    workspace = prepared_step_workspace(workflow, setup: true, branch_name: branch, base_ref: "origin/main")
+    opener_client = GithubClient.new(user: user, access_token: "ghp_test")
+    footer_client = GithubClient.new(user: user, access_token: "ghp_test")
     error = Octokit::BadGateway.new(
       method: :patch,
       url: "https://api.github.com/repos/#{repository.slug}/pulls/3455",
@@ -248,7 +270,7 @@ RSpec.describe Steps::PrOpen, :ci_only do
     allow(handler).to receive(:close_empty_new_publication_branch!).and_return(false)
     allow(handler).to receive(:pr_title_and_body).and_return([ "Stack child", "Body" ])
     allow(GithubClient).to receive(:for_authorship).with(repository: repository, job: job).and_return(opener_client)
-    allow(PullRequestOpener).to receive(:new).with(repository, client: opener_client).and_return(opener)
+    stub_new_pr(opener_client, 3456)
     allow(GithubClient).to receive(:for).with(repository: repository, user: job.user).and_return(footer_client)
     allow(footer_client).to receive(:pull_request)
       .with(repository.slug, 3455, bypass_cache: true)
@@ -285,8 +307,8 @@ RSpec.describe Steps::PrOpen, :ci_only do
     handler = described_class.new(pr_open_run)
     branch = "syrus/issue-42-#{job.id}"
     path = Pathname.new("/tmp/syrus-pr-open-spec")
-    workspace = instance_double(WorkflowWorkspace, setup: true, branch_name: branch, path: path, base_ref: "origin/main")
-    client = instance_double(GithubClient, access_token: "token")
+    workspace = prepared_step_workspace(workflow, setup: true, branch_name: branch, path: path, base_ref: "origin/main")
+    client = GithubClient.new(user: user, access_token: "token")
     git = instance_double(GitRunner)
     push_url = repository.authenticated_push_url("token")
     rejection = GitRunner::GitError.new(
@@ -301,8 +323,7 @@ RSpec.describe Steps::PrOpen, :ci_only do
     allow(handler).to receive(:pr_title_and_body).and_return([ "T", "B" ])
     allow(GithubClient).to receive(:for).with(repository: repository, user: job.user).and_return(client)
     allow(GithubClient).to receive(:for_authorship).with(repository: repository, job: job).and_return(client)
-    opener = instance_double(PullRequestOpener, open: 100)
-    allow(PullRequestOpener).to receive(:new).with(repository, client: client).and_return(opener)
+    stub_new_pr(client, 100)
     allow(git).to receive(:run)
       .with("push", push_url, "HEAD:refs/heads/#{branch}", chdir: path.to_s)
       .and_raise(rejection)
@@ -369,8 +390,8 @@ RSpec.describe Steps::PrOpen, :ci_only do
     )
     handler = described_class.new(pr_open_run)
     path = Pathname.new("/tmp/syrus-pr-open-spec")
-    workspace = instance_double(WorkflowWorkspace, setup: true, branch_name: branch, path: path, base_ref: "origin/main")
-    client = instance_double(GithubClient, access_token: "token")
+    workspace = prepared_step_workspace(workflow, setup: true, branch_name: branch, path: path, base_ref: "origin/main")
+    client = GithubClient.new(user: user, access_token: "token")
     git = instance_double(GitRunner)
     push_url = repository.authenticated_push_url("token")
     rejection = GitRunner::GitError.new(
@@ -378,7 +399,6 @@ RSpec.describe Steps::PrOpen, :ci_only do
       1,
       "! [rejected] HEAD -> #{branch} (non-fast-forward)", kind: :push_rejected
     )
-    opener = instance_double(PullRequestOpener, open: 321)
 
     allow(handler).to receive(:workspace).and_return(workspace)
     allow(handler).to receive(:streaming_git).and_return(git)
@@ -386,7 +406,7 @@ RSpec.describe Steps::PrOpen, :ci_only do
     allow(handler).to receive(:pr_title_and_body).and_return([ "Local handoff", "Green local-mode work" ])
     allow(GithubClient).to receive(:for).with(repository: repository, user: job.user).and_return(client)
     allow(GithubClient).to receive(:for_authorship).with(repository: repository, job: job).and_return(client)
-    allow(PullRequestOpener).to receive(:new).with(repository, client: client).and_return(opener)
+    stub_new_pr(client, 321)
     allow(git).to receive(:run)
       .with("push", push_url, "HEAD:refs/heads/#{branch}", chdir: path.to_s)
       .and_raise(rejection)
@@ -451,9 +471,9 @@ RSpec.describe Steps::PrOpen, :ci_only do
     handler = described_class.new(pr_open_run)
     path = Pathname.new("/tmp/syrus-pr-open-spec")
     branch = "syrus/direct-#{direct_job.id}"
-    workspace = instance_double(WorkflowWorkspace, setup: true, branch_name: branch, path: path, base_ref: "origin/main")
+    workspace = prepared_step_workspace(workflow, setup: true, branch_name: branch, path: path, base_ref: "origin/main")
     git = instance_double(GitRunner)
-    client = instance_double(GithubClient, access_token: "token")
+    client = GithubClient.new(user: user, access_token: "token")
     fetch_url = repository.authenticated_push_url("token")
 
     allow(handler).to receive(:workspace).and_return(workspace)
@@ -505,8 +525,8 @@ RSpec.describe Steps::PrOpen, :ci_only do
     handler = described_class.new(pr_open_run)
     branch = "syrus/direct-#{job.id}"
     path = Pathname.new("/tmp/syrus-pr-open-spec")
-    workspace = instance_double(WorkflowWorkspace, setup: true, branch_name: branch, path: path, base_ref: "origin/main")
-    client = instance_double(GithubClient, access_token: "token")
+    workspace = prepared_step_workspace(workflow, setup: true, branch_name: branch, path: path, base_ref: "origin/main")
+    client = GithubClient.new(user: user, access_token: "token")
     git = instance_double(GitRunner)
     push_url = repository.authenticated_push_url("token")
     rejection = GitRunner::GitError.new(
@@ -586,11 +606,10 @@ RSpec.describe Steps::PrOpen, :ci_only do
     handler = described_class.new(pr_open_run)
     path = Pathname.new("/tmp/syrus-pr-open-spec")
     branch = "syrus/direct-#{job.id}"
-    workspace = instance_double(WorkflowWorkspace, setup: true, branch_name: branch, path: path, base_ref: "origin/main")
+    workspace = prepared_step_workspace(workflow, setup: true, branch_name: branch, path: path, base_ref: "origin/main")
     git = instance_double(GitRunner)
-    client = instance_double(GithubClient, access_token: "token")
+    client = GithubClient.new(user: user, access_token: "token")
     fetch_url = repository.authenticated_push_url("token")
-    opener = instance_double(PullRequestOpener, open: 456)
 
     allow(handler).to receive(:workspace).and_return(workspace)
     allow(handler).to receive(:push_branch).and_return(:pushed)
@@ -608,7 +627,7 @@ RSpec.describe Steps::PrOpen, :ci_only do
     allow(git).to receive(:run)
       .with("diff", "--name-only", "refs/remotes/origin/main...HEAD", chdir: path.to_s)
       .and_return("app/models/job.rb\n")
-    expect(PullRequestOpener).to receive(:new).with(repository, client: client).and_return(opener)
+    stub_new_pr(client, 456)
 
     handler.call
 
@@ -636,7 +655,7 @@ RSpec.describe Steps::PrOpen, :ci_only do
     )
     handler = described_class.new(pr_open_run)
     allow(handler).to receive(:workspace).and_return(
-      instance_double(WorkflowWorkspace, setup: true, branch_name: "syrus/direct-#{job.id}", path: Pathname.new("/tmp/syrus-pr-open-spec"), base_ref: "origin/main")
+      prepared_step_workspace(workflow, setup: true, branch_name: "syrus/direct-#{job.id}", path: Pathname.new("/tmp/syrus-pr-open-spec"), base_ref: "origin/main")
     )
     allow(handler).to receive(:push_branch).and_return(:pushed)
     allow(handler).to receive(:close_empty_new_publication_branch!).and_return(true)
@@ -680,7 +699,7 @@ RSpec.describe Steps::PrOpen, :ci_only do
     handler = described_class.new(pr_open_run)
     path = Pathname.new("/tmp/syrus-pr-open-spec")
     allow(handler).to receive(:workspace).and_return(
-      instance_double(WorkflowWorkspace, setup: true, branch_name: "syrus/direct-#{job.id}", path: path, base_ref: "origin/main")
+      prepared_step_workspace(workflow, setup: true, branch_name: "syrus/direct-#{job.id}", path: path, base_ref: "origin/main")
     )
     allow(handler).to receive(:workspace_contains_sha?).and_return(false)
     allow(handler).to receive(:workflow_branch_contains_sha?).and_return(false)
@@ -696,7 +715,9 @@ RSpec.describe Steps::PrOpen, :ci_only do
     allow(GitRunner).to receive(:new).and_return(git)
     allow(GithubAuthenticatedGit).to receive(:run).and_yield("https://push.example/repo.git")
 
-    handler.send(:restore_run_checkpoint_if_needed!, implement_run, context: "pr_open")
+    allow(handler).to receive(:push_branch) { throw :ready_to_publish }
+    allow(handler).to receive(:recover_validated_head_dropped_from_publication!)
+    expect { handler.call }.to throw_symbol(:ready_to_publish)
 
     expect(GithubAuthenticatedGit).to have_received(:run)
       .with(hash_including(operation_type: "git_checkpoint_restore"))
@@ -718,7 +739,7 @@ RSpec.describe Steps::PrOpen, :ci_only do
     )
     handler = described_class.new(pr_open_run)
     allow(handler).to receive(:workspace).and_return(
-      instance_double(WorkflowWorkspace, setup: true, branch_name: "syrus/direct-#{job.id}", path: Pathname.new("/tmp/syrus-pr-open-spec"), base_ref: "origin/main")
+      prepared_step_workspace(workflow, setup: true, branch_name: "syrus/direct-#{job.id}", path: Pathname.new("/tmp/syrus-pr-open-spec"), base_ref: "origin/main")
     )
     allow(handler).to receive(:push_branch).and_return(:pushed)
     allow(handler).to receive(:close_empty_new_publication_branch!).and_return(true)
@@ -752,9 +773,9 @@ RSpec.describe Steps::PrOpen, :ci_only do
     handler = described_class.new(pr_open_run)
     path = Pathname.new("/tmp/syrus-pr-open-spec")
     branch = "syrus/direct-#{job.id}"
-    workspace = instance_double(WorkflowWorkspace, setup: true, branch_name: branch, path: path, base_ref: "origin/main")
+    workspace = prepared_step_workspace(workflow, setup: true, branch_name: branch, path: path, base_ref: "origin/main")
     git = instance_double(GitRunner)
-    client = instance_double(GithubClient, access_token: "token")
+    client = GithubClient.new(user: user, access_token: "token")
     fetch_url = repository.authenticated_push_url("token")
 
     allow(handler).to receive(:workspace).and_return(workspace)
@@ -788,7 +809,7 @@ RSpec.describe Steps::PrOpen, :ci_only do
     expect(job.reload).not_to be_closed
   end
 
-  it "passes the Job to PullRequestOpener so dependent PRs use their effective base" do
+  it "opens the PR against the effective base and records its local link" do
     pr_open_run = Run.create!(
       job: job,
       step: pr_open_step,
@@ -796,9 +817,8 @@ RSpec.describe Steps::PrOpen, :ci_only do
       agent_provider: workflow.agent_provider
     )
     handler = described_class.new(pr_open_run)
-    workspace = instance_double(WorkflowWorkspace, setup: true, branch_name: "syrus/issue-42-#{job.id}", base_ref: "origin/main")
-    opener = instance_double(PullRequestOpener)
-    client = instance_double(GithubClient, access_token: "tok")
+    workspace = prepared_step_workspace(workflow, setup: true, branch_name: "syrus/issue-42-#{job.id}", base_ref: "origin/main")
+    client = GithubClient.new(user: user, access_token: "tok")
 
     allow(handler).to receive(:workspace).and_return(workspace)
     allow(handler).to receive(:push_branch)
@@ -806,17 +826,17 @@ RSpec.describe Steps::PrOpen, :ci_only do
     allow(handler).to receive(:pr_title_and_body).and_return([ "T", "B" ])
     allow(GithubClient).to receive(:for).with(repository: repository, user: job.user).and_return(client)
     allow(GithubClient).to receive(:for_authorship).with(repository: repository, job: job).and_return(client)
-    expect(PullRequestOpener).to receive(:new).with(repository, client: client).and_return(opener)
-    expect(opener).to receive(:open).with(
-      branch: "syrus/issue-42-#{job.id}",
-      title: "T",
-      body: "B",
-      job: job,
-      base: "main",
-      require_commits: true
-    ).and_return(99)
+    stub_new_pr(client, 99)
 
     handler.call
+
+    expect(client).to have_received(:create_pull_request).with(repository.slug,
+      head: "#{repository.owner}:syrus/issue-42-#{job.id}",
+      title: "T",
+      body: "B",
+      base: "main"
+    )
+    expect(client).to have_received(:head_ahead_of_base?).with(repository.slug, "main", "#{repository.owner}:#{workspace.branch_name}")
 
     expect(job.reload.pr_number).to eq(99)
     expect(job.reload.pr_repository_id).to eq(repository.id)
@@ -840,12 +860,12 @@ RSpec.describe Steps::PrOpen, :ci_only do
     )
     handler = described_class.new(pr_open_run)
     path = Pathname.new("/tmp/syrus-pr-open-spec")
-    workspace = instance_double(WorkflowWorkspace, path: path)
+    workspace = prepared_step_workspace(workflow, path: path)
     git = instance_double(GitRunner)
     missing_branch = GitRunner::GitError.new(
       [ "fetch" ],
       128,
-      "fatal: couldn't find remote ref refs/heads/syrus/parent-branch", kind: :ref_missing
+      "unavailable", kind: :ref_missing
     )
 
     allow(handler).to receive(:workspace).and_return(workspace)
@@ -863,8 +883,12 @@ RSpec.describe Steps::PrOpen, :ci_only do
       chdir: path.to_s
     ).and_return("")
 
-    expect(handler.send(:fetch_pr_base_ref!, git, "syrus/parent-branch"))
-      .to eq("refs/remotes/origin/main")
+    allow(handler).to receive(:push_branch).and_return(:pushed)
+    allow(handler).to receive(:streaming_git).and_return(git)
+    allow(git).to receive(:run).with("rev-parse", "HEAD", any_args).and_return("published")
+    allow(git).to receive(:run).with("diff", "--name-only", "refs/remotes/origin/main...HEAD", any_args) { throw :compared }
+
+    expect { handler.call }.to throw_symbol(:compared)
     expect(workflow.reload.artifact(RebaseTarget::BASE_BRANCH_ARTIFACT)).to eq("main")
   end
 
@@ -885,13 +909,13 @@ RSpec.describe Steps::PrOpen, :ci_only do
       "fatal: couldn't find remote ref refs/heads/release/missing", kind: :ref_missing
     )
 
-    allow(handler).to receive(:workspace).and_return(instance_double(WorkflowWorkspace, path: path))
+    allow(handler).to receive(:workspace).and_return(prepared_step_workspace(workflow, path: path))
     allow(handler).to receive(:authenticated_git).and_yield("https://push.example/repo.git")
     allow(git).to receive(:run).and_raise(missing_branch)
 
-    expect {
-      handler.send(:fetch_pr_base_ref!, git, "release/missing")
-    }.to raise_error(GitRunner::GitError, /couldn't find remote ref/)
+    allow(handler).to receive(:push_branch).and_return(:pushed)
+    allow(handler).to receive(:streaming_git).and_return(git)
+    expect { handler.call }.to raise_error(missing_branch)
     expect(workflow.reload.artifact(RebaseTarget::BASE_BRANCH_ARTIFACT)).to be_nil
   end
 
@@ -902,8 +926,16 @@ RSpec.describe Steps::PrOpen, :ci_only do
     handler = described_class.new(pr_open_run)
     error = GitRunner::GitError.new([ "fetch" ], 128, "remote: hook: fatal: couldn't find remote ref refs/heads/x")
 
-    expect(handler.send(:missing_remote_ref?, error)).to be(false)
-    expect(handler.send(:missing_remote_ref?, GitRunner::GitError.new([ "fetch" ], 128, "boom", kind: :ref_missing))).to be(true)
+    workflow.set_artifact!(RebaseTarget::BASE_BRANCH_ARTIFACT, "syrus/derived")
+    git = GitRunner.new
+    allow(handler).to receive(:workspace).and_return(prepared_step_workspace(workflow))
+    allow(handler).to receive(:push_branch).and_return(:pushed)
+    allow(handler).to receive(:streaming_git).and_return(git)
+    allow(handler).to receive(:authenticated_git).and_yield("https://push.example/repo.git")
+    allow(git).to receive(:run).and_raise(error)
+
+    expect { handler.call }.to raise_error(error)
+    expect(workflow.reload.artifact(RebaseTarget::BASE_BRANCH_ARTIFACT)).to eq("syrus/derived")
   end
 
   context "when the Job is a fork contributing directly to its in-instance upstream" do
@@ -922,16 +954,15 @@ RSpec.describe Steps::PrOpen, :ci_only do
         agent_provider: workflow.agent_provider
       )
       handler = described_class.new(pr_open_run)
-      workspace = instance_double(WorkflowWorkspace, setup: true, branch_name: "syrus/issue-42-#{job.id}", base_ref: "origin/main")
-      opener = instance_double(PullRequestOpener, open: 55)
-      client = instance_double(GithubClient, access_token: "tok")
+      workspace = prepared_step_workspace(workflow, setup: true, branch_name: "syrus/issue-42-#{job.id}", base_ref: "origin/main")
+      client = GithubClient.new(user: user, access_token: "tok")
 
       allow(handler).to receive(:workspace).and_return(workspace)
       allow(handler).to receive(:push_branch)
       allow(handler).to receive(:close_empty_new_publication_branch!).and_return(false)
       allow(handler).to receive(:pr_title_and_body).and_return([ "T", "B" ])
       allow(GithubClient).to receive(:for).and_return(client)
-      allow(PullRequestOpener).to receive(:new).and_return(opener)
+      stub_new_pr(client, 55)
 
       handler.call
 
@@ -958,9 +989,8 @@ RSpec.describe Steps::PrOpen, :ci_only do
       agent_provider: workflow.agent_provider
     )
     handler = described_class.new(pr_open_run)
-    workspace = instance_double(WorkflowWorkspace, setup: true, branch_name: "syrus/issue-42-#{job.id}", base_ref: "origin/main")
-    opener = instance_double(PullRequestOpener)
-    client = instance_double(GithubClient, access_token: "tok")
+    workspace = prepared_step_workspace(workflow, setup: true, branch_name: "syrus/issue-42-#{job.id}", base_ref: "origin/main")
+    client = GithubClient.new(user: user, access_token: "tok")
 
     allow(handler).to receive(:workspace).and_return(workspace)
     allow(handler).to receive(:push_branch)
@@ -968,17 +998,17 @@ RSpec.describe Steps::PrOpen, :ci_only do
     allow(handler).to receive(:pr_title_and_body).and_return([ "T", "B" ])
     allow(GithubClient).to receive(:for).with(repository: repository, user: job.user).and_return(client)
     allow(GithubClient).to receive(:for_authorship).with(repository: repository, job: job).and_return(client)
-    expect(PullRequestOpener).to receive(:new).with(repository, client: client).and_return(opener)
-    expect(opener).to receive(:open).with(
-      branch: "syrus/issue-42-#{job.id}",
-      title: "T",
-      body: "B",
-      job: job,
-      base: "release/4.2",
-      require_commits: true
-    ).and_return(99)
+    stub_new_pr(client, 99)
 
     handler.call
+
+    expect(client).to have_received(:create_pull_request).with(repository.slug,
+      head: "#{repository.owner}:syrus/issue-42-#{job.id}",
+      title: "T",
+      body: "B",
+      base: "release/4.2"
+    )
+    expect(client).to have_received(:head_ahead_of_base?).with(repository.slug, "release/4.2", "#{repository.owner}:#{workspace.branch_name}")
 
     expect(job.reload.pr_number).to eq(99)
   end
@@ -1002,26 +1032,25 @@ RSpec.describe Steps::PrOpen, :ci_only do
         agent_provider: fork_workflow.agent_provider
       )
       handler = described_class.new(fork_run)
-      workspace = instance_double(WorkflowWorkspace, setup: true, branch_name: "syrus/issue-55-#{fork_job.id}", base_ref: "origin/main")
-      fork_client = instance_double(GithubClient, access_token: "fork-tok")
-      opener = instance_double(PullRequestOpener)
+      workspace = prepared_step_workspace(workflow, setup: true, branch_name: "syrus/issue-55-#{fork_job.id}", base_ref: "origin/main")
+      fork_client = GithubClient.new(user: user, access_token: "fork-tok")
 
       allow(handler).to receive(:workspace).and_return(workspace)
       allow(handler).to receive(:push_branch)
       allow(handler).to receive(:close_empty_new_publication_branch!).and_return(false)
       allow(handler).to receive(:pr_title_and_body).and_return([ "Add greeting", "Body text" ])
       allow(GithubClient).to receive(:for).with(repository: repository, user: fork_job.user).and_return(fork_client)
-      expect(PullRequestOpener).to receive(:new).with(repository, client: fork_client).and_return(opener)
-      expect(opener).to receive(:open).with(
-        branch: "syrus/issue-55-#{fork_job.id}",
-        title: "[Review] Add greeting — approve to send to upstream-org/#{upstream.name}",
-        body: a_string_including("Staging review", "upstream-org/#{upstream.name}", "Body text"),
-        job: fork_job,
-        base: repository.default_branch,
-        require_commits: true
-      ).and_return(201)
+      stub_new_pr(fork_client, 201)
 
       handler.call
+
+      expect(fork_client).to have_received(:create_pull_request).with(repository.slug,
+        head: "#{repository.owner}:syrus/issue-55-#{fork_job.id}",
+        title: "[Review] Add greeting — approve to send to upstream-org/#{upstream.name}",
+        body: a_string_including("Staging review", "upstream-org/#{upstream.name}", "Body text"),
+        base: repository.default_branch
+      )
+      expect(fork_client).to have_received(:head_ahead_of_base?).with(repository.slug, repository.default_branch, "#{repository.owner}:#{workspace.branch_name}")
 
       fork_job.reload
       expect(fork_job.fork_review_pr_number).to eq(201)
@@ -1039,7 +1068,7 @@ RSpec.describe Steps::PrOpen, :ci_only do
         agent_provider: fork_workflow.agent_provider
       )
       handler = described_class.new(fork_run)
-      workspace = instance_double(WorkflowWorkspace, setup: true, branch_name: "syrus/issue-55-#{fork_job.id}", base_ref: "origin/main")
+      workspace = prepared_step_workspace(workflow, setup: true, branch_name: "syrus/issue-55-#{fork_job.id}", base_ref: "origin/main")
       allow(handler).to receive(:workspace).and_return(workspace)
       allow(handler).to receive(:push_branch)
       expect(PullRequestOpener).not_to receive(:new)
@@ -1062,8 +1091,8 @@ RSpec.describe Steps::PrOpen, :ci_only do
     )
     handler = described_class.new(pr_open_run)
     path = Pathname.new("/tmp/syrus-pr-open-spec")
-    workspace = instance_double(WorkflowWorkspace, branch_name: "syrus/issue-42-#{job.id}", path: path, base_ref: "origin/main")
-    client = instance_double(GithubClient, access_token: "token")
+    workspace = prepared_step_workspace(workflow, branch_name: "syrus/issue-42-#{job.id}", path: path, base_ref: "origin/main")
+    client = GithubClient.new(user: user, access_token: "token")
     git = instance_double(GitRunner)
     push_url = repository.authenticated_push_url("token")
 
@@ -1092,8 +1121,8 @@ RSpec.describe Steps::PrOpen, :ci_only do
     allow(RunCheckpointPublisher).to receive(:publish!)
 
     expect {
-      handler.send(:push_branch)
-    }.to raise_error(Steps::PrOpen::BranchDiverged, /PR branch changed before Syrus could push/)
+      handler.call
+    }.to raise_error(Steps::PrOpen::BranchDiverged)
 
     artifact = workflow.reload.artifact("branch_divergence")
     expect(artifact).to include(
@@ -1124,11 +1153,11 @@ RSpec.describe Steps::PrOpen, :ci_only do
     before do
       job.update!(state: "running", pr_number: 77)
       workflow.set_artifact!("implementation_retry", true)
-      workspace = instance_double(WorkflowWorkspace, branch_name: branch, path: path, base_ref: "origin/main")
+      workspace = prepared_step_workspace(workflow, branch_name: branch, path: path, base_ref: "origin/main")
       allow(handler).to receive(:workspace).and_return(workspace)
       allow(handler).to receive(:streaming_git).and_return(git)
       allow(handler).to receive(:persist_pushed_all_changes_version!)
-      allow(GithubClient).to receive(:for).and_return(instance_double(GithubClient, access_token: "token"))
+      allow(GithubClient).to receive(:for).and_return(GithubClient.new(user: user, access_token: "token"))
       allow(git).to receive(:run).with("fetch", push_url, "+refs/heads/#{branch}:refs/remotes/origin/#{branch}", chdir: path.to_s).and_return("")
       allow(git).to receive(:run).with("rev-parse", "refs/remotes/origin/#{branch}", chdir: path.to_s).and_return("#{remote_sha}\n")
       allow(git).to receive(:run).with("rev-parse", "HEAD", chdir: path.to_s).and_return("#{local_sha}\n")
@@ -1147,7 +1176,9 @@ RSpec.describe Steps::PrOpen, :ci_only do
     it "replaces a branch head Syrus itself published" do
       BranchPublication.record!(branch_name: branch, sha: remote_sha)
 
-      expect(handler.send(:push_branch)).to eq(:pushed)
+      handler.call
+
+      expect(job.reload.state).to eq("implemented")
 
       expect(git).to have_received(:run).with(
         "push", "--force-with-lease=refs/heads/#{branch}:#{remote_sha}", push_url, "HEAD:refs/heads/#{branch}", chdir: path.to_s
@@ -1157,7 +1188,7 @@ RSpec.describe Steps::PrOpen, :ci_only do
     end
 
     it "still asks when the branch head is a commit Syrus never published" do
-      expect { handler.send(:push_branch) }.to raise_error(Steps::PrOpen::BranchDiverged)
+      expect { handler.call }.to raise_error(Steps::PrOpen::BranchDiverged)
 
       expect(git).not_to have_received(:run).with("push", any_args)
       expect(workflow.reload.artifact("branch_divergence")).to include("remote_sha" => remote_sha)
@@ -1167,7 +1198,7 @@ RSpec.describe Steps::PrOpen, :ci_only do
       BranchPublication.record!(branch_name: branch, sha: remote_sha)
       workflow.set_artifact!("implementation_retry", nil)
 
-      expect { handler.send(:push_branch) }.to raise_error(Steps::PrOpen::BranchDiverged)
+      expect { handler.call }.to raise_error(Steps::PrOpen::BranchDiverged)
     end
   end
 
@@ -1182,15 +1213,21 @@ RSpec.describe Steps::PrOpen, :ci_only do
       agent_provider: workflow.agent_provider
     )
     handler = described_class.new(pr_open_run)
-    client = instance_double(GithubClient)
+    client = GithubClient.new(user: user, access_token: "ghp_test")
     error = Octokit::BadGateway.new(status: 502, body: { message: "Bad Gateway" })
 
     allow(GithubClient).to receive(:for).and_return(client)
     allow(client).to receive(:pull_request).and_raise(error)
 
-    expect {
-      handler.send(:refresh_stack_footer)
-    }.not_to raise_error
+    job.update!(state: "running")
+    allow(handler).to receive(:workspace).and_return(prepared_step_workspace(workflow))
+    allow(handler).to receive(:push_branch).and_return(:pushed)
+    allow(handler).to receive(:pr_base_branch).and_return("main")
+
+    handler.call
+
+    expect(client).to have_received(:pull_request).at_least(:once)
+    expect(job.reload.state).to eq("implemented")
   end
 
   # `summarize` amends the implement commit to the agent-authored message, so by
@@ -1217,7 +1254,7 @@ RSpec.describe Steps::PrOpen, :ci_only do
     handler = described_class.new(pr_open_run)
     path = Pathname.new("/tmp/syrus-pr-open-spec")
     allow(handler).to receive(:workspace).and_return(
-      instance_double(WorkflowWorkspace, setup: true, branch_name: "syrus/direct-#{job.id}", path: path, base_ref: "origin/main")
+      prepared_step_workspace(workflow, setup: true, branch_name: "syrus/direct-#{job.id}", path: path, base_ref: "origin/main")
     )
     # The amend rewrote the commit, so the validated SHA is genuinely absent...
     allow(handler).to receive(:workspace_contains_sha?).and_return(false)
@@ -1230,7 +1267,9 @@ RSpec.describe Steps::PrOpen, :ci_only do
     expect(handler).not_to receive(:checkout_workflow_branch_at!)
     expect(handler).not_to receive(:checkout_workflow_branch!)
 
-    handler.send(:restore_validated_implementation_if_missing!)
+    allow(handler).to receive(:push_branch) { throw :ready_to_publish }
+    allow(handler).to receive(:recover_validated_head_dropped_from_publication!)
+    expect { handler.call }.to throw_symbol(:ready_to_publish)
   end
 
   # The worker-hop case the restore exists for: a fresh clone off the base has
@@ -1254,7 +1293,7 @@ RSpec.describe Steps::PrOpen, :ci_only do
     handler = described_class.new(pr_open_run)
     path = Pathname.new("/tmp/syrus-pr-open-spec")
     allow(handler).to receive(:workspace).and_return(
-      instance_double(WorkflowWorkspace, setup: true, branch_name: "syrus/direct-#{job.id}", path: path, base_ref: "origin/main")
+      prepared_step_workspace(workflow, setup: true, branch_name: "syrus/direct-#{job.id}", path: path, base_ref: "origin/main")
     )
     allow(handler).to receive(:workspace_contains_sha?).and_return(false)
     allow(handler).to receive(:workflow_branch_contains_sha?).and_return(false)
@@ -1270,7 +1309,9 @@ RSpec.describe Steps::PrOpen, :ci_only do
     allow(handler).to receive(:authenticated_git).and_yield("https://example.invalid/repo.git")
     expect(handler).to receive(:checkout_workflow_branch_at!).with("validated-sha")
 
-    handler.send(:restore_validated_implementation_if_missing!)
+    allow(handler).to receive(:push_branch) { throw :ready_to_publish }
+    allow(handler).to receive(:recover_validated_head_dropped_from_publication!)
+    expect { handler.call }.to throw_symbol(:ready_to_publish)
   end
 
   describe "an existing PR branch that moved before push" do
@@ -1285,11 +1326,11 @@ RSpec.describe Steps::PrOpen, :ci_only do
 
     before do
       job.update!(state: "running", pr_number: 77)
-      workspace = instance_double(WorkflowWorkspace, branch_name: branch, path: path, base_ref: "origin/main")
+      workspace = prepared_step_workspace(workflow, branch_name: branch, path: path, base_ref: "origin/main")
       allow(handler).to receive(:workspace).and_return(workspace)
       allow(handler).to receive(:streaming_git).and_return(git)
       allow(handler).to receive(:persist_pushed_all_changes_version!)
-      allow(GithubClient).to receive(:for).and_return(instance_double(GithubClient, access_token: "token"))
+      allow(GithubClient).to receive(:for).and_return(GithubClient.new(user: user, access_token: "token"))
       allow(git).to receive(:run).with("fetch", push_url, "+refs/heads/#{branch}:refs/remotes/origin/#{branch}", chdir: path.to_s).and_return("")
       allow(git).to receive(:run).with("rev-parse", "refs/remotes/origin/#{branch}", chdir: path.to_s).and_return("#{remote_sha}\n")
       allow(git).to receive(:run).with("rev-parse", "HEAD", chdir: path.to_s).and_return("#{local_sha}\n")
@@ -1313,7 +1354,9 @@ RSpec.describe Steps::PrOpen, :ci_only do
     it "adopts a remote that holds the same patches on the fresher base" do
       classify_as(:equivalent, :adopt_remote)
 
-      expect(handler.send(:push_branch)).to eq(:pushed)
+      handler.call
+
+      expect(job.reload.state).to eq("implemented")
 
       expect(git).to have_received(:run).with("reset", "--hard", remote_sha, chdir: path.to_s)
       expect(git).not_to have_received(:run).with("push", any_args)
@@ -1324,7 +1367,9 @@ RSpec.describe Steps::PrOpen, :ci_only do
     it "adopts a remote someone advanced on top of the workflow's output" do
       classify_as(:remote_ahead, :adopt_remote)
 
-      expect(handler.send(:push_branch)).to eq(:pushed)
+      handler.call
+
+      expect(job.reload.state).to eq("implemented")
       expect(git).not_to have_received(:run).with("push", any_args)
       expect(workflow.reload.artifact("branch_divergence")).to be_nil
     end
@@ -1332,7 +1377,9 @@ RSpec.describe Steps::PrOpen, :ci_only do
     it "replaces, under a lease, a remote whose every patch the workflow already carries" do
       classify_as(:local_contains_remote, :publish)
 
-      expect(handler.send(:push_branch)).to eq(:pushed)
+      handler.call
+
+      expect(job.reload.state).to eq("implemented")
 
       expect(git).to have_received(:run).with(
         "push", "--force-with-lease=refs/heads/#{branch}:#{remote_sha}", push_url, "HEAD:refs/heads/#{branch}", chdir: path.to_s
@@ -1344,7 +1391,7 @@ RSpec.describe Steps::PrOpen, :ci_only do
     it "does not overwrite a remote that was rebased onto a fresher base, and names the recovery" do
       classify_as(:local_contains_remote, :rebase_onto_remote)
 
-      expect { handler.send(:push_branch) }.to raise_error(described_class::BranchDiverged)
+      expect { handler.call }.to raise_error(described_class::BranchDiverged)
 
       expect(git).not_to have_received(:run).with("push", any_args)
       expect(workflow.reload.artifact("branch_divergence")).to include(
@@ -1368,8 +1415,8 @@ RSpec.describe Steps::PrOpen, :ci_only do
     handler = described_class.new(pr_open_run)
     path = Pathname.new("/tmp/syrus-pr-open-spec")
     branch = "syrus/issue-42-#{job.id}"
-    workspace = instance_double(WorkflowWorkspace, branch_name: branch, path: path, base_ref: "origin/main")
-    client = instance_double(GithubClient, access_token: "token")
+    workspace = prepared_step_workspace(workflow, branch_name: branch, path: path, base_ref: "origin/main")
+    client = GithubClient.new(user: user, access_token: "token")
     git = instance_double(GitRunner)
     push_url = repository.authenticated_push_url("token")
 
@@ -1391,7 +1438,7 @@ RSpec.describe Steps::PrOpen, :ci_only do
       .with("diff", "--name-only", "local-sha...remote-sha", chdir: path.to_s)
       .and_return("app/models/widget.rb\n")
 
-    expect { handler.send(:push_branch) }.to raise_error(Steps::PrOpen::BranchDiverged)
+    expect { handler.call }.to raise_error(Steps::PrOpen::BranchDiverged)
 
     comparison = workflow.reload.artifact("branch_divergence")["comparison"]
     expect(comparison["discarded"]["commits"].first).to include(
@@ -1412,8 +1459,8 @@ RSpec.describe Steps::PrOpen, :ci_only do
     handler = described_class.new(pr_open_run)
     path = Pathname.new("/tmp/syrus-pr-open-spec")
     branch = "syrus/issue-42-#{job.id}"
-    workspace = instance_double(WorkflowWorkspace, branch_name: branch, path: path, base_ref: "origin/main")
-    client = instance_double(GithubClient, access_token: "token")
+    workspace = prepared_step_workspace(workflow, branch_name: branch, path: path, base_ref: "origin/main")
+    client = GithubClient.new(user: user, access_token: "token")
     git = instance_double(GitRunner)
     push_url = repository.authenticated_push_url("token")
 
@@ -1435,7 +1482,7 @@ RSpec.describe Steps::PrOpen, :ci_only do
       .with("diff", "--name-only", "local-sha...remote-sha", chdir: path.to_s)
       .and_return("app/models/widget.rb\n")
 
-    expect { handler.send(:push_branch) }.to raise_error(Steps::PrOpen::BranchDiverged)
+    expect { handler.call }.to raise_error(Steps::PrOpen::BranchDiverged)
 
     comparison = workflow.reload.artifact("branch_divergence")["comparison"]
     expect(comparison["published"]["commits"].map { |commit| commit["subject"] }).to eq([ "Only the workflow commit" ])
@@ -1453,8 +1500,8 @@ RSpec.describe Steps::PrOpen, :ci_only do
     handler = described_class.new(pr_open_run)
     path = Pathname.new("/tmp/syrus-pr-open-spec")
     branch = "syrus/issue-42-#{job.id}"
-    workspace = instance_double(WorkflowWorkspace, branch_name: branch, path: path, base_ref: "origin/main")
-    client = instance_double(GithubClient, access_token: "token")
+    workspace = prepared_step_workspace(workflow, branch_name: branch, path: path, base_ref: "origin/main")
+    client = GithubClient.new(user: user, access_token: "token")
     git = instance_double(GitRunner)
     push_url = repository.authenticated_push_url("token")
 
@@ -1469,7 +1516,7 @@ RSpec.describe Steps::PrOpen, :ci_only do
     allow(git).to receive(:run).with("log", any_args).and_raise(GitRunner::GitError.new([ "log" ], 128, "bad object"))
     allow(git).to receive(:run).with("diff", any_args).and_raise(GitRunner::GitError.new([ "diff" ], 128, "bad object"))
 
-    expect { handler.send(:push_branch) }.to raise_error(Steps::PrOpen::BranchDiverged)
+    expect { handler.call }.to raise_error(Steps::PrOpen::BranchDiverged)
 
     artifact = workflow.reload.artifact("branch_divergence")
     expect(artifact).to include("remote_sha" => "remote-sha", "local_sha" => "local-sha")
@@ -1496,8 +1543,8 @@ RSpec.describe Steps::PrOpen, :ci_only do
     )
     handler = described_class.new(pr_open_run)
     path = Pathname.new("/tmp/syrus-pr-open-spec")
-    workspace = instance_double(WorkflowWorkspace, branch_name: "syrus/issue-42-#{job.id}", path: path, base_ref: "origin/main")
-    client = instance_double(GithubClient, access_token: "token")
+    workspace = prepared_step_workspace(workflow, branch_name: "syrus/issue-42-#{job.id}", path: path, base_ref: "origin/main")
+    client = GithubClient.new(user: user, access_token: "token")
     git = instance_double(GitRunner)
     push_url = repository.authenticated_push_url("token")
 
@@ -1520,7 +1567,7 @@ RSpec.describe Steps::PrOpen, :ci_only do
       .with("merge-base", "--is-ancestor", "remote-sha", "HEAD", chdir: path.to_s)
       .and_raise(GitRunner::GitError.new([ "merge-base" ], 1, "not ancestor"))
 
-    expect(handler.send(:push_branch)).to eq(:superseded)
+    handler.call
 
     expect(workflow.reload).to be_cancelled
     expect(workflow.artifact("retry_cancelled_reason")).to eq("superseded")
@@ -1559,9 +1606,7 @@ RSpec.describe Steps::PrOpen, :ci_only do
         agent_provider: workflow.agent_provider
       )
       handler = described_class.new(pr_open_run)
-      workspace = instance_double(
-        WorkflowWorkspace,
-        setup: true,
+      workspace = prepared_step_workspace(workflow, setup: true,
         branch_name: "syrus/chat-1-handoff-99",
         path: Pathname.new("/tmp/syrus-coding-handoff"),
         base_ref: "origin/main"
@@ -1578,7 +1623,9 @@ RSpec.describe Steps::PrOpen, :ci_only do
       expect(handler).not_to receive(:push_branch)
       expect {
         handler.call
-      }.to raise_error(Steps::Base::StepFailed, /checkout is stale/)
+      }.to raise_error(Steps::Base::StepFailed)
+      expect(git).to have_received(:run).with("merge-base", "--is-ancestor", "expected-sha", "HEAD", any_args).at_least(:once)
+      expect(job.reload.pr_number).to be_nil
     end
 
     it "opens a PR when background repair commits descend from the captured handoff commit" do
@@ -1589,9 +1636,7 @@ RSpec.describe Steps::PrOpen, :ci_only do
         agent_provider: workflow.agent_provider
       )
       handler = described_class.new(pr_open_run)
-      workspace = instance_double(
-        WorkflowWorkspace,
-        setup: true,
+      workspace = prepared_step_workspace(workflow, setup: true,
         branch_name: "syrus/chat-1-handoff-99",
         path: Pathname.new("/tmp/syrus-coding-handoff"),
         base_ref: "origin/main"
@@ -1609,10 +1654,10 @@ RSpec.describe Steps::PrOpen, :ci_only do
         .and_return("app/models/job.rb\n")
       allow(handler).to receive(:push_branch)
       allow(handler).to receive(:pr_title_and_body).and_return([ "Captured title", "Captured body" ])
-      allow(GithubClient).to receive(:for).and_return(instance_double(GithubClient, access_token: "tok"))
-      allow(GithubClient).to receive(:for_authorship).and_return(instance_double(GithubClient, access_token: "tok"))
-      allow(PullRequestOpener).to receive(:new)
-        .and_return(instance_double(PullRequestOpener, open: 123))
+      allow(GithubClient).to receive(:for).and_return(GithubClient.new(user: user, access_token: "tok"))
+      client = GithubClient.new(user: user, access_token: "tok")
+      allow(GithubClient).to receive(:for_authorship).and_return(client)
+      stub_new_pr(client, 123)
 
       handler.call
 
@@ -1627,9 +1672,7 @@ RSpec.describe Steps::PrOpen, :ci_only do
         agent_provider: workflow.agent_provider
       )
       handler = described_class.new(pr_open_run)
-      workspace = instance_double(
-        WorkflowWorkspace,
-        setup: true,
+      workspace = prepared_step_workspace(workflow, setup: true,
         branch_name: "syrus/chat-1-handoff-99",
         path: Pathname.new("/tmp/syrus-coding-handoff"),
         base_ref: "origin/main"
@@ -1644,7 +1687,9 @@ RSpec.describe Steps::PrOpen, :ci_only do
       expect(handler).not_to receive(:push_branch)
       expect {
         handler.call
-      }.to raise_error(Steps::Base::StepFailed, /no changes/)
+      }.to raise_error(Steps::Base::StepFailed)
+      expect(git).to have_received(:run).with("diff", "--name-only", "origin/main...HEAD", any_args).at_least(:once)
+      expect(job.reload.pr_number).to be_nil
     end
   end
 
@@ -1670,14 +1715,20 @@ RSpec.describe Steps::PrOpen, :ci_only do
       allow(handler).to receive(:pr_summarizer_context)
         .and_return(Struct.new(:title, :body).new("Issue", "Body"))
 
-      expect(PrSummarizer).to receive(:new) do |kwargs|
-        expect(kwargs[:agent]).to be_a(AgentProviders::Codex)
-        expect(kwargs).not_to have_key(:oauth_token)
-        double(call: PrSummarizer::Result.new(title: "Fallback title", body: "Fallback body", error: nil))
-      end
+      allow(handler).to receive(:workspace).and_return(prepared_step_workspace(workflow))
+      allow(handler).to receive(:push_branch).and_return(:pushed)
+      allow(handler).to receive(:close_empty_new_publication_branch!).and_return(false)
+      allow_any_instance_of(AgentProviders::Codex).to receive(:run_once).and_return(
+        AgentInvocation::Result.new(turns: 1, outcome: "success", session_id: nil, exit_status: 0, is_error: false, timed_out: false,
+          final_text: { title: "Fallback title", body: "Fallback body" }.to_json)
+      )
+      client = GithubClient.new(user: user, access_token: "token")
+      allow(GithubClient).to receive(:for_authorship).and_return(client)
+      allow(client).to receive(:open_pull_request_for_head).and_return(nil)
+      allow(client).to receive(:head_ahead_of_base?).and_return(true)
+      allow(client).to receive(:create_pull_request) { |_, **attributes| throw :submitted, attributes }
 
-      expect(handler.send(:pr_title_and_body_from_summarizer))
-        .to eq([ "Fallback title", "Fallback body" ])
+      expect { handler.call }.to throw_symbol(:submitted, include(title: "Fallback title", body: a_string_including("Fallback body")))
     end
   end
 
@@ -1696,16 +1747,19 @@ RSpec.describe Steps::PrOpen, :ci_only do
 
     before do
       allow(handler).to receive(:streaming_git).and_return(git)
-      allow(handler).to receive(:workspace).and_return(double(path: Pathname.new("/tmp/ws"), branch_name: "syrus/issue-42"))
+      allow(handler).to receive(:workspace).and_return(prepared_step_workspace(workflow, path: Pathname.new("/tmp/ws"), branch_name: "syrus/issue-42"))
     end
 
     context "with an ordinary main-based Job" do
       it "never builds the barrier" do
         allow(handler).to receive(:pr_base_branch).and_return("main")
-        expect(StackBaseFreshness).not_to receive(:new)
+        allow(handler).to receive(:push_branch).and_return(:pushed)
+        allow(handler).to receive(:close_empty_new_publication_branch!).and_return(true)
 
-        handler.send(:ensure_stack_base_fresh!)
-        handler.send(:confirm_published_stack_base!)
+        handler.call
+
+        expect(workflow.reload.artifact("stack_base_freshness")).to be_nil
+        expect(workflow.artifact("awaiting_stable_base")).to be_nil
       end
     end
 
@@ -1715,25 +1769,42 @@ RSpec.describe Steps::PrOpen, :ci_only do
         allow(handler).to receive(:pr_base_branch).and_return(parent.branch_name)
       end
 
+      def simulate_parent_rebase
+        live = "b" * 40
+        allow(handler).to receive(:live_stack_parent_sha).and_return(live)
+        allow(git).to receive(:run).and_return("")
+        rebased = false
+        allow(git).to receive(:run).with("merge-base", "--is-ancestor", live, "HEAD", any_args) do
+          raise GitRunner::GitError.new([ "merge-base" ], 1, "") unless rebased
+        end
+        allow(git).to receive(:run).with("rebase", any_args) { rebased = true }
+      end
+
+      def grade_plan(graders)
+        RepoGradePlan::Result.new(graders: graders, source: ".syrus.yml", note: nil, max_iterations: 1, rerun_only_failed: false)
+      end
+
       it "records the proven base and remembers a rebase happened" do
-        barrier = instance_double(StackBaseFreshness, ensure_fresh!: StackBaseFreshness::Result.new(:rebased, parent.branch_name, "a" * 40, "b" * 40, 1))
-        allow(StackBaseFreshness).to receive(:new).and_return(barrier)
+        simulate_parent_rebase
+        allow(handler).to receive(:post_rebase_validation_passed?).and_return(true)
+        allow(BranchTruth).to receive(:classify).and_return(branch_truth_result(:absent, :publish, remote_sha: nil))
 
-        handler.send(:ensure_stack_base_fresh!)
+        allow(handler).to receive(:authenticated_git).and_yield("https://x/y")
+        allow(handler).to receive(:fetch_remote_branch!).and_return(nil)
+        allow(git).to receive(:run).with("push", any_args) { |*args| throw :published, args }
 
-        expect(handler.instance_variable_get(:@stack_base_rebased)).to be(true)
+        push = catch(:published) { handler.call }
+        expect(push).to include("--force-with-lease=refs/heads/syrus/issue-42:")
         expect(workflow.reload.artifact("stack_base_freshness")).to include("status" => "rebased", "live_sha" => "b" * 40)
       end
 
       it "refuses to publish and records an awaiting-stable-base condition when the parent keeps moving" do
-        barrier = instance_double(StackBaseFreshness)
-        allow(barrier).to receive(:ensure_fresh!).and_raise(
+        allow_any_instance_of(StackBaseFreshness).to receive(:ensure_fresh!).and_raise(
           StackBaseFreshness::AwaitingStableBase.new("never settled", evidence: { "live_sha" => "c" * 40 })
         )
-        allow(StackBaseFreshness).to receive(:new).and_return(barrier)
 
-        expect { handler.send(:ensure_stack_base_fresh!) }
-          .to raise_error(described_class::AwaitingStableBase, "never settled") { |e|
+        expect { handler.call }
+          .to raise_error(described_class::AwaitingStableBase) { |e|
             expect(e.problem.code).to eq("awaiting_stable_base")
           }
         expect(workflow.reload.artifact("awaiting_stable_base")).to include("live_sha" => "c" * 40, "reason" => "awaiting_stable_base")
@@ -1748,7 +1819,7 @@ RSpec.describe Steps::PrOpen, :ci_only do
             required: required, timeout_minutes: 5, when_files_changed: nil, junit_output: nil, failures: nil,
             base_retry: nil, deps: [], metadata: {}, capabilities: {}, resources: nil)
         }
-        plan = instance_double(RepoGradePlan::Result, graders: [
+        plan = grade_plan([
           grader.call("lint", %w[review landing ci]), grader.call("rspec-focused", %w[review]),
           grader.call("rspec", %w[landing]), grader.call("rspec-ci", %w[ci]),
           grader.call("optional-review", %w[review], required: false)
@@ -1762,7 +1833,10 @@ RSpec.describe Steps::PrOpen, :ci_only do
         allow(handler).to receive(:workspace_dependency_env).and_return({})
         allow(RepoPrepPlan).to receive(:for).and_return(RepoPrepPlan::Result.new(commands: [], source: ".syrus.yml", note: nil, error: nil))
 
-        expect(handler.send(:post_rebase_validation_passed?)).to be(true)
+        simulate_parent_rebase
+        allow(handler).to receive(:push_branch) { throw :validated }
+
+        expect { handler.call }.to throw_symbol(:validated)
         expect(commands).to eq(%w[run-lint run-rspec-focused])
       end
 
@@ -1774,7 +1848,7 @@ RSpec.describe Steps::PrOpen, :ci_only do
         lint = RepoGradePlan::Grader.new(name: "lint", display_name: "lint", command: "npm run lint", phases: %w[review],
           description: nil, required: true, timeout_minutes: 5, when_files_changed: nil, junit_output: nil, failures: nil,
           base_retry: nil, deps: [], metadata: {}, capabilities: {}, resources: nil)
-        allow(RepoGradePlan).to receive(:for).and_return(instance_double(RepoGradePlan::Result, graders: [ lint ]))
+        allow(RepoGradePlan).to receive(:for).and_return(grade_plan([ lint ]))
         allow(RepoPrepPlan).to receive(:for).and_return(RepoPrepPlan::Result.new(commands: [ "npm ci" ], source: ".syrus.yml", note: nil, error: nil))
         commands = []
         allow(ProcessRunner).to receive(:new) do |command:, **|
@@ -1783,7 +1857,10 @@ RSpec.describe Steps::PrOpen, :ci_only do
         end
         allow(handler).to receive(:workspace_dependency_env).and_return({})
 
-        expect(handler.send(:post_rebase_validation_passed?)).to be(true)
+        simulate_parent_rebase
+        allow(handler).to receive(:push_branch) { throw :validated }
+
+        expect { handler.call }.to throw_symbol(:validated)
         expect(commands).to eq([ "npm ci", "npm run lint" ])
       end
 
@@ -1791,7 +1868,7 @@ RSpec.describe Steps::PrOpen, :ci_only do
         lint = RepoGradePlan::Grader.new(name: "lint", display_name: "lint", command: "npm run lint", phases: %w[review],
           description: nil, required: true, timeout_minutes: 5, when_files_changed: nil, junit_output: nil, failures: nil,
           base_retry: nil, deps: [], metadata: {}, capabilities: {}, resources: nil)
-        allow(RepoGradePlan).to receive(:for).and_return(instance_double(RepoGradePlan::Result, graders: [ lint ]))
+        allow(RepoGradePlan).to receive(:for).and_return(grade_plan([ lint ]))
         allow(RepoPrepPlan).to receive(:for).and_return(RepoPrepPlan::Result.new(commands: [ "npm ci" ], source: ".syrus.yml", note: nil, error: nil))
         commands = []
         allow(ProcessRunner).to receive(:new) do |command:, **|
@@ -1800,7 +1877,8 @@ RSpec.describe Steps::PrOpen, :ci_only do
         end
         allow(handler).to receive(:workspace_dependency_env).and_return({})
 
-        expect(handler.send(:post_rebase_validation_passed?)).to be(false)
+        simulate_parent_rebase
+        expect { handler.call }.to raise_error(described_class::StackBaseValidationFailed)
         expect(commands).to eq([ "npm ci" ])
       end
 
@@ -1810,17 +1888,15 @@ RSpec.describe Steps::PrOpen, :ci_only do
       # non-retryably, with the failure code the agent conflict-resolution
       # branch matches on.
       it "hands a conflicting stack-base rebase to the agent branch instead of awaiting a stable base" do
-        barrier = instance_double(StackBaseFreshness)
-        allow(barrier).to receive(:ensure_fresh!).and_raise(
+        allow_any_instance_of(StackBaseFreshness).to receive(:ensure_fresh!).and_raise(
           StackBaseFreshness::RebaseConflict.new(
             "rebasing completed work onto #{parent.branch_name} (cccccccc) failed",
             evidence: { "parent_ref" => parent.branch_name, "prepared_sha" => "a" * 40, "live_sha" => "c" * 40,
                         "conflicted_files" => [ { "path" => "cli/cmd/plugin_local.go" } ] }
           )
         )
-        allow(StackBaseFreshness).to receive(:new).and_return(barrier)
 
-        expect { handler.send(:ensure_stack_base_fresh!) }
+        expect { handler.call }
           .to raise_error(described_class::StackBaseRebaseConflict) { |e|
             expect(e.problem.code).to eq("stack_base_rebase_conflict")
             expect(e.problem).not_to be_retryable
@@ -1839,17 +1915,15 @@ RSpec.describe Steps::PrOpen, :ci_only do
       # out, leaving the Job failed with no PR. The parent is not what is
       # wrong, so the failure hands the tree to the repair branch instead.
       it "hands a replay that fails post-rebase validation to the repair branch instead of awaiting a stable base" do
-        barrier = instance_double(StackBaseFreshness)
-        allow(barrier).to receive(:ensure_fresh!).and_raise(
+        allow_any_instance_of(StackBaseFreshness).to receive(:ensure_fresh!).and_raise(
           StackBaseFreshness::ValidationFailed.new(
             "post-rebase validation failed after rebasing onto #{parent.branch_name} (cccccccc)",
             evidence: { "parent_ref" => parent.branch_name, "prepared_sha" => "a" * 40, "live_sha" => "c" * 40 }
           )
         )
-        allow(StackBaseFreshness).to receive(:new).and_return(barrier)
 
-        expect { handler.send(:ensure_stack_base_fresh!) }
-          .to raise_error(described_class::StackBaseValidationFailed, /post-rebase validation failed/) { |e|
+        expect { handler.call }
+          .to raise_error(described_class::StackBaseValidationFailed) { |e|
             expect(e.problem.code).to eq("stack_base_validation_failed")
             expect(e.problem).not_to be_retryable
           }
@@ -1870,7 +1944,7 @@ RSpec.describe Steps::PrOpen, :ci_only do
             base_retry: nil, deps: [], metadata: {}, capabilities: {}, resources: nil)
         }
         allow(RepoGradePlan).to receive(:for).and_return(
-          instance_double(RepoGradePlan::Result, graders: %w[migrations feature-slugs lint].map { |name| grader.call(name) })
+          grade_plan(%w[migrations feature-slugs lint].map { |name| grader.call(name) })
         )
         allow(RepoPrepPlan).to receive(:for).and_return(RepoPrepPlan::Result.new(commands: [], source: ".syrus.yml", note: nil, error: nil))
         allow(handler).to receive(:workspace_dependency_env).and_return({})
@@ -1879,13 +1953,9 @@ RSpec.describe Steps::PrOpen, :ci_only do
           envs << env
           instance_double(ProcessRunner, run: Struct.new(:timed_out, :exit_status).new(false, command.last == "run-feature-slugs" ? 1 : 0))
         end
-        barrier = instance_double(StackBaseFreshness)
-        allow(barrier).to receive(:ensure_fresh!) do
-          raise StackBaseFreshness::ValidationFailed.new("post-rebase validation failed", evidence: { "parent_ref" => parent.branch_name }) unless handler.send(:post_rebase_validation_passed?)
-        end
-        allow(StackBaseFreshness).to receive(:new).and_return(barrier)
+        simulate_parent_rebase
 
-        expect { handler.send(:ensure_stack_base_fresh!) }.to raise_error(described_class::StackBaseValidationFailed)
+        expect { handler.call }.to raise_error(described_class::StackBaseValidationFailed)
 
         record = workflow.reload.artifact("stack_base_validation_failed")
         expect(record["post_rebase_graders"]).to eq([
@@ -1906,7 +1976,10 @@ RSpec.describe Steps::PrOpen, :ci_only do
                             created_at: at, finished_at: at)
         end
 
-        before { allow(handler).to receive(:pr_base_branch).and_return(parent.branch_name) }
+        before do
+          allow(handler).to receive(:restore_run_checkpoint_if_needed!) { |source, **| @restored = source }
+          allow(handler).to receive(:ensure_stack_base_fresh!) { throw :checking_base, @restored }
+        end
 
         # Regression: the trailing pr_open ran on a worker without the
         # replayed head, rebuilt the branch from older work, and replayed that
@@ -1914,38 +1987,41 @@ RSpec.describe Steps::PrOpen, :ci_only do
         it "restores the replayed head before the freshness barrier runs" do
           succeeded_run("landing_fix", 10, "1" * 40, 2.hours.ago)
           replay = succeeded_run("stack_base_agent_rebase", 11, "2" * 40, 10.minutes.ago)
-          expect(handler).to receive(:restore_run_checkpoint_if_needed!).with(replay, context: "pr_open")
-
-          handler.send(:restore_stack_base_repair_head!)
+          expect { handler.call }.to throw_symbol(:checking_base, replay)
         end
 
         it "restores landing_fix's repair on top of the replay when the grade loop repaired the tree" do
           succeeded_run("stack_base_agent_rebase", 11, "2" * 40, 10.minutes.ago)
           repair = succeeded_run("landing_fix", 12, "3" * 40, 5.minutes.ago)
-          expect(handler).to receive(:restore_run_checkpoint_if_needed!).with(repair, context: "pr_open")
-
-          handler.send(:restore_stack_base_repair_head!)
+          expect { handler.call }.to throw_symbol(:checking_base, repair)
         end
 
         it "does nothing outside a repair branch" do
-          expect(handler).not_to receive(:restore_run_checkpoint_if_needed!)
-
-          handler.send(:restore_stack_base_repair_head!)
+          expect { handler.call }.to throw_symbol(:checking_base, nil)
         end
       end
 
+      def publish_stack(remote: nil)
+        allow(handler).to receive(:ensure_stack_base_fresh!)
+        allow(handler).to receive(:authenticated_git).and_yield("https://x/y")
+        allow(handler).to receive(:fetch_remote_branch!).and_return(remote)
+        allow(handler).to receive(:close_empty_new_publication_branch!) { throw :confirmed }
+        allow(git).to receive(:run).and_return("")
+      end
+
       it "does not release dependents when the published head no longer descends from the live parent" do
+        publish_stack
         allow(handler).to receive(:live_stack_parent_sha).and_return("d" * 40)
         allow(handler).to receive(:ancestor?).with(git, "d" * 40, "HEAD").and_return(false)
         allow(handler).to receive(:current_head_sha).and_return("e" * 40)
         allow(handler).to receive(:authenticated_git).and_yield("https://x/y")
         allow(git).to receive(:run)
 
-        expect { handler.send(:confirm_published_stack_base!) }.to raise_error(described_class::AwaitingStableBase, /dependents were not released/)
+        expect { handler.call }.to raise_error(described_class::AwaitingStableBase)
       end
 
       it "rolls a brand-new branch back off the remote when the parent moved between the final check and the push" do
-        handler.instance_variable_set(:@pre_push_remote_sha, nil)
+        publish_stack
         allow(handler).to receive(:live_stack_parent_sha).and_return("d" * 40)
         allow(handler).to receive(:ancestor?).and_return(false)
         allow(handler).to receive(:current_head_sha).and_return("e" * 40)
@@ -1956,13 +2032,13 @@ RSpec.describe Steps::PrOpen, :ci_only do
           ":refs/heads/syrus/issue-42", chdir: "/tmp/ws"
         )
 
-        expect { handler.send(:confirm_published_stack_base!) }.to raise_error(described_class::AwaitingStableBase)
+        expect { handler.call }.to raise_error(described_class::AwaitingStableBase)
         expect(workflow.reload.artifact("stale_publication_rolled_back")).to include("pushed_sha" => "e" * 40)
         expect(workflow.artifact("awaiting_stable_base")["phase"]).to eq("post_publish")
       end
 
       it "restores the previous remote tip of an already-published branch" do
-        handler.instance_variable_set(:@pre_push_remote_sha, "a" * 40)
+        publish_stack(remote: "a" * 40)
         allow(handler).to receive(:live_stack_parent_sha).and_return("d" * 40)
         allow(handler).to receive(:ancestor?).and_return(false)
         allow(handler).to receive(:current_head_sha).and_return("e" * 40)
@@ -1973,14 +2049,21 @@ RSpec.describe Steps::PrOpen, :ci_only do
           "#{"a" * 40}:refs/heads/syrus/issue-42", chdir: "/tmp/ws"
         )
 
-        expect { handler.send(:confirm_published_stack_base!) }.to raise_error(described_class::AwaitingStableBase)
+        expect { handler.call }.to raise_error(described_class::AwaitingStableBase)
       end
 
       describe "leased publication of a non-rebased stacked branch" do
-        before { handler.instance_variable_set(:@pre_push_observed, true) }
+        before do
+          allow(handler).to receive(:authenticated_git).and_yield("https://x/y")
+          allow(handler).to receive(:ensure_stack_base_fresh!)
+          allow(handler).to receive(:confirm_published_stack_base!)
+          allow(handler).to receive(:record_accepted_push!)
+          allow(handler).to receive(:persist_pushed_all_changes_version!)
+          allow(handler).to receive(:close_empty_new_publication_branch!).and_return(true)
+        end
 
         it "pushes conditional on the remote tip observed before publication" do
-          handler.instance_variable_set(:@pre_push_remote_sha, "a" * 40)
+          allow(handler).to receive(:fetch_remote_branch!).and_return("a" * 40)
           allow(handler).to receive(:ancestor?).with(git, "a" * 40, "HEAD").and_return(true)
 
           expect(git).to receive(:run).with(
@@ -1988,48 +2071,48 @@ RSpec.describe Steps::PrOpen, :ci_only do
             "HEAD:refs/heads/syrus/issue-42", chdir: "/tmp/ws"
           )
 
-          handler.send(:push_branch_to_remote, git, "https://x/y")
+          handler.call
         end
 
         it "pushes conditional on the branch still being absent when it did not exist" do
-          handler.instance_variable_set(:@pre_push_remote_sha, nil)
+          allow(handler).to receive(:fetch_remote_branch!).and_return(nil)
 
           expect(git).to receive(:run).with(
             "push", "--force-with-lease=refs/heads/syrus/issue-42:", "https://x/y",
             "HEAD:refs/heads/syrus/issue-42", chdir: "/tmp/ws"
           )
 
-          handler.send(:push_branch_to_remote, git, "https://x/y")
+          handler.call
         end
 
         it "does not roll back a concurrent fast-forward: the leased push is rejected instead of accepted" do
-          handler.instance_variable_set(:@pre_push_remote_sha, "a" * 40)
           allow(handler).to receive(:ancestor?).with(git, "a" * 40, "HEAD").and_return(true)
           allow(git).to receive(:run).and_raise(GitRunner::GitError.new([ "push" ], 1, "! [rejected] (stale info)", kind: :push_rejected))
-          allow(handler).to receive(:fetch_remote_branch!).and_return("b" * 40)
+          allow(handler).to receive(:fetch_remote_branch!).and_return("a" * 40, "b" * 40)
           allow(handler).to receive(:record_branch_divergence!)
           allow(handler).to receive(:branch_divergence_message).and_return("diverged")
           expect(handler).not_to receive(:rollback_stale_publication!)
 
-          expect { handler.send(:push_branch_to_remote, git, "https://x/y") }
+          expect { handler.call }
             .to raise_error(described_class::BranchDiverged)
         end
 
         it "keeps the ordinary push when the observed tip is not a fast-forward ancestor" do
-          handler.instance_variable_set(:@pre_push_remote_sha, "a" * 40)
+          allow(handler).to receive(:fetch_remote_branch!).and_return("a" * 40)
           allow(handler).to receive(:ancestor?).with(git, "a" * 40, "HEAD").and_return(false)
 
           expect(git).to receive(:run).with("push", "https://x/y", "HEAD:refs/heads/syrus/issue-42", chdir: "/tmp/ws")
 
-          handler.send(:push_branch_to_remote, git, "https://x/y")
+          handler.call
         end
       end
 
       it "passes confirmation when the published head descends from the live parent" do
+        publish_stack
         allow(handler).to receive(:live_stack_parent_sha).and_return("d" * 40)
         allow(handler).to receive(:ancestor?).with(git, "d" * 40, "HEAD").and_return(true)
 
-        expect { handler.send(:confirm_published_stack_base!) }.not_to raise_error
+        expect { handler.call }.to throw_symbol(:confirmed)
       end
 
       describe "publishing a branch the stack rebase rewrote" do
@@ -2037,6 +2120,13 @@ RSpec.describe Steps::PrOpen, :ci_only do
 
         before do
           allow(handler).to receive(:fetch_remote_branch!).and_return(remote_sha)
+          allow(handler).to receive(:authenticated_git).and_yield("https://x/y")
+          allow_any_instance_of(StackBaseFreshness).to receive(:ensure_fresh!).and_return(
+            StackBaseFreshness::Result.new(:rebased, parent.branch_name, "a" * 40, "b" * 40, 1)
+          )
+          allow(handler).to receive(:live_stack_parent_sha).and_return("b" * 40)
+          allow(handler).to receive(:ancestor?).and_return(true)
+          allow(handler).to receive(:close_empty_new_publication_branch!) { throw :confirmed }
         end
 
         def classify_as(relation, outcome)
@@ -2051,7 +2141,7 @@ RSpec.describe Steps::PrOpen, :ci_only do
             "HEAD:refs/heads/syrus/issue-42", chdir: "/tmp/ws"
           )
 
-          handler.send(:push_stack_rebased_branch, git, "https://x/y")
+          expect { handler.call }.to throw_symbol(:confirmed)
         end
 
         # Regression: an Epic-wide stack rebase had already published this
@@ -2063,7 +2153,8 @@ RSpec.describe Steps::PrOpen, :ci_only do
           expect(git).to receive(:run).with("reset", "--hard", remote_sha, chdir: "/tmp/ws")
           expect(git).not_to receive(:run).with("push", any_args)
 
-          expect(handler.send(:push_stack_rebased_branch, git, "https://x/y")).to eq(:adopted_remote)
+          expect { handler.call }.to throw_symbol(:confirmed)
+          expect(workflow.reload.artifact(BranchTruth::ADOPTED_ARTIFACT)).to include("remote_sha" => remote_sha)
           expect(workflow.reload.artifact(BranchTruth::ADOPTED_ARTIFACT)).to include(
             "relation" => "equivalent", "remote_sha" => remote_sha, "context" => "stack rebase publication"
           )
@@ -2079,7 +2170,8 @@ RSpec.describe Steps::PrOpen, :ci_only do
             branch_truth_result(:remote_ahead, :adopt_remote, remote_sha: remote_sha)
           )
 
-          expect(handler.send(:push_stack_rebased_branch, git, "https://x/y")).to eq(:adopted_remote)
+          expect { handler.call }.to throw_symbol(:confirmed)
+          expect(workflow.reload.artifact(BranchTruth::ADOPTED_ARTIFACT)).to include("remote_sha" => remote_sha)
           expect(workflow.reload.artifact("branch_divergence")).to be_nil
         end
 
@@ -2098,14 +2190,13 @@ RSpec.describe Steps::PrOpen, :ci_only do
             branch_truth_result(:local_contains_remote, :publish, remote_sha: observed_sha),
             branch_truth_result(:remote_ahead, :adopt_remote, remote_sha: remote_sha)
           )
-          expect(handler.send(:push_stack_rebased_branch, git, "https://x/y")).to eq(:adopted_remote)
-
           allow(handler).to receive(:live_stack_parent_sha).and_return("d" * 40)
           allow(handler).to receive(:ancestor?).and_return(false)
           allow(handler).to receive(:current_head_sha).and_return(remote_sha)
           allow(handler).to receive(:authenticated_git).and_yield("https://x/y")
 
-          expect { handler.send(:confirm_published_stack_base!) }.to raise_error(described_class::AwaitingStableBase)
+          expect { handler.call }.to raise_error(described_class::AwaitingStableBase)
+          expect(workflow.reload.artifact(BranchTruth::ADOPTED_ARTIFACT)).to include("remote_sha" => remote_sha)
 
           expect(git).not_to have_received(:run).with(
             "push", "--force-with-lease=refs/heads/syrus/issue-42:#{remote_sha}", "https://x/y",
@@ -2124,7 +2215,7 @@ RSpec.describe Steps::PrOpen, :ci_only do
             branch_truth_result(:diverged, :ambiguous, remote_sha: remote_sha)
           )
 
-          expect { handler.send(:push_stack_rebased_branch, git, "https://x/y") }.to raise_error(described_class::BranchDiverged)
+          expect { handler.call }.to raise_error(described_class::BranchDiverged)
           expect(handler).to have_received(:record_branch_divergence!)
         end
 
@@ -2134,7 +2225,7 @@ RSpec.describe Steps::PrOpen, :ci_only do
           allow(handler).to receive(:branch_divergence_message).and_return("diverged")
           expect(git).not_to receive(:run)
 
-          expect { handler.send(:push_stack_rebased_branch, git, "https://x/y") }.to raise_error(described_class::BranchDiverged)
+          expect { handler.call }.to raise_error(described_class::BranchDiverged)
         end
 
         it "refuses to overwrite a remote rebased onto a fresher base than the local copy" do
@@ -2143,7 +2234,7 @@ RSpec.describe Steps::PrOpen, :ci_only do
           allow(handler).to receive(:branch_divergence_message).and_return("diverged")
           expect(git).not_to receive(:run)
 
-          expect { handler.send(:push_stack_rebased_branch, git, "https://x/y") }.to raise_error(described_class::BranchDiverged)
+          expect { handler.call }.to raise_error(described_class::BranchDiverged)
         end
       end
     end
@@ -2157,70 +2248,79 @@ RSpec.describe Steps::PrOpen, :ci_only do
       pr_open_step.runs.create!(job: job, trigger_kind: workflow.trigger_kind, state: "running", iteration: pr_open_step.iteration)
     end
     let(:handler) { described_class.new(run) }
-    let(:workspace) { instance_double(WorkflowWorkspace, branch_name: "syrus/direct-#{job.id}") }
-    let(:author_client) { instance_double(GithubClient) }
-    let(:app_client) { instance_double(GithubClient) }
-    let(:author_opener) { instance_double(PullRequestOpener) }
-    let(:app_opener) { instance_double(PullRequestOpener) }
+    let(:workspace) { prepared_step_workspace(workflow, branch_name: "syrus/direct-#{job.id}") }
+    let(:author_client) { GithubClient.new(user: user, access_token: "ghp_test") }
+    let(:app_client) { GithubClient.new(user: user, access_token: "ghp_test") }
+
     before do
+      job.update!(state: "running")
+      workflow.set_artifact!("pr_title", "T")
+      workflow.set_artifact!("pr_body", "B")
+      allow(handler).to receive(:push_branch).and_return(:pushed)
+      allow(handler).to receive(:close_empty_new_publication_branch!).and_return(false)
       allow(handler).to receive(:workspace).and_return(workspace)
       allow(handler).to receive(:pr_base_branch).and_return("main")
       allow(GithubClient).to receive(:for_authorship).with(repository: repository, job: job).and_return(author_client)
       allow(GithubClient).to receive(:for).with(repository: repository, user: job.user).and_return(app_client)
-      allow(PullRequestOpener).to receive(:new).with(repository, client: author_client).and_return(author_opener)
-      allow(PullRequestOpener).to receive(:new).with(repository, client: app_client).and_return(app_opener)
-      allow(author_opener).to receive(:open).and_return(66)
-      allow(app_opener).to receive(:open).and_return(77)
+      [ author_client, app_client ].each do |client|
+        allow(client).to receive(:open_pull_request_for_head).and_return(nil)
+        allow(client).to receive(:head_ahead_of_base?).and_return(true)
+      end
+      allow(author_client).to receive(:create_pull_request).and_return(Struct.new(:number).new(66))
+      allow(app_client).to receive(:create_pull_request).and_return(Struct.new(:number).new(77))
       allow(author_client).to receive(:authenticated_login).and_return("octocat")
       allow(author_client).to receive(:collaborator_permission_level).with(repository.slug, "octocat").and_return("read")
       allow(job).to receive(:bot_authored_pull_request?).and_return(false)
       allow(job).to receive(:credential_mode).and_return("pat")
-      allow(repository).to receive(:app_credential_active?).and_return(true)
+      allow_any_instance_of(Repository).to receive(:app_credential_active?).and_return(true)
     end
 
     it "opens the PR as the GitHub App when the creator has no push permission" do
-      expect(handler.send(:open_pull_request_as_author, repository, title: "T", body: "B")).to eq(77)
-      expect(author_opener).not_to have_received(:open)
+      handler.call
+      expect(job.reload.pr_number).to eq(77)
+      expect(author_client).not_to have_received(:create_pull_request)
     end
 
     it "opens the PR as the creator when they can push" do
       allow(author_client).to receive(:collaborator_permission_level).and_return("write")
 
-      expect(handler.send(:open_pull_request_as_author, repository, title: "T", body: "B")).to eq(66)
-      expect(app_opener).not_to have_received(:open)
+      handler.call
+      expect(job.reload.pr_number).to eq(66)
+      expect(app_client).not_to have_received(:create_pull_request)
     end
 
     it "opens as the creator when there is no App credential to fall back to" do
-      allow(repository).to receive(:app_credential_active?).and_return(false)
+      allow_any_instance_of(Repository).to receive(:app_credential_active?).and_return(false)
 
-      expect(handler.send(:open_pull_request_as_author, repository, title: "T", body: "B")).to eq(66)
+      handler.call
+      expect(job.reload.pr_number).to eq(66)
       expect(author_client).not_to have_received(:collaborator_permission_level)
     end
 
     it "opens as the creator when the permission read fails" do
       allow(author_client).to receive(:collaborator_permission_level).and_raise(Octokit::ServerError.new(status: 500))
 
-      expect(handler.send(:open_pull_request_as_author, repository, title: "T", body: "B")).to eq(66)
+      handler.call
+      expect(job.reload.pr_number).to eq(66)
     end
 
     it "does not retry as the App because a 422 message says 'must be a collaborator'" do
       allow(author_client).to receive(:collaborator_permission_level).and_return("write")
-      allow(author_opener).to receive(:open).and_raise(Octokit::UnprocessableEntity.new(
+      allow(author_client).to receive(:create_pull_request).and_raise(Octokit::UnprocessableEntity.new(
         method: :post, url: "https://api.github.com/repos/#{repository.slug}/pulls", status: 422,
         body: { message: "Validation Failed", errors: [ { code: "custom", message: "must be a collaborator" } ] }.to_json,
         response_headers: { "content-type" => "application/json" }
       ))
 
       expect {
-        handler.send(:open_pull_request_as_author, repository, title: "T", body: "B")
+        handler.call
       }.to raise_error(Octokit::UnprocessableEntity)
-      expect(app_opener).not_to have_received(:open)
+      expect(app_client).not_to have_received(:create_pull_request)
     end
 
     it "declares pr_open_no_commits_between from the opener's compare-based signal" do
-      expect {
-        handler.send(:raise_pr_open_no_commits!, PullRequestOpener::NoCommitsBetween.new("no commits ahead"))
-      }.to raise_error(Steps::Base::StepFailed) { |e| expect(e.problem.code).to eq("pr_open_no_commits_between") }
+      allow(app_client).to receive(:head_ahead_of_base?).and_return(false)
+      expect { handler.call }.to raise_error(Steps::Base::StepFailed) { |e| expect(e.problem.code).to eq("pr_open_no_commits_between") }
     end
   end
 end

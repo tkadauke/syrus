@@ -14,6 +14,8 @@ RSpec.describe SpawnedProcessSupervisor do
     }.merge(overrides))
   end
 
+  before { allow(Process).to receive(:kill).and_call_original }
+
   describe ".tick" do
     it "finalizes own-hostname rows whose pid is gone" do
       sp = fixture
@@ -41,7 +43,7 @@ RSpec.describe SpawnedProcessSupervisor do
       sp = fixture(pid: nil)
       # Process.kill must NOT be invoked — the row should be excluded
       # by the SQL filter, not the Ruby guard.
-      expect(Process).not_to receive(:kill)
+      expect(Process).not_to receive(:kill).with(0, sp.pid)
 
       described_class.tick
 

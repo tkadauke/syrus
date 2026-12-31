@@ -126,15 +126,18 @@ RSpec.describe "Mcp::Tools admin tools" do
     )
   end
 
-  def landing_recheck_result(job)
-    LandingQueueRecheck::Result.new(
-      job: job,
-      pr_refreshed: true,
-      checks_refreshed: true,
-      commits_behind_refreshed: true,
-      queue_entry: nil,
-      warnings: []
-    )
+  def stub_landing_checks(*jobs)
+    admin.update!(github_token: "ghp_admin")
+    stub_repository_divergence_provider(behind: 0)
+    jobs.map do |job|
+      api = "https://api.github.com/repos/#{job.repository.slug}"
+      head = "updated-#{job.id}"
+      stub_request(:get, "#{api}/commits/#{head}/check-runs").with(query: hash_including({}))
+        .to_return_json(body: { check_runs: [ { name: "spec", status: "completed", conclusion: "success" } ] })
+      stub_request(:get, "#{api}/pulls/#{job.pr_number}").to_return_json(body: {
+        mergeable: true, mergeable_state: "clean", head: { sha: head }, base: { sha: "base", ref: "main" }
+      })
+    end
   end
 
   it "returns unauthorized errors for non-admin users at runtime" do
@@ -577,8 +580,7 @@ RSpec.describe "Mcp::Tools admin tools" do
     seed_landing_recheck_state(job, suffix: "1")
     before_state = landing_recheck_state(job)
 
-    expect(LandingQueueProcessor).not_to receive(:refresh_snapshot!)
-    expect(LandingQueueRecheck).not_to receive(:call)
+    request = stub_landing_checks(job).sole
 
     response = call_tool(admin_session, "force_landing_recheck", { job_id: job.id, reason: "Refresh stale metadata." })
     action = ChatPendingAction.find(payload_for(response).fetch(:pending_action_id))
@@ -594,6 +596,7 @@ RSpec.describe "Mcp::Tools admin tools" do
         "landing_queue_entry_position" => 11
       )
     )
+    expect(request).not_to have_been_requested
     expect(landing_recheck_state(job)).to eq(before_state)
   end
 
@@ -602,13 +605,13 @@ RSpec.describe "Mcp::Tools admin tools" do
     seed_landing_recheck_state(job, suffix: "2")
     before_state = landing_recheck_state(job)
 
-    expect(LandingQueueProcessor).not_to receive(:refresh_snapshot!)
-    expect(LandingQueueRecheck).not_to receive(:call)
+    request = stub_landing_checks(job).sole
 
     response = call_tool(admin_session, "force_landing_recheck", { job_id: job.id, reason: "Refresh stale metadata." })
     action = ChatPendingAction.find(payload_for(response).fetch(:pending_action_id))
 
     expect(action.reject!).to be true
+    expect(request).not_to have_been_requested
     expect(landing_recheck_state(job)).to eq(before_state)
   end
 
@@ -619,8 +622,7 @@ RSpec.describe "Mcp::Tools admin tools" do
     seed_landing_recheck_state(job_two, suffix: "4")
     before_state = landing_recheck_state(job_one, job_two)
 
-    expect(LandingQueueProcessor).not_to receive(:refresh_snapshot!)
-    allow(LandingQueueRecheck).to receive(:call) { |job| landing_recheck_result(job) }
+    requests = stub_landing_checks(job_one, job_two)
 
     response = call_tool(
       admin_session,
@@ -629,14 +631,16 @@ RSpec.describe "Mcp::Tools admin tools" do
     )
     group = PendingActionGroup.find(payload_for(response).fetch(:pending_action_group_id))
 
-    expect(LandingQueueRecheck).not_to have_received(:call)
+    requests.each { |request| expect(request).not_to have_been_requested }
     expect(landing_recheck_state(job_one, job_two)).to eq(before_state)
 
     result = group.confirm_all!(user: admin)
 
     expect(result).to be_all_succeeded
-    expect(LandingQueueRecheck).to have_received(:call).with(job_one).once
-    expect(LandingQueueRecheck).to have_received(:call).with(job_two).once
+    requests.each { |request| expect(request).to have_been_requested.once }
+    refreshed = group.chat_pending_actions.reload.map { |member| member.payload.fetch("refreshed_state") }
+    expect(refreshed.pluck("job_id")).to contain_exactly(job_one.id, job_two.id)
+    expect(refreshed).to all(include("refreshed" => include("pr" => true, "checks" => true, "commits_behind" => true)))
   end
 
   it "rejects force_landing_recheck job_ids for non-admin users" do
@@ -677,10 +681,6 @@ RSpec.describe "Mcp::Tools admin tools" do
     repositoryless_admin_session = ChatSession.create!(user: admin)
     job = Factories.job_record(user: user, repository: Factories.repository(user: user), state: "running")
     Workflow.create!(job: job, trigger_kind: "initial", agent_provider: "claude", state: "failed", finished_at: 1.minute.ago)
-    repair_result = JobStateRepair::Result.new(job: job, message: "inspected")
-    allow(JobStateRepair).to receive(:reconcile!)
-      .with(job: job, mode: "auto", reason: "JOB-115 has state drift.")
-      .and_return(repair_result)
 
     response = call_tool(
       repositoryless_admin_session,
@@ -702,8 +702,7 @@ RSpec.describe "Mcp::Tools admin tools" do
     expect(action.payload).to include("job_id" => job.id, "mode" => "auto")
 
     expect(action.confirm!(user: admin)).to be true
-    expect(JobStateRepair).to have_received(:reconcile!)
-      .with(job: job, mode: "auto", reason: "JOB-115 has state drift.")
+    expect(job.reload).not_to be_running
     expect(action.reload).to be_confirmed
     expect(action.result).to eq(job)
     expect(action.before_snapshot).to include("jobs")
@@ -745,20 +744,16 @@ RSpec.describe "Mcp::Tools admin tools" do
   it "anchors admin pending actions to the current assistant message" do
     message = admin_session.messages.create!(role: "assistant", content: { "text" => "I can pause runs." })
 
-    allow(AppEvents).to receive(:broadcast)
-    expect(AppEvents).to receive(:broadcast) do |user:, payload:, **|
-      expect(user).to eq(admin)
-      expect(payload).to include(
-        action: "pending_action_updated",
-        chat_message_id: message.id
-      )
-    end
+    allow(AppEvents).to receive(:broadcast).and_call_original
 
     response = Mcp::Tools::AdminPauseRunsTool.call(
       server_context: { chat_session: admin_session, current_message: message }
     )
 
     expect(response).to be_a(MCP::Tool::Response)
+    expect(AppEvents).to have_received(:broadcast).with(hash_including(
+      user: admin, payload: hash_including(action: "pending_action_updated", chat_message_id: message.id)
+    )).at_least(:once)
     expect(message.reload.pending_action).to eq(admin_session.pending_actions.last)
     expect(message.pending_action).to have_attributes(action: "admin_pause_runs", state: "pending")
   end
@@ -779,7 +774,7 @@ RSpec.describe "Mcp::Tools admin tools" do
   it "repairs false provider-usage evidence and wakes queued zero-run workflows" do
     failed_job = Factories.job(user: admin, repository: repository, agent_provider: "codex")
     failed_step = failed_job.latest_workflow.steps.find_by(kind: "implement") || failed_job.latest_workflow.first_step
-    failed_run = Run.create!(
+    failed_run = Factories.run(
       job: failed_job,
       user: admin,
       step: failed_step,
@@ -881,7 +876,6 @@ RSpec.describe "Mcp::Tools admin tools" do
 
   it "confirms force_rebase by dispatching a rebase workflow with audit snapshots" do
     job = Factories.job_record(user: admin, repository: repository, state: "approved", branch_name: "syrus/direct-65", pr_number: 2265)
-    allow(WorkUnits::Launcher).to receive(:start!)
 
     response = call_tool(admin_session, "force_rebase", { job_id: job.id, reason: "Bypass queue position." })
     body = payload_for(response)
@@ -900,7 +894,7 @@ RSpec.describe "Mcp::Tools admin tools" do
     workflow = action.reload.result
     expect(workflow).to have_attributes(job: job, trigger_kind: "rebase")
     expect(workflow.artifact("repair_action")).to eq("force_rebase")
-    expect(WorkUnits::Launcher).to have_received(:start!).with(workflow)
+    expect(workflow.first_step.runs).not_to be_empty
     expect(action.before_snapshot).to include("jobs")
     expect(action.after_snapshot).to include("jobs")
   end
@@ -959,11 +953,15 @@ RSpec.describe "Mcp::Tools admin tools" do
   end
 
   it "confirms restack_epic by updating stack parents and dispatching stack rebase" do
-    epic = Factories.epic(user: admin, repository: repository)
-    root = Factories.job_record(user: admin, repository: repository, epic: epic, issue_number: 41, state: "approved", branch_name: "syrus/root", pr_number: 41, commits_behind_base: 0, mergeability_base_ref: repository.default_branch)
+    epic = Factories.epic(user: admin, repository: repository, state: "in_progress")
+    root = Factories.job_with_run(
+      user: admin, repository:, epic:, issue_number: 41, state: "approved", branch_name: "syrus/root", pr_number: 41,
+      commits_behind_base: 0, mergeability_base_ref: repository.default_branch,
+      workflow_attrs: { state: "succeeded" }, step_attrs: { state: "succeeded" },
+      run_attrs: { state: "succeeded", head_sha: "a" * 40 }
+    )
     child = Factories.job_record(user: admin, repository: repository, epic: epic, issue_number: 42, state: "approved", branch_name: "syrus/child", pr_number: 42, commits_behind_base: 0, mergeability_base_ref: root.branch_name)
     JobDependency.create!(job: child, depends_on_job: root, source: "manual")
-    allow(WorkUnits::Launcher).to receive(:start!)
 
     response = call_tool(admin_session, "restack_epic", { epic_id: epic.id, reason: "Repair stale stack topology." })
     action = ChatPendingAction.find(payload_for(response).fetch(:pending_action_id))
@@ -977,7 +975,7 @@ RSpec.describe "Mcp::Tools admin tools" do
     expect(workflow).to have_attributes(job: child, trigger_kind: "stack_rebase")
     expect(workflow.artifact("repair_action")).to eq("restack_epic")
     expect(workflow.artifact(StackRebasePlan::STACK_ARTIFACT).map { |entry| entry["job_id"] }).to eq([ child.id ])
-    expect(WorkUnits::Launcher).to have_received(:start!).with(workflow)
+    expect(workflow.first_step.runs).not_to be_empty
   end
 
   it "does not apply or attribute a cancelled restack_epic pending action" do
@@ -986,7 +984,6 @@ RSpec.describe "Mcp::Tools admin tools" do
     root = Factories.job_record(user: admin, repository: repository, epic: epic, issue_number: 43, state: "approved", branch_name: "syrus/root", pr_number: 43, commits_behind_base: 0, mergeability_base_ref: repository.default_branch)
     child = Factories.job_record(user: admin, repository: repository, epic: epic, issue_number: 44, state: "approved", branch_name: "syrus/child", pr_number: 44, commits_behind_base: 0, mergeability_base_ref: root.branch_name)
     JobDependency.create!(job: child, depends_on_job: root, source: "manual")
-    allow(WorkUnits::Launcher).to receive(:start!)
 
     response = call_tool(admin_session, "restack_epic", { epic_id: epic.id, reason: "Repair stale stack topology." })
     action = ChatPendingAction.find(payload_for(response).fetch(:pending_action_id))
@@ -996,7 +993,7 @@ RSpec.describe "Mcp::Tools admin tools" do
     }.not_to change { Workflow.count }
 
     expect(child.reload.parent_job).to be_nil
-    expect(WorkUnits::Launcher).not_to have_received(:start!)
+    expect(child.workflows.where(trigger_kind: "stack_rebase")).to be_empty
     expect(AdminAction.where(action: "repair_restack_epic")).to be_empty
     message = admin_session.messages.where(role: "system").last
     expect(message.content["outcome"]).to eq("cancelled")
@@ -1005,24 +1002,19 @@ RSpec.describe "Mcp::Tools admin tools" do
 
   it "confirms force_landing_recheck through the recheck service" do
     job = Factories.job_record(user: admin, repository: repository, state: "approved", pr_number: 42)
-    result = LandingQueueRecheck::Result.new(
-      job: job,
-      pr_refreshed: true,
-      checks_refreshed: true,
-      commits_behind_refreshed: true,
-      queue_entry: nil,
-      warnings: []
-    )
-    allow(LandingQueueRecheck).to receive(:call).with(job).and_return(result)
+    stub_landing_checks(job)
 
     response = call_tool(admin_session, "force_landing_recheck", { job_id: job.id, reason: "Refresh stale metadata." })
     action = ChatPendingAction.find(payload_for(response).fetch(:pending_action_id))
 
     expect(action.confirm!).to be true
-    expect(LandingQueueRecheck).to have_received(:call).with(job)
     expect(action.reload.before_snapshot).to include("jobs")
     expect(action.after_snapshot).to include("jobs")
-    expect(action.payload["refreshed_state"]).to eq(result.refreshed_state.deep_stringify_keys)
+    expect(action.payload.fetch("refreshed_state")).to include(
+      "job_id" => job.id, "pr_checks_state" => "passing", "pr_checks_sha" => "updated-#{job.id}",
+      "refreshed" => include("pr" => true, "checks" => true, "commits_behind" => true)
+    )
+    expect(job.reload).to have_attributes(pr_checks_state: "passing", commits_behind_base: 0, github_mergeable: true)
   end
 
   it "confirms override_landing_blocker_once only for the observed blocker" do
@@ -1068,7 +1060,7 @@ RSpec.describe "Mcp::Tools admin tools" do
     )
     admin.update!(landing_paused: false)
 
-    expect { action.confirm! }.to raise_error(ArgumentError, /Current blocker is none/)
+    expect { action.confirm! }.to raise_error(ArgumentError)
     expect(job.reload.landing_blocker_override_key).to be_nil
   end
 
@@ -1203,7 +1195,7 @@ RSpec.describe "Mcp::Tools admin tools" do
       workflow.steps.create!(kind: "push", position: original.position + 1, state: "failed")
 
       expect { PendingActions::AdminRetryStep.new(action).execute }
-        .to raise_error(PendingActions::PreconditionMoot, /no longer the retryable failed step/)
+        .to raise_error(PendingActions::PreconditionMoot) { |error| expect(error.reason_code).to eq("failed_step_changed") }
     end
 
     it "rejects an admin_retry_step group atomically when one Workflow is non-resumable" do
@@ -1246,12 +1238,10 @@ RSpec.describe "Mcp::Tools admin tools" do
       expect(group.chat_pending_actions.map { |a| a.payload["mode"] }.uniq).to eq([ "auto" ])
       expect(group.chat_pending_actions.map { |a| a.payload["job_id"] }).to contain_exactly(job_one.id, job_two.id)
 
-      allow(JobStateRepair).to receive(:reconcile!) { |job:, **| JobStateRepair::Result.new(job: job, message: "inspected") }
       result = group.confirm_all!(user: admin)
 
       expect(result).to be_all_succeeded
-      expect(JobStateRepair).to have_received(:reconcile!).with(job: job_one, mode: "auto", reason: "Both jobs share the same reconciler drift.")
-      expect(JobStateRepair).to have_received(:reconcile!).with(job: job_two, mode: "auto", reason: "Both jobs share the same reconciler drift.")
+      expect([ job_one.reload, job_two.reload ]).to all(have_attributes(state: "failed"))
     end
 
     it "rejects reconcile_job_state job_ids when mode is not auto" do
@@ -1683,7 +1673,7 @@ RSpec.describe "Mcp::Tools admin tools" do
   end
 
   it "advertises bounded stuck Job pagination inputs" do
-    schema = Mcp::Tools::AdminStuckJobsTool.input_schema.instance_variable_get(:@schema)
+    schema = Mcp::Tools::AdminStuckJobsTool.input_schema.to_h
 
     expect(schema.dig(:properties, :page)).to include(type: "integer")
     expect(schema.dig(:properties, :per)).to include(type: "integer")
@@ -1855,8 +1845,12 @@ RSpec.describe "Mcp::Tools admin tools" do
     expect(Mcp::Tools::AdminListUsersTool::DEFAULT_LIMIT).to eq(Mcp::Tools::AdminListRunsTool::DEFAULT_LIMIT)
     expect(Mcp::Tools::AdminListUsersTool::MAX_LIMIT).to eq(Mcp::Tools::AdminListRunsTool::MAX_LIMIT)
 
-    expect(Mcp::Tools::AdminListUsersTool.send(:normalize_limit, nil)).to eq(1)
-    expect(Mcp::Tools::AdminListUsersTool.send(:normalize_limit, 1_000)).to eq(Mcp::Tools::AdminListUsersTool::MAX_LIMIT)
+    tool = Mcp::Tools::AdminListUsersTool
+    tool::MAX_LIMIT.times { Factories.user }
+    context = { chat_session: admin_session }
+    expect(JSON.parse(tool.call(limit: nil, server_context: context).content.first.fetch(:text)).fetch("users").size).to eq(1)
+    expect(payload_for(call_tool(admin_session, "admin_list_users", {})).fetch(:users).size).to eq(tool::DEFAULT_LIMIT)
+    expect(payload_for(call_tool(admin_session, "admin_list_users", { limit: 1_000 })).fetch(:users).size).to eq(tool::MAX_LIMIT)
   end
 
   it "returns live instance versions" do

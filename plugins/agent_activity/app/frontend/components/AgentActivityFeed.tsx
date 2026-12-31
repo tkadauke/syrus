@@ -1,6 +1,6 @@
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query"
 import { type ReactNode, useState } from "react"
-import { Link, useLocation } from "react-router-dom"
+import { Link, useLocation, useMatch } from "react-router-dom"
 import { routePrefix, withRoutePrefix } from "@app/lib/routing"
 import { useT } from "@app/hooks/useT"
 import { usePageTitle } from "@app/hooks/usePageTitle"
@@ -15,7 +15,13 @@ import { SlugHoverCard } from "@app/components/SlugHoverCard"
 import { TonePill } from "@app/components/StatusPill"
 import { RelativeTimestamp } from "@app/components/RelativeTimestamp"
 import { RunTranscriptLogs, TranscriptPagination } from "@app/routes/jobDetail/components"
-import { fetchAgentActivitySessions, fetchAgentActivityTranscript, recordAgentActivityFilterUsage, type AgentActivitySession } from "../api/agentActivity"
+import {
+  fetchAgentActivitySession,
+  fetchAgentActivitySessions,
+  fetchAgentActivityTranscript,
+  recordAgentActivityFilterUsage,
+  type AgentActivitySession
+} from "../api/agentActivity"
 
 function stateTone(state: string): "blue" | "green" | "red" | "gray" {
   if (state === "running" || state === "queued") return "blue"
@@ -48,7 +54,51 @@ function withoutPagination(search: string) {
   return query ? `?${query}` : ""
 }
 
-export function AgentActivityFeed({ scope }: { scope: "mine" | "admin" }) {
+type Scope = "mine" | "admin"
+
+export function AgentActivityFeed({ scope }: { scope: Scope }) {
+  // Admin plugin pages mount under a wildcard route, so match the session segment here.
+  const prefix = routePrefix(useLocation().pathname)
+  const path = scope === "admin" ? "/admin/agent_activity" : "/agent_activity"
+  const id = useMatch(`${prefix}${path}/sessions/:id`)?.params.id
+  return id === undefined ? <SessionList scope={scope} /> : <SelectedSession key={id} id={id} scope={scope} path={withRoutePrefix(path, prefix)} />
+}
+
+function SelectedSession({ id, scope, path }: { id: string; scope: Scope; path: string }) {
+  const { t } = useT("agent_activity")
+  const valid = /^[1-9]\d{0,18}$/.test(id)
+  const title = valid ? t("session_title", { id }) : t("session_unavailable")
+  usePageTitle(title)
+  const selected = useQuery({
+    queryKey: ["agent_activity", scope, "session", id],
+    queryFn: () => fetchAgentActivitySession(scope, id),
+    enabled: valid,
+    retry: false,
+    gcTime: 0,
+    refetchInterval: 15_000
+  })
+
+  return (
+    <main className="mx-auto max-w-6xl space-y-4 p-6">
+      <Link className="text-sm text-brand hover:underline" to={path}>
+        {t(scope === "admin" ? "admin_heading" : "heading")}
+      </Link>
+      <h1 className="text-3xl font-semibold">{title}</h1>
+      {valid &&
+        (selected.isPending ? (
+          <p>{t("loading")}</p>
+        ) : selected.isError || String(selected.data.id) !== id ? (
+          <p role="alert">{t("session_unavailable")}</p>
+        ) : (
+          <ol>
+            <SessionCard session={selected.data} selected />
+          </ol>
+        ))}
+    </main>
+  )
+}
+
+function SessionList({ scope }: { scope: Scope }) {
   const { t } = useT("agent_activity")
   usePageTitle(t(scope === "admin" ? "admin_heading" : "heading"))
   const location = useLocation()
@@ -217,17 +267,22 @@ function SessionsPagination({
   )
 }
 
-function SessionCard({ session }: { session: AgentActivitySession }) {
+function SessionCard({ session, selected = false }: { session: AgentActivitySession; selected?: boolean }) {
   const { t } = useT("agent_activity")
   const location = useLocation()
   const prefix = routePrefix(location.pathname)
   const duration = formatDuration(session.duration_seconds)
-  const [expanded, setExpanded] = useState(false)
+  const [expanded, setExpanded] = useState(selected)
 
   return (
     <li className="rounded border border-gray-200 bg-white dark:border-gray-700 dark:bg-gray-900">
       <div className="flex flex-col gap-1 p-4">
         <div className="flex flex-wrap items-center gap-2">
+          {!selected && (
+            <Link className="text-xs text-brand hover:underline" to={`${location.pathname.replace(/\/$/, "")}/sessions/${session.id}`}>
+              SESSION-{session.id}
+            </Link>
+          )}
           <TonePill active={session.state === "running"} tone={stateTone(session.state)}>
             {session.state}
           </TonePill>
@@ -284,7 +339,8 @@ function TranscriptDrawer({ session }: { session: AgentActivitySession }) {
   const transcriptPath = session.transcript_path
   const transcript = useQuery({
     queryKey: ["agent_activity", "transcript", transcriptPath, page],
-    queryFn: () => fetchAgentActivityTranscript(transcriptPath, page)
+    queryFn: () => fetchAgentActivityTranscript(transcriptPath, page),
+    gcTime: 0
   })
 
   return (
@@ -294,14 +350,14 @@ function TranscriptDrawer({ session }: { session: AgentActivitySession }) {
       </div>
       {transcript.isPending ? <p className="px-4 pb-3 text-sm text-gray-500 dark:text-gray-400">{t("loading_transcript")}</p> : null}
       {transcript.isError ? <p className="px-4 pb-3 text-sm text-red-700 dark:text-red-300">{errorMessage(transcript.error, t("error_loading"))}</p> : null}
-      {transcript.data ? (
+      {transcript.isSuccess ? (
         transcript.data.logs.length > 0 ? (
           <RunTranscriptLogs agentic logs={transcript.data.logs} />
         ) : (
           <p className="px-4 pb-3 text-sm text-gray-400 dark:text-gray-500">{t("no_transcript")}</p>
         )
       ) : null}
-      {transcript.data ? (
+      {transcript.isSuccess ? (
         <TranscriptPagination
           hasOlder={transcript.data.logs_has_older}
           onPageChange={setPage}

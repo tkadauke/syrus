@@ -81,6 +81,7 @@ RSpec.describe WorkUnits::WorkflowBlockProjection do
       start_blocked_reason: StepDispatcher::MAIN_HEALTH_BLOCK_REASON,
       blocked_until: 5.minutes.from_now
     )
+    allow(StepDispatcher).to receive(:main_health_blocking?).and_call_original
     allow(StepDispatcher).to receive(:main_health_blocking?).with(workflow).and_return(false)
 
     expect(WorkUnits::StartBlock.for(workflow).reason).to be_nil

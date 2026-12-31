@@ -235,12 +235,9 @@ describe("RepositoriesIndex data table", () => {
       expect(optionalColumnOrder()).toEqual(["Open jobs", "GitHub owner", "Last activity", "Health"])
     })
 
-    expect(JSON.parse(window.localStorage.getItem("syrus.repositories.visible_columns") ?? "[]")).toEqual([
-      "open_jobs",
-      "github_owner",
-      "last_activity",
-      "health"
-    ])
+    const saved: string[] = JSON.parse(window.localStorage.getItem("syrus.repositories.visible_columns") ?? "[]")
+    const reordered = ["open_jobs", "github_owner", "last_activity", "health"]
+    expect(saved.filter((key) => reordered.includes(key))).toEqual(reordered)
   })
 
   it("reorders columns by dragging a header and persists the new order", async () => {
@@ -270,12 +267,9 @@ describe("RepositoriesIndex data table", () => {
       expect(optionalColumnOrder()).toEqual(["Open jobs", "GitHub owner", "Last activity", "Health"])
     })
 
-    expect(JSON.parse(window.localStorage.getItem("syrus.repositories.visible_columns") ?? "[]")).toEqual([
-      "open_jobs",
-      "github_owner",
-      "last_activity",
-      "health"
-    ])
+    const saved: string[] = JSON.parse(window.localStorage.getItem("syrus.repositories.visible_columns") ?? "[]")
+    const reordered = ["open_jobs", "github_owner", "last_activity", "health"]
+    expect(saved.filter((key) => reordered.includes(key))).toEqual(reordered)
 
     // The required Repository/Actions columns never accept a drag -- verify
     // dragging one onto an optional column is a no-op.

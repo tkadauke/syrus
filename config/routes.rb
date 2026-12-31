@@ -81,6 +81,8 @@ Rails.application.routes.draw do
         get "workflows/:workflow_id/preview", to: "workflows#preview"
         get "workflows/:workflow_id/detail", to: "workflows#detail", constraints: { workflow_id: /\d+/ }
         get "sidebar_pages", to: "sidebar_pages#index"
+        post "navigation/search", to: "navigation#search"
+        post "navigation/resolve", to: "navigation#resolve"
         get "ui_slots/profile/:id", to: "ui_slots#profile", constraints: { id: /\d+/ }
         get "ui_slots/instance", to: "ui_slots#instance"
         patch "sidebar_nav_order", to: "sidebar_nav_order#update"

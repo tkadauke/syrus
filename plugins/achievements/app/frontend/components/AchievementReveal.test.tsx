@@ -1,8 +1,12 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { afterEach, describe, expect, it, vi } from "vitest"
+import { readFileSync } from "node:fs"
 import i18n from "@app/i18n"
 import type { AchievementUnlock } from "../api/achievements"
 import { AchievementRevealQueue, sortReveals } from "./AchievementReveal"
+
+// Vitest strips CSS imports, so load the ceremony styles for computed motion checks.
+const honorsCss = readFileSync("plugins/achievements/app/frontend/components/AchievementHonors.css", "utf-8")
 
 function unlock(id: number, overrides: Partial<AchievementUnlock> = {}): AchievementUnlock {
   return {
@@ -27,8 +31,8 @@ function setVisibility(state: "visible" | "hidden") {
 }
 
 afterEach(async () => {
-  Reflect.deleteProperty(window, "matchMedia")
-  setVisibility("visible")
+  vi.unstubAllGlobals()
+  Reflect.deleteProperty(document, "visibilityState")
   vi.restoreAllMocks()
   await i18n.changeLanguage("en")
 })
@@ -47,7 +51,7 @@ describe("AchievementRevealQueue", () => {
     const acknowledge = vi.fn().mockResolvedValue(undefined)
     render(<AchievementRevealQueue acknowledge={acknowledge} reveals={[unlock(2), unlock(1)]} />)
 
-    const dialog = await screen.findByRole("dialog")
+    const dialog = await screen.findByRole("dialog", { name: "Initium" })
     expect(dialog).toHaveAttribute("aria-modal", "true")
     expect(screen.getByRole("heading", { name: "Initium" })).toBeInTheDocument()
     expect(screen.getByText("1 of 2")).toBeInTheDocument()
@@ -70,7 +74,7 @@ describe("AchievementRevealQueue", () => {
     const acknowledge = vi.fn().mockResolvedValue(undefined)
     render(<AchievementRevealQueue acknowledge={acknowledge} reveals={[unlock(1)]} />)
 
-    await screen.findByRole("dialog")
+    await screen.findByRole("dialog", { name: "Initium" })
     expect(acknowledge).not.toHaveBeenCalled()
 
     act(() => setVisibility("visible"))
@@ -100,27 +104,30 @@ describe("AchievementRevealQueue", () => {
     const onFinished = vi.fn()
     render(<AchievementRevealQueue acknowledge={vi.fn().mockResolvedValue(undefined)} onFinished={onFinished} reveals={[unlock(1)]} />)
 
-    await screen.findByRole("dialog")
+    await screen.findByRole("dialog", { name: "Initium" })
     fireEvent.keyDown(document, { key: "Escape" })
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
     expect(onFinished).toHaveBeenCalledTimes(1)
   })
 
   it("marks reduced motion and skips the entrance transition", async () => {
-    Object.defineProperty(window, "matchMedia", {
-      configurable: true,
-      writable: true,
-      value: (query: string) => ({ matches: query.includes("reduce"), media: query, addEventListener: vi.fn(), removeEventListener: vi.fn() })
-    })
+    render(<style>{honorsCss}</style>)
+    vi.stubGlobal("matchMedia", (query: string) => ({
+      matches: query.includes("reduce"),
+      media: query,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn()
+    }))
     render(<AchievementRevealQueue acknowledge={vi.fn().mockResolvedValue(undefined)} reveals={[unlock(1)]} />)
 
-    const dialog = await screen.findByRole("dialog")
+    const dialog = await screen.findByRole("dialog", { name: "Initium" })
     expect(screen.getByTestId("achievement-reveal")).toHaveAttribute("data-reduced-motion", "true")
-    expect(screen.getByTestId("achievement-reveal")).toHaveClass("achievement-reveal--reduced")
+    expect(getComputedStyle(screen.getByRole("heading", { name: "Initium" })).animation).toMatch(/^$|^none/)
     expect(dialog.className).not.toContain("transition")
   })
 
   it("renders the full ceremonial phases and metadata-selected emblem", async () => {
+    render(<style>{honorsCss}</style>)
     render(
       <AchievementRevealQueue
         acknowledge={vi.fn().mockResolvedValue(undefined)}
@@ -137,12 +144,14 @@ describe("AchievementRevealQueue", () => {
         ]}
       />
     )
-    const reveal = await screen.findByTestId("achievement-reveal")
-    expect(reveal).toHaveClass("achievement-reveal--full")
-    expect(reveal.querySelector(".achievement-reveal__rays")).toBeInTheDocument()
-    expect(reveal.querySelector(".achievement-reveal__dust")).toBeInTheDocument()
+    await screen.findByRole("dialog", { name: "Initium" })
+    const reveal = screen.getByTestId("achievement-reveal")
+    expect(reveal).toHaveAttribute("data-reduced-motion", "false")
+    const effects = [...reveal.querySelectorAll("*")].map((element) => getComputedStyle(element))
+    expect(effects.some((style) => style.background.includes("conic-gradient") && style.animation.includes("infinite"))).toBe(true)
+    expect(effects.some((style) => style.background.includes("radial-gradient"))).toBe(true)
     expect(screen.getByTestId("achievement-badge")).toHaveAttribute("data-glyph", "phoenix")
     expect(screen.getByTestId("achievement-badge")).toHaveAttribute("data-rarity", "imperial")
-    expect(screen.getByText("Primum opus perfectum")).toHaveClass("achievement-reveal__inscription")
+    expect(getComputedStyle(screen.getByText("Primum opus perfectum")).animation).not.toMatch(/^$|^none/)
   })
 })

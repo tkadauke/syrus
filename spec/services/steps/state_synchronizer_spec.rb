@@ -26,7 +26,7 @@ RSpec.describe Steps::StateSynchronizer do
     result = described_class.from_latest_terminal_run!(step, runs: [ failed, running ])
 
     expect(result).not_to be_synchronized
-    expect(result.reason).to eq("Step still has active Runs")
+    expect(result).to have_attributes(run: failed, state: nil, reason: be_present)
     expect(step.reload).to be_running
   end
 

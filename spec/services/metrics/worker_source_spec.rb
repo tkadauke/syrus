@@ -67,10 +67,15 @@ RSpec.describe Metrics::WorkerSource do
   end
 
   describe "#active_agent_run_count" do
-    it "delegates to Run.running_agent_runs" do
-      allow(Run).to receive(:running_agent_runs).and_return(Run.none)
+    it "counts only running agentic steps" do
+      expect {
+        Factories.job_with_run(step_attrs: { kind: "grader" }, run_attrs: { state: "running" })
+        Factories.job_with_run(step_attrs: { kind: "implement" }, run_attrs: { state: "queued" })
+      }.not_to change { source.active_agent_run_count }
 
-      expect(source.active_agent_run_count).to eq(0)
+      expect {
+        Factories.job_with_run(step_attrs: { kind: "implement" }, run_attrs: { state: "running" })
+      }.to change { source.active_agent_run_count }.by(1)
     end
   end
 
@@ -104,10 +109,10 @@ RSpec.describe Metrics::WorkerSource do
   describe "#finished_steps" do
     it "has a covering index matching the metrics sampler window query" do
       index = ActiveRecord::Base.connection.indexes(:steps).find do |candidate|
-        candidate.name == "idx_steps_worker_duration_metric"
+        candidate.columns.first(4) == %w[state finished_at kind started_at]
       end
 
-      expect(index&.columns).to eq(%w[ state finished_at kind started_at ])
+      expect(index).to be_present, "expected a covering index on steps(state, finished_at, kind, started_at)"
     end
   end
 end

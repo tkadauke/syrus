@@ -2,8 +2,7 @@ require "rails_helper"
 
 RSpec.describe PendingActions::RepairAuditPayload do
   it "references large snapshots without copying them into AdminAction TEXT params" do
-    action = instance_double(
-      ChatPendingAction,
+    action = ChatPendingAction.new(
       id: 9, pending_action_group_id: 3, chat_session_id: 4, repository_id: 5,
       action: "repair_queue_affinity", action_type: nil, reason: "repair",
       requested_by: "agent", payload: { "run_id" => 7 },
@@ -22,8 +21,7 @@ RSpec.describe PendingActions::RepairAuditPayload do
   # Regression: a handler that returns a value object (a domain event) made
   # the audit raise NoMethodError on #id, failing an action that had applied.
   it "audits a result that has no id by its type" do
-    action = instance_double(
-      ChatPendingAction,
+    action = ChatPendingAction.new(
       id: 9, pending_action_group_id: 3, chat_session_id: 4, repository_id: 5,
       action: "deny_coworker_environment_publication", action_type: nil, reason: "deny",
       requested_by: "agent", payload: {}, before_snapshot: nil, after_snapshot: nil

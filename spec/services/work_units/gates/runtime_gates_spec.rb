@@ -17,6 +17,7 @@ RSpec.describe "WorkUnit runtime gates" do
     end
 
     it "blocks with the provider's block reason when a work gate vetoes the workflow" do
+      allow(StepDispatcher).to receive(:work_gate_veto).and_call_original
       allow(StepDispatcher).to receive(:work_gate_veto).with(workflow).and_return(veto)
 
       result = described_class.call(unit)
@@ -28,12 +29,14 @@ RSpec.describe "WorkUnit runtime gates" do
 
     it "falls back to the veto reason when the provider names no block reason" do
       bare = Syrus::Plugin::WorkPolicy::Veto.new(reason: "bare_veto", message: "Paused.")
+      allow(StepDispatcher).to receive(:work_gate_veto).and_call_original
       allow(StepDispatcher).to receive(:work_gate_veto).with(workflow).and_return(bare)
 
       expect(described_class.call(unit).reason).to eq("bare_veto")
     end
 
     it "passes when no work gate vetoes the workflow" do
+      allow(StepDispatcher).to receive(:work_gate_veto).and_call_original
       allow(StepDispatcher).to receive(:work_gate_veto).with(workflow).and_return(nil)
 
       expect(described_class.call(unit)).to be_pass
@@ -53,6 +56,7 @@ RSpec.describe "WorkUnit runtime gates" do
         availability: { usage: { status: "warning" }, message: "Codex usage is low" },
         failover: nil
       )
+      allow(ProviderAvailabilityPause).to receive(:call).and_call_original
       allow(ProviderAvailabilityPause).to receive(:call).with(workflow: workflow).and_return(decision)
 
       result = described_class.call(unit)
@@ -75,10 +79,14 @@ RSpec.describe "WorkUnit runtime gates" do
       first = workflow.steps.order(:position).first
       first.runs.create!(job: job, trigger_kind: "initial", state: "succeeded", finished_at: Time.current)
       collect = Step.create!(workflow: workflow, kind: "grader_collect", position: workflow.steps.maximum(:position) + 1)
-      allow(ProviderAvailabilityPause).to receive(:call)
+      pause = ProviderAvailabilityPause::Decision.new(
+        pause: true, reason: "provider_usage_low", provider: "codex", threshold_percent: 10,
+        remaining_percent: 7.0, retry_at: 1.day.from_now, availability: nil, failover: nil
+      )
+      allow(ProviderAvailabilityPause).to receive(:for_step).and_return(pause)
+      allow(ProviderAvailabilityPause).to receive(:call).and_return(pause)
 
       expect(described_class.call(unit, step: collect)).to be_pass
-      expect(ProviderAvailabilityPause).not_to have_received(:call)
     end
 
     it "still gates an agentic step, and a non-agentic step before the workflow starts" do
@@ -88,13 +96,14 @@ RSpec.describe "WorkUnit runtime gates" do
       )
       collect = Step.create!(workflow: workflow, kind: "grader_collect", position: workflow.steps.maximum(:position) + 1)
       implement = Step.create!(workflow: workflow, kind: "implement", position: workflow.steps.maximum(:position) + 1)
-      allow(ProviderAvailabilityPause).to receive(:for_step).and_return(decision)
+      allow(ProviderAvailabilityPause).to receive(:for_step).and_call_original
+      allow(ProviderAvailabilityPause).to receive(:for_step).with(collect, hash_including(workflow:)).and_return(decision)
+      allow(ProviderAvailabilityPause).to receive(:for_step).with(implement, hash_including(workflow:)).and_return(decision)
 
       expect(described_class.call(unit, step: collect)).to be_blocked
 
       workflow.steps.order(:position).first.runs.create!(job: job, trigger_kind: "initial", state: "succeeded", finished_at: Time.current)
       expect(described_class.call(unit, step: implement)).to be_blocked
-      expect(ProviderAvailabilityPause).to have_received(:for_step).with(implement, workflow: workflow)
     end
 
     # Regression: a started Codex merge train's landing fix sat behind a
@@ -168,6 +177,7 @@ RSpec.describe "WorkUnit runtime gates" do
         availability: nil,
         failover: nil
       )
+      allow(ProviderAvailabilityPause).to receive(:call).and_call_original
       allow(ProviderAvailabilityPause).to receive(:call).with(workflow: workflow).and_return(decision)
 
       expect(described_class.call(unit)).to be_pass
@@ -196,6 +206,7 @@ RSpec.describe "WorkUnit runtime gates" do
         failover: failover
       )
       workflow.update!(agent_provider: "claude")
+      allow(ProviderAvailabilityPause).to receive(:call).and_call_original
       allow(ProviderAvailabilityPause).to receive(:call).with(workflow: workflow).and_return(decision)
 
       result = described_class.call(unit)
@@ -233,6 +244,7 @@ RSpec.describe "WorkUnit runtime gates" do
       )
       workflow.update!(agent_provider: "claude")
       workflow.first_step.runs.create!(job: job, user: user, trigger_kind: workflow.trigger_kind, agent_provider: "claude")
+      allow(ProviderAvailabilityPause).to receive(:call).and_call_original
       allow(ProviderAvailabilityPause).to receive(:call).with(workflow: workflow).and_return(decision)
 
       expect(described_class.call(unit)).to be_pass
@@ -251,7 +263,9 @@ RSpec.describe "WorkUnit runtime gates" do
         override: nil,
         details: { "decision_basis" => "prediction" }
       )
+      allow(WorkflowAdmissionBudget).to receive(:call).and_call_original
       allow(WorkflowAdmissionBudget).to receive(:call).with(workflow: workflow).and_return(decision)
+      allow(StepDispatcher).to receive(:hard_resource_pause?).and_call_original
       allow(StepDispatcher).to receive(:hard_resource_pause?).with(decision).and_return(false)
 
       result = described_class.call(unit)
@@ -274,7 +288,9 @@ RSpec.describe "WorkUnit runtime gates" do
         override: nil,
         details: {}
       )
+      allow(WorkflowAdmissionBudget).to receive(:call).and_call_original
       allow(WorkflowAdmissionBudget).to receive(:call).with(workflow: workflow).and_return(decision)
+      allow(StepDispatcher).to receive(:hard_resource_pause?).and_call_original
       allow(StepDispatcher).to receive(:hard_resource_pause?).with(decision).and_return(true)
 
       result = described_class.call(unit)

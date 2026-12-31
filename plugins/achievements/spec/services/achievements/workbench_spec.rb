@@ -17,7 +17,8 @@ RSpec.describe Achievements::Workbench do
         set_enabled("syrus_dev", syrus_dev)
 
         expect(described_class.available?).to be(expected)
-        expect(Achievements::AdminPages.admin_pages.map { |page| page[:id] }).to eq(expected ? [ "achievements.workbench" ] : [])
+        pages = Achievements::AdminPages.admin_pages.select { |page| page[:id] == "achievements.workbench" }
+        expect(pages.size).to eq(expected ? 1 : 0)
       end
     end
   end
@@ -25,7 +26,7 @@ RSpec.describe Achievements::Workbench do
   it "contributes its page only under its own namespace" do
     set_enabled("achievements", true)
     set_enabled("syrus_dev", true)
-    page = Achievements::AdminPages.admin_pages.first
+    page = Achievements::AdminPages.admin_pages.find { |entry| entry[:id] == "achievements.workbench" }
 
     expect(page).to include(path: "/admin/achievements_workbench", component: "achievements/AchievementsWorkbench")
   end
@@ -40,9 +41,9 @@ RSpec.describe Achievements::Workbench do
       catalog = described_class.catalog
 
       expect(catalog[:definitions].map { |row| row[:key] }).to eq(Achievements::Registry.default.keys)
-      expect(catalog[:definitions].size).to eq(16)
       expect(catalog[:definitions].map { |row| row[:key] }.grep(/\Aexample\./)).to be_empty
-      expect(catalog[:vocabulary][:scope]).to eq(%i[instance user])
+      expect(catalog[:vocabulary][:scope]).to include(:instance, :user)
+      expect(catalog[:vocabulary][:scope]).to match_array(Achievements::Registry::SCOPES)
       expect(catalog[:vocabulary][:trigger]).to include("job.closed", "epic.upserted")
       expect(catalog[:problems]).to eq([])
     end

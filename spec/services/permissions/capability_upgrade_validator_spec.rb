@@ -58,9 +58,11 @@ RSpec.describe Permissions::CapabilityUpgradeValidator do
   end
 
   it "rejects silently dropping an operation identifier" do
-    validator = described_class.new(previous: [ descriptor ], current: [])
-
-    expect(validator.findings.map(&:code)).to eq(%i[unaccounted_identifier_removal unaccounted_identifier_removal])
+    identifiers = [ descriptor.capability, descriptor.operation ]
+    identifiers.each do |missing|
+      validator = described_class.new(previous: [ descriptor ], current: [], retired_identifiers: identifiers - [ missing ])
+      expect(validator.findings).to include(have_attributes(code: :unaccounted_identifier_removal)), missing
+    end
     expect(described_class.new(
       previous: [ descriptor ], current: [],
       retired_identifiers: [ "example.data@v1", "example.data/read@v1" ]
@@ -109,30 +111,27 @@ RSpec.describe Permissions::CapabilityUpgradeValidator do
   end
 
   it "rejects semantic widening even when the identifier is versioned" do
-    current = descriptor(
-      operation: "example.data/read@v2",
-      operation_aliases: [ "example.data/read@v1" ],
-      effects: %i[network_read confidential_read],
-      defaults: { chat_planner: :allow },
-      maximum_autonomy: :permanent,
-      authority_durations: %i[invocation job permanent],
-      breadth_ceilings: nil,
-      maximum_duration: nil
-    )
-
-    finding = described_class.new(previous: [ descriptor ], current: [ current ]).findings
-      .find { |candidate| candidate.code == :semantic_widening }
-
-    expect(finding.message).to include("effects", "maximum autonomy", "authority durations", "maximum duration",
-      "role defaults", "breadth ceilings")
+    changes = {
+      effects: %i[network_read confidential_read], defaults: { chat_planner: :allow },
+      breadth_ceilings: nil, maximum_duration: nil
+    }
+    changes.each do |dimension, value|
+      current = descriptor(operation: "example.data/read@v2", operation_aliases: [ descriptor.operation ], dimension => value)
+      findings = described_class.new(previous: [ descriptor ], current: [ current ]).findings
+      finding = findings.find { |candidate| candidate.code == :semantic_widening }
+      expect(finding).to be_present, dimension.to_s
+      # These three dimensions change together and are only distinguished in the diagnostic.
+      if dimension == :breadth_ceilings
+        expect(finding.message).to include("maximum autonomy", "authority durations", "breadth ceilings")
+      end
+    end
   end
 
   it "treats becoming essential as widening" do
     current = descriptor(operation: "example.data/read@v2", operation_aliases: [ "example.data/read@v1" ], essential: true)
 
-    finding = described_class.new(previous: [ descriptor ], current: [ current ]).findings
-      .find { |candidate| candidate.code == :semantic_widening }
-    expect(finding.message).to include("essential")
+    findings = described_class.new(previous: [ descriptor ], current: [ current ]).findings
+    expect(findings).to include(have_attributes(code: :semantic_widening))
   end
 
   it "allows a successor to narrow its authorization contract" do

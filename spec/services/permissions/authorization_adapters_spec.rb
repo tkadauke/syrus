@@ -5,9 +5,19 @@ RSpec.describe Permissions::AuthorizationAdapters do
     expect(Permissions::AuthorizationDecision.superclass).to eq(Object)
   end
 
+  let(:user) { Factories.user }
+  let(:repository) { Factories.repository(user:) }
+  let(:session) { ChatSession.create!(user:, repository:) }
+  let(:role) { AgentRole::CHAT_PLANNER }
+  let(:descriptor) do
+    Permissions::CapabilityDescriptorAdapter.for_registry_entry(
+      tool_name: "read_custom_data", capability: "custom.read", mutation: true, required_roles: [ role ]
+    )
+  end
   let(:adapter) do
+    value = descriptor
     Class.new do
-      def self.permission_descriptor(request) = request
+      define_singleton_method(:permission_descriptor) { |_request| value }
       def self.subject_selector(request) = [ "agent", request.subject_id.to_s ]
     end
   end
@@ -16,7 +26,7 @@ RSpec.describe Permissions::AuthorizationAdapters do
     Class.new do
       class << self
         attr_accessor :adapter
-        def permission_authorization_adapters = { "synthetic.records" => adapter }
+        def permission_authorization_adapters = { "synthetic.records" => adapter, "authorized_tool_call" => adapter }
       end
     end.tap { |value| value.adapter = adapter }
   end
@@ -35,7 +45,7 @@ RSpec.describe Permissions::AuthorizationAdapters do
     allow(Syrus::Plugin::Toolkit).to receive(:permission_providers).and_return([ provider, provider ])
 
     expect { described_class.resolve("synthetic.records") }
-      .to raise_error(described_class::DuplicateAction, /more than one provider/)
+      .to raise_error(described_class::DuplicateAction)
   end
 
   it "ignores a provider whose adapter inventory is unavailable" do
@@ -45,37 +55,51 @@ RSpec.describe Permissions::AuthorizationAdapters do
     allow(Syrus::Plugin::Toolkit).to receive(:permission_providers)
       .and_return([ unavailable_provider, provider ])
 
-    expect(Rails.logger).to receive(:warn).with(/provider inventory unavailable: RuntimeError: unavailable/)
+    allow(Rails.logger).to receive(:warn).and_call_original
     expect(described_class.resolve("synthetic.records")).to equal(adapter)
+    expect(Rails.logger).to have_received(:warn).with(a_string_including("RuntimeError", "unavailable"))
+  end
+
+  def approve_operation
+    request = ChatPendingAction.create_or_find_authorization_request!(
+      user:, repository:, origin: session, chat_session: session, subject: user, runtime_role: role,
+      action: "authorized_tool_call", purpose: "Read records", deduplication_key: "custom-read",
+      payload: { "tool_name" => "read_custom_data", "arguments" => {} }
+    )
+    item = request.authorization_items.create!(
+      kind: "operation", capability: "custom.read", operation: "read_custom_data", operation_version: 1,
+      resource_type: "none", resource_scope: {}, normalized_arguments: {}, invocation_fingerprint: "custom-read",
+      effects: [ "internal_write" ], policy_chain: [], decisive_rule: {}, requested_durations: %w[invocation]
+    )
+    Permissions::AuthorizationDecision.new(request:, item:, user:).call(decision: "approved")
+    item.reload.authorized_invocation.authority
   end
 
   it "lets the generic decision resolve plugin-owned descriptor and subject policy" do
-    request = instance_double(ChatPendingAction, action: "synthetic.records", subject_id: 42)
-    decision = Permissions::AuthorizationDecision.new(request:, item: double, user: double)
     allow(Syrus::Plugin::Toolkit).to receive(:permission_providers).and_return([ provider ])
 
-    expect(decision.send(:permission_descriptor)).to equal(request)
-    expect(decision.send(:subject_selector)).to eq([ "agent", request.subject_id.to_s ])
+    expect(approve_operation).to have_attributes(
+      operation: descriptor.operation, subject_selector_type: "agent", subject_selector_id: user.id.to_s
+    )
   end
 
-  it "preserves coworker descriptor resolution when no plugin adapter matches" do
-    tool = Class.new
-    descriptor = Object.new
-    request = instance_double(
-      ChatPendingAction,
-      action: "coworker_tool_call", runtime_role: AgentRole::COWORKER_CHAT,
-      payload: { "tool_name" => "read_custom_data" }, chat_session: double
-    )
-    catalog_entry = Mcp::CoworkerToolCatalog::Descriptor.new(
-      tool_name: "read_custom_data", capability: "custom.read", ungated: false,
-      tier: :essential, tool:, provider: nil
-    )
-    allow(Syrus::Plugin::Toolkit).to receive(:permission_providers).and_return([])
-    allow(Mcp::CoworkerToolCatalog).to receive(:resolve).and_return(catalog_entry)
-    allow(McpToolRegistry).to receive(:entries).with(surface: :coworker)
-      .and_return([ Struct.new(:tool, :descriptor).new(tool, descriptor) ])
+  context "for a coworker" do
+    let(:role) { AgentRole::COWORKER_CHAT }
 
-    decision = Permissions::AuthorizationDecision.new(request:, item: double, user: double)
-    expect(decision.send(:permission_descriptor)).to equal(descriptor)
+    it "preserves coworker descriptor resolution when no plugin adapter matches" do
+      tool = Class.new
+      catalog_entry = Mcp::CoworkerToolCatalog::Descriptor.new(
+        tool_name: "read_custom_data", capability: "custom.read", ungated: false,
+        tier: :essential, tool:, provider: nil
+      )
+      allow(Syrus::Plugin::Toolkit).to receive(:permission_providers).and_return([])
+      allow(Mcp::CoworkerToolCatalog).to receive(:resolve).and_call_original
+      allow(Mcp::CoworkerToolCatalog).to receive(:resolve).with("read_custom_data", chat_session: session).and_return(catalog_entry)
+      allow(McpToolRegistry).to receive(:entries).and_call_original
+      allow(McpToolRegistry).to receive(:entries).with(surface: :coworker)
+        .and_return([ Struct.new(:tool, :descriptor).new(tool, descriptor) ])
+
+      expect(approve_operation).to have_attributes(operation: descriptor.operation)
+    end
   end
 end

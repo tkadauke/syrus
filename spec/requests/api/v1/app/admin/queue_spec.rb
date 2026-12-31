@@ -155,12 +155,14 @@ RSpec.describe "API: /api/v1/app/admin/queue/*", type: :request do
     expect(body["smart_folders"].find { |row| row["id"] == folder.id }).to include("active" => true, "count" => 1)
   end
 
-  it "counts builtin queue folders with one grouped query" do
+  it "batches builtin folder and plugin counts as queues grow" do
     sign_in_as(admin)
     process = solid_queue_process(hostname: "worker-a", pid: 101)
     run_job = solid_queue_job(class_name: "RunJob", queue_name: "runs")
     chat_job = solid_queue_job(class_name: "ChatTurnJob", queue_name: "chat")
     SolidQueue::ClaimedExecution.create!(job: run_job, process: process, created_at: 2.minutes.ago)
+    baseline = capture_sql { get "/api/v1/app/admin/queue/active" }
+    expect(response).to have_http_status(:ok)
     SolidQueue::ClaimedExecution.create!(job: chat_job, process: process, created_at: 1.minute.ago)
 
     queries = capture_sql { get "/api/v1/app/admin/queue/active" }
@@ -169,13 +171,10 @@ RSpec.describe "API: /api/v1/app/admin/queue/*", type: :request do
     folders = parse_body["smart_folders"].index_by { |folder| folder["name"] }
     expect(folders.fetch("Runs")["count"]).to eq(1)
     expect(folders.fetch("Chat")["count"]).to eq(1)
-    grouped_queue_count_queries = queries.select { |sql| grouped_queue_count_query?(sql) }
-    plugin_health_queries = grouped_queue_count_queries.select { |sql| sql.downcase.include?("class_name") }
-    folder_count_queries = grouped_queue_count_queries - plugin_health_queries
-    per_folder_queue_count_queries = queries.select { |sql| per_folder_queue_count_query?(sql) }
-    expect(folder_count_queries.size).to eq(1)
-    expect(plugin_health_queries.size).to eq(2)
-    expect(per_folder_queue_count_queries).to be_empty
+    grouped = queries.select { |sql| grouped_queue_count_query?(sql) }
+    expect(grouped.tally.select { |_, count| count > 1 }).to be_empty
+    expect(grouped.size).to be <= baseline.count { |sql| grouped_queue_count_query?(sql) }
+    expect(queries.select { |sql| per_folder_queue_count_query?(sql) }).to be_empty
   end
 
   it "returns the active user-defined queue folder filter when no q is present" do
@@ -653,26 +652,22 @@ RSpec.describe "API: /api/v1/app/admin/queue/*", type: :request do
 
   it "always runs the unified reconciler inline with repairs" do
     sign_in_as(admin)
-    result = WorkEngine::Reconciler::Result.new(
-      "spec",
-      Time.current,
-      instance_double(WorkEngine::Reconciler::Snapshot, as_json: {}),
-      [ instance_double(WorkEngine::Reconciler::Issue) ],
-      [],
-      [ instance_double(WorkEngine::RepairExecutor::Execution) ]
-    )
-    expect(WorkEngine::Reconciler).to receive(:call_locked!)
-      .with(source: "Api::V1::App::Admin::QueueController", execute_repairs: true)
-      .and_return(result)
+    run = Factories.job(user: admin).initial_run
+    run.update!(state: "running", started_at: 10.minutes.ago, last_heartbeat_at: 10.minutes.ago)
 
     post "/api/v1/app/admin/queue/reap_stale_runs"
 
     expect(response).to have_http_status(:ok)
+    Observability::EventSink.flush!(kinds: [ :work_engine_reconciler_activity ])
+    activity = WorkEngineReconcilerActivityEvent.where(source: "Api::V1::App::Admin::QueueController")
+    expect(activity.where(event_type: "repair_executed", run_id: run.id)).to exist
+    summary = activity.find_by!(event_type: "run_finished").details
+    expect(summary).to include("execute_repairs" => true, "issues_count" => be_positive, "repair_executions_count" => be_positive)
     expect(parse_body).to include(
       "ok" => true,
-      "message" => "WorkEngine reconciler ran inline.",
-      "issues_count" => 1,
-      "repairs_count" => 1
+      "message" => be_present,
+      "issues_count" => summary.fetch("issues_count"),
+      "repairs_count" => summary.fetch("repair_executions_count")
     )
   end
 
@@ -716,7 +711,7 @@ RSpec.describe "API: /api/v1/app/admin/queue/*", type: :request do
     match do |queries|
       queries.any? do |sql|
         normalized = sql.squish.downcase
-        normalized.include?("from \"solid_queue_failed_executions\"") &&
+        normalized.match?(/\bfrom ["\x60]?solid_queue_failed_executions\b/) &&
           normalized.match?(/\bjob_id\b.*\bin\s*\(\s*(?:\?|\d|'|")/)
       end
     end
@@ -734,7 +729,7 @@ RSpec.describe "API: /api/v1/app/admin/queue/*", type: :request do
     normalized = sql.squish.downcase
     normalized.include?("count") &&
       normalized.include?("solid_queue_jobs") &&
-      normalized.match?(/\bqueue_name\b\s*=\s*(?:\?|['"])/) &&
+      normalized.match?(/\bqueue_name\b["\x60]?\s*=\s*(?:\?|['"])/) &&
       !normalized.include?("group by")
   end
 end

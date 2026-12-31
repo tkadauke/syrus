@@ -30,6 +30,7 @@ module ScheduledTasks
               domain_subscribers: "ScheduledTasks::Subscribers"
     job_origin key: "scheduled_tasks", provider: "ScheduledTasks::JobOrigin"
     provides sidebar_pages: "ScheduledTasks::SidebarPages",
+             navigation_provider: %w[ScheduledTasks::NavigationProvider::Tasks ScheduledTasks::NavigationProvider::Templates],
              repo_page_tabs: "ScheduledTasks::RepoPageTabs",
              repository_recommendation: "ScheduledTasks::Recommendations",
              "metrics_dashboard:tab" => "ScheduledTasks::MetricsDashboardTabs",

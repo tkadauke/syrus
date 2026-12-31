@@ -112,14 +112,15 @@ describe("JobPreviewCard", () => {
   })
 
   it("refetches from a job event after the preview fields are already loaded", async () => {
-    const fetchSpy = vi.spyOn(window, "fetch")
-    fetchSpy.mockResolvedValueOnce(
-      jsonResponse({
+    let revision = 1
+    vi.spyOn(window, "fetch").mockImplementation(async (url) => {
+      if (String(url) !== "/api/v1/app/jobs/42") return jsonResponse({})
+      return jsonResponse({
         job: {
           id: 42,
-          entity_revision: 1,
-          state: "queued",
-          issue_title: "Initial title",
+          entity_revision: revision,
+          state: revision === 1 ? "queued" : "running",
+          issue_title: revision === 1 ? "Initial title" : "Updated title",
           issue_body: "Loaded once.",
           title_pending: false,
           start_blocked_reason: null,
@@ -129,27 +130,11 @@ describe("JobPreviewCard", () => {
           start_blocked_at: null
         }
       })
-    )
-    fetchSpy.mockResolvedValueOnce(
-      jsonResponse({
-        job: {
-          id: 42,
-          entity_revision: 2,
-          state: "running",
-          issue_title: "Updated title",
-          issue_body: "Loaded once.",
-          title_pending: false,
-          start_blocked_reason: null,
-          start_blocked_count: null,
-          start_blocked_details: null,
-          start_blocked_next_check_at: null,
-          start_blocked_at: null
-        }
-      })
-    )
+    })
     const queryClient = renderCard(42)
     await waitFor(() => expect(screen.getByText("Queued")).toBeInTheDocument())
 
+    revision = 2
     applyAppEvent(queryClient, {
       type: "job.updated",
       resource: "job",
@@ -157,7 +142,6 @@ describe("JobPreviewCard", () => {
       revision: 2
     })
 
-    await waitFor(() => expect(fetchSpy).toHaveBeenCalledTimes(2))
     await waitFor(() => expect(screen.getByText("Running")).toBeInTheDocument())
     expect(screen.getByText("Updated title")).toBeInTheDocument()
   })
@@ -367,14 +351,11 @@ describe("JobPreviewCard", () => {
       })
     )
     renderCard(42)
-    await waitFor(() => expect(screen.getByTestId("deployment-stage-pipeline")).toBeInTheDocument())
-    const cardRoot = screen.getByTestId("deployment-stage-pipeline").closest(".shadow-lg")!
-    const children = Array.from(cardRoot.children)
-    const slugRow = children.findIndex((el) => el.querySelector("[aria-label='Copy JOB-42 to clipboard']"))
-    const titleLink = children.findIndex((el) => el.matches("a") && el.textContent === "My job")
-    const pipeline = children.findIndex((el) => el.querySelector("[data-testid='deployment-stage-pipeline']"))
-    expect(slugRow).toBeLessThan(titleLink)
-    expect(titleLink).toBeLessThan(pipeline)
+    const stage = await screen.findByText("On Staging")
+    const slug = screen.getByRole("button", { name: "Copy JOB-42 to clipboard" })
+    const title = screen.getByRole("link", { name: "My job" })
+    expect(slug.compareDocumentPosition(title) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(title.compareDocumentPosition(stage) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   })
 
   it("compact: does not render deployment stage pipeline even when deployment_stages are present", async () => {
@@ -451,7 +432,7 @@ describe("JobCompactCard", () => {
   it("calls onClick when the card is clicked", () => {
     const onClick = vi.fn()
     render(<JobCompactCard label="EPIC-1 / #1 T" onClick={onClick} state="open" />)
-    fireEvent.click(screen.getByTestId("job-compact-card"))
+    fireEvent.click(screen.getByRole("link", { name: "EPIC-1 / #1 T" }))
     expect(onClick).toHaveBeenCalledOnce()
   })
 

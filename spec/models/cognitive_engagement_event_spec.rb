@@ -83,9 +83,9 @@ RSpec.describe CognitiveEngagementEvent do
     expect(event).not_to be_valid
     expect(event.errors[:source_type]).to be_present
     expect(event.errors[:engagement_kind]).to be_present
-    expect(event.errors[:path]).to include("must be present for range anchors")
-    expect(event.errors[:start_line]).to include("must be present for range anchors")
-    expect(event.errors[:end_line]).to include("must be present for range anchors")
+    expect(event.errors.where(:path, :required_for_range_anchor)).to be_present
+    expect(event.errors.where(:start_line, :required_for_range_anchor)).to be_present
+    expect(event.errors.where(:end_line, :required_for_range_anchor)).to be_present
     expect(event.errors[:weight]).to be_present
     expect(event.errors[:confidence]).to be_present
   end
@@ -106,7 +106,7 @@ RSpec.describe CognitiveEngagementEvent do
     event = build_event(diff_review_version: version)
 
     expect(event).not_to be_valid
-    expect(event.errors[:diff_review_version]).to include("must belong to the same repository")
+    expect(event.errors.where(:diff_review_version, :repository_mismatch)).to be_present
   end
 
   it "localizes anchor validation in German and Latin" do

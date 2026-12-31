@@ -4,7 +4,13 @@ RSpec.describe "workflow agent questions API", type: :request do
   def parse_body = JSON.parse(response.body)
   let(:user) { Factories.user }
   let(:repository) { Factories.repository(user:) }
-  let(:job) { Factories.job(repository:, user:) }
+  let(:job) do
+    started_at = 2.minutes.ago
+    Factories.job_with_run(repository:, user:, state: "running",
+      workflow_attrs: { state: "running", started_at: },
+      step_attrs: { state: "awaiting_answer", started_at: },
+      run_attrs: { state: "awaiting_answer", started_at: })
+  end
   let(:run) { job.initial_run }
 
   before { sign_in_as(user) }
@@ -48,17 +54,18 @@ RSpec.describe "workflow agent questions API", type: :request do
 
   it "answers through AgentQuestion and resumes its workflow" do
     question = AgentQuestion.create!(run:, asked_at: Time.current, questions: [ { "question" => "Ship it?", "options" => [ "Yes", "No" ], "multiple" => false } ])
-    expect_any_instance_of(AgentQuestions::Resume).to receive(:transition!).and_return(false)
 
     post "/api/v1/app/agent_questions/#{question.id}/answer", params: { answers: [ "Yes" ] }
 
     expect(response).to have_http_status(:ok)
     expect(question.reload.answers).to eq([ "Yes" ])
+    expect(run.reload).to be_queued
+    expect(run.step.reload).to be_running
+    expect(run.prompt).to include("Ship it?", "Yes")
   end
 
   it "normalizes nested multi-select answers from form parameters" do
     question = AgentQuestion.create!(run:, asked_at: Time.current, questions: [ { "question" => "Choose paths", "options" => [ "Fast", "Safe", "Custom" ], "multiple" => true } ])
-    allow(AgentQuestions::Resume).to receive(:call)
 
     post "/api/v1/app/agent_questions/#{question.id}/answer", params: { answers: { "0" => [ "Fast", "Safe" ] } }
 
@@ -81,10 +88,6 @@ RSpec.describe "workflow agent questions API", type: :request do
   it "retires an awaiting-answer workflow before retrying implementation" do
     question = AgentQuestion.create!(run:, asked_at: Time.current, questions: [ { "question" => "Ship it?", "options" => [ "Yes", "No" ], "multiple" => false } ])
     workflow = run.workflow
-    job.update_columns(state: "running")
-    workflow.update_columns(state: "running", started_at: 2.minutes.ago)
-    run.step.update_columns(state: "awaiting_answer", started_at: 2.minutes.ago)
-    run.update_columns(state: "awaiting_answer", started_at: 2.minutes.ago)
     attach_work_unit(workflow, state: "running") unless workflow.work_unit
 
     post "/api/v1/app/jobs/#{job.id}/retry_implementation"
@@ -98,10 +101,6 @@ RSpec.describe "workflow agent questions API", type: :request do
   it "retires the waiting step and question when the Job is cancelled, and a later answer does not resume it" do
     question = AgentQuestion.create!(run:, asked_at: Time.current, questions: [ { "question" => "Ship it?", "options" => [ "Yes", "No" ], "multiple" => false } ])
     workflow = run.workflow
-    job.update_columns(state: "running")
-    workflow.update_columns(state: "running", started_at: 2.minutes.ago)
-    run.step.update_columns(state: "awaiting_answer", started_at: 2.minutes.ago)
-    run.update_columns(state: "awaiting_answer", started_at: 2.minutes.ago)
     attach_work_unit(workflow, state: "running") unless workflow.work_unit
 
     post "/api/v1/app/jobs/#{job.id}/cancel"
@@ -132,10 +131,6 @@ RSpec.describe "workflow agent questions API", type: :request do
     user.update!(claude_oauth_token: "claude-token")
     question = AgentQuestion.create!(run:, asked_at: Time.current, questions: [ { "question" => "Which dependency?", "options" => nil, "multiple" => false } ])
     workflow = run.workflow
-    job.update_columns(state: "running")
-    workflow.update_columns(state: "running", started_at: 2.minutes.ago)
-    run.step.update_columns(state: "awaiting_answer", started_at: 2.minutes.ago)
-    run.update_columns(state: "awaiting_answer", started_at: 2.minutes.ago)
     attach_work_unit(workflow, state: "running") unless workflow.work_unit
 
     post "/api/v1/app/jobs/#{job.id}/file_question_fix"
@@ -162,10 +157,6 @@ RSpec.describe "workflow agent questions API", type: :request do
   it "rolls back the fix Job and dependency when the retry transition fails" do
     question = AgentQuestion.create!(run:, asked_at: Time.current, questions: [ { "question" => "Which dependency?", "options" => nil, "multiple" => false } ])
     workflow = run.workflow
-    job.update_columns(state: "running")
-    workflow.update_columns(state: "running", started_at: 2.minutes.ago)
-    run.step.update_columns(state: "awaiting_answer", started_at: 2.minutes.ago)
-    run.update_columns(state: "awaiting_answer", started_at: 2.minutes.ago)
     attach_work_unit(workflow, state: "running") unless workflow.work_unit
     allow(RetryWorkflowEnqueuer).to receive(:call).and_return(
       RetryWorkflowEnqueuer::Result.new(workflow: nil, error: "Retry could not start.", circuit: nil)

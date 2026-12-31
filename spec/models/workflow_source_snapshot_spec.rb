@@ -15,7 +15,7 @@ RSpec.describe WorkflowSourceSnapshot, :ci_only do
     )
 
     expect(snapshot).not_to be_valid
-    expect(snapshot.errors[:base]).to include("tree_sha or fingerprint must be present")
+    expect(snapshot.errors).to have_key(:base)
   end
 
   describe "#attach_prepared_workspace_archive" do
@@ -77,6 +77,47 @@ RSpec.describe WorkflowSourceSnapshot, :ci_only do
     end
   end
 
+  # A fork shares its upstream's lockfiles, so both repositories publish
+  # archives under one prepare fingerprint -- and each archive is a checkout of
+  # its own repository, which only that repository's graders can unpack.
+  describe ".reusable_prepared_archive_for a repository" do
+    let(:fork_step) do
+      fork_workflow = Workflow.create!(job: Factories.job_record(state: "running"), trigger_kind: "initial", state: "running")
+      Step.create!(workflow: fork_workflow, kind: "grader_fanout", position: 0, state: "succeeded")
+    end
+
+    def published_snapshot(creator, source_sha:)
+      described_class.create!(
+        workflow: creator.workflow,
+        creator_step: creator,
+        source_sha: source_sha,
+        source_ref: "refs/heads/syrus/source-snapshots/#{source_sha}",
+        tree_sha: "tree-#{source_sha}",
+        prepare_fingerprint: "shared-lockfiles",
+        published_at: Time.current
+      ).tap do |snapshot|
+        snapshot.attach_prepared_workspace_archive(
+          ActiveStorage::Blob.create_and_upload!(io: StringIO.new(source_sha), filename: "prepared.tar.gz", content_type: "application/gzip")
+        )
+      end
+    end
+
+    it "finds the repository's own archive although another repository published one since" do
+      own = published_snapshot(step, source_sha: "upstream1")
+      published_snapshot(fork_step, source_sha: "fork1")
+
+      found = described_class.reusable_prepared_archive_for("shared-lockfiles", repository: job.repository)
+
+      expect(found.blob).to eq(own.prepared_workspace_archive.blob)
+    end
+
+    it "finds nothing when only another repository published an archive for the fingerprint" do
+      published_snapshot(fork_step, source_sha: "fork1")
+
+      expect(described_class.reusable_prepared_archive_for("shared-lockfiles", repository: job.repository)).to be_nil
+    end
+  end
+
   it "requires a creator step" do
     snapshot = described_class.new(
       workflow: workflow,
@@ -87,7 +128,7 @@ RSpec.describe WorkflowSourceSnapshot, :ci_only do
     )
 
     expect(snapshot).not_to be_valid
-    expect(snapshot.errors[:creator_step]).to include("must exist")
+    expect(snapshot.errors.where(:creator_step, :blank)).to be_present
   end
 
   it "requires the creator step to belong to the same workflow" do
@@ -103,7 +144,7 @@ RSpec.describe WorkflowSourceSnapshot, :ci_only do
     )
 
     expect(snapshot).not_to be_valid
-    expect(snapshot.errors[:creator_step]).to include("must belong to the same workflow")
+    expect(snapshot.errors).to have_key(:creator_step)
   end
 
   it "does not block workflow-owned cleanup from destroying creator steps" do

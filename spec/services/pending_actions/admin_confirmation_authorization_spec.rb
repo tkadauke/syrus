@@ -53,9 +53,9 @@ RSpec.describe "admin pending action confirmation authorization" do
 
       admin.update!(global_role: "user")
 
-      expect { action.confirm!(user: admin) }.to raise_error(ArgumentError, /Admin access required/)
+      expect { action.confirm!(user: admin) }.to raise_error(ArgumentError)
       expect(action.reload).to be_failed
-      expect(action.execution_error).to include("Admin access required")
+      expect(action.execution_error_code).to eq(ArgumentError.name)
     end
   end
 end

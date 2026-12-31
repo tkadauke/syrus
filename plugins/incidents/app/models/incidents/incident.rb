@@ -25,18 +25,34 @@ module Incidents
     validates :slug, format: { with: SLUG_FORMAT }, length: { maximum: 120 }
     validate :preserve_type, on: :update
     before_validation :generate_slug, on: :create
+    before_save :project_navigation_title, if: :will_save_change_to_title?
     after_save :reserve_slug, if: :saved_change_to_slug?
 
-    def decision_state
-      last = DecisionEvent.where(result_incident_id: id, outcome: %w[accepted recorded]).order(:id).last
-      last ? last.decision_request.policy.resulting_state : (planned? ? "scheduled" : "active")
+    def self.decision_states(records)
+      latest = DecisionEvent.where(result_incident_id: records.map(&:id), outcome: %w[accepted recorded])
+        .group(:result_incident_id).select("MAX(id)")
+      actions = DecisionEvent.where(id: latest).joins(:decision_request)
+        .pluck(:result_incident_id, "incident_decision_requests.action").to_h
+
+      # Filing only needs the immutable planned/impact distinction. No state
+      # transition needs the request's evidence or the rest of its proposal.
+      records.to_h do |record|
+        action = actions.fetch(record.id, "file")
+        [ record.id, DecisionPolicy.for(action).new(record, "level" => record.level).resulting_state ]
+      end
     end
+
+    def decision_state = self.class.decision_states([ self ]).fetch(id)
 
     def display_id = "INC-#{id}"
     def planned? = level == "L4"
     def web_path = "/incidents/#{display_id}"
 
     private
+
+    def project_navigation_title
+      self.navigation_title = SharedText.navigation_title(title)
+    end
 
     def preserve_type
       errors.add(:level, :invalid) if (level_in_database == "L4") != planned?

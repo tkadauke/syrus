@@ -10,6 +10,10 @@ Use a reference such as `INC-42` in Markdown. The canonical address is
 keep working after a rename. Changing the title or impact level leaves the
 address unchanged.
 
+In **Go to…**, search **All** with at least two characters of an incident
+title or enter its INC reference. Results show the level and current status.
+Only incidents you can open appear. The lookup skips evidence and impact text.
+
 L1 indicates critical impact, L2 major impact and L3 limited impact. L4
 records describe planned work such as a drill or migration and show its
 objective. A real outage during a drill needs its own impact record.

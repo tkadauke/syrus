@@ -25,11 +25,15 @@ RSpec.describe Syrus::PluginInvocation do
   end
 
   it "returns successful values and preserves plugin-call telemetry" do
-    expect(PerformanceLogging).to receive(:plugin_call)
-      .with(extension_point: :callbacks, provider: Provider, operation: :call)
-      .and_yield
+    allow(PerformanceLogging).to receive(:enabled?).and_return(true)
+    allow(PerformanceLogging).to receive(:slow_phase_threshold_ms).and_return(0)
+    events = []
+    allow(PerformanceLogging::Store).to receive(:append) { |event| events << event }
 
     expect(invoke { [ "parsed" ] }).to eq([ "parsed" ])
+    expect(events).to include(a_hash_including(
+      "phase" => "plugin.callbacks.call", "metadata" => a_hash_including("provider" => Provider.name)
+    ))
   end
 
   it "represents expected declines without recording a failure" do
@@ -77,16 +81,21 @@ RSpec.describe Syrus::PluginInvocation do
   end
 
   it "times out only when a budget is supplied" do
-    result = invoke(timeout: 0.001) { sleep 0.05 }
+    allow(Timeout).to receive(:timeout).and_call_original
+    allow(Timeout).to receive(:timeout).with(30).and_raise(Timeout::Error)
+
+    expect(invoke { :unbounded }).to eq(:unbounded)
+    result = invoke(timeout: 30) { :late }
 
     expect(result).to have_attributes(reason: :timeout, exception_class: "Timeout::Error", value: [])
   end
 
   it "rejects an over-budget result when the asynchronous timeout arrives late" do
-    allow(Timeout).to receive(:timeout).and_yield
-    allow(described_class).to receive(:monotonic_now).and_return(10.0, 10.02)
+    allow(Timeout).to receive(:timeout).and_call_original
+    allow(Timeout).to receive(:timeout).with(30).and_yield
+    allow(described_class).to receive(:monotonic_now).and_return(10.0, 41.0)
 
-    result = invoke(timeout: 0.001) { [ "late" ] }
+    result = invoke(timeout: 30) { [ "late" ] }
 
     expect(result).to have_attributes(reason: :timeout, exception_class: "Timeout::Error", value: [])
   end

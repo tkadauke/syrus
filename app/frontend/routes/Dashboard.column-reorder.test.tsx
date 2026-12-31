@@ -1,3 +1,4 @@
+import { jsonRequestBody } from "../../../spec/support/jsonRequestBody"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { MemoryRouter } from "react-router-dom"
@@ -90,11 +91,14 @@ describe("Dashboard column visibility menu", () => {
     fireEvent.click(screen.getByRole("button", { name: "Columns" }))
     fireEvent.click(screen.getByLabelText("Move Repository up"))
 
-    await waitFor(() => expect(fetchSpy).toHaveBeenCalledWith("/api/v1/app/dashboard/preferences", expect.objectContaining({ method: "PATCH" })))
-    const request = fetchSpy.mock.calls.find((call) => String(call[0]) === "/api/v1/app/dashboard/preferences")
-    expect(JSON.parse(String(request?.[1]?.body))).toEqual({
-      subject: "job",
-      visible_columns: ["priority", "repository", "status"]
+    await waitFor(() => {
+      expect(fetchSpy).toHaveBeenCalledWith(
+        "/api/v1/app/dashboard/preferences",
+        expect.objectContaining({
+          method: "PATCH",
+          body: jsonRequestBody({ subject: "job", visible_columns: ["priority", "repository", "status"] })
+        })
+      )
     })
   })
 
@@ -104,19 +108,22 @@ describe("Dashboard column visibility menu", () => {
     renderToolbar(buildPayload())
 
     fireEvent.click(screen.getByRole("button", { name: "Columns" }))
-    const priorityRow = screen.getByLabelText("Priority").closest("label")!.parentElement!
-    const repositoryRow = screen.getByLabelText("Repository").closest("label")!.parentElement!
+    const priorityRow = screen.getByLabelText("Priority")
+    const repositoryRow = screen.getByLabelText("Repository")
     const transfer = dataTransfer()
 
     fireEvent.dragStart(priorityRow, { dataTransfer: transfer })
     fireEvent.dragOver(repositoryRow, { dataTransfer: transfer })
     fireEvent.drop(repositoryRow, { dataTransfer: transfer })
 
-    await waitFor(() => expect(fetchSpy).toHaveBeenCalledWith("/api/v1/app/dashboard/preferences", expect.objectContaining({ method: "PATCH" })))
-    const request = fetchSpy.mock.calls.find((call) => String(call[0]) === "/api/v1/app/dashboard/preferences")
-    expect(JSON.parse(String(request?.[1]?.body))).toEqual({
-      subject: "job",
-      visible_columns: ["status", "repository", "priority"]
+    await waitFor(() => {
+      expect(fetchSpy).toHaveBeenCalledWith(
+        "/api/v1/app/dashboard/preferences",
+        expect.objectContaining({
+          method: "PATCH",
+          body: jsonRequestBody({ subject: "job", visible_columns: ["status", "repository", "priority"] })
+        })
+      )
     })
   })
 
@@ -128,11 +135,14 @@ describe("Dashboard column visibility menu", () => {
     fireEvent.click(screen.getByRole("button", { name: "Columns" }))
     fireEvent.click(screen.getByLabelText("Status"))
 
-    await waitFor(() => expect(fetchSpy).toHaveBeenCalledWith("/api/v1/app/dashboard/preferences", expect.objectContaining({ method: "PATCH" })))
-    const request = fetchSpy.mock.calls.find((call) => String(call[0]) === "/api/v1/app/dashboard/preferences")
-    expect(JSON.parse(String(request?.[1]?.body))).toEqual({
-      subject: "job",
-      visible_columns: ["priority", "repository"]
+    await waitFor(() => {
+      expect(fetchSpy).toHaveBeenCalledWith(
+        "/api/v1/app/dashboard/preferences",
+        expect.objectContaining({
+          method: "PATCH",
+          body: jsonRequestBody({ subject: "job", visible_columns: ["priority", "repository"] })
+        })
+      )
     })
   })
 })

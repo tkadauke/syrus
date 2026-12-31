@@ -70,8 +70,20 @@ describe("EpicProgressBar", () => {
   it("exposes each stage and the unreported remainder with proportional widths", () => {
     render(<EpicProgressBar epic={epicItem({ jobs_count: 8, job_state_counts: { merged: 2, approved: 1, implemented: 1, closed: 1, failed: 1 } })} />)
     const summary = screen.getByLabelText("Merged · 2 of 8, Approved · 1 of 8, Awaiting review · 1 of 8, Closed · 1 of 8, Failed · 1 of 8, Pending · 2 of 8")
-    const segments = Array.from(summary.firstElementChild!.children, (el) => (el as HTMLElement).style.width)
+    const segments = Array.from(summary.querySelectorAll<HTMLElement>("[style]"), (segment) => segment.style.width).filter(Boolean)
     expect(segments).toEqual(["25%", "12.5%", "12.5%", "12.5%", "12.5%", "25%"])
+  })
+
+  it("renders one colored segment per non-zero state", () => {
+    const counts = { approved: 1, implemented: 3, queued: 0 }
+    const total = 4
+    render(<EpicProgressBar epic={epicItem({ jobs_count: total, job_state_counts: counts })} />)
+    const bar = screen.getByLabelText("Approved · 1 of 4, Awaiting review · 3 of 4")
+    const widths = Array.from(bar.querySelectorAll<HTMLElement>("[style]"), (segment) => segment.style.width).filter(Boolean)
+    const expected = Object.values(counts)
+      .filter((count) => count > 0)
+      .map((count) => `${(count / total) * 100}%`)
+    expect(widths.sort()).toEqual(expected.sort())
   })
 })
 

@@ -1,3 +1,4 @@
+import { expectCatalogExamples } from "../../../../../spec/support/toolCardAssertions"
 import { fireEvent, render, screen } from "@testing-library/react"
 import { describe, expect, it } from "vitest"
 import type { ToolCardContext } from "@app/pluginToolCards"
@@ -28,14 +29,14 @@ describe("list_ref_movement_actions tool card", () => {
   ])("renders shared-normalizer %s envelopes", (_label, envelope) => {
     const parsedResult = normalizedToolCardParsedResult(envelope)
     expect(listRefMovementActionsToolCard.collapsedSummary?.(context({ parsedResult }))).toBe("1/2 ref movement actions available")
-    const { container } = render(<>{listRefMovementActionsToolCard.renderExpanded(context({ parsedResult }))}</>)
+    render(<>{listRefMovementActionsToolCard.renderExpanded(context({ parsedResult }))}</>)
     expect(screen.getByRole("link", { name: /tkadauke\/syrus/ })).toHaveAttribute("href", "/repositories?search=tkadauke%2Fsyrus")
     expect(screen.getByRole("link", { name: /JOB-4225/ })).toHaveAttribute("href", "/jobs/4225")
     expect(screen.getByText("enabled")).toBeInTheDocument()
     expect(screen.getByText("disabled")).toBeInTheDocument()
     expect(screen.getByText("test")).toBeInTheDocument()
     expect(screen.getByText("review")).toBeInTheDocument()
-    expect(container.querySelector("table")).toHaveClass("block", "sm:table")
+    expect(screen.getByRole("table")).toHaveClass("block", "sm:table")
   })
 
   it("renders blocked reasons as truncated Markdown with a full-content dialog", () => {
@@ -61,6 +62,6 @@ describe("list_ref_movement_actions tool card", () => {
   })
 
   it("exports populated and empty catalog examples", () => {
-    expect(examples.map((example) => example.id)).toEqual(["job_scoped_actions", "no_actions"])
+    expectCatalogExamples(examples, ["job_scoped_actions", "no_actions"])
   })
 })

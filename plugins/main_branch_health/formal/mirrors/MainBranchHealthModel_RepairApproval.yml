@@ -17,8 +17,8 @@ models:
       recorded through WorkflowWarnings.record!, read through the host''s WorkflowWarnings.holds_automation?;
       other warning kinds do not hold, which core''s EvidenceHold check covers. The
       inline landing after an approval is stubbed. How this approval then interacts
-      with dismissal, overrides and landing is checked by spec/formal/repair_evidence_hold_conformance_spec.rb,
-      which replays core''s evidence_hold traces with this approver as the rule.
+      with dismissal, overrides and landing is checked by the part files under spec/formal/repair_evidence_hold_conformance/,
+      which replay core''s evidence_hold traces with this approver as the rule.
 
       '
   mirrors:

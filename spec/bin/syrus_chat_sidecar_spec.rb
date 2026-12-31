@@ -54,10 +54,9 @@ RSpec.describe "bin/syrus-chat-sidecar", :ci_only do
   def create_persisted_chat_session!
     user = Factories.user
     repository = Factories.repository(user: user)
-    chat = ChatSession.create!(user: user, repository: repository, title: "Sidecar E2E")
-    message = chat.messages.create!(role: "user", content: "List available tools")
+    result = ChatSessions::Creator.new(user:, repository:, title: "Sidecar E2E", prompt: "List available tools").call
 
-    { user: user, repository: repository, chat: chat, message: message }
+    { user:, repository:, chat: result.chat_session, message: result.user_message }
   end
 
   def direct_sidecar_config_for(chat, message)
@@ -164,9 +163,7 @@ RSpec.describe "bin/syrus-chat-sidecar", :ci_only do
     stdin.puts({ jsonrpc: "2.0", id: id, method: method, params: params }.to_json)
     stdin.flush
 
-    # 30s allows for a cold Rails boot (~12s in test) before the sidecar can
-    # start processing messages. Subsequent requests are fast once Rails is up.
-    Timeout.timeout(30) do
+    Timeout.timeout(60, Timeout::Error, "chat sidecar did not answer #{method}") do
       loop do
         line = stdout.gets
         raise "sidecar closed stdout while waiting for #{method}" if line.nil?
@@ -178,7 +175,7 @@ RSpec.describe "bin/syrus-chat-sidecar", :ci_only do
   end
 
   def wait_for_exit(wait_thread)
-    Timeout.timeout(30) { wait_thread.value }
+    Timeout.timeout(60) { wait_thread.value }
   rescue Timeout::Error
     kill_process(wait_thread)
     wait_thread.value

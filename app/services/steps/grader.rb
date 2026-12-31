@@ -120,6 +120,12 @@ module Steps
       prepare_target_results = run_prepare_target_dependencies!(definition["prepare_targets"], requested_by: "#{step.kind}:#{name}")
       materialize_grader_inputs!(name: name, definition: definition)
 
+      # Setup takes minutes, and the grader may have been stopped meanwhile: a
+      # sibling failing fast (GraderFailFast) or its evidence superseded. A
+      # kill request reaches only a process that exists, so without this the
+      # command started anyway and ran to the end for a verdict nobody reads.
+      ensure_run_still_active!("the grader command")
+
       log("[grader:#{name}] $ #{command}")
 
       log_path = grader_log_path(name)
@@ -360,12 +366,24 @@ module Steps
                      evidence: { grader_name: name, exit_code: exit_code, checkout_contention: true })
         end
 
+        stop_round_for_fail_fast!(name, outcome)
+
         fail_with!(:grader_failure, "grader #{name} failed (exit #{exit_code})",
                    evidence: { grader_name: name, exit_code: exit_code })
       end
     end
 
     private
+
+    # A fail_fast grader's genuine failure ends its round now rather than when
+    # the slowest sibling finishes (GraderFailFast). It never stands in the way
+    # of the failure itself: a problem stopping the siblings is logged and the
+    # grader fails as it would have.
+    def stop_round_for_fail_fast!(name, outcome)
+      GraderFailFast.call(step: step, outcome: outcome, log: ->(message) { log(message, kind: "system") })
+    rescue StandardError => e
+      log("[grader:#{name}] fail_fast: could not stop the round's other graders: #{e.class}: #{e.message}", kind: "system")
+    end
 
     def grader_process_outcome(result)
       return "worker_lost" if result&.aliveness_failed?

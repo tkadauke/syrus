@@ -4,35 +4,45 @@ RSpec.describe RunJob, "tolerating a duplicate RunDiagnostic" do
   let(:job) { Factories.job }
   let(:run) { job.initial_run }
 
-  let(:run_job) do
-    described_class.new.tap { |instance| instance.instance_variable_set(:@run, run) }
+  let(:failure) { Steps::Base::StepFailed.new("step failed") }
+
+  before do
+    error = failure
+    handler = Class.new(Steps::Base) { define_method(:call) { raise error } }
+    allow(Steps).to receive(:handler_for).and_call_original
+    allow(Steps).to receive(:handler_for).with(run.step.kind).and_return(handler)
   end
 
   def fail_once_with(error)
-    calls = 0
-    allow(run).to receive(:fail!) do
-      calls += 1
-      raise error if calls == 1
+    injected = false
+    allow_any_instance_of(Run).to receive(:fail!).and_wrap_original do |original, *args|
+      if original.receiver == run && !injected
+        injected = true
+        raise error
+      end
+
+      original.call(*args)
     end
-    allow(run).to receive(:save!)
-    allow(run).to receive(:restore_attributes)
-    allow(run_job).to receive(:log)
-    -> { calls }
+    -> { injected }
   end
 
   it "retries once when the Run's diagnostic already exists" do
-    RunDiagnostic.create!(run: run, error_class: "RuntimeError")
-    calls = fail_once_with(ActiveRecord::RecordNotUnique.new("duplicate key"))
+    injected = fail_once_with(ActiveRecord::RecordNotUnique.new("duplicate key"))
 
-    run_job.send(:fail_run_tolerating_duplicate_diagnostic!)
+    expect { described_class.perform_now(run.id) }.to raise_error(failure)
 
-    expect(calls.call).to eq(2)
+    expect(injected.call).to be(true)
+    expect(run.reload).to be_failed
+    expect(run.step.reload).to be_failed
+    expect(RunDiagnostic.where(run: run).sole.error_class).to eq(failure.class.name)
   end
 
   it "re-raises a unique violation whose message names run_diagnostics when no diagnostic exists" do
-    fail_once_with(ActiveRecord::RecordNotUnique.new("UNIQUE constraint failed: run_diagnostics.run_id"))
+    allow(CaptureRunDiagnostic).to receive(:capture).and_return(nil)
+    violation = ActiveRecord::RecordNotUnique.new("UNIQUE constraint failed: run_diagnostics.run_id")
+    fail_once_with(violation)
 
-    expect { run_job.send(:fail_run_tolerating_duplicate_diagnostic!) }
-      .to raise_error(ActiveRecord::RecordNotUnique)
+    expect { described_class.perform_now(run.id) }.to raise_error(violation)
+    expect(RunDiagnostic.where(run: run)).to be_empty
   end
 end

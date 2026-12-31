@@ -33,6 +33,7 @@ RSpec.describe Filters::Chips::Proposer do
     provider = Class.new do
       define_singleton_method(:share_candidates) { |user:| [ coworker ] }
     end
+    allow(Syrus::Plugin::ChatIntegration).to receive(:contributions).and_call_original
     allow(Syrus::Plugin::ChatIntegration).to receive(:contributions).with(:mentionables).and_return([ provider ])
 
     values = described_class.schema_values(user)

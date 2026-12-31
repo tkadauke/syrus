@@ -5,7 +5,7 @@ RSpec.describe Workflows::ExternalPrIngest do
   let(:repository) { Factories.repository(user: user) }
 
   def same_repo_job
-    Job.create!(
+    Factories.job(issue_number: nil,
       user: user, repository: repository,
       kind: "external_pr", state: "implemented",
       external_pr_number: 42, external_pr_author: "alice",
@@ -15,7 +15,7 @@ RSpec.describe Workflows::ExternalPrIngest do
   end
 
   def fork_job
-    Job.create!(
+    Factories.job(issue_number: nil,
       user: user, repository: repository,
       kind: "external_pr", state: "implemented",
       external_pr_number: 43, external_pr_author: "bob",
@@ -53,11 +53,10 @@ RSpec.describe Workflows::ExternalPrIngest do
   end
 
   describe ".after_fail" do
-    let(:client_double) { instance_double(GithubClient) }
+    let(:reviews_url) { "https://api.github.com/repos/#{repository.slug}/pulls/#{job.external_pr_number}/reviews" }
 
     before do
-      allow(GithubClient).to receive(:for).and_return(client_double)
-      allow(client_double).to receive(:create_pr_review)
+      stub_request(:post, reviews_url).to_return(status: 201, body: "{}", headers: { "Content-Type" => "application/json" })
     end
 
     context "when the job is a fork PR" do
@@ -78,31 +77,27 @@ RSpec.describe Workflows::ExternalPrIngest do
 
       it "posts a REQUEST_CHANGES review on the PR" do
         described_class.after_fail(workflow)
-        expect(client_double).to have_received(:create_pr_review).with(
-          repository.slug,
-          job.external_pr_number,
-          event: "REQUEST_CHANGES",
-          body: a_string_including("rspec")
+        expect(WebMock).to have_requested(:post, reviews_url).with(
+          body: hash_including("event" => "REQUEST_CHANGES", "body" => /rspec/)
         )
       end
 
       it "only mentions required failed graders in the review body" do
         described_class.after_fail(workflow)
-        expect(client_double).to have_received(:create_pr_review).with(
-          anything, anything,
-          event: "REQUEST_CHANGES",
-          body: satisfy { |b| !b.include?("eslint") }
-        )
+        expect(WebMock).to have_requested(:post, reviews_url).with { |request|
+          review = JSON.parse(request.body)
+          review.fetch("event") == "REQUEST_CHANGES" && !review.fetch("body").include?("eslint")
+        }
       end
 
       it "skips the review comment when no required graders failed" do
         workflow.steps.where(kind: "grader").update_all(state: "succeeded")
         described_class.after_fail(workflow)
-        expect(client_double).not_to have_received(:create_pr_review)
+        expect(WebMock).not_to have_requested(:post, reviews_url)
       end
 
       it "still reverts job to :implemented even when the GitHub review call raises" do
-        allow(client_double).to receive(:create_pr_review).and_raise(Octokit::TooManyRequests)
+        stub_request(:post, reviews_url).to_return(status: 429)
         described_class.after_fail(workflow)
         expect(job.reload).to be_implemented
       end
@@ -119,7 +114,7 @@ RSpec.describe Workflows::ExternalPrIngest do
 
       it "does not post a review comment" do
         described_class.after_fail(workflow)
-        expect(client_double).not_to have_received(:create_pr_review)
+        expect(WebMock).not_to have_requested(:post, reviews_url)
       end
     end
 
@@ -128,7 +123,8 @@ RSpec.describe Workflows::ExternalPrIngest do
       let(:workflow) { Workflow.create!(job: job, trigger_kind: "external_pr_ingest") }
 
       it "does not propagate unexpected errors from after_fail" do
-        allow(GithubClient).to receive(:for).and_raise(RuntimeError, "unexpected")
+        workflow.steps.create!(kind: "grader", position: 0, state: "failed", details: { "name" => "lint", "required" => true })
+        stub_request(:post, reviews_url).to_raise(RuntimeError.new("unexpected"))
         expect { described_class.after_fail(workflow) }.not_to raise_error
       end
     end

@@ -7,8 +7,8 @@ RSpec.describe "API: /api/v1/app/maintenance_tasks/sidebar", type: :request do
     Factories.user(admin: true)
     sign_in_as(Factories.user(global_role: "user"))
 
-    expect(App::MaintenanceTasksPayload).not_to receive(:sidebar)
-    get "/api/v1/app/maintenance_tasks/sidebar"
+    metrics = capture_performance_budget { get "/api/v1/app/maintenance_tasks/sidebar" }
+    expect(metrics.fetch(:queries).grep(/\bmaintenance_tasks\b/i)).to be_empty
 
     expect(response).to have_http_status(:ok)
     expect(parse_body).to eq("v" => 1, "tasks" => [])

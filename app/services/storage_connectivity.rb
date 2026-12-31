@@ -16,7 +16,9 @@ class StorageConnectivity
     EOFError
   ].freeze
 
-  TRANSIENT_ERROR_NAME_PATTERN = /\A(?:Seahorse::Client::NetworkingError|Aws::S3::Errors::(?:ServiceError|InternalError|ServiceUnavailable|SlowDown|RequestTimeout))\z/
+  # IncompleteBody is a 400, but MinIO answers it when its drive stalls while
+  # reading the request body, so a retry is what fixes it.
+  TRANSIENT_ERROR_NAME_PATTERN = /\A(?:Seahorse::Client::NetworkingError|Aws::S3::Errors::(?:ServiceError|InternalError|ServiceUnavailable|SlowDown|RequestTimeout|IncompleteBody))\z/
   TRANSIENT_HTTP_STATUS = (500..599)
 
   Result = Data.define(:available, :service, :error_class, :message) do

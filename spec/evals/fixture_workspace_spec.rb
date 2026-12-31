@@ -32,7 +32,9 @@ RSpec.describe Evals::FixtureWorkspace, :ci_only do
 
       Dir.chdir(path) do
         expect(`git branch --show-current`.strip).to eq("feature/checkout-empty-cart")
-        expect(`git log --oneline --all`.lines.size).to eq(3)
+        expect(`git merge-base HEAD origin/release`.strip).to eq(`git rev-parse main`.strip)
+        expect(`git rev-parse HEAD`.strip).not_to eq(`git rev-parse main`.strip)
+        expect(`git rev-parse origin/release`.strip).not_to eq(`git rev-parse main`.strip)
         expect(`git remote`.strip).to eq("origin")
       end
     end

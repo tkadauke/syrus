@@ -32,7 +32,7 @@ RSpec.describe "API: /api/v1/app/admin/github_app", type: :request do
 
     expect(response).to have_http_status(:ok)
     body = parse_body
-    expect(body.fetch("submit_label")).to eq("GitHub App registrieren")
+    expect(body.fetch("submit_label")).to eq(I18n.t("api.admin_github_app.register", locale: :de))
     expect(body.dig("github_app", "registered")).to be false
 
     bounce = URI.parse(body.fetch("bounce_url"))

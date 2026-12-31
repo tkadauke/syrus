@@ -292,7 +292,9 @@ RSpec.describe "API: /api/v1/app/themes", type: :request do
 
       expect(response).to have_http_status(:unprocessable_content)
       expect(parse_body.dig("error", "code")).to eq("contrast_check_failed")
-      expect(parse_body.dig("error", "message")).to include("on-brand").and include("brand").and include("4.5")
+      expect(parse_body.dig("error", "issues")).to include(
+        include("mode" => "dark", "foreground" => "on-brand", "background" => "brand", "required_ratio" => 4.5)
+      )
       expect(mine.reload.tokens["dark"]["on-brand"]).to eq("#ffffff")
     end
 

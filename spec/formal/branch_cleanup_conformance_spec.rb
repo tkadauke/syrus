@@ -8,45 +8,54 @@ RSpec.describe "BranchCleanup model conformance" do
   decision_cases = cases.select { |example| example.fetch("coding_action") == "decision" }
 
   it "covers every cleanup decision and Coding Mode transition fixture" do
-    expect(decision_cases.size).to eq(256)
-    expect(cases.size).to eq(752)
-    lifecycle_cases = cases.select { |example| example.fetch("coding_action") == "lifecycle" }
-    expect(lifecycle_cases.group_by { |example| example.fetch("lifecycle_path") }.transform_values(&:size)).to eq(
-      "grace_expiry" => 64, "fork_pr_closed" => 64, "reset" => 64,
-      "auto_merge" => 64, "train_landed" => 64, "train_failed" => 64,
-      "train_member_landed" => 64
-    )
+    expect_input_coverage(decision_cases, flags: %w[
+      active_train active_workflow default_branch external_job live_job open_pull_request required_by_open_work syrus_namespace
+    ])
+    lifecycle_cases, transitions = (cases - decision_cases).partition { |row| row.fetch("coding_action") == "lifecycle" }
+    expect_input_coverage(lifecycle_cases,
+      flags: %w[correct_repository job_closed landing_recorded no_live_stacked_child pr_closed train_terminal],
+      lifecycle_path: %w[grace_expiry fork_pr_closed reset auto_merge train_landed train_failed train_member_landed])
+    expect_input_coverage(transitions, flags: %w[job_remote scratch_remote], coding_checkout: [ nil, "job", "scratch" ],
+      coding_action: %w[takeover push cancel_workspace cancel_takeover])
     expect(lifecycle_cases).to include(
       include("lifecycle_may_delete" => true),
       include("lifecycle_may_delete" => false)
     )
   end
 
+  def stub_remote(repository, branch, sha: "abc123")
+    api = "https://api.github.com/repos/#{repository.slug}"
+    headers = { "Content-Type" => "application/json" }
+    stub_request(:get, "#{api}/pulls").with(query: hash_including(state: "open"))
+      .to_return(headers:, body: [].to_json)
+    ref = "#{api}/git/refs/heads/#{branch}"
+    stub_request(:get, ref).to_return(headers:, body: { object: { sha: } }.to_json)
+    stub_request(:delete, ref).to_return(status: 204)
+  end
+
   it "binds fork cleanup to the fork repository rather than the upstream base repository" do
-    fork_repository = instance_double(Repository, slug: "contributor/widgets")
-    upstream_repository = instance_double(Repository, slug: "acme/widgets")
-    user = instance_double(User)
-    job = instance_double(
-      Job, repository: fork_repository, user:, branch_name: "syrus/fork-work",
-      pr_repository: upstream_repository
-    )
-    client = instance_double(GithubClient)
-    allow(GithubClient).to receive(:for).with(repository: fork_repository, user:).and_return(client)
-    expect(BranchCleanup::DeletionFence).to receive(:delete!).with(job:, client:).and_return(true)
-    poller = PollPullRequestJob.new
-    poller.instance_variable_set(:@job, job)
+    user = Factories.user(github_token: "ghp_test")
+    fork = Factories.repository(user:, owner: "contributor", name: "widgets")
+    upstream = Factories.repository(user:, owner: "acme", name: "widgets")
+    job = Factories.job_record(user:, repository: fork, pr_repository: upstream,
+      branch_name: "syrus/fork-work", pr_number: 7, state: "implemented")
+    stub_request(:get, "https://api.github.com/repos/#{upstream.slug}/pulls/7")
+      .to_return(headers: { "Content-Type" => "application/json" },
+        body: { number: 7, state: "open", merged: false, labels: [ { name: "syrus-stop" } ] }.to_json)
+    fork_delete = stub_remote(fork, job.branch_name)
+    upstream_delete = stub_remote(upstream, job.branch_name)
 
-    poller.send(:delete_fork_branch)
+    PollPullRequestJob.perform_now(job.id)
 
-    expect(job.repository.slug).to eq("contributor/widgets")
-    expect(job.repository.slug).not_to eq("acme/widgets")
+    expect(fork_delete).to have_been_requested
+    expect(upstream_delete).not_to have_been_requested
+    expect(job.reload.branch_deleted_at).to be_present
   end
 
   it "agrees with the real reconciler on every case" do
     user = Factories.user(github_token: "ghp_test")
     repository = Factories.repository(user: user, default_branch: "main")
-    client = instance_double(GithubClient, branch_head_sha: "sha", delete_branch: true)
-    allow(GithubClient).to receive(:for).and_return(client)
+    stub_remote(repository, "syrus/candidate")
 
     disagreements = decision_cases.reject do |example|
       if example.fetch("default_branch")
@@ -57,7 +66,7 @@ RSpec.describe "BranchCleanup model conformance" do
         branch = example.fetch("syrus_namespace") ? "syrus/candidate" : "contributor/candidate"
       end
 
-      owner = instance_double(Job, external_pr?: example.fetch("external_job"))
+      owner = Job.new(kind: example.fetch("external_job") ? "external_pr" : "issue", repository:, user:)
       reconciler = BranchCleanup::Reconciler.new(
         repository:, user:, branch_name: branch, owner_job: owner, dry_run: true
       )
@@ -107,14 +116,12 @@ RSpec.describe "BranchCleanup model conformance" do
     chat = ChatSession.create!(user:, repository:, mode: "coding", coding_checkout_branch: branch)
     FileUtils.mkdir_p(ChatWorkspace.repo_path_for(chat, repository).join(".git"))
     allow(GitRunner).to receive(:new).and_return(instance_double(GitRunner, run: ""))
-    github = instance_double(GithubClient, access_token: "ghp_test")
-    allow(github).to receive(:delete_branch)
-    allow(GithubClient).to receive(:for).and_return(github)
+    deletion = stub_remote(repository, branch)
 
     ChatWorkspace.cancel_coding_checkout!(chat, repository)
 
     expect(chat.reload.coding_checkout_branch).to be_nil
-    expect(github).not_to have_received(:delete_branch)
+    expect(deletion).not_to have_been_requested
     expect(example.values_at("next_checkout", "next_job_remote", "next_scratch_remote")).to eq([ nil, true, false ])
   end
 
@@ -130,54 +137,63 @@ RSpec.describe "BranchCleanup model conformance" do
     chat = ChatSession.create!(user:, repository:, mode: "coding", coding_checkout_branch: branch)
     FileUtils.mkdir_p(ChatWorkspace.repo_path_for(chat, repository).join(".git"))
     allow(GitRunner).to receive(:new).and_return(instance_double(GitRunner, run: ""))
-    github = instance_double(
-      GithubClient, access_token: "ghp_test", branch_head_sha: "scratch-sha",
-      list_open_pull_requests: [], delete_branch: true
-    )
-    allow(GithubClient).to receive(:for).and_return(github)
+    deletion = stub_remote(repository, branch)
 
     JobCodingMode::CancelTakeover.call(chat_session: chat, repository:)
 
-    expect(github).to have_received(:delete_branch).with(repository.slug, branch)
+    expect(deletion).to have_been_requested
     expect(chat.reload.coding_checkout_branch).to be_nil
     expect(example.values_at("next_checkout", "next_job_remote", "next_scratch_remote")).to eq([ nil, true, false ])
   end
 
   it "binds merge-close deletion to the Job's repository and branch" do
-    repository = instance_double(Repository)
-    user = instance_double(User)
-    job = instance_double(Job, repository:, user:, branch_name: "syrus/owned", branch_deleted_at: nil)
-    result = BranchCleanup::Reconciler::Result.new(status: :protected, reason: "fixture")
+    user = Factories.user(github_token: "ghp_test")
+    job = Factories.job_record(user:, state: "implemented", branch_name: "syrus/owned", pr_number: 7)
+    deletion = stub_remote(job.repository, job.branch_name)
 
-    expect(BranchCleanup::Reconciler).to receive(:new).with(
-      repository:, user:, branch_name: "syrus/owned", owner_job: job
-    ).and_return(instance_double(BranchCleanup::Reconciler, call: result))
+    PullRequestMergeCloser.call(job:)
 
-    PullRequestMergeCloser.new(job: job).send(:delete_branch)
+    expect(deletion).to have_been_requested
+    expect(job.reload.branch_deleted_at).to be_present
+    expect(job.branch_deleted_sha).to eq("abc123")
   end
 
   it "binds JobBranch deletion to the Job's repository and branch" do
-    repository = instance_double(Repository)
-    user = instance_double(User)
-    job = instance_double(Job, repository:, user:, branch_name: "syrus/owned", branch_deleted_at: nil, head_sha: "sha")
-    result = BranchCleanup::Reconciler::Result.new(status: :candidate, reason: "safe to delete")
+    user = Factories.user(github_token: "ghp_test")
+    job = Factories.job_with_run(user:, state: "implemented", branch_name: "syrus/owned",
+      workflow_attrs: { state: "succeeded" }, run_attrs: { state: "succeeded", head_sha: "abc123" })
+    job.update!(state: "closed", finished_at: Time.current)
+    deletion = stub_remote(job.repository, job.branch_name)
 
-    expect(BranchCleanup::Reconciler).to receive(:new).with(
-      repository:, user:, branch_name: "syrus/owned", recorded_sha: "sha",
-      require_recorded_sha: true, owner_job: job, dry_run: true
-    ).and_return(instance_double(BranchCleanup::Reconciler, call: result))
+    expect(BranchCleanup::JobBranch.call(job:, dry_run: true).status).to eq(:candidate)
+    job.runs.sole.update!(head_sha: "different")
+    expect(BranchCleanup::JobBranch.call(job:, dry_run: true).status).to eq(:protected)
+    job.runs.sole.update!(head_sha: nil)
+    expect(BranchCleanup::JobBranch.call(job:, dry_run: true).status).to eq(:protected)
+    expect(deletion).not_to have_been_requested
+    expect(job.reload.branch_deleted_at).to be_nil
+  end
 
-    expect(BranchCleanup::JobBranch.call(job:, dry_run: true)).to eq(result)
+  it "protects an external PR even when its branch and recorded SHA qualify for cleanup" do
+    user = Factories.user(github_token: "ghp_test")
+    job = Factories.job_with_run(user:, state: "implemented", branch_name: "syrus/contributor",
+      workflow_attrs: { state: "succeeded" }, run_attrs: { state: "succeeded", head_sha: "abc123" })
+    job.update!(state: "closed", finished_at: Time.current)
+    deletion = stub_remote(job.repository, job.branch_name, sha: job.head_sha)
+
+    expect(BranchCleanup::JobBranch.call(job:, dry_run: true).status).to eq(:candidate)
+    job.update!(kind: "external_pr", external_pr_number: 17, issue_number: nil)
+    expect(BranchCleanup::JobBranch.call(job:, dry_run: true).status).to eq(:protected)
+    expect(deletion).not_to have_been_requested
+    expect(job.reload.branch_deleted_at).to be_nil
   end
 
   it "rejects external and foreign-repository Jobs before abandoned cleanup" do
-    base = {
-      closed?: true, closure_reason: "cancelled", in_fork_review_mode?: false,
-      pr_number: 7, branch_name: "syrus/owned", pr_repository_id: nil, repository_id: 1
-    }
+    base = { state: "closed", closure_reason: "cancelled", pr_number: 7, branch_name: "syrus/owned", repository_id: 1 }
 
-    expect(AbandonedJobCleanup.applicable?(instance_double(Job, **base, external_pr?: true))).to be(false)
-    expect(AbandonedJobCleanup.applicable?(instance_double(Job, **base, external_pr?: false, pr_repository_id: 2))).to be(false)
+    expect(AbandonedJobCleanup.applicable?(Job.new(**base, kind: "issue"))).to be(true)
+    expect(AbandonedJobCleanup.applicable?(Job.new(**base, kind: "external_pr"))).to be(false)
+    expect(AbandonedJobCleanup.applicable?(Job.new(**base, kind: "issue", pr_repository_id: 2))).to be(false)
   end
 
   it "binds workspace-prune deletion to the closed Job's repository and branch" do
@@ -190,12 +206,12 @@ RSpec.describe "BranchCleanup model conformance" do
       state: "failed", finished_at: (WorkflowWorkspacePruneJob::RETAIN_AFTER_SUCCESS_OR_CANCEL + 1.hour).ago,
       cleaned_up_at: nil
     )
-    result = BranchCleanup::Reconciler::Result.new(status: :protected, reason: "fixture")
+    deletion = stub_remote(repository, job.branch_name)
 
-    expect(BranchCleanup::Reconciler).to receive(:new).with(
-      repository:, user:, branch_name: "syrus/owned", owner_job: job
-    ).and_return(instance_double(BranchCleanup::Reconciler, call: result))
+    WorkflowWorkspacePruneJob.new.perform
 
-    WorkflowWorkspacePruneJob.new.send(:db_sweep)
+    expect(deletion).to have_been_requested
+    expect(job.reload.branch_deleted_at).to be_present
+    expect(job.branch_deleted_sha).to eq("abc123")
   end
 end

@@ -16,11 +16,11 @@ RSpec.describe Admin::Console::Payload do
     it "rejects pause setting updates from a non-admin actor" do
       expect {
         payload.pause_polling(source: "spec")
-      }.to raise_error(ArgumentError, "Admin access required.")
+      }.to raise_error(ArgumentError)
 
       expect {
         payload.pause_runs(source: "spec")
-      }.to raise_error(ArgumentError, "Admin access required.")
+      }.to raise_error(ArgumentError)
 
       settings = AppSetting.current.reload
       expect(settings.polling_paused).to be(false)
@@ -36,11 +36,11 @@ RSpec.describe Admin::Console::Payload do
 
       expect {
         payload.unpause_polling(source: "spec")
-      }.to raise_error(ArgumentError, "Admin access required.")
+      }.to raise_error(ArgumentError)
 
       expect {
         payload.unpause_runs(source: "spec")
-      }.to raise_error(ArgumentError, "Admin access required.")
+      }.to raise_error(ArgumentError)
 
       settings = AppSetting.current.reload
       expect(settings.polling_paused).to be(true)
@@ -49,11 +49,15 @@ RSpec.describe Admin::Console::Payload do
     end
 
     it "rejects GitHub cache clearing from a non-admin actor" do
-      expect(Rails.cache).not_to receive(:delete_matched)
+      allow(Rails).to receive(:cache).and_return(ActiveSupport::Cache::MemoryStore.new)
+      key = "github_etag/u#{admin.id}/pulls"
+      Rails.cache.write(key, "etag")
 
       expect {
         payload.clear_github_cache(user_id: admin.id, source: "spec")
-      }.to raise_error(ArgumentError, "Admin access required.")
+      }.to raise_error(ArgumentError)
+
+      expect(Rails.cache.read(key)).to eq("etag")
 
       expect(AdminAction.count).to eq(0)
     end

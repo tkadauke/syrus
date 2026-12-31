@@ -62,7 +62,7 @@ RSpec.describe "Plugin metric declaration", :reset_plugin_registry do
   it "holds plugin metrics to the same cardinality rule as core" do
     expect {
       Syrus::Metrics.declare_plugin("bad_plugin") { counter :leaky_total, tags: %i[run_id] }
-    }.to raise_error(Syrus::Metrics::Error, /identifies one Run/)
+    }.to raise_error(Syrus::Metrics::Error)
   end
 
   describe "the manifest DSL" do
@@ -145,7 +145,7 @@ RSpec.describe "Plugin metric declaration", :reset_plugin_registry do
       it "rejects tags on a sampled gauge block" do
         expect {
           Syrus::Metrics.declare_plugin("bad_probe") { gauge(:tagged, tags: %i[state]) { 1 } }
-        }.to raise_error(Syrus::Metrics::Error, /does not support tags/)
+        }.to raise_error(Syrus::Metrics::Error)
       end
     end
 

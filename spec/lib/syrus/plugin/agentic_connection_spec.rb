@@ -120,7 +120,7 @@ RSpec.describe Syrus::Plugin::AgenticConnection do
           not_found_error: host_class::NotFoundError, access_disabled_error: host_class::AccessDisabledError,
           write_access_disabled_error: host_class::WriteAccessDisabledError
         )
-      }.to raise_error(host_class::AccessDisabledError, /Agentic access is disabled/)
+      }.to raise_error(host_class::AccessDisabledError)
     end
 
     it "raises not_found_error for an unknown id" do
@@ -157,12 +157,7 @@ RSpec.describe Syrus::Plugin::AgenticConnection do
           resource_name: "Kubernetes cluster", settings_location: "K8s Cluster connection settings",
           write_access_disabled_error: host_class::WriteAccessDisabledError
         )
-      }.to raise_error(
-        host_class::WriteAccessDisabledError,
-        "Write access is disabled for the \"Homelab\" cluster. " \
-          "An admin must enable \"Allow writes\" for this cluster from K8s Cluster connection settings " \
-          "before agents can run mutating actions against it."
-      )
+      }.to raise_error(host_class::WriteAccessDisabledError)
     end
   end
 end

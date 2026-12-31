@@ -6,9 +6,10 @@ require "rails_helper"
 RSpec.describe Syrus::PluginEagerLoad do
   let(:loader) { instance_double(Zeitwerk::Loader) }
   let(:root) { Pathname.new("/app") }
-  let(:plugin_roots) { instance_double(Syrus::PluginRoots) }
+  let(:plugin_roots) { Syrus::PluginRoots.new(application_root: root, external_path: nil, synced_path: nil) }
 
   def dirs(*paths)
+    allow(plugin_roots).to receive(:resolve).and_call_original
     allow(loader).to receive(:dirs).and_return(paths)
     allow(loader).to receive(:do_not_eager_load)
   end
@@ -20,7 +21,7 @@ RSpec.describe Syrus::PluginEagerLoad do
     excluded = described_class.apply!(loader: loader, plugin_roots:, names: [ "terminal" ])
 
     expect(excluded).to contain_exactly("/app/plugins/terminal/app/models", "/app/plugins/terminal/app/services")
-    expect(loader).to have_received(:do_not_eager_load).twice
+    excluded.each { |dir| expect(loader).to have_received(:do_not_eager_load).with(dir) }
   end
 
   it "leaves core and enabled plugins alone" do

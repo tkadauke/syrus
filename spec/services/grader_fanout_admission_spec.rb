@@ -42,6 +42,40 @@ RSpec.describe GraderFanoutAdmission, :ci_only do
     expect(decision.steps.size).to eq(2)
   end
 
+  # A fail-fast grader is the short check whose failure ends its round: every
+  # minute it waits in the queue, the round runs on before it can fail.
+  describe "a fail-fast grader" do
+    let(:shard) do
+      workflow.steps.create!(
+        kind: "grader", position: 100, placement_policy: Step::PlacementPolicy::IMMUTABLE_SOURCE_CHECKOUT,
+        details: { "name" => "rspec-ci-1-of-8", "phase" => "landing", "resources" => { "cpu" => "all", "cpu_min" => 2 } }
+      )
+    end
+
+    def gate(phase:)
+      workflow.steps.create!(
+        kind: "grader", position: 300, placement_policy: Step::PlacementPolicy::IMMUTABLE_SOURCE_CHECKOUT,
+        details: { "name" => "rspec-consistency", "phase" => phase, GraderFailFast::PHASES_KEY => [ "landing" ] }
+      )
+    end
+
+    before { allow_any_instance_of(described_class).to receive(:healthy_worker_capacity).and_return(1) }
+
+    it "is released first of all" do
+      fail_fast = gate(phase: "landing")
+
+      decision = described_class.call(workflow: workflow, steps: grader_steps(2) + [ shard, fail_fast ])
+
+      expect(decision.steps).to eq([ fail_fast ])
+    end
+
+    it "waits its turn in a phase it does not fail fast in" do
+      decision = described_class.call(workflow: workflow, steps: [ shard, gate(phase: "ci") ])
+
+      expect(decision.steps).to eq([ shard ])
+    end
+  end
+
   it "releases only measured headroom from a large ready grader set" do
     steps = grader_steps(12)
     allow_any_instance_of(described_class).to receive(:healthy_worker_capacity).and_return(3)

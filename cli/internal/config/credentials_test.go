@@ -85,6 +85,7 @@ func TestLoadDefaultCredentialsPrefersInvocationContext(t *testing.T) {
 	t.Setenv("HOME", home)
 	t.Setenv("SYRUS_CLI_URL", "https://syrus.example.com")
 	t.Setenv("SYRUS_CLI_INVOCATION_CONTEXT", "signed-context")
+	t.Setenv("SYRUS_PROFILE", "stable")
 	if err := SaveCredentials(filepath.Join(home, ".syrus", "credentials"), Credentials{URL: "https://human.example.com", Token: "human-token"}); err != nil {
 		t.Fatal(err)
 	}
@@ -101,6 +102,7 @@ func TestLoadDefaultCredentialsPrefersInvocationContext(t *testing.T) {
 func TestLoadDefaultCredentialsReportsIncompleteInvocationContext(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("SYRUS_CLI_INTERNAL", "1")
+	t.Setenv("SYRUS_CLI_INVOCATION_CONTEXT", "")
 	t.Setenv("SYRUS_CLI_URL", "https://syrus.example.com")
 
 	_, err := LoadDefaultCredentials()

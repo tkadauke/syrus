@@ -57,16 +57,17 @@ describe("performanceMarkers", () => {
       let clock = 0
       vi.spyOn(performance, "now").mockImplementation(() => clock)
 
+      const failure = new Error("parse failed")
       expect(() =>
         measureSync(
           "diff_review.parse_diff",
           () => {
             clock += 5
-            throw new Error("parse failed")
+            throw failure
           },
           { enabled: true }
         )
-      ).toThrow("parse failed")
+      ).toThrow(expect.toSatisfy((error: unknown) => error === failure))
 
       flushPerformanceMarkerQueue()
       expect(sentBatches(fetchSpy)[0]).toHaveLength(1)
@@ -94,15 +95,16 @@ describe("performanceMarkers", () => {
     })
 
     it("propagates a rejection and still records the span", async () => {
+      const failure = new Error("network down")
       await expect(
         measureAsync(
           "diff_review.fetch_source_diff",
           async () => {
-            throw new Error("network down")
+            throw failure
           },
           { enabled: true }
         )
-      ).rejects.toThrow("network down")
+      ).rejects.toBe(failure)
 
       flushPerformanceMarkerQueue()
       expect(sentBatches(fetchSpy)[0]).toHaveLength(1)

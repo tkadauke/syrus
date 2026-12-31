@@ -1,15 +1,6 @@
 require "rails_helper"
 
 RSpec.describe PlannedExecutionRequirement do
-  def loaded_config(yaml)
-    RepoDefaultBranchSyrusYml::Result.new(
-      config: SyrusYml.new(yaml).parse,
-      source: ".syrus.yml",
-      note: nil,
-      outcome: :loaded
-    )
-  end
-
   it "defaults old rows to ordinary Linux execution" do
     requirement = described_class.new
 
@@ -24,7 +15,7 @@ RSpec.describe PlannedExecutionRequirement do
   it "rejects non-hash capability values with a controlled error" do
     expect {
       described_class.new(capabilities: "macos")
-    }.to raise_error(ArgumentError, "planned execution capabilities must be a Hash or TargetGraph::ExecutionCapabilities")
+    }.to raise_error(ArgumentError)
   end
 
   it "normalizes explicit OS execution capabilities" do
@@ -43,14 +34,23 @@ RSpec.describe PlannedExecutionRequirement do
     )
   end
 
-  it "rejects every non-OS capability dimension with actionable guidance" do
-    expect {
-      described_class.new(capabilities: { "os" => [ "linux" ], "runtime" => %w[node ruby], "arch" => [ "arm64" ], "feature" => [ "docker" ] })
-    }.to raise_error(ArgumentError, /forbidden keys: arch, feature, runtime.*Only os is permitted.*Ruby, Node, Chromium, Xcode, architecture, toolchains, and simulators/)
+  it "rejects each non-OS capability dimension and unsupported OS values" do
+    { "runtime" => %w[node ruby], "arch" => [ "arm64" ], "feature" => [ "docker" ] }.each do |key, values|
+      expect {
+        described_class.new(capabilities: { "os" => [ "linux" ], key => values })
+      }.to raise_error(ArgumentError), "expected #{key} to be rejected"
+    end
 
     expect {
       described_class.new(capabilities: { "os" => [ "windows" ] })
-    }.to raise_error(ArgumentError, /os: values must be one of linux, macos/)
+    }.to raise_error(ArgumentError)
+  end
+
+  it "includes the offending dimensions and placement guidance in the operator error" do
+    invalid = { "runtime" => %w[node ruby], "arch" => [ "arm64" ], "feature" => [ "docker" ] }
+    expect { described_class.new(capabilities: invalid) }.to raise_error(ArgumentError) { |error|
+      expect(error.message).to include(*invalid.keys, described_class::FORBIDDEN_CAPABILITY_GUIDANCE)
+    }
   end
 
   it "allows an unrelated transition on a legacy started record but rejects capability mutation" do
@@ -60,7 +60,9 @@ RSpec.describe PlannedExecutionRequirement do
     expect { job.update!(priority: "high") }.not_to raise_error
     expect {
       job.update!(planned_execution_capabilities: { "os" => [ "linux" ], "runtime" => [ "node" ] })
-    }.to raise_error(ActiveRecord::RecordInvalid, /forbidden keys: runtime/)
+    }.to raise_error(ActiveRecord::RecordInvalid) { |error|
+      expect(error.record.errors).to have_key(:planned_execution_capabilities)
+    }
   end
 
   # Regression: a Job stored before only `os` was permitted kept `arch` in its
@@ -73,7 +75,9 @@ RSpec.describe PlannedExecutionRequirement do
     expect(job.planned_execution_json).to include("capabilities" => { "os" => [ "macos" ] })
     expect {
       job.update!(planned_execution_capabilities: { "os" => [ "linux" ], "arch" => [ "x86_64" ] })
-    }.to raise_error(ActiveRecord::RecordInvalid, /forbidden keys: arch/)
+    }.to raise_error(ActiveRecord::RecordInvalid) { |error|
+      expect(error.record.errors).to have_key(:planned_execution_capabilities)
+    }
   end
 
   # Regression: relaunching such a Job planned its next workflow through the
@@ -104,7 +108,7 @@ RSpec.describe PlannedExecutionRequirement do
     )
 
     expect(job).not_to be_valid
-    expect(job.errors[:planned_execution_capabilities].join).to include("forbidden keys: feature")
+    expect(job.errors).to have_key(:planned_execution_capabilities)
   end
 
   it "defaults new jobs and manually created workflows" do
@@ -151,14 +155,12 @@ RSpec.describe PlannedExecutionRequirement do
     user = Factories.user
     repository = Factories.repository(user: user)
     job = Factories.job_record(user: user, repository: repository)
-    allow(RepoDefaultBranchSyrusYml).to receive(:for_job).with(job).and_return(
-      loaded_config(<<~YAML)
-        project:
-          label: iOS App
-          capabilities:
-            os: macos
-      YAML
-    )
+    stub_repository_content(repository, files: { ".syrus.yml" => <<~YAML })
+      project:
+        label: iOS App
+        capabilities:
+          os: macos
+    YAML
 
     requirement = job.ensure_planned_execution_requirements!
 

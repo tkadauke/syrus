@@ -1,9 +1,11 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query"
-import { useId, type ReactNode } from "react"
+import { useEffect, useId, useState, type ReactNode } from "react"
 import { Link, useLocation } from "react-router-dom"
 import { fetchLandingLanes, landingLaneSections, type LandingLane, type LandingLanesPayload, type LandingLanesRepository } from "../api/landingLanes"
 import type { DashboardLandingQueueStatus } from "../api/dashboard"
 import { readInitialBootstrap, type BootstrapPayload } from "../api/bootstrap"
+import { SlugHoverCard } from "../components/SlugHoverCard"
+import { LinkedCopyableSlug } from "../lib/linkifySlugs"
 import { PageHeading } from "../components/Heading"
 import { Notice, Page, PageHeading as UiPageHeading, Section, Surface, Text } from "../components/ui"
 import { classes } from "../components/ui/classes"
@@ -125,7 +127,7 @@ function LaneCard({ lane, repositorySlug }: { lane: LandingLane; repositorySlug:
         <div>
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm">
             <span className="font-semibold text-default">{t("landing_lanes.lane", { number: lane.number })}</span>
-            {lane.anchor_job ? <JobLink job={lane.anchor_job} /> : null}
+            <LaneOwner lane={lane} />
             {lane.workflow ? (
               <Link className="text-link hover:underline" to={prefixed(lane.workflow.app_path)}>
                 {lane.workflow.slug}
@@ -136,13 +138,14 @@ function LaneCard({ lane, repositorySlug }: { lane: LandingLane; repositorySlug:
             <div className="mt-1 flex flex-wrap gap-2 text-xs text-muted">
               <span>{t("landing_lanes.bundle_members")}</span>
               {lane.member_jobs.map((job) => (
-                <JobLink job={job} key={job.id} />
+                <LaneSlug href={job.app_path} id={job.id} key={job.id} kind="job" slug={job.slug} />
               ))}
             </div>
           ) : null}
         </div>
         <div className="text-right text-sm">
           <div className="font-medium text-default">{phaseLabel(lane, t)}</div>
+          {lane.started_at ? <LaneElapsed startedAt={lane.started_at} /> : null}
           <div className="text-muted">{t("landing_lanes.best_case", { minutes: estimate })}</div>
         </div>
       </div>
@@ -178,12 +181,44 @@ function LaneCard({ lane, repositorySlug }: { lane: LandingLane; repositorySlug:
   )
 }
 
-function JobLink({ job }: { job: { id: number; slug: string; app_path: string } }) {
-  const prefixed = useRoutePrefixedPath()
+function LaneOwner({ lane: { epic, anchor_job: job } }: { lane: LandingLane }) {
   return (
-    <Link className="font-medium text-link hover:underline" to={prefixed(job.app_path)}>
-      {job.slug}
-    </Link>
+    <span className="flex min-w-0 flex-wrap items-center gap-x-1 font-medium">
+      {epic ? <LaneSlug href={epic.app_path} id={epic.number} kind="epic" slug={epic.slug} /> : null}
+      {job ? <LaneSlug href={job.app_path} id={job.id} kind="job" slug={job.slug} /> : null}
+    </span>
+  )
+}
+
+function LaneSlug({ href, id, kind, slug }: { href: string; id: number; kind: "job" | "epic"; slug: string }) {
+  const prefixed = useRoutePrefixedPath()
+  const path = prefixed(href)
+  return (
+    <LinkedCopyableSlug
+      href={path}
+      slug={slug}
+      tone="default"
+      wrapLink={(link) => (
+        <SlugHoverCard href={path} id={id} kind={kind}>
+          {link}
+        </SlugHoverCard>
+      )}
+    />
+  )
+}
+
+function LaneElapsed({ startedAt }: { startedAt: string }) {
+  const { t } = useT("dashboard")
+  const [now, setNow] = useState(Date.now)
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), 10_000)
+    return () => window.clearInterval(timer)
+  }, [])
+  const minutes = Math.floor((now - Date.parse(startedAt)) / 60_000)
+  return (
+    <time className="whitespace-nowrap tabular-nums" dateTime={startedAt}>
+      {t("landing_lanes.elapsed", { minutes: minutes > 0 ? minutes : "<1" })}
+    </time>
   )
 }
 
@@ -287,13 +322,19 @@ function LandingQueueStatusHelp({ status, prefix }: { status: DashboardLandingQu
       <button
         aria-describedby={tooltipId}
         aria-label={t("landing_lanes.status_details")}
-        className={classes("inline-flex h-4 w-4 items-center justify-center rounded-full border border-current", "text-[10px] font-semibold text-muted hover:text-default focus:text-default")}
+        className={classes(
+          "inline-flex h-4 w-4 items-center justify-center rounded-full border border-current",
+          "text-[10px] font-semibold text-muted hover:text-default focus:text-default"
+        )}
         type="button"
       >
         ?
       </button>
       <Surface
-        className={classes("invisible absolute left-0 top-full z-20 mt-1 w-72 max-w-[80vw] p-3", "text-xs font-normal text-default shadow-lg group-focus-within:visible group-hover:visible")}
+        className={classes(
+          "invisible absolute left-0 top-full z-20 mt-1 w-72 max-w-[80vw] p-3",
+          "text-xs font-normal text-default shadow-lg group-focus-within:visible group-hover:visible"
+        )}
         id={tooltipId}
         role="tooltip"
       >
@@ -341,7 +382,7 @@ function EnabledLandingLanesStrip({ prefix = "", status = null, fallback = null 
         {activeRepositories.map(({ repository, sections }) => (
           <div key={repository.id}>
             <div className="mb-1 text-xs font-semibold text-muted">{repository.slug}</div>
-            <div className="max-w-3xl space-y-2">
+            <div className="max-w-5xl space-y-2">
               {sections.map((section) => (
                 <div className="space-y-1" key={section.branch ?? ""}>
                   {section.branch ? <div className="text-xs text-muted">{t("landing_lanes.branch", { branch: section.branch })}</div> : null}
@@ -349,15 +390,15 @@ function EnabledLandingLanesStrip({ prefix = "", status = null, fallback = null 
                     <div
                       className={classes(
                         "grid grid-cols-[auto_minmax(0,1fr)] items-center text-xs",
-                        "gap-x-3 gap-y-1 @[40rem]:gap-2",
-                        "@[40rem]:grid-cols-[4rem_minmax(6rem,10rem)_minmax(6rem,9rem)_minmax(8rem,14rem)_auto]"
+                        "gap-x-3 gap-y-1 @[52rem]:gap-2",
+                        "@[52rem]:grid-cols-[4rem_15rem_minmax(6rem,9rem)_minmax(7rem,14rem)_auto]"
                       )}
                       key={lane.number}
                     >
                       <span className="whitespace-nowrap">{t("landing_lanes.lane", { number: lane.number })}</span>
-                      <span className="min-w-0 break-words font-medium">{lane.anchor_job ? <JobLink job={lane.anchor_job} /> : null}</span>
-                      <span className="min-w-0 break-words text-muted @[40rem]:col-auto @[40rem]:row-auto">{phaseLabel(lane, t)}</span>
-                      <div className="col-span-2 min-w-0 @[40rem]:col-span-1">
+                      <LaneOwner lane={lane} />
+                      <span className="min-w-0 break-words text-muted @[52rem]:col-auto @[52rem]:row-auto">{phaseLabel(lane, t)}</span>
+                      <div className="col-span-2 min-w-0 @[52rem]:col-span-1">
                         <ProgressBar
                           label={t("landing_lanes.progress", {
                             context: `${section.branch ? `${repository.slug} ${section.branch}` : repository.slug} ${t("landing_lanes.lane", { number: lane.number })}`
@@ -365,8 +406,14 @@ function EnabledLandingLanesStrip({ prefix = "", status = null, fallback = null 
                           progress={lane.progress ?? 0}
                         />
                       </div>
-                      <span className="col-start-2 row-start-2 whitespace-nowrap text-right text-muted @[40rem]:col-auto @[40rem]:row-auto @[40rem]:text-left">
-                        {t("landing_lanes.best_case", { minutes: bestCaseMinutes(lane.best_case_remaining_seconds) })}
+                      <span
+                        className={classes(
+                          "col-start-2 row-start-2 flex flex-wrap justify-end gap-x-3 text-muted",
+                          "@[52rem]:col-auto @[52rem]:row-auto @[52rem]:justify-start"
+                        )}
+                      >
+                        {lane.started_at ? <LaneElapsed startedAt={lane.started_at} /> : null}
+                        <span>{t("landing_lanes.best_case", { minutes: bestCaseMinutes(lane.best_case_remaining_seconds) })}</span>
                       </span>
                     </div>
                   ))}

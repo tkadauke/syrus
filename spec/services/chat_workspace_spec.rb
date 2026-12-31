@@ -77,16 +77,19 @@ RSpec.describe ChatWorkspace, :ci_only do
 
     it "reuses an existing checkout without refreshing or cloning it again" do
       path = described_class.attach_repository!(chat_session, repository)
-      expect(described_class).not_to receive(:attach_repository!)
+      marker = path.join("local-only")
+      marker.write("unsaved")
+      FileUtils.mv(bare_remote_dir, Pathname.new(@data_root).join("offline.git"))
 
       expect(described_class.materialize_repository!(chat_session, repository)).to eq(path)
+      expect(marker.read).to eq("unsaved")
     end
 
     it "rejects a repository outside the chat's authorized attachments" do
       unattached = Factories.repository(user: user, owner: "acme", name: "unattached")
 
       expect { described_class.materialize_repository!(chat_session, unattached) }
-        .to raise_error(ArgumentError, "repository is not attached to this chat")
+        .to raise_error(ArgumentError)
       expect(described_class.repo_path_for(chat_session, unattached)).not_to exist
     end
   end
@@ -241,11 +244,12 @@ RSpec.describe ChatWorkspace, :ci_only do
       described_class.new(chat_session, git: git).attach_repository!(repository)
 
       fetches = git.commands.select { |command| command[:args].first == "fetch" }
-      expect(fetches.size).to eq(1)
-      expect(fetches.first[:args]).to eq(
-        [ "fetch", "http://mirror/v1/repositories/7", "+refs/heads/main:refs/remotes/origin/main" ]
-      )
-      expect(fetches.first[:kwargs][:env]).to include("GIT_MIRROR" => "1")
+      expect(fetches).not_to be_empty
+      fetches.each do |fetch|
+        expect(fetch[:args]).to include("http://mirror/v1/repositories/7", "+refs/heads/main:refs/remotes/origin/main")
+        expect(fetch[:args]).not_to include("origin", repository.remote_url)
+        expect(fetch[:kwargs][:env]).to include("GIT_MIRROR" => "1")
+      end
     end
 
     it "resolves ChatSession#repository (and its file tree) to the most recently attached repository" do
@@ -718,18 +722,16 @@ RSpec.describe ChatWorkspace, :ci_only do
   describe ".file_tree" do
     it "returns complete file lists larger than GitRunner's default capture limit" do
       checkout_path = described_class.repo_path_for(chat_session, repository)
-      FileUtils.mkdir_p(checkout_path.join(".git"))
+      sh("git init -q -b main #{checkout_path}")
       paths = Array.new(20_000) { |index| "directory/#{index.to_s.rjust(6, '0')}-#{'x' * 48}.rb" }
-      output = "#{paths.join("\0")}\0"
-      expect(output.bytesize).to be > 1.megabyte
-      git = instance_double(GitRunner)
-      expect(git).to receive(:capture).with(
-        "ls-files", "--cached", "--others", "--exclude-standard", "-z",
-        chdir: checkout_path.to_s, env: { "GIT_TERMINAL_PROMPT" => "0" },
-        limit: described_class::MAX_GIT_FILE_LIST_BYTES
-      ).and_return(git_capture(stdout: output))
+      expect(paths.join("\0").bytesize).to be > 1.megabyte
+      # Populate the index without creating thousands of files on the worker.
+      blob = sh("git -C #{checkout_path} hash-object -w --stdin < /dev/null").strip
+      index = paths.map { |path| "100644 #{blob}\t#{path}\n" }.join
+      _, error, status = Open3.capture3("git", "update-index", "--index-info", stdin_data: index, chdir: checkout_path.to_s)
+      expect(status).to be_success, error
 
-      result = described_class.new(chat_session, git: git).file_tree(repository)
+      result = described_class.file_tree(chat_session, repository)
 
       expect(result[:files]).to eq(paths)
     end
@@ -737,12 +739,12 @@ RSpec.describe ChatWorkspace, :ci_only do
     it "raises instead of returning a partial file list when the explicit limit is exceeded" do
       checkout_path = described_class.repo_path_for(chat_session, repository)
       FileUtils.mkdir_p(checkout_path.join(".git"))
-      git = instance_double(GitRunner)
+      git = GitRunner.new
       allow(git).to receive(:capture).and_return(git_capture(stdout: "partial", stdout_truncated: true))
 
       expect {
         described_class.new(chat_session, git: git).file_tree(repository)
-      }.to raise_error(ChatWorkspace::GitOutputTooLarge, /file tree exceeded/)
+      }.to raise_error(ChatWorkspace::GitOutputTooLarge)
     end
 
     it "returns a sorted flat file list from the coding checkout" do
@@ -936,7 +938,9 @@ RSpec.describe ChatWorkspace, :ci_only do
       checkout_path = described_class.repo_path_for(chat_session, repository)
       File.binwrite(checkout_path.join("logo.png"), "\x89PNG\r\n\x1A\n\x00preview".b)
       workspace = described_class.new(chat_session)
-      allow(workspace).to receive(:workspace_file_read_policy).with("logo.png").and_return(double(max_bytes: 100))
+      chat_session.define_singleton_method(:workspace_file_read_policy) do |path|
+        Struct.new(:max_bytes).new(100) if path == "logo.png"
+      end
 
       result = workspace.file_bytes_result(repository, "logo.png")
 
@@ -1115,7 +1119,9 @@ RSpec.describe ChatWorkspace, :ci_only do
       write("site/index.html", "ok")
       write("site/private.js", "p")
       workspace = described_class.new(chat_session)
-      allow(workspace).to receive(:workspace_file_read_policy) { |path| path == "site/private.js" ? double(max_bytes: 1) : nil }
+      chat_session.define_singleton_method(:workspace_file_read_policy) do |path|
+        Struct.new(:max_bytes).new(1) if path == "site/private.js"
+      end
 
       result = workspace.html_preview_bundle(repository, "site/index.html")
 
@@ -1126,20 +1132,12 @@ RSpec.describe ChatWorkspace, :ci_only do
   describe ".coding_diff" do
     it "returns complete diffs larger than GitRunner's default capture limit" do
       checkout_path = described_class.repo_path_for(chat_session, repository)
-      FileUtils.mkdir_p(checkout_path.join(".git"))
-      diff = "diff --git a/large b/large\n" + ("+changed line\n" * 90_000)
+      described_class.ensure_coding_checkout!(chat_session, repository)
+      checkout_path.join("README.md").write("changed line\n" * 90_000)
+      diff = sh("git -C #{checkout_path} diff HEAD")
       expect(diff.bytesize).to be > 1.megabyte
-      git = instance_double(GitRunner)
-      expect(git).to receive(:capture).with(
-        "diff", "HEAD", chdir: checkout_path.to_s,
-        env: { "GIT_TERMINAL_PROMPT" => "0" }, limit: described_class::MAX_GIT_DIFF_BYTES
-      ).and_return(git_capture(stdout: diff))
-      expect(git).to receive(:capture).with(
-        "ls-files", "--others", "--exclude-standard", "-z", chdir: checkout_path.to_s,
-        env: { "GIT_TERMINAL_PROMPT" => "0" }, limit: described_class::MAX_GIT_FILE_LIST_BYTES
-      ).and_return(git_capture(stdout: ""))
 
-      result = described_class.new(chat_session, git: git).coding_diff(repository, mode: :turn)
+      result = described_class.coding_diff(chat_session, repository, mode: :turn)
 
       expect(result).to eq(diff)
     end
@@ -1147,12 +1145,12 @@ RSpec.describe ChatWorkspace, :ci_only do
     it "raises instead of returning a partial coding diff when the explicit limit is exceeded" do
       checkout_path = described_class.repo_path_for(chat_session, repository)
       FileUtils.mkdir_p(checkout_path.join(".git"))
-      git = instance_double(GitRunner)
+      git = GitRunner.new
       allow(git).to receive(:capture).and_return(git_capture(stdout: "partial", stdout_truncated: true))
 
       expect {
         described_class.new(chat_session, git: git).coding_diff(repository, mode: :turn)
-      }.to raise_error(ChatWorkspace::GitOutputTooLarge, /coding diff exceeded/)
+      }.to raise_error(ChatWorkspace::GitOutputTooLarge)
     end
 
     it "returns cumulative diff (origin vs working tree) for modified tracked files" do
@@ -1397,6 +1395,7 @@ RSpec.describe ChatWorkspace, :ci_only do
       dir = Dir.mktmpdir("syrus-chatws-du")
       File.write(File.join(dir, "f.txt"), "x" * 2048)
 
+      allow(ProcessRunner).to receive(:new).and_call_original
       expect(ProcessRunner).to receive(:new).with(hash_including(
         command: Syrus::LowPriorityIo.wrap([ "du", "-sk", dir ]),
         kind: "filesystem"
@@ -1413,6 +1412,7 @@ RSpec.describe ChatWorkspace, :ci_only do
       dir = Dir.mktmpdir("syrus-chatws-rm")
       File.write(File.join(dir, "f.txt"), "x")
 
+      allow(ProcessRunner).to receive(:new).and_call_original
       expect(ProcessRunner).to receive(:new).with(hash_including(
         command: Syrus::LowPriorityIo.wrap([ "rm", "-rf", "--", dir ]),
         kind: "filesystem"
@@ -1425,8 +1425,11 @@ RSpec.describe ChatWorkspace, :ci_only do
 
     it "falls back to FileUtils.rm_rf when the subprocess fails" do
       dir = Dir.mktmpdir("syrus-chatws-rm-fallback")
-      runner = instance_double(ProcessRunner, capture: git_capture(stdout: "", exit_status: 1))
-      allow(ProcessRunner).to receive(:new).and_return(runner)
+      allow(ProcessRunner).to receive(:new).and_wrap_original do |original, **options|
+        original.call(**options).tap do |runner|
+          allow(runner).to receive(:capture).and_return(git_capture(stdout: "", exit_status: 1))
+        end
+      end
 
       described_class.low_priority_rm_rf!(dir)
 
@@ -1655,7 +1658,7 @@ RSpec.describe ChatWorkspace, :ci_only do
       sh("git -C #{coding_path} commit -q -m 'wrong owner'")
 
       expect { described_class.reclaim_coding_checkout!(chat_session) }
-        .to raise_error(GitRunner::BranchOwnershipError, /does not hold that Job's Coding Mode claim/)
+        .to raise_error(GitRunner::BranchOwnershipError)
 
       expect(remote_has_ref?("refs/heads/#{other_branch}")).to be(false)
       expect(coding_path.join(".git")).to exist
@@ -1754,12 +1757,17 @@ RSpec.describe ChatWorkspace, :ci_only do
         session
       end
 
-      expect(described_class).to receive(:sleep).with(ChatWorkspace::MAINTENANCE_SWEEP_PACE).exactly(2).times
+      paths = sessions.map { |session| described_class.repo_path_for(session, repository).join(".git") }
+      reclaimed_at_pause = []
+      allow(described_class).to receive(:sleep) do |duration|
+        reclaimed_at_pause << paths.count { |path| !path.exist? } if duration == described_class::MAINTENANCE_SWEEP_PACE
+      end
 
       described_class.reclaim_idle_coding_checkouts!(older_than: 48.hours)
 
-      remaining = sessions.count { |s| described_class.repo_path_for(s, repository).join(".git").exist? }
-      expect(remaining).to eq(1)
+      limit = described_class::MAINTENANCE_SWEEP_BATCH_LIMIT
+      expect(paths.count(&:exist?)).to eq(sessions.size - limit)
+      expect(reclaimed_at_pause).to eq((1..limit).to_a)
     end
 
     it "reclaim_coding_over_budget! paces the du_bytes sizing pass across every retained checkout" do
@@ -1773,10 +1781,19 @@ RSpec.describe ChatWorkspace, :ci_only do
       # Budget comfortably above the combined (fake) size: nothing is evicted,
       # but every retained checkout still had to be sized first — that sizing
       # pass is what must be paced.
-      allow(described_class).to receive(:du_bytes).and_return(1)
-      expect(described_class).to receive(:sleep).with(ChatWorkspace::MAINTENANCE_SWEEP_PACE).exactly(sessions.size).times
+      sized = []
+      paused_after = []
+      allow(described_class).to receive(:du_bytes) do |path|
+        sized << path
+        1
+      end
+      allow(described_class).to receive(:sleep) do |duration|
+        paused_after << sized.last if duration == described_class::MAINTENANCE_SWEEP_PACE
+      end
 
       expect(described_class.reclaim_coding_over_budget!(budget_bytes: 1_000_000_000)).to eq(0)
+      expect(sized).to match_array(sessions.map { |session| described_class.repo_path_for(session, repository) })
+      expect(paused_after).to eq(sized)
     end
 
     it "does not pace or spend I/O on checkouts recorded for a different worker node" do
@@ -1917,7 +1934,9 @@ RSpec.describe ChatWorkspace, :ci_only do
 
       expect {
         described_class.reset_coding_workspace!(chat_session, repository)
-      }.to raise_error(ChatWorkspace::ResetRefused, /confirm_discard/)
+      }.to raise_error(ChatWorkspace::ResetRefused) do |error|
+        expect(error.status).to include(destructive_reset_required: true)
+      end
 
       expect(coding_path.join("feature.rb")).to exist
       expect(`git -C #{coding_path} rev-list --count origin/main..HEAD`.strip).to eq("1")

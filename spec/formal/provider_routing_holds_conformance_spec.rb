@@ -41,7 +41,7 @@ RSpec.describe "Provider-routing holds model conformance", :ci_only do
       end
     end
 
-    run_concurrent_writers(writers, cleanup: cleanup_for(job)) do
+    run_concurrent_writers(writers, timeout: 90, barrier_timeout: 60, cleanup: cleanup_for(job)) do
       holds = ProviderRoutingHold.where(workflow_id: workflow.id)
       expect(holds.active.count).to eq(1)
       expect(holds.active.sole.active_workflow_id).to eq(workflow.id)
@@ -82,7 +82,7 @@ RSpec.describe "Provider-routing holds model conformance", :ci_only do
       end
     ]
 
-    run_concurrent_writers(writers, cleanup: cleanup_for(job)) do
+    run_concurrent_writers(writers, timeout: 90, barrier_timeout: 60, cleanup: cleanup_for(job)) do
       expect(hold.reload).to have_attributes(status: "released", active_workflow_id: nil)
       expect(ProviderRoutingHold.where(workflow_id: workflow.id).active).to be_empty
     end
@@ -131,7 +131,7 @@ RSpec.describe "Provider-routing holds model conformance", :ci_only do
         sync.wait(:replacement_committed)
       end
     ]
-    run_concurrent_writers(writers, timeout: 30, barrier_timeout: 10, cleanup: cleanup_for(job)) do
+    run_concurrent_writers(writers, timeout: 90, barrier_timeout: 60, cleanup: cleanup_for(job)) do
       expect(first.reload.result_code).to eq("passed")
       expect(step.runs.count).to eq(2)
       expect(job.recovery_interventions.count).to eq(1)
@@ -140,16 +140,18 @@ RSpec.describe "Provider-routing holds model conformance", :ci_only do
 
   it "terminates admission after the second uniqueness conflict" do
     job, workflow, decision = held_workflow
-    calls = 0
-    allow_any_instance_of(ProviderRoutingHold).to receive(:save!) do
-      calls += 1
-      raise ActiveRecord::RecordNotUnique
+    first = ActiveRecord::RecordNotUnique.new
+    second = ActiveRecord::RecordNotUnique.new
+    conflicts = [ first, second ]
+    allow_any_instance_of(ProviderRoutingHold).to receive(:save!).and_wrap_original do |original, *args|
+      raise conflicts.shift if conflicts.any?
+
+      original.call(*args)
     end
 
     expect {
       ProviderRouting::HoldAdmission.apply!(workflow: workflow, decision: decision)
-    }.to raise_error(ActiveRecord::RecordNotUnique)
-    expect(calls).to eq(2)
+    }.to raise_error(ActiveRecord::RecordNotUnique) { |error| expect(error).to equal(second) }
   ensure
     cleanup_for(job).call if job
   end

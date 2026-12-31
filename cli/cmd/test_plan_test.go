@@ -2,7 +2,7 @@ package cmd
 
 import (
 	"bytes"
-	"context"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -156,19 +156,8 @@ func TestPlanDefaultsToCurrentSyrusJobBranch(t *testing.T) {
 	defer server.Close()
 	writeCredentials(t, home, server.URL, "secret-token")
 
-	originalRunner := checkoutRunGit
-	checkoutRunGit = func(_ context.Context, _ string, args ...string) (string, error) {
-		switch strings.Join(args, " ") {
-		case "rev-parse --is-inside-work-tree":
-			return "true\n", nil
-		case "branch --show-current":
-			return "syrus/issue-720-456\n", nil
-		default:
-			t.Fatalf("unexpected git command: %s", strings.Join(args, " "))
-			return "", nil
-		}
-	}
-	t.Cleanup(func() { checkoutRunGit = originalRunner })
+	repo := newBranchFixture(t, "syrus/issue-720-456")
+	repo.git("checkout", "-b", repo.branch)
 
 	command := NewTestPlanCommand()
 	command.SetOut(&stdout)
@@ -186,19 +175,8 @@ func TestPlanDefaultsToCurrentSyrusJobBranch(t *testing.T) {
 }
 
 func TestPlanWithoutArgumentRequiresSyrusJobBranch(t *testing.T) {
-	originalRunner := checkoutRunGit
-	checkoutRunGit = func(_ context.Context, _ string, args ...string) (string, error) {
-		switch strings.Join(args, " ") {
-		case "rev-parse --is-inside-work-tree":
-			return "true\n", nil
-		case "branch --show-current":
-			return "main\n", nil
-		default:
-			t.Fatalf("unexpected git command: %s", strings.Join(args, " "))
-			return "", nil
-		}
-	}
-	t.Cleanup(func() { checkoutRunGit = originalRunner })
+	repo := newBranchFixture(t, "main")
+	repo.git("checkout", "-b", repo.branch)
 
 	command := NewTestPlanCommand()
 	command.SetArgs([]string{})
@@ -213,20 +191,42 @@ func TestPlanWithoutArgumentRequiresSyrusJobBranch(t *testing.T) {
 }
 
 func TestJobIDFromBranchParsesKnownSyrusBranches(t *testing.T) {
+	repo := newBranchFixture(t, "main")
 	for branch, want := range map[string]string{
 		"syrus/issue-720-456":  "456",
 		"syrus/direct-732":     "732",
 		"syrus/scheduled-4-99": "99",
 		"syrus/local-8":        "8",
+		"syrus/issue-720":      "",
 	} {
-		got, ok := jobIDFromBranch(branch)
-		if !ok || got != want {
-			t.Fatalf("jobIDFromBranch(%q) = %q, %v; want %q, true", branch, got, ok, want)
-		}
+		t.Run(branch, func(t *testing.T) {
+			fixtureGit(t, repo.local, "checkout", "-b", branch)
+			assertPlanReference(t, []string{}, want)
+		})
 	}
+}
 
-	if _, ok := jobIDFromBranch("syrus/issue-720"); ok {
-		t.Fatalf("ambiguous issue branch should not infer a Job id")
+func assertPlanReference(t *testing.T, args []string, want string) {
+	t.Helper()
+	var requested string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requested = r.URL.Path
+		w.Write([]byte("{}"))
+	}))
+	defer server.Close()
+	writeTestCredentials(t, server.URL)
+	command := NewTestPlanCommand()
+	command.SetArgs(args)
+	command.SetOut(io.Discard)
+	err := command.Execute()
+	if want == "" {
+		if err == nil || requested != "" {
+			t.Fatalf("invalid reference reached job lookup: path=%q err=%v", requested, err)
+		}
+		return
+	}
+	if err != nil || requested != "/api/v1/app/jobs/"+want {
+		t.Fatalf("test plan lookup: path=%q, want job %q, err=%v", requested, want, err)
 	}
 }
 
@@ -292,19 +292,14 @@ func TestParseJobIDAcceptsSlug(t *testing.T) {
 		{"add-user-avatar-upload", "add-user-avatar-upload"},
 	}
 	for _, tc := range cases {
-		got, err := parseJobID(tc.input)
-		if err != nil {
-			t.Errorf("parseJobID(%q) error: %v", tc.input, err)
-			continue
-		}
-		if got != tc.want {
-			t.Errorf("parseJobID(%q) = %q, want %q", tc.input, got, tc.want)
-		}
+		t.Run(tc.input, func(t *testing.T) { assertPlanReference(t, []string{tc.input}, tc.want) })
 	}
 }
 
 func TestParseJobIDRejectsEmpty(t *testing.T) {
-	_, err := parseJobID("")
+	command := NewTestPlanCommand()
+	command.SetArgs([]string{""})
+	err := command.Execute()
 	if err == nil {
 		t.Fatal("expected error for empty input")
 	}

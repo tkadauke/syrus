@@ -15,7 +15,7 @@ module ReviewWorkspacePlugin
           component: "review_workspace/ReviewDashboardNotice",
           order: 20,
           cacheable: false,
-          props: { count: count }
+          props: { count: count, supports_compact: true }
         }
       ]
     end

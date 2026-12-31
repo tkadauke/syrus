@@ -15,25 +15,24 @@ RSpec.describe WorkerHostHealthSampleJob do
       allow(SyrusVersion).to receive(:current).and_return("sha123")
       instance = InstanceVersion.create!(hostname: "syrus-worker-1", role: "worker", version: "sha123",
                                           started_at: 1.minute.ago, last_heartbeat_at: 1.minute.ago)
-      allow(WorkerHostHealthSampler).to receive(:record!)
+      allow(WorkerHostHealthSampler).to receive(:sample).and_return(raw_metrics: {})
 
-      described_class.perform_now
+      expect { described_class.perform_now }.not_to change(InstanceVersion, :count)
 
-      expect(WorkerHostHealthSampler).to have_received(:record!).with(instance: instance)
-      expect(InstanceVersion.count).to eq(1)
+      expect(WorkerHostHealthSample.where(hostname: instance.hostname).sole).to have_attributes(role: instance.role, version: instance.version)
     end
 
     it "self-heals by creating the InstanceVersion row when registration never happened" do
       allow(SyrusVersion).to receive(:role).and_return("worker")
       allow(SyrusVersion).to receive(:hostname).and_return("syrus-worker-2")
       allow(SyrusVersion).to receive(:current).and_return("sha456")
-      allow(WorkerHostHealthSampler).to receive(:record!)
+      allow(WorkerHostHealthSampler).to receive(:sample).and_return(raw_metrics: {})
 
       expect { described_class.perform_now }.to change(InstanceVersion, :count).by(1)
 
       created = InstanceVersion.find_by(hostname: "syrus-worker-2", role: "worker")
       expect(created.version).to eq("sha456")
-      expect(WorkerHostHealthSampler).to have_received(:record!).with(instance: created)
+      expect(WorkerHostHealthSample.where(hostname: created.hostname).sole).to have_attributes(role: created.role, version: created.version)
     end
 
     it "does not raise when sampling fails" do

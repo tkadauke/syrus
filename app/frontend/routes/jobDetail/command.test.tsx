@@ -5,7 +5,6 @@ import { MemoryRouter } from "react-router-dom"
 import { CommandButton, useJobCommand } from "./command"
 import { NeedsAttentionBanner } from "./components"
 import { jsonResponse } from "../../testSupport"
-import { ApiError } from "../../api/client"
 
 function Probe({ onNotice = () => {} }: { onNotice?: (message: string | null) => void }) {
   const command = useJobCommand(1, ["jobs", "1", "detail", ""] as const, undefined, onNotice)
@@ -95,7 +94,7 @@ describe("useJobCommand confirm flow", () => {
 
     await act(async () => screen.getByRole("button", { name: "close" }).click())
 
-    await waitFor(() => expect(fetchSpy).toHaveBeenCalled())
+    await waitFor(() => expect(fetchSpy).toHaveBeenCalledWith("/api/v1/app/jobs/1/close", expect.objectContaining({ method: "POST" })))
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
   })
 })
@@ -136,7 +135,7 @@ describe("useJobCommand notices", () => {
 
   it("presents approval contention as a specific retryable outcome", async () => {
     const onNotice = vi.fn()
-    vi.spyOn(window, "fetch").mockRejectedValue(new ApiError("Request failed with 503", { status: 503, code: "approval_retryable" }))
+    vi.spyOn(window, "fetch").mockResolvedValue(jsonResponse({ error: { code: "approval_retryable" } }, 503))
     renderProbe(onNotice)
 
     act(() => screen.getByRole("button", { name: "retry" }).click())

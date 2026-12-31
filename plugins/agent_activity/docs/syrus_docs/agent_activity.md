@@ -21,6 +21,19 @@ through their own Agent records. The per-Job "Agent Conversation" causal graph
 remains separate. See
 `docs/engineering/architecture/agent_conversation.md`.
 
+## Opening one session
+
+Use the `SESSION-123` link on a card to bookmark that session. In Go to…,
+enter the full identifier in All. The lookup also accepts `agent 123`.
+The number identifies the agent session, which can differ from its Run or
+Chat number. Bare numbers, titles and transcript text do not match.
+
+A bookmark opens the card directly, even after the session leaves the
+Running folder. Workflow transcripts expand automatically. Chat cards keep
+their link to the chat. Admin Activity searches use the admin feed only
+when opened from that page by an administrator. Bookmarks retain their
+original scope and require current access.
+
 ## Role and outcome, never inferred from transcript text
 
 - **Role/label** come structurally from the Agent's resumable:

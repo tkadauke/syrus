@@ -40,7 +40,7 @@ RSpec.describe "Admin transcripts", type: :request do
       sign_in_as(non_admin)
       get "/admin/runs/#{run.id}/transcript"
       expect(response).to redirect_to(root_path)
-      expect(flash[:alert]).to match(/admin/i)
+      expect(flash[:alert]).to eq(I18n.t("application.admin_required"))
     end
 
     it "serves the React transcript shell for admins" do

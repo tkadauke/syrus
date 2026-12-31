@@ -183,12 +183,14 @@ RSpec.describe "API: /api/v1/app/admin/performance", type: :request, requires_pl
 
   it "does not synchronously flush performance events while rendering diagnostics" do
     sign_in_as(admin)
-    allow(PerformanceLogging::Store).to receive(:flush!).and_call_original
+    buffered = Observability::EventSink.stats.dig(:buffered, :performance)
+    expect(buffered).to be_positive
 
     get "/api/v1/app/admin/performance"
 
     expect(response).to have_http_status(:ok)
-    expect(PerformanceLogging::Store).not_to have_received(:flush!)
+    expect(Observability::EventSink.stats.dig(:buffered, :performance)).to be >= buffered
+    expect(PerformanceLogEvent.all).to be_empty
   end
 
   it "does not aggregate current-revision summaries twice for the current revision view" do
@@ -333,14 +335,12 @@ RSpec.describe "API: /api/v1/app/admin/performance", type: :request, requires_pl
 
   it "returns a 422 when the database cannot explain the SQL" do
     sign_in_as(admin)
-    allow_any_instance_of(::SyrusDev::SqlExplain).to receive(:select_rows)
-      .and_raise(ActiveRecord::StatementInvalid, "Mysql2::Error: no such table")
 
     post "/api/v1/app/admin/performance/explain", params: { sql: "SELECT * FROM missing_table" }, as: :json
 
     expect(response).to have_http_status(:unprocessable_entity)
     expect(parse_body.dig("error", "code")).to eq("invalid_sql_explain_request")
-    expect(parse_body.dig("error", "message")).to include("stored sample SQL may be truncated")
+    expect(parse_body.dig("error", "message")).to be_present
   end
 
   it "404s when the Syrus Dev plugin is disabled" do

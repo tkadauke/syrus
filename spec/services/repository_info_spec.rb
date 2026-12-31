@@ -12,13 +12,36 @@ RSpec.describe RepositoryInfo do
     )
   end
   let(:chat_session) { ChatSession.create!(user: user, repository: repository) }
-  let(:client) { instance_double(GithubClient) }
+  let(:client) { GithubClient.new(user) }
+  let(:repo_path) { "repos/acme/widgets" }
+
+  def github_get(path, body, status: 200, query: nil)
+    if status == :rate_limited
+      status = 403
+      body = { message: "API rate limit exceeded" }
+    end
+    request = stub_request(:get, "https://api.github.com/#{path}")
+    request.with(query: hash_including(query)) if query
+    request.to_return(status: status, body: body.to_json, headers: { "Content-Type" => "application/json" })
+  end
+
+  def stub_snapshot(slug: "acme/widgets", sha: "abc", subject: "First", status: 200)
+    commits = sha ? [ { sha: sha, commit: { message: subject } } ] : []
+    branches = sha ? [ { name: "trunk", commit: { sha: sha } } ] : []
+    github_get("repos/#{slug}/commits", commits, status: status, query: { sha: "trunk" })
+    github_get("repos/#{slug}/branches", branches, status: status, query: {})
+  end
+
+  def stub_failure(status)
+    github_get(repo_path, {}, status: status)
+    github_get("repositories/123", {}, status: status)
+    stub_snapshot(status: status)
+  end
 
   before do
     ChatWorkspace.rm_rf!(ChatWorkspace.path_for(chat_session))
-    allow(client).to receive(:repository_info).with("acme/widgets").and_return(canonical_slug: "acme/widgets", default_branch: "trunk")
-    allow(client).to receive(:repository_commits).and_return([ { sha: "abc", subject: "First" } ])
-    allow(client).to receive(:repository_branches).and_return([ { name: "trunk", sha: "abc" } ])
+    github_get(repo_path, { full_name: "acme/widgets", default_branch: "trunk" })
+    stub_snapshot
   end
 
   after do
@@ -32,34 +55,34 @@ RSpec.describe RepositoryInfo do
     expect(result.provenance).to include(recent_commits: "github", branches: "github")
     expect(result.incomplete_fields).to be_empty
 
-    allow(client).to receive(:repository_commits).and_return([])
-    allow(client).to receive(:repository_branches).and_return([])
+    stub_snapshot(sha: nil)
     empty = described_class.call(repository: repository, chat_session: chat_session, client: client)
     expect(empty.recent_commits).to eq([])
     expect(empty.branches).to eq([])
   end
 
   it "detects renamed or transferred repositories by immutable GitHub id" do
-    allow(client).to receive(:repository_info).with("acme/widgets").and_raise(Octokit::NotFound)
-    allow(client).to receive(:repository_info).with(123).and_return(canonical_slug: "other/widgets", default_branch: "main")
+    github_get(repo_path, {}, status: 404)
+    github_get("repositories/123", { full_name: "other/widgets", default_branch: "main" })
+    stub_snapshot(slug: "other/widgets", sha: "renamed")
 
     result = described_class.call(repository: repository, chat_session: chat_session, client: client)
 
     expect(result.canonical_slug).to eq("other/widgets")
     expect(result.incomplete_fields).to include(include(field: "remote_repository", code: "repository_renamed_or_transferred"))
-    expect(client).to have_received(:repository_commits).with("other/widgets", default_branch: "trunk")
+    expect(result.recent_commits).to include(include(sha: "renamed"))
   end
 
   it "classifies the immutable-id lookup failure instead of the original slug 404" do
-    allow(client).to receive(:repository_info).with("acme/widgets").and_raise(Octokit::NotFound)
+    github_get(repo_path, {}, status: 404)
 
     {
-      Octokit::TooManyRequests.new => "rate_limited",
-      Octokit::Forbidden.new => "permission_denied",
-      Octokit::Unauthorized.new => "permission_denied",
-      Octokit::InternalServerError.new => "github_transient_failure"
-    }.each do |fallback_error, expected_code|
-      allow(client).to receive(:repository_info).with(123).and_raise(fallback_error)
+      :rate_limited => "rate_limited",
+      403 => "permission_denied",
+      401 => "permission_denied",
+      500 => "github_transient_failure"
+    }.each do |status, expected_code|
+      github_get("repositories/123", {}, status: status)
 
       result = described_class.call(repository: repository, chat_session: chat_session, client: client)
 
@@ -70,7 +93,7 @@ RSpec.describe RepositoryInfo do
   end
 
   it "distinguishes a configured default-branch mismatch" do
-    allow(client).to receive(:repository_info).with("acme/widgets").and_return(canonical_slug: "acme/widgets", default_branch: "main")
+    github_get(repo_path, { full_name: "acme/widgets", default_branch: "main" })
 
     result = described_class.call(repository: repository, chat_session: chat_session, client: client)
 
@@ -83,17 +106,14 @@ RSpec.describe RepositoryInfo do
     installation = Factories.installation(user: user, repository_selection: "selected", selected_repository_ids: [])
     repository.update!(installation: installation)
     failures = {
-      Octokit::NotFound.new => "installation_missing",
-      Octokit::Forbidden.new => "permission_denied",
-      Octokit::TooManyRequests.new => "rate_limited",
-      Octokit::InternalServerError.new => "github_transient_failure"
+      404 => "installation_missing",
+      403 => "permission_denied",
+      :rate_limited => "rate_limited",
+      500 => "github_transient_failure"
     }
 
-    failures.each do |error, code|
-      allow(client).to receive(:repository_info).with("acme/widgets").and_raise(error)
-      allow(client).to receive(:repository_info).with(123).and_raise(error)
-      allow(client).to receive(:repository_commits).and_raise(error)
-      allow(client).to receive(:repository_branches).and_raise(error)
+    failures.each do |status, code|
+      stub_failure(status)
 
       result = described_class.call(repository: repository, chat_session: chat_session, client: client)
       expect(result.incomplete_fields.map { |entry| entry[:code] }).to include(code)
@@ -101,11 +121,8 @@ RSpec.describe RepositoryInfo do
     end
 
     repository.update!(installation: nil)
-    allow(GithubClient).to receive(:active_installation_for).and_return(nil)
-    allow(client).to receive(:repository_info).with("acme/widgets").and_raise(Octokit::NotFound)
-    allow(client).to receive(:repository_info).with(123).and_raise(Octokit::NotFound)
-    allow(client).to receive(:repository_commits).and_raise(Octokit::NotFound)
-    allow(client).to receive(:repository_branches).and_raise(Octokit::NotFound)
+    installation.destroy!
+    stub_failure(404)
     result = described_class.call(repository: repository, chat_session: chat_session, client: client)
     expect(result.incomplete_fields).to include(include(code: "repository_missing"))
     expect(result.provenance).to include(recent_commits: "unavailable", branches: "unavailable")
@@ -113,12 +130,10 @@ RSpec.describe RepositoryInfo do
 
   it "classifies empty-repository and generic GitHub failures" do
     {
-      Octokit::Conflict.new => "empty_repository",
-      Octokit::Error.new => "github_failure"
-    }.each do |error, expected_code|
-      allow(client).to receive(:repository_info).with("acme/widgets").and_raise(error)
-      allow(client).to receive(:repository_commits).and_raise(error)
-      allow(client).to receive(:repository_branches).and_raise(error)
+      409 => "empty_repository",
+      400 => "github_failure"
+    }.each do |status, expected_code|
+      stub_failure(status)
 
       result = described_class.call(repository: repository, chat_session: chat_session, client: client)
 
@@ -139,19 +154,15 @@ RSpec.describe RepositoryInfo do
     sha = `git -C #{Shellwords.escape(checkout.to_s)} rev-parse HEAD`.strip
     system("git", "-C", checkout.to_s, "update-ref", "refs/remotes/origin/trunk", sha, exception: true)
 
-    allow(client).to receive(:repository_info).with("acme/widgets").and_raise(Octokit::NotFound)
-    allow(client).to receive(:repository_info).with(123).and_raise(Octokit::NotFound)
-    allow(client).to receive(:repository_commits).and_raise(Octokit::NotFound)
-    allow(client).to receive(:repository_branches).and_raise(Octokit::NotFound)
+    stub_failure(404)
 
     partial = described_class.call(repository: repository, chat_session: chat_session, client: client)
     expect(partial.recent_commits).to include(include(sha: sha, subject: "Local snapshot"))
     expect(partial.provenance).to include(recent_commits: "local_checkout", branches: "local_checkout")
     expect(partial.incomplete_fields).to include(include(code: "permission_denied"))
 
-    allow(client).to receive(:repository_info).with("acme/widgets").and_return(canonical_slug: "acme/widgets", default_branch: "trunk")
-    allow(client).to receive(:repository_commits).and_return([ { sha: "remote", subject: "Recovered" } ])
-    allow(client).to receive(:repository_branches).and_return([ { name: "trunk", sha: "remote" } ])
+    github_get(repo_path, { full_name: "acme/widgets", default_branch: "trunk" })
+    stub_snapshot(sha: "remote", subject: "Recovered")
     recovered = described_class.call(repository: repository, chat_session: chat_session, client: client)
     expect(recovered.provenance).to include(recent_commits: "github", branches: "github")
     expect(recovered.incomplete_fields).to be_empty

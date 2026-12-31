@@ -241,11 +241,16 @@ RSpec.describe "desktop annotation overlay" do
       # The known uiohook quirk — a failed stop() wedges is_worker_running and a
       # later start() silently no-ops — is the one way hold:true can be
       # advertised while Ctrl does nothing. Both stop() sites log the failure.
-      expect(hook.scan("uIOhook.stop() failed").length).to be >= 2
+      startup, teardown = hook.split("stop: () => {", 2)
+      [ startup, teardown ].each do |path|
+        expect(path).to match(/uIOhook\.stop\(\)\s*\} catch [^{]+\{[^}]*logHoldToDrawFailure\("uIOhook\.stop\(\) failed/)
+      end
       # The logger itself fails soft: both sinks are wrapped so diagnostics can
       # never take down the feature they diagnose.
-      logger = hook[/const logHoldToDrawFailure[\s\S]{0,900}/]
-      expect(logger.scan(/\} catch \{/).length).to be >= 2
+      logger = hook[/const logHoldToDrawFailure.*?^\}/m]
+      %w[console.warn fs.appendFileSync].each do |sink|
+        expect(logger).to match(/try \{\s*#{Regexp.escape(sink)}\(.*?\n  \} catch \{/m)
+      end
     end
 
     it "reports WHY the hook could not start, for the HUD hint" do

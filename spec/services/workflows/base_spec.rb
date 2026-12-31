@@ -5,15 +5,16 @@ RSpec.describe Workflows::Base do
   let(:repository) { Factories.repository(user: user) }
 
   describe ".plugin_workflow_artifacts" do
-    it "merges enabled plugin contributions before workflow creation" do
-      first = class_double("FirstContributor", for_job: { "one" => 1 })
-      second = class_double("SecondContributor", for_job: { "two" => 2 })
-      allow(Syrus::PluginRegistry).to receive(:providers_for).with(:workflow_artifact_contributor).and_return([ first, second ])
-      job = instance_double(Job)
+    let(:job) { Factories.job_record(repository:) }
 
-      expect(described_class.plugin_workflow_artifacts(job)).to eq("one" => 1, "two" => 2)
-      expect(first).to have_received(:for_job).with(job)
-      expect(second).to have_received(:for_job).with(job)
+    before { allow(Syrus::PluginRegistry).to receive(:providers_for).and_call_original }
+
+    it "merges enabled plugin contributions before workflow creation" do
+      first = Class.new { def self.for_job(job) = { "one" => job.id } }
+      second = Class.new { def self.for_job(job) = { "two" => job.slug } }
+      allow(Syrus::PluginRegistry).to receive(:providers_for).with(:workflow_artifact_contributor).and_return([ first, second ])
+
+      expect(described_class.plugin_workflow_artifacts(job)).to eq("one" => job.id, "two" => job.slug)
     end
 
     it "isolates a failing optional contributor" do
@@ -22,7 +23,7 @@ RSpec.describe Workflows::Base do
       allow(broken).to receive(:for_job).and_raise("unavailable")
       allow(Syrus::PluginRegistry).to receive(:providers_for).with(:workflow_artifact_contributor).and_return([ broken, healthy ])
 
-      expect(described_class.plugin_workflow_artifacts(instance_double(Job))).to eq("seed" => "ready")
+      expect(described_class.plugin_workflow_artifacts(job)).to eq("seed" => "ready")
     end
   end
 

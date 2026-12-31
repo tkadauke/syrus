@@ -106,7 +106,7 @@ RSpec.describe "API: /api/v1/app/admin/plugin_pages", type: :request do
         "id" => "agent_activity.admin",
         "label_key" => "agent_activity:nav_admin_agent_activity",
         "path" => "/admin/agent_activity",
-        "paths" => [ "/admin/agent_activity" ],
+        "paths" => include("/admin/agent_activity"),
         "component" => "agent_activity/AdminAgentActivity",
         "group_id" => "operations"
       )

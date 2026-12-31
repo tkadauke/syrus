@@ -153,6 +153,10 @@ Common blockers include:
   until an operator re-approves it,
 - repository policy that pauses landing while main-branch health is broken.
 
+A landing that cannot start for one of these reasons is parked, not failed. It
+stays queued with the reason shown, gives the repository's landing slot back,
+and Syrus rechecks it automatically, so waiting never uses up a retry budget.
+
 The dashboard's landing queue explains the active queue status. The Job detail
 page shows the latest workflow and, when admin debugging is enabled, the Work
 Intent and Work Unit that Syrus is using internally to schedule the attempt.
@@ -178,11 +182,20 @@ keys exceed that limit. If even the first lane is unavailable because of
 the name length, shorten the delivery branch name in the repository and
 update its track in `.syrus.yml`. Other repositories can continue landing.
 
+The dashboard and the full landing lanes page show how long each active
+landing has held its lane alongside the best-case time remaining. The timer
+continues through repairs and restarts when a landing takes a lane again.
+Select the owning Job or its Epic to open it, hover over either slug for a
+preview, or use the adjacent copy button.
+
 With the instance-wide `landing_lanes` Labs feature enabled, Syrus exposes these lanes to authenticated clients through
 `GET /api/v1/app/landing_lanes`. The response includes configured and busy
 lane counts, the ordered approved backlog, empty slots, and each visible
-landing unit's Jobs, workflow phase, graders, progress, and best-case time
-remaining. Lanes are reported per landing branch: `lanes` are the default
+landing unit's Jobs, lane start time (`started_at`), workflow phase, graders,
+progress, and best-case time remaining. For occupied lanes, `epic` is `null`
+when the owning Job has no Epic or the caller cannot access it. Otherwise,
+it includes the Epic's number, slug, and link.
+Lanes are reported per landing branch: `lanes` are the default
 branch's lanes, and a branch that a delivery track lands to has its own lanes
 under `additional_branches`, listed only while it has an active landing. The
 estimate weights graders by their recent successful runtimes

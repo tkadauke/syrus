@@ -27,7 +27,8 @@ RSpec.describe "GraderCollectEvidence model conformance" do
   end
 
   it "matches GraderCollect#call for every fixture input" do
-    expect(cases.size).to eq(180)
+    outcomes = %w[passed carried_forward deduplicated target_health override_available overridden dismissed failed infrastructure_failed]
+    expect_input_coverage(cases, flags: %w[ci_covered], evidence: sequences_of(outcomes, 1..2))
     job = Factories.job
     workflow = job.latest_workflow
     collect = Step.create!(workflow:, kind: "grader_collect", position: 100, iteration: 1, loop_id: "grade")

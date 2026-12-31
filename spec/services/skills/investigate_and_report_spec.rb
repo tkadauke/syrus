@@ -8,9 +8,8 @@ RSpec.describe Skills::InvestigateAndReport do
       expect(definition).to be_a(Skills::Definition)
       expect(definition.name).to eq("investigate-and-report")
       expect(definition.description).to match(/read-only/i)
-      expect(definition.parameters.size).to eq(1)
-      expect(definition.parameters.first.key).to eq("request")
-      expect(definition.parameters.first.required).to eq(true)
+      expect(definition.parameters.map(&:key).tally.values).to all(eq(1))
+      expect(definition.parameters).to include(have_attributes(key: "request", required: true))
     end
 
     it "renders instructions that forbid making changes, name evidence tools, and reference the request parameter" do

@@ -1,0 +1,6 @@
+de:
+  services:
+    operator_briefing:
+      navigation:
+        briefing: "Briefing"
+        topic: "Thema · %{slug}"

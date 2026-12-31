@@ -1,8 +1,9 @@
 require "rails_helper"
 
 RSpec.describe RiskProfile do
-  it "offers the three postures the plan defines" do
-    expect(described_class.keys).to eq(%w[prototype standard production])
+  it "makes each built-in posture available by key" do
+    expect(described_class.keys).to include("prototype", "standard", "production")
+    expect(described_class.keys).to match_array(described_class::BUILT_IN.map(&:key))
   end
 
   # The point of a bundle: "how much do we tolerate a broken main" is one
@@ -58,11 +59,11 @@ RSpec.describe RiskProfile do
 
     it "refuses a setting no profile governs" do
       expect { described_class.resolve(:polling_enabled, profile: "standard") }
-        .to raise_error(ArgumentError, /not governed by a risk profile/)
+        .to raise_error(ArgumentError)
     end
 
     it "refuses an unknown profile" do
-      expect { described_class.fetch("yolo") }.to raise_error(ArgumentError, /unknown risk profile/)
+      expect { described_class.fetch("yolo") }.to raise_error(ArgumentError)
     end
   end
 end

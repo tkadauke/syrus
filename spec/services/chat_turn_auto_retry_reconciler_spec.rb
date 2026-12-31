@@ -234,18 +234,32 @@ RSpec.describe ChatTurnAutoRetryReconciler do
     expect(chat.messages.where(role: "system", content: { "text" => "Agent turn failed." }).count).to eq(1)
   end
 
-  it "loads failed queue executions once for a batch of stranded turns" do
-    first_chat, first_message = create_stuck_chat
-    second_chat, second_message = create_stuck_chat
+  it "batches failed queue lookups across stranded turns" do
+    ensure_solid_queue_test_tables!
+    clear_solid_queue_test_tables!
+    chat, message = create_stuck_chat
+    one = failed_execution_reads { described_class.sweep! }
+    expect(ChatTurnAutoRetryAttempt.find_by!(chat_session: chat).user_message).to eq(message)
 
-    expect(ChatTurnLiveness).to receive(:failed_chat_turn_job_errors_for).once do |identities|
-      expect(identities).to eq(first_chat.id => first_message.id, second_chat.id => second_message.id)
-      {}
+    batch = Array.new(4) { create_stuck_chat }
+    many = failed_execution_reads { described_class.sweep! }
+
+    expect(one).to be_positive
+    expect(many).to be <= one
+    expect(ChatTurnAutoRetryAttempt.where(chat_session: batch.map(&:first)).pluck(:chat_session_id, :user_message_id))
+      .to match_array(batch.map { |chat, message| [ chat.id, message.id ] })
+  ensure
+    clear_solid_queue_test_tables!
+  end
+
+  def failed_execution_reads(&block)
+    count = 0
+    capture = lambda do |event|
+      sql = event.payload[:sql]
+      count += 1 if event.payload[:name] != "SCHEMA" && sql.match?(/SELECT.*FROM .?solid_queue_failed_executions/i)
     end
-
-    expect {
-      described_class.sweep!
-    }.to change(ChatTurnAutoRetryAttempt, :count).by(2)
+    ActiveSupport::Notifications.subscribed(capture, "sql.active_record", &block)
+    count
   end
 
   it "uses the shared retry budget and exponential backoff across retry status messages" do

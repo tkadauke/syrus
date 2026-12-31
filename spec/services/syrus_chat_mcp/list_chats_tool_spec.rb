@@ -79,6 +79,7 @@ RSpec.describe Mcp::Tools::ListChatsTool do
 
   it "defaults regular chats to global and resolves an explicit contributed named scope" do
     coworker_chat = ChatSession.create!(user:, title: "Maya chat", updated_at: 1.minute.ago)
+    allow(ChatIdentityContributions).to receive(:group_ownership).and_call_original
     allow(ChatIdentityContributions).to receive(:group_ownership).with(user:).and_return([ {
       "key" => "test-coworkers",
       "chat_session_ids" => [ coworker_chat.id ],
@@ -122,10 +123,11 @@ RSpec.describe Mcp::Tools::ListChatsTool do
   it "does not load full message rows to compute compact message counts" do
     50.times { |i| add_message(chat_session, text: "large transcript #{i}") }
 
-    queries = capture_sql { response_payload(call_tool) }
+    queries = capture_sql do
+      expect(response_payload(call_tool).fetch(:chats).sole).to include(message_count: 50)
+    end
 
-    expect(queries.grep(/SELECT .*chat_messages\\.\\*/i)).to be_empty
-    expect(queries.grep(/COUNT.*chat_messages/i)).not_to be_empty
+    expect(queries.grep(/SELECT (?:[`"]?chat_messages[`"]?\.)?\* FROM [`"]?chat_messages\b/i)).to be_empty
   end
 
   it "returns attached Job summaries without per-chat Job lookups" do
@@ -138,6 +140,9 @@ RSpec.describe Mcp::Tools::ListChatsTool do
     )
     ChatAttachment.create!(chat_session: chat_session, attachable: job)
 
+    single = capture_sql do
+      expect(response_payload(call_tool(per_page: 4)).fetch(:chats).sole).to include(attached_jobs_count: 1)
+    end
     first_attached = nil
     3.times do |i|
       session = ChatSession.create!(user: user, title: "Job chat #{i}", updated_at: i.minutes.ago)
@@ -171,8 +176,8 @@ RSpec.describe Mcp::Tools::ListChatsTool do
       )
     end
 
-    job_selects = queries.grep(/SELECT .*FROM "?jobs"?/i)
-    expect(job_selects.size).to be <= 1
+    job_reads = /SELECT .*FROM [`"]?jobs\b/i
+    expect(queries.grep(job_reads).size).to be <= single.grep(job_reads).size
   end
 
   it "filters by effective planning mode and attached Job presence" do

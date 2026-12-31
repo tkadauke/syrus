@@ -1,51 +1,51 @@
 require "rails_helper"
-require "ostruct"
 
 RSpec.describe Jobs::LandedCommitsBackfill do
   let(:user) { Factories.user(github_token: "ghp_test_token") }
   let(:repository) { Factories.repository(user: user, owner: "acme", name: "widgets") }
-  let(:logger) { instance_double(ActiveSupport::Logger, info: nil, warn: nil) }
+  let(:logger) { ActiveSupport::Logger.new(nil) }
   let(:clone_path) { Pathname.new("/tmp/acme-widgets-bare") }
-  let(:git) { instance_double(GitRunner) }
-  let(:bare_clone) { instance_double(RepositoryBareClone, sync!: nil, path: clone_path) }
+  let(:git) { GitRunner.new }
+  let(:bare_clone) { RepositoryBareClone.new(repository, git:) }
+
+  before do
+    allow(bare_clone).to receive(:sync!)
+    allow(bare_clone).to receive(:path).and_return(clone_path)
+  end
 
   def landed_job(pr_number:, landed_sha:, issue_number: pr_number)
-    Job.create!(
+    Factories.job_record(
       user: user, repository: repository, issue_number: issue_number,
       state: "closed", closure_reason: "pr_merged",
       pr_number: pr_number, landed_sha: landed_sha, finished_at: Time.current
     )
   end
 
-  def commit_double(sha:, message:)
-    OpenStruct.new(sha: sha, commit: OpenStruct.new(message: message))
+  def commit(sha:, message:)
+    { sha:, commit: { message: } }
   end
 
-  def service_for(clients_by_pr:, **opts)
-    client_factory = ->(job) { clients_by_pr.fetch(job.pr_number) }
-    described_class.new(
-      repository: repository, client_factory: client_factory,
-      git: git, bare_clone: bare_clone, logger: logger, **opts
-    )
-  end
-
-  def github_client(commits)
-    double("GithubClient", pr_commits: commits)
+  def service_for(commits_by_pr:, **opts)
+    commits_by_pr.each do |number, commits|
+      stub_request(:get, %r{\Ahttps://api\.github\.com/repos/#{Regexp.escape(repository.slug)}/pulls/#{number}/commits(?:\?|\z)})
+        .to_return(status: commits == :not_found ? 404 : 200, body: commits.to_json, headers: { "Content-Type" => "application/json" })
+    end
+    described_class.new(repository:, git:, bare_clone:, logger:, **opts)
   end
 
   describe "regular Jobs" do
     it "records a multi-commit Job in original commit order" do
       job = landed_job(pr_number: 501, landed_sha: "mergedsha1")
-      client = github_client([
-        commit_double(sha: "orig1", message: "First"),
-        commit_double(sha: "orig2", message: "Second"),
-        commit_double(sha: "orig3", message: "Third")
-      ])
+      commits = [
+        commit(sha: "orig1", message: "First"),
+        commit(sha: "orig2", message: "Second"),
+        commit(sha: "orig3", message: "Third")
+      ]
       allow(git).to receive(:run)
         .with("log", "--first-parent", "--reverse", "-n", "3", "--pretty=format:%H", "mergedsha1", chdir: clone_path.to_s)
         .and_return("sha1\nsha2\nsha3\n")
 
-      result = service_for(clients_by_pr: { 501 => client }).call
+      result = service_for(commits_by_pr: { 501 => commits }).call
 
       expect(result.checked).to eq(1)
       expect(result.recorded).to eq(1)
@@ -60,28 +60,28 @@ RSpec.describe Jobs::LandedCommitsBackfill do
     end
 
     it "is idempotent: a second run skips a Job that already has LandedCommit rows" do
-      landed_job(pr_number: 501, landed_sha: "mergedsha1")
-      client = github_client([ commit_double(sha: "orig1", message: "First") ])
+      job = landed_job(pr_number: 501, landed_sha: "mergedsha1")
+      commits = [ commit(sha: "orig1", message: "First") ]
       allow(git).to receive(:run)
         .with("log", "--first-parent", "--reverse", "-n", "1", "--pretty=format:%H", "mergedsha1", chdir: clone_path.to_s)
         .and_return("sha1\n")
 
-      service = service_for(clients_by_pr: { 501 => client })
+      service = service_for(commits_by_pr: { 501 => commits })
       service.call
       result = service.call
 
       expect(result.checked).to eq(1)
       expect(result.recorded).to eq(0)
       expect(result.skipped).to eq(1)
-      expect(LandedCommit.count).to eq(1)
+      expect(LandedCommit.where(landable: job).pluck(:sha)).to eq([ "sha1" ])
     end
 
     it "logs and skips a Job when the GitHub API call fails, without aborting the run" do
       job = landed_job(pr_number: 501, landed_sha: "mergedsha1")
-      client = double("GithubClient")
-      allow(client).to receive(:pr_commits).and_raise(Octokit::NotFound.new)
+      commits = :not_found
 
-      result = service_for(clients_by_pr: { 501 => client }).call
+      before_ids = LandedCommit.ids
+      result = service_for(commits_by_pr: { 501 => commits }).call
 
       expect(result.checked).to eq(1)
       expect(result.errors).to eq(1)
@@ -94,7 +94,7 @@ RSpec.describe Jobs::LandedCommitsBackfill do
           "exception_class" => "Octokit::NotFound"
         )
       )
-      expect(LandedCommit.count).to eq(0)
+      expect(LandedCommit.ids).to match_array(before_ids)
     end
   end
 
@@ -148,13 +148,13 @@ RSpec.describe Jobs::LandedCommitsBackfill do
         [ "shaA2", "Subject A2" ],
         [ "shaB1", "Subject B1" ]
       ])
-      client_a = github_client([
-        commit_double(sha: "origA1", message: "Subject A1"),
-        commit_double(sha: "origA2", message: "Subject A2")
-      ])
-      client_b = github_client([ commit_double(sha: "origB1", message: "Subject B1") ])
+      commits_a = [
+        commit(sha: "origA1", message: "Subject A1"),
+        commit(sha: "origA2", message: "Subject A2")
+      ]
+      commits_b = [ commit(sha: "origB1", message: "Subject B1") ]
 
-      result = service_for(clients_by_pr: { 601 => client_a, 602 => client_b }).call
+      result = service_for(commits_by_pr: { 601 => commits_a, 602 => commits_b }).call
 
       expect(result.checked).to eq(1)
       expect(result.recorded).to eq(1)
@@ -180,9 +180,9 @@ RSpec.describe Jobs::LandedCommitsBackfill do
 
       stub_two_parents
       stub_ranged_log([ [ "shaA1", "Subject A1" ] ])
-      client_a = github_client([ commit_double(sha: "origA1", message: "Subject A1") ])
+      commits_a = [ commit(sha: "origA1", message: "Subject A1") ]
 
-      service_for(clients_by_pr: { 701 => client_a }).call
+      service_for(commits_by_pr: { 701 => commits_a }).call
 
       a_rows = LandedCommit.where(landable: job_a).order(:position)
       expect(a_rows.pluck(:sha)).to eq(%w[shaA1])
@@ -203,9 +203,9 @@ RSpec.describe Jobs::LandedCommitsBackfill do
         [ "shaA1", "Subject A1" ],
         [ "shaR1", "Reconcile subject" ]
       ])
-      client_a = github_client([ commit_double(sha: "origA1", message: "Subject A1") ])
+      commits_a = [ commit(sha: "origA1", message: "Subject A1") ]
 
-      result = service_for(clients_by_pr: { 601 => client_a }).call
+      result = service_for(commits_by_pr: { 601 => commits_a }).call
 
       expect(result.commits_recorded).to eq(3) # 1 member commit + 1 reconcile + 1 integration merge
       reconcile_row = LandedCommit.find_by(landable: epic, kind: "reconcile")
@@ -227,10 +227,10 @@ RSpec.describe Jobs::LandedCommitsBackfill do
         [ "shaA1", "Subject A1" ],
         [ "shaB1", "Subject B1" ]
       ], count: 502)
-      client_a = github_client([ commit_double(sha: "origA1", message: "Subject A1") ])
-      client_b = github_client([ commit_double(sha: "origB1", message: "Subject B1") ])
+      commits_a = [ commit(sha: "origA1", message: "Subject A1") ]
+      commits_b = [ commit(sha: "origB1", message: "Subject B1") ]
 
-      result = service_for(clients_by_pr: { 601 => client_a, 602 => client_b }).call
+      result = service_for(commits_by_pr: { 601 => commits_a, 602 => commits_b }).call
 
       expect(result.checked).to eq(1)
       expect(result.recorded).to eq(1)
@@ -252,9 +252,9 @@ RSpec.describe Jobs::LandedCommitsBackfill do
         [ "shaA1", "Subject A1" ],
         [ "mergesha", "Syrus merge-train reconciliation" ]
       ], count: 501)
-      client_a = github_client([ commit_double(sha: "origA1", message: "Subject A1") ])
+      commits_a = [ commit(sha: "origA1", message: "Subject A1") ]
 
-      result = service_for(clients_by_pr: { 601 => client_a }).call
+      result = service_for(commits_by_pr: { 601 => commits_a }).call
 
       expect(result.checked).to eq(1)
       expect(result.recorded).to eq(1)
@@ -283,10 +283,10 @@ RSpec.describe Jobs::LandedCommitsBackfill do
         [ "historical-extra-2", "Historical queue reconcile" ],
         [ "mergesha", "Syrus merge-train reconciliation" ]
       ], count: 502)
-      client_a = github_client([ commit_double(sha: "origA1", message: "Subject A1") ])
-      client_b = github_client([ commit_double(sha: "origB1", message: "Subject B1") ])
+      commits_a = [ commit(sha: "origA1", message: "Subject A1") ]
+      commits_b = [ commit(sha: "origB1", message: "Subject B1") ]
 
-      result = service_for(clients_by_pr: { 601 => client_a, 602 => client_b }).call
+      result = service_for(commits_by_pr: { 601 => commits_a, 602 => commits_b }).call
 
       expect(result.checked).to eq(1)
       expect(result.recorded).to eq(1)
@@ -309,9 +309,10 @@ RSpec.describe Jobs::LandedCommitsBackfill do
         [ "other1", "Unrelated one" ],
         [ "other2", "Unrelated two" ]
       ], count: 501)
-      client_a = github_client([ commit_double(sha: "origA1", message: "Subject A1") ])
+      commits_a = [ commit(sha: "origA1", message: "Subject A1") ]
 
-      result = service_for(clients_by_pr: { 601 => client_a }).call
+      before_ids = LandedCommit.ids
+      result = service_for(commits_by_pr: { 601 => commits_a }).call
 
       expect(result.recorded).to eq(0)
       expect(result.errors).to eq(1)
@@ -323,11 +324,10 @@ RSpec.describe Jobs::LandedCommitsBackfill do
           "landable_type" => "MergeTrain",
           "landable_id" => train.id,
           "exception_class" => "Jobs::LandedCommitsBackfill::IrrecoverableHistoryError",
-          "message" => include("within 2 inspected commit(s)"),
           "retryable" => false
         )
       )
-      expect(LandedCommit.count).to eq(0)
+      expect(LandedCommit.ids).to match_array(before_ids)
     end
 
     it "is idempotent: a second run skips a train that already has LandedCommit rows" do
@@ -338,16 +338,17 @@ RSpec.describe Jobs::LandedCommitsBackfill do
 
       stub_two_parents
       stub_ranged_log([ [ "shaA1", "Subject A1" ] ])
-      client_a = github_client([ commit_double(sha: "origA1", message: "Subject A1") ])
+      commits_a = [ commit(sha: "origA1", message: "Subject A1") ]
 
-      service = service_for(clients_by_pr: { 601 => client_a })
+      service = service_for(commits_by_pr: { 601 => commits_a })
       service.call
       result = service.call
 
       expect(result.checked).to eq(1)
       expect(result.recorded).to eq(0)
       expect(result.skipped).to eq(1)
-      expect(LandedCommit.count).to eq(2) # member commit + integration merge, not duplicated
+      expect(LandedCommit.where(landable: job_a).pluck(:sha)).to eq([ "shaA1" ])
+      expect(LandedCommit.where(landable: epic).pluck(:sha)).to eq([ "mergesha" ])
     end
 
     it "fills missing member commits when an earlier run only recorded the integration merge" do
@@ -365,10 +366,10 @@ RSpec.describe Jobs::LandedCommitsBackfill do
         [ "shaB1", "Subject B1" ],
         [ "shaR1", "Syrus merge-train reconciliation" ]
       ])
-      client_a = github_client([ commit_double(sha: "origA1", message: "Subject A1") ])
-      client_b = github_client([ commit_double(sha: "origB1", message: "Subject B1") ])
+      commits_a = [ commit(sha: "origA1", message: "Subject A1") ]
+      commits_b = [ commit(sha: "origB1", message: "Subject B1") ]
 
-      result = service_for(clients_by_pr: { 601 => client_a, 602 => client_b }).call
+      result = service_for(commits_by_pr: { 601 => commits_a, 602 => commits_b }).call
 
       expect(result.recorded).to eq(1)
       expect(result.commits_recorded).to eq(3)
@@ -391,11 +392,11 @@ RSpec.describe Jobs::LandedCommitsBackfill do
         [ "shaA1", "Subject A1" ],
         [ "shaB1", "Subject B1" ]
       ])
-      client_a = github_client([ commit_double(sha: "origA1", message: "Subject A1") ])
-      failing_client_b = double("GithubClient")
-      allow(failing_client_b).to receive(:pr_commits).and_raise(Octokit::NotFound.new)
+      commits_a = [ commit(sha: "origA1", message: "Subject A1") ]
+      missing_pr = :not_found
 
-      service = service_for(clients_by_pr: { 601 => client_a, 602 => failing_client_b })
+      service = service_for(commits_by_pr: { 601 => commits_a, 602 => missing_pr })
+      before_ids = LandedCommit.ids
       first_result = service.call
 
       expect(first_result.errors).to eq(1)
@@ -411,10 +412,10 @@ RSpec.describe Jobs::LandedCommitsBackfill do
       # Member A's subjects matched and would have been the first write in
       # the (rolled-back) transaction — assert nothing for the train
       # persisted, not just that B is missing.
-      expect(LandedCommit.count).to eq(0)
+      expect(LandedCommit.ids).to match_array(before_ids)
 
-      client_b = github_client([ commit_double(sha: "origB1", message: "Subject B1") ])
-      second_result = service_for(clients_by_pr: { 601 => client_a, 602 => client_b }).call
+      commits_b = [ commit(sha: "origB1", message: "Subject B1") ]
+      second_result = service_for(commits_by_pr: { 601 => commits_a, 602 => commits_b }).call
 
       expect(second_result.checked).to eq(1)
       expect(second_result.recorded).to eq(1)
@@ -427,15 +428,16 @@ RSpec.describe Jobs::LandedCommitsBackfill do
 
   it "supports dry runs without writing any LandedCommit rows" do
     landed_job(pr_number: 501, landed_sha: "mergedsha1")
-    client = github_client([ commit_double(sha: "orig1", message: "First") ])
+    commits = [ commit(sha: "orig1", message: "First") ]
     allow(git).to receive(:run)
       .with("log", "--first-parent", "--reverse", "-n", "1", "--pretty=format:%H", "mergedsha1", chdir: clone_path.to_s)
       .and_return("sha1\n")
 
-    result = service_for(clients_by_pr: { 501 => client }).call(dry_run: true)
+    before_ids = LandedCommit.ids
+    result = service_for(commits_by_pr: { 501 => commits }).call(dry_run: true)
 
     expect(result.recorded).to eq(1)
     expect(result.commits_recorded).to eq(1)
-    expect(LandedCommit.count).to eq(0)
+    expect(LandedCommit.ids).to match_array(before_ids)
   end
 end

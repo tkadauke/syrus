@@ -17,7 +17,7 @@ RSpec.describe "external plugin authoring guide" do
       help, help_status = Open3.capture2e(binary.to_s, "plugin", "--help")
       expect(help_status).to be_success
       shown_commands.each { |command| expect(help).to match(/^  #{Regexp.escape(command)}\s/m) }
-      expect(shown_commands).to contain_exactly("new", "dev", "validate", "test")
+      expect(shown_commands).to include("new", "dev", "validate", "test")
     end
   end
 

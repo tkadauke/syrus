@@ -46,10 +46,10 @@ models:
     owner: RepeatedFailure
     method: budget_exhausted?
     sha: f697838ad23ef0ef
-  - path: app/models/auto_retry_attempt.rb
-    owner: AutoRetryAttempt
-    method: self.retry_budget_limit_for
-    sha: 637cdcc6631a7d5f
+  - path: app/models/repair_ladder.rb
+    owner: RepairLadder
+    method: self.automatic_limit_for
+    sha: e78a3a3a2d4418f8
   - path: app/services/work_engine/repair_planner.rb
     owner: Base
     method: retry_budget_available?
@@ -57,15 +57,15 @@ models:
   - path: app/services/work_engine/repair_executor.rb
     owner: Base
     method: schedule_auto_retry!
-    sha: c620daaf1fef9931
+    sha: 1b9d375bc0fc848b
   - path: app/jobs/auto_retry_job.rb
     owner: AutoRetryJob
     method: skip_if_provider_delay_no_longer_matches
-    sha: 2ee1a01a461849e0
+    sha: 8fdca9979ca98e37
   - path: app/jobs/auto_retry_job.rb
     owner: AutoRetryJob
     method: skip_if_default_provider_changed
-    sha: 6c23ffadd22f623f
+    sha: dc3d73c264088875
   - path: app/models/job.rb
     owner: Job
     method: enforce_workflow_runaway_limits!
@@ -85,11 +85,11 @@ models:
   - path: app/services/merge_train_dispatcher.rb
     owner: MergeTrainDispatcher
     method: runaway_hold_reason
-    sha: 3e12e7729360f1dc
+    sha: 54c8c4912031d362
   - path: app/services/job_bundle_dispatcher.rb
     owner: JobBundleDispatcher
     method: runaway_hold_reason
-    sha: 3e12e7729360f1dc
+    sha: e64037cb7a640c20
   - path: app/services/landing_failure_handler.rb
     owner: LandingFailureHandler
     method: runaway_retry_refused?

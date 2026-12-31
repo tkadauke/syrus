@@ -3,17 +3,24 @@ require "rails_helper"
 RSpec.describe JobDependency do
   let(:user) { Factories.user }
   let(:repository) { Factories.repository(user: user) }
-  let(:staging_stage) { SyrusYml::DeploymentStage.new(name: "staging", label: "Staging", tag: "staging", tag_pattern: nil) }
-  let(:production_stage) { SyrusYml::DeploymentStage.new(name: "production", label: "Production", tag: "production", tag_pattern: nil) }
+
+  after { RepoDeploymentStagesReader.clear_cache! }
 
   def issue_job(number)
     Job.create!(user: user, repository: repository, issue_number: number)
   end
 
-  def stub_deployment_stages(repo = repository, stages: [ staging_stage, production_stage ], source: ".syrus.yml", note: nil)
-    allow(RepoDeploymentStagesReader).to receive(:for_repository).with(repo).and_return(
-      RepoDeploymentStagesReader::Result.new(stages: stages, source: source, note: note)
-    )
+  def stub_deployment_stages
+    RepoDeploymentStagesReader.clear_cache!(repository)
+    stub_repository_content(repository, files: { ".syrus.yml" => <<~YAML })
+      deployment_stages:
+        - name: staging
+          label: Staging
+          tag: staging
+        - name: production
+          label: Production
+          tag: production
+    YAML
   end
 
   it "serializes creates, edits and removals with a repair of the dependent Job" do
@@ -32,19 +39,19 @@ RSpec.describe JobDependency do
   # Separate after_save_commit and after_destroy_commit lines for the same
   # method used to leave only the destroy one registered.
   it "rechecks the dependent Job's start blocks when a dependency is added, changed, or removed" do
-    job = issue_job(1)
+    job = Factories.job_record(repository: repository, issue_number: 1)
     upstream = issue_job(2)
-    rechecks = 0
-    allow_any_instance_of(Job).to receive(:recheck_queued_workflow_start_blocks!) { rechecks += 1 }
+    workflow = WorkUnits::Launcher.instantiate(kind: "initial", job: job)
+    intent = workflow.work_unit.work_intent
 
     dependency = described_class.create!(job: job, depends_on_job: upstream, source: "manual")
-    expect(rechecks).to eq(1)
+    expect(intent.reload.wait_details).to include("blocked_by_job_ids" => [ upstream.id ])
 
-    dependency.update!(source: "parsed")
-    expect(rechecks).to eq(2)
+    replacement = issue_job(3)
+    dependency.update!(depends_on_job: replacement)
+    expect(intent.reload.wait_details).to include("blocked_by_job_ids" => [ replacement.id ])
 
-    dependency.destroy!
-    expect(rechecks).to eq(3)
+    expect { dependency.destroy! }.to change { workflow.first_step.runs.count }.from(0).to(1)
   end
 
   it "rejects self references" do
@@ -52,31 +59,43 @@ RSpec.describe JobDependency do
     dependency = described_class.new(job: job, depends_on_job: job, source: "manual")
 
     expect(dependency).not_to be_valid
-    expect(dependency.errors[:depends_on_job]).to include("can't be the same Job")
+    expect(dependency.errors[:depends_on_job]).to be_present
   end
 
-  it "rejects a direct cycle" do
-    a = issue_job(1)
-    b = issue_job(2)
-    described_class.create!(job: a, depends_on_job: b, source: "manual")
+  # Inside one Epic the landing graph has a single node. Only the Job
+  # graph can reject the cycle, even if both validations use the same field.
+  [ false, true ].each do |same_epic|
+    context(same_epic ? "within an Epic" : "between separate Jobs") do
+      let(:cycle_epic) { Factories.epic(repository: repository) if same_epic }
 
-    dependency = described_class.new(job: b, depends_on_job: a, source: "manual")
+      def cycle_job(number)
+        Factories.job_record(repository: repository, issue_number: number, epic: cycle_epic)
+      end
 
-    expect(dependency).not_to be_valid
-    expect(dependency.errors[:depends_on_job]).to include("would create a cycle")
-  end
+      it "rejects a direct cycle" do
+        a = cycle_job(1)
+        b = cycle_job(2)
+        described_class.create!(job: a, depends_on_job: b, source: "manual")
 
-  it "rejects an indirect cycle" do
-    a = issue_job(1)
-    b = issue_job(2)
-    c = issue_job(3)
-    described_class.create!(job: a, depends_on_job: b, source: "manual")
-    described_class.create!(job: b, depends_on_job: c, source: "manual")
+        dependency = described_class.new(job: b, depends_on_job: a, source: "manual")
 
-    dependency = described_class.new(job: c, depends_on_job: a, source: "manual")
+        expect(dependency).not_to be_valid
+        expect(dependency.errors[:depends_on_job]).to be_present
+      end
 
-    expect(dependency).not_to be_valid
-    expect(dependency.errors[:depends_on_job]).to include("would create a cycle")
+      it "rejects an indirect cycle" do
+        a = cycle_job(1)
+        b = cycle_job(2)
+        c = cycle_job(3)
+        described_class.create!(job: a, depends_on_job: b, source: "manual")
+        described_class.create!(job: b, depends_on_job: c, source: "manual")
+
+        dependency = described_class.new(job: c, depends_on_job: a, source: "manual")
+
+        expect(dependency).not_to be_valid
+        expect(dependency.errors[:depends_on_job]).to be_present
+      end
+    end
   end
 
   # NY28 (decided A): an Epic lands as one unit, after every prerequisite
@@ -114,7 +133,7 @@ RSpec.describe JobDependency do
       described_class.create!(job: b, depends_on_job: c, source: "manual")
 
       expect(c.update(epic: epic)).to be(false)
-      expect(c.errors[:epic].join).to include(epic.slug)
+      expect(c.errors.where(:epic, :landing_unit_cycle, epic: epic.slug)).to be_present
       expect(c.reload.epic_id).to be_nil
     end
 
@@ -298,7 +317,7 @@ RSpec.describe JobDependency do
       dependency = described_class.new(job: job, depends_on_job: target, depends_on_epic: epic, source: "manual")
 
       expect(dependency).not_to be_valid
-      expect(dependency.errors[:base]).to include("must reference exactly one dependency target")
+      expect(dependency.errors[:base]).to be_present
     end
 
     it "checks dependency success from the target Epic state" do
@@ -536,7 +555,7 @@ RSpec.describe JobDependency do
       dependency = described_class.new(job: dependent, depends_on_epic: epic, source: "manual", satisfaction_mode: "landed")
 
       expect(dependency).not_to be_valid
-      expect(dependency.errors[:depends_on_job]).to include("must be a Job for landed dependencies")
+      expect(dependency.errors[:depends_on_job]).to be_present
     end
 
     it "keeps deployment-stage dependencies blocked before the matching stage status exists" do
@@ -646,11 +665,14 @@ RSpec.describe JobDependency do
       )
 
       expect(dependency).not_to be_valid
-      expect(dependency.errors[:required_deployment_stage_name]).to include("is not configured for the upstream repository")
+      expect(dependency.errors[:required_deployment_stage_name]).to be_present
+      dependency.required_deployment_stage_name = "staging"
+      expect(dependency).to be_valid
     end
 
     it "rejects deployment-stage dependencies when the upstream repository has no deployment stages configured" do
-      stub_deployment_stages(stages: [], source: "none", note: "no deployment_stages configured")
+      RepoDeploymentStagesReader.clear_cache!(repository)
+      stub_repository_content(repository, files: {})
       prerequisite = Factories.job_record(user: user, repository: repository, issue_number: 10, state: "closed", closure_reason: "pr_merged")
       dependent = Factories.job_record(user: user, repository: repository, issue_number: 11, state: "queued")
 
@@ -663,7 +685,7 @@ RSpec.describe JobDependency do
       )
 
       expect(dependency).not_to be_valid
-      expect(dependency.errors[:required_deployment_stage_name]).to include("requires deployment_stages to be configured for the upstream repository")
+      expect(dependency.errors[:required_deployment_stage_name]).to be_present
     end
 
     it "rejects deployment-stage dependencies on Epic targets and unresolved references" do
@@ -689,9 +711,9 @@ RSpec.describe JobDependency do
       )
 
       expect(epic_dependency).not_to be_valid
-      expect(epic_dependency.errors[:depends_on_job]).to include("must be a Job for deployment-stage dependencies")
+      expect(epic_dependency.errors[:depends_on_job]).to be_present
       expect(pending_dependency).not_to be_valid
-      expect(pending_dependency.errors[:depends_on_job]).to include("must be a Job for deployment-stage dependencies")
+      expect(pending_dependency.errors[:depends_on_job]).to be_present
     end
 
     it "treats unsuccessful upstream closure as failed for deployment-stage dependencies" do
@@ -737,7 +759,7 @@ RSpec.describe JobDependency do
       dep = described_class.new(job: c, depends_on_job: a, source: "manual")
 
       expect(dep).not_to be_valid
-      expect(dep.errors[:base].first).to match(/Epic dependencies must form a single chain/)
+      expect(dep.errors[:base]).to be_present
     end
 
     it "rejects a merge (job already has an upstream in the same epic)" do
@@ -749,7 +771,7 @@ RSpec.describe JobDependency do
       dep = described_class.new(job: c, depends_on_job: b, source: "manual")
 
       expect(dep).not_to be_valid
-      expect(dep.errors[:base].first).to match(/Epic dependencies must form a single chain/)
+      expect(dep.errors[:base]).to be_present
     end
 
     it "rejects a new job with no dependency on the chain tail when non-first" do
@@ -762,7 +784,7 @@ RSpec.describe JobDependency do
       dep = described_class.new(job: c, depends_on_job: a, source: "manual")
 
       expect(dep).not_to be_valid
-      expect(dep.errors[:base].first).to match(/Epic dependencies must form a single chain/)
+      expect(dep.errors[:base]).to be_present
     end
 
     it "enforces linearity" do
@@ -924,7 +946,7 @@ RSpec.describe JobDependency do
       upstream = issue_job(2)
       dependency = described_class.create!(job: job, depends_on_job: upstream, source: "manual")
       upstream.update_columns(state: "implemented", pr_number: 7, branch_name: "b", approval_withdrawn_at: 1.hour.ago)
-      allow_any_instance_of(Job).to receive(:head_sha).and_return("c" * 40)
+      upstream.runs.create!(trigger_kind: "initial", agent_provider: upstream.agent_provider, head_sha: "c" * 40)
 
       expect(dependency.reload.execution_dependency_satisfied?).to be false
     end

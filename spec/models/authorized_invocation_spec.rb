@@ -37,7 +37,8 @@ RSpec.describe AuthorizedInvocation, :ci_only do
     expect(invocation).to have_attributes(state: "issued", execution_authority: { "role" => "implementer" })
     expect(issue(item)).to eq(invocation)
     expect { invocation.update!(invocation_fingerprint: "changed") }
-      .to raise_error(ActiveRecord::RecordInvalid, /immutable/)
+      .to raise_error(ActiveRecord::RecordInvalid) { |error| expect(error.record.errors[:base]).to be_present }
+    expect(invocation.reload.invocation_fingerprint).to eq(item.invocation_fingerprint)
   end
 
   it "claims exactly once and makes dispatch retries observable without authorizing another execution" do
@@ -57,13 +58,15 @@ RSpec.describe AuthorizedInvocation, :ci_only do
     claim(invocation)
 
     expect { invocation.update!(state: "issued", claim_key: nil, claimed_by: nil, claimed_at: nil) }
-      .to raise_error(ActiveRecord::RecordInvalid, /lifecycle is immutable/)
+      .to raise_error(ActiveRecord::RecordInvalid) { |error| expect(error.record.errors[:base]).to be_present }
 
     invocation.reload.complete!(claim_key: "dispatch-1", status: :succeeded, result: job)
     expect { invocation.update!(state: "failed", result_status: "failed") }
-      .to raise_error(ActiveRecord::RecordInvalid, /lifecycle is immutable/)
+      .to raise_error(ActiveRecord::RecordInvalid) { |error| expect(error.record.errors[:base]).to be_present }
+    expect(invocation.reload).to have_attributes(state: "succeeded", result_status: "succeeded")
     expect { invocation.update!(claim_key: "rewritten-dispatch") }
-      .to raise_error(ActiveRecord::RecordInvalid, /lifecycle is immutable/)
+      .to raise_error(ActiveRecord::RecordInvalid) { |error| expect(error.record.errors[:base]).to be_present }
+    expect(invocation.reload.claim_key).to eq("dispatch-1")
   end
 
   it "rejects an inexact fingerprint before revalidation or dispatch" do
@@ -114,7 +117,7 @@ RSpec.describe AuthorizedInvocation, :ci_only do
     lease.revoke!(actor: user)
 
     expect { issue(approved_item(fingerprint: "sha256:revoked"), authority: lease) }
-      .to raise_error(ActiveRecord::RecordInvalid, /Authority has been revoked/)
+      .to raise_error(ActiveRecord::RecordInvalid) { |error| expect(error.record.errors[:authority]).to be_present }
   end
 
   it "invalidates an unclaimed token when its durable rule is revoked" do

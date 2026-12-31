@@ -14,8 +14,9 @@ require "rails_helper"
 # approval (LandingQueueProcessor.try_land!) is stubbed.
 #
 # The approver's place in the whole hold (approval, landing, dismissal,
-# override) is checked by repair_evidence_hold_conformance_spec.rb, which
-# replays core's evidence_hold traces with this approver as the rule.
+# override) is checked by the part files under
+# repair_evidence_hold_conformance/, which replay core's evidence_hold traces
+# with this approver as the rule.
 RSpec.describe "Main branch RepairApproval model conformance" do
   cases = FormalConformance.cases("repair_approval")
   let(:user) { Factories.user }

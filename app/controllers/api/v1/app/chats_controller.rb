@@ -1329,10 +1329,10 @@ module Api
           document = find_chat_media_image
           raise ActiveRecord::RecordNotFound, "Chat image thumbnail not available" unless document.file.variable?
 
-          representation = document.file.variant(resize_to_limit: [ 480, 480 ]).processed
+          thumbnail = StoredVariant.download!(document.file, resize_to_limit: [ 480, 480 ])
 
           send_secure_file(
-            representation.download,
+            thumbnail.data,
             filename: document.filename || "image",
             type: document.content_type || "application/octet-stream"
           )

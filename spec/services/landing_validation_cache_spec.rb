@@ -481,7 +481,7 @@ RSpec.describe LandingValidationCache do
       )
 
       expect(decision).not_to be_reusable
-      expect(decision.reason).to eq("no prior required-grader validation matched current grader configuration")
+      expect(decision.reason).to eq("validation came from clean_rebase, not from running the graders")
     end
 
     it "rejects carry-forward when .syrus.yml changes the landing grader fingerprint" do
@@ -630,6 +630,99 @@ RSpec.describe LandingValidationCache do
       expect(decision).to be_reusable
       expect(decision.artifact["base_sha"]).to eq("old-base")
     end
+
+    # The production shape of a clean merge-train rebase onto a moved base: the
+    # Job's PR was graded on its stack parent's branch, and the train graded
+    # its own integration on main. The base the train rebased onto had landed
+    # the same change to one of the train's files, so that file no longer
+    # differs from it and the train's diff lost it.
+    context "when a clean rebase drops a file the new base already carries" do
+      let(:graded_files) { [ "app/models/alpha.rb", "app/models/beta.rb", "app/frontend/lib/shared.test.ts" ] }
+      let(:rebased_files) { [ "app/models/alpha.rb", "app/models/beta.rb" ] }
+      let(:job) { make_job }
+      let!(:pr_validation) do
+        make_workflow(job, artifacts: { "landing_validation" => {
+          "required_graders_passed" => true, "head_sha" => "pr-head", "base_sha" => "parent-head",
+          "base_ref" => "syrus/direct-parent", "grader_fingerprint" => "pr-phase-fp",
+          "changed_files_fingerprint" => changed_files_fingerprint([ "app/models/beta.rb" ]), "validation_source" => "graders"
+        } })
+      end
+      let!(:train_validation) do
+        make_workflow(job, artifacts: { "landing_validation" => {
+          "required_graders_passed" => true, "head_sha" => "train-head", "base_sha" => "old-base",
+          "base_ref" => "main", "grader_fingerprint" => "fp",
+          "changed_files_fingerprint" => changed_files_fingerprint(graded_files), "validation_source" => "graders"
+        } })
+      end
+
+      def carry(after:, before: graded_files, current: after, rebased_from: "train-head")
+        described_class.carry_forward_source_for(
+          job: job, base_ref: "main", base_sha: "new-base", grader_fingerprint: "fp",
+          changed_files_fingerprint: changed_files_fingerprint(current), allow_base_move: true,
+          rebased_selection: described_class::RebasedSelection.new(rebased_from: rebased_from, before: before, after: after)
+        )
+      end
+
+      # Regression: the train's own grade was refused as "changed-file
+      # selection changed", and the decline reported the PR validation's
+      # "base ref changed" instead, so the train regraded from scratch.
+      it "carries the train's own grade, whose selection covers the smaller diff" do
+        decision = carry(after: rebased_files)
+
+        expect(decision).to be_reusable, "declined: #{decision.reason}"
+        expect(decision.workflow).to eq(train_validation)
+        expect(decision.reason).to include("the rebase only dropped 1 file(s) the new base already carries (app/frontend/lib/shared.test.ts)")
+      end
+
+      it "still declines when the rebase added a file the grade never selected graders for" do
+        decision = carry(after: rebased_files + [ "db/schema.rb" ])
+
+        expect(decision).not_to be_reusable
+        expect(decision.rejections).to contain_exactly(
+          { "workflow_id" => train_validation.id, "reason" => "changed-file selection changed: the rebase added 1 file(s) to the train's diff (db/schema.rb)" },
+          { "workflow_id" => pr_validation.id, "reason" => "base ref changed from syrus/direct-parent to main" }
+        )
+      end
+
+      it "still declines a grade recorded for a different diff than the train's before the rebase" do
+        decision = carry(before: [ "app/models/alpha.rb", "app/models/beta.rb", "app/models/gamma.rb" ], after: rebased_files)
+
+        expect(decision).not_to be_reusable
+        expect(decision.rejections).to include({ "workflow_id" => train_validation.id, "reason" => "changed-file selection changed" })
+      end
+
+      # The same file sets say nothing about content: an agent's conflict
+      # resolution can rewrite a head without touching a new file.
+      it "still declines a grade of another head than the one the rebase replayed" do
+        decision = carry(after: rebased_files, rebased_from: "agent-resolved-head")
+
+        expect(decision).not_to be_reusable
+        expect(decision.rejections).to include({ "workflow_id" => train_validation.id, "reason" => "changed-file selection changed" })
+      end
+
+      it "ignores a rebased selection that does not describe the current diff" do
+        decision = carry(after: rebased_files, current: rebased_files + [ "db/schema.rb" ])
+
+        expect(decision).not_to be_reusable
+        expect(decision.rejections).to include({ "workflow_id" => train_validation.id, "reason" => "changed-file selection changed" })
+      end
+
+      it "names every candidate's reason when none can seed the carry" do
+        decision = described_class.carry_forward_source_for(
+          job: job, base_ref: "main", base_sha: "new-base", grader_fingerprint: "fp",
+          changed_files_fingerprint: changed_files_fingerprint(rebased_files), allow_base_move: true
+        )
+
+        expect(decision).not_to be_reusable
+        expect(decision.rejections).to contain_exactly(
+          { "workflow_id" => train_validation.id, "reason" => "changed-file selection changed" },
+          { "workflow_id" => pr_validation.id, "reason" => "base ref changed from syrus/direct-parent to main" }
+        )
+        # The reason is the line an operator reads: it must name both.
+        expect(decision.reason).to include("workflow ##{train_validation.id}: changed-file selection changed")
+          .and include("workflow ##{pr_validation.id}: base ref changed from syrus/direct-parent to main")
+      end
+    end
   end
   describe ".carry_forward_candidates" do
     # A declined carry-forward reports only a reason, and "required grader
@@ -656,6 +749,7 @@ RSpec.describe LandingValidationCache do
       expect(candidates.first).to include(
         "workflow_id" => workflow.id,
         "grader_fingerprint" => "abcdef012345",
+        "changed_files_fingerprint" => "ffff1111",
         "base_ref" => "main"
       )
     end

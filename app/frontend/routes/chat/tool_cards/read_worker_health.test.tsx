@@ -1,5 +1,7 @@
-import { fireEvent, render, screen } from "@testing-library/react"
-import { describe, expect, it, vi } from "vitest"
+import { stubClipboardWriteText } from "@app/test/app/domGlobals"
+import { restoreAppTestGlobals } from "@app/test/app/lifecycle"
+import { fireEvent, render, screen, waitFor } from "@testing-library/react"
+import { afterEach, describe, expect, it } from "vitest"
 import type { ToolCardContext } from "@app/pluginToolCards"
 import readWorkerHealthToolCard from "./read_worker_health"
 
@@ -42,6 +44,8 @@ const HEALTHY_PAYLOAD = {
     }
   ]
 }
+
+afterEach(restoreAppTestGlobals)
 
 describe("read_worker_health tool card", () => {
   it("registers under the exact MCP tool name", () => {
@@ -93,8 +97,7 @@ describe("read_worker_health tool card", () => {
     expect(screen.getByText("60 samples")).toBeInTheDocument()
   })
 
-  it("renders every history window, inline reasons, inputs, metadata, and copyable hosts", () => {
-    Object.assign(navigator, { clipboard: { writeText: vi.fn().mockResolvedValue(undefined) } })
+  it("renders every history window, inline reasons, inputs, metadata, and copyable hosts", async () => {
     const parsedResult = {
       ...HEALTHY_PAYLOAD,
       generated_at: "2026-09-06T00:01:00Z",
@@ -150,8 +153,12 @@ describe("read_worker_health tool card", () => {
     expect(screen.getByText("Generated at")).toBeInTheDocument()
     expect(screen.getByText(/\[REDACTED\]/)).toBeInTheDocument()
     expect(screen.getByText(/"sample_count": 12/)).toBeInTheDocument()
+    let copied = ""
+    stubClipboardWriteText(async (text) => {
+      copied = text
+    })
     fireEvent.click(screen.getAllByRole("button", { name: "Copy worker-1 to clipboard" })[0])
-    expect(navigator.clipboard.writeText).toHaveBeenCalledWith("worker-1")
+    await waitFor(() => expect(copied).toBe("worker-1"))
   })
 
   it("renders an explicit empty state for no live workers", () => {

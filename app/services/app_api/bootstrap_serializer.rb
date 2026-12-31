@@ -22,6 +22,7 @@ module AppApi
           slug_refs: PerformanceLogging.phase("bootstrap.slug_refs") { slug_refs_payload },
           feature_flags: PerformanceLogging.phase("bootstrap.feature_flags") { feature_flags_payload }
         }
+        payload[:go_to] = Navigation::Catalog.new(user).as_json if user && !Current.delegated_repository_ids
         payload[:public] = PerformanceLogging.phase("bootstrap.public") { public_payload } unless user
         payload[:flash] = flash_payload if @flash[:alert].present? || @flash[:notice].present?
         payload

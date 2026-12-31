@@ -71,7 +71,7 @@ RSpec.describe "API: /api/v1/app/admin/macos_worker_update", type: :request do
   it "rejects admin-owned run and chat invocation tokens", :skip_sign_in do
     run = Factories.job(user: admin).initial_run
     chat = ChatSession.create!(user: admin)
-    allow(MacosWorkerRollout).to receive(:advance!)
+    configure_pending_update
 
     [
       McpInvocationContext.issue_for_app_run(run),
@@ -84,7 +84,7 @@ RSpec.describe "API: /api/v1/app/admin/macos_worker_update", type: :request do
       expect(parse_body.dig("error", "code")).to eq("forbidden")
     end
 
-    expect(MacosWorkerRollout).not_to have_received(:advance!)
+    expect(MacosWorkerDrain.all).to be_empty
   end
 
   it "returns configured desired macOS worker release metadata without enabling unselected workers" do
@@ -269,8 +269,7 @@ RSpec.describe "API: /api/v1/app/admin/macos_worker_update", type: :request do
     expect(MacosWorkerDrain.sole.worker_storage_key).to eq("storage-a")
   end
 
-  it "advances rolling update orchestration" do
-    sign_in_as(admin)
+  def configure_pending_update
     AppSetting.current.update!(macos_worker_desired_release: { "version" => "1.2.3", "git_sha" => "newsha", "artifact_url" => "https://releases.example.test/worker.tgz" })
     InstanceVersion.create!(
       hostname: "mac-mini-a",
@@ -281,6 +280,11 @@ RSpec.describe "API: /api/v1/app/admin/macos_worker_update", type: :request do
       capabilities: { "os" => [ "macos" ] }
     )
     WorkerHostHealthSample.create!(hostname: "mac-mini-a", worker_storage_key: "storage-a", role: "worker", version: "oldsha", observed_at: Time.current, cpu_used_percent: 20)
+  end
+
+  it "advances rolling update orchestration" do
+    sign_in_as(admin)
+    configure_pending_update
 
     post "/api/v1/app/admin/macos_worker_update/advance"
 

@@ -42,7 +42,7 @@ RSpec.describe DefaultProviderChangeWakeup do
     expect(result.job_ids).to include(job.id)
     expect(result.skipped_auto_retry_attempt_ids).to eq([ attempt.id ])
     expect(attempt.reload.skipped_reason).to eq("default provider changed from claude to codex; reconciler will retry with codex")
-    expect(WorkEngine::Reconciler).to have_received(:request).with(source: "DefaultProviderChangeWakeup", job: job)
+    expect(WorkEngine::Reconciler).to have_received(:request).with(hash_including(source: "DefaultProviderChangeWakeup", job: job))
   end
 
   it "leaves explicit-provider jobs pinned to their selected provider" do

@@ -184,12 +184,11 @@ describe("chat HTML links open the shared preview engine", () => {
     expect(openCodingHtmlPreview).toHaveBeenCalledWith("/api/v1/app/chats/122/coding_html_preview", "site/index.html", null, null)
     expect(fetchSourceFileContent).not.toHaveBeenCalled()
     expect(await screen.findByTestId("repository-html-preview-mode-badge")).toHaveTextContent("Static preview")
-    await waitFor(() => expect(document.querySelector("iframe")).not.toBeNull())
-    const iframe = document.querySelector("iframe")!
+    const iframe = await screen.findByTitle("Preview of site/index.html")
     expect(iframe.getAttribute("sandbox")).toBe("")
     expect(dialog.contains(iframe)).toBe(true)
     expect(dialog.contains(screen.getByRole("button", { name: "Reload" }))).toBe(true)
-    expect(screen.getByTestId("chat-html-link-raw").getAttribute("href")).toBe(
+    expect(screen.getByRole("link", { name: "Open source" }).getAttribute("href")).toBe(
       "/api/v1/app/chats/122/source_file/raw?path=site%2Findex.html&ref=feedface00112233"
     )
     expect(screen.getByRole("button", { name: "Close HTML preview" })).toBeInTheDocument()
@@ -202,9 +201,9 @@ describe("chat HTML links open the shared preview engine", () => {
 
     const badge = await screen.findByTestId("repository-html-preview-mode-badge")
     expect(badge).toHaveTextContent("Interactive preview")
-    await waitFor(() => expect(document.querySelector("iframe")).not.toBeNull())
-    expect(document.querySelector("iframe")!.getAttribute("sandbox")).toBe("allow-scripts")
-    expect(document.querySelector("iframe")!.contains(badge)).toBe(false)
+    await screen.findByTitle(/^Preview of\b/)
+    expect(screen.getByTitle(/^Preview of\b/).getAttribute("sandbox")).toBe("allow-scripts")
+    expect(screen.getByTitle(/^Preview of\b/).contains(badge)).toBe(false)
   })
 
   it("asks first when the repository default is ask, and does not load anything until chosen", async () => {
@@ -215,11 +214,11 @@ describe("chat HTML links open the shared preview engine", () => {
     renderLink(`[site](${WORKSPACE}/index.html)`)
     fireEvent.click(screen.getByRole("link", { name: "site" }))
 
-    expect(await screen.findByTestId("repository-html-preview-ask")).toBeInTheDocument()
+    expect(await screen.findByRole("button", { name: "Static preview" })).toBeVisible()
     expect(document.querySelector("iframe")).toBeNull()
     expect(fetchChatPreviewPanelAccessToken).not.toHaveBeenCalled()
     fireEvent.click(screen.getByRole("button", { name: "Static preview" }))
-    await waitFor(() => expect(document.querySelector("iframe")).not.toBeNull())
+    await screen.findByTitle(/^Preview of\b/)
   })
 
   it("shows a not-found message for a renamed or deleted file and a forbidden one after access is revoked", async () => {
@@ -269,7 +268,7 @@ describe("chat HTML links open the shared preview engine", () => {
     fireEvent.click(screen.getByRole("link", { name: "v89" }))
 
     expect(await screen.findByTestId("repository-html-preview-mode-badge")).toHaveTextContent("Interactive preview")
-    await waitFor(() => expect(document.querySelector("iframe")).not.toBeNull())
+    await screen.findByTitle(/^Preview of\b/)
     expect(fetchPreviewPanelHistory).toHaveBeenCalledWith(31)
     expect(fetchChatPreviewPanelAccessToken).toHaveBeenCalledWith(
       "/api/v1/app/chats/122/preview_panels/31/token",
@@ -277,24 +276,24 @@ describe("chat HTML links open the shared preview engine", () => {
       "interactive",
       expect.stringMatching(/^[0-9a-f]{16}$/)
     )
-    expect(screen.getByTestId("chat-html-link-raw").getAttribute("href")).toContain("/api/v1/app/chats/122/preview_panels/31/files/old.html")
-    expect(document.querySelector("iframe")!.getAttribute("src")).toContain("v=89")
+    expect(screen.getByRole("link", { name: "Open source" }).getAttribute("href")).toContain("/api/v1/app/chats/122/preview_panels/31/files/old.html")
+    expect(screen.getByTitle(/^Preview of\b/).getAttribute("src")).toContain("v=89")
   })
 
   it("opens the linked file of a panel version, not its entry page", async () => {
     vi.mocked(fetchPreviewPanelHistory).mockResolvedValue(panelPayload({ versions: [{ id: 89, entry_path: "index.html" }], current_version_id: 89 }) as never)
     renderLink("[a](/api/v1/app/chats/122/preview_panels/31/files/pages/a.html?v=89)")
     fireEvent.click(screen.getByRole("link", { name: "a" }))
-    await waitFor(() => expect(document.querySelector("iframe")).not.toBeNull())
-    expect(new URL(document.querySelector("iframe")!.getAttribute("src")!).pathname).toBe("/pages/a.html")
-    expect(screen.getByTestId("chat-html-link-raw").getAttribute("href")).toContain("/files/pages/a.html")
+    await screen.findByTitle(/^Preview of\b/)
+    expect(new URL(screen.getByTitle(/^Preview of\b/).getAttribute("src")!).pathname).toBe("/pages/a.html")
+    expect(screen.getByRole("link", { name: "Open source" }).getAttribute("href")).toContain("/files/pages/a.html")
   })
 
   it("opens a panel link in a read-only shared chat through the chat-scoped token path", async () => {
     vi.mocked(fetchPreviewPanelHistory).mockRejectedValue(new Error("forbidden"))
     renderLink("[v90](/api/v1/app/chats/122/preview_panels/31/files/index.html?v=90)", {}, true)
     fireEvent.click(screen.getByRole("link", { name: "v90" }))
-    await waitFor(() => expect(document.querySelector("iframe")).not.toBeNull())
+    await screen.findByTitle(/^Preview of\b/)
     expect(fetchChatPreviewPanelAccessToken).toHaveBeenCalledWith("/api/v1/app/chats/122/preview_panels/31/token", 90, "interactive", expect.any(String))
   })
 
@@ -320,10 +319,10 @@ describe("chat HTML links open the shared preview engine", () => {
       </QueryClientProvider>
     )
     fireEvent.click(await screen.findByRole("link", { name: "v90" }))
-    await waitFor(() => expect(document.querySelector("iframe")).not.toBeNull())
+    await screen.findByTitle(/^Preview of\b/)
     expect(fetchPreviewPanelHistory).not.toHaveBeenCalled()
     expect(fetchChatPreviewPanelAccessToken).toHaveBeenCalledWith(tokenPath, 90, "interactive", expect.any(String))
-    expect(screen.getByTestId("chat-html-link-raw").getAttribute("href")).toMatch(/\/files\/index\.html\?v=90&raw=1&share_token=abc$/)
+    expect(screen.getByRole("link", { name: "Open source" }).getAttribute("href")).toMatch(/\/files\/index\.html\?v=90&raw=1&share_token=abc$/)
   })
 
   it("reports a missing panel version instead of falling back to another one", async () => {
@@ -338,7 +337,7 @@ describe("chat HTML links open the shared preview engine", () => {
     const link = screen.getByRole("link", { name: "site" })
     link.focus()
     fireEvent.click(link)
-    await waitFor(() => expect(document.querySelector("iframe")).not.toBeNull())
+    await screen.findByTitle(/^Preview of\b/)
     expect(endPreviewViewerSession).not.toHaveBeenCalled()
 
     fireEvent.keyDown(document, { key: "Escape" })
@@ -349,7 +348,7 @@ describe("chat HTML links open the shared preview engine", () => {
     expect(document.querySelector("iframe")).toBeNull()
 
     fireEvent.click(link)
-    await waitFor(() => expect(document.querySelector("iframe")).not.toBeNull())
+    await screen.findByTitle(/^Preview of\b/)
     fireEvent.click(screen.getByRole("button", { name: "Close HTML preview" }))
     await waitFor(() => expect(endPreviewViewerSession).toHaveBeenCalledTimes(2))
     // A reopened popup is a new viewer, so earlier session grants cannot carry over.

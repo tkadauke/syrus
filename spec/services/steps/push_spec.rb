@@ -26,46 +26,56 @@ RSpec.describe Steps::Push do
   it "replaces the managed PR cost footer after follow-up pushes" do
     job.initial_run.update!(cost_usd: 0.10)
     run.update!(cost_usd: 0.20)
-    client = instance_double(GithubClient, access_token: "ghp_test")
     existing_body = PrCostFooter.apply("Original body", job)
+    url = "https://api.github.com/repos/acme/widgets/pulls/9"
+    stub_request(:get, url).to_return_json(body: { body: existing_body })
+    update = stub_request(:patch, url).with do |request|
+      body = JSON.parse(request.body).fetch("body")
+      body.include?("Original body") && body.scan("This PR was implemented by Syrus").one? &&
+        body.include?("across 2 Runs at a total cost of $0.30")
+    end.to_return_json(body: { number: 9 })
+    handler = described_class.new(run)
+    allow(handler).to receive(:workspace).and_return(prepared_step_workspace(workflow))
+    git = GitRunner.new
+    allow(git).to receive(:run).and_return("")
+    allow(handler).to receive(:streaming_git).and_return(git)
 
-    allow(GithubClient).to receive(:for).with(repository: repository, user: user).and_return(client)
-    allow(client).to receive(:pull_request)
-      .with("acme/widgets", 9, bypass_cache: true)
-      .and_return(Struct.new(:body).new(existing_body))
+    handler.call
 
-    expect(client).to receive(:update_pull_request_body) do |slug, pr_number, body|
-      expect(slug).to eq("acme/widgets")
-      expect(pr_number).to eq(9)
-      expect(body.scan("This PR was implemented by Syrus").size).to eq(1)
-      expect(body).to include("across 2 Runs at a total cost of $0.30")
-    end
-
-    described_class.new(run).send(:update_managed_pr_footers)
+    expect(update).to have_been_requested
   end
 
   it "does not re-fetch and rewrite PR footers after applying refreshed metadata" do
     handler = described_class.new(run)
 
-    allow(handler).to receive(:workspace).and_return(instance_double(
-      WorkflowWorkspace,
-      setup: nil,
-      branch_name: "syrus/issue-42",
-      path: Pathname.new("/tmp/workspace")
-    ))
-    git = instance_double(GitRunner)
-    client = instance_double(GithubClient, access_token: "token")
+    allow(handler).to receive(:workspace).and_return(prepared_step_workspace(workflow, branch_name: "syrus/issue-42", path: Pathname.new("/tmp/workspace")))
+    git = GitRunner.new
     allow(handler).to receive(:streaming_git).and_return(git)
-    allow(GithubClient).to receive(:for).with(repository: kind_of(Repository), user: user).and_return(client)
-    allow_any_instance_of(Repository).to receive(:authenticated_push_url).with("token").and_return("https://push.example/repo.git")
-    allow(git).to receive(:run)
-    allow(JobMetadataRefreshApplier).to receive(:new).with(workflow).and_return(instance_double(JobMetadataRefreshApplier, call: "applied refreshed Job metadata"))
-    workflow.set_artifact!("job_metadata_applied", { "changed" => true })
-
-    expect(handler).not_to receive(:update_managed_pr_footers)
-    expect(handler).to receive(:persist_pushed_all_changes_version!)
+    allow(GitRunner).to receive(:new).and_return(git)
+    allow(git).to receive(:run).and_return("")
+    allow(git).to receive(:run).with("rev-parse", "HEAD", any_args).and_return("pushed")
+    allow(git).to receive(:run).with("merge-base", any_args).and_return("base")
+    allow(git).to receive(:run).with("-c", "core.quotePath=false", "diff", any_args).and_return(<<~DIFF)
+      diff --git a/file b/file
+      --- a/file
+      +++ b/file
+      @@ -1 +1 @@
+      -old
+      +new
+    DIFF
+    workflow.set_artifact!("job_metadata", { "changed" => true, "title" => "Revised", "pr_body" => "New description" })
+    url = "https://api.github.com/repos/acme/widgets/pulls/9"
+    stub_request(:patch, url).to_return_json(body: { number: 9 })
+    stub_request(:get, url).to_return_json(body: { body: "Old description" })
 
     handler.call
+
+    expect(workflow.reload.artifact("job_metadata_applied")).to include("changed" => true)
+    # One read supplies the before snapshot. A footer refresh would read the PR again.
+    expect(workflow.artifact("job_metadata_applied").dig("before", "pr_body")).to eq("Old description")
+    expect(WebMock).to have_requested(:get, url).once
+    expect(WebMock).to have_requested(:patch, url).once
+    expect(DiffReviewVersion.find_by!(run: run, source_key: "all_changes")).to have_attributes(base_sha: "base", head_sha: "pushed")
   end
 
   it "skips publication for manual agentic runs with push disabled" do
@@ -73,12 +83,7 @@ RSpec.describe Steps::Push do
     workflow.set_artifact!("manual_agentic_run_push", false)
     handler = described_class.new(run)
 
-    allow(handler).to receive(:workspace).and_return(instance_double(
-      WorkflowWorkspace,
-      setup: nil,
-      branch_name: "syrus/issue-42",
-      path: Pathname.new("/tmp/workspace")
-    ))
+    allow(handler).to receive(:workspace).and_return(prepared_step_workspace(workflow, branch_name: "syrus/issue-42", path: Pathname.new("/tmp/workspace")))
 
     expect(handler).not_to receive(:streaming_git)
     handler.call
@@ -87,14 +92,9 @@ RSpec.describe Steps::Push do
   it "rebases onto the remote branch and retries when a follow-up push is not a fast-forward" do
     job.update!(branch_name: "syrus/issue-42")
     handler = described_class.new(run)
-    workspace = instance_double(
-      WorkflowWorkspace,
-      setup: nil,
-      branch_name: "syrus/issue-42",
-      path: Pathname.new("/tmp/workspace")
-    )
+    workspace = prepared_step_workspace(workflow, branch_name: "syrus/issue-42", path: Pathname.new("/tmp/workspace"))
     git = instance_double(GitRunner)
-    client = instance_double(GithubClient, access_token: "token")
+    client = GithubClient.new(user: user, access_token: "token")
     push_url = "https://push.example/repo.git"
     push_error = GitRunner::GitError.new(
       [ "push", push_url, "HEAD:refs/heads/syrus/issue-42" ],
@@ -140,14 +140,9 @@ RSpec.describe Steps::Push do
   it "fails with a clear message when automatic rebase after a rejected push conflicts" do
     job.update!(branch_name: "syrus/issue-42")
     handler = described_class.new(run)
-    workspace = instance_double(
-      WorkflowWorkspace,
-      setup: nil,
-      branch_name: "syrus/issue-42",
-      path: Pathname.new("/tmp/workspace")
-    )
+    workspace = prepared_step_workspace(workflow, branch_name: "syrus/issue-42", path: Pathname.new("/tmp/workspace"))
     git = instance_double(GitRunner)
-    client = instance_double(GithubClient, access_token: "token")
+    client = GithubClient.new(user: user, access_token: "token")
     push_url = "https://push.example/repo.git"
     push_error = GitRunner::GitError.new(
       [ "push", push_url, "HEAD:refs/heads/syrus/issue-42" ],
@@ -183,7 +178,7 @@ RSpec.describe Steps::Push do
     ).and_raise(rebase_error)
     allow(git).to receive(:run).with("rebase", "--abort", chdir: "/tmp/workspace")
 
-    expect { handler.call }.to raise_error(Steps::Push::RemoteBranchAdvancedRebaseConflict, /automatic rebase failed/)
+    expect { handler.call }.to raise_error(Steps::Push::RemoteBranchAdvancedRebaseConflict)
     # The Try branch still matches on failure_code; problem_code records the
     # same event in the shared vocabulary beside it.
     expect(step.reload.details).to include(
@@ -204,14 +199,9 @@ RSpec.describe Steps::Push do
     ext_run = Run.create!(job: external_job, step: ext_step, trigger_kind: "external_pr_feedback", agent_provider: "claude")
 
     handler = described_class.new(ext_run)
-    workspace = instance_double(
-      WorkflowWorkspace,
-      setup: nil,
-      branch_name: "dependabot/bundler/rack-3.1.1",
-      path: Pathname.new("/tmp/workspace")
-    )
+    workspace = prepared_step_workspace(workflow, branch_name: "dependabot/bundler/rack-3.1.1", path: Pathname.new("/tmp/workspace"))
     git = instance_double(GitRunner)
-    client = instance_double(GithubClient, access_token: "token")
+    client = GithubClient.new(user: user, access_token: "token")
     push_url = "https://push.example/repo.git"
 
     allow(handler).to receive(:workspace).and_return(workspace)
@@ -237,14 +227,9 @@ RSpec.describe Steps::Push do
     ext_step = Step.create!(workflow: ext_workflow, kind: "push", position: 0)
     ext_run = Run.create!(job: external_job, step: ext_step, trigger_kind: "external_pr_ingest", agent_provider: "claude")
     handler = described_class.new(ext_run)
-    workspace = instance_double(
-      WorkflowWorkspace,
-      setup: nil,
-      branch_name: "dependabot/bundler/rack-3.1.1",
-      path: Pathname.new("/tmp/workspace")
-    )
+    workspace = prepared_step_workspace(workflow, branch_name: "dependabot/bundler/rack-3.1.1", path: Pathname.new("/tmp/workspace"))
     git = instance_double(GitRunner)
-    client = instance_double(GithubClient, access_token: "token")
+    client = GithubClient.new(user: user, access_token: "token")
     push_url = "https://push.example/repo.git"
     push_error = GitRunner::GitError.new(
       [ "push", push_url, "HEAD:refs/heads/dependabot/bundler/rack-3.1.1" ],
@@ -285,9 +270,9 @@ RSpec.describe Steps::Push do
   it "adopts the remote instead of pushing when it already holds the workflow's work" do
     job.update!(branch_name: "syrus/issue-42")
     handler = described_class.new(run)
-    workspace = instance_double(WorkflowWorkspace, setup: nil, branch_name: "syrus/issue-42", path: Pathname.new("/tmp/workspace"))
+    workspace = prepared_step_workspace(workflow, branch_name: "syrus/issue-42", path: Pathname.new("/tmp/workspace"))
     git = instance_double(GitRunner)
-    client = instance_double(GithubClient, access_token: "token")
+    client = GithubClient.new(user: user, access_token: "token")
     push_url = "https://push.example/repo.git"
     push_error = GitRunner::GitError.new([ "push" ], 1, "! [rejected] HEAD -> syrus/issue-42 (non-fast-forward)", kind: :push_rejected)
 

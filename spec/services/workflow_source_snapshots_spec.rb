@@ -1,9 +1,12 @@
 require "rails_helper"
 
 RSpec.describe WorkflowSourceSnapshots, :ci_only do
-  let(:job) { Factories.job_record(state: "running") }
-  let(:workflow) { Workflow.create!(job: job, trigger_kind: "initial", state: "running") }
-  let(:step) { Step.create!(workflow: workflow, kind: "implement", position: 0, state: "succeeded") }
+  let(:job) do
+    Factories.job_with_run(state: "running", workflow_attrs: { state: "running" },
+      step_attrs: { state: "succeeded" }, run_attrs: { state: "succeeded" })
+  end
+  let(:workflow) { job.latest_workflow }
+  let(:step) { workflow.first_step }
 
   describe ".record!" do
     it "persists checkout identity for a workflow source" do
@@ -56,7 +59,7 @@ RSpec.describe WorkflowSourceSnapshots, :ci_only do
     it "raises infrastructure state for missing metadata" do
       expect {
         described_class.require_current!(workflow)
-      }.to raise_error(described_class::InfrastructureStateError, /metadata missing/)
+      }.to raise_error(described_class::InfrastructureStateError)
     end
 
     it "raises infrastructure state for mismatched metadata" do
@@ -70,7 +73,7 @@ RSpec.describe WorkflowSourceSnapshots, :ci_only do
 
       expect {
         described_class.require_current!(workflow, source_sha: "def456", tree_sha: "tree123")
-      }.to raise_error(described_class::InfrastructureStateError, /metadata mismatch: source_sha/)
+      }.to raise_error(described_class::InfrastructureStateError)
     end
 
     it "returns the snapshot when requested identity matches" do

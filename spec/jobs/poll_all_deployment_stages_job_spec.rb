@@ -1,20 +1,26 @@
 require "rails_helper"
 
 RSpec.describe PollAllDeploymentStagesJob do
+  before { RepoDeploymentStagesReader.clear_cache! }
+  after { RepoDeploymentStagesReader.clear_cache! }
+
   it "enqueues one repository poll for active repositories with deployment stages configured" do
     configured = Factories.repository
     unconfigured = Factories.repository
     archived = Factories.repository
     archived.archive!
 
-    enabled_plan = RepoDeploymentStagesReader::Result.new(stages: [ SyrusYml::DeploymentStage.new(name: "staging", label: "Staging", tag: "staging", tag_pattern: nil) ], source: ".syrus.yml", note: nil)
-    disabled_plan = RepoDeploymentStagesReader::Result.new(stages: [], source: "none", note: "no deployment_stages configured")
-    allow(RepoDeploymentStagesReader).to receive(:for_repository).and_return(disabled_plan)
-    allow(RepoDeploymentStagesReader).to receive(:for_repository).with(configured).and_return(enabled_plan)
+    [ configured, archived ].each do |repo|
+      stub_repository_content(repo, files: { ".syrus.yml" => "deployment_stages:\n  - name: staging\n    tag: staging\n" })
+    end
+    stub_repository_content(unconfigured, files: {})
 
-    expect {
-      described_class.perform_now
-    }.to have_enqueued_job(PollRepositoryDeploymentStagesJob).once.with(configured.id)
+    described_class.perform_now
+
+    expect(PollRepositoryDeploymentStagesJob).to have_been_enqueued.with(configured.id).once
+    [ unconfigured, archived ].each do |repo|
+      expect(PollRepositoryDeploymentStagesJob).not_to have_been_enqueued.with(repo.id)
+    end
   end
 
   it "does nothing when polling is globally paused" do

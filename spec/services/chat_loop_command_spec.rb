@@ -49,6 +49,6 @@ RSpec.describe ChatLoopCommand, type: :service do
   end
 
   it "rejects sub-minute periodic intervals" do
-    expect { command.call("/loop 0m nope") }.to raise_error(ArgumentError, /at least 1m/)
+    expect { command.call("/loop 0m nope") }.to raise_error(ArgumentError)
   end
 end

@@ -5,8 +5,33 @@ project:
 
 grade:
   - type: rspec
-    # The CI-only suite completes near the 20-minute limit on the one CPU a
-    # plugin grader receives, leaving no room for formatter shutdown.
+    # On the one CPU a plugin grader receives, the CI suite took 20-25 minutes
+    # and was the last grader to finish in many landing rounds. Parallel
+    # workers, each with its own database, share it instead; most of it is
+    # the evidence-hold replay, split into part files so they can.
+    tags:
+      ci:
+        include:
+          - ci_only
+    parallel_rspec:
+      enabled: true
+      rspec_modes: [full, focused, ci]
+      group_by: runtime
+      allowed_missing: 100
+      unknown_runtime: 0.1
+      exec_args: bin/rspec-worker
+      prepare_command: bundle exec rake parallel:prepare
+      # The CI-only examples run in the parallel pass; only the migration
+      # specs, which change the schema in-process, stay serial.
+      serial_paths:
+        - spec/migrations/
+    # Four cores is a quarter of the suite's time. A whole-host claim waits
+    # for a host with half its cores free, ten minutes at landing, which the
+    # round would pay in full.
+    resources:
+      cpu: 4
+    # The serial suite completed near 20 minutes; kept until the parallel
+    # one has a measured history.
     timeout_minutes: 30
     deps:
       - "//:plugin-api"

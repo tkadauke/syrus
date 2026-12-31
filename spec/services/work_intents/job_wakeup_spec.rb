@@ -130,7 +130,9 @@ RSpec.describe WorkIntents::JobWakeup do
       lock_key: "job:#{job.id}:initial",
       work_unit: owner
     )
+    allow(WorkUnits::Ownership).to receive(:active_for_job?).and_call_original
     allow(WorkUnits::Ownership).to receive(:active_for_job?).with(job).and_return(false)
+    allow(WorkIntents::Scheduler).to receive(:start_ready!).and_call_original
     allow(WorkIntents::Scheduler).to receive(:start_ready!).with(intent).and_raise(conflict)
 
     expect {
@@ -145,6 +147,7 @@ RSpec.describe WorkIntents::JobWakeup do
     error = ActiveRecord::RecordNotUnique.new(
       "Mysql2::Error: Duplicate entry 'job:#{job.id}:initial' for key 'work_units.idx_work_units_active_dedup_key_unique'"
     )
+    allow(WorkUnits::Launcher).to receive(:start!).and_call_original
     allow(WorkUnits::Launcher).to receive(:start!).with(workflow).and_raise(error)
 
     expect {
@@ -185,6 +188,7 @@ RSpec.describe WorkIntents::JobWakeup do
     error = ActiveRecord::RecordNotUnique.new(
       "Mysql2::Error: Duplicate entry 'job:#{job.id}:initial' for key 'work_units.idx_work_units_active_dedup_key_unique'"
     )
+    allow(WorkIntents::Scheduler).to receive(:start_ready!).and_call_original
     allow(WorkIntents::Scheduler).to receive(:start_ready!).with(intent).and_raise(error)
 
     expect {

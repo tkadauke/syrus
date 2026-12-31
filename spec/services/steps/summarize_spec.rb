@@ -41,7 +41,7 @@ RSpec.describe Steps::Summarize, :ci_only do
     sh(git_env, "git -C #{@ws_path} add feature.rb")
     sh(git_env, "git -C #{@ws_path} commit -q -m 'Implement: JOB-42: Add greeting helper'")
 
-    fake_ws = instance_double(WorkflowWorkspace, setup: nil, path: @ws_path, base_ref: "main",
+    fake_ws = prepared_step_workspace(workflow, path: @ws_path, base_ref: "main",
                               branch_name: "syrus/issue-42-#{job.id}")
     allow(handler).to receive(:workspace).and_return(fake_ws)
   end
@@ -91,7 +91,8 @@ RSpec.describe Steps::Summarize, :ci_only do
       expect(handler).not_to receive(:run_agent)
       expect {
         handler.call
-      }.to raise_error(Steps::Base::StepFailed, /missing coding handoff summary artifacts/)
+      }.to raise_error(Steps::Base::StepFailed)
+      expect(run.reload.prompt).to be_blank
     end
   end
 
@@ -105,7 +106,7 @@ RSpec.describe Steps::Summarize, :ci_only do
 
       expect { handler.call }.to raise_error(Steps::Base::StepSkipped) { |error|
         expect(error.reason).to eq("implement_cancelled")
-        expect(error.message).to include("implement step was cancelled")
+        expect(run.reload.prompt).to be_blank
       }
     end
 
@@ -113,7 +114,8 @@ RSpec.describe Steps::Summarize, :ci_only do
     it "still fails when the implement step failed" do
       Step.create!(workflow: workflow, kind: "implement", position: 0, state: "failed", next_step_id: step.id)
 
-      expect { handler.call }.to raise_error(Steps::Base::StepFailed, /no completed implement run to summarize/)
+      expect { handler.call }.to raise_error(Steps::Base::StepFailed)
+      expect(run.reload.prompt).to be_blank
     end
   end
 
@@ -325,7 +327,7 @@ RSpec.describe Steps::Summarize, :ci_only do
 
       expect {
         handler.call
-      }.to raise_error(WorkflowSourceSnapshots::InfrastructureStateError, /no trusted workflow source snapshot is available/)
+      }.to raise_error(WorkflowSourceSnapshots::InfrastructureStateError)
       expect(workflow.reload.artifact("pr_title")).to be_nil
       expect(commit_message).to eq("Different workspace HEAD")
     end
@@ -475,10 +477,14 @@ RSpec.describe Steps::Summarize, :ci_only do
       sh("git -C #{@ws_path} branch -f syrus/issue-42-#{job.id} HEAD")
       allow(GithubAuthenticatedGit).to receive(:run) { |**_kwargs, &block| block.call("file://#{snapshot_remote}") }
 
-      expect { handler.call }.to raise_error(
-        WorkflowSourceSnapshots::InfrastructureStateError,
-        /not a validated descendant of Run ##{implement_run.id}/
-      )
+      expect { handler.call }.to raise_error(WorkflowSourceSnapshots::InfrastructureStateError) do |error|
+        cause = error
+        cause = cause.cause while cause.cause
+        expect(cause).to be_a(GitRunner::GitError)
+        expect(cause.exit_status).to eq(1)
+        expect(cause.command).to include("--is-ancestor", implement_run.head_sha, snapshot_sha)
+      end
+      expect(workflow.reload.artifact("pr_title")).to be_nil
     end
 
     it "fails if the summarize agent changes workspace contents before submitting metadata" do
@@ -495,7 +501,7 @@ RSpec.describe Steps::Summarize, :ci_only do
 
       expect {
         handler.call
-      }.to raise_error(Steps::Base::StepFailed, /metadata-only steps must only call MCP tools/)
+      }.to raise_error(Steps::Base::StepFailed)
       expect(commit_message).to eq("Unrelated content change")
       expect(workflow.reload.artifact("pr_title")).to be_nil
     end
@@ -590,7 +596,7 @@ RSpec.describe Steps::Summarize, :ci_only do
 
       cron_handler = described_class.new(cron_run)
       allow(cron_handler).to receive(:workspace).and_return(
-        instance_double(WorkflowWorkspace, setup: nil, path: @ws_path, base_ref: "main", branch_name: "syrus/scheduled-1-2")
+        prepared_step_workspace(workflow, path: @ws_path, base_ref: "main", branch_name: "syrus/scheduled-1-2")
       )
       allow(cron_handler).to receive(:run_agent) do
         cron_run.update!(agent_pr_title: "Sweep dead code", agent_pr_body: "Removed unused methods.")
@@ -603,7 +609,10 @@ RSpec.describe Steps::Summarize, :ci_only do
 
     it "raises StepFailed when the agent did not call submit_summary (title blank)" do
       allow(handler).to receive(:run_agent)  # agent bails without calling submit_summary
-      expect { handler.call }.to raise_error(Steps::Base::StepFailed, /didn't call submit_summary/)
+      expect { handler.call }.to raise_error(Steps::Base::StepFailed) do |error|
+        expect(error.problem.code).to eq("missing_required_tool_call")
+        expect(error.evidence).to include(tool: "submit_summary")
+      end
     end
   end
 

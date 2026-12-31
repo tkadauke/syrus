@@ -7,24 +7,21 @@ RSpec.describe RetentionSweepJob do
   end
 
   it "fans out one stable-key job for every delete-only definition" do
-    definitions = [
-      RetentionPolicyRegistry.fetch(:notification),
-      RetentionPolicyRegistry.fetch(:run_diagnostic)
-    ]
-    allow(RetentionPolicyRegistry).to receive(:definitions).and_return(definitions)
+    definitions = RetentionPolicyRegistry.definitions
+    settings = RetentionPolicySetting.for_definitions(definitions)
     ActiveJob::Base.queue_adapter.enqueued_jobs.clear
 
     described_class.perform_now
 
-    expect(RetentionPolicyPruneJob).to have_been_enqueued.with("notification", false).once
-    expect(RetentionPolicyPruneJob).to have_been_enqueued.with("run_diagnostic", false).once
+    delete_only = definitions.reject { |definition| settings.fetch(definition.key.to_s).archive_before_delete? }
+    expect(delete_only.map(&:key)).to include(:notification, :run_diagnostic)
+    delete_only.each do |definition|
+      expect(RetentionPolicyPruneJob).to have_been_enqueued.with(definition.key.to_s, false).once
+    end
   end
 
   it "excludes policies whose archive setting is enabled" do
     set_retention_archive(:run_diagnostic, true)
-    allow(RetentionPolicyRegistry).to receive(:definitions).and_return(
-      [ RetentionPolicyRegistry.fetch(:notification), RetentionPolicyRegistry.fetch(:run_diagnostic) ]
-    )
     ActiveJob::Base.queue_adapter.enqueued_jobs.clear
 
     described_class.perform_now

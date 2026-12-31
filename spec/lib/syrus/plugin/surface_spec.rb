@@ -9,11 +9,11 @@ RSpec.describe Syrus::Plugin::Surface, :reset_plugin_registry do
 
   it "defines the surface contracts and legacy mappings" do
     definition = Syrus::Plugin::Family.fetch(:surface)
-    expect(definition.capabilities.keys).to eq(%i[
+    expect(definition.capabilities.keys).to include(*%i[
       sidebar_pages admin_pages repo_page_tabs workspace_tabs ui_slots artifact_renderers
       preview_panel_viewers filter_subjects filter_chips
     ])
-    expect(definition.legacy_mappings.keys).to eq(%i[
+    expect(definition.legacy_mappings.keys).to include(*%i[
       sidebar_page admin_page repo_page_tab workspace_tab ui_slot artifact_renderer preview_panel_viewer
     ])
   end

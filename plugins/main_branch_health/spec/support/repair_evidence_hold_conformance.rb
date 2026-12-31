@@ -1,13 +1,23 @@
-require "rails_helper"
-
 # Conformance (formal/ORACLE.md): the core evidence_hold fixture
 # (EvidenceHold as shipped, every trace of four events plus the
-# leftover-override traces) replayed
-# with this plugin's rule-approval path: MainBranchRepairAutoApprover.call on a
-# main branch repair Job whose repository auto-approves repairs. Core replays
-# the complete fixture; this plugin replays the traces that exercise its
-# rule-approval path through the shared "evidence hold conformance" examples.
-RSpec.describe "EvidenceHold model conformance: main branch repair auto-approval", type: :request do
+# leftover-override traces) replayed with this plugin's rule-approval path:
+# MainBranchRepairAutoApprover.call on a main branch repair Job whose
+# repository auto-approves repairs. Core replays the complete fixture; this
+# plugin replays the traces that exercise its rule-approval path through the
+# shared "evidence hold conformance" examples.
+#
+# The replay is most of this plugin's suite, so it is split into the part
+# files under spec/formal/repair_evidence_hold_conformance/, which parallel
+# workers run side by side.
+module MainBranchRepairEvidenceHoldReplay
+  def self.cases
+    FormalConformance.cases("evidence_hold").select do |example|
+      example.fetch("events").include?("rule_approve")
+    end
+  end
+end
+
+RSpec.shared_context "main branch repair rule approval" do
   let(:user) { Factories.user }
   let(:repository) { Factories.repository(user: user, auto_merge_enabled: true, main_branch_repair_auto_approve: true) }
 
@@ -24,10 +34,4 @@ RSpec.describe "EvidenceHold model conformance: main branch repair auto-approval
     result = MainBranchRepairAutoApprover.call(job)
     result.approved? ? "approved" : result.reason
   end
-
-  cases = FormalConformance.cases("evidence_hold").select do |example|
-    example.fetch("events").include?("rule_approve")
-  end
-
-  include_examples "evidence hold conformance", cases, full_fixture: false
 end

@@ -99,6 +99,7 @@ RSpec.describe "bin/check-thread-budget" do
       "HOME" => ENV.fetch("HOME"),
       "PATH" => ENV.fetch("PATH"),
       "RAILS_MAX_THREADS" => "10",
+      "MERGE_CONCURRENCY" => "6",
       "SYRUS_SQLITE" => "1"
     )
 
@@ -156,7 +157,9 @@ RSpec.describe "bin/check-thread-budget" do
       )
 
       expect(status).to be_success, "#{cpus} CPUs: stdout=#{stdout.inspect} stderr=#{stderr.inspect}"
-      expect(stdout.scan("[check-thread-budget] ok").size).to eq(3)
+      configs = Dir.glob("config/queue{,.*}.yml", base: root)
+      expect(configs).to include("config/queue.yml")
+      expect(stdout.scan(/^\[check-thread-budget\] ok (\S+)/).flatten).to match_array(configs)
     end
   end
 

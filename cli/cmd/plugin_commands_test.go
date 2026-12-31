@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -120,12 +121,14 @@ func TestPluginCatalogUsesETagAndStaleCacheOffline(t *testing.T) {
 	now := time.Date(2026, 11, 16, 12, 0, 0, 0, time.UTC)
 	pluginCatalogNow = func() time.Time { return now }
 	t.Cleanup(func() { pluginCatalogNow = time.Now })
-	requests := 0
+	var requests atomic.Int32
+	var revalidated atomic.Bool
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		requests++
-		if requests == 2 {
+		requests.Add(1)
+		if r.Header.Get("If-None-Match") != "" {
+			revalidated.Store(true)
 			if r.Header.Get("If-None-Match") != `"v1"` {
-				t.Fatalf("If-None-Match = %q", r.Header.Get("If-None-Match"))
+				t.Errorf("If-None-Match = %q", r.Header.Get("If-None-Match"))
 			}
 			w.WriteHeader(http.StatusNotModified)
 			return
@@ -139,17 +142,20 @@ func TestPluginCatalogUsesETagAndStaleCacheOffline(t *testing.T) {
 	if err != nil || len(first.Commands) != 1 {
 		t.Fatalf("first load = %#v, %v", first, err)
 	}
-	if _, err := loadPluginCatalog(context.Background(), creds); err != nil || requests != 1 {
-		t.Fatalf("fresh cache requests = %d, err = %v", requests, err)
+	before := requests.Load()
+	fresh, err := loadPluginCatalog(t.Context(), creds)
+	if err != nil || requests.Load() != before || len(fresh.Commands) != 1 || fresh.Commands[0].Summary != "Cached" {
+		t.Fatalf("fresh catalog should be served locally: %v, %v", fresh, err)
 	}
 	now = now.Add(pluginCatalogTTL + time.Second)
-	if _, err := loadPluginCatalog(context.Background(), creds); err != nil || requests != 2 {
-		t.Fatalf("conditional load requests = %d, err = %v", requests, err)
+	refreshed, err := loadPluginCatalog(t.Context(), creds)
+	if err != nil || !revalidated.Load() || len(refreshed.Commands) != 1 || refreshed.Commands[0].Summary != "Cached" {
+		t.Fatalf("expected conditional revalidation to preserve commands: conditional=%t catalog=%v err=%v", revalidated.Load(), refreshed, err)
 	}
 	server.Close()
 	now = now.Add(pluginCatalogTTL + time.Second)
 	offline, err := loadPluginCatalog(context.Background(), creds)
-	if err != nil || len(offline.Commands) != 1 {
+	if err != nil || len(offline.Commands) != 1 || offline.Commands[0].Summary != "Cached" {
 		t.Fatalf("offline stale load = %#v, %v", offline, err)
 	}
 

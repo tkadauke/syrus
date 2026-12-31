@@ -92,15 +92,19 @@ RSpec.describe ScheduledChatMessageFireJob do
   end
 
   it "queues a scheduled message while the agent process is busy" do
-    allow_any_instance_of(ChatSession).to receive(:agent_busy?).and_return(true)
+    SpawnedProcess.create!(
+      chat_session: chat_session, kind: "agent", command: "claude --print",
+      hostname: "chat-worker", started_at: 1.minute.ago, pid: 12_345
+    )
     scheduled_message = create_scheduled_message(body: "Wait until the current work settles.")
-    message_count = ChatMessage.count
+    message_count = chat_session.messages.count
 
     expect {
       described_class.perform_now(scheduled_message.id)
     }.to change(ChatQueuedMessage, :count).by(1)
 
-    expect(ChatMessage.count).to eq(message_count)
+    expect(chat_session.messages.count).to eq(message_count)
+    expect(chat_session.chat_queued_messages.sole.content).to include("scheduled_message_id" => scheduled_message.id)
     expect(ChatTurnJob).not_to have_been_enqueued
   end
 

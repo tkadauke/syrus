@@ -1,13 +1,15 @@
 require "rails_helper"
 
 RSpec.describe Admin::StuckJobExplainer do
-  let(:user) { Factories.user }
+  let(:user) { Factories.user(github_token: "ghp_test") }
+
+  before { stub_request(:get, %r{\Ahttps://api\.github\.com/repos/}).to_return(status: 404) }
   let(:repository) { Factories.repository(user: user) }
 
   it "includes the tracked pull request URL" do
     job = Factories.job_record(user: user, repository: repository, state: "implemented", pr_number: 37)
 
-    payload = described_class.call(job, github_client: no_github_client)
+    payload = described_class.call(job)
 
     expect(payload.fetch(:job)).to include(
       pr_number: 37,
@@ -31,7 +33,7 @@ RSpec.describe Admin::StuckJobExplainer do
     newer_terminal = Workflow.create!(job: job, trigger_kind: "manual", state: "succeeded", created_at: 5.minutes.ago, finished_at: 4.minutes.ago)
     newer_terminal.steps.create!(kind: "implement", position: 0)
 
-    payload = described_class.call(job.reload, github_client: no_github_client)
+    payload = described_class.call(job.reload)
 
     expect(payload.dig(:workflows, :queued).map { |workflow| workflow[:id] }).to include(queued.id)
     expect(payload.dig(:workflows, :latest, :id)).to eq(queued.id)
@@ -62,7 +64,7 @@ RSpec.describe Admin::StuckJobExplainer do
       required_deployment_stage_name: "production"
     )
 
-    payload = described_class.call(job.reload, github_client: no_github_client)
+    payload = described_class.call(job.reload)
     dependency = payload.dig(:dependencies, :unsatisfied).first
 
     expect(dependency).to include(
@@ -109,7 +111,7 @@ RSpec.describe Admin::StuckJobExplainer do
       blocked_until: Time.iso8601(workflow.artifacts.fetch("start_blocked_next_check_at"))
     )
 
-    payload = described_class.call(job.reload, github_client: no_github_client)
+    payload = described_class.call(job.reload)
 
     expect(payload.dig(:workflows, :latest)).to include(
       id: workflow.id,
@@ -155,7 +157,7 @@ RSpec.describe Admin::StuckJobExplainer do
     )
     unit.work_unit_members.create!(job: job, role: "primary")
 
-    payload = described_class.call(job.reload, github_client: no_github_client)
+    payload = described_class.call(job.reload)
 
     expect(payload.dig(:current_intent)).to include(
       id: intent.id,
@@ -190,7 +192,7 @@ RSpec.describe Admin::StuckJobExplainer do
     )
     unit = attach_work_unit(workflow, state: "blocked", blocked_reason: "agent_cannot_proceed")
 
-    payload = described_class.call(job.reload, github_client: no_github_client)
+    payload = described_class.call(job.reload)
 
     expect(payload.dig(:recommended_action)).to include(
       action: "retry_job",
@@ -217,7 +219,7 @@ RSpec.describe Admin::StuckJobExplainer do
     run.create_run_diagnostic!(error_class: "Steps::Base::StepFailed", error_message: "grader rspec failed")
     run.job_logs.create!(sequence: 0, kind: "grade_log", chunk: "RSpec failed in spec/services/widget_spec.rb")
 
-    payload = described_class.call(job.reload, github_client: no_github_client)
+    payload = described_class.call(job.reload)
 
     expect(payload.dig(:workflows, :latest)).to include(id: workflow.id, state: "failed", failure_reason: "loop_exhausted_after_grader_failure")
     expect(payload.dig(:runs, :failed).first).to include(id: run.id, step_kind: "grader")
@@ -255,7 +257,7 @@ RSpec.describe Admin::StuckJobExplainer do
       finished_at: 1.minute.ago
     )
 
-    payload = described_class.call(job.reload, github_client: no_github_client)
+    payload = described_class.call(job.reload)
 
     expect(payload.dig(:workflows, :latest)).to include(id: workflow.id, trigger_kind: "ci_failure", state: "succeeded")
     expect(payload.dig(:landing, :queue, :blocked_reason)).to eq(
@@ -309,7 +311,7 @@ RSpec.describe Admin::StuckJobExplainer do
     )
     latest.steps.create!(kind: "prepare", position: 0, state: "cancelled")
 
-    payload = described_class.call(job.reload, github_client: no_github_client)
+    payload = described_class.call(job.reload)
 
     expect(payload.dig(:workflows, :latest)).to include(id: latest.id, state: "cancelled")
     expect(payload.dig(:recommended_action)).to include(
@@ -338,7 +340,7 @@ RSpec.describe Admin::StuckJobExplainer do
       artifacts: { "start_blocked_reason" => "stack_fan_in_base_unavailable" }
     ).steps.create!(kind: "prepare", position: 0)
 
-    payload = described_class.call(job.reload, github_client: no_github_client)
+    payload = described_class.call(job.reload)
 
     expect(payload.dig(:dependencies, :unsatisfied)).to be_empty
     expect(payload.dig(:dependencies, :selected_stack_parent)).to be_nil
@@ -370,7 +372,7 @@ RSpec.describe Admin::StuckJobExplainer do
       local_mergeable_state: "clean",
       approved_at: 1.minute.ago
     )
-    payload = described_class.call(reconciliation, github_client: no_github_client)
+    payload = described_class.call(reconciliation)
 
     expect(payload.dig(:landing, :queue)).to include(
       eligible: false,
@@ -390,7 +392,7 @@ RSpec.describe Admin::StuckJobExplainer do
       state: "blocked_by_epic"
     )
 
-    payload = described_class.call(job.reload, github_client: no_github_client)
+    payload = described_class.call(job.reload)
 
     expect(payload[:stuck]).to be(true)
     expect(payload.dig(:dependencies, :unsatisfied)).to be_empty
@@ -410,14 +412,5 @@ RSpec.describe Admin::StuckJobExplainer do
 
   def pr_with_base(ref)
     Struct.new(:base).new(Struct.new(:ref).new(ref))
-  end
-
-  def no_github_client
-    instance_double(GithubClient).tap do |client|
-      allow(client).to receive(:pull_request).and_raise(Octokit::NotFound)
-      allow(client).to receive(:branch_head_sha).and_raise(Octokit::NotFound)
-      allow(client).to receive(:respond_to?).with(:commit_tree_sha).and_return(true)
-      allow(client).to receive(:commit_tree_sha).and_raise(Octokit::NotFound)
-    end
   end
 end

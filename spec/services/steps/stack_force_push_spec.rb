@@ -6,7 +6,7 @@ RSpec.describe Steps::StackForcePush do
   let(:step) { workflow.steps.find_by!(kind: "stack_force_push") }
   let(:run) { Run.create!(job: job, step: step, trigger_kind: "stack_rebase") }
   let(:handler) { described_class.new(run) }
-  let(:workspace) { instance_double(WorkflowWorkspace, setup: nil, path: Pathname.new("/tmp/workspace")) }
+  let(:workspace) { prepared_step_workspace(workflow, path: Pathname.new("/tmp/workspace")) }
   let(:git) { instance_double(GitRunner) }
 
   before do
@@ -17,7 +17,8 @@ RSpec.describe Steps::StackForcePush do
 
     allow(handler).to receive(:workspace).and_return(workspace)
     allow(handler).to receive(:streaming_git).and_return(git)
-    client = instance_double(GithubClient, access_token: "token", branch_head_sha: nil)
+    client = GithubClient.new(user: job.user, access_token: "token")
+    allow(client).to receive(:branch_head_sha).and_return(nil)
     allow(GithubClient).to receive(:for).and_return(client)
     allow(job.repository).to receive(:authenticated_push_url).with("token").and_return("https://push.example/repo.git")
     allow(LandingQueueProcessor).to receive(:refresh_snapshot!).and_return([])
@@ -55,7 +56,9 @@ RSpec.describe Steps::StackForcePush do
       )
     )
 
-    expect { handler.call }.to raise_error(Steps::Base::StepFailed, /provider failed/)
+    expect { handler.call }.to raise_error(Steps::Base::StepFailed) do |error|
+      expect(error.evidence).to include("category" => "provider_failure")
+    end
     expect(run.job_logs.pluck(:chunk).join("\n")).not_to include("lease rejected")
     expect(workflow.reload.artifact("stack_publication_failure")).to include("category" => "provider_failure")
   end
@@ -69,7 +72,9 @@ RSpec.describe Steps::StackForcePush do
       )
     )
 
-    expect { handler.call }.to raise_error(Steps::Base::StepFailed, /lease rejected/)
+    expect { handler.call }.to raise_error(Steps::Base::StepFailed) do |error|
+      expect(error.evidence).to include("category" => "lease_rejected")
+    end
     expect(run.job_logs.pluck(:chunk).join("\n")).to include("remote branch moved")
     expect(workflow.reload.artifact("stack_publication_failure")).to include("category" => "lease_rejected")
   end
@@ -89,14 +94,29 @@ RSpec.describe Steps::StackForcePush do
       BranchTruth::Result.new(relation: :equivalent, outcome: :adopt_remote, local_sha: "def456", remote_sha: "fff999",
                               base_sha: nil, local_fresh: nil, remote_fresh: nil, evidence: {})
     )
-    verifier = instance_double(StackPublicationVerifier)
-    allow(StackPublicationVerifier).to receive(:new).and_return(verifier)
-    allow(verifier).to receive(:verify!)
+    job.update!(pr_number: 42, branch_name: "syrus/direct-5004")
+    workflow.set_artifact!(StackRebasePlan::STACK_ARTIFACT, [
+      { "job_id" => job.id, "pr_number" => job.pr_number, "branch_name" => job.branch_name,
+        "base_branch" => job.repository.default_branch, "parent_job_id" => nil }
+    ])
+    client = GithubClient.new(user: job.user, access_token: "token")
+    allow(GithubClient).to receive(:for).and_return(client)
+    allow(client).to receive(:update_pull_request_base)
+    allow(client).to receive(:branch_head_sha).and_return("fff999")
+    allow(client).to receive(:pull_request).and_return(OpenStruct.new(
+      head: OpenStruct.new(sha: "fff999"), base: OpenStruct.new(ref: job.repository.default_branch, sha: "base"),
+      mergeable: true, mergeable_state: "clean"
+    ))
+    allow(CommitsBehindCalculator).to receive(:call).and_return(0)
+    allow(PrStackFooter).to receive(:refresh!)
 
     handler.call
 
     expect(BranchTruth).to have_received(:classify).with(hash_including(local: "def456", remote: "fff999", rewritten_from: [ "abc123" ]))
-    expect(verifier).to have_received(:verify!).with(hash_including(expected_heads: { job.id => "fff999" }))
+    expect(workflow.reload.artifact("stack_publication")).to include(
+      "status" => "verified",
+      "members" => contain_exactly(include("job_id" => job.id, "expected_head_sha" => "fff999", "pr_head_sha" => "fff999"))
+    )
     expect(workflow.reload.artifact(StackRebasePlan::AGENT_PUSHES_ARTIFACT).first).to include(
       "post_sha" => "fff999", "rebased_sha" => "def456"
     )
@@ -116,7 +136,7 @@ RSpec.describe Steps::StackForcePush do
         branch_name: "syrus/child", state: "approved", parent_job: nil
       )
     end
-    let(:client) { instance_double(GithubClient) }
+    let(:client) { GithubClient.new(user: job.user, access_token: "ghp_test") }
     let(:head_sha) { "c" * 40 }
     let(:base_sha) { "b" * 40 }
 
@@ -148,7 +168,9 @@ RSpec.describe Steps::StackForcePush do
       allow(client).to receive(:update_pull_request_base).and_raise(Octokit::Unauthorized.new)
       allow(client).to receive(:branch_head_sha).and_return("r" * 40)
 
-      expect { handler.call }.to raise_error(Steps::Base::StepFailed, /provider auth failure/)
+      expect { handler.call }.to raise_error(Steps::Base::StepFailed) do |error|
+        expect(error.evidence).to include("category" => "provider_auth_failure")
+      end
 
       expect(workflow.reload.artifact("stack_publication_failure")).to include(
         "category" => "provider_auth_failure",
@@ -196,7 +218,9 @@ RSpec.describe Steps::StackForcePush do
 
       allow(client).to receive(:branch_head_sha).and_return(head_sha)
 
-      expect { handler.call }.to raise_error(Steps::Base::StepFailed, /derived stack topology/)
+      expect { handler.call }.to raise_error(Steps::Base::StepFailed) do |error|
+        expect(error.evidence).to include("category" => "postcondition_mismatch")
+      end
 
       expect(client).not_to have_received(:update_pull_request_base)
       expect(workflow.reload.artifact("stack_publication_failure")).to include(

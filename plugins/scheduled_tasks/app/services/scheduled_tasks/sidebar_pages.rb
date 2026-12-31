@@ -6,6 +6,9 @@ module ScheduledTasks
 
     COMPONENT = "scheduled_tasks/ScheduledTasksPage".freeze
 
+    def self.task_path(id) = "/scheduled_tasks/#{id}"
+    def self.template_path(id) = "/cron_templates/#{id}"
+
     def self.sidebar_pages
       [
         {
@@ -16,7 +19,7 @@ module ScheduledTasks
           paths: [
             "/scheduled_tasks",
             "/scheduled_tasks/new",
-            "/scheduled_tasks/:id",
+            task_path(":id"),
             "/scheduled_tasks/:id/edit",
             "/repositories/:repository_id/scheduled_tasks",
             "/repositories/:repository_id/scheduled_tasks/new"
@@ -33,7 +36,7 @@ module ScheduledTasks
           paths: [
             "/cron_templates",
             "/cron_templates/new",
-            "/cron_templates/:id",
+            template_path(":id"),
             "/cron_templates/:id/edit"
           ],
           component: COMPONENT,

@@ -22,6 +22,11 @@ older pages. Subscription, source-preference, feedback, regeneration, and dive
 mutations return only the record or launch result they changed instead of
 repeating the main briefing payload.
 
+In Go to… under **All**, search by topic title to open a topic directly.
+The repository and topic slug distinguish topics with the same title. Only
+topics in repositories you belong to directly or through a team appear.
+Searching leaves briefing bodies private and never starts generation.
+
 The generation pipeline creates one `Briefing` wrapper per
 `briefing_generate` Job and one `BriefingRevision` per generation Workflow.
 Generation appends blocks progressively through `submit_briefing_block` and

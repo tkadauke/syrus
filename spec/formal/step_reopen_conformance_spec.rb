@@ -22,6 +22,8 @@ require "rails_helper"
 # A path reopened the Step when it ends active (queued, or running once the
 # repair resumed it) having started cancelled or finished.
 RSpec.describe "StepReopen model conformance" do
+  include_context "stable plugin enablement during replay"
+
   cases = FormalConformance.cases("step_reopen")
   # The model's `after` order.
   paths = %w[cleanup_race cleanup_repair barrier_repair tail_walk]
@@ -55,16 +57,23 @@ RSpec.describe "StepReopen model conformance" do
     end
   end
 
-  # A fresh Workflow whose only Steps are the predecessor and the candidate.
-  def build(example, predecessor_state:)
-    job = Factories.job
-    workflow = job.latest_workflow
+  # Keep the real initial Workflow and replace its generated steps once.
+  # Each path reloads the same pristine pair inside its own savepoint.
+  def build_baseline(barrier)
+    workflow = Factories.job.latest_workflow
     workflow.steps.destroy_all
     loop_id = SecureRandom.uuid
-    predecessor = Step.create!(workflow: workflow, kind: "grader_fanout", position: 1, loop_id: loop_id, iteration: 1)
-    candidate = Step.create!(workflow: workflow, kind: candidate_kind(example.fetch("barrier")), position: 2,
-      loop_id: loop_id, iteration: 1)
+    predecessor = Step.create!(workflow:, kind: "grader_fanout", position: 1, loop_id:, iteration: 1)
+    candidate = Step.create!(workflow:, kind: candidate_kind(barrier), position: 2, loop_id:, iteration: 1)
     predecessor.update!(next_step: candidate)
+    predecessor.id
+  end
+
+  def build(example, predecessor_state:)
+    predecessor = Step.find(@predecessor_id)
+    candidate = predecessor.next_step
+    workflow = predecessor.workflow
+    job = workflow.job
     predecessor.update_columns(state: predecessor_state)
 
     state = example.fetch("state")
@@ -121,8 +130,9 @@ RSpec.describe "StepReopen model conformance" do
   end
 
   it "covers every input the fixture enumerates" do
-    expect(cases.size).to eq(324)
-    expect(cases.map { |c| c["cause"] }.uniq).to contain_exactly("terminal_workflow_cleanup", "manual_grade_loop_restart", "other")
+    expect_input_coverage(cases, flags: %w[barrier superseded], runs: %w[none failed_only succeeded],
+      cause: %w[terminal_workflow_cleanup manual_grade_loop_restart other],
+      state: %w[cancelled failed succeeded], workflow: %w[running queued cancelled])
   end
 
   it "builds a barrier exactly when the candidate is a retry-until barrier" do
@@ -130,13 +140,13 @@ RSpec.describe "StepReopen model conformance" do
     expect(Step::Kind.fetch(candidate_kind(false)).fail_policy).not_to eq(:loop_iteration)
   end
 
-  cases.each_with_index do |example, number|
-    reopened = example.fetch("reopened")
-    shape = example.values_at("state", "cause", "runs", "workflow").join("/")
-    flags = [ ("barrier" if example["barrier"]), ("superseded" if example["superseded"]) ].compact.join(", ")
-
-    it "case #{number}: #{shape} #{flags} is reopened by #{paths.zip(reopened).select(&:last).map(&:first).inspect}" do
-      expect(paths.map { |path| reopened_by(path, example) }).to eq(reopened)
+  cases.group_by { |row| row.values_at("state", "workflow", "barrier") }.each do |(state, workflow, barrier), rows|
+    it "checks every reopening path for a #{state} #{barrier ? 'barrier' : 'grader'} in a #{workflow} Workflow" do
+      @predecessor_id = build_baseline(barrier)
+      rows.each do |row|
+        actual = paths.map { |path| replay_from_baseline { reopened_by(path, row) } }
+        expect(actual).to eq(row.fetch("reopened")), "#{paths.inspect} for #{row.inspect}: got #{actual.inspect}"
+      end
     end
   end
 end

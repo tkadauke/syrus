@@ -7,13 +7,7 @@ require "rails_helper"
 # name (see CLAUDE.md, "Core specs must not enumerate plugin-provided
 # things" -- the same instinct applies to samplers in general).
 RSpec.describe SampleGlobalMetricsJob do
-  around do |example|
-    original = Syrus::Metrics.registry
-    Syrus::Metrics.reset!
-    example.run
-  ensure
-    Syrus::Metrics.instance_variable_set(:@registry, original)
-  end
+  before { allow(Syrus::Metrics).to receive(:registry).and_return(Syrus::Metrics::Registry.new) }
 
   it "samples every registered sampler without naming any of them" do
     probe = Class.new do

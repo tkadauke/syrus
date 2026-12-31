@@ -62,7 +62,10 @@ RSpec.describe "brand icons" do
     expect(ts_version).not_to be_nil
 
     layout = File.read(File.join(repo_root, "app/views/layouts/spa.html.erb"), encoding: "UTF-8")
-    layout_versions = layout.scan(%r{href="/(?:icon|apple-touch-icon)\.png\?v=(\d+)"}).flatten
-    expect(layout_versions).to eq([ ts_version, ts_version ])
+    %w[icon apple-touch-icon].each do |icon|
+      versions = layout.scan(%r{href="/#{icon}\.png\?v=(\d+)"}).flatten
+      expect(versions).not_to be_empty, "Missing versioned #{icon}.png"
+      expect(versions).to all(eq(ts_version))
+    end
   end
 end

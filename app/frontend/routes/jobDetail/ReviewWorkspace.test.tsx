@@ -3,77 +3,77 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { MemoryRouter } from "react-router-dom"
 import { stubVirtualizerMeasurements } from "../../test/virtualizerMeasurements"
-import * as performanceMarkers from "../../lib/performanceMarkers"
-import * as apiClient from "../../api/client"
-import { DEFAULT_REVIEW_DIFF_SETTINGS, fetchReviewDiffSettings } from "../../api/reviewDiffSettings"
+import { flushPerformanceMarkerQueue, resetPerformanceMarkersForTest } from "../../lib/performanceMarkers"
+import { resetBrowserPerformanceObserversForTest, type BrowserTracePayload } from "../../lib/performanceTrace"
+import { jsonResponse } from "../../testSupport"
+import { DEFAULT_REVIEW_DIFF_SETTINGS, type ReviewDiffSettingsPayload } from "../../api/reviewDiffSettings"
 import { ShortcutsHelpModal } from "../../components/ShortcutsHelpModal"
 import { ShortcutsProvider } from "../../contexts/ShortcutsContext"
 import type { DiffLineMetricProvider } from "../../components/diff/ReviewableDiff"
 import { ReviewWorkspace, fetchProfiledSourceDiff } from "./ReviewWorkspace"
-
-stubVirtualizerMeasurements()
-import {
-  createDiffReviewComment,
-  deleteDiffReviewComment,
-  fetchDiffReviewVersion,
-  fetchDiffReviewVersions,
-  fetchDiffReviewComments,
-  fetchJobSourceFileContent,
-  fetchJobSourceDiff,
-  replyToDiffReviewComment,
-  startJobDiscussionChat,
-  submitDiffReviewComments,
-  updateDiffReviewComment,
-  type DiffReviewComment,
-  type DiffReviewCommentsPayload,
-  type JobDetailPayload,
-  type JobSourceDiffPayload
+import type {
+  DiffReviewComment,
+  DiffReviewCommentsPayload,
+  DiffReviewVersionPayload,
+  DiffReviewVersionsPayload,
+  JobDetailPayload,
+  JobSourceDiffPayload
 } from "../../api/jobs"
 
-vi.mock("../../api/jobs", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../../api/jobs")>()
-  return {
-    ...actual,
-    createDiffReviewComment: vi.fn(),
-    deleteDiffReviewComment: vi.fn(),
-    fetchDiffReviewComments: vi.fn(),
-    fetchDiffReviewVersion: vi.fn(),
-    fetchDiffReviewVersions: vi.fn(),
-    fetchJobSourceFileContent: vi.fn(),
-    fetchJobSourceDiff: vi.fn(),
-    replyToDiffReviewComment: vi.fn(),
-    resolveDiffReviewComment: vi.fn(),
-    startJobDiscussionChat: vi.fn(),
-    submitDiffReviewComments: vi.fn(),
-    updateDiffReviewComment: vi.fn()
-  }
-})
+stubVirtualizerMeasurements()
 
-vi.mock("../../api/reviewDiffSettings", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../../api/reviewDiffSettings")>()
-  return {
-    ...actual,
-    fetchReviewDiffSettings: vi.fn()
-  }
-})
+const reads = new Map<string, (url: URL) => Response | Promise<Response>>()
+const requested: URL[] = []
+const writeRequest = vi.fn<typeof window.fetch>()
+
+function serveDiff(diff: JobSourceDiffPayload) {
+  reads.set(`/api/v1/app/jobs/${diff.job_id}/source_diff`, () => jsonResponse(diff))
+}
+
+function serveVersions(payload: DiffReviewVersionsPayload) {
+  reads.set(`/api/v1/app/jobs/${payload.job_id}/diff_review_versions`, () => jsonResponse(payload))
+}
+
+function serveVersion(snapshot: DiffReviewVersionPayload) {
+  reads.set(`/api/v1/app/jobs/${snapshot.job_id}/diff_review_versions/${snapshot.id}`, () => jsonResponse(snapshot))
+}
+
+function serveComments(payload: DiffReviewCommentsPayload | Promise<DiffReviewCommentsPayload>) {
+  reads.set(commentsPath, async () => jsonResponse(await payload))
+}
+
+function serveSettings(payload: ReviewDiffSettingsPayload) {
+  reads.set("/api/v1/app/review_diff_settings", () => jsonResponse(payload))
+}
+
+function requestedSnapshots() {
+  return requested.map((url) => url.pathname).filter((path) => path.includes("/diff_review_versions/"))
+}
 
 beforeEach(() => {
   window.localStorage.clear()
   vi.useRealTimers()
-  vi.mocked(createDiffReviewComment).mockReset()
-  vi.mocked(deleteDiffReviewComment).mockReset()
-  vi.mocked(fetchDiffReviewComments).mockReset()
-  vi.mocked(fetchDiffReviewVersion).mockReset()
-  vi.mocked(fetchDiffReviewVersions).mockReset()
-  vi.mocked(fetchJobSourceFileContent).mockReset()
-  vi.mocked(fetchJobSourceDiff).mockReset()
-  vi.mocked(replyToDiffReviewComment).mockReset()
-  vi.mocked(startJobDiscussionChat).mockReset()
-  vi.mocked(submitDiffReviewComments).mockReset()
-  vi.mocked(updateDiffReviewComment).mockReset()
-  vi.mocked(fetchReviewDiffSettings).mockReset()
-  vi.mocked(fetchReviewDiffSettings).mockResolvedValue({ review_diff_settings: DEFAULT_REVIEW_DIFF_SETTINGS })
-  HTMLElement.prototype.scrollIntoView = vi.fn()
+  requested.length = 0
+  reads.clear()
+  writeRequest.mockReset().mockImplementation(async () => jsonResponse({}))
+  serveSettings({ review_diff_settings: DEFAULT_REVIEW_DIFF_SETTINGS })
+  vi.spyOn(window, "fetch").mockImplementation(async (input, init) => {
+    if (init?.method && init.method !== "GET") return writeRequest(input, init)
+    const url = new URL(String(input), window.location.origin)
+    requested.push(url)
+    const handler = reads.get(url.pathname)
+    if (handler) return handler(url)
+    // Fall back to versions embedded in the diff when no separate list is available.
+    if (url.pathname.endsWith("/diff_review_versions")) return jsonResponse({}, 404)
+    if (url.pathname.endsWith("/diff_review_comments")) return jsonResponse({ comments: [] })
+    return jsonResponse({})
+  })
+  const original = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "scrollIntoView")
+  Object.defineProperty(HTMLElement.prototype, "scrollIntoView", { configurable: true, writable: true, value: vi.fn() })
+  return () => {
+    if (original) Object.defineProperty(HTMLElement.prototype, "scrollIntoView", original)
+    else Reflect.deleteProperty(HTMLElement.prototype, "scrollIntoView")
+  }
 })
 
 afterEach(() => {
@@ -112,10 +112,51 @@ function renderWorkspace(
   return { client, ...result, rerenderWorkspace: (currentPayload: JobDetailPayload) => result.rerender(workspace(currentPayload)) }
 }
 
+const commentsPath = "/api/v1/app/jobs/42/diff_review_comments"
+
+function commentCreation(fields: Partial<DiffReviewComment>) {
+  return {
+    path: commentsPath,
+    method: "POST",
+    body: expect.objectContaining({ diff_review_comment: expect.objectContaining(fields) })
+  }
+}
+
+function feedbackSubmission(ids: number[]) {
+  return {
+    path: `${commentsPath}/submit`,
+    method: "POST",
+    body: expect.objectContaining({ comment_ids: ids, all_versions: true })
+  }
+}
+
+function captureReviewWrites(response: unknown = {}, submitResponse?: unknown) {
+  const requests: { path: string; method: string; body: unknown }[] = []
+  writeRequest.mockImplementation(async (input, init) => {
+    const path = String(input)
+    const method = init?.method ?? "GET"
+    requests.push({ path, method, body: init?.body ? JSON.parse(String(init.body)) : undefined })
+    return jsonResponse(path === `${commentsPath}/submit` ? (submitResponse ?? response) : response)
+  })
+  return requests
+}
+
+// Serve ranges by their endpoints so a repeated read cannot consume the next selection.
+function stubSourceRanges(initial: JobSourceDiffPayload, ranges: Record<string, JobSourceDiffPayload | Promise<JobSourceDiffPayload> | Response>) {
+  reads.set(`/api/v1/app/jobs/${initial.job_id}/source_diff`, async (url) => {
+    const base = url.searchParams.get("base")
+    const head = url.searchParams.get("head")
+    if (!base && !head) return jsonResponse(initial)
+    const range = await ranges[`${base}..${head}`]
+    if (!range) return jsonResponse({}, 404)
+    return range instanceof Response ? range.clone() : jsonResponse(range)
+  })
+}
+
 describe("ReviewWorkspace", () => {
   it("can preserve canonical evidence without rendering its conversation sidebar", async () => {
-    vi.mocked(fetchJobSourceDiff).mockResolvedValue(sourceDiffPayload())
-    vi.mocked(fetchDiffReviewComments).mockResolvedValue(commentsPayload([]))
+    serveDiff(sourceDiffPayload())
+    serveComments(commentsPayload([]))
 
     renderWorkspace(jobPayload(), { showConversation: false })
 
@@ -126,7 +167,7 @@ describe("ReviewWorkspace", () => {
   })
 
   it("can place the canonical review conversation in an external decision panel", async () => {
-    vi.mocked(fetchJobSourceDiff).mockResolvedValue(
+    serveDiff(
       sourceDiffPayload({
         review_annotations: {
           actions: [],
@@ -137,7 +178,7 @@ describe("ReviewWorkspace", () => {
         }
       })
     )
-    vi.mocked(fetchDiffReviewComments).mockResolvedValue(commentsPayload([]))
+    serveComments(commentsPayload([]))
     const target = document.createElement("div")
     document.body.append(target)
 
@@ -150,16 +191,16 @@ describe("ReviewWorkspace", () => {
   })
 
   it("creates anchored comments from continuous diff lines, composed inline in the diff rather than the sidebar", async () => {
-    vi.mocked(fetchJobSourceDiff).mockResolvedValue(sourceDiffPayload())
-    vi.mocked(fetchDiffReviewComments).mockResolvedValue(commentsPayload([]))
-    vi.mocked(createDiffReviewComment).mockResolvedValue(commentsPayload([comment()]))
+    serveDiff(sourceDiffPayload())
+    serveComments(commentsPayload([]))
+    const writes = captureReviewWrites(commentsPayload([comment()]))
 
     renderWorkspace()
 
     fireEvent.click(await screen.findByRole("button", { name: "Comment on app/models/user.rb:new:1" }))
 
     const composer = screen.getByTestId("diff-review-composer")
-    const sidebar = screen.getByText("Review conversation").closest("section") as HTMLElement
+    const sidebar = screen.getByTestId("review-comments-panel")
     expect(sidebar.contains(composer)).toBe(false)
     expect(within(composer).getByLabelText("Comment")).toBeInTheDocument()
 
@@ -167,9 +208,8 @@ describe("ReviewWorkspace", () => {
     fireEvent.click(within(composer).getByRole("button", { name: "Create comment" }))
 
     await waitFor(() => {
-      expect(createDiffReviewComment).toHaveBeenCalledWith(
-        42,
-        expect.objectContaining({
+      expect(writes).toContainEqual(
+        commentCreation({
           body: "Please add a regression spec.",
           diff_review_version_id: 100,
           base_ref: "base-sha",
@@ -184,9 +224,9 @@ describe("ReviewWorkspace", () => {
   })
 
   it("creates an anchored comment with Cmd+Enter while plain Enter remains multiline", async () => {
-    vi.mocked(fetchJobSourceDiff).mockResolvedValue(sourceDiffPayload())
-    vi.mocked(fetchDiffReviewComments).mockResolvedValue(commentsPayload([]))
-    vi.mocked(createDiffReviewComment).mockResolvedValue(commentsPayload([comment()]))
+    serveDiff(sourceDiffPayload())
+    serveComments(commentsPayload([]))
+    const writes = captureReviewWrites(commentsPayload([comment()]))
 
     renderWorkspace()
 
@@ -195,14 +235,13 @@ describe("ReviewWorkspace", () => {
     const textarea = within(screen.getByTestId("diff-review-composer")).getByLabelText("Comment")
     fireEvent.change(textarea, { target: { value: "Please add a regression spec." } })
     expect(fireEvent.keyDown(textarea, { key: "Enter" })).toBe(true)
-    expect(createDiffReviewComment).not.toHaveBeenCalled()
+    expect(writes).not.toContainEqual(expect.objectContaining({ path: commentsPath, method: "POST" }))
 
     expect(fireEvent.keyDown(textarea, { key: "Enter", metaKey: true })).toBe(false)
 
     await waitFor(() => {
-      expect(createDiffReviewComment).toHaveBeenCalledWith(
-        42,
-        expect.objectContaining({
+      expect(writes).toContainEqual(
+        commentCreation({
           body: "Please add a regression spec.",
           path: "app/models/user.rb",
           side: "right",
@@ -223,10 +262,9 @@ describe("ReviewWorkspace", () => {
       anchor_key: "review",
       body: "Ship it after this note."
     })
-    vi.mocked(fetchJobSourceDiff).mockResolvedValue(sourceDiffPayload())
-    vi.mocked(fetchDiffReviewComments).mockResolvedValue(commentsPayload([]))
-    vi.mocked(createDiffReviewComment).mockResolvedValue(commentsPayload([globalComment]))
-    vi.mocked(submitDiffReviewComments).mockResolvedValue({
+    serveDiff(sourceDiffPayload())
+    serveComments(commentsPayload([]))
+    const writes = captureReviewWrites(commentsPayload([globalComment]), {
       message: "Diff comments submitted as chat feedback.",
       workflow: { id: 7, trigger_kind: "chat_feedback", state: "queued" },
       comments: [globalComment]
@@ -242,21 +280,20 @@ describe("ReviewWorkspace", () => {
     fireEvent.click(screen.getByRole("button", { name: "Submit Feedback" }))
 
     await waitFor(() => {
-      expect(createDiffReviewComment).toHaveBeenCalledWith(
-        42,
-        expect.objectContaining({
+      expect(writes).toContainEqual(
+        commentCreation({
           anchor_kind: "review",
           body: "Ship it after this note.",
           diff_review_version_id: 100
         })
       )
-      expect(submitDiffReviewComments).toHaveBeenCalledWith(42, [2], 100, true)
+      expect(writes).toContainEqual(feedbackSubmission([2]))
     })
     expect(within(screen.getByTestId("diff-review-composer")).getByLabelText("Comment")).toHaveValue("Please keep this draft.")
   })
 
   it("clears an unsaved line-comment draft when the displayed diff version changes", async () => {
-    vi.mocked(fetchJobSourceDiff).mockResolvedValue(
+    serveDiff(
       sourceDiffPayload({
         version: version({ id: 100, version_index: 1, label: "Initial implementation", run_id: 11 }),
         versions: [
@@ -265,8 +302,8 @@ describe("ReviewWorkspace", () => {
         ]
       })
     )
-    vi.mocked(fetchDiffReviewComments).mockResolvedValue(commentsPayload([]))
-    vi.mocked(fetchDiffReviewVersion).mockResolvedValue({
+    serveComments(commentsPayload([]))
+    serveVersion({
       ...version({
         id: 200,
         version_index: 2,
@@ -288,8 +325,10 @@ describe("ReviewWorkspace", () => {
     const listbox = screen.getByRole("listbox", { name: "Version" })
     fireEvent.click(within(listbox).getByRole("button", { name: "v2 RUN-22" }))
 
-    await waitFor(() => expect(fetchDiffReviewVersion).toHaveBeenCalledWith(42, 200))
+    await waitFor(() => expect(screen.getByLabelText("Version")).toHaveTextContent("Repair"))
     expect(screen.queryByTestId("diff-review-composer")).not.toBeInTheDocument()
+    fireEvent.click(await screen.findByRole("button", { name: "Comment on app/models/user.rb:new:1" }))
+    expect(screen.getByLabelText("Comment")).toHaveValue("")
   })
 
   it("does not request one Job's selected diff version after switching Jobs in the same mounted workspace", async () => {
@@ -298,22 +337,18 @@ describe("ReviewWorkspace", () => {
       version({ id: 200, job_id: 42, label: "Historical Job 42", version_index: 2, run_id: 22 })
     ]
     const secondVersion = version({ id: 300, job_id: 43, label: "Current Job 43", version_index: 1 })
-    vi.mocked(fetchJobSourceDiff).mockImplementation(async (jobId) =>
-      jobId === "42"
-        ? sourceDiffPayload({ job_id: 42, version: firstVersions[0], versions: firstVersions })
-        : sourceDiffPayload({ job_id: 43, version: secondVersion, versions: [secondVersion] })
-    )
-    vi.mocked(fetchDiffReviewVersions).mockImplementation(async (jobId) =>
-      Number(jobId) === 42 ? { job_id: 42, versions: firstVersions, latest_version_id: 200 } : { job_id: 43, versions: [secondVersion], latest_version_id: 300 }
-    )
-    vi.mocked(fetchDiffReviewVersion).mockResolvedValue({
+    serveDiff(sourceDiffPayload({ job_id: 42, version: firstVersions[0], versions: firstVersions }))
+    serveDiff(sourceDiffPayload({ job_id: 43, version: secondVersion, versions: [secondVersion] }))
+    serveVersions({ job_id: 42, versions: firstVersions, latest_version_id: 200 })
+    serveVersions({ job_id: 43, versions: [secondVersion], latest_version_id: 300 })
+    serveVersion({
       ...firstVersions[1],
       job_id: 42,
       default_ref: "main",
       diff_error: null,
       files: sourceDiffPayload().files
     })
-    vi.mocked(fetchDiffReviewComments).mockResolvedValue(commentsPayload([]))
+    serveComments(commentsPayload([]))
 
     const firstPayload = jobPayload()
     const secondPayload = { ...jobPayload(), job: { ...jobPayload().job, id: 43 } }
@@ -321,40 +356,41 @@ describe("ReviewWorkspace", () => {
 
     fireEvent.click(await screen.findByLabelText("Version"))
     fireEvent.click(within(screen.getByRole("listbox", { name: "Version" })).getByRole("button", { name: "v2 RUN-22" }))
-    await waitFor(() => expect(fetchDiffReviewVersion).toHaveBeenCalledWith(42, 200))
-    vi.mocked(fetchDiffReviewVersion).mockClear()
+    await waitFor(() => expect(requestedSnapshots()).toContain("/api/v1/app/jobs/42/diff_review_versions/200"))
+    requested.length = 0
 
     rerenderWorkspace(secondPayload)
 
     await waitFor(() => expect(screen.getByLabelText("Version")).toHaveTextContent("Current Job 43"))
-    expect(fetchDiffReviewVersion).not.toHaveBeenCalled()
+    expect(requestedSnapshots()).toEqual([])
   })
 
   it("falls back to the current canonical version when a selected historical version is missing", async () => {
     const currentVersion = version({ id: 100, label: "Current version", version_index: 1 })
     const missingVersion = version({ id: 200, label: "Missing version", version_index: 2, run_id: 22 })
-    vi.mocked(fetchJobSourceDiff).mockResolvedValue(sourceDiffPayload({ version: currentVersion, versions: [currentVersion, missingVersion] }))
-    vi.mocked(fetchDiffReviewVersions).mockResolvedValue({
+    serveDiff(sourceDiffPayload({ version: currentVersion, versions: [currentVersion, missingVersion] }))
+    serveVersions({
       job_id: 42,
       versions: [currentVersion, missingVersion],
       latest_version_id: 200
     })
-    vi.mocked(fetchDiffReviewVersion).mockRejectedValue(new Error("Couldn't find DiffReviewVersion"))
-    vi.mocked(fetchDiffReviewComments).mockResolvedValue(commentsPayload([]))
+    const missing = { message: "Missing historical snapshot", code: "not_found" }
+    reads.set("/api/v1/app/jobs/42/diff_review_versions/200", () => jsonResponse({ error: missing }, 404))
+    serveComments(commentsPayload([]))
 
     renderWorkspace()
 
     fireEvent.click(await screen.findByLabelText("Version"))
     fireEvent.click(within(screen.getByRole("listbox", { name: "Version" })).getByRole("button", { name: "v2 RUN-22" }))
 
-    await waitFor(() => expect(fetchDiffReviewVersion).toHaveBeenCalledWith(42, 200))
+    await waitFor(() => expect(requestedSnapshots()).toContain("/api/v1/app/jobs/42/diff_review_versions/200"))
     await waitFor(() => expect(screen.getByLabelText("Version")).toHaveTextContent("Current version"))
-    expect(screen.queryByText("Couldn't find DiffReviewVersion")).not.toBeInTheDocument()
+    expect(screen.queryByText(missing.message)).not.toBeInTheDocument()
   })
 
   it("does not render plugin review-note chrome when no annotations exist", async () => {
-    vi.mocked(fetchJobSourceDiff).mockResolvedValue(sourceDiffPayload())
-    vi.mocked(fetchDiffReviewComments).mockResolvedValue(commentsPayload([]))
+    serveDiff(sourceDiffPayload())
+    serveComments(commentsPayload([]))
 
     renderWorkspace()
 
@@ -364,7 +400,7 @@ describe("ReviewWorkspace", () => {
   })
 
   it("renders plugin review-note counts, cards, actions, and line markers", async () => {
-    vi.mocked(fetchJobSourceDiff).mockResolvedValue(
+    serveDiff(
       sourceDiffPayload({
         review_annotations: {
           annotations: {
@@ -379,14 +415,14 @@ describe("ReviewWorkspace", () => {
         }
       })
     )
-    vi.mocked(fetchDiffReviewComments).mockResolvedValue(commentsPayload([]))
+    serveComments(commentsPayload([]))
 
     renderWorkspace()
 
     expect(await screen.findByText("Review conversation")).toBeInTheDocument()
     expect(screen.getByText("Open: 1")).toBeInTheDocument()
     expect(screen.getByText("Review note detail")).toBeInTheDocument()
-    const sidebar = screen.getByText("Review conversation").closest("section") as HTMLElement
+    const sidebar = screen.getByTestId("review-comments-panel")
     expect(within(sidebar).getByText("note").tagName).toBe("CODE")
     expect(within(sidebar).getByText("copy").tagName).toBe("STRONG")
     expect(screen.getByRole("link", { name: "Acknowledge" })).toHaveAttribute("href", "/ack")
@@ -394,7 +430,7 @@ describe("ReviewWorkspace", () => {
   })
 
   it("renders review note cards through the plugin extension point, highlights ranges from the sidebar, and acknowledges notes", async () => {
-    const fetchSpy = vi.spyOn(window, "fetch").mockResolvedValue({
+    const fetchSpy = writeRequest.mockResolvedValue({
       ok: true,
       headers: new Headers({ "content-type": "application/json" }),
       json: async () => ({
@@ -404,7 +440,7 @@ describe("ReviewWorkspace", () => {
         notes: [{ id: 7, state: "acknowledged", discussion_entries: [] }]
       })
     } as Response)
-    vi.mocked(fetchJobSourceDiff).mockResolvedValue(
+    serveDiff(
       sourceDiffPayload({
         review_annotations: {
           annotations: {},
@@ -483,7 +519,7 @@ describe("ReviewWorkspace", () => {
         }
       })
     )
-    vi.mocked(fetchDiffReviewComments).mockResolvedValue(commentsPayload([]))
+    serveComments(commentsPayload([]))
 
     renderWorkspace()
 
@@ -495,7 +531,7 @@ describe("ReviewWorkspace", () => {
     expect(within(viewer).getByText("Inspect this branch")).toBeInTheDocument()
     expect(within(viewer).getByText(/The provider flagged/)).toBeInTheDocument()
     expect(within(viewer).queryByRole("button", { name: "app/models/user.rb new lines 1-1" })).not.toBeInTheDocument()
-    const sidebar = screen.getByText("Review conversation").closest("section") as HTMLElement
+    const sidebar = screen.getByTestId("review-comments-panel")
     expect(await within(sidebar).findByText("Inspect this branch")).toBeInTheDocument()
     expect(within(sidebar).getByText("setQueryData").tagName).toBe("CODE")
     expect(within(sidebar).getByText("ordering").tagName).toBe("STRONG")
@@ -506,14 +542,14 @@ describe("ReviewWorkspace", () => {
     expect(screen.getByText("1 open, 0 acknowledged (0 acknowledged directly, 0 discussed, 0 user-commented), 0 dismissed.")).toBeInTheDocument()
     expect(screen.getByText("Flagged")).toBeInTheDocument()
     expect(screen.getByText("Acknowledged")).toBeInTheDocument()
-    const highlightedRow = document.querySelector('[data-diff-review-annotation-ids~="cognitive_review_note:7"]')
+    const highlightedRow = screen.getByRole("row", { name: /\bnew\b/ })
     expect(highlightedRow).toHaveClass("bg-warning-bg/35")
-    const riskMetric = within(screen.getByText("new").closest("tr") as HTMLElement).getByTitle("1 open review-note obligation")
+    const riskMetric = within(highlightedRow).getByTitle("1 open review-note obligation")
     expect(riskMetric).toHaveAttribute("data-diff-metric-id", "cognitive_review.risk")
     expect(riskMetric).toHaveClass("bg-danger")
 
     expect(screen.queryByRole("button", { name: "View range" })).not.toBeInTheDocument()
-    const noteCard = within(sidebar).getByText("Inspect this branch").closest("article")!
+    const noteCard = within(sidebar).getByRole("article")
     const rangeButton = within(sidebar).getByText("app/models/user.rb new lines 1-1")
     expect(rangeButton).toHaveClass("max-w-full", "whitespace-normal", "break-all")
     const highlightedGutter = () => document.querySelector('[data-diff-review-annotation-ids~="cognitive_review_note:7"] td.ring-warning-border')
@@ -542,19 +578,24 @@ describe("ReviewWorkspace", () => {
       expect(highlightedGutter()).not.toBeInTheDocument()
     })
 
+    const scroll = vi.mocked(HTMLElement.prototype.scrollIntoView)
+    scroll.mockClear()
     fireEvent.click(rangeButton)
-    expect(highlightedRow?.scrollIntoView).toHaveBeenCalled()
+    await waitFor(() => expect(scroll.mock.contexts.some((target) => target instanceof HTMLElement && target.contains(highlightedRow))).toBe(true))
+
+    serveDiff(sourceDiffPayloadWithReviewNotes({ state: "acknowledged" }))
 
     fireEvent.click(within(sidebar).getByRole("button", { name: "Acknowledge" }))
 
     await waitFor(() => {
       expect(fetchSpy).toHaveBeenCalledWith("/api/v1/app/jobs/42/review_notes/7/acknowledge", expect.objectContaining({ method: "POST" }))
     })
-    await waitFor(() => expect(fetchJobSourceDiff).toHaveBeenCalledTimes(2))
+    expect(await screen.findByText("Open notes: 0")).toBeVisible()
+    expect(within(sidebar).queryByRole("button", { name: "Acknowledge" })).not.toBeInTheDocument()
   })
 
   it("creates a normal diff review comment with Review Note provenance from a note feedback reply", async () => {
-    const fetchSpy = vi.spyOn(window, "fetch").mockResolvedValue({
+    const fetchSpy = writeRequest.mockResolvedValue({
       ok: true,
       headers: new Headers({ "content-type": "application/json" }),
       json: async () =>
@@ -572,7 +613,7 @@ describe("ReviewWorkspace", () => {
           })
         ])
     } as Response)
-    vi.mocked(fetchJobSourceDiff).mockResolvedValue(
+    serveDiff(
       sourceDiffPayload({
         review_annotations: {
           annotations: {},
@@ -609,12 +650,12 @@ describe("ReviewWorkspace", () => {
         }
       })
     )
-    vi.mocked(fetchDiffReviewComments).mockResolvedValue(commentsPayload([]))
+    serveComments(commentsPayload([]))
 
     renderWorkspace()
 
-    const sidebar = (await screen.findByText("Review conversation")).closest("section") as HTMLElement
-    fireEvent.click(within(sidebar).getByRole("button", { name: "Reply" }))
+    const sidebar = await screen.findByTestId("review-comments-panel")
+    fireEvent.click(await within(sidebar).findByRole("button", { name: "Reply" }))
     expect(
       within(sidebar).getByText("Adds a draft review comment for this note. Use Submit Feedback in the sidebar to send selected comments to the agent.")
     ).toBeInTheDocument()
@@ -624,7 +665,7 @@ describe("ReviewWorkspace", () => {
     await waitFor(() => {
       expect(fetchSpy).toHaveBeenCalledWith("/api/v1/app/jobs/42/diff_review_comments", expect.objectContaining({ method: "POST" }))
     })
-    const createCall = fetchSpy.mock.calls.find(([url]) => url === "/api/v1/app/jobs/42/diff_review_comments")
+    const createCall = fetchSpy.mock.calls.find(([url, init]) => url === "/api/v1/app/jobs/42/diff_review_comments" && init?.method === "POST")
     const posted = JSON.parse(String((createCall?.[1] as RequestInit).body))
     expect(posted.diff_review_comment).toMatchObject({
       surface: "job_review_workspace",
@@ -655,23 +696,20 @@ describe("ReviewWorkspace", () => {
   })
 
   it("opens a prompt dialog for first review-note discussion and does not post until submitted", async () => {
-    const fetchSpy = vi.spyOn(window, "fetch").mockReturnValue(new Promise(() => {}))
-    vi.mocked(fetchJobSourceDiff).mockResolvedValue(sourceDiffPayloadWithReviewNotes())
-    vi.mocked(fetchDiffReviewComments).mockResolvedValue(commentsPayload([]))
+    const fetchSpy = writeRequest.mockReturnValue(new Promise(() => {}))
+    serveDiff(sourceDiffPayloadWithReviewNotes())
+    serveComments(commentsPayload([]))
 
     renderWorkspace()
 
     await screen.findAllByText("Inspect this branch")
-    const sidebar = screen.getByText("Review conversation").closest("section") as HTMLElement
-    const noteCard = await waitFor(() => {
-      const card = sidebar.querySelector('[data-cognitive-review-note-id="7"]') as HTMLElement | null
-      expect(card).not.toBeNull()
-      return card as HTMLElement
-    })
+    const sidebar = screen.getByTestId("review-comments-panel")
+    const noteCard = within(sidebar).getByRole("article")
     fireEvent.click(within(noteCard).getByRole("button", { name: "Discuss" }))
 
     expect(await screen.findByRole("dialog", { name: "Discuss review note" })).toBeInTheDocument()
     expect(fetchSpy).not.toHaveBeenCalledWith("/api/v1/app/jobs/42/diff_review_comments", expect.objectContaining({ method: "POST" }))
+    expect(fetchSpy).not.toHaveBeenCalledWith("/api/v1/app/jobs/42/review_notes/7/start_discussion", expect.objectContaining({ method: "POST" }))
 
     fireEvent.change(screen.getByLabelText("Initial prompt"), { target: { value: "Please inspect the lifecycle edge." } })
     fireEvent.click(screen.getByRole("button", { name: "Start discussion" }))
@@ -685,31 +723,32 @@ describe("ReviewWorkspace", () => {
         })
       )
     })
-    expect(within(noteCard).getAllByRole("button", { name: "Opening..." })[0]).toBeDisabled()
+    for (const action of await within(noteCard).findAllByRole("button", { name: "Opening..." })) expect(action).toBeDisabled()
     expect(within(noteCard).queryByRole("button", { name: "Acknowledge" })).not.toBeInTheDocument()
   })
 
   it("does not start review-note discussion when the prompt dialog is cancelled", async () => {
-    const fetchSpy = vi.spyOn(window, "fetch").mockResolvedValue(jsonResponse({}))
-    vi.mocked(fetchJobSourceDiff).mockResolvedValue(sourceDiffPayloadWithReviewNotes())
-    vi.mocked(fetchDiffReviewComments).mockResolvedValue(commentsPayload([]))
+    const fetchSpy = writeRequest.mockResolvedValue(jsonResponse({}))
+    serveDiff(sourceDiffPayloadWithReviewNotes())
+    serveComments(commentsPayload([]))
 
     renderWorkspace()
 
     await screen.findAllByText("Inspect this branch")
-    const sidebar = screen.getByText("Review conversation").closest("section") as HTMLElement
-    const noteCard = sidebar.querySelector('[data-cognitive-review-note-id="7"]') as HTMLElement
+    const sidebar = screen.getByTestId("review-comments-panel")
+    const noteCard = within(sidebar).getByRole("article")
     fireEvent.click(within(noteCard).getByRole("button", { name: "Discuss" }))
     fireEvent.change(await screen.findByLabelText("Initial prompt"), { target: { value: "Do not send this." } })
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }))
 
     expect(screen.queryByRole("dialog", { name: "Discuss review note" })).not.toBeInTheDocument()
     expect(fetchSpy).not.toHaveBeenCalledWith("/api/v1/app/jobs/42/diff_review_comments", expect.objectContaining({ method: "POST" }))
+    expect(fetchSpy).not.toHaveBeenCalledWith("/api/v1/app/jobs/42/review_notes/7/start_discussion", expect.objectContaining({ method: "POST" }))
   })
 
   it("hides acknowledge while first review-note discussion is pending and keeps the typed prompt on error", async () => {
-    const fetchSpy = vi.spyOn(window, "fetch")
-    vi.mocked(fetchJobSourceDiff).mockResolvedValue(
+    const fetchSpy = writeRequest
+    serveDiff(
       sourceDiffPayload({
         review_annotations: {
           annotations: {},
@@ -826,7 +865,7 @@ describe("ReviewWorkspace", () => {
         }
       })
     )
-    vi.mocked(fetchDiffReviewComments).mockResolvedValue(commentsPayload([]))
+    serveComments(commentsPayload([]))
 
     renderWorkspace()
 
@@ -843,9 +882,11 @@ describe("ReviewWorkspace", () => {
     expect(groupedMarker).toHaveClass("bg-success-bg", "text-success-text", "ring-success-border")
     expect(groupedMarker).not.toHaveClass("bg-warning-bg", "text-warning-text", "ring-warning-border")
 
-    fetchSpy.mockResolvedValueOnce(jsonResponse({ error: { message: "boom" } }, { status: 500 }))
-    const sidebar = screen.getByText("Review conversation").closest("section") as HTMLElement
-    const firstAcknowledgedCard = sidebar.querySelector('[data-cognitive-review-note-id="7"]') as HTMLElement
+    fetchSpy.mockResolvedValueOnce(jsonResponse({ error: { message: "boom" } }, 500))
+    const sidebar = screen.getByTestId("review-comments-panel")
+    const firstAcknowledgedCard = within(sidebar)
+      .getAllByRole("article")
+      .find((card) => within(card).queryByText("Inspect this branch"))!
     fireEvent.click(within(firstAcknowledgedCard).getByRole("button", { name: "Discuss" }))
     fireEvent.change(await screen.findByLabelText("Initial prompt"), { target: { value: "Keep this prompt." } })
     fireEvent.click(screen.getByRole("button", { name: "Start discussion" }))
@@ -859,15 +900,15 @@ describe("ReviewWorkspace", () => {
   })
 
   it("reopens an already-discussed review note without prompting for another message", async () => {
-    const fetchSpy = vi.spyOn(window, "fetch").mockReturnValue(new Promise(() => {}))
-    vi.mocked(fetchJobSourceDiff).mockResolvedValue(sourceDiffPayloadWithReviewNotes({ state: "discussed" }))
-    vi.mocked(fetchDiffReviewComments).mockResolvedValue(commentsPayload([]))
+    const fetchSpy = writeRequest.mockReturnValue(new Promise(() => {}))
+    serveDiff(sourceDiffPayloadWithReviewNotes({ state: "discussed" }))
+    serveComments(commentsPayload([]))
 
     renderWorkspace()
 
     await screen.findAllByText("Inspect this branch")
-    const sidebar = screen.getByText("Review conversation").closest("section") as HTMLElement
-    const noteCard = sidebar.querySelector('[data-cognitive-review-note-id="7"]') as HTMLElement
+    const sidebar = screen.getByTestId("review-comments-panel")
+    const noteCard = within(sidebar).getByRole("article")
     fireEvent.click(within(noteCard).getByRole("button", { name: "Discuss" }))
 
     await waitFor(() => {
@@ -877,8 +918,8 @@ describe("ReviewWorkspace", () => {
   })
 
   it("renders every changed file's diff without an internal max-height and navigates via the changed-files popup", async () => {
-    vi.mocked(fetchJobSourceDiff).mockResolvedValue(sourceDiffPayload())
-    vi.mocked(fetchDiffReviewComments).mockResolvedValue(commentsPayload([]))
+    serveDiff(sourceDiffPayload())
+    serveComments(commentsPayload([]))
 
     renderWorkspace()
 
@@ -901,15 +942,15 @@ describe("ReviewWorkspace", () => {
   })
 
   it("applies global review diff settings in the main review workspace", async () => {
-    vi.mocked(fetchReviewDiffSettings).mockResolvedValue({
+    serveSettings({
       review_diff_settings: {
         ...DEFAULT_REVIEW_DIFF_SETTINGS,
         desktop_view: "split",
         file_list: false
       }
     })
-    vi.mocked(fetchJobSourceDiff).mockResolvedValue(sourceDiffPayload())
-    vi.mocked(fetchDiffReviewComments).mockResolvedValue(commentsPayload([]))
+    serveDiff(sourceDiffPayload())
+    serveComments(commentsPayload([]))
 
     renderWorkspace()
 
@@ -919,8 +960,8 @@ describe("ReviewWorkspace", () => {
   })
 
   it("opens review settings from the main review workspace", async () => {
-    vi.mocked(fetchJobSourceDiff).mockResolvedValue(sourceDiffPayload())
-    vi.mocked(fetchDiffReviewComments).mockResolvedValue(commentsPayload([]))
+    serveDiff(sourceDiffPayload())
+    serveComments(commentsPayload([]))
 
     renderWorkspace()
 
@@ -939,8 +980,8 @@ describe("ReviewWorkspace", () => {
   })
 
   it("does not show the metric gutter selector when no metric candidates exist", async () => {
-    vi.mocked(fetchJobSourceDiff).mockResolvedValue(sourceDiffPayload())
-    vi.mocked(fetchDiffReviewComments).mockResolvedValue(commentsPayload([]))
+    serveDiff(sourceDiffPayload())
+    serveComments(commentsPayload([]))
 
     renderWorkspace()
 
@@ -952,8 +993,8 @@ describe("ReviewWorkspace", () => {
   })
 
   it("shows the metric gutter selector in review settings when review metrics are available", async () => {
-    vi.mocked(fetchJobSourceDiff).mockResolvedValue(sourceDiffPayloadWithCognitiveReviewRisk())
-    vi.mocked(fetchDiffReviewComments).mockResolvedValue(commentsPayload([]))
+    serveDiff(sourceDiffPayloadWithCognitiveReviewRisk())
+    serveComments(commentsPayload([]))
 
     renderWorkspace()
 
@@ -965,11 +1006,11 @@ describe("ReviewWorkspace", () => {
     expect(selector).toHaveValue("cognitive_review.risk")
     expect(within(selector).getByRole("option", { name: "Off" })).toBeInTheDocument()
     expect(within(selector).getByRole("option", { name: "Review-note risk" })).toBeInTheDocument()
-    expect(within(screen.getByText("new").closest("tr") as HTMLElement).getByTitle("1 open review-note obligation")).toHaveClass("bg-danger")
+    expect(within(screen.getByRole("row", { name: /\bnew\b/ })).getByTitle("1 open review-note obligation")).toHaveClass("bg-danger")
   })
 
   it("shows PR coverage in the metric gutter selector when coverage annotations are available", async () => {
-    const fetchSpy = vi.spyOn(window, "fetch").mockResolvedValue({
+    const fetchSpy = writeRequest.mockResolvedValue({
       ok: true,
       headers: new Headers({ "content-type": "application/json" }),
       json: async () => ({
@@ -979,17 +1020,17 @@ describe("ReviewWorkspace", () => {
         }
       })
     } as Response)
-    vi.mocked(fetchReviewDiffSettings).mockResolvedValue({ review_diff_settings: { ...DEFAULT_REVIEW_DIFF_SETTINGS, metric_gutter: "off" } })
-    vi.mocked(fetchJobSourceDiff).mockResolvedValue(sourceDiffPayloadWithCoverageAnnotations())
-    vi.mocked(fetchDiffReviewComments).mockResolvedValue(commentsPayload([]))
+    serveSettings({ review_diff_settings: { ...DEFAULT_REVIEW_DIFF_SETTINGS, metric_gutter: "off" } })
+    serveDiff(sourceDiffPayloadWithCoverageAnnotations())
+    serveComments(commentsPayload([]))
 
     renderWorkspace()
 
     await screen.findByText("Implementation review")
     fireEvent.click(screen.getByRole("button", { name: "Review settings" }))
     const selector = screen.getByLabelText("Metric gutter")
-    const coveredRow = screen.getByText("new").closest("tr") as HTMLElement
-    const uncoveredRow = screen.getByText("added").closest("tr") as HTMLElement
+    const coveredRow = screen.getByRole("row", { name: /\bnew\b/ })
+    const uncoveredRow = screen.getByRole("row", { name: /\badded\b/ })
 
     expect(selector).toHaveValue("off")
     expect(within(selector).getByRole("option", { name: "PR coverage" })).toBeInTheDocument()
@@ -1009,7 +1050,7 @@ describe("ReviewWorkspace", () => {
   })
 
   it("hides the metric gutter when disabled from the selector", async () => {
-    const fetchSpy = vi.spyOn(window, "fetch").mockResolvedValue({
+    const fetchSpy = writeRequest.mockResolvedValue({
       ok: true,
       headers: new Headers({ "content-type": "application/json" }),
       json: async () => ({
@@ -1019,8 +1060,8 @@ describe("ReviewWorkspace", () => {
         }
       })
     } as Response)
-    vi.mocked(fetchJobSourceDiff).mockResolvedValue(sourceDiffPayloadWithCognitiveReviewRisk())
-    vi.mocked(fetchDiffReviewComments).mockResolvedValue(commentsPayload([]))
+    serveDiff(sourceDiffPayloadWithCognitiveReviewRisk())
+    serveComments(commentsPayload([]))
 
     renderWorkspace()
 
@@ -1041,7 +1082,7 @@ describe("ReviewWorkspace", () => {
   })
 
   it("toggles the selected metric gutter with a keyboard shortcut and lists it in help", async () => {
-    vi.spyOn(window, "fetch").mockImplementation(async (_url, init) => {
+    writeRequest.mockImplementation(async (_url, init) => {
       const parsed = JSON.parse(String((init as RequestInit).body))
       return {
         ok: true,
@@ -1054,9 +1095,9 @@ describe("ReviewWorkspace", () => {
         })
       } as Response
     })
-    vi.mocked(fetchReviewDiffSettings).mockResolvedValue({ review_diff_settings: { ...DEFAULT_REVIEW_DIFF_SETTINGS, metric_gutter: "coverage.pr" } })
-    vi.mocked(fetchJobSourceDiff).mockResolvedValue(sourceDiffPayloadWithCoverageAnnotations())
-    vi.mocked(fetchDiffReviewComments).mockResolvedValue(commentsPayload([]))
+    serveSettings({ review_diff_settings: { ...DEFAULT_REVIEW_DIFF_SETTINGS, metric_gutter: "coverage.pr" } })
+    serveDiff(sourceDiffPayloadWithCoverageAnnotations())
+    serveComments(commentsPayload([]))
 
     function Harness({ helpOpen }: { helpOpen: boolean }) {
       return (
@@ -1073,7 +1114,7 @@ describe("ReviewWorkspace", () => {
     const { rerender } = render(<Harness helpOpen={false} />)
 
     await screen.findByText("Implementation review")
-    expect(within(screen.getByText("new").closest("tr") as HTMLElement).getByTitle("Changed line covered by tests")).toBeInTheDocument()
+    expect(within(screen.getByRole("row", { name: /\bnew\b/ })).getByTitle("Changed line covered by tests")).toBeInTheDocument()
 
     fireEvent.keyDown(window, { altKey: true, shiftKey: true, key: "G" })
 
@@ -1081,7 +1122,7 @@ describe("ReviewWorkspace", () => {
 
     fireEvent.keyDown(window, { altKey: true, shiftKey: true, key: "G" })
 
-    await waitFor(() => expect(within(screen.getByText("new").closest("tr") as HTMLElement).getByTitle("Changed line covered by tests")).toBeInTheDocument())
+    await waitFor(() => expect(within(screen.getByRole("row", { name: /\bnew\b/ })).getByTitle("Changed line covered by tests")).toBeInTheDocument())
 
     rerender(<Harness helpOpen />)
 
@@ -1091,7 +1132,7 @@ describe("ReviewWorkspace", () => {
   })
 
   it("persists review diff shortcut changes and applies them to the visible diff immediately", async () => {
-    const fetchSpy = vi.spyOn(window, "fetch").mockResolvedValue({
+    const fetchSpy = writeRequest.mockResolvedValue({
       ok: true,
       headers: new Headers({ "content-type": "application/json" }),
       json: async () => ({
@@ -1101,17 +1142,19 @@ describe("ReviewWorkspace", () => {
         }
       })
     } as Response)
-    vi.mocked(fetchJobSourceDiff).mockResolvedValue(sourceDiffPayload())
-    vi.mocked(fetchDiffReviewComments).mockResolvedValue(commentsPayload([]))
+    serveDiff(sourceDiffPayload())
+    serveComments(commentsPayload([]))
 
     const { client } = renderWorkspace()
 
     await screen.findByText("Implementation review")
-    expect(screen.getAllByTestId("diff-file-scroll")[0]).toHaveClass("overflow-x-scroll")
+    for (const file of screen.getAllByTestId("diff-file-scroll")) expect(file).toHaveClass("overflow-x-scroll")
 
     fireEvent.keyDown(window, { altKey: true, shiftKey: true, key: "W" })
 
-    await waitFor(() => expect(screen.getAllByTestId("diff-file-scroll")[0]).toHaveClass("overflow-x-hidden"))
+    await waitFor(() => {
+      for (const file of screen.getAllByTestId("diff-file-scroll")) expect(file).toHaveClass("overflow-x-hidden")
+    })
     await waitFor(() =>
       expect(fetchSpy).toHaveBeenCalledWith(
         "/api/v1/app/review_diff_settings",
@@ -1127,7 +1170,7 @@ describe("ReviewWorkspace", () => {
   })
 
   it("cycles split/unified view and exposes review shortcuts in the help modal", async () => {
-    vi.spyOn(window, "fetch").mockResolvedValue({
+    writeRequest.mockResolvedValue({
       ok: true,
       headers: new Headers({ "content-type": "application/json" }),
       json: async () => ({
@@ -1137,8 +1180,8 @@ describe("ReviewWorkspace", () => {
         }
       })
     } as Response)
-    vi.mocked(fetchJobSourceDiff).mockResolvedValue(sourceDiffPayload())
-    vi.mocked(fetchDiffReviewComments).mockResolvedValue(commentsPayload([]))
+    serveDiff(sourceDiffPayload())
+    serveComments(commentsPayload([]))
 
     function Harness({ helpOpen }: { helpOpen: boolean }) {
       return (
@@ -1171,8 +1214,8 @@ describe("ReviewWorkspace", () => {
   })
 
   it("does not render a pending-feedback pill in the summary header", async () => {
-    vi.mocked(fetchJobSourceDiff).mockResolvedValue(sourceDiffPayload())
-    vi.mocked(fetchDiffReviewComments).mockResolvedValue(commentsPayload([]))
+    serveDiff(sourceDiffPayload())
+    serveComments(commentsPayload([]))
 
     renderWorkspace()
 
@@ -1182,8 +1225,8 @@ describe("ReviewWorkspace", () => {
   })
 
   it("never wraps the diff viewer in an ancestor whose overflow captures vertical stickiness", async () => {
-    vi.mocked(fetchJobSourceDiff).mockResolvedValue(sourceDiffPayload())
-    vi.mocked(fetchDiffReviewComments).mockResolvedValue(commentsPayload([]))
+    serveDiff(sourceDiffPayload())
+    serveComments(commentsPayload([]))
 
     renderWorkspace()
 
@@ -1198,11 +1241,11 @@ describe("ReviewWorkspace", () => {
 
   it("renders before/after image thumbnails for a patch-less image file instead of the generic placeholder", async () => {
     const payload = sourceDiffPayload()
-    vi.mocked(fetchJobSourceDiff).mockResolvedValue({
+    serveDiff({
       ...payload,
       files: [...payload.files, { additions: 0, deletions: 0, is_image: true, patch: null, path: "app/assets/images/logo.png", status: "modified" }]
     })
-    vi.mocked(fetchDiffReviewComments).mockResolvedValue(commentsPayload([]))
+    serveComments(commentsPayload([]))
 
     renderWorkspace()
 
@@ -1218,8 +1261,8 @@ describe("ReviewWorkspace", () => {
   })
 
   it("starts review artifacts collapsed and expands them on demand", async () => {
-    vi.mocked(fetchJobSourceDiff).mockResolvedValue(sourceDiffPayload())
-    vi.mocked(fetchDiffReviewComments).mockResolvedValue(commentsPayload([]))
+    serveDiff(sourceDiffPayload())
+    serveComments(commentsPayload([]))
 
     renderWorkspace()
 
@@ -1234,8 +1277,8 @@ describe("ReviewWorkspace", () => {
   })
 
   it("includes skipped security review findings in review artifacts", async () => {
-    vi.mocked(fetchJobSourceDiff).mockResolvedValue(sourceDiffPayload())
-    vi.mocked(fetchDiffReviewComments).mockResolvedValue(commentsPayload([]))
+    serveDiff(sourceDiffPayload())
+    serveComments(commentsPayload([]))
 
     renderWorkspace({
       ...jobPayload(),
@@ -1248,8 +1291,8 @@ describe("ReviewWorkspace", () => {
   })
 
   it("renders typed artifacts inline instead of a bare renderer_type label", async () => {
-    vi.mocked(fetchJobSourceDiff).mockResolvedValue(sourceDiffPayload())
-    vi.mocked(fetchDiffReviewComments).mockResolvedValue(commentsPayload([]))
+    serveDiff(sourceDiffPayload())
+    serveComments(commentsPayload([]))
 
     renderWorkspace({
       ...jobPayload(),
@@ -1275,8 +1318,8 @@ describe("ReviewWorkspace", () => {
   })
 
   it("keeps submitted visual-review screenshots out of Review artifacts without hiding unrelated image artifacts", async () => {
-    vi.mocked(fetchJobSourceDiff).mockResolvedValue(sourceDiffPayload())
-    vi.mocked(fetchDiffReviewComments).mockResolvedValue(commentsPayload([]))
+    serveDiff(sourceDiffPayload())
+    serveComments(commentsPayload([]))
 
     renderWorkspace({
       ...jobPayload(),
@@ -1345,8 +1388,8 @@ describe("ReviewWorkspace", () => {
   })
 
   it("omits Visual evidence entirely when there are no captures or visual artifacts", async () => {
-    vi.mocked(fetchJobSourceDiff).mockResolvedValue(sourceDiffPayload())
-    vi.mocked(fetchDiffReviewComments).mockResolvedValue(commentsPayload([]))
+    serveDiff(sourceDiffPayload())
+    serveComments(commentsPayload([]))
 
     renderWorkspace({
       ...jobPayload(),
@@ -1362,8 +1405,8 @@ describe("ReviewWorkspace", () => {
   })
 
   it("renders an explicit empty visual-evidence state for a focused workspace", async () => {
-    vi.mocked(fetchJobSourceDiff).mockResolvedValue(sourceDiffPayload())
-    vi.mocked(fetchDiffReviewComments).mockResolvedValue(commentsPayload([]))
+    serveDiff(sourceDiffPayload())
+    serveComments(commentsPayload([]))
 
     renderWorkspace(
       { ...jobPayload(), typed_artifacts: [], visual_evidence: { captured_count: 0, submitted_count: 0, screenshots: [] } },
@@ -1374,8 +1417,8 @@ describe("ReviewWorkspace", () => {
   })
 
   it("renders ordinary image_diff artifacts in Visual evidence and leaves Review artifacts without visual renderers", async () => {
-    vi.mocked(fetchJobSourceDiff).mockResolvedValue(sourceDiffPayload())
-    vi.mocked(fetchDiffReviewComments).mockResolvedValue(commentsPayload([]))
+    serveDiff(sourceDiffPayload())
+    serveComments(commentsPayload([]))
 
     renderWorkspace({
       ...jobPayload(),
@@ -1403,8 +1446,8 @@ describe("ReviewWorkspace", () => {
   })
 
   it("keeps curated and retained gallery captures behind the toggle", async () => {
-    vi.mocked(fetchJobSourceDiff).mockResolvedValue(sourceDiffPayload())
-    vi.mocked(fetchDiffReviewComments).mockResolvedValue(commentsPayload([]))
+    serveDiff(sourceDiffPayload())
+    serveComments(commentsPayload([]))
     const shot = (id: string, status: "draft" | "submitted", title: string) => ({
       id,
       workflow_id: 9,
@@ -1433,8 +1476,8 @@ describe("ReviewWorkspace", () => {
   })
 
   it("opens canonical visual evidence in response to external navigation", async () => {
-    vi.mocked(fetchJobSourceDiff).mockResolvedValue(sourceDiffPayload())
-    vi.mocked(fetchDiffReviewComments).mockResolvedValue(commentsPayload([]))
+    serveDiff(sourceDiffPayload())
+    serveComments(commentsPayload([]))
     const screenshot = (id: string, title: string) => ({
       id,
       workflow_id: 9,
@@ -1470,8 +1513,8 @@ describe("ReviewWorkspace", () => {
   })
 
   it("shows before/after comparisons in Visual evidence instead of Review artifacts", async () => {
-    vi.mocked(fetchJobSourceDiff).mockResolvedValue(sourceDiffPayload())
-    vi.mocked(fetchDiffReviewComments).mockResolvedValue(commentsPayload([]))
+    serveDiff(sourceDiffPayload())
+    serveComments(commentsPayload([]))
 
     renderWorkspace({
       ...jobPayload(),
@@ -1505,8 +1548,8 @@ describe("ReviewWorkspace", () => {
   })
 
   it("defaults multiple matching review artifacts to the latest artifact instead of expanding every body", async () => {
-    vi.mocked(fetchJobSourceDiff).mockResolvedValue(sourceDiffPayload())
-    vi.mocked(fetchDiffReviewComments).mockResolvedValue(commentsPayload([]))
+    serveDiff(sourceDiffPayload())
+    serveComments(commentsPayload([]))
 
     renderWorkspace({
       ...jobPayload(),
@@ -1548,8 +1591,8 @@ describe("ReviewWorkspace", () => {
   })
 
   it("lets reviewers choose an older artifact for the current diff selection", async () => {
-    vi.mocked(fetchJobSourceDiff).mockResolvedValue(sourceDiffPayload())
-    vi.mocked(fetchDiffReviewComments).mockResolvedValue(commentsPayload([]))
+    serveDiff(sourceDiffPayload())
+    serveComments(commentsPayload([]))
 
     renderWorkspace({
       ...jobPayload(),
@@ -1594,8 +1637,8 @@ describe("ReviewWorkspace", () => {
   })
 
   it("labels a version-matched review artifact with version, workflow/run, trigger kind, iteration, and sha range", async () => {
-    vi.mocked(fetchJobSourceDiff).mockResolvedValue(sourceDiffPayload())
-    vi.mocked(fetchDiffReviewComments).mockResolvedValue(commentsPayload([]))
+    serveDiff(sourceDiffPayload())
+    serveComments(commentsPayload([]))
 
     renderWorkspace({
       ...jobPayload(),
@@ -1632,8 +1675,8 @@ describe("ReviewWorkspace", () => {
   })
 
   it("shows a provenance-less artifact as unversioned instead of hiding it", async () => {
-    vi.mocked(fetchJobSourceDiff).mockResolvedValue(sourceDiffPayload())
-    vi.mocked(fetchDiffReviewComments).mockResolvedValue(commentsPayload([]))
+    serveDiff(sourceDiffPayload())
+    serveComments(commentsPayload([]))
 
     renderWorkspace({
       ...jobPayload(),
@@ -1656,13 +1699,13 @@ describe("ReviewWorkspace", () => {
   })
 
   it("filters out artifacts tied to a different diff review version while keeping unversioned ones selectable", async () => {
-    vi.mocked(fetchJobSourceDiff).mockResolvedValue(
+    serveDiff(
       sourceDiffPayload({
         version: version({ id: 100 }),
         versions: [version({ id: 100 }), version({ id: 200, version_index: 2, label: "Chat feedback #1" })]
       })
     )
-    vi.mocked(fetchDiffReviewComments).mockResolvedValue(commentsPayload([]))
+    serveComments(commentsPayload([]))
 
     renderWorkspace({
       ...jobPayload(),
@@ -1729,14 +1772,14 @@ describe("ReviewWorkspace", () => {
       reason: "source_diff",
       metadata: { range_kind: "all_changes" }
     })
-    vi.mocked(fetchJobSourceDiff).mockResolvedValue(
+    serveDiff(
       sourceDiffPayload({
         head_sha: "all-changes-head",
         version: allChangesVersion,
         versions: [initialVersion, repairVersion, allChangesVersion]
       })
     )
-    vi.mocked(fetchDiffReviewComments).mockResolvedValue(commentsPayload([], 500))
+    serveComments(commentsPayload([], 500))
 
     renderWorkspace({
       ...jobPayload(),
@@ -1801,7 +1844,7 @@ describe("ReviewWorkspace", () => {
   })
 
   it("resets artifact selection to the latest artifact when the diff version changes", async () => {
-    vi.mocked(fetchJobSourceDiff).mockResolvedValue(
+    serveDiff(
       sourceDiffPayload({
         version: version({ id: 100, version_index: 1, label: "Initial implementation", run_id: 11 }),
         versions: [
@@ -1810,14 +1853,14 @@ describe("ReviewWorkspace", () => {
         ]
       })
     )
-    vi.mocked(fetchDiffReviewVersion).mockResolvedValue({
+    serveVersion({
       ...version({ id: 200, version_index: 2, label: "Repair", run_id: 22, head_sha: "repair-head-sha" }),
       job_id: 42,
       default_ref: "main",
       diff_error: null,
       files: sourceDiffPayload().files
     })
-    vi.mocked(fetchDiffReviewComments).mockResolvedValue(commentsPayload([]))
+    serveComments(commentsPayload([]))
 
     renderWorkspace({
       ...jobPayload(),
@@ -1884,9 +1927,9 @@ describe("ReviewWorkspace", () => {
   })
 
   it("creates a whole-review comment from the permanent comment form", async () => {
-    vi.mocked(fetchJobSourceDiff).mockResolvedValue(sourceDiffPayload())
-    vi.mocked(fetchDiffReviewComments).mockResolvedValue(commentsPayload([]))
-    vi.mocked(createDiffReviewComment).mockResolvedValue(
+    serveDiff(sourceDiffPayload())
+    serveComments(commentsPayload([]))
+    const writes = captureReviewWrites(
       commentsPayload([comment({ anchor_kind: "review", path: null, side: null, new_line: null, anchor_key: "review", body: "Looks great overall." })])
     )
 
@@ -1901,9 +1944,8 @@ describe("ReviewWorkspace", () => {
     fireEvent.click(commentButton)
 
     await waitFor(() => {
-      expect(createDiffReviewComment).toHaveBeenCalledWith(
-        42,
-        expect.objectContaining({
+      expect(writes).toContainEqual(
+        commentCreation({
           anchor_kind: "review",
           body: "Looks great overall.",
           diff_review_version_id: 100,
@@ -1917,16 +1959,16 @@ describe("ReviewWorkspace", () => {
   })
 
   it("creates a comment from non-empty text then submits the whole review when Submit Feedback is clicked", async () => {
-    vi.mocked(fetchJobSourceDiff).mockResolvedValue(sourceDiffPayload())
-    vi.mocked(fetchDiffReviewComments).mockResolvedValue(commentsPayload([comment({ id: 1 })]))
-    vi.mocked(createDiffReviewComment).mockResolvedValue(
-      commentsPayload([comment({ id: 2, anchor_kind: "review", path: null, side: null, new_line: null, anchor_key: "review", body: "One more thing." })])
+    serveDiff(sourceDiffPayload())
+    serveComments(commentsPayload([comment({ id: 1 })]))
+    const writes = captureReviewWrites(
+      commentsPayload([comment({ id: 2, anchor_kind: "review", path: null, side: null, new_line: null, anchor_key: "review", body: "One more thing." })]),
+      {
+        message: "Diff comments submitted as chat feedback.",
+        workflow: { id: 7, trigger_kind: "chat_feedback", state: "queued" },
+        comments: []
+      }
     )
-    vi.mocked(submitDiffReviewComments).mockResolvedValue({
-      message: "Diff comments submitted as chat feedback.",
-      workflow: { id: 7, trigger_kind: "chat_feedback", state: "queued" },
-      comments: []
-    })
 
     renderWorkspace()
 
@@ -1935,9 +1977,8 @@ describe("ReviewWorkspace", () => {
     fireEvent.click(screen.getByRole("button", { name: "Submit Feedback" }))
 
     await waitFor(() => {
-      expect(createDiffReviewComment).toHaveBeenCalledWith(
-        42,
-        expect.objectContaining({
+      expect(writes).toContainEqual(
+        commentCreation({
           anchor_kind: "review",
           body: "One more thing.",
           diff_review_version_id: 100,
@@ -1946,24 +1987,23 @@ describe("ReviewWorkspace", () => {
       )
     })
     await waitFor(() => {
-      expect(submitDiffReviewComments).toHaveBeenCalledWith(42, [1, 2], 100, true)
+      expect(writes).toContainEqual(feedbackSubmission([1, 2]))
     })
   })
 
   it("makes the comments sidebar a sticky, viewport-height column", async () => {
-    vi.mocked(fetchJobSourceDiff).mockResolvedValue(sourceDiffPayload())
-    vi.mocked(fetchDiffReviewComments).mockResolvedValue(commentsPayload([]))
+    serveDiff(sourceDiffPayload())
+    serveComments(commentsPayload([]))
 
     renderWorkspace()
 
-    const sidebarSection = await screen.findByText("Review conversation")
-    const stickyWrapper = sidebarSection.closest("section")?.parentElement
+    const stickyWrapper = await screen.findByTestId("review-comments-panel")
     expect(stickyWrapper).toHaveClass("lg:sticky", "lg:top-0", "lg:h-screen", "lg:overflow-y-auto")
   })
 
   it("keeps the natural-scroll diff in page flow without an internal vertical overflow wrapper", async () => {
-    vi.mocked(fetchJobSourceDiff).mockResolvedValue(sourceDiffPayload())
-    vi.mocked(fetchDiffReviewComments).mockResolvedValue(commentsPayload([]))
+    serveDiff(sourceDiffPayload())
+    serveComments(commentsPayload([]))
 
     renderWorkspace()
 
@@ -1975,8 +2015,8 @@ describe("ReviewWorkspace", () => {
   })
 
   it("renders the comments splitter expanded at the previous default width", async () => {
-    vi.mocked(fetchJobSourceDiff).mockResolvedValue(sourceDiffPayload())
-    vi.mocked(fetchDiffReviewComments).mockResolvedValue(commentsPayload([]))
+    serveDiff(sourceDiffPayload())
+    serveComments(commentsPayload([]))
 
     renderWorkspace()
 
@@ -1985,12 +2025,12 @@ describe("ReviewWorkspace", () => {
     expect(separator).toHaveAttribute("aria-valuenow", "384")
     expect(separator).toHaveClass("h-screen", "lg:sticky", "lg:top-0")
     expect(screen.getByTestId("review-comments-panel")).toHaveStyle({ width: "384px" })
-    expect(screen.queryByTestId("review-comments-rail")).not.toBeInTheDocument()
+    expect(screen.queryByRole("complementary", { name: "Collapsed review conversation" })).not.toBeInTheDocument()
   })
 
   it("collapses and reopens the comments panel with a splitter click and remembers the preference", async () => {
-    vi.mocked(fetchJobSourceDiff).mockResolvedValue(sourceDiffPayload())
-    vi.mocked(fetchDiffReviewComments).mockResolvedValue(commentsPayload([]))
+    serveDiff(sourceDiffPayload())
+    serveComments(commentsPayload([]))
 
     renderWorkspace()
 
@@ -1999,21 +2039,21 @@ describe("ReviewWorkspace", () => {
 
     fireEvent.click(separator)
 
-    expect(screen.getByTestId("review-comments-panel")).toHaveClass("hidden")
-    expect(screen.getByTestId("review-comments-rail")).toBeInTheDocument()
+    expect(screen.queryByText("Review conversation")).not.toBeInTheDocument()
+    expect(screen.getByRole("complementary", { name: "Collapsed review conversation" })).toBeInTheDocument()
     expect(window.localStorage.getItem("syrus.review.comments.collapsed")).toBe("true")
 
     fireEvent.click(separator)
 
-    expect(screen.getByTestId("review-comments-panel")).not.toHaveClass("hidden")
-    expect(screen.queryByTestId("review-comments-rail")).not.toBeInTheDocument()
+    expect(screen.getByText("Review conversation")).toBeVisible()
+    expect(screen.queryByRole("complementary", { name: "Collapsed review conversation" })).not.toBeInTheDocument()
     expect(window.localStorage.getItem("syrus.review.comments.collapsed")).toBe("false")
   })
 
   it("restores a persisted custom comments width", async () => {
     window.localStorage.setItem("syrus.review.comments.width", "512")
-    vi.mocked(fetchJobSourceDiff).mockResolvedValue(sourceDiffPayload())
-    vi.mocked(fetchDiffReviewComments).mockResolvedValue(commentsPayload([]))
+    serveDiff(sourceDiffPayload())
+    serveComments(commentsPayload([]))
 
     renderWorkspace()
 
@@ -2023,8 +2063,8 @@ describe("ReviewWorkspace", () => {
   })
 
   it("resizes from the splitter and snaps the comments panel collapsed below the threshold", async () => {
-    vi.mocked(fetchJobSourceDiff).mockResolvedValue(sourceDiffPayload())
-    vi.mocked(fetchDiffReviewComments).mockResolvedValue(commentsPayload([]))
+    serveDiff(sourceDiffPayload())
+    serveComments(commentsPayload([]))
 
     renderWorkspace()
 
@@ -2042,12 +2082,13 @@ describe("ReviewWorkspace", () => {
     fireEvent.mouseMove(window, { clientX: 1200 })
     fireEvent.mouseUp(window, { clientX: 1200 })
 
-    expect(screen.getByTestId("review-comments-panel")).toHaveClass("hidden")
+    expect(screen.queryByText("Review conversation")).not.toBeInTheDocument()
+    expect(screen.getByRole("complementary", { name: "Collapsed review conversation" })).toBeInTheDocument()
     expect(window.localStorage.getItem("syrus.review.comments.collapsed")).toBe("true")
   })
 
   it("shows collapsed rail badges only for versions with comments and peeks the panel on hover", async () => {
-    vi.mocked(fetchJobSourceDiff).mockResolvedValue(
+    serveDiff(
       sourceDiffPayload({
         version: version({ id: 300, version_index: 3, label: "Preview fixture without comments" }),
         versions: [
@@ -2057,7 +2098,7 @@ describe("ReviewWorkspace", () => {
         ]
       })
     )
-    vi.mocked(fetchDiffReviewComments).mockResolvedValue(
+    serveComments(
       commentsPayload(
         [
           comment({ id: 1, diff_review_version_id: 100, diff_review_version: version({ id: 100, version_index: 1, label: "Preview fixture" }) }),
@@ -2084,7 +2125,7 @@ describe("ReviewWorkspace", () => {
     vi.useFakeTimers()
     fireEvent.click(screen.getByRole("separator", { name: "Resize review conversation" }))
 
-    const rail = screen.getByTestId("review-comments-rail")
+    const rail = screen.getByRole("complementary", { name: "Collapsed review conversation" })
     expect(within(rail).getByText("v1")).toBeInTheDocument()
     expect(within(rail).getByText("1")).toBeInTheDocument()
     expect(within(rail).getByText("v2")).toBeInTheDocument()
@@ -2095,7 +2136,9 @@ describe("ReviewWorkspace", () => {
     expect(screen.queryByTestId("review-comments-peek")).not.toBeInTheDocument()
 
     fireEvent.mouseEnter(rail)
-    act(() => vi.advanceTimersByTime(349))
+    // A brief hover must not open the panel before the 350 ms dwell threshold.
+    const hoverDelayMs = 350
+    act(() => vi.advanceTimersByTime(hoverDelayMs - 1))
     expect(screen.queryByTestId("review-comments-peek")).not.toBeInTheDocument()
 
     act(() => vi.advanceTimersByTime(1))
@@ -2104,19 +2147,18 @@ describe("ReviewWorkspace", () => {
   })
 
   it("keeps the sidebar column from stretching the mobile grid track past the viewport", async () => {
-    vi.mocked(fetchJobSourceDiff).mockResolvedValue(sourceDiffPayload())
-    vi.mocked(fetchDiffReviewComments).mockResolvedValue(commentsPayload([]))
+    serveDiff(sourceDiffPayload())
+    serveComments(commentsPayload([]))
 
     renderWorkspace()
 
-    const sidebarSection = await screen.findByText("Review conversation")
-    const stickyWrapper = sidebarSection.closest("section")?.parentElement
+    const stickyWrapper = await screen.findByTestId("review-comments-panel")
     expect(stickyWrapper).toHaveClass("min-w-0")
   })
 
   it("wraps long review artifact and test plan text instead of letting it overflow", async () => {
-    vi.mocked(fetchJobSourceDiff).mockResolvedValue(sourceDiffPayload())
-    vi.mocked(fetchDiffReviewComments).mockResolvedValue(commentsPayload([]))
+    serveDiff(sourceDiffPayload())
+    serveComments(commentsPayload([]))
 
     renderWorkspace()
 
@@ -2127,8 +2169,8 @@ describe("ReviewWorkspace", () => {
   })
 
   it("falls back to horizontal scroll within each review artifact tile when wrapping isn't enough", async () => {
-    vi.mocked(fetchJobSourceDiff).mockResolvedValue(sourceDiffPayload())
-    vi.mocked(fetchDiffReviewComments).mockResolvedValue(commentsPayload([]))
+    serveDiff(sourceDiffPayload())
+    serveComments(commentsPayload([]))
 
     renderWorkspace()
 
@@ -2142,8 +2184,8 @@ describe("ReviewWorkspace", () => {
       body: "A very long comment body with no natural wrap points: xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
       path: "app/services/some/deeply/nested/module/with/a/very/long/unbroken/file_name_that_could_overflow_a_narrow_sidebar.rb"
     })
-    vi.mocked(fetchJobSourceDiff).mockResolvedValue(sourceDiffPayload())
-    vi.mocked(fetchDiffReviewComments).mockResolvedValue(commentsPayload([longPathComment]))
+    serveDiff(sourceDiffPayload())
+    serveComments(commentsPayload([longPathComment]))
 
     renderWorkspace()
 
@@ -2164,13 +2206,13 @@ describe("ReviewWorkspace", () => {
       anchor_key: "review",
       body: "Looks great overall."
     })
-    vi.mocked(fetchJobSourceDiff).mockResolvedValue(sourceDiffPayload())
-    vi.mocked(fetchDiffReviewComments).mockResolvedValue(commentsPayload([lineComment, globalComment]))
+    serveDiff(sourceDiffPayload())
+    serveComments(commentsPayload([lineComment, globalComment]))
 
     renderWorkspace()
 
     await screen.findByText("Looks great overall.")
-    const sidebar = within(screen.getByText("Review conversation").closest("section") as HTMLElement)
+    const sidebar = within(screen.getByTestId("review-comments-panel"))
     expect(sidebar.getAllByText("Please add a regression spec.").length).toBeGreaterThan(0)
     expect(sidebar.getByText("Looks great overall.")).toBeInTheDocument()
     expect(sidebar.getByText("Whole-review comment")).toBeInTheDocument()
@@ -2179,7 +2221,7 @@ describe("ReviewWorkspace", () => {
 
   it("mixes review notes and comments in one version group ordered by diff position", async () => {
     const lineComment = comment({ id: 1, new_line: 2, anchor_key: "right::2", body: "Human comment after the first note." })
-    vi.mocked(fetchJobSourceDiff).mockResolvedValue(
+    serveDiff(
       sourceDiffPayload({
         review_annotations: {
           annotations: {},
@@ -2231,13 +2273,19 @@ describe("ReviewWorkspace", () => {
       })
     )
     // Comments resolve after the diff, as they can on a loaded grader.
-    vi.mocked(fetchDiffReviewComments).mockImplementation(() => new Promise((resolve) => setTimeout(() => resolve(commentsPayload([lineComment])), 50)))
+    let releaseComments!: (payload: DiffReviewCommentsPayload) => void
+    const pendingComments = new Promise<DiffReviewCommentsPayload>((resolve) => {
+      releaseComments = resolve
+    })
+    serveComments(pendingComments)
 
     renderWorkspace()
 
     await screen.findByText("First review note")
-    const sidebar = screen.getByText("Review conversation").closest("section") as HTMLElement
-    // The comment arrives from its own query; under load it can render after the notes.
+    const sidebar = screen.getByTestId("review-comments-panel")
+    expect(within(sidebar).getByText("Second review note")).toBeVisible()
+    expect(within(sidebar).queryByText("Human comment after the first note.")).not.toBeInTheDocument()
+    releaseComments(commentsPayload([lineComment]))
     await within(sidebar).findAllByText("Human comment after the first note.")
     const sidebarText = sidebar.textContent || ""
 
@@ -2249,14 +2297,14 @@ describe("ReviewWorkspace", () => {
   })
 
   it("shows code-anchored comments in the sidebar without a sidebar edit affordance, and edits them inline in the diff", async () => {
-    vi.mocked(fetchJobSourceDiff).mockResolvedValue(sourceDiffPayload())
-    vi.mocked(fetchDiffReviewComments).mockResolvedValue(commentsPayload([comment({ new_line: 1, anchor_key: "right::1" })]))
-    vi.mocked(updateDiffReviewComment).mockResolvedValue(commentsPayload([comment({ body: "Updated body." })]))
+    serveDiff(sourceDiffPayload())
+    serveComments(commentsPayload([comment({ new_line: 1, anchor_key: "right::1" })]))
+    const writes = captureReviewWrites(commentsPayload([comment({ body: "Updated body." })]))
 
     renderWorkspace()
 
     await screen.findAllByText("Please add a regression spec.")
-    const sidebar = within(screen.getByText("Review conversation").closest("section") as HTMLElement)
+    const sidebar = within(screen.getByTestId("review-comments-panel"))
     expect(sidebar.queryByRole("button", { name: "Edit" })).not.toBeInTheDocument()
     expect(sidebar.getByRole("button", { name: "View in diff" })).toBeInTheDocument()
 
@@ -2265,13 +2313,17 @@ describe("ReviewWorkspace", () => {
     fireEvent.click(screen.getByRole("button", { name: "Save" }))
 
     await waitFor(() => {
-      expect(updateDiffReviewComment).toHaveBeenCalledWith(42, 1, { body: "Updated body.", diff_review_version_id: 100 })
+      expect(writes).toContainEqual({
+        path: `${commentsPath}/1?diff_review_version_id=100`,
+        method: "PATCH",
+        body: { diff_review_comment: expect.objectContaining({ body: "Updated body.", diff_review_version_id: 100 }) }
+      })
     })
   })
 
   it("shows a little surrounding diff context above and below a code-anchored comment in the sidebar", async () => {
-    vi.mocked(fetchJobSourceDiff).mockResolvedValue(sourceDiffPayload())
-    vi.mocked(fetchDiffReviewComments).mockResolvedValue(
+    serveDiff(sourceDiffPayload())
+    serveComments(
       commentsPayload([
         comment({
           new_line: 1,
@@ -2286,7 +2338,7 @@ describe("ReviewWorkspace", () => {
 
     await screen.findByText("Review conversation")
     await waitFor(() => expect(screen.queryByText("No review notes or comments.")).not.toBeInTheDocument())
-    const sidebar = within(screen.getByText("Review conversation").closest("section") as HTMLElement)
+    const sidebar = within(screen.getByTestId("review-comments-panel"))
     expect(sidebar.getByText("@@ -1,2 +1,2 @@")).toBeInTheDocument()
     expect(sidebar.getByText("-old")).toBeInTheDocument()
     expect(sidebar.getByText("+new")).toHaveClass("ring-brand")
@@ -2302,9 +2354,9 @@ describe("ReviewWorkspace", () => {
       anchor_key: "review",
       body: "Looks great overall."
     })
-    vi.mocked(fetchJobSourceDiff).mockResolvedValue(sourceDiffPayload())
-    vi.mocked(fetchDiffReviewComments).mockResolvedValue(commentsPayload([globalComment]))
-    vi.mocked(deleteDiffReviewComment).mockResolvedValue({ job_id: 42, deleted_id: 2 })
+    serveDiff(sourceDiffPayload())
+    serveComments(commentsPayload([globalComment]))
+    const writes = captureReviewWrites({ job_id: 42, deleted_id: 2 })
 
     renderWorkspace()
 
@@ -2315,7 +2367,7 @@ describe("ReviewWorkspace", () => {
     fireEvent.click(within(dialog).getByRole("button", { name: "Delete" }))
 
     await waitFor(() => {
-      expect(deleteDiffReviewComment).toHaveBeenCalledWith(42, 2, 100)
+      expect(writes).toContainEqual(expect.objectContaining({ path: `${commentsPath}/2?diff_review_version_id=100`, method: "DELETE" }))
     })
   })
 
@@ -2329,9 +2381,10 @@ describe("ReviewWorkspace", () => {
       anchor_key: "review",
       body: "Looks great overall."
     })
-    vi.mocked(fetchJobSourceDiff).mockResolvedValue(sourceDiffPayload())
-    vi.mocked(fetchDiffReviewComments).mockResolvedValue(commentsPayload([globalComment]))
+    serveDiff(sourceDiffPayload())
+    serveComments(commentsPayload([globalComment]))
 
+    const writes = captureReviewWrites()
     renderWorkspace()
 
     await screen.findByText("Looks great overall.")
@@ -2340,32 +2393,33 @@ describe("ReviewWorkspace", () => {
     const dialog = await screen.findByRole("dialog")
     fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }))
 
-    expect(deleteDiffReviewComment).not.toHaveBeenCalled()
+    expect(writes).not.toContainEqual(expect.objectContaining({ method: "DELETE" }))
+    expect(screen.getByText(globalComment.body)).toBeVisible()
   })
 
   it("deletes a draft code-anchored comment from the review conversation after confirming", async () => {
-    vi.mocked(fetchJobSourceDiff).mockResolvedValue(sourceDiffPayload())
-    vi.mocked(fetchDiffReviewComments).mockResolvedValue(commentsPayload([comment({ new_line: 1, anchor_key: "right::1" })]))
-    vi.mocked(deleteDiffReviewComment).mockResolvedValue({ job_id: 42, deleted_id: 1 })
+    serveDiff(sourceDiffPayload())
+    serveComments(commentsPayload([comment({ new_line: 1, anchor_key: "right::1" })]))
+    const writes = captureReviewWrites({ job_id: 42, deleted_id: 1 })
 
     renderWorkspace()
 
     await screen.findAllByText("Please add a regression spec.")
-    const sidebar = within(screen.getByText("Review conversation").closest("section") as HTMLElement)
+    const sidebar = within(screen.getByTestId("review-comments-panel"))
     fireEvent.click(sidebar.getByRole("button", { name: "Delete" }))
 
     const dialog = await screen.findByRole("dialog")
     fireEvent.click(within(dialog).getByRole("button", { name: "Delete" }))
 
     await waitFor(() => {
-      expect(deleteDiffReviewComment).toHaveBeenCalledWith(42, 1, 100)
+      expect(writes).toContainEqual(expect.objectContaining({ path: `${commentsPath}/1?diff_review_version_id=100`, method: "DELETE" }))
     })
   })
 
   it("submits actionable comments as chat feedback", async () => {
-    vi.mocked(fetchJobSourceDiff).mockResolvedValue(sourceDiffPayload())
-    vi.mocked(fetchDiffReviewComments).mockResolvedValue(commentsPayload([comment()]))
-    vi.mocked(submitDiffReviewComments).mockResolvedValue({
+    serveDiff(sourceDiffPayload())
+    serveComments(commentsPayload([comment()]))
+    const writes = captureReviewWrites({
       message: "Diff comments submitted as chat feedback.",
       workflow: { id: 7, trigger_kind: "chat_feedback", state: "queued" },
       comments: [comment({ state: "submitted", workflow: { id: 7, trigger_kind: "chat_feedback", state: "queued" } })]
@@ -2377,7 +2431,7 @@ describe("ReviewWorkspace", () => {
     fireEvent.click(screen.getByRole("button", { name: "Submit Feedback" }))
 
     await waitFor(() => {
-      expect(submitDiffReviewComments).toHaveBeenCalledWith(42, [1], 100, true)
+      expect(writes).toContainEqual(feedbackSubmission([1]))
     })
   })
 
@@ -2394,9 +2448,9 @@ describe("ReviewWorkspace", () => {
       workflow_id: 9,
       workflow: { id: 9, trigger_kind: "chat_feedback", state: "failed" }
     })
-    vi.mocked(fetchJobSourceDiff).mockResolvedValue(sourceDiffPayload())
-    vi.mocked(fetchDiffReviewComments).mockResolvedValue(commentsPayload([handled, retryable]))
-    vi.mocked(submitDiffReviewComments).mockResolvedValue({
+    serveDiff(sourceDiffPayload())
+    serveComments(commentsPayload([handled, retryable]))
+    const writes = captureReviewWrites({
       message: "Diff comments submitted as chat feedback.",
       workflow: { id: 10, trigger_kind: "chat_feedback", state: "queued" },
       comments: [retryable]
@@ -2408,102 +2462,117 @@ describe("ReviewWorkspace", () => {
     fireEvent.click(screen.getByRole("button", { name: "Submit Feedback" }))
 
     await waitFor(() => {
-      expect(submitDiffReviewComments).toHaveBeenCalledWith(42, [2], 100, true)
+      expect(writes).toContainEqual(feedbackSubmission([2]))
     })
   })
 
   it("lets any eligible user reply to an existing comment", async () => {
-    vi.mocked(fetchJobSourceDiff).mockResolvedValue(sourceDiffPayload())
-    vi.mocked(fetchDiffReviewComments).mockResolvedValue(commentsPayload([comment()]))
-    vi.mocked(replyToDiffReviewComment).mockResolvedValue(commentsPayload([comment({ id: 2, parent_id: 1, body: "Fixed in the follow-up commit." })]))
+    serveDiff(sourceDiffPayload())
+    serveComments(commentsPayload([comment()]))
+    const writes = captureReviewWrites(commentsPayload([comment({ id: 2, parent_id: 1, body: "Fixed in the follow-up commit." })]))
 
     renderWorkspace()
 
     await screen.findAllByText("Please add a regression spec.")
-    fireEvent.click(screen.getAllByRole("button", { name: "Reply" })[0])
+    fireEvent.click(within(screen.getByTestId("review-comments-panel")).getByRole("button", { name: "Reply" }))
     fireEvent.change(screen.getByLabelText("Reply"), { target: { value: "Fixed in the follow-up commit." } })
     fireEvent.click(screen.getByRole("button", { name: "Send reply" }))
 
     await waitFor(() => {
-      expect(replyToDiffReviewComment).toHaveBeenCalledWith(42, 1, "Fixed in the follow-up commit.", 100)
+      expect(writes).toContainEqual({
+        path: `${commentsPath}/1/reply?diff_review_version_id=100`,
+        method: "POST",
+        body: expect.objectContaining({ body: "Fixed in the follow-up commit." })
+      })
     })
   })
 
-  it("marks the source diff fetch as a diff_review.fetch_source_diff span", async () => {
-    const startMarkerSpy = vi.spyOn(performanceMarkers, "startMarker")
-    const endMarkerSpy = vi.spyOn(performanceMarkers, "endMarker")
-    vi.mocked(fetchJobSourceDiff).mockResolvedValue(sourceDiffPayload())
-    vi.mocked(fetchDiffReviewComments).mockResolvedValue(commentsPayload([]))
+  describe("diff performance events", () => {
+    const bootstrap = document.createElement("script")
+    bootstrap.id = "syrus-bootstrap-data"
+    bootstrap.type = "application/json"
+    bootstrap.textContent = JSON.stringify({ feature_flags: { performance_logging: true } })
 
-    renderWorkspace()
+    beforeEach(() => {
+      document.body.append(bootstrap)
+    })
 
-    await waitFor(() =>
-      expect(startMarkerSpy).toHaveBeenCalledWith(
-        "diff_review.fetch_source_diff",
-        expect.objectContaining({ metadata: { job_id: 42, request_kind: "current" } })
-      )
-    )
-    expect(endMarkerSpy).toHaveBeenCalledWith(
-      expect.objectContaining({ name: "diff_review.fetch_source_diff" }),
-      expect.objectContaining({
-        metadata: expect.objectContaining({ file_count: 2, patch_character_count: expect.any(Number) }),
-        spans: expect.arrayContaining([expect.objectContaining({ name: "api_transport" }), expect.objectContaining({ name: "payload_parse_prepare" })])
+    afterEach(() => {
+      bootstrap.remove()
+      resetBrowserPerformanceObserversForTest()
+      resetPerformanceMarkersForTest()
+    })
+
+    function captureEvents() {
+      const events: BrowserTracePayload[] = []
+      writeRequest.mockImplementation(async (url, init) => {
+        if (url === "/api/v1/app/performance_events") events.push(...JSON.parse(String(init?.body)).performance_events)
+        return jsonResponse({})
       })
-    )
-    vi.restoreAllMocks()
-  })
-
-  it("attributes a range fetch using the API client's scrubbed request path", async () => {
-    const endMarkerSpy = vi.spyOn(performanceMarkers, "endMarker")
-    vi.spyOn(apiClient, "getRecentApiRequests").mockReturnValue([
-      {
-        at: "2026-10-28T00:00:00Z",
-        durationMs: 18,
-        path: "/api/v1/app/jobs/42/source_diff?[FILTERED]",
-        requestId: "range-request",
-        status: 200
+      return (name: string) => {
+        flushPerformanceMarkerQueue()
+        return events.find((event) => event.name === name)
       }
-    ])
-    vi.mocked(fetchJobSourceDiff).mockResolvedValue(sourceDiffPayload())
+    }
 
-    await fetchProfiledSourceDiff("42", "?base=private-base&head=private-head")
+    it("marks the source diff fetch as a diff_review.fetch_source_diff span", async () => {
+      const event = captureEvents()
+      const diff = sourceDiffPayload()
+      serveDiff(diff)
+      serveComments(commentsPayload([]))
 
-    expect(endMarkerSpy).toHaveBeenCalledWith(
-      expect.objectContaining({ name: "diff_review.fetch_source_diff" }),
-      expect.objectContaining({
-        apiRequests: [
-          expect.objectContaining({
-            duration_ms: 18,
-            path: "/api/v1/app/jobs/:id/source_diff",
-            request_id: "range-request"
-          })
-        ],
+      renderWorkspace()
+
+      await waitFor(() =>
+        expect(event("diff_review.fetch_source_diff")).toMatchObject({
+          metadata: { job_id: 42, request_kind: "current", file_count: diff.files.length, patch_character_count: expect.any(Number) },
+          spans: expect.arrayContaining([expect.objectContaining({ name: "api_transport" }), expect.objectContaining({ name: "payload_parse_prepare" })])
+        })
+      )
+    })
+
+    it("attributes a range fetch using the API client's scrubbed request path", async () => {
+      let clock = 100
+      vi.spyOn(performance, "now").mockImplementation(() => clock)
+      const event = captureEvents()
+      reads.set("/api/v1/app/jobs/42/source_diff", () => {
+        clock += 18
+        const response = jsonResponse(sourceDiffPayload())
+        response.headers.set("X-Request-Id", "range-request")
+        return response
+      })
+
+      await fetchProfiledSourceDiff("42", "?base=private-base&head=private-head")
+
+      expect(event("diff_review.fetch_source_diff")).toMatchObject({
+        api_requests: [expect.objectContaining({ duration_ms: 18, path: "/api/v1/app/jobs/:id/source_diff", request_id: "range-request" })],
         spans: expect.arrayContaining([
           expect.objectContaining({ duration_ms: 18, name: "api_transport" }),
           expect.objectContaining({ name: "payload_parse_prepare" })
         ])
       })
-    )
-  })
+    })
 
-  it("marks the initial diff render once the source diff has loaded", async () => {
-    const useMarkedRenderSpy = vi.spyOn(performanceMarkers, "useMarkedRender")
-    vi.mocked(fetchJobSourceDiff).mockResolvedValue(sourceDiffPayload())
-    vi.mocked(fetchDiffReviewComments).mockResolvedValue(commentsPayload([]))
+    it("marks the initial diff render once the source diff has loaded", async () => {
+      const event = captureEvents()
+      const diff = sourceDiffPayload()
+      serveDiff(diff)
+      serveComments(commentsPayload([]))
 
-    renderWorkspace()
-
-    await waitFor(() =>
-      expect(useMarkedRenderSpy).toHaveBeenCalledWith(
-        "diff_review.initial_render",
-        expect.objectContaining({ enabled: undefined, metadata: { total_files: sourceDiffPayload().files.length }, phase: "paint" })
-      )
-    )
-    vi.restoreAllMocks()
+      // Hold browser paint until after React has committed the loaded diff.
+      const frames: FrameRequestCallback[] = []
+      vi.spyOn(window, "requestAnimationFrame").mockImplementation((callback) => frames.push(callback))
+      renderWorkspace()
+      await screen.findByText("Implementation review")
+      expect(event("diff_review.initial_render")).toBeUndefined()
+      vi.mocked(window.requestAnimationFrame).mockRestore()
+      act(() => frames.forEach((frame) => frame(performance.now())))
+      await waitFor(() => expect(event("diff_review.initial_render")).toMatchObject({ metadata: { total_files: diff.files.length } }))
+    })
   })
 
   it("renders a structured version range picker with aligned endpoint buttons and compact row metadata", async () => {
-    vi.mocked(fetchJobSourceDiff).mockResolvedValue(
+    serveDiff(
       sourceDiffPayload({
         versions: [
           version({ id: 100, version_index: 1, label: "Initial implementation", comments_count: 1, created_at: "2026-05-01T12:00:00Z" }),
@@ -2540,7 +2609,7 @@ describe("ReviewWorkspace", () => {
         })
       })
     )
-    vi.mocked(fetchDiffReviewComments).mockResolvedValue(commentsPayload([]))
+    serveComments(commentsPayload([]))
 
     renderWorkspace()
 
@@ -2561,11 +2630,8 @@ describe("ReviewWorkspace", () => {
       name: /v2 repair range - From refs\/heads\/main-with-a-very-long-name \(base-sh\) to syrus\/direct-42-with-a-very-long-branch-name \(head-sh\)/
     })
     expect(selectedRange).toHaveAttribute("aria-selected", "true")
-    const endpointButtons = within(selectedRange).getAllByRole("button")
-    expect(endpointButtons[0]).toHaveAccessibleName("From v2 RUN-34")
-    expect(endpointButtons[0]).toHaveClass("w-16", "border-brand")
-    expect(endpointButtons[1]).toHaveAccessibleName("To v2 RUN-34")
-    expect(endpointButtons[1]).toHaveClass("w-16", "border-brand")
+    expect(within(selectedRange).getByRole("button", { name: "From v2 RUN-34" })).toHaveClass("w-16", "border-brand")
+    expect(within(selectedRange).getByRole("button", { name: "To v2 RUN-34" })).toHaveClass("w-16", "border-brand")
     expect(within(selectedRange).getByRole("button", { name: "v2 RUN-34" })).toHaveAttribute(
       "title",
       expect.stringMatching(/v2 - WF-12 - RUN-34 - .* - 2 files - 2 comments - From refs\/heads\/main-with-a-very-long-name/)
@@ -2621,8 +2687,8 @@ describe("ReviewWorkspace", () => {
         counts: [{ id: "latest-count", label: "Latest", value: 1 }]
       }
     })
-    vi.mocked(fetchJobSourceDiff).mockResolvedValue(latest)
-    vi.mocked(fetchDiffReviewVersion).mockResolvedValue({
+    serveDiff(latest)
+    serveVersion({
       ...version({ id: 100, version_index: 1, base_sha: "initial-head", head_sha: "branch-head", label: "Initial implementation", run_id: 34, files_count: 1 }),
       job_id: 42,
       default_ref: "main",
@@ -2646,7 +2712,7 @@ describe("ReviewWorkspace", () => {
         counts: [{ id: "historical-count", label: "Historical", value: 1 }]
       }
     })
-    vi.mocked(fetchDiffReviewComments).mockResolvedValue(commentsPayload([]))
+    serveComments(commentsPayload([]))
 
     renderWorkspace()
 
@@ -2667,7 +2733,7 @@ describe("ReviewWorkspace", () => {
     fireEvent.click(within(initialRange).getByRole("button", { name: "v1 RUN-34" }))
 
     expect(await screen.findByTitle("db/migrate/repair.rb")).toBeInTheDocument()
-    expect(fetchDiffReviewVersion).toHaveBeenCalledWith(42, 100)
+    expect(requestedSnapshots()).toContain("/api/v1/app/jobs/42/diff_review_versions/100")
     expect(screen.queryByText("all-changes")).not.toBeInTheDocument()
     expect(screen.queryByText("Latest review note")).not.toBeInTheDocument()
     expect(screen.getAllByText("Historical review note").length).toBeGreaterThan(0)
@@ -2695,7 +2761,7 @@ describe("ReviewWorkspace", () => {
       metadata: {},
       files_count: 26
     })
-    vi.mocked(fetchJobSourceDiff).mockResolvedValue(
+    serveDiff(
       sourceDiffPayload({
         base_sha: "current-base",
         head_sha: "current-head",
@@ -2712,7 +2778,7 @@ describe("ReviewWorkspace", () => {
         ]
       })
     )
-    vi.mocked(fetchDiffReviewVersion).mockResolvedValue({
+    serveVersion({
       ...staleAllChanges,
       job_id: 42,
       default_ref: "main",
@@ -2728,28 +2794,28 @@ describe("ReviewWorkspace", () => {
       ],
       review_annotations: { annotations: {}, ranges: {}, panels: [], actions: [], counts: [] }
     })
-    vi.mocked(fetchDiffReviewComments).mockResolvedValue(commentsPayload([], 3795))
+    serveComments(commentsPayload([], 3795))
 
     renderWorkspace()
 
     const selector = await screen.findByLabelText("Version")
     expect(selector).toHaveTextContent("All changes")
     expect(await screen.findByTitle("app/models/stored_all_changes.rb")).toBeInTheDocument()
-    expect(fetchDiffReviewVersion).toHaveBeenCalledWith(42, 3750)
+    expect(requestedSnapshots()).toContain("/api/v1/app/jobs/42/diff_review_versions/3750")
 
     fireEvent.click(selector)
     expect(within(screen.getByRole("listbox", { name: "Version" })).getByRole("button", { name: "v11 Rebase" })).toBeInTheDocument()
   })
 
   it("warns when the review must fall back to a step diff", async () => {
-    vi.mocked(fetchJobSourceDiff).mockResolvedValue(
+    serveDiff(
       sourceDiffPayload({
         step_diff_fallback: true,
         version: version({ id: 44, reason: "initial", label: "Initial implementation" }),
         versions: [version({ id: 44, reason: "initial", label: "Initial implementation" })]
       })
     )
-    vi.mocked(fetchDiffReviewComments).mockResolvedValue(commentsPayload([], 44))
+    serveComments(commentsPayload([], 44))
 
     renderWorkspace()
 
@@ -2781,8 +2847,8 @@ describe("ReviewWorkspace", () => {
         })
       ]
     })
-    vi.mocked(fetchJobSourceDiff).mockResolvedValue(latest)
-    vi.mocked(fetchDiffReviewVersion).mockResolvedValue({
+    serveDiff(latest)
+    serveVersion({
       ...version({
         id: 100,
         version_index: 1,
@@ -2844,8 +2910,10 @@ describe("ReviewWorkspace", () => {
         counts: [{ id: "cognitive_review.open", label: "Open notes", value: 1, tone: "warning" }]
       }
     })
-    vi.mocked(fetchJobSourceFileContent).mockResolvedValue(Array.from({ length: 60 }, (_, i) => `line ${i + 1}`).join("\n"))
-    vi.mocked(fetchDiffReviewComments).mockResolvedValue(commentsPayload([], 200))
+    const fileEndpoint = "/api/v1/app/jobs/42/source_file"
+    const content = Array.from({ length: 60 }, (_, i) => `line ${i + 1}`).join("\n")
+    reads.set(fileEndpoint, () => jsonResponse({ file: { content } }))
+    serveComments(commentsPayload([], 200))
 
     renderWorkspace()
 
@@ -2853,13 +2921,15 @@ describe("ReviewWorkspace", () => {
     fireEvent.click(within(screen.getByRole("listbox", { name: "Version" })).getByRole("button", { name: "v1 RUN-34" }))
 
     await screen.findByText("Historical review note")
-    await waitFor(() => {
-      expect(fetchJobSourceFileContent).toHaveBeenCalledWith(42, "historical-head", "app/services/example.rb")
-    })
-    expect(fetchJobSourceFileContent).not.toHaveBeenCalledWith(42, "syrus/stale-branch", "app/services/example.rb")
+    const fileRefs = () =>
+      requested
+        .filter((url) => url.pathname === fileEndpoint && url.searchParams.get("path") === "app/services/example.rb")
+        .map((url) => url.searchParams.get("ref"))
+    await waitFor(() => expect(fileRefs()).toContain("historical-head"))
     await waitFor(() => {
       expect(document.querySelector('[data-diff-anchor="right:40:40"]')).toBeInTheDocument()
     })
+    expect(fileRefs()).not.toContain("syrus/stale-branch")
   })
 
   it("does not default to an empty legacy All changes version when real versions exist", async () => {
@@ -2883,14 +2953,14 @@ describe("ReviewWorkspace", () => {
       run_id: 34,
       files_count: 43
     })
-    vi.mocked(fetchJobSourceDiff).mockResolvedValue(
+    serveDiff(
       sourceDiffPayload({
         version: null,
         versions: [emptyAllChanges, implementationVersion],
         files: []
       })
     )
-    vi.mocked(fetchDiffReviewVersion).mockResolvedValue({
+    serveVersion({
       ...implementationVersion,
       job_id: 42,
       default_ref: "main",
@@ -2905,12 +2975,12 @@ describe("ReviewWorkspace", () => {
         }
       ]
     })
-    vi.mocked(fetchDiffReviewComments).mockResolvedValue(commentsPayload([], 200))
+    serveComments(commentsPayload([], 200))
 
     renderWorkspace()
 
     expect(await screen.findByTitle("CLAUDE.md")).toBeInTheDocument()
-    expect(fetchDiffReviewVersion).toHaveBeenCalledWith(42, 200)
+    expect(requestedSnapshots()).toContain("/api/v1/app/jobs/42/diff_review_versions/200")
     expect(screen.queryByText("No changed files found.")).not.toBeInTheDocument()
   })
 
@@ -2969,8 +3039,8 @@ describe("ReviewWorkspace", () => {
         }
       ]
     })
-    vi.mocked(fetchJobSourceDiff).mockResolvedValueOnce(initial).mockResolvedValueOnce(explicit)
-    vi.mocked(fetchDiffReviewComments).mockResolvedValue(commentsPayload([], 300))
+    stubSourceRanges(initial, { "first-head..third-head": explicit })
+    serveComments(commentsPayload([], 300))
 
     renderWorkspace()
 
@@ -2981,7 +3051,6 @@ describe("ReviewWorkspace", () => {
     fireEvent.click(within(repairRange).getByRole("button", { name: "From v2 RUN-22" }))
 
     expect(await screen.findByTitle("app/models/custom_range.rb")).toBeInTheDocument()
-    expect(fetchJobSourceDiff).toHaveBeenLastCalledWith("42", "?base=first-head&head=third-head")
   })
 
   it("shows a targeted stale-ref message when an explicit live comparison cannot resolve", async () => {
@@ -3009,16 +3078,10 @@ describe("ReviewWorkspace", () => {
         })
       ]
     })
-    vi.mocked(fetchJobSourceDiff)
-      .mockResolvedValueOnce(initial)
-      .mockRejectedValueOnce(
-        new apiClient.ApiError("not found", {
-          status: 404,
-          code: "unknown_revision",
-          payload: { error: { code: "unknown_revision", refs: ["syrus/stale-branch"] } }
-        })
-      )
-    vi.mocked(fetchDiffReviewComments).mockResolvedValue(commentsPayload([], 300))
+    stubSourceRanges(initial, {
+      "first-head..third-head": jsonResponse({ error: { code: "unknown_revision", refs: ["syrus/stale-branch"] } }, 404)
+    })
+    serveComments(commentsPayload([], 300))
 
     renderWorkspace()
 
@@ -3078,8 +3141,8 @@ describe("ReviewWorkspace", () => {
         }
       ]
     })
-    vi.mocked(fetchJobSourceDiff).mockResolvedValueOnce(initial).mockResolvedValueOnce(explicitRange)
-    vi.mocked(fetchDiffReviewComments).mockResolvedValue(commentsPayload([], 500))
+    stubSourceRanges(initial, { "branch-base..fourth-head": explicitRange })
+    serveComments(commentsPayload([], 500))
 
     renderWorkspace()
 
@@ -3088,12 +3151,11 @@ describe("ReviewWorkspace", () => {
     fireEvent.click(within(screen.getByRole("listbox", { name: "Version" })).getByRole("button", { name: "From v1 RUN-11" }))
 
     expect(await screen.findByTitle("app/models/from_click_range.rb")).toBeInTheDocument()
-    expect(fetchJobSourceDiff).toHaveBeenLastCalledWith("42", "?base=branch-base&head=fourth-head")
-    expect(fetchDiffReviewVersion).not.toHaveBeenCalled()
+    expect(requestedSnapshots()).toEqual([])
   })
 
   it("shows one canonical row when persisted versions duplicate the same run range", async () => {
-    vi.mocked(fetchJobSourceDiff).mockResolvedValue(
+    serveDiff(
       sourceDiffPayload({
         version: version({
           id: 700,
@@ -3119,7 +3181,7 @@ describe("ReviewWorkspace", () => {
         ]
       })
     )
-    vi.mocked(fetchDiffReviewComments).mockResolvedValue(commentsPayload([], 700))
+    serveComments(commentsPayload([], 700))
 
     renderWorkspace()
 
@@ -3187,8 +3249,8 @@ describe("ReviewWorkspace", () => {
         }
       ]
     })
-    vi.mocked(fetchJobSourceDiff).mockResolvedValueOnce(initial).mockResolvedValueOnce(firstRange).mockResolvedValueOnce(crossedRange)
-    vi.mocked(fetchDiffReviewComments).mockResolvedValue(commentsPayload([], 500))
+    stubSourceRanges(initial, { "branch-base..second-head": firstRange, "third-head..second-head": crossedRange })
+    serveComments(commentsPayload([], 500))
 
     renderWorkspace()
 
@@ -3196,7 +3258,6 @@ describe("ReviewWorkspace", () => {
     fireEvent.click(selector)
     fireEvent.click(within(screen.getByRole("listbox", { name: "Version" })).getByRole("button", { name: "To v2 RUN-22" }))
     expect(await screen.findByTitle("app/models/first_range.rb")).toBeInTheDocument()
-    expect(fetchJobSourceDiff).toHaveBeenLastCalledWith("42", "?base=branch-base&head=second-head")
 
     fireEvent.click(await screen.findByLabelText("Version"))
     fireEvent.click(within(screen.getByRole("listbox", { name: "Version" })).getByRole("button", { name: "From v4 RUN-44" }))
@@ -3205,8 +3266,7 @@ describe("ReviewWorkspace", () => {
     // Selecting FROM must retain the operator's existing TO even when the
     // version indices appear inverted.
     expect(await screen.findByTitle("app/models/fourth_range.rb")).toBeInTheDocument()
-    expect(fetchJobSourceDiff).toHaveBeenLastCalledWith("42", "?base=third-head&head=second-head")
-    expect(fetchDiffReviewVersion).not.toHaveBeenCalled()
+    expect(requestedSnapshots()).toEqual([])
   })
 
   it("submits an older To with the independently selected newer From", async () => {
@@ -3266,8 +3326,8 @@ describe("ReviewWorkspace", () => {
         }
       ]
     })
-    vi.mocked(fetchJobSourceDiff).mockResolvedValueOnce(initial).mockResolvedValueOnce(firstRange).mockResolvedValueOnce(crossedRange)
-    vi.mocked(fetchDiffReviewComments).mockResolvedValue(commentsPayload([], 500))
+    stubSourceRanges(initial, { "second-head..fourth-head": firstRange, "second-head..second-head": crossedRange })
+    serveComments(commentsPayload([], 500))
 
     renderWorkspace()
 
@@ -3275,15 +3335,13 @@ describe("ReviewWorkspace", () => {
     fireEvent.click(selector)
     fireEvent.click(within(screen.getByRole("listbox", { name: "Version" })).getByRole("button", { name: "From v3 RUN-33" }))
     expect(await screen.findByTitle("app/models/first_range.rb")).toBeInTheDocument()
-    expect(fetchJobSourceDiff).toHaveBeenLastCalledWith("42", "?base=second-head&head=fourth-head")
 
     fireEvent.click(await screen.findByLabelText("Version"))
     fireEvent.click(within(screen.getByRole("listbox", { name: "Version" })).getByRole("button", { name: "To v2 RUN-22" }))
 
     // Selecting TO likewise preserves FROM and submits the exact pair.
     expect(await screen.findByTitle("app/models/second_range.rb")).toBeInTheDocument()
-    expect(fetchJobSourceDiff).toHaveBeenLastCalledWith("42", "?base=second-head&head=second-head")
-    expect(fetchDiffReviewVersion).not.toHaveBeenCalled()
+    expect(requestedSnapshots()).toEqual([])
   })
 
   it("does not keep the previous explicit range visible while a new range loads", async () => {
@@ -3338,8 +3396,8 @@ describe("ReviewWorkspace", () => {
     const secondExplicit = new Promise<JobSourceDiffPayload>((resolve) => {
       resolveSecondExplicit = resolve
     })
-    vi.mocked(fetchJobSourceDiff).mockResolvedValueOnce(initial).mockResolvedValueOnce(firstExplicit).mockReturnValueOnce(secondExplicit)
-    vi.mocked(fetchDiffReviewComments).mockResolvedValue(commentsPayload([], 500))
+    stubSourceRanges(initial, { "first-head..fourth-head": firstExplicit, "first-head..third-head": secondExplicit })
+    serveComments(commentsPayload([], 500))
 
     renderWorkspace()
 
@@ -3380,7 +3438,7 @@ describe("ReviewWorkspace", () => {
   })
 
   it("prefers the All changes full range even when the embedded payload version is a narrower range", async () => {
-    vi.mocked(fetchJobSourceDiff).mockResolvedValue(
+    serveDiff(
       sourceDiffPayload({
         version: version({ id: 100, version_index: 1, label: "Preview fixture", base_sha: "preview-base", head_sha: "preview-head" }),
         versions: [
@@ -3407,7 +3465,7 @@ describe("ReviewWorkspace", () => {
         ]
       })
     )
-    vi.mocked(fetchDiffReviewVersion).mockResolvedValue({
+    serveVersion({
       ...version({
         id: 200,
         version_index: 2,
@@ -3431,13 +3489,13 @@ describe("ReviewWorkspace", () => {
         }
       ]
     })
-    vi.mocked(fetchDiffReviewComments).mockResolvedValue(commentsPayload([], 200))
+    serveComments(commentsPayload([], 200))
 
     renderWorkspace()
 
     const selector = await screen.findByLabelText("Version")
     expect(selector).toHaveTextContent("All changes")
-    expect(fetchDiffReviewVersion).toHaveBeenCalledWith(42, 200)
+    expect(requestedSnapshots()).toContain("/api/v1/app/jobs/42/diff_review_versions/200")
     expect(screen.getByTitle("app/models/all_changes.rb")).toBeInTheDocument()
     expect(screen.queryByTitle("app/models/preview_fixture.rb")).not.toBeInTheDocument()
 
@@ -3460,9 +3518,9 @@ describe("ReviewWorkspace", () => {
       id: 2,
       body: "Draft review comment remains actionable."
     })
-    vi.mocked(fetchJobSourceDiff).mockResolvedValue(sourceDiffPayload())
-    vi.mocked(fetchDiffReviewComments).mockResolvedValue(commentsPayload([sourceDiffComment, draftReviewComment]))
-    vi.mocked(submitDiffReviewComments).mockResolvedValue({
+    serveDiff(sourceDiffPayload())
+    serveComments(commentsPayload([sourceDiffComment, draftReviewComment]))
+    const writes = captureReviewWrites({
       message: "Diff comments submitted as chat feedback.",
       workflow: { id: 7, trigger_kind: "chat_feedback", state: "queued" },
       comments: []
@@ -3474,15 +3532,21 @@ describe("ReviewWorkspace", () => {
     fireEvent.click(screen.getByRole("button", { name: "Submit Feedback" }))
 
     await waitFor(() => {
-      expect(fetchDiffReviewComments).toHaveBeenCalledWith(42, "?surface=job_review_workspace%2Cjob_source_diff&all_versions=1")
-      expect(submitDiffReviewComments).toHaveBeenCalledWith(42, [2], 100, true)
+      const queries = requested.filter((url) => url.pathname === commentsPath).map((url) => url.searchParams)
+      expect(
+        queries.some((query) => {
+          const surfaces = query.get("surface")?.split(",")
+          return query.get("all_versions") === "1" && surfaces?.includes("job_review_workspace") && surfaces.includes("job_source_diff")
+        })
+      ).toBe(true)
+      expect(writes).toContainEqual(feedbackSubmission([2]))
     })
   })
 
   it("starts a discussion chat from the diff comment composer", async () => {
-    vi.mocked(fetchJobSourceDiff).mockResolvedValue(sourceDiffPayload())
-    vi.mocked(fetchDiffReviewComments).mockResolvedValue(commentsPayload([]))
-    vi.mocked(startJobDiscussionChat).mockReturnValue(new Promise(() => {}))
+    serveDiff(sourceDiffPayload())
+    serveComments(commentsPayload([]))
+    const fetchSpy = writeRequest.mockReturnValue(new Promise(() => {}))
 
     renderWorkspace()
 
@@ -3494,8 +3558,9 @@ describe("ReviewWorkspace", () => {
     fireEvent.click(within(composer).getByRole("button", { name: "Discuss in chat" }))
 
     await waitFor(() => {
-      expect(startJobDiscussionChat).toHaveBeenCalledWith(42, {
-        context: [
+      const request = fetchSpy.mock.calls.find(([url, init]) => url === "/api/v1/app/jobs/42/start_chat" && init?.method === "POST")
+      expect(JSON.parse(String(request?.[1]?.body ?? "{}"))).toMatchObject({
+        message_context: [
           "The operator opened this chat discussion from an unposted diff draft. No review comment was created.",
           "Job: JOB-42",
           "Revision: head-sha",
@@ -3513,19 +3578,20 @@ describe("ReviewWorkspace", () => {
           "+new",
           "```"
         ].join("\n"),
-        draftNote: "Please add a regression spec."
+        draft_note: "Please add a regression spec."
       })
     })
 
     // Still pending (the mock never resolves) -- the composer stays put showing
     // the in-flight state rather than disappearing before we know it worked.
-    expect(within(composer).getByRole("button", { name: "Starting..." })).toBeDisabled()
+    expect(await within(composer).findByRole("button", { name: "Starting..." })).toBeDisabled()
+    expect(fetchSpy).not.toHaveBeenCalledWith(commentsPath, expect.objectContaining({ method: "POST" }))
   })
 
   it("keeps the draft and shows an error in the composer when starting a discussion chat fails", async () => {
-    vi.mocked(fetchJobSourceDiff).mockResolvedValue(sourceDiffPayload())
-    vi.mocked(fetchDiffReviewComments).mockResolvedValue(commentsPayload([]))
-    vi.mocked(startJobDiscussionChat).mockRejectedValue(new Error("boom"))
+    serveDiff(sourceDiffPayload())
+    serveComments(commentsPayload([]))
+    const fetchSpy = writeRequest.mockRejectedValue(new TypeError("Network unavailable"))
 
     renderWorkspace()
 
@@ -3539,7 +3605,7 @@ describe("ReviewWorkspace", () => {
 
     // The draft survives the failure so the user can retry instead of losing it.
     expect(within(composer).getByLabelText("Comment")).toHaveValue("Please add a regression spec.")
-    expect(createDiffReviewComment).not.toHaveBeenCalled()
+    expect(fetchSpy).not.toHaveBeenCalledWith(commentsPath, expect.objectContaining({ method: "POST" }))
   })
 
   it("groups old comments under their own version section, keeps them out of the current diff, and switches to their anchored diff line", async () => {
@@ -3551,7 +3617,7 @@ describe("ReviewWorkspace", () => {
       anchor_key: "right::1",
       body: "Old v1 note."
     })
-    vi.mocked(fetchJobSourceDiff).mockResolvedValue(
+    serveDiff(
       sourceDiffPayload({
         version: version({ id: 200, version_index: 2, label: "Chat feedback #1" }),
         versions: [
@@ -3560,7 +3626,7 @@ describe("ReviewWorkspace", () => {
         ]
       })
     )
-    vi.mocked(fetchDiffReviewVersion).mockResolvedValue({
+    serveVersion({
       ...version({ id: 100, version_index: 1, label: "Initial implementation" }),
       job_id: 42,
       default_ref: "main",
@@ -3575,7 +3641,7 @@ describe("ReviewWorkspace", () => {
         }
       ]
     })
-    vi.mocked(fetchDiffReviewComments).mockResolvedValue(commentsPayload([oldComment], 200))
+    serveComments(commentsPayload([oldComment], 200))
 
     renderWorkspace()
 
@@ -3597,13 +3663,13 @@ describe("ReviewWorkspace", () => {
       workflow_id: 77,
       trigger_kind: "chat_feedback"
     })
-    vi.mocked(fetchJobSourceDiff).mockResolvedValue(
+    serveDiff(
       sourceDiffPayload({
         version: feedbackVersion,
         versions: [version({ id: 100, label: "Initial implementation" }), feedbackVersion]
       })
     )
-    vi.mocked(fetchDiffReviewComments).mockResolvedValue(commentsPayload([], 200))
+    serveComments(commentsPayload([], 200))
 
     const payload = jobPayload()
     payload.feedback_history = [
@@ -3631,13 +3697,13 @@ describe("ReviewWorkspace", () => {
   })
 
   it("shows chat feedback without a matching diff version in the currently viewed version", async () => {
-    vi.mocked(fetchJobSourceDiff).mockResolvedValue(
+    serveDiff(
       sourceDiffPayload({
         version: version({ id: 100, label: "Initial implementation", workflow_id: 10 }),
         versions: [version({ id: 100, label: "Initial implementation", workflow_id: 10 })]
       })
     )
-    vi.mocked(fetchDiffReviewComments).mockResolvedValue(commentsPayload([]))
+    serveComments(commentsPayload([]))
 
     const payload = jobPayload()
     payload.feedback_history = [
@@ -3668,14 +3734,14 @@ describe("ReviewWorkspace", () => {
       diff_review_version: version({ id: 100, version_index: 1 }),
       body: "Old comment needing a reply."
     })
-    vi.mocked(fetchJobSourceDiff).mockResolvedValue(
+    serveDiff(
       sourceDiffPayload({
         version: version({ id: 200, version_index: 2 }),
         versions: [version({ id: 100, version_index: 1, comments_count: 1 }), version({ id: 200, version_index: 2 })]
       })
     )
-    vi.mocked(fetchDiffReviewComments).mockResolvedValue(commentsPayload([oldComment], 200))
-    vi.mocked(replyToDiffReviewComment).mockResolvedValue(commentsPayload([comment({ id: 13, parent_id: 12, body: "Acknowledged." })]))
+    serveComments(commentsPayload([oldComment], 200))
+    const writes = captureReviewWrites(commentsPayload([comment({ id: 13, parent_id: 12, body: "Acknowledged." })]))
 
     renderWorkspace()
 
@@ -3685,7 +3751,11 @@ describe("ReviewWorkspace", () => {
     fireEvent.click(screen.getByRole("button", { name: "Send reply" }))
 
     await waitFor(() => {
-      expect(replyToDiffReviewComment).toHaveBeenCalledWith(42, 12, "Acknowledged.", 100)
+      expect(writes).toContainEqual({
+        path: `${commentsPath}/12/reply?diff_review_version_id=100`,
+        method: "POST",
+        body: expect.objectContaining({ body: "Acknowledged." })
+      })
     })
   })
 
@@ -3701,20 +3771,20 @@ describe("ReviewWorkspace", () => {
       diff_review_version: version({ id: 100, version_index: 1 }),
       body: "Old whole-review note."
     })
-    vi.mocked(fetchJobSourceDiff).mockResolvedValue(
+    serveDiff(
       sourceDiffPayload({
         version: version({ id: 200, version_index: 2 }),
         versions: [version({ id: 100, version_index: 1, comments_count: 1 }), version({ id: 200, version_index: 2 })]
       })
     )
-    vi.mocked(fetchDiffReviewVersion).mockResolvedValue({
+    serveVersion({
       ...version({ id: 100, version_index: 1 }),
       job_id: 42,
       default_ref: "main",
       diff_error: null,
       files: sourceDiffPayload().files
     })
-    vi.mocked(fetchDiffReviewComments).mockResolvedValue(commentsPayload([oldComment], 200))
+    serveComments(commentsPayload([oldComment], 200))
 
     renderWorkspace()
 
@@ -3722,9 +3792,10 @@ describe("ReviewWorkspace", () => {
     fireEvent.click(screen.getByRole("button", { name: "View in diff" }))
 
     await waitFor(() => expect(screen.getByLabelText("Version")).toHaveTextContent("Version 1"))
-    const record = document.querySelector('[data-diff-review-comment-id="11"]') as HTMLElement
-    expect(record).toBeInTheDocument()
-    expect(HTMLElement.prototype.scrollIntoView).toHaveBeenCalled()
+    await waitFor(() => {
+      const note = screen.getByText(oldComment.body)
+      expect(vi.mocked(HTMLElement.prototype.scrollIntoView).mock.contexts.some((target) => target instanceof HTMLElement && target.contains(note))).toBe(true)
+    })
   })
 
   it("keeps a comment from another version out of a multi-version range's inline diff, grouped in the sidebar instead", async () => {
@@ -3775,7 +3846,7 @@ describe("ReviewWorkspace", () => {
         }
       ]
     })
-    vi.mocked(fetchJobSourceDiff).mockResolvedValueOnce(initial).mockResolvedValueOnce(range)
+    stubSourceRanges(initial, { "first-head..third-head": range })
     const oldComment = comment({
       id: 20,
       diff_review_version_id: 100,
@@ -3785,8 +3856,8 @@ describe("ReviewWorkspace", () => {
       anchor_key: "right::1",
       body: "Comment anchored to the initial implementation version."
     })
-    vi.mocked(fetchDiffReviewComments).mockResolvedValue(commentsPayload([oldComment], 300))
-    vi.mocked(fetchDiffReviewVersion).mockResolvedValue({
+    serveComments(commentsPayload([oldComment], 300))
+    serveVersion({
       ...version({ id: 100, version_index: 1, label: "Initial implementation", run_id: 11 }),
       job_id: 42,
       default_ref: "main",
@@ -3813,7 +3884,7 @@ describe("ReviewWorkspace", () => {
     const repairRange = within(listbox).getByRole("option", { name: /Repair - From main \(first-h\) to syrus\/issue-42 \(second-\)/ })
     fireEvent.click(within(repairRange).getByRole("button", { name: "From v2 RUN-22" }))
 
-    await waitFor(() => expect(fetchJobSourceDiff).toHaveBeenLastCalledWith("42", "?base=first-head&head=third-head"))
+    await waitFor(() => expect(screen.getByLabelText("Version")).toHaveTextContent("v2 to v3"))
     expect(await screen.findByTitle("app/models/shared.rb")).toBeInTheDocument()
     // The range (v2's base .. All changes' head) is a brand new persisted
     // version distinct from the comment's own v1 -- it must never render
@@ -3841,7 +3912,7 @@ describe("ReviewWorkspace", () => {
       diff_review_version: version({ id: 100, version_index: 1, label: "Initial implementation", run_id: 11 }),
       body: "Comment on an earlier version."
     })
-    vi.mocked(fetchJobSourceDiff).mockResolvedValue(
+    serveDiff(
       sourceDiffPayload({
         version: version({ id: 200, version_index: 2, label: "Repair", run_id: 22 }),
         versions: [
@@ -3850,12 +3921,12 @@ describe("ReviewWorkspace", () => {
         ]
       })
     )
-    vi.mocked(fetchDiffReviewComments).mockResolvedValue(commentsPayload([oldComment, currentComment], 200))
+    serveComments(commentsPayload([oldComment, currentComment], 200))
 
     renderWorkspace()
 
     await screen.findByText("Comment on the current version.")
-    const sidebar = screen.getByText("Review conversation").closest("section") as HTMLElement
+    const sidebar = screen.getByTestId("review-comments-panel")
     expect(within(sidebar).getByText("Comment on an earlier version.")).toBeInTheDocument()
 
     const sidebarText = sidebar.textContent || ""
@@ -3878,7 +3949,7 @@ describe("ReviewWorkspace", () => {
       anchor_key: "right::2",
       body: "Current version human comment."
     })
-    vi.mocked(fetchJobSourceDiff).mockResolvedValue(
+    serveDiff(
       sourceDiffPayload({
         version: version({ id: 200, version_index: 2, label: "Repair", run_id: 22 }),
         versions: [
@@ -3935,12 +4006,12 @@ describe("ReviewWorkspace", () => {
         }
       })
     )
-    vi.mocked(fetchDiffReviewComments).mockResolvedValue(commentsPayload([currentComment, oldComment], 200))
+    serveComments(commentsPayload([currentComment, oldComment], 200))
 
     renderWorkspace()
 
     await screen.findByText("Current version review note")
-    const sidebar = screen.getByText("Review conversation").closest("section") as HTMLElement
+    const sidebar = screen.getByTestId("review-comments-panel")
     // Human comments load independently of the diff's review notes.
     await within(sidebar).findByText("Current version human comment.")
     const sidebarText = sidebar.textContent || ""
@@ -4156,14 +4227,6 @@ function sourceDiffPayloadWithCoverageAnnotations(overrides: Partial<JobSourceDi
       "app/models/run.rb": { "5": "uncovered" }
     },
     ...overrides
-  })
-}
-
-function jsonResponse(body: unknown, init: ResponseInit = {}) {
-  return new Response(JSON.stringify(body), {
-    status: 200,
-    headers: { "Content-Type": "application/json" },
-    ...init
   })
 }
 

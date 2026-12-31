@@ -3,28 +3,13 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import { useState } from "react"
 import { MemoryRouter } from "react-router-dom"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import * as permissionApi from "../../api/permissionRequests"
-import * as notificationApi from "../../api/notifications"
-import * as questionApi from "../../api/agentQuestions"
+import { jsonResponse } from "../../testSupport"
 import { setSlugReferenceRegistryForTests } from "../../lib/slugReferenceRegistry"
 import { Modal } from "../Modal"
 import { NotificationsBell } from "../Notifications"
 import { PermissionInboxDrawer } from "../PermissionInboxDrawer"
 import { QuestionInboxDrawer } from "../QuestionInboxDrawer"
 import { ActivityProvider } from "./ActivityProvider"
-
-vi.mock("../../api/permissionRequests", async () => {
-  const actual = await vi.importActual<typeof import("../../api/permissionRequests")>("../../api/permissionRequests")
-  return { ...actual, fetchPermissionRequests: vi.fn(), decidePermissionRequest: vi.fn() }
-})
-vi.mock("../../api/notifications", async () => {
-  const actual = await vi.importActual<typeof import("../../api/notifications")>("../../api/notifications")
-  return { ...actual, fetchNotifications: vi.fn(), markNotificationRead: vi.fn(), markAllNotificationsRead: vi.fn() }
-})
-vi.mock("../../api/agentQuestions", async () => {
-  const actual = await vi.importActual<typeof import("../../api/agentQuestions")>("../../api/agentQuestions")
-  return { ...actual, fetchOpenAgentQuestions: vi.fn() }
-})
 
 type Listener = (event: { matches: boolean }) => void
 let mobile = true
@@ -35,16 +20,16 @@ function setMobile(value: boolean) {
   act(() => listeners.forEach((listener) => listener({ matches: value })))
 }
 
-function request(id: number, purpose: string) {
+function request(id: number, purpose: string, state: "pending" | "approved" = "pending") {
   return {
     id,
-    state: "pending" as const,
-    actionable: true,
+    state,
+    actionable: state === "pending",
     purpose,
     requested_by: "agent",
     runtime_role: "implementer",
     created_at: "2026-11-02T00:00:00Z",
-    checkpoint_state: "waiting",
+    checkpoint_state: state === "pending" ? "waiting" : "resumed",
     non_actionable_reason: null,
     origin: { type: "Job", id: 42, label: "JOB-42" },
     subject: { type: "User", id: 1, label: "Release agent" },
@@ -67,18 +52,24 @@ function notification(id: number, body: string, read = false) {
   }
 }
 
-function mockData(approvals = [request(1, "Publish the release note"), request(2, "Delete the cache")]) {
-  vi.mocked(permissionApi.fetchPermissionRequests).mockResolvedValue({
-    requests: approvals,
-    summary: { pending_count: approvals.length, blocked_agent_count: approvals.length },
-    pagination: { page: 1, per_page: 50, total: approvals.length, total_pages: 1 }
-  } as never)
-  vi.mocked(notificationApi.fetchNotifications).mockResolvedValue({
+let approvals: ReturnType<typeof request>[]
+
+function mockData() {
+  approvals = [request(1, "Publish the release note"), request(2, "Delete the cache")]
+  const inbox = () => {
+    const pending = approvals.filter((approval) => approval.state === "pending").length
+    return {
+      requests: approvals,
+      summary: { pending_count: pending, blocked_agent_count: pending },
+      pagination: { page: 1, per_page: 50, total: approvals.length, total_pages: 1 }
+    }
+  }
+  const notifications = {
     notifications: [notification(1, "Build failed"), notification(2, "PR merged", true)],
     unread_count: 1,
     pagination: { page: 1, per_page: 20, total: 2, total_pages: 1 }
-  } as never)
-  vi.mocked(questionApi.fetchOpenAgentQuestions).mockResolvedValue({
+  }
+  const questions = {
     questions: [
       {
         id: 8,
@@ -95,7 +86,20 @@ function mockData(approvals = [request(1, "Publish the release note"), request(2
         job_path: "/jobs/42"
       }
     ]
-  } as never)
+  }
+  vi.spyOn(window, "fetch").mockImplementation(async (input, init) => {
+    const path = String(input).split("?")[0]
+    if (path === "/api/v1/app/permission_requests") return jsonResponse(inbox())
+    if (path === "/api/v1/app/permission_requests/count") return jsonResponse({ summary: inbox().summary })
+    if (path === "/api/v1/app/notifications") return jsonResponse(notifications)
+    if (path === "/api/v1/app/agent_questions") return jsonResponse(questions)
+    if (path === "/api/v1/app/notifications/1/mark_read" && init?.method === "PATCH") {
+      notifications.notifications[0] = notification(1, "Build failed", true)
+      notifications.unread_count = 0
+      return jsonResponse({ notification: notifications.notifications[0], unread_count: 0 })
+    }
+    return jsonResponse({})
+  })
 }
 
 function renderChrome(extra?: React.ReactNode) {
@@ -283,13 +287,13 @@ describe("Activity shell", () => {
     fireEvent.click(await screen.findByRole("button", { name: /^Approvals/ }))
     await screen.findByRole("dialog", { name: "Activity" })
 
-    fireEvent.click(screen.getByText("open nested"))
+    fireEvent.click(screen.getByRole("button", { name: "open nested" }))
     expect(screen.getByRole("dialog", { name: "Customize rule" })).toBeInTheDocument()
     fireEvent.keyDown(document, { key: "Escape" })
     await waitFor(() => expect(screen.queryByRole("dialog", { name: "Customize rule" })).not.toBeInTheDocument())
     expect(screen.getByRole("dialog", { name: "Activity" })).toBeInTheDocument()
 
-    fireEvent.click(screen.getByText("open nested"))
+    fireEvent.click(screen.getByRole("button", { name: "open nested" }))
     act(() => window.dispatchEvent(new PopStateEvent("popstate")))
     await waitFor(() => expect(screen.queryByRole("dialog", { name: "Customize rule" })).not.toBeInTheDocument())
     expect(screen.getByRole("dialog", { name: "Activity" })).toBeInTheDocument()
@@ -311,14 +315,12 @@ describe("Activity shell", () => {
   })
 
   it("marks a notification read from the Activity shell", async () => {
-    vi.mocked(notificationApi.markNotificationRead).mockResolvedValue({ notification: notification(1, "Build failed", true), unread_count: 0 } as never)
     renderChrome()
     fireEvent.click(await screen.findByRole("button", { name: /^Notifications/ }))
     const shell = await screen.findByRole("dialog", { name: "Activity" })
     expect(await within(shell).findByTestId("activity-count-notifications")).toHaveTextContent("1")
-    const row = (await within(shell).findByText("Build failed")).closest("[role], div") as HTMLElement
-    fireEvent.click(row)
-    await waitFor(() => expect(notificationApi.markNotificationRead).toHaveBeenCalledWith(1))
+    fireEvent.click(await within(shell).findByText("Build failed"))
+    await waitFor(() => expect(within(shell).queryByTestId("activity-count-notifications")).not.toBeInTheDocument())
   })
 
   it("layers a nested modal above the shell and isolates later body portals", async () => {
@@ -328,11 +330,10 @@ describe("Activity shell", () => {
     expect(shell).toHaveClass("z-50")
     const late = document.createElement("div")
     document.body.appendChild(late)
-    await waitFor(() => expect(late).toHaveAttribute("inert"))
     const live = document.createElement("div")
     live.setAttribute("aria-live", "polite")
     document.body.appendChild(live)
-    await Promise.resolve()
+    await waitFor(() => expect(late).toHaveAttribute("inert"))
     expect(live).not.toHaveAttribute("inert")
     const modalView = render(
       <Modal label="Customize rule" onClose={() => undefined} open>
@@ -359,20 +360,16 @@ describe("Activity shell", () => {
     await waitFor(() => expect(screen.queryByRole("dialog", { name: "Activity" })).not.toBeInTheDocument())
   })
 
-  it("retires an approval live when it disappears from the shared query", async () => {
+  it("retires a resolved approval even when the refreshed inbox still includes it", async () => {
     const { client } = renderChrome()
     fireEvent.click(await screen.findByRole("button", { name: /^Approvals/ }))
     const shell = await screen.findByRole("dialog", { name: "Activity" })
     await within(shell).findByText(/Delete the cache/)
-    act(() => {
-      client.setQueryData(["permission_requests", "summary"], {
-        requests: [{ ...request(2, "Delete the cache"), state: "approved", actionable: false }, request(1, "Publish the release note")],
-        summary: { pending_count: 1, blocked_agent_count: 1 },
-        pagination: { page: 1, per_page: 50, total: 2, total_pages: 1 }
-      })
-    })
+    approvals = [request(1, "Publish the release note"), request(2, "Delete the cache", "approved")]
+    await client.invalidateQueries({ queryKey: ["permission_requests"] })
     await waitFor(() => expect(within(shell).queryByText(/Delete the cache/)).not.toBeInTheDocument())
-    expect(within(shell).getByTestId("activity-count-approvals")).toHaveTextContent("1")
+    expect(within(shell).getByText(/Publish the release note/)).toBeVisible()
+    await waitFor(() => expect(within(shell).getByTestId("activity-count-approvals")).toHaveTextContent("1"))
   })
 
   it("keeps the desktop popover and drawer distinct from the Activity shell", async () => {

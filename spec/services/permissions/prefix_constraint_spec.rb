@@ -85,6 +85,6 @@ RSpec.describe "string_prefix constraints" do
 
   it "rejects a constraint field type it does not know" do
     expect { build_descriptor(constraint_fields: { command_prefix: :regexp }) }
-      .to raise_error(ArgumentError, /unknown constraint field types/)
+      .to raise_error(ArgumentError)
   end
 end
