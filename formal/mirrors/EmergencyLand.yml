@@ -45,6 +45,14 @@ models:
     owner: Lander
     method: record_audit!
     sha: 0a715cae86bce692
+  - path: app/services/pending_actions/emergency_land.rb
+    owner: EmergencyLand
+    method: repair_availability_entry
+    sha: 33b0500b481d71f4
+  - path: app/services/repairs/availability.rb
+    owner: Availability
+    method: emergency_land
+    sha: 09813ef936825d25
   conformance:
     mode: fixture
     oracle: emergency_land

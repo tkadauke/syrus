@@ -4,7 +4,7 @@ module PendingActions
   # confirmation time before invoking EmergencyLand::Lander.
   class EmergencyLand < Base
     action_key "emergency_land"
-    availability_operation :break_glass
+    availability_operation :emergency_land
     requires_chat_session!
 
     PRESENTATION_SKIPS_NOTICE = "Skips Syrus graders, adversarial review, and visual review; merges the PR directly through GitHub after confirmation. GitHub branch protection still applies.".freeze
@@ -47,7 +47,7 @@ module PendingActions
 
     def repair_availability_entry
       job = Job.find_by(id: payload["job_id"])
-      Repairs::Availability.for(job).fetch("break_glass") if job
+      Repairs::Availability.new(job).emergency_land if job
     end
   end
 end

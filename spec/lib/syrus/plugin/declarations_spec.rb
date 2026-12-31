@@ -20,12 +20,13 @@ RSpec.describe Syrus::Plugin::Declarations do
   end
 
   describe "entry shapes track the core kind tables" do
-    it "accepts exactly the attributes core can build an entry from" do
+    it "matches the manifest attributes supported by each core entry" do
       expect(described_class::TRIGGER_KEYS - Workflow::TriggerKind::Entry.members).to be_empty
       expect(Workflow::TriggerKind::Entry.members - described_class::TRIGGER_KEYS)
         .to contain_exactly(:diff_review_labeler)
-      expect(described_class::STEP_KEYS - Step::Kind::Entry.members).to be_empty
-      expect(Step::Kind::Entry.members - described_class::STEP_KEYS).to contain_exactly(:dynamic_required_mcp_tools)
+      # Dedicated toolchain queues are provisioned by core, not by manifest declarations.
+      core_only = %i[dynamic_required_mcp_tools required_toolchain]
+      expect(described_class::STEP_KEYS).to match_array(Step::Kind::Entry.members - core_only)
       expect(described_class::JOB_KEYS).to match_array(Job::Kind::Entry.members)
       expect(described_class::PROBLEM_KEYS).to match_array(Problem::Kind::Entry.members - [ :label ] + [ :label ])
     end
@@ -39,6 +40,11 @@ RSpec.describe Syrus::Plugin::Declarations do
       expect(entry[:trigger_kinds].first).to include(kind: "acme_run")
       expect(entry).to be_frozen
       expect(entry[:step_kinds].first).to be_frozen
+    end
+
+    it "rejects a step declaration that selects a dedicated core worker queue" do
+      expect { normalize(:workflow_kinds, step_kinds: [ step(required_toolchain: "gh_broker") ]) }
+        .to raise_error(described_class::InvalidDeclaration)
     end
 
     it "accepts the worker environment checks a step kind needs" do
