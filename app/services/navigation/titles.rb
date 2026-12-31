@@ -122,6 +122,7 @@ module Navigation
     end
 
     class Chats < Base
+      def self.navigation = super.merge(anchorParam: "message_id")
       def self.key = "chats"
       def self.type = SlugRefs::Types::Chat
 

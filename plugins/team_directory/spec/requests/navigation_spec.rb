@@ -2,6 +2,8 @@ require "rails_helper"
 require Rails.root.join("spec/support/shared_examples/navigation_provider")
 
 RSpec.describe "Team Directory navigation", type: :request do
+  include_context "navigation metadata for functional requests"
+
   let(:user) { Factories.user(global_role: "user", locale: "la") }
   let!(:person) do
     Factories.user(first_name: "Ada", last_name: "Lovelace", github_handle: "@analyst",
