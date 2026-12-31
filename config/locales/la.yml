@@ -1401,3 +1401,239 @@ la:
       workspace_in_use: "Area operis Workflow adhuc a Step, Run, vel processibus activis adhibetur."
       missing_branch: "Nullus ramus huic Job adscriptus est."
       revision_stale: "Job mutatum est. Iterum inspice antequam probes."
+  navigation:
+    groups:
+      dashboard: "Tabula"
+      workspace: "Spatium operis"
+      account: "Ratio"
+      product: "Productum"
+      integrations: "Integrationes"
+      settings: "Configurationes"
+      plugin: "Plugina"
+      admin: "Administratio"
+      admin_operations: "Operationes"
+      admin_observability: "Observabilitas"
+      admin_users_access: "Usores et aditus"
+      admin_system: "Systema"
+      admin_product_data: "Data producti"
+    pages:
+      dashboard:
+        title: "Tabula"
+        description: "Conspectus Job, Epic et Workflow tuorum."
+        aliases: ["domus", "conspectus", "initium"]
+      dashboard_jobs:
+        title: "Jobs"
+        description: "Omnes Job in tabula cum statu et progressu."
+        aliases: ["index jobs", "laborum index"]
+      dashboard_epics:
+        title: "Epics"
+        description: "Epics in tabula et Job quos coniungunt."
+        aliases: ["index epicorum", "incepta"]
+      dashboard_workflows:
+        title: "Workflows"
+        description: "Conatus Workflow in tabula."
+        aliases: ["conatus", "index workflow"]
+      landing_queue:
+        title: "Series ingressus"
+        description: "Mutationes mox coniungendae, per semitam ingressus ordinatae."
+        aliases: ["series coniunctionis", "merge train"]
+      repositories:
+        title: "Repositoria"
+        description: "Repositoria in quibus Syrus laborat cum configurationibus."
+        aliases: ["repos", "projecta", "github"]
+      chat_search:
+        title: "Quaestio colloquiorum"
+        description: "Quaere nuntios colloquiorum tuorum."
+        aliases: ["colloquia invenire", "historia colloquii"]
+      notifications:
+        title: "Notificationes"
+        description: "Notificationes et monita recentia tua."
+        aliases: ["monita", "arca", "nuntii"]
+      permission_inbox:
+        title: "Arca permissionum"
+        description: "Petitiones decisionem tuam de permissionibus agentium exspectantes."
+        aliases: ["approbationes", "petitiones permissionum"]
+      connection:
+        title: "Status nexus"
+        description: "Nexum inter hanc applicationem et servum Syrus proba."
+        aliases: ["offline", "rete", "status"]
+      instance:
+        title: "De Syrus"
+        description: "Versio, recensio et singula huius instantiae Syrus."
+        aliases: ["versio", "de", "instantia"]
+      profile:
+        title: "Profilum meum"
+        description: "Pagina profili publici tui."
+        aliases: ["ratio", "ego", "persona"]
+      settings_profile:
+        title: "Configurationes profili"
+        description: "Nomen, inscriptionem electronicam, tesseram et imaginem muta."
+        aliases: ["ratio", "nomen", "tessera"]
+      settings_credentials:
+        title: "Tesserae accessus"
+        description: "Tesserae GitHub et praebitorum quibus Syrus nomine tuo utitur."
+        aliases: ["signa", "claves api", "tesserae agentium"]
+      settings_agent:
+        title: "Configurationes agentis"
+        description: "Praebitorem agentis, exemplar et praeiudicia elige."
+        aliases: ["praebitor agentis", "exemplar", "ai"]
+      settings_preferences:
+        title: "Optiones"
+        description: "Optiones linguae, speciei et morum."
+        aliases: ["lingua", "species", "optiones"]
+      settings_permissions:
+        title: "Permissiones"
+        description: "Permissiones perennes agentibus et instrumentis concessae."
+        aliases: ["concessiones", "aditus", "revocare"]
+      settings_notifications:
+        title: "Configurationes notificationum"
+        description: "Elige quibus eventis et quomodo moneris."
+        aliases: ["monita", "epistula", "silentium"]
+      settings_themes:
+        title: "Themata"
+        description: "Themata clara, obscura et colorata."
+        aliases: ["modus obscurus", "colores", "species"]
+      settings_documents:
+        title: "Documenta"
+        description: "Documenta et notae personales tuae."
+        aliases: ["tabulae", "notae", "bibliotheca"]
+      settings_tags:
+        title: "Notae"
+        description: "Notas crea et ordina."
+        aliases: ["tituli", "categoriae"]
+      settings_connected_platforms:
+        title: "Suggesta coniuncta"
+        description: "Suggesta externa cum ratione tua coniuncta."
+        aliases: ["integrationes", "rationes coniunctae"]
+      design_system:
+        title: "Systema designi"
+        description: "Index partium interfaciei quibus Syrus utitur."
+        aliases: ["partes", "exemplar styli"]
+      admin:
+        title: "Conspectus administrationis"
+        description: "Conspectus salutis et actionis totius instantiae."
+        aliases: ["administratio", "status systematis"]
+      admin_queue:
+        title: "Series operum"
+        description: "Series fundi: opera activa, exspectantia, defecta et recurrentia et operarii."
+        aliases: ["opera fundi", "series", "operarii"]
+      admin_queue_active:
+        title: "Opera activa"
+        description: "Opera fundi quae nunc currunt."
+        aliases: ["opera currentia"]
+      admin_queue_pending:
+        title: "Opera exspectantia"
+        description: "Opera fundi initium exspectantia."
+        aliases: ["opera exspectantia", "designata"]
+      admin_queue_failed:
+        title: "Opera defecta"
+        description: "Opera fundi defecta cum erroribus et optionibus iterandi."
+        aliases: ["opera fundi defecta", "errores"]
+      admin_queue_recurring:
+        title: "Opera recurrentia"
+        description: "Opera fundi recurrentia designata."
+        aliases: ["cron", "periodica"]
+      admin_queue_workers:
+        title: "Operarii seriei"
+        description: "Processus operarii qui opera fundi exsequuntur."
+        aliases: ["processus operarii"]
+      admin_stuck:
+        title: "Res haerentes"
+        description: "Job, Workflow et cursus qui progredi desierunt."
+        aliases: ["haerentia", "impedita"]
+      admin_work_units:
+        title: "Unitates operis"
+        description: "Tabulae possessionis et ordinationis post Workflow."
+        aliases: ["intentiones operis", "claustra"]
+      admin_maintenance_tasks:
+        title: "Munera sustentationis"
+        description: "Munera sustentationis singularia exsequere et observa."
+        aliases: ["sustentatio", "correctiones datorum"]
+      admin_processes:
+        title: "Processus"
+        description: "Processus a Syrus incepti et status eorum."
+        aliases: ["processus incepti", "pids"]
+      admin_runtime_images:
+        title: "Imagines exsecutionis"
+        description: "Imagines continentium quibus operarii et agentes currunt."
+        aliases: ["docker", "continentia"]
+      admin_activity:
+        title: "Actio Workflow"
+        description: "Fluxus vivus actionis Workflow per instantiam."
+        aliases: ["actio", "eventus", "linea temporis"]
+      admin_reconciler_activity:
+        title: "Actio reconciliatoris"
+        description: "Reparationes quas reconciliator fecit vel omisit."
+        aliases: ["reparationes", "reconciliatio"]
+      admin_console:
+        title: "Consola"
+        description: "Consola operatoris ad instantiam currentem inspiciendam."
+        aliases: ["consola rails", "terminal"]
+      admin_resource_admission:
+        title: "Admissio facultatum"
+        description: "Cur cursus propter fines facultatum admittantur vel retinentur."
+        aliases: ["capacitas", "limites"]
+      admin_browser_errors:
+        title: "Errores navigatri"
+        description: "Errores JavaScript a navigatris usorum nuntiati."
+        aliases: ["errores frontend", "exceptiones"]
+      admin_backend_exceptions:
+        title: "Exceptiones servi"
+        description: "Exceptiones ex parte servi et frequentia earum."
+        aliases: ["errores", "ruinae"]
+      admin_mcp_tool_usage:
+        title: "Usus instrumentorum MCP"
+        description: "Quoties agentes singula instrumenta MCP vocent."
+        aliases: ["instrumenta", "mcp", "statistica"]
+      admin_users:
+        title: "Usores"
+        description: "Gere personas quae ingredi possunt."
+        aliases: ["rationes", "personae", "partes"]
+      admin_teams:
+        title: "Aequipae"
+        description: "Gere aequipas et aditum earum ad repositoria."
+        aliases: ["greges", "membra", "aditus"]
+      admin_invitations:
+        title: "Invitationes"
+        description: "Invita personas ad hanc instantiam."
+        aliases: ["invitare", "novus usor"]
+      admin_github_app:
+        title: "App GitHub"
+        description: "App GitHub qua Syrus utitur registra et configura."
+        aliases: ["github", "registratio"]
+      admin_installations:
+        title: "Installationes"
+        description: "Installationes App GitHub et repositoria quae continent."
+        aliases: ["installationes github", "organisationes"]
+      admin_settings:
+        title: "Configurationes instantiae"
+        description: "Configurationes et praeiudicia totius instantiae."
+        aliases: ["configuratio systematis", "configurationes globales"]
+      admin_environment_policy:
+        title: "Norma ambitus"
+        description: "Norma ambituum exsecutionis, secretorum et aditus retis."
+        aliases: ["arenarium", "ambitus exsecutionis"]
+      admin_environment_network_rules:
+        title: "Regulae retis"
+        description: "Regulae exitus retis ambituum permittentes vel vetantes."
+        aliases: ["murus ignis", "exitus"]
+      admin_retention_settings:
+        title: "Configurationes retentionis"
+        description: "Quamdiu Syrus acta, transcripta et data servet."
+        aliases: ["retentio", "purgatio", "memoria"]
+      admin_features:
+        title: "Facultates"
+        description: "Facultates experimentales et optionales accende vel exstingue."
+        aliases: ["vexilla", "experimenta"]
+      admin_plugins:
+        title: "Plugina"
+        description: "Plugina activa, inactiva et inspice."
+        aliases: ["extensiones", "integrationes"]
+      admin_plugin_services:
+        title: "Servitia pluginorum"
+        description: "Servitia fundi a pluginis incepta."
+        aliases: ["tempus plugin", "sidecars"]
+      admin_scoped_chat_events:
+        title: "Eventus colloquii circumscripti"
+        description: "Eventus colloquii per ambitum ad diagnosin notati."
+        aliases: ["eventus colloquii", "diagnosis"]
