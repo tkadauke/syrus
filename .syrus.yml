@@ -770,6 +770,58 @@ grade:
     timeout_minutes: 5
 
   - type: rspec
+    name: rspec-consistency
+    display_name: RSpec consistency
+    fixed_full_path: true
+    paths:
+      - spec/architecture/
+      - spec/docs/
+      - spec/i18n/
+      - spec/plugins/
+      - spec/website/
+      - spec/frontend/
+      - spec/assets/
+      - spec/lib/syrus/plugin_documentation_spec.rb
+    description: |
+      Repository-wide consistency specs: architecture rules, formal model
+      mirrors, documentation audiences and catalogs, i18n debt, plugin
+      manifests and documentation, website content. No changed-file
+      selection maps a change to them, and they failed more landing rounds
+      than any other specs. They run here once per round, beside the rest of
+      the suite, which leaves them out.
+    failures: allow_inherited
+    # The CI suite ran their CI-only examples; with the files left to this
+    # grader, it runs them.
+    tags:
+      ci:
+        include:
+          - ci_only
+    include_ci_tags: true
+    # A landing round that fails here stops its other graders instead of
+    # waiting half an hour or more for its slowest shard before the landing
+    # fix can start. It costs the stopped graders' evidence, so review and CI
+    # rounds, whose results feed the repair and main-branch health in full,
+    # still wait for every grader.
+    fail_fast: [landing]
+    # Undeclared resources, one core: the CPU-booking graders queue for
+    # minutes at landing, while a one-core grader starts at once.
+    timeout_minutes: 20
+    # The rspec suite's files: this grader runs in every round the suite
+    # runs in, where these specs ran before.
+    when_files_changed:
+      - "app/**/*.rb"
+      - "lib/**/*.rb"
+      - "spec/**/*.rb"
+      - "plugins/*/lib/**/*.rb"
+      - "plugins/*/config/**/*.rb"
+      - "config/syrus_docs/**/*.md"
+      - "docs/engineering/**/*.md"
+      - "website/src/content/docs/generated/**/*.md"
+      - "docs/metrics-catalog.md"
+      - "spec/fixtures/work_engine_simulations/**"
+      - "bin/simulator"
+
+  - type: rspec
     name: rspec
     description: |
       Full RSpec suite. CLAUDE.md "Tests are not optional" is the
@@ -783,14 +835,18 @@ grade:
       ci:
         include:
           - ci_only
-    # Repository-wide invariants (architecture rules, documentation
-    # audiences, i18n debt, plugin documentation) fail on changes that no
-    # changed-file selection maps to them, and were the most common merge
-    # train failure. They take about 35 seconds, so every focused review
-    # round runs them.
-    focused_always_include:
+    # The repository-wide consistency specs are rspec-consistency's: it runs
+    # them once per round, in review, at landing and in CI, and fails a
+    # landing round fast. Neither the focused run nor the shards run them.
+    # Keep this list and rspec-consistency's paths the same.
+    exclude_paths:
       - spec/architecture/
+      - spec/docs/
       - spec/i18n/
+      - spec/plugins/
+      - spec/website/
+      - spec/frontend/
+      - spec/assets/
       - spec/lib/syrus/plugin_documentation_spec.rb
     # The scenario runner is one spec file that runs every WorkEngine
     # simulation in series: 6-14 minutes on its own, and parallel_rspec cannot

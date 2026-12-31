@@ -246,6 +246,7 @@ RSpec.describe "Syrus grader configuration" do
   it "runs no core spec file twice in a landing or CI grading round" do
     plan = RepoGradePlan.for(Rails.root)
     repository = Factories.repository
+    left_out = rspec_suite_entry.fetch("exclude_paths")
 
     { "merge_train" => "landing", "main_grader" => "CI" }.each do |trigger_kind, label|
       graders = LandingGraderPlan.effective(plan, trigger_kind: trigger_kind, iteration: 1, repository: repository).graders
@@ -254,9 +255,63 @@ RSpec.describe "Syrus grader configuration" do
 
       twice = (graders - shards).filter_map do |grader|
         specs = grader.command.to_s.scan(%r{(?<![\w/])spec/[\w/.-]*_spec\.rb}).uniq
+        specs.reject! { |spec| left_out.any? { |path| spec == path || spec.start_with?(path) && path.end_with?("/") } }
         "#{grader.name} runs #{specs.join(', ')}" if specs.any?
       end
-      expect(twice).to be_empty, "#{label}: the sharded suite already runs every core spec file:\n#{twice.join("\n")}"
+      expect(twice).to be_empty, "#{label}: the sharded suite already runs every core spec file it does not leave out:\n#{twice.join("\n")}"
+    end
+  end
+
+  # The repository-wide consistency specs failed more landing rounds than any
+  # other specs, often in a round's first minutes, while the round waited half
+  # an hour or more for its slowest shard before the landing fix could start.
+  # They run in a grader of their own, once per round, which ends a failing
+  # landing round at once.
+  describe "the consistency grader" do
+    let(:plan) { RepoGradePlan.for(Rails.root) }
+    let(:consistency) { plan.graders.find { |grader| grader.name == "rspec-consistency" } }
+    let(:consistency_entry) { YAML.safe_load_file(Rails.root.join(".syrus.yml")).fetch("grade").find { |entry| entry["name"] == "rspec-consistency" } }
+
+    def round(trigger_kind)
+      LandingGraderPlan.effective(plan, trigger_kind: trigger_kind, iteration: 1, repository: Factories.repository).graders
+    end
+
+    it "runs exactly the paths the sharded suite leaves out" do
+      expect(consistency_entry.fetch("paths")).to match_array(rspec_suite_entry.fetch("exclude_paths"))
+      expect(consistency_entry.fetch("paths")).to all(satisfy("exist") { |path| Rails.root.join(path).exist? })
+    end
+
+    # The CI suite ran their CI-only examples; nothing else does now.
+    it "runs their CI-only examples" do
+      expect(consistency.command).to include("RUN_CI_ONLY_SPECS=true bundle exec rspec")
+      expect(consistency.command).not_to include("~ci_only")
+    end
+
+    it "runs in every round the suite runs in" do
+      suite = plan.graders.select { |grader| grader.name == "rspec" || grader.name.start_with?("rspec-focused", "rspec-ci-") }
+
+      expect(suite.flat_map(&:phases).uniq - consistency.phases).to be_empty
+      suite.each do |grader|
+        expect(grader.when_files_changed - consistency.when_files_changed).to be_empty, "#{grader.name} runs for changes the consistency grader skips"
+      end
+      %w[merge_train main_grader].each do |trigger_kind|
+        expect(round(trigger_kind).map(&:name)).to include("rspec-consistency")
+      end
+    end
+
+    it "fails a landing round fast, and leaves review and CI rounds every grader's evidence" do
+      expect(consistency).to have_attributes(required: true)
+      expect(consistency.metadata[GraderFailFast::PHASES_KEY]).to eq([ "landing" ])
+      { "merge_train" => "landing", "main_grader" => "ci" }.each do |trigger_kind, phase|
+        expect(round(trigger_kind).find { |grader| grader.name == "rspec-consistency" }.metadata).to include("phase" => phase)
+      end
+      expect(plan.graders.select { |grader| grader.metadata[GraderFailFast::PHASES_KEY].present? }.map(&:name)).to eq([ "rspec-consistency" ])
+    end
+
+    # A one-core grader is admitted at once; a CPU-booking one can wait
+    # minutes for a host, and the round cannot fail fast before it starts.
+    it "books one core" do
+      expect(consistency.resources).to be_nil
     end
   end
 
@@ -973,6 +1028,10 @@ RSpec.describe "Syrus grader configuration" do
     grader = config.grade.steps.find { |step| step.name == "plugin-boundaries" }
 
     expect(grader.timeout_minutes).to be >= 8
+  end
+
+  def rspec_suite_entry
+    YAML.safe_load_file(Rails.root.join(".syrus.yml")).fetch("grade").find { |entry| entry["name"] == "rspec" }
   end
 
   def root_graph
