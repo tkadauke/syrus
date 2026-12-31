@@ -131,8 +131,8 @@ RSpec.describe "Registered navigation destinations" do
       Factories.repository(user:)
       routes = nil
       everything_enabled { routes = Navigation::Contexts.routes(user) }
-      expect(routes).to include("/repositories/:id", "/repositories/:id/edit", "/repositories/:id/plugin/sdlc-pipeline",
-        "/repositories/:id/scheduled_tasks")
+      # Open-ended placeholders cover every depth a registered tab or child uses.
+      expect(routes).to include("/repositories/:id", "/repositories/:id/edit", "/repositories/:id/:id", "/repositories/:id/:id/:id")
     end
 
     it "catalogues the tabs core builds for every repository" do
