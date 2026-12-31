@@ -1,0 +1,105 @@
+name: merge train clean rebase adding file regrades
+# Another landing moves the base while this train waits, and the clean rebase
+# leaves the train's diff with a file its grade never selected graders for.
+# Trusting clean rebases (trust_clean_rebase_grade) accepts the base's own
+# changes, not a diff the grade did not cover, so the carry is declined and
+# the train grades the rebased tree again before it lands.
+repository:
+  owner: simulation
+  name: merge-train-clean-rebase-adding-file-regrades
+  auto_merge_enabled: true
+  trust_clean_rebase_grade: true
+epics:
+  feature:
+    title: Feature landing behind a busy base branch
+jobs:
+  alpha:
+    title: Alpha member graded on the old base
+    epic: feature
+    state: approved
+    branch_name: syrus/direct-alpha
+    pr_number: 6821
+    approved_at: "2026-09-15 10:00:00"
+    workflow:
+      kind: initial
+      state: succeeded
+      artifacts:
+        landing_validation:
+          required_graders_passed: true
+          head_sha: alpha-graded-head
+          base_sha: base-before-other-train
+          base_ref: main
+          grader_fingerprint: unchanged-grader-plan
+          changed_files:
+            - app/models/alpha.rb
+          validation_source: graders
+      steps:
+        - key: collect
+          kind: grader_collect
+          state: succeeded
+          run:
+            state: succeeded
+  beta:
+    title: Beta member graded on the old base
+    epic: feature
+    state: approved
+    branch_name: syrus/direct-beta
+    pr_number: 6822
+    approved_at: "2026-09-15 10:01:00"
+    workflow:
+      kind: initial
+      state: succeeded
+      artifacts:
+        landing_validation:
+          required_graders_passed: true
+          head_sha: beta-graded-head
+          base_sha: base-before-other-train
+          base_ref: main
+          grader_fingerprint: unchanged-grader-plan
+          changed_files:
+            - app/models/alpha.rb
+            - app/models/beta.rb
+          validation_source: graders
+      steps:
+        - key: collect
+          kind: grader_collect
+          state: succeeded
+          run:
+            state: succeeded
+outcomes:
+  default: success
+  steps:
+    merge_train_land:
+      - status: failure
+        failure_code: merge_train_base_moved
+        error_class: Steps::MergeTrainLand::BaseMoved
+        error_message: "merge_train: base moved while landing; attempting incremental rebase"
+    merge_train_rebase:
+      - status: success
+        new_base_sha: base-after-other-train
+        changed_files_before_rebase:
+          - app/models/alpha.rb
+          - app/models/beta.rb
+        changed_files_after_rebase:
+          - app/models/alpha.rb
+          - app/models/beta.rb
+          - db/schema.rb
+expect:
+  jobs:
+    alpha:
+      - closed
+    beta:
+      - closed
+  queues:
+    active_runs: empty
+    active_work_units: empty
+    landing: empty
+  events:
+    - merge_train_land -> {"status" => "failure", "failure_code" => "merge_train_base_moved"
+    - merge_train_rebase -> {"status" => "success", "new_base_sha" => "base-after-other-train"
+    - merge_train_land_after_rebase -> success
+  # The grade before the base moved, and the regrade of the rebased tree.
+  run_evidence:
+    - job: beta
+      step: grader_fanout
+      count: 2

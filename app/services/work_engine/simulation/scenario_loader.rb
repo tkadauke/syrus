@@ -321,7 +321,7 @@ module WorkEngine
       def create_workflow!(job, workflow_config)
         workflow = if workflow_config["template"] == true
           WorkUnits::Launcher.instantiate(kind: workflow_config.fetch("kind", "initial"), job: job).tap do |instantiated|
-            workflow_config.fetch("artifacts", {}).each { |key, value| instantiated.set_artifact!(key, value) }
+            workflow_artifacts(workflow_config).each { |key, value| instantiated.set_artifact!(key, value) }
           end
         else
           create_manual_workflow!(job, workflow_config)
@@ -329,6 +329,19 @@ module WorkEngine
 
         workflow.update_columns(workflow_updates(workflow, workflow_config))
         sync_work_unit_state!(workflow, workflow_config)
+      end
+
+      # A scenario may give a landing validation the files its grade selected
+      # (`changed_files:`) instead of their fingerprint. The grade records only
+      # the fingerprint, so that is what the artifact gets -- computed as the
+      # grade computes it, so a scripted rebase can be compared with it.
+      def workflow_artifacts(config)
+        config.fetch("artifacts", {}).to_h.to_h do |key, value|
+          next [ key, value ] unless key.to_s == LandingValidationCache::ARTIFACT_KEY && value.is_a?(Hash) && value.key?("changed_files")
+
+          fingerprint = LandingValidationCache.changed_files_fingerprint(value["changed_files"])
+          [ key, value.except("changed_files").merge("changed_files_fingerprint" => fingerprint) ]
+        end
       end
 
       def workflow_updates(workflow, attrs)
@@ -476,7 +489,7 @@ module WorkEngine
           priority: job.priority,
           state: "queued",
           chain_template: config["chain_template"] || Array(config["steps"]).map { |step| { "type" => "step", "kind" => step.fetch("kind") } },
-          artifacts: config.fetch("artifacts", {})
+          artifacts: workflow_artifacts(config)
         )
         workflow.save!(validate: false)
         if config.key?("workspace_lifecycle_state")

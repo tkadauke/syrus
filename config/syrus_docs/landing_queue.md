@@ -295,7 +295,12 @@ When `trust_clean_rebase_grade` is enabled (off by default), a clean
 head, including onto a base that moved since the grade. The operator accepts
 that the base's own changes can break the rebased tree without a conflict. The
 grade carries only while the required grader configuration and the changed-file
-set are unchanged; otherwise the graders run again.
+set are unchanged; otherwise the graders run again. A base-moved merge-train
+rebase may also shrink the set: when the new base already carries the same
+change to one of the train's files, that file drops out of the train's diff, and
+the graders selected for the larger set include every grader the smaller one
+selects, so the grade still carries. A file the rebase adds to the train's diff
+makes the graders run again.
 
 This applies to every landing path: a clean `rebase` workflow, a base-moved
 merge-train rebase (which then goes straight to
@@ -338,7 +343,7 @@ applied speculatively.
 
 A successful required-grader validation may be reused only for the same candidate head and tree, base ref, required grader plan, and changed-file set. Non-speculative reuse also requires the same base commit. Entries older than seven days are rejected.
 
-With `trust_clean_rebase_grade`, a successful validation can carry forward across a clean rebase, including onto a moved base, when the base ref, required grader plan, and changed-file set still match. Carry-forward must originate from a real successful validation, never another carried result, and is reported distinctly from exact-head reuse. Speculative validation never uses this exception. Audit logs explain every reuse or rerun decision.
+With `trust_clean_rebase_grade`, a successful validation can carry forward across a clean rebase, including onto a moved base, when the base ref, required grader plan, and changed-file set still match (a merge train's set may only have lost files the new base already carries). Carry-forward must originate from a real successful validation, never another carried result, and is reported distinctly from exact-head reuse. Speculative validation never uses this exception. Audit logs explain every reuse or rerun decision.
 
 ## Dependency gating
 
