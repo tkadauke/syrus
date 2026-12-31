@@ -68,7 +68,9 @@ RSpec.describe "EpicTransitions model conformance" do
     action, children, actor_allowed = example.values_at("action", "children", "actor_allowed")
 
     it "matches #{action} for #{children.join(', ')} with runs=#{started_run_states.compact.join(', ')} and actor_allowed=#{actor_allowed}" do
-      epic = Factories.epic(user: user, repository: repository, state: action == "archive" ? "ready" : "in_progress")
+      # Saving a sibling refreshes an in-progress Epic and releases held Jobs.
+      # Assemble the full pair before setting the transition's starting state.
+      epic = Factories.epic(user: user, repository: repository, state: "ready")
       jobs = children.each_with_index.map do |child_state, child_index|
         child_for(
           epic,
@@ -77,6 +79,9 @@ RSpec.describe "EpicTransitions model conformance" do
           started_run_state: started_run_states.fetch(child_index)
         )
       end
+
+      epic.update!(state: "in_progress") unless action == "archive"
+      expect(jobs.map { |job| abstract_child_state(job.reload) }).to eq(children)
 
       allow(epic).to receive(:actor_can_advance?).and_return(actor_allowed)
 
