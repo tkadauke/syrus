@@ -6,27 +6,37 @@ require "rails_helper"
 # (`kernel.reconcile`). Both diagnoses are projected onto the targets the
 # kernel models (spec/support/lean_oracle.rb) and compared.
 RSpec.describe "Lean oracle conformance", :work_engine_simulation_assertions, :lean_oracle, if: LeanOracle.available? do
-  def compare(label)
+  # The Ruby diagnosis is taken when the world is exported, as the engine
+  # stands then; the kernel's is a function of the exported world alone, so
+  # the worlds are asked of one oracle process afterwards (`answers`) rather
+  # than starting the oracle once per world.
+  def observe(label, observations)
     world = WorkEngine::CanonicalWorld.export
-    report = LeanOracle.call(world)
-    expect(report.fetch("valid")).to be(true), "#{label}: exported world is not valid for the kernel"
-    expect(report.fetch("next_state_issues")).to be_empty
-
     ruby = LeanOracle.ruby_targets(WorkEngine::Reconciler.call(source: "lean_oracle_conformance_spec"))
-    [ label, LeanOracle.kernel_targets(world, report), ruby ]
+    observations << [ label, world, ruby ]
+  end
+
+  def compared(observations)
+    reports = LeanOracle.answers(LeanOracle::KERNEL_MODEL, observations.map { |_label, world, _ruby| world })
+    expect(reports.size).to eq(observations.size)
+    observations.zip(reports).map do |(label, world, ruby), report|
+      expect(report.fetch("valid")).to be(true), "#{label}: exported world is not valid for the kernel"
+      expect(report.fetch("next_state_issues")).to be_empty, "#{label}: #{report.fetch("next_state_issues")}"
+      [ label, LeanOracle.kernel_targets(world, report), ruby ]
+    end
   end
 
   it "agrees with the Ruby reconciler on every simulation scenario's starting world" do
     paths = Dir[Rails.root.join("spec/fixtures/work_engine_simulations/*.yml")].sort
-    rows = paths.map do |path|
-      result = nil
+    observations = []
+    paths.each do |path|
       ActiveRecord::Base.transaction(requires_new: true) do
         WorkEngine::Simulation::ScenarioLoader.load!(path)
-        result = compare(File.basename(path, ".yml"))
+        observe(File.basename(path, ".yml"), observations)
         raise ActiveRecord::Rollback
       end
-      result
     end
+    rows = compared(observations)
 
     mismatches = rows.reject { |_label, kernel, ruby| kernel == ruby }
     expect(rows).not_to be_empty
@@ -44,14 +54,15 @@ RSpec.describe "Lean oracle conformance", :work_engine_simulation_assertions, :l
     scenario = File.basename(path, ".yml")
 
     it "agrees with the Ruby reconciler at every tick of #{scenario}" do
-      mismatches = []
-      observer = lambda do |tick|
-        label, kernel, ruby = compare("#{scenario}@#{tick}")
-        mismatches << "#{label}: kernel=#{kernel.transform_values(&:to_a)} ruby=#{ruby.transform_values(&:to_a)}" if kernel != ruby
-      end
+      observations = []
+      observer = ->(tick) { observe("#{scenario}@#{tick}", observations) }
 
       WorkEngine::Simulation::ScenarioRunner.call(path: path, max_ticks: 50, tick_observer: observer)
 
+      expect(observations).not_to be_empty
+      mismatches = compared(observations).filter_map do |label, kernel, ruby|
+        "#{label}: kernel=#{kernel.transform_values(&:to_a)} ruby=#{ruby.transform_values(&:to_a)}" if kernel != ruby
+      end
       expect(mismatches).to be_empty, mismatches.first(5).join("\n")
     end
   end
