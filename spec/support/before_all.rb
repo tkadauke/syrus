@@ -1,0 +1,73 @@
+# Shared setup for an example group.
+#
+# `before_all { ... }` runs its block once, before the group's first example,
+# inside a database transaction that is rolled back after the group's last
+# example. Each example's own transaction (transactional fixtures) is a
+# savepoint inside it, so every example sees the rows the block wrote, and an
+# example's own writes -- updates to those rows included -- still roll back
+# before the next example. The outer transaction is not joinable, so commit
+# callbacks run for the block's writes exactly as they do in an example.
+#
+# `let_it_be(:name) { record }` is the usual way in: it builds the value in a
+# before_all, and every example gets it found again from the database (one
+# SELECT, on first use), so no example sees another's in-memory changes. Pass
+# `refind: false` for a value that is not a record, or that no example
+# changes. Inside before_all blocks a let_it_be value is the shared object
+# itself, so one can build on another.
+#
+# Use it for scaffolding that many examples share and only read: a user, a
+# repository, a Job record. The block runs before the per-example hooks
+# (plugin record restore, Current, process caches) of the group's first
+# example, so keep it to plain rows; anything an example must be able to
+# change in memory belongs in a `let`.
+module BeforeAll
+  module_function
+
+  def begin_transaction!
+    writing_pools.each { |pool| pool.lease_connection.begin_transaction(joinable: false, _lazy: false) }
+  end
+
+  def rollback_transaction!
+    writing_pools.reverse_each do |pool|
+      connection = pool.lease_connection
+      connection.rollback_transaction if connection.transaction_open?
+    end
+  end
+
+  def writing_pools = ActiveRecord::Base.connection_handler.connection_pool_list(:writing)
+
+  def refind(value)
+    case value
+    when ActiveRecord::Base then value.class.find(value.id)
+    when Array then value.map { |item| refind(item) }
+    else value
+    end
+  end
+
+  module GroupMethods
+    def before_all(&block)
+      before(:context) do
+        BeforeAll.begin_transaction!
+        instance_exec(&block)
+      end
+      after(:context) { BeforeAll.rollback_transaction! }
+    end
+
+    def let_it_be(name, refind: true, &block)
+      shared = :"@__let_it_be_#{name}"
+      before_all { instance_variable_set(shared, instance_exec(&block)) }
+      define_method(name) do
+        value = instance_variable_get(shared)
+        # Outside an example (a before_all block) the shared object itself.
+        next value unless refind && ::RSpec.current_example
+
+        found = (@__let_it_be_found ||= {})
+        found.key?(name) ? found[name] : (found[name] = BeforeAll.refind(value))
+      end
+    end
+  end
+end
+
+RSpec.configure do |config|
+  config.extend BeforeAll::GroupMethods
+end
