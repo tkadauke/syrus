@@ -105,6 +105,12 @@ on stale or repeatedly failing journals, aging unsaved workspaces, sustained
 push failures, and anomalous or capped daily spend; their thresholds are
 tunable in the rules file.
 
+To track open invariant violations, use `syrus_invariant_violations` for the
+episode count and `syrus_invariant_violation_oldest_age_seconds` for the time
+since the oldest open episode was first detected. Both gauges report zero
+for each `invariant` and `severity` pair with no open episodes. A missing
+sample leaves the series absent.
+
 Use `syrus_queue_table_rows` to track growth in the Solid Queue jobs table.
 Syrus caches this count for five minutes. For a current view of throughput,
 use the rate of `syrus_queue_completed_total`, which updates every minute.

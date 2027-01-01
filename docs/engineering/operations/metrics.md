@@ -20,6 +20,22 @@ The endpoint is cheap on purpose. It renders in-memory state and runs no
 aggregate queries, because an endpoint that queried the queue tables would get
 slow at exactly the moment those tables are the problem.
 
+## Invariant violations
+
+Every minute the global metrics sampler reads the monitor's recorded open
+episodes. Scrapes use the cached sample without running invariant checks.
+
+| Gauge | Meaning |
+| --- | --- |
+| `syrus_invariant_violations{invariant,severity}` | Number of open episodes for this invariant and severity. |
+| `syrus_invariant_violation_oldest_age_seconds{invariant,severity}` | Seconds since the earliest first detection among those episodes. Repeat detections leave the start time unchanged. |
+
+Both gauges report zero for every registered invariant and severity pair
+with no open episodes. Before the first sample or after five minutes without
+a fresh sample, the series are absent. To count violations across web
+replicas without double counting, use
+`max by (invariant, severity) (syrus_invariant_violations)`.
+
 ## Readiness and Alert Rules
 
 `GET /readyz` is the unauthenticated readiness probe for load balancers and
