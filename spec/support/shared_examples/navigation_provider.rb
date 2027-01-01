@@ -1,10 +1,15 @@
 # Cold plugin discovery must not turn a functional request into a stale
 # scope. The aggregate deadline has separate coverage with blocked providers.
+# These examples are about what navigation finds, not how fast: on a loaded
+# grader a cold first search can outlast the production budgets and return
+# nothing. Both the catalog's and each dispatched search's budgets are relaxed.
 RSpec.shared_context "navigation metadata for functional requests" do
   before do
     stub_const("Navigation::Catalog::CORE_METADATA_LIMIT", 5.0)
     stub_const("Navigation::Catalog::METADATA_BUDGET", 5.0)
     stub_const("Navigation::Catalog::PROVIDER_METADATA_LIMIT", 5.0)
+    stub_const("Navigation::Dispatch::PROVIDER_BUDGET", 5.0)
+    stub_const("Navigation::Dispatch::BUDGET", 10.0)
   end
 end
 
