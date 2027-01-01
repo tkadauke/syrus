@@ -275,8 +275,13 @@ module Api
           end
           if %w[job failure].include?(type)
             query = { from: type, ref: ref, repo: target[:repository_id] }.compact.to_query
-            links << { label: I18n.t("incidents.link"), path: "/incidents?#{query}&link=1" }
-            links << { label: I18n.t("incidents.propose"), path: "/incidents?#{query}" }
+            actions = [
+              { label: I18n.t("incidents.link"), path: "/incidents?#{query}&link=1" },
+              { label: I18n.t("incidents.propose"), path: "/incidents?#{query}" }
+            ]
+            return { links: links, actions: actions } if type == "job"
+
+            links.concat(actions)
           end
           { links: links }
         end

@@ -630,8 +630,10 @@ with access. When you open a link to an original comment, replying or
 choosing **All entries** keeps you on that incident. Each record keeps
 its authors, history and access rules.
 
-From a Job or Monitor Failure, choose **Link to incident** or **Propose
-incident**. In **Work**, responders can distinguish suspected and confirmed
+On a Job, open **⋯ (More actions)** to choose **Link to incident** or
+**Propose incident**. Linked incidents appear below the Job title. On a
+Monitor Failure, both actions appear directly on the page.
+In **Work**, responders can distinguish suspected and confirmed
 causes, identify a primary Job and connect investigations, fixes and
 prevention work. Each linked Monitor Failure shows its number, monitor,
 step and outcome so you can tell repeated failures apart. You can also show

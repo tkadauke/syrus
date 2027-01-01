@@ -1,6 +1,6 @@
 import { routePrefix } from "../lib/routing"
 import { TrainRepairs } from "../components/TrainRepairs"
-import { PluginBacklinks } from "../components/PluginBacklinks"
+import { usePluginBacklinks } from "../components/PluginBacklinks"
 import { keepPreviousDataWithin } from "../lib/placeholderData"
 import { RelativeTimestamp } from "../components/RelativeTimestamp"
 import { AbsoluteTimestamp } from "../components/AbsoluteTimestamp"
@@ -615,6 +615,7 @@ export function JobDetailView({
   }, [activeTab, workflowAnchor, renderedWorkflowIds])
 
   const providerLabel = payload.job.agent_provider ? agentProviderLabel(payload, payload.job.agent_provider) : null
+  const { backlinks, actions: pluginActions } = usePluginBacklinks({ type: "job", id: payload.job.id })
   const headerChatAffordanceVisible = Boolean(payload.job.source_chat || payload.origin_chat || payload.job.discussion_chat || payload.actions.can_start_chat)
 
   return (
@@ -626,7 +627,7 @@ export function JobDetailView({
           <span className="px-2 text-gray-400 dark:text-gray-500">·</span>
           <PendingJobTitle pending={Boolean(payload.job.title_pending)} title={title} />
         </PageHeading>
-        <PluginBacklinks type="job" id={payload.job.id} />
+        {backlinks}
         <div className="flex min-w-0 flex-row flex-wrap items-center justify-between gap-x-3 gap-y-3 sm:gap-x-6" data-testid="job-header-toolbar">
           <HeaderMetadataList
             items={[
@@ -662,6 +663,7 @@ export function JobDetailView({
           />
           <div className="flex w-auto min-w-0 max-w-full shrink-0 flex-wrap items-center justify-end gap-3" data-testid="job-header-actions">
             <HeaderActions
+              pluginActions={pluginActions}
               command={command}
               onApprove={() =>
                 withPreviewStop(() =>

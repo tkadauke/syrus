@@ -1,10 +1,11 @@
-import { useQuery, type QueryClient } from "@tanstack/react-query"
+import { queryOptions, useQueries, useQuery, type QueryClient } from "@tanstack/react-query"
 import { Link } from "react-router-dom"
 import { getJson } from "../api/client"
 import { fetchSidebarPluginPages } from "../api/sidebarPages"
 
 type Props = { type: string; id: number }
-type Links = { links: { path: string; label: string }[] }
+export type PluginLink = { path: string; label: string }
+type Links = { links: PluginLink[]; actions?: PluginLink[] }
 type Batch = { ids: Map<number, AbortSignal>; result: Promise<Record<string, Links>> }
 const queues = new WeakMap<QueryClient, Map<string, Batch>>()
 
@@ -38,34 +39,44 @@ async function fetchBacklinks(client: QueryClient, endpoint: string, type: strin
   return (await batch.result)[id] ?? { links: [] }
 }
 
-export function PluginBacklinks({ type, id }: Props) {
-  // The signed-in shell owns discovery. Never fetch plugin data for an absent page.
-  const { data } = useQuery({ queryKey: ["sidebar", "plugin_pages"], queryFn: fetchSidebarPluginPages, enabled: false })
-  return (
-    data?.pages?.map((page) =>
-      page.backlinks_api_path && page.backlink_types?.includes(type) ? (
-        <Backlinks key={page.id} endpoint={page.backlinks_api_path} type={type} id={id} label={page.label} />
-      ) : null
-    ) ?? null
-  )
+export function PluginBacklinks(props: Props) {
+  return usePluginBacklinks(props).backlinks
 }
 
-function Backlinks({ endpoint, type, id, label }: Props & { endpoint: string; label: string }) {
-  const { data, isError } = useQuery({
+function backlinkQuery(endpoint: string, type: string, id: number) {
+  return queryOptions({
     queryKey: ["pluginBacklinks", endpoint, type, id],
     queryFn: ({ client, signal }) => fetchBacklinks(client, endpoint, type, id, signal),
     retry: false,
     gcTime: 0,
-    refetchInterval: (query) => (query.state.data?.links?.length ? 30000 : false)
+    refetchInterval: (query) => (query.state.data?.links?.length || query.state.data?.actions?.length ? 30000 : false)
   })
-  if (isError || !data?.links?.length) return null
-  return (
-    <nav aria-label={label} className="flex min-w-0 flex-wrap gap-x-4 gap-y-1 text-sm">
-      {data.links.map(({ path, label }, index) => (
-        <Link className="break-words text-brand hover:underline" key={index} to={path}>
-          {label}
-        </Link>
-      ))}
-    </nav>
+}
+
+export function usePluginBacklinks({ type, id }: Props) {
+  // The signed-in shell owns discovery. Never fetch plugin data for an absent page.
+  const { data } = useQuery({ queryKey: ["sidebar", "plugin_pages"], queryFn: fetchSidebarPluginPages, enabled: false })
+  const providers = (data?.pages ?? []).flatMap((page) =>
+    page.backlinks_api_path && page.backlink_types?.includes(type)
+      ? [{ id: page.id, label: page.label, query: backlinkQuery(page.backlinks_api_path, type, id) }]
+      : []
   )
+  const results = useQueries({ queries: providers.map((provider) => provider.query) })
+  const actions: PluginLink[] = []
+  const backlinks = results.map(({ data, isError }, index) => {
+    if (isError || !data) return null
+    if (data.actions) actions.push(...data.actions)
+    if (!data.links?.length) return null
+    const provider = providers[index]
+    return (
+      <nav aria-label={provider.label} className="flex min-w-0 flex-wrap gap-x-4 gap-y-1 text-sm" key={provider.id}>
+        {data.links.map(({ path, label }, index) => (
+          <Link className="break-words text-brand hover:underline" key={index} to={path}>
+            {label}
+          </Link>
+        ))}
+      </nav>
+    )
+  })
+  return { backlinks, actions }
 }
