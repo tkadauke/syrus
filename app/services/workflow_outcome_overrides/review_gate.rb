@@ -1,6 +1,7 @@
 module WorkflowOutcomeOverrides
   class ReviewGate
-    UNAVAILABLE = %w[review_evidence_capture_failed review_execution_unavailable].freeze
+    UNAVAILABLE = %w[review_evidence_capture_failed review_execution_unavailable missing_required_tool_call].freeze
+    SKIPS = %w[optional_review required_review].freeze
 
     def initialize(workflow, step)
       @workflow = workflow
@@ -9,13 +10,11 @@ module WorkflowOutcomeOverrides
 
     def candidate(current_head:)
       return unless step.failed? || step.kind == "review_panel_collect"
-      # Only the original inline reviewer retains the admission decision.
-      # Fanout children delegate their outcome to a separate collector.
-      return if details["panel_member"] && !Array(details.dig("panel_execution", "members")).one?
-      return if details["panel_fanout"] || details["review_evidence_superseded"]
-      return if step.details.to_h["technically_overridable"] == false
-      return unless head.present? && head == current_head
       return unless Step::Kind.review_gate_for(kind)
+      return deny(:panel) if details["panel_member"] && !Array(details.dig("panel_execution", "members")).one?
+      return deny(:panel) if details["panel_fanout"]
+      return deny(:revision) if details["review_evidence_superseded"] || head.blank? || head != current_head
+      return deny(:restricted) if details["technically_overridable"] == false
 
       if workflow.failed? && step.failed?
         skip_candidate
@@ -24,6 +23,8 @@ module WorkflowOutcomeOverrides
       end
     end
 
+    attr_reader :denial
+
     def consume!(override)
       current = if workflow.latest_for_job? && !workflow.job.closed?
         candidate(current_head: Workflows::ImmutableReviewHeadBarrier.reviewed_head_sha(workflow))
@@ -31,7 +32,7 @@ module WorkflowOutcomeOverrides
       unless current && current.fingerprint.digest == override.fingerprint_digest && override.consume!(current.fingerprint)
         raise Resumer::ResumeFailed, I18n.t("repairs.choice_stale")
       end
-      record_skip!(override) if current.gate_failure[:gate_kind] == "optional_review"
+      record_skip!(override) if SKIPS.include?(current.gate_failure[:gate_kind])
     end
 
     private
@@ -55,21 +56,36 @@ module WorkflowOutcomeOverrides
     def kind = details["panel_review_kind"].presence || step.kind
     def head = details["reviewed_head_sha"]
 
+    def deny(code, message = nil)
+      @denial = { step_id: step.id, label: Step::Kind.label_for(kind), reason_code: code,
+                  message: message.presence || I18n.t("repairs.review_denials.#{code}") }
+      nil
+    end
+
     def skip_candidate
       snapshots = Array(workflow.artifact("review_gate_contributions")).select { |item| item["step_kind"] == kind }
-      return if snapshots.any? { |item| item["required"] != false } || details["required"] == true
-      return unless details["required"] == false || snapshots.any?
+      required = snapshots.any? { |item| item["required"] != false } || details["required"] == true
+      return deny(:unknown_requirement) unless required || details["required"] == false || snapshots.any?
 
       run = step.latest_run
-      return unless run&.failed?
+      return deny(:run) unless run&.failed?
 
       code = run.run_diagnostic&.problem_code.presence || run.run_failure_classification&.classification ||
         (details["failure_code"] unless step.runs.where.not(id: run.id).exists?)
-      return unless UNAVAILABLE.include?(code)
-      return unless RetryFailedStepEnqueuer.failed_step_for(workflow) == step
-      return unless Repairs::Availability.new(workflow.job, workflow:).operator_retry(:override_gate).available?
+      return deny(:failure) unless UNAVAILABLE.include?(code)
 
-      build("optional_review", { "run_id" => run.id, "code" => code, "details" => details })
+      key = Step::Kind.fetch(kind).review_gate.fetch(:artifact_key)
+      entries = Array(workflow.artifact(key)).select do |entry|
+        entry["iteration"].to_i == step.iteration && entry["panel_id"] == details["panel_id"]
+      end
+      return deny(:verdict) if entries.any? { |entry| entry["verdict"] == "needs_work" }
+      return deny(:target) unless RetryFailedStepEnqueuer.failed_step_for(workflow) == step
+
+      availability = Repairs::Availability.new(workflow.job, workflow:).operator_retry(:override_gate)
+      return deny(:retry, availability.message) unless availability.available?
+
+      build(required ? "required_review" : "optional_review",
+        { "run_id" => run.id, "code" => code, "details" => details, "entries" => entries, "snapshots" => snapshots })
     end
 
     def panel_candidate
@@ -94,7 +110,7 @@ module WorkflowOutcomeOverrides
         gate_kind: gate, gate_identity: identity, candidate_head_sha: head, prompt_version: kind,
         evidence_digest: ReviewVerdict.evidence_digest(evidence)
       }
-      Candidate.new(workflow:, step:, gate_failure: failure, label: I18n.t("repairs.#{gate}", kind:),
+      Candidate.new(workflow:, step:, gate_failure: failure, label: I18n.t("repairs.#{gate}", kind: Step::Kind.label_for(kind)),
         consequence: I18n.t("repairs.#{gate}_effect", sha: head))
     end
   end

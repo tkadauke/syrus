@@ -59,6 +59,34 @@ RSpec.describe "workflow outcome overrides", type: :request do
     expect(JSON.parse(response.body).fetch("candidates")).to contain_exactly(include("gate_kind" => "implementation_grader"))
   end
 
+  it "explains a changed commit and offers the required review only for matching evidence" do
+    failed = Factories.job_record(user:, repository:, state: "failed")
+    attempt = Workflow.create!(job: failed, trigger_kind: "initial", state: "failed", started_at: 1.minute.ago)
+    implementation = attempt.steps.create!(kind: "implement", position: 1, state: "succeeded")
+      .runs.create!(job: failed, trigger_kind: "initial", state: "succeeded", head_sha: "a" * 40)
+    review = attempt.steps.create!(kind: "security_review", position: 2, state: "failed",
+      details: { "reviewed_head_sha" => "b" * 40, "required" => true, "failure_code" => "review_evidence_capture_failed" })
+    review.runs.create!(job: failed, trigger_kind: "initial", state: "failed")
+    path = "/api/v1/app/jobs/#{failed.id}/workflow_outcome_overrides"
+
+    get path
+    expect(response.parsed_body.fetch("candidates")).to be_empty
+    expect(response.parsed_body.fetch("denied_reviews").sole).to include(
+      "step_id" => review.id, "reason_code" => "revision", "message" => I18n.t("repairs.review_denials.revision")
+    )
+
+    implementation.update!(head_sha: "b" * 40)
+    get path
+    expect(response.parsed_body.fetch("denied_reviews")).to be_empty
+    candidate = response.parsed_body.fetch("candidates").sole
+    expect(candidate).to include("gate_kind" => "required_review", "policy" => "ask")
+    post path, params: { fingerprint_digest: candidate.fetch("fingerprint_digest"), reason: "Verified outage" }
+    expect(response).to have_http_status(:created)
+    expect(WorkflowOutcomeOverride.find(response.parsed_body.dig("override", "id"))).to have_attributes(
+      actor: user, reason: "Verified outage", step: review, consumed_at: be_present
+    )
+  end
+
   it "refuses stale evidence" do
     post "/api/v1/app/jobs/#{job.id}/workflow_outcome_overrides", params: {
       fingerprint_digest: "stale", reason: "No longer exact"

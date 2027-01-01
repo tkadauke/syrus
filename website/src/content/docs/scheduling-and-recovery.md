@@ -192,13 +192,23 @@ three minutes in either state, request another check to replace it.
 In chat, call `retry_job` with one `job_id` and `mode: "agent_retry"`
 to list choices. Repeat with the returned `choice` to request confirmation.
 
-In the Workflow graph, an authorized operator can skip an optional review
-that could not run, or override an entire panel that requested changes
-before its repair starts. Inspect the evidence and try to fix the cause
-first. Give a reason for the override. It applies once to that Job and
-commit. Member votes remain visible and required reviews cannot be skipped.
-In chat, use `inspect_workflow_outcome_overrides` and
-`request_workflow_outcome_override` with the exact fingerprint.
+On a failed Job, look beside the retry controls under **Failed review overrides**.
+If a required or optional reviewer could not run, never submitted a result, or
+could not capture evidence, check the cause and try to fix it first. If you
+accept the risk, verify the review and commit, enter a reason and select
+**Confirm override**. Syrus records who made the exception and why, keeps the
+failed Run, and continues without that review’s approval for this commit only.
+A new commit needs fresh review. If you cannot override, the Job shows why,
+for example a changed commit or insufficient permissions.
+
+A request for changes is a separate decision. In the Workflow graph, an
+authorized operator can override a panel’s verdict before repair starts.
+Member votes remain visible.
+
+In chat, ask to “override the failed review” and name the Job. The agent uses
+`inspect_workflow_outcome_overrides` to explain the options and consequences.
+After agreement, it calls `request_workflow_outcome_override` once with the
+Job ID, selected fingerprint and reason. Confirm the pending action to apply it.
 
 In Coding Mode, `refresh_push_credentials` renews the GitHub App token or
 reads the current personal access token for the attached checkout. It

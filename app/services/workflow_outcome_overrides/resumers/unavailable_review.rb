@@ -1,6 +1,6 @@
 module WorkflowOutcomeOverrides
   module Resumers
-    class OptionalReview
+    class UnavailableReview
       def self.call(override)
         result = RetryFailedStepEnqueuer.call(workflow: override.workflow, skip_override: override)
         raise Resumer::ResumeFailed, result.error unless result.success?

@@ -17,7 +17,7 @@ models:
   - path: app/services/workflow_outcome_overrides/candidate_resolver.rb
     owner: CandidateResolver
     method: candidates
-    sha: ae070bc9f8a26448
+    sha: 8678cd11a9bf70e7
   - path: app/services/workflow_outcome_overrides/review_gate.rb
     owner: ReviewGate
     method: record_skip!
@@ -25,11 +25,15 @@ models:
   - path: app/services/workflow_outcome_overrides/candidate_resolver.rb
     owner: CandidateResolver
     method: review_candidates
-    sha: 349046ead06f4d21
+    sha: 11ce91b29840c916
+  - path: app/services/workflow_outcome_overrides/review_gate.rb
+    owner: ReviewGate
+    constant: SKIPS
+    sha: 3e450ed159c8af9c
   - path: app/services/workflow_outcome_overrides/review_gate.rb
     owner: ReviewGate
     constant: UNAVAILABLE
-    sha: d8855bc74a8bf0c3
+    sha: 0abd9aac2246cee3
   - path: app/services/workflow_outcome_overrides/review_gate.rb
     owner: ReviewGate
     method: initialize
@@ -37,11 +41,11 @@ models:
   - path: app/services/workflow_outcome_overrides/review_gate.rb
     owner: ReviewGate
     method: candidate
-    sha: 3326bb5e8d10c217
+    sha: 1d50e0f68412591f
   - path: app/services/workflow_outcome_overrides/review_gate.rb
     owner: ReviewGate
     method: consume!
-    sha: 3cb134ea9be3bd82
+    sha: c6cf5ee555372cbf
   - path: app/services/workflow_outcome_overrides/review_gate.rb
     owner: ReviewGate
     method: details
@@ -57,7 +61,7 @@ models:
   - path: app/services/workflow_outcome_overrides/review_gate.rb
     owner: ReviewGate
     method: skip_candidate
-    sha: e8183a17ec2cb8a4
+    sha: 458c1a8b965c54a6
   - path: app/services/workflow_outcome_overrides/review_gate.rb
     owner: ReviewGate
     method: panel_candidate
@@ -65,13 +69,13 @@ models:
   - path: app/services/workflow_outcome_overrides/review_gate.rb
     owner: ReviewGate
     method: build
-    sha: 0fb92e7032e2915b
+    sha: e82ffb6382da6972
   - path: app/services/workflow_outcome_overrides/gate_registry.rb
     owner: GateRegistry
     method: default
-    sha: 7c1f2d4c16ad89b1
-  - path: app/services/workflow_outcome_overrides/resumers/optional_review.rb
-    owner: OptionalReview
+    sha: 7752bcf0925bb769
+  - path: app/services/workflow_outcome_overrides/resumers/unavailable_review.rb
+    owner: UnavailableReview
     method: self.call
     sha: 34fe72f12889cc3d
   - path: app/services/workflow_outcome_overrides/resumers/panel.rb

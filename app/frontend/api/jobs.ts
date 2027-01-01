@@ -933,7 +933,10 @@ export type WorkflowOutcomeOverrideCandidate = {
 }
 
 export function fetchWorkflowOutcomeOverrideCandidates(jobId: number) {
-  return getJson<{ candidates: WorkflowOutcomeOverrideCandidate[] }>(`/api/v1/app/jobs/${jobId}/workflow_outcome_overrides`)
+  return getJson<{
+    candidates: WorkflowOutcomeOverrideCandidate[]
+    denied_reviews: { step_id: number; label: string; reason_code: string; message: string }[]
+  }>(`/api/v1/app/jobs/${jobId}/workflow_outcome_overrides`)
 }
 
 export function createWorkflowOutcomeOverride(jobId: number, fingerprintDigest: string, reason: string) {

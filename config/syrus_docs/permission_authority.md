@@ -497,7 +497,8 @@ are unchanged.
 
 ## Workflow outcome overrides
 
-Failed review members and required implementation or landing graders expose an
+Unavailable required or optional reviews, failed review members and required
+implementation or landing graders expose an
 override only when their gate marks the failure technically overridable. The
 override binds to the exact candidate revision, gate identity, plan or prompt
 version, and evidence digest. It records the result as `failed, overridden`;

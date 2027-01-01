@@ -36,6 +36,7 @@ module Workflows
       snapshots.all? do |snapshot|
         evidence = terminal_evidence(workflow, snapshot.fetch("step_kind"), sha)
         passed_evidence?(workflow, evidence, snapshot) ||
+          overridden_for_head?(workflow, evidence, sha) ||
           reacted_without_head_change?(workflow, evidence, snapshot.fetch("step_kind"), sha) ||
           exhausted_for_head?(workflow, snapshot.fetch("step_kind"), sha)
       end
@@ -50,7 +51,8 @@ module Workflows
 
       snapshots.all? do |snapshot|
         evidence = terminal_evidence(workflow, snapshot.fetch("step_kind"), sha)
-        passed_evidence?(workflow, evidence, snapshot)
+        passed_evidence?(workflow, evidence, snapshot) ||
+          overridden_for_head?(workflow, evidence, sha)
       end
     end
 
@@ -159,6 +161,7 @@ module Workflows
             next if exhausted_for_head?(workflow, kind, sha)
 
             evidence = terminal_evidence(workflow, kind, sha)
+            next if overridden_for_head?(workflow, evidence, sha)
             next if reacted_without_head_change?(workflow, evidence, kind, sha)
 
             fresh = review_steps(workflow).where(state: Step::ACTIVE_STATES).reorder(position: :desc, id: :desc).detect do |candidate|
@@ -256,7 +259,7 @@ module Workflows
       review_steps(workflow).reorder(position: :desc, id: :desc).detect do |candidate|
         effective_review_kind(candidate) == kind &&
           !candidate.details.to_h["panel_fanout"] &&
-          !candidate.details.to_h["panel_member"] &&
+          (!candidate.details.to_h["panel_member"] || candidate.details.to_h["skip_reason"] == "operator_review_skip") &&
           candidate.details.to_h["reviewed_head_sha"] == sha &&
           candidate.details.to_h["review_evidence_superseded"] != true &&
           candidate.terminal?
@@ -282,6 +285,17 @@ module Workflows
 
       WorkflowOutcomeOverride.where(id: entry["outcome_override_id"], workflow_id: workflow.id, step_id: step.id)
         .where.not(consumed_at: nil).where(invalidation_cause: nil).exists?
+    end
+
+    def self.overridden_for_head?(workflow, step, sha)
+      return false unless step&.skipped? && step.details.to_h["skip_reason"] == "operator_review_skip"
+
+      key = Step::Kind.fetch(effective_review_kind(step)).review_gate.fetch(:artifact_key)
+      entry = Array(workflow.artifact(key)).reverse.find { |item| item["step_id"] == step.id }
+      return false unless entry && entry["reviewed_head_sha"] == sha && entry["run_id"] == step.latest_run&.id
+
+      WorkflowOutcomeOverride.where(workflow:, step:, gate_kind: "required_review", candidate_head_sha: sha)
+        .where.not(consumed_at: nil).exists?(id: entry["outcome_override_id"])
     end
 
     def self.approved_evidence?(workflow, step, snapshot)
@@ -319,7 +333,7 @@ module Workflows
       end
     end
 
-    private_class_method :required_snapshots, :terminal_evidence, :approved_evidence?, :exhaustion_matches?,
+    private_class_method :overridden_for_head?, :required_snapshots, :terminal_evidence, :approved_evidence?, :exhaustion_matches?,
       :reacted_without_head_change?
   end
 end

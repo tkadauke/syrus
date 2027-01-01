@@ -24,7 +24,9 @@ module WorkflowOutcomeOverrides
     class << self
       def default
         @default ||= new.tap do |registry|
-          registry.register(GateKind.new("optional_review", resumer: Resumers::OptionalReview) { |failure| failure[:gate_identity].present? })
+          ReviewGate::SKIPS.each do |name|
+            registry.register(GateKind.new(name, resumer: Resumers::UnavailableReview) { |failure| failure[:gate_identity].present? })
+          end
           registry.register(GateKind.new("review_panel", resumer: Resumers::Panel) { |failure| failure[:gate_identity].present? })
           registry.register(GateKind.new("review", resumer: Resumers::Review) { |failure| failure[:gate_identity].present? })
           registry.register(GateKind.new("reviewer_infrastructure", resumer: Resumers::Review) { |failure| failure[:gate_identity].present? })
