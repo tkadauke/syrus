@@ -8,8 +8,10 @@ type Held = { query: string; answer: (targets?: object[]) => Promise<void> }
 /** Holds every provider request until the test answers it, echoing each request's own scope. */
 function holdProviders(page: Page) {
   const held: Held[] = []
+  const released = new Set<string>()
   void page.route(SEARCH, (route) => {
     const body = route.request().postDataJSON() as { query: string; scope: string }
+    if (released.has(body.query)) return route.fulfill({ json: { targets: [], failed: false, scope: body.scope } })
     return new Promise<void>((resolve) => {
       held.push({
         query: body.query,
@@ -32,12 +34,32 @@ function holdProviders(page: Page) {
     },
     forQuery: (query: string) => held.filter((entry) => entry.query === query),
     release: async () => {
+      // Later requests for this query may still be waiting for a provider slot.
+      for (const entry of held) released.add(entry.query)
       await Promise.all(held.splice(0).map((entry) => entry.answer()))
     }
   }
 }
 
 test.describe("Go to… shell", () => {
+  test("keeps the Blocked Epics folder when switching from Navigation to All", async ({ page }) => {
+    await signInAsDemo(page)
+    await page.goto("/repositories")
+    await page.getByTestId("goto-trigger").click()
+    const dialog = page.getByRole("dialog", { name: "Go to" })
+    const input = dialog.getByRole("combobox")
+    const folder = dialog.getByRole("option").filter({ hasText: "Blocked" }).filter({ hasText: "Dashboard › Epics" })
+    await dialog.getByRole("button", { name: "Navigation", exact: true }).click()
+    await input.fill("blocked")
+    await expect(folder).toBeVisible()
+    await dialog.getByRole("button", { name: "All", exact: true }).click()
+    await expect(folder).toBeVisible()
+    await input.fill("epics blocked")
+    await expect(folder).toHaveAttribute("aria-selected", "true")
+    await input.press("Enter")
+    await expect(page).toHaveURL(/\/dashboard\/epics\?smart_folder_id=\d+/)
+  })
+
   test("keeps the dashboard actions and Go to independently clickable", async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 800 })
     await signInAsDemo(page)
@@ -70,11 +92,12 @@ test.describe("Go to… shell", () => {
     await signInAsDemo(page)
     await page.goto("/dashboard/jobs")
 
+    await expect(page.getByTestId("goto-trigger")).toBeVisible()
     await page.keyboard.press("g")
     const dialog = page.getByRole("dialog", { name: "Go to" })
     const input = dialog.getByRole("combobox", { name: "Search destinations" })
     await expect(input).toBeFocused()
-    await expect(dialog.getByRole("button", { name: "All" })).toHaveAttribute("aria-pressed", "true")
+    await expect(dialog.getByRole("button", { name: "All", exact: true })).toHaveAttribute("aria-pressed", "true")
 
     await input.fill("repositories")
     await expect(dialog.getByRole("option").first()).toContainText(/Repositories/i)
@@ -87,6 +110,7 @@ test.describe("Go to… shell", () => {
   test("keeps the sidebar Search shortcut separate and cycles tabs without clearing the query", async ({ page }) => {
     await signInAsDemo(page)
     await page.goto("/dashboard/jobs")
+    await expect(page.getByTestId("goto-trigger")).toBeVisible()
     await page.keyboard.press("g")
     const dialog = page.getByRole("dialog", { name: "Go to" })
     const input = dialog.getByRole("combobox")
@@ -95,7 +119,7 @@ test.describe("Go to… shell", () => {
     await expect(dialog.getByRole("button", { name: "Navigation" })).toHaveAttribute("aria-pressed", "true")
     await expect(input).toHaveValue("job")
     await input.press("Shift+Tab")
-    await expect(dialog.getByRole("button", { name: "All" })).toHaveAttribute("aria-pressed", "true")
+    await expect(dialog.getByRole("button", { name: "All", exact: true })).toHaveAttribute("aria-pressed", "true")
     // "/" inside the dialog types into the field instead of focusing the sidebar Search.
     await input.press("/")
     await expect(input).toHaveValue("job/")
@@ -107,6 +131,7 @@ test.describe("Go to… shell", () => {
     const providers = holdProviders(page)
     await signInAsDemo(page)
     await page.goto("/dashboard/jobs")
+    await expect(page.getByTestId("goto-trigger")).toBeVisible()
     await page.keyboard.press("g")
     const dialog = page.getByRole("dialog", { name: "Go to" })
     const input = dialog.getByRole("combobox")
