@@ -895,102 +895,102 @@ export function AppChromeV2({ children, initialBootstrap }: { children?: ReactNo
                 </div>
               ) : null}
 
-              {/* A scroll container, not a landmark. Routes render their own labeled
+              <div className="flex min-w-0 flex-1 flex-col">
+                {user && !inOnboarding ? (
+                  <div className="hidden shrink-0 justify-end px-4 pt-3 lg:flex">
+                    <GoToTrigger shortcutEnabled={shortcutPreference.enabled} onOpen={() => setGoToOpen(true)} />
+                  </div>
+                ) : null}
+                {/* A scroll container, not a landmark. Routes render their own labeled
           <main> (Page.Root, RepositoryPageShell, and friends), which is what
           getByRole("main", { name }) finds and what screen readers announce;
           a <main> here nested a second one inside it on every page, which is
           invalid and made locator("main") ambiguous. */}
-              <div
-                className={`min-w-0 flex-1 ${isMobileChatPage ? "relative flex flex-col overflow-hidden" : "overflow-auto"}`}
-                data-testid="app-scroll-pane"
-                onScroll={isMobileLayeredChromePage ? handleMobileLayeredChromeScroll : undefined}
-                onTouchMove={isMobileLayeredChromePage ? handleMobileLayeredChromeTouchMove : undefined}
-                onWheel={isMobileLayeredChromePage ? handleMobileLayeredChromeWheel : undefined}
-                style={mobileChatAppContentStyle}
-              >
-                {user && !inOnboarding ? (
-                  <div className="sticky top-0 z-20 hidden h-0 lg:block">
-                    <div className="absolute right-4 top-3">
-                      <GoToTrigger shortcutEnabled={shortcutPreference.enabled} onOpen={() => setGoToOpen(true)} />
-                    </div>
-                  </div>
-                ) : null}
-                {mobileChatHeaderAutoHideActive && mobileChatHeaderHidden ? (
-                  <button
-                    aria-label={t("nav:open_sidebar")}
-                    className={`${HIDDEN_MOBILE_CHAT_HEADER_BUTTON_LAYOUT_CLASS} ${HIDDEN_MOBILE_CHAT_HEADER_BUTTON_TONE_CLASS}`}
-                    data-testid="mobile-chat-hidden-header-sidebar-button"
-                    onClick={() => {
-                      revealMobileChatHeader()
-                      setDrawerOpen(true)
-                    }}
-                    type="button"
-                  >
-                    <MenuIcon />
-                  </button>
-                ) : null}
                 <div
-                  className={`${isMobileChatPage ? "absolute" : "sticky"} ${MOBILE_CHROME_BOTTOM_OVERLAP_CLASS} ${MOBILE_CHROME_SURFACE_CLASS} left-0 right-0 top-0 z-20 flex w-full max-w-[100vw] shrink-0 items-center justify-between gap-3 overflow-hidden border-b border-gray-200 px-4 py-3 dark:border-gray-800 lg:hidden ${mobileChatHeaderAutoHideActive && !reducedMotion ? "transition-[transform,opacity] duration-150 ease-out" : ""}`}
-                  data-testid="mobile-app-header"
-                  ref={mobileAppHeaderRef}
-                  style={
-                    mobileChatHeaderAutoHideActive
-                      ? {
-                          opacity: mobileChatHeaderHidden ? 0 : 1,
-                          transform: `translateY(-${mobileChatHeaderOffset}px)`
-                        }
-                      : undefined
-                  }
+                  className={`min-h-0 min-w-0 flex-1 ${isMobileChatPage ? "relative flex flex-col overflow-hidden" : "overflow-auto"}`}
+                  data-testid="app-scroll-pane"
+                  onScroll={isMobileLayeredChromePage ? handleMobileLayeredChromeScroll : undefined}
+                  onTouchMove={isMobileLayeredChromePage ? handleMobileLayeredChromeTouchMove : undefined}
+                  onWheel={isMobileLayeredChromePage ? handleMobileLayeredChromeWheel : undefined}
+                  style={mobileChatAppContentStyle}
                 >
-                  <div className="flex min-w-0 items-center gap-2">
+                  {mobileChatHeaderAutoHideActive && mobileChatHeaderHidden ? (
                     <button
                       aria-label={t("nav:open_sidebar")}
-                      className="inline-flex min-h-[44px] min-w-0 items-center gap-2 text-lg font-semibold text-gray-900 hover:text-brand dark:text-white"
-                      onClick={() => setDrawerOpen(true)}
+                      className={`${HIDDEN_MOBILE_CHAT_HEADER_BUTTON_LAYOUT_CLASS} ${HIDDEN_MOBILE_CHAT_HEADER_BUTTON_TONE_CLASS}`}
+                      data-testid="mobile-chat-hidden-header-sidebar-button"
+                      onClick={() => {
+                        revealMobileChatHeader()
+                        setDrawerOpen(true)
+                      }}
                       type="button"
                     >
                       <MenuIcon />
-                      <SyrusBrand showTestChannelMarker={!drawerOpen} />
                     </button>
-                  </div>
-                  <div className="flex items-center gap-1">
-                    {user && !inOnboarding ? <GoToTrigger compact onOpen={() => setGoToOpen(true)} /> : null}
-                    <BugReportTriggerButton onClick={() => openBugReport()} />
-                    {user ? <ConnectionStatusButton prefix={prefix} /> : null}
-                    {user ? <PermissionInboxDrawer prefix={prefix} /> : null}
-                    {user ? <QuestionInboxDrawer prefix={prefix} /> : null}
-                    {user ? <NotificationsBell initialUnreadCount={data?.unread_notifications_count ?? 0} prefix={prefix} /> : null}
-                  </div>
-                </div>
-                {isMobileChatPage ? (
-                  <div className="flex min-h-0 flex-1 flex-col" data-testid="mobile-chat-content-shell">
-                    <SystemAlertsBanner alerts={data?.system_alerts} prefix={prefix} />
-                    <FlashBanner flash={data?.flash} />
-                    <NoticeToast message={notice} onDismiss={() => setNotice(null)} />
-                    <MobileChromeContext.Provider value={mobileChatHeaderContext}>
-                      <div className="flex min-h-0 flex-1 flex-col">{pageContent}</div>
-                    </MobileChromeContext.Provider>
-                  </div>
-                ) : showAdminSubnav ? (
-                  <>
-                    <SystemAlertsBanner alerts={data?.system_alerts} prefix={prefix} />
-                    <FlashBanner flash={data?.flash} />
-                    <NoticeToast message={notice} onDismiss={() => setNotice(null)} />
-                    <div className="flex min-h-full min-w-0">
-                      <AdminNav featureFlags={data?.feature_flags || {}} normalizedPath={normalizedPath} prefix={prefix}>
-                        {pageContent}
-                      </AdminNav>
+                  ) : null}
+                  <div
+                    className={`${isMobileChatPage ? "absolute" : "sticky"} ${MOBILE_CHROME_BOTTOM_OVERLAP_CLASS} ${MOBILE_CHROME_SURFACE_CLASS} left-0 right-0 top-0 z-20 flex w-full max-w-[100vw] shrink-0 items-center justify-between gap-3 overflow-hidden border-b border-gray-200 px-4 py-3 dark:border-gray-800 lg:hidden ${mobileChatHeaderAutoHideActive && !reducedMotion ? "transition-[transform,opacity] duration-150 ease-out" : ""}`}
+                    data-testid="mobile-app-header"
+                    ref={mobileAppHeaderRef}
+                    style={
+                      mobileChatHeaderAutoHideActive
+                        ? {
+                            opacity: mobileChatHeaderHidden ? 0 : 1,
+                            transform: `translateY(-${mobileChatHeaderOffset}px)`
+                          }
+                        : undefined
+                    }
+                  >
+                    <div className="flex min-w-0 items-center gap-2">
+                      <button
+                        aria-label={t("nav:open_sidebar")}
+                        className="inline-flex min-h-[44px] min-w-0 items-center gap-2 text-lg font-semibold text-gray-900 hover:text-brand dark:text-white"
+                        onClick={() => setDrawerOpen(true)}
+                        type="button"
+                      >
+                        <MenuIcon />
+                        <SyrusBrand showTestChannelMarker={!drawerOpen} />
+                      </button>
                     </div>
-                  </>
-                ) : (
-                  <>
-                    <SystemAlertsBanner alerts={data?.system_alerts} prefix={prefix} />
-                    <FlashBanner flash={data?.flash} />
-                    <NoticeToast message={notice} onDismiss={() => setNotice(null)} />
-                    <MobileChromeContext.Provider value={mobileChatHeaderContext}>{pageContent}</MobileChromeContext.Provider>
-                  </>
-                )}
-                {showQuote ? <PubliliusSyrusFooter quote={quote} /> : null}
+                    <div className="flex items-center gap-1">
+                      {user && !inOnboarding ? <GoToTrigger compact onOpen={() => setGoToOpen(true)} /> : null}
+                      <BugReportTriggerButton onClick={() => openBugReport()} />
+                      {user ? <ConnectionStatusButton prefix={prefix} /> : null}
+                      {user ? <PermissionInboxDrawer prefix={prefix} /> : null}
+                      {user ? <QuestionInboxDrawer prefix={prefix} /> : null}
+                      {user ? <NotificationsBell initialUnreadCount={data?.unread_notifications_count ?? 0} prefix={prefix} /> : null}
+                    </div>
+                  </div>
+                  {isMobileChatPage ? (
+                    <div className="flex min-h-0 flex-1 flex-col" data-testid="mobile-chat-content-shell">
+                      <SystemAlertsBanner alerts={data?.system_alerts} prefix={prefix} />
+                      <FlashBanner flash={data?.flash} />
+                      <NoticeToast message={notice} onDismiss={() => setNotice(null)} />
+                      <MobileChromeContext.Provider value={mobileChatHeaderContext}>
+                        <div className="flex min-h-0 flex-1 flex-col">{pageContent}</div>
+                      </MobileChromeContext.Provider>
+                    </div>
+                  ) : showAdminSubnav ? (
+                    <>
+                      <SystemAlertsBanner alerts={data?.system_alerts} prefix={prefix} />
+                      <FlashBanner flash={data?.flash} />
+                      <NoticeToast message={notice} onDismiss={() => setNotice(null)} />
+                      <div className="flex min-h-full min-w-0">
+                        <AdminNav featureFlags={data?.feature_flags || {}} normalizedPath={normalizedPath} prefix={prefix}>
+                          {pageContent}
+                        </AdminNav>
+                      </div>
+                    </>
+                  ) : (
+                    <>
+                      <SystemAlertsBanner alerts={data?.system_alerts} prefix={prefix} />
+                      <FlashBanner flash={data?.flash} />
+                      <NoticeToast message={notice} onDismiss={() => setNotice(null)} />
+                      <MobileChromeContext.Provider value={mobileChatHeaderContext}>{pageContent}</MobileChromeContext.Provider>
+                    </>
+                  )}
+                  {showQuote ? <PubliliusSyrusFooter quote={quote} /> : null}
+                </div>
               </div>
               {user ? (
                 <BugReportButton

@@ -38,6 +38,32 @@ function holdProviders(page: Page) {
 }
 
 test.describe("Go to… shell", () => {
+  test("keeps the dashboard actions and Go to independently clickable", async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 })
+    await signInAsDemo(page)
+    await page.goto("/jobs")
+    await page.getByTestId("goto-trigger").click({ trial: true })
+    await page.getByRole("link", { name: "New Job", exact: true }).click({ trial: true })
+  })
+
+  test("keeps Dashboard distinct from its Jobs board after starring and reopening", async ({ page }) => {
+    await signInAsDemo(page)
+    await page.goto("/repositories")
+    const trigger = page.getByTestId("goto-trigger")
+    await trigger.click()
+    const dialog = page.getByRole("dialog", { name: "Go to" })
+    const star = dialog.getByRole("button", { name: "Favorite Dashboard", exact: true })
+    await star.click()
+    const favorites = dialog.getByRole("group", { name: "Favorites" })
+    const remove = favorites.getByRole("button", { name: "Unfavorite Dashboard", exact: true })
+    await expect(remove).toBeEnabled()
+    await page.keyboard.press("Escape")
+    await trigger.click()
+    await expect(remove).toBeEnabled()
+    await remove.click()
+    await expect(star).toBeEnabled()
+  })
+
   test("opens on g, finds pages locally while providers are slow, and opens the selection", async ({ page }) => {
     // Every provider is held open: local navigation matches must not wait for them.
     const providers = holdProviders(page)

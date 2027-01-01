@@ -67,6 +67,28 @@ RSpec.describe "Smart folder navigation" do
     expect(search("pipeline mine")).to include(include(id: "folder:sdlc_pipeline:repo.#{repo.id}:builtin:sdlc_pipeline_mine"))
   end
 
+  it "uses each concrete repository tab as the parent of the same saved folder" do
+    repos = %w[alpha beta].map { |name| Factories.repository(user:, name:) }
+    folder = personal("sdlc_pipeline", "Blocked")
+    ids = repos.map { |repo| "folder:sdlc_pipeline:repo.#{repo.id}:personal:#{folder.id}" }
+    rows = dispatch.resolve(ids).fetch(:targets)
+    expect(rows.pluck(:id)).to match_array(ids)
+    parents = dispatch.resolve(rows.pluck(:parentId)).fetch(:targets).index_by { |row| row[:id] }
+    catalog = Navigation::Catalog.new(user)
+    rows.each do |row|
+      tab = row[:url].split("?").first
+      expect(parents.fetch(row[:parentId])[:url]).to eq(tab)
+      [ tab, row[:url] ].each do |route|
+        Navigation::Visit.new(catalog, navigation_route: route, foreground: true).record
+      end
+    end
+    history = Navigation::History.snapshot(catalog, [])
+    rows.each do |row|
+      expect(history[:usage].fetch(row[:parentId])[:frequency]).to be_positive
+      expect(NavigationUsage.find_by!(user:, target_id: row[:id]).parent_id).to eq(row[:parentId])
+    end
+  end
+
   it "distinguishes repository and admin views of the same registered subject" do
     plugin = PluginRecord.find_by!(name: "agent_insights")
     enabled = plugin.enabled?

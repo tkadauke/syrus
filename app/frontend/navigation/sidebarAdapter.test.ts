@@ -15,7 +15,7 @@ describe("sidebarTargets", () => {
       "Workspace"
     )
     const targets = sidebarTargets(definitions, translate)
-    expect(targets.map((target) => target.url)).toEqual(["/dashboard/jobs", "/monitors"])
+    expect(targets.map((target) => target.url)).toEqual(["/dashboard", "/monitors"])
     for (const target of targets) {
       expect(target.category).toBe("navigation")
       expect(target.id).toMatch(/^page:[\w.-]+:sidebar$/)
@@ -88,7 +88,7 @@ describe("ranking", () => {
   })
 
   it("matches a slug with or without its prefix", () => {
-    const row = { ...targets[0], slug: "JOB-4812", title: "Fix starvation" }
+    const row = { ...targets[0], id: "slug:JOB:4812", url: "/jobs/4812", slug: "JOB-4812", title: "Fix starvation" }
     expect(scoreTarget(row, "job 4812")).toBe(1000)
     expect(scoreTarget(row, "4812")).toBe(1000)
   })

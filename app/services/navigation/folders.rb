@@ -28,12 +28,15 @@ module Navigation
         end
       end
 
-      def target(repo, record_id)
+      def target(repo, record_id, tabs)
         scope = repo ? "repo.#{repo.id}" : "global"
         destination = builtin_name ? parent.builtin_paths.fetch(key, parent.path) : parent.path
         path = destination.sub(":id", repo&.id.to_s)
+        parent_id = repo ? tabs[repo][path] : parent.id
+        return unless parent_id
+
         { id: id(scope), title:, category: "navigation", icon: "folder", scope:,
-          url: "#{path}?smart_folder_id=#{record_id}", parentId: parent.id,
+          url: "#{path}?smart_folder_id=#{record_id}", parentId: parent_id,
           breadcrumbs: [ repo&.slug, *parent.breadcrumbs ].compact, repository: repo&.slug, repositoryId: repo&.id }.compact
       end
     end
@@ -150,11 +153,13 @@ module Navigation
       end
       keys = rows.values.filter_map { |folder, _| [ folder.parent.subject, folder.builtin_name ] if folder.builtin_name }
       records = builtin_ids(keys)
+      contexts = Contexts.new(@context)
+      tabs = Hash.new { |cache, repo| cache[repo] = contexts.repository_tab_ids(repo) }
       ids.filter_map do |id|
         folder, repo = rows[id]
         next unless folder
         record_id = folder.builtin_name ? records[[ folder.parent.subject, folder.builtin_name ]] : folder.key
-        folder.target(repo, record_id) if record_id
+        folder.target(repo, record_id, tabs) if record_id
       end
     end
 

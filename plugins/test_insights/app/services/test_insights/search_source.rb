@@ -46,6 +46,7 @@ module TestInsights
 
     def self.search_type = "test_case"
     def self.filter_subject = :test_case
+    def self.navigation_selector = { tab: "tests", param: "test_id" }
     def self.row_id_key = :test_identity_id
 
     def self.search_rows(query:, user:, limit:)

@@ -43,6 +43,10 @@ Visiting the Design Docs folder directly can reverse that order. Typing
 `docs blocked` selects the Design Docs match even if the Jobs folder is a
 favorite. Ranking never changes your favorite shortcuts.
 
+Visiting a repository tab favors its folders in that repository only.
+When a tab supports links to individual records, opening two different
+records puts both in **Recent**, with the last one you opened first.
+
 Go to… learns across devices from your foreground visits and choices in
 the dialog. Refreshes and background renders add no visits. It keeps counts
 and timestamps for up to 100 destinations per account, without saving queries,
