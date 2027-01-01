@@ -132,6 +132,7 @@ associations:
   - Incidents::Incident.incident_repositories has_many {}
   - Incidents::Incident.incident_slugs has_many {}
   - Incidents::Incident.subscriptions has_many {}
+  - Incidents::TimelineEntry.graph_snapshots has_many {}
   - Incidents::TimelineEntry.mentions has_many {}
   - Incidents::TimelineEntry.timeline_changes has_many {}
   - Incidents::TimelineEntry.upload has_one {}
