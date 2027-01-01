@@ -88,6 +88,9 @@ RSpec.describe WorkflowOutcomeOverrides::ReviewGate do
     review.update!(kind: "security_review", next_step: continuation, details: { "reviewed_head_sha" => head,
       "required" => true, "security_review_skipped" => true, "security_review_skip_reason" => reason })
     run.create_run_diagnostic!(error_class: "Steps::Base::StepFailed", problem_code: "review_execution_unavailable")
+    # The barrier's view of the Workflow: the security review is required.
+    workflow.set_artifact!("review_gate_contributions", [ { "step_kind" => "security_review",
+      "verdict_artifact" => "security_review_iterations", "exit_verdicts" => %w[approved skipped], "required" => true } ])
     workflow.set_artifact!("security_review_iterations", [ {
       "iteration" => review.iteration, "step_id" => review.id, "run_id" => run.id,
       "critique" => "Security review skipped: #{reason}", "verdict" => "skipped", "skipped" => true, "skip_reason" => reason
@@ -103,6 +106,7 @@ RSpec.describe WorkflowOutcomeOverrides::ReviewGate do
     expect(review.reload).to be_skipped
     expect(run.reload).to be_failed
     expect(continuation.reload.runs.count).to eq(1)
+    expect(Workflows::ImmutableReviewHeadBarrier.satisfied_for?(continuation)).to be(true)
     expect(workflow.reload).not_to be_failed
     expect(workflow.artifact("security_review_iterations").sole).to include(
       "effective_verdict" => "approved", "outcome_override_id" => override.id, "reviewed_head_sha" => head

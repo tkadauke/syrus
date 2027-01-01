@@ -35,7 +35,7 @@ module Workflows
 
       snapshots.all? do |snapshot|
         evidence = terminal_evidence(workflow, snapshot.fetch("step_kind"), sha)
-        (evidence&.succeeded? && approved_evidence?(workflow, evidence, snapshot)) ||
+        passed_evidence?(workflow, evidence, snapshot) ||
           reacted_without_head_change?(workflow, evidence, snapshot.fetch("step_kind"), sha) ||
           exhausted_for_head?(workflow, snapshot.fetch("step_kind"), sha)
       end
@@ -50,7 +50,7 @@ module Workflows
 
       snapshots.all? do |snapshot|
         evidence = terminal_evidence(workflow, snapshot.fetch("step_kind"), sha)
-        evidence&.succeeded? && approved_evidence?(workflow, evidence, snapshot)
+        passed_evidence?(workflow, evidence, snapshot)
       end
     end
 
@@ -261,6 +261,27 @@ module Workflows
           candidate.details.to_h["review_evidence_superseded"] != true &&
           candidate.terminal?
       end
+    end
+
+    # A review passes when it succeeded with an approving verdict, or when an
+    # operator override approved the failed vote of a review whose reviewer
+    # never ran. That Step ends skipped, and only a consumed override on its
+    # own vote for this exact HEAD stands in for the approval.
+    def self.passed_evidence?(workflow, evidence, snapshot)
+      return false if evidence.nil?
+      return approved_evidence?(workflow, evidence, snapshot) if evidence.succeeded?
+
+      evidence.skipped? && overridden_evidence?(workflow, evidence, snapshot)
+    end
+
+    def self.overridden_evidence?(workflow, step, snapshot)
+      entry = Array(workflow.artifact(snapshot.fetch("verdict_artifact"))).reverse.find do |candidate|
+        candidate["step_id"] == step.id && candidate["reviewed_head_sha"] == step.details.to_h["reviewed_head_sha"]
+      end
+      return false unless entry && entry["effective_verdict"] == "approved" && entry["outcome_override_id"].present?
+
+      WorkflowOutcomeOverride.where(id: entry["outcome_override_id"], workflow_id: workflow.id, step_id: step.id)
+        .where.not(consumed_at: nil).where(invalidation_cause: nil).exists?
     end
 
     def self.approved_evidence?(workflow, step, snapshot)

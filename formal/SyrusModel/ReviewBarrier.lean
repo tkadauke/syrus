@@ -130,15 +130,19 @@ theorem tracked_only_push_reviewed (xs : List Step) (h : OnlyTracked xs)
 /-! ## The three ways a required review passes (Lead L12)
 
 `satisfied_for?` accepts, for each required review of the tracked HEAD, any of:
-succeeded evidence that approved that HEAD; a review that reacted without
+succeeded evidence that approved that HEAD; a review that did not succeed but
+whose vote an operator override approved (`overridden_evidence?`: the reviewer
+never ran, the Step ended skipped, and a consumed, live override on that Step's
+own vote for that HEAD stands in for the approval); a review that reacted without
 changing HEAD (`reacted_without_head_change?`); or a recorded budget exhaustion
 for that HEAD (`exhausted_for_head?`), which `record_budget_exhaustion!` writes
 together with a high-severity workflow warning. Without a tracked HEAD the
 barrier is vacuous (legacy and imported Workflows).
 
 So "whatever is pushed was approved by every required review" holds only up to
-the exhaustion exception: a pass is approval, a no-change reaction, or an
-exhaustion that was recorded and warned for exactly that HEAD.
+two recorded exceptions: a pass is approval, a no-change reaction, an operator
+override of that review for exactly that HEAD, or an exhaustion that was
+recorded and warned for exactly that HEAD.
 -/
 
 /-- One required review's evidence about the tracked HEAD. -/
@@ -148,30 +152,46 @@ structure Evidence where
   approved : Bool
   reactedWithoutHeadChange : Bool
   exhaustedForHead : Bool
+  /-- The review did not succeed, and an operator override approved its vote. -/
+  overridden : Bool
   deriving DecidableEq, Repr
 
 /-- `ImmutableReviewHeadBarrier.satisfied_for?` for one required review. -/
 def satisfied (e : Evidence) : Bool :=
-  !e.tracked || (e.succeeded && e.approved) || e.reactedWithoutHeadChange || e.exhaustedForHead
+  !e.tracked || (e.succeeded && e.approved) || (!e.succeeded && e.overridden) ||
+    e.reactedWithoutHeadChange || e.exhaustedForHead
 
 def allEvidence : List Evidence :=
   [true, false].flatMap fun t => [true, false].flatMap fun s => [true, false].flatMap fun a =>
-    [true, false].flatMap fun r => [true, false].map fun x => ⟨t, s, a, r, x⟩
+    [true, false].flatMap fun r => [true, false].flatMap fun x => [true, false].map fun o =>
+      ⟨t, s, a, r, x, o⟩
 
-/-- A pass on a tracked HEAD is an approval, a no-change reaction, or the
-recorded and warned exhaustion exception, and nothing else. -/
+/-- A pass on a tracked HEAD is an approval, a no-change reaction, or one of the
+two recorded exceptions (an operator override, a warned exhaustion), and
+nothing else. -/
 theorem pass_is_approval_reaction_or_exception :
     allEvidence.all (fun e => !(e.tracked && satisfied e) ||
-      (e.succeeded && e.approved) || e.reactedWithoutHeadChange || e.exhaustedForHead) = true := by decide
+      (e.succeeded && e.approved) || e.reactedWithoutHeadChange || e.exhaustedForHead ||
+      e.overridden) = true := by decide
 
-/-- Without the exception, a pass on a tracked HEAD means it was approved or a
+/-- Without the exceptions, a pass on a tracked HEAD means it was approved or a
 review reacted without changing it. -/
 theorem pass_without_exception_is_reviewed :
-    allEvidence.all (fun e => !(e.tracked && !e.exhaustedForHead && satisfied e) ||
+    allEvidence.all (fun e => !(e.tracked && !e.exhaustedForHead && !e.overridden && satisfied e) ||
       (e.succeeded && e.approved) || e.reactedWithoutHeadChange) = true := by decide
 
-/-- The exception is what lets an unreviewed HEAD through. -/
-theorem exhaustion_passes_unreviewed : satisfied ⟨true, false, false, false, true⟩ = true := by decide
+/-- The exhaustion exception lets an unreviewed HEAD through. -/
+theorem exhaustion_passes_unreviewed :
+    satisfied ⟨true, false, false, false, true, false⟩ = true := by decide
+
+/-- So does an operator override of a review that never ran. -/
+theorem override_passes_unreviewed :
+    satisfied ⟨true, false, false, false, false, true⟩ = true := by decide
+
+/-- An override never turns a succeeded review's rejection into a pass: it
+only stands in for a review that did not succeed. -/
+theorem override_never_reverses_a_rejection :
+    satisfied ⟨true, true, false, false, false, true⟩ = false := by decide
 
 end ReviewBarrier
 end SyrusModel
