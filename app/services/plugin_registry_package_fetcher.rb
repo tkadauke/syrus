@@ -67,7 +67,7 @@ class PluginRegistryPackageFetcher
     raise Error, "plugin registry artifacts must use HTTPS" unless uri.is_a?(URI::HTTPS)
     raise Error, "plugin registry artifact host is not permitted" unless SsrfGuard.safe_host?(uri.host)
 
-    body = +""
+    body = String.new(encoding: Encoding::BINARY)
     Net::HTTP.start(uri.host, uri.port, use_ssl: true, open_timeout: 10, read_timeout: 60) do |http|
       http.request(Net::HTTP::Get.new(uri.request_uri)) do |response|
         raise Error, "plugin registry download failed with HTTP #{response.code}" unless response.is_a?(Net::HTTPSuccess)
@@ -76,7 +76,7 @@ class PluginRegistryPackageFetcher
         response.read_body do |chunk|
           raise Error, "plugin registry download is too large" if body.bytesize + chunk.bytesize > limit
 
-          body << chunk
+          body << chunk.b
         end
       end
     end

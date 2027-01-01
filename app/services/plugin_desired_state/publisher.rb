@@ -56,8 +56,8 @@ class PluginDesiredState::Publisher
     expected = manifest_for(revision)
     return "published" if revision.zero? && expected[:plugins].empty?
 
-    body = @service.download(MANIFEST_KEY)
-    return "unpublished" unless JSON.parse(body, symbolize_names: true) == expected
+    body = @service.download(MANIFEST_KEY).b
+    return "unpublished" unless JSON.parse(body.dup.force_encoding(Encoding::UTF_8), symbolize_names: true) == expected
 
     # A failed second upload can leave the previous body with a newer signature.
     PluginDesiredState::SigningKey.valid_signature?(body, @service.download(SIGNATURE_KEY)) ? "published" : "unpublished"
@@ -71,7 +71,7 @@ class PluginDesiredState::Publisher
   private
 
   def published?(manifest, key)
-    @service.download(MANIFEST_KEY) == manifest &&
+    @service.download(MANIFEST_KEY).b == manifest.b &&
       @service.download(SIGNATURE_KEY) == Base64.strict_encode64(key.sign(manifest))
   rescue ActiveStorage::FileNotFoundError
     false

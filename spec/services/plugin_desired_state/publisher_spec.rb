@@ -21,8 +21,9 @@ RSpec.describe PluginDesiredState::Publisher do
   let(:service) { RecordingPluginManifestStorage.new }
   let(:body) { "archive" }
   let(:digest) { Digest::SHA256.hexdigest(body) }
+  let(:version) { "2.0.0" }
   let!(:release) do
-    PluginRelease.create!(name: "weather", version: "2.0.0", content_digest: digest,
+    PluginRelease.create!(name: "weather", version:, content_digest: digest,
       source: "upload", trust_label: "unsigned_local", size_bytes: body.bytesize)
   end
 
@@ -47,6 +48,19 @@ RSpec.describe PluginDesiredState::Publisher do
       PluginDesiredState::Publisher::SIGNATURE_KEY,
       PluginDesiredState::Publisher::MANIFEST_KEY
     ])
+  end
+
+  context "with non-ASCII manifest data" do
+    let(:version) { "2.0.0-bêta" }
+
+    it "recognizes identical signed manifest bytes returned as binary by storage" do
+      manifest = described_class.publish!(service:)
+      revision = JSON.parse(manifest).fetch("revision")
+      service.upload(described_class::MANIFEST_KEY, StringIO.new(manifest.b))
+
+      expect(described_class.new(service:).publication_status(revision)).to eq("published")
+      expect(described_class.publish!(service:, if_needed: true)).to eq(manifest)
+    end
   end
 
   it "recovers revision zero once and repairs a missing signature on disk" do

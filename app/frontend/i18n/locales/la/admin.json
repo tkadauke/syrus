@@ -600,6 +600,7 @@
     "convergence_state": "Status",
     "running_revision": "Recognitio currens",
     "running_plugins": "Plugin currentia",
+    "sync_error": "Synchronizatio extensionum defecit: {{error}}",
     "diverged_too_long": "Ultra limen constitutum discrepat",
     "convergence_states": {
       "converged": "Concordat",

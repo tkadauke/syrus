@@ -110,6 +110,7 @@ class PluginDesiredState::Convergence
   def serialize(process)
     heartbeat = value(process, :last_heartbeat_at)&.to_time
     revision = value(process, :plugin_set_revision)
+    details = value(process, :plugin_set_details).to_h
     status = convergence_state(process, heartbeat, revision)
     divergent_since = status == "converged" ? nil : episode_started_at(process)
     {
@@ -118,7 +119,8 @@ class PluginDesiredState::Convergence
       last_heartbeat_at: heartbeat&.iso8601,
       diverged_since: divergent_since&.iso8601,
       diverged_too_long: status != "converged" && divergent_since.present? && divergent_since <= now - threshold,
-      plugins: plugin_rows(process)
+      sync_error: details["sync_error"],
+      plugins: plugin_rows(details, value(process, :role))
     }
   end
 
@@ -132,16 +134,20 @@ class PluginDesiredState::Convergence
     "behind"
   end
 
-  def plugin_rows(process)
-    running = value(process, :plugin_set_details).to_h.fetch("plugins", []).index_by { |plugin| plugin["name"] }
+  def plugin_rows(details, role)
+    running = details.fetch("plugins", []).index_by { |plugin| plugin["name"] }
     installations.map do |installation|
       plugin = running[installation.plugin_name]
+      reasons = Array(plugin&.dig("reasons"))
+      if details["sync_error"] && eligible?(installation, role)
+        reasons = reasons + [ details["sync_error"] ]
+      end
       {
         name: installation.plugin_name,
         desired_version: installation.plugin_release.version,
         running_version: plugin&.dig("version"),
         state: plugin&.dig("state") || (installation.fleet_quarantined ? "quarantined" : "missing"),
-        reasons: plugin&.dig("reasons") || []
+        reasons:
       }
     end
   end
@@ -152,12 +158,16 @@ class PluginDesiredState::Convergence
   end
 
   def desired_entries(role)
-    enabled_installations.filter_map do |installation|
-      next if installation.fleet_quarantined?
-      next if installation.roles.any? && !installation.roles.include?(role)
+    installations.filter_map do |installation|
+      next unless eligible?(installation, role)
       release = installation.plugin_release
       { "name" => installation.plugin_name, "version" => release.version, "digest" => release.content_digest, "size" => release.size_bytes }
     end.sort_by { |entry| entry.fetch("name") }
+  end
+
+  def eligible?(installation, role)
+    installation.enabled_for_sync? && installation.plugin_release.source != "bundled" &&
+      !installation.fleet_quarantined? && (installation.roles.empty? || installation.roles.include?(role))
   end
 
   def installations

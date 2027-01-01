@@ -756,6 +756,7 @@
     "convergence_state": "State",
     "running_revision": "Running revision",
     "running_plugins": "Running plugins",
+    "sync_error": "Plugin sync failed: {{error}}",
     "diverged_too_long": "Diverged beyond the configured threshold",
     "convergence_states": {
       "converged": "Converged",

@@ -112,6 +112,7 @@ export type PluginConvergencePayload = {
     hostname: string
     role: string
     state: "converged" | "pending_restart" | "behind" | "ahead" | "unreachable"
+    sync_error: string | null
     running_revision: number | null
     running_digest: string | null
     last_heartbeat_at: string | null
