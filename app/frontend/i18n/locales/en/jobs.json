@@ -487,6 +487,8 @@
   "grader_read_less": "Read less",
   "grader_no_description": "No description.",
   "grader_command_label": "Command",
+  "review_overrides_title": "Failed review overrides",
+  "review_overrides_load_error": "Could not load review overrides.",
   "outcome_override_action": "Request override",
   "outcome_override_action_named": "Request override: {{label}}",
   "outcome_override_title": "Confirm workflow outcome override",

@@ -468,6 +468,8 @@
   "grader_read_less": "Lege minus",
   "grader_no_description": "Nulla descriptio.",
   "grader_command_label": "Mandatum",
+  "review_overrides_title": "Examina irrita superanda",
+  "review_overrides_load_error": "Superationes examinum onerari non potuerunt.",
   "outcome_override_action": "Superationem pete",
   "outcome_override_action_named": "Superationem pete: {{label}}",
   "outcome_override_title": "Superationem exitus cursus confirma",

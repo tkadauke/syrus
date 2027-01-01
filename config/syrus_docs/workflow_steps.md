@@ -361,7 +361,11 @@ for consensus and gate advancement.
 Required review gates share one immutable implementation-HEAD barrier. Panel
 fanout completion only records that members were created; downstream mutation,
 formatting, grading, summarization, PR publication, and later review steps wait
-for every required panel's aggregate collect result to approve the same HEAD.
+for every required panel's aggregate result on the same HEAD. If a required
+review could not run, submit its result or capture evidence, an authorized
+operator can use **Failed review overrides** beside retry on the failed Job.
+The exception records a reason and skips only that review for that commit.
+A request for changes does not qualify as an unavailable review.
 If any review requests a repair, Syrus supersedes and cancels the old HEAD's
 member and aggregate work, then rematerializes every required review gate for
 the repaired HEAD while review budget remains. If the final permitted opinion

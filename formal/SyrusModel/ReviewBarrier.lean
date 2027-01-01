@@ -19,7 +19,7 @@ Step kinds, by how they move HEAD:
 * `review` — approves the current tracked SHA.
 
 The step-sequence model below has one way to pass (approval of the tracked
-HEAD). The code has three; the `Evidence` section at the end models them, and
+HEAD). The code has four; the `Evidence` section at the end models them, and
 `formal/fixtures/review_barrier.json` checks that section against the Ruby.
 -/
 
@@ -127,22 +127,21 @@ theorem tracked_only_push_reviewed (xs : List Step) (h : OnlyTracked xs)
     simp [barrier, ht] at hb
     simp [pushedReviewed, ← hk, hb]
 
-/-! ## The three ways a required review passes (Lead L12)
+/-! ## The four ways a required review passes
 
 `satisfied_for?` accepts, for each required review of the tracked HEAD, any of:
 succeeded evidence that approved that HEAD; a review that did not succeed but
 whose vote an operator override approved (`overridden_evidence?`: the reviewer
 never ran, the Step ended skipped, and a consumed, live override on that Step's
-own vote for that HEAD stands in for the approval); a review that reacted without
+own vote or audited skip for that HEAD stands in for the approval); a review that reacted without
 changing HEAD (`reacted_without_head_change?`); or a recorded budget exhaustion
 for that HEAD (`exhausted_for_head?`), which `record_budget_exhaustion!` writes
 together with a high-severity workflow warning. Without a tracked HEAD the
 barrier is vacuous (legacy and imported Workflows).
 
 So "whatever is pushed was approved by every required review" holds only up to
-two recorded exceptions: a pass is approval, a no-change reaction, an operator
-override of that review for exactly that HEAD, or an exhaustion that was
-recorded and warned for exactly that HEAD.
+explicit exceptions: a pass is approval, a no-change reaction, an audited skip, or an
+exhaustion that was recorded and warned for exactly that HEAD.
 -/
 
 /-- One required review's evidence about the tracked HEAD. -/
@@ -151,6 +150,7 @@ structure Evidence where
   succeeded : Bool
   approved : Bool
   reactedWithoutHeadChange : Bool
+  overriddenForHead : Bool
   exhaustedForHead : Bool
   /-- The review did not succeed, and an operator override approved its vote. -/
   overridden : Bool

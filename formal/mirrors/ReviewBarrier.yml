@@ -15,4 +15,8 @@ models:
   - path: app/services/workflows/immutable_review_head_barrier.rb
     owner: ImmutableReviewHeadBarrier
     method: self.satisfied_for?
-    sha: d4e4be3298169b52
+    sha: 030fe1a540c370fa
+  - path: app/services/workflows/immutable_review_head_barrier.rb
+    owner: ImmutableReviewHeadBarrier
+    method: self.overridden_for_head?
+    sha: fd3ae32f5dc2e328

@@ -31,7 +31,7 @@ RSpec.describe "Operator repair decisions" do
     end
   end
 
-  it "matches optional review decisions for typed outages and unrelated failures" do
+  it "matches required and optional review decisions for typed outages and unrelated failures" do
     head = "a" * 40
     workflow.steps.create!(kind: "implement", position: 1, state: "succeeded")
       .runs.create!(job:, trigger_kind: "initial", state: "succeeded", head_sha: head)
@@ -41,7 +41,8 @@ RSpec.describe "Operator repair decisions" do
       code = row.fetch("unavailable") ? "review_evidence_capture_failed" : "review_evidence_mismatch"
       review.update!(details: { "required" => !row.fetch("optional"), "reviewed_head_sha" => head, "failure_code" => code })
       candidates = WorkflowOutcomeOverrides::CandidateResolver.for_job(job.reload)
-      expect(candidates.any? { |candidate| candidate.gate_failure[:gate_kind] == "optional_review" }).to eq(row.fetch("skip"))
+      gate = row.fetch("optional") ? "optional_review" : "required_review"
+      expect(candidates.map { |candidate| candidate.gate_failure[:gate_kind] }).to eq(row.fetch("skip") ? [ gate ] : [])
     end
   end
 end

@@ -481,6 +481,8 @@
   "grader_read_less": "Weniger lesen",
   "grader_no_description": "Keine Beschreibung.",
   "grader_command_label": "Befehl",
+  "review_overrides_title": "Fehlgeschlagene Prüfungen übersteuern",
+  "review_overrides_load_error": "Die Übersteuerungen konnten nicht geladen werden.",
   "outcome_override_action": "Übersteuerung anfordern",
   "outcome_override_action_named": "Übersteuerung anfordern: {{label}}",
   "outcome_override_title": "Übersteuerung des Workflow-Ergebnisses bestätigen",

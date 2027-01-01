@@ -34,6 +34,7 @@ RSpec.describe "ReviewBarrier model conformance" do
       allow(barrier).to receive(:terminal_evidence).and_return(evidence)
       allow(barrier).to receive(:approved_evidence?).and_return(example.fetch("approved"))
       allow(barrier).to receive(:overridden_evidence?).and_return(example.fetch("overridden"))
+      allow(barrier).to receive(:overridden_for_head?).and_return(false)
       allow(barrier).to receive(:reacted_without_head_change?).and_return(example.fetch("reacted_without_head_change"))
       allow(barrier).to receive(:exhausted_for_head?).and_return(example.fetch("exhausted_for_head"))
 

@@ -1,8 +1,15 @@
-import { fireEvent, render, screen, within } from "@testing-library/react"
-import { describe, expect, it, vi } from "vitest"
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
+import { fireEvent, render as renderView, screen, within, waitFor } from "@testing-library/react"
+import { afterEach, describe, expect, it, vi } from "vitest"
 import type { JobDetailPayload } from "../../api/jobs"
 import { jobDetailPayload } from "../../test/app/jobPayloads"
 import { RecoveryCard } from "./RecoveryCard"
+
+function render(view: React.ReactElement, overrides: unknown = { candidates: [], denied_reviews: [] }) {
+  const client = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } })
+  client.setQueryData(["workflow-outcome-overrides", jobDetailPayload().job.id], overrides)
+  return renderView(<QueryClientProvider client={client}>{view}</QueryClientProvider>)
+}
 
 function command() {
   return { mutate: vi.fn(), isPending: false } as unknown as Parameters<typeof RecoveryCard>[0]["command"]
@@ -560,5 +567,69 @@ describe("RecoveryCard", () => {
       />
     )
     expect(screen.getByRole("button", { name: "Restart implementation" })).toBeEnabled()
+  })
+})
+
+describe("failed review recovery", () => {
+  const review = {
+    gate_kind: "required_review",
+    label: "Skip required security review",
+    consequence: "Continue without security approval on this commit.",
+    fingerprint_digest: "exact-fingerprint",
+    candidate_head_sha: "a".repeat(40),
+    evidence_digest: "e".repeat(64),
+    policy: "ask",
+    technically_overridable: true
+  }
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  it("requires a reason and submits the selected review alongside retry", async () => {
+    const data = payload({
+      recovery_decision: { kind: "undeclared", recommended_action: "operator_only", mode: "operator_only", explanation: "Review failed", evidence: {} },
+      agent_retries: [{ path: "/retry", choice: "bound", label: "Retry with codex" }]
+    })
+    const request = vi.fn().mockResolvedValueOnce(Response.json({ override: { id: 1 } })).mockResolvedValueOnce(Response.json({ candidates: [] }))
+    vi.stubGlobal("fetch", request)
+    render(<RecoveryCard command={command()} payload={data} />, { candidates: [review] })
+    expect(screen.getByRole("button", { name: "Retry with codex" })).toBeVisible()
+    expect(screen.getByText(review.label)).toBeVisible()
+    expect(screen.getByText(review.consequence)).toBeVisible()
+    const confirm = screen.getByRole("button", { name: "Confirm override" })
+    const reason = screen.getByRole("textbox", { name: "Reason (required)" })
+    fireEvent.change(reason, { target: { value: "  " } })
+    expect(confirm).toBeDisabled()
+    fireEvent.change(reason, { target: { value: " Verified outage " } })
+    fireEvent.click(confirm)
+    await waitFor(() => expect(screen.queryByText(review.label)).toBeNull())
+    expect(request).toHaveBeenCalledWith(
+      `/api/v1/app/jobs/${data.job.id}/workflow_outcome_overrides`,
+      expect.objectContaining({ method: "POST", body: JSON.stringify({ fingerprint_digest: review.fingerprint_digest, reason: "Verified outage" }) })
+    )
+  })
+
+  it("explains both stale evidence and denied permission without offering a skip", () => {
+    render(<RecoveryCard command={command()} payload={payload({})} />, {
+      candidates: [{ ...review, policy: "deny" }],
+      denied_reviews: [{ step_id: 10, label: "Visual review", message: "The reviewed commit changed." }]
+    })
+    expect(screen.getByText("Visual review")).toBeVisible()
+    expect(screen.getByText(/The reviewed commit changed/)).toBeVisible()
+    expect(screen.getByText(/Your permission policy denies/)).toBeVisible()
+    expect(screen.queryByRole("button", { name: "Confirm override" })).toBeNull()
+    expect(screen.queryByLabelText("Reason (required)")).toBeNull()
+  })
+
+  it("leaves recovery unchanged when there are no candidates or denials", () => {
+    render(<RecoveryCard command={command()} payload={payload({})} />)
+    expect(screen.queryByRole("heading", { name: "Failed review overrides" })).toBeNull()
+    expect(screen.queryByLabelText("Reason (required)")).toBeNull()
+  })
+
+  it("omits the review section when only a grader failed", () => {
+    render(<RecoveryCard command={command()} payload={payload({})} />, { candidates: [{ ...review, gate_kind: "implementation_grader" }] })
+    expect(screen.queryByRole("heading", { name: "Failed review overrides" })).toBeNull()
+    expect(screen.queryByLabelText("Reason (required)")).toBeNull()
   })
 })

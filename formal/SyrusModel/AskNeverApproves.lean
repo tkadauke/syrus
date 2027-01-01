@@ -23,7 +23,8 @@ acts on the decision on four paths:
   `pending_coworker_approval`): the policy is still evaluated, `deny` raises,
   and `ask` lets the tool run because what it does is create that card;
 * operator-chat tools registered as a pending action (`pending_actor_approval`
-  on `pending_action_tool?`): the gate evaluates the policy through
+  on `pending_action_tool?`, including the explicit mapping from the outcome
+  override request to its confirmation action): the gate evaluates the policy through
   `AuthorizationRequest#decision`, which creates no request. A deny decided by
   a rule (the user's own, or a non-delegable ceiling) raises; `allow` and
   `ask` let the tool run without a second, redundant request. Its effect is
