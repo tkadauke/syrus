@@ -737,9 +737,11 @@ L4 plans stay Scheduled until a responder starts them. Request completion with
 the outcome and verification for a human responder to confirm. File an actual
 outage separately so its impact times stay independent of the planned window.
 
-Under **Incident notifications** on the Incidents page, choose repositories,
-levels, or both to receive milestones. Choosing both requires a match in
-each group. Leave both empty to turn off these additional subscriptions.
+In **User Settings → Notifications → Incident notifications**, choose
+repositories you can access, levels, or both, then select **Save notifications**.
+When you choose both, milestones must match both groups. Clear both groups
+and save to stop these subscriptions. You can still use **Subscribe** or
+**Unsubscribe** on individual incidents.
 You can add email with `mail` or enter the names of linked messaging
 platforms. **Settings → Notifications → Incident updates and reminders**
 controls delivery across channels.

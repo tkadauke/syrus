@@ -34,6 +34,7 @@ module Incidents
     } } }
     provides workspace_tabs: "Incidents::WorkspaceTabs", sidebar_pages: "Incidents::SidebarPages", repo_page_tabs: "Incidents::RepoPageTabs",
              "global_search:source" => "Incidents::SearchSource"
+    provides ui_slots: "Incidents::UiSlots"
     provides navigation_provider: "Incidents::NavigationProvider"
     slug_type prefix: "INC", display_label: "Incident", preview_available: true,
               client_path: "/incidents/INC-:id", resolver: "Incidents::SlugType"
@@ -89,6 +90,7 @@ module Incidents
     route :get, "/api/v1/app/repositories/:repository_id/incidents", to: "api/v1/app/incidents#repository_index"
     frontend workspace_tabs: { "incidents/LinkedIncidents" => "app/frontend/workspaceTabs/LinkedIncidents.tsx" },
              routes: { "incidents/Incidents" => "app/frontend/routes/Incidents.tsx" },
+             ui_slots: { "incidents/NotificationOptions" => "app/frontend/ui_slots/NotificationOptions.tsx" },
              repo_tabs: { "incidents/RepositoryIncidents" => "app/frontend/repo_tabs/RepositoryIncidents.tsx" },
              slug_preview_cards: { "INC" => "app/frontend/slugPreviewCards/INC.IncidentPreviewCard.tsx" },
              i18n: [ "app/frontend/i18n/locales/*/incidents.json" ]

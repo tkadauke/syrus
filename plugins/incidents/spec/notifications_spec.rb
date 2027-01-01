@@ -48,6 +48,16 @@ RSpec.describe "Incident notifications", type: :request do
     response.parsed_body
   end
 
+  it "offers the subscription panel in notification settings only while enabled" do
+    panel = include("component" => "incidents/NotificationOptions")
+    get "/api/v1/app/notification_preferences"
+    expect(response.parsed_body.fetch("ui_panels")).to include(panel)
+
+    plugin.update!(enabled: false)
+    get "/api/v1/app/notification_preferences"
+    expect(response.parsed_body.fetch("ui_panels")).not_to include(panel)
+  end
+
   it "coalesces responder, subscription and direct events, suppresses the actor and sends only safe text" do
     Incidents::Responder.create!(incident: incident, user_id: reader.id)
     Incidents::Subscription.create!(incident: incident, user_id: reader.id)

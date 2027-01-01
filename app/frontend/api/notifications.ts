@@ -50,6 +50,7 @@ export type NotificationPreferences = Record<NotificationPreferenceKind, boolean
 
 export type NotificationPreferencesPayload = {
   notification_preferences: NotificationPreferences
+  ui_panels?: import("../pluginUiSlots").UiSlotPanel[]
   approval_delivery_preferences?: ApprovalDeliveryPreferences
   message?: string
 }

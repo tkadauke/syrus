@@ -2732,6 +2732,7 @@ so a typo fails loudly instead of rendering nowhere:
 | Slot | Context |
 |---|---|
 | `dashboard.jobs.notice` | `{ user:, subject:, view:, active_smart_folder:, active_repositories_scope: }` |
+| `settings.notifications` | `{ user: }` |
 | `repository.detail` | `{ repository:, user: }` |
 | `job.detail` | `{ job:, user: }` |
 | `job.detail.tab` | `{ job:, user: }` |
