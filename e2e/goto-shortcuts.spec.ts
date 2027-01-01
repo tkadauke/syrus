@@ -32,6 +32,8 @@ test("numbered favorites work from the field, dialog controls and an ordinary pa
     },
     { times: 1 }
   )
+  // The synthetic catalog scope also owns foreground visits. The real server would reject it.
+  await page.route("**/api/v1/app/navigation/visit", (route) => route.fulfill({ json: { scope: "library", targets: [] } }))
   await page.route("**/api/v1/app/navigation/favorites", async (route) => {
     const { scope } = route.request().postDataJSON()
     await route.fulfill({
