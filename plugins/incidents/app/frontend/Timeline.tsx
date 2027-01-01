@@ -86,7 +86,8 @@ export function useTimelineComposer() {
   const comments = useDraft()
   const timeline = useDraft()
   const media = useDraft()
-  return { comments, timeline, media }
+  const pages = useRef<Record<string, Record<string, string>>>({ comments: { comments: "1" }, timeline: {} })
+  return { comments, timeline, media, pages }
 }
 
 type TimelineProps = {
@@ -120,19 +121,35 @@ export function Timeline({ reference, composer, revealReview, showReport, merged
   const url = (gallery ? mediaEndpoint : endpoint) + "?" + query
   useLayoutEffect(() => {
     const node = panel.current
-    if (!node) return
-    function resize() {
-      if (node) node.style.setProperty("--activity-height", Math.max(360, window.innerHeight - node.getBoundingClientRect().top) + "px")
+    const grid = node?.parentElement
+    if (!node || !grid) return
+    let pane = grid.parentElement
+    while (pane && !["auto", "scroll"].includes(getComputedStyle(pane).overflowY)) pane = pane.parentElement
+    const resize = () => {
+      if (getComputedStyle(node).position !== "sticky") {
+        node.style.removeProperty("padding-top")
+        return
+      }
+      // Measure from the grid, since the shell footer can push the sticky box
+      // above the scrollport. Growing the box from that offset hides the tabs.
+      const bounds = pane?.getBoundingClientRect()
+      const top = bounds?.top ?? 0
+      const height = (bounds?.bottom ?? window.innerHeight) - Math.max(top, grid.getBoundingClientRect().top)
+      node.style.setProperty("--activity-height", Math.max(360, height) + "px")
+      node.style.paddingTop = Math.max(0, top - node.getBoundingClientRect().top) + "px"
     }
     resize()
     const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(resize)
-    if (node.parentElement?.previousElementSibling) observer?.observe(node.parentElement.previousElementSibling)
+    observer?.observe(grid)
+    if (pane) observer?.observe(pane)
+    if (grid.previousElementSibling) observer?.observe(grid.previousElementSibling)
+    const scrollTarget = pane ?? window
     window.addEventListener("resize", resize)
-    window.addEventListener("scroll", resize, true)
+    scrollTarget.addEventListener("scroll", resize)
     return () => {
       observer?.disconnect()
       window.removeEventListener("resize", resize)
-      window.removeEventListener("scroll", resize, true)
+      scrollTarget.removeEventListener("scroll", resize)
     }
   }, [])
   const { data, isError } = useQuery({
@@ -162,21 +179,24 @@ export function Timeline({ reference, composer, revealReview, showReport, merged
     time: occurred,
     setTime
   } = gallery ? composer.media : discussion ? composer.comments : composer.timeline
-  function navigate(next: Record<string, string>, switchTab = false) {
+  function navigate(next: Record<string, string>) {
     const search = new URLSearchParams(params)
-    if (thread || !switchTab) {
-      search.delete(cursor)
-      if (!comments || next.entry) {
-        search.delete("digest")
-        search.delete("media")
-      }
-      if (next.entry) search.delete("cursor")
-    }
-    search.delete("entry")
-    search.delete("comments")
+    for (const key of ["entry", "comments", "digest", "media", "cursor", "comment_cursor"]) search.delete(key)
     if (merged) search.set("source", "1")
     for (const [key, value] of Object.entries(next)) search.set(key, value)
     setParams(search, { state, preventScrollReset: true })
+  }
+  function selectTab(key: string) {
+    const current = discussion ? "comments" : "timeline"
+    if (key === current) return
+    // A linked entry belongs to the tab determined by its authorized root row.
+    // Save only activity parameters so switching back cannot undo main-pane navigation.
+    const page: Record<string, string> = {}
+    for (const name of ["entry", "comments", "digest", "media", cursor]) {
+      if (params.has(name)) page[name] = params.get(name)!
+    }
+    composer.pages.current[current] = page
+    navigate(composer.pages.current[key])
   }
   const change = useMutation({
     gcTime: 0,
@@ -284,6 +304,17 @@ export function Timeline({ reference, composer, revealReview, showReport, merged
           </Button>
         )}
         <div className="order-last lg:max-h-1/2 shrink-0 overflow-y-auto border-t border-border py-3">
+          {change.isError && change.context?.url === url && (
+            <p role="alert">
+              {t(
+                change.variables.operation === "highlight" || change.variables.operation === "unhighlight"
+                  ? "highlightFailed"
+                  : change.variables.upload
+                    ? "uploadFailed"
+                    : "responseFailed"
+              )}
+            </p>
+          )}
           {!discussion && !gallery && draft.operation === "comment" && !draft.parent_id ? (
             data.responding && (
               <Button aria-label={t("event")} className="w-full" variant="secondary" onClick={() => compose({ operation: "event" })}>
@@ -363,7 +394,6 @@ export function Timeline({ reference, composer, revealReview, showReport, merged
                   {t("cancel")}
                 </Button>
               )}
-              {change.isError && change.context?.url === url && <p role="alert">{t(attachment.selected ? "uploadFailed" : "responseFailed")}</p>}
               <p className="text-xs text-text-secondary">{t("shareEvidence", { count: data.readers })}</p>
             </form>
           )}
@@ -504,12 +534,7 @@ export function Timeline({ reference, composer, revealReview, showReport, merged
         "lg:sticky lg:top-0 lg:h-[var(--activity-height)] lg:border-l lg:border-t-0 lg:px-5"
       ].join(" ")}
     >
-      <DetailTabs
-        names={["comments", "timeline"]}
-        active={discussion ? "comments" : "timeline"}
-        label={t("activity")}
-        select={(key) => navigate(key === "comments" ? { comments: "1" } : {}, true)}
-      >
+      <DetailTabs names={["comments", "timeline"]} active={discussion ? "comments" : "timeline"} label={t("activity")} select={selectTab}>
         {content()}
       </DetailTabs>
     </aside>

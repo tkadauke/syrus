@@ -325,6 +325,7 @@
   "mention": "Nominatus es",
   "occurred": "Tempus eventus (locale, ad libitum)",
   "backdated": "Postea inscriptum · {{time}}",
+  "highlightFailed": "Insigne mutari non potuit. Iterum conare.",
   "highlight": "Insigne fac",
   "highlighted": "Insigne",
   "unhighlight": "Insigne remove",
