@@ -1,6 +1,7 @@
 import type { Target } from "../../navigation/types"
 
 const PATHS = {
+  navigate: "M21 3 3 11l8 2 2 8z",
   search: "M20 20l-5-5 M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0",
   queue: "M4 4h16v4H4z M4 12h10M4 17h7M16 14l5 4-5 4z",
   review: "M5 3h10l4 4v13H5z M14 3v5h5M8 14l2 2 5-5",

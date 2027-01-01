@@ -2742,17 +2742,30 @@ describe("AppChromeV2 desktop sidebar collapse", () => {
 describe("AppChromeV2 Go to… dialog", () => {
   afterEach(() => window.localStorage.clear())
 
-  it("mounts one dialog, opened by the visible header trigger, listing sidebar destinations", () => {
+  it("opens one dialog from the desktop sidebar and lists sidebar destinations", () => {
     renderAppChrome(<LocationProbe />)
 
     expect(screen.queryByRole("dialog", { name: "Go to" })).not.toBeInTheDocument()
-    fireEvent.click(screen.getByTestId("goto-trigger"))
+    const sidebar = screen.getByTestId("desktop-sidebar")
+    const trigger = within(sidebar).getByRole("button", { name: /Go to…/ })
+    expect(screen.getByTestId("goto-trigger")).toBe(trigger)
+    fireEvent.click(trigger)
 
     const dialog = screen.getByRole("dialog", { name: "Go to" })
     expect(within(dialog).getByRole("combobox", { name: "Search destinations" })).toHaveFocus()
     expect(screen.getAllByRole("dialog", { name: "Go to" })).toHaveLength(1)
     expect(within(dialog).getByRole("option", { name: /Dashboard/ })).toBeInTheDocument()
     expect(within(dialog).getByRole("option", { name: /Repositories/ })).toBeInTheDocument()
+  })
+
+  it("keeps Go to available separately from Search on the collapsed sidebar", () => {
+    window.localStorage.setItem(SIDEBAR_COLLAPSED_KEY, "true")
+    renderAppChrome()
+
+    const rail = within(screen.getByTestId("sidebar-rail"))
+    expect(rail.getByRole("button", { name: "Search Syrus" })).toBeInTheDocument()
+    fireEvent.click(rail.getByRole("button", { name: /Go to…/ }))
+    expect(screen.getByRole("dialog", { name: "Go to" })).toBeInTheDocument()
   })
 
   it("opens on g, navigates to the canonical destination and restores focus on close", () => {

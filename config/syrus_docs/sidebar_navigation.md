@@ -7,9 +7,9 @@ routes.
 
 ## Go to… dialog
 
-Press **G** or choose **Go to…** in the page header (or the search icon in the
-mobile header) to open a quick navigation dialog. On desktop, look beside the
-chat title when reading a conversation. The dialog lists the pages you can
+Press **G** or choose **Go to…** above **Search…** in the left sidebar to open
+quick navigation. In the collapsed sidebar, choose the navigation arrow.
+On mobile, tap the search icon in the header. The dialog lists the pages you can
 use, including enabled plugins' pages and, for admins, admin pages. Pages you
 hid from the sidebar stay reachable. The sidebar **Search…** field and its
 `/` and Cmd/Ctrl+K shortcuts are unchanged.
@@ -26,7 +26,7 @@ hid from the sidebar stay reachable. The sidebar **Search…** field and its
   terminal or code editor, or have another dialog open, and ignores held keys.
   Choose **Turn off Go to shortcuts** in the dialog footer to disable both
   **G** and the favorite shortcuts for your account across devices. Open
-  the dialog from the header to turn them back on. Arrow keys and **Enter**
+  the dialog with the **Go to…** button to turn them back on. Arrow keys and **Enter**
   work either way.
 
 Go to… only navigates. It does not start chats or run actions.
@@ -71,7 +71,7 @@ leave editing and close. Reopen to check the new numbers.
 
 A browser, operating system or screen reader may take **F6** or a number
 combination before Syrus receives it. This can vary by keyboard layout.
-Use the header button and arrows, or tap the row. If a number stops
+Use the **Go to…** button and arrows, or tap the row. If a number stops
 working, check the saved order and your access before trying again.
 An unavailable shortcut stays empty until you reorder or regain access.
 
