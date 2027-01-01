@@ -1458,6 +1458,8 @@ en:
     optional_review: "Skip optional %{kind}"
     optional_review_effect: "Skip this unavailable review on %{sha} without recording approval."
     review_panel: "Override the entire %{kind} panel"
+    failed_panel_member_effect: "Retry the panel and count only this member’s vote as approved for this revision. The original vote stays visible."
+    review_member_effect: "Count this member’s vote as approved for this revision. The original vote stays visible."
     review_panel_effect: "Accept this panel once on %{sha}. Individual votes remain visible."
     push_unavailable: "Check the attached coding checkout, write access and GitHub credentials."
     rebuild_merge_train: "Rebuild merge train #%{train}"

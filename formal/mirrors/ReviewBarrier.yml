@@ -9,14 +9,20 @@ models:
       true before the rule when there are no required reviews, when the Step is itself
       review work, or when the Workflow has no reviewed HEAD. The last is the model's
       `tracked_head = false`, which passes. Missing terminal evidence reads as not
-      succeeded. The evidence lookups are stubbed, so this checks how they combine.
-      No Ruby input falls outside the model.
+      succeeded. The 64 cases treat an audited skip as one Boolean because only
+      its validity affects the barrier. Ruby checks real consumed records, artifact
+      identity and latest runs separately. A valid skip implies a skipped step,
+      so a succeeded review ignores the override flag.
   mirrors:
   - path: app/services/workflows/immutable_review_head_barrier.rb
     owner: ImmutableReviewHeadBarrier
     method: self.satisfied_for?
-    sha: 030fe1a540c370fa
+    sha: 1b5cf30e8b3ce8a0
   - path: app/services/workflows/immutable_review_head_barrier.rb
     owner: ImmutableReviewHeadBarrier
     method: self.overridden_for_head?
-    sha: fd3ae32f5dc2e328
+    sha: 482d75b20fe42d03
+  - path: app/services/workflows/immutable_review_head_barrier.rb
+    owner: ImmutableReviewHeadBarrier
+    method: self.consumed_overrides
+    sha: d0ef0dbefd5e5acb

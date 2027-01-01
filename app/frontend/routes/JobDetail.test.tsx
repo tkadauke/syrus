@@ -2395,7 +2395,11 @@ describe("JobDetailView", () => {
   })
 
   it("shows an inline error when feedback submission fails", async () => {
-    vi.spyOn(window, "fetch").mockResolvedValue(jsonResponse({ error: { message: "Job already has active feedback." } }, 422))
+    vi.spyOn(window, "fetch").mockImplementation(async (url) =>
+      String(url).endsWith("/chat_feedback")
+        ? jsonResponse({ error: { message: "Job already has active feedback." } }, 422)
+        : jsonResponse({ candidates: [], denied_reviews: [] })
+    )
     renderJobDetail(
       jobPayload({
         job: { ...baseJob(), state: "failed", summary_state: "failed" }

@@ -624,6 +624,40 @@ describe("failed review recovery", () => {
     expect(screen.queryByLabelText("Reason (required)")).toBeNull()
   })
 
+  it("offers only the failed panel’s member decisions alongside its skip denial", () => {
+    const member = {
+      ...review,
+      step_id: 12,
+      gate_kind: "review",
+      label: "Security review — Codex",
+      consequence: "Count only this vote as approved when retrying the panel."
+    }
+    render(<RecoveryCard command={command()} payload={payload({})} />, {
+      candidates: [
+        member,
+        { ...member, step_id: 9, label: "Earlier panel", fingerprint_digest: "old" },
+        {
+          ...member,
+          gate_kind: "reviewer_infrastructure",
+          label: "Unavailable reviewer",
+          consequence: "Accept the missing vote.",
+          fingerprint_digest: "unavailable"
+        }
+      ],
+      denied_reviews: [{ step_id: 12, label: "Security review", message: "A reviewer requested changes." }]
+    })
+    expect(screen.getByText(/A reviewer requested changes/)).toBeVisible()
+    expect(screen.getByText(member.label)).toBeVisible()
+    expect(screen.getByText(member.consequence)).toBeVisible()
+    expect(screen.getByText("Unavailable reviewer")).toBeVisible()
+    expect(screen.queryByText("Earlier panel")).toBeNull()
+    const reasons = screen.getAllByRole("textbox", { name: "Reason (required)" })
+    fireEvent.change(reasons[0], { target: { value: "Resolved the finding" } })
+    const actions = screen.getAllByRole("button", { name: "Confirm override" })
+    expect(actions[0]).toBeEnabled()
+    expect(actions[1]).toBeDisabled()
+  })
+
   it("leaves recovery unchanged when there are no candidates or denials", () => {
     render(<RecoveryCard command={command()} payload={payload({})} />)
     expect(screen.queryByRole("heading", { name: "Failed review overrides" })).toBeNull()
