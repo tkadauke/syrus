@@ -59,6 +59,43 @@ RSpec.describe "plugin-sync" do
     File.join(data, "plugin-sync/current", name, "lib", "#{name}.rb")
   end
 
+  %w[gzip tar].each do |format|
+    it "activates a signed #{format} package from UTF-8-tagged S3 bodies" do
+      require "ed25519"
+      Dir.mktmpdir do |directory|
+        key = Ed25519::SigningKey.generate
+        data = File.join(directory, "data")
+        env_file = File.join(directory, "process.env")
+        contents = "\xFF\x00\x80".b
+        body = archive("lib/weather.rb" => contents)
+        body = Zlib.gunzip(body) if format == "tar"
+        plugin = add_plugin(directory, name: "weather", version: "1.0.0", body:, description: "Météo")
+        publish(directory, key, revision: 1, plugins: [ plugin ])
+
+        stub = File.join(directory, "s3.rb")
+        File.write(stub, <<~'RUBY')
+          require "aws-sdk-s3"
+          Aws.config[:s3] = { stub_responses: { get_object: lambda do |context|
+            bytes = File.binread(File.join(__dir__, context.params.fetch(:key)))
+            { body: bytes.force_encoding(Encoding::UTF_8) }
+          end } }
+        RUBY
+        env = {
+          "SYRUS_PLUGIN_SYNC_STORAGE_PATH" => nil, "S3_BUCKET" => "test-plugins",
+          "SYRUS_DATA_ROOT" => data, "SYRUS_ROLE" => "web",
+          "SYRUS_PLUGIN_MANIFEST_PUBLIC_KEY" => Base64.strict_encode64(key.verify_key.to_bytes)
+        }
+        out, err, status = Open3.capture3(env, "bundle", "exec", "ruby", "-r", stub, script, "--strict", "--env-file", env_file)
+        expect(status).to be_success, err
+        expect(File.binread(active(data, "weather"))).to eq(contents)
+        digest = Digest::SHA256.hexdigest(JSON.generate([ plugin.slice(:name, :version, :digest, :size) ]))
+        expect(File.read(env_file)).to eq("SYRUS_PLUGIN_SET_DIGEST=#{digest}\nSYRUS_PLUGIN_SET_REVISION=1\n")
+        expect(File.read(File.join(data, "plugin-sync/active.env"))).to eq(File.read(env_file))
+        expect(out).to include("revision 1")
+      end
+    end
+  end
+
   it "is a no-op when an entrypoint has no desired-state configuration" do
     Dir.mktmpdir do |directory|
       data = File.join(directory, "data")
@@ -170,7 +207,8 @@ RSpec.describe "plugin-sync" do
       File.write(env_file, "stale\n")
       FileUtils.rm_rf(storage)
       expect(run_sync(storage:, data:, verify_key: key.verify_key, env_file:).last).to be_success
-      expect(File.read(env_file)).to eq(expected)
+      expect(File.read(env_file)).to start_with(expected + "SYRUS_PLUGIN_SYNC_ERROR=")
+      expect(File.read(File.join(data, "plugin-sync/active.env"))).to eq(expected)
     end
   end
 
@@ -180,7 +218,11 @@ RSpec.describe "plugin-sync" do
       storage = File.join(directory, "missing")
       data = File.join(directory, "data")
       key = Ed25519::SigningKey.generate
-      expect(run_sync(storage:, data:, verify_key: key.verify_key).last).to be_success
+      env_file = File.join(directory, "process.env")
+      _, err, status = run_sync(storage:, data:, verify_key: key.verify_key, env_file:)
+      expect(status).to be_success
+      expect(err).to include("no last-good plugin set; starting without plugins")
+      expect(File.read(env_file)).to start_with("SYRUS_PLUGIN_SYNC_ERROR=")
 
       FileUtils.mkdir_p(storage)
       4.times do |index|

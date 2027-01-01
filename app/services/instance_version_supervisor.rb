@@ -107,7 +107,7 @@ class InstanceVersionSupervisor
       {
         plugin_set_revision: ENV["SYRUS_PLUGIN_SET_REVISION"].presence&.to_i,
         plugin_set_digest: ENV["SYRUS_PLUGIN_SET_DIGEST"].presence,
-        plugin_set_details: plugin_set_details
+        plugin_set_details: plugin_set_details.merge("sync_error" => ENV["SYRUS_PLUGIN_SYNC_ERROR"].presence).compact
       }
     end
 

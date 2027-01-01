@@ -13,6 +13,26 @@ RSpec.describe "bin/docker-entrypoint" do
     { "SYRUS_PLUGIN_SYNC_EXECUTABLE" => sync, "BUNDLE_GEMFILE" => File.join(root, "Gemfile") }
   end
 
+  it "exports only this boot's sync error and leaves shared process state untouched" do
+    Dir.mktmpdir do |dir|
+      shared = File.join(dir, "plugin-sync", "process.env")
+      FileUtils.mkdir_p(File.dirname(shared))
+      File.write(shared, "SYRUS_PLUGIN_SET_REVISION=99\n")
+      env = {
+        "SYRUS_DATA_ROOT" => dir, "SYRUS_PLUGIN_SYNC_STORAGE_PATH" => File.join(dir, "missing store"),
+        "SYRUS_PLUGIN_MANIFEST_PUBLIC_KEY" => "configured", "SYRUS_PLUGIN_SET_REVISION" => nil,
+        "SYRUS_PLUGIN_SYNC_EXECUTABLE" => File.join(root, "bin/plugin-sync"),
+        "SYRUS_PLUGIN_SYNC_STRICT" => "0", "BUNDLE_GEMFILE" => File.join(root, "Gemfile")
+      }
+      out, err, status = Open3.capture3(env, entrypoint, "bash", "-c",
+        'echo "$SYRUS_PLUGIN_SYNC_ERROR"; test -z "$SYRUS_PLUGIN_SET_REVISION"', chdir: dir)
+
+      expect(status).to be_success, err
+      expect(out).to include("missing store")
+      expect(File.read(shared)).to eq("SYRUS_PLUGIN_SET_REVISION=99\n")
+    end
+  end
+
   it "refuses to start workers when migrations are pending" do
     Dir.mktmpdir do |dir|
       FileUtils.mkdir_p(File.join(dir, "bin"))

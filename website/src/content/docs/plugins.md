@@ -341,6 +341,12 @@ desired set; on an installation that runs only bundled plugins there is nothing
 to converge, so heartbeat, revision, and digest differences are ignored and no
 convergence alarm is raised. Bundled plugin inventory and load health stay
 visible regardless.
+
+If boot sync fails, the process row shows the error from its heartbeat. Check
+the startup log for details. By default the process keeps its last good set
+or starts without synced plugins if it has none. Once you correct the cause,
+restart the process to retry the published revision without reinstalling.
+
 `Converged` means the process reports the role-specific desired digest. `Pending
 restart` means an applied revision has not started there yet; restart that
 process. `Behind` means it is running an older set without a current restart

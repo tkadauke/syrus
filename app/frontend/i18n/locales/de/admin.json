@@ -600,6 +600,7 @@
     "convergence_state": "Status",
     "running_revision": "Laufende Revision",
     "running_plugins": "Laufende Plugins",
+    "sync_error": "Plugin-Synchronisierung fehlgeschlagen: {{error}}",
     "diverged_too_long": "Länger als der konfigurierte Grenzwert abweichend",
     "convergence_states": {
       "converged": "Konvergiert",
