@@ -767,9 +767,10 @@ function TypeaheadFilterValueEditor({
   const inputRef = useRef<HTMLInputElement>(null)
   const selected = multi ? (Array.isArray(chip.value) ? chip.value.map(String) : []) : String(chip.value ?? "") ? [String(chip.value)] : []
   const selectedSet = new Set(selected)
-  const options = meta.scoped_options?.filter((option) =>
-    !selectedSet.has(String(option.value)) && option.label.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase())
-  ) ?? remoteOptions
+  const options =
+    meta.scoped_options?.filter(
+      (option) => !selectedSet.has(String(option.value)) && option.label.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase())
+    ) ?? remoteOptions
 
   useEffect(() => {
     let cancelled = false
