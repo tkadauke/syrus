@@ -1,6 +1,9 @@
 require "rails_helper"
+require Rails.root.join("spec/support/shared_examples/navigation_provider")
 
 RSpec.describe "Global search provider access scopes", type: :request do
+  include_context "navigation metadata for functional requests"
+
   ProviderCase = Data.define(:query, :visible_id, :policy_scope, :revoke)
 
   PROVIDER_CASES = {
@@ -49,10 +52,6 @@ RSpec.describe "Global search provider access scopes", type: :request do
   }.freeze
 
   before do
-    # A metadata timeout can omit an entire source and look like access loss.
-    # Allow cold providers time to load while exercising real authorization.
-    stub_const("Navigation::Catalog::METADATA_BUDGET", 30)
-    stub_const("Navigation::Catalog::PROVIDER_METADATA_LIMIT", 30)
     allow(AppEvents).to receive(:broadcast)
     SyrusSearchDatabaseTasks.prepare!
   end
