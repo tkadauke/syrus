@@ -42,10 +42,17 @@ type Detail = Summary & {
   repositories: { id: number; slug: string }[]
 }
 
+type ListRecord = Summary & {
+  repository_slugs: string[]
+  lead_user_id: number | null
+  lead_coworker_id: number | null
+  last_activity_at: string
+}
+
 type Update = { entry_id?: number; display_id: string; title: string; action: string; outcome: string | null; created_at: string }
 type Page = {
   updates?: Update[]
-  incidents: Summary[]
+  incidents: ListRecord[]
   next_before?: number | null
   next_offset?: number | null
   filter: Record<string, unknown>
@@ -101,7 +108,107 @@ function Entry({ record }: { record: Summary }) {
   )
 }
 
+function ResultRow({ record }: { record: ListRecord }) {
+  const { t, i18n } = useT("incidents")
+  const { pathname, search } = useLocation()
+  const lead = record.lead_coworker_id
+    ? t("coworker", { user: record.lead_coworker_id })
+    : record.lead_user_id
+      ? t("human", { user: record.lead_user_id })
+      : t("report.unassigned")
+  return (
+    <li className="grid items-center gap-x-4 gap-y-1 py-3 first:pt-0 last:pb-0 lg:grid-cols-[2fr_1fr_1fr]">
+      <div>
+        <div className="flex flex-wrap items-center gap-2 text-xs">
+          <span className="rounded bg-surface-muted px-1.5 py-0.5 font-semibold" title={t(record.level)}>
+            {record.level}
+          </span>
+          <CopyableSlug slug={record.display_id} />
+          {record.state && <span className="text-text-secondary">{t(record.state)}</span>}
+        </div>
+        <Link className="mt-1 block font-medium text-brand hover:underline" state={{ incidentList: pathname + search }} to={record.web_path}>
+          {record.title}
+        </Link>
+        {(record.reason || record.signed) && (
+          <p className="text-xs text-text-secondary">
+            {[record.reason && t("related." + record.reason), record.signed && t("related.signed_lesson")].filter(Boolean).join(" · ")}
+          </p>
+        )}
+        {record.snippet && <p className="text-text-secondary">{record.snippet}</p>}
+      </div>
+      <p>
+        <span className="sr-only">{t("repositories")} </span>
+        {record.repository_slugs?.join(", ")}
+      </p>
+      <div className="flex flex-wrap gap-x-3 gap-y-1 text-xs text-text-secondary lg:flex-col">
+        <span>
+          {t("lead")} · {lead}
+        </span>
+        {record.last_activity_at && (
+          <time dateTime={record.last_activity_at}>
+            {t("lastActivity")} · {new Date(record.last_activity_at).toLocaleString(i18n.language, { dateStyle: "medium", timeStyle: "short" })}
+          </time>
+        )}
+      </div>
+    </li>
+  )
+}
+
+function RecentUpdates() {
+  const { t } = useT("incidents")
+  const { data, isError } = useIncidentData<Page>("incidents")
+  if (isError) return <p role="alert">{t("unavailable")}</p>
+  if (!data) return <Skeleton className="h-16" />
+  return (
+    <>
+      <h1 className="text-xl font-semibold">{t("updates")}</h1>
+      {data.updates?.length ? (
+        <Card>
+          <ul className="divide-y divide-border">
+            {data.updates.map((update, index) => (
+              <li key={index} className="break-words py-2 text-sm">
+                <Link
+                  className="text-brand hover:underline"
+                  to={`/incidents/${update.display_id}${update.entry_id ? "?entry=" + update.entry_id + "#timeline" : ""}`}
+                >
+                  {update.display_id} · {update.title}
+                </Link>
+                <p>
+                  {update.outcome ? `${t(update.action)} · ${t(update.outcome)}` : t(update.entry_id ? "mention" : "leadChanged")} ·{" "}
+                  <time dateTime={update.created_at}>{new Date(update.created_at).toLocaleString()}</time>
+                </p>
+              </li>
+            ))}
+          </ul>
+        </Card>
+      ) : (
+        <p>{t("noUpdates")}</p>
+      )}
+    </>
+  )
+}
+
 export function IncidentList({ repositoryId }: { repositoryId?: string }) {
+  const { t } = useT("incidents")
+  const { pathname, hash } = useLocation()
+  const [params] = useSearchParams()
+  const view = hash === "#incident-decisions" ? "requests" : params.get("view")
+  if (!repositoryId && (view === "requests" || view === "updates") && !params.has("from") && !params.has("report")) {
+    const back = new URLSearchParams(params)
+    back.delete("view")
+    return (
+      <section className="mx-auto max-w-3xl space-y-4 p-4 [overflow-wrap:anywhere]">
+        <Link className="text-sm text-brand hover:underline" to={{ pathname, search: back.toString() }}>
+          {t("title")}
+        </Link>
+        {view === "requests" ? <Decisions /> : <RecentUpdates />}
+      </section>
+    )
+  }
+  return <Results repositoryId={repositoryId} />
+}
+
+function Results({ repositoryId }: { repositoryId?: string }) {
   const { t } = useT("incidents")
   const [params, setParams] = useSearchParams()
   const from = params.get("from")
@@ -150,15 +257,41 @@ export function IncidentList({ repositoryId }: { repositoryId?: string }) {
       </section>
     )
   }
+  const reportParams = new URLSearchParams({ report: "1" })
+  if (params.size) reportParams.set("list", params.toString())
+  function linkWith(base: URLSearchParams, key: string, value: string | number) {
+    const next = new URLSearchParams(base)
+    next.set(key, String(value))
+    return "?" + next
+  }
   return (
-    <section className="mx-auto max-w-3xl space-y-4 p-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-xl font-semibold">{t("title")}</h1>
-        {!filing && !source && <Button onClick={() => setFiling(true)}>{t("file")}</Button>}
+    <section className="mx-auto min-w-0 max-w-6xl space-y-3 p-4">
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+        <h1 className="mr-auto text-xl font-semibold">{t("title")}</h1>
+        {!filing && !source && (
+          <>
+            <details className="text-sm text-brand">
+              <summary className="cursor-pointer font-medium hover:underline">{t("views")}</summary>
+              <nav aria-label={t("views")} className="flex flex-wrap gap-x-4 gap-y-2 py-2">
+                {!repositoryId && (
+                  <>
+                    <Link className="hover:underline" to={linkWith(params, "view", "requests")}>
+                      {t("inbox")}
+                    </Link>
+                    <Link className="hover:underline" to={linkWith(params, "view", "updates")}>
+                      {t("updates")}
+                    </Link>
+                  </>
+                )}
+                <Link className="hover:underline" to={"?" + reportParams}>
+                  {t("report.title")}
+                </Link>
+              </nav>
+            </details>
+            <Button onClick={() => setFiling(true)}>{t("file")}</Button>
+          </>
+        )}
       </div>
-      <Link to="?report=1" className="block font-medium text-brand hover:underline">
-        {t("report.title")}
-      </Link>
       {source && params.has("link") ? (
         <LinkSource source={source} />
       ) : (
@@ -169,53 +302,32 @@ export function IncidentList({ repositoryId }: { repositoryId?: string }) {
             repositoryId={repositoryId ?? params.get("repo") ?? undefined}
             close={() => {
               setFiling(false)
-              if (source) setParams({})
+              if (source) {
+                const back = new URLSearchParams(params)
+                for (const key of ["from", "ref", "relation", "link"]) back.delete(key)
+                setParams(back)
+              }
             }}
           />
         )
       )}
-      {!!data.updates?.length && (
-        <Card>
-          <h2 className="font-semibold">{t("updates")}</h2>
-          <ul className="divide-y divide-border">
-            {data.updates.map((update, index) => (
-              <li key={index} className="break-words py-2 text-sm">
-                <Link
-                  className="text-brand hover:underline"
-                  to={`/incidents/${update.display_id}${update.entry_id ? "?entry=" + update.entry_id + "#timeline" : ""}`}
-                >
-                  {update.display_id} · {update.title}
-                </Link>
-                <p>
-                  {update.outcome ? `${t(update.action)} · ${t(update.outcome)}` : t(update.entry_id ? "mention" : "leadChanged")} ·{" "}
-                  <time dateTime={update.created_at}>{new Date(update.created_at).toLocaleString()}</time>
-                </p>
-              </li>
-            ))}
-          </ul>
-        </Card>
-      )}
-      {!repositoryId && !before && !query && <Decisions />}
-      <p className="text-sm text-text-secondary">{t("searchHint")}</p>
       <FilterBar pathname={pathname} search={filters.toString()} filter={data.filter} filterSchema={data.filter_schema ?? []} />
       {data.incidents.length === 0 ? (
         <p>{t("empty")}</p>
       ) : (
         <Card>
-          <ul className="divide-y divide-border">
+          <ul className="divide-y divide-border text-sm [overflow-wrap:anywhere]">
             {data.incidents.map((record) => (
-              <li className="py-3 first:pt-0 last:pb-0" key={record.display_id}>
-                <Entry record={record} />
-              </li>
+              <ResultRow key={record.display_id} record={record} />
             ))}
           </ul>
         </Card>
       )}
       <div className="flex gap-4 text-brand">
         {params.has("offset") && <Link to={`?${filters}`}>{t("firstResults")}</Link>}
-        {data.next_offset && <Link to={`?${filters}&offset=${data.next_offset}`}>{t("moreResults")}</Link>}
-        {before && <Link to="?">{t("latest")}</Link>}
-        {data.next_before && <Link to={`?before=${data.next_before}`}>{t("older")}</Link>}
+        {data.next_offset && <Link to={linkWith(filters, "offset", data.next_offset)}>{t("moreResults")}</Link>}
+        {before && <Link to={`?${filters}`}>{t("latest")}</Link>}
+        {data.next_before && <Link to={linkWith(filters, "before", data.next_before)}>{t("older")}</Link>}
       </div>
     </section>
   )
@@ -223,6 +335,7 @@ export function IncidentList({ repositoryId }: { repositoryId?: string }) {
 
 export function IncidentDetail({ reference }: { reference: string }) {
   const { t } = useT("incidents")
+  const { state } = useLocation()
   const composer = useTimelineComposer()
   const [decisionRequest, setDecisionRequest] = useState<number>()
   const [params] = useSearchParams()
@@ -232,11 +345,11 @@ export function IncidentDetail({ reference }: { reference: string }) {
   )
   if (isFetching && !data) return <Skeleton className="h-16" />
   if (isError || !data) return <p>{t("unavailable")}</p>
-  if ("redirect_to" in data) return <Navigate replace to={data.redirect_to} />
+  if ("redirect_to" in data) return <Navigate replace state={state} to={data.redirect_to} />
   const record = data.incident
   return (
     <article className="mx-auto max-w-3xl space-y-4 break-words p-4">
-      <Link className="text-sm text-brand hover:underline" to="/incidents">
+      <Link className="text-sm text-brand hover:underline" to={state?.incidentList ?? "/incidents"}>
         {t("title")}
       </Link>
       {record.merged && (

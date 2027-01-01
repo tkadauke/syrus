@@ -31,6 +31,13 @@ Deletion also stops if no human responder would retain access.
 
 ## Search incident history
 
+The incident list shows each incident’s level, reference, title, state,
+repositories you can read, lead and last activity. Open **Incident views**
+beside **File incident** for **Filing requests** (including **Filing history**),
+**Recent updates** or **Response duties and impact**. On a repository tab,
+the menu offers the report for that repository. Choose **Incidents** to
+return to the same filters and page.
+
 On the Incidents page or a repository’s Incidents tab, choose **Add filter**,
 type at least two characters and select **Search for**. Try an exact reference
 such as `INC-42`, a current or previous slug, or a symptom. Put a phrase in
@@ -153,7 +160,7 @@ repository grant. The originating agent can use `incident_proposal_status`,
 
 ## Human decisions
 
-Open **Incidents → Filing requests** to review a proposed incident before
+Open **Incidents → Incident views → Filing requests** to review a proposed incident before
 it has an INC reference. Check the proposed contents, audience, requester,
 rationale and evidence. Filing requires read and write access to every
 listed repository. Accepting creates one incident and makes the filing
@@ -185,8 +192,8 @@ authorizes only the change displayed on its card.
 
 ## Response team
 
-Choose **Subscribe** on an incident to follow updates. The **Subscription updates**
-section on the main Incidents page shows the ten latest handovers, decision requests
+Choose **Subscribe** on an incident to follow updates. The **Recent updates**
+view shows the ten latest handovers, decision requests
 and outcomes since you subscribed. The list refreshes every 30 seconds
 while open. Only updates you can still read appear. Unsubscribing clears
 that incident from the list.
@@ -562,7 +569,7 @@ preventive Jobs. Reminders never change incident state or authorize work.
 
 ## Response duties and impact
 
-Open **Response duties and impact** from Incidents or a repository’s
+Open **Incident views → Response duties and impact** from Incidents or a repository’s
 Incidents tab. Choose **My duties** to see incidents you lead or respond
 to, approvals you can act on, your own follow-ups and unassigned work on
 your response teams. Filter by current level, state, affected area or
@@ -571,7 +578,7 @@ linked recurrence. Bookmark the URL to keep the selection.
 Choose a count to open its list. Live incidents include mitigated outages.
 Planned events include scheduled and active L4 work. Reviews due shows
 resolved incidents awaiting sign-off. Pending approvals counts requests on
-filed incidents. New filing requests have their own inbox on the index.
+filed incidents. Find new proposals under **Incident views → Filing requests**.
 Outstanding work includes cancelled Jobs until someone replaces them or
 records a decision. An item can be both overdue and cancelled. Overdue
 uses your local date. Accepted risks appear separately.
