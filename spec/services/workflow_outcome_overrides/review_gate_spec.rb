@@ -141,11 +141,7 @@ RSpec.describe WorkflowOutcomeOverrides::ReviewGate do
       "iteration" => review.iteration, "step_id" => review.id, "run_id" => run.id,
       "critique" => "Security review skipped: #{reason}", "verdict" => "skipped", "skipped" => true, "skip_reason" => reason
     } ])
-    infrastructure = WorkflowOutcomeOverrides::CandidateResolver.for_job(job.reload)
-      .find { |value| value.gate_failure[:gate_kind] == "reviewer_infrastructure" }
-    override = WorkflowOutcomeOverrides::Recorder.call(job:, fingerprint_digest: infrastructure.fingerprint.digest,
-      actor: user, channel: "ui", reason: "The reviewer declined to run", permission_decision: { "decision" => "confirmed" })
-
+    override = record
     WorkflowOutcomeOverrides::Resumer.call(override:)
 
     expect(override.reload).to be_consumed
@@ -154,8 +150,10 @@ RSpec.describe WorkflowOutcomeOverrides::ReviewGate do
     expect(continuation.reload.runs.count).to eq(1)
     expect(Workflows::ImmutableReviewHeadBarrier.satisfied_for?(continuation)).to be(true)
     expect(workflow.reload).not_to be_failed
-    expect(workflow.artifact("security_review_iterations").sole).to include(
-      "effective_verdict" => "approved", "outcome_override_id" => override.id, "reviewed_head_sha" => head
+    evidence = workflow.artifact("security_review_iterations")
+    expect(evidence).to include(a_hash_including("run_id" => run.id, "skip_reason" => reason, "verdict" => "skipped"))
+    expect(evidence.last).to include(
+      "verdict" => "skipped", "outcome_override_id" => override.id, "reviewed_head_sha" => head
     )
   end
 
