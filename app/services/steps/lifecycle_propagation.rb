@@ -1,5 +1,7 @@
 module Steps
   class LifecyclePropagation
+    BLOCKED_REASON = "upstream_step_blocked".freeze
+
     def self.succeeded!(step) = new(step).succeeded!
     def self.succeeded_grade!(step) = new(step).succeeded_grade!
     def self.failed!(step) = new(step).failed!
@@ -45,7 +47,7 @@ module Steps
     def blocked!
       return unless step.reload.blocked?
 
-      reason = "upstream_step_blocked"
+      reason = BLOCKED_REASON
       cancelled_steps = Step.suppress_cancel_cascade { cancel_downstream_queued_steps!(reason:) }
       log_cancellation_cascade!(cancelled_steps, reason:, code_path: "blocked!")
       block_workflow_if_idle!
