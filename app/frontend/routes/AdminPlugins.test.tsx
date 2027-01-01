@@ -214,6 +214,7 @@ describe("AdminPlugins", () => {
               hostname: "worker-a",
               role: "worker",
               state: "pending_restart",
+              sync_error: "Aws::S3::Errors::NoSuchKey",
               running_revision: 6,
               running_digest: "old",
               last_heartbeat_at: "2026-11-18T12:00:00Z",
@@ -229,6 +230,7 @@ describe("AdminPlugins", () => {
     renderRoute(<AdminPlugins />)
 
     expect(await screen.findByText("worker-a")).toBeInTheDocument()
+    expect(screen.getByText(/Aws::S3::Errors::NoSuchKey/)).toBeInTheDocument()
     expect(screen.getByText("Pending restart")).toBeInTheDocument()
     expect(screen.getByText("Diverged beyond the configured threshold")).toBeInTheDocument()
     expect(screen.getByText("weather")).toBeInTheDocument()

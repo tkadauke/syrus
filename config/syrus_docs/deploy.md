@@ -241,6 +241,11 @@ Secrets in `plugins.envFromSecrets` to expose their keys (for example a plugin's
 base URL and token) as environment variables on those same containers. Synced
 sets live under `$SYRUS_DATA_ROOT/plugin-sync`.
 
+If sync fails, strict mode stops startup. Otherwise the process reports the
+sync error in **Admin → Plugins** and keeps its last good set, or starts
+without synced plugins if none is available. Check the startup log, correct
+the cause and restart to retry the published revision.
+
 ## Helm alerts for stuck Syrus work
 
 With Prometheus Operator installed and Prometheus scraping Syrus `/metrics`,

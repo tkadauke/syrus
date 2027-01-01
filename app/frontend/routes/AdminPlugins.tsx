@@ -538,6 +538,9 @@ function PluginConvergencePanel({ data, loading }: { data?: import("../api/admin
                   </DataTable.Cell>
                   <DataTable.Cell>
                     <span className="rounded bg-gray-100 px-2 py-1 text-xs dark:bg-gray-800">{t(`plugins.convergence_states.${process.state}`)}</span>
+                    {process.sync_error ? (
+                      <p className="mt-1 break-words text-xs text-danger">{t("plugins.sync_error", { error: process.sync_error })}</p>
+                    ) : null}
                     {process.diverged_too_long ? <p className="mt-1 text-xs text-danger">{t("plugins.diverged_too_long")}</p> : null}
                   </DataTable.Cell>
                   <DataTable.Cell className="font-mono">{process.running_revision ?? "—"}</DataTable.Cell>
