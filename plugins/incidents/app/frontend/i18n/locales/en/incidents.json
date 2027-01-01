@@ -171,6 +171,7 @@
   "sign_off": "Sign off on review",
   "reopen": "Reopen incident",
   "human": "User #{{user}}",
+  "apiToken": "API token · User #{{user}}",
   "agent": "Agent · Run #{{run}} · User #{{user}}",
   "audience": "Readers of these repositories",
   "accepted": "Accepted",

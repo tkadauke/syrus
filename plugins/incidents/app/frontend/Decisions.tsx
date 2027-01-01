@@ -1,3 +1,4 @@
+import { actorLabel } from "./actorLabel"
 import { Evidence, scrollToAnchor } from "./Timeline"
 import { useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
@@ -57,7 +58,7 @@ export function DecisionCard({ row }: { row: Request }) {
   })
   const actor = (event: Attribution) =>
     (event.coworker_id ? t("coworker", { user: event.coworker_id }) + " · " : "") +
-    t(event.run_id ? "agent" : event.actor_kind === "agent" ? "chatAgent" : "human", { user: event.user_id, run: event.run_id }) +
+    t(actorLabel(event), { user: event.user_id, run: event.run_id }) +
     " · " +
     new Date(event.created_at).toLocaleString()
   const result = row.decision
@@ -265,7 +266,7 @@ export function PendingRequests({ page, open }: { page: ReturnType<typeof usePen
               {t("requested")} ·{" "}
               {row.requester.coworker_id
                 ? t("coworker", { user: row.requester.coworker_id })
-                : t(row.requester.run_id ? "agent" : row.requester.actor_kind === "agent" ? "chatAgent" : "human", {
+                : t(actorLabel(row.requester), {
                     user: row.requester.user_id,
                     run: row.requester.run_id
                   })}{" "}

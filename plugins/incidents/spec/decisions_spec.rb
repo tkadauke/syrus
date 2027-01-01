@@ -567,6 +567,8 @@ RSpec.describe "Incident decisions", type: :request do
       other = Factories.repository(user: user)
       propose(filing.merge(idempotency_key: "other-#{i}", proposal: filing[:proposal].merge(repository_ids: [ other.id ])))
     end
+    # Warm the session user after writes clear the query cache, as for the baseline.
+    get path
     many = capture_performance_budget { get path }
     expect(response.parsed_body.fetch("decisions").size).to eq(5)
     expect(many[:sql_count]).to be <= baseline[:sql_count]

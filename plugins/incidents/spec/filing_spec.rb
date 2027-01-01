@@ -294,6 +294,8 @@ RSpec.describe "Incident intake", type: :request do
         post "#{path}/attach", params: attrs.merge(revision: response.parsed_body.fetch("revision")), as: :json
         expect(response).to be_successful
       end
+      # Warm the session user after writes clear the query cache, as for the baseline.
+      get path, params: { history: "1" }
       many = capture_performance_budget { get path, params: { history: "1" } }
       expect(response.parsed_body.fetch("decisions").count { |item| item.dig("decision", "outcome") == "attached" }).to eq(4)
       expect(many[:sql_count]).to be <= baseline[:sql_count]

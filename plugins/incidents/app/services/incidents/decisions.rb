@@ -10,14 +10,39 @@ module Incidents
       Syrus::Host::Current.interactive_user&.reload || raise(Forbidden)
     end
 
+    Writer = Data.define(:user, :actor) do
+      def self.for_user(user, kind)
+        new(user, { actor_kind: kind, user_id: user.id })
+      end
+
+      def self.for_run(run)
+        new(run.user, { user_id: run.user.id, actor_kind: "agent", run_id: run.id })
+      end
+
+      def token? = actor[:actor_kind] == "api_token"
+
+      def check_replacement!(original)
+        raise Forbidden if token? && original && !original.requester.withdrawable_by?(user)
+      end
+    end
+
+    def self.writer!
+      current = Syrus::Host::Current
+      raise Forbidden unless Incidents.enabled? && current.delegated_repository_ids.nil?
+
+      user = current.api_user&.reload || human!
+      Writer.for_user(user, current.api_user ? "api_token" : "human")
+    end
+
     # Trusted workflow callers supply a Run, never an acting user or an approval.
     def self.propose!(action:, proposal:, rationale:, evidence:, idempotency_key:, incident_id: nil, run: nil, agent: nil, replaces: nil, preview_revision: nil, response_revision: nil)
       raise Forbidden unless Incidents.enabled?
       raise Invalid unless proposal.is_a?(Hash) && [ rationale, evidence, idempotency_key ].all? { |s| s.is_a?(String) && s.present? && s.bytesize <= 60_000 }
 
       run = Syrus::Host::RunRecord.find(run.id) if run
-      user = agent&.user || run&.user || human!
-      actor = agent&.actor || { user_id: user.id, actor_kind: run ? "agent" : "human", run_id: run&.id }
+      writer = agent || (run ? Writer.for_run(run) : writer!)
+      user = writer.user
+      actor = writer.actor
       attrs = { action: action, proposal: SharedText.fields(proposal.stringify_keys),
                 rationale: SharedText.redact(rationale), evidence: SharedText.redact(evidence),
                 idempotency_key: idempotency_key, incident_id: incident_id, replaces_id: replaces&.id }
@@ -60,7 +85,7 @@ module Incidents
             DecisionEvent.create!(**actor, decision_request: replaces, outcome: "superseded", terminal: true)
           end
           DecisionEvent.create!(**actor, decision_request: request, outcome: "requested", terminal: false)
-          if policy.direct?
+          if policy.record_immediately?(actor[:actor_kind])
             record = policy.apply!(user)
             DecisionEvent.create!(**actor, decision_request: request, outcome: "recorded", terminal: true, result_incident_id: record&.id)
             supersede!(request, actor, policy.superseded_by_recording)
@@ -120,7 +145,9 @@ module Incidents
           # Lock the shared target first so competing requests see the winning event.
           lock_incidents(target, proposal) if target
           request = DecisionRequest.lock.find(id)
-          user = human!
+          writer = outcome == "withdrawn" ? writer! : Writer.for_user(human!, "human")
+          user = writer.user
+          actor = writer.actor
           policy = request.policy
           raise Forbidden unless policy.visible?(user)
           raise Conflict unless request.revision == revision
@@ -128,7 +155,7 @@ module Incidents
           policy.lock_access!(user)
           if outcome == "withdrawn"
             raise Forbidden unless policy.visible?(user)
-            raise Forbidden unless request.requester.actor_kind == "human" && request.requester.user_id == user.id
+            raise Forbidden unless request.requester.withdrawable_by?(user)
           else
             policy.authorize!(user)
           end
@@ -147,10 +174,10 @@ module Incidents
             raise Invalid if policy.restricted_follow_up?(user) && acknowledge_restricted != true
 
             record = policy.apply!(user)
-            supersede!(request, { user_id: user.id, actor_kind: "human" }) if target
+            supersede!(request, actor) if target
           end
           event = DecisionEvent.create!(decision_request: request, terminal: true, outcome: outcome,
-            user_id: user.id, actor_kind: "human", reason: reason, result_incident_id: record&.id)
+            **actor, reason: reason, result_incident_id: record&.id)
           stale ? nil : event
         end
       end
