@@ -21,6 +21,7 @@ RSpec.describe "Agent session navigation", type: :request do
     Navigation::Dispatch.new(Navigation::Catalog.new(actor), params)
   end
 
+  it_behaves_like "a saved navigation destination", "agent_activity"
   it_behaves_like "a navigation provider" do
     before do
       # Create the repository and session before the catalog snapshots access

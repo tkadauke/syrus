@@ -1,4 +1,5 @@
 require "rails_helper"
+require Rails.root.join("spec/support/shared_examples/navigation_provider")
 require_relative "../support/walkthrough_helpers"
 
 RSpec.describe "API: /api/v1/app video walkthroughs", type: :request do
@@ -6,6 +7,14 @@ RSpec.describe "API: /api/v1/app video walkthroughs", type: :request do
 
   let(:user) { Factories.user(gemini_api_key: "gk-test") }
   let(:chat) { ChatSession.create!(user: user) }
+
+  it_behaves_like "a saved navigation destination", "video_walkthroughs" do
+    let(:record) { create_walkthrough(chat:) }
+    let(:provider_id) { "core.slugs" }
+    let(:target_id) { "slug:WALKTHROUGH:#{record.id}" }
+    let(:query) { "WALKTHROUGH-#{record.id}" }
+    let(:canonical_url) { "/chats/#{chat.id}#walkthrough-#{record.id}" }
+  end
 
   def parse_body
     JSON.parse(response.body)
