@@ -12,7 +12,7 @@ import { bootstrapPayload } from "../test/app/bootstrap"
 import { chatPayload, sidebarChat, sidebarGroups } from "../test/app/chatPayloads"
 import { setScrollMetrics, stubChatStreamSize } from "../test/app/viewport"
 import { stubClipboardWriteText, stubScrollIntoView } from "../test/app/domGlobals"
-import { installAppTestLifecycle } from "../test/app/lifecycle"
+import { installAppTestLifecycle, registerAppTestCleanup } from "../test/app/lifecycle"
 
 vi.mock("@rails/actioncable", async () => (await import("../test/app/appMocks")).actionCableModule())
 vi.mock("@excalidraw/excalidraw", async () => (await import("../test/app/appMocks")).excalidrawModule())
@@ -895,8 +895,9 @@ describe("App chat messages", () => {
   })
 
   it("shows absolute timestamp on chat message with created_at more than 24 hours ago (same year)", async () => {
-    const now = new Date()
-    const pastDate = new Date(now.getFullYear(), 0, 15, 10, 29, 0)
+    vi.setSystemTime(new Date("2026-01-17T15:29:00Z"))
+    registerAppTestCleanup(() => vi.useRealTimers())
+    const pastDate = new Date("2026-01-15T15:29:00Z")
     const oldCreatedAt = pastDate.toISOString()
     vi.spyOn(window, "fetch").mockImplementation(
       async () =>
@@ -938,7 +939,9 @@ describe("App chat messages", () => {
   })
 
   it("shows year in timestamp on chat message with created_at from a previous year", async () => {
-    const previousYearDate = new Date(new Date().getFullYear() - 1, 6, 5, 22, 29, 0)
+    vi.setSystemTime(new Date("2026-01-17T15:29:00Z"))
+    registerAppTestCleanup(() => vi.useRealTimers())
+    const previousYearDate = new Date("2025-12-31T15:29:00Z")
     const oldCreatedAt = previousYearDate.toISOString()
     vi.spyOn(window, "fetch").mockImplementation(
       async () =>
