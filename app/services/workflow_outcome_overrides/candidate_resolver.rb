@@ -72,8 +72,14 @@ module WorkflowOutcomeOverrides
         reviewer = ReviewGate.new(workflow, review_step)
         gate = reviewer.candidate(current_head:) if latest && !job.closed?
         if latest && workflow.failed? && review_step.failed? && !job.closed?
+          next [ gate ] if gate
+
           yield reviewer.denial if reviewer.denial && block_given?
-          next [ gate ].compact
+          # A denied skip does not settle individual panel votes. The graph
+          # can still offer their independent, evidence-bound decisions.
+          next unless review_step.kind == "review_panel_collect" && current_head.present? &&
+            details["reviewed_head_sha"] == current_head && !details["review_evidence_superseded"] &&
+            details["technically_overridable"] != false
         end
         next if details["panel_fanout"] || details["skip_reason"] == "operator_review_skip"
         next if details["panel_member"]
