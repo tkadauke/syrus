@@ -100,7 +100,8 @@ class RetryFailedStepEnqueuer
     step = Workflows::StepPreloader.sorted(workflow.steps.where(state: "failed"), descending: true)
       .detect { |candidate| !candidate.retry_until_barrier_superseded? } ||
       unstarted_retry_step_for(workflow) ||
-      cancelled_publication_step_for(workflow)
+      cancelled_publication_step_for(workflow) ||
+      cancelled_by_block_step_for(workflow)
     step = recovery_target_for(step, target: :iteration) if grade_loop_failure?(step)
     return unless step
     return if crosses_uncleared_retry_until_barrier?(step)
@@ -282,6 +283,23 @@ class RetryFailedStepEnqueuer
         end
         .values
         .reject(&:retry_until_barrier_superseded?)
+  end
+
+  # Blocking a Step on a question cancels the queued Steps behind it
+  # (Steps::LifecyclePropagation#blocked!). When the blocked Step later
+  # succeeded into that cancelled tail, the Workflow failed with nothing left
+  # to run and no failed Step to retry. The earliest Step that block
+  # cancelled, never run, is where the Workflow resumes.
+  def self.cancelled_by_block_step_for(workflow)
+    return unless workflow&.failed?
+
+    cancelled = Workflows::StepPreloader.sorted(workflow.steps.where(state: "cancelled"))
+    cancelled.detect do |step|
+      details = step.details.to_h
+      next false unless details["cancelled_reason"] == Steps::LifecyclePropagation::BLOCKED_REASON && step.runs.none?
+
+      workflow.steps.find_by(id: details["cancelled_source_step_id"])&.succeeded?
+    end
   end
 
   def self.cancelled_publication_step_for(workflow)

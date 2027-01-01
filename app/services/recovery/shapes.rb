@@ -138,10 +138,17 @@ module Recovery
         headline: "A cancelled tail has no runnable step",
         explanation: "Resume from the earliest cancelled step so the remaining workflow can continue."
 
-      def self.match?(workflow) = failure_reason(workflow) == "no_runnable_steps_after_cancellation"
+      # A block that cancelled the tail fails the Workflow for whichever
+      # check sees it first -- an uncleared retry barrier when the tail holds a
+      # loop collector -- but it is the same cancelled tail.
+      def self.match?(workflow)
+        failure_reason(workflow) == "no_runnable_steps_after_cancellation" ||
+          RetryFailedStepEnqueuer.cancelled_by_block_step_for(workflow).present?
+      end
 
       def self.target_step(workflow)
-        Workflows::StepPreloader.sorted(workflow.steps.where(state: "cancelled")).first
+        RetryFailedStepEnqueuer.cancelled_by_block_step_for(workflow) ||
+          Workflows::StepPreloader.sorted(workflow.steps.where(state: "cancelled")).first
       end
     end
 
