@@ -129,7 +129,8 @@ module Api
           raise ::Incidents::Decisions::Invalid unless request.media_type == "application/json" && request.raw_post.bytesize <= 600_000
 
           # Rails removes null array members from params. Preserve explicit gaps.
-          body = JSON.parse(request.raw_post)
+          # Keep the original decimal magnitude until underflow has been checked.
+          body = JSON.parse(request.raw_post, decimal_class: BigDecimal)
           raise ::Incidents::Decisions::Invalid unless body.is_a?(Hash)
 
           render json: ::Incidents::Graphs.new(params[:id]).publish_graph(body["payload"])

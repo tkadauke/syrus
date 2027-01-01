@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react"
+import { Select } from "@app/components/Select"
 import { useT } from "@app/hooks/useT"
-import type { Series } from "./graphImport"
+import type { Point, Series } from "./graphImport"
 
 const colors = ["brand", "info", "warning", "danger", "text-primary", "text-secondary"]
 const joinPoint = {
@@ -10,15 +11,37 @@ const joinPoint = {
 
 export type Plot = keyof typeof joinPoint
 
-export function GraphPlot({ series, plot, label, compact = false }: { series: Series[]; plot: Plot; label: string; compact?: boolean }) {
-  const { i18n } = useT("incidents")
-  const [hidden, setHidden] = useState<number[]>([])
+type Inspection = {
+  minutes: number
+  hidden: number[]
+  expanded: boolean
+  setMinutes: (minutes: number) => void
+  setHidden: (hidden: number[]) => void
+}
+
+type Props = { series: Series[]; plot: Plot; label: string; inspection?: Inspection }
+const none: number[] = []
+
+export function GraphPlot({ series, plot, label, inspection }: Props) {
+  const { t, i18n } = useT("incidents")
+  const { minutes = 0, hidden = none } = inspection ?? {}
   const [cursor, setCursor] = useState<number>()
   const { times, start, end, lo, hi, x, paths } = useMemo(() => {
-    const times = [...new Set(series.flatMap((line) => line.points.map(([t]) => t)))].sort((a, b) => a - b)
-    const start = times[0],
-      end = times[times.length - 1]
-    const values = series.flatMap((line) => line.points.flatMap(([, v]) => (v === null ? [] : [v])))
+    const points = series.flatMap((line) => line.points)
+    const stamps = points.map(([stamp]) => stamp)
+    let start = Math.min(...stamps),
+      end = Math.max(...stamps)
+    const visible = series.filter((_, i) => !hidden.includes(i)).flatMap((line) => line.points)
+    if (minutes) {
+      const peak = visible.reduce((best, point) => ((point[1] ?? -Infinity) >= (best[1] ?? -Infinity) ? point : best))
+      const length = Math.min(end - start, minutes * 60000)
+      start = Math.max(start, Math.min(end - length, peak[0] - length / 2))
+      end = start + length
+    }
+    const inRange = ([stamp]: Point) => stamp >= start && stamp <= end
+    const samples = visible.filter(inRange).filter(([, v]) => v !== null)
+    const times = [...new Set(samples.map(([stamp]) => stamp))].sort((a, b) => a - b)
+    const values = samples.map(([, v]) => v ?? 0)
     const lo = Math.min(0, ...values),
       hi = Math.max(0, ...values)
     const x = (t: number) => (end === start ? 500 : ((t - start) / (end - start)) * 1000)
@@ -32,7 +55,8 @@ export function GraphPlot({ series, plot, label, compact = false }: { series: Se
         if (connected) area += `V${y(0)}Z`
         connected = false
       }
-      line.points.forEach(([t, v], index) => {
+      const windowPoints = line.points.filter(inRange)
+      windowPoints.forEach(([t, v], index) => {
         if (v === null) {
           finish()
           return
@@ -42,7 +66,7 @@ export function GraphPlot({ series, plot, label, compact = false }: { series: Se
         if (!connected) {
           path += `M${a},${b}`
           area += `M${a},${y(0)}V${b}`
-          if (line.points[index + 1]?.[1] == null) dots.push(`M${a},${b}h0.01`)
+          if (windowPoints[index + 1]?.[1] == null) dots.push(`M${a},${b}h0.01`)
         } else {
           const segment = joinPoint[plot](a, b)
           path += segment
@@ -54,11 +78,12 @@ export function GraphPlot({ series, plot, label, compact = false }: { series: Se
       return { path, area, dots: dots.join("") }
     })
     return { times, start, end, lo, hi, x, paths }
-  }, [series, plot])
+  }, [series, plot, minutes, hidden])
   const fmt = new Intl.NumberFormat(i18n.language, {
     maximumSignificantDigits: 4,
     notation: Math.max(hi, -lo) >= 1e6 || Math.max(hi, -lo) < 0.01 ? "scientific" : "standard"
   })
+  const labels = [4, 3, 2, 1, 0].map((i) => fmt.format(lo + (hi - lo || 1) * (i / 4)))
   const date = (t: number) =>
     new Date(t)
       .toISOString()
@@ -76,76 +101,104 @@ export function GraphPlot({ series, plot, label, compact = false }: { series: Se
             key={line.name}
             className="inline-flex min-w-0 items-center gap-2 text-left aria-pressed:opacity-100 opacity-50"
             aria-pressed={!hidden.includes(i)}
-            disabled={compact || (!hidden.includes(i) && hidden.length === series.length - 1)}
-            onClick={() => setHidden(hidden.includes(i) ? hidden.filter((n) => n !== i) : [...hidden, i])}
+            disabled={!inspection || (!hidden.includes(i) && hidden.length === series.length - 1)}
+            onClick={() => inspection?.setHidden(hidden.includes(i) ? hidden.filter((n) => n !== i) : [...hidden, i])}
           >
             <span className="h-0.5 w-4 shrink-0 rounded" style={{ background: `var(--color-${colors[i]})` }} />
             {line.name}
           </button>
         ))}
-      </div>
-      <div
-        className={compact ? "relative ml-11 mr-1 mt-5 h-32" : "relative ml-12 mr-2 mt-6 h-48"}
-        role="img"
-        aria-label={label}
-        tabIndex={0}
-        onPointerLeave={() => setCursor(undefined)}
-        onBlur={() => setCursor(undefined)}
-        onFocus={() => setCursor(0)}
-        onKeyDown={(e) => {
-          if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
-            e.preventDefault()
-            setCursor(Math.max(0, Math.min(times.length - 1, (cursor ?? 0) + (e.key === "ArrowLeft" ? -1 : 1))))
-          }
-        }}
-        onPointerMove={(e) => {
-          const box = e.currentTarget.getBoundingClientRect(),
-            target = start + ((end - start) * (e.clientX - box.left)) / box.width
-          setCursor(times.reduce((best, t, i) => (Math.abs(target - times[best]) > Math.abs(target - t) ? i : best), 0))
-        }}
-      >
-        {[0, 1, 2, 3, 4].map((i) => (
-          <div key={i} className="absolute w-full border-t border-border" style={{ bottom: `${i * 25}%` }}>
-            <span className="absolute right-full mr-2 whitespace-nowrap -translate-y-1/2 text-text-secondary">{fmt.format(lo + ((hi - lo || 1) * i) / 4)}</span>
-          </div>
-        ))}
-        <svg className="absolute inset-0 h-full w-full overflow-visible" viewBox="0 0 1000 200" preserveAspectRatio="none">
-          {series.map((line, i) => {
-            if (hidden.includes(i)) return null
-            const { path, area, dots } = paths[i]
-            const color = `var(--color-${colors[i]})`
-            return (
-              <g key={line.name} stroke={color} strokeLinecap="round" strokeLinejoin="round">
-                {i === 0 && <path d={area} stroke="none" fill={color} opacity={0.09} />}
-                <path d={path} fill="none" strokeWidth={2.25} vectorEffect="non-scaling-stroke" />
-                <path d={dots} strokeWidth={6} vectorEffect="non-scaling-stroke" />
-              </g>
-            )
-          })}
-        </svg>
-        {focus !== undefined && (
-          <div className="pointer-events-none absolute inset-y-0 border-l border-dashed border-text-secondary" style={{ left: x(focus) / 10 + "%" }}>
-            <div className={"absolute top-0 w-max max-w-48 rounded border border-border bg-surface p-2 shadow " + (x(focus) > 500 ? "right-1" : "left-1")}>
-              <strong>{date(focus)} UTC</strong>
-              {series.map((line, i) => {
-                const value = line.points.find(([t]) => t === focus)?.[1]
-                return (
-                  !hidden.includes(i) &&
-                  value != null && (
-                    <div key={i}>
-                      {line.name} · {value.toLocaleString(i18n.language, { maximumSignificantDigits: 15 })} {line.unit}
-                    </div>
-                  )
-                )
-              })}
-            </div>
-          </div>
+        {inspection && (
+          <Select
+            fullWidth={false}
+            className="ml-auto max-w-full"
+            aria-label={t("graph.range")}
+            value={minutes}
+            onChange={(e) => inspection.setMinutes(Number(e.target.value))}
+          >
+            <option value={0}>{t("graph.full")}</option>
+            {[30, 15, 5].map((duration) => (
+              <option key={duration} value={duration}>
+                {t("graph.peak", { minutes: duration })}
+              </option>
+            ))}
+          </Select>
         )}
       </div>
-      <div className="ml-11 flex justify-between text-text-secondary">
-        {ticks.map((t, i) => (
-          <span key={i}>{tick(t)}</span>
-        ))}
+      <div className="mt-6 grid grid-cols-[max-content_minmax(0,1fr)] gap-x-2 gap-y-3">
+        <div className="flex flex-col items-end justify-between whitespace-nowrap text-text-secondary">
+          {labels.map((label, i) => (
+            <div key={i} className="h-0">
+              <span className="block -translate-y-1/2">{label}</span>
+            </div>
+          ))}
+        </div>
+        <div
+          className={inspection ? (inspection.expanded ? "relative h-[50dvh]" : "relative h-48") : "relative h-32"}
+          role="img"
+          aria-label={label}
+          tabIndex={0}
+          onPointerLeave={() => setCursor(undefined)}
+          onBlur={() => setCursor(undefined)}
+          onFocus={() => setCursor(0)}
+          onKeyDown={(e) => {
+            if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
+              e.preventDefault()
+              setCursor(Math.max(0, Math.min(times.length - 1, (cursor ?? 0) + (e.key === "ArrowLeft" ? -1 : 1))))
+            }
+          }}
+          onPointerMove={(e) => {
+            const box = e.currentTarget.getBoundingClientRect(),
+              target = start + ((end - start) * (e.clientX - box.left)) / box.width
+            setCursor(times.reduce((best, t, i) => (Math.abs(target - times[best]) > Math.abs(target - t) ? i : best), 0))
+          }}
+        >
+          {labels.map((_, i) => (
+            <div key={i} className="absolute w-full border-t border-border" style={{ top: `${i * 25}%` }} />
+          ))}
+          <svg className="absolute inset-0 h-full w-full overflow-visible" viewBox="0 0 1000 200" preserveAspectRatio="none">
+            {series.map((line, i) => {
+              if (hidden.includes(i)) return null
+              const { path, area, dots } = paths[i]
+              const color = `var(--color-${colors[i]})`
+              return (
+                <g key={line.name} stroke={color} strokeLinecap="round" strokeLinejoin="round">
+                  {i === 0 && <path d={area} stroke="none" fill={color} opacity={0.09} />}
+                  <path d={path} fill="none" strokeWidth={2.25} vectorEffect="non-scaling-stroke" />
+                  <path d={dots} strokeWidth={6} vectorEffect="non-scaling-stroke" />
+                </g>
+              )
+            })}
+          </svg>
+          {focus !== undefined && (
+            <div className="pointer-events-none absolute inset-y-0 border-l border-dashed border-text-secondary" style={{ left: x(focus) / 10 + "%" }}>
+              <div className={"absolute top-0 w-max max-w-48 rounded border border-border bg-surface p-2 shadow " + (x(focus) > 500 ? "right-1" : "left-1")}>
+                <strong>{date(focus)} UTC</strong>
+                {series.map((line, i) => {
+                  const value = line.points.find(([t]) => t === focus)?.[1]
+                  return (
+                    !hidden.includes(i) &&
+                    value != null && (
+                      <div key={i}>
+                        {line.name} ·{" "}
+                        {value.toLocaleString(i18n.language, {
+                          maximumSignificantDigits: 17,
+                          notation: value !== 0 && Math.abs(value) < 0.000001 ? "scientific" : "standard"
+                        })}{" "}
+                        {line.unit}
+                      </div>
+                    )
+                  )
+                })}
+              </div>
+            </div>
+          )}
+        </div>
+        <div className="col-start-2 flex justify-between text-text-secondary">
+          {ticks.map((t, i) => (
+            <span key={i}>{tick(t)}</span>
+          ))}
+        </div>
       </div>
     </div>
   )

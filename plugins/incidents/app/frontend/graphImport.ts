@@ -92,10 +92,16 @@ export function preview({ columns, time, rows }: Table, unit: string): Series[] 
       return { error: "timestamp", row }
     for (const [i, column] of indexes.entries()) {
       const value = fields[column]
-      if (value && (!numeric.test(value) || Math.abs(Number(value)) > 1e100)) return { error: "number", row, column: columns[column].header }
+      const observation = value ? Number(value) : null
+      if (observation !== null) {
+        const columnName = columns[column].header
+        if (!numeric.test(value) || !Number.isFinite(observation)) return { error: "number", row, column: columnName }
+        const underflow = observation === 0 && /[1-9]/.test(value.split(/[eE]/, 1)[0])
+        if (underflow || Math.abs(observation) > Number.MAX_SAFE_INTEGER) return { error: "precision", row, column: columnName }
+      }
       const points = samples[i]
       if (value && points.get(stamp) != null) return { error: "duplicate", row }
-      if (value || !points.has(stamp)) points.set(stamp, value ? Number(value) : null)
+      if (value || !points.has(stamp)) points.set(stamp, observation)
     }
   }
   for (const [i, line] of series.entries()) {

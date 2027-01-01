@@ -98,6 +98,21 @@ RSpec.describe "Incident evidence graphs", type: :request do
     end.not_to change { [ Incidents::GraphSnapshot.count, Incidents::TimelineEntry.count, ActiveStorage::Blob.count ] }
   end
 
+  it "rejects underflow and unsafe integers in raw JSON before recording evidence" do
+    line = payload[:series].first
+    raw = { payload: payload.merge(series: [ line.merge(points: [ [ 1, "VALUE" ] ]) ]) }.to_json
+    expect do
+      %w[1e-400 -1e-400 9007199254740993 -9007199254740992 9.007199254740992e15].each do |number|
+        post path, params: raw.sub('"VALUE"', number), headers: { "CONTENT_TYPE" => "application/json" }
+        expect(response.status).to eq(422), number
+      end
+    end.not_to change { [ Incidents::GraphSnapshot.count, Incidents::TimelineEntry.count ] }
+
+    points = [ [ 1, 9_007_199_254_740_991 ], [ 2, 1e-300 ], [ 3, 0.0 ] ]
+    publish(series: [ line.merge(points: points) ])
+    expect(page.fetch("graphs").sole.fetch("series").sole.fetch("points")).to eq(points)
+  end
+
   it "rolls back the audit entry if persistence fails after validation" do
     payload
     # Simulate a storage failure at the database boundary.

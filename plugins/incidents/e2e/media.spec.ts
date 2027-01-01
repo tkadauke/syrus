@@ -222,3 +222,45 @@ test("incident activity scrolls independently on desktop and stacks behind a dir
     expect(await panel.evaluate((node) => node.scrollWidth <= node.clientWidth && node.getBoundingClientRect().right <= innerWidth)).toBe(true)
   }
 })
+
+test("scientific tick labels stay inside both the saved graph and the live preview", async ({ page }) => {
+  const incident = { display_id: "INC-7", title: "Latency", level: "L2", impact: "Slow requests", repositories: [] }
+  const values = [-0.00012345, 0.000082, 0.000012]
+  const points = values.map((value, i) => [Date.UTC(2026, 0, 1, 0, i), value])
+  const graph = {
+    id: 1,
+    title: "Delta",
+    caption: "Changes",
+    plot: "step",
+    unit: "s",
+    source: "Metrics",
+    author: "Rae",
+    created_at: "2026-01-01T00:02:00Z",
+    version: 1,
+    series: [{ name: "Change", unit: "s", points }]
+  }
+  await page.route("**/api/v1/app/incidents/INC-7**", (route) => {
+    const path = new URL(route.request().url()).pathname
+    if (path.endsWith("/graphs")) return route.fulfill({ json: { graphs: [graph], writable: true, audience: "current" } })
+    if (path.endsWith("/timeline")) return route.fulfill({ json: { readers: 1, items: [] } })
+    if (path.endsWith("/work")) return route.fulfill({ json: { links: [], incoming: [], relations: { job: [] } } })
+    return route.fulfill({ json: { incident } })
+  })
+  await page.goto("/incidents/INC-7?work=1")
+  const checkTicks = async (name: string) => {
+    const card = page.getByRole("group", { name, exact: true })
+    const labels = card.getByText(/^-\d.*E-/)
+    await expect(labels.first()).toBeVisible()
+    for (const width of [360, 1280]) {
+      await page.setViewportSize({ width, height: 800 })
+      const left = await card.evaluate((node) => node.getBoundingClientRect().left)
+      for (const label of await labels.all()) {
+        expect(await label.evaluate((node) => node.getBoundingClientRect().left)).toBeGreaterThan(left)
+      }
+    }
+  }
+  await checkTicks("Delta")
+  await page.getByRole("button", { name: "Add graph" }).click()
+  await page.getByLabel("Paste CSV or tab-separated values").fill(["time,Change", ...points.map(([t, v]) => new Date(t).toISOString() + "," + v)].join("\n"))
+  await checkTicks("Preview")
+})
