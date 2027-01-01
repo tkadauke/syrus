@@ -2089,6 +2089,21 @@
         "repository_id"
       ]
     },
+    "incident_graph_snapshots": {
+      "models": [
+        "Incidents::GraphSnapshot"
+      ],
+      "plugin_migrations": [
+        "plugins/incidents/db/migrate/20270101212133_create_incident_graph_snapshots.rb"
+      ],
+      "classification": "structural",
+      "rules": {
+        "incident_graph_snapshots_orphan_timeline_entry_id": {"family": "orphan","key": "timeline_entry_id","sources": ["Incidents::GraphSnapshot.timeline_entry"],"adapters": ["mysql","sqlite"]},
+        "incident_graph_snapshots_required_columns": {"family": "required","key": "columns","sources": ["db/schema.rb"],"adapters": ["mysql","sqlite"]},
+        "incident_graph_snapshots_unique_incid_1801500c9be1": {"family": "unique","key": "incident_graph_version","sources": ["db/schema.rb"],"adapters": ["mysql","sqlite"]}
+      },
+      "unresolved_ids": []
+    },
     "incident_media": {
       "models": [
         "Incidents::Upload"

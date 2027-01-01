@@ -1,5 +1,6 @@
 en:
   incidents:
+    graph_import: "Imported graph · %{title}"
     my_folders: "My folders"
     folders:
       incidents_all: "All incidents"

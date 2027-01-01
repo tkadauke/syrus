@@ -13,6 +13,7 @@ import { Participants, Subscription, useTeam } from "./Participants"
 import { ResponsePanel, ResponseSummary } from "./ResponsePanel"
 import { Timeline, scrollToAnchor, type useTimelineComposer } from "./Timeline"
 import { Work } from "./Work"
+import { Graphs } from "./Graphs"
 import { Review } from "./Review"
 
 function useLocalDate() {
@@ -262,6 +263,7 @@ export function IncidentOverview({
                 )}
                 {tab === "fields.evidence" && (
                   <div ref={work && hash === "#timeline" ? scrollToAnchor : undefined} className="scroll-mt-24 space-y-3">
+                    <Graphs key={reference} reference={reference} merged={record.merged} />
                     <h2 className="font-semibold">{t("work")}</h2>
                     {record.intake?.source_links && <p className="whitespace-pre-wrap">{record.intake.source_links}</p>}
                     <Work key={reference + from + ref} reference={reference} planned={record.planned} source={source} />
