@@ -210,7 +210,7 @@ models:
   - path: app/services/retry_failed_step_enqueuer.rb
     owner: RetryFailedStepEnqueuer
     method: build_run_for!
-    sha: 8ec958373609a293
+    sha: 83f1c6ad42797c8d
   - path: app/services/retry_failed_step_enqueuer.rb
     owner: RetryFailedStepEnqueuer
     method: call_with_locked_job

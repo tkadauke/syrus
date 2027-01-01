@@ -4,7 +4,7 @@ models:
   - path: app/services/step_dispatcher.rb
     owner: StepDispatcher
     method: self.create_run_and_enqueue
-    sha: 454213620bbe61cb
+    sha: e9fdf3edf71615bd
   - path: app/services/retry_failed_step_enqueuer.rb
     owner: RetryFailedStepEnqueuer
     method: call_with_locked_job

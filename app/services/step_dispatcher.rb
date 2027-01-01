@@ -785,7 +785,9 @@ class StepDispatcher
       run_provider_candidate = run_provider_candidate_for(step, workflow)
       return nil if run_provider_candidate.nil?
 
-      run_provider_candidate = routed_step_failover_candidate(step, workflow, run_provider_candidate, decision: provider_decision) ||
+      review_failover = ReviewDeclineFailover.selection(step, workflow)
+      run_provider_candidate = review_failover&.candidate ||
+        routed_step_failover_candidate(step, workflow, run_provider_candidate, decision: provider_decision) ||
         run_provider_candidate
 
       if check_phase_admission && capability_worker_deferred?(step, workflow, backoff: PHASE_ADMISSION_RECHECK_DELAY)
@@ -805,7 +807,7 @@ class StepDispatcher
         workflow.provider_account
       end
 
-      step.runs.create!(
+      run = step.runs.create!(
         job: workflow.job,
         trigger_kind: workflow.trigger_kind,
         agent_provider: run_provider_candidate.provider,
@@ -816,6 +818,8 @@ class StepDispatcher
         parent_session_id: parent_session_id,
         prompt: prompt
       )
+      ReviewDeclineFailover.log!(run, step, declined_from: workflow.agent_provider) if review_failover
+      run
     end
   end
 
