@@ -32,11 +32,16 @@ module Incidents
       result
     end
 
-    def targets_for(ids)
+    def repository_slugs(ids)
       areas = Hash.new { |hash, id| hash[id] = [] }
       memberships = IncidentRepository.where(incident_id: ids, repository_id: @policy.repositories.select(:id))
       slugs = @policy.repositories.where(id: memberships.select(:repository_id)).to_h { |repo| [ repo.id, repo.slug ] }
       memberships.pluck(:incident_id, :repository_id).each { |id, repo| areas[id] << slugs.fetch(repo) }
+      areas
+    end
+
+    def targets_for(ids)
+      areas = repository_slugs(ids)
       [ areas, recurring_ids(ids), follow_ups(ids, areas) ]
     end
 

@@ -88,10 +88,10 @@ module Api
           if filter.active?
             offset = params[:offset].to_s.to_i.clamp(0, 2**31 - 1)
             matches = filter.page(scope, offset, PER_PAGE + 1)
-            states = ::Incidents::SearchFacts.states(matches.map(&:first))
+            summaries = list_summaries(matches.first(PER_PAGE).map(&:first))
             rows = matches.first(PER_PAGE).map do |record, match|
-              summary(record).merge(snippet: match[:snippet], web_path: match[:path] || record.web_path,
-                state: states[record.id], reason: match[:reason], signed: match[:signed])
+              summaries.fetch(record.id).merge(snippet: match[:snippet], web_path: match[:path] || record.web_path,
+                reason: match[:reason], signed: match[:signed])
             end
             return render json: controls.merge(incidents: rows, next_offset: (offset + PER_PAGE if matches.size > PER_PAGE))
           end
@@ -101,9 +101,27 @@ module Api
           page = page.where("id < ?", cursor.to_i) if cursor.match?(/\A[0-9]{1,18}\z/)
           rows = page.limit(PER_PAGE + 1).to_a
           next_before = rows[-2].id if rows.size > PER_PAGE
-          render json: { **controls, incidents: rows.first(PER_PAGE).map { |record| summary(record) }, next_before: next_before, updates: updates }
+          render json: { **controls, incidents: list_summaries(rows.first(PER_PAGE)).values, next_before: next_before, updates: updates }
         rescue ArgumentError, KeyError
           raise ActiveRecord::RecordNotFound
+        end
+
+        def list_summaries(records)
+          ids = records.map(&:id)
+          states = ::Incidents::SearchFacts.states(records)
+          repositories = ::Incidents::SearchFacts.new(Syrus::Host::Current.user, policy).repository_slugs(ids)
+          entries = ::Incidents::TimelineEntry.where(incident_id: ids)
+          posted = entries.group(:incident_id).maximum(:created_at)
+          edited = ::Incidents::TimelineChange.joins(:timeline_entry).merge(entries)
+            .group("incident_timeline_entries.incident_id").maximum(:created_at)
+          records.to_h do |record|
+            activity = [ record.updated_at, posted[record.id], edited[record.id] ].compact.max
+            [ record.id, summary(record).merge(
+              state: states.fetch(record.id), repository_slugs: repositories[record.id].sort,
+              lead_user_id: record.lead_user_id, lead_coworker_id: record.lead_coworker_id,
+              last_activity_at: activity.iso8601
+            ) ]
+          end
         end
 
         def summary(record)
