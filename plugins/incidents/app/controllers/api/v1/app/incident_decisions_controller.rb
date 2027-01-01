@@ -156,7 +156,7 @@ module Api
         def timeline
           entry = Integer(params[:entry_id], 10) if params[:entry_id]
           render json: ::Incidents::Timeline.new(params[:id]).page(
-            before: params[:before], digest: params[:digest] == "1", entry_id: entry)
+            before: params[:before], comments: params[:comments] == "1", digest: params[:digest] == "1", entry_id: entry)
         rescue ArgumentError, TypeError
           raise ::Incidents::Decisions::Invalid
         end
@@ -196,7 +196,8 @@ module Api
 
         def index
           incident = ::Incidents::Policy.new(@human).find!(params[:incident_id]) if params[:incident_id].present?
-          page = ::Incidents::DecisionPage.new(@human, incident: incident, before: params[:before], history: params[:history] == "1")
+          page = ::Incidents::DecisionPage.new(@human, incident: incident, before: params[:before], history: params[:history] == "1",
+            pending: params[:pending] == "1")
           ids = page.rows.filter_map { |row| row.proposal["canonical_id"] }
           @destination_titles = ::Incidents::Policy.new(@human).scope.where(id: ids).pluck(:id, :title).to_h
           @review_visibility = ::Incidents::Reviews::Visibility.new(page.rows.map(&:proposal), @human)

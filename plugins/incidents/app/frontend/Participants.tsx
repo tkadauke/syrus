@@ -29,9 +29,7 @@ type Team = {
 }
 type Preview = { revision: string; before: number; after: number; new_readers: number; repository: string }
 
-export function Participants({ reference, repositories }: { reference: string; repositories: Repo[] }) {
-  const { t } = useT("incidents")
-  const client = useQueryClient()
+export function useTeam(reference: string) {
   const path = "/api/v1/app/incidents/" + encodeURIComponent(reference) + "/participants"
   const { data, isError } = useQuery({
     queryKey: ["incidents", path],
@@ -40,6 +38,33 @@ export function Participants({ reference, repositories }: { reference: string; r
     retry: false,
     refetchInterval: 30000
   })
+  return { data, isError, path }
+}
+
+export function Subscription({ reference }: { reference: string }) {
+  const { data, path } = useTeam(reference)
+  const { t } = useT("incidents")
+  const client = useQueryClient()
+  const operation = data?.subscribed ? "unsubscribe" : "subscribe"
+  const change = useMutation({
+    mutationFn: () => postJson(path, { operation }),
+    onSettled: () => client.invalidateQueries({ queryKey: ["incidents", path] })
+  })
+  if (!data?.responders) return null
+  return (
+    <>
+      <button className="text-text-secondary hover:text-brand" disabled={change.isPending} onClick={() => change.mutate()}>
+        {t(operation)}
+      </button>
+      {change.isError && <p role="alert">{t("teamError")}</p>}
+    </>
+  )
+}
+
+export function Participants({ reference, repositories }: { reference: string; repositories: Repo[] }) {
+  const { t } = useT("incidents")
+  const client = useQueryClient()
+  const { data, isError, path } = useTeam(reference)
   const [selection, setSelection] = useState("")
   const [handoverId, setHandoverId] = useState(0)
   const [reason, setReason] = useState("")
@@ -75,6 +100,7 @@ export function Participants({ reference, repositories }: { reference: string; r
     data.responders.find((person) => person.key === key)?.name || t(key.startsWith("user-") ? "human" : "coworker", { user: key.split("-")[1] })
   const candidates = data.responders.filter((person) => person.key !== data.lead)
   const additions = data.available ?? []
+  const membership = data.responding ? "leave" : "join"
   return (
     <Card>
       <fieldset className="min-w-0 space-y-3" disabled={change.isPending || preview.isPending}>
@@ -88,11 +114,9 @@ export function Participants({ reference, repositories }: { reference: string; r
           {t("responders")} · {data.responders.map((person) => label(person.key)).join(", ")}
         </p>
         <div className="flex flex-wrap gap-2">
-          {[data.subscribed ? "unsubscribe" : "subscribe", data.responding ? "leave" : "join"].map((operation) => (
-            <Button key={operation} variant="secondary" onClick={() => change.mutate({ operation })}>
-              {t(operation)}
-            </Button>
-          ))}
+          <Button variant="secondary" onClick={() => change.mutate({ operation: membership })}>
+            {t(membership)}
+          </Button>
         </div>
         <p className="text-sm text-text-secondary">{t("access", { readers: data.readers })}</p>
         {data.responding && (

@@ -37,12 +37,16 @@ export function useAttachment() {
     }
   }
   const picker = (
-    <div className="min-w-0 rounded-lg border border-dashed border-border p-3 text-sm [overflow-wrap:anywhere]">
-      <label className={selection ? "hidden" : "block"}>
-        {t("pickFile")}
+    <div className="min-w-0 text-sm [overflow-wrap:anywhere]">
+      <label
+        title={t("pickFile")}
+        className={selection ? "hidden" : "relative inline-flex cursor-pointer items-center gap-2 text-brand focus-within:underline"}
+      >
+        <span className="sr-only">{t("pickFile")}</span>
+        {t("attachFile")}
         <Input
           type="file"
-          className="mt-2 block w-full min-w-0 max-w-full text-sm"
+          className="absolute inset-0 cursor-pointer opacity-0"
           accept=".png,.jpg,.jpeg,.webp,.mp4,.webm,.txt,.log,.json,.csv,.pdf"
           onChange={(event) => {
             choose(event.target.files)
