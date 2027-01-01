@@ -1,0 +1,55 @@
+rule_files: [rules.yaml]
+evaluation_interval: 1m
+tests:
+  - interval: 1m
+    input_series:
+      - series: 'syrus_global_queue_oldest_age_seconds{queue="control_plane"}'
+        values: '600x5 601x15'
+      - series: 'syrus_invariant_violations{invariant="slots",severity="warning"}'
+        values: '0x21'
+    promql_expr_test:
+      - expr: ALERTS{alertstate="firing"}
+        eval_time: 20m
+        exp_samples: []
+      - expr: ALERTS{alertstate="firing"}
+        eval_time: 21m
+        exp_samples:
+          - labels: 'ALERTS{alertname="SyrusControlPlaneQueueStale",alertstate="firing",severity="critical"}'
+            value: 1
+  - interval: 1m
+    input_series:
+      - series: 'syrus_invariant_violations{severity="warning",invariant="slots"}'
+        values: '1x35'
+      - series: 'syrus_invariant_violation_oldest_age_seconds{invariant="slots"}'
+        values: '7201x35'
+      - series: 'syrus_invariant_violations{severity="critical",invariant="busy"}'
+        values: '1x35'
+      - series: 'syrus_jobs_landed_total'
+        values: '100x35'
+      - series: 'syrus_landing_queue_depth{blocked_reason="none"}'
+        values: '1x35'
+      - series: 'syrus_recurring_job_last_success_seconds{job="syrus",exported_job="sample_global_metrics"}'
+        values: '181x35'
+      - series: 'syrus_recurring_job_last_success_seconds{job="process_landing_queue"}'
+        values: '91x35'
+      - series: 'syrus_recurring_job_last_success_seconds{job="database_retention_archive_sweep"}'
+        values: '259200x35'
+    promql_expr_test:
+      - expr: count by (alertname) (ALERTS{alertstate="firing"})
+        eval_time: 31m
+        exp_samples:
+          - labels: '{alertname="SyrusInvariantViolatedCritical"}'
+            value: 2
+          - labels: '{alertname="SyrusInvariantViolated"}'
+            value: 1
+          - labels: '{alertname="SyrusRecurringJobStale"}'
+            value: 2
+          - labels: '{alertname="SyrusNoLandings"}'
+            value: 1
+  - interval: 1m
+    promql_expr_test:
+      - expr: ALERTS{alertstate="firing"}
+        eval_time: 15m
+        exp_samples:
+          - labels: 'ALERTS{alertname="SyrusMetricsAbsent",alertstate="firing",severity="critical"}'
+            value: 1

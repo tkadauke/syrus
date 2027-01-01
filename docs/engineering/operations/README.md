@@ -55,4 +55,17 @@ recovering Syrus itself. Operator feature instructions remain in
 - [External PR ingestion](external-pr-ingestion.md) — recover older preempted
   issue Jobs that still have open external pull requests.
 
+## Alert investigation runbooks
+
+The Alertmanager Investigations plugin checks the runbook on the default
+branch. Only the first two runbooks opt in to a read-only investigation Job.
+
+| Alert | Investigator |
+| --- | --- |
+| [Open invariant violation](runbooks/syrus-invariant-violated.md) | Automatic |
+| [Stale control-plane queue](runbooks/syrus-control-plane-queue-stale.md) | Automatic |
+| [Approved work waiting without landings](runbooks/syrus-no-landings.md) | Operator |
+| [Stale recurring job](runbooks/syrus-recurring-job-stale.md) | Operator |
+| [Missing invariant metrics](runbooks/syrus-metrics-absent.md) | Operator |
+
 Return to the [engineering documentation index](../README.md).

@@ -240,3 +240,24 @@ including the `db-prepare` init container so plugin migrations run before
 Secrets in `plugins.envFromSecrets` to expose their keys (for example a plugin's
 base URL and token) as environment variables on those same containers. Synced
 sets live under `$SYRUS_DATA_ROOT/plugin-sync`.
+
+## Helm alerts for stuck Syrus work
+
+With Prometheus Operator installed and Prometheus scraping Syrus `/metrics`,
+set `prometheusRules.enabled: true` in your Helm values. It defaults to
+`false`. Set `prometheusRules.labels` to match your Prometheus rule selector.
+Check that Prometheus lists all six Syrus alerts and forwards them to Alertmanager.
+
+To have Alertmanager Investigations open read-only Jobs, register the
+`tkadauke/syrus` repository in Syrus, enable the plugin under Admin > Plugins,
+configure its Alertmanager URL and add the following entry to `allowed_runbooks`.
+
+```text
+tkadauke/syrus:docs/engineering/operations/runbooks
+```
+
+For a fork, set `prometheusRules.runbookBaseUrl` to the GitHub directory on
+its default branch and adjust the registered repository and allowlist entry
+to match. Only runbooks with `autonomous-investigation: true` can start a
+Job. The invariant and control-plane alerts opt in. Operators investigate
+missing metrics, stalled landings and stale recurring jobs manually.

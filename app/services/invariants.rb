@@ -37,6 +37,8 @@ module Invariants
       Invariants::ZombieWorkflows,
       Invariants::WaitCycles,
       Invariants::PausedRebaseHolds,
+      Invariants::UnownedChatBusyFlags,
+      Invariants::OverdueChatWakeups,
       Invariants::ProvedUnreachable
     ].freeze
   end

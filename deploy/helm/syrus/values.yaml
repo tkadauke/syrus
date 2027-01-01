@@ -432,3 +432,10 @@ ingress:
     annotations:
       kubernetes.io/ingress.class: traefik
     tlsSecretName: ""
+
+# -- [environment] Requires the Prometheus Operator CRD and a /metrics scrape.
+prometheusRules:
+  enabled: false
+  # Additional metadata labels matching the Prometheus rule selector.
+  labels: {}
+  runbookBaseUrl: https://github.com/tkadauke/syrus/blob/main/docs/engineering/operations/runbooks

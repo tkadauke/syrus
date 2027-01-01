@@ -88,6 +88,50 @@ There is exactly one revision value, `image.tag`: the commit SHA every Syrus
 image is tagged with (app, worker, git mirror). Continuous deploy changes
 nothing else.
 
+## Prometheus alerts
+
+Install the Prometheus Operator CRD and configure an authenticated
+[`/metrics` scrape](metrics.md) before enabling the rules. Verify that
+`syrus_invariant_violations` returns series even when every count is zero.
+The queries aggregate replicas and assume one Syrus installation in the
+Prometheus query scope.
+
+```yaml
+prometheusRules:
+  enabled: true
+  labels:
+    release: monitoring
+  runbookBaseUrl: https://github.com/tkadauke/syrus/blob/main/docs/engineering/operations/runbooks
+```
+
+- `prometheusRules.enabled` defaults to `false`. Enabling it creates a
+  `monitoring.coreos.com/v1` `PrometheusRule` in the release namespace.
+- `prometheusRules.labels` defaults to `{}`. Match the Prometheus
+  `ruleSelector` and ensure its `ruleNamespaceSelector` includes this namespace.
+- `prometheusRules.runbookBaseUrl` defaults to the directory shown above.
+  The chart appends each [runbook](README.md#alert-investigation-runbooks)
+  filename to form the alert's `runbook_url`. For a fork, use its default branch.
+
+Check the Prometheus Rules page for the six alerts. Before routing pages,
+graph each expression over seven days and check continuous matches against
+its hold time. Missing invariant data for 15 minutes is itself critical.
+
+| Condition | Hold | Severity |
+| --- | --- | --- |
+| Open warning invariant | 30m | warning |
+| Critical invariant or any violation older than two hours | 15m | critical |
+| Oldest ready control-plane job over ten minutes | 15m | critical |
+| Nonempty landing queue and no counter increase over three hours | 30m | warning |
+| Last observed recurring success older than three schedule intervals | 30m | warning |
+| No invariant count series | 15m | critical |
+
+When changing production schedules in `config/recurring.yml`, update the
+class-backed task groups in `deploy/helm/syrus/files/recurring.yaml` and
+bump the chart version. Tasks need an observed success to produce a series.
+If you load `config/prometheus/syrus-alert-rules.yml` separately, select
+only one definition of `SyrusRecurringJobStale`. The standalone rule uses
+a shorter threshold and a different severity.
+
 ## External plugins
 
 `plugins.sync.enabled` turns on the pre-boot desired-plugin-set sync

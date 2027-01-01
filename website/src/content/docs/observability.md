@@ -105,6 +105,18 @@ on stale or repeatedly failing journals, aging unsaved workspaces, sustained
 push failures, and anomalous or capped daily spend; their thresholds are
 tunable in the rules file.
 
+To track open invariant violations, use `syrus_invariant_violations` for the
+episode count and `syrus_invariant_violation_oldest_age_seconds` for the time
+since the oldest open episode was first detected. Both gauges report zero
+for each `invariant` and `severity` pair with no open episodes. A missing
+sample leaves the series absent.
+
+For stuck chats, filter by `invariant="unowned_chat_busy_flags"` to find chats
+that remain busy for more than 15 minutes without a claimed turn or a queued
+or running turn job. Filter by `invariant="overdue_chat_wakeups"` to find
+wakeups still pending more than 30 minutes after their original due time.
+The violation identifies the chat and shows whether a retry is scheduled.
+
 Use `syrus_queue_table_rows` to track growth in the Solid Queue jobs table.
 Syrus caches this count for five minutes. For a current view of throughput,
 use the rate of `syrus_queue_completed_total`, which updates every minute.

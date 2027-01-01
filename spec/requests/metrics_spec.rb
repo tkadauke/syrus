@@ -15,6 +15,64 @@ RSpec.describe "GET /metrics", type: :request do
     allow(Metrics::QueueSampler).to receive(:refresh_gauges!).and_return(true)
   end
 
+  describe "invariant violations" do
+    before do
+      allow(Rails).to receive(:cache).and_return(ActiveSupport::Cache::MemoryStore.new)
+      InvariantViolation.delete_all
+    end
+
+    def scrape
+      MetricsController.last_refresh_at = nil
+      get "/metrics", headers: { "Authorization" => "Bearer #{admin_token}" }
+      expect(response).to have_http_status(:ok)
+      response.body.lines(chomp: true).grep(/^syrus_invariant_violation(?:s|_oldest_age_seconds)\{/)
+    end
+
+    def episode(id, age, key: "retry_storms")
+      InvariantViolation.create!(
+        invariant_key: key, severity: "critical", fingerprint: "#{key}:#{id}",
+        subject_type: "Job", subject_id: id, first_detected_at: age.ago, last_detected_at: Time.current
+      )
+    end
+
+    it "exports only registered invariant and severity pairs, including zeros" do
+      episode(1, 1.hour, key: "retired_check")
+      Metrics::InvariantSampler.sample!
+
+      expected = Invariants.keys.product(Invariants::SEVERITIES).flat_map do |key, severity|
+        labels = %(invariant="#{key}",severity="#{severity}")
+        [ "syrus_invariant_violations{#{labels}} 0", "syrus_invariant_violation_oldest_age_seconds{#{labels}} 0" ]
+      end
+      expect(scrape).to match_array(expected)
+    end
+
+    it "counts open episodes and ages the earliest first detection until resolution" do
+      freeze_time do
+        oldest = episode(1, 10.minutes)
+        newer = episode(2, 2.minutes)
+        count = 'syrus_invariant_violations{invariant="retry_storms",severity="critical"}'
+        age = 'syrus_invariant_violation_oldest_age_seconds{invariant="retry_storms",severity="critical"}'
+
+        Metrics::InvariantSampler.sample!
+        expect(scrape).to include("#{count} 2", "#{age} 600")
+
+        oldest.update!(resolved_at: Time.current)
+        travel 15.seconds
+        expect(scrape).to include("#{count} 2", "#{age} 615")
+
+        Metrics::InvariantSampler.sample!
+        expect(scrape).to include("#{count} 1", "#{age} 135")
+
+        newer.update!(resolved_at: Time.current)
+        Metrics::InvariantSampler.sample!
+        expect(scrape).to include("#{count} 0", "#{age} 0")
+
+        Rails.cache.clear
+        expect(scrape).to be_empty
+      end
+    end
+  end
+
   it "serves the Prometheus exposition format to an admin token" do
     get "/metrics", headers: { "Authorization" => "Bearer #{admin_token}" }
 
