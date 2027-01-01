@@ -1,11 +1,10 @@
 # A group that turns transactional tests off commits what its examples write,
-# and its own after hooks remove only what they know of: WorkUnits and
-# WorkIntents outlive a destroyed Workflow by design, and purge operations,
-# state transitions and audit rows stay behind too. A later file that reads a
-# whole table -- an export of every WorkUnit, say -- then sees them, depending
-# on the order the files ran in. So every row such a group inserts is deleted
-# once the group is done. A row it updated, or deleted, is still its own after
-# hooks' to put back.
+# and its own after hooks remove only what they know of. WorkUnits,
+# WorkIntents, purge operations, state transitions and audit rows can
+# stay behind. A later file that exports every WorkUnit can then see
+# other groups' records, depending on the order the files ran in.
+# So every row such a group inserts is deleted once the group is done.
+# The group must still restore rows it updated or deleted.
 module Syrus
   module SpecSupport
     module NonTransactionalCleanup
