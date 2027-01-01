@@ -14,7 +14,9 @@ module ReviewDeclineFailover
     details = step.details.to_h
     return if details["panel_member"] || details["panel_execution"] || details["reviewer_target"].present?
 
-    declined = step.runs.where(state: "failed").joins(:run_diagnostic)
+    # reorder(nil): the runs association orders by created_at, and MySQL
+    # refuses DISTINCT with an ORDER BY column outside the select list.
+    declined = step.runs.reorder(nil).where(state: "failed").joins(:run_diagnostic)
       .where(run_diagnostics: { problem_code: Steps::AdversarialReview::MISSING_TOOL_CALL_PROBLEM_CODE })
       .distinct.pluck(:agent_provider).compact
     return if declined.empty?

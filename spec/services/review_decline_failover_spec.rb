@@ -40,6 +40,22 @@ RSpec.describe ReviewDeclineFailover do
     expect(JobLog.where(run:).pluck(:chunk).join).to include("this retry runs on claude")
   end
 
+  # Regression: the declined-provider query combined DISTINCT with the runs
+  # association's ORDER BY created_at, which MySQL refuses (SQLite accepts
+  # it), so every review dispatch and retry in production raised.
+  it "never sends a DISTINCT query with an ORDER BY outside its select list" do
+    fail_review_on!("codex")
+    queries = []
+    callback = ->(*, payload) { queries << payload[:sql] if payload[:sql].match?(/SELECT DISTINCT/i) }
+
+    ActiveSupport::Notifications.subscribed(callback, "sql.active_record") do
+      described_class.selection(review, workflow)
+    end
+
+    expect(queries).not_to be_empty
+    expect(queries).to all(satisfy("have no ORDER BY") { |sql| !sql.match?(/ORDER BY/i) })
+  end
+
   it "keeps the provider after a failure of another kind" do
     fail_review_on!("codex", problem_code: "timeout")
 
