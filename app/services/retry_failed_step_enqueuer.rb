@@ -601,6 +601,14 @@ class RetryFailedStepEnqueuer
     return Remediation[:resume_step, source: :step_override] if parent_session_id.present?
 
     problem = problem_for(failed_step)
+    # A required review that ended as unavailable because its reviewer
+    # never gave a verdict normally needs a new attempt: rerunning it asks
+    # the same reviewer again. When its routing names another usable
+    # provider, the retry goes there (ReviewDeclineFailover), so rerunning
+    # the review alone is the repair.
+    if problem&.code == "review_execution_unavailable" && ReviewDeclineFailover.selection(failed_step, workflow)
+      return Remediation[:resume_step, source: :step_override]
+    end
     remediation = Remediation::Resolver.call(
       problem:,
       step: failed_step,

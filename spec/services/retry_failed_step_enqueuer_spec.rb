@@ -54,6 +54,20 @@ RSpec.describe RetryFailedStepEnqueuer do
       expect(JobLog.where(run: result.run).pluck(:chunk).join).to include("this retry runs on claude")
     end
 
+    # Regression: the second miss ended the required review as unavailable,
+    # which only a new workflow attempt could repair, although another routed
+    # provider could run the review.
+    it "retries a review that ended as unavailable on the next routed provider" do
+      fail_review_on!("codex")
+      fail_review_on!("codex", problem_code: "review_execution_unavailable")
+
+      expect(described_class.resumable?(workflow:, failed_step: review)).to be(true)
+      result = described_class.call(workflow:, failed_step: review)
+
+      expect(result).to be_success
+      expect(result.run).to have_attributes(agent_provider: "claude")
+    end
+
     it "keeps the provider after a failure of another kind" do
       fail_review_on!("codex", problem_code: "timeout")
 

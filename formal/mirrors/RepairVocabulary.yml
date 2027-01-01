@@ -399,7 +399,7 @@ models:
   - path: app/services/retry_failed_step_enqueuer.rb
     owner: RetryFailedStepEnqueuer
     method: remediation_for
-    sha: 5edef0d386b8fe27
+    sha: 23a4df24cd5b44e3
   - path: app/services/repairs/availability.rb
     owner: Availability
     method: retry_gates
