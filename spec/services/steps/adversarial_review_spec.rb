@@ -265,6 +265,27 @@ RSpec.describe Steps::AdversarialReview do
     }
   end
 
+  # Regression: a reviewer that would not perform the review could only
+  # submit needs_work, so its refusal became a repair request the implementer
+  # could not act on. A declined review records no verdict and fails like one
+  # that never submitted, which sends the retry to another provider.
+  it "fails a declined review as one without a verdict, recording no evidence" do
+    allow(handler).to receive(:run_agent) do
+      response = Mcp::Tools::SubmitAdversarialReviewTool.call(
+        critique: "I can't perform this review.", verdict: "declined", server_context: { run: run }
+      )
+      expect(response).not_to be_error
+    end
+
+    expect { handler.call }.to raise_error(Steps::Base::StepFailed) { |error|
+      expect(error.problem.code).to eq(Steps::AdversarialReview::MISSING_TOOL_CALL_PROBLEM_CODE)
+      expect(error.message).to include("declined")
+    }
+    expect(Array(workflow.reload.artifact("adversarial_review_iterations"))).to all(satisfy { |entry|
+      entry["iteration"] != review_step.iteration
+    })
+  end
+
   it "fails the step when the submitted coworker verdict has no persisted memory" do
     reviewer = double("coworker reviewer")
     context = double("review context", persistence_state: "failed", persistence_error_details: { "message" => "push failed" })

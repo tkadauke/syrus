@@ -27,6 +27,18 @@ RSpec.describe Mcp::Tools::SubmitSecurityReviewTool do
     )
   end
 
+  it "records a declined review on the Run without storing a verdict" do
+    response = described_class.call(
+      critique: "I can't perform this review.", verdict: "declined", server_context: { run: run }
+    )
+
+    expect(response).not_to be_error
+    expect(Mcp::Tools::ReviewDecline.declined?(run.reload)).to be(true)
+    expect(Array(run.workflow.reload.artifact("security_review_iterations"))).to all(satisfy { |entry|
+      entry["verdict"] != "declined"
+    })
+  end
+
   it "rejects invalid verdicts" do
     response = described_class.call(critique: "Maybe", verdict: "unknown", server_context: { run: run })
     expect(response).to be_error

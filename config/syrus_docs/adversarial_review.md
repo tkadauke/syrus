@@ -19,6 +19,8 @@ adversarial_review(1)
 - **The repair pairs with another review whenever budget remains** — iteration N's repair is followed by review N+1 as long as N was not the last round `rounds` allows.
 - **Once the review that just ran was the last one `rounds` allows**, its `needs_work` repair runs alone, with no trailing review — there's no budget left to act on further feedback, so the loop exits straight to grading once that last repair finishes.
 
+A reviewer that cannot perform the review submits `declined` instead of a verdict. A declined review counts as a review that did not execute: Syrus retries it once on another provider that the review's provider routing names, if one is usable, and a second decline ends the review as unavailable (skipped with a warning, or failed when the review is required). It never becomes a repair request.
+
 `rounds: N` means exactly N review opinions get sought; every one of them — including the last — gets exactly one repair reaction. The loop never ends on an unreacted-to `needs_work`, and it never fails the workflow on its own (unlike the grader retry loop, which genuinely can exhaust its budget and fail).
 
 When the final repair changes HEAD, Syrus marks the previous review evidence

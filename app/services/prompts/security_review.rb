@@ -32,6 +32,7 @@ module Prompts
         When finished, call the `submit_security_review` MCP tool exposed by `syrus-mcp-sidecar` with both required fields:
         - critique: concise Markdown describing concrete security findings, or a short note that no blocking issues were found.
         - verdict: "needs_work" when implementation changes are needed, otherwise "approved".
+          Use "declined" only when you cannot perform the review at all, with the reason as the critique. Never submit "needs_work" without a change for the implementer to make.
 
         Example: {"verdict":"approved","critique":"No blocking security issues found."}
         Do not call a generic findings tool; this step is only complete once `submit_security_review` has been called.

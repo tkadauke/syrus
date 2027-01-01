@@ -74,7 +74,14 @@ module Steps
           )
         end
 
-        fail_for_missing_required_tools!([ review_submit_tool ], "agent didn't call #{review_submit_tool}")
+        # A declined review (Mcp::Tools::ReviewDecline) fails the same way as
+        # one that never submitted, so it fails over and ends identically.
+        message = if Mcp::Tools::ReviewDecline.declined?(run.reload)
+          "reviewer declined to perform the #{review_step_kind}"
+        else
+          "agent didn't call #{review_submit_tool}"
+        end
+        fail_for_missing_required_tools!([ review_submit_tool ], message)
       end
       if evidence && evidence.state != "submitted"
         raise EvidenceVerificationFailed.new(

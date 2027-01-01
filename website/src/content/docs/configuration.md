@@ -284,6 +284,9 @@ project directory. Identical criteria are shown once.
 cannot execute, Syrus marks the review step skipped, raises a warning, and
 continues. Set `required: true` to fail the workflow instead. A reviewer that
 does execute and returns `needs_work` still follows the normal repair loop.
+A reviewer that cannot perform the review returns `declined` instead; Syrus
+retries the review once on another provider the review's routing names, and
+treats a second decline like a reviewer that could not execute.
 
 The workflow chain is created before the workspace clone exists, so Syrus
 reads this setting from `.syrus.yml` on the repository's default branch. If

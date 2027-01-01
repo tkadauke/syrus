@@ -2,14 +2,14 @@ require "mcp"
 
 module Mcp::Tools
   class SubmitSecurityReviewTool < MCP::Tool
-    VERDICTS = %w[needs_work approved].freeze
+    VERDICTS = %w[needs_work approved declined].freeze
 
     tool_name "submit_security_review"
     description "Stores security review findings on the current Workflow."
     input_schema(
       properties: {
         critique: { type: "string", description: "Concise Markdown security critique." },
-        verdict: { type: "string", enum: VERDICTS, description: "needs_work or approved." }
+        verdict: { type: "string", enum: VERDICTS, description: "needs_work when changes are needed, approved otherwise, or declined when you cannot perform the review." }
       },
       required: %w[critique verdict]
     )
@@ -24,6 +24,9 @@ module Mcp::Tools
         normalized_verdict = Mcp::Tools.utf8(verdict).strip
         return Mcp::Tools.invalid("critique is required") if normalized_critique.empty?
         return Mcp::Tools.invalid("verdict must be one of: #{VERDICTS.join(', ')}") unless VERDICTS.include?(normalized_verdict)
+        if normalized_verdict == ReviewDecline::VERDICT
+          return ReviewDecline.record!(run, tool: "submit_security_review", reason: normalized_critique)
+        end
 
         ReviewEvidence::VerdictSubmission.call!(
           run: run, artifact_key: "security_review_iterations", review_kind: "security",

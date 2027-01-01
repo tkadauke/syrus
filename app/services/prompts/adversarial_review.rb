@@ -192,6 +192,7 @@ module Prompts
         When finished, call the `submit_adversarial_review` MCP tool exposed by `syrus-mcp-sidecar` with the exact name shown in your tool list. Do not call bare `submit_adversarial_review` unless that exact bare name is available.
         - critique: concise Markdown describing concrete findings, or a short note that you found no blocking issues.
         - verdict: "needs_work" when implementation changes are needed, otherwise "approved".
+          Use "declined" only when you cannot perform the review at all, with the reason as the critique. Never submit "needs_work" without a change for the implementer to make.
 
         The tool call must include both required fields in one payload, for example:
         {"verdict":"approved","critique":"No blocking issues found."}
