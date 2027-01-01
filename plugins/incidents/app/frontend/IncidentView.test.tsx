@@ -1413,13 +1413,18 @@ it("opens the snapshot cited by a graph event even outside the first Evidence pa
     user_id: 4,
     occurred_at: "2026-01-01T12:00:00Z"
   }
-  vi.spyOn(window, "fetch").mockImplementation(async (input) => {
+  let erased = false
+  vi.spyOn(window, "fetch").mockImplementation(async (input, init) => {
+    if (init?.method === "POST") {
+      erased = true
+      return jsonResponse({})
+    }
     const url = new URL(String(input), location.origin)
     if (url.pathname.endsWith("/work")) return jsonResponse({ responding: false, relations: { job: ["evidence"] }, links: [], incoming: [] })
-    if (url.pathname.endsWith("/timeline")) return jsonResponse({ items: [item], readers: 3 })
+    if (url.pathname.endsWith("/timeline")) return jsonResponse({ items: erased ? [] : [item], readers: 3, can_redact: true })
     if (url.pathname.endsWith("/graphs")) {
       if (!url.searchParams.has("graph")) return jsonResponse({ graphs: [], writable: false })
-      if (url.searchParams.get("graph") !== "7" || url.searchParams.get("version") !== "2") return jsonResponse({}, 404)
+      if (erased || url.searchParams.get("graph") !== "7" || url.searchParams.get("version") !== "2") return jsonResponse({}, 404)
       return jsonResponse({
         latest: 4,
         graph: {
@@ -1444,4 +1449,9 @@ it("opens the snapshot cited by a graph event even outside the first Evidence pa
   expect(screen.queryByRole("button", { name: "Restore v2" })).toBeNull()
   const activity = within(screen.getByRole("complementary"))
   expect(await activity.findByRole("link", { name: "graph:7:v2" })).toHaveAttribute("href", "?work=1&source=1&graph=7&version=2#graph")
+  fireEvent.click(activity.getByRole("button", { name: "Redact" }))
+  fireEvent.change(activity.getByRole("combobox", { name: /Permanently erase/ }), { target: { value: "secret" } })
+  fireEvent.click(activity.getAllByRole("button", { name: "Redact" })[0])
+  expect(await screen.findByText("No graphs yet.")).toBeVisible()
+  expect(screen.queryByText("Older snapshot")).toBeNull()
 })

@@ -51,7 +51,7 @@ module Incidents
     ]
     route :get, "/api/v1/app/incident_preferences", to: "api/v1/app/incident_decisions#preferences"
     route :post, "/api/v1/app/incident_preferences", to: "api/v1/app/incident_decisions#save_preferences"
-    private_transcript_tools "search_incidents", "list_incidents", "read_incident", "find_related_incidents", "read_incident_review", "draft_incident_review", "request_incident_review_sign_off", "list_outstanding_incident_work", "propose_incident_follow_up", "set_incident_disposition", "list_incident_links", "link_incident_resource", "unlink_incident_resource", "connect_incident_chat", "preview_incident_chat", "read_incident_timeline", "write_incident_timeline", "list_incident_media", "attach_incident_media", "read_incident_media"
+    private_transcript_tools "search_incidents", "list_incidents", "read_incident", "find_related_incidents", "read_incident_review", "draft_incident_review", "request_incident_review_sign_off", "list_outstanding_incident_work", "propose_incident_follow_up", "set_incident_disposition", "list_incident_links", "link_incident_resource", "unlink_incident_resource", "connect_incident_chat", "preview_incident_chat", "read_incident_graphs", "publish_incident_graph", "read_incident_timeline", "write_incident_timeline", "list_incident_media", "attach_incident_media", "read_incident_media"
     toolkit chat_tools: "Incidents::ChatToolSet", workflow_tools: "Incidents::WorkflowToolSet", permissions: "Incidents::PermissionProvider"
     route :get, "/api/v1/app/incident_decisions", to: "api/v1/app/incident_decisions#index"
     route :get, "/api/v1/app/incident_decisions/options", to: "api/v1/app/incident_decisions#options"

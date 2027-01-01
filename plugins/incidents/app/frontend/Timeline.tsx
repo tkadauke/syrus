@@ -190,9 +190,13 @@ export function Timeline({ reference, composer, revealReview, showReport, merged
     time: occurred,
     setTime
   } = gallery ? composer.media : discussion ? composer.comments : composer.timeline
-  function navigate(next: Record<string, string>) {
+  function navigate(next: Record<string, string>, erasedGraph?: number) {
     const search = new URLSearchParams(params)
     for (const key of ["entry", "comments", "digest", "media", "cursor", "comment_cursor"]) search.delete(key)
+    if (erasedGraph && Number(search.get("graph")) === erasedGraph) {
+      search.delete("graph")
+      search.delete("version")
+    }
     if (merged) search.set("source", "1")
     for (const [key, value] of Object.entries(next)) search.set(key, value)
     setParams(search, { state, preventScrollReset: true })
@@ -214,7 +218,11 @@ export function Timeline({ reference, composer, revealReview, showReport, merged
     mutationFn: (body: Draft & { upload?: FormData; body?: FormDataEntryValue; reason?: FormDataEntryValue | null; occurred_at?: string }) =>
       body.upload ? postForm(mediaEndpoint, body.upload) : postJson(endpoint, body),
     // The user can switch tabs before an upload finishes. Clear only its originating draft.
-    onMutate: () => ({ reset, url }),
+    onMutate: (body) => ({
+      reset,
+      url,
+      erasedGraph: body.operation === "redact" ? data?.items.find((item) => item.entry_id === body.entry_id)?.graph_id : undefined
+    }),
     onSuccess: async (_, variables, origin) => {
       if (variables.operation === "highlight" || variables.operation === "unhighlight") return
       if (variables.operation === "redact") {
@@ -227,7 +235,7 @@ export function Timeline({ reference, composer, revealReview, showReport, merged
       origin.reset({ operation: "comment" })
       if (origin.url !== url) return
       setPosted((n) => n + 1)
-      navigate(gallery ? { media: "1" } : discussion ? { comments: "1" } : {})
+      navigate(gallery ? { media: "1" } : discussion ? { comments: "1" } : {}, origin.erasedGraph)
     },
     onSettled: () => client.invalidateQueries({ queryKey: ["incidents"] })
   })
