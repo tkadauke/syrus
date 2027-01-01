@@ -40,7 +40,7 @@ function GraphCard({ graph }: { graph: Graph }) {
       <div>
         <div className="flex flex-wrap items-center gap-2">
           <h3 className="text-base font-bold">{graph.title}</h3>
-          <span className="rounded border border-border bg-page px-2 text-xs text-brand">↶ v{graph.version}</span>
+          <span className="rounded border border-border bg-page px-2 text-xs text-brand">{t("graph.version", { version: graph.version })}</span>
           <span className="ml-auto rounded bg-page px-2 text-xs text-text-secondary">{t("graph.local")}</span>
           <button
             type="button"

@@ -1,5 +1,6 @@
 {
   "graph": {
+    "version": "↶ v{{version}}",
     "heading": "Diagramme",
     "add": "Diagramm hinzufügen",
     "more": "Ältere Diagramme",
