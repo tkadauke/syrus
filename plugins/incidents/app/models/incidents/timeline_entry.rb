@@ -2,6 +2,7 @@ module Incidents
   class TimelineEntry < Syrus::Host::Record
     self.table_name = "incident_timeline_entries"
     belongs_to :incident
+    belongs_to :graph_root, class_name: "Incidents::TimelineEntry", optional: true
     has_many :timeline_changes
     has_many :mentions
     has_one :upload

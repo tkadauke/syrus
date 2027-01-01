@@ -2296,13 +2296,16 @@
       ],
       "plugin_migrations": [
         "plugins/incidents/db/migrate/20261230024747_create_incident_timeline_entries.rb",
-        "plugins/incidents/db/migrate/20261230082656_add_group_chat_to_incidents.rb"
+        "plugins/incidents/db/migrate/20261230082656_add_group_chat_to_incidents.rb",
+        "plugins/incidents/db/migrate/20270101225723_track_incident_graph_publications.rb"
       ],
       "classification": "structural",
       "rules": {
+        "incident_timeline_entries_orphan_graph_root_id": {"family": "orphan","key": "graph_root_id","sources": ["Incidents::TimelineEntry.graph_root"],"adapters": ["mysql","sqlite"]},
         "incident_timeline_entries_orphan_incident_id": {"family": "orphan","key": "incident_id","sources": ["Incidents::TimelineEntry.incident"],"adapters": ["mysql","sqlite"]},
         "incident_timeline_entries_required_columns": {"family": "required","key": "columns","sources": ["db/schema.rb"],"adapters": ["mysql","sqlite"]},
-        "incident_timeline_entries_unique_inde_309cf500e237": {"family": "unique","key": "index_incident_timeline_entries_on_promotion_revision","sources": ["db/schema.rb"],"adapters": ["mysql","sqlite"]}
+        "incident_timeline_entries_unique_inde_309cf500e237": {"family": "unique","key": "index_incident_timeline_entries_on_promotion_revision","sources": ["db/schema.rb"],"adapters": ["mysql","sqlite"]},
+        "incident_timeline_entries_unique_inde_3176e2f84847": {"family": "unique","key": "index_incident_timeline_entries_on_graph_request","sources": ["db/schema.rb"],"adapters": ["mysql","sqlite"]}
       },
       "unresolved_ids": [
         "chat_session_id",

@@ -146,6 +146,9 @@ RSpec.describe "Incident evidence graphs", type: :request do
       expect(response.status).to eq(200)
       expect(page["graphs"]).to be_empty
       expect(Incidents::GraphSnapshot.all).to be_empty
+      root = Incidents::TimelineEntry.find(id)
+      events = Incidents::TimelineEntry.find(rows.filter_map { |row| row["entry_id"] if row["graph_version"] })
+      expect(events).to all(have_attributes(graph_root: root, body: nil, graph_revision: nil))
       get path, params: { graph: id, version: 1 }
       expect(response.status).to eq(404)
       expect { Incidents::TimelineEntry.validate_evidence!(incident, "graph:#{id}:v2") }.to raise_error(Incidents::Decisions::Invalid)
