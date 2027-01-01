@@ -141,7 +141,7 @@ cardinality.
 |---|---|
 | `syrus_job_state{state}` | Jobs grouped by state |
 | `syrus_landing_queue_depth{blocked_reason}` | approved/landing Jobs by why they are not landing yet, `"none"` meaning eligible |
-| `syrus_queue_table_rows` | total Solid Queue row count across every table |
+| `syrus_queue_table_rows` | Exact count of rows in `solid_queue_jobs`, reused for five minutes to avoid scanning retained history on every tick |
 | `syrus_jobs_landed_total` | Jobs whose PR reached the base branch |
 | `syrus_time_to_land_seconds` | wall clock from Job creation to landing |
 | `syrus_runs_total{state,trigger_kind}` | Runs by terminal state |

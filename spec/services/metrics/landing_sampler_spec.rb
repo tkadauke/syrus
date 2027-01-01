@@ -54,6 +54,10 @@ RSpec.describe Metrics::LandingSampler do
   let(:cache) { ActiveSupport::Cache::MemoryStore.new }
   let(:queue_source) { FakeLandingQueueSource.new }
 
+  # Job fixtures can autoload cancellation attribution. Register its counters
+  # before swapping registries so the process-wide catalog keeps them.
+  before(:context) { Workflows::CancellationAttribution.declare_metrics! }
+
   before do
     allow(Syrus::Metrics).to receive(:registry).and_return(Syrus::Metrics::Registry.new)
     AppEvents.declare_metrics!
@@ -265,6 +269,34 @@ RSpec.describe Metrics::LandingSampler do
       expect(rendered).to include('syrus_run_duration_seconds_count{step_kind="implement"} 1')
       expect(rendered).to include("syrus_jobs_landed_total 1")
       expect(rendered).to include("syrus_queue_completed_total 7")
+    end
+
+    it "reuses the full queue count for five minutes while still sampling completions" do
+      t0 = Time.current
+      queue_source.table_rows = 100
+      travel_to(t0) { sample! }
+
+      queue_source.table_rows = 120
+      queue_source.completed_count_value = 7
+      travel_to(t0 + 1.minute) do
+        expect(sample![:queue_table_rows]).to eq(100)
+        refresh!
+        expect(Syrus::Metrics.render).to include("syrus_queue_completed_total 7")
+      end
+
+      travel_to(t0 + 4.minutes) { expect(sample![:queue_table_rows]).to eq(100) }
+      travel_to(t0 + 5.minutes + 1.second) do
+        expect(sample![:queue_table_rows]).to eq(120)
+      end
+    end
+
+    it "retries a failed queue count on the next tick without caching the fallback" do
+      t0 = Time.current
+      queue_source.table_rows = ActiveRecord::StatementInvalid.new("timeout")
+      travel_to(t0) { expect(sample![:queue_table_rows]).to eq(0) }
+
+      queue_source.table_rows = 42
+      travel_to(t0 + 1.minute) { expect(sample![:queue_table_rows]).to eq(42) }
     end
 
     it "caches job_state, landing_queue_depth and queue_table_rows for the scrape path" do

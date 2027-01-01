@@ -37,6 +37,8 @@ module Metrics
     CACHE_KEY = "syrus:metrics:landing_sample".freeze
     CURSOR_CACHE_KEY = "syrus:metrics:landing_sample:cursor".freeze
     TOTALS_CACHE_KEY = "syrus:metrics:landing_sample:totals".freeze
+    QUEUE_ROWS_CACHE_KEY = "syrus:metrics:landing_sample:queue_rows".freeze
+    QUEUE_ROWS_TTL = 5.minutes
     # Same reasoning as QueueSampler::CACHE_TTL: longer than the sampling
     # period so one missed tick does not blank the dashboard, short enough
     # that a dead sampler stops reporting rather than showing stale numbers.
@@ -78,7 +80,7 @@ module Metrics
                 comment: "Solid Queue executions that finished -- pairs with syrus_global_queue_ready_count " \
                          "for the queue-starved alert"
         gauge :queue_table_rows,
-              comment: "Total Solid Queue row count across every table, the table-level companion to " \
+              comment: "Rows in solid_queue_jobs (cached for five minutes), the table-level companion to " \
                        "syrus_global_queue_orphaned_rows (GLOBAL -- aggregate with max by, never sum)"
       end
     end
@@ -114,7 +116,7 @@ module Metrics
         sampled_at: now,
         job_state: guard("job state", {}) { source.job_state_counts },
         landing_queue_depth: guard("landing queue depth", {}) { source.landing_queue_blocked_reason_counts },
-        queue_table_rows: guard("queue table rows", 0) { queue_source.table_rows }
+        queue_table_rows: queue_table_rows
       }
       Rails.cache.write(CACHE_KEY, payload, expires_in: CACHE_TTL)
       payload
@@ -146,6 +148,15 @@ module Metrics
     private
 
     attr_reader :source, :queue_source
+
+    # The full count scans retained history on MySQL. Table growth tolerates
+    # a slower cadence than throughput. Keep the fallback outside the cache
+    # so a failed read is retried on the next tick.
+    def queue_table_rows
+      guard("queue table rows", 0) do
+        Rails.cache.fetch(QUEUE_ROWS_CACHE_KEY, expires_in: QUEUE_ROWS_TTL) { queue_source.table_rows }
+      end
+    end
 
     def set_each(metric, values, tag)
       gauge = Syrus::Metrics.gauge(metric)

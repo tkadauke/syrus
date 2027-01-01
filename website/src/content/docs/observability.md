@@ -97,6 +97,10 @@ on stale or repeatedly failing journals, aging unsaved workspaces, sustained
 push failures, and anomalous or capped daily spend; their thresholds are
 tunable in the rules file.
 
+Use `syrus_queue_table_rows` to track growth in the Solid Queue jobs table.
+Syrus caches this count for five minutes. For a current view of throughput,
+use the rate of `syrus_queue_completed_total`, which updates every minute.
+
 Alarm-severity `SystemAlerts` can also leave the browser through
 `SYRUS_ALERT_WEBHOOK_URL` and/or `SYRUS_ALERT_EMAIL_TO`. A recurring background
 job evaluates the same alert pipeline every minute, so delivery does not depend
