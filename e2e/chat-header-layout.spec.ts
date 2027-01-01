@@ -89,6 +89,7 @@ for (const width of [1728, 1280]) {
     const row = { top: 0, height: 52, border: 1, divider: 51 }
     expect(await watcher.evaluate((w) => w.baseline)).toEqual({ sidebar: row, title: row, workspace: row })
     const titleRow = page.locator("header").filter({ has: page.locator("h1") })
+    await expect(titleRow.getByTestId("goto-trigger")).toBeVisible()
     const bounds = await titleRow.evaluate((el) => {
       const { left, right } = el.getBoundingClientRect()
       return { left, right }
