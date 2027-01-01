@@ -45,6 +45,58 @@ it("links the repository list to the stable reference", async () => {
   expect(String(fetch.mock.calls[0][0])).toContain("/api/v1/app/repositories/3/incidents")
 })
 
+it("shows the incident summary and returns from detail to the filtered repository page", async () => {
+  const path = "/repositories/3/plugin/incidents?q=saved&offset=50"
+  const row = { ...incident, state: "active", repository_slugs: ["acme/build"], lead_user_id: 8, last_activity_at: "2026-02-01T00:00:00Z" }
+  vi.spyOn(window, "fetch").mockImplementation(async (input) => {
+    if (String(input).includes("/repositories/3/incidents")) return jsonResponse({ incidents: [row], next_offset: 100 })
+    return jsonResponse({ incident: { ...incident, repositories: [] }, decisions: [], items: [] })
+  })
+  visit(path)
+  const title = await screen.findByRole("link", { name: incident.title })
+  expect(screen.getByText("Active")).toBeVisible()
+  expect(screen.getByText("acme/build")).toBeVisible()
+  expect(screen.getByText("Lead · User #8")).toBeVisible()
+  expect(screen.getByText(/Last activity/)).toHaveAttribute("datetime", row.last_activity_at)
+  expect(screen.getByRole("link", { name: "More results" })).toHaveAttribute("href", "/repositories/3/plugin/incidents?q=saved&offset=100")
+  fireEvent.click(title)
+  const back = await screen.findByRole("link", { name: "Incidents" })
+  expect(back).toHaveAttribute("href", path)
+  fireEvent.click(back)
+  expect(await screen.findByRole("link", { name: incident.title })).toBeVisible()
+})
+
+it("returns from the repository report to the original list cursor", async () => {
+  const path = "/repositories/3/plugin/incidents?before=94"
+  const unknown = { seconds: null, unknown: 1 }
+  const total = { incidents: 0, episodes: 0, recurrences: 0, impact: null, detection: unknown, recovery: unknown, mitigation: unknown }
+  vi.spyOn(window, "fetch").mockImplementation(async (input) => {
+    if (!String(input).includes("report=1")) return jsonResponse({ incidents: [] })
+    return jsonResponse({
+      filter: { and: [] },
+      group: "active",
+      rows: [],
+      counts: { active: 0 },
+      offset: 0,
+      page_size: 25,
+      impact: { total, months: [], levels: [], areas: [] }
+    })
+  })
+  visit(path)
+  fireEvent.click(await screen.findByText("Incident views"))
+  expect(screen.queryByRole("link", { name: "Filing requests" })).toBeNull()
+  fireEvent.click(screen.getByRole("link", { name: "Response duties and impact" }))
+  fireEvent.click(await screen.findByRole("link", { name: "Incidents" }))
+  expect(await screen.findByRole("link", { name: "Latest" })).toBeVisible()
+})
+
+it("opens the source link form from a direct link", async () => {
+  vi.spyOn(window, "fetch").mockImplementation(async () => jsonResponse({ incidents: [] }))
+  visit("/incidents?from=job&ref=4&link=1")
+  expect(await screen.findByLabelText("Existing incident reference")).toBeVisible()
+  expect(screen.queryByRole("button", { name: "File incident" })).toBeNull()
+})
+
 it("loads a readable alias and shows a planned objective", async () => {
   vi.spyOn(window, "fetch").mockResolvedValue(
     jsonResponse({
@@ -99,12 +151,33 @@ it("shows evidence to readers and sends only the displayed revision and decision
   })
 })
 
+it("keeps pending filing actions available through the decisions anchor", async () => {
+  stubScrollIntoView()
+  const row = {
+    id: 8,
+    action: "file",
+    revision: "pending",
+    proposal: { title: "Delayed builds" },
+    requester: { user_id: 4, created_at: "2026-01-01T00:00:00Z" },
+    can_decide: true
+  }
+  vi.spyOn(window, "fetch").mockImplementation(async () => jsonResponse({ decisions: [row] }))
+  visit("/incidents#incident-decisions")
+  expect(await screen.findByText("Delayed builds")).toBeVisible()
+  expect(screen.getByRole("button", { name: "Review and edit" })).toBeEnabled()
+  expect(screen.getByRole("button", { name: "Dismiss" })).toBeDisabled()
+})
+
 it("pages through filing requests and resets the cursor for history", async () => {
   const fetch = vi.spyOn(window, "fetch").mockImplementation(async (url) => {
     if (!String(url).includes("incident_decisions")) return jsonResponse({ incidents: [] })
     return jsonResponse({ decisions: [], next_before: String(url).includes("?") ? null : 17 })
   })
   visit("/incidents")
+  expect(await screen.findByText("No incidents to show.")).toBeVisible()
+  expect(screen.queryByRole("heading", { name: "Filing requests" })).toBeNull()
+  fireEvent.click(screen.getByText("Incident views"))
+  fireEvent.click(screen.getByRole("link", { name: "Filing requests" }))
   fireEvent.click(await screen.findByRole("button", { name: "Older requests" }))
   expect(await screen.findByRole("button", { name: "Latest" })).toBeInTheDocument()
   expect(fetch.mock.calls.some(([url]) => String(url).endsWith("incident_decisions?before=17"))).toBe(true)
@@ -221,8 +294,12 @@ it("links subscription updates to their incidents", async () => {
     { ...source, action: "resolve", outcome: "accepted" }
   ]
   vi.spyOn(window, "fetch").mockImplementation(async () => jsonResponse({ incidents: [], decisions: [], updates }))
-  visit("/incidents")
+  visit("/incidents?q=saved&offset=50")
+  fireEvent.click(await screen.findByText("Incident views"))
+  expect(screen.queryByText(/Lead changed/)).toBeNull()
+  fireEvent.click(screen.getByRole("link", { name: "Recent updates" }))
   expect(await screen.findByText("Lead changed", { exact: false })).toBeInTheDocument()
+  expect(screen.getByRole("link", { name: "Incidents" })).toHaveAttribute("href", "/incidents?q=saved&offset=50")
   expect(screen.getByText(/Resolve incident · Accepted/)).toBeInTheDocument()
   expect(screen.getAllByRole("link", { name: /INC-7 · Delayed builds/ })[0]).toHaveAttribute("href", incident.web_path)
 })

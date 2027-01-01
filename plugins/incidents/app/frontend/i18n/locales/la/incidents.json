@@ -1,5 +1,4 @@
 {
-  "searchHint": "Quaere per notam INC vel textum. Filtra coniunge. Utere user-ID aut coworker-ID pro respondentibus et nota ut JOB-123 pro operibus conexis.",
   "firstResults": "Prima inventa",
   "moreResults": "Plura inventa",
   "alerts": {
@@ -112,7 +111,10 @@
   "shareAudience_other": "Communica cum omnibus lectoribus casus {{destination}} ({{count}}), quorum {{outside}} extra colloquium sunt. Etiam lectores futuri hoc exemplum videbunt.",
   "confirmShare": "Confirma et communica",
   "selectChatEvidence": "Testimonium elige",
-  "updates": "Nuntii de rebus subscriptis",
+  "views": "Conspectus casuum",
+  "updates": "Nuntii recentes",
+  "noUpdates": "Nulli nuntii recentes.",
+  "lastActivity": "Ultima actio",
   "leadChanged": "Dux mutatus est",
   "requested": "Postulatum",
   "title": "Casus",

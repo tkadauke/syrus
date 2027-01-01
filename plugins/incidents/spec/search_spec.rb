@@ -30,6 +30,21 @@ RSpec.describe "Incident history search", type: :request do
       body: body, occurred_at: Time.current)
   end
 
+  it "shows only readable repositories and the latest recorded activity on ordinary and filtered rows" do
+    incident.incident_repositories.create!(repository: Factories.repository)
+    incident.update!(lead_user_id: user.id)
+    travel 1.minute do
+      entry = comment("Recovered")
+      q = Filters::QueryParam.encode("and" => [ { field: "level", op: "is", value: "L2" } ])
+      [ "/api/v1/app/incidents", "/api/v1/app/repositories/#{repo.id}/incidents?q=#{q}" ].each do |path|
+        get path
+        expect(response.parsed_body.fetch("incidents")).to contain_exactly(include(
+          "repository_slugs" => [ repo.slug ], "lead_user_id" => user.id, "state" => "active",
+          "last_activity_at" => entry.created_at.iso8601))
+      end
+    end
+  end
+
   it "searches history locally with Global Search off, including exact references and old slugs" do
     PluginRecord.find_or_create_by!(name: "global_search").update!(enabled: false, disableable: true)
     expect(Syrus::PluginRegistry.providers_for("global_search:source")).not_to include(source)
