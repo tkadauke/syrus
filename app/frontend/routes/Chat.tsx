@@ -12,9 +12,10 @@ import type {
   UIEvent,
   WheelEvent as ReactWheelEvent
 } from "react"
-import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
+import { lazy, Suspense, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom"
 import { ApiError } from "../api/client"
+import { GoToTriggerSlot } from "../components/goto/GoToTrigger"
 import { NoticeToast } from "../components/NoticeToast"
 import { useTimeZones } from "../contexts/TimeZoneContext"
 import { ProviderAvailabilityWarning } from "../components/ProviderAvailabilityWarning"
@@ -2159,6 +2160,7 @@ function ChatColumn({
   const { t } = useT("chat")
   const isDesktop = useMediaQuery("(min-width: 1024px)", true)
   const activeGoal = currentChatGoal(payload)
+  const triggerSlot = useContext(GoToTriggerSlot)
   const landing = payload.messages.length === 0 && !hasSentFirstMessage && !activeGoal
   const title = chatDisplayTitle(payload.chat)
   const showsLocalConnection = payload.local_mode_enabled && payload.chat.mode === "local" && payload.chat.local_daemon_state === "connected"
@@ -2234,6 +2236,7 @@ function ChatColumn({
               <ProviderAvailabilityWarning availability={payload.chat.provider_availability} className="mt-1" />
             </h1>
           </div>
+          {triggerSlot ? <div className="shrink-0" ref={triggerSlot} /> : null}
         </header>
       ) : null}
       {payload.chat.read_only ? (
