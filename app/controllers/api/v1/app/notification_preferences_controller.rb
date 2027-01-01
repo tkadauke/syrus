@@ -27,7 +27,8 @@ module Api
         def preferences_payload
           {
             notification_preferences: Current.user.reload.notification_preferences,
-            approval_delivery_preferences: Current.user.approval_delivery_preferences
+            approval_delivery_preferences: Current.user.approval_delivery_preferences,
+            ui_panels: ::App::UiSlotsPayload.panels_for(slot: "settings.notifications", context: { user: Current.user })
           }
         end
 
