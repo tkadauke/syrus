@@ -50,7 +50,7 @@ function authorizedRoute({ url, id }: Target, owner: Descriptor) {
   return matchesRoute(path, query, owner.routes)
 }
 
-function matchesRoute(path: string, query: string | undefined, routes: string[]) {
+export function matchesRoute(path: string, query: string | undefined, routes: string[]) {
   const segments = path.split("/")
   return routes.some((template) => {
     if (typeof template !== "string" || template.length > 1024) return false
@@ -99,6 +99,59 @@ function validAdvanced(link: unknown, owner: Descriptor): AdvancedLink | undefin
   return { url, title: typeof title === "string" && title.trim() && title.length <= 120 ? title : undefined }
 }
 
+// Slugs may use a space, a hyphen or no separator. Providers decide which slugs and bare numbers they resolve.
+const IDENTIFIER_SHAPE = /^(?:[a-z][a-z0-9]*[\s-]?\d+|\d+)$/i
+
+/**
+ * A provider can resolve this identifier-shaped query when it declares a pattern that matched, or when
+ * it owns the slug prefix ("INC" in "INC-12") even though it declares no pattern.
+ */
+export function claimsIdentifier(entry: Descriptor, query: string) {
+  if (!IDENTIFIER_SHAPE.test(query)) return false
+  if (entry.pattern !== undefined) return true
+  const prefix = /^[a-z][a-z0-9]*?(?=[\s-]?\d+$)/i.exec(query)?.[0]?.toUpperCase()
+  return Boolean(prefix) && entry.owns.some((owned) => owned.startsWith("slug:") && owned.slice(5).toUpperCase() === prefix)
+}
+
+// Leave browser connections available for foreground visits and the destination itself.
+// A provider's deadline starts only when a worker actually dispatches its request.
+const MAX_REMOTE_SEARCHES = 3
+
+// Match Navigation::Dispatch::MAX_SOURCES. Keep high-priority lookups
+// independent so a slow title provider cannot hold up a page or slug.
+const MAX_SOURCES = 5
+
+async function searchProviders(entries: Descriptor[], query: string, active: () => boolean, dispatch: (group: Descriptor[]) => Promise<Batch[]>) {
+  const batches: Batch[] = []
+  const identifiers: number[] = []
+  const navigation: number[] = []
+  const records: number[] = []
+  const run = async (indices: number[]) => {
+    const results = await dispatch(indices.map((index) => entries[index]))
+    indices.forEach((index, position) => {
+      batches[index] = results[position]
+    })
+  }
+  const tasks: Promise<void>[] = []
+  entries.forEach((entry, index) => {
+    if (entry.local) tasks.push(run([index]))
+    else if (claimsIdentifier(entry, query)) identifiers.push(index)
+    else if (entry.pageIds || entry.owns.some((key) => key.startsWith("folder:"))) navigation.push(index)
+    else records.push(index)
+  })
+  const remote = [...identifiers, ...navigation].map((index) => [index])
+  // Spread title lookups across workers while amortizing access checks.
+  const size = Math.min(MAX_SOURCES, Math.ceil(records.length / MAX_REMOTE_SEARCHES))
+  for (let i = 0; i < records.length; i += size) remote.push(records.slice(i, i + size))
+  let next = 0
+  const worker = async () => {
+    while (active() && next < remote.length) await run(remote[next++])
+  }
+  for (let i = 0; i < Math.min(MAX_REMOTE_SEARCHES, remote.length); i++) tasks.push(worker())
+  await Promise.all(tasks)
+  return batches
+}
+
 /** Providers asked about this query, in manifest order. Shared by search and the dialog's loading state. */
 function eligibleProviders(manifest: Manifest, query: string, category: Context["category"], filter?: Filter) {
   if (query.length > 256) return []
@@ -144,9 +197,18 @@ function validTarget(row: Target, manifest: Manifest, context: Context, local?: 
   )
 }
 
+export type Favorite = Target & { position: number }
+export type Usage = Record<string, { frequency: number; recency: number; picks: number }>
+export type FavoriteList = { recents?: Target[]; usage?: Usage; shortcutsEnabled: boolean; targets: Favorite[]; revision: string; failed: boolean }
+export type FavoriteChange =
+  | { operation: "add"; id: string; owner: string }
+  | { operation: "remove"; id: string; revision: string }
+  | { operation: "order"; ids: string[]; revision: string }
+
 export class NavigationClient {
   private rejected?: Manifest
   private rejectionListeners = new Set<() => void>()
+  private pendingVisit?: Promise<void>
   private epoch = new AbortController()
   private unsubscribe = subscribeToPluginContributions(({ kind }) => {
     if (kind === "navigation_provider") this.invalidate()
@@ -170,6 +232,7 @@ export class NavigationClient {
   }
 
   invalidate() {
+    this.pendingVisit = undefined
     this.epoch.abort()
     this.epoch = new AbortController()
   }
@@ -194,78 +257,170 @@ export class NavigationClient {
     return this.run({ ids }, context, publish)
   }
 
+  private rejectScope(manifest: Manifest) {
+    this.rejected = manifest
+    this.invalidate()
+    this.rejectionListeners.forEach((listener) => listener())
+    this.onStale()
+  }
+
+  async visit(navigation_route: string, foreground: boolean, selected?: Target) {
+    const manifest = this.current()
+    if (!manifest || this.isRejected()) return
+    const signal = this.epoch.signal
+    const previous = this.pendingVisit
+    const write = async () => {
+      if (previous) await previous
+      if (signal.aborted || this.current()?.scope !== manifest.scope || this.isRejected()) return
+      try {
+        await postJson(
+          "/api/v1/app/navigation/visit",
+          {
+            scope: manifest.scope,
+            navigation_route,
+            foreground,
+            ...(selected && { id: selected.id, owner: selected.owner })
+          },
+          signal
+        )
+      } catch (error) {
+        if (signal.aborted || this.current()?.scope !== manifest.scope) return
+        if (error instanceof ApiError && [401, 403, 409].includes(error.status)) this.rejectScope(manifest)
+        else reportHandledError(error, { surface: "navigation", operation: "visit", stage: "request", recoverability: "retryable" })
+      }
+    }
+    // Serialize within this client so slow provider resolution cannot
+    // timestamp an earlier transition after a later one.
+    const pending = (this.pendingVisit = write())
+    try {
+      await pending
+    } finally {
+      if (this.pendingVisit === pending) this.pendingVisit = undefined
+    }
+  }
+
+  async favorites(cancel: AbortSignal, change?: FavoriteChange, favoritesOnly = false): Promise<FavoriteList | undefined> {
+    const manifest = this.current()
+    if (!manifest || this.isRejected()) return
+    const signal = AbortSignal.any([cancel, this.epoch.signal])
+    const active = () => !signal.aborted && manifest.scope === this.current()?.scope
+    while (!favoritesOnly && this.pendingVisit && active()) await this.pendingVisit
+    if (!active() || this.isRejected()) return
+    const path = "/api/v1/app/navigation/favorites" + (change ? "/" + change.operation : "")
+    try {
+      const result = await postJson<FavoriteList & { scope: string }>(
+        path,
+        { scope: manifest.scope, ...change, ...(favoritesOnly && { favoritesOnly }) },
+        signal
+      )
+      if (!active()) return
+      if (result.scope !== manifest.scope) {
+        this.rejectScope(manifest)
+        return
+      }
+      const context = { category: "all" as const, limit: result.targets.length, signal }
+      const targets = result.targets.filter((row) => validTarget(row, manifest, context) && Number.isInteger(row.position) && row.position > 0)
+      const unique = new Set(targets.map((row) => row.position)).size === targets.length && new Set(targets.map((row) => row.id)).size === targets.length
+      return {
+        targets,
+        recents: result.recents?.filter((row) => validTarget(row, manifest, context)),
+        usage: result.usage,
+        shortcutsEnabled: result.shortcutsEnabled,
+        revision: result.revision,
+        failed: result.failed !== false || !unique || targets.length !== result.targets.length
+      }
+    } catch (error) {
+      if (!active()) return
+      if (error instanceof ApiError && [401, 403, 409].includes(error.status)) {
+        this.rejectScope(manifest)
+        return
+      }
+      throw error
+    }
+  }
+
   private async run(input: { query: string } | { ids: string[] }, context: Context, publish?: Publish, filter?: Filter) {
     const manifest = this.current()
     if (!manifest || manifest === this.rejected || context.signal.aborted || this.epoch.signal.aborted) return []
-    const rejectScope = () => {
-      this.rejected = manifest
-      this.invalidate()
-      this.rejectionListeners.forEach((listener) => listener())
-      this.onStale()
-    }
+    const rejectScope = () => this.rejectScope(manifest)
     const scope = manifest.scope
     const signal = AbortSignal.any([context.signal, this.epoch.signal])
     const active = () => !signal.aborted && scope === this.current()?.scope
     const limit = Math.min(40, Math.max(1, Math.floor(context.limit)))
     const { page, category, repositoryId } = context
     const params = { page, category, repositoryId, limit, scope: manifest.scope }
-    const tasks: Array<Promise<Batch>> = []
+    // Allow for browser connection contention during page load, but bound the
+    // entire search so queued Enter cannot wait one timeout per wave.
+    const searchDeadline = "query" in input ? AbortSignal.timeout(6000) : undefined
+    let batches: Batch[]
 
-    const schedule = (entry: Descriptor, body: { query: string } | { ids: string[] }) => {
-      const source = entry.id
-      const timeout = AbortSignal.timeout(1500)
-      const child = AbortSignal.any([signal, timeout])
+    const dispatch = (group: Descriptor[], body: typeof input) => {
+      const [entry] = group
+      const failures = group.map(({ id: source }) => ({ source, targets: [], failed: true }))
+      const child =
+        searchDeadline && !entry.local
+          ? AbortSignal.any([signal, searchDeadline, AbortSignal.timeout(3000)])
+          : AbortSignal.any([signal, AbortSignal.timeout(1500)])
       const ctx = { ...context, limit, signal: child }
-      const request = async (): Promise<Batch> => {
+      const request = async (): Promise<Batch[]> => {
+        if (child.aborted) return failures
         const local = entry.local ? localProvider(entry) : undefined
-        if (entry.local && !local) return { source, targets: [], failed: true }
-        const response: Response = local
-          ? {
-              targets: await ("query" in body ? local.search(body.query, ctx) : local.resolve(body.ids, ctx)),
-              failed: false,
-              scope: manifest.scope,
-              advancedSearch: "query" in body ? await local.advancedSearch?.(body.query, ctx) : undefined
-            }
-          : await postJson<Response>("/api/v1/app/navigation/" + ("query" in body ? "search" : "resolve"), { ...params, ...body, provider: entry.id }, child)
-        if (!active() || child.aborted) return { source, targets: [], failed: true }
+        if (entry.local && !local) return failures
+        const validate = (owner: Descriptor, response: Omit<Response, "scope">): Batch => {
+          const targets = response.targets
+            .slice(0, limit)
+            .filter(
+              (row) =>
+                (!("ids" in body) || body.ids.includes(row.id)) &&
+                validTarget(row, manifest, context, local ? owner : undefined, "query" in body ? body.query : undefined)
+            )
+          return { source: owner.id, targets, failed: response.failed, advanced: validAdvanced(response.advancedSearch, owner) }
+        }
+        if (local) {
+          const targets = await ("query" in body ? local.search(body.query, ctx) : local.resolve(body.ids, ctx))
+          const advancedSearch = "query" in body ? await local.advancedSearch?.(body.query, ctx) : undefined
+          return [validate(entry, { targets, failed: false, advancedSearch })]
+        }
+        const endpoint = "/api/v1/app/navigation/" + ("query" in body ? "search" : "resolve")
+        const sources = group.length === 1 ? { provider: entry.id } : { providers: group.map((source) => source.id) }
+        const response = await postJson<Response | { scope: string; batches: Record<string, Omit<Response, "scope">> }>(
+          endpoint,
+          { ...params, ...body, ...sources },
+          child
+        )
+        if (!active() || child.aborted) return failures
         if (response.scope !== scope) {
           rejectScope()
-          return { source, targets: [], failed: true }
+          return failures
         }
-        const targets = response.targets
-          .slice(0, limit)
-          .filter(
-            (row) =>
-              (!("ids" in body) || body.ids.includes(row.id)) &&
-              validTarget(row, manifest, context, local ? entry : undefined, "query" in body ? body.query : undefined)
-          )
-        return { source, targets, failed: response.failed, advanced: validAdvanced(response.advancedSearch, entry) }
+        return group.map((source, i) => {
+          const result = "batches" in response ? response.batches[source.id] : group.length === 1 ? response : undefined
+          return result ? validate(source, result) : failures[i]
+        })
       }
-      const cancelled = new Promise<Batch>((resolve) => {
-        child.addEventListener("abort", () => resolve({ source, targets: [], failed: true }), { once: true })
+      const cancelled = new Promise<Batch[]>((resolve) => {
+        child.addEventListener("abort", () => resolve(failures), { once: true })
       })
-      tasks.push(
-        Promise.race([request(), cancelled])
-          .catch((error) => {
-            if (active() && !(error instanceof ApiError)) {
-              reportHandledError(error, { surface: "navigation", operation: "provider", stage: "request", recoverability: "retryable" })
-            }
-            if (active() && error instanceof ApiError && [401, 403, 409].includes(error.status)) {
-              rejectScope()
-            }
-            return { source, targets: [], failed: true }
-          })
-          .then((batch) => {
-            if (active()) publish?.(batch)
-            return batch
-          })
-      )
+      return Promise.race([request(), cancelled])
+        .catch((error) => {
+          if (active() && !(error instanceof ApiError)) {
+            reportHandledError(error, { surface: "navigation", operation: "provider", stage: "request", recoverability: "retryable" })
+          }
+          if (active() && error instanceof ApiError && [401, 403, 409].includes(error.status)) {
+            rejectScope()
+          }
+          return failures
+        })
+        .then((results) => {
+          for (const batch of results) if (active()) publish?.(batch)
+          return results
+        })
     }
 
     if ("query" in input) {
       const query = input.query
-      if (query.length > 256) return []
-      for (const entry of eligibleProviders(manifest, query, category, filter)) schedule(entry, { query })
+      const entries = eligibleProviders(manifest, query, category, filter)
+      batches = await searchProviders(entries, query, active, (group) => dispatch(group, input))
     } else {
       const groups = new Map<Descriptor, string[]>()
       for (const id of new Set(input.ids.slice(0, limit))) {
@@ -274,9 +429,8 @@ export class NavigationClient {
         if (!groups.has(owner)) groups.set(owner, [])
         groups.get(owner)?.push(id)
       }
-      groups.forEach((ids, entry) => schedule(entry, { ids }))
+      batches = (await Promise.all(Array.from(groups, ([entry, ids]) => dispatch([entry], { ids })))).flat()
     }
-    const batches = await Promise.all(tasks)
     if (!active()) return []
     const targets = batches.flatMap((batch) => batch.targets)
     if ("query" in input) {

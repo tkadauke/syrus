@@ -23,10 +23,62 @@ hid from the sidebar stay reachable. The sidebar **Search…** field and its
   selected row's tools and the tabs.
 - **G** does nothing while you type, compose text with an input method, use a
   terminal or code editor, or have another dialog open, and ignores held keys.
-  Choose **Turn off G shortcut** in the dialog footer to disable it; the
-  header button keeps working.
+  Choose **Turn off Go to shortcuts** in the dialog footer to disable both
+  **G** and the favorite shortcuts for your account across devices. Open
+  the dialog from the header to turn them back on. Arrow keys and **Enter**
+  work either way.
 
 Go to… only navigates. It does not start chats or run actions.
+
+### Recent destinations and ranking
+
+Clear the query to see **Favorites** in your chosen order, up to five
+**Recent** destinations, then **Navigation**. Each tab shows its own matches
+without duplicates. Destinations disappear when you lose access or their
+plugin is disabled.
+
+With a query, exact identifiers and explicit paths take priority. If two
+folders are called **Blocked**, visiting Jobs often can put its folder first.
+Visiting the Design Docs folder directly can reverse that order. Typing
+`docs blocked` selects the Design Docs match even if the Jobs folder is a
+favorite. Ranking never changes your favorite shortcuts.
+
+Visiting a repository tab favors its folders in that repository only.
+When a tab supports links to individual records, opening two different
+records puts both in **Recent**, with the last one you opened first.
+
+Go to… learns across devices from your foreground visits and choices in
+the dialog. Refreshes and background renders add no visits. It keeps counts
+and timestamps for up to 100 destinations per account, without saving queries,
+URLs or individual events in your navigation history. Counts halve every
+14 days. After 90 days without activity a destination stops contributing
+and is removed on your next visit. Favorites remain saved.
+
+### Favorites
+
+Select the star beside a destination to save it without opening it. Press
+**F6** to reach the selected result’s star with the keyboard. A filled star
+removes the favorite. Clear the query to see favorites first, in your saved
+order. Each tab shows only matching favorites.
+
+Press **Ctrl+Shift+1** through **Ctrl+Shift+9** on the number row to open
+a saved position from an ordinary page or anywhere in the Go to dialog
+outside edit mode, including its search field. Use the same physical keys
+even if Shift produces symbols on your layout. If your system reserves a
+combination, use the arrow keys and **Enter**. Filtering and ranking keep
+the same numbers. Other text fields, editors and terminals keep their own keys.
+If the destination changes or access cannot be verified, the shortcut
+opens nothing. Check the current order in Go to before trying again.
+
+On **All**, clear the query and choose **Edit**. Drag a row, use its move
+buttons, or press **Shift+↑** or **Shift+↓** in the search field. Changes
+are saved to your account across devices. **Esc** leaves editing first.
+Press it again to close the dialog.
+
+Unavailable destinations disappear and keep their positions. Moving a
+favorite reclaims gaps in the visible list. If access returns, displaced
+favorites reappear after the visible ones. If another device changes the
+list during an edit, check the refreshed order before trying again.
 
 ## Go to… live results
 

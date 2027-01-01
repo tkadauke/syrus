@@ -8,15 +8,20 @@ type Held = { query: string; answer: (targets?: object[]) => Promise<void> }
 /** Holds every provider request until the test answers it, echoing each request's own scope. */
 function holdProviders(page: Page) {
   const held: Held[] = []
+  const released = new Set<string>()
   void page.route(SEARCH, (route) => {
-    const body = route.request().postDataJSON() as { query: string; scope: string }
+    const body = route.request().postDataJSON() as { query: string; scope: string; providers?: string[] }
+    const reply = (targets: object[]) => {
+      const result = { targets, failed: false }
+      const batches = body.providers?.map((id) => [id, result])
+      return route.fulfill({ json: { scope: body.scope, ...(batches ? { batches: Object.fromEntries(batches) } : result) } })
+    }
+    if (released.has(body.query)) return reply([])
     return new Promise<void>((resolve) => {
       held.push({
         query: body.query,
         answer: async (targets = []) => {
-          await route
-            .fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ targets, failed: false, scope: body.scope }) })
-            .catch(() => undefined)
+          await reply(targets).catch(() => undefined)
           resolve()
         }
       })
@@ -32,23 +37,83 @@ function holdProviders(page: Page) {
     },
     forQuery: (query: string) => held.filter((entry) => entry.query === query),
     release: async () => {
+      // Later requests for this query may still be waiting for a provider slot.
+      for (const entry of held) released.add(entry.query)
       await Promise.all(held.splice(0).map((entry) => entry.answer()))
     }
   }
 }
 
 test.describe("Go to… shell", () => {
+  test("finds a saved mockup by its full title in All on the first search", async ({ page }) => {
+    await signInAsDemo(page)
+    await page.goto("/repositories")
+    await page.getByTestId("goto-trigger").click()
+    const dialog = page.getByRole("dialog", { name: "Go to" })
+    const input = dialog.getByRole("combobox")
+    await input.fill("Dashboard onboarding sketch")
+    const match = dialog.getByRole("option", { name: /Dashboard onboarding sketch.*MOCKUP-/ })
+    await expect(match).toHaveAttribute("aria-selected", "true")
+    await input.press("Enter")
+    await expect(page).toHaveURL(/\/mockups\/MOCKUP-\d+/)
+  })
+
+  test("keeps the Blocked Epics folder when switching from Navigation to All", async ({ page }) => {
+    await signInAsDemo(page)
+    await page.goto("/repositories")
+    await page.getByTestId("goto-trigger").click()
+    const dialog = page.getByRole("dialog", { name: "Go to" })
+    const input = dialog.getByRole("combobox")
+    const folder = dialog.getByRole("option").filter({ hasText: "Blocked" }).filter({ hasText: "Dashboard › Epics" })
+    await dialog.getByRole("button", { name: "Navigation", exact: true }).click()
+    await input.fill("blocked")
+    await expect(folder).toBeVisible()
+    await dialog.getByRole("button", { name: "All", exact: true }).click()
+    await expect(folder).toBeVisible()
+    await input.fill("epics blocked")
+    await expect(folder).toHaveAttribute("aria-selected", "true")
+    await input.press("Enter")
+    await expect(page).toHaveURL(/\/dashboard\/epics\?smart_folder_id=\d+/)
+  })
+
+  test("keeps the dashboard actions and Go to independently clickable", async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 })
+    await signInAsDemo(page)
+    await page.goto("/jobs")
+    await page.getByTestId("goto-trigger").click({ trial: true })
+    await page.getByRole("link", { name: "New Job", exact: true }).click({ trial: true })
+  })
+
+  test("keeps Dashboard distinct from its Jobs board after starring and reopening", async ({ page }) => {
+    await signInAsDemo(page)
+    await page.goto("/repositories")
+    const trigger = page.getByTestId("goto-trigger")
+    await trigger.click()
+    const dialog = page.getByRole("dialog", { name: "Go to" })
+    const star = dialog.getByRole("button", { name: "Favorite Dashboard", exact: true })
+    await star.click()
+    const favorites = dialog.getByRole("group", { name: "Favorites" })
+    const remove = favorites.getByRole("button", { name: "Unfavorite Dashboard", exact: true })
+    await expect(remove).toBeEnabled()
+    await page.keyboard.press("Escape")
+    await trigger.click()
+    await expect(remove).toBeEnabled()
+    await remove.click()
+    await expect(star).toBeEnabled()
+  })
+
   test("opens on g, finds pages locally while providers are slow, and opens the selection", async ({ page }) => {
     // Every provider is held open: local navigation matches must not wait for them.
     const providers = holdProviders(page)
     await signInAsDemo(page)
     await page.goto("/dashboard/jobs")
 
+    await expect(page.getByTestId("goto-trigger")).toBeVisible()
     await page.keyboard.press("g")
     const dialog = page.getByRole("dialog", { name: "Go to" })
     const input = dialog.getByRole("combobox", { name: "Search destinations" })
     await expect(input).toBeFocused()
-    await expect(dialog.getByRole("button", { name: "All" })).toHaveAttribute("aria-pressed", "true")
+    await expect(dialog.getByRole("button", { name: "All", exact: true })).toHaveAttribute("aria-pressed", "true")
 
     await input.fill("repositories")
     await expect(dialog.getByRole("option").first()).toContainText(/Repositories/i)
@@ -61,6 +126,7 @@ test.describe("Go to… shell", () => {
   test("keeps the sidebar Search shortcut separate and cycles tabs without clearing the query", async ({ page }) => {
     await signInAsDemo(page)
     await page.goto("/dashboard/jobs")
+    await expect(page.getByTestId("goto-trigger")).toBeVisible()
     await page.keyboard.press("g")
     const dialog = page.getByRole("dialog", { name: "Go to" })
     const input = dialog.getByRole("combobox")
@@ -69,7 +135,7 @@ test.describe("Go to… shell", () => {
     await expect(dialog.getByRole("button", { name: "Navigation" })).toHaveAttribute("aria-pressed", "true")
     await expect(input).toHaveValue("job")
     await input.press("Shift+Tab")
-    await expect(dialog.getByRole("button", { name: "All" })).toHaveAttribute("aria-pressed", "true")
+    await expect(dialog.getByRole("button", { name: "All", exact: true })).toHaveAttribute("aria-pressed", "true")
     // "/" inside the dialog types into the field instead of focusing the sidebar Search.
     await input.press("/")
     await expect(input).toHaveValue("job/")
@@ -81,6 +147,7 @@ test.describe("Go to… shell", () => {
     const providers = holdProviders(page)
     await signInAsDemo(page)
     await page.goto("/dashboard/jobs")
+    await expect(page.getByTestId("goto-trigger")).toBeVisible()
     await page.keyboard.press("g")
     const dialog = page.getByRole("dialog", { name: "Go to" })
     const input = dialog.getByRole("combobox")

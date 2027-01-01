@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react"
 import { subscribeToPluginContributions } from "../../pluginContributionRegistry"
 import { mergeSources } from "../../navigation/merge"
-import type { NavigationClient } from "../../navigation/client"
+import { claimsIdentifier, type NavigationClient } from "../../navigation/client"
 import type { AdvancedLink, Batch, Category, Descriptor, Manifest, Target } from "../../navigation/types"
 
 export const REMOTE_LIMIT = 20
@@ -20,9 +20,6 @@ export type LiveStatus = {
 
 type State = { key: string; batches: Record<string, Batch>; done: boolean }
 
-// Slugs may use a space, a hyphen or no separator. Providers decide which slugs and bare numbers they resolve.
-const IDENTIFIER_SHAPE = /^(?:[a-z][a-z0-9]*[\s-]?\d+|\d+)$/i
-
 export type LiveSearchInput = {
   client: NavigationClient | null | undefined
   manifest: Manifest | null | undefined
@@ -30,17 +27,6 @@ export type LiveSearchInput = {
   category: Category
   repositoryId?: number
   page?: string
-}
-
-/**
- * A provider can resolve this identifier-shaped query when it declares a pattern that matched, or when
- * it owns the slug prefix ("INC" in "INC-12") even though it declares no pattern.
- */
-export function claimsIdentifier(entry: Descriptor, query: string) {
-  if (!IDENTIFIER_SHAPE.test(query)) return false
-  if (entry.pattern !== undefined) return true
-  const prefix = /^[a-z][a-z0-9]*?(?=[\s-]?\d+$)/i.exec(query)?.[0]?.toUpperCase()
-  return Boolean(prefix) && entry.owns.some((owned) => owned.startsWith("slug:") && owned.slice(5).toUpperCase() === prefix)
 }
 
 const isLocal = (entry: Descriptor) => Boolean(entry.local)
@@ -64,7 +50,14 @@ export function useLiveSearch({ client, manifest, query, category, repositoryId,
     const off = subscribeToPluginContributions(({ kind }) => {
       if (kind === "navigation_provider") setGeneration((value) => value + 1)
     })
-    return () => void off()
+    // Returning from another device or window can change per-record access
+    // without changing the manifest. Discard old hits alongside favorites.
+    const refresh = () => setGeneration((value) => value + 1)
+    window.addEventListener("focus", refresh)
+    return () => {
+      window.removeEventListener("focus", refresh)
+      off()
+    }
   }, [])
 
   // A rejected scope makes everything already received untrustworthy: discard it at once, not after the refresh.

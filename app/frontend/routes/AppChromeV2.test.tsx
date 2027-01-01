@@ -2719,7 +2719,7 @@ describe("AppChromeV2 Go to… dialog", () => {
       touch.focus()
       fireEvent.click(touch)
       const dialog = screen.getByRole("dialog", { name: "Go to" })
-      const optOut = within(dialog).getByRole("button", { name: "Turn off G shortcut" })
+      const optOut = within(dialog).getByRole("button", { name: "Turn off Go to shortcuts" })
       optOut.focus()
       fireEvent.keyDown(optOut, { key: "Tab" })
       expect(dialog).toContainElement(document.activeElement as HTMLElement)
@@ -2803,6 +2803,7 @@ describe("AppChromeV2 Go to… dialog", () => {
       const base = bootstrapPayload()
       vi.spyOn(window, "fetch").mockImplementation(async (input, init) => {
         const url = String(input instanceof Request ? input.url : input)
+        if (url.includes("/api/v1/app/navigation/favorites")) return jsonResponse({ scope: "user-a", revision: "empty", targets: [], failed: false })
         if (!url.includes("/api/v1/app/navigation/search")) return jsonResponse({})
         const body = JSON.parse(String(init?.body)) as { provider: string; scope: string }
         const answer = await answers[body.provider]?.()
@@ -2812,6 +2813,47 @@ describe("AppChromeV2 Go to… dialog", () => {
       fireEvent.keyDown(document.body, { key: "g" })
       return screen.getByRole("combobox", { name: "Search destinations" })
     }
+
+    it("saves the footer preference for both bindings and keeps arrows and Enter available", async () => {
+      const base = bootstrapPayload()
+      let shortcutsEnabled = true
+      vi.spyOn(window, "fetch").mockImplementation(async (input, init) => {
+        const url = String(input instanceof Request ? input.url : input)
+        if (url.endsWith("/navigation/shortcuts")) {
+          shortcutsEnabled = JSON.parse(String(init?.body)).enabled
+          return jsonResponse({ enabled: shortcutsEnabled })
+        }
+        if (url.endsWith("/navigation/favorites"))
+          return jsonResponse({
+            scope: "user-a",
+            revision: "ordered",
+            failed: false,
+            shortcutsEnabled,
+            targets: [
+              { ...row(1, "First"), position: 1 },
+              { ...row(2, "Second"), position: 2 }
+            ]
+          })
+        return jsonResponse({})
+      })
+      renderAppChrome(<LocationProbe />, { bootstrap: { ...base, go_to: { scope: "user-a", tabs: [], providers: [provider("core.jobs")] } } as typeof base })
+      fireEvent.keyDown(document.body, { key: "g" })
+      const input = screen.getByRole("combobox", { name: "Search destinations" })
+      await screen.findByRole("option", { name: /First/ })
+      fireEvent.click(screen.getByRole("button", { name: "Turn off Go to shortcuts" }))
+      await waitFor(() => expect(screen.getByRole("button", { name: "Turn on Go to shortcuts" })).toBeEnabled())
+      expect(screen.getByTestId("goto-trigger")).not.toHaveAttribute("aria-keyshortcuts")
+      expect(screen.getByRole("option", { name: /Second/ })).not.toHaveAttribute("aria-keyshortcuts")
+      expect(fireEvent.keyDown(input, { key: "@", code: "Digit2", ctrlKey: true, shiftKey: true })).toBe(true)
+      fireEvent.keyDown(input, { key: "ArrowDown" })
+      fireEvent.keyDown(input, { key: "Enter" })
+      expect(screen.getByTestId("location")).toHaveTextContent("/jobs/2")
+      fireEvent.keyDown(document.body, { key: "g" })
+      expect(screen.queryByRole("dialog", { name: "Go to" })).toBeNull()
+      fireEvent.click(screen.getByTestId("goto-trigger"))
+      fireEvent.click(screen.getByRole("button", { name: "Turn on Go to shortcuts" }))
+      await waitFor(() => expect(screen.getByTestId("goto-trigger")).toHaveAttribute("aria-keyshortcuts", "g"))
+    })
 
     it("shows fast results first, isolates a failing provider, and opens a late result's canonical URL", async () => {
       let release!: (value: unknown) => void
@@ -2848,8 +2890,9 @@ describe("AppChromeV2 Go to… dialog", () => {
   })
 
   it("keeps the G shortcut quiet after the opt-out while the trigger still works", () => {
-    window.localStorage.setItem("syrus.goto.shortcut", "off")
-    renderAppChrome()
+    const base = bootstrapPayload()
+    renderAppChrome(undefined, { bootstrap: { ...base, current_user: { ...base.current_user!, go_to_shortcuts_enabled: false } } })
+    expect(screen.getByTestId("goto-trigger")).not.toHaveAttribute("aria-keyshortcuts")
 
     fireEvent.keyDown(document.body, { key: "g" })
     expect(screen.queryByRole("dialog", { name: "Go to" })).not.toBeInTheDocument()

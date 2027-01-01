@@ -10,12 +10,14 @@ export type Descriptor = {
   minQueryLength: number
   pattern?: string
   indexed?: boolean
+  recordSelector?: { tab: string; param: string }
   resolveOnly?: boolean
   local?: boolean
   owns: string[]
   routes: string[]
   anchorParam?: string
   queryRoute?: string
+  pageIds?: Record<string, string>
 }
 export type Manifest = { providers: Descriptor[]; tabs: Tab[]; scope: string }
 export type Context = {

@@ -38,6 +38,8 @@ class User < ApplicationRecord
   has_many :notifications, dependent: :destroy
   has_many :mobile_devices, dependent: :destroy
   has_many :smart_folders, dependent: :destroy
+  has_many :navigation_favorites, dependent: :delete_all
+  has_many :navigation_usages, dependent: :delete_all
   has_many :tags, dependent: :destroy
   has_many :cognitive_engagement_events, dependent: :destroy
   has_many :ui_engagement_samples, dependent: :delete_all
@@ -515,6 +517,10 @@ class User < ApplicationRecord
 
   def update_sidebar_nav_hidden!(hidden)
     update!(ui_preferences: ui_preferences.merge("sidebar_nav_hidden" => Array(hidden).map(&:to_s).uniq - [ "dashboard" ]))
+  end
+
+  def go_to_shortcuts_enabled?
+    ui_preferences.fetch("go_to_shortcuts_enabled", true)
   end
 
   def mobile_chat_auto_hide_header?

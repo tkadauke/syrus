@@ -4,9 +4,9 @@
 # Use this to limit dissemination of sensitive information.
 # See the ActiveSupport::ParameterFilter documentation for supported notations and behaviors.
 Rails.application.config.filter_parameters += [
-  # Posts, link URLs and rationale can contain secrets before controller-level redaction.
-  /\A(?:body|target_ref|rationale)\z/i,
+  # Posts, link URLs, rationale and search queries can contain secrets before controller-level redaction.
+  /\A(?:body|target_ref|rationale|query)\z/i,
   :passw, :email, :secret, :token, :_key, :crypt, :salt, :certificate, :otp, :ssn, :cvv, :cvc,
-  :payload, :kubeconfig, :auth_json, :authorization, :code, :mysql_query,
+  :navigation_route, :payload, :kubeconfig, :auth_json, :authorization, :code, :mysql_query,
   :credential_id, :connection_id, "draft.sql", "draft.parameters", "settings.prompt_template"
 ]

@@ -1,12 +1,10 @@
 import { useTranslation } from "react-i18next"
 import { styles } from "./styles"
 import { GoToIcon } from "./icons"
-import { useGoToShortcutEnabled } from "./shortcut"
 
 /** Visible quick-navigation entry point: a labelled `G` button on desktop, an icon button for touch. */
-export function GoToTrigger({ onOpen, compact = false }: { onOpen: () => void; compact?: boolean }) {
+export function GoToTrigger({ onOpen, compact = false, shortcutEnabled = true }: { onOpen: () => void; compact?: boolean; shortcutEnabled?: boolean }) {
   const { t } = useTranslation("nav")
-  const shortcutEnabled = useGoToShortcutEnabled()
   if (compact) {
     return (
       <button

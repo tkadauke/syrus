@@ -55,6 +55,91 @@ afterEach(() => {
 })
 
 describe("navigation", () => {
+  const sources = Array.from({ length: 12 }, (_, index): Descriptor => ({
+    ...books,
+    id: `library.records${index}`,
+    local: false,
+    categories: ["jobs"],
+    owns: [`entity:library.record${index}`]
+  }))
+  const folders = { ...books, local: false, id: "core.folders", owns: ["folder:epic"], routes: ["/dashboard/epics?smart_folder_id=:folder_id"] }
+  const blocked = { ...row, owner: folders.id, id: keys.folder("epic", "epics_blocked"), title: "Blocked", url: "/dashboard/epics?smart_folder_id=9" }
+
+  function useSearchClock() {
+    vi.useFakeTimers()
+    const timeout = vi.spyOn(AbortSignal, "timeout").mockImplementation((ms) => {
+      const controller = new AbortController()
+      setTimeout(() => controller.abort(), ms)
+      return controller.signal
+    })
+    cleanup.push(() => timeout.mockRestore())
+  }
+
+  function searchReply(body: unknown, answer: (id: string) => { targets: Target[]; failed: boolean }) {
+    const { provider, providers, scope } = body as { provider: string; providers?: string[]; scope: string }
+    return providers ? { scope, batches: Object.fromEntries(providers.map((id) => [id, answer(id)])) } : { scope, ...answer(provider) }
+  }
+
+  it("finds an exact title from the last plugin despite slow request setup in All", async () => {
+    useSearchClock()
+    const { client } = setup([folders, ...sources, { ...books, local: false }])
+    const sketch = { ...row, title: "Onboarding sketch" }
+    vi.mocked(postJson).mockImplementation(async (_, body) => {
+      // Each round trip succeeds within its deadline. Enough separate requests
+      // exhaust the overall search budget before the last owner can respond.
+      await new Promise((resolve) => setTimeout(resolve, 1800))
+      return searchReply(body, (id) => ({ targets: id === books.id ? [sketch] : [], failed: false }))
+    })
+    const result = client.search("onboarding sketch", ctx)
+    await vi.advanceTimersByTimeAsync(6000)
+    expect(await result).toEqual([sketch])
+  })
+
+  it("keeps Navigation folder matches in All when the server has limited capacity", async () => {
+    const { client, manifest } = setup([...sources, folders])
+    let busy = 0
+    vi.mocked(postJson).mockImplementation(async (_, body) => {
+      const overloaded = ++busy > 4
+      await Promise.resolve()
+      busy--
+      return searchReply(body, (id) => ({ failed: overloaded, targets: id === folders.id && !overloaded ? [blocked] : [] }))
+    })
+    expect(await client.search("blocked", { ...ctx, category: "navigation" })).toEqual([blocked])
+    const batches = vi.fn()
+    expect(await client.search("blocked", ctx, batches)).toEqual([blocked])
+    expect(batches.mock.calls.map(([batch]) => batch.source)).toEqual(expect.arrayContaining(manifest.providers.map((entry) => entry.id)))
+    expect(batches.mock.calls.every(([batch]) => !batch.failed)).toBe(true)
+  })
+
+  it("publishes folders ahead of stalled record sources and drops queued work on cancellation", async () => {
+    const { client, manifest } = setup([...sources, folders])
+    const controller = new AbortController()
+    const started: string[] = []
+    vi.mocked(postJson).mockImplementation(async (_, body) => {
+      const { provider, providers } = body as { provider: string; providers?: string[] }
+      started.push(...(providers ?? [provider]))
+      if (provider !== folders.id) return new Promise(() => {})
+      return { scope: manifest.scope, targets: [blocked], failed: false }
+    })
+    const publish = vi.fn(() => controller.abort())
+    expect(await client.search("epics blocked", { ...ctx, signal: controller.signal }, publish)).toEqual([])
+    expect(publish).toHaveBeenCalledWith(expect.objectContaining({ targets: [blocked] }))
+    expect(started).not.toContain(sources.at(-1)!.id)
+  })
+
+  it("finishes a stalled search within one overall deadline and reports outstanding sources as failed", async () => {
+    useSearchClock()
+    const { client } = setup(sources)
+    vi.mocked(postJson).mockImplementation(() => new Promise(() => {}))
+    const failed = new Set<string>()
+    const result = client.search("blocked", ctx, (batch) => {
+      if (batch.failed) failed.add(batch.source)
+    })
+    await vi.advanceTimersByTimeAsync(6000)
+    expect(failed).toEqual(new Set(sources.map((source) => source.id)))
+    expect(await result).toEqual([])
+  })
+
   it("round trips server slug anchors under the app prefix and rejects unsafe routes", async () => {
     const owner = "core.slugs"
     const { client, manifest } = setup([{ ...books, id: owner, plugin: "core", local: false, owns: ["slug:WF"], routes: [] }])

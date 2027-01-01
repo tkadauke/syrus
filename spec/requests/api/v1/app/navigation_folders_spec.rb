@@ -28,6 +28,21 @@ RSpec.describe "Smart folders in the navigation API", type: :request do
     @scope = response.parsed_body.fetch("go_to").fetch("scope")
   end
 
+  it "learns the resolved folder and its dashboard parent and drops deleted rows" do
+    folder = save_folder("job", "Blocked")
+    destinations(:visit, navigation_route: "/dashboard/jobs", foreground: true)
+    destinations(:visit, navigation_route: "/dashboard/jobs?smart_folder_id=#{folder.id}", foreground: true)
+    id = "folder:job:global:personal:#{folder.id}"
+    parent = Navigation::CorePages.by_key.fetch("dashboard.jobs").id
+    expect(member.navigation_usages.find_by!(target_id: id).parent_id).to eq(parent)
+    folder.update!(name: "Waiting")
+    destinations(:favorites)
+    expect(response.parsed_body.fetch("recents").pluck("id", "title")).to eq([ [ id, "Waiting" ], [ parent, "Jobs" ] ])
+    folder.destroy!
+    destinations(:favorites)
+    expect(response.parsed_body.fetch("usage").keys).to eq([ parent ])
+  end
+
   it "keeps a qualified folder ahead of partial titles and resolves its current record across edits" do
     save_folder("job", "Docs blocked backlog")
     folder = save_folder("design_doc", "Blocked")

@@ -1,4 +1,5 @@
 require "rails_helper"
+require Rails.root.join("spec/support/shared_examples/navigation_provider")
 require_relative "../../../../support/test_insights_examples"
 
 # The plugin registers `test_case` as a :search_source, so unified search can
@@ -6,6 +7,7 @@ require_relative "../../../../support/test_insights_examples"
 # the plugin's own end of that contract.
 RSpec.describe "App API unified search: test results", type: :request do
   include TestInsightsExamples
+  include_context "navigation metadata for functional requests"
   let(:user) { Factories.user }
   let(:repository) { Factories.repository(user: user, owner: "acme", name: "widgets") }
 
@@ -16,6 +18,23 @@ RSpec.describe "App API unified search: test results", type: :request do
 
   def results
     JSON.parse(response.body).fetch("results")
+  end
+
+  it "resolves ordinary test visits through the live owner and rejects a mismatched tab" do
+    records = %w[one two].map do |name|
+      TestInsights::TestIdentity.create!(repository:, name:, suite_name: "Suite", last_seen_at: Time.current,
+        fingerprint: TestInsights::TestIdentity.fingerprint_for(suite_name: "Suite", name:))
+    end
+    other = Factories.repository(user:, name: "other")
+    get api_v1_app_bootstrap_path
+    scope = response.parsed_body.fetch("go_to").fetch("scope")
+    [ [ repository, records.first ], [ repository, records.last ], [ other, records.first ] ].each do |repo, record|
+      post "/api/v1/app/navigation/visit", params: { scope:, foreground: true,
+        navigation_route: "/repositories/#{repo.id}/plugin/tests?test_id=#{record.id}" }, as: :json
+      expect(response).to have_http_status(:ok)
+    end
+    post "/api/v1/app/navigation/favorites", params: { scope: }, as: :json
+    expect(response.parsed_body.fetch("recents").pluck("title")).to eq(%w[two one])
   end
 
   it "returns test results with path to the repository test history" do

@@ -5,7 +5,7 @@ RSpec.describe "Navigation pages catalog", type: :request do
   let!(:admin) { Factories.user(global_role: "admin") }
   let(:member) { Factories.user(global_role: "user") }
 
-# Cold-process page scans can exceed the production allowance; this spec is
+  # Cold-process page scans can exceed the production allowance; this spec is
   # about authorization, not latency (the provider budgets are stubbed for loaded graders).
   before do
     stub_const("Navigation::Catalog::CORE_METADATA_LIMIT", 5.0)
@@ -36,6 +36,11 @@ RSpec.describe "Navigation pages catalog", type: :request do
 
   def catalog_paths(user)
     Navigation::CorePages.visible_to(user).map(&:path)
+  end
+
+  it "shows the Dashboard parent once for the Jobs page" do
+    rows = targets(:resolve, sign_in_and_scope(member), ids: [ core_id("dashboard.jobs") ])
+    expect(rows).to contain_exactly(include("breadcrumbs" => [ "Dashboard" ]))
   end
 
   it "registers once as a core provider in the navigation category" do
