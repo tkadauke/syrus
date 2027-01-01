@@ -156,6 +156,10 @@ module Workflows
           invalidate_stale_evidence!(workflow)
           repair_step.reload(lock: true)
           continuation = repair_step.next_step
+          # Each rematerialized review goes after the one before it, so the
+          # chain keeps the configured review order and ends at the original
+          # continuation.
+          anchor = repair_step
           snapshots = required_snapshots(workflow)
 
           overrides = nil
@@ -181,15 +185,15 @@ module Workflows
             end
             next unless previous
 
-            workflow.steps.where("position >= ?", repair_step.position + 1).update_all("position = position + 1")
+            workflow.steps.where("position >= ?", anchor.position + 1).update_all("position = position + 1")
             step = Step.create!(
               workflow: workflow,
               kind: kind,
-              position: repair_step.position + 1,
+              position: anchor.position + 1,
               iteration: previous.iteration + 1,
               loop_id: previous.loop_id,
               next_step: continuation,
-              depends_on_ids: [ repair_step.id ],
+              depends_on_ids: [ anchor.id ],
               placement_policy: Step::Kind.fetch(kind).placement_policy_for(workflow.job.repository),
               details: {
                 "reviewed_head_sha" => sha,
@@ -197,11 +201,11 @@ module Workflows
                 "review_barrier_rematerialized" => true
               }
             )
-            repair_step.update!(next_step: step)
+            anchor.update!(next_step: step)
             StepDispatcher.wire_inserted_step_dependencies!(
-              previous: repair_step, new_steps: [ step ], continuation: continuation
+              previous: anchor, new_steps: [ step ], continuation: continuation
             )
-            continuation = step
+            anchor = step
             created << step
           end
         end

@@ -255,6 +255,29 @@ RSpec.describe Workflows::ImmutableReviewHeadBarrier do
     expect(described_class.satisfied_for?(tail)).to be(false)
   end
 
+  # Regression: every rematerialized review was inserted straight after the
+  # repair, so each landed in front of the one before it and the chain ran
+  # security before adversarial. An adversarial repair then made the
+  # just-approved security review stale, and it had to run again.
+  it "rematerializes the required reviews in their configured order after the repair" do
+    adversarial = collect(kind: "adversarial_review", position: 1, sha: "head-a")
+    security = collect(kind: "security_review", position: 2, sha: "head-a")
+    adversarial.update!(loop_id: "adversarial-loop")
+    security.update!(loop_id: "security-loop")
+    repair = Step.create!(workflow: workflow, kind: "implement", position: 3, state: "succeeded", loop_id: "grade-loop")
+    repair.runs.create!(job: job, trigger_kind: workflow.trigger_kind, state: "succeeded", head_sha: "head-c")
+    tail = Step.create!(workflow: workflow, kind: "grader_fanout", position: 4)
+    repair.update!(next_step: tail)
+
+    described_class.refresh_required_reviews!(workflow, repair)
+
+    chain = [ repair.reload ]
+    chain << chain.last.next_step while chain.last.next_step
+    expect(chain.map(&:kind)).to eq(%w[implement adversarial_review security_review grader_fanout])
+    expect(chain.map(&:position)).to eq(chain.map(&:position).sort)
+    expect(chain.each_cons(2).map { |before, after| after.reload.depends_on_step_ids == [ before.id ] }).to all(be(true))
+  end
+
   it "accepts only an explicit exhausted-gate exception for the repaired HEAD and rematerializes sibling gates" do
     adversarial = collect(kind: "adversarial_review", position: 1, sha: "head-a")
     security = collect(kind: "security_review", position: 2, sha: "head-a")
