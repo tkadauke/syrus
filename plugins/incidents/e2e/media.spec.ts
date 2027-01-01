@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test"
+import { expect, test, type Locator } from "@playwright/test"
 import { signInAsDemo } from "../../../e2e/support/auth"
 import { waitForPluginEnabled } from "../../../e2e/support/plugins"
 
@@ -223,7 +223,7 @@ test("incident activity scrolls independently on desktop and stacks behind a dir
   }
 })
 
-test("scientific tick labels stay inside both the saved graph and the live preview", async ({ page }) => {
+test("scientific tick labels and inspection tooltips fit saved, expanded and preview graphs", async ({ page }) => {
   const incident = { display_id: "INC-7", title: "Latency", level: "L2", impact: "Slow requests", repositories: [] }
   const values = [-0.00012345, 0.000082, 0.000012]
   const points = values.map((value, i) => [Date.UTC(2026, 0, 1, 0, i), value])
@@ -259,8 +259,34 @@ test("scientific tick labels stay inside both the saved graph and the live previ
       }
     }
   }
+  const checkTooltip = async (plot: Locator) => {
+    await plot.hover()
+    const stamp = plot.getByText("2026-01-01 00:01:00 UTC")
+    await expect(stamp).toBeVisible()
+    const bounds = await plot.evaluate((node) => node.getBoundingClientRect().toJSON())
+    for (const text of [stamp, plot.getByText(/ · 0\.000082 /)]) {
+      await expect(text).toBeVisible()
+      const rect = await text.evaluate((node) => {
+        const range = document.createRange()
+        range.selectNodeContents(node)
+        return range.getBoundingClientRect().toJSON()
+      })
+      expect(rect.left, "inspection text crosses the left edge").toBeGreaterThanOrEqual(bounds.left)
+      expect(rect.right, "inspection text crosses the right edge").toBeLessThanOrEqual(bounds.right)
+    }
+  }
   await checkTicks("Delta")
+  await page.setViewportSize({ width: 393, height: 852 })
+  await checkTooltip(page.getByRole("img", { name: "Delta" }))
+  await page.getByRole("button", { name: "Expand graph" }).click()
+  await checkTooltip(page.getByRole("dialog").getByRole("img", { name: "Delta" }))
+  await page.getByRole("button", { name: "Close", exact: true }).click()
   await page.getByRole("button", { name: "Add graph" }).click()
   await page.getByLabel("Paste CSV or tab-separated values").fill(["time,Change", ...points.map(([t, v]) => new Date(t).toISOString() + "," + v)].join("\n"))
   await checkTicks("Preview")
+  await page.getByLabel("Series name for Change").fill("Measurement".repeat(6))
+  const preview = page.getByRole("img", { name: "Preview" })
+  await checkTooltip(preview)
+  await page.setViewportSize({ width: 393, height: 852 })
+  await checkTooltip(preview)
 })
