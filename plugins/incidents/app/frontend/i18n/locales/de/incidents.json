@@ -171,6 +171,7 @@
   "sign_off": "Prüfung bestätigen",
   "reopen": "Vorfall erneut öffnen",
   "human": "Benutzer Nr. {{user}}",
+  "apiToken": "API-Token · Benutzer Nr. {{user}}",
   "agent": "Agent · Run Nr. {{run}} · Benutzer Nr. {{user}}",
   "audience": "Leser dieser Repositorys",
   "accepted": "Angenommen",

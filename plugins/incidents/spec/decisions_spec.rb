@@ -567,7 +567,7 @@ RSpec.describe "Incident decisions", type: :request do
       other = Factories.repository(user: user)
       propose(filing.merge(idempotency_key: "other-#{i}", proposal: filing[:proposal].merge(repository_ids: [ other.id ])))
     end
-    # Warm the session user lookup after the writes, just as for the baseline.
+    # Warm the session user after writes clear the query cache, as for the baseline.
     get path
     many = capture_performance_budget { get path }
     expect(response.parsed_body.fetch("decisions").size).to eq(5)

@@ -3,7 +3,9 @@ module Incidents
     attr_reader :draft, :user, :policy
 
     def initialize(proposal:, rationale:, evidence:, source: nil)
-      @user = Decisions.human!
+      @writer = Decisions.writer!
+      @user = @writer.user
+      raise Decisions::Invalid if source && @writer.token?
       raise Decisions::Invalid unless [ rationale, evidence ].all? { |text| text.is_a?(String) && text.present? && text.bytesize <= 60_000 }
 
       @draft = DecisionRequest.new(action: "file", proposal: SharedText.fields(proposal),
@@ -28,11 +30,14 @@ module Incidents
 
       DecisionRequest.transaction do
         original = DecisionRequest.lock.find_by!(id: replaces_id, action: "file") if replaces_id
+        @writer.check_replacement!(original)
         raise Decisions::Conflict if original && original.revision != replaces_revision
 
         row = Decisions.propose!(action: "file", proposal: draft.proposal, rationale: draft.rationale,
           evidence: draft.evidence, idempotency_key: Digest::SHA256.hexdigest([ user.id, key ].to_json), replaces: original)
         raise Decisions::Conflict unless preview_revision(row.revision) == revision
+
+        next row.requester if @writer.token?
 
         event = Decisions.decide!(id: row.id, revision: row.revision, outcome: "accepted")
         # Replaying a filing must never restore a subsequently removed link.

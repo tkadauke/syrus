@@ -36,7 +36,7 @@ module Api
             return render json: { redirect_to: destination.web_path }
           end
 
-          human = Syrus::Host::Current.interactive_user
+          human = Syrus::Host::Current.user if Syrus::Host::Current.delegated_repository_ids.nil?
           responding = human && ::Incidents::Responder.exists?(incident: incident, user_id: human.id)
           sources = policy.scope.where(merged_into_id: incident.id).order(:id)
           matches = if responding && !incident.planned? && !incident.merged_into_id

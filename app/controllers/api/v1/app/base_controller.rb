@@ -75,6 +75,7 @@ module Api
           token_session = bearer_token_session
           return unless token_session
 
+          Current.api_user = token_session.user unless token_session.invocation_context
           Current.session = token_session
         end
 

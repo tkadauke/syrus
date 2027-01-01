@@ -193,11 +193,18 @@ repository also requires write access there. Check the reader counts before
 accepting. Only readers with access to the proposed repository can inspect
 that request.
 
-Use a signed-in browser session. Agents can propose work, but neither
+A personal API token uses its owner’s repository access and responder role.
+You can file a request, join or leave the response team, hand over the lead,
+post response updates and timeline events, attach evidence and withdraw
+your own pending requests. Token requests for filing, mitigation, resolution,
+review sign-off, reopening or merging wait for confirmation. History and
+decision cards identify the token owner and show **API token**.
+
+Use a signed-in browser session to accept or deny a request or confirm
+sharing a group chat message. Agents can propose work, but neither
 delegated calls nor API tokens can sign. Requests survive the originating
-session and never expire into approval. Human requesters can withdraw
-pending requests. A changed incident or audience invalidates the old
-confirmation. Review the replacement evidence before deciding again.
+session and never expire into approval. A changed incident or audience
+invalidates the old confirmation. Review the replacement evidence before deciding again.
 A request to reopen an incident invalidates earlier pending review sign-offs.
 Check the new impact evidence before requesting another sign-off.
 The history retains prior decisions, reasons, actors and times. Coworker
@@ -212,8 +219,8 @@ and outcomes since you subscribed. The list refreshes every 30 seconds
 while open. Only updates you can still read appear. Unsubscribing clears
 that incident from the list.
 
-Choose **Join as responder** to volunteer separately. Only you can accept your human role
-in a signed-in session. Neither role grants repository access. A responder
+Choose **Join as responder** to volunteer separately. You can join only
+for yourself. Neither role grants repository access. A responder
 can select another current responder under **Manage lead and repositories**,
 give a reason and choose **Hand over lead**. Open **Recent handovers** to
 check who transferred responsibility and when. A coworker can lead once it

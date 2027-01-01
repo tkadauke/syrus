@@ -13,7 +13,7 @@ module Incidents
       id = request.incident_id || event.result_incident_id
       return unless id
       return if %w[draft_review attach_evidence].include?(request.action) || event.outcome == "superseded"
-      return if !event.terminal? && request.policy.direct?
+      return if !event.terminal? && request.policy.record_immediately?(event.actor_kind)
 
       material = request.action != "update" || request.proposal.key?("impact") || request.proposal.key?("level")
       return unless material

@@ -10,8 +10,9 @@ module Incidents
 
     def initialize(reference, agent: nil)
       @agent = agent
-      @user = agent ? agent.user : Decisions.human!
-      @actor = agent ? agent.actor : { actor_kind: "human", user_id: @user.id }
+      writer = agent || Decisions.writer!
+      @user = writer.user
+      @actor = writer.actor
       @coworker = @actor[:coworker_id]
       delegated = Syrus::Host::Current.delegated_repository_ids
       delegated = delegated ? delegated & agent.ids : agent.ids if agent
