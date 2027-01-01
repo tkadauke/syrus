@@ -71,6 +71,28 @@ RSpec.describe "Incident timeline", type: :request do
     expect(existing.reload.user_id).to eq(peer.id)
   end
 
+  it "pages discussion before limiting, keeping events and audit changes in the full history" do
+    stub_const("Incidents::TimelinePage::LIMIT", 2)
+    root = publish("comment", body: "Root")
+    publish("comment", body: "First", parent_id: root[:entry_id])
+    event = publish("event", body: "Detected")
+    reply = publish("comment", body: "Second", parent_id: root[:entry_id])
+    publish("edit", **reply, body: "Revised")
+    publish("event", body: "Recovered")
+
+    discussion = page(comments: "1")
+    expect(discussion["items"].pluck("body")).to eq(%w[Revised First])
+    expect(page(comments: "1", before: discussion.fetch("next_before"))["items"].pluck("body")).to eq([ "Root" ])
+    expect(page(comments: "1", entry_id: root[:entry_id])["items"].pluck("body")).to eq(%w[Root Revised First])
+    expect(page["items"].pluck("operation")).to eq(%w[event edit])
+    expect(page(entry_id: event[:entry_id])["items"].first["body"]).to eq("Detected")
+    get "#{path}/timeline", params: { comments: "1", entry_id: event[:entry_id] }
+    expect(response).to have_http_status(:not_found)
+    sign_in_as(Factories.user(admin: false))
+    get "#{path}/timeline", params: { comments: "1", entry_id: root[:entry_id] }
+    expect(response).to have_http_status(:not_found)
+  end
+
   it "orders by occurrence, breaks ties across audit streams and pages threads" do
     stub_const("Incidents::TimelinePage::LIMIT", 2)
     past = 1.day.ago.iso8601
