@@ -590,7 +590,10 @@ describe("failed review recovery", () => {
       recovery_decision: { kind: "undeclared", recommended_action: "operator_only", mode: "operator_only", explanation: "Review failed", evidence: {} },
       agent_retries: [{ path: "/retry", choice: "bound", label: "Retry with codex" }]
     })
-    const request = vi.fn().mockResolvedValueOnce(Response.json({ override: { id: 1 } })).mockResolvedValueOnce(Response.json({ candidates: [] }))
+    const request = vi
+      .fn()
+      .mockResolvedValueOnce(Response.json({ override: { id: 1 } }))
+      .mockResolvedValueOnce(Response.json({ candidates: [] }))
     vi.stubGlobal("fetch", request)
     render(<RecoveryCard command={command()} payload={data} />, { candidates: [review] })
     expect(screen.getByRole("button", { name: "Retry with codex" })).toBeVisible()
