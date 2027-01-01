@@ -5531,7 +5531,7 @@
         "workflow_outcome_overrides_pair_actor_id": {"family": "pair","key": "actor_id","sources": ["WorkflowOutcomeOverride.actor"],"adapters": ["mysql","sqlite"]},
         "workflow_outcome_overrides_required_columns": {"family": "required","key": "columns","sources": ["db/schema.rb"],"adapters": ["mysql","sqlite"]},
         "workflow_outcome_overrides_typed_orph_4fa2780934b5": {"family": "typed_orphan","key": "actor_id_users","sources": ["User.workflow_outcome_overrides"],"adapters": ["mysql","sqlite"]},
-        "workflow_outcome_overrides_unique_idx_9c0d2d40046d": {"family": "unique","key": "idx_workflow_outcome_overrides_fingerprint","sources": ["db/schema.rb"],"adapters": ["mysql","sqlite"]}
+        "workflow_outcome_overrides_unique_idx_bc4ee233fa5d": {"family": "unique","key": "idx_workflow_outcome_overrides_active_fingerprint","sources": ["db/schema.rb"],"adapters": ["mysql","sqlite"]}
       },
       "unresolved_ids": []
     },

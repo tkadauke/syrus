@@ -33,6 +33,25 @@ RSpec.describe WorkflowOutcomeOverrides::Recorder do
     expect(first.permission_decision).to eq("decision" => "confirmed")
   end
 
+  it "records the same failure again once an earlier override was invalidated" do
+    # An override whose resume was refused is invalidated and kept for the
+    # audit trail. It must not claim the failure's fingerprint forever.
+    candidate = WorkflowOutcomeOverrides::CandidateResolver.for_job(job).sole
+    arguments = {
+      job:, fingerprint_digest: candidate.fingerprint.digest, actor: user,
+      channel: "ui", reason: "The configured check is demonstrably incorrect",
+      permission_decision: { "decision" => "confirmed" }
+    }
+    first = described_class.call(**arguments)
+    first.invalidate!("resume_failed")
+
+    second = described_class.call(**arguments)
+
+    expect(second).not_to eq(first)
+    expect(second).to have_attributes(fingerprint_digest: first.fingerprint_digest, invalidation_cause: nil)
+    expect(first.reload.invalidation_cause).to eq("resume_failed")
+  end
+
   it "requires an audit reason" do
     candidate = WorkflowOutcomeOverrides::CandidateResolver.for_job(job).sole
     expect {

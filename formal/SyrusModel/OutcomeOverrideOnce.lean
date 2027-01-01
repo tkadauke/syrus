@@ -3,7 +3,9 @@
 
 The model treats a fingerprint and Workflow id as natural numbers and one
 database row as a slot keyed by fingerprint. `record` is the Recorder plus its
-unique database index. `grader`, `review`, and `reconcileReview` are the three
+unique database index, which covers only rows that are not invalidated: an
+invalidated row stays for the audit trail, and the same failure may be
+recorded again in its place. `grader`, `review`, and `reconcileReview` are the three
 call sites that may consume a pending row. `invalidate` models stale-grader
 invalidation after it has been scoped to the current Workflow.
 
@@ -68,7 +70,7 @@ def consumeExact (world : World) (fingerprint workflow : Nat) : World :=
 def apply : World → Action → World
   | world, .record fingerprint workflow =>
       let slot := world.slots fingerprint
-      if slot.status = .absent then
+      if slot.status = .absent ∨ slot.status = .invalidated then
         setSlot world fingerprint {
           workflow := some workflow, status := .pending, appliedTo := none, reused := false
         }
@@ -150,7 +152,7 @@ theorem apply_safe (world : World) (action : Action) (worldSafe : Safe world) :
 For every finite schedule and unbounded fingerprint/Workflow ids, every
 application is bound to the row's exact Workflow and leaves the row consumed;
 `reused` remains false, and the single fingerprint-keyed slot cannot contain a
-second recording. This is the single-use, exact-fingerprint safety property.
+second live recording. This is the single-use, exact-fingerprint safety property.
 -/
 theorem every_schedule_safe (initial : World) (schedule : List Action)
     (initialSafe : Safe initial) : Safe (run initial schedule) := by
@@ -208,10 +210,15 @@ The row lock makes consumption and the skip artifact or panel update atomic. -/
 inductive ReviewDecision where
   | skip (optional unavailable : Bool)
   | panel (negative settled : Bool)
+  /-- A required review whose reviewer never ran (a typed outage) failed its
+  Workflow. The override approves its failed vote; it never skips a review
+  that produced a verdict. -/
+  | failedRequired (unavailable : Bool)
 
 def reviewAllows : ReviewDecision → Bool
   | .skip optional unavailable => optional && unavailable
   | .panel negative settled => negative && settled
+  | .failedRequired unavailable => unavailable
 
 def reviewAction (decision : ReviewDecision) (requested current workflow : Nat) : List Action :=
   if reviewAllows decision && requested == current then [.reconcileReview requested workflow] else []
@@ -224,6 +231,17 @@ theorem review_schedule_safe (initial : World) (before after : List Action)
 theorem required_never_skipped (unavailable : Bool) (i j w : Nat) :
     reviewAction (.skip false unavailable) i j w = [] := by
   simp [reviewAction, reviewAllows]
+
+theorem failed_required_needs_outage (i j w : Nat) :
+    reviewAction (.failedRequired false) i j w = [] := by
+  simp [reviewAction, reviewAllows]
+
+/-- An override invalidated before it took effect does not claim its
+fingerprint: the same failure can be recorded again, as a fresh pending row. -/
+theorem invalidated_can_be_recorded_again (world : World) (fingerprint workflow : Nat)
+    (invalidated : (world.slots fingerprint).status = .invalidated) :
+    ((apply world (.record fingerprint workflow)).slots fingerprint).status = .pending := by
+  simp [apply, invalidated, setSlot]
 
 theorem stale_review_noop (d : ReviewDecision) (i j w : Nat) (h : i ≠ j) :
     reviewAction d i j w = [] := by simp [reviewAction, h]
@@ -240,7 +258,7 @@ def reconcile (world : World) (decision : ReviewDecision) (requested current wor
     (prior : Option Verdict) : World × Option Verdict :=
   let next := run world (reviewAction decision requested current workflow)
   if (world.slots requested).status == .pending && (next.slots requested).status == .consumed then
-    (next, some (match decision with | .skip .. => .skipped | .panel .. => .approved))
+    (next, some (match decision with | .skip .. => .skipped | .panel .. | .failedRequired .. => .approved))
   else (next, prior)
 
 def startsRepair (last : Option Verdict) : Bool :=

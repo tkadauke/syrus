@@ -49,7 +49,7 @@ RSpec.describe "outcome-override single-use interleaving", :ci_only do
     expect(WorkflowOutcomeOverride.where(fingerprint_digest: candidate.fingerprint.digest).count).to eq(1)
   end
 
-  it "does not return an invalidated row when its fingerprint prevents another insert" do
+  it "records a fresh row in place of an invalidated one instead of returning it" do
     user = Factories.user
     job = Factories.job(user:)
     workflow = job.workflows.last
@@ -68,8 +68,10 @@ RSpec.describe "outcome-override single-use interleaving", :ci_only do
     override = WorkflowOutcomeOverrides::Recorder.call(**arguments)
     override.invalidate!("resume_failed")
 
-    expect { WorkflowOutcomeOverrides::Recorder.call(**arguments) }
-      .to raise_error(ActiveRecord::RecordNotFound)
+    recorded = WorkflowOutcomeOverrides::Recorder.call(**arguments)
+    expect(recorded).not_to eq(override)
+    expect(recorded).not_to be_invalidated
+    expect(override.reload).to be_invalidated
   end
 
   it "lets only one concurrent grader application win consumption" do
