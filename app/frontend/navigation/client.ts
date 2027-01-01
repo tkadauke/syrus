@@ -155,6 +155,7 @@ export type FavoriteChange =
 export class NavigationClient {
   private rejected?: Manifest
   private rejectionListeners = new Set<() => void>()
+  private pendingVisit?: Promise<void>
   private epoch = new AbortController()
   private unsubscribe = subscribeToPluginContributions(({ kind }) => {
     if (kind === "navigation_provider") this.invalidate()
@@ -178,6 +179,7 @@ export class NavigationClient {
   }
 
   invalidate() {
+    this.pendingVisit = undefined
     this.epoch.abort()
     this.epoch = new AbortController()
   }
@@ -213,21 +215,34 @@ export class NavigationClient {
     const manifest = this.current()
     if (!manifest || this.isRejected()) return
     const signal = this.epoch.signal
+    const previous = this.pendingVisit
+    const write = async () => {
+      if (previous) await previous
+      if (signal.aborted || this.current()?.scope !== manifest.scope || this.isRejected()) return
+      try {
+        await postJson(
+          "/api/v1/app/navigation/visit",
+          {
+            scope: manifest.scope,
+            navigation_route,
+            foreground,
+            ...(selected && { id: selected.id, owner: selected.owner })
+          },
+          signal
+        )
+      } catch (error) {
+        if (signal.aborted || this.current()?.scope !== manifest.scope) return
+        if (error instanceof ApiError && [401, 403, 409].includes(error.status)) this.rejectScope(manifest)
+        else reportHandledError(error, { surface: "navigation", operation: "visit", stage: "request", recoverability: "retryable" })
+      }
+    }
+    // Serialize within this client so slow provider resolution cannot
+    // timestamp an earlier transition after a later one.
+    const pending = (this.pendingVisit = write())
     try {
-      await postJson(
-        "/api/v1/app/navigation/visit",
-        {
-          scope: manifest.scope,
-          navigation_route,
-          foreground,
-          ...(selected && { id: selected.id, owner: selected.owner })
-        },
-        signal
-      )
-    } catch (error) {
-      if (signal.aborted || this.current()?.scope !== manifest.scope) return
-      if (error instanceof ApiError && [401, 403, 409].includes(error.status)) this.rejectScope(manifest)
-      else reportHandledError(error, { surface: "navigation", operation: "visit", stage: "request", recoverability: "retryable" })
+      await pending
+    } finally {
+      if (this.pendingVisit === pending) this.pendingVisit = undefined
     }
   }
 
@@ -236,6 +251,8 @@ export class NavigationClient {
     if (!manifest || this.isRejected()) return
     const signal = AbortSignal.any([cancel, this.epoch.signal])
     const active = () => !signal.aborted && manifest.scope === this.current()?.scope
+    while (!favoritesOnly && this.pendingVisit && active()) await this.pendingVisit
+    if (!active() || this.isRejected()) return
     const path = "/api/v1/app/navigation/favorites" + (change ? "/" + change.operation : "")
     try {
       const result = await postJson<FavoriteList & { scope: string }>(

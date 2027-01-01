@@ -10,6 +10,7 @@ export type Descriptor = {
   minQueryLength: number
   pattern?: string
   indexed?: boolean
+  recordSelector?: { tab: string; param: string }
   resolveOnly?: boolean
   local?: boolean
   owns: string[]

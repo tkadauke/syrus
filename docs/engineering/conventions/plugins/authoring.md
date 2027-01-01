@@ -2184,6 +2184,13 @@ and no secret handling.
 
 ## `search_source`
 
+For indexed entities opened by a numeric selector on a repository tab,
+declare `def self.navigation_selector = { tab: "books", param: "book_id" }`
+on the source. Go to can then recognize ordinary visits to
+`/repositories/42/plugin/books?book_id=7`. The selector must be a positive
+entity ID. The live source must return that exact path and the tab must
+be available to the viewer. Unrelated search parameters are discarded.
+
 The search subsystem stays core -- it serves chats, jobs, epics, logs, and
 browser errors, and the plugin registry has no business owning a database. But
 both of its extension seams were closed: `SyrusSearchDatabaseTasks::REQUIRED_TABLE_SQL`

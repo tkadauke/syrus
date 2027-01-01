@@ -103,6 +103,11 @@ module Navigation
       repository_rows(repository, plugin_tabs: !core_path?("/repositories/#{id}/", path)).find { |row| row.url == path }&.id
     end
 
+    # Folder resolution has already loaded accessible repositories in bulk.
+    def repository_tab_ids(repository)
+      tab_rows(repository, root_row(repository)).to_h { |row| [ row.url, row.id ] }
+    end
+
     def self.search(query, context)
       needle = Pages.normalize(query)
       needle.empty? ? [] : new(context).search(needle)

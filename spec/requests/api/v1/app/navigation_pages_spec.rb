@@ -38,6 +38,11 @@ RSpec.describe "Navigation pages catalog", type: :request do
     Navigation::CorePages.visible_to(user).map(&:path)
   end
 
+  it "shows the Dashboard parent once for the Jobs page" do
+    rows = targets(:resolve, sign_in_and_scope(member), ids: [ core_id("dashboard.jobs") ])
+    expect(rows).to contain_exactly(include("breadcrumbs" => [ "Dashboard" ]))
+  end
+
   it "registers once as a core provider in the navigation category" do
     scope = sign_in_and_scope(admin)
 
