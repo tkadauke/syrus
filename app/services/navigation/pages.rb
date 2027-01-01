@@ -75,7 +75,7 @@ module Navigation
       group = group_label(definition.group)
       parent = definition.parent && CorePages.by_key[definition.parent]
       roots = %i[admin settings].include?(definition.area) ? [ group_label(definition.area.to_s) ] : []
-      crumbs = (roots + [ group ]).uniq + [ parent&.title ].compact
+      crumbs = (roots + [ group, parent&.title ]).compact.uniq
       build(definition.id, definition.title, definition.path, definition.aliases, definition.description,
         definition.icon, crumbs, parent&.id, definition.order)
     end

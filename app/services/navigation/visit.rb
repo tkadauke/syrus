@@ -36,6 +36,16 @@ module Navigation
       end
 
       entries = @catalog.entries
+      # A selector only suggests candidate IDs. Dispatch verifies the live
+      # record, repository and tab, then record checks the exact resolved URL.
+      if (match = %r{\A/repositories/[1-9]\d{0,18}/plugin/([\w-]+)\?([a-z][a-z0-9_]*_id)=([1-9]\d{0,18})\z}.match(@route))
+        return entries.flat_map do |entry|
+          next [] unless entry.descriptor[:recordSelector] == { tab: match[1], param: match[2] }
+
+          entry.namespaces.grep(/\Aentity:/).map { |namespace| "#{namespace}:#{match[3]}" }
+        end
+      end
+
       page = entries.filter_map { |entry| entry.descriptor[:pageIds]&.[](@route) }.first
       return [ page ] if page
 

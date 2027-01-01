@@ -38,6 +38,13 @@ module Navigation
       routes |= @details.map(&:first)
       descriptor = { id: "#{@plugin}.indexed.#{@source.search_type}", plugin: @plugin, owns: namespaces,
         routes:, indexed: true, resolveOnly: true, categories: [], minQueryLength: 0, order: 0 }
+      if @source.respond_to?(:navigation_selector)
+        selector = @source.navigation_selector
+        if selector.is_a?(Hash) && /\A[\w-]{1,80}\z/.match?(selector[:tab].to_s) &&
+            /\A[a-z][a-z0-9_]{0,39}_id\z/.match?(selector[:param].to_s) && selector[:param].to_s != "smart_folder_id"
+          descriptor[:recordSelector] = { tab: selector[:tab].to_s, param: selector[:param].to_s }
+        end
+      end
       Catalog::Entry.new(provider: self, descriptor:, namespaces:, routes:, pattern: nil, access_version: nil)
     end
 

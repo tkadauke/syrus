@@ -8,7 +8,18 @@ import { matchesRoute, type NavigationClient } from "../../navigation/client"
 function destination(path: string, search: string, manifest: Manifest) {
   const params = new URLSearchParams(search)
   const folder = params.get("smart_folder_id")
-  if (folder && /^[1-9]\d{0,18}$/.test(folder)) return path + "?smart_folder_id=" + folder
+  if (folder && /^[1-9]\d{0,18}$/.test(folder)) {
+    const query = "smart_folder_id=" + folder
+    return manifest.providers.some(({ routes }) => matchesRoute(path, query, routes)) ? path + "?" + query : undefined
+  }
+  const tab = /^\/repositories\/[1-9]\d{0,18}\/plugin\/([\w-]+)$/.exec(path)?.[1]
+  if (tab) {
+    for (const { recordSelector } of manifest.providers) {
+      if (recordSelector?.tab !== tab) continue
+      const value = params.get(recordSelector.param)
+      if (value && /^[1-9]\d{0,18}$/.test(value)) return path + "?" + recordSelector.param + "=" + value
+    }
+  }
   for (const provider of manifest.providers) {
     for (const template of provider.routes) {
       const [, selector] = template.split("?")
@@ -17,7 +28,7 @@ function destination(path: string, search: string, manifest: Manifest) {
       if (Array.from(new URLSearchParams(selector)).every(([key, value]) => params.get(key) === value)) return path + "?" + selector
     }
   }
-  return path
+  return manifest.providers.some(({ routes }) => matchesRoute(path, undefined, routes)) ? path : undefined
 }
 
 function canonical(route: string) {
@@ -31,7 +42,7 @@ export function useNavigationVisits(client: NavigationClient | null, manifest: M
   const route = useMemo(() => manifest && destination(pathname, search, manifest), [manifest, pathname, search])
 
   useEffect(() => {
-    if (!client || !route || !manifest?.providers.length) return
+    if (!client || !manifest?.providers.length) return
     const first = previous.current === undefined
     const selected = pending.current
     pending.current = undefined
@@ -44,15 +55,14 @@ export function useNavigationVisits(client: NavigationClient | null, manifest: M
     }
     const selectedRoute = selected?.url.split("#")[0]
     const picked = selectedRoute && matches(selectedRoute) ? selected : undefined
-    const key = canonical(picked && selectedRoute ? selectedRoute : route)
+    const destinationRoute = picked ? selectedRoute : route
+    const key = canonical(destinationRoute ?? pathname)
     if (previous.current === key) return
-    if (!picked && previous.current?.includes("?") && !route.includes("?") && matches(previous.current)) return
+    if (!picked && previous.current?.includes("?") && !route?.includes("?") && matches(previous.current)) return
     previous.current = key
-    if (document.visibilityState !== "visible" || !safePath(route)) return
+    if (document.visibilityState !== "visible" || !destinationRoute || !safePath(destinationRoute)) return
     if (first && (performance.getEntriesByType?.("navigation")[0] as PerformanceNavigationTiming | undefined)?.type === "reload") return
-    const selector = route.split("?")[1]
-    if (!picked && !manifest.providers.some((provider) => matchesRoute(pathname, selector, provider.routes))) return
-    void client.visit(picked && selectedRoute ? selectedRoute : route, true, picked)
+    void client.visit(destinationRoute, true, picked)
   }, [client, route, manifest, pathname, search])
 
   return useCallback(

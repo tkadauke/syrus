@@ -108,7 +108,8 @@ export function sidebarDefinitions(
       id: item.id,
       scope: "sidebar" as const,
       label: item.label,
-      path: item.to,
+      // The sidebar opens the Jobs board, but Go to has distinct Dashboard and Jobs identities.
+      path: item.id === "dashboard" && item.to === "/dashboard/jobs" ? "/dashboard" : item.to,
       icon: page?.icon ?? (item.id === "dashboard" ? "dashboard" : item.id === "repositories" ? "repository" : null),
       breadcrumbs: [breadcrumb],
       navigation: page?.navigation
