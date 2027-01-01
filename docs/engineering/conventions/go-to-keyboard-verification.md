@@ -32,7 +32,7 @@ reserved positions and the result for each combination when testing.
    Record any browser or OS command that intercepts a combination.
 4. Disable shortcuts in the footer. Reload on another device with the same
    account and check both G and the numbers. Another account should retain
-   its own preference. Use the header button, arrows and Enter, then turn
+   its own preference. Use the Go to… button, arrows and Enter, then turn
    shortcuts back on.
 
 ## Automated checks

@@ -1,4 +1,3 @@
-import { createPortal } from "react-dom"
 import { CarouselControls } from "../components/CarouselControls"
 import { PUBLILIUS_SYRUS_QUOTES } from "./appChromeV2/quotes"
 import {
@@ -43,7 +42,7 @@ import { applySidebarNavHidden, applySidebarNavOrder, buildSidebarNavItems, side
 import { RecentChatsSidebar } from "./appChromeV2/RecentChatsSidebar"
 import { ShortcutPreference, useShortcutPreference } from "../components/goto/shortcutPreference"
 import { GoToLauncher } from "../components/goto/GoToLauncher"
-import { GoToTrigger, GoToTriggerSlot } from "../components/goto/GoToTrigger"
+import { GoToTrigger } from "../components/goto/GoToTrigger"
 import { ActivityProvider } from "../components/activity/ActivityProvider"
 import { PermissionInboxDrawer } from "../components/PermissionInboxDrawer"
 import { QuestionInboxDrawer, useOpenAgentQuestions } from "../components/QuestionInboxDrawer"
@@ -423,7 +422,6 @@ export function AppChromeV2({ children, initialBootstrap }: { children?: ReactNo
   )
   const shortcutPreference = useShortcutPreference(user)
   const [goToOpen, setGoToOpen] = useState(false)
-  const [triggerSlot, setTriggerSlot] = useState<HTMLDivElement | null>(null)
   const hiddenSidebarNavItems = useMemo(() => {
     const hiddenIds = new Set(sidebarNavHidden.filter((id) => id !== "dashboard"))
     return applySidebarNavOrder(buildSidebarNavItems(sidebarNavContext, sidebarPluginPages.data?.pages ?? [], t), sidebarNavOrder).filter((item) =>
@@ -766,7 +764,11 @@ export function AppChromeV2({ children, initialBootstrap }: { children?: ReactNo
     )
   }
 
-  const desktopTrigger = user && !inOnboarding ? <GoToTrigger shortcutEnabled={shortcutPreference.enabled} onOpen={() => setGoToOpen(true)} /> : null
+  function desktopTrigger(collapsed: boolean) {
+    return user && !inOnboarding ? (
+      <GoToTrigger collapsed={collapsed} shortcutEnabled={shortcutPreference.enabled} onOpen={() => setGoToOpen(true)} />
+    ) : null
+  }
 
   return (
     <ShortcutsProvider>
@@ -806,6 +808,7 @@ export function AppChromeV2({ children, initialBootstrap }: { children?: ReactNo
               >
                 <SidebarContent
                   collapsed={sidebarSplitter.collapsed}
+                  goToTrigger={desktopTrigger(sidebarSplitter.collapsed)}
                   dashboardSubnavEnabled={isDesktopSidebarViewport}
                   featureFlags={data?.feature_flags ?? {}}
                   navItems={navItems}
@@ -838,6 +841,7 @@ export function AppChromeV2({ children, initialBootstrap }: { children?: ReactNo
                   >
                     <SidebarContent
                       collapsed={false}
+                      goToTrigger={desktopTrigger(false)}
                       dashboardSubnavEnabled={isDesktopSidebarViewport}
                       featureFlags={data?.feature_flags ?? {}}
                       navItems={navItems}
@@ -901,11 +905,6 @@ export function AppChromeV2({ children, initialBootstrap }: { children?: ReactNo
               ) : null}
 
               <div className="flex min-w-0 flex-1 flex-col">
-                {triggerSlot ? (
-                  createPortal(desktopTrigger, triggerSlot)
-                ) : desktopTrigger ? (
-                  <div className="hidden shrink-0 justify-end px-4 pt-3 lg:flex">{desktopTrigger}</div>
-                ) : null}
                 {/* A scroll container, not a landmark. Routes render their own labeled
           <main> (Page.Root, RepositoryPageShell, and friends), which is what
           getByRole("main", { name }) finds and what screen readers announce;
@@ -992,7 +991,7 @@ export function AppChromeV2({ children, initialBootstrap }: { children?: ReactNo
                       <FlashBanner flash={data?.flash} />
                       <NoticeToast message={notice} onDismiss={() => setNotice(null)} />
                       <MobileChromeContext.Provider value={mobileChatHeaderContext}>
-                        <GoToTriggerSlot.Provider value={setTriggerSlot}>{pageContent}</GoToTriggerSlot.Provider>
+                        {pageContent}
                       </MobileChromeContext.Provider>
                     </>
                   )}
@@ -1711,6 +1710,7 @@ function SidebarEditToggleButton({ ariaLabel, label, onClick }: { ariaLabel: str
 
 function SidebarContent({
   collapsed,
+  goToTrigger,
   dashboardSubnavEnabled,
   featureFlags,
   hiddenNavIds,
@@ -1734,6 +1734,7 @@ function SidebarContent({
   onHoverEnd
 }: {
   collapsed: boolean
+  goToTrigger?: ReactNode
   dashboardSubnavEnabled: boolean
   featureFlags: Record<string, boolean>
   hiddenNavIds: string[]
@@ -1873,6 +1874,7 @@ function SidebarContent({
           {collapsed ? null : <span>{t("nav:new_group_chat")}</span>}
         </Button>
       ) : null}
+      {goToTrigger}
       <SidebarSearchForm collapsed={collapsed} onCloseDrawer={onCloseDrawer} prefix={prefix} searchShortcutsEnabled={searchShortcutsEnabled} />
       {collapsed ? null : <SidebarMaintenanceTasks admin={Boolean(user?.admin)} prefix={prefix} />}
     </>

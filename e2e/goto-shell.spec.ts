@@ -80,7 +80,7 @@ test.describe("Go to… shell", () => {
     await page.setViewportSize({ width: 1280, height: 800 })
     await signInAsDemo(page)
     await page.goto("/jobs")
-    await page.getByTestId("goto-trigger").click({ trial: true })
+    await page.getByTestId("desktop-sidebar").getByTestId("goto-trigger").click({ trial: true })
     await page.getByRole("link", { name: "New Job", exact: true }).click({ trial: true })
   })
 
