@@ -75,7 +75,7 @@ module AgentQuestions
       step = @run.step
       Workflow.transaction do
         step.workflow.lock!
-        cursor = step.reload.next_step
+        cursor = step.reload(lock: true).next_step
         while cursor
           revive_cancelled_by_block!(cursor.lock!, step)
           cursor = cursor.next_step

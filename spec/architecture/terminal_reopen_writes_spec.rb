@@ -27,6 +27,8 @@ RSpec.describe "Column writes that can reopen a record" do
       "cancelled barrier, no Run, dependencies settled, Workflow running, not superseded",
     "app/services/work_units/deferred_phase_resume.rb#DeferredPhaseResume#revive_cancelled_tail_after!" =>
       "tail Step cancelled by this Workflow's cleanup, no Run, Workflow queued or running, not superseded",
+    "app/services/agent_questions/resume.rb#Resume#revive_cancelled_by_block!" =>
+      "tail Step cancelled by the block this answer resumes, no Run, resumed Step running again",
     # Test harness only: the simulator replays a workspace recovery.
     "app/services/work_engine/simulation/runner.rb#Runner#simulate_workspace_recovery!" =>
       "simulator harness",
