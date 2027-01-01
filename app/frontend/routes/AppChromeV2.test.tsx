@@ -2740,7 +2740,7 @@ describe("AppChromeV2 desktop sidebar collapse", () => {
 })
 
 describe("AppChromeV2 Go to… dialog", () => {
-  afterEach(() => window.localStorage.clear())
+  beforeEach(() => window.localStorage.clear())
 
   it("opens one dialog from the desktop sidebar and lists sidebar destinations", () => {
     renderAppChrome(<LocationProbe />)
@@ -2748,6 +2748,7 @@ describe("AppChromeV2 Go to… dialog", () => {
     expect(screen.queryByRole("dialog", { name: "Go to" })).not.toBeInTheDocument()
     const sidebar = screen.getByTestId("desktop-sidebar")
     const trigger = within(sidebar).getByRole("button", { name: /Go to…/ })
+    expect(trigger).toHaveTextContent("Go to…")
     expect(screen.getByTestId("goto-trigger")).toBe(trigger)
     fireEvent.click(trigger)
 
