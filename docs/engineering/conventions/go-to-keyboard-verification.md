@@ -37,11 +37,30 @@ reserved positions and the result for each combination when testing.
 
 ## Automated checks
 
-Run `E2E_FIREFOX=1 E2E_REQUIRE_WEBKIT=1 bin/test-e2e goto-shortcuts.spec.ts`
-with the Playwright browsers and host libraries installed. Firefox requires
-a separate `npx playwright install firefox` on the standard worker image.
-The spec uses a fixture provider with gaps in its positions. It exercises
-Chromium, WebKit and Playwright Firefox on Linux with synthetic keyboard
-input. The component tests in `GoToFavorites.test.tsx` also supply shifted
-symbols and digit characters for the same physical key. These checks leave
-every native cell above untested.
+Run the seeded browser matrix with the same engines as CI.
+
+```sh
+E2E_ISOLATE=1 E2E_REQUIRE_WEBKIT=1 bin/test-e2e goto-catalog.spec.ts goto-shortcuts.spec.ts global_search.spec.ts
+```
+
+The catalog spec uses the signed-in popup in Chromium and WebKit. It checks
+keyboard editing, reload, focus, composition events, live announcements,
+shortcut verification and delayed responses. The shortcuts spec supplies a
+fixture with gaps. The Global Search plugin exercises its own indexed Chat
+and Epic fixtures in Chromium. To add Playwright Firefox to the core checks,
+install it with `npx playwright install firefox` and set `E2E_FIREFOX=1`.
+
+The shared request examples in `spec/support/shared_examples/navigation_provider.rb`
+exercise discovery, saving, fresh bootstrap, disablement and restoration.
+Each plugin supplies its viewer, query, record identity and canonical route
+in its request spec. Run that spec with `-e 'rechecks a saved destination'`
+to isolate its round trip. Run
+`bundle exec rspec spec/requests/api/v1/app/navigation_matrix_spec.rb` for
+mixed permissions, history, reserved slots and folder query budgets.
+
+Browser automation sends synthetic keys. The component tests in
+`GoToFavorites.test.tsx` also supply shifted symbols and digit characters for
+the same physical key. Keep the native matrix above separate. When testing
+with a screen reader, confirm the dialog name, selected option, result count,
+partial failures and reorder announcement, then check where focus returns
+after Escape. Record any conflict with the screen reader's own commands.

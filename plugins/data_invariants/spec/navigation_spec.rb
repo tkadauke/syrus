@@ -25,6 +25,7 @@ RSpec.describe "Data Invariants navigation", type: :request do
   def search(term, **params) = service(**params).search(provider_id, term).fetch(:targets)
   def resolve(*ids) = service.resolve(ids).fetch(:targets)
 
+  it_behaves_like "a saved navigation destination", "data_invariants"
   include_examples "a navigation provider"
 
   it "rejects delegated invocation tokens even for a rule visible to the account" do

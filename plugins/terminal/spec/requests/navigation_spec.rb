@@ -32,6 +32,7 @@ RSpec.describe "Terminal navigation", type: :request do
   def search(text, **params) = targets(:search, provider: provider_id, query: text, **params)
 
   include_context "navigation metadata for functional requests"
+  it_behaves_like "a saved navigation destination", "terminal"
   include_examples "a navigation provider"
 
   it "only discovers own running labels and explicit IDs, even for an admin" do
