@@ -673,7 +673,17 @@ can confirm resolution, review sign-off or reopening. Sharing history with
 another repository also requires write access there. Each decision records
 the actor and evidence. For coworker requests, the card shows both the
 coworker ID and the owner’s user ID. A changed audience or incident requires fresh
-confirmation. Agents and bearer tokens cannot approve requests.
+confirmation.
+
+With a personal API token, you can submit a filing request, join or leave
+the response team, hand over the lead, post updates and timeline events,
+attach evidence and withdraw your own requests. The same repository and
+responder permissions apply. Filing, mitigation, resolution, review sign-off,
+reopening and merge requests submitted by token wait for confirmation.
+History and decision cards show **API token** and the user ID.
+
+Only a signed-in browser session can accept or deny a request or confirm
+sharing a group chat message. Agents and delegated calls cannot sign.
 A request to reopen an incident invalidates earlier pending review sign-offs.
 Check the new impact evidence before requesting another sign-off.
 

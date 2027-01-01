@@ -171,6 +171,7 @@
   "sign_off": "Recognitionem approbare",
   "reopen": "Casum recludere",
   "human": "Usor {{user}}",
+  "apiToken": "Tessera API · Usor {{user}}",
   "agent": "Agens · Cursus {{run}} · Usor {{user}}",
   "audience": "Lectores horum repositoriorum",
   "accepted": "Accepta",

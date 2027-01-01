@@ -1,3 +1,4 @@
+import { actorLabel } from "./actorLabel"
 import { useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { getJson, postJson } from "@app/api/client"
@@ -208,7 +209,7 @@ export function Review({ reference, reveal }: { reference: string; reveal?: (id:
             <details key={version.id} open={index === 0}>
               <summary className="cursor-pointer font-semibold">
                 {t(version.signed ? "signedReview" : "draft_review")} #{version.id} ·{" "}
-                {t(version.actor.actor_kind === "human" ? "human" : "agentAuthor", { user: version.actor.user_id })} ·{" "}
+                {t(actorLabel(version.actor, "agentAuthor"), { user: version.actor.user_id })} ·{" "}
                 {new Date(version.actor.created_at).toLocaleString()}
               </summary>
               <dl className="space-y-2 py-2">

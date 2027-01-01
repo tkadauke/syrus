@@ -77,6 +77,7 @@ module Incidents
     def restricted_follow_up?(_user) = false
     def requires_incident? = true
     def direct? = false
+    def record_immediately?(_actor_kind) = direct?
     def proposable? = true
     def revision_write? = direct?
     def superseded_by_recording = DecisionRequest.all
@@ -145,6 +146,7 @@ module Incidents
     end
 
     class Mitigation < Intervention
+      def record_immediately?(actor_kind) = actor_kind != "api_token"
       def fields = super + proposal.keys.intersection(%w[mitigated_at])
 
       def validate!

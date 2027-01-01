@@ -2,7 +2,10 @@ module Api
   module V1
     module App
       class IncidentDecisionsController < Syrus::Host::AppController
-        before_action :require_human
+        TOKEN_ACTIONS = %w[index show options preview file create preview_attachment attach participants participate
+                           timeline publish respond review draft_review request_review].freeze
+        before_action :require_writer, if: :writer_action?
+        before_action :require_human, unless: :writer_action?
 
         rescue_from ::Incidents::Decisions::Forbidden do
           render_error("forbidden", I18n.t("incidents.forbidden"), status: :forbidden)
@@ -15,15 +18,15 @@ module Api
         end
 
         def preferences
-          repositories = ::Incidents::Policy.new(@human).repositories.order(:owner, :name).to_a
-          preference = ::Incidents::Preference.for(@human)
+          repositories = ::Incidents::Policy.new(@user).repositories.order(:owner, :name).to_a
+          preference = ::Incidents::Preference.for(@user)
           render json: { repositories: repositories.map { |repo| { id: repo.id, slug: repo.slug } },
             repository_ids: preference.repository_ids & repositories.map(&:id),
             levels: preference.levels, channels: preference.channels }
         end
 
         def save_preferences
-          ::Incidents::Preference.for(@human).save_choices!(params, ::Incidents::Policy.new(@human).repositories)
+          ::Incidents::Preference.for(@user).save_choices!(params, ::Incidents::Policy.new(@user).repositories)
           preferences
         end
 
@@ -67,8 +70,8 @@ module Api
 
         def backlinks
           type = params.require(:target_type)
-          scope = ::Incidents::Policy.new(@human)
-          resolver = ::Incidents::WorkTargets.new(@human, scope)
+          scope = ::Incidents::Policy.new(@user)
+          resolver = ::Incidents::WorkTargets.new(@user, scope)
           if params.key?(:target_refs)
             refs = params.require(:target_refs)
             raise ::Incidents::Decisions::Invalid unless refs.is_a?(String) && refs.match?(/\A[1-9]\d{0,17}(?:,[1-9]\d{0,17}){0,99}\z/)
@@ -87,7 +90,7 @@ module Api
         end
 
         def linked_incidents
-          records = ::Incidents::ChatLink.context(@human, params[:group_id]).order(id: :desc)
+          records = ::Incidents::ChatLink.context(@user, params[:group_id]).order(id: :desc)
           render json: { incidents: records.map { |row|
             { display_id: row.display_id, title: ::Incidents::SharedText.redact(row.title), level: row.level, web_path: row.web_path }
           } }
@@ -195,28 +198,28 @@ module Api
         end
 
         def index
-          incident = ::Incidents::Policy.new(@human).find!(params[:incident_id]) if params[:incident_id].present?
-          page = ::Incidents::DecisionPage.new(@human, incident: incident, before: params[:before], history: params[:history] == "1",
+          incident = ::Incidents::Policy.new(@user).find!(params[:incident_id]) if params[:incident_id].present?
+          page = ::Incidents::DecisionPage.new(@user, incident: incident, before: params[:before], history: params[:history] == "1",
             pending: params[:pending] == "1")
           ids = page.rows.filter_map { |row| row.proposal["canonical_id"] }
-          @destination_titles = ::Incidents::Policy.new(@human).scope.where(id: ids).pluck(:id, :title).to_h
-          @review_visibility = ::Incidents::Reviews::Visibility.new(page.rows.map(&:proposal), @human)
+          @destination_titles = ::Incidents::Policy.new(@user).scope.where(id: ids).pluck(:id, :title).to_h
+          @review_visibility = ::Incidents::Reviews::Visibility.new(page.rows.map(&:proposal), @user)
           rows = page.rows.map { |row| serialize(row, eligible: page.eligible?(row), decision: page.decision_for(row)) }
           render json: { decisions: rows, state: incident&.decision_state, next_before: page.next_before }
         end
 
         def options
-          repos = ::Incidents::Policy.new(@human).repositories.where(id: Syrus::Host::RepositoryRecord.writable_by(@human).select(:id))
+          repos = ::Incidents::Policy.new(@user).repositories.where(id: Syrus::Host::RepositoryRecord.writable_by(@user).select(:id))
           members = ::Incidents::Filing.leads(repos.ids)
-          render json: { user_id: @human.id, leads: members,
+          render json: { user_id: @user.id, leads: members,
             repositories: repos.order(:owner, :name).map { |repo| { id: repo.id, slug: repo.slug } } }
         end
 
         def show
           row = ::Incidents::DecisionRequest.find_by!(action: %w[file expand_audience merge resolve reopen sign_off draft_review complete update mitigate reactivate activate], id: params[:id])
-          raise ::Incidents::Decisions::Forbidden unless row.policy.visible?(@human)
+          raise ::Incidents::Decisions::Forbidden unless row.policy.visible?(@user)
 
-          decision = serialize(row.filed_revision(@human))
+          decision = serialize(row.filed_revision(@user))
           if (source = row.incident)
             decision[:source] = { display_id: source.display_id, title: ::Incidents::SharedText.redact(source.title), web_path: source.web_path }
           end
@@ -239,12 +242,12 @@ module Api
         def file
           event = filing.file!(revision: params.require(:revision), key: params.require(:idempotency_key),
             replaces_id: params[:replaces_id], replaces_revision: params[:replaces_revision])
-          render json: { event: event.attribution }
+          render json: { event: event.attribution, request_id: event.decision_request_id }
         end
 
         def create
           attrs = params.expect(proposal: {}).to_h
-          incident = ::Incidents::Policy.new(@human).find!(params[:incident_id]) if params[:incident_id].present?
+          incident = ::Incidents::Policy.new(@user).find!(params[:incident_id]) if params[:incident_id].present?
           row = ::Incidents::Decisions.propose!(action: params.require(:operation), proposal: attrs,
             incident_id: incident&.id, rationale: params.require(:rationale), evidence: params.require(:evidence),
             idempotency_key: params.require(:idempotency_key), preview_revision: params[:preview_revision])
@@ -312,21 +315,30 @@ module Api
             rationale: params.require(:rationale), evidence: params.require(:evidence))
         end
 
-        def require_human
-          response.headers["Cache-Control"] = "private, no-store"
-          @human = ::Incidents::Decisions.human!
+        def writer_action?
+          TOKEN_ACTIONS.include?(action_name) || (action_name == "decide" && params[:outcome] == "withdrawn")
         end
 
-        def serialize(row, eligible: row.policy.eligible?(@human), decision: row.decision)
+        def require_writer
+          response.headers["Cache-Control"] = "private, no-store"
+          @user = ::Incidents::Decisions.writer!.user
+        end
+
+        def require_human
+          response.headers["Cache-Control"] = "private, no-store"
+          @user = ::Incidents::Decisions.human!
+        end
+
+        def serialize(row, eligible: row.policy.eligible?(@user), decision: row.decision)
           data = ::Incidents::SharedText.fields(row.slice(:id, :action, :revision, :rationale, :evidence))
           preview = row.audience_preview || {}
           data[:proposal] = ::Incidents::SharedText.fields(row.proposal.except("repository_ids", "repository_id", "canonical_id"))
             .merge(::Incidents::SharedText.fields(preview.except("repositories")))
           if row.action == "sign_off"
-            data[:proposal] = (@review_visibility || ::Incidents::Reviews::Visibility.new([ row.proposal ], @human)).fields(row.proposal)
+            data[:proposal] = (@review_visibility || ::Incidents::Reviews::Visibility.new([ row.proposal ], @user)).fields(row.proposal)
           end
           if (destination = row.proposal["canonical_id"])
-            title = @destination_titles ? @destination_titles[destination] : ::Incidents::Policy.new(@human).scope.find(destination).title
+            title = @destination_titles ? @destination_titles[destination] : ::Incidents::Policy.new(@user).scope.find(destination).title
             raise ActiveRecord::RecordNotFound unless title
             data[:proposal]["canonical_title"] = ::Incidents::SharedText.redact(title)
           end
@@ -334,8 +346,8 @@ module Api
           data[:repositories] = preview["repositories"]
           data[:requester] = row.requester.attribution
           data[:decision] = decision&.attribution
-          data[:can_decide] = !decision && eligible
-          data[:can_withdraw] = !decision && row.requester.actor_kind == "human" && row.requester.user_id == @human.id
+          data[:can_decide] = !decision && eligible && Syrus::Host::Current.api_user.nil?
+          data[:can_withdraw] = !decision && row.requester.withdrawable_by?(@user)
           data
         end
       end

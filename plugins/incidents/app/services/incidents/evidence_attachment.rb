@@ -3,7 +3,9 @@ module Incidents
   # proposal can have a different audience and stays in the filing inbox.
   class EvidenceAttachment
     def initialize(reference:, evidence:, replaces_id: nil, replaces_revision: nil)
-      @user = Decisions.human!
+      writer = Decisions.writer!
+      @user = writer.user
+      @actor = writer.actor
       raise Decisions::Invalid unless evidence.is_a?(String) && evidence.present? && evidence.bytesize <= 60_000
 
       raise Decisions::Invalid unless replaces_id.nil? || replaces_id.is_a?(Integer)
@@ -11,6 +13,7 @@ module Incidents
       @incident = Policy.new(@user).find!(reference)
       @original = DecisionRequest.find_by!(id: replaces_id, action: "file") if replaces_id
       @original&.policy&.authorize!(@user)
+      writer.check_replacement!(@original)
       raise Decisions::Conflict if @original && @original.revision != replaces_revision
 
       @draft = DecisionRequest.new(action: "attach_evidence", incident: @incident, replaces_id: @original&.id,
@@ -50,11 +53,10 @@ module Incidents
         @draft.revision = revision
         @draft.audience_preview = { readers: confirmation.fetch(:readers) }
         @draft.save!
-        actor = { actor_kind: "human", user_id: @user.id }
-        DecisionEvent.create!(**actor, decision_request: @original, terminal: true, outcome: "superseded") if @original
-        DecisionEvent.create!(**actor, decision_request: @draft, terminal: false, outcome: "requested")
-        Decisions.invalidate_resolution!(@draft, actor)
-        DecisionEvent.create!(**actor, decision_request: @draft, terminal: true, outcome: "attached", result_incident_id: @incident.id)
+        DecisionEvent.create!(**@actor, decision_request: @original, terminal: true, outcome: "superseded") if @original
+        DecisionEvent.create!(**@actor, decision_request: @draft, terminal: false, outcome: "requested")
+        Decisions.invalidate_resolution!(@draft, @actor)
+        DecisionEvent.create!(**@actor, decision_request: @draft, terminal: true, outcome: "attached", result_incident_id: @incident.id)
       end
     end
   end
