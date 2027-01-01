@@ -78,7 +78,7 @@ for (const dark of [false, true]) {
 
 test("keyboard edits persist across reload and quick-open keeps its slot across scopes", async ({ page }) => {
   const titles = ["Dashboard", "Preview the operator workflow"]
-  const { dialog, input } = await open(page)
+  const { dialog, input, list } = await open(page)
   const favorites = dialog.getByRole("group", { name: "Favorites" })
   const added: string[] = []
   try {
@@ -128,13 +128,18 @@ test("keyboard edits persist across reload and quick-open keeps its slot across 
     await input.press("Escape")
     await open(page)
     await expect(epic).toHaveAttribute("aria-keyshortcuts", "Control+Shift+1")
+    const slug = (await epic.innerText()).match(/EPIC-\d+/)![0]
     await input.press("Tab")
+    await expect(list).toHaveAttribute("aria-busy", "false")
     await expect(epic).toHaveCount(0)
     await expect(favorites.getByRole("option", { name: /Dashboard/ })).toHaveAttribute("aria-keyshortcuts", "Control+Shift+2")
     await page.setViewportSize({ width: 390, height: 720 })
     await input.press("Control+Shift+Digit1")
-    await expect(page).toHaveURL(/\/epics\/EPIC-\d+/)
-    await expect(page.getByRole("heading", { level: 1 })).toContainText(titles[1])
+    // Epic detail replaces the incoming slug with its numeric route after loading.
+    await expect(page).toHaveURL(/\/epics\/\d+$/)
+    const heading = page.getByRole("heading", { level: 1 })
+    await expect(heading).toContainText(slug)
+    await expect(heading).toContainText(titles[1])
   } finally {
     await page.setViewportSize({ width: 1280, height: 720 })
     await page.goto("/repositories")
