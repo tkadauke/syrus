@@ -150,9 +150,8 @@ structure Evidence where
   succeeded : Bool
   approved : Bool
   reactedWithoutHeadChange : Bool
-  overriddenForHead : Bool
   exhaustedForHead : Bool
-  /-- The review did not succeed, and an operator override approved its vote. -/
+  /-- A live operator override covers this review vote or audited skip for the tracked HEAD. -/
   overridden : Bool
   deriving DecidableEq, Repr
 
