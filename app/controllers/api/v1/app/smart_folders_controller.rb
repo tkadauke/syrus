@@ -35,7 +35,7 @@ module Api
         end
 
         def update
-          smart_folder = Current.user.smart_folders.find(params[:id])
+          smart_folder = Current.user.smart_folders.where(subject_type: SmartFolder.subject_types).find(params[:id])
           tree = parsed_filter_tree
           attributes = smart_folder_params.to_h
 
@@ -60,7 +60,7 @@ module Api
         end
 
         def destroy
-          smart_folder = Current.user.smart_folders.find(params[:id])
+          smart_folder = Current.user.smart_folders.where(subject_type: SmartFolder.subject_types).find(params[:id])
           smart_folder.destroy!
 
           render json: { message: "Smart folder deleted.", deleted_id: smart_folder.id }
@@ -82,7 +82,10 @@ module Api
         end
 
         def smart_folder_subject
-          params[:subject_type].to_s.presence_in(SmartFolder.subject_types) || "job"
+          subject = params[:subject_type].to_s.presence || "job"
+          raise ActiveRecord::RecordNotFound unless SmartFolder.subject_types.include?(subject)
+
+          subject
         end
 
         SUBJECT_DASHBOARD_ROUTE = {

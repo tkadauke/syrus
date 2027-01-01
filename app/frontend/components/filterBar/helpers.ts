@@ -278,7 +278,7 @@ export function useFormattedFilterValue(chip: FilterChip, meta: FilterSchemaFiel
     let cancelled = false
 
     setLoadedOptions([])
-    if (!meta || !isFkFilterMeta(meta) || values.length === 0) return
+    if (!meta || meta.scoped_options || !isFkFilterMeta(meta) || values.length === 0) return
 
     void loadFkOptions(meta.field, { ids: values })
       .then((options) => {
@@ -291,9 +291,9 @@ export function useFormattedFilterValue(chip: FilterChip, meta: FilterSchemaFiel
     return () => {
       cancelled = true
     }
-  }, [meta?.field, values.join("\0")])
+  }, [meta?.field, meta?.scoped_options, values.join("\0")])
 
-  if (!meta || !isFkFilterMeta(meta) || values.length === 0 || loadedOptions.length === 0) return fallback
+  if (!meta || meta.scoped_options || !isFkFilterMeta(meta) || values.length === 0 || loadedOptions.length === 0) return fallback
 
   const loadedByValue = new Map(loadedOptions.map((option) => [String(option.value), option.label]))
   if (Array.isArray(chip.value)) {
@@ -316,7 +316,7 @@ export function isFkFilterMeta(meta: FilterSchemaField) {
 
 export function labelForOption(value: unknown, meta: FilterSchemaField | null) {
   if (!meta) return String(value)
-  return filterOptions(meta).find((option) => String(option.value) === String(value))?.label || String(value)
+  return (meta.scoped_options ?? filterOptions(meta)).find((option) => String(option.value) === String(value))?.label || String(value)
 }
 
 export function isPredicateOp(op: string) {

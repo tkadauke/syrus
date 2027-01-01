@@ -1,5 +1,5 @@
 import { deleteJson, getJson, patchJson, postJson } from "./client"
-import type { AdminSmartFolder } from "./adminSmartFolders"
+import type { AdminSmartFolderPayload } from "./adminSmartFolders"
 
 export type SmartFolderRow = {
   id: number
@@ -48,10 +48,12 @@ export function deleteSmartFolder(id: number) {
   return deleteJson<SmartFolderMutationPayload>(`/api/v1/app/smart_folders/${id}`)
 }
 
-export type SmartFolderNavigationPayload = {
-  active_smart_folder_id: number | null
+export type SmartFolderNavigationPayload = AdminSmartFolderPayload & {
   filter: Record<string, unknown>
-  smart_folders: AdminSmartFolder[]
+}
+
+export function sidebarFolderQueryKey(pageId: string, search: string) {
+  return ["sidebar", "smart_folders", pageId, search]
 }
 
 export function fetchSmartFolderNavigation(apiPath: string, search = "") {

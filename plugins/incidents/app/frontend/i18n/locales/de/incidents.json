@@ -1,4 +1,6 @@
 {
+  "folders": "Vorfallsordner",
+  "allIncidents": "Alle Vorfälle",
   "firstResults": "Erste Treffer",
   "moreResults": "Weitere Treffer",
   "alerts": {

@@ -95,6 +95,10 @@ module Incidents
              slug_preview_cards: { "INC" => "app/frontend/slugPreviewCards/INC.IncidentPreviewCard.tsx" },
              i18n: [ "app/frontend/i18n/locales/*/incidents.json" ]
 
+    while_enabled do |scope|
+      Incidents::SmartFolders.install_into(scope)
+    end
+
     always do |scope|
       scope.effect("incident repositories") do
         Syrus::Host::DataCleanup.register("Repository", "incidents.repository_links") do |repository|
