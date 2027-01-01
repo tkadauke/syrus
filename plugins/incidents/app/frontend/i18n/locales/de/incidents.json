@@ -1,5 +1,4 @@
 {
-  "searchHint": "Suche nach INC-Referenz oder Text und kombiniere Filter. Nutze user-ID oder coworker-ID für Einsatzkräfte und z. B. JOB-123 für verknüpfte Arbeit.",
   "firstResults": "Erste Treffer",
   "moreResults": "Weitere Treffer",
   "alerts": {
@@ -112,7 +111,10 @@
   "shareAudience_other": "Mit allen {{count}} Lesern von {{destination}} teilen, davon {{outside}} außerhalb des Chats. Auch künftige Leser sehen diese Kopie.",
   "confirmShare": "Bestätigen und teilen",
   "selectChatEvidence": "Beleg auswählen",
-  "updates": "Updates zu deinen Abos",
+  "views": "Vorfallsansichten",
+  "updates": "Neueste Updates",
+  "noUpdates": "Keine aktuellen Updates.",
+  "lastActivity": "Letzte Aktivität",
   "leadChanged": "Leitung gewechselt",
   "requested": "Angefragt",
   "title": "Vorfälle",

@@ -129,3 +129,49 @@ test("dashboard duties bring the requested heading into view below the header", 
       .toBe(true)
   }
 })
+
+test("incident results immediately follow filters on desktop and phone", async ({ page }) => {
+  const record = {
+    display_id: "INC-7",
+    level: "L2",
+    title: "Delayed builds",
+    web_path: "/incidents/INC-7",
+    state: "active",
+    repository_slugs: ["acme/" + "build".repeat(24)],
+    lead_user_id: 8,
+    last_activity_at: "2026-01-01T12:00:00Z"
+  }
+  await page.route("**/api/v1/app/incidents", (route) =>
+    route.fulfill({
+      json: {
+        incidents: [record],
+        filter: { and: [] },
+        filter_schema: [{ field: "search", label: "Search", bucket: "string", operators: ["contains"], values: [] }],
+        updates: [{ ...record, created_at: record.last_activity_at, outcome: null }]
+      }
+    })
+  )
+  for (const viewport of [
+    { width: 1728, height: 917 },
+    { width: 360, height: 800 }
+  ]) {
+    await page.setViewportSize(viewport)
+    await page.goto("/incidents")
+    const title = page.getByRole("link", { name: record.title, exact: true })
+    await expect(title).toBeInViewport()
+    const filter = page.getByRole("button", { name: "+ Add filter" })
+    await expect(filter).toBeVisible()
+    const gap = (await title.boundingBox())!.y - (await filter.boundingBox())!.y
+    expect(gap).toBeGreaterThan(0)
+    // Allow the control height, card padding and one line of level and state.
+    expect(gap).toBeLessThan(125)
+    const section = page.locator("section").filter({ has: title }).last()
+    expect(await section.evaluate((node) => node.scrollWidth <= node.clientWidth && node.getBoundingClientRect().right <= innerWidth)).toBe(true)
+    await section.getByText("Incident views").click()
+    for (const name of ["Filing requests", "Recent updates", "Response duties and impact"]) {
+      await expect(section.getByRole("link", { name })).toBeInViewport()
+    }
+    await section.getByRole("link", { name: "Recent updates" }).click()
+    await expect(page.getByRole("heading", { name: "Recent updates" })).toBeVisible()
+  }
+})

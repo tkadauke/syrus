@@ -548,6 +548,13 @@ can access. L1–L3 describe impact, while L4 describes planned work such as a
 migration or drill. The reference and previous readable addresses survive
 renames. Disabling the plugin preserves these records.
 
+The incident list shows each incident’s level, reference, title, state,
+repositories you can read, lead and last activity. Open **Incident views**
+beside **File incident** for **Filing requests** (including **Filing history**),
+**Recent updates** or **Response duties and impact**. On a repository tab,
+the menu offers the report for that repository. Choose **Incidents** to
+return to the same filters and page.
+
 On the Incidents page or a repository’s Incidents tab, choose **Add filter**,
 type at least two characters and select **Search for**. Try an exact reference
 such as `INC-42`, a current or previous slug, or a symptom. Put a phrase in
@@ -634,7 +641,7 @@ accept the risk with a reason, even without a linked Job.
 
 Chat agents, coworkers and workflows can propose, revise, withdraw and
 check drafts within their repository scope. Review the editable chat card
-or open **Filing requests** in Incidents. Both show the same decision.
+or open **Incident views → Filing requests** in Incidents. Both show the same decision.
 Unattended proposals wait for an operator, even after the session ends.
 Open **Filing history** for completed requests or **Older requests** for the next page.
 History links attached evidence to the incident only if you can read that incident.
@@ -773,7 +780,7 @@ daily summary of overdue work in their own time zone. Open the summary to
 see which incidents still have overdue work and follow each link to its
 preventive Jobs. Reminders never change incident state or authorize work.
 
-Open **Response duties and impact** from Incidents or a repository’s
+Open **Incident views → Response duties and impact** from Incidents or a repository’s
 Incidents tab. Choose **My duties** to see incidents you lead or respond
 to, approvals you can act on, your own follow-ups and unassigned work on
 your response teams. Filter by current level, state, affected area or
@@ -782,7 +789,7 @@ linked recurrence. Bookmark the URL to keep the selection.
 Choose a count to open its list. Live incidents include mitigated outages.
 Planned events include scheduled and active L4 work. Reviews due shows
 resolved incidents awaiting sign-off. Pending approvals counts requests on
-filed incidents. New filing requests have their own inbox on the index.
+filed incidents. Find new proposals under **Incident views → Filing requests**.
 Outstanding work includes cancelled Jobs until someone replaces them or
 records a decision. An item can be both overdue and cancelled. Overdue
 uses your local date. Accepted risks appear separately.
@@ -808,7 +815,7 @@ detection time applies only to the first episode. When reopening, enter
 the new detection time if you know it.
 
 Choose **Subscribe** on an incident to see recent lead handovers, decision
-requests and outcomes under **Subscription updates** on the Incidents page.
+requests and outcomes under **Incident views → Recent updates**.
 Unsubscribing or losing access removes those updates. Choose **Join as responder**
 to volunteer. Neither grants repository access. Responders can hand over
 the lead to another responder, including a coworker, with a recorded

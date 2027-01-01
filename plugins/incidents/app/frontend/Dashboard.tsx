@@ -124,7 +124,7 @@ export function Dashboard({ data }: { data: Report }) {
   ]
   return (
     <section className="mx-auto min-w-0 max-w-4xl space-y-4 p-4 [overflow-wrap:anywhere]">
-      <Link to={pathname} className="text-sm text-brand hover:underline">
+      <Link to={{ pathname, search: params.get("list") ?? "" }} className="text-sm text-brand hover:underline">
         {t("title")}
       </Link>
       <h1 className="text-xl font-semibold">{t("report.title")}</h1>

@@ -1,5 +1,4 @@
 {
-  "searchHint": "Search by INC reference or text. Combine filters to narrow results. Use user-ID or coworker-ID for responders and a reference such as JOB-123 for linked work.",
   "firstResults": "First results",
   "moreResults": "More results",
   "alerts": {
@@ -112,7 +111,10 @@
   "shareAudience_other": "Share with all {{count}} readers of {{destination}}, including {{outside}} outside the chat. Future incident readers can also see this copy.",
   "confirmShare": "Confirm and share",
   "selectChatEvidence": "Select evidence",
-  "updates": "Subscription updates",
+  "views": "Incident views",
+  "updates": "Recent updates",
+  "noUpdates": "No recent updates.",
+  "lastActivity": "Last activity",
   "leadChanged": "Lead changed",
   "requested": "Requested",
   "title": "Incidents",
