@@ -60,6 +60,20 @@ rescue Deploy::Failure => e
   exit e.exit_status
 end
 
+# The clusters deploy themselves now: every commit on main builds images
+# (.github/workflows/cluster-images.yml), Flux rolls staging onto each build and
+# production onto each one staging ran healthily, and the chart's
+# macos-worker-release Job moves the Mac workers. A rollout from here would
+# fight Flux, so it takes a deliberate override; dry runs and image-only builds
+# still work.
+unless config.dry_run || config.build_only || ENV["SYRUS_DEPLOY_LEGACY"] == "1"
+  reporter.error("bin/deploy no longer rolls out: the clusters deploy every commit on main through Flux")
+  reporter.detail("Land the change on main and Flux deploys it (staging, then production once staging is " \
+                  "healthy). In an emergency, suspend the clusters' image automation first, then run with " \
+                  "SYRUS_DEPLOY_LEGACY=1.")
+  exit 2
+end
+
 # SIGTERM becomes an ordinary interruption so the control stack unwinds, which
 # is how Flux gets resumed when a terminal is closed on a running deploy. SIGINT
 # arrives as Ruby's own Interrupt and is translated the same way.

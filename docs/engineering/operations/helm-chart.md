@@ -394,20 +394,35 @@ contract or destructive migration, fix forward instead. The chart's PVCs
 carry `helm.sh/resource-policy: keep`, and the MySQL volume is an existing
 claim, so no rollback or uninstall can delete data.
 
-## What stays in `bin/deploy`
+## Continuous deployment
 
-Helm renders and applies manifests. It cannot express the rest of a deploy:
+The homelab clusters no longer deploy through `bin/deploy`; it refuses to roll
+out unless `SYRUS_DEPLOY_LEGACY=1` is set, for emergencies with the clusters'
+image automation suspended first. Every commit on main now goes through this
+chain:
 
-- Building and pushing the images, including the worker toolchain image, and
-  pre-pulling them onto nodes before the pod templates change.
-- The migration Job, with its budgets, lock-race retry and `needs_migration?`
-  probe.
-- **The native macOS workers.** Publishing the signed Mac release before any
-  cluster changes, activating it after migrations, and waiting for every Mac
-  worker to run it. These hosts aren't Kubernetes objects.
-- Suspending Flux, with the watchdog that resumes it, and suspending the
-  backup CronJob during the rollout.
-- Judging a surging DaemonSet rollout from its pods (`RolloutWait`), and the
-  post-rollout `Verifications`.
-- Ordering across clusters: staging before production, and overlapped
-  pre-pulls.
+1. **Images.** `.github/workflows/cluster-images.yml` builds `syrus-backend`
+   (web and workers run the one image) and the plugin images into the home
+   registry. Each carries its commit as the `org.opencontainers.image.revision`
+   label and is tagged `<sha10>` and `v<UTC time>-<sha10>`.
+2. **Staging.** Flux image automation commits the newest tag into staging's
+   HelmRelease values, and Helm upgrades the release.
+3. **Promotion.** After staging has run a build healthily for five minutes, the
+   homelab's deploy tagger adds `prod-<tag>`. Production's image policy takes
+   only `prod-` tags.
+4. **Migrations.** The web pods' `db-prepare` init container applies them. With
+   one surge pod and none unavailable, one new pod migrates while the old
+   replicas keep serving. Worker pods on the new image wait at
+   `db:abort_if_pending_migrations` until the schema is there.
+5. **macOS workers.** With `macosWorkerRelease.enabled`, the chart renders a
+   Job (`templates/macos-worker-release.yaml`, `bin/publish-macos-worker-release`)
+   that waits for the migrations, builds and signs the source artifact at the
+   image's commit, and activates it. From then on a Mac worker on another
+   revision takes no new work until its updater has installed the release.
+   Enable it only in the environment Mac workers connect to.
+
+Step 4 is weaker than the old explicit migration Job in one way: the init
+container has no separate time budget and no retry when another process holds
+the migration lock. The budget isn't needed, since nothing kills the init
+container mid-migration; if it fails, the new pod doesn't start and the old
+replicas keep serving.

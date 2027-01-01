@@ -1,0 +1,91 @@
+{{- /*
+Publishes this rollout's revision as the native macOS worker release
+(bin/publish-macos-worker-release): waits for the web pods' db-prepare to
+apply the revision's migrations, builds and signs the source artifact, and
+activates it, so Mac workers follow every deploy the way pods do.
+
+One Job per rendered pod template, named by its hash: a Job's template is
+immutable, so a new image tag or any other change renders a new Job and Helm
+removes the old one; a Job whose revision is already active exits at once.
+Not a Helm hook, so a slow or failed publish never holds up or fails the
+release; Mac workers on another revision take no work until it succeeds.
+*/ -}}
+{{- define "syrus.macosWorkerReleasePod" -}}
+{{- $fullname := include "syrus.fullname" . -}}
+{{- $tag := include "syrus.image" . -}}
+{{- $r := .Values.macosWorkerRelease -}}
+metadata:
+  labels:
+    name: {{ $fullname }}-macos-worker-release
+spec:
+  restartPolicy: Never
+  {{- with .Values.web.affinity }}
+  affinity:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+  {{- with .Values.web.nodeSelector }}
+  nodeSelector:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+  {{- include "syrus.dnsConfig" . | nindent 2 }}
+  {{- include "syrus.imagePullSecrets" . | nindent 2 }}
+  securityContext:
+    fsGroup: 1000
+  containers:
+  - name: publish
+    image: {{ .Values.image.repository }}:{{ $tag }}
+    # Through the image entrypoint, like db-prepare, so plugin sync runs
+    # first and the pending-migration check sees plugins' migrations.
+    command: ["/rails/bin/docker-entrypoint", "bin/publish-macos-worker-release"]
+    {{- include "syrus.railsEnvFrom" . | nindent 4 }}
+    env:
+    {{- include "syrus.railsEnv" . | nindent 4 }}
+    - name: SYRUS_MACOS_UPDATE_SIGNING_KEY_FILE
+      value: /macos-worker-signing/{{ $r.signingKey.key }}
+    - name: SYRUS_RELEASE_SOURCE_REPOSITORY
+      value: {{ $r.sourceRepository | quote }}
+    - name: SYRUS_RELEASE_SOURCE_API
+      value: {{ $r.sourceApi | quote }}
+    - name: SYRUS_RELEASE_MIGRATION_WAIT_SECONDS
+      value: {{ $r.migrationWaitSeconds | quote }}
+    - name: TMPDIR
+      value: /work
+    {{- with $r.resources }}
+    resources:
+      {{- toYaml . | nindent 6 }}
+    {{- end }}
+    volumeMounts:
+    - name: signing-key
+      mountPath: /macos-worker-signing
+      readOnly: true
+    - name: work
+      mountPath: /work
+  volumes:
+  - name: signing-key
+    secret:
+      secretName: {{ required "macosWorkerRelease.signingKey.secret is required when macosWorkerRelease.enabled" $r.signingKey.secret }}
+      defaultMode: 0400
+  - name: work
+    emptyDir: {}
+{{- end -}}
+
+{{- if .Values.macosWorkerRelease.enabled }}
+{{- $fullname := include "syrus.fullname" . -}}
+{{- $r := .Values.macosWorkerRelease -}}
+{{- $pod := include "syrus.macosWorkerReleasePod" . }}
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ printf "%s-macos-worker-release-%s" $fullname (sha256sum $pod | trunc 10) }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "syrus.labels" . | nindent 4 }}
+    name: {{ $fullname }}-macos-worker-release
+  annotations:
+    syrus/image-tag: {{ include "syrus.image" . | quote }}
+spec:
+  backoffLimit: {{ $r.backoffLimit }}
+  activeDeadlineSeconds: {{ add $r.migrationWaitSeconds 1800 }}
+  template:
+    {{- $pod | nindent 4 }}
+{{- end }}

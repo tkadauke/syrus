@@ -1,0 +1,82 @@
+#!/usr/bin/env bash
+# Publish the revision this image was built from as the native macOS worker
+# release. The in-cluster form of bin/deploy's macOS worker step
+# (lib/deploy/macos_workers.rb), run by the Helm chart's macos-worker-release
+# Job (deploy/helm/syrus/templates/macos-worker-release.yaml) on every
+# rollout, so continuous deployment keeps Mac workers on the cluster's
+# revision without an operator's machine in the loop.
+#
+#   1. Wait until this revision's migrations have run. The web pods'
+#      db-prepare applies them; a Mac worker must not be sent code whose
+#      schema is not there yet.
+#   2. Stop when this revision already is the active release.
+#   3. Build the source artifact at this commit from the public repository
+#      with bin/release-macos-worker (the script bin/deploy runs), signed with
+#      the update signing key.
+#   4. Store it and make it the release every Mac worker runs
+#      (rake macos_worker_release:publish). From then on a Mac worker on
+#      another revision takes no new work until its updater installed it.
+#
+# Environment: GIT_SHA (set in the image), SYRUS_MACOS_UPDATE_SIGNING_KEY_FILE,
+# SYRUS_APP_HOST, and the Rails database and storage settings. Optional:
+# SYRUS_RELEASE_SOURCE_REPOSITORY, SYRUS_RELEASE_SOURCE_API (where the short
+# GIT_SHA is resolved to a full commit), SYRUS_RELEASE_MIGRATION_WAIT_SECONDS.
+set -euo pipefail
+
+cd "$(dirname "$0")/.."
+
+: "${GIT_SHA:?GIT_SHA must name the revision this image was built from}"
+: "${SYRUS_MACOS_UPDATE_SIGNING_KEY_FILE:?SYRUS_MACOS_UPDATE_SIGNING_KEY_FILE must point at the update signing key}"
+SOURCE="${SYRUS_RELEASE_SOURCE_REPOSITORY:-https://github.com/tkadauke/syrus}"
+SOURCE_API="${SYRUS_RELEASE_SOURCE_API:-https://api.github.com/repos/tkadauke/syrus}"
+WAIT_SECONDS="${SYRUS_RELEASE_MIGRATION_WAIT_SECONDS:-1800}"
+
+if ! [[ "$GIT_SHA" =~ ^[0-9a-f]{7,40}$ ]]; then
+  echo "GIT_SHA '$GIT_SHA' is not a commit sha" >&2
+  exit 1
+fi
+test -f "$SYRUS_MACOS_UPDATE_SIGNING_KEY_FILE" || {
+  echo "update signing key not found at $SYRUS_MACOS_UPDATE_SIGNING_KEY_FILE" >&2
+  exit 1
+}
+
+deadline=$((SECONDS + WAIT_SECONDS))
+until bin/rails macos_worker_release:migrated >/dev/null 2>&1; do
+  if (( SECONDS >= deadline )); then
+    echo "$GIT_SHA's migrations are still pending after ${WAIT_SECONDS}s; not publishing" >&2
+    exit 1
+  fi
+  echo "waiting for $GIT_SHA's migrations"
+  sleep 20
+done
+
+if bin/rails macos_worker_release:current; then
+  echo "macOS worker release $GIT_SHA is already active"
+  exit 0
+fi
+
+work="$(mktemp -d)"
+trap 'rm -rf "$work"' EXIT
+
+full_sha="$(curl -fsS --max-time 60 -H "Accept: application/vnd.github.sha" "$SOURCE_API/commits/$GIT_SHA")"
+if ! [[ "$full_sha" =~ ^[0-9a-f]{40}$ ]] || [[ "$full_sha" != "$GIT_SHA"* ]]; then
+  echo "could not resolve $GIT_SHA to a commit of $SOURCE" >&2
+  exit 1
+fi
+
+git -C "$work" init -q
+git -C "$work" fetch -q --depth 1 "$SOURCE" "$full_sha"
+git -C "$work" checkout -q --detach FETCH_HEAD
+# The artifact and its GIT_SHA file name the commit as the image does, not
+# by a shallow clone's shortest unique prefix.
+git -C "$work" config core.abbrev "${#GIT_SHA}"
+
+version="v0.0.0-deploy.$GIT_SHA"
+SYRUS_RELEASE_GIT_REF="$full_sha" "$work/bin/release-macos-worker" "$version"
+
+artifact="$work/dist/releases/$version/macos-worker/syrus-worker-macos-arm64-$GIT_SHA.tar.gz"
+test -f "$artifact" || { echo "expected artifact $artifact was not built" >&2; exit 1; }
+test -f "$artifact.sig" || { echo "the artifact was not signed" >&2; exit 1; }
+
+ARTIFACT="$artifact" FULL_GIT_SHA="$full_sha" SYRUS_RELEASE_VERSION="$version" \
+  bin/rails macos_worker_release:publish

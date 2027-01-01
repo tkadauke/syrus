@@ -149,7 +149,7 @@ module Deploy
           "syrus_docker_buildx_image", target, sha,
           "--version=#{repo.release_version}", "--version-description=#{repo.version_description}",
           "--platform", platform, "--provenance=false", "--sbom=false",
-          *cache_args(registry, release: true), *extra,
+          *cache_args(registry, release: true), *extra, *revision_label,
           "--output", "type=image,name=#{registry},push-by-digest=true,name-canonical=true,push=true",
           "--metadata-file", metadata, "."
         )
@@ -161,12 +161,17 @@ module Deploy
       with_metadata(registry) do |metadata|
         shell.stream_write([
           "docker", "buildx", "build", "--platform", platform, "--provenance=false", "--sbom=false",
-          *cache_args(registry, release: false),
+          *cache_args(registry, release: false), *revision_label,
           "--output", "type=image,name=#{registry},push-by-digest=true,name-canonical=true,push=true",
           "--metadata-file", metadata, dir
         ])
       end
     end
+
+    # The commit every image was built from, as the OCI revision label: the
+    # homelab's deploy tagger reads it to tag the commit each cluster runs
+    # (a tag names only a short sha).
+    def revision_label = [ "--label", "org.opencontainers.image.revision=#{repo.commit}" ]
 
     # Runs one build that writes BuildKit's metadata file and returns the
     # digest it pushed.

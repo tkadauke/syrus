@@ -79,6 +79,14 @@ while [ $# -gt 0 ]; do
   shift
 done
 
+# Flux deploys every commit on main now (see bin/deploy); a rollout from
+# here fights it, so it takes the same deliberate override.
+if [ "$DRY_RUN" = false ] && [ "$BUILD_ONLY" = false ] && [ "${SYRUS_DEPLOY_LEGACY:-0}" != 1 ]; then
+  echo "bin/deploy-legacy no longer rolls out: the clusters deploy every commit on main through Flux." >&2
+  echo "In an emergency, suspend the clusters' image automation first, then run with SYRUS_DEPLOY_LEGACY=1." >&2
+  exit 2
+fi
+
 cd "$(git rev-parse --show-toplevel)"
 
 # --- dry run ---------------------------------------------------------

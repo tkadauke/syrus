@@ -286,6 +286,29 @@ preview:
   # -- [chart]
   terminationGracePeriodSeconds: 600
 
+macosWorkerRelease:
+  # -- [environment] Publish each rollout's revision as the native macOS
+  # worker release (bin/publish-macos-worker-release) from a Job, so Mac
+  # workers follow every deploy without bin/deploy. Enable it in the one
+  # environment Mac workers connect to.
+  enabled: false
+  signingKey:
+    # -- [environment] Secret holding the PEM private key Mac updaters verify
+    # releases against.
+    secret: ""
+    # -- [environment] Key of the PEM within that Secret.
+    key: signing-key.pem
+  # -- [chart] Where the Job fetches the source at the image's commit.
+  sourceRepository: https://github.com/tkadauke/syrus
+  # -- [chart] GitHub API for that repository; resolves the image's short sha.
+  sourceApi: https://api.github.com/repos/tkadauke/syrus
+  # -- [chart] How long the Job waits for the web pods to apply migrations.
+  migrationWaitSeconds: 1800
+  # -- [chart]
+  backoffLimit: 2
+  # -- [environment]
+  resources: {}
+
 gitMirror:
   # -- [environment]
   enabled: true
