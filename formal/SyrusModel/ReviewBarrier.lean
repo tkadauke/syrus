@@ -166,15 +166,14 @@ def allEvidence : List Evidence :=
     [true, false].flatMap fun r => [true, false].flatMap fun x => [true, false].map fun o =>
       ⟨t, s, a, r, x, o⟩
 
-/-- A pass on a tracked HEAD is an approval, a no-change reaction, or one of the
-two recorded exceptions (an operator override, a warned exhaustion), and
-nothing else. -/
+/-- Across all 64 evidence combinations, a pass on a tracked HEAD is an approval, a no-change reaction, or an
+audited override or exhaustion exception, and nothing else. -/
 theorem pass_is_approval_reaction_or_exception :
     allEvidence.all (fun e => !(e.tracked && satisfied e) ||
       (e.succeeded && e.approved) || e.reactedWithoutHeadChange || e.exhaustedForHead ||
       e.overridden) = true := by decide
 
-/-- Without the exceptions, a pass on a tracked HEAD means it was approved or a
+/-- Across all 64 evidence combinations, without either exception, a pass on a tracked HEAD means it was approved or a
 review reacted without changing it. -/
 theorem pass_without_exception_is_reviewed :
     allEvidence.all (fun e => !(e.tracked && !e.exhaustedForHead && !e.overridden && satisfied e) ||

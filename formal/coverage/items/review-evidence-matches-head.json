@@ -23,5 +23,5 @@
   ],
   "status": "by-design",
   "done_by": "ReviewBarrier.lean · NY1 (C)",
-  "notes": "Decided (NY1, option C): agent-authored commits after approval are intended -- they only happen as part of fixes and rebases (landing_fix, agent conflict resolution), which graders cover; mechanical commits (format, generate) likewise. ReviewBarrier.lean models approval, unchanged repair, budget exhaustion and an audited override for the tracked implement/respond HEAD."
+  "notes": "Decided (NY1, option C): agent-authored commits after approval are intended -- they only happen as part of fixes and rebases (landing_fix, agent conflict resolution), which graders cover; mechanical commits (format, generate) likewise. ReviewBarrier.lean models approval, unchanged repair, budget exhaustion and an audited override for the tracked implement/respond HEAD. The 64-case model treats override validity as one input because the barrier only needs the lookup result. It assumes a non-superseded operator-skipped step on that HEAD, its last matching artifact naming the latest run and the consumed required-review override for that workflow, step and HEAD. Persistence and identity checks are exercised in Ruby conformance examples, outside the Lean proof."
 }

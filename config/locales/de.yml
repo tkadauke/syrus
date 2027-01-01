@@ -1398,6 +1398,8 @@ de:
     optional_review: "Optionale Prüfung %{kind} überspringen"
     optional_review_effect: "Diese nicht verfügbare Prüfung für %{sha} ohne Freigabe überspringen."
     review_panel: "Gesamtes Prüfgremium für %{kind} überstimmen"
+    failed_panel_member_effect: "Das Gremium erneut auswerten und nur diese Stimme für diese Revision als Zustimmung zählen. Die ursprüngliche Stimme bleibt sichtbar."
+    review_member_effect: "Diese Stimme für diese Revision als Zustimmung zählen. Die ursprüngliche Stimme bleibt sichtbar."
     review_panel_effect: "Gremium für %{sha} einmalig überstimmen. Einzelstimmen bleiben sichtbar."
     push_unavailable: "Prüfe den verbundenen Checkout, den Schreibzugriff und die GitHub-Zugangsdaten."
     rebuild_merge_train: "Merge Train #%{train} neu aufbauen"

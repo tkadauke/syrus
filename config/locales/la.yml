@@ -1398,6 +1398,8 @@ la:
     optional_review: "Examen liberum %{kind} omitte"
     optional_review_effect: "Examen impeditum ad %{sha} sine approbatione omitte."
     review_panel: "Sententiam totius consilii %{kind} muta"
+    failed_panel_member_effect: "Consilium iterum aestima et hoc solum suffragium pro hac versione approbatum habe. Suffragium pristinum manet."
+    review_member_effect: "Hoc suffragium pro hac versione approbatum habe. Suffragium pristinum manet."
     review_panel_effect: "Consilium semel ad %{sha} accipe. Suffragia singula manent."
     push_unavailable: "Inspice exemplar conexum, facultatem scribendi et documenta accessus GitHub."
     rebuild_merge_train: "Agmen #%{train} refice"

@@ -33,10 +33,11 @@ module Workflows
       sha = reviewed_head_sha(workflow)
       return true if sha.blank? # Legacy/imported workflows have no immutable identity to compare.
 
+      overrides = nil
       snapshots.all? do |snapshot|
         evidence = terminal_evidence(workflow, snapshot.fetch("step_kind"), sha)
         passed_evidence?(workflow, evidence, snapshot) ||
-          overridden_for_head?(workflow, evidence, sha) ||
+          overridden_for_head?(workflow, evidence, sha) { overrides ||= consumed_overrides(workflow, sha) } ||
           reacted_without_head_change?(workflow, evidence, snapshot.fetch("step_kind"), sha) ||
           exhausted_for_head?(workflow, snapshot.fetch("step_kind"), sha)
       end
@@ -49,10 +50,11 @@ module Workflows
       sha = reviewed_head_sha(workflow)
       return false if sha.blank?
 
+      overrides = nil
       snapshots.all? do |snapshot|
         evidence = terminal_evidence(workflow, snapshot.fetch("step_kind"), sha)
         passed_evidence?(workflow, evidence, snapshot) ||
-          overridden_for_head?(workflow, evidence, sha)
+          overridden_for_head?(workflow, evidence, sha) { overrides ||= consumed_overrides(workflow, sha) }
       end
     end
 
@@ -156,12 +158,13 @@ module Workflows
           continuation = repair_step.next_step
           snapshots = required_snapshots(workflow)
 
+          overrides = nil
           snapshots.each do |snapshot|
             kind = snapshot.fetch("step_kind")
             next if exhausted_for_head?(workflow, kind, sha)
 
             evidence = terminal_evidence(workflow, kind, sha)
-            next if overridden_for_head?(workflow, evidence, sha)
+            next if overridden_for_head?(workflow, evidence, sha) { overrides ||= consumed_overrides(workflow, sha) }
             next if reacted_without_head_change?(workflow, evidence, kind, sha)
 
             fresh = review_steps(workflow).where(state: Step::ACTIVE_STATES).reorder(position: :desc, id: :desc).detect do |candidate|
@@ -292,10 +295,17 @@ module Workflows
 
       key = Step::Kind.fetch(effective_review_kind(step)).review_gate.fetch(:artifact_key)
       entry = Array(workflow.artifact(key)).reverse.find { |item| item["step_id"] == step.id }
-      return false unless entry && entry["reviewed_head_sha"] == sha && entry["run_id"] == step.latest_run&.id
+      return false unless entry && entry["reviewed_head_sha"] == sha && entry["run_id"].present?
 
-      WorkflowOutcomeOverride.where(workflow:, step:, gate_kind: "required_review", candidate_head_sha: sha)
-        .where.not(consumed_at: nil).exists?(id: entry["outcome_override_id"])
+      yield.include?([ step.id, entry["run_id"], entry["outcome_override_id"] ])
+    end
+
+    # Load once per barrier evaluation, only when an operator skip is encountered.
+    def self.consumed_overrides(workflow, sha)
+      rows = WorkflowOutcomeOverride.where(workflow:, gate_kind: "required_review", candidate_head_sha: sha)
+        .where.not(consumed_at: nil).pluck(:step_id, :id)
+      latest = Run.where(step_id: rows.map(&:first)).reorder(:created_at, :id).pluck(:step_id, :id).to_h
+      rows.to_set { |step_id, override_id| [ step_id, latest[step_id], override_id ] }
     end
 
     def self.approved_evidence?(workflow, step, snapshot)
@@ -333,7 +343,7 @@ module Workflows
       end
     end
 
-    private_class_method :overridden_for_head?, :required_snapshots, :terminal_evidence, :approved_evidence?, :exhaustion_matches?,
+    private_class_method :consumed_overrides, :overridden_for_head?, :required_snapshots, :terminal_evidence, :approved_evidence?, :exhaustion_matches?,
       :reacted_without_head_change?
   end
 end

@@ -75,7 +75,7 @@ module WorkflowOutcomeOverrides
           next [ gate ] if gate
 
           yield reviewer.denial if reviewer.denial && block_given?
-          # A denied skip does not settle individual panel votes. The graph
+          # A denied skip does not settle individual panel votes. Recovery and the graph
           # can still offer their independent, evidence-bound decisions.
           next unless review_step.kind == "review_panel_collect" && current_head.present? &&
             details["reviewed_head_sha"] == current_head && !details["review_evidence_superseded"] &&
@@ -109,9 +109,12 @@ module WorkflowOutcomeOverrides
             candidate_base_sha: nil, plan_version: nil,
             prompt_version: vote["prompt_version"].presence || review_kind
           }
-          Candidate.new(workflow:, step: review_step, gate_failure: failure,
-            label: identity,
-            consequence: "This member's negative evidence remains visible, but it will count as approved for this exact review revision.")
+          consequence = if workflow.failed? && review_step.failed?
+            I18n.t("repairs.failed_panel_member_effect")
+          else
+            I18n.t("repairs.review_member_effect")
+          end
+          Candidate.new(workflow:, step: review_step, gate_failure: failure, label: identity, consequence:)
         end
         [ gate, *members ].compact
       end.flatten
