@@ -1,3 +1,4 @@
+import { actorLabel } from "./actorLabel"
 import { DetailTabs } from "./DetailTabs"
 import { useState, useLayoutEffect, useRef, type FormEvent } from "react"
 import { useLocation, useSearchParams } from "react-router-dom"
@@ -419,7 +420,7 @@ export function Timeline({ reference, composer, revealReview, showReport, merged
                     : [action, item.outcome && t(item.outcome)].filter(Boolean).join(" · ")
               const actor = item.coworker_id
                 ? t("coworker", { user: item.coworker_id })
-                : t(item.run_id ? "agent" : item.actor_kind === "agent" ? "chatAgent" : "human", { user: item.user_id, run: item.run_id })
+                : t(actorLabel(item), { user: item.user_id, run: item.run_id })
               const link = (id: number) => (
                 <button className="font-medium text-brand hover:underline" onClick={() => navigate({ entry: String(id) })}>
                   #{id}

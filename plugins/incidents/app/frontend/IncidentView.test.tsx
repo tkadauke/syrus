@@ -159,12 +159,13 @@ it("keeps pending filing actions available through the decisions anchor", async 
     action: "file",
     revision: "pending",
     proposal: { title: "Delayed builds" },
-    requester: { user_id: 4, created_at: "2026-01-01T00:00:00Z" },
+    requester: { user_id: 4, actor_kind: "api_token", created_at: "2026-01-01T00:00:00Z" },
     can_decide: true
   }
   vi.spyOn(window, "fetch").mockImplementation(async () => jsonResponse({ decisions: [row] }))
   visit("/incidents#incident-decisions")
   expect(await screen.findByText("Delayed builds")).toBeVisible()
+  expect(screen.getByText(/API token · User #4/)).toBeVisible()
   expect(screen.getByRole("button", { name: "Review and edit" })).toBeEnabled()
   expect(screen.getByRole("button", { name: "Dismiss" })).toBeDisabled()
 })

@@ -1,3 +1,4 @@
+import { actorLabel } from "./actorLabel"
 import { useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { getJson, postJson } from "@app/api/client"
@@ -205,7 +206,7 @@ export function Participants({ reference, repositories }: { reference: string; r
               {row.previous_lead && label(row.previous_lead) + " → "}
               {label(row.target)} · {row.reason}
               <span className="block text-text-secondary">
-                {row.coworker_id ? label("coworker-" + row.coworker_id) : t(row.actor_kind === "agent" ? "chatAgent" : "human", { user: row.user_id })} ·{" "}
+                {row.coworker_id ? label("coworker-" + row.coworker_id) : t(actorLabel(row), { user: row.user_id })} ·{" "}
                 {new Date(row.created_at).toLocaleString()}
               </span>
             </p>
