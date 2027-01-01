@@ -418,9 +418,7 @@ export function Timeline({ reference, composer, revealReview, showReport, merged
                   : item.operation === "file" && item.outcome === "accepted"
                     ? t("filingAccepted")
                     : [action, item.outcome && t(item.outcome)].filter(Boolean).join(" · ")
-              const actor = item.coworker_id
-                ? t("coworker", { user: item.coworker_id })
-                : t(actorLabel(item), { user: item.user_id, run: item.run_id })
+              const actor = item.coworker_id ? t("coworker", { user: item.coworker_id }) : t(actorLabel(item), { user: item.user_id, run: item.run_id })
               const link = (id: number) => (
                 <button className="font-medium text-brand hover:underline" onClick={() => navigate({ entry: String(id) })}>
                   #{id}
