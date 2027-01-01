@@ -211,6 +211,11 @@ test("incident activity scrolls independently on desktop and stacks behind a dir
       await panel.getByText("Observation 24", { exact: true }).scrollIntoViewIfNeeded()
       await expect(panel.getByText("Observation 0", { exact: true })).not.toBeInViewport()
       expect(await panel.evaluate((node) => node.getBoundingClientRect().top)).toBeCloseTo(top)
+      await page.getByRole("tab", { name: "Team" }).click()
+      const pane = page.getByTestId("app-scroll-pane")
+      await pane.evaluate((node) => node.scrollTo(0, node.scrollHeight))
+      await expect(page.getByRole("contentinfo")).toBeInViewport()
+      await expect(panel.getByRole("tablist")).toBeInViewport({ ratio: 1 })
     }
     await panel.getByRole("tab", { name: "Comments" }).click()
     await expect(panel.getByText("No comments yet")).toBeVisible()
