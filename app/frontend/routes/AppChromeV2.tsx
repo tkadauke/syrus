@@ -900,7 +900,9 @@ export function AppChromeV2({ children, initialBootstrap }: { children?: ReactNo
               ) : null}
 
               <div className="flex min-w-0 flex-1 flex-col">
-                {triggerSlot ? createPortal(desktopTrigger, triggerSlot) : desktopTrigger ? (
+                {triggerSlot ? (
+                  createPortal(desktopTrigger, triggerSlot)
+                ) : desktopTrigger ? (
                   <div className="hidden shrink-0 justify-end px-4 pt-3 lg:flex">{desktopTrigger}</div>
                 ) : null}
                 {/* A scroll container, not a landmark. Routes render their own labeled

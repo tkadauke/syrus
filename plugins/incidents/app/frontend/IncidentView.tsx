@@ -342,7 +342,9 @@ function Results({ repositoryId }: { repositoryId?: string }) {
         <details key={active?.id} className="group rounded border border-border bg-surface">
           <summary className="flex cursor-pointer items-center justify-between gap-3 px-4 py-3 text-sm font-medium">
             <span className="min-w-0 truncate">{active?.name ?? t("allIncidents")}</span>
-            <span aria-hidden="true" className="group-open:rotate-180">⌄</span>
+            <span aria-hidden="true" className="group-open:rotate-180">
+              ⌄
+            </span>
           </summary>
           <div className="border-t border-border p-4">{folderNav}</div>
         </details>
