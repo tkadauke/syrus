@@ -2,6 +2,8 @@ module Incidents
   # The browser discards unselected columns. Validate every selected observation
   # independently before taking the incident lock. Times are UTC milliseconds.
   class GraphImport
+    MAX_SAFE_INTEGER = (2**53) - 1
+
     def parse(payload)
       invalid! unless payload.is_a?(Hash) && %w[line step].include?(payload["plot"]) && !payload["sample"]
       unit = text(payload["unit"], 32)
@@ -22,15 +24,25 @@ module Incidents
       invalid! unless line.is_a?(Hash) && text(line["unit"], 32) == unit
       points = line["points"]
       invalid! unless points.is_a?(Array) && points.size.between?(1, 2000)
-      points.each do |point|
+      observations = points.map do |point|
         invalid! unless point.is_a?(Array) && point.size == 2
         time, value = point
         invalid! unless time.is_a?(Integer) && time.between?(-30_610_224_000_000, 253_402_300_799_999)
-        invalid! unless value.nil? || value.is_a?(Numeric) && value.finite? && value.abs <= 1e100
+        [ time, observation(value) ]
       end
-      invalid! unless points.any? { |_, value| !value.nil? } && points.map(&:first).uniq.size == points.size
+      invalid! unless observations.any? { |_, value| !value.nil? } && observations.map(&:first).uniq.size == points.size
 
-      { name: text(line["name"], 100), unit: unit, points: points.sort_by(&:first) }
+      { name: text(line["name"], 100), unit: unit, points: observations.sort_by(&:first) }
+    end
+
+    def observation(value)
+      return if value.nil?
+
+      invalid! unless value.is_a?(Numeric) && value.finite? && value.abs <= MAX_SAFE_INTEGER
+      number = value.to_f
+      invalid! if number.zero? && !value.zero?
+
+      value.is_a?(Integer) ? value : number
     end
 
     def text(value, limit)

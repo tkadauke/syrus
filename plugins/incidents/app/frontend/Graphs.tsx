@@ -3,6 +3,7 @@ import { useInfiniteQuery } from "@tanstack/react-query"
 import { getJson } from "@app/api/client"
 import { Button } from "@app/components/Button"
 import { Card, Skeleton } from "@app/components/Card"
+import { Modal } from "@app/components/Modal"
 import { Markdown } from "@app/lib/Markdown"
 import { useT } from "@app/hooks/useT"
 import { GraphPlot, type Plot } from "./GraphPlot"
@@ -26,25 +27,38 @@ type Page = { graphs: Graph[]; writable: boolean; audience: string; next_before:
 
 function GraphCard({ graph }: { graph: Graph }) {
   const { t, i18n } = useT("incidents")
+  const [expanded, setExpanded] = useState(false)
+  const [minutes, setMinutes] = useState(0)
+  const [hidden, setHidden] = useState<number[]>([])
   const times = graph.series.flatMap((line) => line.points.map(([stamp]) => stamp))
   const date = (stamp: number) => new Date(stamp).toISOString().slice(0, 10)
   const start = date(Math.min(...times)),
     end = date(Math.max(...times))
   const author = graph.author || t("human", { user: graph.user_id })
-  return (
-    <Card className="space-y-3">
+  const card = (wide: boolean) => (
+    <Card role="group" aria-label={graph.title} className="space-y-3 [overflow-wrap:anywhere]">
       <div>
         <div className="flex flex-wrap items-center gap-2">
           <h3 className="text-base font-bold">{graph.title}</h3>
           <span className="rounded border border-border bg-page px-2 text-xs text-brand">↶ v{graph.version}</span>
           <span className="ml-auto rounded bg-page px-2 text-xs text-text-secondary">{t("graph.local")}</span>
+          <button
+            type="button"
+            className="p-1 text-text-secondary hover:text-brand"
+            aria-label={t(wide ? "close" : "graph.expand")}
+            onClick={() => setExpanded(!wide)}
+          >
+            <svg aria-hidden width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5">
+              <path d={wide ? "M3 3L13 13M3 13L13 3" : "M2 6V2H6M10 2H14V6M14 10V14H10M6 14H2V10"} />
+            </svg>
+          </button>
         </div>
         <p className="mt-1 text-xs text-text-secondary">
           {start}
           {start !== end && " – " + end} · UTC · {graph.unit}
         </p>
       </div>
-      <GraphPlot series={graph.series} plot={graph.plot} label={graph.title} />
+      <GraphPlot series={graph.series} plot={graph.plot} label={graph.title} inspection={{ minutes, setMinutes, hidden, setHidden, expanded: wide }} />
       <Markdown text={graph.caption} linkifySlugs={false} highlightCode={false} />
       <footer className="flex flex-wrap items-center gap-2 border-t border-border pt-3 text-xs text-text-secondary">
         <span aria-hidden className="rounded-full bg-page p-1 font-semibold text-brand">
@@ -54,6 +68,19 @@ function GraphCard({ graph }: { graph: Graph }) {
         <time dateTime={graph.created_at}>{new Date(graph.created_at).toLocaleString(i18n.language, { dateStyle: "medium", timeStyle: "short" })}</time>
       </footer>
     </Card>
+  )
+  return (
+    <>
+      {card(false)}
+      <Modal
+        open={expanded}
+        label={graph.title}
+        onClose={() => setExpanded(false)}
+        className="max-h-[94dvh] w-full max-w-[94vw] overflow-y-auto rounded bg-surface shadow-lg"
+      >
+        {expanded && card(true)}
+      </Modal>
+    </>
   )
 }
 

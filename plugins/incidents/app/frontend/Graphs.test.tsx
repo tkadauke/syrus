@@ -109,3 +109,66 @@ it("does not offer publication to readers", async () => {
   expect(await screen.findByText("No graphs yet.")).toBeVisible()
   expect(screen.queryByRole("button", { name: "Add graph" })).toBeNull()
 })
+
+it("keeps explicit mappings through a malformed edit and publishes only the corrected selection", async () => {
+  const fetch = visit()
+  const dialog = await openDialog()
+  const change = (label: string, value: string) => fireEvent.change(dialog.getByLabelText(label), { target: { value } })
+  const paste = (value: string) => change("Paste CSV or tab-separated values", "ID,when,Read\n123,2026-01-01T00:00:00Z," + value)
+  paste("1")
+  change("Time column", "1")
+  fireEvent.click(dialog.getByLabelText("Include ID"))
+  change("Series name for Read", "Latency")
+  change("Unit", "s")
+  change("Title", "Corrected")
+  change("Caption (Markdown)", "Corrected measurements")
+  paste('"')
+  expect(dialog.getByRole("alert")).toBeVisible()
+  paste("2")
+  expect(dialog.getByLabelText("Include ID")).not.toBeChecked()
+  fireEvent.click(dialog.getByRole("button", { name: "Add graph" }))
+  await screen.findByRole("img", { name: "Corrected" })
+  const post = fetch.mock.calls.find(([, opts]) => opts?.method === "POST")
+  expect(JSON.parse(String(post?.[1]?.body)).payload.series).toEqual([{ name: "Latency", unit: "s", points: [[Date.UTC(2026, 0, 1), 2]] }])
+})
+
+it("rejects underflow and unsafe integers and accepts exact zero and safe boundaries", async () => {
+  visit()
+  const dialog = await openDialog()
+  const paste = (v: string) =>
+    fireEvent.change(dialog.getByLabelText("Paste CSV or tab-separated values"), {
+      target: { value: "time,Count\n2026-01-01T00:00:00Z," + v }
+    })
+  for (const v of ["1e-400", "-1e-400", "9007199254740993", "-9007199254740992"]) {
+    paste(v)
+    expect(dialog.getByRole("alert")).toHaveTextContent(/Count.*2/)
+    expect(dialog.queryByRole("img")).toBeNull()
+  }
+  for (const v of ["0e-400", "1e-300", "9007199254740991"]) {
+    paste(v)
+    expect(dialog.getByRole("img")).toBeVisible()
+  }
+  fireEvent.focus(dialog.getByRole("img"))
+  expect(dialog.getByText("Count · 9,007,199,254,740,991 ms")).toBeVisible()
+})
+
+it("inspects the peak window across expansion and returns to the full time range", async () => {
+  visit()
+  const dialog = await openDialog()
+  const change = (label: string, value: string) => fireEvent.change(dialog.getByLabelText(label), { target: { value } })
+  change("Paste CSV or tab-separated values", "time,Read\n2026-01-01T00:00:00Z,1\n2026-01-01T00:10:00Z,7\n2026-01-01T00:20:00Z,2")
+  change("Title", "Read peak")
+  change("Caption (Markdown)", "Burst")
+  fireEvent.click(dialog.getByRole("button", { name: "Add graph" }))
+  await screen.findByRole("img", { name: "Read peak" })
+  fireEvent.change(screen.getByLabelText("Time range"), { target: { value: "5" } })
+  fireEvent.click(screen.getByRole("button", { name: "Expand graph" }))
+  const expanded = within(screen.getByRole("dialog", { name: "Read peak" }))
+  expect(expanded.getByLabelText("Time range")).toHaveValue("5")
+  fireEvent.focus(expanded.getByRole("img"))
+  expect(expanded.getByText("Read · 7 ms")).toBeVisible()
+  fireEvent.click(expanded.getByRole("button", { name: "Close" }))
+  fireEvent.change(screen.getByLabelText("Time range"), { target: { value: "0" } })
+  fireEvent.focus(screen.getByRole("img"))
+  expect(screen.getByText("Read · 1 ms")).toBeVisible()
+})
