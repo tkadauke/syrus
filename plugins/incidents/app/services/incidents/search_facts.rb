@@ -10,6 +10,20 @@ module Incidents
       @targets = WorkTargets.new(viewer, policy, delegated: delegated)
     end
 
+    # Several folders ask for different states of the same visible list.
+    # Share one projection per request and keep only the latest scope.
+    def ids_in_state(scope, state)
+      unless @state_scope == scope.to_sql
+        groups = Hash.new { |hash, key| hash[key] = [] }
+        scope.select(:id, :level).find_in_batches(batch_size: 200) do |records|
+          Incident.decision_states(records).each { |id, key| groups[key] << id }
+        end
+        @state_scope = scope.to_sql
+        @state_ids = groups
+      end
+      @state_ids[state]
+    end
+
     def self.states(records)
       latest = DecisionEvent.latest_transitions(records.map(&:id))
       records.to_h { |record| [ record.id, record.state_after(latest[record.id]&.decision_request) ] }

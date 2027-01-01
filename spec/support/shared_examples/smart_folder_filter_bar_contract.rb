@@ -53,6 +53,10 @@ SMART_FOLDER_FILTER_BAR_CONTRACT_INVENTORY = {
     operator: "plugins/agent_activity/spec/requests/api/v1/app/agent_activity_spec.rb",
     admin: "plugins/agent_activity/spec/requests/api/v1/app/admin/agent_activity_spec.rb"
   },
+  "incident" => {
+    index: "plugins/incidents/spec/smart_folders_spec.rb",
+    repository: "plugins/incidents/spec/smart_folders_spec.rb"
+  },
   "design_doc" => {
     index: "plugins/design_docs/spec/requests/api/v1/app/design_docs_spec.rb"
   },

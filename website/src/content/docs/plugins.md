@@ -555,11 +555,25 @@ beside **File incident** for **Filing requests** (including **Filing history**),
 the menu offers the report for that repository. Choose **Incidents** to
 return to the same filters and page.
 
+**All incidents** opens by default. Choose a folder in the desktop sidebar
+or expand the folder name above the filters on mobile. **Critical** shows
+active L1 and L2 incidents. **My incidents** follows your current responder
+assignments. **Awaiting review** shows resolved incidents awaiting sign-off.
+You can also choose **Active**, **Scheduled**, **Open follow-ups**,
+**Recurring** or **Completed**. On a repository tab, the list, folder counts
+and search choices stay within that repository.
+
+Refine a folder with filters, then enter a name and choose **Save as new
+folder**. Reopen it under **My folders** to update its filters, rename it
+or delete it. Built-in folders stay unchanged. Select a folder again to
+restore its saved filters, or choose **All incidents** to start over.
+Repository and responder pickers search by name, including coworker names.
+
 On the Incidents page or a repository’s Incidents tab, choose **Add filter**,
 type at least two characters and select **Search for**. Try an exact reference
 such as `INC-42`, a current or previous slug, or a symptom. Put a phrase in
 double quotes to match consecutive words. Combine dates, level, state and repository
-with a component, path, responder (such as `user-7` or `coworker-3`), linked
+with a component, path, responder, linked
 work (such as `JOB-123`), recurrence or open follow-up. Paths and components
 cover readable links and signed prevention notes. Follow the excerpt to its
 entry, work or review. **More results** keeps the same filters.

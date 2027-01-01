@@ -24,6 +24,7 @@ export function AdminSmartFolderNav({
   prefix,
   queryKey,
   rewriteRedirectTo,
+  savedHeading,
   subjectType
 }: {
   activeFolderId?: number | null
@@ -41,6 +42,7 @@ export function AdminSmartFolderNav({
   prefix: string
   queryKey?: unknown[]
   rewriteRedirectTo?: (path: string) => string
+  savedHeading?: string
   search?: string
   subjectType?: string
 }) {
@@ -119,7 +121,7 @@ export function AdminSmartFolderNav({
         prefix={prefix}
         queryKey={queryKey}
         savedAriaLabel={`${ariaLabel} saved`}
-        savedHeading={t("smart_folder.saved")}
+        savedHeading={savedHeading ?? t("smart_folder.saved")}
       />
       <div className="space-y-1">
         {filtersDiffer && activeFolder ? (
