@@ -7,7 +7,7 @@ import { Modal } from "@app/components/Modal"
 import { useT } from "@app/hooks/useT"
 import type { Graph } from "./Graphs"
 
-type Revision = Pick<Graph, "version" | "created_at" | "author" | "user_id" | "run_id" | "coworker_id"> & {
+type Revision = Pick<Graph, "version" | "created_at" | "author" | "actor_kind" | "user_id" | "run_id" | "coworker_id"> & {
   series_count: number
   point_count: number
   change_summary: string
@@ -32,12 +32,14 @@ export function useSnapshot(endpoint: string, id?: number, version?: number) {
 
 export function useGraphAuthor() {
   const { t } = useT("incidents")
-  return (row: Pick<Revision, "author" | "user_id" | "coworker_id" | "run_id">) =>
+  return (row: Pick<Revision, "author" | "actor_kind" | "user_id" | "coworker_id" | "run_id">) =>
     row.coworker_id
       ? t("coworker", { user: row.coworker_id })
       : row.run_id
         ? t("agent", { run: row.run_id, user: row.user_id })
-        : row.author || t("human", { user: row.user_id })
+        : row.actor_kind === "agent"
+          ? t("chatAgent", { user: row.user_id })
+          : row.author || t("human", { user: row.user_id })
 }
 
 export function usePublish({ endpoint, audience, close, published }: Access) {
@@ -103,7 +105,7 @@ export function GraphHistory({ graph, endpoint, close, view }: { graph: Graph; e
       <div className="space-y-2 overflow-y-auto p-5 [overflow-wrap:anywhere]">
         <h3 className="font-bold">{graph.title}</h3>
         {isError ? (
-          <p role="alert">{t("unavailable")}</p>
+          <p role="alert">{t("graph.unavailable")}</p>
         ) : (
           data?.history.map((row) => (
             <div key={row.version} className="flex flex-wrap items-center justify-between gap-2 border-b border-border py-3">

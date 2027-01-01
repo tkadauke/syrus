@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
-import { fireEvent, render, screen, within } from "@testing-library/react"
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import { afterEach, expect, it, vi } from "vitest"
 import { jsonResponse } from "@app/testSupport"
 import { resetApiClientStateForTests } from "@app/api/clientTestState"
@@ -173,7 +173,7 @@ it("inspects the peak window across expansion and returns to the full time range
   expect(screen.getByText("Read · 1 ms")).toBeVisible()
 })
 
-function historyFixture(conflict = false) {
+function historyFixture(conflict = false, revoked = false) {
   const graph = {
     id: 42,
     title: "Latency",
@@ -196,8 +196,16 @@ function historyFixture(conflict = false) {
       graph.caption = "Restored"
       return jsonResponse(graph)
     }
+    if (revoked && requests.length && String(url).includes("?graph=")) return jsonResponse({}, 404)
     const selected = String(url).includes("version=2") ? { ...graph, version: 2, caption: "At peak" } : graph
-    return jsonResponse({ graph: selected, latest: graph.version, history, graphs: [graph], audience: "current", writable: true })
+    return jsonResponse({
+      graph: selected,
+      latest: graph.version,
+      history,
+      graphs: conflict && requests.length ? [{ ...graph, id: 43, title: "New graph" }] : [graph],
+      audience: "current",
+      writable: true
+    })
   })
   render(
     <QueryClientProvider client={new QueryClient()}>
@@ -224,7 +232,7 @@ it("inspects a pinned snapshot and confirms a new version against the current he
   expect(requests).toEqual([expect.objectContaining({ id: 42, expected_version: 4, restore_version: 2, idempotency_key: expect.any(String) })])
 })
 
-it("keeps the pending title and independent CSV timestamps on a competing edit", async () => {
+it("keeps the pending title and independent CSV timestamps when a conflict pushes the graph off the loaded page", async () => {
   const requests = historyFixture(true)
   fireEvent.click(await screen.findByRole("button", { name: "Edit" }))
   fireEvent.change(screen.getByLabelText("Title"), { target: { value: "Pending" } })
@@ -232,8 +240,80 @@ it("keeps the pending title and independent CSV timestamps on a competing edit",
   const csv = "time,Write\n1970-01-01T00:00:02Z,7"
   fireEvent.change(screen.getByLabelText("Paste CSV or tab-separated values"), { target: { value: csv } })
   fireEvent.click(screen.getByRole("button", { name: "Save new version" }))
+  await screen.findByText("New graph")
   expect(await screen.findByRole("alert")).toHaveTextContent(/draft is still here/)
   expect(screen.getByLabelText("Title")).toHaveValue("Pending")
   expect(screen.getByLabelText("Paste CSV or tab-separated values")).toHaveValue(csv)
   expect(requests[0]).toMatchObject({ expected_version: 4, series: [{ points: [[1000, 5]] }, { points: [[2000, 7]] }] })
+})
+
+it("closes a displaced draft when the graph itself is no longer accessible", async () => {
+  historyFixture(true, true)
+  fireEvent.click(await screen.findByRole("button", { name: "Edit" }))
+  fireEvent.change(screen.getByLabelText("Title"), { target: { value: "Private draft" } })
+  fireEvent.click(screen.getByRole("button", { name: "Save v5" }))
+  await screen.findByText("New graph")
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
+  expect(screen.queryByDisplayValue("Private draft")).toBeNull()
+})
+
+it.each([false, true])("resets inspection when the latest revision replaces hidden series (linked %s)", async (linked) => {
+  const client = new QueryClient()
+  let version = 1
+  vi.spyOn(window, "fetch").mockImplementation(async () => {
+    const graph = {
+      id: 42,
+      title: "Latency",
+      source: "Dashboard",
+      caption: "Peak",
+      plot: "line",
+      unit: "ms",
+      created_at: "2026-01-01T00:00:00Z",
+      version,
+      actor_kind: "agent",
+      user_id: 5,
+      series: (version === 1 ? ["Read", "Write"] : ["Read"]).map((name) => ({ name, unit: "ms", points: [[1000, 5]] }))
+    }
+    return jsonResponse({ graph, latest: version, graphs: [graph] })
+  })
+  render(
+    <QueryClientProvider client={client}>
+      <Graphs reference="INC-7" target={linked ? { id: 42 } : undefined} />
+    </QueryClientProvider>
+  )
+  fireEvent.click(await screen.findByRole("button", { name: "Read" }))
+  fireEvent.change(screen.getByLabelText("Time range"), { target: { value: "5" } })
+  version++
+  await client.invalidateQueries()
+  await screen.findByRole("button", { name: /v2/ })
+  expect(screen.getByRole("button", { name: "Read" })).toHaveAttribute("aria-pressed", "true")
+  expect(screen.getByLabelText("Time range")).toHaveValue("0")
+  expect(screen.getByText(/Chat agent · User #5/)).toBeVisible()
+})
+
+it("reports an unavailable graph for an inaccessible snapshot link", async () => {
+  vi.spyOn(window, "fetch").mockImplementation(async (url) => (String(url).includes("?graph") ? jsonResponse({}, 404) : jsonResponse({ graphs: [] })))
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <Graphs reference="INC-7" target={{ id: 42, version: 2 }} />
+    </QueryClientProvider>
+  )
+  expect(await screen.findByRole("alert")).toHaveTextContent("Graph unavailable")
+})
+
+it("matches distinguishable line patterns to the legend even when theme colors coincide", async () => {
+  visit()
+  const dialog = await openDialog()
+  fireEvent.change(dialog.getByLabelText("Paste CSV or tab-separated values"), {
+    target: { value: "time,A,B,C,D,E,F\n2026-01-01T00:00:00Z,1,2,3,4,5,6\n2026-01-01T00:01:00Z,6,5,4,3,2,1" }
+  })
+  const patterns = ["A", "B", "C", "D", "E", "F"].map((name) => {
+    const legend = dialog.getByRole("button", { name }).querySelector("path")
+    const line = dialog.getByRole("img").querySelector(`g[aria-label="${name}"] path[fill="none"]`)
+    expect(line).toBeInTheDocument()
+    expect(legend).toBeInTheDocument()
+    expect(line?.getAttribute("stroke-dasharray")).toBe(legend?.getAttribute("stroke-dasharray"))
+    return line?.getAttribute("stroke-dasharray")
+  })
+  expect(new Set(patterns).size).toBe(patterns.length)
 })

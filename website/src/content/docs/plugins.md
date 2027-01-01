@@ -728,7 +728,8 @@ displayed version, including hidden series and points outside the zoom window.
 
 Use **Edit** to change the title, caption, source, series names, unit or plot.
 Changing the unit relabels values without converting them. **Add series from CSV**
-previews the combined graph. Each series keeps its own timestamps. Use matching
+previews the combined graph. Match each line to its legend by color and
+stroke pattern. Each series keeps its own timestamps. Use matching
 units and up to six series with 2,000 distinct timestamps across the graph.
 Deselect a series to remove it or replace it with another import. Describe
 the change and save. If another responder publishes first, your draft stays
@@ -740,6 +741,18 @@ graph into a new revision. Each publication appears once in **Timeline** and
 **Digest**. Copy the graph link or enter its reference (for example,
 `graph:42:v2`) in response or review evidence to cite that exact version.
 Readers need current incident access.
+
+Authorized agents can use `read_incident_graphs` with an incident reference
+to get the current audience and graph IDs. Supply `graph` and optionally
+`version` to inspect a snapshot and its history. A responding agent with
+write access can call `publish_incident_graph` with that audience, a fresh
+`idempotency_key` and `expected_version` (zero for creation). For updates,
+include the graph `id` and use its latest version. Send the complete title,
+caption, source, plot, unit and series, with each point expressed as
+`[UTC milliseconds, value]` or a null value for a gap. To archive or restore,
+send `archive: true` or `restore_version` instead of the graph contents.
+Reuse the key only for an identical retry. After a conflict, read the latest
+snapshot and reconcile changes before publishing again.
 
 **Archive graph** keeps all versions under **Archived graphs**. Restore a version
 there to return it to Evidence. Merged sources are read-only for publication.

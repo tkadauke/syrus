@@ -4,6 +4,8 @@ import { useT } from "@app/hooks/useT"
 import type { Point, Series } from "./graphImport"
 
 const colors = ["brand", "info", "warning", "danger", "text-primary", "text-secondary"]
+// Semantic colors can coincide in a theme. Match each stroke to its legend even then.
+const dashes = [undefined, "8 4", "2 4", "8 4 2 4", "4 4", "8 4 2 4 2 4"]
 const joinPoint = {
   line: (x: number, y: number) => `L${x},${y}`,
   step: (x: number, y: number) => `H${x}V${y}`
@@ -111,7 +113,9 @@ export function GraphPlot({ series, plot, label, inspection }: Props) {
             disabled={!inspection || (!hidden.includes(i) && hidden.length === series.length - 1)}
             onClick={() => inspection?.setHidden(hidden.includes(i) ? hidden.filter((n) => n !== i) : [...hidden, i])}
           >
-            <span className="h-0.5 w-4 shrink-0 rounded" style={{ background: `var(--color-${colors[i]})` }} />
+            <svg aria-hidden width="26" height="4" className="shrink-0">
+              <path d="M1 2H25" stroke={`var(--color-${colors[i]})`} strokeWidth={2.25} strokeLinecap="round" strokeDasharray={dashes[i]} />
+            </svg>
             {line.name}
           </button>
         ))}
@@ -169,9 +173,9 @@ export function GraphPlot({ series, plot, label, inspection }: Props) {
               const { path, area, dots } = paths[i]
               const color = `var(--color-${colors[i]})`
               return (
-                <g key={line.name} stroke={color} strokeLinecap="round" strokeLinejoin="round">
+                <g key={line.name} aria-label={line.name} stroke={color} strokeLinecap="round" strokeLinejoin="round">
                   {i === 0 && <path d={area} stroke="none" fill={color} opacity={0.09} />}
-                  <path d={path} fill="none" strokeWidth={2.25} vectorEffect="non-scaling-stroke" />
+                  <path d={path} strokeDasharray={dashes[i]} fill="none" strokeWidth={2.25} vectorEffect="non-scaling-stroke" />
                   <path d={dots} strokeWidth={6} vectorEffect="non-scaling-stroke" />
                 </g>
               )
