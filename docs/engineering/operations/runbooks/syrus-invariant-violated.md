@@ -6,14 +6,17 @@ autonomous-investigation: true
 
 A positive `syrus_invariant_violations` means the periodic monitor recorded
 an open episode where Syrus broke a rule about its state. Record the
-`invariant` and `severity` labels. Use the maximum across replicas for each
-pair because they report the same episodes.
+`invariant` and alert `severity`. A critical alert can also fire when
+`syrus_invariant_violation_oldest_age_seconds` exceeds two hours, even
+if the underlying episode is a warning. Check both gauges at the alert
+time, taking the maximum across replicas for each invariant and episode
+severity.
 
 **Read only.** No writes, retries, restarts or deploys. Leave pauses and
 locks in place.
 
 1. Use `GET /api/v1/admin/invariants?only=<invariant>&include_resolved=true`.
-   Match the severity and inspect the subject, `affected_ids`, `details`,
+   Check both episode severities and inspect the subject, `affected_ids`, `details`,
    `first_detected_at` and `last_detected_at`. This evaluates the rule live.
    If the violation is absent, check for evaluation errors and a matching
    recently resolved episode before concluding it cleared.

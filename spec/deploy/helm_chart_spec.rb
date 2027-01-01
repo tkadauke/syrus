@@ -185,6 +185,10 @@ RSpec.describe Deploy::HelmChartEquivalence do
         rules.each do |rule|
           name = rule.fetch("alert")
           expect(rule.fetch("expr")).to be_a(String).and match(/\S/)
+          runbook = File.read(File.expand_path("../../#{directory}/#{expected.fetch(name)}", __dir__))
+          rule.fetch("expr").scan(/\bsyrus_\w+/).uniq.each do |metric|
+            expect(runbook).to include(metric), "#{name} runbook omits triggering metric #{metric}"
+          end
           critical = %w[SyrusInvariantViolatedCritical SyrusControlPlaneQueueStale SyrusMetricsAbsent].include?(name)
           expect(rule.fetch("for")).to eq(critical ? "15m" : "30m")
           expect(rule.dig("labels", "severity")).to eq(critical ? "critical" : "warning")
