@@ -1,4 +1,5 @@
 import { createPortal } from "react-dom"
+import { CarouselControls } from "../components/CarouselControls"
 import { PUBLILIUS_SYRUS_QUOTES } from "./appChromeV2/quotes"
 import {
   ChevronDownIcon,
@@ -1274,7 +1275,16 @@ function SystemAlertsBanner({ alerts, prefix }: { alerts?: BootstrapPayload["sys
   const { t } = useTranslation("nav")
   const [dismissed, setDismissed] = useState<Set<string>>(() => readDismissedSystemAlerts())
   const active = (alerts || []).filter((alert) => !dismissed.has(alert.dismissal_key))
-  if (active.length === 0) return null
+  const [selectedId, setSelectedId] = useState<string | null>(null)
+  const activeIndex = Math.max(0, active.findIndex((alert) => alert.id === selectedId))
+  const selected = active[activeIndex]
+  // Remember the initial selection and any fallback across subsequent polls.
+  const currentId = selected?.id ?? null
+  useEffect(() => {
+    setSelectedId(currentId)
+  }, [currentId])
+
+  if (!selected) return null
 
   function dismiss(alert: NonNullable<BootstrapPayload["system_alerts"]>[number]) {
     setDismissed((current) => {
@@ -1286,10 +1296,18 @@ function SystemAlertsBanner({ alerts, prefix }: { alerts?: BootstrapPayload["sys
   }
 
   return (
-    <section aria-label={t("nav:system_alerts_aria")} className="mx-auto max-w-[96rem] space-y-3 px-6 pt-4">
-      {active.map((alert) => (
-        <SystemAlertItem alert={alert} key={alert.id} prefix={prefix} onDismiss={() => dismiss(alert)} />
-      ))}
+    <section aria-label={t("nav:system_alerts_aria")} className="mx-auto max-w-[96rem] space-y-2 px-6 pt-4">
+      <CarouselControls
+        activeIndex={activeIndex}
+        count={active.length}
+        labels={{
+          position: (index, count) => t("nav:system_alert_position", { index, count }),
+          previous: t("nav:system_alert_previous"),
+          next: t("nav:system_alert_next")
+        }}
+        onSelect={(index) => setSelectedId(active[index].id)}
+      />
+      <SystemAlertItem alert={selected} key={selected.id} prefix={prefix} onDismiss={() => dismiss(selected)} />
     </section>
   )
 }
@@ -1326,7 +1344,7 @@ function SystemAlertItem({
     }[alert.severity] || "border-gray-200 bg-gray-50 text-gray-900"
 
   return (
-    <article className={`relative rounded border px-4 py-3 pr-14 text-sm ${tone}`}>
+    <article className={`relative rounded border px-4 py-3 pr-14 text-sm wrap-anywhere ${tone}`}>
       <div className="absolute right-3 top-3" data-testid="system-alert-dismiss-container">
         <button
           aria-label={t("nav:system_alert_dismiss")}
@@ -1352,7 +1370,7 @@ function SystemAlertItem({
         <div className="mt-3 flex flex-wrap items-center gap-2">
           {alert.cta ? (
             <Link
-              className="inline-flex shrink-0 items-center justify-center rounded border border-current px-3 py-1.5 font-medium hover:bg-white/60"
+              className="max-w-full rounded border border-current px-3 py-1.5 text-center font-medium hover:bg-white/60"
               to={withRoutePrefix(alert.cta.path, prefix)}
             >
               {alert.cta.text}

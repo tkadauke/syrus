@@ -2,8 +2,13 @@
 
 ## System Alert Delivery
 
-`SystemAlerts` still renders authenticated in-app banners, and
-`SystemAlertDeliveryJob` evaluates the same alert sources every minute so
+When several system alerts are active, Syrus shows one at a time, starting
+with the most severe. Use **Previous system alert** and **Next system alert**
+to cycle through all alerts, including informational notices. Paging keeps
+each alert active. The banner stays on your selection until you switch,
+dismiss it, or the condition clears.
+
+Syrus evaluates the same alert sources every minute so
 alarm-severity alerts can be sent even when no operator has a browser open.
 Configure either or both of:
 

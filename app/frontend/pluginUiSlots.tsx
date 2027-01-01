@@ -1,5 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentType, type ReactNode } from "react"
-import { ChevronIcon } from "./components/ChevronIcon"
+import { CarouselControls, type CarouselLabels } from "./components/CarouselControls"
 import { withPluginErrorBoundary } from "./components/PluginErrorBoundary"
 import { loadPluginModule } from "./i18n"
 import "./builtInPluginContributions"
@@ -81,12 +81,7 @@ export function PluginUiSlot({ panels, props }: { panels: UiSlotPanel[] | undefi
   )
 }
 
-type UiSlotCarouselLabels = {
-  region: string
-  position: (index: number, count: number) => string
-  previous: string
-  next: string
-}
+type UiSlotCarouselLabels = CarouselLabels & { region: string }
 
 export function PluginUiSlotCarousel({
   labels,
@@ -142,35 +137,15 @@ export function PluginUiSlotCarousel({
   if (renderablePanels.length === 0) return null
 
   const activeIndex = activeId ? visibleIds.indexOf(activeId) : -1
-  const showControls = visibleIds.length > 1 && activeIndex >= 0
 
   return (
     <section aria-label={labels.region} className="space-y-2">
-      {showControls ? (
-        <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-text-secondary">
-          <span className="font-medium" role="status">
-            {labels.position(activeIndex + 1, visibleIds.length)}
-          </span>
-          <div className="flex items-center gap-1">
-            <button
-              aria-label={labels.previous}
-              className="inline-flex h-7 w-7 items-center justify-center rounded border border-border bg-surface hover:bg-surface-muted"
-              onClick={() => setActiveId(visibleIds[(activeIndex - 1 + visibleIds.length) % visibleIds.length])}
-              type="button"
-            >
-              <ChevronIcon className="h-4 w-4 rotate-180" />
-            </button>
-            <button
-              aria-label={labels.next}
-              className="inline-flex h-7 w-7 items-center justify-center rounded border border-border bg-surface hover:bg-surface-muted"
-              onClick={() => setActiveId(visibleIds[(activeIndex + 1) % visibleIds.length])}
-              type="button"
-            >
-              <ChevronIcon className="h-4 w-4" />
-            </button>
-          </div>
-        </div>
-      ) : null}
+      <CarouselControls
+        activeIndex={activeIndex}
+        count={visibleIds.length}
+        labels={labels}
+        onSelect={(index) => setActiveId(visibleIds[index])}
+      />
       {renderablePanels.map((panel) => {
         const Component = pluginUiSlotComponentFor(panel.component)
         if (!Component) return null
