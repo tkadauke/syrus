@@ -97,6 +97,20 @@ RSpec.describe WorkflowOutcomeOverrides::ReviewGate do
     expect(override.reload).not_to be_consumed
   end
 
+  it "preserves independent panel votes when a failed collector cannot skip a request for changes" do
+    review.update!(kind: "review_panel_collect", details: details.merge(
+      "required" => true, "panel_id" => "panel", "panel_review_kind" => "security_review",
+      "failure_code" => "review_execution_unavailable"
+    ))
+    workflow.set_artifact!("security_review_iterations", [
+      { "iteration" => review.iteration, "panel_id" => "panel", "verdict" => "needs_work", "provider" => "codex" }
+    ])
+
+    result = WorkflowOutcomeOverrides::CandidateResolver.new(job.reload).inspection
+    expect(result.fetch(:denied_reviews).sole).to include(reason_code: :verdict)
+    expect(result.fetch(:candidates).sole).to include(gate_kind: "review", step_id: review.id)
+  end
+
   it "rejects unknown requirements, unclassified and stale review evidence" do
     review.update!(details: details.except("required"))
     expect(candidate).to be_nil
