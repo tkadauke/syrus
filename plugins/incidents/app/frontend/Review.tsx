@@ -13,7 +13,7 @@ type Version = {
   id: number
   signed: boolean
   fields: Record<string, string>
-  actor: { user_id: number; actor_kind: string; created_at: string }
+  actor: { user_id: number; actor_kind: string; run_id?: number | null; created_at: string }
   rationale: string
   evidence: string
 }
@@ -209,7 +209,8 @@ export function Review({ reference, reveal }: { reference: string; reveal?: (id:
             <details key={version.id} open={index === 0}>
               <summary className="cursor-pointer font-semibold">
                 {t(version.signed ? "signedReview" : "draft_review")} #{version.id} ·{" "}
-                {t(actorLabel(version.actor, "agentAuthor"), { user: version.actor.user_id })} · {new Date(version.actor.created_at).toLocaleString()}
+                {t(actorLabel(version.actor, "agentAuthor"), { user: version.actor.user_id, run: version.actor.run_id })} ·{" "}
+                {new Date(version.actor.created_at).toLocaleString()}
               </summary>
               <dl className="space-y-2 py-2">
                 {Object.entries({ ...version.fields, rationale: version.rationale, evidence: version.evidence }).map(([name, value]) => (
