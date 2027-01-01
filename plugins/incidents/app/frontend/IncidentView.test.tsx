@@ -992,6 +992,26 @@ it("requires acknowledgement of a restricted follow-up before signing the displa
   })
 })
 
+it("identifies workflow runs and API token owners in review draft history", async () => {
+  const draft = { signed: false, fields: { lesson: "Monitor the queue" } }
+  vi.spyOn(window, "fetch").mockImplementation(async (input) => {
+    if (!String(input).endsWith("/review")) return jsonResponse({ incident: { ...incident, repositories: [] }, decisions: [], items: [] })
+    return jsonResponse({
+      current_id: 24,
+      versions: [
+        { ...draft, id: 24, actor: { user_id: 8, actor_kind: "agent", run_id: 51, created_at: "2026-01-01T12:00:00Z" } },
+        { ...draft, id: 23, actor: { user_id: 4, actor_kind: "api_token", run_id: null, created_at: "2026-01-01T11:00:00Z" } }
+      ],
+      required: ["lesson"],
+      owners: [],
+      follow_ups: []
+    })
+  })
+  visit("/incidents/INC-7?review=1#timeline")
+  expect(await screen.findByText(/Review draft #23 · API token · User #4/)).toBeVisible()
+  expect(screen.getByText(/Review draft #24 · Agent · Run #51 · User #8/)).toBeVisible()
+})
+
 it("opens older review versions on demand and returns to the latest draft", async () => {
   vi.spyOn(window, "fetch").mockImplementation(async (input) => {
     const url = String(input)
