@@ -325,6 +325,7 @@
   "mention": "You were mentioned",
   "occurred": "Occurred at (local time, optional)",
   "backdated": "Backdated · Recorded {{time}}",
+  "highlightFailed": "Could not update the highlight. Try again.",
   "highlight": "Highlight",
   "highlighted": "Highlighted",
   "unhighlight": "Remove highlight",

@@ -75,6 +75,8 @@ function useIncidentData<T extends object>(path: string, listPath?: string) {
     // Keep FilterBar mounted across edits within the same incident list.
     placeholderData: (previous, query) => {
       const prior = query?.queryKey[2] === "incidents.index" ? "incidents" : query?.queryKey[1]
+      // A source lookup can change redirect handling without changing the incident.
+      if (previous && "incident" in previous && typeof prior === "string" && prior.split("?")[0] === path.split("?")[0]) return previous
       if (listPath && typeof prior === "string" && prior.split("?")[0] === listPath && previous && "filter_schema" in previous) {
         return previous
       }
