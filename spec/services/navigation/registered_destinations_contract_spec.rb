@@ -46,6 +46,7 @@ RSpec.describe "Registered navigation destinations" do
   FOLDER_FIXTURES = [
     [ "agent_session", "agent_activity", :user, "/agent_activity", nil ],
     [ "agent_insight", "agent_insights", :admin, "/admin/insights", "/repositories/%<id>d/plugin/insights" ],
+    [ "incident", "incidents", :user, "/incidents", nil ],
     [ "worker_timeline", "worker_timeline", :admin, "/worker_timeline", nil ],
     [ "sdlc_pipeline", "sdlc_pipeline", :user, nil, "/repositories/%<id>d/plugin/sdlc-pipeline" ]
   ].freeze

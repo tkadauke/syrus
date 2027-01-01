@@ -24,6 +24,7 @@ export function AdminSmartFolderNav({
   prefix,
   queryKey,
   rewriteRedirectTo,
+  savedHeading,
   subjectType
 }: {
   activeFolderId?: number | null
@@ -41,6 +42,7 @@ export function AdminSmartFolderNav({
   prefix: string
   queryKey?: unknown[]
   rewriteRedirectTo?: (path: string) => string
+  savedHeading?: string
   search?: string
   subjectType?: string
 }) {
@@ -54,7 +56,8 @@ export function AdminSmartFolderNav({
   const currentTree = filterTreeFromPayload(currentFilter)
   const selectedFolder = folders.find((folder) => folder.id === activeFolderId)
   const filtersDiffer = selectedFolder?.filter != null && !filterTreesEqual(currentTree, filterTreeFromPayload(selectedFolder.filter))
-  const canSaveAsNew = topFilterChildren(currentTree).length > 0 && Boolean(subjectType) && (filtersDiffer || (allowSaveWithoutActiveFolder && selectedFolder == null))
+  const canSaveAsNew =
+    topFilterChildren(currentTree).length > 0 && Boolean(subjectType) && (filtersDiffer || (allowSaveWithoutActiveFolder && selectedFolder == null))
   const createFolder = useMutation({
     mutationFn: () => {
       if (!currentFilter || !subjectType) throw new Error("No filter to save.")
@@ -102,24 +105,26 @@ export function AdminSmartFolderNav({
     <aside className="space-y-2">
       <SmartFolderNavigation
         actionLabel={(folder) => `Manage ${folder.name}`}
-        allLink={allLabel && allPath ? {
-          active: activeFolderId == null,
-          label: allLabel,
-          path: allPath
-        } : null}
+        allLink={
+          allLabel && allPath
+            ? {
+                active: activeFolderId == null,
+                label: allLabel,
+                path: allPath
+              }
+            : null
+        }
         ariaLabel={ariaLabel}
         emptySavedMessage={t("smart_folder.no_saved_folders")}
         folders={folders}
-        getDisplayName={(folder) => folder.i18n_key
-          ? t(`smart_folder_names.${folder.i18n_key}`, { defaultValue: folder.name })
-          : folder.name}
+        getDisplayName={(folder) => (folder.i18n_key ? t(`smart_folder_names.${folder.i18n_key}`, { defaultValue: folder.name }) : folder.name)}
         heading={heading}
         moreLabel={t("smart_folder.more")}
         onMutationSuccess={onMutationSuccess}
         prefix={prefix}
         queryKey={queryKey}
         savedAriaLabel={`${ariaLabel} saved`}
-        savedHeading={t("smart_folder.saved")}
+        savedHeading={savedHeading ?? t("smart_folder.saved")}
       />
       <div className="space-y-1">
         {filtersDiffer && activeFolder ? (
@@ -132,7 +137,11 @@ export function AdminSmartFolderNav({
             >
               {updateFolder.isPending ? t("smart_folder.updating") : t("smart_folder.update_named_folder", { name: activeFolder.name })}
             </button>
-            {updateFolder.isError ? <p className="text-xs text-red-700 dark:text-red-300" role="alert">{t("smart_folder.unable_to_update")}</p> : null}
+            {updateFolder.isError ? (
+              <p className="text-xs text-red-700 dark:text-red-300" role="alert">
+                {t("smart_folder.unable_to_update")}
+              </p>
+            ) : null}
           </div>
         ) : null}
         {canSaveAsNew ? (
@@ -154,7 +163,11 @@ export function AdminSmartFolderNav({
               <Button className="w-full" disabled={createFolder.isPending} type="submit">
                 {createFolder.isPending ? t("smart_folder.saving") : t("smart_folder.save_as_new_folder")}
               </Button>
-              {createFolder.isError ? <p className="text-xs text-red-700 dark:text-red-300" role="alert">{t("smart_folder.unable_to_save")}</p> : null}
+              {createFolder.isError ? (
+                <p className="text-xs text-red-700 dark:text-red-300" role="alert">
+                  {t("smart_folder.unable_to_save")}
+                </p>
+              ) : null}
             </form>
           </div>
         ) : null}

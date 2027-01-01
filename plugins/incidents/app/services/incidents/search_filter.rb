@@ -3,6 +3,8 @@ module Incidents
     Filters = Syrus::Host::Filters
     include Filters::BaseFilter
 
+    def self.build_tree_from_url_params(_params) = nil
+
     class Text < Filters::Chips::Base
       filter_name "search"
       bucket :string
@@ -70,8 +72,10 @@ module Incidents
       filter_name "state"
       values "scheduled", "active", "mitigated", "resolved", "reviewed", "completed"
 
-      def matching(records)
-        SearchFacts.states(records).select { |_, state| state == value }.keys
+      def apply
+        unsupported_op! unless op == :is && self.class.values.include?(value)
+
+        scope.where(id: user.ids_in_state(scope, value))
       end
     end
 
@@ -149,22 +153,37 @@ module Incidents
       def self.label = I18n.t("incidents.filters.responder")
 
       def apply
-        match = /\A(?:(user|coworker)-)?([1-9]\d{0,17})\z/i.match(value.to_s)
+        key = value == "me" ? user.viewer.id : value
+        match = /\A(?:(user|coworker)-)?([1-9]\d{0,17})\z/i.match(key.to_s)
         unsupported_op! unless match && op == :is
 
         roster = match[1]&.downcase == "coworker" ? CoworkerResponder.where(coworker_id: match[2]) : Responder.where(user_id: match[2])
-        # Match the live roster. Revoking a responder's last grant can
-        # leave a historical assignment behind.
-        ids = []
-        scope.where(id: roster.select(:incident_id)).in_batches(of: 200) do |batch|
-          memberships = IncidentRepository.where(incident_id: batch.select(:id)).pluck(:incident_id, :repository_id)
+        scope.where(id: self.class.live_ids(scope, roster, :incident_id))
+      end
+
+      # Historical assignments can outlive the responder's last grant.
+      def self.live_ids(scope, roster, column)
+        roster.where(incident_id: scope.select(:id)).find_in_batches(batch_size: 200).flat_map do |rows|
+          memberships = IncidentRepository.where(incident_id: rows.map(&:incident_id)).pluck(:incident_id, :repository_id)
           grants = DecisionPolicy.reader_grants(memberships.map(&:last).uniq)
-          repositories = memberships.group_by(&:first).transform_values { |rows| rows.map(&:last) }
-          roster.where(incident_id: repositories.keys).pluck(:incident_id, :user_id).each do |id, owner|
-            ids << id if repositories.fetch(id).intersect?(grants.fetch(owner, []))
+          repositories = memberships.group_by(&:first).transform_values { |pairs| pairs.map(&:last) }
+          rows.filter_map do |row|
+            row[column] if repositories.fetch(row.incident_id, []).intersect?(grants.fetch(row.user_id, []))
           end
+        end.uniq
+      end
+
+      def self.options(scope)
+        humans = live_ids(scope, Responder, :user_id)
+        options = Syrus::Host::UserRecord.where(id: humans).map do |person|
+          { value: "user-#{person.id}", label: person.display_name }
         end
-        scope.where(id: ids)
+        live_ids(scope, CoworkerResponder, :coworker_id).each do |id|
+          coworker = Syrus::Host::MentionableResolver.find(kind: "coworker", id: id)
+          name = coworker&.display_name || "##{id}"
+          options << { value: "coworker-#{id}", label: I18n.t("incidents.filters.coworker", name: name) }
+        end
+        options.sort_by { |option| option[:label] }
       end
     end
 
@@ -186,6 +205,10 @@ module Incidents
         raise ArgumentError if nodes > 32 || negations > 4
       end
       @effective = completed(@ast) || Filters::Ast::EMPTY
+      @children = Array(Filters::Ast.serialize(@effective)["and"])
+      @search_index = @children.index do |chip|
+        chip["field"] == "search" && chip["op"] == "contains" && chip["value"].is_a?(String)
+      end
     end
 
     # FilterBar sends the empty editor value immediately. Preserve it in
@@ -193,7 +216,7 @@ module Incidents
     def completed(node)
       case node
       when Filters::Ast::Chip
-        node unless (LINK_FILTERS.key?(node.field) || node.field == "responder") && node.value.is_a?(String) && node.value.blank?
+        node unless (LINK_FILTERS.key?(node.field) || %w[responder repository_id].include?(node.field)) && node.value.blank?
       when Filters::Ast::NotNode
         child = completed(node.child)
         node.with(child: child) if child
@@ -218,20 +241,24 @@ module Incidents
       end
     end
 
+    # Only ranked searches include historical source incidents after a merge.
+    def list_scope(scope)
+      @search_index ? scope : scope.canonical
+    end
+
     # Keep the first required text match for ranking and excerpts. The
     # compiler evaluates all remaining constraints, including OR and NOT.
     def page(scope, offset, size)
-      children = Array(Filters::Ast.serialize(@effective)["and"]).dup
-      index = children.index { |chip| chip["field"] == "search" && chip["op"] == "contains" && chip["value"].is_a?(String) }
-      unless index
+      unless @search_index
         records = apply(scope.canonical).order(id: :desc).offset(offset).limit(size)
-        area = children.find { |chip| LINK_FILTERS.key?(chip["field"]) }
+        area = @children.find { |chip| LINK_FILTERS.key?(chip["field"]) }
         return records.map { |record| [ record, {} ] } unless area
 
         return linked_results(records, area)
       end
 
-      query = children.delete_at(index).fetch("value")
+      children = @children.dup
+      query = children.delete_at(@search_index).fetch("value")
       filtered = apply(scope, Filters::Ast.parse("and" => children))
       rows = SearchIndex.search(query, user: @user, scope: filtered, limit: offset + size)
       SearchIndex.read(rows.drop(offset), user: @user, scope: filtered)

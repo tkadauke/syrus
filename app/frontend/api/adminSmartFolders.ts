@@ -17,6 +17,7 @@ export type AdminSmartFolder = {
 }
 
 export type AdminSmartFolderPayload = {
+  saved_folder_heading?: string
   active_smart_folder_id: number | null
   smart_folders: AdminSmartFolder[]
 }

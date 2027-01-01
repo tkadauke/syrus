@@ -763,15 +763,19 @@ function TypeaheadFilterValueEditor({
   const { t } = useT("nav")
   const [query, setQuery] = useState("")
   const [selectedOptions, setSelectedOptions] = useState<FilterOption[]>([])
-  const [options, setOptions] = useState<FilterOption[]>([])
+  const [remoteOptions, setOptions] = useState<FilterOption[]>([])
   const inputRef = useRef<HTMLInputElement>(null)
   const selected = multi ? (Array.isArray(chip.value) ? chip.value.map(String) : []) : String(chip.value ?? "") ? [String(chip.value)] : []
   const selectedSet = new Set(selected)
+  const options =
+    meta.scoped_options?.filter(
+      (option) => !selectedSet.has(String(option.value)) && option.label.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase())
+    ) ?? remoteOptions
 
   useEffect(() => {
     let cancelled = false
 
-    if (selected.length === 0) {
+    if (meta.scoped_options || selected.length === 0) {
       setSelectedOptions([])
       return
     }
@@ -787,13 +791,13 @@ function TypeaheadFilterValueEditor({
     return () => {
       cancelled = true
     }
-  }, [meta.field, selected.join("\0")])
+  }, [meta.field, meta.scoped_options, selected.join("\0")])
 
   useEffect(() => {
     let cancelled = false
     const trimmedQuery = query.trim()
 
-    if (!trimmedQuery) {
+    if (meta.scoped_options || !trimmedQuery) {
       setOptions([])
       return
     }
@@ -812,7 +816,7 @@ function TypeaheadFilterValueEditor({
       cancelled = true
       window.clearTimeout(timer)
     }
-  }, [meta.field, query, selected.join("\0")])
+  }, [meta.field, meta.scoped_options, query, selected.join("\0")])
 
   function addValue(value: string) {
     if (multi) {
@@ -849,7 +853,7 @@ function TypeaheadFilterValueEditor({
         >
           {selected.length > 0
             ? selected.map((value) => {
-                const option = selectedOptions.find((candidate) => String(candidate.value) === value) || { value, label: value }
+                const option = (meta.scoped_options ?? selectedOptions).find((candidate) => String(candidate.value) === value) || { value, label: value }
                 return (
                   <span
                     className="inline-flex items-center gap-1 rounded bg-indigo-100 px-2 py-0.5 text-indigo-800 dark:bg-indigo-950 dark:text-indigo-200"

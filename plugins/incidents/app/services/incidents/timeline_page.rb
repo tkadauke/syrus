@@ -8,19 +8,20 @@ module Incidents
       @responding, @can_redact = responding, can_redact
     end
 
-    def read(before: nil, digest: false, entry_id: nil)
-      raise Decisions::Invalid unless [ true, false ].include?(digest)
+    def read(before: nil, digest: false, entry_id: nil, comments: false)
+      raise Decisions::Invalid unless [ true, false ].include?(digest) && [ true, false ].include?(comments) && !(digest && comments)
       raise Decisions::Invalid unless entry_id.nil? || (entry_id.is_a?(Integer) && entry_id.positive?)
 
       @cursor = decode(before) if before
       entries = TimelineEntry.where(incident: @incident).preload(upload: { file_attachment: :blob })
+      entries = entries.where(event: false) if comments
       entries = entries.where(event: true).or(entries.where(highlighted: true)) if digest
       if entry_id
         parent = entries.find(entry_id)
         entries = entries.where(parent_id: parent.id)
       end
       rows = batch(entries, :occurred_at, 0) { |row| discussion(row) }
-      rows.concat(audit(digest)) unless parent
+      rows.concat(audit(digest)) unless parent || comments
       rows.sort_by! { |row| row.fetch(:key) }.reverse!
       cursor = rows[LIMIT - 1][:key].join("/") if rows.size > LIMIT
       items = rows.first(LIMIT).map { |row| row.except(:key) }

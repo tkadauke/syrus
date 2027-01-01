@@ -1,8 +1,9 @@
+import { mockViewportWidth } from "@app/test/app/viewport"
 import { highlighterCacheStatsForTest, resetHighlighterCachesForTest } from "@app/lib/highlighter"
 import { Timeline, useTimelineComposer } from "./Timeline"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react"
-import { Link, MemoryRouter, Route, Routes } from "react-router-dom"
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
+import { createMemoryRouter, Link, MemoryRouter, Route, RouterProvider, Routes } from "react-router-dom"
 import { afterEach, expect, it, vi } from "vitest"
 import { stubScrollIntoView } from "@app/test/app/domGlobals"
 import { jsonResponse } from "@app/testSupport"
@@ -43,6 +44,58 @@ it("links the repository list to the stable reference", async () => {
   visit("/repositories/3/plugin/incidents")
   expect(await screen.findByRole("link", { name: incident.title })).toHaveAttribute("href", incident.web_path)
   expect(String(fetch.mock.calls[0][0])).toContain("/api/v1/app/repositories/3/incidents")
+})
+
+it("shows the incident summary and returns from detail to the filtered repository page", async () => {
+  const path = "/repositories/3/plugin/incidents?q=saved&offset=50"
+  const row = { ...incident, state: "active", repository_slugs: ["acme/build"], lead_user_id: 8, last_activity_at: "2026-02-01T00:00:00Z" }
+  vi.spyOn(window, "fetch").mockImplementation(async (input) => {
+    if (String(input).includes("/repositories/3/incidents")) return jsonResponse({ incidents: [row], next_offset: 100 })
+    return jsonResponse({ incident: { ...incident, repositories: [] }, decisions: [], items: [] })
+  })
+  visit(path)
+  const title = await screen.findByRole("link", { name: incident.title })
+  expect(screen.getByText("Active")).toBeVisible()
+  expect(screen.getByText("acme/build")).toBeVisible()
+  expect(screen.getByText("Lead · User #8")).toBeVisible()
+  expect(screen.getByText(/Last activity/)).toHaveAttribute("datetime", row.last_activity_at)
+  expect(screen.getByRole("link", { name: "More results" })).toHaveAttribute("href", "/repositories/3/plugin/incidents?q=saved&offset=100")
+  fireEvent.click(title)
+  const back = await screen.findByRole("link", { name: "Incidents" })
+  expect(back).toHaveAttribute("href", path)
+  fireEvent.click(back)
+  expect(await screen.findByRole("link", { name: incident.title })).toBeVisible()
+})
+
+it("returns from the repository report to the original list cursor", async () => {
+  const path = "/repositories/3/plugin/incidents?before=94"
+  const unknown = { seconds: null, unknown: 1 }
+  const total = { incidents: 0, episodes: 0, recurrences: 0, impact: null, detection: unknown, recovery: unknown, mitigation: unknown }
+  vi.spyOn(window, "fetch").mockImplementation(async (input) => {
+    if (!String(input).includes("report=1")) return jsonResponse({ incidents: [] })
+    return jsonResponse({
+      filter: { and: [] },
+      group: "active",
+      rows: [],
+      counts: { active: 0 },
+      offset: 0,
+      page_size: 25,
+      impact: { total, months: [], levels: [], areas: [] }
+    })
+  })
+  visit(path)
+  fireEvent.click(await screen.findByText("Incident views"))
+  expect(screen.queryByRole("link", { name: "Filing requests" })).toBeNull()
+  fireEvent.click(screen.getByRole("link", { name: "Response duties and impact" }))
+  fireEvent.click(await screen.findByRole("link", { name: "Incidents" }))
+  expect(await screen.findByRole("link", { name: "Latest" })).toBeVisible()
+})
+
+it("opens the source link form from a direct link", async () => {
+  vi.spyOn(window, "fetch").mockImplementation(async () => jsonResponse({ incidents: [] }))
+  visit("/incidents?from=job&ref=4&link=1")
+  expect(await screen.findByLabelText("Existing incident reference")).toBeVisible()
+  expect(screen.queryByRole("button", { name: "File incident" })).toBeNull()
 })
 
 it("loads a readable alias and shows a planned objective", async () => {
@@ -99,12 +152,33 @@ it("shows evidence to readers and sends only the displayed revision and decision
   })
 })
 
+it("keeps pending filing actions available through the decisions anchor", async () => {
+  stubScrollIntoView()
+  const row = {
+    id: 8,
+    action: "file",
+    revision: "pending",
+    proposal: { title: "Delayed builds" },
+    requester: { user_id: 4, created_at: "2026-01-01T00:00:00Z" },
+    can_decide: true
+  }
+  vi.spyOn(window, "fetch").mockImplementation(async () => jsonResponse({ decisions: [row] }))
+  visit("/incidents#incident-decisions")
+  expect(await screen.findByText("Delayed builds")).toBeVisible()
+  expect(screen.getByRole("button", { name: "Review and edit" })).toBeEnabled()
+  expect(screen.getByRole("button", { name: "Dismiss" })).toBeDisabled()
+})
+
 it("pages through filing requests and resets the cursor for history", async () => {
   const fetch = vi.spyOn(window, "fetch").mockImplementation(async (url) => {
     if (!String(url).includes("incident_decisions")) return jsonResponse({ incidents: [] })
     return jsonResponse({ decisions: [], next_before: String(url).includes("?") ? null : 17 })
   })
   visit("/incidents")
+  expect(await screen.findByText("No incidents to show.")).toBeVisible()
+  expect(screen.queryByRole("heading", { name: "Filing requests" })).toBeNull()
+  fireEvent.click(screen.getByText("Incident views"))
+  fireEvent.click(screen.getByRole("link", { name: "Filing requests" }))
   fireEvent.click(await screen.findByRole("button", { name: "Older requests" }))
   expect(await screen.findByRole("button", { name: "Latest" })).toBeInTheDocument()
   expect(fetch.mock.calls.some(([url]) => String(url).endsWith("incident_decisions?before=17"))).toBe(true)
@@ -194,7 +268,8 @@ it("shows prior history exposure and creates a shared request without approving 
     return jsonResponse({ incident: { ...incident, repositories: [] } })
   })
   visit("/incidents/INC-7")
-  fireEvent.change(await screen.findByRole("combobox"), { target: { value: "expand_audience:8" } })
+  fireEvent.click(await screen.findByRole("tab", { name: "Team" }))
+  fireEvent.change(await screen.findByRole("combobox", { name: /Manage lead and repositories/ }), { target: { value: "expand_audience:8" } })
   fireEvent.change(screen.getByLabelText("Rationale"), { target: { value: "Shared API" } })
   fireEvent.change(screen.getByLabelText("Evidence"), { target: { value: "Trace" } })
   expect(screen.queryByText("Request confirmation")).not.toBeInTheDocument()
@@ -221,8 +296,12 @@ it("links subscription updates to their incidents", async () => {
     { ...source, action: "resolve", outcome: "accepted" }
   ]
   vi.spyOn(window, "fetch").mockImplementation(async () => jsonResponse({ incidents: [], decisions: [], updates }))
-  visit("/incidents")
+  visit("/incidents?q=saved&offset=50")
+  fireEvent.click(await screen.findByText("Incident views"))
+  expect(screen.queryByText(/Lead changed/)).toBeNull()
+  fireEvent.click(screen.getByRole("link", { name: "Recent updates" }))
   expect(await screen.findByText("Lead changed", { exact: false })).toBeInTheDocument()
+  expect(screen.getByRole("link", { name: "Incidents" })).toHaveAttribute("href", "/incidents?q=saved&offset=50")
   expect(screen.getByText(/Resolve incident · Accepted/)).toBeInTheDocument()
   expect(screen.getAllByRole("link", { name: /INC-7 · Delayed builds/ })[0]).toHaveAttribute("href", incident.web_path)
 })
@@ -244,11 +323,13 @@ it("pins findings separately from hypotheses and requests resolution against the
       jsonResponse(String(url).includes("incident_decisions") ? { decisions: [] } : { incident: { ...incident, repositories: [], response: live } })
     )
   visit("/incidents/INC-7")
-  expect(await screen.findByText("Mitigated · Peak L1")).toBeInTheDocument()
+  expect(await screen.findByText(/Mitigated/)).toBeInTheDocument()
+  expect(screen.getByText("Peak L1")).toBeVisible()
   expect(screen.getByText("Response revision 4")).toBeInTheDocument()
   expect(screen.getByText("Hypotheses").nextElementSibling).toHaveTextContent("Stale cache")
   expect(screen.getByText("Verified findings and current work").nextElementSibling).toHaveTextContent("Rollback applied")
   expect(screen.getByText(/Unknown time – Ongoing/)).toBeInTheDocument()
+  fireEvent.click(await screen.findByLabelText("Response actions"))
   fireEvent.click(screen.getByRole("button", { name: "Resolve incident" }))
   for (const [label, value] of Object.entries({
     "Impact ended": "2026-01-01T12:00",
@@ -318,7 +399,7 @@ it("shows the audience, links evidence, and replies to a Markdown entry as a rea
   await waitFor(() => expect(fetch.mock.calls.some(([, init]) => String(init?.body).includes('"parent_id":11'))).toBe(true))
 })
 
-it("keeps an unsent comment and the current digest page when toggling a highlight", async () => {
+it("keeps an unsent event and the current digest page when toggling a highlight", async () => {
   const item = { entry_id: 2, operation: "event", body: "Recovered", user_id: 4, occurred_at: "2026-01-01T12:00:00Z" }
   let version = 0
   const fetch = vi.spyOn(window, "fetch").mockImplementation(async (_, init) => {
@@ -332,6 +413,7 @@ it("keeps an unsent comment and the current digest page when toggling a highligh
       </MemoryRouter>
     </QueryClientProvider>
   )
+  fireEvent.click(await screen.findByRole("button", { name: /Record event/ }))
   const text = "Still checking payment retries"
   fireEvent.change(await screen.findByLabelText(/Markdown/), { target: { value: text } })
   for (const [action, next] of [
@@ -341,7 +423,7 @@ it("keeps an unsent comment and the current digest page when toggling a highligh
     fireEvent.click(screen.getByRole("button", { name: action }))
     expect(await screen.findByRole("button", { name: next })).toBeEnabled()
     expect(screen.getByLabelText(/Markdown/)).toHaveValue(text)
-    expect(screen.getByRole("button", { name: "Digest" })).toHaveAttribute("aria-pressed", "true")
+    expect(screen.getByRole("combobox", { name: "Timeline" })).toHaveValue("digest")
     expect(String(fetch.mock.calls.at(-1)?.[0])).toContain("digest=1&before=100%2F0%2F3")
   }
 })
@@ -416,11 +498,11 @@ it("removes current and previous text from the page and query cache after confir
   expect(screen.getByText("Earlier text").tagName).toBe("CODE")
   expect(highlighterCacheStatsForTest().entries).toBe(0)
   fireEvent.click(screen.getByRole("button", { name: "Redact" }))
-  const confirmation = screen.getByRole("combobox").closest("form")
+  const confirmation = screen.getByRole("combobox", { name: /Permanently erase/ }).closest("form")
   expect(confirmation).toHaveTextContent("#12")
   expect(confirmation).toHaveTextContent(new Date(item.occurred_at).toLocaleString())
   expect(confirmation).not.toHaveTextContent(/Sensitive text|Earlier text/)
-  fireEvent.change(screen.getByRole("combobox"), { target: { value: "secret" } })
+  fireEvent.change(screen.getByRole("combobox", { name: /Permanently erase/ }), { target: { value: "secret" } })
   fireEvent.click(screen.getAllByRole("button", { name: "Redact" })[0])
   expect(await screen.findByText("Content redacted")).toBeInTheDocument()
   expect(JSON.parse(String(fetch.mock.calls.find(([, init]) => init?.method === "POST")?.[1]?.body))).toEqual({
@@ -449,6 +531,7 @@ it("retains the pasted screenshot and retry key after an interrupted comment upl
       </MemoryRouter>
     </QueryClientProvider>
   )
+  fireEvent.click(await screen.findByRole("tab", { name: "Comments" }))
   const input = await screen.findByLabelText(/Markdown/)
   fireEvent.change(input, { target: { value: "Network trace" } })
   const screenshot = new File(["png"], "trace.png", { type: "image/png" })
@@ -484,11 +567,11 @@ it("shows one responsive media card per upload, links to its source and accepts 
       </MemoryRouter>
     </QueryClientProvider>
   )
-  fireEvent.click(await screen.findByRole("button", { name: "Media" }))
+  fireEvent.change(await screen.findByRole("combobox", { name: "Timeline" }), { target: { value: "media" } })
   const image = await screen.findByRole("img")
   expect(screen.getByText("1 KiB")).toBeInTheDocument()
   expect(image).toHaveAttribute("src", "/api/v1/app/incidents/INC-7/media/4?preview=1")
-  expect(image.closest("ol")).toHaveClass("grid-cols-1", "sm:grid-cols-2")
+  expect(image.closest("ol")).toHaveClass("grid-cols-1")
   expect(image.closest("li")).toHaveClass("min-w-0", "[overflow-wrap:anywhere]")
   expect(screen.getByText("Observed spike")).toBeInTheDocument()
   expect(screen.getByRole("link", { name: /Download/ })).toHaveAttribute("href", "/api/v1/app/incidents/INC-7/media/4")
@@ -514,6 +597,7 @@ it("scrolls to the source comment when its thread loads and stays put on refresh
     </QueryClientProvider>
   )
   const row = (await screen.findByText("Observed spike")).closest("li")
+  expect(screen.getByRole("tab", { name: "Comments", selected: true })).toBeVisible()
   expect(scroll.mock.contexts).toEqual([row])
   await client.invalidateQueries({ queryKey: ["incidents"] })
   expect(scroll).toHaveBeenCalledTimes(1)
@@ -596,12 +680,14 @@ it("discards the pending attachment when navigating to a different incident", as
       </MemoryRouter>
     </QueryClientProvider>
   )
+  fireEvent.click(await screen.findByRole("tab", { name: "Comments" }))
   const input = await screen.findByLabelText(/Markdown/)
   fireEvent.change(input, { target: { value: "Private trace" } })
   fireEvent.paste(input, { clipboardData: { files: [new File(["png"], "private.png")] } })
   expect(screen.getByText("private.png")).toBeInTheDocument()
   fireEvent.click(screen.getByRole("link", { name: "Next incident" }))
   await screen.findByRole("heading", { name: "INC-8" })
+  fireEvent.click(await screen.findByRole("tab", { name: "Comments" }))
   expect(await screen.findByLabelText(/Markdown/)).toHaveValue("")
   expect(screen.queryByText("private.png")).not.toBeInTheDocument()
 })
@@ -627,6 +713,7 @@ it.each([
     return jsonResponse({ incident: { ...incident, repositories: [] }, items: [], decisions: [], responders: [], handovers: [] })
   })
   visit("/incidents/INC-7")
+  fireEvent.click(await screen.findByRole("tab", { name: "Team" }))
   fireEvent.click(await screen.findByText("Group chat"))
   fireEvent.click(await screen.findByText("Select evidence"))
   fireEvent.click(await screen.findByText(/Preview evidence · chart.png/))
@@ -696,7 +783,6 @@ it("distinguishes failures of the same step in links and unlink controls", async
 })
 
 it("previews the selected incident and audience difference before explicit merge confirmation", async () => {
-  const scroll = stubScrollIntoView()
   const live = { state: "active", peak_level: "L2", version: 1, revision: "seen", readers: 3, responding: true, fields: {}, intervals: [] }
   const target = { display_id: "INC-8", title: "Build queue", web_path: "/incidents/INC-8" }
   const row = {
@@ -720,6 +806,7 @@ it("previews the selected incident and audience difference before explicit merge
     return jsonResponse({ incident: { ...incident, repositories: [], response: live, matches: [target] } })
   })
   visit(incident.web_path)
+  fireEvent.click(await screen.findByLabelText("Response actions"))
   fireEvent.click(await screen.findByRole("button", { name: "Merge duplicate" }))
   expect(screen.getByRole("link", { name: "INC-8 · Build queue" })).toHaveAttribute("href", target.web_path)
   for (const [label, value] of Object.entries({ "Incident to keep": "INC-8", Rationale: "Same outage", Evidence: "Probe" })) {
@@ -727,11 +814,9 @@ it("previews the selected incident and audience difference before explicit merge
   }
   fireEvent.click(screen.getByRole("button", { name: "Request confirmation" }))
   const warning = await screen.findByText(/The audiences differ/)
-  await waitFor(() => expect(scroll).toHaveBeenCalledTimes(1))
-  const preview = scroll.mock.contexts[0] as HTMLElement
+  const preview = screen.getByRole("dialog", { name: "Decisions" })
   expect(preview).toContainElement(warning)
   expect(preview).toContainElement(screen.getByRole("button", { name: "Confirm merge" }))
-  expect(preview).not.toContainElement(screen.getByRole("heading", { name: "Decisions" }))
   expect(fetch.mock.calls.some(([url]) => String(url).endsWith("/decide"))).toBe(false)
   fireEvent.click(screen.getByRole("button", { name: "Confirm merge" }))
   await waitFor(() => {
@@ -894,6 +979,7 @@ it("requires acknowledgement of a restricted follow-up before signing the displa
     .spyOn(window, "fetch")
     .mockImplementation(async () => jsonResponse({ incident: { ...incident, repositories: [] }, decisions: [row], items: [] }))
   visit("/incidents/INC-7")
+  fireEvent.click(await screen.findByRole("button", { name: "Review request" }))
   const sign = await screen.findByRole("button", { name: "Sign off on review" })
   expect(screen.getByText(/Restricted follow-up\. Its details/)).toBeInTheDocument()
   expect(sign).toBeDisabled()
@@ -937,24 +1023,12 @@ it("opens older review versions on demand and returns to the latest draft", asyn
   expect(await screen.findByText("Exercise every path")).toBeVisible()
 })
 
-it("saves opt-in milestones and extra delivery channels from the incident list", async () => {
-  const options = { repositories: [{ id: 3, slug: "org/web" }], levels: [], repository_ids: [], channels: [] }
-  let saved
-  vi.spyOn(window, "fetch").mockImplementation(async (url, init) => {
-    if (String(url).endsWith("/incident_preferences")) {
-      if (init?.method === "POST") saved = JSON.parse(String(init.body))
-      return jsonResponse(options)
-    }
-    return jsonResponse({ incidents: [] })
-  })
+it("keeps subscription settings off the incident list", async () => {
+  const fetch = vi.spyOn(window, "fetch").mockImplementation(async () => jsonResponse({ incidents: [incident] }))
   visit("/incidents")
-  fireEvent.click(await screen.findByText("Incident notifications"))
-  fireEvent.click(await screen.findByLabelText("org/web"))
-  fireEvent.click(screen.getByLabelText("L2"))
-  fireEvent.change(screen.getByLabelText(/Extra channels/), { target: { value: "mail, chat" } })
-  fireEvent.click(screen.getByRole("button", { name: "Save notifications" }))
-  expect(await screen.findByText("Saved")).toBeVisible()
-  expect(saved).toEqual({ repository_ids: [3], levels: ["L2"], channels: ["mail", "chat"] })
+  expect(await screen.findByRole("link", { name: incident.title })).toBeVisible()
+  expect(screen.queryByText("Incident notifications")).toBeNull()
+  expect(fetch.mock.calls.some(([url]) => String(url).includes("/incident_preferences"))).toBe(false)
 })
 
 it("opens current preventive work from the daily digest", async () => {
@@ -1041,4 +1115,268 @@ it("keeps the path editor open while the blank filter loads and then shows the m
   fireEvent.keyDown(editor, { key: "Enter" })
   expect(await screen.findByText("app/jobs/send.rb")).toBeVisible()
   expect(screen.getByRole("link", { name: incident.title })).toHaveAttribute("href", incident.web_path + "?work=1#timeline")
+})
+
+const incidentFolders = [
+  { id: 1, kind: "builtin", name: "All incidents", count: 6, path: "/incidents?smart_folder_id=1", filter: { and: [] } },
+  { id: 2, kind: "builtin", name: "Critical", count: 3, path: "/incidents?smart_folder_id=2" }
+]
+const incidentSchema = [
+  { field: "repository_id", bucket: "fk", label: "Repository", operators: ["is"], scoped_options: [{ value: 3, label: "team/queue" }] },
+  {
+    field: "responder",
+    bucket: "string",
+    typeahead: true,
+    label: "Responder",
+    operators: ["is"],
+    scoped_options: [{ value: "coworker-7", label: "Coworker · Mira" }]
+  }
+]
+
+it("opens the mobile folder selector above filters and drops both cursors when switching folders", async () => {
+  const restore = mockViewportWidth(375)
+  try {
+    vi.spyOn(window, "fetch").mockImplementation(async (input) => {
+      const params = new URL(String(input), location.origin).searchParams
+      const id = Number(params.get("smart_folder_id"))
+      return jsonResponse({
+        filter_schema: incidentSchema,
+        filter: { and: [] },
+        smart_folders: incidentFolders,
+        active_smart_folder_id: id,
+        incidents: id === 2 && !params.has("offset") && !params.has("before") ? [incident] : []
+      })
+    })
+    const router = createMemoryRouter([{ path: "/incidents", element: <Incidents /> }], {
+      initialEntries: ["/incidents?smart_folder_id=1&offset=50&before=30"]
+    })
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <RouterProvider router={router} />
+      </QueryClientProvider>
+    )
+    const summary = (await screen.findAllByText("All incidents")).find((node) => node.closest("summary"))!
+    const add = screen.getByRole("button", { name: "+ Add filter" })
+    expect(summary.compareDocumentPosition(add) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(summary.closest("details")).not.toHaveAttribute("open")
+    fireEvent.click(summary)
+    fireEvent.click(screen.getByRole("link", { name: "Critical 3" }))
+    expect(await screen.findByRole("link", { name: incident.title })).toBeVisible()
+    expect(screen.getByText("Critical", { selector: "summary span" })).toBeVisible()
+    await act(() => router.navigate(-1))
+    expect(await screen.findByText("All incidents", { selector: "summary span" })).toBeVisible()
+    expect(screen.getByRole("link", { name: "First results" })).toHaveAttribute("href", "/incidents?smart_folder_id=1")
+    await act(() => router.navigate(1))
+    expect(await screen.findByRole("link", { name: incident.title })).toBeVisible()
+  } finally {
+    restore()
+  }
+})
+
+it.each([
+  ["Repository", "queue", "team/queue", "3"],
+  ["Responder", "mira", "Coworker · Mira", "coworker-7"]
+])("searches scoped %s labels and refines a personal folder without stale pagination", async (field, term, label, value) => {
+  const restore = mockViewportWidth(1280)
+  try {
+    const fetch = vi.spyOn(window, "fetch").mockImplementation(async (input) => {
+      const params = new URL(String(input), location.origin).searchParams
+      const query = params.get("q")
+      const filter = query ? JSON.parse(atob(query.replace(/-/g, "+").replace(/_/g, "/"))) : { and: [] }
+      const selected = filter.and[0]?.value === value && params.get("smart_folder_id") === "4" && !params.has("offset")
+      return jsonResponse({
+        filter_schema: incidentSchema,
+        filter,
+        active_smart_folder_id: 4,
+        smart_folders: [...incidentFolders, { id: 4, kind: "user_defined", name: "Watching", filter: { and: [] } }],
+        incidents: selected ? [incident] : []
+      })
+    })
+    visit("/incidents?smart_folder_id=4&offset=50")
+    fireEvent.click(await screen.findByRole("button", { name: "+ Add filter" }))
+    expect(screen.queryByText("Watching")).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole("button", { name: new RegExp(field) }))
+    fireEvent.change(await screen.findByPlaceholderText("Search by name..."), { target: { value: term } })
+    fireEvent.click(await screen.findByRole("button", { name: label }))
+    expect(await screen.findByRole("link", { name: incident.title })).toBeVisible()
+    expect(screen.getAllByText(label).length).toBeGreaterThan(0)
+    expect(fetch.mock.calls.some(([input]) => String(input).includes("fk_options"))).toBe(false)
+  } finally {
+    restore()
+  }
+})
+
+it("keeps comment uploads, event drafts and each page when switching activity tabs with the keyboard", async () => {
+  vi.spyOn(window, "fetch").mockImplementation(async (input) => {
+    const url = new URL(String(input), window.location.origin)
+    if (!url.pathname.endsWith("/timeline")) return jsonResponse({ incident: { ...incident, repositories: [] }, decisions: [] })
+    const comments = url.searchParams.has("comments")
+    const cursor = url.searchParams.get("before")
+    return jsonResponse({
+      readers: 2,
+      responding: true,
+      next_before: cursor ? null : comments ? "20/0/4" : "10/0/2",
+      items: [
+        {
+          operation: comments ? "comment" : "event",
+          user_id: 1,
+          entry_id: 1,
+          occurred_at: "2026-01-01T00:00:00Z",
+          body: (comments ? "Discussion " : "Audit ") + (cursor ?? "latest")
+        }
+      ]
+    })
+  })
+  visit(incident.web_path)
+  await screen.findByText("Audit latest")
+  fireEvent.click(screen.getByRole("button", { name: "Older entries" }))
+  await screen.findByText("Audit 10/0/2")
+  fireEvent.click(screen.getByRole("button", { name: /Record event/ }))
+  fireEvent.change(screen.getByLabelText(/Markdown/), { target: { value: "Rolled back" } })
+  fireEvent.change(screen.getByLabelText(/Occurred at/), { target: { value: "2026-01-01T08:30" } })
+  const switchTab = () => fireEvent.keyDown(screen.getByRole("tab", { selected: true, name: /Timeline|Comments/ }), { key: "ArrowRight" })
+  switchTab()
+  await screen.findByText("Discussion latest")
+  fireEvent.click(screen.getByRole("button", { name: "Older entries" }))
+  await screen.findByText("Discussion 20/0/4")
+  const input = screen.getByLabelText(/Markdown/)
+  fireEvent.click(screen.getByRole("button", { name: "Mention a reader" }))
+  expect(input).toHaveValue("@user-")
+  fireEvent.change(input, { target: { value: "@user-2 trace" } })
+  fireEvent.paste(input, { clipboardData: { files: [new File(["file"], "trace.txt")] } })
+  switchTab()
+  await screen.findByText("Audit 10/0/2")
+  expect(screen.getByLabelText(/Markdown/)).toHaveValue("Rolled back")
+  expect(screen.getByLabelText(/Occurred at/)).toHaveValue("2026-01-01T08:30")
+  switchTab()
+  await screen.findByText("Discussion 20/0/4")
+  expect(screen.getByLabelText(/Markdown/)).toHaveValue("@user-2 trace")
+  expect(screen.getByText("trace.txt")).toBeVisible()
+})
+
+it("separates pending verification from confirmed episodes and leaves readers without decision controls", async () => {
+  const ended = "2026-01-01T05:00:00Z"
+  const proposed = "2026-01-04T05:00:00Z"
+  const row = {
+    id: 5,
+    action: "resolve",
+    requester: { user_id: 4, created_at: proposed },
+    proposal: { verification: "Checked probes", impact_ended_at: proposed },
+    evidence: "Logs",
+    can_decide: false,
+    can_withdraw: false
+  }
+  const response = { state: "active", version: 3, fields: {}, readers: 2, intervals: [{ impact_ended_at: ended }, { started_at: "2026-01-02T05:00:00Z" }] }
+  vi.spyOn(window, "fetch").mockImplementation(async (url) =>
+    jsonResponse({
+      incident: { ...incident, repositories: [], response },
+      items: [],
+      decisions: String(url).includes("pending=1") ? [row] : []
+    })
+  )
+  visit(incident.web_path)
+  expect(await screen.findByText("Resolution awaiting approval")).toBeVisible()
+  expect(screen.getByText("Checked probes")).toBeVisible()
+  expect(screen.getByText("Impact window 1").parentElement?.querySelector("time")).toHaveAttribute("datetime", ended)
+  expect(screen.getByText("Impact window 2").parentElement?.querySelector(`time[datetime="${proposed}"]`)).toBeNull()
+  expect(screen.queryByRole("button", { name: "Update response" })).toBeNull()
+  fireEvent.click(screen.getByRole("button", { name: "Review request" }))
+  const dialog = within(screen.getByRole("dialog"))
+  expect(dialog.getByText(proposed)).toBeVisible()
+  expect(dialog.queryByRole("button", { name: /Accept|Deny|Withdraw/ })).toBeNull()
+})
+
+it("clears only the submitted comment when its upload completes on the Timeline tab", async () => {
+  let finish!: (value: Response) => void
+  const upload = new Promise<Response>((resolve) => {
+    finish = resolve
+  })
+  let sent = false
+  vi.spyOn(window, "fetch").mockImplementation(async (url, init) => {
+    if (init?.method === "POST") return upload
+    return jsonResponse({
+      readers: 2,
+      responding: true,
+      items: sent ? [{ operation: "comment", entry_id: 45, user_id: 1, body: "Shared trace", occurred_at: "2026-01-01T00:00:00Z" }] : []
+    })
+  })
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <MemoryRouter>
+        <TestTimeline />
+      </MemoryRouter>
+    </QueryClientProvider>
+  )
+  fireEvent.click(await screen.findByRole("button", { name: "Record event" }))
+  fireEvent.change(screen.getByLabelText(/Markdown/), { target: { value: "New finding" } })
+  fireEvent.click(screen.getByRole("tab", { name: "Comments" }))
+  const input = await screen.findByLabelText(/Markdown/)
+  fireEvent.change(input, { target: { value: "Shared trace" } })
+  fireEvent.paste(input, { clipboardData: { files: [new File(["log"], "trace.log")] } })
+  fireEvent.click(screen.getByRole("button", { name: "Comment" }))
+  await waitFor(() => expect(screen.getByRole("button", { name: "Comment" })).toBeDisabled())
+  fireEvent.click(screen.getByRole("tab", { name: "Timeline" }))
+  expect(await screen.findByLabelText(/Markdown/)).toHaveValue("New finding")
+  sent = true
+  finish(jsonResponse({ entry_id: 45 }))
+  await screen.findByText("Shared trace")
+  expect(screen.getByLabelText(/Markdown/)).toHaveValue("New finding")
+  fireEvent.click(screen.getByRole("tab", { name: "Comments" }))
+  expect(await screen.findByLabelText(/Markdown/)).toHaveValue("")
+  expect(screen.queryByText("trace.log")).toBeNull()
+})
+
+it("keeps an unfinished Evidence link when paging the timeline", async () => {
+  vi.spyOn(window, "fetch").mockImplementation(async (input) => {
+    const url = new URL(String(input), window.location.origin)
+    if (url.pathname.endsWith("/work")) return jsonResponse({ responding: true, relations: { job: ["evidence"] }, links: [], incoming: [] })
+    if (url.pathname.endsWith("/timeline")) {
+      const older = url.searchParams.has("before")
+      return jsonResponse({
+        next_before: older ? null : "20/0/4",
+        items: [{ operation: "event", entry_id: 4, occurred_at: "2026-01-01T00:00:00Z", body: older ? "Earlier observation" : "New observation" }]
+      })
+    }
+    return jsonResponse({ incident: { ...incident, repositories: [] }, decisions: [] })
+  })
+  visit(incident.web_path)
+  fireEvent.click(await screen.findByRole("tab", { name: "Evidence" }))
+  fireEvent.change(await screen.findByLabelText("Numeric ID"), { target: { value: "123" } })
+  fireEvent.click(await screen.findByRole("button", { name: "Older entries" }))
+  await screen.findByText("Earlier observation")
+  expect(screen.getByLabelText("Numeric ID")).toHaveValue("123")
+})
+
+it("restores the older reply being edited when returning to a linked comment thread", async () => {
+  const root = { operation: "comment", entry_id: 9, occurred_at: "2026-01-01T00:00:00Z", body: "Initial question" }
+  const reply = { ...root, parent_id: 9, entry_id: 10, editable: true, version: 1, body: "Older reply" }
+  vi.spyOn(window, "fetch").mockImplementation(async (input) => {
+    const url = new URL(String(input), window.location.origin)
+    if (!url.pathname.endsWith("/timeline")) return jsonResponse({ incident: { ...incident, repositories: [] }, decisions: [] })
+    if (url.searchParams.get("entry_id") === "9") {
+      return jsonResponse(url.searchParams.get("before") === "20/0/4" ? { items: [root, reply] } : { items: [root], next_before: "20/0/4" })
+    }
+    return jsonResponse({ items: [{ ...root, operation: "event", body: "Latest event" }] })
+  })
+  visit(incident.web_path + "?entry=9#timeline")
+  fireEvent.click(await screen.findByRole("button", { name: "Older entries" }))
+  fireEvent.click(await screen.findByRole("button", { name: "Edit" }))
+  fireEvent.change(screen.getByLabelText(/Markdown/), { target: { value: "Updated reply" } })
+  fireEvent.click(screen.getByRole("tab", { name: "Timeline" }))
+  await screen.findByText("Latest event")
+  fireEvent.click(screen.getByRole("tab", { name: "Comments" }))
+  expect(await screen.findByText("Older reply")).toBeVisible()
+  expect(screen.getByLabelText(/Markdown/)).toHaveValue("Updated reply")
+})
+
+it("reports a rejected highlight while the event composer is closed", async () => {
+  const item = { operation: "event", entry_id: 4, occurred_at: "2026-01-01T00:00:00Z", body: "Investigating" }
+  vi.spyOn(window, "fetch").mockImplementation(async (input, init) => {
+    if (init?.method === "POST") return jsonResponse({ error: "decision_conflict" }, 409)
+    if (String(input).includes("/timeline")) return jsonResponse({ responding: true, items: [item] })
+    return jsonResponse({ incident: { ...incident, repositories: [] }, decisions: [] })
+  })
+  visit(incident.web_path)
+  fireEvent.click(await screen.findByRole("button", { name: "Highlight" }))
+  expect(await within(screen.getByRole("complementary")).findByRole("alert")).toHaveTextContent(/highlight/i)
 })

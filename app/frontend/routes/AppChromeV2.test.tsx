@@ -927,6 +927,7 @@ describe("AppChromeV2", () => {
         expect(url.searchParams.get("smart_folder_id")).toBe("81")
         return Promise.resolve(
           jsonResponse({
+            saved_folder_heading: "My folders",
             active_smart_folder_id: 81,
             filter: { and: [] },
             smart_folders: [
@@ -971,6 +972,7 @@ describe("AppChromeV2", () => {
 
     expect(await screen.findByRole("link", { name: "Agent Activity" })).toBeInTheDocument()
     const folderNav = await screen.findByRole("navigation", { name: "Agent Activity smart folders" })
+    expect(screen.getByRole("heading", { name: "My folders" })).toBeVisible()
     expect(within(folderNav).queryByRole("link", { name: "All agent activity" })).not.toBeInTheDocument()
     expect(within(folderNav).getByRole("link", { name: "All 999+" })).toHaveAttribute("href", "/agent_activity?smart_folder_id=81")
     expect(within(folderNav).getByRole("link", { name: "Running 5" })).toHaveAttribute("href", "/agent_activity?smart_folder_id=82")

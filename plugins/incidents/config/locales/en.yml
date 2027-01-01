@@ -1,9 +1,21 @@
 en:
   incidents:
+    my_folders: "My folders"
+    folders:
+      incidents_all: "All incidents"
+      incidents_active: "Active"
+      incidents_critical: "Critical"
+      incidents_mine: "My incidents"
+      incidents_scheduled: "Scheduled"
+      incidents_awaiting_review: "Awaiting review"
+      incidents_open_follow_ups: "Open follow-ups"
+      incidents_recurring: "Recurring"
+      incidents_completed: "Completed"
     filters:
       "component": "Component"
       "path": "File path"
-      "responder": "Responder (user-ID or coworker-ID)"
+      "responder": "Responder"
+      "coworker": "Coworker · %{name}"
       "work": "Linked work (e.g. JOB-123)"
       "open_follow_up": "Open follow-up"
       "repository_id": "Repository"

@@ -10,6 +10,20 @@ module Incidents
       @targets = WorkTargets.new(viewer, policy, delegated: delegated)
     end
 
+    # Several folders ask for different states of the same visible list.
+    # Share one projection per request and keep only the latest scope.
+    def ids_in_state(scope, state)
+      unless @state_scope == scope.to_sql
+        groups = Hash.new { |hash, key| hash[key] = [] }
+        scope.select(:id, :level).find_in_batches(batch_size: 200) do |records|
+          Incident.decision_states(records).each { |id, key| groups[key] << id }
+        end
+        @state_scope = scope.to_sql
+        @state_ids = groups
+      end
+      @state_ids[state]
+    end
+
     def self.states(records)
       latest = DecisionEvent.latest_transitions(records.map(&:id))
       records.to_h { |record| [ record.id, record.state_after(latest[record.id]&.decision_request) ] }
@@ -32,11 +46,16 @@ module Incidents
       result
     end
 
-    def targets_for(ids)
+    def repository_slugs(ids)
       areas = Hash.new { |hash, id| hash[id] = [] }
       memberships = IncidentRepository.where(incident_id: ids, repository_id: @policy.repositories.select(:id))
       slugs = @policy.repositories.where(id: memberships.select(:repository_id)).to_h { |repo| [ repo.id, repo.slug ] }
       memberships.pluck(:incident_id, :repository_id).each { |id, repo| areas[id] << slugs.fetch(repo) }
+      areas
+    end
+
+    def targets_for(ids)
+      areas = repository_slugs(ids)
       [ areas, recurring_ids(ids), follow_ups(ids, areas) ]
     end
 

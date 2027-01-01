@@ -1,9 +1,21 @@
 la:
   incidents:
+    my_folders: "Fasciculi mei"
+    folders:
+      incidents_all: "Omnes casus"
+      incidents_active: "Activi"
+      incidents_critical: "Graves"
+      incidents_mine: "Casus mei"
+      incidents_scheduled: "Constituti"
+      incidents_awaiting_review: "Examen exspectantes"
+      incidents_open_follow_ups: "Actiones apertae"
+      incidents_recurring: "Recurrentes"
+      incidents_completed: "Perfecti"
     filters:
       "component": "Pars"
       "path": "Via fasciculi"
-      "responder": "Respondens (user-ID aut coworker-ID)"
+      "responder": "Respondens"
+      "coworker": "Collega · %{name}"
       "work": "Opus conexum (ut JOB-123)"
       "open_follow_up": "Actio aperta"
       "repository_id": "Repositorium"

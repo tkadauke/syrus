@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import { PluginUiSlot } from "../pluginUiSlots"
 import { Checkbox } from "../components/Checkbox"
 import { Input } from "../components/Input"
 import { PageHeading } from "../components/Heading"
@@ -67,6 +68,7 @@ function NotificationPreferencesPanel({ onNotice }: { onNotice: (message: string
   const queryClient = useQueryClient()
   const preferences = useQuery({
     queryKey,
+    gcTime: 0,
     queryFn: fetchNotificationPreferences
   })
   const update = useMutation({
@@ -108,6 +110,7 @@ function NotificationPreferencesPanel({ onNotice }: { onNotice: (message: string
             payload={preferences.data}
           />
           <ApprovalDeliverySettings payload={preferences.data} onNotice={onNotice} />
+          <PluginUiSlot panels={preferences.data.ui_panels} />
         </div>
       ) : null}
     </section>

@@ -1,5 +1,5 @@
 import { Evidence, scrollToAnchor } from "./Timeline"
-import { useCallback, useRef, useState } from "react"
+import { useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { Link, useLocation } from "react-router-dom"
 import { getJson, postJson } from "@app/api/client"
@@ -83,7 +83,7 @@ export function DecisionCard({ row }: { row: Request }) {
           .filter(([field]) => field !== "different_audience")
           .map(([field, value]) => (
             <div key={field}>
-              <dt className="text-sm text-text-secondary">{t(`fields.${field}`)}</dt>
+              <dt className="text-sm text-text-secondary">{t(field === "impact_ended_at" && !row.decision ? "proposedEnd" : `fields.${field}`)}</dt>
               <dd className="whitespace-pre-wrap">
                 {field === "canonical" ? (
                   <Link to={`/incidents/${value}`} className="text-brand hover:underline">
@@ -166,22 +166,10 @@ export function DecisionCard({ row }: { row: Request }) {
   )
 }
 
-export function Decisions({ reference, revealId }: { reference?: string; revealId?: number }) {
+export function Decisions({ reference }: { reference?: string }) {
   const { t } = useT("incidents")
   const { hash } = useLocation()
-  const [page, setPage] = useState<{ before: number | null; revealId?: number }>({ before: null })
-  // A new request belongs on the latest page, even when browsing older decisions.
-  const before = page.revealId === revealId ? page.before : null
-  const setBefore = (cursor: number | null) => setPage({ before: cursor, revealId })
-  const revealed = useRef<number | undefined>(undefined)
-  const reveal = useCallback(
-    (card: HTMLDivElement | null) => {
-      if (!card || revealed.current === revealId) return
-      revealed.current = revealId
-      card.scrollIntoView?.({ block: "start" })
-    },
-    [revealId]
-  )
+  const [before, setBefore] = useState<number | null>(null)
   const [history, setHistory] = useState(false)
   const params = new URLSearchParams()
   if (reference) params.set("incident_id", reference)
@@ -196,18 +184,16 @@ export function Decisions({ reference, revealId }: { reference?: string; revealI
     retry: false
   })
   if (isError) return <p role="alert">{t("unavailable")}</p>
-  if (!data?.decisions || (reference && !before && !data.decisions.length)) return null
+  if (!data?.decisions) return null
   return (
-    <section ref={hash === "#incident-decisions" ? scrollToAnchor : undefined} id="incident-decisions" className="scroll-mt-16 space-y-3 break-words">
+    <section ref={hash === "#incident-decisions" ? scrollToAnchor : undefined} id="incident-decisions" className="scroll-mt-24 space-y-3 break-words">
       <h2 className="font-semibold">
         {t(reference ? "decisions" : history ? "history" : "inbox")}
         {data.state && ` · ${t(data.state)}`}
       </h2>
       {!data.decisions.length && <p>{t("noRequests")}</p>}
       {data.decisions.map((row) => (
-        <div key={row.id} ref={row.id === revealId ? reveal : undefined} className="scroll-mt-16">
-          <DecisionCard row={row} />
-        </div>
+        <DecisionCard key={row.id} row={row} />
       ))}
       <div className="flex flex-wrap gap-2">
         {!reference && (
@@ -251,4 +237,56 @@ export function ProposalCard({ id }: { id: number }) {
   })
   if (isError || (data?.decision && data.decision.action !== "file" && data.decision.can_decide && !data.decision.source)) return <ProposalUnavailable />
   return data?.decision ? <DecisionCard row={data.decision} /> : null
+}
+
+export function usePending(reference: string) {
+  const [before, setBefore] = useState<number>()
+  const url = path + "?incident_id=" + encodeURIComponent(reference) + "&pending=1" + (before ? "&before=" + before : "")
+  const query = useQuery({
+    queryKey: ["incidentDecisions", url],
+    queryFn: ({ signal }) => getJson<{ decisions: Request[]; next_before?: number }>(url, { signal }),
+    gcTime: 0,
+    retry: false,
+    refetchInterval: 30000
+  })
+  return { data: query.isError ? undefined : query.data, isError: query.isError, before, setBefore }
+}
+
+export function PendingRequests({ page, open }: { page: ReturnType<typeof usePending>; open: (id: number) => void }) {
+  const { t } = useT("incidents")
+  if (page.isError) return <p role="alert">{t("unavailable")}</p>
+  return (
+    <>
+      {page.data?.decisions?.map((row) => (
+        <div key={row.id} className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-warning-border bg-warning-surface p-4">
+          <div>
+            <h2 className="text-base font-semibold text-warning">{row.action === "resolve" ? t("resolutionPending") : t(row.action) + " · " + t("pending")}</h2>
+            <p className="mt-1 text-xs text-text-secondary">
+              {t("requested")} ·{" "}
+              {row.requester.coworker_id
+                ? t("coworker", { user: row.requester.coworker_id })
+                : t(row.requester.run_id ? "agent" : row.requester.actor_kind === "agent" ? "chatAgent" : "human", {
+                    user: row.requester.user_id,
+                    run: row.requester.run_id
+                  })}{" "}
+              · {new Date(row.requester.created_at).toLocaleString()}
+            </p>
+          </div>
+          <Button variant="secondary" size="sm" onClick={() => open(row.id)}>
+            {t("reviewRequest")}
+          </Button>
+        </div>
+      ))}
+      {page.before && (
+        <Button variant="secondary" onClick={() => page.setBefore(undefined)}>
+          {t("latest")}
+        </Button>
+      )}
+      {page.data?.next_before && (
+        <Button variant="secondary" onClick={() => page.setBefore(page.data?.next_before)}>
+          {t("olderRequests")}
+        </Button>
+      )}
+    </>
+  )
 }

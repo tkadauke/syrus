@@ -31,11 +31,32 @@ Deletion also stops if no human responder would retain access.
 
 ## Search incident history
 
+The incident list shows each incident’s level, reference, title, state,
+repositories you can read, lead and last activity. Open **Incident views**
+beside **File incident** for **Filing requests** (including **Filing history**),
+**Recent updates** or **Response duties and impact**. On a repository tab,
+the menu offers the report for that repository. Choose **Incidents** to
+return to the same filters and page.
+
+**All incidents** opens by default. Choose a folder in the desktop sidebar
+or expand the folder name above the filters on mobile. **Critical** shows
+active L1 and L2 incidents. **My incidents** follows your current responder
+assignments. **Awaiting review** shows resolved incidents awaiting sign-off.
+You can also choose **Active**, **Scheduled**, **Open follow-ups**,
+**Recurring** or **Completed**. On a repository tab, the list, folder counts
+and search choices stay within that repository.
+
+Refine a folder with filters, then enter a name and choose **Save as new
+folder**. Reopen it under **My folders** to update its filters, rename it
+or delete it. Built-in folders stay unchanged. Select a folder again to
+restore its saved filters, or choose **All incidents** to start over.
+Repository and responder pickers search by name, including coworker names.
+
 On the Incidents page or a repository’s Incidents tab, choose **Add filter**,
 type at least two characters and select **Search for**. Try an exact reference
 such as `INC-42`, a current or previous slug, or a symptom. Put a phrase in
 double quotes to match consecutive words. Combine dates, level, state and repository
-with a component, path, responder (such as `user-7` or `coworker-3`), linked
+with a component, path, responder, linked
 work (such as `JOB-123`), recurrence or open follow-up. Paths and components
 cover readable links and signed prevention notes. Follow the excerpt to its
 entry, work or review. **More results** keeps the same filters.
@@ -153,7 +174,7 @@ repository grant. The originating agent can use `incident_proposal_status`,
 
 ## Human decisions
 
-Open **Incidents → Filing requests** to review a proposed incident before
+Open **Incidents → Incident views → Filing requests** to review a proposed incident before
 it has an INC reference. Check the proposed contents, audience, requester,
 rationale and evidence. Filing requires read and write access to every
 listed repository. Accepting creates one incident and makes the filing
@@ -185,8 +206,8 @@ authorizes only the change displayed on its card.
 
 ## Response team
 
-Choose **Subscribe** on an incident to follow updates. The **Subscription updates**
-section on the main Incidents page shows the ten latest handovers, decision requests
+Choose **Subscribe** on an incident to follow updates. The **Recent updates**
+view shows the ten latest handovers, decision requests
 and outcomes since you subscribed. The list refreshes every 30 seconds
 while open. Only updates you can still read appear. Unsubscribing clears
 that incident from the list.
@@ -285,7 +306,7 @@ as evidence, a proposal and an idempotency key. Reuse the key on retries.
 
 ## Merge duplicate incidents
 
-On the duplicate, choose **Merge duplicate**. Check the suggested active
+On the duplicate, open the response actions menu and choose **Merge duplicate**. Check the suggested active
 incidents or enter the reference of the incident to keep. Planned work can
 only merge with planned work. Add a rationale and evidence, then choose
 **Request confirmation**. Agents can suggest the same change through
@@ -307,7 +328,30 @@ discussion, uploads, links, authors and decisions. Links to individual
 entries stay on the original when you reply or choose **All entries**.
 No material or access rights move between incidents.
 
-## Discussion and digest
+## Incident details and activity
+
+The incident header shows the lead, repositories you can read, environment,
+current and peak level, and reader count. Use **Subscribe** to follow the
+incident. Responders can **Update response** or open the actions menu for
+other changes. Select **Review request** to check evidence and available
+actions. **Decisions** includes earlier requests and outcomes.
+
+The header shows timing for the latest impact episode. Each impact window
+shows known milestones. An end time in the original report or a pending
+resolution stays separate until a responder approves the resolution.
+Planned events show their objective and scheduled window.
+
+- **Response** shows findings, hypotheses, next steps and any pending
+  resolution evidence. Open **Review** here for the review and prevention plan.
+- **Original report** shows the intake details.
+- **Evidence** contains linked work and follow-ups.
+- **Team** contains group chat, responders and audience controls.
+
+**Timeline** opens first. Choose **All entries** for the complete history,
+**Digest** for highlights or **Media** for uploads. Use **Comments** for
+discussion without audit events. Both tabs keep their own page and draft,
+including selected files, while you switch tabs. On a phone, choose
+**Activity** to jump to the tabs below the report.
 
 Every reader can post Markdown, reply and edit their own comments. Check the
 reader count beside the composer before posting. Mention another reader with
@@ -381,7 +425,7 @@ again for current content.
 
 ### Optional group chat
 
-Open **Group chat** on the incident. Link an existing group you belong to,
+Open **Team → Group chat** on the incident. Link an existing group you belong to,
 or create an empty group with another reader. Membership stays separate.
 Only participants with incident access see the incident in the chat’s
 **Incidents** tab. Linking imports no messages. Mention the agent to start
@@ -524,9 +568,11 @@ Agents can request a signature. A human must confirm it.
 
 ## Notifications and reminders
 
-Under **Incident notifications** on the Incidents page, choose repositories,
-levels, or both to receive milestones. Choosing both requires a match in
-each group. Leave both empty to turn off these additional subscriptions.
+In **User Settings → Notifications → Incident notifications**, choose
+repositories you can access, levels, or both, then select **Save notifications**.
+When you choose both, milestones must match both groups. Clear both groups
+and save to stop these subscriptions. You can still use **Subscribe** or
+**Unsubscribe** on individual incidents.
 You can add email with `mail` or enter the names of linked messaging
 platforms. **Settings → Notifications → Incident updates and reminders**
 controls delivery across channels.
@@ -560,7 +606,7 @@ preventive Jobs. Reminders never change incident state or authorize work.
 
 ## Response duties and impact
 
-Open **Response duties and impact** from Incidents or a repository’s
+Open **Incident views → Response duties and impact** from Incidents or a repository’s
 Incidents tab. Choose **My duties** to see incidents you lead or respond
 to, approvals you can act on, your own follow-ups and unassigned work on
 your response teams. Filter by current level, state, affected area or
@@ -569,7 +615,7 @@ linked recurrence. Bookmark the URL to keep the selection.
 Choose a count to open its list. Live incidents include mitigated outages.
 Planned events include scheduled and active L4 work. Reviews due shows
 resolved incidents awaiting sign-off. Pending approvals counts requests on
-filed incidents. New filing requests have their own inbox on the index.
+filed incidents. Find new proposals under **Incident views → Filing requests**.
 Outstanding work includes cancelled Jobs until someone replaces them or
 records a decision. An item can be both overdue and cancelled. Overdue
 uses your local date. Accepted risks appear separately.

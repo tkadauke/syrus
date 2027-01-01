@@ -38,6 +38,7 @@ module Syrus
         repository.settings
         profile.detail
         instance.detail
+        settings.notifications
         job.detail
         job.detail.tab
         job.workflow.actions

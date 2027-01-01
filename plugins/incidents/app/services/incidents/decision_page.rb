@@ -3,10 +3,11 @@ module Incidents
     PER_PAGE = 25
     attr_reader :rows, :next_before
 
-    def initialize(user, incident:, before:, history:)
+    def initialize(user, incident:, before:, history:, pending: false)
       @user = user
       @incident = incident
       scope = incident ? incident_requests : filings(history)
+      scope = scope.pending if incident && pending
       scope = scope.where("incident_decision_requests.id < ?", before.to_i) if before.to_s.match?(/\A\d{1,18}\z/)
       @rows = scope.order(id: :desc).limit(PER_PAGE + 1).preload(:requester, :decision).to_a
       if rows.size > PER_PAGE
