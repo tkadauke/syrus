@@ -65,6 +65,36 @@ describe("navigation", () => {
   const folders = { ...books, local: false, id: "core.folders", owns: ["folder:epic"], routes: ["/dashboard/epics?smart_folder_id=:folder_id"] }
   const blocked = { ...row, owner: folders.id, id: keys.folder("epic", "epics_blocked"), title: "Blocked", url: "/dashboard/epics?smart_folder_id=9" }
 
+  function useSearchClock() {
+    vi.useFakeTimers()
+    const timeout = vi.spyOn(AbortSignal, "timeout").mockImplementation((ms) => {
+      const controller = new AbortController()
+      setTimeout(() => controller.abort(), ms)
+      return controller.signal
+    })
+    cleanup.push(() => timeout.mockRestore())
+  }
+
+  function searchReply(body: unknown, answer: (id: string) => { targets: Target[]; failed: boolean }) {
+    const { provider, providers, scope } = body as { provider: string; providers?: string[]; scope: string }
+    return providers ? { scope, batches: Object.fromEntries(providers.map((id) => [id, answer(id)])) } : { scope, ...answer(provider) }
+  }
+
+  it("finds an exact title from the last plugin despite slow request setup in All", async () => {
+    useSearchClock()
+    const { client } = setup([folders, ...sources, { ...books, local: false }])
+    const sketch = { ...row, title: "Onboarding sketch" }
+    vi.mocked(postJson).mockImplementation(async (_, body) => {
+      // Each round trip succeeds within its deadline. Enough separate requests
+      // exhaust the overall search budget before the last owner can respond.
+      await new Promise((resolve) => setTimeout(resolve, 1800))
+      return searchReply(body, (id) => ({ targets: id === books.id ? [sketch] : [], failed: false }))
+    })
+    const result = client.search("onboarding sketch", ctx)
+    await vi.advanceTimersByTimeAsync(6000)
+    expect(await result).toEqual([sketch])
+  })
+
   it("keeps Navigation folder matches in All when the server has limited capacity", async () => {
     const { client, manifest } = setup([...sources, folders])
     let busy = 0
@@ -72,8 +102,7 @@ describe("navigation", () => {
       const overloaded = ++busy > 4
       await Promise.resolve()
       busy--
-      const folder = (body as { provider: string }).provider === folders.id
-      return { scope: manifest.scope, failed: overloaded, targets: folder && !overloaded ? [blocked] : [] }
+      return searchReply(body, (id) => ({ failed: overloaded, targets: id === folders.id && !overloaded ? [blocked] : [] }))
     })
     expect(await client.search("blocked", { ...ctx, category: "navigation" })).toEqual([blocked])
     const batches = vi.fn()
@@ -87,8 +116,8 @@ describe("navigation", () => {
     const controller = new AbortController()
     const started: string[] = []
     vi.mocked(postJson).mockImplementation(async (_, body) => {
-      const { provider } = body as { provider: string }
-      started.push(provider)
+      const { provider, providers } = body as { provider: string; providers?: string[] }
+      started.push(...(providers ?? [provider]))
       if (provider !== folders.id) return new Promise(() => {})
       return { scope: manifest.scope, targets: [blocked], failed: false }
     })
@@ -99,13 +128,7 @@ describe("navigation", () => {
   })
 
   it("finishes a stalled search within one overall deadline and reports outstanding sources as failed", async () => {
-    vi.useFakeTimers()
-    const timeout = vi.spyOn(AbortSignal, "timeout").mockImplementation((ms) => {
-      const controller = new AbortController()
-      setTimeout(() => controller.abort(), ms)
-      return controller.signal
-    })
-    cleanup.push(() => timeout.mockRestore())
+    useSearchClock()
     const { client } = setup(sources)
     vi.mocked(postJson).mockImplementation(() => new Promise(() => {}))
     const failed = new Set<string>()

@@ -203,8 +203,13 @@ Read the signed-in bootstrap's `go_to` manifest through a live getter.
 `app/frontend/navigation/client.ts` exposes `search(query, context, publish?)`
 and `resolve(ids, context, publish?)`. Both return promises of targets.
 Pass `{ category, page, repositoryId, limit, signal }`. Abort on query,
-category or page changes. Search requests run independently, one POST per
-eligible server provider to `/api/v1/app/navigation/search`. Resolution sends
+category or page changes. The client sends up to three concurrent POSTs to
+`/api/v1/app/navigation/search`. Identifier owners, pages and folders can
+answer independently. Other eligible sources share requests in groups of up
+to five, with a separate result and failure flag per source. Each group shares
+the same access checks and one-second dispatch budget. Each source gets a
+share of the remaining time, so later sources can use time saved by earlier
+ones. Resolution sends
 one independent POST to `/api/v1/app/navigation/resolve` per server owner,
 batching that owner's IDs within the overall limit of 40. The client
 includes the scope automatically. The optional publisher gets each batch's

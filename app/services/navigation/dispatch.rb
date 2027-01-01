@@ -1,6 +1,7 @@
 module Navigation
   class Dispatch
     MAX = 40
+    MAX_SOURCES = 5
     BUDGET = 1.0
     PROVIDER_BUDGET = 0.4
 
@@ -8,16 +9,29 @@ module Navigation
       def cancelled? = Process.clock_gettime(Process::CLOCK_MONOTONIC) >= deadline
     end
 
-    def initialize(catalog, params)
+    def initialize(catalog, params, deadline: nil)
       @catalog = catalog
       @failed = false
-      @deadline = now + BUDGET
+      @deadline = deadline || now + BUDGET
+      @params = params
       repository = Integer(params[:repositoryId].to_s, exception: false)
       @context = Context.new(user: catalog.user, repository_ids: catalog.repository_ids,
         repository_id: catalog.repository_ids.include?(repository) ? repository : nil,
         page: Target.safe_path?(params[:page]) ? params[:page] : nil,
         category: params.fetch(:category, "all"), deadline: @deadline, report_failure: -> { @failed = true },
         limit: (Integer(params[:limit].to_s, exception: false) || 20).clamp(1, MAX))
+    end
+
+    # Share the request budget and catalog, but isolate each provider's failure
+    # flag and indexed discoveries. Fast sources leave more time for later ones.
+    def search_many(providers, query)
+      batches = {}
+      providers.each_with_index do |source, index|
+        start = now
+        deadline = start + (@deadline - start) / (providers.size - index)
+        batches[source] = self.class.new(@catalog, @params, deadline:).search(source, query)
+      end
+      { batches: }
     end
 
     def search(provider, query)

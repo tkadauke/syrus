@@ -10,15 +10,18 @@ function holdProviders(page: Page) {
   const held: Held[] = []
   const released = new Set<string>()
   void page.route(SEARCH, (route) => {
-    const body = route.request().postDataJSON() as { query: string; scope: string }
-    if (released.has(body.query)) return route.fulfill({ json: { targets: [], failed: false, scope: body.scope } })
+    const body = route.request().postDataJSON() as { query: string; scope: string; providers?: string[] }
+    const reply = (targets: object[]) => {
+      const result = { targets, failed: false }
+      const batches = body.providers?.map((id) => [id, result])
+      return route.fulfill({ json: { scope: body.scope, ...(batches ? { batches: Object.fromEntries(batches) } : result) } })
+    }
+    if (released.has(body.query)) return reply([])
     return new Promise<void>((resolve) => {
       held.push({
         query: body.query,
         answer: async (targets = []) => {
-          await route
-            .fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ targets, failed: false, scope: body.scope }) })
-            .catch(() => undefined)
+          await reply(targets).catch(() => undefined)
           resolve()
         }
       })
@@ -42,6 +45,19 @@ function holdProviders(page: Page) {
 }
 
 test.describe("Go to… shell", () => {
+  test("finds a saved mockup by its full title in All on the first search", async ({ page }) => {
+    await signInAsDemo(page)
+    await page.goto("/repositories")
+    await page.getByTestId("goto-trigger").click()
+    const dialog = page.getByRole("dialog", { name: "Go to" })
+    const input = dialog.getByRole("combobox")
+    await input.fill("Dashboard onboarding sketch")
+    const match = dialog.getByRole("option", { name: /Dashboard onboarding sketch.*MOCKUP-/ })
+    await expect(match).toHaveAttribute("aria-selected", "true")
+    await input.press("Enter")
+    await expect(page).toHaveURL(/\/mockups\/MOCKUP-\d+/)
+  })
+
   test("keeps the Blocked Epics folder when switching from Navigation to All", async ({ page }) => {
     await signInAsDemo(page)
     await page.goto("/repositories")
