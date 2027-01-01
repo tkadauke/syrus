@@ -58,6 +58,8 @@ module Syrus
         resource
         retention_key
         visibility_state
+        invariant
+        severity
         coworker
         result
         source
