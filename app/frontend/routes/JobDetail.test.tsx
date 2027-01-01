@@ -1385,6 +1385,31 @@ describe("JobDetailView", () => {
     expect(screen.queryByTestId("deployment-stage-pipeline")).not.toBeInTheDocument()
   })
 
+  it("keeps related records visible and puts plugin actions only in the Job menu", async () => {
+    const payload = jobPayload()
+    const { queryClient } = renderJobDetail(payload, { activeTab: "workflows" })
+    const endpoint = "/api/v1/app/related"
+    const actions = [
+      { label: "Link to record", path: "/records?from=job&link=1" },
+      { label: "Propose record", path: "/records?from=job" }
+    ]
+    queryClient.setQueryData(["pluginBacklinks", endpoint, "job", payload.job.id], {
+      links: [{ label: "Related record", path: "/records/2" }],
+      actions
+    })
+    queryClient.setQueryData(["sidebar", "plugin_pages"], {
+      pages: [{ id: "records", label: "Records", backlinks_api_path: endpoint, backlink_types: ["job"] }]
+    })
+
+    expect(await screen.findByRole("link", { name: "Related record" })).toHaveAttribute("href", "/records/2")
+    for (const action of actions) expect(screen.queryByText(action.label)).toBeNull()
+    openOverflowMenu()
+    const menu = within(screen.getByRole("menu"))
+    for (const action of actions) expect(menu.getByRole("menuitem", { name: action.label })).toHaveAttribute("href", action.path)
+    fireEvent.click(menu.getByRole("menuitem", { name: "Link to record" }))
+    expect(screen.queryByRole("menu")).toBeNull()
+  })
+
   // The trigger renders as a bare "⋯" glyph, which is no accessible name at
   // all for a screen reader (or a test) to go on.
   it("gives the overflow menu trigger an accessible name", () => {

@@ -45,6 +45,19 @@ RSpec.describe "Incident work", type: :request do
     expect(Incidents::WorkLink.sole.rationale).to match(/\ATrace access_token=\[redacted\]\z/i)
   end
 
+  it "separates Job menu actions from linked incidents and preserves the filing context" do
+    link(cause)
+    get "/api/v1/app/incident_backlinks", params: source
+    body = response.parsed_body
+    expect(body.fetch("links").pluck("label")).to all(include(incident.display_id))
+    expect(body.fetch("links")).not_to be_empty
+    context = { "from" => "job", "ref" => job.id.to_s, "repo" => other.id.to_s }
+    expect(body.fetch("actions").map { |action|
+      uri = URI.parse(action.fetch("path"))
+      [ uri.path, Rack::Utils.parse_query(uri.query) ]
+    }).to contain_exactly([ "/incidents", context.merge("link" => "1") ], [ "/incidents", context ])
+  end
+
   it "keeps a single primary, distinct contributing and investigating work and attributed removals" do
     id = link(cause)
     expect(link(cause)).to eq(id)
