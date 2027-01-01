@@ -26,6 +26,7 @@ RSpec.describe "Monitors navigation", :monitors, type: :request do
   def search(term = query, **params) = dispatch(**params).search(provider_id, term).fetch(:targets)
 
   include_context "navigation metadata for functional requests"
+  it_behaves_like "a saved navigation destination", "monitors"
   include_examples "a navigation provider"
 
   it "round trips the three entity namespaces without a slug or indexed hit" do

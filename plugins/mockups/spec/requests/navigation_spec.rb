@@ -22,6 +22,7 @@ RSpec.describe "Mockup navigation", type: :request do
     dispatch(**params).search(provider_id, term).fetch(:targets)
   end
 
+  it_behaves_like "a saved navigation destination", "mockups"
   include_examples "a navigation provider"
 
   it "matches titles and display references in All and links to the real detail page" do
