@@ -1,13 +1,18 @@
-import { createContext } from "react"
 import { useTranslation } from "react-i18next"
 import { styles } from "./styles"
 import { GoToIcon } from "./icons"
 
-// A route with its own desktop header can host the shell trigger in that row.
-export const GoToTriggerSlot = createContext<((element: HTMLDivElement | null) => void) | null>(null)
-
-/** Visible quick-navigation entry point: a labelled `G` button on desktop, an icon button for touch. */
-export function GoToTrigger({ onOpen, compact = false, shortcutEnabled = true }: { onOpen: () => void; compact?: boolean; shortcutEnabled?: boolean }) {
+export function GoToTrigger({
+  onOpen,
+  compact = false,
+  collapsed = false,
+  shortcutEnabled = true
+}: {
+  onOpen: () => void
+  compact?: boolean
+  collapsed?: boolean
+  shortcutEnabled?: boolean
+}) {
   const { t } = useTranslation("nav")
   if (compact) {
     return (
@@ -27,13 +32,15 @@ export function GoToTrigger({ onOpen, compact = false, shortcutEnabled = true }:
     <button
       aria-haspopup="dialog"
       aria-keyshortcuts={shortcutEnabled ? "g" : undefined}
-      className={styles.trigger}
+      aria-label={t("nav:go_to.trigger")}
+      title={collapsed ? t("nav:go_to.trigger") : undefined}
+      className={`${styles.trigger} ${collapsed ? "w-9 justify-center" : "w-full justify-between px-3"}`}
       data-testid="goto-trigger"
       onClick={onOpen}
       type="button"
     >
-      <span>{t("nav:go_to.trigger")}</span>
-      {shortcutEnabled ? <kbd className={styles.triggerKey}>G</kbd> : null}
+      {collapsed ? <GoToIcon name="navigate" /> : <span>{t("nav:go_to.trigger")}</span>}
+      {!collapsed && shortcutEnabled ? <kbd className={styles.triggerKey}>G</kbd> : null}
     </button>
   )
 }

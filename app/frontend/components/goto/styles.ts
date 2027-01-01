@@ -46,7 +46,7 @@ export const styles = {
     "inline-flex h-11 w-11 items-center justify-center rounded text-text-secondary hover:bg-surface-raised hover:text-brand " +
     "focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand",
   trigger:
-    "inline-flex h-9 items-center gap-2 rounded-[var(--radius-control)] border border-border bg-surface px-3 text-sm text-text shadow-sm " +
+    "inline-flex h-9 items-center gap-2 rounded-[var(--radius-control)] border border-border bg-surface text-sm text-text shadow-sm " +
     "hover:bg-surface-raised focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand",
   triggerKey: "inline-flex h-[21px] min-w-[21px] items-center justify-center rounded-[5px] border border-border bg-surface px-[5px] text-xs text-text-muted"
 } as const
