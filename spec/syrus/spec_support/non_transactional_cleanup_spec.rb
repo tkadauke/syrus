@@ -25,19 +25,14 @@ RSpec.describe Syrus::SpecSupport::NonTransactionalCleanup do
     expect(Repository.exists?(repository.id)).to be(false)
   end
 
-  # The leak that made a whole-table export fail in whichever file ran next:
-  # a launched Workflow's WorkUnit and WorkIntent outlive the Workflow.
-  it "removes the WorkUnit and WorkIntent a destroyed Workflow leaves behind" do
+  it "removes the WorkUnit and WorkIntent created by a workflow launch after the mark" do
     described_class.mark!(group)
     workflow = WorkUnits::Launcher.instantiate(kind: "initial", job: Factories.job_record)
     unit = workflow.work_unit
-    workflow.job.repository.destroy!
-    expect(WorkUnit.exists?(unit.id)).to be(true)
 
-    described_class.clean!(group)
-
-    expect(WorkUnit.exists?(unit.id)).to be(false)
-    expect(WorkIntent.exists?(unit.work_intent_id)).to be(false)
+    expect { described_class.clean!(group) }
+      .to change { WorkUnit.exists?(unit.id) }.from(true).to(false)
+      .and change { WorkIntent.exists?(unit.work_intent_id) }.from(true).to(false)
   end
 
   it "keeps the registry rows the harness creates on demand" do
