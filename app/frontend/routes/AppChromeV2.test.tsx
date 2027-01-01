@@ -2505,15 +2505,21 @@ describe("AppChromeV2 desktop sidebar collapse", () => {
     expect(within(header).getByText("Syrus")).toBeInTheDocument()
     expect(within(header).getByRole("button", { name: "Report a bug" })).toBeInTheDocument()
 
-    act(() => resize?.([{ contentRect: { width: 320 } } as ResizeObserverEntry], {} as ResizeObserver))
+    act(() => resize?.([{ contentRect: { width: 223 } } as ResizeObserverEntry], {} as ResizeObserver))
     expect(header).toHaveAttribute("data-sidebar-header-mode", "compact-brand")
     expect(within(header).queryByText("Syrus")).toHaveClass("sr-only")
     expect(within(header).getAllByRole("button", { name: "Report a bug" })).toHaveLength(1)
 
-    act(() => resize?.([{ contentRect: { width: 240 } } as ResizeObserverEntry], {} as ResizeObserver))
+    act(() => resize?.([{ contentRect: { width: 191 } } as ResizeObserverEntry], {} as ResizeObserver))
     expect(header).toHaveAttribute("data-sidebar-header-mode", "overflow")
     expect(within(header).queryByRole("button", { name: "Report a bug" })).toBeNull()
     const more = within(header).getByRole("button", { name: /More actions/ })
+    const trigger = within(sidebar).getByRole("button", { name: "Go to…" })
+    expect(header).toContainElement(trigger)
+    expect(trigger.nextElementSibling).toBe(more)
+    fireEvent.click(trigger)
+    expect(screen.getByRole("dialog", { name: "Go to" })).toBeVisible()
+    fireEvent.keyDown(document, { key: "Escape" })
     expect(more).toHaveTextContent("3")
     fireEvent.click(more)
     for (const name of ["Live update status", "Approvals", "Questions", "Notifications"]) {
@@ -2551,7 +2557,7 @@ describe("AppChromeV2 desktop sidebar collapse", () => {
     )
     renderAppChrome()
     const header = screen.getByTestId("desktop-sidebar").querySelector<HTMLElement>("[data-sidebar-header-mode]")!
-    act(() => resize?.([{ contentRect: { width: 240 } } as ResizeObserverEntry], {} as ResizeObserver))
+    act(() => resize?.([{ contentRect: { width: 191 } } as ResizeObserverEntry], {} as ResizeObserver))
     const delegates = within(header).getByTestId("sidebar-overflow-action-delegates")
 
     for (const [label, name] of [
@@ -2750,8 +2756,13 @@ describe("AppChromeV2 Go to… dialog", () => {
     expect(screen.queryByRole("dialog", { name: "Go to" })).not.toBeInTheDocument()
     const sidebar = screen.getByTestId("desktop-sidebar")
     const trigger = within(sidebar).getByRole("button", { name: /Go to…/ })
-    expect(trigger).toHaveTextContent("Go to…")
-    expect(screen.getByTestId("goto-trigger")).toBe(trigger)
+    const header = sidebar.querySelector<HTMLElement>("[data-sidebar-header-mode]")!
+    expect(header).toContainElement(trigger)
+    expect(trigger.nextElementSibling).toBe(within(header).getByRole("button", { name: "Report a bug" }))
+    expect(trigger).toHaveAccessibleName("Go to…")
+    expect(trigger).toHaveAttribute("aria-haspopup", "dialog")
+    expect(trigger).toHaveAttribute("title", "Go to… (G)")
+    expect(trigger).toHaveTextContent(/^$/)
     fireEvent.click(trigger)
 
     const dialog = screen.getByRole("dialog", { name: "Go to" })
@@ -2767,7 +2778,9 @@ describe("AppChromeV2 Go to… dialog", () => {
 
     const rail = within(screen.getByTestId("sidebar-rail"))
     expect(rail.getByRole("button", { name: "Search Syrus" })).toBeInTheDocument()
-    fireEvent.click(rail.getByRole("button", { name: /Go to…/ }))
+    const trigger = screen.getByRole("button", { name: "Go to…" })
+    expect(rail.getByRole("button", { name: "Go to…" })).toBe(trigger)
+    fireEvent.click(trigger)
     expect(screen.getByRole("dialog", { name: "Go to" })).toBeInTheDocument()
   })
 
@@ -2814,6 +2827,7 @@ describe("AppChromeV2 Go to… dialog", () => {
     try {
       renderAppChrome(<LocationProbe />)
       const touch = screen.getByTestId("goto-trigger-touch")
+      expect(screen.getByRole("button", { name: "Go to…" })).toBe(touch)
       touch.focus()
       fireEvent.click(touch)
       const dialog = screen.getByRole("dialog", { name: "Go to" })
@@ -2999,6 +3013,7 @@ describe("AppChromeV2 Go to… dialog", () => {
     renderAppChrome(undefined, { bootstrap: { ...base, current_user: { ...base.current_user!, go_to_shortcuts_enabled: false } } })
     expect(screen.getByTestId("goto-trigger")).not.toHaveAttribute("aria-keyshortcuts")
 
+    expect(screen.getByTestId("goto-trigger")).toHaveAttribute("title", "Go to…")
     fireEvent.keyDown(document.body, { key: "g" })
     expect(screen.queryByRole("dialog", { name: "Go to" })).not.toBeInTheDocument()
     fireEvent.click(screen.getByTestId("goto-trigger"))

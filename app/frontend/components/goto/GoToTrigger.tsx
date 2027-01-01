@@ -4,43 +4,29 @@ import { GoToIcon } from "./icons"
 
 export function GoToTrigger({
   onOpen,
-  compact = false,
+  touch = false,
   collapsed = false,
   shortcutEnabled = true
 }: {
   onOpen: () => void
-  compact?: boolean
+  touch?: boolean
   collapsed?: boolean
   shortcutEnabled?: boolean
 }) {
   const { t } = useTranslation("nav")
-  if (compact) {
-    return (
-      <button
-        aria-haspopup="dialog"
-        aria-label={t("nav:go_to.trigger")}
-        className={styles.triggerTouch}
-        data-testid="goto-trigger-touch"
-        onClick={onOpen}
-        type="button"
-      >
-        <GoToIcon name="search" />
-      </button>
-    )
-  }
+  const label = t("nav:go_to.trigger")
   return (
     <button
       aria-haspopup="dialog"
-      aria-keyshortcuts={shortcutEnabled ? "g" : undefined}
-      aria-label={t("nav:go_to.trigger")}
-      title={collapsed ? t("nav:go_to.trigger") : undefined}
-      className={`${styles.trigger} ${collapsed ? "w-9 justify-center" : "w-full justify-between px-3"}`}
-      data-testid="goto-trigger"
+      aria-keyshortcuts={!touch && shortcutEnabled ? "g" : undefined}
+      aria-label={label}
+      title={touch ? undefined : !collapsed && shortcutEnabled ? `${label} (G)` : label}
+      className={collapsed ? styles.triggerRail : `${styles.triggerIcon} ${touch ? "h-11 w-11" : "h-9 w-9"}`}
+      data-testid={touch ? "goto-trigger-touch" : "goto-trigger"}
       onClick={onOpen}
       type="button"
     >
-      {collapsed ? <GoToIcon name="navigate" /> : <span>{t("nav:go_to.trigger")}</span>}
-      {!collapsed && shortcutEnabled ? <kbd className={styles.triggerKey}>G</kbd> : null}
+      <GoToIcon name={collapsed ? "navigate" : "search"} />
     </button>
   )
 }
