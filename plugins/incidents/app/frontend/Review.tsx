@@ -209,8 +209,7 @@ export function Review({ reference, reveal }: { reference: string; reveal?: (id:
             <details key={version.id} open={index === 0}>
               <summary className="cursor-pointer font-semibold">
                 {t(version.signed ? "signedReview" : "draft_review")} #{version.id} ·{" "}
-                {t(actorLabel(version.actor, "agentAuthor"), { user: version.actor.user_id })} ·{" "}
-                {new Date(version.actor.created_at).toLocaleString()}
+                {t(actorLabel(version.actor, "agentAuthor"), { user: version.actor.user_id })} · {new Date(version.actor.created_at).toLocaleString()}
               </summary>
               <dl className="space-y-2 py-2">
                 {Object.entries({ ...version.fields, rationale: version.rationale, evidence: version.evidence }).map(([name, value]) => (
