@@ -1,3 +1,4 @@
+import { graphLink } from "./GraphHistory"
 import { DetailTabs } from "./DetailTabs"
 import { useState, useLayoutEffect, useRef, type FormEvent } from "react"
 import { useLocation, useSearchParams } from "react-router-dom"
@@ -18,6 +19,8 @@ type Item = {
   operation: string
   request_id?: number
   outcome?: string
+  graph_id?: number
+  graph_version?: number
   entry_id?: number
   parent_id?: number
   target_id?: number
@@ -49,6 +52,13 @@ type GalleryPage = {
 }
 
 export function Evidence({ value, path = "" }: { value: string; path?: string }) {
+  const graph = /^graph:([1-9]\d*):v([1-9]\d*)$/.exec(value)
+  if (graph)
+    return (
+      <a className="text-brand hover:underline" href={path + graphLink(Number(graph[1]), Number(graph[2]))}>
+        {value}
+      </a>
+    )
   const id = /^timeline:([1-9]\d*)$/.exec(value)?.[1]
   return id ? (
     <a className="text-brand hover:underline" href={`${path}?entry=${id}#timeline`}>
@@ -337,7 +347,7 @@ export function Timeline({ reference, composer, revealReview, showReport, merged
                   {draft.parent_id && <p>{t("replyTo", { id: draft.parent_id })}</p>}
                   {draft.operation === "redact" && active ? (
                     <label className="block">
-                      {t("erase", { id: active.entry_id, time: date(active.occurred_at) })}
+                      {active.graph_id ? t("graph.erase") : t("erase", { id: active.entry_id, time: date(active.occurred_at) })}
                       <Select name="reason" required defaultValue="">
                         <option disabled value="">
                           {t("chooseReason")}
@@ -458,7 +468,13 @@ export function Timeline({ reference, composer, revealReview, showReport, merged
                   )}
                   {item.media && <FilePreview file={item.media} endpoint={mediaEndpoint} />}
                   {item.body && <Markdown text={item.body} linkifySlugs={false} highlightCode={false} />}
-                  {item.body === null && <em>{t("redacted")}</em>}
+                  {item.graph_id && item.graph_version && <Evidence value={`graph:${item.graph_id}:v${item.graph_version}`} />}
+                  {item.body === null && (
+                    <em>
+                      {item.graph_id && t("graph.heading") + " · "}
+                      {t("redacted")}
+                    </em>
+                  )}
                   {item.reason && <p>{item.operation === "redact" ? t(item.reason) : item.reason}</p>}
                   {Object.entries(item.fields ?? {}).map(([key, value]) => (
                     <p key={key}>

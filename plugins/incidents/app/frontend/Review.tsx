@@ -1,3 +1,4 @@
+import { Evidence } from "./Timeline"
 import { useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { getJson, postJson } from "@app/api/client"
@@ -216,11 +217,15 @@ export function Review({ reference, reveal }: { reference: string; reveal?: (id:
                   <div key={name}>
                     <dt className="text-sm text-text-secondary">{t("fields." + name)}</dt>
                     <dd className="whitespace-pre-wrap [overflow-wrap:anywhere]">
-                      {name === "uncertainty"
-                        ? t(value === "known" ? "causeKnown" : "causeUnknown")
-                        : name === "follow_up" && (value === "restricted" || version.fields.follow_up_id)
-                          ? t("prevention." + value)
-                          : value}
+                      {name === "evidence" ? (
+                        <Evidence value={value} />
+                      ) : name === "uncertainty" ? (
+                        t(value === "known" ? "causeKnown" : "causeUnknown")
+                      ) : name === "follow_up" && (value === "restricted" || version.fields.follow_up_id) ? (
+                        t("prevention." + value)
+                      ) : (
+                        value
+                      )}
                     </dd>
                   </div>
                 ))}
