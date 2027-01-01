@@ -130,7 +130,7 @@ group :development, :test do
   # RSpec for tests [https://github.com/rspec/rspec-rails]
   # 8.1.2 regresses transactional fixtures across the primary and search
   # connections, making committed search writes invisible inside examples.
-  gem "rspec-rails", "~> 8.1.0", "< 8.1.1"
+  gem "rspec-rails", "~> 8.1.2"
 end
 
 group :development do
