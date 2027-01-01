@@ -95,6 +95,11 @@ RSpec.describe "Global Search navigation", type: :request do
   end
 
   it "adds only the original query to the localized final link" do
+    # Allow cold search sources and translations to load under CI contention.
+    # The blocked-index example exercises the production timeout separately.
+    stub_const("Navigation::Dispatch::PROVIDER_BUDGET", 5.0)
+    stub_const("Navigation::Dispatch::BUDGET", 10.0)
+
     I18n.with_locale(:de) do
       expect(search.last).to include(viewAll: true)
       hit = search("cobalt & x=1/ä?").last
