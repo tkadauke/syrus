@@ -76,6 +76,40 @@ test.describe("Go to… shell", () => {
     await expect(page).toHaveURL(/\/dashboard\/epics\?smart_folder_id=\d+/)
   })
 
+  test("fits Go to beside the bug button at default width and beside More actions at minimum width", async ({ page }) => {
+    await page.setViewportSize({ width: 1728, height: 917 })
+    await signInAsDemo(page)
+    const header = page.getByTestId("desktop-sidebar").locator("[data-sidebar-header-mode]")
+    const trigger = header.getByRole("button", { name: "Go to…" })
+    await expect(header.getByRole("button", { name: "Report a bug" })).toBeVisible()
+    await expect(trigger).toBeVisible()
+    const bounds = await header.evaluate((row) => {
+      const controls = Array.from(row.querySelectorAll("a, button")).filter((item) => item.getClientRects().length)
+      return controls.map((item) => {
+        const { left, right, top, bottom } = item.getBoundingClientRect()
+        return { left, right, top, bottom }
+      })
+    })
+    const row = (await header.boundingBox())!
+    for (const [index, box] of bounds.entries()) {
+      expect(box.left).toBeGreaterThanOrEqual(bounds[index - 1]?.right ?? row.x)
+      expect(box.right).toBeLessThanOrEqual(row.x + row.width)
+      expect(box.top).toBeLessThan(row.y + row.height / 2)
+      expect(box.bottom).toBeGreaterThan(row.y + row.height / 2)
+    }
+
+    await page.evaluate(() => localStorage.setItem("syrus.sidebar.width", "208"))
+    await page.reload()
+    const more = header.getByRole("button", { name: /More actions/ })
+    await expect(more).toBeVisible()
+    await trigger.click()
+    await expect(page.getByRole("dialog", { name: "Go to" })).toBeVisible()
+    await page.keyboard.press("Escape")
+    await expect(trigger).toBeFocused()
+    await more.click()
+    await expect(header.getByRole("menu")).toBeInViewport({ ratio: 1 })
+  })
+
   test("keeps the dashboard actions and Go to independently clickable", async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 800 })
     await signInAsDemo(page)

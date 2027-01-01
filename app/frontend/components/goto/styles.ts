@@ -42,11 +42,10 @@ export const styles = {
   detail: "mt-[3px] block truncate text-xs text-text-muted",
   slug: "whitespace-nowrap font-mono text-[11.5px] text-text-muted max-[620px]:text-[10px]",
   crumb: "block max-w-[36%] truncate text-xs text-text-muted max-[620px]:hidden",
-  triggerTouch:
-    "inline-flex h-11 w-11 items-center justify-center rounded text-text-secondary hover:bg-surface-raised hover:text-brand " +
+  triggerIcon:
+    "inline-flex items-center justify-center rounded text-text-secondary hover:bg-surface-raised hover:text-brand " +
     "focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand",
-  trigger:
-    "inline-flex h-9 items-center gap-2 rounded-[var(--radius-control)] border border-border bg-surface text-sm text-text shadow-sm " +
-    "hover:bg-surface-raised focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand",
-  triggerKey: "inline-flex h-[21px] min-w-[21px] items-center justify-center rounded-[5px] border border-border bg-surface px-[5px] text-xs text-text-muted"
+  triggerRail:
+    "inline-flex h-9 w-9 items-center justify-center gap-2 rounded-[var(--radius-control)] border border-border bg-surface text-sm text-text shadow-sm " +
+    "hover:bg-surface-raised focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand"
 } as const
