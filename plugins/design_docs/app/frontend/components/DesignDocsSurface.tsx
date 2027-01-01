@@ -209,7 +209,7 @@ export function DesignDocsSurface({
   const content = (
     <>
       {showPageHeader ? (
-        <header className="flex flex-wrap items-center justify-between gap-3">
+        <header className={`flex flex-wrap items-center justify-between gap-3 ${mode === "index" ? "max-md:px-4 max-md:pt-4" : ""}`}>
           <div>
             {compact ? <SectionHeading>{t("title")}</SectionHeading> : <PageHeading>{t("title")}</PageHeading>}
             <Page.Description>{mode === "repository" ? t("repository_description") : t("index_description")}</Page.Description>
