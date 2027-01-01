@@ -8,6 +8,14 @@ description: Where to inspect performance, SQL, operational logs, browser errors
 Syrus records several kinds of operational evidence. The goal is to make
 debugging possible without shelling into pods first.
 
+## System alerts
+
+When several system alerts are active, Syrus shows one at a time, starting
+with the most severe. Use **Previous system alert** and **Next system alert**
+to cycle through all alerts, including informational notices. Paging keeps
+each alert active. The banner stays on your selection until you switch,
+dismiss it, or the condition clears.
+
 ## Performance
 
 Admin Performance shows slow browser traces, requests, jobs, SQL statements,

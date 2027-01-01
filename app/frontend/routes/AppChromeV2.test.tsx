@@ -446,6 +446,78 @@ describe("AppChromeV2", () => {
       }
     }
 
+    const github = {
+      ...PLUGIN_ALERT,
+      id: "github",
+      dismissal_key: "github:offline",
+      severity: "warn",
+      title: "GitHub is unavailable.",
+      message: `GitHub could not reach <code>https://github.com/example/${"repository".repeat(10)}</code>.`,
+      action_steps: ["Check the <a href='/settings/github'>GitHub connection</a>."],
+      cta: { text: "Open settings", path: "/settings" }
+    }
+    const info = { ...github, id: "github:sync", dismissal_key: "sync:pending", severity: "info", message: "Sync pending." }
+
+    it("pages through one system alert at a time in server order and wraps both ways", () => {
+      mockBootstrap([bootstrapPayload({ system_alerts: [PLUGIN_ALERT, github, info] })])
+      renderAppChrome(<h1>Incidents</h1>, {
+        initialEntries: ["/incidents"],
+        bootstrap: bootstrapPayload({ system_alerts: [PLUGIN_ALERT, github, info] })
+      })
+      const alerts = within(screen.getByRole("region", { name: "System alerts" }))
+      const next = alerts.getByRole("button", { name: "Next system alert" })
+      const previous = alerts.getByRole("button", { name: "Previous system alert" })
+      expect(alerts.getByRole("article")).toHaveTextContent(PLUGIN_ALERT.title)
+      expect(alerts.getByRole("status")).toHaveTextContent("1 of 3")
+      fireEvent.click(previous)
+      expect(alerts.getByRole("article")).toHaveTextContent(info.message)
+      expect(alerts.getByRole("status")).toHaveTextContent("3 of 3")
+      fireEvent.click(next)
+      expect(alerts.getByRole("article")).toHaveTextContent(PLUGIN_ALERT.title)
+      fireEvent.click(next)
+      expect(alerts.getByRole("status")).toHaveTextContent("2 of 3")
+      expect(alerts.getByRole("article")).toHaveTextContent("repository".repeat(10))
+      expect(alerts.getByRole("link", { name: "GitHub connection" })).toHaveAttribute("href", "/settings/github")
+      expect(alerts.getByRole("link", { name: "Open settings" })).toHaveAttribute("href", "/settings")
+      expect(window.localStorage.getItem("syrus.system_alert_dismissals")).toBeNull()
+    })
+
+    it("keeps action errors on the alert that failed", async () => {
+      vi.spyOn(window, "fetch").mockImplementation(async (input) =>
+        String(input) === "/retry" ? jsonResponse({}, 422) : jsonResponse(chatsIndexPayload())
+      )
+      const actions = [{ text: "Retry", method: "post", path: "/retry" }]
+      renderAppChrome(undefined, {
+        bootstrap: bootstrapPayload({ system_alerts: [{ ...github, actions }, { ...info, actions }] })
+      })
+      const alerts = within(screen.getByRole("region", { name: "System alerts" }))
+      fireEvent.click(alerts.getByRole("button", { name: "Retry" }))
+      expect(await alerts.findByText("Action failed.")).toBeVisible()
+      fireEvent.click(alerts.getByRole("button", { name: "Next system alert" }))
+      expect(alerts.getByText(info.message)).toBeVisible()
+      expect(alerts.queryByText("Action failed.")).toBeNull()
+      expect(alerts.getByRole("button", { name: "Retry" })).toBeEnabled()
+    })
+
+    it("tracks a later alert by ID across refreshes and falls back when it recovers", async () => {
+      const queryClient = new QueryClient()
+      const updated = { ...info, message: "Sync retrying." }
+      mockBootstrap([
+        bootstrapPayload({ system_alerts: [github, updated, { ...info, id: "other", dismissal_key: "other" }] }),
+        bootstrapPayload({ system_alerts: [github] })
+      ])
+      renderAppChrome(undefined, { queryClient, bootstrap: bootstrapPayload({ system_alerts: [PLUGIN_ALERT, github, info] }) })
+      const alerts = within(screen.getByRole("region", { name: "System alerts" }))
+      fireEvent.click(alerts.getByRole("button", { name: "Previous system alert" }))
+      await queryClient.refetchQueries({ queryKey: ["bootstrap"] })
+      expect(await alerts.findByText(updated.message)).toBeVisible()
+      expect(alerts.getByRole("status")).toHaveTextContent("2 of 3")
+      await queryClient.refetchQueries({ queryKey: ["bootstrap"] })
+      expect(await alerts.findByText(/GitHub could not reach/)).toBeVisible()
+      expect(alerts.queryByRole("status")).toBeNull()
+      expect(alerts.queryByRole("button", { name: /next|previous/i })).toBeNull()
+    })
+
     it("removes the banner after a recovery refetch and stops polling", async () => {
       vi.useFakeTimers({ shouldAdvanceTime: true })
       const bootstrap = mockBootstrap([bootstrapPayload({ system_alerts: [] })])
@@ -460,6 +532,7 @@ describe("AppChromeV2", () => {
         await vi.runOnlyPendingTimersAsync()
       })
       await waitFor(() => expect(screen.queryByText("Plugin fleet has not converged.")).not.toBeInTheDocument())
+      expect(screen.queryByRole("region", { name: "System alerts" })).toBeNull()
       const callsAfterRecovery = bootstrap.count()
       expect(callsAfterRecovery).toBeGreaterThan(0)
 
@@ -473,20 +546,23 @@ describe("AppChromeV2", () => {
     it("keeps a dismissed alert hidden across refreshes while it remains active", async () => {
       vi.useFakeTimers({ shouldAdvanceTime: true })
       window.localStorage.removeItem("syrus.system_alert_dismissals")
-      const bootstrap = mockBootstrap([bootstrapPayload({ system_alerts: [PLUGIN_ALERT] })])
+      const bootstrap = mockBootstrap([bootstrapPayload({ system_alerts: [PLUGIN_ALERT, github, info] })])
 
       renderAppChrome(<div>Settings</div>, {
-        bootstrap: bootstrapPayload({ system_alerts: [PLUGIN_ALERT] })
+        bootstrap: bootstrapPayload({ system_alerts: [PLUGIN_ALERT, github, info] })
       })
       fireEvent.click(screen.getByRole("button", { name: /dismiss/i }))
       expect(screen.queryByText("Plugin fleet has not converged.")).not.toBeInTheDocument()
 
+      expect(within(screen.getByRole("region", { name: "System alerts" })).getByRole("status")).toHaveTextContent("1 of 2")
       // Exercise consecutive refreshes with the same dismissal fingerprint.
       for (let refresh = 0; refresh < 2; refresh++) {
         const before = bootstrap.count()
         await act(async () => {
           await vi.runOnlyPendingTimersAsync()
         })
+        expect(screen.getByText(/GitHub could not reach/)).toBeVisible()
+        expect(screen.getByText("1 of 2")).toBeVisible()
         expect(bootstrap.count()).toBeGreaterThan(before)
         expect(screen.queryByText("Plugin fleet has not converged.")).not.toBeInTheDocument()
       }
@@ -517,7 +593,8 @@ describe("AppChromeV2", () => {
             action_steps: ["Reconnect Claude here or open agent settings."],
             cta: null,
             actions: [{ text: "Recheck Claude", method: "post", path: "/api/v1/app/credentials/recheck_provider_availability", params: { provider: "claude" } }]
-          }
+          },
+          PLUGIN_ALERT
         ]
       })
     })
@@ -532,6 +609,8 @@ describe("AppChromeV2", () => {
     await waitFor(() => {
       expect(screen.queryByText("Claude sign-in expired.")).not.toBeInTheDocument()
     })
+    expect(screen.getByText(PLUGIN_ALERT.title)).toBeVisible()
+    expect(screen.queryByRole("button", { name: "Next system alert" })).toBeNull()
     expect(fetchSpy).not.toHaveBeenCalledWith("/api/v1/app/bootstrap", expect.anything())
   })
 
