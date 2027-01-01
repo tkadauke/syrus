@@ -303,6 +303,12 @@ la:
       wait_cycles:
         title: "Opus impeditum se ipsum non exspectat"
         violation: "%{units} in circulo inter se exspectant (%{reasons}); nullum incipere potest."
+      unowned_chat_busy_flags:
+        title: "Colloquium occupatum vicem susceptam aut opus vicis habet"
+        violation: "Colloquium %{chat_id} ab hora %{since} occupatum est. Nemo vicem suscepit neque opus vicis exspectat aut agitur."
+      overdue_chat_wakeups:
+        title: "Excitationes colloquii tempore debito fiunt"
+        violation: "Excitatio %{wakeup_id} colloquii %{chat_session_id} hora %{fire_at} fieri debuit et adhuc pendet. Hora iterationis (— si nulla constituta est) %{fire_retry_at}."
       paused_rebase_holds:
         title: "Rebase suspensum opus approbatum tacite non retinet"
         violation: "%{workflow} (%{job}) per %{hours} h suspensum est et appulsum %{count} operum approbatorum retinet: %{held}. Operator id resumere aut abrogare debet."

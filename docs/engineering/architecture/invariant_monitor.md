@@ -66,6 +66,8 @@ and `since`, when the violating condition began.
 | `zombie_workflows` | No queued/running Workflow is without a queued/running Step and Run while its WorkUnit is not blocked on a reason; no running Job lacks an active Workflow while its latest Workflow ended or stays blocked. | `threshold: 2h`, `blocked_threshold: 3d` |
 | `paused_rebase_holds` | No operator-paused rebase or stack rebase (WorkUnit blocked on `manual_pause`) holds approved or landing Jobs of its stack. It no longer takes a rebase slot, but merge trains and job bundles for the stack refuse to race it (resumed, it would force-push member branches), so it holds them until an operator resumes or cancels it. Warning severity; detection only. | `min_age: 1h` |
 | `wait_cycles` | No blocked WorkUnits wait on each other in a cycle through the workflows their blocked reason names (`blocking_workflow_id`, e.g. an epic-wide workflow and a patient rebase's publisher). Each unit in the cycle has a named reason, so every other invariant reads it as held. | `grace: 15m` |
+| `unowned_chat_busy_flags` | A busy chat has a claimed turn or a queued or running turn job. The monitor measures age from the last message, falling back to the chat update time. Critical. | `grace: 15m` |
+| `overdue_chat_wakeups` | A pending wakeup is within its grace period after `fire_at`. A scheduled retry does not restart the clock. Warning. | `grace: 30m` |
 
 ## Relationship to the reconciler
 

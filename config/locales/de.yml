@@ -303,6 +303,12 @@ de:
       wait_cycles:
         title: "Blockierte Arbeit wartet nicht auf sich selbst"
         violation: "%{units} warten im Kreis aufeinander (%{reasons}); keine davon kann starten."
+      unowned_chat_busy_flags:
+        title: "Ein beschäftigter Chat hat einen übernommenen Turn oder einen Turn-Job"
+        violation: "Chat %{chat_id} ist seit %{since} beschäftigt. Kein Turn wurde übernommen und kein Turn-Job wartet oder läuft."
+      overdue_chat_wakeups:
+        title: "Geplante Chat-Weckrufe werden rechtzeitig ausgelöst"
+        violation: "Weckruf %{wakeup_id} für Chat %{chat_session_id} war um %{fire_at} fällig und steht noch aus. Der nächste Versuch ist für %{fire_retry_at} geplant (— bedeutet, dass kein Versuch geplant ist)."
       paused_rebase_holds:
         title: "Ein pausierter Rebase hält genehmigte Arbeit nicht stillschweigend auf"
         violation: "%{workflow} (%{job}) ist seit %{hours} h pausiert und hält das Landen von %{count} genehmigten Job(s) auf: %{held}. Ein Operator muss ihn fortsetzen oder abbrechen."
