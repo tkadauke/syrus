@@ -1,5 +1,6 @@
 {
   "graph": {
+    "unavailable": "Diagramm nicht verfügbar.",
     "history": "Versionsverlauf",
     "current": "Aktuell",
     "seriesCount_one": "{{count}} Reihe",

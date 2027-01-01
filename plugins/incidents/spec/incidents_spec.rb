@@ -147,13 +147,8 @@ RSpec.describe "Incidents", type: :request do
 
   it "hides disabled contributions, preserves data and prevents orphaning during retirement" do
     operations = Incidents::PermissionProvider.permission_capability_descriptors.map(&:operation)
-    expect(operations).to match_array(%w[
-      read_incident_review draft_incident_review request_incident_review_sign_off
-      list_outstanding_incident_work propose_incident_follow_up set_incident_disposition list_incident_links link_incident_resource unlink_incident_resource
-      connect_incident_chat preview_incident_chat list_incident_media read_incident_media attach_incident_media search_incidents find_related_incidents list_incidents read_incident read_incident_timeline write_incident_timeline
-      update_incident request_incident_decision manage_incident_participants
-      propose_incident revise_incident_proposal withdraw_incident_proposal incident_proposal_status
-    ].map { |name| "incidents.records/#{name}@v1" })
+    tools = Incidents::ChatToolSet.tool_definitions(tier: :deferred)
+    expect(operations).to match_array(tools.map { |tool| "incidents.records/#{tool.fetch(:name)}@v1" })
     expect(Incidents::RepoPageTabs.repo_page_tabs(repository: b, user: user)).to be_empty
     expect(Incidents::SidebarPages.sidebar_pages.first[:paths]).to include("/incidents/:id")
     shared

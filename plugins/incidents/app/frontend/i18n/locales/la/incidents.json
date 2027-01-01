@@ -1,5 +1,6 @@
 {
   "graph": {
+    "unavailable": "Diagramma non praesto est.",
     "history": "Historia versionum",
     "current": "Praesens",
     "seriesCount_one": "{{count}} series",

@@ -1,4 +1,4 @@
-import { useState } from "react"
+import { useEffect, useState } from "react"
 import { useInfiniteQuery, useMutation } from "@tanstack/react-query"
 import { getJson } from "@app/api/client"
 import { Button } from "@app/components/Button"
@@ -13,6 +13,7 @@ import { type Detail, GraphConfirmation, GraphHistory, graphLink, useGraphAuthor
 
 export type Graph = {
   archived?: boolean
+  actor_kind?: string
   run_id?: number
   coworker_id?: number
   id: number
@@ -125,7 +126,7 @@ function GraphCard({
       </div>
       {csv.isError && (
         <p role="alert" className="text-danger">
-          {t("unavailable")}
+          {t("graph.unavailable")}
         </p>
       )}
       {(old || archived) && (
@@ -146,13 +147,7 @@ function GraphCard({
           )}
         </div>
       )}
-      <GraphPlot
-        key={graph.version}
-        series={graph.series}
-        plot={graph.plot}
-        label={graph.title}
-        inspection={{ minutes, setMinutes, hidden, setHidden, expanded: wide }}
-      />
+      <GraphPlot series={graph.series} plot={graph.plot} label={graph.title} inspection={{ minutes, setMinutes, hidden, setHidden, expanded: wide }} />
       <Markdown text={graph.caption} linkifySlugs={false} highlightCode={false} />
       <footer className="flex flex-wrap items-center gap-2 border-t border-border pt-3 text-xs text-text-secondary">
         <span aria-hidden className="rounded-full bg-page p-1 font-semibold text-brand">
@@ -226,6 +221,12 @@ export function Graphs({
   const [audience, setAudience] = useState<string>()
   const endpoint = "/api/v1/app/incidents/" + reference + "/graphs"
   const detail = useSnapshot(endpoint, selected?.id, selected?.version)
+  // A new publication can push the edited graph off the loaded pages.
+  const draftAccess = useSnapshot(endpoint, dialog?.graph.id)
+  const denied = draftAccess.isError || draftAccess.data?.writable === false
+  useEffect(() => {
+    if (denied) setDialog(undefined)
+  }, [denied])
   const query = useInfiniteQuery({
     queryKey: ["incidents", "graphs", reference],
     initialPageParam: null as number | null,
@@ -235,13 +236,12 @@ export function Graphs({
     retry: false,
     refetchInterval: 30000
   })
-  if (query.isError) return <p role="alert">{t("unavailable")}</p>
+  if (query.isError) return <p role="alert">{t("graph.unavailable")}</p>
   if (!query.data) return <Skeleton className="h-20" />
   const first = query.data.pages[0]
   const graphs = query.data.pages.flatMap((page) => page.graphs ?? [])
   const writable = first.writable && !merged
   const others = graphs.filter((g) => g.id !== selected?.id)
-  const active = dialog && (selected?.id === dialog.graph.id ? !detail.isError && detail.data?.writable : graphs.some((g) => g.id === dialog.graph.id))
   const access = {
     endpoint,
     audience: dialog?.audience ?? first.audience,
@@ -269,9 +269,9 @@ export function Graphs({
       {!selected && !graphs.length && <Card className="text-center text-text-secondary">{t(writable ? "graph.empty" : "graph.none")}</Card>}
       {selected &&
         (detail.isError || !selected.id ? (
-          <p role="alert">{t("unavailable")}</p>
+          <p role="alert">{t("graph.unavailable")}</p>
         ) : detail.data ? (
-          <div id="graph" ref={focusGraph} key={selected.id + "-" + selected.version} className="scroll-mt-24">
+          <div id="graph" ref={focusGraph} key={selected.id + "-" + detail.data.graph.version} className="scroll-mt-24">
             <GraphCard
               setDialog={setDialog}
               graph={detail.data.graph}
@@ -301,7 +301,15 @@ export function Graphs({
       {others
         .filter((g) => !g.archived)
         .map((graph) => (
-          <GraphCard setDialog={setDialog} key={graph.id} graph={graph} endpoint={endpoint} audience={first.audience} writable={writable} select={select} />
+          <GraphCard
+            setDialog={setDialog}
+            key={graph.id + "-" + graph.version}
+            graph={graph}
+            endpoint={endpoint}
+            audience={first.audience}
+            writable={writable}
+            select={select}
+          />
         ))}
       {query.hasNextPage && (
         <Button variant="secondary" disabled={query.isFetchingNextPage} onClick={() => query.fetchNextPage()}>
@@ -309,7 +317,7 @@ export function Graphs({
         </Button>
       )}
       {writable &&
-        active &&
+        !denied &&
         dialog &&
         (dialog.action === "edit" ? (
           <GraphDialog {...access} graph={dialog.graph} />
