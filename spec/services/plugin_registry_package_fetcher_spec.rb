@@ -17,12 +17,12 @@ RSpec.describe PluginRegistryPackageFetcher do
       "artifact_url" => "https://registry.example.test/weather-1.2.3.tar.gz",
       "signature_url" => "https://registry.example.test/weather-1.2.3.tar.gz.sig"
     ))
-    stub_request(:get, "https://registry.example.test/weather-1.2.3.tar.gz").to_return(body: "archive")
+    stub_request(:get, "https://registry.example.test/weather-1.2.3.tar.gz").to_return(body: "\x1f\x8b\xff")
     stub_request(:get, "https://registry.example.test/weather-1.2.3.tar.gz.sig").to_return(body: "signature")
 
     package = described_class.new(index_root: root).fetch(name: "weather", version: "1.2.3")
 
-    expect(package.archive.read).to eq("archive")
+    expect(package.archive.read).to eq("\x1f\x8b\xff".b)
     expect(package.signature).to eq("signature")
   ensure
     FileUtils.remove_entry(root) if root&.exist?

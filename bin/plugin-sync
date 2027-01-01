@@ -9,6 +9,7 @@ require "optparse"
 require "pathname"
 require "rubygems/package"
 require "securerandom"
+require "shellwords"
 require "tmpdir"
 require "zlib"
 
@@ -32,7 +33,10 @@ class PluginSync
   end
 
   def call
-    return write_existing_state || 0 if @if_configured && !configured?
+    if @if_configured && !configured?
+      write_existing_state
+      return 0
+    end
 
     FileUtils.mkdir_p(@root.join("sets"))
     manifest_body = storage.read(MANIFEST_KEY)
@@ -49,10 +53,13 @@ class PluginSync
     end
     write_fleet_quarantines(quarantines)
     write_state(identity, manifest.fetch("revision"))
+    puts "plugin-sync: activated revision #{manifest.fetch("revision")} (#{entries.size} plugins)"
     0
   rescue StandardError => e
-    warn "plugin-sync: #{e.message}; keeping last-good plugin set"
-    write_existing_state
+    fallback = current_identity ? "keeping last-good plugin set" : "no last-good plugin set; starting without plugins"
+    warn "plugin-sync: #{e.message}; #{@strict ? "strict mode, aborting startup" : fallback}"
+    # Only controlled diagnostics belong in a heartbeat. SDK messages may contain request data.
+    write_existing_state(error: e.is_a?(Error) ? e.message : e.class.name)
     @strict ? 1 : 0
   end
 
@@ -83,7 +90,7 @@ class PluginSync
   end
 
   def parse_manifest(body)
-    manifest = JSON.parse(body)
+    manifest = JSON.parse(body.dup.force_encoding(Encoding::UTF_8))
     raise Error, "unsupported manifest schema" unless manifest["schema_version"] == 1
     raise Error, "manifest revision is invalid" unless manifest["revision"].is_a?(Integer)
     raise Error, "manifest plugins are invalid" unless manifest["plugins"].is_a?(Array)
@@ -147,7 +154,8 @@ class PluginSync
       archive = File.join(directory, "artifact")
       File.binwrite(archive, artifact)
       io = File.open(archive, "rb")
-      reader_io = artifact.start_with?("\x1F\x8B".b) ? Zlib::GzipReader.new(io) : io
+      gzip = artifact.getbyte(0) == 0x1f && artifact.getbyte(1) == 0x8b
+      reader_io = gzip ? Zlib::GzipReader.new(io) : io
       Gem::Package::TarReader.new(reader_io) do |tar|
         tar.each do |entry|
           relative = Pathname.new(entry.full_name).cleanpath
@@ -190,7 +198,7 @@ class PluginSync
   def current_identity
     metadata = @root.join("current", ".plugin-set.json")
     JSON.parse(metadata.read).fetch("digest") if metadata.file?
-  rescue JSON::ParserError, KeyError
+  rescue JSON::ParserError, KeyError, SystemCallError
     nil
   end
 
@@ -213,9 +221,13 @@ class PluginSync
     write_atomic(Pathname.new(@env_file), path.read) if @env_file
   end
 
-  def write_existing_state
+  def write_existing_state(error: nil)
+    return unless @env_file
+
     source = @root.join("active.env")
-    write_atomic(Pathname.new(@env_file), source.read) if @env_file && source.file?
+    state = current_identity && source.file? ? source.read : +""
+    state << "SYRUS_PLUGIN_SYNC_ERROR=#{Shellwords.escape(error)}\n" if error
+    write_atomic(Pathname.new(@env_file), state)
   rescue SystemCallError
     nil
   end
@@ -253,7 +265,7 @@ class PluginSync
       raise Error, "S3_BUCKET or SYRUS_PLUGIN_SYNC_STORAGE_PATH is required"
     end
 
-    def read(key) = @client.get_object(bucket: @bucket, key:).body.read
+    def read(key) = @client.get_object(bucket: @bucket, key:).body.read.b
   end
 end
 

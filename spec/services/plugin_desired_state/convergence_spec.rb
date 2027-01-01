@@ -60,16 +60,31 @@ RSpec.describe PluginDesiredState::Convergence do
     ]))
     state = PluginDesiredState.current
     state.update!(revision: 4, apply_revision: 4, apply_requested_at: now - 1.minute)
-    create_process("converged", 4, now, digest: desired_digest)
+    create_process("converged", 4, now, digest: desired_digest).update!(
+      plugin_set_details: { "plugins" => [ { "name" => "weather", "version" => "1.0.0", "state" => "ok" } ] }
+    )
     create_process("pending", 3, now)
     create_process("ahead", 5, now)
     create_process("unreachable", 3, now - 3.minutes)
 
     rows = described_class.new(state:, now:).as_json.fetch(:processes).index_by { |row| row[:hostname] }
 
+    expect(rows.fetch("converged")[:plugins]).to include(a_hash_including(name: "weather", running_version: "1.0.0", state: "ok"))
     expect(rows.transform_values { |row| row[:state] }).to include(
       "converged" => "converged", "pending" => "pending_restart", "ahead" => "ahead", "unreachable" => "unreachable"
     )
+  end
+
+  it "reports a failed boot sync on the affected process and missing plugin" do
+    error = "Aws::S3::Errors::NoSuchKey"
+    process = create_process("failed", nil, 75.seconds.ago)
+    allow(ENV).to receive(:[]).and_call_original
+    allow(ENV).to receive(:[]).with("SYRUS_PLUGIN_SYNC_ERROR").and_return(error)
+    InstanceVersionSupervisor.heartbeat(process)
+
+    row = described_class.new.as_json.fetch(:processes).find { |item| item[:hostname] == "failed" }
+    expect(row).to include(sync_error: error, running_revision: nil, state: "behind")
+    expect(row[:plugins]).to include(a_hash_including(name: "weather", state: "missing", reasons: [ error ]))
   end
 
   it "marks divergence beyond the configurable threshold" do
