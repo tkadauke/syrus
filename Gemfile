@@ -8,7 +8,7 @@ gem "propshaft"
 # Use sqlite3 for development/test. Versions starting at 2.11 discard writable
 # connections inherited by the forked RSpec workers, while the suite prepares
 # and pins its transactional primary/search connections before forking.
-gem "sqlite3", ">= 2.1", "< 2.11"
+gem "sqlite3", ">= 2.1", "< 2.13"
 # Use the Puma web server [https://github.com/puma/puma]
 gem "puma", ">= 5.0"
 gem "kubeclient", "~> 4.13"
