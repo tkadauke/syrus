@@ -13,6 +13,8 @@ export type FilterSchemaField = {
   bucket: string
   operators: string[]
   values?: Array<FilterOption | string>
+  // A list may supply the complete authorized set instead of using global FK lookup.
+  scoped_options?: FilterOption[]
   typeahead?: boolean
   full_text_suggestions?: boolean
   free_text_search?: boolean

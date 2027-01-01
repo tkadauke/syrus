@@ -9,7 +9,14 @@ import { Filing } from "./Filing"
 import { Button } from "@app/components/Button"
 import { Decisions } from "./Decisions"
 import { useQuery } from "@tanstack/react-query"
-import { FilterBar, type FilterSchemaField } from "@app/components/FilterBar"
+import type { FilterSchemaField } from "@app/components/FilterBar"
+import type { AdminSmartFolderPayload } from "@app/api/adminSmartFolders"
+import { sidebarFolderQueryKey } from "@app/api/smartFolders"
+import { AdminSmartFolderNav } from "@app/components/AdminSmartFolderNav"
+import { SmartFolderFilterBar } from "@app/components/SmartFolderFilterBar"
+import { linkFromSearch } from "@app/components/filterBar/helpers"
+import { routePrefix } from "@app/lib/routing"
+import { useMediaQuery } from "@app/routes/dashboard/components"
 import { Link, Navigate, useLocation, useSearchParams } from "react-router-dom"
 import { getJson } from "@app/api/client"
 import { Card, Skeleton } from "@app/components/Card"
@@ -50,7 +57,7 @@ type ListRecord = Summary & {
 }
 
 type Update = { entry_id?: number; display_id: string; title: string; action: string; outcome: string | null; created_at: string }
-type Page = {
+type Page = AdminSmartFolderPayload & {
   updates?: Update[]
   incidents: ListRecord[]
   next_before?: number | null
@@ -60,12 +67,15 @@ type Page = {
 }
 
 function useIncidentData<T extends object>(path: string, listPath?: string) {
+  const { search } = useLocation()
+  // Share the global list response with the sidebar, including polling and folder mutations.
+  const sidebar = listPath === "incidents"
   return useQuery({
-    queryKey: ["incidents", path],
+    queryKey: sidebar ? sidebarFolderQueryKey("incidents.index", search) : ["incidents", path],
     queryFn: ({ signal }) => getJson<T>(`/api/v1/app/${path}`, { signal }),
     // Keep FilterBar mounted across edits within the same incident list.
     placeholderData: (previous, query) => {
-      const prior = query?.queryKey[1]
+      const prior = query?.queryKey[2] === "incidents.index" ? "incidents" : query?.queryKey[1]
       if (listPath && typeof prior === "string" && prior.split("?")[0] === listPath && previous && "filter_schema" in previous) {
         return previous
       }
@@ -222,13 +232,13 @@ function Results({ repositoryId }: { repositoryId?: string }) {
   const filters = new URLSearchParams(params)
   filters.delete("before")
   filters.delete("offset")
-  const query = params.get("q")
+  const desktop = useMediaQuery("(min-width: 1024px)", true)
   const before = params.get("before")
   const overdue = !repositoryId && params.get("overdue") === "1"
   const path = repositoryId ? `repositories/${encodeURIComponent(repositoryId)}/incidents` : "incidents"
   const report = params.get("report") === "1"
   const page = new URLSearchParams()
-  if (query) page.set("q", query)
+  for (const key of ["smart_folder_id", "q"]) if (params.has(key)) page.set(key, params.get(key)!)
   if (params.has("offset")) page.set("offset", params.get("offset")!)
   if (before) page.set("before", before)
   const { data, isFetching, isError } = useIncidentData<Page | Report>(
@@ -257,6 +267,23 @@ function Results({ repositoryId }: { repositoryId?: string }) {
       </section>
     )
   }
+  const folders = data.smart_folders ?? []
+  const active = folders.find((folder) => folder.id === data.active_smart_folder_id)
+  const folderNav = (
+    <AdminSmartFolderNav
+      activeFolderId={data.active_smart_folder_id}
+      allowSaveWithoutActiveFolder
+      ariaLabel={t("folders")}
+      currentFilter={data.filter}
+      folders={folders}
+      heading={t("folders")}
+      prefix={routePrefix(pathname)}
+      queryKey={repositoryId ? ["incidents"] : ["sidebar", "smart_folders", "incidents.index"]}
+      rewriteRedirectTo={repositoryId ? (url) => pathname.replace(/^\/app-shell/, "") + new URL(url, window.location.origin).search : undefined}
+      savedHeading={data.saved_folder_heading}
+      subjectType="incident"
+    />
+  )
   const reportParams = new URLSearchParams({ report: "1" })
   if (params.size) reportParams.set("list", params.toString())
   function linkWith(base: URLSearchParams, key: string, value: string | number) {
@@ -311,23 +338,45 @@ function Results({ repositoryId }: { repositoryId?: string }) {
           />
         )
       )}
-      <FilterBar pathname={pathname} search={filters.toString()} filter={data.filter} filterSchema={data.filter_schema ?? []} />
-      {data.incidents.length === 0 ? (
-        <p>{t("empty")}</p>
-      ) : (
-        <Card>
-          <ul className="divide-y divide-border text-sm [overflow-wrap:anywhere]">
-            {data.incidents.map((record) => (
-              <ResultRow key={record.display_id} record={record} />
-            ))}
-          </ul>
-        </Card>
+      {!desktop && folders.length > 0 && (
+        <details key={active?.id} className="group rounded border border-border bg-surface">
+          <summary className="flex cursor-pointer items-center justify-between gap-3 px-4 py-3 text-sm font-medium">
+            <span className="min-w-0 truncate">{active?.name ?? t("allIncidents")}</span>
+            <span aria-hidden="true" className="group-open:rotate-180">⌄</span>
+          </summary>
+          <div className="border-t border-border p-4">{folderNav}</div>
+        </details>
       )}
-      <div className="flex gap-4 text-brand">
-        {params.has("offset") && <Link to={`?${filters}`}>{t("firstResults")}</Link>}
-        {data.next_offset && <Link to={linkWith(filters, "offset", data.next_offset)}>{t("moreResults")}</Link>}
-        {before && <Link to={`?${filters}`}>{t("latest")}</Link>}
-        {data.next_before && <Link to={linkWith(filters, "before", data.next_before)}>{t("older")}</Link>}
+      <div className={repositoryId && desktop ? "grid grid-cols-[16rem_minmax(0,1fr)] gap-4" : ""}>
+        {repositoryId && desktop && folderNav}
+        <div className="min-w-0 space-y-3">
+          <SmartFolderFilterBar
+            pathname={pathname}
+            search={filters.toString()}
+            filter={data.filter}
+            filterSchema={data.filter_schema ?? []}
+            smartFolders={folders}
+            activeSmartFolderId={data.active_smart_folder_id}
+            buildLink={linkFromSearch}
+          />
+          {data.incidents.length === 0 ? (
+            <p>{t("empty")}</p>
+          ) : (
+            <Card>
+              <ul className="divide-y divide-border text-sm [overflow-wrap:anywhere]">
+                {data.incidents.map((record) => (
+                  <ResultRow key={record.display_id} record={record} />
+                ))}
+              </ul>
+            </Card>
+          )}
+          <div className="flex gap-4 text-brand">
+            {params.has("offset") && <Link to={`?${filters}`}>{t("firstResults")}</Link>}
+            {data.next_offset && <Link to={linkWith(filters, "offset", data.next_offset)}>{t("moreResults")}</Link>}
+            {before && <Link to={`?${filters}`}>{t("latest")}</Link>}
+            {data.next_before && <Link to={linkWith(filters, "before", data.next_before)}>{t("older")}</Link>}
+          </div>
+        </div>
       </div>
     </section>
   )

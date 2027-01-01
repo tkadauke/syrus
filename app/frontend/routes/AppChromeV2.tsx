@@ -89,7 +89,7 @@ import { fetchAdminPluginPages } from "../api/adminPluginPages"
 import { fetchAdminMaintenanceTask, fetchMaintenanceSidebar, runMaintenanceTaskAction, type MaintenanceTask } from "../api/maintenanceTasks"
 import { updateSidebarNavOrder } from "../api/sidebarNavOrder"
 import { fetchSidebarPluginPages, type SidebarPluginPage } from "../api/sidebarPages"
-import { fetchSmartFolderNavigation } from "../api/smartFolders"
+import { fetchSmartFolderNavigation, sidebarFolderQueryKey } from "../api/smartFolders"
 import { fetchTheme, fetchThemePickerThemes } from "../api/themes"
 import { useT } from "../hooks/useT"
 import { BugIcon, BugReportButton, type BugReportButtonHandle } from "../components/BugReportButton"
@@ -2387,14 +2387,14 @@ function SidebarPluginSmartFolderNav({ expanded, item, prefix }: { expanded: boo
   const smartFoldersActive = item.active && normalizedPath === item.rawTo
   const search = location.search
   const payload = useQuery({
-    queryKey: ["sidebar", "smart_folders", item.id, search],
+    queryKey: sidebarFolderQueryKey(item.id, search),
     queryFn: () => fetchSmartFolderNavigation(item.smartFolderApiPath!, search),
     enabled: smartFoldersActive,
     placeholderData: (previousData) => previousData
   })
   const inertAttributes = expanded ? {} : { inert: "" }
 
-  if (!payload.data) return null
+  if (!payload.data?.smart_folders || payload.isError) return null
 
   return (
     <div
@@ -2422,6 +2422,7 @@ function SidebarPluginSmartFolderNav({ expanded, item, prefix }: { expanded: boo
             }}
             prefix={prefix}
             queryKey={["sidebar", "smart_folders", item.id]}
+            savedHeading={payload.data.saved_folder_heading}
             subjectType={item.smartFolderSubject || undefined}
           />
         </div>

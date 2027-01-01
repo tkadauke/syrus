@@ -1,9 +1,21 @@
 de:
   incidents:
+    my_folders: "Meine Ordner"
+    folders:
+      incidents_all: "Alle Vorfälle"
+      incidents_active: "Aktiv"
+      incidents_critical: "Kritisch"
+      incidents_mine: "Meine Vorfälle"
+      incidents_scheduled: "Terminiert"
+      incidents_awaiting_review: "Warten auf Prüfung"
+      incidents_open_follow_ups: "Offene Folgemaßnahmen"
+      incidents_recurring: "Wiederkehrend"
+      incidents_completed: "Abgeschlossen"
     filters:
       "component": "Komponente"
       "path": "Dateipfad"
-      "responder": "Einsatzkraft (user-ID oder coworker-ID)"
+      "responder": "Einsatzkraft"
+      "coworker": "Coworker · %{name}"
       "work": "Verknüpfte Arbeit (z. B. JOB-123)"
       "open_follow_up": "Offene Folgemaßnahme"
       "repository_id": "Repository"

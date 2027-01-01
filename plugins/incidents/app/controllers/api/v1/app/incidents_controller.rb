@@ -26,7 +26,7 @@ module Api
           scope = policy.for_repository(params[:repository_id])
           return report(scope) if params[:report] == "1"
 
-          render_index(scope)
+          render_index(scope, repository_id: params[:repository_id].to_i)
         end
 
         def show
@@ -76,15 +76,10 @@ module Api
           render json: ::Incidents::Report.new(Syrus::Host::Current.user, policy, params).call(scope.canonical)
         end
 
-        def render_index(scope, updates: nil)
-          user = Syrus::Host::Current.user
-          tree = Syrus::Host::Filters::QueryParam.decode(params[:q])
-          filter = ::Incidents::SearchFilter.new(tree, user: user)
-          controls = { filter: filter.to_h, filter_schema: Syrus::Host::Filters::Schema.for(subject: :incident, user: user) }
-          controls[:filter_schema].each do |chip|
-            field = chip.fetch("field")
-            chip["label"] = I18n.t("incidents.filters.#{field}") if %w[created_at updated_at].include?(field)
-          end
+        def render_index(scope, updates: nil, repository_id: nil)
+          folders = ::Incidents::SmartFolders.new(Syrus::Host::Current.user, params, scope, policy, repository_id:)
+          filter = folders.filter
+          controls = folders.controls
           if filter.active?
             offset = params[:offset].to_s.to_i.clamp(0, 2**31 - 1)
             matches = filter.page(scope, offset, PER_PAGE + 1)

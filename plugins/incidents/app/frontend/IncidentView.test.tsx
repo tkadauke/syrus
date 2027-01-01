@@ -1,8 +1,9 @@
+import { mockViewportWidth } from "@app/test/app/viewport"
 import { highlighterCacheStatsForTest, resetHighlighterCachesForTest } from "@app/lib/highlighter"
 import { Timeline, useTimelineComposer } from "./Timeline"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react"
-import { Link, MemoryRouter, Route, Routes } from "react-router-dom"
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
+import { createMemoryRouter, Link, MemoryRouter, Route, RouterProvider, Routes } from "react-router-dom"
 import { afterEach, expect, it, vi } from "vitest"
 import { stubScrollIntoView } from "@app/test/app/domGlobals"
 import { jsonResponse } from "@app/testSupport"
@@ -1106,4 +1107,78 @@ it("keeps the path editor open while the blank filter loads and then shows the m
   fireEvent.keyDown(editor, { key: "Enter" })
   expect(await screen.findByText("app/jobs/send.rb")).toBeVisible()
   expect(screen.getByRole("link", { name: incident.title })).toHaveAttribute("href", incident.web_path + "?work=1#timeline")
+})
+
+const incidentFolders = [
+  { id: 1, kind: "builtin", name: "All incidents", count: 6, path: "/incidents?smart_folder_id=1", filter: { and: [] } },
+  { id: 2, kind: "builtin", name: "Critical", count: 3, path: "/incidents?smart_folder_id=2" }
+]
+const incidentSchema = [
+  { field: "repository_id", bucket: "fk", label: "Repository", operators: ["is"], scoped_options: [{ value: 3, label: "team/queue" }] },
+  { field: "responder", bucket: "string", typeahead: true, label: "Responder", operators: ["is"],
+    scoped_options: [{ value: "coworker-7", label: "Coworker · Mira" }] }
+]
+
+it("opens the mobile folder selector above filters and drops both cursors when switching folders", async () => {
+  const restore = mockViewportWidth(375)
+  try {
+    vi.spyOn(window, "fetch").mockImplementation(async (input) => {
+      const params = new URL(String(input), location.origin).searchParams
+      const id = Number(params.get("smart_folder_id"))
+      return jsonResponse({ filter_schema: incidentSchema, filter: { and: [] }, smart_folders: incidentFolders,
+        active_smart_folder_id: id, incidents: id === 2 && !params.has("offset") && !params.has("before") ? [incident] : [] })
+    })
+    const router = createMemoryRouter([{ path: "/incidents", element: <Incidents /> }], {
+      initialEntries: ["/incidents?smart_folder_id=1&offset=50&before=30"]
+    })
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <RouterProvider router={router} />
+      </QueryClientProvider>
+    )
+    const summary = (await screen.findAllByText("All incidents")).find((node) => node.closest("summary"))!
+    const add = screen.getByRole("button", { name: "+ Add filter" })
+    expect(summary.compareDocumentPosition(add) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(summary.closest("details")).not.toHaveAttribute("open")
+    fireEvent.click(summary)
+    fireEvent.click(screen.getByRole("link", { name: "Critical 3" }))
+    expect(await screen.findByRole("link", { name: incident.title })).toBeVisible()
+    expect(screen.getByText("Critical", { selector: "summary span" })).toBeVisible()
+    await act(() => router.navigate(-1))
+    expect(await screen.findByText("All incidents", { selector: "summary span" })).toBeVisible()
+    expect(screen.getByRole("link", { name: "First results" })).toHaveAttribute("href", "/incidents?smart_folder_id=1")
+    await act(() => router.navigate(1))
+    expect(await screen.findByRole("link", { name: incident.title })).toBeVisible()
+  } finally {
+    restore()
+  }
+})
+
+it.each([
+  ["Repository", "queue", "team/queue", "3"],
+  ["Responder", "mira", "Coworker · Mira", "coworker-7"]
+])("searches scoped %s labels and refines a personal folder without stale pagination", async (field, term, label, value) => {
+  const restore = mockViewportWidth(1280)
+  try {
+    const fetch = vi.spyOn(window, "fetch").mockImplementation(async (input) => {
+      const params = new URL(String(input), location.origin).searchParams
+      const query = params.get("q")
+      const filter = query ? JSON.parse(atob(query.replace(/-/g, "+").replace(/_/g, "/"))) : { and: [] }
+      const selected = filter.and[0]?.value === value && params.get("smart_folder_id") === "4" && !params.has("offset")
+      return jsonResponse({ filter_schema: incidentSchema, filter, active_smart_folder_id: 4,
+        smart_folders: [...incidentFolders, { id: 4, kind: "user_defined", name: "Watching", filter: { and: [] } }],
+        incidents: selected ? [incident] : [] })
+    })
+    visit("/incidents?smart_folder_id=4&offset=50")
+    fireEvent.click(await screen.findByRole("button", { name: "+ Add filter" }))
+    expect(screen.queryByText("Watching")).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole("button", { name: new RegExp(field) }))
+    fireEvent.change(await screen.findByPlaceholderText("Search by name..."), { target: { value: term } })
+    fireEvent.click(await screen.findByRole("button", { name: label }))
+    expect(await screen.findByRole("link", { name: incident.title })).toBeVisible()
+    expect(screen.getAllByText(label).length).toBeGreaterThan(0)
+    expect(fetch.mock.calls.some(([input]) => String(input).includes("fk_options"))).toBe(false)
+  } finally {
+    restore()
+  }
 })

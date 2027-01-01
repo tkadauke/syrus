@@ -1,4 +1,6 @@
 {
+  "folders": "Incident folders",
+  "allIncidents": "All incidents",
   "firstResults": "First results",
   "moreResults": "More results",
   "alerts": {
