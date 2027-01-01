@@ -22,6 +22,13 @@ type Inspection = {
 type Props = { series: Series[]; plot: Plot; label: string; inspection?: Inspection }
 const none: number[] = []
 
+function tooltipPosition(percent: number) {
+  const width = "12rem"
+  const side = percent > 50 ? "right" : "left"
+  const distance = Math.min(percent, 100 - percent)
+  return { width, [side]: `clamp(0px, ${distance}% + 0.25rem, 100% - ${width})` }
+}
+
 export function GraphPlot({ series, plot, label, inspection }: Props) {
   const { t, i18n } = useT("incidents")
   const { minutes = 0, hidden = none } = inspection ?? {}
@@ -171,8 +178,12 @@ export function GraphPlot({ series, plot, label, inspection }: Props) {
             })}
           </svg>
           {focus !== undefined && (
-            <div className="pointer-events-none absolute inset-y-0 border-l border-dashed border-text-secondary" style={{ left: x(focus) / 10 + "%" }}>
-              <div className={"absolute top-0 w-max max-w-48 rounded border border-border bg-surface p-2 shadow " + (x(focus) > 500 ? "right-1" : "left-1")}>
+            <div className="pointer-events-none absolute inset-0">
+              <div className="absolute inset-y-0 border-l border-dashed border-text-secondary" style={{ left: x(focus) / 10 + "%" }} />
+              <div
+                className="absolute top-0 max-w-full rounded border border-border bg-surface p-2 shadow [overflow-wrap:anywhere]"
+                style={tooltipPosition(x(focus) / 10)}
+              >
                 <strong>{date(focus)} UTC</strong>
                 {series.map((line, i) => {
                   const value = line.points.find(([t]) => t === focus)?.[1]
