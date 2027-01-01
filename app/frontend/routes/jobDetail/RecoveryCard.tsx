@@ -4,6 +4,7 @@ import { Section } from "../../components/ui"
 import { useT } from "../../hooks/useT"
 import type { JobDetailPayload, JobRecoveryDecision } from "../../api/jobs"
 import { CommandButton, useJobCommand } from "./command"
+import { FailedReviewOverrides } from "./OutcomeOverrideAction"
 import { RetryFeedbackDialog } from "./JobHeader"
 import { retryGuidanceConfig } from "./retryGuidance"
 
@@ -46,7 +47,12 @@ export function RecoveryCard({ command, payload }: { command: ReturnType<typeof 
   function historyLabel(labels: Record<string, string>, value: string, fallback = value) {
     return Object.hasOwn(labels, value) ? t(labels[value]) : fallback
   }
-  const repairs = <RepairControls command={command} payload={payload} />
+  const repairs = (
+    <>
+      <RepairControls command={command} payload={payload} />
+      {payload.job.state === "failed" ? <FailedReviewOverrides jobId={payload.job.id} /> : null}
+    </>
+  )
   if (!decision || !["failed", "blocked", "cancelled"].includes(payload.job.state)) return repairs
   const rerun = payload.actions.can_write ? payload.actions.rerun_graders_action : null
   const choices = payload.actions.can_write ? (payload.actions.agent_retries ?? []) : []

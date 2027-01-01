@@ -23,5 +23,5 @@
   ],
   "status": "by-design",
   "done_by": "ReviewBarrier.lean · NY1 (C)",
-  "notes": "Decided (NY1, option C): agent-authored commits after approval are intended -- they only happen as part of fixes and rebases (landing_fix, agent conflict resolution), which graders cover; mechanical commits (format, generate) likewise. ReviewBarrier.lean proves the barrier's actual guarantee: every implement/respond HEAD move is approved before downstream work runs. Recorded as by design, no code change."
+  "notes": "Decided (NY1, option C): agent-authored commits after approval are intended -- they only happen as part of fixes and rebases (landing_fix, agent conflict resolution), which graders cover; mechanical commits (format, generate) likewise. ReviewBarrier.lean models approval, unchanged repair, budget exhaustion and an audited override for the tracked implement/respond HEAD."
 }

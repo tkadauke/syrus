@@ -10,11 +10,17 @@ module WorkflowOutcomeOverrides
       @job = job
     end
 
-    def candidates
+    def inspection
+      denied_reviews = []
+      available = candidates { |denial| denied_reviews << denial }
+      { candidates: available.map { |candidate| block_given? ? yield(candidate) : candidate.as_json }, denied_reviews: }
+    end
+
+    def candidates(&on_denial)
       workflows = job.workflows.includes(:job, :workflow_artifact_values, steps: [ :runs, :next_step ]).reorder(created_at: :desc)
       latest = workflows.max_by(&:id)
       workflows.flat_map do |workflow|
-        grader_candidates(workflow) + review_candidates(workflow, latest: workflow == latest)
+        grader_candidates(workflow) + review_candidates(workflow, latest: workflow == latest, &on_denial)
       end
     end
 
@@ -63,10 +69,13 @@ module WorkflowOutcomeOverrides
         details = review_step.details.to_h
         review_kind = details["panel_review_kind"].presence || review_step.kind
         next unless Step::Kind.review_gate_for(review_kind)
-        next if details["panel_fanout"]
-
-        gate = ReviewGate.new(workflow, review_step).candidate(current_head:) if current_head
-        next [ gate ] if gate && gate.gate_failure[:gate_kind] == "optional_review"
+        reviewer = ReviewGate.new(workflow, review_step)
+        gate = reviewer.candidate(current_head:) if latest && !job.closed?
+        if latest && workflow.failed? && review_step.failed? && !job.closed?
+          yield reviewer.denial if reviewer.denial && block_given?
+          next [ gate ].compact
+        end
+        next if details["panel_fanout"] || details["skip_reason"] == "operator_review_skip"
         next if details["panel_member"]
 
         artifact_key = Step::Kind.fetch(review_kind).review_gate.fetch(:artifact_key)

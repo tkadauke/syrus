@@ -16,8 +16,7 @@ import { StatusPill, TonePill } from "../../components/StatusPill"
 import { Markdown } from "../../lib/Markdown"
 import { workflowSlug } from "../../lib/slugs"
 import { Button, buttonClasses } from "../../components/Button"
-import { Modal } from "../../components/Modal"
-import { Textarea } from "../../components/Textarea"
+import { OutcomeOverrideAction } from "./OutcomeOverrideAction"
 import { CodeSurface, DescriptionList, Notice, Section, Surface, surfaceClasses, Text } from "../../components/ui"
 import { pluginIconSrc } from "../../lib/pluginIcon"
 import { RecoveryCard } from "./RecoveryCard"
@@ -26,8 +25,6 @@ import {
   fetchJobRunArtifacts,
   fetchJobSourceFileContent,
   fetchWorkflowDetail,
-  fetchWorkflowOutcomeOverrideCandidates,
-  createWorkflowOutcomeOverride,
   type JobAdversarialReviewIteration,
   type JobCoworkerReviewIteration,
   type JobSecurityReviewIteration,
@@ -1594,78 +1591,6 @@ function StepDetailsSection({ step, jobId, prefix, workflowId }: { step: JobStep
       ))}
       {debugDetails ? <RawStepDetailsDisclosure details={debugDetails} /> : null}
     </>
-  )
-}
-
-function OutcomeOverrideAction({ jobId, stepId }: { jobId: number; stepId: number }) {
-  const { t } = useT("jobs")
-  const [selectedFingerprint, setSelectedFingerprint] = useState<string | null>(null)
-  const [reason, setReason] = useState("")
-  const query = useQuery({
-    queryKey: ["workflow-outcome-overrides", jobId],
-    queryFn: () => fetchWorkflowOutcomeOverrideCandidates(jobId),
-    enabled: stepId > 0
-  })
-  const candidates = query.data?.candidates?.filter((item) => item.step_id === stepId) || []
-  const candidate = candidates.find((item) => item.fingerprint_digest === selectedFingerprint)
-  const mutation = useMutation({
-    mutationFn: () => createWorkflowOutcomeOverride(jobId, candidate!.fingerprint_digest, reason.trim()),
-    onSuccess: () => {
-      setSelectedFingerprint(null)
-      void query.refetch()
-    }
-  })
-  if (candidates.length === 0) return null
-
-  return (
-    <div className="mt-3">
-      <div className="flex flex-wrap gap-2">
-        {candidates.map((item) => (
-          <Button
-            disabled={item.policy === "deny"}
-            key={item.fingerprint_digest}
-            onClick={() => setSelectedFingerprint(item.fingerprint_digest)}
-            variant="secondary"
-          >
-            {t("outcome_override_action_named", { label: item.label })}
-          </Button>
-        ))}
-      </div>
-      {candidates.some((item) => item.policy === "deny") ? <p className="mt-1 text-xs text-danger-text">{t("outcome_override_denied")}</p> : null}
-      <Modal label={t("outcome_override_title")} onClose={() => setSelectedFingerprint(null)} open={Boolean(candidate)}>
-        {candidate ? (
-          <div className="space-y-3 text-sm">
-            <h2 className="text-lg font-semibold text-text-primary">{t("outcome_override_title")}</h2>
-            <Notice tone="warning">
-              <p className="font-medium">{candidate.label}</p>
-              <p>{candidate.consequence}</p>
-            </Notice>
-            <DescriptionList.Root density="compact">
-              <DescriptionList.Item label={t("outcome_override_scope")}>{candidate.gate_kind.replaceAll("_", " ")}</DescriptionList.Item>
-              <DescriptionList.Item label={t("outcome_override_revision")}>
-                <code>{candidate.candidate_head_sha.slice(0, 12)}</code>
-              </DescriptionList.Item>
-              <DescriptionList.Item label={t("outcome_override_evidence")}>
-                <code>{candidate.evidence_digest.slice(0, 12)}</code>
-              </DescriptionList.Item>
-            </DescriptionList.Root>
-            <label className="block font-medium" htmlFor={`override-reason-${stepId}`}>
-              {t("outcome_override_reason")}
-            </label>
-            <Textarea id={`override-reason-${stepId}`} onChange={(event) => setReason(event.target.value)} required value={reason} />
-            {mutation.error ? <p className="text-danger-text">{errorMessage(mutation.error, t("outcome_override_error"))}</p> : null}
-            <div className="flex justify-end gap-2">
-              <Button onClick={() => setSelectedFingerprint(null)} variant="secondary">
-                {t("outcome_override_cancel")}
-              </Button>
-              <Button disabled={!reason.trim() || mutation.isPending} onClick={() => mutation.mutate()} variant="danger">
-                {mutation.isPending ? t("outcome_override_confirming") : t("outcome_override_confirm")}
-              </Button>
-            </div>
-          </div>
-        ) : null}
-      </Modal>
-    </div>
   )
 }
 

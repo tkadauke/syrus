@@ -15,7 +15,7 @@ RSpec.describe WorkflowOutcomeOverrides::ReviewGate do
   let!(:run) { review.runs.create!(job:, trigger_kind: "initial", state: "failed") }
 
   def candidate
-    WorkflowOutcomeOverrides::CandidateResolver.for_job(job.reload).find { |value| value.gate_failure[:gate_kind].in?(%w[optional_review review_panel]) }
+    WorkflowOutcomeOverrides::CandidateResolver.for_job(job.reload).find { |value| value.gate_failure[:gate_kind].in?(%w[optional_review required_review review_panel]) }
   end
 
   def record
@@ -65,8 +65,40 @@ RSpec.describe WorkflowOutcomeOverrides::ReviewGate do
     expect(review.reload).to be_skipped
   end
 
-  it "rejects required, unclassified and stale review evidence" do
+  it "allows only the consumed required review exception through the barrier on this commit" do
+    workflow.set_artifact!("review_gate_contributions", [
+      { "step_kind" => review.kind, "required" => true, "verdict_artifact" => "adversarial_review_iterations" }
+    ])
+    continuation = workflow.steps.create!(kind: "summarize", state: "cancelled", position: 3)
+    review.update!(next_step: continuation, details: details.merge("required" => true, "panel_member" => true,
+      "panel_execution" => { "members" => [ { "provider" => "codex" } ] }))
+    run.create_run_diagnostic!(error_class: "StepFailed", problem_code: "missing_required_tool_call")
+    barrier = Workflows::ImmutableReviewHeadBarrier
+    override = record
+    expect(override.gate_kind).to eq("required_review")
+    expect(barrier.satisfied_for?(continuation)).to be(false)
+    2.times { WorkflowOutcomeOverrides::Resumer.call(override:) }
+    expect(continuation.reload.runs.count).to eq(1)
+    expect(review.reload).to be_skipped
+    expect(run.reload).to be_failed
+    expect(override.reload).to be_consumed
+    expect(barrier.required_reviews_satisfied?(workflow.reload)).to be(true)
+    implementation.update!(head_sha: "b" * 40)
+    expect(barrier.satisfied_for?(continuation.reload)).to be(false)
+    expect(barrier.required_reviews_satisfied?(workflow.reload)).to be(false)
+  end
+
+  it "rejects a changed verdict before consuming the exception" do
     review.update!(details: details.merge("required" => true))
+    override = record
+    workflow.set_artifact!("adversarial_review_iterations", [ { "iteration" => review.iteration, "verdict" => "needs_work" } ])
+    expect(candidate).to be_nil
+    expect { WorkflowOutcomeOverrides::Resumer.call(override:) }.to raise_error(WorkflowOutcomeOverrides::Resumer::ResumeFailed)
+    expect(override.reload).not_to be_consumed
+  end
+
+  it "rejects unknown requirements, unclassified and stale review evidence" do
+    review.update!(details: details.except("required"))
     expect(candidate).to be_nil
     review.update!(details: details.except("failure_code"))
     expect(candidate).to be_nil

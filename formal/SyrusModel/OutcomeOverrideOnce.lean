@@ -200,8 +200,8 @@ theorem before_cross_workflow_invalidation :
     }).status = .invalidated := by decide
 
 /-- The exact current fingerprint includes the reviewed head, repository,
-step, iteration and failed Run or ordered panel evidence. Optional combines
-the snapshot and explicit step flags. Unavailable requires a typed outage,
+step, iteration and failed Run or ordered panel evidence. Required and optional reviews both need a known
+requirement from the snapshot or explicit step flags. Unavailable requires a typed outage,
 a resumable latest failure and an independent reviewer (including inline
 single-member panels). Fanout children have no independent gate. Negative
 requires a matching aggregate and member vote. Settled includes a queued
@@ -216,7 +216,7 @@ inductive ReviewDecision where
   | failedRequired (unavailable : Bool)
 
 def reviewAllows : ReviewDecision → Bool
-  | .skip optional unavailable => optional && unavailable
+  | .skip _ unavailable => unavailable
   | .panel negative settled => negative && settled
   | .failedRequired unavailable => unavailable
 
@@ -228,8 +228,8 @@ theorem review_schedule_safe (initial : World) (before after : List Action)
     Safe (run initial (before ++ reviewAction decision requested current workflow ++ after)) :=
   every_schedule_safe initial _ h
 
-theorem required_never_skipped (unavailable : Bool) (i j w : Nat) :
-    reviewAction (.skip false unavailable) i j w = [] := by
+theorem available_never_skipped (optional : Bool) (i j w : Nat) :
+    reviewAction (.skip optional false) i j w = [] := by
   simp [reviewAction, reviewAllows]
 
 theorem failed_required_needs_outage (i j w : Nat) :
@@ -250,7 +250,7 @@ inductive Verdict where
   | skipped | approved | needsWork
   deriving DecidableEq
 
-/-- A successful optional skip appends the current iteration verdict.
+/-- A successful review skip appends the current iteration verdict.
 Panel reconciliation updates the effective aggregate. Only the last effective
 verdict controls loop exit, so arbitrary earlier votes are summarized by one
 optional verdict. Failed or replayed requests leave the artifact alone. -/
@@ -264,9 +264,9 @@ def reconcile (world : World) (decision : ReviewDecision) (requested current wor
 def startsRepair (last : Option Verdict) : Bool :=
   last != some .skipped && last != some .approved
 
-theorem skip_exits_loop (world : World) (id w : Nat) (prior : Option Verdict)
+theorem skip_exits_loop (optional : Bool) (world : World) (id w : Nat) (prior : Option Verdict)
     (pending : (world.slots id).status = .pending) (bound : (world.slots id).workflow = some w) :
-    let result := reconcile world (.skip true true) id id w prior
+    let result := reconcile world (.skip optional true) id id w prior
     (result.1.slots id).status = .consumed ∧ startsRepair result.2 = false := by
   simp [reconcile, reviewAction, reviewAllows, run, apply, consumeExact, pending, bound,
     setSlot, startsRepair]

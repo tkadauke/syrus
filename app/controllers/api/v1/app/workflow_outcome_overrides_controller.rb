@@ -4,11 +4,11 @@ module Api
       class WorkflowOutcomeOverridesController < BaseController
         def index
           job = find_job
-          candidates = WorkflowOutcomeOverrides::CandidateResolver.for_job(job)
+          resolver = WorkflowOutcomeOverrides::CandidateResolver.new(job)
           writable = JobPolicy.new(Current.user, job).write?
-          render json: { candidates: candidates.map { |candidate|
+          render json: resolver.inspection { |candidate|
             candidate.as_json.merge(policy: writable ? policy_for(job, candidate).policy : :deny)
-          } }
+          }
         end
 
         def create

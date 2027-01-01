@@ -499,10 +499,10 @@ module Mcp::Tools
       end
 
       def pending_action_tool?(tool)
-        PendingActions.for(McpToolRegistry.tool_name_for(tool))
-        true
-      rescue PendingActions::UnknownAction
-        false
+        # This request creates the confirmation card under the action's name.
+        return PendingActions.registered?("workflow_outcome_override") if tool == Mcp::Tools::RequestWorkflowOutcomeOverrideTool
+
+        PendingActions.registered?(McpToolRegistry.tool_name_for(tool))
       end
     end
 

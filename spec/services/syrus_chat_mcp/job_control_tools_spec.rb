@@ -32,6 +32,8 @@ RSpec.describe "Mcp::Tools job control tools" do
     MCP::Server.new(
       name: "syrus-chat-sidecar",
       tools: [
+        Mcp::Tools::InspectWorkflowOutcomeOverridesTool,
+        Mcp::Tools::RequestWorkflowOutcomeOverrideTool,
         Mcp::Tools::ApproveJobTool,
         Mcp::Tools::UnapproveJobTool,
         Mcp::Tools::SetJobPriorityTool,
@@ -67,6 +69,30 @@ RSpec.describe "Mcp::Tools job control tools" do
 
   def payload(response)
     JSON.parse(response.dig(:result, :content, 0, :text), symbolize_names: true)
+  end
+
+  it "requests one confirmation from inspected review evidence and resumes only after approval" do
+    job = Factories.job_record(user:, repository:, state: "failed")
+    workflow = Workflow.create!(job:, trigger_kind: "initial", state: "failed", started_at: 1.minute.ago)
+    head = "a" * 40
+    workflow.steps.create!(kind: "implement", position: 1, state: "succeeded")
+      .runs.create!(job:, trigger_kind: "initial", state: "succeeded", head_sha: head)
+    review = workflow.steps.create!(kind: "adversarial_review", position: 2, state: "failed",
+      details: { "required" => true, "reviewed_head_sha" => head, "failure_code" => "review_execution_unavailable" })
+    review.runs.create!(job:, trigger_kind: "initial", state: "failed")
+
+    inspected = payload(call_tool("inspect_workflow_outcome_overrides", job_id: job.id))
+    digest = inspected.fetch(:candidates).sole.fetch(:fingerprint_digest)
+    result = payload(call_tool("request_workflow_outcome_override",
+      job_id: job.id, fingerprint_digest: digest, reason: "Verified outage"))
+    action = chat_session.pending_actions.find(result.fetch(:pending_action_id))
+    expect(action.action).to eq("workflow_outcome_override")
+    expect(review.reload).to be_failed
+    expect(action.confirm!(user:)).to be(true)
+    expect(review.reload).to be_skipped
+    expect(WorkflowOutcomeOverride.find_by!(fingerprint_digest: digest)).to have_attributes(
+      actor: user, channel: "agent", reason: "Verified outage", consumed_at: be_present
+    )
   end
 
   it "returns the durable approval receipt from a repeated chat approval" do

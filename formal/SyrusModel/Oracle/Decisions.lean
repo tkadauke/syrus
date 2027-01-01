@@ -1334,6 +1334,7 @@ structure ReviewBarrierInput where
   succeeded : Bool
   approved : Bool
   reacted_without_head_change : Bool
+  overridden_for_head : Bool
   exhausted_for_head : Bool
   deriving ToJson, FromJson
 
@@ -1348,10 +1349,10 @@ def reviewBarrier : Model :=
     (fun (i : ReviewBarrierInput) =>
       let e : ReviewBarrier.Evidence :=
         { tracked := i.tracked_head, succeeded := i.succeeded, approved := i.approved,
-          reactedWithoutHeadChange := i.reacted_without_head_change, exhaustedForHead := i.exhausted_for_head }
+          reactedWithoutHeadChange := i.reacted_without_head_change, overriddenForHead := i.overridden_for_head, exhaustedForHead := i.exhausted_for_head }
       ({ satisfied := ReviewBarrier.satisfied e } : ReviewBarrierOutput))
     (ReviewBarrier.allEvidence.map fun e =>
-      ⟨e.tracked, e.succeeded, e.approved, e.reactedWithoutHeadChange, e.exhaustedForHead⟩)
+      ⟨e.tracked, e.succeeded, e.approved, e.reactedWithoutHeadChange, e.overriddenForHead, e.exhaustedForHead⟩)
 
 /-! ## `ready_set`: `StepDispatcher#distributed_ready_set` -/
 
@@ -2177,7 +2178,7 @@ def decisionModels : List Model :=
 -- Every listed input of every model has an answer, and each fixture has the
 -- size its spec expects.
 #guard decisionModels.all fun m => (m.fixtureCases m.fixtureInputs).toOption.isSome
-#guard decisionModels.map (·.fixtureInputs.length) == [8, 8, 752, 800, 3, 32, 11, 32, 20, 12, 96, 10, 2304, 20, 16, 68, 5, 64, 180, 8, 12, 16, 160, 16, 48, 27, 48, 624, 125, 64, 32, 4000, 1024, 192, 24, 2, 2, 16, 405, 30, 180, 211, 8, 32, 144, 2048, 32, 64, 32, 392, 192, 32, 16, 24]
+#guard decisionModels.map (·.fixtureInputs.length) == [8, 8, 752, 800, 3, 32, 11, 32, 20, 12, 96, 10, 2304, 20, 16, 68, 5, 64, 180, 8, 12, 16, 160, 16, 48, 27, 48, 624, 125, 64, 64, 4000, 1024, 192, 24, 2, 2, 16, 405, 30, 180, 211, 8, 32, 144, 2048, 32, 64, 32, 392, 192, 32, 16, 24]
 
 end Oracle
 end SyrusModel
