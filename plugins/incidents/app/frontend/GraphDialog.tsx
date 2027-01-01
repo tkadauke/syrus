@@ -10,7 +10,7 @@ import { Select } from "@app/components/Select"
 import { Textarea } from "@app/components/Textarea"
 import { useT } from "@app/hooks/useT"
 import { GraphPlot, type Plot } from "./GraphPlot"
-import { byteLimit, preview, readTable, type Table, type Problem } from "./graphImport"
+import { byteLimit, preview, readTable, type Column, type Table, type Problem } from "./graphImport"
 
 const sample = [
   "timestamp,API p50,API p95",
@@ -27,6 +27,10 @@ export function GraphDialog({ endpoint, audience, close }: { endpoint: string; a
   const [raw, setRaw] = useState("")
   const [demo, setDemo] = useState(false)
   const [data, setData] = useState<Table | Problem>()
+  // Keep only user overrides, independent of transient CSV parse failures.
+  const choices = useRef(new Map<string, Partial<Pick<Column, "name" | "selected">>>())
+  const timeHeader = useRef<string | undefined>(undefined)
+  const customUnit = useRef(false)
   const [title, setTitle] = useState("")
   const [caption, setCaption] = useState("")
   const [source, setSource] = useState("")
@@ -59,12 +63,20 @@ export function GraphDialog({ endpoint, audience, close }: { endpoint: string; a
     }
     setDemo(example)
     const parsed = value.trim() ? readTable(value) : undefined
-    setData(parsed)
     setRaw(parsed && "error" in parsed && parsed.error === "size" ? "" : value)
-    if (parsed && "columns" in parsed) {
-      const first = parsed.columns.find((c) => c.selected && c.unit)
-      if (first?.unit) setUnit(first.unit)
+    if (!parsed || example || demo) {
+      choices.current.clear()
+      timeHeader.current = undefined
+      customUnit.current = false
     }
+    if (parsed && "columns" in parsed) {
+      const time = parsed.columns.findIndex((c) => c.header === timeHeader.current)
+      if (time >= 0) parsed.time = time
+      parsed.columns = parsed.columns.map((c) => ({ ...c, ...choices.current.get(c.header) }))
+      const first = parsed.columns.find((c) => c.selected && c.unit)
+      if (!customUnit.current && first?.unit) setUnit(first.unit)
+    }
+    setData(parsed)
   }
   async function upload(input: File) {
     load("")
@@ -139,7 +151,14 @@ export function GraphDialog({ endpoint, audience, close }: { endpoint: string; a
                 <div className="grid grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,1.3fr)] gap-2">
                   <label className="block space-y-1 text-xs [&_span]:font-semibold">
                     <span>{t("graph.time")}</span>
-                    <Select value={table.time} onChange={(e) => setData({ ...table, time: Number(e.target.value) })}>
+                    <Select
+                      value={table.time}
+                      onChange={(e) => {
+                        const time = Number(e.target.value)
+                        timeHeader.current = table.columns[time].header
+                        setData({ ...table, time })
+                      }}
+                    >
                       {table.columns.map((c, i) => (
                         <option key={i} value={i}>
                           {c.header}
@@ -149,7 +168,14 @@ export function GraphDialog({ endpoint, audience, close }: { endpoint: string; a
                   </label>
                   <label className="block space-y-1 text-xs [&_span]:font-semibold">
                     <span>{t("graph.unit")}</span>
-                    <Input value={unit} maxLength={32} onChange={(e) => setUnit(e.target.value)} />
+                    <Input
+                      value={unit}
+                      maxLength={32}
+                      onChange={(e) => {
+                        customUnit.current = true
+                        setUnit(e.target.value)
+                      }}
+                    />
                   </label>
                   <label className="block space-y-1 text-xs [&_span]:font-semibold">
                     <span>{t("graph.plot")}</span>
@@ -162,8 +188,10 @@ export function GraphDialog({ endpoint, audience, close }: { endpoint: string; a
                 <h3 className="text-xs font-semibold">{t("graph.series")}</h3>
                 {table.columns.map((c, i) => {
                   if (i === table.time) return null
-                  const update = (change: Partial<typeof c>) =>
+                  const update = (change: Partial<Pick<Column, "name" | "selected">>) => {
+                    choices.current.set(c.header, { ...choices.current.get(c.header), ...change })
                     setData({ ...table, columns: table.columns.map((col) => (col === c ? { ...col, ...change } : col)) })
+                  }
                   return (
                     <div key={i} className="flex items-center gap-3">
                       <Checkbox
@@ -196,8 +224,8 @@ export function GraphDialog({ endpoint, audience, close }: { endpoint: string; a
               </span>
             </div>
             {series && table ? (
-              <Card>
-                <GraphPlot compact series={series} plot={plot} label={t("graph.preview")} />
+              <Card role="group" aria-label={t("graph.preview")}>
+                <GraphPlot series={series} plot={plot} label={t("graph.preview")} />
                 <p className="mt-2 text-xs text-text-secondary">
                   {t("graph.rows", { count: table.rows.length })} · {unit} · UTC
                 </p>

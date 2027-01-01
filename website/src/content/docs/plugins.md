@@ -704,12 +704,16 @@ Times display in UTC. Leave cells blank for gaps. Use up to 2,000 data rows,
 2–20 columns and 500 KB. Select up to six numeric series, give them distinct
 names and choose a shared unit. Headers can declare units in brackets, such
 as `Read [ms]`. Choose a line or step plot, enter a title and Markdown caption,
-and identify the source.
+and identify the source. Corrections keep your choices for matching headers.
+Rescale values that exceed ±9,007,199,254,740,991 or round to zero, and
+adjust the unit accordingly.
 
 Check the preview before choosing **Add graph**. Syrus saves the selected
 observations as version 1 and records the import on the timeline. The original
 file stays on your device. Incident readers can inspect values by pointing at
-the plot or focusing it and using the arrow keys. Redacting the timeline event
+the plot or focusing it and using the arrow keys. Expand the graph for a
+larger view or choose a 5, 15 or 30 minute window around the highest visible
+value. Choose **Full range** to reset the view. Redacting the timeline event
 removes the graph. Merged source incidents cannot receive new graphs.
 
 **Timeline** opens first. Choose **All entries** for the complete history,
