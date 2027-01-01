@@ -32,6 +32,11 @@ test("numbered favorites work from the field, dialog controls and an ordinary pa
     },
     { times: 1 }
   )
+  // Rails would reject the fixture scope on the first foreground visit and invalidate the shortcuts.
+  await page.route("**/api/v1/app/navigation/visit", async (route) => {
+    const { scope } = route.request().postDataJSON()
+    await route.fulfill({ json: { scope, targets: [] } })
+  })
   await page.route("**/api/v1/app/navigation/favorites", async (route) => {
     const { scope } = route.request().postDataJSON()
     await route.fulfill({
