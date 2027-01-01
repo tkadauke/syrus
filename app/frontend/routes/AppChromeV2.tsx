@@ -901,7 +901,9 @@ export function AppChromeV2({ children, initialBootstrap }: { children?: ReactNo
               ) : null}
 
               <div className="flex min-w-0 flex-1 flex-col">
-                {triggerSlot ? createPortal(desktopTrigger, triggerSlot) : desktopTrigger ? (
+                {triggerSlot ? (
+                  createPortal(desktopTrigger, triggerSlot)
+                ) : desktopTrigger ? (
                   <div className="hidden shrink-0 justify-end px-4 pt-3 lg:flex">{desktopTrigger}</div>
                 ) : null}
                 {/* A scroll container, not a landmark. Routes render their own labeled
@@ -1276,7 +1278,10 @@ function SystemAlertsBanner({ alerts, prefix }: { alerts?: BootstrapPayload["sys
   const [dismissed, setDismissed] = useState<Set<string>>(() => readDismissedSystemAlerts())
   const active = (alerts || []).filter((alert) => !dismissed.has(alert.dismissal_key))
   const [selectedId, setSelectedId] = useState<string | null>(null)
-  const activeIndex = Math.max(0, active.findIndex((alert) => alert.id === selectedId))
+  const activeIndex = Math.max(
+    0,
+    active.findIndex((alert) => alert.id === selectedId)
+  )
   const selected = active[activeIndex]
   // Remember the initial selection and any fallback across subsequent polls.
   const currentId = selected?.id ?? null

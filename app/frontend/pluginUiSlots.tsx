@@ -140,12 +140,7 @@ export function PluginUiSlotCarousel({
 
   return (
     <section aria-label={labels.region} className="space-y-2">
-      <CarouselControls
-        activeIndex={activeIndex}
-        count={visibleIds.length}
-        labels={labels}
-        onSelect={(index) => setActiveId(visibleIds[index])}
-      />
+      <CarouselControls activeIndex={activeIndex} count={visibleIds.length} labels={labels} onSelect={(index) => setActiveId(visibleIds[index])} />
       {renderablePanels.map((panel) => {
         const Component = pluginUiSlotComponentFor(panel.component)
         if (!Component) return null
