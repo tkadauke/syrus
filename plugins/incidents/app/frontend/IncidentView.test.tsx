@@ -937,24 +937,12 @@ it("opens older review versions on demand and returns to the latest draft", asyn
   expect(await screen.findByText("Exercise every path")).toBeVisible()
 })
 
-it("saves opt-in milestones and extra delivery channels from the incident list", async () => {
-  const options = { repositories: [{ id: 3, slug: "org/web" }], levels: [], repository_ids: [], channels: [] }
-  let saved
-  vi.spyOn(window, "fetch").mockImplementation(async (url, init) => {
-    if (String(url).endsWith("/incident_preferences")) {
-      if (init?.method === "POST") saved = JSON.parse(String(init.body))
-      return jsonResponse(options)
-    }
-    return jsonResponse({ incidents: [] })
-  })
+it("keeps subscription settings off the incident list", async () => {
+  const fetch = vi.spyOn(window, "fetch").mockImplementation(async () => jsonResponse({ incidents: [incident] }))
   visit("/incidents")
-  fireEvent.click(await screen.findByText("Incident notifications"))
-  fireEvent.click(await screen.findByLabelText("org/web"))
-  fireEvent.click(screen.getByLabelText("L2"))
-  fireEvent.change(screen.getByLabelText(/Extra channels/), { target: { value: "mail, chat" } })
-  fireEvent.click(screen.getByRole("button", { name: "Save notifications" }))
-  expect(await screen.findByText("Saved")).toBeVisible()
-  expect(saved).toEqual({ repository_ids: [3], levels: ["L2"], channels: ["mail", "chat"] })
+  expect(await screen.findByRole("link", { name: incident.title })).toBeVisible()
+  expect(screen.queryByText("Incident notifications")).toBeNull()
+  expect(fetch.mock.calls.some(([url]) => String(url).includes("/incident_preferences"))).toBe(false)
 })
 
 it("opens current preventive work from the daily digest", async () => {

@@ -1,4 +1,4 @@
-import { useState } from "react"
+import { SectionHeading } from "@app/components/Heading"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { getJson, postJson } from "@app/api/client"
 import { Button } from "@app/components/Button"
@@ -14,15 +14,13 @@ type Choices = {
   channels: string[]
 }
 
-export function NotificationOptions() {
+export default function NotificationOptions() {
   const { t } = useT("incidents")
-  const [open, setOpen] = useState(false)
   const client = useQueryClient()
   const queryKey = ["incidents", path]
-  const { data, isError } = useQuery({
+  const { data, isError, isPending } = useQuery({
     queryKey,
     queryFn: ({ signal }) => getJson<Choices>(path, { signal }),
-    enabled: open,
     gcTime: 0,
     retry: false
   })
@@ -39,10 +37,12 @@ export function NotificationOptions() {
     onSuccess: (result) => client.setQueryData(queryKey, result)
   })
   return (
-    <details onToggle={(event) => setOpen(event.currentTarget.open)}>
-      <summary className="cursor-pointer font-medium">{t("alerts.title")}</summary>
-      {(isError || save.isError) && <p role="alert">{t("unavailable")}</p>}
-      {open && data && !isError && (
+    <section aria-label={t("alerts.title")}>
+      <SectionHeading>{t("alerts.title")}</SectionHeading>
+      {isPending && <p role="status">{t("alerts.loading")}</p>}
+      {isError && <p role="alert">{t("alerts.loadError")}</p>}
+      {save.isError && <p role="alert">{t("alerts.saveError")}</p>}
+      {data && !isError && (
         <form
           className="mt-3 space-y-3 text-sm"
           onChange={() => save.reset()}
@@ -76,6 +76,6 @@ export function NotificationOptions() {
           </div>
         </form>
       )}
-    </details>
+    </section>
   )
 }

@@ -1,5 +1,4 @@
 import { Dashboard, type Report } from "./Dashboard"
-import { NotificationOptions } from "./NotificationOptions"
 import { LinkSource } from "./Work"
 import { GroupChat } from "./GroupChat"
 import { Timeline, useTimelineComposer } from "./Timeline"
@@ -160,7 +159,6 @@ export function IncidentList({ repositoryId }: { repositoryId?: string }) {
       <Link to="?report=1" className="block font-medium text-brand hover:underline">
         {t("report.title")}
       </Link>
-      {!repositoryId && <NotificationOptions />}
       {source && params.has("link") ? (
         <LinkSource source={source} />
       ) : (
