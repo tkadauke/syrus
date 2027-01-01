@@ -765,9 +765,7 @@ export function AppChromeV2({ children, initialBootstrap }: { children?: ReactNo
   }
 
   function desktopTrigger(collapsed: boolean) {
-    return user && !inOnboarding ? (
-      <GoToTrigger collapsed={collapsed} shortcutEnabled={shortcutPreference.enabled} onOpen={() => setGoToOpen(true)} />
-    ) : null
+    return user && !inOnboarding ? <GoToTrigger collapsed={collapsed} shortcutEnabled={shortcutPreference.enabled} onOpen={() => setGoToOpen(true)} /> : null
   }
 
   return (
@@ -990,9 +988,7 @@ export function AppChromeV2({ children, initialBootstrap }: { children?: ReactNo
                       <SystemAlertsBanner alerts={data?.system_alerts} prefix={prefix} />
                       <FlashBanner flash={data?.flash} />
                       <NoticeToast message={notice} onDismiss={() => setNotice(null)} />
-                      <MobileChromeContext.Provider value={mobileChatHeaderContext}>
-                        {pageContent}
-                      </MobileChromeContext.Provider>
+                      <MobileChromeContext.Provider value={mobileChatHeaderContext}>{pageContent}</MobileChromeContext.Provider>
                     </>
                   )}
                   {showQuote ? <PubliliusSyrusFooter quote={quote} /> : null}
