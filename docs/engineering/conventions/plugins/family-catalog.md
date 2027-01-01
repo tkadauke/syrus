@@ -381,7 +381,7 @@ For keyed capabilities, absent behavior applies when no provider matches the req
 | `git_history` | `GitHistory::Surface` | - | `repo_page_tabs` | - |
 | `github_source` | `SyrusGithubSource::Surface` | - | `admin_pages`, `repo_page_tabs`, `ui_slots` | - |
 | `global_search` | `GlobalSearch::Surface` | - | `sidebar_pages`, `filter_subjects` | - |
-| `incidents` | `Incidents::Surface` | - | `sidebar_pages`, `repo_page_tabs`, `workspace_tabs`, `filter_subjects` | - |
+| `incidents` | `Incidents::Surface` | - | `sidebar_pages`, `repo_page_tabs`, `workspace_tabs`, `ui_slots`, `filter_subjects` | - |
 | `k8s_cluster` | `K8sCluster::Surface` | - | `sidebar_pages` | - |
 | `local_backups` | `LocalBackups::Surface` | - | `admin_pages` | - |
 | `main_branch_health` | `MainBranchHealth::Surface` | - | `repo_page_tabs`, `ui_slots` | - |
