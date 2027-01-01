@@ -66,7 +66,7 @@ it("previews selected series and reloads the published graph with gaps, offsets 
   const plot = await screen.findByRole("img", { name: "Request times" })
   expect(screen.getByText("Peak")).toBeVisible()
   expect(screen.getByText(/Rae · Dashboard/)).toBeVisible()
-  expect(screen.getByText(/v1/)).toBeVisible()
+  expect(screen.getByRole("button", { name: /v1/ })).toBeVisible()
   fireEvent.focus(plot)
   expect(screen.getByText("Latency · 5 ms")).toBeVisible()
   fireEvent.keyDown(plot, { key: "ArrowRight" })
@@ -171,4 +171,69 @@ it("inspects the peak window across expansion and returns to the full time range
   fireEvent.change(screen.getByLabelText("Time range"), { target: { value: "0" } })
   fireEvent.focus(screen.getByRole("img"))
   expect(screen.getByText("Read · 1 ms")).toBeVisible()
+})
+
+function historyFixture(conflict = false) {
+  const graph = {
+    id: 42,
+    title: "Latency",
+    caption: "After recovery",
+    source: "Metrics",
+    plot: "line",
+    unit: "ms",
+    version: 4,
+    author: "Rae",
+    created_at: "2026-01-01T00:00:00Z",
+    series: [{ name: "Read", unit: "ms", points: [[1000, 5]] }]
+  }
+  const history = [4, 3, 2, 1].map((version) => ({ ...graph, version, change_summary: "Snapshot " + version, series_count: 1, point_count: 1 }))
+  const requests: Record<string, unknown>[] = []
+  vi.spyOn(window, "fetch").mockImplementation(async (url, init) => {
+    if (init?.method === "POST") {
+      requests.push(JSON.parse(String(init.body)).payload)
+      if (conflict) return jsonResponse({ error: "conflict" }, 409)
+      graph.version++
+      graph.caption = "Restored"
+      return jsonResponse(graph)
+    }
+    const selected = String(url).includes("version=2") ? { ...graph, version: 2, caption: "At peak" } : graph
+    return jsonResponse({ graph: selected, latest: graph.version, history, graphs: [graph], audience: "current", writable: true })
+  })
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <Graphs reference="INC-7" />
+    </QueryClientProvider>
+  )
+  return requests
+}
+
+it("inspects a pinned snapshot and confirms a new version against the current head", async () => {
+  const requests = historyFixture()
+  fireEvent.click(await screen.findByRole("button", { name: /v4/ }))
+  fireEvent.click(await screen.findByRole("button", { name: "View v2" }))
+  expect(await screen.findByText("At peak")).toBeVisible()
+  expect(screen.getByRole("link", { name: "graph:42:v2" })).toHaveAttribute("href", "?work=1&source=1&graph=42&version=2#graph")
+  expect(screen.queryByRole("button", { name: "Edit" })).toBeNull()
+  fireEvent.click(screen.getByRole("button", { name: "Back to latest" }))
+  fireEvent.click(await screen.findByRole("button", { name: /v4/ }))
+  fireEvent.click(await screen.findByRole("button", { name: "View v2" }))
+  fireEvent.click(await screen.findByRole("button", { name: "Restore v2" }))
+  expect(requests).toEqual([])
+  fireEvent.click(screen.getByRole("button", { name: "Restore as new version" }))
+  expect(await screen.findByText("Restored")).toBeVisible()
+  expect(requests).toEqual([expect.objectContaining({ id: 42, expected_version: 4, restore_version: 2, idempotency_key: expect.any(String) })])
+})
+
+it("keeps the pending title and independent CSV timestamps on a competing edit", async () => {
+  const requests = historyFixture(true)
+  fireEvent.click(await screen.findByRole("button", { name: "Edit" }))
+  fireEvent.change(screen.getByLabelText("Title"), { target: { value: "Pending" } })
+  fireEvent.click(screen.getByRole("button", { name: "Add series from CSV" }))
+  const csv = "time,Write\n1970-01-01T00:00:02Z,7"
+  fireEvent.change(screen.getByLabelText("Paste CSV or tab-separated values"), { target: { value: csv } })
+  fireEvent.click(screen.getByRole("button", { name: "Save new version" }))
+  expect(await screen.findByRole("alert")).toHaveTextContent(/draft is still here/)
+  expect(screen.getByLabelText("Title")).toHaveValue("Pending")
+  expect(screen.getByLabelText("Paste CSV or tab-separated values")).toHaveValue(csv)
+  expect(requests[0]).toMatchObject({ expected_version: 4, series: [{ points: [[1000, 5]] }, { points: [[2000, 7]] }] })
 })

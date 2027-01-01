@@ -373,8 +373,30 @@ observations as version 1 and records the import on the timeline. The original
 file stays on your device. Incident readers can inspect values by pointing at
 the plot or focusing it and using the arrow keys. Expand the graph for a
 larger view or choose a 5, 15 or 30 minute window around the highest visible
-value. Choose **Full range** to reset the view. Redacting the timeline event
-removes the graph. Merged source incidents cannot receive new graphs.
+value. Choose **Full range** to reset the view. Choose **Download CSV** to export the
+displayed version, including hidden series and points outside the zoom window.
+
+Use **Edit** to change the title, caption, source, series names, unit or plot.
+Changing the unit relabels values without converting them. **Add series from CSV**
+previews the combined graph. Each series keeps its own timestamps. Use matching
+units and up to six series with 2,000 distinct timestamps across the graph.
+Deselect a series to remove it or replace it with another import. Describe
+the change and save. If another responder publishes first, your draft stays
+open. Open the latest version in another tab to compare and reapply your edits.
+
+Open the version button beside the title to inspect the history. **Back to latest**
+leaves history unchanged. **Restore as new version** copies the whole selected
+graph into a new revision. Each publication appears once in **Timeline** and
+**Digest**. Copy the graph link or enter its reference (for example,
+`graph:42:v2`) in response or review evidence to cite that exact version.
+Readers need current incident access.
+
+**Archive graph** keeps all versions under **Archived graphs**. Restore a version
+there to return it to Evidence. Merged sources are read-only for publication.
+Human responders with repository write access can choose **Redact** on any
+graph event and confirm a reason to permanently erase every version and its
+captions. The audit markers remain. Previously downloaded files are outside
+Syrus and must be removed separately.
 
 **Timeline** opens first. Choose **All entries** for the complete history,
 **Digest** for highlights or **Media** for uploads. Use **Comments** for
