@@ -19,7 +19,7 @@ Step kinds, by how they move HEAD:
 * `review` — approves the current tracked SHA.
 
 The step-sequence model below has one way to pass (approval of the tracked
-HEAD). The code has three; the `Evidence` section at the end models them, and
+HEAD). The code has four; the `Evidence` section at the end models them, and
 `formal/fixtures/review_barrier.json` checks that section against the Ruby.
 -/
 
@@ -127,17 +127,18 @@ theorem tracked_only_push_reviewed (xs : List Step) (h : OnlyTracked xs)
     simp [barrier, ht] at hb
     simp [pushedReviewed, ← hk, hb]
 
-/-! ## The three ways a required review passes (Lead L12)
+/-! ## The four ways a required review passes
 
 `satisfied_for?` accepts, for each required review of the tracked HEAD, any of:
 succeeded evidence that approved that HEAD; a review that reacted without
-changing HEAD (`reacted_without_head_change?`); or a recorded budget exhaustion
+changing HEAD (`reacted_without_head_change?`); a consumed operator exception
+for that review and HEAD; or a recorded budget exhaustion
 for that HEAD (`exhausted_for_head?`), which `record_budget_exhaustion!` writes
 together with a high-severity workflow warning. Without a tracked HEAD the
 barrier is vacuous (legacy and imported Workflows).
 
 So "whatever is pushed was approved by every required review" holds only up to
-the exhaustion exception: a pass is approval, a no-change reaction, or an
+explicit exceptions: a pass is approval, a no-change reaction, an audited skip, or an
 exhaustion that was recorded and warned for exactly that HEAD.
 -/
 
@@ -147,31 +148,32 @@ structure Evidence where
   succeeded : Bool
   approved : Bool
   reactedWithoutHeadChange : Bool
+  overriddenForHead : Bool
   exhaustedForHead : Bool
   deriving DecidableEq, Repr
 
 /-- `ImmutableReviewHeadBarrier.satisfied_for?` for one required review. -/
 def satisfied (e : Evidence) : Bool :=
-  !e.tracked || (e.succeeded && e.approved) || e.reactedWithoutHeadChange || e.exhaustedForHead
+  !e.tracked || (e.succeeded && e.approved) || e.reactedWithoutHeadChange || e.overriddenForHead || e.exhaustedForHead
 
 def allEvidence : List Evidence :=
   [true, false].flatMap fun t => [true, false].flatMap fun s => [true, false].flatMap fun a =>
-    [true, false].flatMap fun r => [true, false].map fun x => ⟨t, s, a, r, x⟩
+    [true, false].flatMap fun r => [true, false].flatMap fun o => [true, false].map fun x => ⟨t, s, a, r, o, x⟩
 
-/-- A pass on a tracked HEAD is an approval, a no-change reaction, or the
-recorded and warned exhaustion exception, and nothing else. -/
+/-- A pass on a tracked HEAD is an approval, a no-change reaction, or an
+audited override or exhaustion exception, and nothing else. -/
 theorem pass_is_approval_reaction_or_exception :
     allEvidence.all (fun e => !(e.tracked && satisfied e) ||
-      (e.succeeded && e.approved) || e.reactedWithoutHeadChange || e.exhaustedForHead) = true := by decide
+      (e.succeeded && e.approved) || e.reactedWithoutHeadChange || e.overriddenForHead || e.exhaustedForHead) = true := by decide
 
-/-- Without the exception, a pass on a tracked HEAD means it was approved or a
+/-- Without either exception, a pass on a tracked HEAD means it was approved or a
 review reacted without changing it. -/
 theorem pass_without_exception_is_reviewed :
-    allEvidence.all (fun e => !(e.tracked && !e.exhaustedForHead && satisfied e) ||
+    allEvidence.all (fun e => !(e.tracked && !e.exhaustedForHead && !e.overriddenForHead && satisfied e) ||
       (e.succeeded && e.approved) || e.reactedWithoutHeadChange) = true := by decide
 
-/-- The exception is what lets an unreviewed HEAD through. -/
-theorem exhaustion_passes_unreviewed : satisfied ⟨true, false, false, false, true⟩ = true := by decide
+/-- Recorded exhaustion lets an unreviewed HEAD through. -/
+theorem exhaustion_passes_unreviewed : satisfied ⟨true, false, false, false, false, true⟩ = true := by decide
 
 end ReviewBarrier
 end SyrusModel

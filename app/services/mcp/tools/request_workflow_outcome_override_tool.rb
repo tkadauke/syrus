@@ -7,7 +7,10 @@ module Mcp::Tools
 
     tool_name "request_workflow_outcome_override"
     description <<~DESC
-      Request operator confirmation for an exact-evidence workflow outcome override.
+      To override a failed review (including a required reviewer that could not
+      submit or capture evidence) or grader after operator agreement, call once
+      with job_id, fingerprint_digest and reason to create the pending confirmation.
+      Confirmation applies the exception only to that exact revision and evidence.
       Use inspect_workflow_outcome_overrides first. Diagnose and try to repair the
       underlying failure before requesting an override. If the failure appears to
       be a Syrus defect or false-positive grader, report or link that defect when

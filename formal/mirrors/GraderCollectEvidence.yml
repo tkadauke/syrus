@@ -22,7 +22,7 @@ models:
   - path: app/services/workflow_outcome_overrides/review_gate.rb
     owner: ReviewGate
     method: consume!
-    sha: 3cb134ea9be3bd82
+    sha: c6cf5ee555372cbf
   - path: app/services/workflow_outcome_overrides/resumers/review.rb
     owner: Review
     method: reconcile_active_loop!

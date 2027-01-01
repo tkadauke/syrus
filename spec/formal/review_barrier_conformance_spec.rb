@@ -19,7 +19,7 @@ RSpec.describe "ReviewBarrier model conformance" do
   end
 
   it "covers every combination of one required review's evidence" do
-    expect_input_coverage(cases, flags: %w[approved exhausted_for_head reacted_without_head_change succeeded tracked_head])
+    expect_input_coverage(cases, flags: %w[approved exhausted_for_head overridden_for_head reacted_without_head_change succeeded tracked_head])
   end
 
   cases.each do |example|
@@ -31,6 +31,7 @@ RSpec.describe "ReviewBarrier model conformance" do
       allow(barrier).to receive(:terminal_evidence).and_return(instance_double(Step, succeeded?: example.fetch("succeeded")))
       allow(barrier).to receive(:approved_evidence?).and_return(example.fetch("approved"))
       allow(barrier).to receive(:reacted_without_head_change?).and_return(example.fetch("reacted_without_head_change"))
+      allow(barrier).to receive(:overridden_for_head?).and_return(example.fetch("overridden_for_head"))
       allow(barrier).to receive(:exhausted_for_head?).and_return(example.fetch("exhausted_for_head"))
 
       expect(barrier.satisfied_for?(step)).to eq(example.fetch("satisfied"))

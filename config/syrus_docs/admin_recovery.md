@@ -55,6 +55,14 @@ and reopen control use this common preflight. Availability is advisory: every
 mutation repeats its authoritative checks, including approval revision
 freshness, under the executor's normal locking boundary.
 
+When a review cannot run, submit its result or capture evidence, open
+**Failed review overrides** beside retry on the failed Job. Check the cause
+first. If retry cannot resolve it, an operator with write access and override
+permission can enter a reason and select **Confirm override**. This audited
+exception covers one required or optional review on the displayed commit.
+A blocked review shows the reason instead. In chat, ask to override the failed
+review and confirm the proposed action after checking its scope.
+
 Restart mechanics and deployed recovery procedures live in [admin recovery
 operations](../../docs/engineering/operations/admin-recovery.md). Admin React
 mutation-feedback internals live in [admin recovery
