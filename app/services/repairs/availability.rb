@@ -305,7 +305,12 @@ module Repairs
 
       step = failed_step
       return disabled(operation, :no_failed_step) unless step
-      refusal = if operator
+      refusal = if operation == :override_gate
+        # A recorded outcome override replaces the failed gate, so the Step's
+        # own remediation -- "start a new attempt" for a review that could not
+        # run -- no longer decides whether it may be passed.
+        nil
+      elsif operator
         :remediation_requires_new_attempt unless RetryFailedStepEnqueuer.operator_resumable?(workflow, step)
       else
         RetryFailedStepEnqueuer.retry_refusal(workflow:, failed_step: step, from_source: operation == :retry_from_source)

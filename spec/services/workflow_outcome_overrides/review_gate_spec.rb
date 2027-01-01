@@ -78,6 +78,37 @@ RSpec.describe WorkflowOutcomeOverrides::ReviewGate do
     expect(review.reload).to be_failed
   end
 
+  it "passes a failed Workflow over a required review whose reviewer never ran" do
+    # A required review that could not execute fails its Workflow with a
+    # remediation that forbids resuming the Step in place. Overriding it is
+    # the operator's way past that: the Step must be skipped and the Workflow
+    # continue, without asking the same reviewer again.
+    reason = "reviewer did not call submit_security_review after 1 prior failed attempt(s) of the same kind"
+    continuation = workflow.steps.create!(kind: "summarize", state: "cancelled", position: 3)
+    review.update!(kind: "security_review", next_step: continuation, details: { "reviewed_head_sha" => head,
+      "required" => true, "security_review_skipped" => true, "security_review_skip_reason" => reason })
+    run.create_run_diagnostic!(error_class: "Steps::Base::StepFailed", problem_code: "review_execution_unavailable")
+    workflow.set_artifact!("security_review_iterations", [ {
+      "iteration" => review.iteration, "step_id" => review.id, "run_id" => run.id,
+      "critique" => "Security review skipped: #{reason}", "verdict" => "skipped", "skipped" => true, "skip_reason" => reason
+    } ])
+    infrastructure = WorkflowOutcomeOverrides::CandidateResolver.for_job(job.reload)
+      .find { |value| value.gate_failure[:gate_kind] == "reviewer_infrastructure" }
+    override = WorkflowOutcomeOverrides::Recorder.call(job:, fingerprint_digest: infrastructure.fingerprint.digest,
+      actor: user, channel: "ui", reason: "The reviewer declined to run", permission_decision: { "decision" => "confirmed" })
+
+    WorkflowOutcomeOverrides::Resumer.call(override:)
+
+    expect(override.reload).to be_consumed
+    expect(review.reload).to be_skipped
+    expect(run.reload).to be_failed
+    expect(continuation.reload.runs.count).to eq(1)
+    expect(workflow.reload).not_to be_failed
+    expect(workflow.artifact("security_review_iterations").sole).to include(
+      "effective_verdict" => "approved", "outcome_override_id" => override.id, "reviewed_head_sha" => head
+    )
+  end
+
   context "with an active panel" do
     let(:vote) { { "iteration" => 1, "panel_id" => "panel", "verdict" => "needs_work", "provider" => "claude", "reviewed_head_sha" => head } }
     let(:aggregate) { vote.merge("aggregate" => true) }

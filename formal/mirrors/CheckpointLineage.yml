@@ -4,7 +4,7 @@ models:
   - path: app/services/repairs/availability.rb
     owner: Availability
     method: retry_gates
-    sha: 240afc35eb984768
+    sha: e6c6467ff81169c2
   - path: app/services/retry_jobs/modes/retry_from_source.rb
     owner: RetryFromSource
     method: source_workflow

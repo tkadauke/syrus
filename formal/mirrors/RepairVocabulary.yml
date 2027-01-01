@@ -403,7 +403,7 @@ models:
   - path: app/services/repairs/availability.rb
     owner: Availability
     method: retry_gates
-    sha: 240afc35eb984768
+    sha: e6c6467ff81169c2
   - path: app/services/repairs/availability.rb
     owner: Availability
     method: workspace_unusable?
@@ -655,7 +655,7 @@ models:
   - path: app/services/retry_failed_step_enqueuer.rb
     owner: RetryFailedStepEnqueuer
     method: call_with_locked_job
-    sha: 0a76a32dfa6fb158
+    sha: 5edb4c534c55183b
   - path: app/services/retry_jobs/modes/failed_step.rb
     owner: FailedStep
     method: execute

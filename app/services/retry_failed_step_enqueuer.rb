@@ -446,7 +446,11 @@ class RetryFailedStepEnqueuer
       WorkflowWorkspaceLifecycle.clear_routing_affinity!(workflow, actor: "retry_step", reason: "workspace holder unavailable")
       @disable_session_resume = true
     end
-    WorkflowOutcomeOverrides::ReviewGate.new(workflow, failed_step).consume!(@skip_override) if @skip_override
+    # An optional review's override is consumed here. A required review's is
+    # consumed by its resumer, which records it on the failed vote first.
+    if @skip_override && !@skip_override.reload.consumed?
+      WorkflowOutcomeOverrides::ReviewGate.new(workflow, failed_step).consume!(@skip_override)
+    end
     consume_step_remediation_override!(recovery_source_step)
     reopen_workflow_for_retry!
     if grade_loop_restart_retry?(failed_step)

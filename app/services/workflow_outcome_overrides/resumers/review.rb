@@ -10,7 +10,11 @@ module WorkflowOutcomeOverrides
       end
 
       def call
-        return retry_failed_collector if workflow.failed? && step.failed?
+        if workflow.failed? && step.failed?
+          return retry_failed_collector if step.kind == "review_panel_collect"
+
+          return skip_failed_review!
+        end
 
         reconcile_active_loop!
       end
@@ -29,6 +33,37 @@ module WorkflowOutcomeOverrides
         raise Resumer::ResumeFailed, result.error unless result.success?
 
         result
+      end
+
+      # A required review that could not run (its reviewer never submitted)
+      # is the gate itself, not a collector: running it again only asks the
+      # same reviewer again. The override records the approval on the failed
+      # vote, and the retry skips the Step instead of re-running it. All of it
+      # commits together, so a refused retry leaves the override unconsumed.
+      def skip_failed_review!
+        WorkflowOutcomeOverride.transaction do
+          Lineage.lock!(step)
+          review_kind = step.details.to_h["panel_review_kind"].presence || step.kind
+          artifact_key = Step::Kind.fetch(review_kind).review_gate.fetch(:artifact_key)
+          ReviewEvidence::ArtifactUpdate.call!(workflow:, artifact_key:) do |entries|
+            vote_index = entries.rindex do |entry|
+              !entry["aggregate"] && entry["iteration"].to_i == step.iteration &&
+                ReviewVerdict.evidence_digest(entry) == override.evidence_digest
+            end
+            raise Resumer::ResumeFailed, "review evidence is no longer available" unless vote_index
+
+            vote = apply_override(entries.fetch(vote_index), review_kind, step)
+            raise Resumer::ResumeFailed, I18n.t("repairs.choice_stale") unless vote["effective_verdict"] == "approved"
+
+            entries[vote_index] = vote.reverse_merge("reviewed_head_sha" => step.details.to_h["reviewed_head_sha"])
+          end
+          result = RetryFailedStepEnqueuer.call(
+            workflow:, failed_step: step, restart_grade_loop: false, skip_override: override
+          )
+          raise Resumer::ResumeFailed, result.error unless result.success?
+
+          result
+        end
       end
 
       def reconcile_active_loop!
