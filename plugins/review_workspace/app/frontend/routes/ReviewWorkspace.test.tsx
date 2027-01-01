@@ -1154,6 +1154,84 @@ describe("ReviewWorkspaceRoute", () => {
     expect(screen.getByRole("button", { name: "Show visual evidence 2 of 4" })).toHaveAttribute("aria-pressed", "true")
   })
 
+  it("zooms around the pinch midpoint, pans with the remaining finger and isolates the gesture", async () => {
+    const { frame, image } = await renderEvidence([screenshot(1)])
+    expect(image).toHaveAttribute("src", screenshot(1).thumbnail_url)
+    expect(frame.querySelector(`img[src="${screenshot(1).image_url}"]`)).toBeNull()
+    expect(fireEvent.touchStart(frame, touches([50, 90], [150, 90]))).toBe(false)
+    expect(fireEvent.touchMove(frame, touches([0, 90], [200, 90]))).toBe(false)
+    expect(image.style.transform).toBe("translate(50px, 0px) scale(2)")
+    const display = frame.querySelector<HTMLImageElement>(`img[src="${screenshot(1).image_url}"]`)!
+    expect(display).not.toBeVisible()
+    expect(image).toBeVisible()
+    fireEvent.load(display)
+    expect(display).toBeVisible()
+    expect(display.style.transform).toBe(image.style.transform)
+
+    fireEvent.touchEnd(frame, touches([200, 90]))
+    expect(fireEvent.touchMove(frame, touches([180, 105]))).toBe(false)
+    expect(display.style.transform).toBe("translate(30px, 15px) scale(2)")
+    fireEvent.touchMove(frame, touches([-200, 400]))
+    expect(display.style.transform).toBe("translate(-150px, 60px) scale(2)")
+    fireEvent.touchEnd(frame, touches())
+    fireEvent.click(frame, { detail: 1 })
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
+    expect(screen.getByTestId("mobile-review-card").style.transform).toBe("")
+    expect(screen.queryByTestId("mobile-gesture-reveal")).not.toBeInTheDocument()
+
+    fireEvent.touchStart(frame, touches([50, 90], [250, 90]))
+    fireEvent.touchMove(frame, touches([100, 90], [200, 90]))
+    fireEvent.touchEnd(frame, touches())
+    expect(image.style.transform).toBe("")
+    expect(screen.queryByRole("button", { name: "Reset zoom" })).not.toBeInTheDocument()
+    fireEvent.click(frame, { detail: 1 })
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
+    expect(fireEvent.touchStart(frame, touches([150, 90]))).toBe(true)
+    expect(fireEvent.touchMove(frame, touches([151, 91]))).toBe(true)
+    fireEvent.touchEnd(frame, touches())
+    fireEvent.click(frame, { detail: 1 })
+    expect(await screen.findByRole("dialog", { name: "Job details" })).toBeInTheDocument()
+  })
+
+  it("keeps wide thumbnails centered on the short axis and recovers from cancellation, reset and resize", async () => {
+    const { frame, image } = await renderEvidence([screenshot(1)], 400)
+    pinch(frame)
+    fireEvent.error(frame.querySelector(`img[src="${screenshot(1).image_url}"]`)!)
+    expect(image).toBeVisible()
+    fireEvent.touchCancel(frame, touches())
+    fireEvent.touchStart(frame, touches([150, 90]))
+    fireEvent.touchMove(frame, touches([190, 150]))
+    expect(image.style.transform).toBe("translate(40px, 0px) scale(2)")
+    fireEvent.touchEnd(frame, touches())
+    fireEvent.click(screen.getByRole("button", { name: "Reset zoom" }))
+    expect(image.style.transform).toBe("")
+    expect(fireEvent.touchStart(frame, touches([150, 90]))).toBe(true)
+    fireEvent.touchEnd(frame, touches())
+    pinch(frame)
+    fireEvent.resize(window)
+    expect(image.style.transform).toBe("")
+    expect(fireEvent.touchStart(frame, touches([150, 90]))).toBe(true)
+  })
+
+  it("clears zoom when switching screenshots and Jobs even with reused screenshot IDs", async () => {
+    const { frame } = await renderEvidence([screenshot(1), screenshot(2)])
+    pinch(frame)
+    fireEvent.touchEnd(frame, touches())
+    fireEvent.click(screen.getByRole("button", { name: "Show visual evidence 2 of 2" }))
+    await screen.findByText("2 of 2")
+    expect(screen.queryByRole("button", { name: "Reset zoom" })).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole("button", { name: "Show visual evidence 1 of 2" }))
+    await screen.findByText("1 of 2")
+    const first = measureScreenshot(800)
+    expect(first.image.style.transform).toBe("")
+    pinch(first.frame)
+    expect(screen.getByRole("button", { name: "Reset zoom" })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole("button", { name: "Next Job" }))
+    await screen.findByRole("heading", { name: "Review next" })
+    await screen.findByText("1 of 2")
+    expect(screen.queryByRole("button", { name: "Reset zoom" })).not.toBeInTheDocument()
+  })
+
   it("keeps carousel gestures isolated, preserves resize position, and honors reduced motion", async () => {
     jobApi.fetchJobTab
       .mockImplementationOnce(async () => ({}))
@@ -1723,7 +1801,9 @@ function screenshot(id: number) {
     page: { title: `Screenshot ${id}` },
     viewport: { width: 390, height: 844 },
     submission_failed: false,
-    image_url: `/screenshots/${id}.png`
+    image_url: `/api/v1/app/jobs/42/visual_evidence/${id}`,
+    original_url: `/api/v1/app/jobs/42/visual_evidence/${id}`,
+    thumbnail_url: `/api/v1/app/jobs/42/visual_evidence/${id}/thumbnail`
   }
 }
 
@@ -1736,4 +1816,36 @@ function configureCarousel(width: number) {
   })
   Object.defineProperty(element, "scrollTo", { configurable: true, value: scrollTo })
   return { element, scrollTo }
+}
+
+function touches(...points: [number, number][]) {
+  const touches = points.map(([clientX, clientY], identifier) => ({ clientX, clientY, identifier }))
+  return { touches, targetTouches: touches }
+}
+
+function pinch(frame: HTMLElement) {
+  fireEvent.touchStart(frame, touches([100, 90], [200, 90]))
+  fireEvent.touchMove(frame, touches([50, 90], [250, 90]))
+}
+
+function measureScreenshot(height: number) {
+  const image = screen.getByRole("img", { name: "Screenshot 1" })
+  const frame = screen.getByRole("button", { name: "Screenshot 1" })
+  Object.defineProperties(image, { naturalWidth: { configurable: true, value: 1600 }, naturalHeight: { configurable: true, value: height } })
+  vi.spyOn(frame, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 300, 180))
+  return { frame, image }
+}
+
+async function renderEvidence(screenshots: ReturnType<typeof screenshot>[], height = 800) {
+  jobApi.fetchJobTab.mockImplementation(async (_id: string, tab: string) =>
+    tab === "review" ? { visual_evidence: { captured_count: screenshots.length, submitted_count: screenshots.length, screenshots } } : {}
+  )
+  const jobs = [job(), { ...job(), id: 43, slug: "JOB-43", title: "Review next" }]
+  vi.spyOn(globalThis, "fetch").mockResolvedValue(
+    new Response(JSON.stringify({ count: jobs.length, jobs }), { status: 200, headers: { "Content-Type": "application/json" } })
+  )
+  renderRoute("/review/JOB-42")
+  await screen.findByTestId("mobile-review-summary")
+  configureCarousel(300)
+  return measureScreenshot(height)
 }

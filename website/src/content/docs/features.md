@@ -252,6 +252,11 @@ friendly links open the Job, its Epic, its pull request on GitHub, and the full
 diff. A dismissible gesture coach appears on first use and can be reopened from
 the Job details sheet.
 
+On a phone, pinch a screenshot above the decision brief to zoom in, then drag
+with one finger to pan. Pinch back to the original size or tap **Reset zoom**
+to resume swiping between screenshots. Tap a screenshot at its original size
+to open Job details.
+
 Review links are safe to bookmark. If a selected Job is no longer actionable,
 the workspace selects the first current item or shows an all-caught-up state.
 Defer is session-only; the plugin stores no read, unread, inbox, or durable

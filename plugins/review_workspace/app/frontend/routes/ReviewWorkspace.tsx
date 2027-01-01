@@ -22,6 +22,7 @@ import { buildDecisionBrief, type BriefRow, type ChangeScope } from "../lib/deci
 import { useGestureHelp } from "../lib/gestureHelp"
 import { beginReviewDragHaptics, cancelReviewDragHaptics, commitReviewDragHaptics, moveReviewDragHaptics } from "../lib/nativeHaptics"
 import { createReviewSessionId, useReviewSessionDeferrals } from "../lib/reviewSession"
+import { MobileScreenshot } from "./MobileScreenshot"
 
 const WORKSPACE_SCROLL_CLASS =
   "h-[calc(100dvh-4rem)] shrink-0 overflow-x-hidden overflow-y-scroll overscroll-contain [-webkit-overflow-scrolling:touch] lg:grid lg:h-auto lg:min-h-0 lg:flex-1 lg:grid-cols-[17rem_minmax(0,1fr)_20rem] lg:overflow-hidden"
@@ -794,14 +795,8 @@ function MobileReviewCard({
               ref={carouselRef}
               role="region"
             >
-              {screenshots.map((screenshot) => (
-                <button className="block min-h-11 w-full shrink-0 snap-center" key={screenshot.id} onClick={onDetails} type="button">
-                  <img
-                    alt={screenshot.page?.title || screenshot.page?.path || t("visual_evidence")}
-                    className="max-h-[42dvh] w-full object-contain"
-                    src={screenshot.thumbnail_url}
-                  />
-                </button>
+              {screenshots.map((screenshot, index) => (
+                <MobileScreenshot active={index === evidenceIndex} key={screenshot.id} onDetails={onDetails} screenshot={screenshot} />
               ))}
             </div>
             {screenshots.length > 1 ? (
