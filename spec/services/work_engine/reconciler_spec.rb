@@ -29,9 +29,13 @@ RSpec.describe WorkEngine::Reconciler, :ci_only do
       step.update_columns(state: "running")
       run.update_columns(state: "running", started_at: 1.hour.ago, last_heartbeat_at: Time.current)
       workflow.steps.create!(position: 100, kind: "implement", state: "failed")
-      # Both the orphaned failure and missing workspace checks need the same live Run.
-      predicate = read_counts { expect(workflow.live_descendants?).to be(true) }
-      baseline = read_counts { reconcile(workflow_id: workflow.id) }.slice(*predicate.keys)
+      # Both the orphaned failure and missing workspace checks need the same
+      # live Run. The reconciler reads it its own way rather than through
+      # Workflow#live_descendants?, so the baseline is every read of a pass
+      # that finds only the orphaned failure; the pass that also finds the
+      # missing workspace must not read any of them again.
+      expect(workflow.live_descendants?).to be(true)
+      baseline = read_counts { reconcile(workflow_id: workflow.id) }.select { |sql, _| sql.match?(/\bruns\b/) }
       allow(File).to receive(:directory?).and_call_original
       allow(File).to receive(:directory?).with(WorkflowWorkspace.path_for(workflow)).and_return(false)
 
