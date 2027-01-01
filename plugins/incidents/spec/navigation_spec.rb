@@ -34,6 +34,11 @@ RSpec.describe "Incident navigation", type: :request do
     dispatch(**options).search(provider_id, text).fetch(:targets)
   end
 
+  it_behaves_like "a saved navigation destination", "incidents" do
+    # The other examples isolate the incident provider. Exercise its slug
+    # alongside the built-in fallback and the optional index here.
+    before { Syrus::PluginRegistry.restore(Syrus::PluginRegistry.boot_snapshot) }
+  end
   include_examples "a navigation provider"
 
   it "ranks an exact Unicode title ahead of newer partial matches regardless of case" do

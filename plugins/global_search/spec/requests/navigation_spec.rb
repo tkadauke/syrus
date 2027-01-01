@@ -40,6 +40,7 @@ RSpec.describe "Global Search navigation", type: :request do
   end
 
   context "with the built-in record resolver" do
+    it_behaves_like "a saved navigation destination", "global_search", independent_owner: true
     include_examples "a navigation provider"
 
     it "shares one identity across prompt, title and slug matches and rechecks access" do

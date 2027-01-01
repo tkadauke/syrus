@@ -491,6 +491,50 @@ hid from the sidebar stay reachable. The sidebar **Search…** field and its
 
 Go to… only navigates. It does not start chats or run actions.
 
+### Finding a destination
+
+Use the separate **Go to…** button when you know where you want to land.
+For example, press **G**, type `epics blocked`, check **Dashboard › Epics**
+under **Navigation**, then press **Enter**. For the Jobs folder, use
+`jobs blocked`. Switch to **Jobs** to search individual Jobs instead.
+The sidebar **Search…** field still opens full search.
+
+Try these searches in **All**. Results depend on your permissions and
+which plugins are enabled.
+
+| What you remember | What to type |
+| --- | --- |
+| A Job, Epic or Chat | Part of its title, or a reference such as `JOB-42`. Use the prefix when several records share a number. |
+| A repository or file | `owner/name`, the repository name with `documents`, or a file name such as `rollout.md`. |
+| A Design Doc or video walkthrough | `DOC-12` or `WALKTHROUGH-7`. The walkthrough opens in its Chat. |
+| A monitor, target, shared module, data check or scheduled task | Part of the name, such as `nightly`. Check the parent label before opening a match. |
+| A person or coworker | A display name or `@handle`. |
+| An incident, insight, briefing topic or saved mockup | Words from its title. |
+| An agent session, running terminal or Kubernetes cluster | A reference such as `SESSION-12`, your terminal name, or a cluster label if you administer clusters. |
+
+Direct lookups work with Global Search off. With it on, try a phrase from
+a Chat message or a test name from Test Insights. Each Chat appears once.
+Open the match to jump to the best message. Star it to return to the Chat
+itself. A title, reference and indexed text pointing to the same destination
+produce one row. Choose **View all search results** for a wider search.
+
+Review, Calendar and Memories lead to their pages. To inspect a review,
+event or memory, continue inside that page. Opening a result never approves
+work, runs a task or starts a terminal.
+
+### Keyboard tips
+
+To reorder without a mouse, clear the field on **All**, then press **F6**
+until **Edit** has focus. Press **Enter**, move to the favorite with the
+arrow keys and press **Shift+↑** or **Shift+↓**. Press **Esc** twice to
+leave editing and close. Reopen to check the new numbers.
+
+A browser, operating system or screen reader may take **F6** or a number
+combination before Syrus receives it. This can vary by keyboard layout.
+Use the header button and arrows, or tap the row. If a number stops
+working, check the saved order and your access before trying again.
+An unavailable shortcut stays empty until you reorder or regain access.
+
 ### Recent destinations and ranking
 
 Clear the query to see **Favorites** in your chosen order, up to five

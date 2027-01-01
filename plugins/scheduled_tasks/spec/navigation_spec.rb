@@ -25,6 +25,7 @@ RSpec.describe "Scheduled task navigation", type: :request do
     let(:target_id) { task_id }
     let(:canonical_url) { "/scheduled_tasks/#{task.id}" }
 
+    it_behaves_like "a saved navigation destination", "scheduled_tasks"
     include_examples "a navigation provider"
 
     it "limits literal name matches and excludes other owners even in a shared repository" do
@@ -67,6 +68,7 @@ RSpec.describe "Scheduled task navigation", type: :request do
     let(:target_id) { template_id }
     let(:canonical_url) { "/cron_templates/#{template.id}" }
 
+    it_behaves_like "a saved navigation destination", "scheduled_tasks"
     include_examples "a navigation provider"
 
     it "rechecks ownership and deletion for saved templates" do

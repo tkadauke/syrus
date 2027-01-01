@@ -16,6 +16,19 @@ RSpec.describe "App API unified search: test results", type: :request do
     sign_in_as(user)
   end
 
+  it_behaves_like "a saved navigation destination", "test_insights" do
+    let(:provider_id) { "global_search.index" }
+    let(:query) { "CobaltSpec" }
+    let(:identity) do
+      TestInsights::TestIdentity.create!(repository:, name: query, suite_name: "Suite", last_seen_at: Time.current,
+        fingerprint: TestInsights::TestIdentity.fingerprint_for(suite_name: "Suite", name: query))
+    end
+    let(:target_id) { "entity:test_insights.test_case:#{identity.id}" }
+    let(:canonical_url) { "/repositories/#{repository.id}/plugin/tests?test_id=#{identity.id}" }
+
+    before { TestInsights::SearchIndex.upsert(identity) }
+  end
+
   def results
     JSON.parse(response.body).fetch("results")
   end

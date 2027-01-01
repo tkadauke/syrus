@@ -24,6 +24,7 @@ RSpec.describe "Coworker navigation", type: :request do
   def search(text, **options) = dispatch(**options).search(provider_id, text).fetch(:targets)
   def resolve(*ids) = dispatch.resolve(ids).fetch(:targets)
 
+  it_behaves_like "a saved navigation destination", "coworkers"
   include_examples "a navigation provider"
 
   it "finds display names independently of handles in the signed-in user's locale" do

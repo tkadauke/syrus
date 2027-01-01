@@ -108,7 +108,7 @@ export default defineConfig({
     {
       name: "core-webkit-screenshot",
       testDir: "./e2e",
-      testMatch: ["screenshot-capture-parity.spec.ts", "chat-header-layout.spec.ts", "goto-shortcuts.spec.ts"],
+      testMatch: ["screenshot-capture-parity.spec.ts", "chat-header-layout.spec.ts", "goto-shortcuts.spec.ts", "goto-catalog.spec.ts"],
       // The app registers a service worker on every page load. Once it
       // controls the page, WebKit routes the page's requests through it and
       // page.route never sees them, so this project's stubbed review diff was
@@ -119,7 +119,7 @@ export default defineConfig({
     ...(process.env.E2E_FIREFOX === "1" ? [{
       name: "core-firefox-shortcuts",
       testDir: "./e2e",
-      testMatch: ["goto-shortcuts.spec.ts"],
+      testMatch: ["goto-shortcuts.spec.ts", "goto-catalog.spec.ts"],
       use: { browserName: "firefox" as const, launchOptions: {} }
     }] : []),
     ...pluginProjects

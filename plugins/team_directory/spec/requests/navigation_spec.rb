@@ -28,6 +28,7 @@ RSpec.describe "Team Directory navigation", type: :request do
     targets(:search, provider: provider_id, query: text, **params)
   end
 
+  it_behaves_like "a saved navigation destination", "team_directory"
   include_examples "a navigation provider"
 
   it "lets ordinary viewers find a public profile in All without management details" do

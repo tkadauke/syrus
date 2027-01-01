@@ -29,6 +29,7 @@ RSpec.describe "Briefing topic navigation", type: :request do
     Navigation::Dispatch.new(Navigation::Catalog.new(user), params)
   end
 
+  it_behaves_like "a saved navigation destination", "operator_briefing"
   include_examples "a navigation provider"
 
   it "ranks exact and prefix matches ahead of earlier alphabetical substrings before limiting" do

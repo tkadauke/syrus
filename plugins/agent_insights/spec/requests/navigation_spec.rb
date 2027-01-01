@@ -26,6 +26,7 @@ RSpec.describe "Agent Insights navigation", type: :request do
     Navigation::Dispatch.new(Navigation::Catalog.new(user), params)
   end
 
+  it_behaves_like "a saved navigation destination", "agent_insights"
   include_examples "a navigation provider"
 
   it "finds archived titles across accessible repositories and follows each repository's current order" do
