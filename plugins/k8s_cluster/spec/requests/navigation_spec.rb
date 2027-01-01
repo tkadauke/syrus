@@ -21,6 +21,7 @@ RSpec.describe "Kubernetes cluster navigation", type: :request do
   def catalog = Navigation::Catalog.new(user)
   def dispatch(**options) = Navigation::Dispatch.new(catalog, options)
 
+  it_behaves_like "a saved navigation destination", "k8s_cluster"
   include_examples "a navigation provider"
 
   it "prioritizes exact labels within the limit and treats wildcards literally" do
