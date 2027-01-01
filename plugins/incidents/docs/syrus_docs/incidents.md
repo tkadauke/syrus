@@ -481,8 +481,12 @@ accept risk. Linked Job details and decisions require access to that Job.
 
 ### Work and evidence
 
-From a Job or Monitor Failure, choose **Link to incident** and enter an
-incident reference. Open **Work**, check the relationship and choose **Add
+On a Job, open **⋯ (More actions)** for incident actions. Linked incidents
+appear below the Job title. On a Monitor Failure, the actions appear
+directly on the page.
+
+Choose **Link to incident** and enter an incident reference. Open
+**Work**, check the relationship and choose **Add
 link**. **Propose incident** opens the filing form with the source selected.
 Only filing creates an incident. To share part of an existing proposal,
 preview it and select a match or enter another active incident reference.

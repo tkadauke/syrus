@@ -1,6 +1,8 @@
 import type { FormEvent, KeyboardEvent } from "react"
 import { useRef, useState } from "react"
 import { createPortal } from "react-dom"
+import { Link } from "react-router-dom"
+import type { PluginLink } from "../../components/PluginBacklinks"
 import { useT } from "../../hooks/useT"
 import { Button } from "../../components/Button"
 import { Select } from "../../components/Select"
@@ -102,6 +104,7 @@ export function ChatBubbleIcon() {
 }
 
 export function HeaderActions({
+  pluginActions = [],
   payload,
   command,
   onToggleFeedbackPanel,
@@ -110,6 +113,7 @@ export function HeaderActions({
   payload: JobDetailPayload
   command: ReturnType<typeof useJobCommand>
   onToggleFeedbackPanel: () => void
+  pluginActions?: PluginLink[]
   onApprove?: () => void
 }) {
   const { t } = useT("jobs")
@@ -202,12 +206,13 @@ export function HeaderActions({
               </CommandButton>
             )
           ) : null}
-          {overflowExtraItems.length > 0 || overflowActions.length > 0 ? (
+          {overflowExtraItems.length > 0 || overflowActions.length > 0 || pluginActions.length > 0 ? (
             <HeaderActionsMenu
               actions={overflowActions}
               command={command}
               dataTourFeedback={canGiveFeedback}
               extraItems={overflowExtraItems}
+              pluginActions={pluginActions}
               onActionClick={handleActionClick}
             />
           ) : null}
@@ -816,12 +821,14 @@ function HeaderActionsMenu({
   command,
   dataTourFeedback,
   extraItems,
+  pluginActions,
   onActionClick
 }: {
   actions: HeaderAction[]
   command: ReturnType<typeof useJobCommand>
   dataTourFeedback?: boolean
   extraItems: OverflowExtraItem[]
+  pluginActions: PluginLink[]
   onActionClick: (action: HeaderAction) => void
 }) {
   const { t } = useT("jobs")
@@ -890,6 +897,11 @@ function HeaderActionsMenu({
                 >
                   {item.label}
                 </button>
+              ))}
+              {pluginActions.map(({ label, path }) => (
+                <Link className={menuButtonClass("secondary")} key={path} onClick={closeMenu} role="menuitem" to={path}>
+                  {label}
+                </Link>
               ))}
               {actions.map((action) => (
                 <button
