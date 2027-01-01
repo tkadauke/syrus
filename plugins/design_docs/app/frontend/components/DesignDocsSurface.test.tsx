@@ -969,6 +969,17 @@ describe("DesignDocsSurface", () => {
     expect(screen.getByRole("region", { name: "Design doc content" })).toHaveTextContent(decision === "Accept" ? "Alpha beta delta" : "Alpha beta gamma")
   })
 
+  it("insets the Design Docs title and subtitle from the top and sides on mobile", async () => {
+    mockMobileViewport()
+    mockFetch()
+    renderSurface()
+
+    const title = await screen.findByRole("heading", { name: "Design Docs" })
+    const header = title.closest("header")
+    expect(header).toContainElement(screen.getByText("Collaborative Markdown design documents."))
+    expect(header).toHaveClass("max-md:px-4", "max-md:pt-4")
+  })
+
   it("removes the full-page gutter from the mobile detail route while keeping document body padding", async () => {
     mockMobileViewport()
     mockFetch()
