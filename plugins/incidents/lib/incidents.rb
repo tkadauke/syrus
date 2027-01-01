@@ -76,6 +76,8 @@ module Incidents
     route :get, "/api/v1/app/incidents/:id/chat/messages", to: "api/v1/app/incident_decisions#chat_messages"
     route :post, "/api/v1/app/incidents/:id/chat/preview", to: "api/v1/app/incident_decisions#chat_preview"
     route :post, "/api/v1/app/incidents/:id/chat/promote", to: "api/v1/app/incident_decisions#promote"
+    route :get, "/api/v1/app/incidents/:id/graphs", to: "api/v1/app/incident_decisions#graphs"
+    route :post, "/api/v1/app/incidents/:id/graphs", to: "api/v1/app/incident_decisions#create_graph"
     route :get, "/api/v1/app/incidents/:id/media", to: "api/v1/app/incident_decisions#media"
     route :post, "/api/v1/app/incidents/:id/media", to: "api/v1/app/incident_decisions#upload"
     route :get, "/api/v1/app/incidents/:id/media/:media_id", to: "api/v1/app/incident_decisions#download"

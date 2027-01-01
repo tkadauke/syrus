@@ -1,5 +1,6 @@
 la:
   incidents:
+    graph_import: "Diagramma importatum · %{title}"
     my_folders: "Fasciculi mei"
     folders:
       incidents_all: "Omnes casus"
