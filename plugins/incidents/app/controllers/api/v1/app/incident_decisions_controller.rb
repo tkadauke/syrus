@@ -119,7 +119,7 @@ module Api
         end
 
         def graphs
-          render json: ::Incidents::Graphs.new(params[:id]).list(before: params[:before])
+          render json: ::Incidents::Graphs.new(params[:id]).list(before: params[:before], graph: params[:graph], version: params[:version])
         end
 
         def create_graph

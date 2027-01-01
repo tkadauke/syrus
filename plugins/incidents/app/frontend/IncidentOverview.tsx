@@ -149,6 +149,8 @@ export function IncidentOverview({
   function select(key: string, view?: string) {
     setDocument(key)
     const next = new URLSearchParams(params)
+    next.delete("graph")
+    next.delete("version")
     next.delete("work")
     next.delete("review")
     if (view) next.set(view, "1")
@@ -263,7 +265,24 @@ export function IncidentOverview({
                 )}
                 {tab === "fields.evidence" && (
                   <div ref={work && hash === "#timeline" ? scrollToAnchor : undefined} className="scroll-mt-24 space-y-3">
-                    <Graphs key={reference} reference={reference} merged={record.merged} />
+                    <Graphs
+                      key={reference}
+                      reference={reference}
+                      merged={record.merged}
+                      target={
+                        params.has("graph")
+                          ? { id: Number(params.get("graph")), version: params.has("version") ? Number(params.get("version")) : undefined }
+                          : undefined
+                      }
+                      navigate={({ id, version }) => {
+                        const next = new URLSearchParams(params)
+                        next.set("work", "1")
+                        next.set("graph", String(id))
+                        if (version) next.set("version", String(version))
+                        else next.delete("version")
+                        setParams(next, { state, preventScrollReset: true })
+                      }}
+                    />
                     <h2 className="font-semibold">{t("work")}</h2>
                     {record.intake?.source_links && <p className="whitespace-pre-wrap">{record.intake.source_links}</p>}
                     <Work key={reference + from + ref} reference={reference} planned={record.planned} source={source} />

@@ -89,7 +89,7 @@ module Incidents
 
     def edit!(entry_id:, version:, body:)
       revise!("edit", entry_id:, version:) do |entry|
-        raise Decisions::Forbidden if entry.graph_snapshots.exists?
+        raise Decisions::Forbidden if entry.graph_revision || entry.graph_snapshots.exists?
         raise Decisions::Forbidden unless entry.slice(*@actor.keys) == @actor.stringify_keys
         raise Decisions::Forbidden if entry.event? && !responding?
 
@@ -126,7 +126,17 @@ module Incidents
 
       revise!("redact", entry_id:, version:, reason:) do |entry|
         entry.upload&.redact!
-        GraphSnapshot.where(timeline_entry: entry).delete_all
+        if entry.graph_revision || entry.graph_snapshots.exists?
+          root = entry.graph_root_id || entry.id
+          family = entries.where(id: root).or(entries.where(graph_root_id: root))
+          GraphSnapshot.where(timeline_entry_id: root).delete_all
+          TimelineChange.where(timeline_entry_id: family.select(:id)).update_all(previous_body: nil)
+          # Keep the actor, timestamps and consumed request keys. The selected
+          # event goes through revise! so one redaction creates one audit marker.
+          family.where.not(id: entry.id).update_all(body: nil, graph_root_id: root, graph_revision: nil, highlighted: false, suggested: false)
+          entry.graph_root_id = root
+          entry.graph_revision = nil
+        end
         entry.timeline_changes.update_all(previous_body: nil)
         entry.assign_attributes(body: nil, suggested: false, highlighted: false)
       end

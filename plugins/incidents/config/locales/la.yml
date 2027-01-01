@@ -1,5 +1,8 @@
 la:
   incidents:
+    graph_edit: "Diagramma mutatum"
+    graph_archive: "Diagramma reconditum"
+    graph_restore: "Versio %{version} restituta"
     graph_import: "Diagramma importatum · %{title}"
     my_folders: "Fasciculi mei"
     folders:
