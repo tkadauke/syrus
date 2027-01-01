@@ -33,6 +33,19 @@ RSpec.describe "Navigation favorites", type: :request do
     expect(response).to have_http_status(:ok)
   end
 
+  it "reopens with saved favorites in order and a fresh popup pick in Recent" do
+    add(page, owner: "core.pages")
+    add(book)
+    visit("/books/1")
+    visit("/books/2", id: other, owner: "library.books")
+
+    snapshot = request_list
+    expect(snapshot.fetch("targets").pluck("id")).to eq([ page, book ])
+    expect(snapshot.fetch("recents").pluck("id")).to eq([ other ])
+    expect(snapshot.dig("usage", book, "frequency")).to be_positive
+    expect(snapshot.dig("usage", other, "picks")).to be_positive
+  end
+
   it "learns ordinary and explicit transitions across devices and rechecks availability" do
     expect(request_list.fetch("recents")).to be_empty
     visit("/books/1", query: "private text", parentId: "untrusted", user_id: Factories.user.id)
