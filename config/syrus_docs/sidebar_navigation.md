@@ -7,8 +7,9 @@ routes.
 
 ## Go to… dialog
 
-Press **G** or choose **Go to…** above **Search…** in the left sidebar to open
-quick navigation. In the collapsed sidebar, choose the navigation arrow.
+Press **G** or click the **Go to…** magnifying glass in the sidebar header
+to open quick navigation. It sits just before **Report a bug** or, in a narrow
+sidebar, **More actions**. In the collapsed sidebar, choose the navigation arrow.
 On mobile, tap the search icon in the header. The dialog lists the pages you can
 use, including enabled plugins' pages and, for admins, admin pages. Pages you
 hid from the sidebar stay reachable. The sidebar **Search…** field and its

@@ -156,7 +156,8 @@ type RootVisualViewportMetrics = {
 
 type SidebarHeaderMode = "wide" | "compact-brand" | "overflow"
 const SIDEBAR_HEADER_WIDE_MIN_WIDTH = 344
-const SIDEBAR_HEADER_ACTIONS_MIN_WIDTH = 280
+// A 24px mark, a 12px gap and six controls at least 30px wide.
+const SIDEBAR_HEADER_ACTIONS_MIN_WIDTH = 216
 
 function randomPubliliusSyrusQuote() {
   return PUBLILIUS_SYRUS_QUOTES[Math.floor(Math.random() * PUBLILIUS_SYRUS_QUOTES.length)]
@@ -765,7 +766,8 @@ export function AppChromeV2({ children, initialBootstrap }: { children?: ReactNo
   }
 
   function desktopTrigger(collapsed: boolean) {
-    return user && !inOnboarding ? <GoToTrigger collapsed={collapsed} shortcutEnabled={shortcutPreference.enabled} onOpen={() => setGoToOpen(true)} /> : null
+    if (!isDesktopSidebarViewport || !user || inOnboarding) return null
+    return <GoToTrigger collapsed={collapsed} shortcutEnabled={shortcutPreference.enabled} onOpen={() => setGoToOpen(true)} />
   }
 
   return (
@@ -839,7 +841,7 @@ export function AppChromeV2({ children, initialBootstrap }: { children?: ReactNo
                   >
                     <SidebarContent
                       collapsed={false}
-                      goToTrigger={desktopTrigger(false)}
+                      goToTrigger={sidebarPeekOpen ? desktopTrigger(false) : null}
                       dashboardSubnavEnabled={isDesktopSidebarViewport}
                       featureFlags={data?.feature_flags ?? {}}
                       navItems={navItems}
@@ -955,7 +957,7 @@ export function AppChromeV2({ children, initialBootstrap }: { children?: ReactNo
                       </button>
                     </div>
                     <div className="flex items-center gap-1">
-                      {user && !inOnboarding ? <GoToTrigger compact onOpen={() => setGoToOpen(true)} /> : null}
+                      {!isDesktopSidebarViewport && user && !inOnboarding ? <GoToTrigger touch onOpen={() => setGoToOpen(true)} /> : null}
                       <BugReportTriggerButton onClick={() => openBugReport()} />
                       {user ? <ConnectionStatusButton prefix={prefix} /> : null}
                       {user ? <PermissionInboxDrawer prefix={prefix} /> : null}
@@ -1076,6 +1078,7 @@ function BugReportTriggerButton({ onClick }: { onClick: () => void }) {
 
 function SidebarHeader({
   collapsed,
+  goToTrigger,
   mobileDrawer,
   onCloseDrawer,
   onOpenBugReport,
@@ -1084,6 +1087,7 @@ function SidebarHeader({
   user
 }: {
   collapsed: boolean
+  goToTrigger?: ReactNode
   mobileDrawer: boolean
   onCloseDrawer: () => void
   onOpenBugReport: () => void
@@ -1157,7 +1161,7 @@ function SidebarHeader({
   }
 
   return (
-    <div className={`sidebar-header shrink-0 border-b border-gray-200 py-4 dark:border-gray-800 ${collapsed ? "px-0" : "px-4"}`}>
+    <div className={`sidebar-header shrink-0 border-b border-gray-200 py-4 dark:border-gray-800 ${collapsed ? "px-0" : mobileDrawer ? "px-4" : "px-2"}`}>
       <div className={`flex items-center gap-3 ${collapsed ? "justify-center" : "justify-between"}`} data-sidebar-header-mode={mode} ref={containerRef}>
         <div className={`flex min-w-0 items-center gap-2 ${collapsed ? "justify-center" : ""}`}>
           <span aria-hidden="true" className="text-gray-900 dark:text-white lg:hidden">
@@ -1173,7 +1177,8 @@ function SidebarHeader({
           </Link>
         </div>
         {collapsed ? null : mode === "overflow" && user ? (
-          <div className="relative shrink-0">
+          <div className="relative flex shrink-0 items-center gap-1">
+            {goToTrigger}
             <button
               aria-expanded={menuOpen}
               aria-haspopup="menu"
@@ -1196,7 +1201,7 @@ function SidebarHeader({
               ) : null}
             </button>
             {menuOpen ? (
-              <div className="absolute right-0 z-40 mt-2 w-52 rounded border border-border bg-surface py-1 text-sm shadow-lg" ref={menuRef} role="menu">
+              <div className="absolute right-0 top-full z-40 mt-2 w-48 rounded border border-border bg-surface py-1 text-sm shadow-lg" ref={menuRef} role="menu">
                 {[
                   t("sidebar_actions.report_bug"),
                   t("sidebar_actions.connection"),
@@ -1221,7 +1226,14 @@ function SidebarHeader({
             </div>
           </div>
         ) : (
-          <div className="flex shrink-0 items-center gap-1">
+          <div
+            className={
+              mode === "compact-brand"
+                ? "grid max-w-54 flex-1 auto-cols-fr grid-flow-col items-center [&>button]:w-full [&>div>button]:w-full"
+                : "flex shrink-0 items-center gap-1"
+            }
+          >
+            {goToTrigger}
             {actions}
             <button
               aria-label={t("nav:close_sidebar")}
@@ -1870,7 +1882,7 @@ function SidebarContent({
           {collapsed ? null : <span>{t("nav:new_group_chat")}</span>}
         </Button>
       ) : null}
-      {goToTrigger}
+      {collapsed ? goToTrigger : null}
       <SidebarSearchForm collapsed={collapsed} onCloseDrawer={onCloseDrawer} prefix={prefix} searchShortcutsEnabled={searchShortcutsEnabled} />
       {collapsed ? null : <SidebarMaintenanceTasks admin={Boolean(user?.admin)} prefix={prefix} />}
     </>
@@ -1887,6 +1899,7 @@ function SidebarContent({
     >
       <SidebarHeader
         collapsed={collapsed}
+        goToTrigger={collapsed ? null : goToTrigger}
         mobileDrawer={mobileDrawer}
         onCloseDrawer={onCloseDrawer}
         onOpenBugReport={onOpenBugReport}
