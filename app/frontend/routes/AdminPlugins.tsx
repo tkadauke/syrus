@@ -301,11 +301,7 @@ function PluginInstallerPanel() {
           <CapabilityChanges change={change} />
           <p className="mt-2 text-sm text-warning">{t("plugins.installer.disclosure")}</p>
           <div className="mt-3 flex flex-wrap gap-2">
-            <Button
-              disabled={busy}
-              variant={change.action === "remove" ? "danger" : "primary"}
-              onClick={() => mutation.mutate({ change })}
-            >
+            <Button disabled={busy} variant={change.action === "remove" ? "danger" : "primary"} onClick={() => mutation.mutate({ change })}>
               {t(`plugins.installer.actions.${change.action}`, { name: change.name, version: change.version })}
             </Button>
             <Button disabled={busy} variant="secondary" onClick={() => run(() => discardPluginChange(change.id))}>
