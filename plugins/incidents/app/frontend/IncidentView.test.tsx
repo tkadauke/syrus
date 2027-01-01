@@ -1401,3 +1401,47 @@ it("reports a rejected highlight while the event composer is closed", async () =
   fireEvent.click(await screen.findByRole("button", { name: "Highlight" }))
   expect(await within(screen.getByRole("complementary")).findByRole("alert")).toHaveTextContent(/highlight/i)
 })
+
+it("opens the snapshot cited by a graph event even outside the first Evidence page", async () => {
+  const item = {
+    entry_id: 91,
+    version: 0,
+    operation: "event",
+    body: "Restored",
+    graph_id: 7,
+    graph_version: 2,
+    user_id: 4,
+    occurred_at: "2026-01-01T12:00:00Z"
+  }
+  vi.spyOn(window, "fetch").mockImplementation(async (input) => {
+    const url = new URL(String(input), location.origin)
+    if (url.pathname.endsWith("/work")) return jsonResponse({ responding: false, relations: { job: ["evidence"] }, links: [], incoming: [] })
+    if (url.pathname.endsWith("/timeline")) return jsonResponse({ items: [item], readers: 3 })
+    if (url.pathname.endsWith("/graphs")) {
+      if (!url.searchParams.has("graph")) return jsonResponse({ graphs: [], writable: false })
+      if (url.searchParams.get("graph") !== "7" || url.searchParams.get("version") !== "2") return jsonResponse({}, 404)
+      return jsonResponse({
+        latest: 4,
+        graph: {
+          id: 7,
+          version: 2,
+          title: "Peak load",
+          plot: "step",
+          unit: "ms",
+          source: "Sample",
+          caption: "Older snapshot",
+          author: "Rae",
+          created_at: item.occurred_at,
+          series: [{ name: "Read", unit: "ms", points: [[100, 1]] }]
+        }
+      })
+    }
+    return jsonResponse({ incident: { ...incident, repositories: [] }, decisions: [] })
+  })
+  visit(incident.web_path + "?work=1&source=1&graph=7&version=2#graph")
+  expect(await screen.findByText("Older snapshot")).toBeVisible()
+  expect(screen.getByText("Viewing v2 of 4")).toBeVisible()
+  expect(screen.queryByRole("button", { name: "Restore v2" })).toBeNull()
+  const activity = within(screen.getByRole("complementary"))
+  expect(await activity.findByRole("link", { name: "graph:7:v2" })).toHaveAttribute("href", "?work=1&source=1&graph=7&version=2#graph")
+})
