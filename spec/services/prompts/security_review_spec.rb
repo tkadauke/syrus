@@ -11,4 +11,18 @@ RSpec.describe Prompts::SecurityReview do
 
     expect(prompt).to include("authentication and authorization", "Missing authorization", "Check tenant boundaries", "review note", "submit_security_review")
   end
+
+  # Codex declined reviews worded as a hunt for exploitable weaknesses,
+  # answering that it would not do vulnerability discovery, and never
+  # submitted a verdict. The task is framed as the maintainers' own
+  # pre-merge review of their change.
+  it "frames the review as the maintainers' defensive review of their own change" do
+    prompt = described_class.new(
+      issue: Struct.new(:title, :body).new("Secure endpoint", "Add an endpoint"),
+      diff: "diff --git a/app.rb b/app.rb\n", base_ref: "main", prior_findings: [], criteria: []
+    ).to_s
+
+    expect(prompt).to include("defensive code review", "before it merges")
+    expect(prompt).not_to match(/exploitable weaknesses|vulnerability discovery/i)
+  end
 end

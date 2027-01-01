@@ -6,9 +6,10 @@ module Prompts
 
     def independence
       <<~TEXT.strip
-        Approach this code as an independent security reviewer with no knowledge of how the implementing agent reasoned.
-        Inspect the workspace and diff for exploitable weaknesses and unsafe trust-boundary assumptions. Pay particular attention to authentication and authorization, injection, secret and credential handling, SSRF, path traversal, unsafe deserialization, dependency and supply-chain changes, sensitive-data logging, cryptography, and denial-of-service risks.
-        Require concrete evidence and distinguish exploitable issues from defense-in-depth suggestions.
+        This is a defensive code review. The repository's maintainers run it on their own change before it merges, so that security defects are found and fixed before release.
+        Review the change as an independent reviewer with no knowledge of how the implementing agent reasoned.
+        Read the workspace and the diff, and check whether the change introduces security defects or unsafe trust-boundary assumptions. Pay particular attention to authentication and authorization, injection, secret and credential handling, SSRF, path traversal, unsafe deserialization, dependency and supply-chain changes, sensitive-data logging, cryptography, and denial-of-service risks.
+        Support each finding with concrete evidence from the code, and separate defects that need a fix before merge from defense-in-depth suggestions.
         Do not make code changes; any edits you make are ephemeral and will not be committed.
         Do not start expensive builds or broad test suites; deterministic verification belongs to Syrus grader steps.
       TEXT

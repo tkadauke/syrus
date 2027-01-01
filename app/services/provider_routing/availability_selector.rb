@@ -110,7 +110,7 @@ module ProviderRouting
       end
     end
 
-    def self.call(job:, task_key:, trigger: nil, workflow_trigger_kind: nil, original_candidate: nil, reason: nil, availability: nil, now: Time.current, released_hold_rule_ids: [], workflow: nil)
+    def self.call(job:, task_key:, trigger: nil, workflow_trigger_kind: nil, original_candidate: nil, reason: nil, availability: nil, now: Time.current, released_hold_rule_ids: [], workflow: nil, declined_providers: [])
       new(
         job: job,
         task_key: task_key,
@@ -121,7 +121,8 @@ module ProviderRouting
         availability: availability,
         now: now,
         released_hold_rule_ids: released_hold_rule_ids,
-        workflow: workflow
+        workflow: workflow,
+        declined_providers: declined_providers
       ).call
     end
 
@@ -133,8 +134,15 @@ module ProviderRouting
       new(job: job, task_key: task_key, trigger: trigger, workflow_trigger_kind: workflow_trigger_kind, now: now).panel
     end
 
-    def initialize(job:, task_key:, trigger: nil, workflow_trigger_kind: nil, original_candidate: nil, reason: nil, availability: nil, now: Time.current, released_hold_rule_ids: [], workflow: nil)
+    # declined_providers: providers that already ran this Step and ended it
+    # without doing the task (a reviewer that never submitted a verdict).
+    # Another routed candidate is preferred over them, even one under its
+    # proactive usage threshold -- a provider that declines the task is no
+    # choice at all -- but never one that is actually unavailable. With no
+    # such candidate the selection is the ordinary one.
+    def initialize(job:, task_key:, trigger: nil, workflow_trigger_kind: nil, original_candidate: nil, reason: nil, availability: nil, now: Time.current, released_hold_rule_ids: [], workflow: nil, declined_providers: [])
       @job = job
+      @declined_providers = Array(declined_providers).map(&:to_s).uniq
       @task_key = task_key
       @trigger = trigger
       @workflow_trigger_kind = workflow_trigger_kind
@@ -152,6 +160,9 @@ module ProviderRouting
       end
 
       return decision(nil, candidate_availability: nil, exhausted: false) if routing_resolution.held?
+
+      alternative = declined_provider_alternative
+      return alternative if alternative
 
       first_unavailable_candidate = nil
       first_unavailable_availability = nil
@@ -222,7 +233,30 @@ module ProviderRouting
 
     private
 
-    attr_reader :job, :task_key, :trigger, :workflow_trigger_kind, :original_candidate, :reason, :availability, :now, :released_hold_rule_ids, :workflow
+    attr_reader :job, :task_key, :trigger, :workflow_trigger_kind, :original_candidate, :reason, :availability, :now, :released_hold_rule_ids, :workflow,
+      :declined_providers
+
+    def declined_provider_alternative
+      return if declined_providers.empty?
+
+      routed = routing_resolution.candidates.presence || ProviderRouting::Resolver::HARDCODED_FALLBACK
+      alternatives = routed.reject { |candidate| declined_providers.include?(candidate.provider) }
+      [ false, true ].each do |below_threshold|
+        alternatives.each do |candidate|
+          @accept_below_threshold = below_threshold
+          available, account, candidate_availability = select_account(candidate)
+          next unless available
+
+          return decision(
+            candidate.with(account_id: account&.public_id || candidate.account_id),
+            candidate_availability: candidate_availability, exhausted: false, provider_account: account
+          )
+        end
+      end
+      nil
+    ensure
+      @accept_below_threshold = false
+    end
 
     def candidates
       @candidates ||= if routing_resolution.held?
@@ -400,6 +434,7 @@ module ProviderRouting
     # configured threshold).
     def available_enough?(provider, payload, account = nil)
       return false if actively_unavailable?(provider, payload, account)
+      return true if @accept_below_threshold
 
       remaining = remaining_percent(payload)
       threshold = account ? account.effective_proactive_pause_threshold : user.provider_availability_pause_threshold_for(provider)

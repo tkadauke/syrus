@@ -703,19 +703,52 @@ class RetryFailedStepEnqueuer
         **(@ladder_attempt ? @selected.attributes.except(:artifacts) : @selected.attributes))
     end
 
-    selected_provider = agent_provider || workflow.agent_provider
+    failover = declined_review_failover(step) unless agent_provider
+    selected_provider = agent_provider || failover&.candidate&.provider || workflow.agent_provider
     same_provider = selected_provider == workflow.agent_provider
-    step.runs.create!(
+    retry_run = step.runs.create!(
       job: workflow.job,
       trigger_kind: workflow.trigger_kind,
       agent_provider: selected_provider,
-      provider_account: (workflow.provider_account if same_provider),
-      model: (workflow.model if same_provider),
-      effort_level: (workflow.effort_level if same_provider),
+      provider_account: failover ? failover.provider_account : (workflow.provider_account if same_provider),
+      model: failover ? failover.candidate.model : (workflow.model if same_provider),
+      effort_level: failover ? failover.candidate.effort_level : (workflow.effort_level if same_provider),
       iteration: step.iteration,
       parent_session_id: retry_parent_session_id,
       prompt: prompt
     )
+    if failover
+      JobLog.append!(run: retry_run, kind: "system",
+        chunk: "#{step.kind}: #{failover.original_candidate&.provider || workflow.agent_provider} ended the review " \
+          "without a verdict; this retry runs on #{selected_provider}")
+    end
+    retry_run
+  end
+
+  # A reviewer that ends its review without submitting a verdict gets the
+  # same answer when asked again, and the second miss fails a required
+  # review. The retry goes to another provider the review's routing names,
+  # when one is usable (ProviderRouting::AvailabilitySelector,
+  # declined_providers). That the reviewer never submitted is the signal;
+  # what it wrote is never read.
+  def declined_review_failover(step)
+    return if Step::Kind.review_gate_for(step.kind).blank? || workflow.provider_routing_holds.active.exists?
+
+    details = step.details.to_h
+    return if details["panel_member"] || details["panel_execution"] || details["reviewer_target"].present?
+
+    declined = step.runs.where(state: "failed").joins(:run_diagnostic)
+      .where(run_diagnostics: { problem_code: Steps::AdversarialReview::MISSING_TOOL_CALL_PROBLEM_CODE })
+      .distinct.pluck(:agent_provider).compact
+    return if declined.empty?
+
+    selection = ProviderRouting::AvailabilitySelector.call(
+      job: workflow.job, task_key: step.kind, trigger: StepDispatcher.provider_invocation_for(step),
+      workflow_trigger_kind: workflow.trigger_kind, workflow:, declined_providers: declined,
+      original_candidate: ProviderRouting::AvailabilitySelector.candidate(provider: workflow.agent_provider)
+    )
+    candidate = selection.candidate
+    selection if candidate && !selection.held? && !declined.include?(candidate.provider)
   end
 
   def reopen_step!(step)
