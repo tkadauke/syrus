@@ -325,6 +325,7 @@
   "mention": "Du wurdest erwähnt",
   "occurred": "Zeitpunkt (Ortszeit, optional)",
   "backdated": "Nachgetragen · Erfasst {{time}}",
+  "highlightFailed": "Die Hervorhebung konnte nicht geändert werden. Versuche es erneut.",
   "highlight": "Hervorheben",
   "highlighted": "Hervorgehoben",
   "unhighlight": "Hervorhebung entfernen",

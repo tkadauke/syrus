@@ -1325,3 +1325,58 @@ it("clears only the submitted comment when its upload completes on the Timeline 
   expect(await screen.findByLabelText(/Markdown/)).toHaveValue("")
   expect(screen.queryByText("trace.log")).toBeNull()
 })
+
+it("keeps an unfinished Evidence link when paging the timeline", async () => {
+  vi.spyOn(window, "fetch").mockImplementation(async (input) => {
+    const url = new URL(String(input), window.location.origin)
+    if (url.pathname.endsWith("/work")) return jsonResponse({ responding: true, relations: { job: ["evidence"] }, links: [], incoming: [] })
+    if (url.pathname.endsWith("/timeline")) {
+      const older = url.searchParams.has("before")
+      return jsonResponse({
+        next_before: older ? null : "20/0/4",
+        items: [{ operation: "event", entry_id: 4, occurred_at: "2026-01-01T00:00:00Z", body: older ? "Earlier observation" : "New observation" }]
+      })
+    }
+    return jsonResponse({ incident: { ...incident, repositories: [] }, decisions: [] })
+  })
+  visit(incident.web_path)
+  fireEvent.click(await screen.findByRole("tab", { name: "Evidence" }))
+  fireEvent.change(await screen.findByLabelText("Numeric ID"), { target: { value: "123" } })
+  fireEvent.click(await screen.findByRole("button", { name: "Older entries" }))
+  await screen.findByText("Earlier observation")
+  expect(screen.getByLabelText("Numeric ID")).toHaveValue("123")
+})
+
+it("restores the older reply being edited when returning to a linked comment thread", async () => {
+  const root = { operation: "comment", entry_id: 9, occurred_at: "2026-01-01T00:00:00Z", body: "Initial question" }
+  const reply = { ...root, parent_id: 9, entry_id: 10, editable: true, version: 1, body: "Older reply" }
+  vi.spyOn(window, "fetch").mockImplementation(async (input) => {
+    const url = new URL(String(input), window.location.origin)
+    if (!url.pathname.endsWith("/timeline")) return jsonResponse({ incident: { ...incident, repositories: [] }, decisions: [] })
+    if (url.searchParams.get("entry_id") === "9") {
+      return jsonResponse(url.searchParams.get("before") === "20/0/4" ? { items: [root, reply] } : { items: [root], next_before: "20/0/4" })
+    }
+    return jsonResponse({ items: [{ ...root, operation: "event", body: "Latest event" }] })
+  })
+  visit(incident.web_path + "?entry=9#timeline")
+  fireEvent.click(await screen.findByRole("button", { name: "Older entries" }))
+  fireEvent.click(await screen.findByRole("button", { name: "Edit" }))
+  fireEvent.change(screen.getByLabelText(/Markdown/), { target: { value: "Updated reply" } })
+  fireEvent.click(screen.getByRole("tab", { name: "Timeline" }))
+  await screen.findByText("Latest event")
+  fireEvent.click(screen.getByRole("tab", { name: "Comments" }))
+  expect(await screen.findByText("Older reply")).toBeVisible()
+  expect(screen.getByLabelText(/Markdown/)).toHaveValue("Updated reply")
+})
+
+it("reports a rejected highlight while the event composer is closed", async () => {
+  const item = { operation: "event", entry_id: 4, occurred_at: "2026-01-01T00:00:00Z", body: "Investigating" }
+  vi.spyOn(window, "fetch").mockImplementation(async (input, init) => {
+    if (init?.method === "POST") return jsonResponse({ error: "decision_conflict" }, 409)
+    if (String(input).includes("/timeline")) return jsonResponse({ responding: true, items: [item] })
+    return jsonResponse({ incident: { ...incident, repositories: [] }, decisions: [] })
+  })
+  visit(incident.web_path)
+  fireEvent.click(await screen.findByRole("button", { name: "Highlight" }))
+  expect(await within(screen.getByRole("complementary")).findByRole("alert")).toHaveTextContent(/highlight/i)
+})
