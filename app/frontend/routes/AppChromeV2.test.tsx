@@ -483,12 +483,15 @@ describe("AppChromeV2", () => {
     })
 
     it("keeps action errors on the alert that failed", async () => {
-      vi.spyOn(window, "fetch").mockImplementation(async (input) =>
-        String(input) === "/retry" ? jsonResponse({}, 422) : jsonResponse(chatsIndexPayload())
-      )
+      vi.spyOn(window, "fetch").mockImplementation(async (input) => (String(input) === "/retry" ? jsonResponse({}, 422) : jsonResponse(chatsIndexPayload())))
       const actions = [{ text: "Retry", method: "post", path: "/retry" }]
       renderAppChrome(undefined, {
-        bootstrap: bootstrapPayload({ system_alerts: [{ ...github, actions }, { ...info, actions }] })
+        bootstrap: bootstrapPayload({
+          system_alerts: [
+            { ...github, actions },
+            { ...info, actions }
+          ]
+        })
       })
       const alerts = within(screen.getByRole("region", { name: "System alerts" }))
       fireEvent.click(alerts.getByRole("button", { name: "Retry" }))
