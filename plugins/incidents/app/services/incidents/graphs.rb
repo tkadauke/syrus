@@ -19,7 +19,13 @@ module Incidents
       ids = roots.order(id: :desc).limit(PAGE + 1).ids
       heads = GraphSnapshot.where(timeline_entry_id: ids.first(PAGE)).group(:timeline_entry_id).maximum(:id)
       graphs = GraphSnapshot.where(id: heads.values).order(timeline_entry_id: :desc)
-      access.merge(graphs: graphs.map(&:projection), next_before: (ids[PAGE - 1] if ids.size > PAGE))
+      access.merge(graphs: GraphSnapshot.projections(graphs), next_before: (ids[PAGE - 1] if ids.size > PAGE))
+    end
+
+    def publish_from_tool(**fields)
+      raise Decisions::Invalid unless @agent && fields[:idempotency_key].present? && fields[:expected_version].is_a?(Integer)
+
+      publish_graph(fields.deep_stringify_keys).slice("id", "version", "created_at")
     end
 
     def publish_graph(payload)
@@ -110,6 +116,8 @@ module Incidents
     def versions(id) = GraphSnapshot.where(timeline_entry_id: id)
 
     def number(value)
+      return value if positive?(value)
+
       raise Decisions::Invalid unless value.is_a?(String) && value.match?(/\A[1-9]\d{0,17}\z/)
 
       value.to_i

@@ -10,9 +10,24 @@ module Incidents
       end
     end
 
-    def projection
+    def self.projections(heads)
+      keys = heads.filter_map do |head|
+        [ head.timeline_entry_id, head.snapshot["series_version"] ] if head.snapshot["series_version"]
+      end
+      return heads.map(&:projection) if keys.empty?
+
+      sources = where([ :timeline_entry_id, :version ] => keys).index_by { |row| [ row.timeline_entry_id, row.version ] }
+      heads.map do |head|
+        lines = head.snapshot.fetch("series") do
+          sources.fetch([ head.timeline_entry_id, head.snapshot.fetch("series_version") ]).snapshot.fetch("series")
+        end
+        head.projection(lines: lines)
+      end
+    end
+
+    def projection(lines: series)
       SharedText.fields(snapshot.except("series_version")).merge(
-        "series" => series.map { |line| SharedText.fields(line) },
+        "series" => lines.map { |line| SharedText.fields(line) },
         "id" => timeline_entry_id, "version" => version, "created_at" => created_at
       )
     end

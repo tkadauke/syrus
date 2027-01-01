@@ -1,5 +1,6 @@
 {
   "graph": {
+    "unavailable": "Graph unavailable.",
     "history": "Version history",
     "current": "Current",
     "seriesCount_one": "{{count}} series",

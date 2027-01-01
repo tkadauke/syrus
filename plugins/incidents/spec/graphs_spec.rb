@@ -32,17 +32,59 @@ RSpec.describe "Incident evidence graphs", type: :request do
   it "attributes delegated changes to the run and prevents agent redaction" do
     publish
     id = response.parsed_body.fetch("id")
-    run = double(id: 123, job: double(repository_id: repo.id))
-    context = McpToolContext.new(surface: :run, role: AgentRole::WORKFLOW_IMPLEMENT, user: user, run: run,
-      repository: repo, allowed_repository_ids: [ repo.id ])
+    run = Factories.job_with_run(user: user, repository: repo).runs.first
+    context = McpToolContext.from_run(run)
+    tools = Incidents::WorkflowToolSet.new
+    expect(Incidents::WorkflowToolSet.tool_definitions(context: context).pluck(:name)).to include("read_incident_graphs", "publish_incident_graph")
+    read = tools.handle("read_incident_graphs", { incident: incident.display_id, graph: id }, { run: run })
+    current = JSON.parse(read.content.first.fetch(:text))
+    edit = payload.merge(id: id, expected_version: current.dig("graph", "version"), audience: current.fetch("audience"),
+      idempotency_key: "from-run", caption: "Updated by run")
+    result = tools.handle("publish_incident_graph", edit.merge(incident: incident.display_id), { run: run })
+    expect(result.error?).to be_falsey
     agent = Incidents::ProposalAgent.new(context, grant_name: Incidents::Participation::GRANT)
     graphs = Incidents::Graphs.new(incident.display_id, agent:)
-    graphs.publish_graph(payload.deep_stringify_keys.merge("id" => id, "expected_version" => 1,
-      "idempotency_key" => "from-run", "caption" => "Updated by run"))
     get path, params: { graph: id }
     expect(response.parsed_body["history"].first).to include("actor_kind" => "agent", "run_id" => run.id)
     expect(response.parsed_body["graph"]).not_to have_key("chat_session_id")
     expect { graphs.publish!(operation: "redact", entry_id: id, version: 0, reason: "secret") }.to raise_error(Incidents::Decisions::Forbidden)
+  end
+
+  it "requires the coworker's own responder role and attributes publication to the coworker" do
+    chat = ChatSession.create!(user: user, repository: repo)
+    context = McpToolContext.new(surface: :chat, role: AgentRole::COWORKER_CHAT, user: user, chat_session: chat,
+      agent_actor: double(id: 9), capability_scopes: { "incidents.participate" => [ repo.id ] }, allowed_repository_ids: [ repo.id ])
+    allow(McpToolContext).to receive(:from_server_context).and_call_original
+    allow(McpToolContext).to receive(:from_server_context).with({ chat_session: chat }).and_return(context)
+    tools = Incidents::ChatToolSet.new
+    args = payload.merge(incident: incident.display_id, expected_version: 0, idempotency_key: "coworker")
+    expect(tools.handle("publish_incident_graph", args, { chat_session: chat }).error?).to be(true)
+    Incidents::CoworkerResponder.create!(incident: incident, user_id: user.id, coworker_id: 9)
+    expect(tools.handle("publish_incident_graph", args, { chat_session: chat }).error?).to be_falsey
+    expect(page.fetch("graphs").sole).to include("actor_kind" => "agent", "coworker_id" => 9)
+  end
+
+  it "loads reused observations in bounded queries as the page fills" do
+    reads = lambda do
+      count = 0
+      capture = lambda do |*args|
+        sql = args.last[:sql]
+        count += 1 if sql.match?(/SELECT.*incident_graph_snapshots/i)
+      end
+      ActiveSupport::Notifications.subscribed(capture, "sql.active_record") { page }
+      count
+    end
+    expected = {}
+    baseline = nil
+    5.times do |i|
+      publish(series: [ payload[:series].first.merge(points: [ [ 1000, i ] ]) ])
+      id = response.parsed_body.fetch("id")
+      expected[id] = i
+      publish(id: id, expected_version: 1, archive: true, idempotency_key: "archive-#{i}")
+      baseline = reads.call if i.zero?
+    end
+    expect(reads.call).to be <= baseline
+    expect(page.fetch("graphs").to_h { |g| [ g["id"], g.dig("series", 0, "points", 0, 1) ] }).to eq(expected)
   end
 
   it "pins v2 and restores its complete content as v5, with retry and conflict protection" do
