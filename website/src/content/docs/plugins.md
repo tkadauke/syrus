@@ -683,8 +683,26 @@ Planned events show their objective and scheduled window.
 - **Response** shows findings, hypotheses, next steps and any pending
   resolution evidence. Open **Review** here for the review and prevention plan.
 - **Original report** shows the intake details.
-- **Evidence** contains linked work and follow-ups.
+- **Evidence** shows graphs above linked work and follow-ups.
 - **Team** contains group chat, responders and audience controls.
+
+In **Evidence**, responders with write access to an affected repository can
+choose **Add graph**. Upload a UTF-8 CSV or TSV file or paste a table with
+headers. **Use sample CSV** previews fictional data locally. Clear the sample
+before importing your own observations.
+
+Choose a time column with ISO timestamps such as `2026-01-01T09:30:00+01:00`.
+Times display in UTC. Leave cells blank for gaps. Use up to 2,000 data rows,
+2–20 columns and 500 KB. Select up to six numeric series, give them distinct
+names and choose a shared unit. Headers can declare units in brackets, such
+as `Read [ms]`. Choose a line or step plot, enter a title and Markdown caption,
+and identify the source.
+
+Check the preview before choosing **Add graph**. Syrus saves the selected
+observations as version 1 and records the import on the timeline. The original
+file stays on your device. Incident readers can inspect values by pointing at
+the plot or focusing it and using the arrow keys. Redacting the timeline event
+removes the graph. Merged source incidents cannot receive new graphs.
 
 **Timeline** opens first. Choose **All entries** for the complete history,
 **Digest** for highlights or **Media** for uploads. Use **Comments** for

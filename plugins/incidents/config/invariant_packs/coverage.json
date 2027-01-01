@@ -8,6 +8,7 @@
     "incident_decision_requests": "plugin_incidents/v1/incident_decision_requests",
     "incident_follow_ups": "plugin_incidents/v1/incident_follow_ups",
     "incident_fts": "search_incidents/v1/incident_fts",
+    "incident_graph_snapshots": "plugin_incidents/v1/incident_graph_snapshots",
     "incident_media": "plugin_incidents/v1/incident_media",
     "incident_mentions": "plugin_incidents/v1/incident_mentions",
     "incident_notices": "plugin_incidents/v1/incident_notices",

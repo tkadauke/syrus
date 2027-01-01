@@ -208,6 +208,8 @@ export function Timeline({ reference, composer, revealReview, showReport, merged
       if (variables.operation === "highlight" || variables.operation === "unhighlight") return
       if (variables.operation === "redact") {
         await client.cancelQueries({ queryKey: ["incidents", "timeline"] })
+        client.removeQueries({ queryKey: ["incidents", "graphs"], type: "inactive" })
+        await client.resetQueries({ queryKey: ["incidents", "graphs"], type: "active" })
         client.setQueriesData<Page>({ queryKey: ["incidents", "timeline"] }, (page) => page && { ...page, items: [] })
       }
       client.removeQueries({ queryKey: ["incidents", "timeline"], type: "inactive" })

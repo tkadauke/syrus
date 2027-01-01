@@ -5,6 +5,7 @@ module Incidents
     has_many :timeline_changes
     has_many :mentions
     has_one :upload
+    has_many :graph_snapshots, -> { select(:id, :timeline_entry_id) }
     after_commit { SearchIndex.refresh(incident_id) if destroyed? || saved_change_to_body? }
 
     def self.validate_evidence!(incident, evidence)

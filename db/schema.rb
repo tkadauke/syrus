@@ -14,7 +14,7 @@
 # MySQL schema authority is the migration history; do not load this SQLite
 # snapshot into MySQL.
 
-ActiveRecord::Schema[8.1].define(version: 2027_01_01_044303) do
+ActiveRecord::Schema[8.1].define(version: 2027_01_01_212133) do
 
   create_table "achievements_acknowledgments", force: :cascade do |t|
     t.bigint "unlock_id", null: false
@@ -2389,6 +2389,15 @@ ActiveRecord::Schema[8.1].define(version: 2027_01_01_044303) do
     t.index ["chat_proposal_id"], name: "index_incident_follow_ups_on_chat_proposal_id", unique: true
     t.index ["incident_id"], name: "index_incident_follow_ups_on_incident_id"
     t.index ["work_link_id"], name: "index_incident_follow_ups_on_work_link_id", unique: true
+  end
+
+  create_table "incident_graph_snapshots", force: :cascade do |t|
+    t.integer "timeline_entry_id", null: false
+    t.integer "version", null: false
+    t.json "snapshot", null: false
+    t.datetime "created_at", null: false
+    t.index ["timeline_entry_id", "version"], name: "incident_graph_version", unique: true
+    t.index ["timeline_entry_id"], name: "index_incident_graph_snapshots_on_timeline_entry_id"
   end
 
   create_table "incident_media", force: :cascade do |t|
