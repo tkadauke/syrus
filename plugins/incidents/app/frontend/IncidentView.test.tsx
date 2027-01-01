@@ -1115,8 +1115,14 @@ const incidentFolders = [
 ]
 const incidentSchema = [
   { field: "repository_id", bucket: "fk", label: "Repository", operators: ["is"], scoped_options: [{ value: 3, label: "team/queue" }] },
-  { field: "responder", bucket: "string", typeahead: true, label: "Responder", operators: ["is"],
-    scoped_options: [{ value: "coworker-7", label: "Coworker · Mira" }] }
+  {
+    field: "responder",
+    bucket: "string",
+    typeahead: true,
+    label: "Responder",
+    operators: ["is"],
+    scoped_options: [{ value: "coworker-7", label: "Coworker · Mira" }]
+  }
 ]
 
 it("opens the mobile folder selector above filters and drops both cursors when switching folders", async () => {
@@ -1125,8 +1131,13 @@ it("opens the mobile folder selector above filters and drops both cursors when s
     vi.spyOn(window, "fetch").mockImplementation(async (input) => {
       const params = new URL(String(input), location.origin).searchParams
       const id = Number(params.get("smart_folder_id"))
-      return jsonResponse({ filter_schema: incidentSchema, filter: { and: [] }, smart_folders: incidentFolders,
-        active_smart_folder_id: id, incidents: id === 2 && !params.has("offset") && !params.has("before") ? [incident] : [] })
+      return jsonResponse({
+        filter_schema: incidentSchema,
+        filter: { and: [] },
+        smart_folders: incidentFolders,
+        active_smart_folder_id: id,
+        incidents: id === 2 && !params.has("offset") && !params.has("before") ? [incident] : []
+      })
     })
     const router = createMemoryRouter([{ path: "/incidents", element: <Incidents /> }], {
       initialEntries: ["/incidents?smart_folder_id=1&offset=50&before=30"]
@@ -1165,9 +1176,13 @@ it.each([
       const query = params.get("q")
       const filter = query ? JSON.parse(atob(query.replace(/-/g, "+").replace(/_/g, "/"))) : { and: [] }
       const selected = filter.and[0]?.value === value && params.get("smart_folder_id") === "4" && !params.has("offset")
-      return jsonResponse({ filter_schema: incidentSchema, filter, active_smart_folder_id: 4,
+      return jsonResponse({
+        filter_schema: incidentSchema,
+        filter,
+        active_smart_folder_id: 4,
         smart_folders: [...incidentFolders, { id: 4, kind: "user_defined", name: "Watching", filter: { and: [] } }],
-        incidents: selected ? [incident] : [] })
+        incidents: selected ? [incident] : []
+      })
     })
     visit("/incidents?smart_folder_id=4&offset=50")
     fireEvent.click(await screen.findByRole("button", { name: "+ Add filter" }))
