@@ -5,7 +5,15 @@ module Api
         class StaleScope < StandardError; end
 
         def search
-          dispatch_navigation(source: params[:provider]) { |service| service.search(params[:provider], params[:query]) }
+          unless params.key?(:providers)
+            return dispatch_navigation(source: params[:provider]) { |service| service.search(params[:provider], params[:query]) }
+          end
+
+          sources = params[:providers]
+          return head :bad_request unless sources.is_a?(Array) && sources.size.between?(1, ::Navigation::Dispatch::MAX_SOURCES)
+          return head :bad_request unless sources.all? { |id| id.is_a?(String) && id.bytesize <= 256 }
+
+          dispatch_navigation { |service| service.search_many(sources.uniq, params[:query]) }
         end
 
         def resolve
@@ -86,10 +94,13 @@ module Api
           return head :conflict unless fresh.matches_scope?(scope)
 
           if catalog.incomplete? || fresh.incomplete?
-            result[:failed] = true
-            result.except!(:usage, :recents)
-            result[:targets].clear if source && fresh.entries.none? { |entry| entry.id == source }
-            result[:targets].select! { |target| fresh.owner(target[:id])&.id == target[:owner] }
+            batches = result[:batches] || { source => result }
+            batches.each do |id, batch|
+              batch[:failed] = true
+              batch.except!(:usage, :recents)
+              batch[:targets].clear if id && fresh.entries.none? { |entry| entry.id == id }
+              batch[:targets].select! { |target| fresh.owner(target[:id])&.id == target[:owner] }
+            end
           end
           result[:shortcutsEnabled] = fresh.user.go_to_shortcuts_enabled? if favorites
           render json: result.merge(scope:)

@@ -76,6 +76,33 @@ RSpec.describe "Navigation", type: :request do
     provider
   end
 
+  it "isolates failed sources and resolves later matches under the same live scope" do
+    broken = add_provider("broken") { [] }
+    broken.define_singleton_method(:search) { |*_args| raise "offline" }
+    scope = manifest[:scope]
+    payload = { scope:, providers: [ "core.broken", provider_id ], query:, limit: 1 }
+    post "/api/v1/app/navigation/search", params: payload, as: :json
+    expect(response).to have_http_status(:ok)
+    expect(response.parsed_body.fetch("batches")).to include(
+      "core.broken" => include("failed" => true, "targets" => []),
+      provider_id => include("failed" => false, "targets" => [ include("id" => target_id) ])
+    )
+    PluginRecord.find_by!(name: "library").update!(enabled: false)
+    post "/api/v1/app/navigation/search", params: payload, as: :json
+    expect(response).to have_http_status(:conflict)
+  end
+
+  it "redacts search text from both direct and wrapped request parameters" do
+    post "/api/v1/app/navigation/search", params: { scope: manifest[:scope], providers: [ provider_id ], query: "private search phrase" }, as: :json
+    expect(response).to have_http_status(:ok)
+    expect(request.filtered_parameters.to_json).not_to include("private search phrase")
+  end
+
+  it "rejects oversized batches before dispatch" do
+    post "/api/v1/app/navigation/search", params: { scope: manifest[:scope], query:, providers: Array.new(100, provider_id) }, as: :json
+    expect(response).to have_http_status(:bad_request)
+  end
+
   it "limits aggregate metadata delays across both access checks and keeps later owners" do
     gate = Queue.new
     blocked = false

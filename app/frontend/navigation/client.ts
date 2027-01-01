@@ -117,25 +117,35 @@ export function claimsIdentifier(entry: Descriptor, query: string) {
 // A provider's deadline starts only when a worker actually dispatches its request.
 const MAX_REMOTE_SEARCHES = 3
 
-async function searchProviders(entries: Descriptor[], query: string, active: () => boolean, dispatch: (entry: Descriptor) => Promise<Batch>) {
+// Match Navigation::Dispatch::MAX_SOURCES. Keep high-priority lookups
+// independent so a slow title provider cannot hold up a page or slug.
+const MAX_SOURCES = 5
+
+async function searchProviders(entries: Descriptor[], query: string, active: () => boolean, dispatch: (group: Descriptor[]) => Promise<Batch[]>) {
   const batches: Batch[] = []
-  const remote: { index: number; priority: number }[] = []
-  const run = async (index: number) => {
-    batches[index] = await dispatch(entries[index])
+  const identifiers: number[] = []
+  const navigation: number[] = []
+  const records: number[] = []
+  const run = async (indices: number[]) => {
+    const results = await dispatch(indices.map((index) => entries[index]))
+    indices.forEach((index, position) => {
+      batches[index] = results[position]
+    })
   }
   const tasks: Promise<void>[] = []
   entries.forEach((entry, index) => {
-    if (entry.local) tasks.push(run(index))
-    else {
-      const navigation = entry.pageIds || entry.owns.some((key) => key.startsWith("folder:"))
-      remote.push({ index, priority: claimsIdentifier(entry, query) ? 0 : navigation ? 1 : 2 })
-    }
+    if (entry.local) tasks.push(run([index]))
+    else if (claimsIdentifier(entry, query)) identifiers.push(index)
+    else if (entry.pageIds || entry.owns.some((key) => key.startsWith("folder:"))) navigation.push(index)
+    else records.push(index)
   })
-  // Prioritize exact identifiers and navigation without changing manifest-order tie breaks.
-  remote.sort((a, b) => a.priority - b.priority)
+  const remote = [...identifiers, ...navigation].map((index) => [index])
+  // Spread title lookups across workers while amortizing access checks.
+  const size = Math.min(MAX_SOURCES, Math.ceil(records.length / MAX_REMOTE_SEARCHES))
+  for (let i = 0; i < records.length; i += size) remote.push(records.slice(i, i + size))
   let next = 0
   const worker = async () => {
-    while (active() && next < remote.length) await run(remote[next++].index)
+    while (active() && next < remote.length) await run(remote[next++])
   }
   for (let i = 0; i < Math.min(MAX_REMOTE_SEARCHES, remote.length); i++) tasks.push(worker())
   await Promise.all(tasks)
@@ -344,45 +354,52 @@ export class NavigationClient {
     const searchDeadline = "query" in input ? AbortSignal.timeout(6000) : undefined
     let batches: Batch[]
 
-    const dispatch = (entry: Descriptor, body: { query: string } | { ids: string[] }) => {
-      const source = entry.id
+    const dispatch = (group: Descriptor[], body: typeof input) => {
+      const [entry] = group
+      const failures = group.map(({ id: source }) => ({ source, targets: [], failed: true }))
       const child =
         searchDeadline && !entry.local
           ? AbortSignal.any([signal, searchDeadline, AbortSignal.timeout(3000)])
           : AbortSignal.any([signal, AbortSignal.timeout(1500)])
-      if (child.aborted) {
-        const batch = { source, targets: [], failed: true }
-        if (active()) publish?.(batch)
-        return Promise.resolve(batch)
-      }
       const ctx = { ...context, limit, signal: child }
-      const request = async (): Promise<Batch> => {
+      const request = async (): Promise<Batch[]> => {
+        if (child.aborted) return failures
         const local = entry.local ? localProvider(entry) : undefined
-        if (entry.local && !local) return { source, targets: [], failed: true }
-        const response: Response = local
-          ? {
-              targets: await ("query" in body ? local.search(body.query, ctx) : local.resolve(body.ids, ctx)),
-              failed: false,
-              scope: manifest.scope,
-              advancedSearch: "query" in body ? await local.advancedSearch?.(body.query, ctx) : undefined
-            }
-          : await postJson<Response>("/api/v1/app/navigation/" + ("query" in body ? "search" : "resolve"), { ...params, ...body, provider: entry.id }, child)
-        if (!active() || child.aborted) return { source, targets: [], failed: true }
+        if (entry.local && !local) return failures
+        const validate = (owner: Descriptor, response: Omit<Response, "scope">): Batch => {
+          const targets = response.targets
+            .slice(0, limit)
+            .filter(
+              (row) =>
+                (!("ids" in body) || body.ids.includes(row.id)) &&
+                validTarget(row, manifest, context, local ? owner : undefined, "query" in body ? body.query : undefined)
+            )
+          return { source: owner.id, targets, failed: response.failed, advanced: validAdvanced(response.advancedSearch, owner) }
+        }
+        if (local) {
+          const targets = await ("query" in body ? local.search(body.query, ctx) : local.resolve(body.ids, ctx))
+          const advancedSearch = "query" in body ? await local.advancedSearch?.(body.query, ctx) : undefined
+          return [validate(entry, { targets, failed: false, advancedSearch })]
+        }
+        const endpoint = "/api/v1/app/navigation/" + ("query" in body ? "search" : "resolve")
+        const sources = group.length === 1 ? { provider: entry.id } : { providers: group.map((source) => source.id) }
+        const response = await postJson<Response | { scope: string; batches: Record<string, Omit<Response, "scope">> }>(
+          endpoint,
+          { ...params, ...body, ...sources },
+          child
+        )
+        if (!active() || child.aborted) return failures
         if (response.scope !== scope) {
           rejectScope()
-          return { source, targets: [], failed: true }
+          return failures
         }
-        const targets = response.targets
-          .slice(0, limit)
-          .filter(
-            (row) =>
-              (!("ids" in body) || body.ids.includes(row.id)) &&
-              validTarget(row, manifest, context, local ? entry : undefined, "query" in body ? body.query : undefined)
-          )
-        return { source, targets, failed: response.failed, advanced: validAdvanced(response.advancedSearch, entry) }
+        return group.map((source, i) => {
+          const result = "batches" in response ? response.batches[source.id] : group.length === 1 ? response : undefined
+          return result ? validate(source, result) : failures[i]
+        })
       }
-      const cancelled = new Promise<Batch>((resolve) => {
-        child.addEventListener("abort", () => resolve({ source, targets: [], failed: true }), { once: true })
+      const cancelled = new Promise<Batch[]>((resolve) => {
+        child.addEventListener("abort", () => resolve(failures), { once: true })
       })
       return Promise.race([request(), cancelled])
         .catch((error) => {
@@ -392,18 +409,18 @@ export class NavigationClient {
           if (active() && error instanceof ApiError && [401, 403, 409].includes(error.status)) {
             rejectScope()
           }
-          return { source, targets: [], failed: true }
+          return failures
         })
-        .then((batch) => {
-          if (active()) publish?.(batch)
-          return batch
+        .then((results) => {
+          for (const batch of results) if (active()) publish?.(batch)
+          return results
         })
     }
 
     if ("query" in input) {
       const query = input.query
       const entries = eligibleProviders(manifest, query, category, filter)
-      batches = await searchProviders(entries, query, active, (entry) => dispatch(entry, input))
+      batches = await searchProviders(entries, query, active, (group) => dispatch(group, input))
     } else {
       const groups = new Map<Descriptor, string[]>()
       for (const id of new Set(input.ids.slice(0, limit))) {
@@ -412,7 +429,7 @@ export class NavigationClient {
         if (!groups.has(owner)) groups.set(owner, [])
         groups.get(owner)?.push(id)
       }
-      batches = await Promise.all(Array.from(groups, ([entry, ids]) => dispatch(entry, { ids })))
+      batches = (await Promise.all(Array.from(groups, ([entry, ids]) => dispatch([entry], { ids })))).flat()
     }
     if (!active()) return []
     const targets = batches.flatMap((batch) => batch.targets)
