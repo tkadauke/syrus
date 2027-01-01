@@ -60,6 +60,7 @@
   "evidence_position": "{{current}} ex {{count}}",
   "visual_evidence_carousel": "Argumenta visualia submissa",
   "visual_evidence_pagination": "Argumentum visuale elige",
+  "reset_zoom": "Magnitudinem restitue",
   "show_visual_evidence": "Argumentum visuale {{current}} ex {{count}} ostende",
   "previous_evidence": "Argumentum visuale prius",
   "next_evidence": "Argumentum visuale proximum",
