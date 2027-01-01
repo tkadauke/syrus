@@ -80,7 +80,11 @@ test.describe("Go to… shell", () => {
     await page.setViewportSize({ width: 1280, height: 800 })
     await signInAsDemo(page)
     await page.goto("/jobs")
-    await page.getByTestId("desktop-sidebar").getByTestId("goto-trigger").click({ trial: true })
+    const trigger = page.getByTestId("desktop-sidebar").getByTestId("goto-trigger")
+    await trigger.click()
+    await expect(page.getByRole("dialog", { name: "Go to" })).toBeVisible()
+    await page.keyboard.press("Escape")
+    await expect(trigger).toBeFocused()
     await page.getByRole("link", { name: "New Job", exact: true }).click({ trial: true })
   })
 
