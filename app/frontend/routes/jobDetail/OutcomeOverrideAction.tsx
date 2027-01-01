@@ -112,7 +112,11 @@ function OverrideForm({ candidate, jobId, onClose }: { candidate: WorkflowOutcom
       <Textarea id={id} onChange={(event) => setReason(event.target.value)} required value={reason} />
       {mutation.error ? <p className="text-danger-text">{errorMessage(mutation.error, t("outcome_override_error"))}</p> : null}
       <div className="flex justify-end gap-2">
-        {onClose ? <Button onClick={onClose} variant="secondary">{t("outcome_override_cancel")}</Button> : null}
+        {onClose ? (
+          <Button onClick={onClose} variant="secondary">
+            {t("outcome_override_cancel")}
+          </Button>
+        ) : null}
         <Button disabled={!reason.trim() || mutation.isPending || mutation.isSuccess} onClick={() => mutation.mutate()} variant="danger">
           {mutation.isPending ? t("outcome_override_confirming") : t("outcome_override_confirm")}
         </Button>
