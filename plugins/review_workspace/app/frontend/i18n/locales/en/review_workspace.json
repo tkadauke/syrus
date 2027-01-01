@@ -60,6 +60,7 @@
   "evidence_position": "{{current}} of {{count}}",
   "visual_evidence_carousel": "Submitted visual evidence",
   "visual_evidence_pagination": "Choose visual evidence",
+  "reset_zoom": "Reset zoom",
   "show_visual_evidence": "Show visual evidence {{current}} of {{count}}",
   "previous_evidence": "Previous visual evidence",
   "next_evidence": "Next visual evidence",
