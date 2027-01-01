@@ -58,7 +58,7 @@ recovering Syrus itself. Operator feature instructions remain in
 ## Alert investigation runbooks
 
 The Alertmanager Investigations plugin checks the runbook on the default
-branch. Only the first two alerts opt in to a read-only investigation Job.
+branch. Only the first two runbooks opt in to a read-only investigation Job.
 
 | Alert | Investigator |
 | --- | --- |
@@ -66,5 +66,6 @@ branch. Only the first two alerts opt in to a read-only investigation Job.
 | [Stale control-plane queue](runbooks/syrus-control-plane-queue-stale.md) | Automatic |
 | [Approved work waiting without landings](runbooks/syrus-no-landings.md) | Operator |
 | [Stale recurring job](runbooks/syrus-recurring-job-stale.md) | Operator |
+| [Missing invariant metrics](runbooks/syrus-metrics-absent.md) | Operator |
 
 Return to the [engineering documentation index](../README.md).

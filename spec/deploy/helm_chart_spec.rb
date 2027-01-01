@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "spec_helper"
+require "fileutils"
 require "open3"
 require "tmpdir"
 require_relative "../../lib/deploy/helm_chart_equivalence"
@@ -145,6 +146,94 @@ RSpec.describe Deploy::HelmChartEquivalence do
       overrides.each { |o| args.push("--set", o) }
       out, err, status = Open3.capture3(*args)
       [ status.success? ? YAML.load_stream(out).compact : nil, err ]
+    end
+
+    describe "Prometheus rules" do
+      def prometheus_rule(*overrides)
+        docs, err = render("prometheusRules.enabled=true", *overrides)
+        expect(docs).not_to be_nil, err
+        resource = docs.find { |doc| doc["kind"] == "PrometheusRule" }
+        expect(resource).not_to be_nil, "Expected the enabled chart to ship Syrus alerts"
+        resource
+      end
+
+      it "requires no Prometheus Operator by default or when explicitly disabled" do
+        [ [], [ "prometheusRules.enabled=false" ] ].each do |args|
+          docs, err = render(*args)
+          expect(docs).not_to be_nil, err
+          expect(docs).not_to include(a_hash_including("kind" => "PrometheusRule"))
+        end
+      end
+
+      it "ships valid alert groups and links each alert to its default-branch runbook" do
+        resource = prometheus_rule
+        expect(resource["apiVersion"]).to eq("monitoring.coreos.com/v1")
+        spec = resource.fetch("spec")
+        groups = spec.fetch("groups")
+        expect(groups).to all(include("name" => a_string_matching(/\S/)))
+        rules = groups.flat_map { |group| group.fetch("rules") }
+        expected = {
+          "SyrusInvariantViolated" => "syrus-invariant-violated.md",
+          "SyrusInvariantViolatedCritical" => "syrus-invariant-violated.md",
+          "SyrusControlPlaneQueueStale" => "syrus-control-plane-queue-stale.md",
+          "SyrusNoLandings" => "syrus-no-landings.md",
+          "SyrusRecurringJobStale" => "syrus-recurring-job-stale.md",
+          "SyrusMetricsAbsent" => "syrus-metrics-absent.md"
+        }
+        directory = "docs/engineering/operations/runbooks"
+        expect(rules.map { |rule| rule.fetch("alert") }).to match_array(expected.keys)
+        rules.each do |rule|
+          name = rule.fetch("alert")
+          expect(rule.fetch("expr")).to be_a(String).and match(/\S/)
+          critical = %w[SyrusInvariantViolatedCritical SyrusControlPlaneQueueStale SyrusMetricsAbsent].include?(name)
+          expect(rule.fetch("for")).to eq(critical ? "15m" : "30m")
+          expect(rule.dig("labels", "severity")).to eq(critical ? "critical" : "warning")
+          expect(rule.fetch("annotations")).to include(
+            "summary" => a_string_matching(/\S/), "description" => a_string_matching(/\S/),
+            "runbook_url" => "https://github.com/tkadauke/syrus/blob/main/#{directory}/#{expected.fetch(name)}"
+          )
+        end
+        expect(expected.values.uniq).to match_array(Dir.glob("**/*.md", base: File.expand_path("../../#{directory}", __dir__)))
+
+        if system("promtool", "--version", out: File::NULL, err: File::NULL)
+          Dir.mktmpdir do |dir|
+            path = File.join(dir, "rules.yaml")
+            File.write(path, YAML.dump(spec))
+            output, status = Open3.capture2e("promtool", "check", "rules", path)
+            expect(status).to be_success, output
+
+            fixture = File.expand_path("../fixtures/prometheus/helm-alerts.yaml", __dir__)
+            FileUtils.cp(fixture, dir)
+            output, status = Open3.capture2e("promtool", "test", "rules", File.basename(fixture), chdir: dir)
+            expect(status).to be_success, output
+          end
+        end
+      end
+
+      it "honors the operator selector and custom runbook directory" do
+        resource = prometheus_rule("prometheusRules.labels.release=monitoring",
+          "prometheusRules.runbookBaseUrl=https://example.org/books/")
+        expect(resource.dig("metadata", "labels")).to include("release" => "monitoring")
+        resource.dig("spec", "groups").each do |group|
+          group.fetch("rules").each do |rule|
+            expect(rule.dig("annotations", "runbook_url")).to match(%r{\Ahttps://example.org/books/[^/]+\.md\z})
+          end
+        end
+      end
+
+      it "keeps the chart's recurring intervals aligned with class-backed production tasks" do
+        require "fugit"
+
+        tasks = YAML.load_file(File.expand_path("../../config/recurring.yml", __dir__), aliases: true).fetch("production")
+        intervals = tasks.select { |_, task| task["class"] }.transform_values do |task|
+          Fugit.parse(task.fetch("schedule")).rough_frequency
+        end
+        groups = YAML.load_file(File.join(described_class::CHART, "files/recurring.yaml"))
+        actual = groups.flat_map do |group|
+          group.fetch("tasks").map { |task| [ task, group.fetch("seconds") ] }
+        end
+        expect(actual).to match_array(intervals.to_a)
+      end
     end
 
     def objects(docs) = docs.map { |d| "#{d['kind']}/#{d.dig('metadata', 'name')}" }.sort

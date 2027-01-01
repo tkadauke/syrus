@@ -1,0 +1,82 @@
+{{- if .Values.prometheusRules.enabled }}
+{{- $base := required "prometheusRules.runbookBaseUrl is required" .Values.prometheusRules.runbookBaseUrl | trimSuffix "/" }}
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: {{ include "syrus.fullname" . }}-alerts
+  labels:
+    {{- mergeOverwrite (include "syrus.labels" . | fromYaml) .Values.prometheusRules.labels | toYaml | nindent 4 }}
+spec:
+  groups:
+    - name: {{ include "syrus.fullname" . }}.alerts
+      rules:
+        - alert: SyrusInvariantViolated
+          expr: max by (invariant) (syrus_invariant_violations{severity="warning"}) > 0
+          for: 30m
+          labels:
+            severity: warning
+          annotations:
+            summary: 'Syrus invariant {{ "{{ $labels.invariant }}" }} has open warnings'
+            description: A warning has remained open for at least 30 minutes. Check the affected subjects and their last evaluation.
+            runbook_url: {{ printf "%s/syrus-invariant-violated.md" $base | quote }}
+        - alert: SyrusInvariantViolatedCritical
+          expr: >-
+            max by (invariant) (syrus_invariant_violations{severity="critical"}) > 0
+            or max by (invariant) (syrus_invariant_violation_oldest_age_seconds) > 7200
+          for: 15m
+          labels:
+            severity: critical
+          annotations:
+            summary: 'Syrus invariant {{ "{{ $labels.invariant }}" }} needs immediate attention'
+            description: A critical violation or a violation older than two hours has persisted for 15 minutes.
+            runbook_url: {{ printf "%s/syrus-invariant-violated.md" $base | quote }}
+        - alert: SyrusControlPlaneQueueStale
+          expr: max(syrus_global_queue_oldest_age_seconds{queue="control_plane"}) > 600
+          for: 15m
+          labels:
+            severity: critical
+          annotations:
+            summary: Syrus control-plane work is waiting for a worker
+            description: The oldest ready job has exceeded ten minutes of waiting time for 15 minutes. Check admission and landing progress.
+            runbook_url: {{ printf "%s/syrus-control-plane-queue-stale.md" $base | quote }}
+        - alert: SyrusNoLandings
+          expr: >-
+            max(syrus_landing_queue_depth) > 0
+            and max(increase(syrus_jobs_landed_total[3h])) == 0
+          for: 30m
+          labels:
+            severity: warning
+          annotations:
+            summary: Syrus has queued work but no recent landings
+            description: Work has been waiting for at least 30 minutes with no landings in the rolling three-hour window. Check merge train progress and pauses.
+            runbook_url: {{ printf "%s/syrus-no-landings.md" $base | quote }}
+        - alert: SyrusRecurringJobStale
+          # Prometheus normally renames the exported job label to exported_job.
+          expr: >-
+            {{- range $i, $group := .Files.Get "files/recurring.yaml" | fromYamlArray }}
+            {{- $tasks := join "|" $group.tasks }}
+            {{- if $i }}
+            or
+            {{- end }}
+            max by (job, exported_job) (
+              syrus_recurring_job_last_success_seconds{exported_job=~"{{ $tasks }}"}
+              or syrus_recurring_job_last_success_seconds{exported_job="",job=~"{{ $tasks }}"}
+            ) > {{ mul 3 $group.seconds }}
+            {{- end }}
+          for: 30m
+          labels:
+            severity: warning
+          annotations:
+            summary: 'Syrus recurring task {{ "{{ or $labels.exported_job $labels.job }}" }} is overdue'
+            description: For 30 minutes, the time since the last success has exceeded three scheduled intervals. Check the scheduler and workers.
+            runbook_url: {{ printf "%s/syrus-recurring-job-stale.md" $base | quote }}
+        - alert: SyrusMetricsAbsent
+          expr: absent(syrus_invariant_violations)
+          for: 15m
+          labels:
+            severity: critical
+          annotations:
+            summary: Syrus invariant metrics are missing
+            description: No invariant samples have been visible for 15 minutes. Check scraping and the global metrics sampler.
+            runbook_url: {{ printf "%s/syrus-metrics-absent.md" $base | quote }}
+{{- end }}

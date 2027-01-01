@@ -7,6 +7,7 @@ RSpec.describe "Syrus alert runbooks" do
     "syrus-invariant-violated.md" => true,
     "syrus-control-plane-queue-stale.md" => true,
     "syrus-no-landings.md" => false,
+    "syrus-metrics-absent.md" => false,
     "syrus-recurring-job-stale.md" => false
   }
 

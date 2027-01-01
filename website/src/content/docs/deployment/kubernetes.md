@@ -333,6 +333,21 @@ queue/run throughput, worker CPU/memory/disk and admission decisions, and fleet
 your cluster logging stack, scrape `/metrics` from a Prometheus instance, and
 alert on repeated worker failures or growing queue depth.
 
+To monitor stuck work, install the Prometheus Operator CRD and set
+`prometheusRules.enabled` to `true` in your Helm values (default `false`).
+Set `prometheusRules.labels` to match your Prometheus rule selector.
+The six alerts cover warning and critical invariant violations, control-plane
+delays, stalled landings, overdue recurring tasks and missing invariant
+metrics. Verify that Prometheus scrapes the invariant counts before enabling
+alerts. Missing counts for 15 minutes trigger a critical alert.
+
+Each alert links to a runbook on the Syrus default branch. To use your own
+copies, set `prometheusRules.runbookBaseUrl` to their GitHub directory.
+For automatic read-only investigations, register the repository and allow
+the directory in Alertmanager Investigations. The default allowlist entry
+to add is `tkadauke/syrus:docs/engineering/operations/runbooks`. Only the
+invariant and control-plane runbooks opt in.
+
 For split k3s worker pools, set `SYRUS_WORKER_CAPABILITIES` on each worker
 Deployment or DaemonSet to match the worker OS. Linux compute workers can
 usually rely on detected `os:linux`, while a native macOS worker pool should
