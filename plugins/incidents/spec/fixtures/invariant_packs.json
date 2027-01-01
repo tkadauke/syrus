@@ -70,6 +70,19 @@
       { "body": "" }
     ]
   },
+  "incident_graph_snapshots": {
+    "valid": {
+      "timeline_entry_id": 2
+    },
+    "invalid": {
+      "timeline_entry_id": 3
+    },
+    "related": {
+      "incident_timeline_entries": {
+        "id": 2
+      }
+    }
+  },
   "incident_media": {
     "valid": {
       "timeline_entry_id": 2

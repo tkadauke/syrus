@@ -121,6 +121,22 @@ module Api
             attachment_id: params[:attachment_id], revision: params[:revision], confirmed: params[:confirmed])
         end
 
+        def graphs
+          render json: ::Incidents::Graphs.new(params[:id]).list(before: params[:before])
+        end
+
+        def create_graph
+          raise ::Incidents::Decisions::Invalid unless request.media_type == "application/json" && request.raw_post.bytesize <= 600_000
+
+          # Rails removes null array members from params. Preserve explicit gaps.
+          body = JSON.parse(request.raw_post)
+          raise ::Incidents::Decisions::Invalid unless body.is_a?(Hash)
+
+          render json: ::Incidents::Graphs.new(params[:id]).publish_graph(body["payload"])
+        rescue JSON::ParserError
+          raise ::Incidents::Decisions::Invalid
+        end
+
         def media
           before = Integer(params[:before], 10) if params[:before]
           render json: ::Incidents::Media.new(params[:id]).list(before: before)
