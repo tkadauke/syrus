@@ -9,7 +9,7 @@ module Navigation
       def cancelled? = Process.clock_gettime(Process::CLOCK_MONOTONIC) >= deadline
     end
 
-    def initialize(catalog, params, deadline: nil)
+    def initialize(catalog, params, deadline = nil)
       @catalog = catalog
       @failed = false
       @deadline = deadline || now + BUDGET
@@ -29,7 +29,7 @@ module Navigation
       providers.each_with_index do |source, index|
         start = now
         deadline = start + (@deadline - start) / (providers.size - index)
-        batches[source] = self.class.new(@catalog, @params, deadline:).search(source, query)
+        batches[source] = self.class.new(@catalog, @params, deadline).search(source, query)
       end
       { batches: }
     end
