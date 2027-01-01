@@ -1,9 +1,8 @@
 import { Dashboard, type Report } from "./Dashboard"
 import { LinkSource } from "./Work"
-import { GroupChat } from "./GroupChat"
-import { Timeline, useTimelineComposer } from "./Timeline"
-import { ResponsePanel, type LiveResponse } from "./ResponsePanel"
-import { Participants } from "./Participants"
+import { IncidentOverview } from "./IncidentOverview"
+import { useTimelineComposer } from "./Timeline"
+import { type LiveResponse } from "./ResponsePanel"
 import { useState } from "react"
 import { Filing } from "./Filing"
 import { Button } from "@app/components/Button"
@@ -35,7 +34,7 @@ type Summary = {
   web_path: string
 }
 
-type Detail = Summary & {
+export type Detail = Summary & {
   merged?: boolean
   canonical?: Summary
   sources?: Summary[]
@@ -388,7 +387,6 @@ export function IncidentDetail({ reference }: { reference: string }) {
   const { t } = useT("incidents")
   const { state } = useLocation()
   const composer = useTimelineComposer()
-  const [decisionRequest, setDecisionRequest] = useState<number>()
   const [params] = useSearchParams()
   const source = ["source", "entry", "media", "work", "review", "digest", "cursor"].some((key) => params.has(key))
   const { data, isFetching, isError } = useIncidentData<{ incident: Detail } | { redirect_to: string }>(
@@ -399,32 +397,13 @@ export function IncidentDetail({ reference }: { reference: string }) {
   if ("redirect_to" in data) return <Navigate replace state={state} to={data.redirect_to} />
   const record = data.incident
   return (
-    <article className="mx-auto max-w-3xl space-y-4 break-words p-4">
-      <Link className="text-sm text-brand hover:underline" to={state?.incidentList ?? "/incidents"}>
-        {t("title")}
-      </Link>
+    <IncidentOverview record={record} composer={composer} back={state?.incidentList ?? "/incidents"}>
       {record.merged && (
         <Card>
           <p>{t("mergedSource")}</p>
           {record.canonical && <Entry record={record.canonical} />}
         </Card>
       )}
-      <Heading record={record} />
-      <h1 className="text-2xl font-semibold">{record.title}</h1>
-      <Card>
-        <h2 className="font-semibold">{record.planned ? t("objective") : t("impact")}</h2>
-        <p className="mt-2 whitespace-pre-wrap">{record.planned ? record.objective : record.impact}</p>
-      </Card>
-      <h2 className="font-semibold">{t("repositories")}</h2>
-      <ul>
-        {record.repositories.map((repo) => (
-          <li key={repo.id}>
-            <Link className="text-brand hover:underline" to={`/repositories/${repo.id}/plugin/incidents`}>
-              {repo.slug}
-            </Link>
-          </li>
-        ))}
-      </ul>
       {!!record.sources?.length && (
         <Card>
           <h2 className="font-semibold">{t("mergedSources")}</h2>
@@ -435,24 +414,7 @@ export function IncidentDetail({ reference }: { reference: string }) {
           ))}
         </Card>
       )}
-      {record.response && <ResponsePanel record={record} live={record.response} onMergeRequested={setDecisionRequest} />}
-      <details>
-        <summary className="cursor-pointer font-semibold">{t("intake")}</summary>
-        <dl className="grid gap-3 sm:grid-cols-2">
-          {Object.entries(record.intake ?? {}).map(([key, value]) => (
-            <div key={key} className="min-w-0">
-              <dt className="text-sm text-text-secondary">{t("fields." + key)}</dt>
-              <dd className="whitespace-pre-wrap">{key === "template" ? t(value) : value}</dd>
-            </div>
-          ))}
-        </dl>
-        {!record.planned && !record.intake?.cause && <p>{t("unknownCause")}</p>}
-      </details>
-      <GroupChat key={record.display_id} reference={record.display_id} />
-      <Timeline revealReview={setDecisionRequest} planned={record.planned} merged={record.merged} reference={record.display_id} composer={composer} />
-      <Decisions reference={record.display_id} revealId={decisionRequest} />
-      <Participants reference={record.display_id} repositories={record.repositories} />
-    </article>
+    </IncidentOverview>
   )
 }
 

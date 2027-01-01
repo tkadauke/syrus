@@ -175,3 +175,45 @@ test("incident results immediately follow filters on desktop and phone", async (
     await expect(page.getByRole("heading", { name: "Recent updates" })).toBeVisible()
   }
 })
+
+test("incident activity scrolls independently on desktop and stacks behind a direct jump on phones", async ({ page }) => {
+  const incident = { display_id: "INC-7", title: "Delayed builds", level: "L2", impact: "Slow requests\n".repeat(60), repositories: [] }
+  const items = Array.from({ length: 25 }, (_, i) => ({
+    operation: "event",
+    entry_id: i + 1,
+    user_id: 1,
+    occurred_at: "2026-01-01T00:00:00Z",
+    body: "Observation " + i
+  }))
+  await page.route("**/api/v1/app/incidents/INC-7**", (route) =>
+    route.fulfill({
+      json: {
+        incident,
+        readers: 2,
+        items: route.request().url().includes("comments=1") ? [] : items
+      }
+    })
+  )
+  await page.route("**/api/v1/app/incident_decisions?**", (route) => route.fulfill({ json: { decisions: [] } }))
+  for (const width of [1728, 1280, 390]) {
+    await page.setViewportSize({ width, height: width === 1728 ? 917 : 800 })
+    await page.goto("/incidents/INC-7")
+    const panel = page.getByRole("complementary", { name: "Activity" })
+    await expect(panel.getByRole("tab", { name: "Timeline", selected: true })).toBeVisible()
+    const jump = page.getByRole("link", { name: "Activity", exact: true })
+    if (width === 390) {
+      await expect(panel).not.toBeInViewport()
+      await jump.click()
+      await expect(panel.getByRole("tab", { name: "Timeline" })).toBeInViewport()
+    } else {
+      await expect(jump).toBeHidden()
+      const top = await panel.evaluate((node) => node.getBoundingClientRect().top)
+      await panel.getByText("Observation 24", { exact: true }).scrollIntoViewIfNeeded()
+      await expect(panel.getByText("Observation 0", { exact: true })).not.toBeInViewport()
+      expect(await panel.evaluate((node) => node.getBoundingClientRect().top)).toBeCloseTo(top)
+    }
+    await panel.getByRole("tab", { name: "Comments" }).click()
+    await expect(panel.getByText("No comments yet")).toBeVisible()
+    expect(await panel.evaluate((node) => node.scrollWidth <= node.clientWidth && node.getBoundingClientRect().right <= innerWidth)).toBe(true)
+  }
+})

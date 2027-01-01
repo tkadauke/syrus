@@ -615,7 +615,7 @@ Select the evidence to share, check
 its reader count and choose **Attach evidence**. This closes the request
 without creating another incident or adding a responder.
 
-If both reports are already filed, open the duplicate and choose **Merge
+If both reports are already filed, open the duplicate’s response actions menu and choose **Merge
 duplicate**. Review similar incidents or enter the reference to keep. Add
 your reason and evidence, then choose **Request confirmation**. In
 **Decisions**, check the destination and reader counts. A human responder
@@ -669,12 +669,30 @@ confirmation. Agents and bearer tokens cannot approve requests.
 A request to reopen an incident invalidates earlier pending review sign-offs.
 Check the new impact evidence before requesting another sign-off.
 
-The incident page keeps the lead, current and peak level, impact, findings,
-hypotheses, evidence and next steps together. Responders use **Update response**
-to revise the summary and schedule the next update. Decisions retains earlier
-versions and the reason for each change.
+The incident header shows the lead, repositories you can read, environment,
+current and peak level, and reader count. Use **Subscribe** to follow the
+incident. Responders can **Update response** or open the actions menu for
+other changes. Select **Review request** to check evidence and available
+actions. **Decisions** includes earlier requests and outcomes.
 
-Open **Timeline** to discuss an incident in Markdown. Check the reader count
+The header shows timing for the latest impact episode. Each impact window
+shows known milestones. An end time in the original report or a pending
+resolution stays separate until a responder approves the resolution.
+Planned events show their objective and scheduled window.
+
+- **Response** shows findings, hypotheses, next steps and any pending
+  resolution evidence. Open **Review** here for the review and prevention plan.
+- **Original report** shows the intake details.
+- **Evidence** contains linked work and follow-ups.
+- **Team** contains group chat, responders and audience controls.
+
+**Timeline** opens first. Choose **All entries** for the complete history,
+**Digest** for highlights or **Media** for uploads. Use **Comments** for
+discussion without audit events. Both tabs keep their own page and draft,
+including selected files, while you switch tabs. On a phone, choose
+**Activity** to jump to the tabs below the report.
+
+Post Markdown in **Comments**. Check the reader count
 before posting. Select a post number to follow replies, or mention a reader
 with `@user-42` using their user number. Responders can record an earlier
 event and see both its occurrence and recording times. **Digest** brings

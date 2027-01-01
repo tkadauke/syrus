@@ -306,7 +306,7 @@ as evidence, a proposal and an idempotency key. Reuse the key on retries.
 
 ## Merge duplicate incidents
 
-On the duplicate, choose **Merge duplicate**. Check the suggested active
+On the duplicate, open the response actions menu and choose **Merge duplicate**. Check the suggested active
 incidents or enter the reference of the incident to keep. Planned work can
 only merge with planned work. Add a rationale and evidence, then choose
 **Request confirmation**. Agents can suggest the same change through
@@ -328,7 +328,30 @@ discussion, uploads, links, authors and decisions. Links to individual
 entries stay on the original when you reply or choose **All entries**.
 No material or access rights move between incidents.
 
-## Discussion and digest
+## Incident details and activity
+
+The incident header shows the lead, repositories you can read, environment,
+current and peak level, and reader count. Use **Subscribe** to follow the
+incident. Responders can **Update response** or open the actions menu for
+other changes. Select **Review request** to check evidence and available
+actions. **Decisions** includes earlier requests and outcomes.
+
+The header shows timing for the latest impact episode. Each impact window
+shows known milestones. An end time in the original report or a pending
+resolution stays separate until a responder approves the resolution.
+Planned events show their objective and scheduled window.
+
+- **Response** shows findings, hypotheses, next steps and any pending
+  resolution evidence. Open **Review** here for the review and prevention plan.
+- **Original report** shows the intake details.
+- **Evidence** contains linked work and follow-ups.
+- **Team** contains group chat, responders and audience controls.
+
+**Timeline** opens first. Choose **All entries** for the complete history,
+**Digest** for highlights or **Media** for uploads. Use **Comments** for
+discussion without audit events. Both tabs keep their own page and draft,
+including selected files, while you switch tabs. On a phone, choose
+**Activity** to jump to the tabs below the report.
 
 Every reader can post Markdown, reply and edit their own comments. Check the
 reader count beside the composer before posting. Mention another reader with
@@ -402,7 +425,7 @@ again for current content.
 
 ### Optional group chat
 
-Open **Group chat** on the incident. Link an existing group you belong to,
+Open **Team → Group chat** on the incident. Link an existing group you belong to,
 or create an empty group with another reader. Membership stays separate.
 Only participants with incident access see the incident in the chat’s
 **Incidents** tab. Linking imports no messages. Mention the agent to start

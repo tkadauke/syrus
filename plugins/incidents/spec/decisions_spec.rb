@@ -93,6 +93,20 @@ RSpec.describe "Incident decisions", type: :request do
     expect(Incidents::Incident.count).to eq(0)
   end
 
+  it "shows pending requests even behind a full page of newer completed requests" do
+    stub_const("Incidents::DecisionPage::PER_PAGE", 1)
+    first = propose(resolution)
+    second = propose(resolution.merge(idempotency_key: "other"))
+    decide(second, "withdrawn")
+    expect(response).to be_successful
+
+    get path, params: { incident_id: incident.display_id }
+    expect(response.parsed_body.fetch("decisions").sole.fetch("id")).to eq(second.fetch("id"))
+    get path, params: { incident_id: incident.display_id, pending: "1" }
+    expect(response.parsed_body.fetch("decisions").sole).to include("id" => first.fetch("id"), "can_decide" => false, "can_withdraw" => true)
+    expect(response.parsed_body["next_before"]).to be_nil
+  end
+
   it "checks current role, access and revision, superseding stale evidence without resolving" do
     role = Incidents::Responder.create!(user_id: peer.id, incident: incident)
     row = propose(resolution)
