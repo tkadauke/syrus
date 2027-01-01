@@ -3,8 +3,8 @@ require "rails_helper"
 RSpec.describe Mcp::Tools::ReadJobTool do
   include ChatMcpDeploymentStages
 
-  let(:user) { Factories.user }
-  let(:repository) { Factories.repository(user: user) }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:repository) { Factories.repository(user: user) }
   let(:chat_session) { ChatSession.create!(user: user, repository: repository) }
 
   def server
@@ -58,7 +58,7 @@ RSpec.describe Mcp::Tools::ReadJobTool do
   end
 
   it "returns metadata, latest workflow summary, and transcript head/tail" do
-    job = Factories.job(repository: repository, issue_number: 123, issue_title: "Fix the aqueduct", branch_name: "syrus/issue-123", pr_number: 9)
+    job = Factories.job_with_run(repository: repository, issue_number: 123, issue_title: "Fix the aqueduct", branch_name: "syrus/issue-123", pr_number: 9)
     upstream = Factories.job_record(user: user, repository: repository, issue_title: "Survey the aqueduct", state: "closed")
     JobDependency.create!(job: job, depends_on_job: upstream, source: "manual")
     JobDependency.create!(
@@ -154,17 +154,19 @@ RSpec.describe Mcp::Tools::ReadJobTool do
   end
 
   it "does not preload every job log row through the workflow graph" do
-    job = Factories.job(repository: repository)
+    job = Factories.job_with_run(repository: repository)
     run = job.initial_run
-    50.times { |index| run.job_logs.create!(sequence: index, kind: "stdout", chunk: "chunk-#{index}") }
+    run.job_logs.insert_all!(50.times.map { |index| { sequence: index, kind: "stdout", chunk: "chunk-#{index}" } })
 
-    queries = capture_sql { call_tool(job_id: job.id) }
+    payload = nil
+    queries = capture_sql { payload = response_payload(call_tool(job_id: job.id)) }
 
-    expect(queries.grep(/SELECT [`"]?job_logs[`"]?\\.\\* FROM [`"]?job_logs[`"]? WHERE [`"]?job_logs[`"]?\\.[`"]?run_id[`"]? IN/i)).to be_empty
+    expect(payload.fetch(:transcript)).to include(total_chunks: 50, truncated: true)
+    expect(queries.grep(/SELECT [`"]?job_logs[`"]?\.\* FROM [`"]?job_logs[`"]? WHERE [`"]?job_logs[`"]?\.[`"]?run_id[`"]? (?:IN|=)/i)).to be_empty
   end
 
   it "includes commits_behind_base when the job has a known staleness distance" do
-    job = Factories.job(repository: repository)
+    job = Factories.job_record(repository: repository)
     job.update_column(:commits_behind_base, 7)
 
     response = call_tool(job_id: job.id)
@@ -176,7 +178,7 @@ RSpec.describe Mcp::Tools::ReadJobTool do
 
   it "includes landed_sha and configured deployment stages for landed jobs" do
     stub_deployment_stages(repository, "staging", "production")
-    job = Factories.job(repository: repository, landed_sha: "merge-sha", state: "closed")
+    job = Factories.job_record(repository: repository, landed_sha: "merge-sha", state: "closed")
     reached_at = Time.zone.parse("2026-07-30T12:00:00Z")
     job.deployment_stage_statuses.create!(stage_name: "staging", reached_at: reached_at, tag_sha: "tag-sha")
 
@@ -193,7 +195,7 @@ RSpec.describe Mcp::Tools::ReadJobTool do
 
   it "omits deployment stages for jobs that have not landed" do
     stub_deployment_stages(repository, "staging")
-    job = Factories.job(repository: repository, landed_sha: nil)
+    job = Factories.job_record(repository: repository, landed_sha: nil)
 
     response = call_tool(job_id: job.id)
     payload = response_payload(response)
@@ -205,7 +207,7 @@ RSpec.describe Mcp::Tools::ReadJobTool do
 
   it "omits deployment stages when the repository has none configured" do
     stub_deployment_stages(repository)
-    job = Factories.job(repository: repository, landed_sha: "merge-sha", state: "closed")
+    job = Factories.job_record(repository: repository, landed_sha: "merge-sha", state: "closed")
 
     response = call_tool(job_id: job.id)
     payload = response_payload(response)
@@ -217,7 +219,7 @@ RSpec.describe Mcp::Tools::ReadJobTool do
 
   it "includes approval evidence, invalidation evidence, and landing blocker override grant when present" do
     admin = Factories.user(admin: true)
-    job = Factories.job(
+    job = Factories.job_record(
       repository: repository,
       approval_evidence: { "rule" => "if_graders_pass", "source" => "ScheduledTasks::Task#7", "grader_step_id" => 99 },
       invalidation_evidence: [ "https://github.com/acme/widgets/pull/12" ],
@@ -240,7 +242,7 @@ RSpec.describe Mcp::Tools::ReadJobTool do
   end
 
   it "omits approval evidence, invalidation evidence, and landing blocker override grant when absent" do
-    job = Factories.job(repository: repository)
+    job = Factories.job_record(repository: repository)
 
     response = call_tool(job_id: job.id)
     payload = response_payload(response)
@@ -253,7 +255,7 @@ RSpec.describe Mcp::Tools::ReadJobTool do
   end
 
   it "reads jobs outside the chat repository when they belong to the chat user" do
-    other = Factories.job(repository: Factories.repository(user: user))
+    other = Factories.job_record(repository: Factories.repository(user: user))
 
     response = call_tool(job_id: other.id)
     payload = response_payload(response)
@@ -264,7 +266,7 @@ RSpec.describe Mcp::Tools::ReadJobTool do
 
   it "allows an admin to read another user's job" do
     admin = Factories.user(admin: true)
-    other_job = Factories.job(repository: Factories.repository(user: Factories.user))
+    other_job = Factories.job_record(repository: Factories.repository(user: Factories.user))
     admin_session = ChatSession.create!(user: admin)
     admin_server = MCP::Server.new(
       name: "syrus-chat-sidecar",
@@ -280,7 +282,7 @@ RSpec.describe Mcp::Tools::ReadJobTool do
   end
 
   it "includes epic dependencies in the dependency list" do
-    job = Factories.job(repository: repository)
+    job = Factories.job_record(repository: repository)
     upstream_epic = Factories.epic(repository: repository, user: user, title: "Aqueduct surveying")
     JobDependency.create!(job: job, depends_on_epic: upstream_epic, source: "manual")
 
@@ -303,7 +305,7 @@ RSpec.describe Mcp::Tools::ReadJobTool do
       cron_expression: "0 3 * * *",
       pr_pileup_policy: "skip"
     )
-    job = Factories.job(repository: repository, kind: "cron", issue_number: nil, scheduled_task_id: task.id)
+    job = Factories.job_record(repository: repository, kind: "cron", issue_number: nil, scheduled_task_id: task.id)
 
     response = call_tool(job_id: job.id)
     payload = response_payload(response)
@@ -313,7 +315,7 @@ RSpec.describe Mcp::Tools::ReadJobTool do
   end
 
   it "returns all workflows in newest-first index order" do
-    job = Factories.job(repository: repository)
+    job = Factories.job_with_run(repository: repository)
     older = job.latest_workflow
     older.update!(created_at: 2.hours.ago)
     newer = Workflow.create!(job: job, trigger_kind: "pr_comment", created_at: 1.hour.ago)

@@ -4,8 +4,9 @@ require_relative "../../support/test_insights_examples"
 RSpec.describe TestInsights::RunResults do
   include TestInsightsExamples
 
-  let(:user) { Factories.user }
-  let(:repository) { Factories.repository(user: user) }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:repository) { Factories.repository(user: user) }
+  let_it_be(:job) { Factories.job_with_run(user: user, repository: repository) }
 
   def build_test_run(run:, grader_name: "rspec", **attrs)
     TestInsights::TestRun.create!(
@@ -38,8 +39,6 @@ RSpec.describe TestInsights::RunResults do
   end
 
   it "returns an empty job payload when no workflow has ingested tests" do
-    job = Factories.job(user: user, repository: repository)
-
     payload = described_class.for_job(job: job)
 
     expect(payload).to include(job_id: job.id, job_slug: job.slug, workflow_id: nil, test_runs: [])
@@ -47,7 +46,6 @@ RSpec.describe TestInsights::RunResults do
   end
 
   it "returns compact passing run summaries without suites by default" do
-    job = Factories.job(user: user, repository: repository)
     run = job.initial_run
     test_run = build_test_run(run: run, total_count: 2, passed_count: 2, duration_ms: 250)
     build_test_case(test_run: test_run, name: "passes")
@@ -68,7 +66,6 @@ RSpec.describe TestInsights::RunResults do
   end
 
   it "includes bounded failed and error cases with flakiness annotations" do
-    job = Factories.job(user: user, repository: repository)
     run = job.initial_run
     identity = TestInsights::TestIdentity.create!(
       repository: repository,
@@ -93,7 +90,6 @@ RSpec.describe TestInsights::RunResults do
   end
 
   it "filters job results to the latest workflow with ingested tests and optional grader name" do
-    job = Factories.job(user: user, repository: repository)
     older_run = job.initial_run
     older_test_run = build_test_run(run: older_run, grader_name: "rspec")
     build_test_case(test_run: older_test_run, name: "old")
@@ -112,7 +108,6 @@ RSpec.describe TestInsights::RunResults do
   end
 
   it "can include slow cases and full suite grouping" do
-    job = Factories.job(user: user, repository: repository)
     run = job.initial_run
     test_run = build_test_run(run: run, total_count: 2, passed_count: 2)
     build_test_case(test_run: test_run, name: "fast", suite_name: "A", duration_ms: 10)
@@ -128,7 +123,6 @@ RSpec.describe TestInsights::RunResults do
   end
 
   it "bounds suite cases and truncates legacy failure fields" do
-    job = Factories.job(user: user, repository: repository)
     run = job.initial_run
     test_run = build_test_run(run: run, total_count: 4, passed_count: 3, failed_count: 1)
     failure = build_test_case(
@@ -155,7 +149,6 @@ RSpec.describe TestInsights::RunResults do
   end
 
   it "batch-loads cases and suite counts across test runs" do
-    job = Factories.job(user: user, repository: repository)
     add_run = lambda do |index|
       test_run = build_test_run(run: job.initial_run, grader_name: "grader #{index}", total_count: 2, passed_count: 1, failed_count: 1)
       build_test_case(test_run: test_run, name: "failure #{index}", status: "failed")
@@ -178,7 +171,6 @@ RSpec.describe TestInsights::RunResults do
   end
 
   it "bounds the case records loaded per run as more cases fall outside the suite limit" do
-    job = Factories.job(user: user, repository: repository)
     limit = 2
     runs = %w[rspec jest].map do |grader|
       build_test_run(run: job.initial_run, grader_name: grader, total_count: 3, passed_count: 3)
@@ -211,7 +203,6 @@ RSpec.describe TestInsights::RunResults do
   end
 
   it "paginates and filters all cases while preserving complete run aggregates" do
-    job = Factories.job(user: user, repository: repository)
     test_run = build_test_run(run: job.initial_run, total_count: 674, passed_count: 672, failed_count: 1, error_count: 1)
     now = Time.current
     rows = 674.times.map do |index|
@@ -245,12 +236,19 @@ RSpec.describe TestInsights::RunResults do
   end
 
   it "loads only the requested page of case records" do
-    job = Factories.job(user: user, repository: repository)
     test_run = build_test_run(run: job.initial_run, total_count: 120, passed_count: 120)
-    120.times { |index| build_test_case(test_run: test_run, name: "case #{index}", suite_name: "Suite #{index / 20}") }
+    rows = 120.times.map do |index|
+      {
+        test_run_id: test_run.id, repository_id: repository.id,
+        name: "case #{index}", suite_name: "Suite #{index / 20}",
+        file_path: "spec/example_spec.rb", status: "passed", duration_ms: 50
+      }
+    end
+    TestInsights::TestCase.insert_all!(rows)
     page_queries = lambda do |size|
       insight_queries do
         payload = described_class.for_job(job: job, paginate_cases: true, per_page: size)
+        expect(payload.fetch(:pagination)).to include(filtered_total: 120, per_page: size)
         expect(payload.fetch(:suites).sum { |suite| suite.fetch(:test_cases).size }).to eq(size)
       end
     end
@@ -262,7 +260,6 @@ RSpec.describe TestInsights::RunResults do
   end
 
   it "degrades a malformed test run instead of failing the whole payload" do
-    job = Factories.job(user: user, repository: repository)
     run = job.initial_run
     test_run = build_test_run(run: run)
     build_test_case(test_run: test_run, name: "passes")
