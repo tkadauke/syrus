@@ -7,6 +7,7 @@ RSpec.describe "e2e:seed" do
   end
 
   before do
+    SyrusSearchDatabaseTasks.prepare!
     Rake::Task["e2e:seed"].reenable
     allow(Rails.env).to receive(:development?).and_return(true)
   end

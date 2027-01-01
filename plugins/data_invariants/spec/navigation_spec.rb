@@ -2,6 +2,8 @@ require "rails_helper"
 require Rails.root.join("spec/support/shared_examples/navigation_provider")
 
 RSpec.describe "Data Invariants navigation", type: :request do
+  include_context "navigation metadata for functional requests"
+
   let!(:admin) { Factories.user(admin: true) }
   let(:user) { Factories.user(admin: false) }
   let(:plugin) { PluginRecord.find_by!(name: "data_invariants") }

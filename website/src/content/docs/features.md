@@ -469,7 +469,8 @@ exactly one native notification per event either way.
 ## Go to… dialog
 
 Press **G** or choose **Go to…** in the page header (or the search icon in the
-mobile header) to open a quick navigation dialog. It lists the pages you can
+mobile header) to open a quick navigation dialog. On desktop, look beside the
+chat title when reading a conversation. The dialog lists the pages you can
 use, including enabled plugins' pages and, for admins, admin pages. Pages you
 hid from the sidebar stay reachable. The sidebar **Search…** field and its
 `/` and Cmd/Ctrl+K shortcuts are unchanged.
