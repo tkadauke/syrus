@@ -894,9 +894,13 @@ describe("App chat messages", () => {
     expect(timeEl).toHaveAttribute("dateTime", recentCreatedAt)
   })
 
-  it("shows absolute timestamp on chat message with created_at more than 24 hours ago (same year)", async () => {
-    const now = new Date()
-    const pastDate = new Date(now.getFullYear(), 0, 15, 10, 29, 0)
+  it("shows absolute timestamp on chat message with created_at more than 24 hours ago (same year)", async ({ onTestFinished }) => {
+    vi.useFakeTimers({ toFake: ["Date"] })
+    onTestFinished(() => {
+      vi.useRealTimers()
+    })
+    vi.setSystemTime(new Date("2026-06-15T12:00:00Z"))
+    const pastDate = new Date("2026-01-15T15:29:00Z")
     const oldCreatedAt = pastDate.toISOString()
     vi.spyOn(window, "fetch").mockImplementation(
       async () =>

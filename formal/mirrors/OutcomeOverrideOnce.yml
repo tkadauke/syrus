@@ -25,7 +25,7 @@ models:
   - path: app/services/workflow_outcome_overrides/candidate_resolver.rb
     owner: CandidateResolver
     method: review_candidates
-    sha: 74add321b69ccffe
+    sha: 1045b9247c287994
   - path: app/services/workflow_outcome_overrides/review_gate.rb
     owner: ReviewGate
     constant: SKIPS

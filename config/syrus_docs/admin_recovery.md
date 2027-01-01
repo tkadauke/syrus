@@ -60,8 +60,13 @@ When a review cannot run, submit its result or capture evidence, open
 first. If retry cannot resolve it, an operator with write access and override
 permission can enter a reason and select **Confirm override**. This audited
 exception covers one required or optional review on the displayed commit.
-A blocked review shows the reason instead. In chat, ask to override the failed
-review and confirm the proposed action after checking its scope.
+If you cannot skip the review, Syrus explains why. For a failed panel, you may
+still be able to override an individual vote. This retries the panel and
+counts only that vote as approval for this revision. Check the other findings
+before continuing.
+
+In chat, ask to override the failed review and confirm the proposed action
+after checking its scope.
 
 Restart mechanics and deployed recovery procedures live in [admin recovery
 operations](../../docs/engineering/operations/admin-recovery.md). Admin React

@@ -20,13 +20,24 @@ export function FailedReviewOverrides({ jobId }: { jobId: number }) {
   const { t } = useT("jobs")
   const query = useOverrides(jobId)
   if (query.isError) return <p className="text-sm text-danger-text">{t("review_overrides_load_error")}</p>
-  const reviews = query.data?.candidates?.filter((item) => ["required_review", "optional_review"].includes(item.gate_kind)) ?? []
   const denials = query.data?.denied_reviews ?? []
+  const failedSteps = new Set(denials.map((item) => item.step_id))
+  const reviews =
+    query.data?.candidates?.filter(
+      (item) =>
+        ["required_review", "optional_review"].includes(item.gate_kind) ||
+        (failedSteps.has(item.step_id) && ["review", "reviewer_infrastructure"].includes(item.gate_kind))
+    ) ?? []
   if (!reviews.length && !denials.length) return null
 
   return (
     <div className="space-y-3 border-t border-border pt-3 text-sm wrap-anywhere">
       <h3 className="font-semibold text-text-primary">{t("review_overrides_title")}</h3>
+      {denials.map((item) => (
+        <p key={item.step_id}>
+          <strong>{item.label}</strong> — {item.message}
+        </p>
+      ))}
       {reviews.map((candidate) =>
         candidate.policy === "deny" || !candidate.technically_overridable ? (
           <p key={candidate.fingerprint_digest}>
@@ -36,11 +47,6 @@ export function FailedReviewOverrides({ jobId }: { jobId: number }) {
           <OverrideForm key={candidate.fingerprint_digest} candidate={candidate} jobId={jobId} />
         )
       )}
-      {denials.map((item) => (
-        <p key={item.step_id}>
-          <strong>{item.label}</strong> — {item.message}
-        </p>
-      ))}
     </div>
   )
 }

@@ -201,9 +201,13 @@ failed Run, and continues without that review’s approval for this commit only.
 A new commit needs fresh review. If you cannot override, the Job shows why,
 for example a changed commit or insufficient permissions.
 
-A request for changes is a separate decision. In the Workflow graph, an
-authorized operator can override a panel’s verdict before repair starts.
-Member votes remain visible.
+A request for changes is a separate decision. If a panel fails, **Failed review
+overrides** can offer individual votes even when you cannot skip the review.
+Overriding one vote retries the panel and counts that vote as approval for this
+revision. Other votes still apply.
+
+In the Workflow graph, an authorized operator can override a panel’s verdict
+before repair starts. Member votes remain visible.
 
 In chat, ask to “override the failed review” and name the Job. The agent uses
 `inspect_workflow_outcome_overrides` to explain the options and consequences.
