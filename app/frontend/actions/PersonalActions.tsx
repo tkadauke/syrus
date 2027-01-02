@@ -1,4 +1,4 @@
-import { useCallback, useId, useLayoutEffect, useState } from "react"
+import { useCallback, useEffect, useId, useLayoutEffect, useState } from "react"
 import { useQueryClient, type QueryClient } from "@tanstack/react-query"
 import { useActionContext, useActionPublisher } from "./ActionScope"
 import type { Context, Target } from "./types"
@@ -8,6 +8,7 @@ import { Select } from "../components/Select"
 import { NoticeToast } from "../components/NoticeToast"
 import { Modal } from "../components/Modal"
 import { useT } from "../hooks/useT"
+import { reportHandledError } from "../lib/handledErrorReporting"
 import { PersonalMenu, panelClass } from "./PersonalMenu"
 import type { ColorTheme } from "../api/themes"
 
@@ -56,6 +57,14 @@ export function PersonalActions(props: Props) {
   const close = useCallback(() => setOpen(false), [])
   const [pending, setPending] = useState<Pending>()
   useActionPublisher({ focus: { type: props.surface, id, revision: String(account) }, ...(props.current && { current: props.current }) })
+  useEffect(() => {
+    if (!account || props.surface !== "inbox") return
+    // Fetch the module alongside the inbox. Discovery still runs through the
+    // shared client with fresh account and permission checks on every open.
+    void import("./providers/personal").catch((cause) => {
+      reportHandledError(cause, { surface: "actions", operation: "discover", stage: "preload", recoverability: "retryable" })
+    })
+  }, [account, props.surface])
   useLayoutEffect(() => {
     owners.set(id, {
       ...props,

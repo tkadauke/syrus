@@ -4,6 +4,8 @@
     "actions": "Aktionen",
     "find": "Ziel suchen…",
     "empty": "Keine passenden Aktionen oder Ziele.",
+    "discovery_failed": "Die Aktionen für den Posteingang konnten nicht geladen werden.",
+    "retry": "Erneut versuchen",
     "failed": "Die Aktion ist fehlgeschlagen. Aktualisiere die Seite und versuche es erneut.",
     "mark_all_read_review": "Alle ungelesenen Benachrichtigungen dieses Kontos als gelesen markieren?",
     "delete_theme_review": "Dieses eigene Design endgültig löschen?",
