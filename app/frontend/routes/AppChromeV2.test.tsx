@@ -1,3 +1,4 @@
+import { ActionScope } from "../actions/ActionScope"
 import { latestJsonRequest } from "../../../spec/support/jsonRequest"
 import { jsonResponse } from "../testSupport"
 import { QueryClient, QueryClientProvider, useQuery } from "@tanstack/react-query"
@@ -2750,6 +2751,24 @@ describe("AppChromeV2 desktop sidebar collapse", () => {
 describe("AppChromeV2 Go to… dialog", () => {
   beforeEach(() => window.localStorage.clear())
 
+  it("opens Actions from the touch header with shortcuts disabled and switches back to navigation", async () => {
+    const restore = mockNarrowViewport()
+    try {
+      const bootstrap = bootstrapPayload()
+      renderAppChrome(<LocationProbe />, { bootstrap: { ...bootstrap, current_user: { ...bootstrap.current_user!, go_to_shortcuts_enabled: false } } })
+      const trigger = screen.getByRole("button", { name: "Open Actions" })
+      expect(trigger).not.toHaveAttribute("aria-keyshortcuts")
+      fireEvent.keyDown(window, { key: ">" })
+      expect(screen.queryByRole("dialog")).toBeNull()
+      fireEvent.click(trigger)
+      fireEvent.click(await screen.findByRole("option", { name: /Switch to Go to/ }))
+      expect(await screen.findByRole("combobox", { name: "Search destinations" })).toHaveFocus()
+      expect(screen.getByTestId("location")).toHaveTextContent("/settings")
+    } finally {
+      restore()
+    }
+  })
+
   it("opens one dialog from the desktop sidebar and lists sidebar destinations", () => {
     renderAppChrome(<LocationProbe />)
 
@@ -4246,7 +4265,12 @@ function renderAppChrome(
   } = {}
 ) {
   const queryClient = options.queryClient ?? new QueryClient({ defaultOptions: { queries: { retry: false } } })
-  const chrome = <AppChromeV2 initialBootstrap={options.bootstrap ?? bootstrapPayload()}>{ui}</AppChromeV2>
+  const bootstrap = options.bootstrap ?? bootstrapPayload()
+  const chrome = (
+    <ActionScope bootstrap={bootstrap}>
+      <AppChromeV2 initialBootstrap={bootstrap}>{ui}</AppChromeV2>
+    </ActionScope>
+  )
 
   return render(
     <QueryClientProvider client={queryClient}>

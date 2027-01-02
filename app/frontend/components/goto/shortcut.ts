@@ -30,20 +30,20 @@ export function modalOpen() {
   return Boolean(document.querySelector(MODAL_SELECTOR))
 }
 
-/** Opens on an unmodified `g` outside typing, IME, terminals, editors, modals and key repeats. */
-export function useGoToShortcut(onOpen: () => void, enabled: boolean) {
+/** Match the produced character. Shift can be needed for punctuation on some layouts. */
+export function useGoToShortcut(onOpen: () => void, enabled: boolean, key = "g") {
   useEffect(() => {
     if (!enabled) return
     function onKeyDown(event: KeyboardEvent) {
-      if (event.key !== "g" || event.repeat || event.isComposing || event.keyCode === 229 || event.defaultPrevented) return
-      if (event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return
-      if (shortcutOwnedBy(event.target) || shortcutOwnedBy(document.activeElement) || modalOpen()) return
+      if (event.key !== key || event.repeat || event.isComposing || event.keyCode === 229 || event.defaultPrevented) return
+      if (event.ctrlKey || event.metaKey || event.altKey || (key === "g" && event.shiftKey) || event.getModifierState("AltGraph")) return
+      if (event.composedPath().some(shortcutOwnedBy) || shortcutOwnedBy(event.target) || shortcutOwnedBy(document.activeElement) || modalOpen()) return
       event.preventDefault()
       onOpen()
     }
     window.addEventListener("keydown", onKeyDown)
     return () => window.removeEventListener("keydown", onKeyDown)
-  }, [enabled, onOpen])
+  }, [enabled, key, onOpen])
 }
 
 export function favoriteSurface(open: boolean, target: EventTarget | null) {

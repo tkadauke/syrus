@@ -1,3 +1,6 @@
+import { runFocus } from "./jobDetail/actionFocus"
+import { useActionPublisher } from "../actions/ActionScope"
+import { actionTarget } from "../components/goto/actionTarget"
 import { routePrefix } from "../lib/routing"
 import { TrainRepairs } from "../components/TrainRepairs"
 import { usePluginBacklinks } from "../components/PluginBacklinks"
@@ -261,6 +264,7 @@ export function JobDetailRoute() {
       )
     : null
   const job = detail.data?.job
+  useActionPublisher({ current: actionTarget("job", detail.isSuccess ? job : undefined), focus: runFocus(payload) })
   const pageTitle = job ? (job.issue_title ? `${jobSlug(job.id)}: ${job.issue_title}` : jobSlug(job.id)) : id ? `JOB-${id}` : undefined
   usePageTitle(pageTitle)
 

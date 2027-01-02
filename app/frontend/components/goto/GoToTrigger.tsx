@@ -30,3 +30,21 @@ export function GoToTrigger({
     </button>
   )
 }
+
+export function ActionsTrigger({ onOpen, touch, collapsed, shortcut }: { onOpen: () => void; touch?: boolean; collapsed?: boolean; shortcut: string | null }) {
+  const { t } = useTranslation("nav")
+  const label = t("palette.open")
+  return (
+    <button
+      type="button"
+      aria-label={label}
+      aria-haspopup="dialog"
+      aria-keyshortcuts={shortcut ?? undefined}
+      title={shortcut ? `${label} (${shortcut})` : label}
+      className={collapsed ? styles.triggerRail : `${styles.triggerIcon} ${touch ? "h-11 w-11" : "h-9 w-9"}`}
+      onClick={onOpen}
+    >
+      <GoToIcon name="actions" />
+    </button>
+  )
+}

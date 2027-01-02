@@ -1,19 +1,16 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query"
-import { createContext, useContext } from "react"
+import { createContext } from "react"
 import type { BootstrapPayload } from "../../api/bootstrap"
 import { patchJson } from "../../api/client"
 
 export const ShortcutPreference = createContext({
+  actionsKey: ">" as string | null,
   enabled: true,
   saving: false,
   failed: false,
   toggle: () => {},
   reconcile: (_enabled: boolean) => {}
 })
-
-export function useGoToShortcutEnabled() {
-  return useContext(ShortcutPreference).enabled
-}
 
 export function useShortcutPreference(user: BootstrapPayload["current_user"] | undefined) {
   const queryClient = useQueryClient()
@@ -33,6 +30,7 @@ export function useShortcutPreference(user: BootstrapPayload["current_user"] | u
   })
 
   return {
+    actionsKey: enabled && !save.isPending ? ">" : null,
     enabled: enabled && !save.isPending,
     saving: save.isPending,
     failed: save.isError,

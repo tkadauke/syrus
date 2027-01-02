@@ -1,3 +1,4 @@
+import { useActionPublisher } from "@app/pluginSdk"
 import { useEffect, useState } from "react"
 import { useQuery } from "@tanstack/react-query"
 import { Link, useLocation } from "react-router-dom"
@@ -73,6 +74,12 @@ function Fact({ label, children }: { label: string; children: React.ReactNode })
 function MonitorBody({ detail, monitorId }: { detail: MonitorDetail; monitorId: number }) {
   const { t } = useT("monitors")
   const { monitor } = detail
+  useActionPublisher(
+    {
+      current: { type: "monitor", id: String(monitor.id), revision: JSON.stringify([monitor.version_number, monitor.enabled, monitor.state]) }
+    },
+    "monitors"
+  )
 
   return (
     <div className="space-y-8">

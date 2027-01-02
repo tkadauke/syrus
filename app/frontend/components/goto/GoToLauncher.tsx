@@ -1,9 +1,9 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query"
-import { useEffect, useMemo, useRef, useState } from "react"
+import { useContext, useLayoutEffect, useEffect, useMemo, useRef, useState } from "react"
 import { useTranslation } from "react-i18next"
 import { fetchAdminPluginPages } from "../../api/adminPluginPages"
 import type { SidebarPluginPage } from "../../api/sidebarPages"
-import { useShortcutHint } from "../../contexts/ShortcutsContext"
+import { ShortcutLayer, useShortcutHint } from "../../contexts/ShortcutsContext"
 import { buildAdminNavItems } from "../../routes/appChromeV2/adminNav"
 import type { MergedNavItem } from "../../routes/appChromeV2/sidebarNav"
 import { safePath } from "../../navigation/catalog"
@@ -13,9 +13,15 @@ import type { Manifest } from "../../navigation/types"
 import { useNavigationVisits } from "./useNavigationVisits"
 import { GoToDialog } from "./GoToDialog"
 import { useGoToShortcut } from "./shortcut"
-import { useGoToShortcutEnabled } from "./shortcutPreference"
+import { useActionContext } from "../../actions/ActionScope"
+import { bindPalette } from "../../actions/providers/palette"
+import { NoticeToast } from "../NoticeToast"
+import { ActionsDialog } from "./ActionsDialog"
+import { ShortcutPreference } from "./shortcutPreference"
 
 type Props = {
+  actionsQuery?: string | null
+  onActions?: (query: string) => void
   open: boolean
   onOpenChange: (open: boolean) => void
   prefix: string
@@ -37,6 +43,8 @@ type Props = {
  * navigation manifest, never from the dialog itself.
  */
 export function GoToLauncher({
+  actionsQuery = null,
+  onActions,
   open,
   onOpenChange,
   prefix,
@@ -51,7 +59,33 @@ export function GoToLauncher({
 }: Props) {
   const { t, i18n } = useTranslation(["nav", "admin"])
   const queryClient = useQueryClient()
-  const shortcutEnabled = useGoToShortcutEnabled()
+  const { enabled: shortcutEnabled, actionsKey } = useContext(ShortcutPreference)
+  const store = useActionContext()
+  const [notice, setNotice] = useState<string>()
+  const recent = useRef<{ account: number; ids: string[] }>({ account: 0, ids: [] })
+  const [generation, setGeneration] = useState(0)
+  const callbacks = useRef({ onActions, onOpenChange })
+  callbacks.current = { onActions, onOpenChange }
+  useLayoutEffect(() => {
+    const account = store?.snapshot().account
+    if (!account || !callbacks.current.onActions) return
+    if (recent.current.account !== account) recent.current = { account, ids: [] }
+    return bindPalette({
+      account,
+      actions: () => {
+        setGeneration((value) => value + 1)
+        callbacks.current.onActions?.("")
+      },
+      destinations: () => callbacks.current.onOpenChange(true)
+    })
+  }, [store])
+  const actionShortcut = Boolean(actionsKey && onActions && !open)
+  useGoToShortcut(() => onActions?.(""), actionShortcut, actionsKey ?? ">")
+  useShortcutHint(actionsKey ?? ">", actionShortcut, {
+    description: t("nav:palette.open"),
+    group: t("nav:shortcuts.group_global"),
+    groupOrder: 0
+  })
   const adminPages = useQuery({
     queryKey: ["admin", "plugin_pages"],
     queryFn: fetchAdminPluginPages,
@@ -120,18 +154,38 @@ export function GoToLauncher({
   }, [admin, adminPages.data, featureFlags, i18n, manifest, sidebarItems, sidebarPages, t])
 
   return (
-    <GoToDialog
-      client={client}
-      onPick={onPick}
-      persistFavorites={Boolean(manifest?.providers.length)}
-      manifest={manifest}
-      navigate={navigate}
-      onClose={() => onOpenChange(false)}
-      open={open}
-      page={page}
-      prefix={prefix}
-      repositoryId={repositoryId}
-      targets={targets}
-    />
+    <>
+      {notice && <NoticeToast message={notice} onDismiss={() => setNotice(undefined)} />}
+      {open && actionsQuery !== null && store && (
+        <ShortcutLayer>
+          <ActionsDialog
+            key={generation}
+            store={store}
+            initialQuery={actionsQuery}
+            recent={recent.current.ids}
+            onRecent={(id) => {
+              recent.current.ids = [id, ...recent.current.ids.filter((other) => other !== id)].slice(0, 8)
+            }}
+            onNotice={setNotice}
+            onClose={() => onOpenChange(false)}
+            onGoTo={() => onOpenChange(true)}
+          />
+        </ShortcutLayer>
+      )}
+      <GoToDialog
+        onActions={onActions}
+        client={client}
+        onPick={onPick}
+        persistFavorites={Boolean(manifest?.providers.length)}
+        manifest={manifest}
+        navigate={navigate}
+        onClose={() => onOpenChange(false)}
+        open={open && actionsQuery === null}
+        page={page}
+        prefix={prefix}
+        repositoryId={repositoryId}
+        targets={targets}
+      />
+    </>
   )
 }

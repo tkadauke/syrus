@@ -13,6 +13,9 @@ export type Presentation = {
   inventory: readonly number[]
   group: string
   label: string
+  description?: string
+  consequence?: string
+  fields?: readonly { key: string; label: string; type?: "text" | "number"; options?: readonly { value: string; label: string }[]; optional?: boolean }[]
   aliases: readonly string[]
   icon: ComponentType<{ className?: string }>
   target: "global" | "current" | "focus" | "selection" | "explicit"

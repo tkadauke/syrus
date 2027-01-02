@@ -24,6 +24,7 @@ module RepositorySummarySerialization
       effective_agent_provider_label: agent_provider_label(effective_provider),
       github_url: "https://github.com/#{repository.slug}",
       created_at: repository.created_at.iso8601,
+      updated_at: repository.updated_at.iso8601(6),
       owner_user: owner_user_json(repository.user),
       github_rate_limit: github_rate_limit_json(repository.user),
       ci_health: repository.ci_health,

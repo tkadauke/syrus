@@ -1,3 +1,5 @@
+import { useActionPublisher } from "../../actions/ActionScope"
+import { actionTarget } from "../../components/goto/actionTarget"
 import {
   SortableColumnHeader,
   TimestampCell,
@@ -87,6 +89,12 @@ export function JobsDashboardTable({
   const [selectedIds, setSelectedIds] = useState<Set<number>>(() => new Set())
   const visibleIds = useMemo(() => items.map((item) => item.id), [items])
   const selectedArray = useMemo(() => Array.from(selectedIds), [selectedIds])
+  const selection = useMemo(() => {
+    const byId = new Map(items.map((item) => [item.id, item]))
+    const targets = selectedArray.map((id) => actionTarget("job", byId.get(id)))
+    return targets.every((target) => target !== undefined) ? targets : []
+  }, [items, selectedArray])
+  useActionPublisher({ selection })
   const allSelected = visibleIds.length > 0 && visibleIds.every((id) => selectedIds.has(id))
 
   useEffect(() => {

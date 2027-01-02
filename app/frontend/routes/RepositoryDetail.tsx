@@ -1,3 +1,5 @@
+import { useActionPublisher } from "../actions/ActionScope"
+import { actionTarget } from "../components/goto/actionTarget"
 import { PluginBacklinks } from "../components/PluginBacklinks"
 import { type RepositoryDetailQueryKey, appendSearch, buttonClass, repositoryDetailPageSearch, repositoryDetailQueryKey } from "./repositoryDetail/shared"
 import { PanelMessage } from "../components/PanelMessage"
@@ -85,6 +87,7 @@ export function RepositoryDetailRoute() {
     isPending: detail.isPending || jobs.isPending || delivery.isPending || syrusYml.isPending
   }
   usePageTitle(payload?.repository.slug)
+  useActionPublisher({ current: actionTarget("repository", composedDetail.isError ? undefined : payload?.repository) })
 
   return <RepositoryDetail activeTab={tab} detail={composedDetail} prefix={prefix} queryKey={detailQueryKey} />
 }

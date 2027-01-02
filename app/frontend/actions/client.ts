@@ -6,12 +6,12 @@ import { providers } from "./providers"
 import { prepareWorkflow } from "./types"
 import type { Choice, Command, Context, Provider, Result, Row, Target } from "./types"
 
-type Hooks = { result?(result: Result): void; invalidate?(keys: readonly string[]): void; stale?(): void }
+type Hooks = { failure?(): void; result?(result: Result): void; invalidate?(keys: readonly string[]): void; stale?(): void }
 type Visibility = { key: string; disabled: string | null }
 type Entry = { row: Row; command: Command; provider: Provider; owner: string }
 const limit = 40
 
-function targetsFor(command: Command, context: Context, choice?: Choice): readonly Target[] {
+export function targetsFor(command: Pick<Command, "target">, context: Context, choice?: Choice): readonly Target[] {
   const single = (target?: Target) => (target ? [target] : [])
   return {
     current: single(context.current),
@@ -72,7 +72,21 @@ async function discover(owner: string, provider: Provider, context: Context, sig
     const eligibility = command.eligible(context)
     if (!eligibility) return []
     const disabled = status?.disabled ?? (eligibility === true ? undefined : eligibility)
-    const row = Object.freeze({ id: owner + "." + key, key, inventory, group, label, aliases, icon, target, flow, disabled })
+    const row = Object.freeze({
+      id: owner + "." + key,
+      key,
+      inventory,
+      group,
+      label,
+      aliases,
+      icon,
+      target,
+      flow,
+      description: command.description,
+      consequence: command.consequence,
+      fields: command.fields,
+      disabled
+    })
     return [{ row, command, provider, owner }]
   })
 }
@@ -117,7 +131,7 @@ export class ActionClient {
     this.choices.clear()
   }
 
-  async search(query: string, cancel: AbortSignal) {
+  async search(query: string, cancel: AbortSignal, include: (row: Row) => boolean = () => true) {
     this.clear()
     const context = this.context.snapshot()
     if (this.closed || !context.account || query.length > 256 || !valid(context.selection)) return []
@@ -143,13 +157,19 @@ export class ActionClient {
             })
           })
         } catch (error) {
-          if (!signal.aborted) reportHandledError(error, { surface: "actions", operation: "discover", stage: "provider", recoverability: "retryable" })
+          if (signal.aborted) return
+          this.hooks.failure?.()
+          reportHandledError(error, { surface: "actions", operation: "discover", stage: "provider", recoverability: "retryable" })
         }
       }
     }
     await Promise.all(Array.from({ length: Math.min(4, sources.length) }, worker))
     if (signal.aborted) return []
-    for (const entry of batches.flat().slice(0, limit)) this.entries.set(entry.row, entry)
+    for (const entry of batches
+      .flat()
+      .filter(({ row }) => include(row))
+      .slice(0, limit))
+      this.entries.set(entry.row, entry)
     return [...this.entries.keys()]
   }
 
@@ -173,7 +193,9 @@ export class ActionClient {
       for (const choice of choices) this.choices.set(Object.freeze({ ...choice }), row)
       return [...this.choices.keys()]
     } catch (error) {
-      if (!signal.aborted) reportHandledError(error, { surface: "actions", operation: "lookup", stage: "provider", recoverability: "retryable" })
+      if (signal.aborted) return []
+      this.hooks.failure?.()
+      reportHandledError(error, { surface: "actions", operation: "lookup", stage: "provider", recoverability: "retryable" })
       return []
     }
   }

@@ -52,6 +52,15 @@ RSpec.describe "API: /api/v1/app/repositories", :ci_only, type: :request do
     expect(parse_body.dig("error", "code")).to eq("unauthorized")
   end
 
+  it "includes the repository revision for contextual actions" do
+    repository = Factories.repository(user: user)
+    sign_in_as(user)
+
+    get "/api/v1/app/repositories/#{repository.id}"
+
+    expect(parse_body.dig("repository", "updated_at")).to eq(repository.reload.updated_at.iso8601(6))
+  end
+
   it "lists the open configuration issues that hold a repository's main-grader schedule" do
     repository = Factories.repository(user: user)
     RepositoryConfigIssue.open!(repository, kind: "base_branch_missing", evidence: { branch: "trunk" })

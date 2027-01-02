@@ -473,6 +473,24 @@ window is open (or it hasn't granted permission yet) — it stands down
 whenever the app window is already showing notifications itself, so you get
 exactly one native notification per event either way.
 
+## Actions
+
+Press **>** or choose **Open Actions** beside **Go to…**. In Go to…, type
+**>** at the start of a search to switch modes. The shortcut uses the
+character your keyboard produces. Turning off Go to shortcuts also turns
+off the global Actions shortcut. Both buttons remain available.
+
+Search by command name or alias. **In context** uses the current page,
+focused item or selection. **Global** shows workspace commands and **Recent**
+shows commands used in this session that are still available. In **All**,
+**Choose a target** lets you search for a different eligible record.
+
+Check the identifiers beside the action. Use the arrows and **Enter** or tap
+a row. Some actions run immediately. Others ask for details, require explicit
+confirmation or open their own screen. **Esc** backs up one step or closes
+the palette. **Backspace** in an empty search backs up, then switches to
+Go to…. You can also choose **Switch to Go to…**.
+
 ## Go to… dialog
 
 Press **G** or click the **Go to…** magnifying glass in the sidebar header

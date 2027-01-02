@@ -1,3 +1,5 @@
+import { useActionPublisher } from "../actions/ActionScope"
+import { actionTarget } from "../components/goto/actionTarget"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { PageHeading, SectionHeading } from "../components/Heading"
 import type { Step } from "react-joyride"
@@ -565,6 +567,7 @@ type BookmarkTarget = {
 }
 
 function ChatView({ chatId, payload, prefix, queryKey }: { chatId: string; payload: ChatPayload; prefix: string; queryKey: ChatQueryKey }) {
+  useActionPublisher({ current: actionTarget("chat", payload.chat) })
   const [notice, setNotice] = useState<string | null>(payload.message || null)
   const [settingsOpen, setSettingsOpen] = useState(false)
 
@@ -893,6 +896,9 @@ function MessageStream({
   )
   const findMatches = useMemo(() => mergeChatFindMatches(localFindMatches, findResults.data?.matches ?? []), [findResults.data?.matches, localFindMatches])
   const normalizedFindQuery = findQuery.trim()
+  const selectedMessageId = findOpen ? findMatches[activeFindIndex]?.message_id : messageIdFromHash(location.hash)
+  const selectedMessage = selectedMessageId ? displayedMessages.find((message) => message.id === selectedMessageId) : undefined
+  useActionPublisher({ focus: actionTarget("message", selectedMessage) })
   const findSelectionSignature = useMemo(() => {
     if (!normalizedFindQuery) return ""
     return `${normalizedFindQuery}\n${findMatches.map((match) => match.message_id).join("|")}`

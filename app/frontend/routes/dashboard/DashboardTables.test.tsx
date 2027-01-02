@@ -1,3 +1,4 @@
+import { ActionScope, useActionContext } from "../../actions/ActionScope"
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import type { ReactNode } from "react"
@@ -344,6 +345,41 @@ describe("dashboard DataTable migrations", () => {
     expect(screen.getByRole("progressbar", { name: "Implement" })).toHaveTextContent("3/15 done")
     expect(screen.getByRole("progressbar", { name: "Open PR" })).toHaveTextContent("18/19 done")
     expect(screen.getByRole("progressbar", { name: "Repair CI" })).toHaveTextContent("7/16 done")
+  })
+
+  it("publishes the checked jobs with their own revisions and withdraws them on deselection", () => {
+    setDesktop(true)
+    const read = vi.fn()
+    function Probe() {
+      const context = useActionContext()
+      return (
+        <button type="button" onClick={() => read(context?.snapshot().selection)}>
+          Read selection
+        </button>
+      )
+    }
+    const jobs = [1, 2, 3].map((id) => job({ id, updated_at: new Date(id * 1000).toISOString() }))
+    renderWithProviders(
+      <ActionScope bootstrap={{ current_user: { id: 1, role: "user", admin: false, locale: "en" }, app: {} }}>
+        <JobsDashboardTable
+          columns={["checkbox", "issue"]}
+          controls={controls}
+          items={jobs}
+          landingQueueEntries={[]}
+          prefix=""
+          sortState={sortState()}
+          t={(key) => key}
+        />
+        <Probe />
+      </ActionScope>
+    )
+    const all = screen.getByRole("checkbox", { name: "select_all_jobs" })
+    fireEvent.click(all)
+    fireEvent.click(screen.getByText("Read selection"))
+    expect(read).toHaveBeenLastCalledWith(jobs.map((item) => ({ type: "job", id: String(item.id), revision: item.updated_at })))
+    fireEvent.click(all)
+    fireEvent.click(screen.getByText("Read selection"))
+    expect(read).toHaveBeenLastCalledWith([])
   })
 
   it("preserves job sorting, checkbox selection, and overflow table semantics", () => {

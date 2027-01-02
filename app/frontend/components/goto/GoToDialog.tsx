@@ -1,3 +1,4 @@
+import { ShortcutLayer } from "../../contexts/ShortcutsContext"
 import {
   useCallback,
   useContext,
@@ -82,7 +83,7 @@ function Marked({ text, query }: { text: string; query: string }) {
   )
 }
 
-function useKeyboardHeight(open: boolean) {
+export function useKeyboardHeight(open: boolean) {
   const [height, setHeight] = useState<number | null>(null)
   useEffect(() => {
     if (!open || !window.visualViewport) return
@@ -97,6 +98,7 @@ function useKeyboardHeight(open: boolean) {
 
 export type GoToDialogProps = {
   open: boolean
+  onActions?: (query: string) => void
   onClose: () => void
   prefix: string
   /** Authorized local destinations (e.g. from the shared sidebar adapter). */
@@ -197,12 +199,15 @@ export function GoToDialog(props: GoToDialogProps) {
   const maxHeight = keyboardHeight ? `${keyboardHeight - 24}px` : undefined
   return (
     <Modal open={props.open} backdropClassName={styles.backdrop} className={styles.panel} label={t("nav:go_to.dialog_label")} onClose={close}>
-      <GoToPanel queuedEnter={queuedEnter} {...props} saved={saved} onClose={close} editing={editing} setEditing={setEditing} maxHeight={maxHeight} />
+      <ShortcutLayer>
+        <GoToPanel queuedEnter={queuedEnter} {...props} saved={saved} onClose={close} editing={editing} setEditing={setEditing} maxHeight={maxHeight} />
+      </ShortcutLayer>
     </Modal>
   )
 }
 
 function GoToPanel({
+  onActions,
   saved,
   editing,
   setEditing,
@@ -465,7 +470,11 @@ function GoToPanel({
   }
 
   function onInputKeyDown(event: ReactKeyboardEvent<HTMLInputElement>) {
-    if (event.nativeEvent.isComposing) return
+    if (event.nativeEvent.isComposing || event.keyCode === 229) return
+    if (event.key === ">" && !query && event.repeat) {
+      event.preventDefault()
+      return
+    }
     const { key } = event
     if (key === "Tab" && !event.ctrlKey && !event.altKey && !event.metaKey) {
       event.preventDefault()
@@ -491,6 +500,7 @@ function GoToPanel({
   }
 
   function onPanelKeyDown(event: ReactKeyboardEvent<HTMLDivElement>) {
+    if (event.key === "Escape" && (event.repeat || event.nativeEvent.isComposing || event.keyCode === 229)) event.stopPropagation()
     // The sidebar Search shortcuts live on window; keep them from reaching the
     // background field while this dialog owns the keyboard.
     if (event.key === "/" || ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k")) event.stopPropagation()
@@ -535,6 +545,11 @@ function GoToPanel({
           enterKeyHint="go"
           onChange={(event) => {
             setEditing(false)
+            if (onActions && event.target.value.startsWith(">") && !(event.nativeEvent as InputEvent).isComposing) {
+              queuedEnter.current = null
+              onActions(event.target.value.slice(1))
+              return
+            }
             setQuery(event.target.value)
             resetSelection()
           }}
@@ -547,6 +562,11 @@ function GoToPanel({
           type="text"
           value={query}
         />
+        {onActions && (
+          <button type="button" className={styles.closeButton + " text-brand"} onClick={() => onActions("")}>
+            {t("nav:palette.title")}
+          </button>
+        )}
         <button aria-label={t("nav:go_to.close")} className={styles.closeButton} onClick={onClose} type="button">
           <kbd className={styles.escKey}>{"Esc"}</kbd>
           <span className="hidden max-[620px]:inline">{t("nav:go_to.close_label")}</span>

@@ -1,3 +1,4 @@
+import { useActionPublisher } from "../actions/ActionScope"
 import { useMediaQuery } from "./dashboard/components"
 import { DashboardKanban } from "./dashboard/KanbanBoard"
 import { JobDashboardNoticePanels, JobsDashboardTable } from "./dashboard/JobsTable"
@@ -246,6 +247,13 @@ function DashboardView({ payload, pathname, search }: { payload: DashboardPayloa
   const readiness = setup.data?.readiness
   const { t } = useT("dashboard")
   const marginGutterRestore = usePageGutterRestoreClassName("margin")
+
+  useActionPublisher({
+    current:
+      payload.subject === "job" && payload.rows_current_for_search !== false
+        ? { type: "dashboard", id: "jobs", revision: JSON.stringify([payload.view, payload.active_smart_folder_id, payload.page]) }
+        : undefined
+  })
 
   const inlineNotice =
     !isDesktop &&

@@ -42,7 +42,7 @@ import { applySidebarNavHidden, applySidebarNavOrder, buildSidebarNavItems, side
 import { RecentChatsSidebar } from "./appChromeV2/RecentChatsSidebar"
 import { ShortcutPreference, useShortcutPreference } from "../components/goto/shortcutPreference"
 import { GoToLauncher } from "../components/goto/GoToLauncher"
-import { GoToTrigger } from "../components/goto/GoToTrigger"
+import { ActionsTrigger, GoToTrigger } from "../components/goto/GoToTrigger"
 import { ActivityProvider } from "../components/activity/ActivityProvider"
 import { PermissionInboxDrawer } from "../components/PermissionInboxDrawer"
 import { QuestionInboxDrawer, useOpenAgentQuestions } from "../components/QuestionInboxDrawer"
@@ -155,7 +155,7 @@ type RootVisualViewportMetrics = {
 }
 
 type SidebarHeaderMode = "wide" | "compact-brand" | "overflow"
-const SIDEBAR_HEADER_WIDE_MIN_WIDTH = 344
+const SIDEBAR_HEADER_WIDE_MIN_WIDTH = 380
 // A 24px mark, a 12px gap and six controls at least 30px wide.
 const SIDEBAR_HEADER_ACTIONS_MIN_WIDTH = 216
 
@@ -423,6 +423,15 @@ export function AppChromeV2({ children, initialBootstrap }: { children?: ReactNo
   )
   const shortcutPreference = useShortcutPreference(user)
   const [goToOpen, setGoToOpen] = useState(false)
+  const [actionsQuery, setActionsQuery] = useState<string | null>(null)
+  function openActions(query = "") {
+    setActionsQuery(query)
+    setGoToOpen(true)
+  }
+  function showDestinations(open: boolean) {
+    setActionsQuery(null)
+    setGoToOpen(open)
+  }
   const hiddenSidebarNavItems = useMemo(() => {
     const hiddenIds = new Set(sidebarNavHidden.filter((id) => id !== "dashboard"))
     return applySidebarNavOrder(buildSidebarNavItems(sidebarNavContext, sidebarPluginPages.data?.pages ?? [], t), sidebarNavOrder).filter((item) =>
@@ -767,7 +776,12 @@ export function AppChromeV2({ children, initialBootstrap }: { children?: ReactNo
 
   function desktopTrigger(collapsed: boolean) {
     if (!isDesktopSidebarViewport || !user || inOnboarding) return null
-    return <GoToTrigger collapsed={collapsed} shortcutEnabled={shortcutPreference.enabled} onOpen={() => setGoToOpen(true)} />
+    return (
+      <>
+        <ActionsTrigger collapsed={collapsed} shortcut={shortcutPreference.actionsKey} onOpen={() => openActions()} />
+        <GoToTrigger collapsed={collapsed} shortcutEnabled={shortcutPreference.enabled} onOpen={() => showDestinations(true)} />
+      </>
+    )
   }
 
   return (
@@ -784,7 +798,9 @@ export function AppChromeV2({ children, initialBootstrap }: { children?: ReactNo
                   featureFlags={data?.feature_flags ?? {}}
                   manifest={data?.go_to}
                   navigate={navigate}
-                  onOpenChange={setGoToOpen}
+                  onOpenChange={showDestinations}
+                  actionsQuery={actionsQuery}
+                  onActions={openActions}
                   open={goToOpen}
                   pathname={location.pathname}
                   search={location.search}
@@ -933,7 +949,7 @@ export function AppChromeV2({ children, initialBootstrap }: { children?: ReactNo
                     </button>
                   ) : null}
                   <div
-                    className={`${isMobileChatPage ? "absolute" : "sticky"} ${MOBILE_CHROME_BOTTOM_OVERLAP_CLASS} ${MOBILE_CHROME_SURFACE_CLASS} left-0 right-0 top-0 z-20 flex w-full max-w-[100vw] shrink-0 items-center justify-between gap-3 overflow-hidden border-b border-gray-200 px-4 py-3 dark:border-gray-800 lg:hidden ${mobileChatHeaderAutoHideActive && !reducedMotion ? "transition-[transform,opacity] duration-150 ease-out" : ""}`}
+                    className={`${isMobileChatPage ? "absolute" : "sticky"} ${MOBILE_CHROME_BOTTOM_OVERLAP_CLASS} ${MOBILE_CHROME_SURFACE_CLASS} left-0 right-0 top-0 z-20 flex w-full max-w-[100vw] shrink-0 items-center justify-between gap-3 overflow-hidden border-b border-gray-200 px-4 py-3 max-[440px]:gap-1 max-[440px]:px-1 dark:border-gray-800 lg:hidden ${mobileChatHeaderAutoHideActive && !reducedMotion ? "transition-[transform,opacity] duration-150 ease-out" : ""}`}
                     data-testid="mobile-app-header"
                     ref={mobileAppHeaderRef}
                     style={
@@ -953,11 +969,18 @@ export function AppChromeV2({ children, initialBootstrap }: { children?: ReactNo
                         type="button"
                       >
                         <MenuIcon />
-                        <SyrusBrand showTestChannelMarker={!drawerOpen} />
+                        <span className="max-[440px]:hidden">
+                          <SyrusBrand showTestChannelMarker={!drawerOpen} />
+                        </span>
                       </button>
                     </div>
-                    <div className="flex items-center gap-1">
-                      {!isDesktopSidebarViewport && user && !inOnboarding ? <GoToTrigger touch onOpen={() => setGoToOpen(true)} /> : null}
+                    <div className="flex items-center gap-1 max-[360px]:gap-0">
+                      {!isDesktopSidebarViewport && user && !inOnboarding ? (
+                        <>
+                          <ActionsTrigger touch shortcut={shortcutPreference.actionsKey} onOpen={() => openActions()} />
+                          <GoToTrigger touch onOpen={() => showDestinations(true)} />
+                        </>
+                      ) : null}
                       <BugReportTriggerButton onClick={() => openBugReport()} />
                       {user ? <ConnectionStatusButton prefix={prefix} /> : null}
                       {user ? <PermissionInboxDrawer prefix={prefix} /> : null}

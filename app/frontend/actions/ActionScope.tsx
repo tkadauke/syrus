@@ -35,8 +35,11 @@ export function useActionContext() {
   return useContext(Store)
 }
 
-export function useActionPublisher(fields: Published) {
+export function useActionPublisher(fields: Published, plugin?: string) {
   const store = useActionContext()
   const serialized = JSON.stringify(fields)
-  useLayoutEffect(() => store?.publish(JSON.parse(serialized)), [store, serialized])
+  useLayoutEffect(() => {
+    if (!store || (plugin && !store.snapshot().plugins.includes(plugin))) return
+    return store.publish(JSON.parse(serialized))
+  }, [store, serialized, plugin])
 }

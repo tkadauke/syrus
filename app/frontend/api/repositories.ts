@@ -480,6 +480,7 @@ export type RepositoryRecommendationTogglePayload = {
 }
 
 export type RepositoryDetailRecord = {
+  updated_at?: string
   id: number
   slug: string
   owner: string

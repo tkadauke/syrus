@@ -2,7 +2,7 @@
 
 Actions describe operations. Go to… resolves destinations. Searching, choosing
 a target, cancelling and executing an action never activate a navigation target
-or record a visit. This SDK ships without a command catalog or palette.
+or record a visit. The shared palette discovers commands from active owners.
 
 ## Add an owner
 
@@ -49,12 +49,22 @@ view state. These need no Rails provider. Their optional `lookup(key, query,
 context, signal)` returns choices directly. Never decide server access from
 browser state. Use `source: "server"` for permission-sensitive commands.
 
+Use optional localized `description` for the row and `consequence` for
+the review. A form without `fields` receives a trimmed string. With
+`fields`, the adapter receives an object keyed by each field’s `key`.
+Supply a localized `label`, optional `type` (text or number) and optionally
+`options` with string values and localized labels for a native picker.
+Fields are required unless marked `optional`. An explicit picker passes
+the chosen target through the invocation. Keep secrets in protected flows.
+
 ## Publish context and consume results
 
 The shell supplies the authenticated account, pathname, enabled plugins and
 access version. Call `useActionPublisher({ current })` in a detail view,
 `useActionPublisher({ focus })` in a focused panel and
-`useActionPublisher({ selection })` in a table. Publish only stable
+`useActionPublisher({ selection })` in a table. Pass the plugin name as the
+second argument in plugin views so disabling the plugin also withdraws
+its context. Publish only stable
 `{ type, id, revision }` strings. Each field uses the most recent publisher
 until cleanup. No record payloads, credentials or form values belong here.
 A standalone host can use `ActionContext.publish` and its returned disposer.

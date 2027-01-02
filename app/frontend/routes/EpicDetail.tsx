@@ -1,3 +1,5 @@
+import { useActionPublisher } from "../actions/ActionScope"
+import { actionTarget } from "../components/goto/actionTarget"
 import { TrainRepairs } from "../components/TrainRepairs"
 import { WorkStatusPill, WorkStatusProgress, WorkStatusStripe } from "../components/WorkStatus"
 import { resolveEpicStatus, resolveJobStatus, type JobStage } from "../lib/workStatus"
@@ -78,6 +80,7 @@ export function EpicDetailRoute() {
     enabled: id.length > 0
   })
   const epicData = epic.data?.epic
+  useActionPublisher({ current: actionTarget("epic", epic.isSuccess ? epicData : undefined) })
   const pageTitle = epicData ? `${epicData.display_number}: ${epicData.title}` : id ? `EPIC-${id}` : undefined
   usePageTitle(pageTitle)
 
