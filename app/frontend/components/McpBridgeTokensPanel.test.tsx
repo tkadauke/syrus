@@ -1,3 +1,5 @@
+import { mockClipboardWrite } from "../test/app/viewport"
+import { restoreAppTestGlobals } from "../test/app/lifecycle"
 import { jsonResponse } from "../testSupport"
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
@@ -24,6 +26,7 @@ function renderPanel() {
 }
 
 describe("McpBridgeTokensPanel", () => {
+  afterEach(restoreAppTestGlobals)
   afterEach(() => vi.restoreAllMocks())
 
   it("issues a token and shows its plaintext once, with the registration command", async () => {
@@ -42,11 +45,13 @@ describe("McpBridgeTokensPanel", () => {
     fireEvent.click(screen.getByRole("button", { name: "Create token" }))
 
     expect(await screen.findByText("syrus_mcp_secret")).toBeInTheDocument()
-    expect(
-      screen.getByText(
-        'claude mcp add --transport http syrus https://syrus.example/mcp/bridge --header "Authorization: Bearer syrus_mcp_secret"'
-      )
-    ).toBeInTheDocument()
+    const command = 'claude mcp add --transport http syrus https://syrus.example/mcp/bridge --header "Authorization: Bearer syrus_mcp_secret"'
+    expect(screen.getByText(command)).toBeInTheDocument()
+    const write = mockClipboardWrite()
+    fireEvent.click(screen.getByRole("button", { name: "Copy MCP bridge token" }))
+    expect(write).toHaveBeenLastCalledWith("syrus_mcp_secret")
+    fireEvent.click(screen.getByRole("button", { name: "Copy Claude command" }))
+    expect(write).toHaveBeenLastCalledWith(command)
     const post = fetchSpy.mock.calls.find(([, init]) => init?.method === "POST")
     expect(JSON.parse(String(post?.[1]?.body))).toEqual({ name: "laptop" })
     await waitFor(() => expect(screen.getByText("laptop")).toBeInTheDocument())
