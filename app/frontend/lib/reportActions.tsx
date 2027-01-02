@@ -120,6 +120,7 @@ function ReportMenu({
   error: string
 }) {
   const { t } = useT("common")
+  const backButton = useRef<HTMLButtonElement>(null)
   const searchInput = useRef<HTMLInputElement>(null)
   const [completed, setCompleted] = useState("")
   const [visible, setVisible] = useState(false)
@@ -133,8 +134,13 @@ function ReportMenu({
   const [failed, setFailed] = useState(false)
   const [busy, setBusy] = useState(false)
   useLayoutEffect(() => {
-    if (visible && !busy) searchInput.current?.focus()
+    if (visible && !busy) (searchInput.current ?? backButton.current)?.focus()
   }, [visible, busy, selected])
+  function back() {
+    setCursor(selected ? Math.max(0, commands.indexOf(selected)) : 0)
+    setSelected(undefined)
+    setChoices([])
+  }
   function close() {
     client.current?.dispose()
     client.current = null
@@ -268,91 +274,94 @@ function ReportMenu({
         label={title}
         onClose={close}
         backdropClassName="fixed inset-0 z-50 flex justify-center items-start pt-[8vh] bg-black/40 backdrop-blur-sm"
-        className="max-h-[80vh] w-[min(42rem,94vw)] overflow-auto rounded-xl bg-surface p-3 text-text-primary shadow-xl"
+        className="flex max-h-[80vh] w-[min(42rem,94vw)] flex-col overflow-hidden rounded-xl bg-surface p-3 text-text-primary shadow-xl"
       >
-        <header className="mb-2 flex items-center justify-between border-b border-border p-2">
-          {selected && (
-            <button
-              type="button"
-              className="shrink-0 text-sm text-brand"
-              onClick={() => {
-                setCursor(0)
-                setSelected(undefined)
-                setChoices([])
-              }}
-            >
-              ← {title}
+        <div
+          className="flex min-h-0 flex-col"
+          onKeyDown={(event) => {
+            if (event.key !== "Escape" || !selected || busy || event.nativeEvent.isComposing) return
+            event.preventDefault()
+            event.stopPropagation()
+            back()
+          }}
+        >
+          <header className="mb-2 flex shrink-0 items-center justify-between border-b border-border p-2">
+            {selected && (
+              <button ref={backButton} type="button" className="shrink-0 text-sm text-brand" onClick={back}>
+                ← {title}
+              </button>
+            )}
+            <strong className="min-w-0 break-words px-2">{selected?.label ?? title}</strong>
+            <button type="button" onClick={close}>
+              {t("cancel")}
             </button>
+          </header>
+          {busy ? (
+            t("loading")
+          ) : selected?.flow === "confirmation" ? (
+            <>
+              <p className="min-h-0 overflow-y-auto p-3">{items.find((i) => i.key === selected.key)?.confirmation}</p>
+              <button type="button" className={style} onClick={() => choose(selected)}>
+                {t("confirm")}
+              </button>
+            </>
+          ) : selected ? (
+            <>
+              <Input
+                ref={searchInput}
+                key={selected.key}
+                placeholder={t("search.heading")}
+                type="search"
+                className="w-full shrink-0 rounded border border-border bg-surface p-2"
+                aria-label={selected.label}
+                onChange={(e) => lookup(selected, e.target.value)}
+                aria-controls={listId}
+                aria-activedescendant={activeId}
+                onKeyDown={navigateRows}
+              />
+              {!choices.length && <p className="p-3">{t("search.no_results")}</p>}
+              <div id={listId} className="min-h-0 overflow-y-auto overscroll-contain">
+                {choices.map((choice) => (
+                  <button type="button" {...rowProps(choice)} key={choice.id} onClick={() => choose(selected, choice)}>
+                    {items.find((item) => item.key === selected.key)?.options?.find((option) => option.id === choice.id)?.label ?? choice.label}
+                  </button>
+                ))}
+              </div>
+            </>
+          ) : (
+            <>
+              <Input
+                ref={searchInput}
+                key="commands"
+                className="shrink-0"
+                placeholder={t("search.heading")}
+                type="search"
+                aria-label={t("search.heading")}
+                value={query}
+                onChange={(e) => {
+                  setCursor(0)
+                  setQuery(e.target.value)
+                }}
+                aria-controls={listId}
+                aria-activedescendant={activeId}
+                onKeyDown={navigateRows}
+              />
+              {!matches.length && <p className="p-3">{t("search.no_results")}</p>}
+              <div id={listId} className="min-h-0 overflow-y-auto overscroll-contain">
+                {matches.map((row) => (
+                  <button type="button" {...rowProps(row)} key={row.id} disabled={!!row.disabled} onClick={() => choose(row)}>
+                    <span className="float-right ml-2" aria-hidden="true">
+                      {row.target === "explicit" || row.flow === "confirmation" ? "›" : "↵"}
+                    </span>
+                    <span>{row.group} · </span>
+                    <strong className="font-semibold">{row.label}</strong>
+                    {row.disabled && <small className="block">{row.disabled}</small>}
+                  </button>
+                ))}
+              </div>
+            </>
           )}
-          <strong className="min-w-0 break-words px-2">{selected?.label ?? title}</strong>
-          <button type="button" onClick={close}>
-            {t("cancel")}
-          </button>
-        </header>
-        {busy ? (
-          t("loading")
-        ) : selected?.flow === "confirmation" ? (
-          <>
-            <p className="p-3">{items.find((i) => i.key === selected.key)?.confirmation}</p>
-            <button type="button" className={style} onClick={() => choose(selected)}>
-              {t("confirm")}
-            </button>
-          </>
-        ) : selected ? (
-          <>
-            <Input
-              ref={searchInput}
-              key={selected.key}
-              placeholder={t("search.heading")}
-              type="search"
-              className="w-full rounded border border-border bg-surface p-2"
-              aria-label={selected.label}
-              onChange={(e) => lookup(selected, e.target.value)}
-              aria-controls={listId}
-              aria-activedescendant={activeId}
-              onKeyDown={navigateRows}
-            />
-            {!choices.length && <p className="p-3">{t("search.no_results")}</p>}
-            <div id={listId}>
-              {choices.map((choice) => (
-                <button type="button" {...rowProps(choice)} key={choice.id} onClick={() => choose(selected, choice)}>
-                  {items.find((item) => item.key === selected.key)?.options?.find((option) => option.id === choice.id)?.label ?? choice.label}
-                </button>
-              ))}
-            </div>
-          </>
-        ) : (
-          <>
-            <Input
-              ref={searchInput}
-              key="commands"
-              placeholder={t("search.heading")}
-              type="search"
-              aria-label={t("search.heading")}
-              value={query}
-              onChange={(e) => {
-                setCursor(0)
-                setQuery(e.target.value)
-              }}
-              aria-controls={listId}
-              aria-activedescendant={activeId}
-              onKeyDown={navigateRows}
-            />
-            {!matches.length && <p className="p-3">{t("search.no_results")}</p>}
-            <div id={listId}>
-              {matches.map((row) => (
-                <button type="button" {...rowProps(row)} key={row.id} disabled={!!row.disabled} onClick={() => choose(row)}>
-                  <span className="float-right ml-2" aria-hidden="true">
-                    {row.target === "explicit" || row.flow === "confirmation" ? "›" : "↵"}
-                  </span>
-                  <span>{row.group} · </span>
-                  <strong className="font-semibold">{row.label}</strong>
-                  {row.disabled && <small className="block">{row.disabled}</small>}
-                </button>
-              ))}
-            </div>
-          </>
-        )}
+        </div>
       </Modal>
     </>
   )
