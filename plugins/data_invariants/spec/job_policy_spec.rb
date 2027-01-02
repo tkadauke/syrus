@@ -280,6 +280,24 @@ RSpec.describe DataInvariants::JobPolicy, type: :request do
       save(manual, "manual")
     end
 
+    it "offers only eligible episodes and files the exact reviewed proposal through Actions" do
+      grant("file_job")
+      context = { provider: "data_invariants.invariants", account: user.id, selection: [], route: "/",
+        command: "file_job", query: "##{episode.id}" }
+      post "/api/v1/app/actions/lookup", params: context, as: :json
+      choice = response.parsed_body.fetch("rows").sole
+      expect(choice).to include("type" => "invariant_violation", "id" => episode.id.to_s)
+      query = { intent: "file_job", actor: user.id, revision: choice.fetch("revision") }.to_query
+      get "/api/v1/app/data_invariants/violations/#{episode.id}?#{query}"
+      preview = response.parsed_body.fetch("filing")
+      args = preview.slice("violation_id", "confirmation")
+      post "#{endpoint}?#{query}", params: args, as: :json
+      expect(response).to have_http_status(:not_found)
+      expect(repo.jobs).to be_empty
+      post "#{endpoint}?#{query}", params: args.merge(confirm: true), as: :json
+      expect(repo.jobs.sole.issue_body).to eq(preview.fetch("rendered_prompt"))
+    end
+
     it "shows a separate policy manager's instructions and binds approval to the masked evidence" do
       filer = Factories.user(admin: false)
       repo.repository_memberships.create!(user: filer, role: "write")
