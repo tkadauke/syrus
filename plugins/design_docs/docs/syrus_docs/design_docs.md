@@ -12,6 +12,16 @@ suggestion review services, and specs under `plugins/design_docs/app/`. The
 host app applies only the small associations needed on `User`, `Repository`,
 and `ChatSession`.
 
+Design Docs contributes Actions for creating private drafts, editing or suggesting
+changes, previewing Markdown, comparing versions, commenting, and choosing list
+columns. Owners can resolve open threads and confirm suggestion decisions.
+**Export Markdown** downloads the saved text without discussion markers.
+
+Select a heading or choose a section to copy a link to that revision.
+**Create jobs from section** opens a chat form with the section for review.
+Sending it asks for Job proposals that you can review before creating work.
+**Discuss in chat** starts a conversation about the document.
+
 ## Schema
 
 - `design_docs` stores the canonical current Markdown body, title, owner,

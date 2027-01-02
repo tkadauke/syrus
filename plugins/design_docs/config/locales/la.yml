@@ -3,3 +3,6 @@ la:
     errors:
       pending_suggestion_overlap: "cum propositione pendente #%{suggestion_id} congruit; eam prius accipe aut reice"
       visible_body_blank: "corpus visibile vacuum esse non potest"
+      history: "Aliam versionem serva ut mutationes conferas."
+      heading: "Primum titulum Markdown adde."
+      stale: "Documentum vel disputatio mutata est. Paginam renova."

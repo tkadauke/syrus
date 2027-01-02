@@ -765,6 +765,22 @@ describe("DesignDocsSurface", () => {
     }
   })
 
+  it("opens the exact section from a copied link, including after Unicode text", async () => {
+    const detail = { ...docWithMarkdown("🌱\n# Pricing\nDetails"), sections: [{ start_offset: 2, end_offset: 19, level: 1, text: "Pricing" }] }
+    mockFetch(detail)
+    renderSurface("/design_docs/1?section=2&revision=1-revision-1")
+    const section = await screen.findByRole("region", { name: "Pricing" })
+    expect(within(section).getByRole("heading", { name: "Pricing" })).toBeInTheDocument()
+    expect(section).toHaveTextContent("Details")
+    expect(section).not.toHaveTextContent("🌱")
+  })
+
+  it("warns when a copied section link has been superseded", async () => {
+    mockFetch()
+    renderSurface("/design_docs/1?section=0&revision=old")
+    expect(await screen.findByText(/This link refers to a different revision/)).toBeInTheDocument()
+  })
+
   it("refetches an open document and renders another actor's suggestion after a live event", async () => {
     const liveDetail = docWithMarkdown("Alpha beta")
     mockFetch(liveDetail)
