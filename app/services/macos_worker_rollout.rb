@@ -109,7 +109,10 @@ class MacosWorkerRollout
       state: MacosWorkerDrain::DRAINING,
       desired_git_sha: desired_git_sha,
       desired_version: desired_version,
-      drain_started_at: drain.drain_started_at || now,
+      drain_started_at: now,
+      update_started_at: nil,
+      force_terminate_at: nil,
+      metadata: drain.metadata.to_h.except("force_terminate_requested_at"),
       completed_at: nil,
       failed_at: nil,
       last_error: nil

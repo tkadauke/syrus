@@ -117,6 +117,74 @@ RSpec.describe "Release actions", type: :request do
     expect(drain.reload.force_terminate_at).to be_present
   end
 
+  it "rejects force termination after the reviewed release changes or disappears" do
+    settings = AppSetting.current
+    settings.update!(macos_worker_desired_release: { "git_sha" => "abc1234" })
+    drain = MacosWorkerDrain.create!(hostname: "mac-a", desired_git_sha: "abc1234")
+    target = read("forceTerminate").fetch(0)
+    invoke("review", command: "forceTerminate", target:)
+    expect(response).to be_successful
+    sha = SecureRandom.hex(10)
+    artifact = MacosWorkerRelease.store!(git_sha: sha, io: StringIO.new("next"), artifact_name: "worker.tar.gz",
+      sha256: Digest::SHA256.hexdigest("next"), signature: "signed")
+    MacosWorkerRelease.activate!(git_sha: sha, base_url: "https://example.test")
+    invoke("force_terminate", target:)
+    expect(response).to have_http_status(:conflict)
+    expect(drain.reload.force_terminate_at).to be_nil
+    expect(read("forceTerminate")).to be_empty
+
+    settings.reload.update!(macos_worker_desired_release: {})
+    invoke("force_terminate", target:)
+    expect(response).to have_http_status(:conflict)
+    expect(drain.reload.force_terminate_at).to be_nil
+    expect(read("forceTerminate")).to be_empty
+  ensure
+    artifact&.purge
+  end
+
+  it "preserves the active worker archive when a differently cased duplicate is submitted" do
+    sha = "abc" + SecureRandom.hex(10)
+    original = MacosWorkerRelease.store!(git_sha: sha, io: StringIO.new("original"), artifact_name: "worker.tar.gz",
+      sha256: Digest::SHA256.hexdigest("original"), signature: "signed")
+    MacosWorkerRelease.activate!(git_sha: sha, base_url: "https://example.test")
+    file = Rack::Test::UploadedFile.new(StringIO.new("replacement"), "application/gzip", true, original_filename: "worker.tar.gz")
+    post "#{path}/publish_worker", params: { account: user.id, artifact: file, git_sha: sha.upcase,
+      artifact_sha256: Digest::SHA256.hexdigest("replacement"), artifact_signature: "signature" }
+    expect(response).to have_http_status(:conflict)
+    expect(MacosWorkerRelease.blob_for(sha)).to eq(original)
+    expect(original.download).to eq("original")
+  ensure
+    MacosWorkerRelease.blob_for(sha)&.purge
+  end
+
+  it "rejects registry handoffs after removal and re-registration at the same URL" do
+    allow(Addrinfo).to receive(:getaddrinfo).and_call_original
+    allow(Addrinfo).to receive(:getaddrinfo).with("registry.example.test", any_args).and_return([ Addrinfo.ip("93.184.216.34") ])
+    endpoint = "/api/v1/app/admin/plugin_installer/registries"
+    registry = PluginRegistry.create!(name: "weather", url: "https://registry.example.test")
+    target = read("removeRegistry", "weather").fetch(0)
+    handoff = { account: user.id, command: "removeRegistry", target: }
+    get endpoint, params: handoff.merge(target: target.except("id"))
+    expect(response).to have_http_status(:conflict)
+    get endpoint, params: handoff
+    expect(response.parsed_body.fetch("registries").pluck("id")).to eq([ registry.id ])
+    delete "#{endpoint}/#{registry.id}", params: handoff, as: :json
+    expect(response).to have_http_status(:no_content)
+    post endpoint, params: { name: "replacement", url: registry.url }, as: :json
+    expect(response).to have_http_status(:created)
+    get endpoint, params: handoff
+    expect(response).to have_http_status(:conflict)
+    delete "#{endpoint}/#{registry.id}", params: handoff, as: :json
+    expect(response).to have_http_status(:conflict)
+    edit = handoff.merge(command: "editRegistry", enabled: false)
+    patch "#{endpoint}/#{registry.id}", params: edit, as: :json
+    expect(response).to have_http_status(:conflict)
+    expect(registry.reload).to have_attributes(enabled: true, removed_at: nil)
+    patch "#{endpoint}/#{registry.id}", params: edit.merge(target: read("editRegistry", "replacement").fetch(0)), as: :json
+    expect(response).to be_successful
+    expect(registry.reload.enabled).to be(false)
+  end
+
   it "publishes a digest-checked artifact separately from activation" do
     sha = SecureRandom.hex(12)
     file = Rack::Test::UploadedFile.new(StringIO.new("artifact"), "application/gzip", true, original_filename: "worker.tar.gz")
@@ -137,6 +205,18 @@ RSpec.describe "Release actions", type: :request do
 
     before do
       allow(RuntimeImages::BaseReleases).to receive(:new).and_return(base_releases)
+    end
+
+    it "disables promotion when no candidate can launch" do
+      candidate.runtime_image.update!(provenance: {})
+      expect(read).to include(include("key" => "promote", "disabled" => be_present))
+      expect(read("promote")).to be_empty
+    end
+
+    it "counts eligible choices toward the picker limit" do
+      eligible = candidate
+      candidate.runtime_image.update!(provenance: {})
+      expect(Actions::Providers::Releases.new.lookup("promote", "", 1)).to contain_exactly(include(id: eligible.id.to_s))
     end
 
     it "promotes, rolls back, sets support and revokes with an audit actor" do
