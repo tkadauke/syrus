@@ -155,6 +155,7 @@ per-user/private:
   - app/controllers/concerns/chat_session_lifecycle.rb
   - app/controllers/concerns/chat_search.rb
   - app/controllers/concerns/performance_logging_context.rb
+  - app/controllers/concerns/personal_action_guard.rb
   - app/controllers/api/v1/app/credentials_controller.rb
   - app/controllers/api/v1/app/provider_accounts_controller.rb
   - app/controllers/api/v1/app/credentials/documents_controller.rb
@@ -431,6 +432,7 @@ instead of broader model scopes.
 | `app/controllers/concerns/agent_provider_catalog_options.rb` | per-user/private | Builds the agent-provider/model/effort-level catalog options for the routing-rule editors and direct-job forms, using `Current.user`'s configured providers to mark which options are usable. |
 | `app/controllers/concerns/chat_search.rb` | per-user/private | Chat-search helpers (extracted from `ChatsController`) search and filter `Current.user`'s chats and serialize the results. |
 | `app/controllers/concerns/performance_logging_context.rb` | per-user/private | Performance log request diagnostics include the current user's id/admin flag when a signed-in user is available. |
+| `app/controllers/concerns/personal_action_guard.rb` | per-user/private | Checks the reviewed account against `Current.user` and locks that user during the action. Team changes also require write access under `TeamPolicy`. |
 | `app/controllers/api/v1/app/credentials/documents_controller.rb` | per-user/private | Personal credential documents are listed, created, and deleted through `Current.user.documents`. |
 | `app/controllers/api/v1/app/provider_routing_rules_controller.rb` | per-user/private and repository-write affordance | User-scoped routing rules are created/updated/deleted under `Current.user.id`; repository-scoped rules resolve the repository through `policy_scope(Repository)` and require `RepositoryPolicy#update?` for `Current.user`. |
 | `app/controllers/api/v1/app/workflow_outcome_overrides_controller.rb` | per-user/private | Override candidates and mutations are limited to Jobs visible to the current user; the current user is recorded as the audited override actor. |
