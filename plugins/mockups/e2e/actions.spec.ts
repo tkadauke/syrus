@@ -10,10 +10,10 @@ test("a linked version allows comparison, switching and leaving the preview on d
       `
     user = User.find_by!(email_address: "demo@syrus.local")
     chat = ChatSession.create!(user:, title: "Preview versions")
-    panel = PreviewPanel::Service.open!(chat_session: chat, title: "Garden", files: { "index.html" => "<h1>Path</h1>" })
+    panel = PreviewPanel::Service.open!(chat_session: chat, title: "Garden", entry_file: "index.md", files: { "index.md" => "# Path" })
     first = panel.current_version.id
-    PreviewPanel::Service.new(panel).update!(files: { "index.html" => "<h1>Flower beds</h1>" })
-    PreviewPanel::Service.open!(chat_session: chat, title: "Kitchen", files: { "index.html" => "<h1>Table</h1>" })
+    PreviewPanel::Service.new(panel).update!(entry_file: "index.md", files: { "index.md" => "# Flower beds" })
+    PreviewPanel::Service.open!(chat_session: chat, title: "Kitchen", entry_file: "index.md", files: { "index.md" => "# Table" })
     puts [chat.id, panel.id, first, panel.current_version.id].to_json
   `
     ])
@@ -33,11 +33,16 @@ test("a linked version allows comparison, switching and leaving the preview on d
     async function chooseVersion(command: string) {
       await actions.click()
       await dialog.getByRole("button", { name: new RegExp(command) }).click()
-      await dialog.getByRole("button", { name: new RegExp("^v" + last + " ") }).click()
+      await dialog.getByRole("button", { name: new RegExp("^v" + last + " ") }).waitFor()
+      await page.keyboard.press("Enter")
     }
     await chooseVersion("Compare versions")
     await expect(page.getByText(`v${first} ↔ v${last}`)).toBeVisible()
+    await expect(dialog).toBeHidden()
+    await expect(page.getByRole("heading", { name: "Path", exact: true })).toBeVisible()
+    await expect(page.getByRole("heading", { name: "Flower beds", exact: true })).toBeVisible()
     await chooseVersion("Switch version")
+    await expect(dialog).toBeHidden()
     await expect(download).toHaveAttribute("href", new RegExp("v=" + last + "$"))
     await page.getByRole("button", { name: "Kitchen", exact: true }).click()
     await expect(page.getByRole("link", { name: "Export Kitchen as zip" })).toBeVisible()

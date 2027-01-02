@@ -710,6 +710,8 @@
   "preview_share_link_copy_error": "Link konnte nicht kopiert werden",
   "preview_share_update_error": "Freigabe konnte nicht aktualisiert werden",
   "workspace_actions": {
+    "load_failed": "Aktionen oder Optionen konnten nicht geladen werden.",
+    "retry": "Wiederholen",
     "done": "Erledigt · {{action}}",
     "title": "Aktionen",
     "search": "Aktionen oder Optionen suchen…",

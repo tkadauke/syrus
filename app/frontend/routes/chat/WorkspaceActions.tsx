@@ -5,6 +5,7 @@ import type { ActionContext } from "../../actions/context"
 import type { Choice, Row } from "../../actions/types"
 import { NoticeToast } from "../../components/NoticeToast"
 import { Button, Input, Modal } from "../../components/ui"
+import { hasDismissLayers } from "../../lib/dismissLayers"
 import { useT } from "../../hooks/useT"
 
 type Props = { provider: string; target: string; consequence?: (key: string) => string }
@@ -22,8 +23,10 @@ export function WorkspaceActions(props: Props) {
     function shortcut(event: KeyboardEvent) {
       if (event.key !== ">" || event.repeat || event.isComposing || event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey) return
       if (
-        document.querySelector('[aria-modal="true"]') ||
-        (event.target instanceof Element && event.target.closest("input,textarea,select,[contenteditable],[role=textbox]"))
+        // Inline editor toolbars can use aria-modal even when no overlay is open.
+        hasDismissLayers() ||
+        document.querySelector('dialog[open], [aria-modal="true"]:is([aria-labelledby],[aria-label],[role="alertdialog"])') ||
+        (event.target instanceof Element && event.target.closest('input,textarea,select,[contenteditable],[role=textbox],[aria-modal="true"]'))
       )
         return
       event.preventDefault()
@@ -62,8 +65,10 @@ function ActionDialog({
   const [value, setValue] = useState("")
   const [busy, setBusy] = useState(false)
   const [loading, setLoading] = useState(true)
+  const [readFailed, setReadFailed] = useState(false)
   const [error, setError] = useState("")
   const input = useRef<HTMLInputElement>(null)
+  const backButton = useRef<HTMLButtonElement>(null)
   const list = useRef<HTMLDivElement>(null)
   const [active, setActive] = useState(0)
   function back() {
@@ -75,6 +80,9 @@ function ActionDialog({
   }
   useEffect(() => {
     const instance = new ActionClient(context, {
+      readFailed() {
+        setReadFailed(true)
+      },
       stale() {
         setRows([])
         back()
@@ -88,6 +96,7 @@ function ActionDialog({
     if (!client || busy || (row && row.flow !== "picker")) return
     const cancel = new AbortController()
     const { signal } = cancel
+    setReadFailed(false)
     setLoading(true)
     setActive(0)
     if (row) {
@@ -100,9 +109,9 @@ function ActionDialog({
       })
     } else {
       setRows([])
-      void client.search(search, signal).then((result) => {
+      void client.search(search, signal, provider).then((result) => {
         if (!signal.aborted) {
-          setRows(result.filter((item) => item.id.startsWith(provider + ".")))
+          setRows(result)
           setLoading(false)
         }
       })
@@ -110,7 +119,8 @@ function ActionDialog({
     return () => cancel.abort()
   }, [client, epoch, provider, search, row, value, busy])
   useEffect(() => {
-    input.current?.focus()
+    const target = input.current ?? backButton.current
+    target?.focus()
   }, [row])
   useEffect(() => {
     list.current?.children[active]?.scrollIntoView?.({ block: "nearest" })
@@ -195,7 +205,11 @@ function ActionDialog({
               onChange={(e) => (row ? setValue : setSearch)(e.target.value)}
               onKeyDown={(event) => {
                 if (event.nativeEvent.isComposing) return
-                if (event.key === "Enter" && !event.repeat) choose(active)
+                if (event.key === "Enter") {
+                  event.preventDefault()
+                  event.stopPropagation()
+                  if (!event.repeat) choose(active)
+                }
                 if (event.key === "ArrowDown" || event.key === "ArrowUp") {
                   event.preventDefault()
                   setActive((i) => (i + (event.key === "ArrowDown" ? 1 : -1) + items.length) % (items.length || 1))
@@ -204,7 +218,21 @@ function ActionDialog({
             />
           </div>
           <div ref={list} className="min-h-0 overflow-y-auto px-3 pb-3">
-            {loading || !items.length ? (
+            {readFailed ? (
+              <div role="alert" className="space-y-3 p-4 text-center">
+                <p>{t("workspace_actions.load_failed")}</p>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => {
+                    input.current?.focus()
+                    refresh((n) => n + 1)
+                  }}
+                >
+                  {t("workspace_actions.retry")}
+                </Button>
+              </div>
+            ) : loading || !items.length ? (
               <p role="status" className="p-4 text-center text-text-secondary">
                 {t(loading ? "workspace_actions.loading" : "workspace_actions.empty")}
               </p>
@@ -231,7 +259,7 @@ function ActionDialog({
       )}
       {row && (
         <div className="border-t border-border p-3">
-          <Button variant="secondary" size="sm" disabled={busy} onClick={back}>
+          <Button ref={backButton} variant="secondary" size="sm" disabled={busy} onClick={back}>
             {t("workspace_actions.back")}
           </Button>
         </div>
