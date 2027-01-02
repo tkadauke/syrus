@@ -6,6 +6,8 @@
     "error": "The action failed. Refresh the report and try again.",
     "test": "Test",
     "analytics": "Analytics",
+    "duration": "{{ms}} ms",
+    "durationDelta": "Δ {{ms}} ms",
     "runtime": "Compare test runtimes",
     "failed": "Filter failed tests",
     "compare": "Compare test results",

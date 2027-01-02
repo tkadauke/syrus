@@ -6,6 +6,8 @@
     "error": "Die Aktion ist fehlgeschlagen. Lade den Bericht neu und versuche es erneut.",
     "test": "Test",
     "analytics": "Analysen",
+    "duration": "{{ms}} ms",
+    "durationDelta": "Δ {{ms}} ms",
     "runtime": "Testlaufzeiten vergleichen",
     "failed": "Fehlgeschlagene Tests filtern",
     "compare": "Testergebnisse vergleichen",
