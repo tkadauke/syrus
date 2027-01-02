@@ -22,6 +22,7 @@ class MacosWorkerRelease
   # reported as offline, so a deploy can say which hosts it could not reach.
   OFFLINE_WINDOW = 7.days
 
+  AlreadyPublished = Class.new(StandardError)
   DigestMismatch = Class.new(StandardError)
 
   # True when two revisions name the same commit, whatever abbreviation
@@ -53,7 +54,7 @@ class MacosWorkerRelease
     Array(WorkerCapabilities.normalize(instance.capabilities)["os"]).map(&:to_s).include?("macos")
   end
 
-  def self.store!(io:, git_sha:, sha256:, signature:, artifact_name:, version: nil, full_git_sha: nil, built_at: nil)
+  def self.store!(io:, git_sha:, sha256:, signature:, artifact_name:, version: nil, full_git_sha: nil, built_at: nil, create_only: false)
     git_sha = validated_git_sha(git_sha)
     raise ArgumentError, "artifact_name is invalid" unless artifact_name.to_s.match?(ARTIFACT_NAME_PATTERN)
     raise ArgumentError, "artifact_signature is required" if signature.blank?
@@ -64,22 +65,29 @@ class MacosWorkerRelease
       raise DigestMismatch, "uploaded artifact does not match artifact_sha256"
     end
 
-    ActiveStorage::Blob.find_by(key: key(git_sha))&.purge
-    StoredUpload.blob!(
-      io: StringIO.new(data),
-      key: key(git_sha),
-      filename: artifact_name.to_s,
-      content_type: "application/gzip",
-      metadata: {
-        "git_sha" => git_sha,
-        "full_git_sha" => full_git_sha.presence,
-        "version" => version.presence,
-        "sha256" => actual,
-        "signature" => signature.to_s.strip,
-        "built_at" => built_at.presence
-      }.compact,
-      service_name: ActiveStorage::Blob.service.name
-    )
+    # StoredUpload writes bytes before inserting the unique blob row. Serialize
+    # writers before checking the canonical key so a loser never writes bytes.
+    BootstrapLock.fetch!("macos-worker-publication").with_lock do
+      existing = ActiveStorage::Blob.lock.find_by(key: key(git_sha))
+      raise AlreadyPublished if existing && create_only
+
+      existing&.purge
+      StoredUpload.blob!(
+        io: StringIO.new(data),
+        key: key(git_sha),
+        filename: artifact_name.to_s,
+        content_type: "application/gzip",
+        metadata: {
+          "git_sha" => git_sha,
+          "full_git_sha" => full_git_sha.presence,
+          "version" => version.presence,
+          "sha256" => actual,
+          "signature" => signature.to_s.strip,
+          "built_at" => built_at.presence
+        }.compact,
+        service_name: ActiveStorage::Blob.service.name
+      )
+    end
   end
 
   # Makes an uploaded release the one every Mac worker should run.

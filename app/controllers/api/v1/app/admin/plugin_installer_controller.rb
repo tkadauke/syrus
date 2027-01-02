@@ -12,6 +12,13 @@ module Api
               status: :unprocessable_content
           end
 
+          around_action :with_registry_target, only: %i[registries update_registry destroy_registry],
+            if: -> { params.key?(:command) || params.key?(:target) }
+
+          rescue_from Syrus::Host::Actions::Stale do
+            render_error("stale_target", I18n.t("api.release_actions.stale"), status: :conflict)
+          end
+
           def index = render(json: payload)
 
           def catalog
@@ -23,7 +30,7 @@ module Api
           end
 
           def registries
-            sources = PluginRegistry.sources
+            sources = @registry ? [ @registry ] : PluginRegistry.sources
             source_ids = sources.filter_map(&:id)
             release_counts = PluginRelease.where(plugin_registry_id: source_ids).group(:plugin_registry_id).count
             render json: { registries: sources.map do |source|
@@ -45,14 +52,14 @@ module Api
           end
 
           def update_registry
-            registry = PluginRegistry.active.find(params[:id])
+            registry = @registry || PluginRegistry.active.find(params[:id])
             raise PluginInstaller::Error, "environment-provided registries are read-only" if registry.read_only?
             registry.update!(enabled: ActiveModel::Type::Boolean.new.cast(params.require(:enabled)))
             render json: serialize_registry(registry)
           end
 
           def destroy_registry
-            registry = PluginRegistry.active.find(params[:id])
+            registry = @registry || PluginRegistry.active.find(params[:id])
             raise PluginInstaller::Error, "the canonical registry can be disabled but not removed" if registry.canonical?
             raise PluginInstaller::Error, "environment-provided registries are read-only" if registry.read_only?
             registry.update!(enabled: false, removed_at: Time.current)
@@ -151,6 +158,24 @@ module Api
           private
 
           def installer = PluginInstaller.new(actor: Current.user)
+
+          def with_registry_target
+            command = params[:command]
+            allowed = { "registries" => %w[editRegistry removeRegistry], "update_registry" => %w[editRegistry],
+              "destroy_registry" => %w[removeRegistry] }
+            unless allowed.fetch(action_name).include?(command) && Current.user.id.to_s == params[:account].to_s &&
+                !Current.delegated_repository_ids && ::Actions::Catalog.owner("core.releases") == ::Actions::Providers::Releases
+              raise Syrus::Host::Actions::Stale
+            end
+
+            identity = ::Actions::Catalog.identity(params.expect(target: %i[type id revision]).to_h)
+            PluginRegistry.transaction do
+              @registry, = ::Actions::Providers::Releases.new.resolve!(command, identity, lock: !request.get?)
+              raise Syrus::Host::Actions::Stale unless request.get? || @registry.id.to_s == params[:id]
+
+              yield
+            end
+          end
 
           def serialize_registry(source)
             cache = WorkflowWorkspace.data_root.join("plugin-registries", source.cache_key)

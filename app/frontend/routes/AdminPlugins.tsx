@@ -14,6 +14,7 @@ import {
   fetchPluginInstaller,
   fetchPluginRegistryCatalog,
   fetchPluginRegistries,
+  registryHandoff,
   createPluginRegistry,
   updatePluginRegistry,
   removePluginRegistry,
@@ -198,7 +199,8 @@ function PluginInstallerPanel() {
   const run = (action: () => Promise<unknown>) => mutation.mutate({ run: action })
   const pending = installer.data?.pending_changes ?? []
   const releases = installer.data?.available_releases?.filter((release) => !pending.some((change) => change.release_id === release.id)) ?? []
-  const applying = new URLSearchParams(useLocation().search).get("releaseAction") === "applyState"
+  const locationSearch = useLocation().search
+  const applying = new URLSearchParams(locationSearch).get("releaseAction") === "applyState"
   const unpublished = installer.data?.publication === "unpublished"
 
   return (
@@ -207,7 +209,7 @@ function PluginInstallerPanel() {
       <p className="mt-1 text-sm text-text-secondary">{t("plugins.installer.body")}</p>
       <p className="mt-2 text-sm text-text-secondary">{t("plugins.installer.trust")}</p>
       <div className="mt-4 border-t border-border pt-4">
-        <PluginRegistriesPanel />
+        <PluginRegistriesPanel key={locationSearch} />
       </div>
       <div className="mt-4 border-t border-border pt-4">
         <SectionHeading>{t("plugins.registry.heading")}</SectionHeading>
@@ -430,7 +432,15 @@ function PluginRegistriesPanel() {
   const [url, setUrl] = useState("")
   const [name, setName] = useState("")
   const [confirming, setConfirming] = useState(false)
-  const registries = useQuery({ queryKey: ["admin", "plugin-registries"], queryFn: fetchPluginRegistries })
+  const handoff = registryHandoff(useLocation().search)
+  const navigate = useNavigate()
+  const close = () => navigate({ search: "" }, { replace: true })
+  const registries = useQuery({
+    queryKey: ["admin", "plugin-registries", handoff?.query],
+    queryFn: () => fetchPluginRegistries(handoff?.query),
+    retry: false,
+    gcTime: handoff ? 0 : undefined
+  })
   const catalog = useQuery({ queryKey: ["admin", "plugin-registry-overview"], queryFn: () => fetchPluginRegistryCatalog() })
   const refresh = () => {
     void queryClient.invalidateQueries({ queryKey: ["admin", "plugin-registries"] })
@@ -446,8 +456,26 @@ function PluginRegistriesPanel() {
       refresh()
     }
   })
-  const toggle = useMutation({ mutationFn: ({ id, enabled }: { id: number; enabled: boolean }) => updatePluginRegistry(id, enabled), onSuccess: refresh })
-  const remove = useMutation({ mutationFn: removePluginRegistry, onSuccess: refresh })
+  const saved = () => {
+    if (handoff) close()
+    refresh()
+  }
+  const toggle = useMutation({
+    mutationFn: ({ id, enabled }: { id: number; enabled: boolean }) => updatePluginRegistry(id, enabled, handoff?.query),
+    onSuccess: saved
+  })
+  const remove = useMutation({ mutationFn: (id: number) => removePluginRegistry(id, handoff?.query), onSuccess: saved })
+  const error = registries.error ?? toggle.error ?? remove.error
+  if (handoff && (error || registries.isFetching || !registries.data?.registries.length)) {
+    return (
+      <section aria-label={t("plugins.registries.aria")}>
+        {registries.isFetching ? <p>{t("plugins.registries.loading")}</p> : <p role="alert">{errorMessage(error, t("releaseActions.staleRegistry"))}</p>}
+        <Button variant="secondary" onClick={close}>
+          {t("releaseActions.close")}
+        </Button>
+      </section>
+    )
+  }
 
   return (
     <section aria-label={t("plugins.registries.aria")}>
@@ -477,14 +505,16 @@ function PluginRegistriesPanel() {
             ) : null}
             {!registry.read_only && registry.id !== null ? (
               <div className="mt-2 flex gap-2">
-                <Button
-                  ref={actionFocus("editRegistry", registry.id)}
-                  disabled={toggle.isPending}
-                  onClick={() => toggle.mutate({ id: registry.id!, enabled: !registry.enabled })}
-                >
-                  {registry.enabled ? t("plugins.registries.disable") : t("plugins.registries.enable")}
-                </Button>
-                {!registry.canonical ? (
+                {handoff?.command !== "removeRegistry" && (
+                  <Button
+                    ref={actionFocus("editRegistry", registry.id)}
+                    disabled={toggle.isPending}
+                    onClick={() => toggle.mutate({ id: registry.id!, enabled: !registry.enabled })}
+                  >
+                    {registry.enabled ? t("plugins.registries.disable") : t("plugins.registries.enable")}
+                  </Button>
+                )}
+                {handoff?.command !== "editRegistry" && !registry.canonical ? (
                   <Button ref={actionFocus("removeRegistry", registry.id)} disabled={remove.isPending} onClick={() => remove.mutate(registry.id!)}>
                     {t("plugins.registries.remove")}
                   </Button>
@@ -494,47 +524,53 @@ function PluginRegistriesPanel() {
           </div>
         ))}
       </div>
-      <form
-        className="mt-4 space-y-2"
-        onSubmit={(event) => {
-          event.preventDefault()
-          if (confirming) add.mutate({ name: name || `registry-${new URL(url).hostname.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`, url })
-          else setConfirming(true)
-        }}
-      >
-        <Input
-          ref={actionFocus("addRegistry")}
-          aria-label={t("plugins.registries.url")}
-          onChange={(event) => {
-            setUrl(event.target.value)
-            setConfirming(false)
-          }}
-          placeholder={t("plugins.registries.url")}
-          required
-          type="url"
-          value={url}
-        />
-        <Input
-          aria-label={t("plugins.registries.name")}
-          onChange={(event) => {
-            setName(event.target.value)
-            setConfirming(false)
-          }}
-          pattern="[a-z][a-z0-9_-]*"
-          placeholder={t("plugins.registries.name")}
-          value={name}
-        />
-        {confirming ? (
-          <div className="rounded border border-warning p-3 text-sm">
-            <p>{t("plugins.registries.trust_disclosure")}</p>
-            <p className="mt-2">{t("plugins.installer.disclosure")}</p>
-          </div>
-        ) : null}
-        {add.isError ? <p className="text-sm text-danger">{errorMessage(add.error, t("plugins.registries.add_error"))}</p> : null}
-        <Button disabled={add.isPending} type="submit">
-          {confirming ? t("plugins.registries.confirm_add") : t("plugins.registries.add")}
+      {handoff ? (
+        <Button variant="secondary" onClick={close}>
+          {t("plugins.installer.cancel")}
         </Button>
-      </form>
+      ) : (
+        <form
+          className="mt-4 space-y-2"
+          onSubmit={(event) => {
+            event.preventDefault()
+            if (confirming) add.mutate({ name: name || `registry-${new URL(url).hostname.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`, url })
+            else setConfirming(true)
+          }}
+        >
+          <Input
+            ref={actionFocus("addRegistry")}
+            aria-label={t("plugins.registries.url")}
+            onChange={(event) => {
+              setUrl(event.target.value)
+              setConfirming(false)
+            }}
+            placeholder={t("plugins.registries.url")}
+            required
+            type="url"
+            value={url}
+          />
+          <Input
+            aria-label={t("plugins.registries.name")}
+            onChange={(event) => {
+              setName(event.target.value)
+              setConfirming(false)
+            }}
+            pattern="[a-z][a-z0-9_-]*"
+            placeholder={t("plugins.registries.name")}
+            value={name}
+          />
+          {confirming ? (
+            <div className="rounded border border-warning p-3 text-sm">
+              <p>{t("plugins.registries.trust_disclosure")}</p>
+              <p className="mt-2">{t("plugins.installer.disclosure")}</p>
+            </div>
+          ) : null}
+          {add.isError ? <p className="text-sm text-danger">{errorMessage(add.error, t("plugins.registries.add_error"))}</p> : null}
+          <Button disabled={add.isPending} type="submit">
+            {confirming ? t("plugins.registries.confirm_add") : t("plugins.registries.add")}
+          </Button>
+        </form>
+      )}
     </section>
   )
 }
