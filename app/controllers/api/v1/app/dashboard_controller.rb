@@ -111,42 +111,13 @@ module Api
 
           jobs = bulk_job_scope(job_ids)
 
-          case params[:bulk_action].to_s
-          when "retry"
-            bulk_retry_jobs(jobs)
-          when /\Aretry:(.+)\z/
-            bulk_retry_jobs(jobs, agent_provider: Regexp.last_match(1))
-          when "close"
-            bulk_close_jobs(jobs)
-          when "approve"
-            bulk_approve_jobs(jobs)
-          when "accept_triage"
-            bulk_accept_triage(jobs)
-          when "claim"
-            bulk_claim_jobs(jobs)
-          when "release_claim"
-            bulk_release_claims(jobs)
-          when "release_from_backlog", "start"
-            bulk_release_backlogged_jobs(jobs)
-          when "move_to_backlog"
-            bulk_move_jobs_to_backlog(jobs)
-          when "assign_owner"
-            bulk_assign_owner(jobs)
-          when "set_priority"
-            bulk_set_priority(jobs)
-          when "pause"
-            bulk_pause_jobs(jobs)
-          when "unpause"
-            bulk_unpause_jobs(jobs)
-          when "review_approve"
-            bulk_review_approval(jobs)
-          when "commit_review_approval"
-            bulk_commit_review_approval(jobs)
-          when "apply_tag"
-            bulk_apply_tag(jobs)
+          if params.key?(:targets) || params.key?(:account) || params[:bulk_action] == "add_to_epic"
+            selected_jobs_action(jobs)
           else
-            render_error("validation_failed", dashboard_t("choose_bulk_action"), status: :unprocessable_content)
+            dispatch_bulk_jobs(jobs)
           end
+        rescue Syrus::Host::Actions::Stale, ActiveRecord::RecordInvalid
+          render_error("stale_selection", dashboard_t("bulk_lock_conflict"), status: :conflict)
         rescue ActiveRecord::LockWaitTimeout, ActiveRecord::Deadlocked => error
           Rails.logger.warn({
             event: "dashboard_bulk_jobs_persistence_contention",
@@ -196,6 +167,114 @@ module Api
         end
 
         private
+
+        def dispatch_bulk_jobs(jobs)
+          case params[:bulk_action].to_s
+          when "retry"
+            bulk_retry_jobs(jobs)
+          when /\Aretry:(.+)\z/
+            bulk_retry_jobs(jobs, agent_provider: Regexp.last_match(1))
+          when "close"
+            bulk_close_jobs(jobs)
+          when "approve"
+            bulk_approve_jobs(jobs)
+          when "accept_triage"
+            bulk_accept_triage(jobs)
+          when "claim"
+            bulk_claim_jobs(jobs)
+          when "release_claim"
+            bulk_release_claims(jobs)
+          when "release_from_backlog", "start"
+            bulk_release_backlogged_jobs(jobs)
+          when "move_to_backlog"
+            bulk_move_jobs_to_backlog(jobs)
+          when "assign_owner"
+            bulk_assign_owner(jobs)
+          when "set_priority"
+            bulk_set_priority(jobs)
+          when "pause"
+            bulk_pause_jobs(jobs)
+          when "unpause"
+            bulk_unpause_jobs(jobs)
+          when "review_approve"
+            bulk_review_approval(jobs)
+          when "commit_review_approval"
+            bulk_commit_review_approval(jobs)
+          when "apply_tag"
+            bulk_apply_tag(jobs)
+          else
+            render_error("validation_failed", dashboard_t("choose_bulk_action"), status: :unprocessable_content)
+          end
+        end
+
+        def selected_jobs_action(jobs)
+          provider = ::Actions::Providers::DashboardJobs
+          stale = Syrus::Host::Actions::Stale
+          targets = request.request_parameters["targets"]
+          raise stale if current_invocation_context || params[:account] != Current.user.id
+          raise stale unless targets.is_a?(Array) && targets.size.between?(2, ::Actions::Catalog::MAX)
+          raise stale unless targets.all? { |row| row.is_a?(Hash) && row["type"] == "job" && row["id"].is_a?(String) && row["id"].match?(/\A[1-9]\d*\z/) }
+          raise stale unless targets.pluck("id") == Array(params[:job_ids]).map(&:to_s)
+          raise stale unless targets.pluck("id").uniq.size == targets.size
+
+          key = params[:bulk_action].to_s
+          key = "retry_provider" if key.start_with?("retry:")
+          if params[:options_only] || key == "review_approve"
+            rows = jobs.index_by { |job| job.id.to_s }
+            raise stale unless rows.size == targets.size && targets.all? { |row| rows[row["id"]] && provider.revision(rows[row["id"]]) == row["revision"] }
+            selection = provider.new(Current.user, rows.values)
+            raise stale unless selection.availability[key] == true
+            return bulk_review_approval(jobs) if key == "review_approve"
+
+            options = {
+              "retry_provider" => -> { Current.user.configured_agent_providers.map { |name| [ name, name.titleize ] } },
+              "add_to_epic" => -> { selection.epics.order(id: :desc).map { |epic| [ epic.id.to_s, "#{epic.slug} · #{epic.title}" ] } },
+              "assign_owner" => -> { selection.owners.map { |owner| [ owner.id.to_s, owner.team_display_name ] } },
+              "apply_tag" => -> { Current.user.tags.order(:name).pluck(:name).map { |name| [ name, name ] } }
+            }
+            return render json: { options: options.fetch(key) { raise stale }.call }
+          end
+
+          raise stale if key == "assign_owner" && !params[:owner_user_id].to_s.match?(/\A[1-9]\d*\z/)
+          raise stale if key == "add_to_epic" && !params[:epic_id].to_s.match?(/\A[1-9]\d*\z/)
+          epic = nil
+          @selected_ids = targets.pluck("id").map(&:to_i)
+          Syrus::Host::Actions.with_targets!(
+            provider:, command: "core.dashboard_jobs.#{key}", account: params[:account], targets:, type: "job",
+            scope: ->(_) {
+              # Workflow transitions can also update parent Epics and siblings.
+              epic = accessible_epics.non_terminal.lock.find_by(id: params[:epic_id]) if key == "add_to_epic"
+              Lineage.lock_all!(jobs.to_a)
+              jobs
+            }, eligible: ->(user, job) { JobPolicy.new(user, job).show? }, revision: provider.method(:revision)
+          ) do |user, records|
+            selection = provider.new(user, records)
+            raise stale unless selection.availability[key] == true
+            if key == "assign_owner"
+              owner = User.find_by(id: params[:owner_user_id])
+              raise stale unless owner && records.all? { |job| job.repository.member_at_least?(owner, "read") }
+            end
+            if key == "commit_review_approval"
+              choices = request.request_parameters["approval_choices"]
+              raise stale unless choices == records.to_h { |job| [ job.id.to_s, "approve" ] }
+              revisions = request.request_parameters["review_revisions"]
+              raise stale unless revisions == records.to_h { |job| [ job.id.to_s, review_revision(job) ] }
+            end
+            if key == "add_to_epic"
+              raise stale unless epic && selection.epics.exists?(epic.id) && EpicPolicy.new(user, epic).write?
+              records.each do |job|
+                job.update!(epic: epic)
+                raise stale unless job.epic_id == epic.id
+              end
+              render_bulk_success(dashboard_t("jobs_added", epic: epic.slug), affected_job_ids: records.map(&:id), action: key)
+            else
+              dispatch_bulk_jobs(jobs.lock)
+            end
+            raise ActiveRecord::Rollback unless response.successful?
+            # Tagging and no-op preference changes can leave the Job timestamp unchanged.
+            records.zip(targets).each { |job, target| job.touch if provider.revision(job.reload(lock: true)) == target["revision"] }
+          end
+        end
 
         def bulk_job_scope(job_ids)
           policy_scope(Job).joins(:repository)
@@ -749,6 +828,14 @@ module Api
         end
 
         def bulk_github_approval_note(jobs)
+          if @selected_ids
+            # Never publish a GitHub approval for a rolled-back selection.
+            ActiveRecord.after_all_transactions_commit do
+              jobs.each { |job| Job::ApprovalPropagator.approve(job, user: Current.user) }
+            end
+            return
+          end
+
           results = jobs.map { |job| Job::ApprovalPropagator.approve(job, user: Current.user) }
           successes = results.count(&:success?)
           failures = results.select(&:failure?)
@@ -759,14 +846,19 @@ module Api
         end
 
         def render_bulk_success(message, affected_job_ids:, action:, skipped_job_ids: [], extra: {})
-          AppEvents.broadcast(
-            user: Current.user,
-            type: "updated",
-            resource: "job",
-            id: nil,
-            changed: [ "bulk" ],
-            payload: { "action" => action, "affected_job_ids" => affected_job_ids }
-          )
+          if @selected_ids && (skipped_job_ids.any? || affected_job_ids.sort != @selected_ids.sort)
+            raise Syrus::Host::Actions::Stale
+          end
+          ActiveRecord.after_all_transactions_commit do
+            AppEvents.broadcast(
+              user: Current.user,
+              type: "updated",
+              resource: "job",
+              id: nil,
+              changed: [ "bulk" ],
+              payload: { "action" => action, "affected_job_ids" => affected_job_ids }
+            )
+          end
 
           render json: {
             message: message,
@@ -798,6 +890,11 @@ module Api
           }.merge(extra)
         end
 
+        def review_revision(job)
+          run = job.initial_run
+          Digest::SHA256.hexdigest([ run&.id, run&.agent_diff, job.pr_number, job.branch_name ].to_json)
+        end
+
         def review_job_json(job)
           {
             id: job.id,
@@ -808,6 +905,7 @@ module Api
               id: job.repository.id,
               slug: job.repository.slug
             },
+            review_revision: review_revision(job),
             diff: job.initial_run&.agent_diff.to_s
           }
         end

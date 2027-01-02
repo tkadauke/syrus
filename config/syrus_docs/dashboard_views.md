@@ -11,6 +11,18 @@ Approved until it holds the lane. A landing failure shows its reason. Filters,
 sorting, and Kanban lanes still use lifecycle state. Workflow status, priority,
 and attention indicators are separate.
 
+Open **Actions** on the dashboard to switch views, sort results, configure
+columns, copy a filtered link, or manage smart folders. In the Jobs table,
+**Group by** keeps Jobs from the same repository, priority, or state together
+and preserves the chosen sort within each group.
+
+Select at least two visible Jobs to see selection commands. Review the exact
+Job IDs before confirming a change. If a Job changes or becomes inaccessible,
+refresh and check the selection again. **Add to epic** accepts unassigned
+backlog Jobs with the same repository and owner. **Export selection** downloads
+the displayed selection as CSV or JSON. Review approvals open a separate
+screen where you can inspect each Job before committing approvals.
+
 In the Dashboard Jobs list, **Latest** shows the running Workflow’s current
 step and how many top-level steps are done. Skipped steps count as resolved.
 A grading loop counts once, even when it runs many graders or needs repairs.

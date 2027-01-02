@@ -104,6 +104,7 @@ module App
           needs_attention_reason: job.needs_attention_reason,
           delivery_status: delivery_status,
           bulk_actions: bulk_actions,
+          action_revision: ::Actions::Providers::DashboardJobs.revision(job),
           paths: {
             job_path: job_path(job)
           }

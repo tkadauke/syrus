@@ -43,6 +43,18 @@ module App
       @accessible_jobs_scope = accessible_jobs_scope || Job.visible_to(user)
     end
 
+    # Discovery must be read-only. The single-record active_runtime_work?
+    # fallback synchronizes terminal workflows, so use the list snapshot.
+    def selection_capabilities(jobs)
+      ids = jobs.map(&:id)
+      snapshot = WorkUnits::Ownership.snapshot_for_job_ids(ids)
+      running = Run.where(job_id: ids, state: "running").distinct.pluck(:job_id)
+      @job_runtime_active_job_ids = (running | snapshot.runnable_job_ids.to_a).index_with(true)
+      @job_runtime_active_landing_work_by_job_id = snapshot.active_landing_work_by_job_id
+      @job_runtime_latest_workflows_by_job_id = latest_workflows_for_jobs(jobs)
+      jobs.map { |job| dashboard_job_bulk_actions(job) }
+    end
+
     def call
       PerformanceLogging.phase("dashboard_payload", subject: subject, view: view, ownership_scope: ownership_scope) do
         SmartFolder.ensure_builtins_for_subject!(subject)
@@ -158,6 +170,7 @@ module App
         ::App::DashboardChromeCache.revision_for(user),
         subject,
         view,
+        dashboard_sort(subject),
         ownership_scope,
         selected_owner_user&.id,
         active_smart_folder&.id
@@ -663,7 +676,11 @@ module App
     def sorted_jobs(scope, limit_extra: false)
       return landing_queue_sorted_jobs(scope) if landing_queue_position_sort?
 
-      paginate(apply_sort(scope, :job), limit_extra: limit_extra)
+      sorted = apply_sort(scope, :job)
+      # Group before pagination, retaining the chosen sort inside each group.
+      group = { "priority" => :priority, "state" => :state, "repository" => :repository_id }[params[:group_by]]
+      sorted = sorted.reorder(Job.arel_table[group].asc, *sorted.order_values) if group
+      paginate(sorted, limit_extra: limit_extra)
     end
 
     def landing_queue_position_sort?

@@ -1,3 +1,5 @@
+import { DashboardActions } from "./dashboard/DashboardActions"
+import { filterKeys } from "../actions/providers/dashboard"
 import { useMediaQuery } from "./dashboard/components"
 import { DashboardKanban } from "./dashboard/KanbanBoard"
 import { JobDashboardNoticePanels, JobsDashboardTable } from "./dashboard/JobsTable"
@@ -18,7 +20,7 @@ import {
 import type { DashboardSortState } from "./dashboard/helpers"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { useEffect, useMemo, useRef, useState } from "react"
-import { Link, useLocation } from "react-router-dom"
+import { Link, useLocation, useNavigate } from "react-router-dom"
 import { useT } from "../hooks/useT"
 import { PluginUiSlot } from "../pluginUiSlots"
 import { usePageTitle } from "../hooks/usePageTitle"
@@ -107,8 +109,10 @@ export function DashboardRoute() {
   const payload = useMemo(() => {
     if (!dashboardChrome.data || !dashboardRows.data || !dashboardControls.data) return null
 
-    return mergeDashboardPayload(dashboardChrome.data, dashboardRows.data, dashboardControls.data, { rowsCurrentForSearch: !dashboardRows.isPlaceholderData })
-  }, [dashboardChrome.data, dashboardControls.data, dashboardRows.data, dashboardRows.isPlaceholderData])
+    return mergeDashboardPayload(dashboardChrome.data, dashboardRows.data, dashboardControls.data, {
+      rowsCurrentForSearch: !dashboardRows.isPlaceholderData && !dashboardChrome.isPlaceholderData
+    })
+  }, [dashboardChrome.data, dashboardChrome.isPlaceholderData, dashboardControls.data, dashboardRows.data, dashboardRows.isPlaceholderData])
   useEffect(() => {
     if (!payload || payload.rows_current_for_search === false) return
     const bootstrap = queryClient.getQueryData<BootstrapPayload>(["bootstrap"]) ?? readInitialBootstrap()
@@ -260,6 +264,7 @@ function DashboardView({ payload, pathname, search }: { payload: DashboardPayloa
       <Page.Header className="items-center gap-3 max-lg:min-h-10 max-lg:items-center!">
         <PageHeading className="flex-1 max-lg:text-xl!">{t("title")}</PageHeading>
         {isDesktop ? <DashboardToolbar pathname={pathname} search={search} payload={payload} showConfiguration={true} isDesktop={isDesktop} /> : null}
+        <DashboardActions payload={payload} pathname={pathname} search={search} />
         <DashboardCreateActions payload={payload} prefix={prefix} mobile={!isDesktop} />
       </Page.Header>
       <ReadinessPanel className={marginGutterRestore} prefix={prefix} readiness={readiness} />
@@ -789,7 +794,7 @@ export function DashboardFilterBar({ payload, pathname, search }: { payload: Das
       buildLink={dashboardLinkFromSearch}
       filter={payload.filter}
       filterSchema={payload.controls.filter_schema}
-      legacyFilterKeys={legacyFilterKeys}
+      legacyFilterKeys={filterKeys}
       onFilterApplied={(tree) => {
         void recordDashboardFilterUsage({ subject: payload.subject, filter: tree as Record<string, unknown> }).catch(() => {})
       }}
@@ -801,8 +806,6 @@ export function DashboardFilterBar({ payload, pathname, search }: { payload: Das
     />
   )
 }
-
-const legacyFilterKeys = ["state", "repository_id", "kind", "trigger_kind", "job_id", "attention", "start_blocked", "tag_ids", "pr", "age"]
 
 export function DashboardTable({
   payload,
@@ -820,6 +823,7 @@ export function DashboardTable({
   const { t } = useT("dashboard")
   const queryClient = useQueryClient()
   const marginGutterRestore = usePageGutterRestoreClassName("margin")
+  const navigate = useNavigate()
   const updateSort = useMutation({
     mutationFn: updateDashboardPreferences,
     onSuccess: () => {
@@ -870,12 +874,22 @@ export function DashboardTable({
       const currentColumn = effectiveSortColumn || payload.controls.sort_columns[0] || "title"
       const currentDirection = effectiveSortDirection || "desc"
       const nextDirection = currentColumn === sortColumn && currentDirection === "asc" ? "desc" : "asc"
-      updateSort.mutate({
-        subject: payload.subject,
-        active_smart_folder_id: payload.active_smart_folder_id,
-        sort_column: sortColumn,
-        sort_direction: nextDirection
-      })
+      updateSort.mutate(
+        {
+          subject: payload.subject,
+          active_smart_folder_id: payload.active_smart_folder_id,
+          sort_column: sortColumn,
+          sort_direction: nextDirection
+        },
+        {
+          onSuccess: () => {
+            const params = new URLSearchParams(search)
+            if (params.has("sort_column") || params.has("sort_direction")) {
+              void navigate(dashboardLinkFromSearch(pathname, search, { sort_column: null, sort_direction: null, page: null }), { replace: true })
+            }
+          }
+        }
+      )
     }
   }
 
@@ -925,6 +939,7 @@ export function DashboardTable({
   if (payload.subject === "job") {
     return (
       <JobsDashboardTable
+        groupBy={sortState.column === "landing_queue_position" ? null : new URLSearchParams(search).get("group_by")}
         columns={columns}
         items={items.filter((item): item is DashboardJobItem => item.type === "job")}
         controls={payload.controls}

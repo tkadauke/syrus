@@ -1,3 +1,4 @@
+import { useTableSelection } from "./actionBindings"
 import {
   EpicStatePill,
   SortableColumnHeader,
@@ -62,7 +63,7 @@ export function EpicsTable({
   const { t } = useT("dashboard")
   const [selectedIds, setSelectedIds] = useState<Set<number>>(() => new Set())
   const visibleIds = useMemo(() => items.map((item) => item.id), [items])
-  const selectedArray = useMemo(() => Array.from(selectedIds), [selectedIds])
+  const selectedArray = useTableSelection(items, selectedIds, setSelectedIds)
   const allSelected = visibleIds.length > 0 && visibleIds.every((id) => selectedIds.has(id))
   const isDesktop = useMediaQuery("(min-width: 1024px)", true)
   const { dragOverKey, dragProps, draggable, orderedColumns } = useOrderedColumns({

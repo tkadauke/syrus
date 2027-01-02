@@ -1,3 +1,4 @@
+import { useTableSelection } from "./actionBindings"
 import {
   SortableColumnHeader,
   TimestampCell,
@@ -20,7 +21,7 @@ import { linkifySlugs } from "../../lib/linkifySlugs"
 import { bulkButtonClass, columnAriaSort, formatCurrency, humanizeOption, jobDateValue, withRoutePrefix } from "./helpers"
 import type { DashboardSortState } from "./helpers"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
-import { useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react"
+import { Fragment, useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react"
 import { Link, useNavigate } from "react-router-dom"
 import { useT } from "../../hooks/useT"
 import { Button, buttonClasses } from "../../components/Button"
@@ -59,6 +60,7 @@ import { PluginUiSlotCarousel, type UiSlotPanel } from "../../pluginUiSlots"
 
 export function JobsDashboardTable({
   items,
+  groupBy,
   columns,
   controls,
   landingQueueEntries,
@@ -71,6 +73,7 @@ export function JobsDashboardTable({
   t,
   uiPanels
 }: {
+  groupBy?: string | null
   items: DashboardJobItem[]
   columns: string[]
   controls: DashboardPayload["controls"]
@@ -84,9 +87,23 @@ export function JobsDashboardTable({
   t: (key: string, opts?: Record<string, unknown>) => string
   uiPanels?: UiSlotPanel[]
 }) {
+  const groups = useMemo(() => {
+    const labels = new Map<number, string>()
+    for (const job of items) {
+      if (groupBy === "repository") labels.set(job.id, job.repository.slug)
+      if (groupBy === "priority") labels.set(job.id, t("priority_values." + job.priority))
+      if (groupBy === "state") labels.set(job.id, t("status." + job.state, { ns: "common", defaultValue: humanizeOption(job.state) }))
+    }
+    return labels
+  }, [items, groupBy, t])
   const [selectedIds, setSelectedIds] = useState<Set<number>>(() => new Set())
   const visibleIds = useMemo(() => items.map((item) => item.id), [items])
-  const selectedArray = useMemo(() => Array.from(selectedIds), [selectedIds])
+  const landingQueueGroups = useMemo(() => groupByLandingQueueEntry(items, landingQueueEntries, t), [items, landingQueueEntries, t])
+  const selectable =
+    sortState.column === "landing_queue_position"
+      ? landingQueueGroups.flatMap((group) => group.rows.flatMap((row) => (row.kind === "approved" ? [row.job] : [])))
+      : items
+  const selectedArray = useTableSelection(selectable, selectedIds, setSelectedIds)
   const allSelected = visibleIds.length > 0 && visibleIds.every((id) => selectedIds.has(id))
 
   useEffect(() => {
@@ -127,10 +144,11 @@ export function JobsDashboardTable({
       ) : null}
       <JobDashboardNoticePanels panels={uiPanels} prefix={prefix} t={t} />
       <JobsTable
+        groups={groups}
         allSelected={allSelected}
         columns={columns}
         items={items}
-        landingQueueEntries={landingQueueEntries}
+        landingQueueGroups={landingQueueGroups}
         onReorderColumns={onReorderColumns}
         onToggleAll={toggleAll}
         onToggleOne={toggleOne}
@@ -504,9 +522,10 @@ export function startsNewEpicGroup(items: DashboardJobItem[], index: number, ena
 }
 
 function JobsTable({
+  groups,
   items,
   columns,
-  landingQueueEntries,
+  landingQueueGroups,
   onReorderColumns,
   reorderPending,
   requiredColumns,
@@ -518,9 +537,10 @@ function JobsTable({
   sortState,
   t
 }: {
+  groups: Map<number, string>
   items: DashboardJobItem[]
   columns: string[]
-  landingQueueEntries: DashboardLandingQueueEntry[]
+  landingQueueGroups: LandingQueueDisplayGroup[]
   onReorderColumns?: (nextOrder: string[]) => void
   reorderPending?: boolean
   requiredColumns: string[]
@@ -543,7 +563,6 @@ function JobsTable({
   // Only group by Epic when the rows are actually in queue order — in any
   // other sort the Epics aren't contiguous, so a separator would mislead.
   const groupByEpic = sortState.column === "landing_queue_position"
-  const landingQueueGroups = useMemo(() => groupByLandingQueueEntry(items, landingQueueEntries, t), [items, landingQueueEntries, t])
   const [expandedBlockerGroups, setExpandedBlockerGroups] = useState<Set<string>>(() => new Set())
 
   useEffect(() => {
@@ -566,6 +585,7 @@ function JobsTable({
   if (!isDesktop) {
     return (
       <MobileJobsList
+        groups={groups}
         expandedBlockerGroups={expandedBlockerGroups}
         groupByEpic={groupByEpic}
         items={items}
@@ -619,19 +639,28 @@ function JobsTable({
               const separatorClass = startsNewEpicGroup(items, index, groupByEpic) ? "border-t-4 border-gray-300 dark:border-gray-600" : ""
               const urgentClass = job.priority === "urgent" ? "bg-danger-surface" : ""
               return (
-                <DataTable.Row className={[separatorClass, urgentClass].filter(Boolean).join(" ") || undefined} key={job.id}>
-                  {orderedColumns.map((column) => (
-                    <JobCell
-                      column={column}
-                      job={job}
-                      key={column}
-                      navigationItems={items}
-                      onToggleOne={onToggleOne}
-                      prefix={prefix}
-                      selected={selectedIds.has(job.id)}
-                    />
-                  ))}
-                </DataTable.Row>
+                <Fragment key={job.id}>
+                  {groups.has(job.id) && (!index || groups.get(job.id) !== groups.get(items[index - 1].id)) && (
+                    <DataTable.Row groupHeader>
+                      <DataTable.Cell colSpan={orderedColumns.length} className="bg-surface-raised px-4 py-2 text-sm font-semibold">
+                        {groups.get(job.id)}
+                      </DataTable.Cell>
+                    </DataTable.Row>
+                  )}
+                  <DataTable.Row className={[separatorClass, urgentClass].filter(Boolean).join(" ") || undefined} key={job.id}>
+                    {orderedColumns.map((column) => (
+                      <JobCell
+                        column={column}
+                        job={job}
+                        key={column}
+                        navigationItems={items}
+                        onToggleOne={onToggleOne}
+                        prefix={prefix}
+                        selected={selectedIds.has(job.id)}
+                      />
+                    ))}
+                  </DataTable.Row>
+                </Fragment>
               )
             })}
       </DataTable.Body>
@@ -908,6 +937,7 @@ function blockerAttribution(job: LandingQueueBlockerJob, groupKey: string, t: (k
 }
 
 function MobileJobsList({
+  groups,
   expandedBlockerGroups,
   groupByEpic,
   items,
@@ -917,6 +947,7 @@ function MobileJobsList({
   prefix,
   selectedIds
 }: {
+  groups: Map<number, string>
   expandedBlockerGroups: Set<string>
   groupByEpic: boolean
   items: DashboardJobItem[]
@@ -943,15 +974,20 @@ function MobileJobsList({
               />
             ))
           : items.map((job, index) => (
-              <MobileJobRow
-                job={job}
-                key={job.id}
-                navigationItems={items}
-                onToggleOne={onToggleOne}
-                prefix={prefix}
-                selected={selectedIds.has(job.id)}
-                topSeparator={startsNewEpicGroup(items, index, groupByEpic)}
-              />
+              <Fragment key={job.id}>
+                {groups.has(job.id) && (!index || groups.get(job.id) !== groups.get(items[index - 1].id)) && (
+                  <h3 className="bg-surface-raised px-4 py-2 text-sm font-semibold">{groups.get(job.id)}</h3>
+                )}
+                <MobileJobRow
+                  job={job}
+                  key={job.id}
+                  navigationItems={items}
+                  onToggleOne={onToggleOne}
+                  prefix={prefix}
+                  selected={selectedIds.has(job.id)}
+                  topSeparator={startsNewEpicGroup(items, index, groupByEpic)}
+                />
+              </Fragment>
             ))}
       </div>
     </div>

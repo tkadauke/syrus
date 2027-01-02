@@ -186,6 +186,7 @@ export type DashboardJobItem = {
   manual_paused?: boolean
   manual_paused_at?: string | null
   active_repair_work?: ActiveRepairWork | null
+  action_revision?: string
   bulk_actions?: Partial<Record<DashboardBulkJobAction, boolean>>
   paths: {
     job_path: string
