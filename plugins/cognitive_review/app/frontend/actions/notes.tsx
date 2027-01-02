@@ -1,33 +1,15 @@
 import i18n from "@app/i18n"
-import { ApiError, getJson, postJson } from "@app/api/client"
+import { getJson, postJson } from "@app/api/client"
 import { actionAdapter, type ActionCommand, type ActionInvocation, type ActionProvider, type ActionResult } from "@app/pluginSdk"
-import { routePrefix, withRoutePrefix } from "@app/lib/routing"
+import { ownerWorkflow } from "@app/actions/ownerWorkflow"
 import { ColumnsIcon as Icon } from "@app/components/ColumnsIcon"
 import { createRoot } from "react-dom/client"
-import { acknowledgeCognitiveReviewNote, createCognitiveReviewNoteComment, startCognitiveReviewNoteDiscussion } from "../api/cognitiveReviewNotes"
-import { commentInputForNote, ReviewNoteDiscussionDialog, type CognitiveReviewNote } from "../review_annotations/note_panel"
+import { acknowledgeCognitiveReviewNote, startCognitiveReviewNoteDiscussion } from "../api/cognitiveReviewNotes"
+import { ReviewNoteDiscussionDialog, type CognitiveReviewNote } from "../review_annotations/note_panel"
 
 const t = (key: string) => i18n.t("cognitive_review:commands." + key)
 
-async function available({ context, targets, signal }: ActionInvocation, key: string) {
-  const { account, route } = context
-  try {
-    const response = await postJson<{ rows: { key: string; disabled: string | null }[]; failed: boolean }>(
-      "/api/v1/app/actions/discover",
-      { account, route, provider: "cognitive_review.notes", current: targets[0], selection: [] },
-      signal
-    )
-    return !signal.aborted && !response.failed && response.rows.some((row) => row.key === key && !row.disabled)
-  } catch (error) {
-    if (signal.aborted || (error instanceof ApiError && [403, 404, 409].includes(error.status))) return false
-    throw error
-  }
-}
-
-function open(request: ActionInvocation, path: string) {
-  window.location.assign(withRoutePrefix(path, routePrefix(request.context.route)))
-  return { status: "handoff" } as const
-}
+const { available, open } = ownerWorkflow("cognitive_review.notes")
 
 function promptForNote(signal: AbortSignal, note: CognitiveReviewNote, reply: boolean) {
   return new Promise<string | null>((resolve) => {
@@ -71,7 +53,7 @@ async function perform(request: ActionInvocation, key: string): Promise<ActionRe
       return request.signal.aborted ? stale : open(request, chat.redirect_to)
     }
     if (!message) return { status: "cancelled" }
-    await createCognitiveReviewNoteComment(jobId, commentInputForNote({ ...note, note_id: noteId }, message))
+    await postJson(`/api/v1/app/jobs/${jobId}/review_notes/${noteId}/reply`, { body: message, ...guard })
   }
   return { status: "completed", message: t(key === "acknowledge" ? "acknowledged" : "draft"), invalidate: ["jobs"] }
 }

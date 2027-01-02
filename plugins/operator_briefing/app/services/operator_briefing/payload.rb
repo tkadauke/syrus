@@ -22,7 +22,7 @@ module OperatorBriefing
     def briefing_payload(briefing)
       return nil unless briefing
 
-      revision = latest_revisions_for([ briefing.id ])[briefing.id]
+      revision = BriefingRevision.latest_for([ briefing.id ])[briefing.id]
       (@additional_revisions ||= []) << revision if revision
       serialize_briefing(briefing, revision)
     end
@@ -158,21 +158,7 @@ module OperatorBriefing
     end
 
     def latest_revisions
-      @latest_revisions ||= latest_revisions_for(current_briefings.values.map(&:id))
-    end
-
-    def latest_revisions_for(briefing_ids)
-      return {} if briefing_ids.empty?
-
-      maximums = BriefingRevision
-        .where(briefing_id: briefing_ids)
-        .select(:briefing_id, "MAX(revision_number) AS revision_number")
-        .group(:briefing_id)
-      BriefingRevision
-        .joins("INNER JOIN (#{maximums.to_sql}) latest_operator_briefing_revisions " \
-          "ON latest_operator_briefing_revisions.briefing_id = operator_briefing_revisions.briefing_id " \
-          "AND latest_operator_briefing_revisions.revision_number = operator_briefing_revisions.revision_number")
-        .index_by(&:briefing_id)
+      @latest_revisions ||= BriefingRevision.latest_for(current_briefings.values.map(&:id))
     end
 
     def history_payload(repository)

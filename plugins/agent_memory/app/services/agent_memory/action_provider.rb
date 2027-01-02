@@ -29,6 +29,7 @@ module AgentMemory
     def self.records(user, key)
       scope = Entry.active
       scope = scope.for_user(user) unless user.admin?
+      return scope.where(scope: Entry::TOOL_SCOPES) if key == "edit"
       return scope.published if key == "unpublish"
       return scope unless key == "publish"
 

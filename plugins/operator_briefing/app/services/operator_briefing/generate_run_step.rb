@@ -18,12 +18,14 @@ module OperatorBriefing
     private
 
     def create_revision!
-      briefing.revisions.create!(
-        revision_number: briefing.revisions.maximum(:revision_number).to_i + 1,
-        generated_at: Time.current,
-        generation_run: run,
-        content_blocks: []
-      )
+      briefing.with_lock do
+        briefing.revisions.create!(
+          revision_number: briefing.revisions.maximum(:revision_number).to_i + 1,
+          generated_at: Time.current,
+          generation_run: run,
+          content_blocks: []
+        )
+      end
     end
 
     def persist_prompt_if_needed(revision)

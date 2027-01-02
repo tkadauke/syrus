@@ -78,6 +78,8 @@
   "unpublish": "Unveröffentlichen",
   "published_label": "Veröffentlicht",
   "unpublished_label": "Nicht veröffentlicht",
+  "scope_team": "Team",
+  "scope_instance": "Instanz",
   "scope_global": "Global",
   "scope_repository": "Repository",
   "title_create": "Erinnerung erstellen",

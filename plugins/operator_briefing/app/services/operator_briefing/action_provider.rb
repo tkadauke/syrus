@@ -9,12 +9,17 @@ module OperatorBriefing
     end
 
     def self.readings(user)
-      Briefing.for_owner(user).where(repository_id: repositories(user).select(:id))
-        .joins(:job).where.not(jobs: { state: Syrus::Host::Jobs.terminal_states })
+      # Match the newest live reading shown on each repository tab, even
+      # when a previous briefing has not yet finished closing.
+      live = Briefing.for_owner(user).joins(:job).where.not(jobs: { state: Syrus::Host::Jobs.terminal_states })
+      ranked = live.select("operator_briefing_briefings.id, ROW_NUMBER() OVER (" \
+        "PARTITION BY operator_briefing_briefings.repository_id ORDER BY operator_briefing_briefings.created_at DESC, operator_briefing_briefings.id DESC) AS position_in_repo")
+      live.where(repository_id: repositories(user).select(:id))
+        .where(id: Briefing.from(ranked, :ranked).where("ranked.position_in_repo = 1").select("ranked.id"))
     end
 
-    def self.identity(briefing)
-      { type: "briefing", id: briefing.id.to_s, revision: briefing.latest_revision&.id&.to_s || "pending" }
+    def self.identity(briefing, revision = briefing.latest_revision)
+      { type: "briefing", id: briefing.id.to_s, revision: revision&.id&.to_s || "pending" }
     end
 
     def self.source_identity(source)
@@ -74,8 +79,10 @@ module OperatorBriefing
 
       scope = readings(context.user).where(repository_id: repos.select(:id))
       scope = scope.joins(:revisions).distinct if key == "dive"
-      scope.includes(:repository).order(id: :desc).limit(context.limit).map do |record|
-        identity(record).merge(label: "#{record.slug} · #{record.repository.slug}")
+      records = scope.includes(:repository).order(id: :desc).limit(context.limit).to_a
+      revisions = BriefingRevision.latest_for(records.map(&:id))
+      records.map do |record|
+        identity(record, revisions[record.id]).merge(label: "#{record.slug} · #{record.repository.slug}")
       end
     end
   end

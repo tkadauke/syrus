@@ -143,3 +143,13 @@ are ignored.
 Agent Memory is optional. When the Agent Memory plugin is enabled, its normal
 workflow context can inform the review pass. When memory is disabled or
 unavailable, Review Notes relies on the Job, repository, and diff context.
+
+## Review note actions
+
+With permission to review the Job, open a note or select one by its title
+or file path. **Acknowledge note** marks an open, uncovered note as handled.
+**Start discussion** opens the Job chat and lets you add a question for a
+new discussion. **Reply** saves a draft diff comment at the end of the
+note’s line range on the original diff version. Review and submit that
+draft separately in the Review tab. Cancelling the reply leaves no draft.
+Dismissed notes are unavailable.

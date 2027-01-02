@@ -38,19 +38,18 @@ module MainBranchHealth
       scope = scope.active
       rows["graders"] = true if scope.where(id: RepositoryState.where.not(last_health_checked_sha: [ nil, "" ]).select(:repository_id)).exists?
       rows["ci"] = true if scope.where(id: RepositoryState.where.not(ci_health: "not_configured").select(:repository_id)).exists?
-      rows["repair"] = true if scope.with_broken_main_branch_repair.exists?
+      rows["repair"] = true if MainHealthChangedService.requestable_repositories(scope).exists?
       rows
     end
 
     def self.lookup(key, query, context)
       term = "%#{Syrus::Host::Record.sanitize_sql_like(query)}%"
       scope = repositories(context.user).active.where("owner LIKE ? OR name LIKE ?", term, term)
-      scope = scope.with_broken_main_branch_repair if key == "repair"
+      scope = MainHealthChangedService.requestable_repositories(scope) if key == "repair"
       scope = scope.where(id: RepositoryState.where.not(last_health_checked_sha: [ nil, "" ]).select(:repository_id)) if key == "graders"
       scope = scope.where(id: RepositoryState.where.not(ci_health: "not_configured").select(:repository_id)) if key == "ci"
-      scope.order(:id).limit(context.limit).filter_map do |repo|
+      scope.order(:id).limit(context.limit).map do |repo|
         break [] if context.cancelled?
-        next unless available(repo)[key] == true
 
         identity(repo).merge(label: [ repo.slug, repo.last_health_checked_sha&.first(8) ].compact.join(" · "))
       end

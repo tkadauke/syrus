@@ -228,7 +228,8 @@ function MemoriesView({ payload, onNotice }: { payload: MemoriesPayload; onNotic
   const compose = params.get("compose")
   const [creating, setCreating] = useState(compose === "new")
   const editing = payload.memories.find(
-    (row) => String(row.id) === compose && row.updated_at === params.get("revision") && row.permissions.can_manage && !row.deleted_at
+    (row) =>
+      String(row.id) === compose && row.updated_at === params.get("revision") && row.permissions.can_manage && editableScope(row.scope) && !row.deleted_at
   )
   function closeComposer() {
     setCreating(false)
@@ -389,7 +390,12 @@ function memoryColumns({
   return columns
 }
 
+function editableScope(scope: MemoryRow["scope"]): scope is MemoryScope {
+  return scope === "global" || scope === "repository"
+}
+
 function scopeLabel(memory: MemoryRow, t: (key: string, options?: Record<string, unknown>) => string) {
+  if (!editableScope(memory.scope)) return t("scope_" + memory.scope)
   return memory.scope === "global" ? t("scope_global") : memory.repository_name || `${t("scope_repository")} #${memory.scope_id}`
 }
 
@@ -481,7 +487,7 @@ function MemoryActions({
             {t("history")}
           </Button>
         ) : null}
-        {!showDeleted && memory.permissions.can_manage ? (
+        {!showDeleted && memory.permissions.can_manage && editableScope(memory.scope) ? (
           <Button onClick={() => setEditing(true)} size="sm" variant="secondary">
             {t("edit")}
           </Button>
@@ -707,7 +713,7 @@ function MemoryModal({
   const { t } = useT("agent_memory")
   const queryClient = useQueryClient()
   const [kind, setKind] = useState<MemoryKind>(memory?.kind || payload.kinds[0] || "user_pref")
-  const [scope, setScope] = useState<MemoryScope>(memory?.scope || "global")
+  const [scope, setScope] = useState<MemoryScope>(memory && editableScope(memory.scope) ? memory.scope : "global")
   const [scopeId, setScopeId] = useState(memory?.scope_id ? String(memory.scope_id) : "")
   const [content, setContent] = useState(memory?.content || "")
   const title = mode === "create" ? t("title_create") : t("title_edit")
@@ -803,7 +809,7 @@ function MemoryModal({
             <Form.Field>
               <Form.Label htmlFor="memory-scope">{t("modal_scope")}</Form.Label>
               <Select className="mt-1" id="memory-scope" onChange={(event) => setScope(event.target.value as MemoryScope)} value={scope}>
-                {payload.scopes.map((option) => (
+                {payload.scopes.filter(editableScope).map((option) => (
                   <option key={option} value={option}>
                     {option === "global" ? t("scope_global") : t("scope_repository")}
                   </option>

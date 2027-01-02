@@ -78,6 +78,8 @@
   "unpublish": "Depublica",
   "published_label": "Publicatum",
   "unpublished_label": "Non publicatum",
+  "scope_team": "Grex",
+  "scope_instance": "Instantia",
   "scope_global": "Globale",
   "scope_repository": "Receptaculum",
   "title_create": "Memoriam creare",
