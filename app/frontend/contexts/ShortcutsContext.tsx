@@ -169,6 +169,11 @@ export function ShortcutLayer({ children, displayShortcutsFromParent = false }: 
   return <ShortcutLayerContext.Provider value={id}>{children}</ShortcutLayerContext.Provider>
 }
 
+// Legacy shell listeners check at keydown time, including layers with no bindings.
+export function usePageShortcutsBlocked() {
+  return useShortcutsContext().pageBlocked
+}
+
 export function useActiveShortcuts() {
   const registry = useShortcutsContext()
   return useSyncExternalStore(registry.subscribe, registry.active, registry.active)

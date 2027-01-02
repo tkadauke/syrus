@@ -60,8 +60,8 @@ export const collectionKeys = {
   unwind: "escape",
   filter: "f",
   clearFilters: "shift+f",
-  sort: "s",
   view: "v",
+  sort: "s",
   edit: "e",
   menu: "."
 } as const
@@ -124,10 +124,20 @@ export function useShortcutCollection(options: {
     restore()
   })
   useLayoutEffect(() => {
-    const pointer = () => setKeyboard(false)
+    const cancelOutside = (event: Event) => {
+      if (pending.current && (!root.current || !event.composedPath().includes(root.current))) pending.current = null
+    }
+    const pointer = (event: PointerEvent) => {
+      setKeyboard(false)
+      cancelOutside(event)
+    }
+    document.addEventListener("focusin", cancelOutside, true)
     window.addEventListener("pointerdown", pointer, true)
-    return () => window.removeEventListener("pointerdown", pointer, true)
-  }, [])
+    return () => {
+      document.removeEventListener("focusin", cancelOutside, true)
+      window.removeEventListener("pointerdown", pointer, true)
+    }
+  }, [root])
 
   const index = ids.indexOf(active)
   const positions = { next: Math.min(index + 1, ids.length - 1), previous: Math.max(index - 1, 0), first: 0, last: ids.length - 1 }

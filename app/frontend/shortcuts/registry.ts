@@ -31,12 +31,16 @@ export function describeShortcut(item: ShortcutDefinition): ShortcutDefinition {
   return { id, surface, scope, defaultCombo, label, aliases, icon, group, groupOrder, order, hint, contextual, plugin }
 }
 
+export function catalogKey(item: ShortcutDefinition, combo = canonicalCombo(item.defaultCombo)) {
+  return JSON.stringify([item.surface, item.scope, combo])
+}
+
 export function assertShortcutCatalog(items: readonly ShortcutDefinition[]) {
   const ids = new Set<string>()
   const keys = new Set<string>()
   for (const item of items) {
     const combo = canonicalCombo(item.defaultCombo)
-    const key = JSON.stringify([item.surface, item.scope, combo])
+    const key = catalogKey(item, combo)
     if (!item.id.trim() || ids.has(item.id) || keys.has(key)) throw new Error(`Ambiguous shortcut ${item.id} (${combo})`)
     if (reservedCombos.has(combo) && item.scope !== "global" && item.scope !== "dialog") throw new Error(`Reserved shortcut ${combo}`)
     ids.add(item.id)
@@ -93,6 +97,7 @@ export class ShortcutRegistry {
       this.listeners.delete(listener)
     }
   }
+  pageBlocked = () => this.layers.length > 0 || modalOpen()
   active = () => this.snapshot
   global = () => this.globals
 
@@ -183,10 +188,12 @@ export class ShortcutRegistry {
       }
       return
     }
+    // A local claim also shadows legacy bubble listeners when it cannot run.
+    // Only a dispatch that actually runs should cancel the browser default.
+    event.stopImmediatePropagation()
     if (event.repeat && !entry.binding?.movement) return
     if (!this.enabled(entry, context)) return
     event.preventDefault()
-    event.stopImmediatePropagation()
     entry.run(event, context)
   }
 }

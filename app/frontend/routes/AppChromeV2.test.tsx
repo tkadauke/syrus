@@ -4042,6 +4042,20 @@ describe("chatSectionsFromPayload", () => {
       expect(screen.queryByRole("dialog", { name: "Keyboard shortcuts" })).not.toBeInTheDocument()
     })
 
+    it("keeps sidebar search shortcuts inside open keyboard help", () => {
+      renderAppChrome()
+      fireEvent.keyDown(window, { key: "?" })
+      const close = screen.getByRole("button", { name: "Close keyboard shortcuts" })
+      close.focus()
+      for (const key of [{ key: "/" }, { key: "k", ctrlKey: true }, { key: "k", metaKey: true }]) {
+        fireEvent.keyDown(close, key)
+        expect(close).toHaveFocus()
+      }
+      fireEvent.keyDown(close, { key: "Escape" })
+      fireEvent.keyDown(window, { key: "/" })
+      expect(screen.getByLabelText("Search Syrus")).toHaveFocus()
+    })
+
     it("closes the shortcuts help modal from its close button", () => {
       renderAppChrome()
 
