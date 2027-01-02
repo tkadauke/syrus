@@ -37,7 +37,7 @@ export function RunPreview() {
         <Notice>{t("actions.loading")}</Notice>
       ) : (
         <>
-          <p>
+          <p className="[overflow-wrap:anywhere]">
             {data.name} · {data.timezone}
           </p>
           {data.runs.length ? (
