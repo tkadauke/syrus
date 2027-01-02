@@ -1,4 +1,17 @@
 {
+  "actions": {
+    "today": "Zu heute springen",
+    "date": "Datum wählen",
+    "range": "Zeitraum ändern",
+    "source": "Nach Kalender filtern",
+    "start": "Startdatum",
+    "end": "Enddatum",
+    "invalid": "Wähle bis zu 42 Tage. Das Ende darf nicht vor dem Start liegen.",
+    "cancel": "Abbrechen",
+    "apply": "Anwenden",
+    "previous": "Voriger Zeitraum",
+    "next": "Nächster Zeitraum"
+  },
   "nav": "Kalender",
   "title": "Betriebskalender",
   "description": "Geplante Abläufe, Weckrufe und beobachteter Ausführungszustand.",

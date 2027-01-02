@@ -1,4 +1,17 @@
 {
+  "actions": {
+    "today": "Jump to today",
+    "date": "Choose date",
+    "range": "Change date range",
+    "source": "Filter by calendar",
+    "start": "Start date",
+    "end": "End date",
+    "invalid": "Choose a range of up to 42 days with the end on or after the start.",
+    "cancel": "Cancel",
+    "apply": "Apply",
+    "previous": "Previous range",
+    "next": "Next range"
+  },
   "nav": "Calendar",
   "title": "Operations calendar",
   "description": "Planned schedules, wakeups, and observed execution health.",

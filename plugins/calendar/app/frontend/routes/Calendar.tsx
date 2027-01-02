@@ -1,3 +1,6 @@
+import { useActionPublisher } from "@app/pluginSdk"
+import { CalendarDialog } from "./CalendarDialog"
+import { dayKey, useCalendarActions, type CalendarOperation } from "./calendarActions"
 import { useQuery } from "@tanstack/react-query"
 import { useEffect, useMemo, useState } from "react"
 import { Link, useLocation } from "react-router-dom"
@@ -21,10 +24,30 @@ export default function CalendarRoute() {
   const location = useLocation()
   usePageTitle(t("title"))
   const [anchor, setAnchor] = useState(() => startOfWeek(new Date()))
+  const [selected, setSelected] = useState(() => new Date())
+  const [days, setDays] = useState(7)
+  const [dialog, setDialog] = useState<Exclude<CalendarOperation, "today"> | null>(() => {
+    const value = new URLSearchParams(location.search).get("action")
+    return value === "date" || value === "range" || value === "source" ? value : null
+  })
   const [view, setView] = useState<"week" | "agenda">("week")
   const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone
-  const end = useMemo(() => addCalendarDays(anchor, 7), [anchor])
-  const query = useQuery({ queryKey: ["calendar", anchor.toISOString()], queryFn: () => fetchCalendar(anchor, end) })
+  const end = useMemo(() => addCalendarDays(anchor, days), [anchor, days])
+  const query = useQuery({ queryKey: ["calendar", anchor.toISOString(), end.toISOString()], queryFn: () => fetchCalendar(anchor, end) })
+  function applyDate(date: Date, span?: number) {
+    setSelected(date)
+    setDays(span ?? 7)
+    setAnchor(span ? date : startOfWeek(date))
+    if (span) setView("agenda")
+  }
+  function shift(direction: number) {
+    setAnchor(addCalendarDays(anchor, direction * days))
+    setSelected(addCalendarDays(selected, direction * days))
+  }
+  useCalendarActions(selected, anchor, end, query.dataUpdatedAt, (operation) => {
+    if (operation === "today") applyDate(new Date())
+    else setDialog(operation)
+  })
   const filterTree = decodeFilter(location.search)
   const sources = Array.from(new Set((query.data?.events ?? []).map((event) => event.source_id)))
   const categories = Array.from(new Set((query.data?.events ?? []).map((event) => event.kind)))
@@ -46,34 +69,54 @@ export default function CalendarRoute() {
         </Page.HeadingGroup>
       </Page.Header>
       <div className="flex flex-wrap items-center gap-2 py-3" aria-label={t("controls")}>
-        <button className="rounded border border-border px-3 py-1.5" onClick={() => setAnchor(addCalendarDays(anchor, -7))}>
-          {t("previous")}
+        <button className="rounded border border-border px-3 py-1.5" onClick={() => shift(-1)}>
+          {days === 7 ? t("previous") : t("actions.previous")}
         </button>
-        <button className="rounded border border-border px-3 py-1.5" onClick={() => setAnchor(startOfWeek(new Date()))}>
+        <button className="rounded border border-border px-3 py-1.5" onClick={() => applyDate(new Date())}>
           {t("today")}
         </button>
-        <button className="rounded border border-border px-3 py-1.5" onClick={() => setAnchor(addCalendarDays(anchor, 7))}>
-          {t("next")}
+        <button className="rounded border border-border px-3 py-1.5" onClick={() => shift(1)}>
+          {days === 7 ? t("next") : t("actions.next")}
         </button>
         <FilterBar className="min-w-64 flex-1" filter={filterTree} filterSchema={filterSchema} pathname={location.pathname} search={location.search} />
         <div className="ml-auto inline-flex rounded border border-border" role="group" aria-label={t("view_filter")}>
           {(["week", "agenda"] as const).map((value) => (
-            <button aria-pressed={view === value} className="px-3 py-1.5" key={value} onClick={() => setView(value)}>
+            <button
+              aria-pressed={view === value}
+              className="px-3 py-1.5"
+              key={value}
+              onClick={() => {
+                if (value === "week") applyDate(selected)
+                setView(value)
+              }}
+            >
               {t(value)}
             </button>
           ))}
         </div>
         <Text variant="caption" tone="muted" className="w-full text-right">
-          {t("timezone", { zone: timeZone })}
+          {dayKey(anchor)} – {dayKey(addCalendarDays(end, -1))} · {t("timezone", { zone: timeZone })}
         </Text>
       </div>
+      {dialog ? (
+        <CalendarDialog
+          operation={dialog}
+          close={() => setDialog(null)}
+          selected={selected}
+          start={anchor}
+          end={end}
+          sources={sources}
+          filter={filterTree}
+          apply={applyDate}
+        />
+      ) : null}
       {query.isPending ? <Notice>{t("loading")}</Notice> : null}
       {query.isError ? <Notice tone="danger">{t("error")}</Notice> : null}
       {query.data?.failures.length ? <Notice tone="warning">{t("partial")}</Notice> : null}
       {query.data && events.length === 0 ? <Notice>{t("empty")}</Notice> : null}
       <CadenceSummary events={cadenceBands} formatter={formatter} />
       {view === "week" ? (
-        <Week events={occurrences} anchor={anchor} formatter={formatter} timeZone={timeZone} />
+        <Week selected={selected} events={occurrences} anchor={anchor} formatter={formatter} timeZone={timeZone} />
       ) : (
         <Agenda events={occurrences} formatter={formatter} />
       )}
@@ -81,9 +124,22 @@ export default function CalendarRoute() {
   )
 }
 
-function Week({ events, anchor, formatter, timeZone }: { events: CalendarEvent[]; anchor: Date; formatter: Intl.DateTimeFormat; timeZone: string }) {
+function Week({
+  selected,
+  events,
+  anchor,
+  formatter,
+  timeZone
+}: {
+  selected: Date
+  events: CalendarEvent[]
+  anchor: Date
+  formatter: Intl.DateTimeFormat
+  timeZone: string
+}) {
   const page = useOccurrencePage(events)
   const positioned = positionEvents(page.events, timeZone)
+  const selectedKey = dayKey(selected)
   return (
     <div className="space-y-3">
       <OccurrencePagination {...page} />
@@ -93,7 +149,11 @@ function Week({ events, anchor, formatter, timeZone }: { events: CalendarEvent[]
           {Array.from({ length: 7 }, (_, day) => {
             const date = addCalendarDays(anchor, day)
             return (
-              <div className="sticky top-0 z-20 border-b border-r border-border bg-surface px-2 py-2 font-semibold" key={date.toISOString()}>
+              <div
+                aria-current={dayKey(date) === selectedKey ? "date" : undefined}
+                className="sticky top-0 z-20 border-b border-r border-border bg-surface px-2 py-2 font-semibold aria-[current=date]:text-brand"
+                key={date.toISOString()}
+              >
                 {formatter.format(date).split(",").slice(0, 2).join(",")}
               </div>
             )
@@ -226,6 +286,11 @@ function OccurrencePagination({ pageIndex, pageCount, total, setPageIndex }: Omi
   )
 }
 
+function EventFocus({ event }: { event: CalendarEvent }) {
+  useActionPublisher({ focus: { type: "calendar_event", id: JSON.stringify([event.source_id, event.id]), revision: event.starts_at } })
+  return null
+}
+
 function EventCard({
   event,
   formatter,
@@ -239,6 +304,7 @@ function EventCard({
 }) {
   const { t } = useT("calendar")
   const [expanded, setExpanded] = useState(false)
+
   const duration = typeof event.metadata.duration_seconds === "number" ? event.metadata.duration_seconds : null
   const displayDuration = durationResolution ?? resolveDuration(event)
   const taskPath = typeof event.metadata.scheduled_task_path === "string" ? event.metadata.scheduled_task_path : null
@@ -341,6 +407,7 @@ function EventCard({
             <span className="mt-1 inline-block rounded-full bg-surface px-2 py-0.5 text-xs">{event.state}</span>
           </>
         ) : null}
+        {expanded ? <EventFocus event={event} /> : null}
         {expanded && !compact ? <div className="mt-2 border-t border-border pt-2">{details}</div> : null}
       </article>
       {compact ? (

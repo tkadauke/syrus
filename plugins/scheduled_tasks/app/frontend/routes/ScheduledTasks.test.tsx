@@ -349,6 +349,35 @@ describe("ScheduledTaskFormRoute cadence preview", () => {
     await i18n.changeLanguage("en")
   })
 
+  it("opens a copy for review and creates a separate schedule with the saved cadence and source revision", async () => {
+    const submissions: unknown[] = []
+    vi.spyOn(window, "fetch").mockImplementation(async (input, init) => {
+      if (String(input).endsWith("/scheduled_tasks") && init?.method === "POST") {
+        submissions.push(JSON.parse(String(init.body)).scheduled_task)
+        return jsonResponse(taskDetail())
+      }
+      if (String(input).endsWith("/new?duplicate=7&revision=v1")) {
+        return jsonResponse(newFormPayload({ name: "Original", schedule_timezone: "Europe/Berlin", schedule_input: "0 9 * * 1", prompt: "Check changes." }))
+      }
+      return jsonResponse({})
+    })
+    renderNewForm("/app-shell/repositories/1/scheduled_tasks/new?duplicate=7&revision=v1&account=1")
+    const name = await screen.findByDisplayValue("Original")
+    expect(submissions).toEqual([])
+    fireEvent.change(name, { target: { value: "My copy" } })
+    fireEvent.click(screen.getByRole("button", { name: "Create task" }))
+    await waitFor(() =>
+      expect(submissions).toEqual([
+        expect.objectContaining({
+          name: "My copy",
+          schedule_timezone: "Europe/Berlin",
+          schedule_input: "0 9 * * 1",
+          action_source: expect.objectContaining({ account: 1, duplicate: "7", revision: "v1" })
+        })
+      ])
+    )
+  })
+
   it("localizes API-provided auto-approval labels and previews", async () => {
     await i18n.changeLanguage("de")
     const payload = newFormPayload()
@@ -606,7 +635,7 @@ describe("ScheduledTaskFormRoute cadence preview", () => {
 describe("ScheduledTaskFormRoute top-level repository picker", () => {
   afterEach(() => vi.restoreAllMocks())
 
-  function renderTopLevelNewForm() {
+  function renderTopLevelNewForm(search = "") {
     vi.spyOn(window, "fetch").mockImplementation((input) => {
       const url = String(input)
       if (url === "/api/v1/app/scheduled_tasks/new") {
@@ -628,7 +657,7 @@ describe("ScheduledTaskFormRoute top-level repository picker", () => {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     render(
       <QueryClientProvider client={client}>
-        <MemoryRouter initialEntries={["/app-shell/scheduled_tasks/new"]}>
+        <MemoryRouter initialEntries={["/app-shell/scheduled_tasks/new" + search]}>
           <Routes>
             <Route element={<ScheduledTaskFormRoute mode="new" />} path="/app-shell/scheduled_tasks/new" />
           </Routes>
@@ -647,6 +676,15 @@ describe("ScheduledTaskFormRoute top-level repository picker", () => {
     fireEvent.click(screen.getByRole("button", { name: "Continue" }))
 
     expect(await screen.findByRole("button", { name: "Create task" })).toBeInTheDocument()
+  })
+
+  it("carries the selected Calendar day through the repository picker as an editable local one-shot", async () => {
+    renderTopLevelNewForm("?account=1&follow_up=2031-03-09")
+    fireEvent.change(await screen.findByLabelText("Repository"), { target: { value: "1" } })
+    fireEvent.click(screen.getByRole("button", { name: "Continue" }))
+    expect(await screen.findByDisplayValue("2031-03-09T09:00")).toBeInTheDocument()
+    expect(screen.getByDisplayValue("one_shot")).toBeInTheDocument()
+    expect(screen.getByDisplayValue("Schedule follow-up")).toBeInTheDocument()
   })
 
   it("disables Continue until a repository is picked", async () => {

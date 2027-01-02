@@ -1,4 +1,17 @@
 {
+  "actions": {
+    "today": "Ad hodiernum diem sali",
+    "date": "Diem elige",
+    "range": "Intervallum muta",
+    "source": "Per calendarium filtra",
+    "start": "Dies primus",
+    "end": "Dies ultimus",
+    "invalid": "Elige usque ad XLII dies. Finis initium non antecedat.",
+    "cancel": "Abroga",
+    "apply": "Adhibe",
+    "previous": "Intervallum prius",
+    "next": "Intervallum proximum"
+  },
   "nav": "Calendarium",
   "title": "Calendarium operationum",
   "description": "Ordines destinati, excitationes, et valetudo executionum.",

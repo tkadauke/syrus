@@ -1,3 +1,5 @@
+import { withActionSource } from "../api/actionSource"
+import { useActionPublisher } from "@app/pluginSdk"
 import { PageHeading } from "@app/components/Heading"
 import { RelativeTimestamp } from "@app/components/RelativeTimestamp"
 import { routePrefix, withRoutePrefix } from "@app/lib/routing"
@@ -119,6 +121,9 @@ export function CronTemplateFormRoute({ mode }: { mode: "new" | "edit" }) {
   const error = index.error || detail.error || repositoryOptions.error
   const policies = index.data?.pr_pileup_policies || detail.data?.pr_pileup_policies || defaultPolicies
   const repositories = mode === "new" ? repositoryOptions.data?.repositories || [] : detail.data?.repositories || []
+  const { t: labels } = useT("scheduled_tasks")
+  const revision = new URLSearchParams(location.search).get("revision")
+  const stale = mode === "edit" && revision && detail.data && revision !== detail.data.template.updated_at
   const initial = mode === "edit" && detail.data ? inputFromTemplate(detail.data.template) : { ...emptyTemplate, schedule_timezone: serverTimeZone }
 
   return (
@@ -132,7 +137,8 @@ export function CronTemplateFormRoute({ mode }: { mode: "new" | "edit" }) {
 
       {loading ? <PanelMessage>{t("cron_templates.loading_form")}</PanelMessage> : null}
       {error ? <CronTemplatesError error={error} /> : null}
-      {!loading && !error ? (
+      {stale ? <PanelMessage tone="error">{labels("actions.stale")}</PanelMessage> : null}
+      {!loading && !error && !stale ? (
         <CronTemplateForm
           basePath={basePath}
           id={Number(id)}
@@ -242,6 +248,7 @@ function TemplateDetail({ payload, basePath, prefix }: { payload: Awaited<Return
   const { confirm, dialog } = useConfirm()
   const queryClient = useQueryClient()
   const navigate = useNavigate()
+  useActionPublisher({ current: { type: "cron_template", id: String(payload.template.id), revision: payload.template.updated_at } })
   const destroy = useMutation({
     mutationFn: () => deleteCronTemplate(payload.template.id),
     onSuccess: () => {
@@ -352,11 +359,12 @@ function CronTemplateForm({
   function selectSkill(skill: SkillSummary) {
     setValues((current) => ({ ...current, prompt: "", skill_name: skill.name, skill_args: initialArgs(skill) }))
   }
+  const { search } = useLocation()
   const save = useMutation({
     mutationFn: (structuredIntent: Record<string, unknown> | null) =>
       mode === "new"
         ? createCronTemplate(submitInput(values, structuredIntent, repositoryId))
-        : updateCronTemplate(id, submitInput(values, structuredIntent, repositoryId)),
+        : updateCronTemplate(id, withActionSource(submitInput(values, structuredIntent, repositoryId), search)),
     onSuccess: (payload) => {
       queryClient.setQueryData(["cron_templates", String(payload.template.id)], payload)
       void queryClient.invalidateQueries({ queryKey: ["cron_templates"] })
