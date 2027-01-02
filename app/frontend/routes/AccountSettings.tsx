@@ -230,7 +230,7 @@ function ChatProviderPanel({ payload, onNotice, prefix }: { payload: Credentials
   })
 
   return (
-    <section className="rounded border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 p-5">
+    <section data-setting="chat_provider_heading" className="rounded border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 p-5">
       <SectionHeading>{t("credential_cards.chat_provider_heading")}</SectionHeading>
       <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">{t("credential_cards.chat_provider_desc")}</p>
       {save.isError ? <PanelMessage tone="error">{errorMessage(save.error, t("account_settings.save_error"))}</PanelMessage> : null}
@@ -329,13 +329,13 @@ function CredentialsForm({
 
         {section === "profile" ? (
           <>
-            <Form.Field>
+            <Form.Field data-setting="display_name">
               <Form.Label>{t("account_settings.display_name")}</Form.Label>
               <Form.Input onChange={(event) => setValues({ ...values, name: event.target.value })} type="text" value={values.name} />
             </Form.Field>
 
             <div className="grid gap-4 sm:grid-cols-2">
-              <Form.Field>
+              <Form.Field data-setting="first_name">
                 <Form.Label>{t("account_settings.first_name")}</Form.Label>
                 <Form.Input
                   maxLength={80}
@@ -345,12 +345,12 @@ function CredentialsForm({
                 />
               </Form.Field>
 
-              <Form.Field>
+              <Form.Field data-setting="last_name">
                 <Form.Label>{t("account_settings.last_name")}</Form.Label>
                 <Form.Input maxLength={80} onChange={(event) => setValues({ ...values, last_name: event.target.value })} type="text" value={values.last_name} />
               </Form.Field>
             </div>
-            <Form.Field>
+            <Form.Field data-setting="handle">
               <Form.Label>{t("account_settings.handle")}</Form.Label>
               <Form.Input
                 autoComplete="off"
@@ -365,23 +365,23 @@ function CredentialsForm({
               <Form.HelpText>{t("account_settings.handle_help")}</Form.HelpText>
             </Form.Field>
             <div className="grid gap-4 sm:grid-cols-2">
-              <Form.Field>
+              <Form.Field data-setting="company">
                 <Form.Label>{t("account_settings.company")}</Form.Label>
                 <Form.Input onChange={(event) => setValues({ ...values, profile_company: event.target.value })} type="text" value={values.profile_company} />
               </Form.Field>
 
-              <Form.Field>
+              <Form.Field data-setting="location">
                 <Form.Label>{t("account_settings.location")}</Form.Label>
                 <Form.Input onChange={(event) => setValues({ ...values, profile_location: event.target.value })} type="text" value={values.profile_location} />
               </Form.Field>
             </div>
 
-            <Form.Field>
+            <Form.Field data-setting="website">
               <Form.Label>{t("account_settings.website")}</Form.Label>
               <Form.Input onChange={(event) => setValues({ ...values, profile_website: event.target.value })} type="url" value={values.profile_website} />
             </Form.Field>
 
-            <Form.Field>
+            <Form.Field data-setting="github_handle">
               <Form.Label>{t("account_settings.github_handle")}</Form.Label>
               <Form.Input
                 maxLength={100}
@@ -391,7 +391,7 @@ function CredentialsForm({
               />
             </Form.Field>
 
-            <Form.Field>
+            <Form.Field data-setting="role">
               <Form.Label>{t("account_settings.role")}</Form.Label>
               <Form.Select onChange={(event) => setValues({ ...values, role: event.target.value })} value={values.role}>
                 {roleOptions.map((role) => (
@@ -402,12 +402,12 @@ function CredentialsForm({
               </Form.Select>
             </Form.Field>
 
-            <Form.Field>
+            <Form.Field data-setting="avatar_url">
               <Form.Label>{t("account_settings.avatar_url")}</Form.Label>
               <Form.Input maxLength={500} onChange={(event) => setValues({ ...values, avatar_url: event.target.value })} type="url" value={values.avatar_url} />
             </Form.Field>
 
-            <Form.Field>
+            <Form.Field data-setting="profile_bio">
               <Form.Label>{t("account_settings.profile_bio")}</Form.Label>
               <Form.Textarea
                 maxLength={1000}
@@ -420,7 +420,7 @@ function CredentialsForm({
         ) : null}
 
         {section === "agent" ? (
-          <Form.Field>
+          <Form.Field data-setting="agent_provider">
             <Form.Label>{t("account_settings.agent_provider")}</Form.Label>
             <Form.Select onChange={(event) => setValues({ ...values, agent_provider: event.target.value })} value={values.agent_provider}>
               {payload.options.agent_providers.map((provider) => (
@@ -444,7 +444,7 @@ function CredentialsForm({
         ) : null}
 
         {section === "agent" ? (
-          <Form.Field>
+          <Form.Field data-setting="max_turns">
             <Form.Label>{t("account_settings.max_turns")}</Form.Label>
             <Form.Input
               max={payload.options.agent_max_turns.max}
@@ -479,7 +479,7 @@ function CredentialsForm({
         ) : null}
 
         {section === "preferences" ? (
-          <Form.Field>
+          <Form.Field data-setting="language">
             <Form.Label>{t("account_settings.language")}</Form.Label>
             <Form.Select
               onChange={(event) => {
@@ -497,7 +497,7 @@ function CredentialsForm({
         ) : null}
 
         {section === "preferences" ? (
-          <Form.Field>
+          <Form.Field data-setting="recent_chats_group_size">
             <Form.Label>{t("account_settings.recent_chats_group_size")}</Form.Label>
             <Form.Input
               max={payload.options.recent_chats_group_size.max}
@@ -512,6 +512,7 @@ function CredentialsForm({
 
         {section === "preferences" ? (
           <Checkbox
+            data-setting="pause_scheduling"
             aria-label={t("account_settings.aria_pause_scheduling")}
             checked={values.scheduling_paused}
             className="mt-1"
@@ -527,6 +528,7 @@ function CredentialsForm({
 
         {section === "preferences" ? (
           <Checkbox
+            data-setting="mobile_chat_auto_hide_header"
             aria-label={t("account_settings.aria_mobile_chat_auto_hide_header")}
             checked={values.mobile_chat_auto_hide_header}
             className="mt-1"
@@ -541,7 +543,7 @@ function CredentialsForm({
         ) : null}
 
         {section === "preferences" ? (
-          <Form.Field>
+          <Form.Field data-setting="reset_tours">
             <Form.Label>{t("account_settings.reset_tours")}</Form.Label>
             <Form.HelpText>{t("account_settings.reset_tours_desc")}</Form.HelpText>
             <button
@@ -558,7 +560,7 @@ function CredentialsForm({
         {section === "preferences" ? <BrowserPermissionsPanel onNotice={onNotice} /> : null}
 
         {section === "agent" ? (
-          <Form.Field>
+          <Form.Field data-setting="auto_approval_fallback">
             <Form.Label>{t("account_settings.auto_approval_fallback")}</Form.Label>
             <Form.Select onChange={(event) => setValues({ ...values, auto_approve_mode: event.target.value })} value={values.auto_approve_mode}>
               {payload.options.auto_approve_modes.map((option) => (
@@ -617,10 +619,15 @@ function BrowserPermissionsPanel({ onNotice }: { onNotice: (message: string | nu
   }
 
   return (
-    <Form.Field>
+    <Form.Field data-setting="browser_permissions_heading">
       <Form.Label>{t("account_settings.browser_permissions_heading")}</Form.Label>
       <Form.HelpText>{t("account_settings.browser_permissions_desc")}</Form.HelpText>
-      <div aria-label={t("account_settings.browser_permissions_heading")} className={browserPermissionRowClass} role="region">
+      <div
+        data-setting="motion_permission_label"
+        aria-label={t("account_settings.browser_permissions_heading")}
+        className={browserPermissionRowClass}
+        role="region"
+      >
         <div className="min-w-0">
           <p className="text-sm font-medium text-text-primary">{t("account_settings.motion_permission_label")}</p>
           <p className="mt-1 text-xs text-text-muted">{t("account_settings.motion_permission_desc")}</p>
@@ -703,7 +710,7 @@ function PasskeysPanel({ ensureSudo }: { ensureSudo: (action: () => void | Promi
   }
 
   return (
-    <section className="rounded border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 p-5">
+    <section data-setting="passkeys_heading" className="rounded border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 p-5">
       <SectionHeading>{t("account_settings.passkeys_heading")}</SectionHeading>
       <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">{t("account_settings.passkeys_desc")}</p>
 
@@ -850,12 +857,12 @@ function AccountSecurityPanel({
 
   return (
     <div className="space-y-6">
-      <Surface>
+      <Surface data-setting="security_heading">
         <SectionHeading>{t("account_settings.security_heading")}</SectionHeading>
         <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">{t("account_settings.security_desc")}</p>
         {error ? <PanelMessage tone="error">{error}</PanelMessage> : null}
         <div className="mt-4 space-y-4">
-          <Form.Field>
+          <Form.Field data-setting="email_address">
             <Form.Label>{t("account_settings.email_address")}</Form.Label>
             <Form.Input autoComplete="email" onChange={(event) => setEmail(event.target.value)} type="email" value={email} />
           </Form.Field>
@@ -863,11 +870,11 @@ function AccountSecurityPanel({
             {t("account_settings.change_email")}
           </Button>
           <div className="grid gap-4 sm:grid-cols-2">
-            <Form.Field>
+            <Form.Field data-setting="new_password">
               <Form.Label>{t("account_settings.new_password")}</Form.Label>
               <Form.Input autoComplete="new-password" minLength={8} onChange={(event) => setPassword(event.target.value)} type="password" value={password} />
             </Form.Field>
-            <Form.Field>
+            <Form.Field data-setting="confirm_new_password">
               <Form.Label>{t("account_settings.confirm_new_password")}</Form.Label>
               <Form.Input
                 autoComplete="new-password"
@@ -936,7 +943,7 @@ function AccountSecurityPanel({
 function SignInIdentitiesPanel({ identities }: { identities: NonNullable<CredentialsPayload["sign_in_identities"]> }) {
   const { t } = useT("settings")
   return (
-    <Surface aria-labelledby="linked-sign-in-identities-heading" role="region">
+    <Surface data-setting="sign_in_identities_heading" aria-labelledby="linked-sign-in-identities-heading" role="region">
       <SectionHeading id="linked-sign-in-identities-heading">{t("account_settings.sign_in_identities_heading")}</SectionHeading>
       <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">{t("account_settings.sign_in_identities_desc")}</p>
       {identities.length === 0 ? (
@@ -973,7 +980,7 @@ function ApiTokenPanel({ payload, onNotice }: { payload: CredentialsPayload; onN
   })
 
   return (
-    <Surface aria-labelledby="api-tokens-heading" role="region">
+    <Surface data-setting="api_token_heading" aria-labelledby="api-tokens-heading" role="region">
       <SectionHeading id="api-tokens-heading">{t("account_settings.api_token_heading")}</SectionHeading>
       <p className="mt-1 text-xs text-text-secondary">{t("account_settings.api_token_desc")}</p>
       <form
@@ -985,6 +992,7 @@ function ApiTokenPanel({ payload, onNotice }: { payload: CredentialsPayload; onN
         }}
       >
         <Input
+          data-setting="token_name"
           aria-label={t("account_settings.token_name")}
           disabled={change.isPending}
           maxLength={100}
@@ -1116,7 +1124,7 @@ function ProviderAvailabilitySettings({
   })
 
   return (
-    <div className="space-y-3 rounded border border-gray-200 p-3 dark:border-gray-700">
+    <div data-setting="provider_availability_heading" className="space-y-3 rounded border border-gray-200 p-3 dark:border-gray-700">
       <div>
         <h3 className="text-sm font-medium text-gray-700 dark:text-gray-300">{t("account_settings.provider_availability_heading")}</h3>
         <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">{t("account_settings.provider_availability_desc")}</p>
@@ -1130,7 +1138,7 @@ function ProviderAvailabilitySettings({
         return (
           <div className="grid gap-3 rounded border border-gray-100 p-3 dark:border-gray-800 sm:grid-cols-[1fr_auto] sm:items-center" key={provider}>
             <div className="min-w-0">
-              <Form.Field>
+              <Form.Field data-setting={`threshold-${provider}`}>
                 <Form.Label>{t("account_settings.provider_availability_threshold", { provider: providerLabel(payload, provider) })}</Form.Label>
                 <Form.Input
                   className="max-w-32"

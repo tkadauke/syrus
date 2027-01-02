@@ -2,6 +2,8 @@ import { getJson } from "./client"
 
 export type SidebarPluginPage = {
   id: string
+  settings?: import("../components/settingsSearch/search").Setting[]
+  notification_settings?: import("../components/settingsSearch/search").Setting[]
   navigation?: import("../navigation/types").PageMetadata
   label: string
   label_key?: string | null
@@ -23,6 +25,7 @@ export type SidebarPluginPage = {
 }
 
 export type SidebarPluginPagesPayload = {
+  settings_aliases?: Record<string, string[]>
   pages: SidebarPluginPage[]
 }
 

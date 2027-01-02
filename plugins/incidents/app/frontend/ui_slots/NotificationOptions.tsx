@@ -37,7 +37,7 @@ export default function NotificationOptions() {
     onSuccess: (result) => client.setQueryData(queryKey, result)
   })
   return (
-    <section aria-label={t("alerts.title")}>
+    <section data-setting="incident-title" aria-label={t("alerts.title")}>
       <SectionHeading>{t("alerts.title")}</SectionHeading>
       {isPending && <p role="status">{t("alerts.loading")}</p>}
       {isError && <p role="alert">{t("alerts.loadError")}</p>}
@@ -52,19 +52,19 @@ export default function NotificationOptions() {
           }}
         >
           <p>{t("alerts.hint")}</p>
-          <fieldset className="flex flex-wrap gap-3">
+          <fieldset data-setting="incident-levels" className="flex flex-wrap gap-3">
             <legend>{t("alerts.levels")}</legend>
             {["L1", "L2", "L3", "L4"].map((level) => (
               <Checkbox key={level} name="level" value={level} defaultChecked={data.levels.includes(level)} label={level} />
             ))}
           </fieldset>
-          <fieldset className="max-h-48 space-y-1 overflow-auto break-all">
+          <fieldset data-setting="incident-repositories" className="max-h-48 space-y-1 overflow-auto break-all">
             <legend>{t("alerts.repositories")}</legend>
             {data.repositories.map(({ id, slug }) => (
               <Checkbox key={id} name="repository" value={id} defaultChecked={data.repository_ids.includes(id)} label={slug} />
             ))}
           </fieldset>
-          <label className="block">
+          <label data-setting="incident-channels" className="block">
             {t("alerts.channels")}
             <Input name="channels" defaultValue={data.channels.join(", ")} />
           </label>

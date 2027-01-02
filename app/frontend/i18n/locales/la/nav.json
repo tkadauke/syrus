@@ -390,6 +390,7 @@
   "system_alert_next": "Monitum systematis sequens",
   "system_alert_dismiss": "Monitum systematis dimitte",
   "admin_nav_aria": "Administrator",
+  "user_nav_search_label": "Optiones meas quaere",
   "admin_nav_search_label": "Paginas et optiones administratoris quaere",
   "settings_search_placeholder": "Optiones quaere…",
   "settings_search_page": "Pagina",

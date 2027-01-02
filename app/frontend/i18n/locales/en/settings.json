@@ -1,4 +1,7 @@
 {
+  "search_aliases": {
+    "locale": "Locale"
+  },
   "title": "Settings",
   "nav": {
     "profile": "Profile",

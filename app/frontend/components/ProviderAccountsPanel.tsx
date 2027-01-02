@@ -1,4 +1,5 @@
-import { useState, type FormEvent } from "react"
+import { useUserSetting } from "./settingsSearch/useSettingDestination"
+import { useEffect, useState, type FormEvent } from "react"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 import {
   createProviderAccount,
@@ -24,6 +25,7 @@ import { TonePill } from "./StatusPill"
 export function ProviderAccountsPanel({ payload, onNotice }: { payload: CredentialsPayload; onNotice: (message: string | null) => void }) {
   const { t } = useT("settings")
   const queryClient = useQueryClient()
+  const target = useUserSetting()
   const [adding, setAdding] = useState(false)
   const [provider, setProvider] = useState(payload.user.agent_provider)
   const [label, setLabel] = useState("")
@@ -36,6 +38,14 @@ export function ProviderAccountsPanel({ payload, onNotice }: { payload: Credenti
   const [editingAccount, setEditingAccount] = useState<ProviderAccount | null>(null)
   const [oauthStarted, setOauthStarted] = useState(false)
   const [oauthCode, setOauthCode] = useState("")
+  useEffect(() => {
+    if (!target || !["subscription-auth_method", "subscription-name", "subscription-credential", "subscription-provider"].includes(target.id)) return
+    if (target.id === "subscription-auth_method") {
+      setProvider("codex")
+      setAuthenticationKind("api_key")
+    }
+    setAdding(true)
+  }, [target])
   const credentialName =
     provider === "codex"
       ? authenticationKind === "chatgpt_login"
@@ -62,6 +72,7 @@ export function ProviderAccountsPanel({ payload, onNotice }: { payload: Credenti
         queryClient.setQueryData<CredentialsCorePayload>(["credentials"], (current) =>
           current ? { ...current, provider_accounts: [...(current.provider_accounts || []), provider_account] } : current
         )
+      void queryClient.invalidateQueries({ queryKey: ["credential-options"] })
       setAdding(false)
       setEditingAccount(null)
       setLabel("")
@@ -92,6 +103,7 @@ export function ProviderAccountsPanel({ payload, onNotice }: { payload: Credenti
           }
         })
       }
+      void queryClient.invalidateQueries({ queryKey: ["credential-options"] })
       setAdding(false)
       setEditingAccount(null)
       setOauthStarted(false)
@@ -117,6 +129,7 @@ export function ProviderAccountsPanel({ payload, onNotice }: { payload: Credenti
   const remove = useMutation({
     mutationFn: removeProviderAccount,
     onSuccess: ({ id, message }) => {
+      void queryClient.invalidateQueries({ queryKey: ["credential-options"] })
       queryClient.setQueryData<CredentialsCorePayload>(["credentials"], (current) =>
         current ? { ...current, provider_accounts: (current.provider_accounts || []).filter((account) => account.id !== id) } : current
       )
@@ -151,7 +164,7 @@ export function ProviderAccountsPanel({ payload, onNotice }: { payload: Credenti
     </div>
   )
   return (
-    <Surface data-testid="provider-accounts-panel">
+    <Surface data-setting="subscriptions" data-testid="provider-accounts-panel">
       <div className="flex items-center justify-between gap-3">
         <div>
           <h2 className="font-semibold">{t("provider_accounts.title")}</h2>
@@ -181,8 +194,8 @@ export function ProviderAccountsPanel({ payload, onNotice }: { payload: Credenti
         open={adding}
       >
         <h3 className="mb-3 font-semibold">{t(editingAccount ? "provider_accounts.replace_title" : "provider_accounts.add_title")}</h3>
-        <form className="grid gap-3 sm:grid-cols-3" onSubmit={submit}>
-          <Form.Field>
+        <form data-user-setting-portal={target?.id} className="grid gap-3 sm:grid-cols-3" onSubmit={submit}>
+          <Form.Field data-setting="subscription-provider">
             <Form.Label>{t("provider_accounts.provider")}</Form.Label>
             <Form.Select
               disabled={Boolean(editingAccount)}
@@ -205,7 +218,7 @@ export function ProviderAccountsPanel({ payload, onNotice }: { payload: Credenti
             </Form.Select>
           </Form.Field>
           {provider === "codex" ? (
-            <Form.Field>
+            <Form.Field data-setting="subscription-auth_method">
               <Form.Label>{t("provider_accounts.auth_method")}</Form.Label>
               <Form.Select onChange={(event) => setAuthenticationKind(event.target.value)} value={authenticationKind}>
                 <option value="api_key">{t("provider_accounts.api_key")}</option>
@@ -214,7 +227,7 @@ export function ProviderAccountsPanel({ payload, onNotice }: { payload: Credenti
             </Form.Field>
           ) : null}
           {!editingAccount ? (
-            <Form.Field>
+            <Form.Field data-setting="subscription-name">
               <Form.Label>{t("provider_accounts.name")}</Form.Label>
               <Form.Input
                 maxLength={100}
@@ -265,8 +278,9 @@ export function ProviderAccountsPanel({ payload, onNotice }: { payload: Credenti
         </form>
       </Modal>
       <div className="mt-4 space-y-3">
-        {(payload.provider_accounts || []).map((account) => (
+        {(payload.provider_accounts || []).map((account, index) => (
           <ProviderAccountRow
+            first={index === 0}
             account={account}
             key={account.id}
             onRemove={() => remove.mutate(account.id)}
@@ -297,7 +311,7 @@ function AccountSecretField({
   t: (key: string, options?: Record<string, unknown>) => string
 }) {
   return (
-    <Form.Field>
+    <Form.Field data-setting="subscription-credential">
       <Form.Label>{t("provider_accounts.credential")}</Form.Label>
       <Form.Input autoComplete="off" onChange={(event) => setSecret(event.target.value)} required type="password" value={secret} />
     </Form.Field>
@@ -305,12 +319,14 @@ function AccountSecretField({
 }
 
 function ProviderAccountRow({
+  first,
   account,
   onRemove,
   onReplace,
   onTest,
   onUpdate
 }: {
+  first: boolean
   account: ProviderAccount
   onRemove: () => void
   onReplace: () => void
@@ -318,7 +334,11 @@ function ProviderAccountRow({
   onUpdate: (values: Parameters<typeof updateProviderAccount>[1]) => void
 }) {
   const { t } = useT("settings")
+  const target = useUserSetting()
   const [advanced, setAdvanced] = useState(false)
+  useEffect(() => {
+    if (first && target && ["weight", "threshold", "max_concurrent_runs"].includes(target.id)) setAdvanced(true)
+  }, [first, target])
   const [renaming, setRenaming] = useState(false)
   const [draftLabel, setDraftLabel] = useState(account.name)
   const usage = account.availability?.usage
@@ -341,13 +361,18 @@ function ProviderAccountRow({
         <button className="rounded border px-2 py-1 text-xs" onClick={onTest} type="button">
           {t("provider_accounts.test")}
         </button>
-        <button className="rounded border px-2 py-1 text-xs" onClick={() => onUpdate({ enabled: !account.enabled })} type="button">
+        <button
+          data-setting="subscription-enabled"
+          className="rounded border px-2 py-1 text-xs"
+          onClick={() => onUpdate({ enabled: !account.enabled })}
+          type="button"
+        >
           {account.enabled ? t("provider_accounts.disable") : t("provider_accounts.enable")}
         </button>
         <button className="rounded border px-2 py-1 text-xs" onClick={onReplace} type="button">
           {t("provider_accounts.replace")}
         </button>
-        <button className="rounded border px-2 py-1 text-xs" onClick={() => setRenaming(true)} type="button">
+        <button data-setting="subscription-rename" className="rounded border px-2 py-1 text-xs" onClick={() => setRenaming(true)} type="button">
           {t("provider_accounts.rename")}
         </button>
         <button className="rounded border px-2 py-1 text-xs disabled:opacity-50" disabled={!account.removable} onClick={onRemove} type="button">
@@ -382,7 +407,7 @@ function ProviderAccountRow({
       {!account.removable ? <p className="mt-2 text-xs text-warning-text">{t("provider_accounts.remove_guard")}</p> : null}
       {advanced ? (
         <div className="mt-3 grid gap-3 sm:grid-cols-2">
-          <Form.Field>
+          <Form.Field data-setting="weight">
             <Form.Label>{t("provider_accounts.weight")}</Form.Label>
             <Form.Input
               min="0.001"
@@ -392,7 +417,7 @@ function ProviderAccountRow({
               defaultValue={account.weight ?? 1}
             />
           </Form.Field>
-          <Form.Field>
+          <Form.Field data-setting="threshold">
             <Form.Label>{t("provider_accounts.threshold")}</Form.Label>
             <Form.Input
               max="100"
@@ -402,13 +427,11 @@ function ProviderAccountRow({
               defaultValue={account.proactive_pause_threshold ?? account.effective_proactive_pause_threshold}
             />
           </Form.Field>
-          <Form.Field>
+          <Form.Field data-setting="max_concurrent_runs">
             <Form.Label>{t("provider_accounts.max_concurrent_runs")}</Form.Label>
             <Form.Input
               min="0"
-              onBlur={(event) =>
-                onUpdate({ max_concurrent_runs: event.target.value === "" ? null : Number(event.target.value) })
-              }
+              onBlur={(event) => onUpdate({ max_concurrent_runs: event.target.value === "" ? null : Number(event.target.value) })}
               placeholder={String(account.effective_max_concurrent_runs)}
               step="1"
               type="number"

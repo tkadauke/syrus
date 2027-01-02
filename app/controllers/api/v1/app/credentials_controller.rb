@@ -20,10 +20,12 @@ module Api
           # Options embed provider-account names (routing candidate selectors), so
           # the ETag must track account changes and clients must revalidate.
           accounts = Current.user.provider_accounts
+          account_count = accounts.count
           return unless stale?(etag: [ "credentials-options", Current.user.cache_key_with_version,
-                                       accounts.count, accounts.maximum(:updated_at)&.utc&.iso8601(6) ])
+                                       account_count, accounts.maximum(:updated_at)&.utc&.iso8601(6) ])
 
-          render json: { options: credentials_options(Current.user) }
+          # Disabled subscriptions still have editable settings, but are absent from routing choices.
+          render json: { options: credentials_options(Current.user).merge(has_provider_accounts: account_count.positive?) }
         end
 
         def update

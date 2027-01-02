@@ -17,6 +17,18 @@ For deployment-specific placement, see [Deployment](/docs/deployment). For a
 practical staged path from root-only repositories to project-aware monorepos,
 see [Monorepo Adoption](/docs/monorepo-adoption).
 
+## Find a personal setting
+
+Open your settings and type a page or setting name in **Search settings**.
+For example, type `language` and choose **Language** under **Preferences**.
+Use the arrow keys and Enter, or tap a match. Syrus opens the page, focuses
+the setting and briefly highlights it. Save changes as usual.
+
+On desktop, matches appear over the navigation. On mobile they replace the
+horizontal links until you clear the search or press Escape. Search uses
+labels and aliases from your settings and enabled plugins. It excludes
+saved values, credentials and Admin results, even for administrators.
+
 ## Find an Admin setting
 
 Use **Search settings** in Admin to find accessible pages and controls.

@@ -1,3 +1,4 @@
+import { useUserSetting } from "./settingsSearch/useSettingDestination"
 import { useEffect, useRef, useState } from "react"
 import type { DragEvent, KeyboardEvent, SVGProps } from "react"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
@@ -120,9 +121,7 @@ export function ProviderRoutingRulesEditor({
 
   const save = useMutation({
     mutationFn: (variables: { rule: ProviderRoutingRule; input: ProviderRoutingRuleUpdate } | { rule?: undefined; input: ProviderRoutingRuleInput }) =>
-      variables.rule
-        ? updateProviderRoutingRule(`${basePath}/${variables.rule.id}`, variables.input)
-        : createProviderRoutingRule(basePath, variables.input),
+      variables.rule ? updateProviderRoutingRule(`${basePath}/${variables.rule.id}`, variables.input) : createProviderRoutingRule(basePath, variables.input),
     onSuccess: () => {
       onSaved?.()
       void queryClient.invalidateQueries({ queryKey })
@@ -203,6 +202,26 @@ export function RoutingRulesPanel({
   const [testing, setTesting] = useState(false)
   const settingsSummaries = (routingOptions.review_contributions || []).filter((entry) => entry.kind === "settings_summary")
 
+  const destination = useUserSetting()
+  const openedDestination = useRef<typeof destination>(null)
+  useEffect(() => {
+    if (openedDestination.current === destination) return
+    openedDestination.current = destination
+    if (!destination?.id.startsWith("routing-")) return
+    // Search may reveal a dependent field in a new, unsaved rule.
+    const next = emptyDraft(normalizeOptions(options))
+    if (destination.id.startsWith("routing-panel_")) {
+      next.actionStrategy = "panel"
+      if (destination.id === "routing-panel_required_approvals") next.panelConsensus = "at_least"
+    }
+    if (["routing-hold_reason", "routing-resumption_policy", "routing-resume_time"].includes(destination.id)) {
+      next.actionType = "hold"
+      if (destination.id === "routing-resume_time") next.resumptionMode = "until_time"
+    }
+    setDraft(next)
+    setDraftErrors({})
+  }, [destination, options])
+
   function openNewRule() {
     setDraft(emptyDraft(routingOptions))
     setDraftErrors({})
@@ -267,7 +286,7 @@ export function RoutingRulesPanel({
   }
 
   return (
-    <section className="space-y-4 border-t border-border pt-4">
+    <section data-setting="provider-routing" className="space-y-4 border-t border-border pt-4">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
         <div>
           <h3 className="text-sm font-medium text-text-primary">{title}</h3>
@@ -604,6 +623,7 @@ function RuleEditorModal({
   scope: ConditionScope
   t: (key: string, options?: Record<string, unknown>) => string
 }) {
+  const destination = useUserSetting()
   const titleId = "provider-routing-rule-editor-title"
   if (!draft) return null
   const currentDraft = draft
@@ -635,7 +655,7 @@ function RuleEditorModal({
       onClose={onClose}
       open={Boolean(draft)}
     >
-      <div className="space-y-5" onKeyDown={submitOnTextInputEnter}>
+      <div data-user-setting-portal={destination?.id} className="space-y-5" onKeyDown={submitOnTextInputEnter}>
         <div>
           <h2 className="text-base font-semibold text-text-primary" id={titleId}>
             {currentDraft.id ? t("provider_routing.edit_rule_title") : t("provider_routing.new_rule_title")}
@@ -643,14 +663,14 @@ function RuleEditorModal({
           <p className="mt-1 text-xs text-text-secondary">{t("provider_routing.modal_description")}</p>
         </div>
 
-        <Form.Field error={errors.name}>
+        <Form.Field data-setting="routing-rule_name" error={errors.name}>
           <Form.Label required>{t("provider_routing.rule_name")}</Form.Label>
           <Form.Input onChange={(event) => onUpdate({ ...currentDraft, name: event.target.value })} value={currentDraft.name} />
           <Form.ErrorText />
         </Form.Field>
 
         <div className="grid gap-3 sm:grid-cols-2">
-          <Form.Field error={errors.trigger}>
+          <Form.Field data-setting="routing-trigger" error={errors.trigger}>
             <Form.Label required>{t("provider_routing.trigger")}</Form.Label>
             <Form.Select onChange={(event) => onUpdate(changeTrigger(currentDraft, event.target.value))} value={currentDraft.triggerKey}>
               {triggerOptions.map((option) => (
@@ -661,7 +681,7 @@ function RuleEditorModal({
             </Form.Select>
             <Form.ErrorText />
           </Form.Field>
-          <Form.Field>
+          <Form.Field data-setting="routing-action_type">
             <Form.Label>{t("provider_routing.action_type")}</Form.Label>
             <Form.Select
               onChange={(event) => onUpdate({ ...currentDraft, actionType: event.target.value as "route" | "hold" })}
@@ -689,7 +709,7 @@ function RuleEditorModal({
 
         {currentDraft.actionType === "route" ? (
           <div className="space-y-3">
-            <Form.Field>
+            <Form.Field data-setting="routing-routing_strategy">
               <Form.Label>{t("provider_routing.routing_strategy")}</Form.Label>
               <Form.Select onChange={(event) => onUpdate({ ...currentDraft, actionStrategy: event.target.value })} value={currentDraft.actionStrategy}>
                 {actionStrategyOptions(options, t).map((option) => (
@@ -701,7 +721,7 @@ function RuleEditorModal({
             </Form.Field>
             {currentDraft.actionStrategy === "panel" ? (
               <div className="grid gap-3 sm:grid-cols-2">
-                <Form.Field error={errors.panel}>
+                <Form.Field data-setting="routing-panel_consensus" error={errors.panel}>
                   <Form.Label required>{t("provider_routing.panel_consensus")}</Form.Label>
                   <Form.Select
                     onChange={(event) => onUpdate({ ...currentDraft, panelConsensus: event.target.value as DraftRule["panelConsensus"] })}
@@ -714,7 +734,7 @@ function RuleEditorModal({
                   <Form.ErrorText />
                 </Form.Field>
                 {currentDraft.panelConsensus === "at_least" ? (
-                  <Form.Field>
+                  <Form.Field data-setting="routing-panel_required_approvals">
                     <Form.Label required>{t("provider_routing.panel_required_approvals")}</Form.Label>
                     <Form.Input
                       min={1}
@@ -724,7 +744,7 @@ function RuleEditorModal({
                     />
                   </Form.Field>
                 ) : null}
-                <Form.Field>
+                <Form.Field data-setting="routing-panel_unavailable">
                   <Form.Label required>{t("provider_routing.panel_unavailable")}</Form.Label>
                   <Form.Select
                     onChange={(event) => onUpdate({ ...currentDraft, panelUnavailable: event.target.value as DraftRule["panelUnavailable"] })}
@@ -735,7 +755,7 @@ function RuleEditorModal({
                     <option value="fail">{t("provider_routing.panel_fail")}</option>
                   </Form.Select>
                 </Form.Field>
-                <Form.Field>
+                <Form.Field data-setting="routing-panel_min_members">
                   <Form.Label required>{t("provider_routing.panel_min_members")}</Form.Label>
                   <Form.Input
                     min={1}
@@ -785,12 +805,12 @@ function RuleEditorModal({
           </div>
         ) : (
           <div className="space-y-3">
-            <Form.Field error={errors.holdReason}>
+            <Form.Field data-setting="routing-hold_reason" error={errors.holdReason}>
               <Form.Label required>{t("provider_routing.hold_reason")}</Form.Label>
               <Form.Input onChange={(event) => onUpdate({ ...currentDraft, holdReason: event.target.value })} value={currentDraft.holdReason} />
               <Form.ErrorText />
             </Form.Field>
-            <Form.Field>
+            <Form.Field data-setting="routing-resumption_policy">
               <Form.Label>{t("provider_routing.resumption_policy")}</Form.Label>
               <Form.Select onChange={(event) => onUpdate({ ...currentDraft, resumptionMode: event.target.value })} value={currentDraft.resumptionMode}>
                 <option value="manual">{t("provider_routing.resume_manual")}</option>
@@ -799,7 +819,7 @@ function RuleEditorModal({
               </Form.Select>
             </Form.Field>
             {currentDraft.resumptionMode === "until_time" ? (
-              <Form.Field error={errors.resumeAt}>
+              <Form.Field data-setting="routing-resume_time" error={errors.resumeAt}>
                 <Form.Label required>{t("provider_routing.resume_time")}</Form.Label>
                 <Form.Input
                   onChange={(event) => onUpdate({ ...currentDraft, resumeAt: event.target.value })}
@@ -842,7 +862,8 @@ function RoutingCandidateRow({
   reviewerTargetEnabled: boolean
   t: (key: string, options?: Record<string, unknown>) => string
 }) {
-  const [advancedOpen, setAdvancedOpen] = useState(false)
+  const destination = useUserSetting()
+  const [advancedOpen, setAdvancedOpen] = useState(destination?.id === "routing-account")
   const provider = providerOption(options, candidate.provider)
   const targetType = candidate.reviewer_target?.type || options.reviewer_targets?.[0]?.type
   const targetEditor = matchingReviewContribution(options.review_contributions || [], "target_editor", { targetType })
@@ -867,6 +888,7 @@ function RoutingCandidateRow({
   return (
     <div className="grid gap-2 rounded border border-border p-2 sm:grid-cols-[repeat(2,minmax(0,1fr))_9rem_auto]">
       <Select
+        data-setting="routing-provider"
         aria-label={t("provider_routing.provider")}
         onChange={(event) => onChange({ provider: event.target.value, model: null, effort_level: candidate.effort_level || null, account_id: null })}
         value={candidate.provider}
@@ -879,6 +901,7 @@ function RoutingCandidateRow({
         ))}
       </Select>
       <Select
+        data-setting="routing-model"
         aria-label={t("provider_routing.model")}
         onChange={(event) => onChange({ ...candidate, model: event.target.value || null })}
         value={candidate.model || ""}
@@ -891,6 +914,7 @@ function RoutingCandidateRow({
         ))}
       </Select>
       <Select
+        data-setting="routing-effort"
         aria-label={t("provider_routing.effort")}
         onChange={(event) => onChange({ ...candidate, effort_level: event.target.value || null })}
         value={candidate.effort_level || ""}
@@ -914,6 +938,7 @@ function RoutingCandidateRow({
       </Button>
       {advancedOpen ? (
         <Select
+          data-setting="routing-account"
           aria-label={t("provider_routing.account")}
           onChange={(event) => onChange({ ...candidate, account_id: event.target.value || null })}
           value={candidate.account_id || ""}
@@ -955,7 +980,7 @@ function ConditionsSection({
   const available = availableConditionTypes(conditions, scope, workflowOrigin)
 
   return (
-    <section aria-label={t("provider_routing.conditions.title")} className="space-y-2">
+    <section data-setting="routing-conditions" aria-label={t("provider_routing.conditions.title")} className="space-y-2">
       <h3 className="text-sm font-medium text-text-primary">{t("provider_routing.conditions.title")}</h3>
       {active.length === 0 ? <p className="text-xs text-text-secondary">{t("provider_routing.conditions.empty")}</p> : null}
       {workflowOrigin ? null : <p className="text-xs text-text-secondary">{t("provider_routing.conditions.workflow_origin_unavailable")}</p>}

@@ -32,7 +32,10 @@ export default function ConnectedAccountsSettings() {
     queryKey: ["connected_accounts", "accounts"],
     queryFn: (): Promise<Payload> => getJson("/api/v1/app/connected_accounts/accounts")
   })
-  const refresh = () => client.invalidateQueries({ queryKey: ["connected_accounts", "accounts"] })
+  const refresh = () => {
+    void client.invalidateQueries({ queryKey: ["sidebar", "plugin_pages"] })
+    return client.invalidateQueries({ queryKey: ["connected_accounts", "accounts"] })
+  }
   const toggle = useMutation({
     mutationFn: ({ id, readOnly }: { id: number; readOnly: boolean }) =>
       patchJson(`/api/v1/app/connected_accounts/accounts/${id}`, { account: { read_only: readOnly } }),
@@ -97,6 +100,7 @@ export default function ConnectedAccountsSettings() {
               </Notice>
             )}
             <Checkbox
+              data-setting="read-only"
               checked={account.read_only}
               disabled={toggle.isPending || account.status === "revoked"}
               label={t("accounts.read_only")}
@@ -114,6 +118,7 @@ export default function ConnectedAccountsSettings() {
               {account.authorization_kind === "personal_token" && (
                 <div className="flex flex-wrap gap-2">
                   <Input
+                    data-setting="rotate-token"
                     aria-label={t("accounts.personal_token.rotate_label", { provider: account.display_label })}
                     autoComplete="off"
                     className="rounded-md border border-border bg-surface px-3 py-2 text-sm text-text-primary"
@@ -141,7 +146,7 @@ export default function ConnectedAccountsSettings() {
         {query.data?.accounts.length === 0 && <Notice>{t("accounts.empty")}</Notice>}
       </div>
       {memoryStores.length > 0 && (
-        <section className="mt-8 space-y-3">
+        <section data-setting="memory-store" className="mt-8 space-y-3">
           <h2 className="text-lg font-semibold text-text-primary">{t("memory.title")}</h2>
           <Text>{t("memory.description")}</Text>
           <div className="space-y-3">
@@ -175,7 +180,7 @@ export default function ConnectedAccountsSettings() {
           </div>
         </section>
       )}
-      <section className="mt-8 space-y-3">
+      <section data-setting="connect" className="mt-8 space-y-3">
         <h2 className="text-lg font-semibold text-text-primary">{t("accounts.connect")}</h2>
         <div className="flex flex-wrap gap-2">
           {query.data?.providers.map((provider) =>
@@ -192,6 +197,7 @@ export default function ConnectedAccountsSettings() {
                 <h3 className="font-semibold text-text-primary">{provider.display_name}</h3>
                 <Text className="text-sm">{t("accounts.personal_token.description")}</Text>
                 <Input
+                  data-setting="personal-label"
                   aria-label={t("accounts.personal_token.label")}
                   className="w-full rounded-md border border-border bg-surface px-3 py-2 text-sm text-text-primary"
                   onChange={(event) => setLabels((current) => ({ ...current, [provider.key]: event.target.value }))}
@@ -199,6 +205,7 @@ export default function ConnectedAccountsSettings() {
                   value={labels[provider.key] || ""}
                 />
                 <Input
+                  data-setting="personal-token"
                   aria-label={t("accounts.personal_token.token")}
                   autoComplete="off"
                   className="w-full rounded-md border border-border bg-surface px-3 py-2 text-sm text-text-primary"

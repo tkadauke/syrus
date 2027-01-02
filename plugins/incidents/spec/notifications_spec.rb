@@ -48,6 +48,13 @@ RSpec.describe "Incident notifications", type: :request do
     response.parsed_body
   end
 
+  it "publishes localized settings search destinations" do
+    get "/api/v1/app/sidebar_pages"
+    expect(response).to have_http_status(:ok)
+    page = response.parsed_body.fetch("pages").find { |item| item["id"] == "incidents.index" }
+    expect(page.fetch("notification_settings").pluck("id")).to contain_exactly("incident-title", "incident-levels", "incident-repositories", "incident-channels")
+  end
+
   it "offers the subscription panel in notification settings only while enabled" do
     panel = include("component" => "incidents/NotificationOptions")
     get "/api/v1/app/notification_preferences"

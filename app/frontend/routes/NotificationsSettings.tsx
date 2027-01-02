@@ -19,23 +19,9 @@ import { usePageTitle } from "../hooks/usePageTitle"
 import { errorMessage } from "../lib/errorMessage"
 import { routePrefix, withRoutePrefix } from "../lib/routing"
 
-const queryKey = ["notification_preferences"] as const
+import { notificationPreferenceKinds } from "./userSettingOptions"
 
-const notificationPreferenceKinds: Array<{ kind: NotificationPreferenceKind; labelKey: string }> = [
-  { kind: "agent_question_asked", labelKey: "notifications.pref_agent_question_asked" },
-  { kind: "chat_mention", labelKey: "notifications.pref_chat_mention" },
-  { kind: "job_failed", labelKey: "notifications.pref_job_failed" },
-  { kind: "job_implemented", labelKey: "notifications.pref_job_implemented" },
-  { kind: "pr_comment_addressed", labelKey: "notifications.pref_pr_comment_addressed" },
-  { kind: "pr_merged", labelKey: "notifications.pref_pr_merged" },
-  { kind: "epic_completed", labelKey: "notifications.pref_epic_completed" },
-  { kind: "main_inconclusive", labelKey: "notifications.pref_main_inconclusive" },
-  { kind: "incident_activity", labelKey: "common:native_notifications.incident_activity" },
-  { kind: "monitor_incident_opened", labelKey: "common:native_notifications.monitor_incident_opened" },
-  { kind: "monitor_teardown_failed", labelKey: "common:native_notifications.monitor_teardown_failed" },
-  { kind: "monitor_investigation_escalated", labelKey: "common:native_notifications.monitor_investigation_escalated" },
-  { kind: "investigation_escalated", labelKey: "notifications.pref_investigation_escalated" }
-]
+const queryKey = ["notification_preferences"] as const
 
 export function NotificationsSettingsRoute() {
   const { t } = useT("settings")
@@ -141,16 +127,17 @@ function ApprovalDeliverySettings({ payload, onNotice }: { payload: Notification
   }
 
   return (
-    <fieldset className="space-y-3 border-t border-border pt-6">
+    <fieldset data-setting="approval_delivery" className="space-y-3 border-t border-border pt-6">
       <legend className="text-sm font-medium text-text-primary">{t("notifications.approval_delivery")}</legend>
       <p className="text-sm text-text-secondary">{t("notifications.approval_delivery_help")}</p>
       <Toggle
+        setting="approval_external"
         label={t("notifications.approval_external")}
         checked={preferences.enabled}
         disabled={update.isPending}
         onChange={(value) => save({ enabled: value })}
       />
-      <label className="grid gap-1 text-sm text-text-secondary">
+      <label data-setting="approval_batch" className="grid gap-1 text-sm text-text-secondary">
         <span>{t("notifications.approval_batch")}</span>
         <Input
           fullWidth={false}
@@ -162,21 +149,22 @@ function ApprovalDeliverySettings({ payload, onNotice }: { payload: Notification
         />
       </label>
       <Toggle
+        setting="approval_quiet"
         label={t("notifications.approval_quiet")}
         checked={preferences.quiet_hours_enabled}
         disabled={update.isPending}
         onChange={(value) => save({ quiet_hours_enabled: value })}
       />
       <div className="flex flex-wrap gap-3">
-        <label className="grid gap-1 text-sm text-text-secondary">
+        <label data-setting="quiet_start" className="grid gap-1 text-sm text-text-secondary">
           <span>{t("notifications.quiet_start")}</span>
           <Input fullWidth={false} type="time" value={preferences.quiet_hours_start} onChange={(event) => save({ quiet_hours_start: event.target.value })} />
         </label>
-        <label className="grid gap-1 text-sm text-text-secondary">
+        <label data-setting="quiet_end" className="grid gap-1 text-sm text-text-secondary">
           <span>{t("notifications.quiet_end")}</span>
           <Input fullWidth={false} type="time" value={preferences.quiet_hours_end} onChange={(event) => save({ quiet_hours_end: event.target.value })} />
         </label>
-        <label className="grid gap-1 text-sm text-text-secondary">
+        <label data-setting="time_zone" className="grid gap-1 text-sm text-text-secondary">
           <span>{t("notifications.time_zone")}</span>
           <Input fullWidth={false} value={preferences.time_zone} onChange={(event) => save({ time_zone: event.target.value })} />
         </label>
@@ -186,9 +174,21 @@ function ApprovalDeliverySettings({ payload, onNotice }: { payload: Notification
   )
 }
 
-function Toggle({ label, checked, disabled, onChange }: { label: string; checked: boolean; disabled: boolean; onChange: (value: boolean) => void }) {
+function Toggle({
+  setting,
+  label,
+  checked,
+  disabled,
+  onChange
+}: {
+  setting: string
+  label: string
+  checked: boolean
+  disabled: boolean
+  onChange: (value: boolean) => void
+}) {
   return (
-    <label className="flex items-center justify-between gap-4 rounded border border-border px-3 py-2 text-sm">
+    <label data-setting={setting} className="flex items-center justify-between gap-4 rounded border border-border px-3 py-2 text-sm">
       <span className="font-medium text-text-primary">{label}</span>
       <Checkbox aria-label={label} checked={checked} disabled={disabled} onChange={(event) => onChange(event.target.checked)} />
     </label>
@@ -210,7 +210,11 @@ function NotificationPreferenceToggles({
       <fieldset className="space-y-3">
         <legend className="text-sm font-medium text-gray-700 dark:text-gray-300">{t("notifications.section_label")}</legend>
         {notificationPreferenceKinds.map(({ kind, labelKey }) => (
-          <label className="flex items-center justify-between gap-4 rounded border border-gray-200 px-3 py-2 text-sm dark:border-gray-700" key={kind}>
+          <label
+            data-setting={kind}
+            className="flex items-center justify-between gap-4 rounded border border-gray-200 px-3 py-2 text-sm dark:border-gray-700"
+            key={kind}
+          >
             <span className="font-medium text-gray-700 dark:text-gray-300">{t(labelKey)}</span>
             <Checkbox
               aria-label={t(labelKey)}

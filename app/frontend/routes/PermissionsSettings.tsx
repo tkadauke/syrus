@@ -1,3 +1,4 @@
+import { advancedViews } from "./userSettingOptions"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import type { TFunction } from "i18next"
 import { Fragment, useEffect, useMemo, useState } from "react"
@@ -36,8 +37,7 @@ import { routePrefix, withRoutePrefix } from "../lib/routing"
 const queryKey = ["permission_rules"] as const
 const subjects = ["interactive_chat", "coding_chat", "local_chat"] as const
 type Subject = (typeof subjects)[number]
-type View = "matrix" | "resources" | "rules" | "leases" | "history" | "ai_approval"
-const advancedViews: View[] = ["matrix", "resources", "rules", "leases", "history", "ai_approval"]
+type View = (typeof advancedViews)[number]
 type PolicyState = "allow" | "ask" | "deny" | "scoped"
 type Translate = TFunction<"settings">
 
@@ -57,7 +57,8 @@ export function PermissionsSettingsRoute() {
   const forcedAdvanced = Boolean(
     linkedView || searchParams.get("request") || searchParams.get("item") || searchParams.get("rule") || searchParams.get("capability")
   )
-  const mode: PermissionHubMode = forcedAdvanced ? "advanced" : (selectedMode ?? query.data?.permission_hub_mode ?? "simple")
+  const mode: PermissionHubMode =
+    searchParams.get("view") === "profile" ? "simple" : forcedAdvanced ? "advanced" : (selectedMode ?? query.data?.permission_hub_mode ?? "simple")
   const historySearch = permissionHistorySearch(searchParams)
   const updateMode = useMutation({
     mutationFn: updatePermissionHubPreferences,
@@ -208,7 +209,7 @@ export function PermissionsSettingsRoute() {
   const previewRevokes = () => bulkPreview.mutate(selectedRuleIds.map((id) => ({ action: "revoke" as const, id })))
   const selectMode = (nextMode: PermissionHubMode) => {
     setSelectedMode(nextMode)
-    if (nextMode === "simple") {
+    if (nextMode === "simple" || searchParams.get("view") === "profile") {
       const next = new URLSearchParams(searchParams)
       ;["view", "request", "item", "rule", "capability", "operation"].forEach((key) => next.delete(key))
       setSearchParams(next, { replace: true })
@@ -233,7 +234,11 @@ export function PermissionsSettingsRoute() {
           </Link>
         ) : null}
       </header>
-      <nav aria-label={t("permissions.mode_label")} className="grid max-w-md grid-cols-2 rounded-lg border border-border bg-surface-raised p-1">
+      <nav
+        data-setting="mode_label"
+        aria-label={t("permissions.mode_label")}
+        className="grid max-w-md grid-cols-2 rounded-lg border border-border bg-surface-raised p-1"
+      >
         {(["simple", "advanced"] as PermissionHubMode[]).map((item) => (
           <button
             aria-pressed={mode === item}
@@ -253,13 +258,17 @@ export function PermissionsSettingsRoute() {
         </div>
       ) : null}
       {mode === "simple" && query.data ? (
-        <section aria-labelledby="permission-profile-heading" className="min-w-0 rounded-xl border border-border bg-surface-raised p-4 sm:p-5">
+        <section
+          data-setting="profile_title"
+          aria-labelledby="permission-profile-heading"
+          className="min-w-0 rounded-xl border border-border bg-surface-raised p-4 sm:p-5"
+        >
           <div className="flex flex-wrap items-end justify-between gap-3">
             <div>
               <SectionHeading id="permission-profile-heading">{t("permissions.profile_title")}</SectionHeading>
               <p className="mt-1 max-w-3xl text-sm text-text-secondary">{t("permissions.profile_help")}</p>
             </div>
-            <label className="text-sm font-medium text-text-secondary">
+            <label data-setting="profile_for" className="text-sm font-medium text-text-secondary">
               {t("permissions.profile_for")}
               <Select
                 className="ml-2"
@@ -329,7 +338,7 @@ export function PermissionsSettingsRoute() {
           {view === "ai_approval" ? <AiApprovalDelegations descriptors={descriptors} /> : null}
 
           {view === "matrix" ? (
-            <section className="min-w-0 rounded-xl border border-border bg-surface-raised p-4 sm:p-5">
+            <section data-setting="permissions-matrix" className="min-w-0 rounded-xl border border-border bg-surface-raised p-4 sm:p-5">
               <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
                 <div>
                   <SectionHeading>{t("permissions.matrix_title")}</SectionHeading>
@@ -462,7 +471,7 @@ export function PermissionsSettingsRoute() {
             />
           ) : null}
           {view === "rules" ? (
-            <section className="min-w-0 rounded-xl border border-border bg-surface-raised p-4 sm:p-5">
+            <section data-setting="permissions-rules" className="min-w-0 rounded-xl border border-border bg-surface-raised p-4 sm:p-5">
               <div className="flex items-center justify-between gap-3">
                 <SectionHeading>{t("permissions.your_rules")}</SectionHeading>
                 {selectedRuleIds.length ? (
@@ -692,7 +701,7 @@ function ResourceView({ descriptors, rules, t }: { descriptors: InheritedPermiss
     return result
   }, {})
   return (
-    <section className="min-w-0 rounded-xl border border-border bg-surface-raised p-4 sm:p-5">
+    <section data-setting="permissions-resources" className="min-w-0 rounded-xl border border-border bg-surface-raised p-4 sm:p-5">
       <SectionHeading>{t("permissions.resources_title")}</SectionHeading>
       <p className="mt-1 text-sm text-text-secondary">{t("permissions.resources_help")}</p>
       <div className="mt-4 grid gap-3 md:grid-cols-2">
@@ -743,7 +752,7 @@ function LeaseView({
   t: Translate
 }) {
   return (
-    <section className="min-w-0 rounded-xl border border-border bg-surface-raised p-4 sm:p-5">
+    <section data-setting="permissions-leases" className="min-w-0 rounded-xl border border-border bg-surface-raised p-4 sm:p-5">
       <SectionHeading>{t("permissions.leases_title")}</SectionHeading>
       <p className="mt-1 text-sm text-text-secondary">{t("permissions.leases_help")}</p>
       <div className="mt-4 space-y-3">
@@ -809,7 +818,7 @@ function HistoryView({
   t: Translate
 }) {
   return (
-    <section className="min-w-0 rounded-xl border border-border bg-surface-raised p-4 sm:p-5">
+    <section data-setting="permissions-history" className="min-w-0 rounded-xl border border-border bg-surface-raised p-4 sm:p-5">
       <SectionHeading>{t("permissions.history_title")}</SectionHeading>
       <p className="mt-1 text-sm text-text-secondary">{t("permissions.history_help")}</p>
       <FilterBar className="mt-4 space-y-2" filter={filter} filterSchema={filterSchema} pathname={pathname} search={search} />

@@ -22,7 +22,7 @@ export function QuestionEagernessFields({
   const value = eagerness == null ? 0 : QUESTION_EAGERNESS_LEVELS.indexOf(eagerness) + 1
   const effective = eagerness || "balanced"
   return (
-    <fieldset className="space-y-3">
+    <fieldset data-setting="question-eagerness" className="space-y-3">
       <legend className="font-medium text-text">{t("question_eagerness.title")}</legend>
       <Input
         aria-label={t("question_eagerness.slider")}
@@ -44,7 +44,7 @@ export function QuestionEagernessFields({
       <p className="text-sm text-text-secondary">{t(`question_eagerness.levels.${effective}.description`)}</p>
       {showTimeout ? (
         <>
-          <label className="block text-sm font-medium text-text">
+          <label data-setting="answer-timeout" className="block text-sm font-medium text-text">
             {t("question_eagerness.timeout")}
             <Input
               className="mt-1 w-40"

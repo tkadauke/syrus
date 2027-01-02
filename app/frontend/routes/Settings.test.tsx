@@ -1,3 +1,4 @@
+import { setupStatus } from "../test/app/bootstrap"
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { describe, expect, it, vi } from "vitest"
@@ -5,7 +6,9 @@ import { MemoryRouter } from "react-router-dom"
 import { App } from "./App"
 import { actionCable } from "../test/app/appMocks"
 import { credentialsPayload, notificationPreferencesPayload, personalDocumentsPayload } from "../test/app/settingsPayloads"
-import { installAppTestLifecycle } from "../test/app/lifecycle"
+import { mockViewportWidth } from "../test/app/viewport"
+import { jsonResponse } from "../testSupport"
+import { installAppTestLifecycle, registerAppTestCleanup } from "../test/app/lifecycle"
 
 vi.mock("@rails/actioncable", async () => (await import("../test/app/appMocks")).actionCableModule())
 vi.mock("@excalidraw/excalidraw", async () => (await import("../test/app/appMocks")).excalidrawModule())
@@ -13,6 +16,103 @@ vi.mock("html2canvas-pro", async () => (await import("../test/app/appMocks")).ht
 
 describe("App settings routes", () => {
   installAppTestLifecycle()
+
+  function renderSearch(entry: string, width: number) {
+    registerAppTestCleanup(mockViewportWidth(width))
+    const payload = credentialsPayload({ name: "Private display value", newApiToken: "private-token-value" })
+    vi.spyOn(window, "fetch").mockImplementation(async (input) => {
+      const path = String(input)
+      if (path.endsWith("/sidebar_pages"))
+        return jsonResponse({
+          settings_aliases: { "/settings/preferences": ["locale", "options"], "/settings/themes": ["appearance"], "/settings/edit": ["Admin only"] },
+          pages: [
+            {
+              id: "extra",
+              label: "Plugin preferences",
+              section: "settings",
+              path: "/extra",
+              paths: ["/extra"],
+              settings: [{ id: "setting", label: "Plugin checkbox" }]
+            },
+            { id: "other", label: "Plugin main", section: "primary", path: "/other", paths: ["/other"], settings: [{ id: "private", label: "Plugin hidden" }] }
+          ]
+        })
+      if (path.includes("/permission_rules")) return jsonResponse({ permission_hub_mode: "simple", profiles: [], rules: [], inherited: [] })
+      if (path.endsWith("/credentials/provider_routing_rules")) return jsonResponse({ provider_routing_rules: [] })
+      if (path.endsWith("/notification_preferences")) return jsonResponse(notificationPreferencesPayload())
+      if (path.endsWith("/themes?full=1")) return jsonResponse({ themes: [] })
+      if (path.endsWith("/platform_identities")) return jsonResponse({ available_platforms: [] })
+      if (path.endsWith("/setup")) return jsonResponse(setupStatus())
+      return jsonResponse(payload)
+    })
+    render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <MemoryRouter initialEntries={[entry]}>
+          <App />
+        </MemoryRouter>
+      </QueryClientProvider>
+    )
+  }
+
+  it("opens direct and repeated Language links, then navigates across pages with the keyboard", async () => {
+    renderSearch("/app-shell/settings/preferences#language", 1280)
+    const language = await screen.findByLabelText("Language")
+    await waitFor(() => expect(document.activeElement).toContainElement(language))
+    const input = screen.getByRole("combobox", { name: "Search my settings" })
+    input.focus()
+    fireEvent.change(input, { target: { value: "locale" } })
+    expect(screen.getByRole("option", { name: /Language Setting Preferences/ })).toHaveAttribute("href", "/app-shell/settings/preferences#language")
+    expect(screen.getByRole("navigation", { name: "Settings navigation" })).toBeVisible()
+    fireEvent.keyDown(input, { key: "Enter" })
+    await waitFor(() => expect(document.activeElement).toContainElement(language))
+    input.focus()
+    fireEvent.change(input, { target: { value: "Job failed" } })
+    fireEvent.keyDown(input, { key: "ArrowDown" })
+    fireEvent.keyDown(input, { key: "Enter" })
+    const checkbox = await screen.findByLabelText("Notify me when a job fails")
+    await waitFor(() => expect(document.activeElement).toContainElement(checkbox))
+    expect(input).toHaveValue("")
+  })
+
+  it("replaces mobile links while typing, restores them on clear and accepts a tap", async () => {
+    renderSearch("/app-shell/profile", 390)
+    const input = await screen.findByRole("combobox", { name: "Search my settings" })
+    await screen.findByRole("link", { name: "Plugin preferences" })
+    input.focus()
+    fireEvent.change(input, { target: { value: "Plugin" } })
+    expect(screen.queryByRole("navigation", { name: "Settings navigation" })).toBeNull()
+    expect(screen.getByRole("option", { name: /Plugin checkbox/ })).toHaveAttribute("href", "/app-shell/extra#setting")
+    expect(screen.queryByRole("option", { name: /Plugin (main|hidden)/ })).toBeNull()
+    fireEvent.keyDown(input, { key: "Escape" })
+    expect(screen.getByRole("navigation", { name: "Settings navigation" })).toBeVisible()
+    fireEvent.change(input, { target: { value: "appearance" } })
+    expect(screen.getByRole("option", { name: /Themes Page/ })).toHaveAttribute("href", "/app-shell/settings/themes")
+    for (const value of ["Admin only", "Open signups", "Private display value", "private-token-value"]) {
+      fireEvent.change(input, { target: { value } })
+      expect(screen.getByRole("listbox")).toHaveTextContent("No matches")
+    }
+    fireEvent.change(input, { target: { value: "Language" } })
+    const result = screen.getByRole("option", { name: /Language Setting Preferences/ })
+    fireEvent.pointerDown(result, { pointerType: "touch" })
+    fireEvent.click(result)
+    const language = await screen.findByLabelText("Language")
+    await waitFor(() => expect(document.activeElement).toContainElement(language))
+    expect(screen.getByRole("navigation", { name: "Settings navigation" })).toBeVisible()
+  })
+
+  it("reveals a conditional subscription field without submitting credentials", async () => {
+    renderSearch("/app-shell/credentials#subscription-auth_method", 1280)
+    const field = await screen.findByLabelText("Authentication method")
+    await waitFor(() => expect(document.activeElement).toContainElement(field))
+    expect(vi.mocked(window.fetch).mock.calls.some(([url, init]) => String(url).includes("/provider_accounts") && init?.method === "POST")).toBe(false)
+  })
+
+  it("reveals advanced permission rules without persisting a new mode", async () => {
+    renderSearch("/app-shell/settings/permissions?view=rules#permissions-rules", 1280)
+    const heading = await screen.findByRole("heading", { name: "Your rules" })
+    await waitFor(() => expect(document.activeElement).toContainElement(heading))
+    expect(vi.mocked(window.fetch).mock.calls.some(([url]) => String(url).endsWith("/permission_hub_preferences"))).toBe(false)
+  })
 
   it("renders the tags route from the app tags API and creates tags", async () => {
     const fetchSpy = vi.spyOn(window, "fetch").mockImplementation((input, init) => {

@@ -134,6 +134,17 @@ RSpec.describe "API: /api/v1/app/credentials", type: :request do
     expect(response).to have_http_status(:not_modified)
   end
 
+  it "reports editable subscriptions even when none are enabled for routing" do
+    sign_in_as(user)
+    ProviderAccount.create!(user: user, provider_key: "claude", authentication_kind: "api_key",
+      enabled: false, label: "Private subscription", position: 1,
+      credential_payload: { "claude_auth_mode" => "api_key", "claude_api_key" => "fixture-key" })
+
+    get "/api/v1/app/credentials/options"
+    expect(parse_body.dig("options", "has_provider_accounts")).to be(true)
+    expect(response.body).not_to include("Private subscription")
+  end
+
   it "refreshes the options ETag when a provider account is renamed" do
     sign_in_as(user)
     account = ProviderAccount.create!(

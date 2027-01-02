@@ -1,3 +1,4 @@
+import { modes, tokenGroups, tokenKeys } from "./userSettingOptions"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import type { DragEvent } from "react"
 import { useEffect, useMemo, useRef, useState } from "react"
@@ -15,15 +16,6 @@ import { usePageTitle } from "../hooks/usePageTitle"
 import { errorMessage } from "../lib/errorMessage"
 
 const themesQueryKey = ["themes"] as const
-const modes = ["light", "dark"] as const
-
-const tokenGroups: Array<{ labelKey: string; keys: string[] }> = [
-  { labelKey: "surfaces_text_borders", keys: ["surface", "surface-raised", "border", "text-primary", "text-secondary"] },
-  { labelKey: "brand", keys: ["brand", "brand-emphasis", "on-brand"] },
-  { labelKey: "status", keys: ["success", "warning", "danger", "info", "neutral"] }
-]
-
-const tokenKeys = tokenGroups.flatMap((group) => group.keys)
 const hexPattern = /^#[0-9a-fA-F]{6}$/
 const emptyThemes: ColorTheme[] = []
 
@@ -80,11 +72,7 @@ function ThemesSettingsPanel({ onNotice }: { onNotice: (message: string | null) 
   }, [customThemes])
 
   useEffect(() => {
-    const selected = (
-      selectedId
-        ? customThemes.find((theme) => theme.id === selectedId)
-        : undefined
-    ) ?? customThemes[0]
+    const selected = (selectedId ? customThemes.find((theme) => theme.id === selectedId) : undefined) ?? customThemes[0]
 
     const selectedDraftId = selected?.id ?? null
     setSelectedId(selectedDraftId)
@@ -135,9 +123,13 @@ function ThemesSettingsPanel({ onNotice }: { onNotice: (message: string | null) 
     mutationFn: (theme: ColorTheme) => deleteTheme(theme.id),
     onSuccess: (payload) => {
       const nextCustomThemes = customThemes.filter((theme) => theme.id !== payload.deleted_theme_id)
-      queryClient.setQueryData<ThemesPayload>(themesQueryKey, (current) => current ? {
-        themes: current.themes.filter((theme) => theme.id !== payload.deleted_theme_id)
-      } : current)
+      queryClient.setQueryData<ThemesPayload>(themesQueryKey, (current) =>
+        current
+          ? {
+              themes: current.themes.filter((theme) => theme.id !== payload.deleted_theme_id)
+            }
+          : current
+      )
       setSelectedId(nextCustomThemes[0]?.id ?? null)
       const fallback = payload.fallback_theme_id ? allThemes.find((theme) => theme.id === payload.fallback_theme_id) : null
       if (fallback) void setColorTheme(fallback)
@@ -149,7 +141,7 @@ function ThemesSettingsPanel({ onNotice }: { onNotice: (message: string | null) 
   const reorderMutation = useMutation({
     mutationFn: (themes: ColorTheme[]) => reorderThemes(themes.map((theme) => theme.id)),
     onSuccess: (payload) => {
-      queryClient.setQueryData<ThemesPayload>(themesQueryKey, (current) => current ? mergeCustomThemes(current, payload.themes) : current)
+      queryClient.setQueryData<ThemesPayload>(themesQueryKey, (current) => (current ? mergeCustomThemes(current, payload.themes) : current))
       onNotice(t("themes.order_saved"))
     },
     onError: () => {
@@ -160,7 +152,7 @@ function ThemesSettingsPanel({ onNotice }: { onNotice: (message: string | null) 
   })
 
   function updateDraftName(name: string) {
-    setDraft((current) => current ? { ...current, name } : current)
+    setDraft((current) => (current ? { ...current, name } : current))
   }
 
   function updateDraftToken(mode: "light" | "dark", key: string, value: string) {
@@ -227,22 +219,22 @@ function ThemesSettingsPanel({ onNotice }: { onNotice: (message: string | null) 
   return (
     <div className="space-y-6">
       {confirmDialog}
-      <section aria-label={t("themes.custom_aria")} className="space-y-3">
+      <section data-setting="custom_heading" aria-label={t("themes.custom_aria")} className="space-y-3">
         <div className="flex items-center justify-between gap-3">
           <SectionHeading>{t("themes.custom_heading")}</SectionHeading>
-          <Button disabled={createMutation.isPending || allThemes.length === 0} onClick={() => createMutation.mutate()} size="sm">{t("themes.new")}</Button>
+          <Button disabled={createMutation.isPending || allThemes.length === 0} onClick={() => createMutation.mutate()} size="sm">
+            {t("themes.new")}
+          </Button>
         </div>
         {createMutation.isError ? <PanelMessage tone="error">{errorMessage(createMutation.error, t("themes.error_create"))}</PanelMessage> : null}
         {reorderMutation.isError ? <PanelMessage tone="error">{errorMessage(reorderMutation.error, t("themes.error_order"))}</PanelMessage> : null}
         {orderedThemes.length > 0 ? (
-          <nav aria-label={t("themes.order_aria")} className="max-h-[27.5rem] space-y-1 overflow-y-auto pr-1">
+          <nav data-setting="order_aria" aria-label={t("themes.order_aria")} className="max-h-[27.5rem] space-y-1 overflow-y-auto pr-1">
             {orderedThemes.map((theme, index) => (
               <button
                 aria-current={theme.id === selectedId ? "true" : undefined}
                 className={`group relative flex w-full items-center gap-3 rounded border px-3 py-2 text-left text-sm ${
-                  theme.id === selectedId
-                    ? "border-brand bg-brand/10 text-brand"
-                    : "border-border bg-surface text-text-primary hover:bg-surface-raised"
+                  theme.id === selectedId ? "border-brand bg-brand/10 text-brand" : "border-border bg-surface text-text-primary hover:bg-surface-raised"
                 }`}
                 draggable={!reorderMutation.isPending}
                 key={theme.id}
@@ -250,14 +242,20 @@ function ThemesSettingsPanel({ onNotice }: { onNotice: (message: string | null) 
                   setSelectedId(theme.id)
                   void setColorTheme(theme)
                 }}
-                onDragEnd={() => { dragIndex.current = null }}
+                onDragEnd={() => {
+                  dragIndex.current = null
+                }}
                 onDragOver={(event) => dragOver(index, event)}
                 onDragStart={(event) => startDrag(index, event)}
                 onDrop={drop}
                 type="button"
               >
                 <DragHandle />
-                <span aria-hidden="true" className="h-5 w-5 shrink-0 rounded border border-black/10 dark:border-white/20" style={{ backgroundColor: theme.tokens.light.brand }} />
+                <span
+                  aria-hidden="true"
+                  className="h-5 w-5 shrink-0 rounded border border-black/10 dark:border-white/20"
+                  style={{ backgroundColor: theme.tokens.light.brand }}
+                />
                 <span className="min-w-0 flex-1 truncate">{theme.name}</span>
               </button>
             ))}
@@ -272,7 +270,9 @@ function ThemesSettingsPanel({ onNotice }: { onNotice: (message: string | null) 
           contrastIssues={contrastIssues}
           deleting={deleteMutation.isPending}
           draft={draft}
-          onDelete={() => { void requestDeleteTheme(draft) }}
+          onDelete={() => {
+            void requestDeleteTheme(draft)
+          }}
           onNameChange={updateDraftName}
           onSave={() => {
             if (!draftTokensValid(draft)) return
@@ -312,20 +312,24 @@ function ThemeEditor({
   onTokenChange: (mode: "light" | "dark", key: string, value: string) => void
   saveError: string | null
   saving: boolean
-  }) {
+}) {
   const { t } = useT("settings")
   const hasInvalidTokens = !draftTokensValid(draft)
 
   return (
     <section aria-label={t("themes.edit_aria", { name: draft.name })} className="space-y-5 rounded border border-border bg-surface p-5">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-        <label className="block min-w-0 flex-1 text-sm font-medium text-text-primary" htmlFor="theme-name">
+        <label data-setting="theme-name" className="block min-w-0 flex-1 text-sm font-medium text-text-primary" htmlFor="theme-name">
           {t("themes.name")}
           <Input id="theme-name" maxLength={120} onChange={(event) => onNameChange(event.target.value)} required value={draft.name} />
         </label>
         <div className="flex gap-2">
-          <Button disabled={saving || deleting || !draft.name.trim() || hasInvalidTokens} onClick={onSave}>{saving ? t("themes.saving") : t("themes.save")}</Button>
-          <Button disabled={saving || deleting} onClick={onDelete} variant="danger">{deleting ? t("themes.deleting") : t("themes.delete")}</Button>
+          <Button disabled={saving || deleting || !draft.name.trim() || hasInvalidTokens} onClick={onSave}>
+            {saving ? t("themes.saving") : t("themes.save")}
+          </Button>
+          <Button disabled={saving || deleting} onClick={onDelete} variant="danger">
+            {deleting ? t("themes.deleting") : t("themes.delete")}
+          </Button>
         </div>
       </div>
 
@@ -333,7 +337,7 @@ function ThemeEditor({
 
       <div className="grid gap-5 xl:grid-cols-2">
         {modes.map((mode) => (
-          <div className="space-y-5" key={mode}>
+          <div data-setting={mode + "_tokens"} className="space-y-5" key={mode}>
             <SectionHeading>{mode === "light" ? t("themes.light_tokens") : t("themes.dark_tokens")}</SectionHeading>
             {tokenGroups.map((group) => (
               <fieldset className="space-y-3" key={`${mode}-${group.labelKey}`}>
@@ -345,8 +349,10 @@ function ThemeEditor({
                     const fieldIssues = contrastIssues.filter((issue) => issueMatchesField(issue, mode, key))
                     const inputId = `${mode}-${key}`
                     return (
-                      <div className="space-y-1" key={inputId}>
-                        <label className="block text-xs font-medium text-text-primary" htmlFor={inputId}>{tokenLabel(mode, key, t)}</label>
+                      <div data-setting={inputId} className="space-y-1" key={inputId}>
+                        <label className="block text-xs font-medium text-text-primary" htmlFor={inputId}>
+                          {tokenLabel(mode, key, t)}
+                        </label>
                         <div className="grid grid-cols-[2.5rem_minmax(0,1fr)] gap-2">
                           <Input
                             aria-label={t("themes.swatch_aria", { label: tokenLabel(mode, key, t) })}
@@ -365,9 +371,15 @@ function ThemeEditor({
                             value={value}
                           />
                         </div>
-                        {invalidHex ? <p className="text-xs text-danger" role="alert">{t("themes.invalid_hex")}</p> : null}
+                        {invalidHex ? (
+                          <p className="text-xs text-danger" role="alert">
+                            {t("themes.invalid_hex")}
+                          </p>
+                        ) : null}
                         {fieldIssues.map((issue) => (
-                          <p className="text-xs text-danger" key={`${issue.mode}-${issue.foreground}-${issue.background}-${issue.message}`} role="alert">{issue.message}</p>
+                          <p className="text-xs text-danger" key={`${issue.mode}-${issue.foreground}-${issue.background}-${issue.message}`} role="alert">
+                            {issue.message}
+                          </p>
                         ))}
                       </div>
                     )
@@ -385,7 +397,9 @@ function ThemeEditor({
 function DragHandle() {
   return (
     <span aria-hidden="true" className="grid h-5 w-3 shrink-0 grid-cols-2 gap-0.5 text-text-secondary">
-      {Array.from({ length: 6 }).map((_, index) => <span className="h-1 w-1 rounded-full bg-current" key={index} />)}
+      {Array.from({ length: 6 }).map((_, index) => (
+        <span className="h-1 w-1 rounded-full bg-current" key={index} />
+      ))}
     </span>
   )
 }
@@ -428,11 +442,7 @@ function mergeCustomTheme(current: ThemesPayload | undefined, theme: ColorTheme)
 
   const insertAfterIndex = insertionIndexForCustomTheme(current.themes, theme)
   return {
-    themes: [
-      ...current.themes.slice(0, insertAfterIndex),
-      theme,
-      ...current.themes.slice(insertAfterIndex)
-    ]
+    themes: [...current.themes.slice(0, insertAfterIndex), theme, ...current.themes.slice(insertAfterIndex)]
   }
 }
 

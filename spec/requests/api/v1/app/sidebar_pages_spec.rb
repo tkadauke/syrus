@@ -7,6 +7,15 @@ RSpec.describe "API: /api/v1/app/sidebar_pages", type: :request do
 
   after { Syrus::PluginRegistry.reset! }
 
+  it "exposes only personal page aliases even for administrators" do
+    sign_in_as(Factories.user(admin: true))
+    get "/api/v1/app/sidebar_pages"
+    aliases = parse_body.fetch("settings_aliases")
+    expect(aliases.fetch("/settings/themes")).to include("appearance")
+    expect(aliases.keys).not_to include("/settings/edit")
+    expect(aliases.keys).not_to include(start_with("/admin/"))
+  end
+
   it "401s with a JSON error when signed out" do
     get "/api/v1/app/sidebar_pages"
 
@@ -132,7 +141,7 @@ RSpec.describe "API: /api/v1/app/sidebar_pages", type: :request do
     get "/api/v1/app/sidebar_pages"
 
     expect(response).to have_http_status(:ok)
-    expect(parse_body).to eq("v" => 1, "pages" => [])
+    expect(parse_body).to include("v" => 1, "pages" => [])
   end
 
   it "treats a freshly-registered default-enabled plugin as enabled with no prior PluginRecord row" do

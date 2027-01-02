@@ -83,6 +83,7 @@ describe("ConnectedAccountsSettings", () => {
     })
 
     renderPage()
+    expect(await screen.findByLabelText("accounts.read_only")).toHaveAttribute("data-setting", "read-only")
     fireEvent.click(await screen.findByRole("checkbox", { name: "accounts.read_only" }))
 
     await waitFor(() => expect(screen.getByRole("checkbox", { name: "accounts.read_only" })).toBeChecked())
@@ -116,6 +117,7 @@ describe("ConnectedAccountsSettings", () => {
     expect(await screen.findByText("Cognitum")).toBeInTheDocument()
     expect(screen.getAllByText("memory.supported")).toHaveLength(2)
     expect(screen.getAllByText("memory.unsupported")).toHaveLength(2)
+    expect(screen.getByRole("radio", { name: "Cognitum" }).closest("[data-setting]")).toHaveAttribute("data-setting", "memory-store")
     fireEvent.click(screen.getByRole("radio", { name: "Cognitum" }))
 
     await waitFor(() => expect(screen.getByRole("radio", { name: "Cognitum" })).toBeChecked())
@@ -153,7 +155,9 @@ describe("ConnectedAccountsSettings", () => {
     })
 
     renderPage()
+    expect(await screen.findByLabelText("accounts.personal_token.label")).toHaveAttribute("data-setting", "personal-label")
     fireEvent.change(await screen.findByRole("textbox", { name: "accounts.personal_token.label" }), { target: { value: "Work memory" } })
+    expect(await screen.findByLabelText("accounts.personal_token.token")).toHaveAttribute("data-setting", "personal-token")
     fireEvent.change(screen.getByLabelText("accounts.personal_token.token"), { target: { value: "new-secret" } })
     fireEvent.click(screen.getByRole("button", { name: "Connect Memory" }))
 
@@ -195,6 +199,7 @@ describe("ConnectedAccountsSettings", () => {
     })
 
     renderPage()
+    expect(await screen.findByLabelText("accounts.personal_token.rotate_label")).toHaveAttribute("data-setting", "rotate-token")
     fireEvent.change(await screen.findByLabelText("accounts.personal_token.rotate_label"), { target: { value: "rotated-secret" } })
     fireEvent.click(screen.getByRole("button", { name: "accounts.personal_token.rotate" }))
 

@@ -19,6 +19,15 @@ RSpec.describe "Connected account settings", type: :request do
     sign_in_as(user)
   end
 
+  it "publishes localized settings search destinations" do
+    get "/api/v1/app/sidebar_pages"
+    expect(response).to have_http_status(:ok)
+    page = response.parsed_body.fetch("pages").find { |item| item["id"] == "connected_accounts.accounts" }
+    expect(page.fetch("settings")).to include({ "id" => "read-only", "label" => "Restrict this account to read-only scopes" })
+    expect(page.to_json).not_to include(account.display_label)
+    expect(page.to_json).not_to include("secret")
+  end
+
   it "lists only the signed-in user's accounts with management details" do
     get "/api/v1/app/connected_accounts/accounts"
 

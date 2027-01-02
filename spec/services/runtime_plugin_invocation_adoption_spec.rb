@@ -253,7 +253,7 @@ RSpec.describe "remaining runtime plugin invocation sites", :reset_plugin_regist
   it "omits a failing sidebar page provider" do
     failing_surface_provider(:sidebar_pages, "sidebar pages failed")
 
-    expect(App::SidebarPagesPayload.new.as_json).to eq(pages: [])
+    expect(App::SidebarPagesPayload.new.as_json.fetch(:pages)).to be_empty
     expect_failure(:surface, :sidebar_pages)
   end
 

@@ -21,29 +21,51 @@ export const useAdminSetting = () => useContext(AdminDestination)
 // Scope dynamic destinations to the visible navigation and the exact route.
 // Lazy routes and dependent controls can mount after the navigation commits.
 export function useAdminDestination(pages: SettingsPage[], path: string) {
+  return useSettingsDestination(
+    pages.filter((page) => page.id !== "settings" && page.id !== "retention_settings"),
+    path,
+    "admin"
+  )
+}
+
+export const UserDestination = createContext<{ id: string; key: string } | null>(null)
+export const useUserSetting = () => useContext(UserDestination)
+
+export function useSettingsDestination(pages: SettingsPage[], path: string, scope: SettingsPage["scope"] = "user") {
   const content = useRef<HTMLDivElement>(null)
   const { hash, key, search } = useLocation()
   const page =
     hash &&
-    pages.find((page) =>
-      page.fields?.some((field) => {
-        const to = field.to ?? page.to
-        return hash === "#" + field.id && (to === path || to === path + search)
-      })
+    pages.find(
+      (page) =>
+        page.scope === scope &&
+        page.fields?.some((field) => {
+          const to = field.to ?? page.to
+          return hash === "#" + field.id && (to === path || to === path + search)
+        })
     )
-  // These forms resolve their controls from the loaded form data themselves.
-  const id = page && page.id !== "settings" && page.id !== "retention_settings" ? hash.slice(1) : null
+  const id = page ? hash.slice(1) : null
   const target = useMemo(() => (id ? { id, key } : null), [id, key])
   useEffect(() => {
     const root = content.current
     if (!root || !target) return
     let cleanup: (() => void) | undefined
     const find = () => {
-      const portal = Array.from(document.querySelectorAll<HTMLElement>("[data-setting-portal]")).find((node) => node.dataset.settingPortal === target.id)
+      const attribute = scope === "admin" ? "data-setting-portal" : "data-user-setting-portal"
+      const portal = Array.from(document.querySelectorAll<HTMLElement>(`[${attribute}]`)).find((node) => node.getAttribute(attribute) === target.id)
       const row = Array.from((portal ?? root).querySelectorAll<HTMLElement>("[data-setting]")).find((node) => node.dataset.setting === target.id)
       if (!row || row.closest("[hidden], [inert]")) return
       observer.disconnect()
-      cleanup = reveal(row.closest("label") ?? row)
+      const destination = row.closest("label") ?? row
+      if (portal && scope === "user") {
+        // Let the modal finish its initial focus before revealing a nested field.
+        const frame = requestAnimationFrame(() => {
+          if (destination.isConnected) cleanup = reveal(destination)
+        })
+        cleanup = () => cancelAnimationFrame(frame)
+      } else {
+        cleanup = reveal(destination)
+      }
     }
     const observer = new MutationObserver(find)
     observer.observe(document.body, { childList: true })
@@ -53,7 +75,7 @@ export function useAdminDestination(pages: SettingsPage[], path: string) {
       observer.disconnect()
       cleanup?.()
     }
-  }, [target])
+  }, [target, scope])
   return { content, target }
 }
 

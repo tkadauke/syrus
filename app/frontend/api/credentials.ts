@@ -69,6 +69,7 @@ export type PersonalDocument = {
 }
 
 export type CredentialsOptions = {
+  has_provider_accounts?: boolean
   locales: string[]
   agent_providers: string[]
   agent_provider_labels?: Record<string, string>

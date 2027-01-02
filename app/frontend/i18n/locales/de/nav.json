@@ -390,6 +390,7 @@
   "system_alert_next": "Nächste Systemwarnung",
   "system_alert_dismiss": "Systemwarnung ausblenden",
   "admin_nav_aria": "Admin",
+  "user_nav_search_label": "Meine Einstellungen durchsuchen",
   "admin_nav_search_label": "Admin-Seiten und Einstellungen suchen",
   "settings_search_placeholder": "Einstellungen suchen…",
   "settings_search_page": "Seite",

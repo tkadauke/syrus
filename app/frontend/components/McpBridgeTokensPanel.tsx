@@ -46,7 +46,7 @@ export function McpBridgeTokensPanel() {
   const active = (tokens.data?.tokens ?? []).filter((token) => !token.revoked_at)
 
   return (
-    <section className="rounded border border-border bg-surface p-5" data-testid="mcp-bridge-tokens">
+    <section data-setting="mcp-bridge" className="rounded border border-border bg-surface p-5" data-testid="mcp-bridge-tokens">
       <SectionHeading>{t("mcp_bridge.heading")}</SectionHeading>
       <p className="mt-1 text-xs text-text-muted">{t("mcp_bridge.description")}</p>
 
@@ -65,6 +65,7 @@ export function McpBridgeTokensPanel() {
 
       <form className="mt-3 flex gap-2" onSubmit={submit}>
         <Input
+          data-setting="bridge-name"
           aria-label={t("mcp_bridge.name_label")}
           onChange={(event) => setName(event.target.value)}
           placeholder={t("mcp_bridge.name_placeholder")}

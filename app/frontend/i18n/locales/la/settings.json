@@ -1,4 +1,7 @@
 {
+  "search_aliases": {
+    "locale": "Lingua interfaciei"
+  },
   "title": "Optiones",
   "nav": {
     "profile": "Imago",

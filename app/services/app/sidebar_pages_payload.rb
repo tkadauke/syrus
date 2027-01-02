@@ -2,6 +2,9 @@ module App
   class SidebarPagesPayload
     def as_json(*)
       {
+        settings_aliases: Navigation::CorePages::DEFINITIONS.filter_map do |page|
+          [ page.path, page.aliases ] if page.area == :settings && !page.admin?
+        end.to_h,
         pages: Syrus::Plugin::Surface.contributions(:sidebar_pages)
           .flat_map { |provider| pages_for(provider) }
           .each_with_index.sort_by { |page, index| [ page[:order].to_i, index ] }
@@ -33,9 +36,23 @@ module App
       end)
     end
 
+    # Only translated labels and fixed anchors cross the plugin boundary.
+    def search_fields(page, key)
+      declarations = page[key]
+      declarations = declarations.call if declarations.respond_to?(:call)
+      plugin = page[:component].to_s.split("/").first
+      Array(declarations).filter_map do |id, reference|
+        next unless /\A[a-zA-Z0-9_.-]+\z/.match?(id.to_s)
+        label = Navigation::FrontendText.t(reference, plugin:) or next
+        { id: id.to_s, label: }
+      end
+    end
+
     def page_payload(page)
       page = page.to_h.symbolize_keys
       {
+        **(page[:section] == "settings" && page[:settings] ? { settings: search_fields(page, :settings) } : {}),
+        **(page[:notification_settings] ? { notification_settings: search_fields(page, :notification_settings) } : {}),
         **Navigation::Page.metadata(page[:navigation]),
         id: page.fetch(:id).to_s,
         label: page.fetch(:label).to_s,

@@ -57,7 +57,11 @@ export function AiApprovalDelegations({ descriptors }: { descriptors: InheritedP
   }
 
   return (
-    <section aria-label={t("permissions.ai.title")} className="min-w-0 space-y-4 rounded-xl border border-border bg-surface-raised p-4 sm:p-5">
+    <section
+      data-setting="permissions-ai_approval"
+      aria-label={t("permissions.ai.title")}
+      className="min-w-0 space-y-4 rounded-xl border border-border bg-surface-raised p-4 sm:p-5"
+    >
       <div>
         <SectionHeading>{t("permissions.ai.title")}</SectionHeading>
         <p className="mt-1 text-sm text-text-secondary">{t("permissions.ai.help")}</p>
@@ -143,7 +147,7 @@ export function AiApprovalDelegations({ descriptors }: { descriptors: InheritedP
             submit()
           }}
         >
-          <label className="text-sm">
+          <label data-setting="delegation-ai.provider" className="text-sm">
             {t("permissions.ai.provider")}
             <Select value={providerKey || data.providers[0].provider_key} onChange={(event) => setProviderKey(event.target.value)}>
               {data.providers.map((provider) => (
@@ -153,7 +157,7 @@ export function AiApprovalDelegations({ descriptors }: { descriptors: InheritedP
               ))}
             </Select>
           </label>
-          <label className="text-sm">
+          <label data-setting="delegation-capability" className="text-sm">
             {t("permissions.capability")}
             <Select value={capability || capabilities[0]} onChange={(event) => setCapability(event.target.value)}>
               {capabilities.map((item) => (
@@ -163,11 +167,11 @@ export function AiApprovalDelegations({ descriptors }: { descriptors: InheritedP
               ))}
             </Select>
           </label>
-          <label className="text-sm">
+          <label data-setting="delegation-ai.resource_type" className="text-sm">
             {t("permissions.ai.resource_type")}
             <Input value={resourceType} onChange={(event) => setResourceType(event.target.value)} required />
           </label>
-          <label className="text-sm">
+          <label data-setting="delegation-ai.scope" className="text-sm">
             {t("permissions.ai.scope")}
             <Input value={scopeText} onChange={(event) => setScopeText(event.target.value)} aria-invalid={scopeError} />
           </label>

@@ -68,6 +68,7 @@ export function CredentialCard({
   description,
   error,
   children,
+  setting,
   testId,
   headingRef,
   testFailed
@@ -77,6 +78,7 @@ export function CredentialCard({
   description?: ReactNode
   error?: string | null
   children: ReactNode
+  setting?: string
   testId: string
   headingRef?: Ref<HTMLHeadingElement>
   // A saved credential that just failed its probe is not "Connected" -- the pill
@@ -84,7 +86,7 @@ export function CredentialCard({
   testFailed?: boolean
 }) {
   return (
-    <section className="rounded border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 p-5" data-testid={testId}>
+    <section className="rounded border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 p-5" data-setting={setting} data-testid={testId}>
       <div className="flex items-start justify-between gap-3">
         <div>
           {/* tabIndex=-1 so state flips that unmount the activated control can
@@ -270,6 +272,7 @@ export function GithubCredentialCard({ payload, onNotice }: CardProps) {
       description={t("account_settings.github_access_desc")}
       error={actions.error}
       headingRef={headingRef}
+      setting="credential-github"
       testId="credential-card-github"
       title={t("credential_cards.github_title")}
     >
@@ -389,6 +392,7 @@ export function ClaudeCredentialCard({ payload, onNotice }: CardProps) {
       description={t("credential_cards.claude_description")}
       error={actions.error}
       headingRef={headingRef}
+      setting="credential-claude"
       testId="credential-card-claude"
       title={t("credential_cards.claude_title")}
     >
@@ -507,10 +511,11 @@ export function CodexCredentialCard({ payload, onNotice }: CardProps) {
       description={t("credential_cards.codex_description")}
       error={actions.error}
       headingRef={headingRef}
+      setting="credential-codex"
       testId="credential-card-codex"
       title={t("credential_cards.codex_title")}
     >
-      <label className="block text-sm font-medium text-gray-700 dark:text-gray-300">
+      <label data-setting="codex_auth_mode" className="block text-sm font-medium text-gray-700 dark:text-gray-300">
         {t("credential_cards.codex_auth_mode")}
         <Select className="mt-2" disabled={saveMode.isPending} onChange={(event) => saveMode.mutate(event.target.value)} value={mode}>
           <option value="api_key">{t("account_settings.codex_api_key")}</option>
@@ -868,6 +873,7 @@ export function MuseCredentialCard({ payload, onNotice }: CardProps) {
       error={actions.error}
       headingRef={headingRef}
       testFailed={actions.testResult?.ok === false}
+      setting="credential-muse"
       testId="credential-card-muse"
       title={t("credential_cards.muse_title")}
     >
@@ -943,6 +949,7 @@ export function AgyCredentialCard({ payload, onNotice }: CardProps) {
       description={t("credential_cards.agy_description")}
       error={actions.error}
       headingRef={headingRef}
+      setting="credential-agy"
       testId="credential-card-agy"
       title={t("credential_cards.agy_title")}
     >
@@ -1005,6 +1012,7 @@ export function GeminiCredentialCard({ payload, onNotice }: CardProps) {
       }
       error={actions.error}
       headingRef={headingRef}
+      setting="credential-gemini"
       testId="credential-card-gemini"
       title={t("credential_cards.gemini_title")}
     >
