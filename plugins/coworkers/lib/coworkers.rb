@@ -35,6 +35,7 @@ module Coworkers
     lifecycle callback_providers: "Coworkers::Callbacks", domain_subscribers: "Coworkers::Subscribers"
     data_policy retention_policies: "Coworkers::ReviewContextRetentionPolicy"
     provides sidebar_pages: "Coworkers::SidebarPages",
+             action_provider: "Coworkers::Actions",
              "syrus_dev:permission_reset_actors" => "Coworkers::PermissionResetActors",
              navigation_provider: "Coworkers::NavigationProvider",
              permission_provider: "Coworkers::EnvironmentPermissionProvider",
@@ -99,6 +100,7 @@ module Coworkers
     route :get, "/api/v1/app/coworkers", to: "api/v1/app/coworkers#index"
     route :get, "/api/v1/app/coworkers/options", to: "api/v1/app/coworkers#options"
     route :post, "/api/v1/app/coworkers", to: "api/v1/app/coworkers#create"
+    route :post, "/api/v1/app/coworkers/action_check", to: "api/v1/app/coworkers#action_check"
     route :post, "/api/v1/app/coworkers/test_remote", to: "api/v1/app/coworkers#test_remote"
     route :post, "/api/v1/app/coworkers/provisioning_attempts/:attempt_id/retry", to: "api/v1/app/coworkers#retry_provisioning_cleanup"
     route :post, "/api/v1/app/coworkers/provisioning_attempts/:attempt_id/acknowledge", to: "api/v1/app/coworkers#acknowledge_provisioning_cleanup"

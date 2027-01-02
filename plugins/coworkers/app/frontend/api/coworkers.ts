@@ -1,7 +1,9 @@
+import { actionBinding } from "./actionBinding"
 import { deleteJson, getJson, patchJson, postForm, postJson } from "@app/api/client"
 
 export type CoworkerSummary = {
   id: number
+  action_revision?: string
   name: string
   handle: string
   role_summary: string | null
@@ -296,8 +298,10 @@ export const fetchCoworkerOptions = () =>
     model_options: CoworkerModelOptions[]
     grant_catalog: CoworkerDetail["grant_catalog"]
   }>("/api/v1/app/coworkers/options")
-export const retryProvisioningCleanup = (id: number) => postJson(`/api/v1/app/coworkers/provisioning_attempts/${id}/retry`)
-export const acknowledgeProvisioningCleanup = (id: number) => postJson(`/api/v1/app/coworkers/provisioning_attempts/${id}/acknowledge`)
+export const retryProvisioningCleanup = (id: number) =>
+  postJson(`/api/v1/app/coworkers/provisioning_attempts/${id}/retry` + actionBinding("retry_provisioning_cleanup"))
+export const acknowledgeProvisioningCleanup = (id: number) =>
+  postJson(`/api/v1/app/coworkers/provisioning_attempts/${id}/acknowledge` + actionBinding("acknowledge_provisioning_cleanup"))
 export function fetchCoworker(id: string) {
   return getJson<{ coworker: CoworkerSummary & Pick<CoworkerDetail, "chat_provider" | "chat_model" | "effective_model" | "workspace_repo" | "about"> }>(
     `/api/v1/app/coworkers/${id}`
@@ -318,7 +322,7 @@ export function fetchCoworkerWorkspace(id: string, search: string) {
 export const retryCoworkerWorkspaceSave = (id: string, chatLinkId: number) => postJson(`/api/v1/app/coworkers/${id}/workspace/retry`, { chat_id: chatLinkId })
 export const fetchCoworkerEnvironment = (id: string) => getJson<CoworkerEnvironmentPayload>(`/api/v1/app/coworkers/${id}/environment`)
 export const invokeCoworkerEnvironmentAction = (coworkerId: string, actionKey: string, revisionId: number | undefined, reason: string) =>
-  postJson<{ ok: boolean; message: string }>(`/api/v1/app/coworkers/${coworkerId}/environment/actions`, {
+  postJson<{ ok: boolean; message: string }>(`/api/v1/app/coworkers/${coworkerId}/environment/actions` + actionBinding("environment_action"), {
     action_key: actionKey,
     reason,
     payload: { revision_id: revisionId }
@@ -336,7 +340,7 @@ export function fetchCoworkerApprovals(id: string) {
   return getJson<{ approvals: CoworkerApproval[] }>(`/api/v1/app/coworkers/${id}/approvals`)
 }
 export const decideCoworkerApproval = (coworkerId: string, approvalId: number, decision: "approve" | "reject") =>
-  postJson<{ approval: CoworkerApproval }>(`/api/v1/app/coworkers/${coworkerId}/approvals/${approvalId}/${decision}`)
+  postJson<{ approval: CoworkerApproval }>(`/api/v1/app/coworkers/${coworkerId}/approvals/${approvalId}/${decision}` + actionBinding(decision))
 export const fetchCoworkerAutonomy = (id: string) => getJson<CoworkerAutonomyPayload>(`/api/v1/app/coworkers/${id}/autonomy`)
 export const disableCoworkerAutonomy = (id: string) => postJson<{ revoked: number }>(`/api/v1/app/coworkers/${id}/autonomy/disable`)
 export const holdAutonomousJob = (jobId: number) => postJson(`/api/v1/app/jobs/${jobId}/pause`)
@@ -344,19 +348,22 @@ export function createCoworkerSchedule(
   id: string,
   schedule: { name: string; prompt: string; kind: string; schedule_input?: string; fire_at?: string; after_run: "wake" | "quiet" }
 ) {
-  return postJson<{ schedule: CoworkerSchedule }>(`/api/v1/app/coworkers/${id}/schedules`, { schedule })
+  return postJson<{ schedule: CoworkerSchedule }>(`/api/v1/app/coworkers/${id}/schedules` + actionBinding("create_schedule"), { schedule })
 }
-export const updateCoworkerSchedule = (coworkerId: string, scheduleId: number, schedule: { schedule_input: string }) =>
-  patchJson<{ schedule: CoworkerSchedule }>(`/api/v1/app/coworkers/${coworkerId}/schedules/${scheduleId}`, { schedule })
+export const updateCoworkerSchedule = (
+  coworkerId: string,
+  scheduleId: number,
+  schedule: { schedule_input?: string; name?: string; prompt?: string; fire_at?: string; after_run?: "wake" | "quiet" }
+) => patchJson<{ schedule: CoworkerSchedule }>(`/api/v1/app/coworkers/${coworkerId}/schedules/${scheduleId}` + actionBinding("update_schedule"), { schedule })
 export const commandCoworkerSchedule = (coworkerId: string, scheduleId: number, command: "pause" | "resume" | "fire_now") =>
   postJson<{ schedule: CoworkerSchedule; fired?: boolean; reason?: string | null; job_id?: number | null }>(
     `/api/v1/app/coworkers/${coworkerId}/schedules/${scheduleId}/${command}`
   )
 export function createCoworker(form: FormData) {
-  return postForm<{ coworker: CoworkerDetail; redirect_to: string }>("/api/v1/app/coworkers", form)
+  return postForm<{ coworker: CoworkerDetail; redirect_to: string }>("/api/v1/app/coworkers" + actionBinding("create"), form)
 }
 export function updateCoworker(id: string, attributes: Record<string, string | null>) {
-  return patchJson<{ coworker: CoworkerDetail }>(`/api/v1/app/coworkers/${id}`, attributes)
+  return patchJson<{ coworker: CoworkerDetail }>(`/api/v1/app/coworkers/${id}` + actionBinding("update"), attributes)
 }
 export function archiveCoworker(id: string) {
   return deleteJson<{ coworker: CoworkerDetail }>(`/api/v1/app/coworkers/${id}`)
@@ -377,7 +384,7 @@ export const updateCoworkerGrant = (
   confirmed = false,
   scope?: unknown
 ) =>
-  patchJson<void>(`/api/v1/app/coworkers/${id}/grants`, {
+  patchJson<void>(`/api/v1/app/coworkers/${id}/grants` + actionBinding("update_grant"), {
     capability,
     approval_policy: approvalPolicy,
     constraints,

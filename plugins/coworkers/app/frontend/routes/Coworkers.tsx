@@ -1,3 +1,4 @@
+import { CoworkerActions } from "./CoworkerActions"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { FormEvent, type KeyboardEvent, type ReactNode, useEffect, useMemo, useRef, useState } from "react"
 import { Link, Navigate, useLocation, useNavigate, useParams } from "react-router-dom"
@@ -79,7 +80,15 @@ function usePrefix() {
   return useLocation().pathname.startsWith("/app-shell") ? "/app-shell" : ""
 }
 
+function useActionSelection(command: string) {
+  const params = new URLSearchParams(useLocation().search)
+  return params.get("command") === command ? params.get("action_target")?.split(":").at(-1) : undefined
+}
+
 function CoworkerList() {
+  const retry = useActionSelection("retry_provisioning_cleanup")
+  const acknowledge = useActionSelection("acknowledge_provisioning_cleanup")
+  const selected = retry || acknowledge
   const { t } = useT("coworkers")
   const prefix = usePrefix()
   const query = useQuery({ queryKey: ["coworkers"], queryFn: fetchCoworkers })
@@ -90,22 +99,30 @@ function CoworkerList() {
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ["coworkers"] })
   })
   const [view, setView] = useState<"current" | "archived">("current")
+  const attempts = query.data?.provisioning_attempts?.filter(
+    (attempt) => !selected || (String(attempt.id) === selected && attempt.state === (retry ? "cleanup_pending" : "manual_attention"))
+  )
   const visibleCoworkers = query.data?.coworkers.filter((coworker) => (view === "archived") === (coworker.state === "archived")) || []
   return (
     <Page.Root gutter="responsive" size="wide">
-      <Page.Header className="flex items-center justify-between">
+      <Page.Header className="flex flex-wrap items-center justify-between gap-2">
         <PageHeading>{t("title")}</PageHeading>
+        <CoworkerActions />
         <Link className="rounded bg-brand px-3 py-2 text-sm font-medium text-white" to={`${prefix}/coworkers/new`}>
           {t("new.action")}
         </Link>
       </Page.Header>
       {query.isPending ? <PanelMessage>{t("loading")}</PanelMessage> : null}
       {query.isError ? <PanelMessage>{t("error")}</PanelMessage> : null}
-      {query.data?.provisioning_attempts?.length ? (
+      {selected && query.data && !attempts?.length && (
+        <PanelMessage>{t(retryCleanup.isSuccess || acknowledgeCleanup.isSuccess ? "actions.done" : "actions.stale")}</PanelMessage>
+      )}
+      {(retryCleanup.error || acknowledgeCleanup.error) && <PanelMessage>{(retryCleanup.error || acknowledgeCleanup.error)?.message}</PanelMessage>}
+      {attempts?.length ? (
         <section className="mb-5 rounded border border-warning bg-surface p-4">
           <h2 className="font-semibold text-text-primary">{t("provisioning.title")}</h2>
           <div className="mt-3 space-y-3">
-            {query.data.provisioning_attempts.map((attempt) => (
+            {attempts.map((attempt) => (
               <div className="flex flex-wrap items-center justify-between gap-3 text-sm" key={attempt.id}>
                 <div>
                   <span className="font-medium">@{attempt.handle}</span> · {t(`provisioning.states.${attempt.state}`)}
@@ -546,12 +563,13 @@ function CoworkerPage({ id }: { id: string }) {
         <Link className="text-sm text-brand" to={`${prefix}/coworkers`}>
           {t("title")}
         </Link>
-        <div className="mt-3 flex items-center gap-3">
+        <div className="mt-3 flex flex-wrap items-center gap-3">
           <Avatar avatarUrl={coworker.avatar_url} avatarKey={coworker.avatar_key} accentHex={coworker.accent_hex} name={coworker.name} size="large" />
           <div>
             <PageHeading>{coworker.name}</PageHeading>
             <div className="text-text-secondary">@{coworker.handle}</div>
           </div>
+          <CoworkerActions coworker={coworker} />
           <Link className="ml-auto rounded border border-border px-3 py-2 text-sm" to={`${prefix}/coworkers/${id}/edit`}>
             {t("detail.edit")}
           </Link>
@@ -1209,6 +1227,7 @@ function safeMatchSnippet(html: string) {
 }
 
 function CoworkerApprovals({ id }: { id: string }) {
+  const selected = useActionSelection("approve")
   const { t } = useT("coworkers")
   const queryClient = useQueryClient()
   const query = useQuery({ queryKey: ["coworkers", id, "approvals"], queryFn: () => fetchCoworkerApprovals(id) })
@@ -1220,10 +1239,14 @@ function CoworkerApprovals({ id }: { id: string }) {
     }
   })
   if (query.isPending) return <PanelMessage>{t("approvals.loading")}</PanelMessage>
-  if (!query.data?.approvals.length) return <PanelMessage>{t("approvals.empty")}</PanelMessage>
+  const approvals = query.data?.approvals.filter((item) => !selected || String(item.id) === selected)
+  if (selected && decision.isSuccess) return <PanelMessage>{t("actions.done")}</PanelMessage>
+  if (selected && !approvals?.length) return <PanelMessage>{t("actions.stale")}</PanelMessage>
+  if (!approvals?.length) return <PanelMessage>{t("approvals.empty")}</PanelMessage>
   return (
     <section className="space-y-3">
-      {query.data.approvals.map((approval) => (
+      {decision.error && <PanelMessage>{decision.error.message}</PanelMessage>}
+      {approvals.map((approval) => (
         <article className="rounded border border-border bg-surface p-4" key={approval.id}>
           <ToolApprovalDetails actor={approval.actor} args={approval.tool_input} toolName={approval.tool_name} />
           <div className="mt-1 text-sm text-text-secondary">
@@ -1579,13 +1602,96 @@ function CoworkerCapabilities({ coworker, onChanged }: { coworker: CoworkerDetai
   )
 }
 
+function ScheduleEditor({ coworkerId, schedule }: { coworkerId: string; schedule: CoworkerSchedule }) {
+  const { t } = useT("coworkers")
+  const queries = useQueryClient()
+  const navigate = useNavigate()
+  const update = useMutation({
+    mutationFn: (data: FormData) =>
+      updateCoworkerSchedule(coworkerId, schedule.id, {
+        ...(schedule.system_key
+          ? {}
+          : {
+              name: String(data.get("name")),
+              prompt: String(data.get("prompt")),
+              after_run: data.get("after_run") === "quiet" ? "quiet" : "wake"
+            }),
+        ...(schedule.kind === "cron"
+          ? { schedule_input: String(data.get("schedule_input")) }
+          : { fire_at: new Date(String(data.get("fire_at"))).toISOString() })
+      }),
+    onSuccess: async () => {
+      await queries.invalidateQueries({ queryKey: ["coworkers", coworkerId, "schedules"] })
+      navigate("?tab=schedule", { replace: true })
+    }
+  })
+  const fire = schedule.fire_at && new Date(schedule.fire_at)
+  return (
+    <form
+      className="space-y-3 rounded border border-border bg-surface p-5"
+      onSubmit={(event) => {
+        event.preventDefault()
+        update.mutate(new FormData(event.currentTarget))
+      }}
+    >
+      <h2 className="font-semibold">
+        {t("actions.update_schedule")} · {schedule.name}
+      </h2>
+      {!schedule.system_key && (
+        <>
+          <Field label={t("schedule.name")} name="name" defaultValue={schedule.name} required />
+          <label className="block text-sm font-medium">
+            {t("schedule.prompt")}
+            <Textarea name="prompt" defaultValue={schedule.prompt} required />
+          </label>
+          <label className="block text-sm font-medium">
+            {t("schedule.after_run")}
+            <Select name="after_run" defaultValue={schedule.after_run}>
+              <option value="wake">{t("schedule.after_run_wake")}</option>
+              <option value="quiet">{t("schedule.after_run_quiet")}</option>
+            </Select>
+          </label>
+        </>
+      )}
+      {schedule.kind === "cron" ? (
+        <Field label={t("schedule.cadence")} name="schedule_input" defaultValue={schedule.schedule_input || ""} required />
+      ) : (
+        <Field
+          label={t("schedule.fire_at")}
+          name="fire_at"
+          type="datetime-local"
+          defaultValue={fire ? new Date(fire.getTime() - fire.getTimezoneOffset() * 60000).toISOString().slice(0, 16) : ""}
+          required
+        />
+      )}
+      {update.isError && <PanelMessage>{update.error.message}</PanelMessage>}
+      <div className="flex gap-2">
+        <Link className={buttonClasses("secondary", "sm")} to="?tab=schedule">
+          {t("archive.cancel")}
+        </Link>
+        <button className={buttonClasses("primary", "sm")} disabled={update.isPending}>
+          {t("actions.save")}
+        </button>
+      </div>
+    </form>
+  )
+}
+
 function CoworkerSchedules({ coworker, onChanged }: { coworker: CoworkerDetail; onChanged: () => void }) {
   const { t } = useT("coworkers")
+  const edit = useActionSelection("update_schedule")
+  const queries = useQueryClient()
+  const navigate = useNavigate()
+  const creating = useActionSelection("create_schedule")
   const [kind, setKind] = useState("cron")
   const create = useMutation({
     mutationFn: (schedule: { name: string; prompt: string; kind: string; schedule_input?: string; fire_at?: string; after_run: "wake" | "quiet" }) =>
       createCoworkerSchedule(String(coworker.id), schedule),
-    onSuccess: onChanged
+    onSuccess: () => {
+      if (!creating) return onChanged()
+      void queries.invalidateQueries({ queryKey: ["coworkers"] })
+      navigate("?tab=schedule", { replace: true })
+    }
   })
   const command = useMutation({
     mutationFn: ({ id, action }: { id: number; action: "pause" | "resume" | "fire_now" }) => commandCoworkerSchedule(String(coworker.id), id, action),
@@ -1602,6 +1708,10 @@ function CoworkerSchedules({ coworker, onChanged }: { coworker: CoworkerDetail; 
       fire_at: kind === "one_shot" ? new Date(String(data.get("fire_at") || "")).toISOString() : undefined,
       after_run: data.get("after_run") === "quiet" ? "quiet" : "wake"
     })
+  }
+  if (edit) {
+    const schedule = coworker.schedules.find((item) => String(item.id) === edit)
+    return schedule ? <ScheduleEditor coworkerId={String(coworker.id)} schedule={schedule} /> : <PanelMessage>{t("actions.stale")}</PanelMessage>
   }
   return (
     <section className="space-y-5">

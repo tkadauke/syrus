@@ -1520,3 +1520,18 @@ it("shows running blockers and navigates after archiving a coworker", async () =
   expect(await screen.findByRole("heading", { name: "Coworkers" })).toBeInTheDocument()
   expect(screen.queryByText("@maya")).not.toBeInTheDocument()
 })
+
+it("edits only the selected schedule and never substitutes another when it disappears", async () => {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async () => jsonResponse(detailPayload))
+  )
+  const view = renderRoute("/coworkers/7?tab=schedule&command=update_schedule&action_target=7:31")
+  expect(await screen.findByDisplayValue("Morning briefing")).toBeVisible()
+  expect(screen.getByDisplayValue("Prepare it")).toBeVisible()
+  expect(screen.queryByText("Completed one-shot")).toBeNull()
+  view.unmount()
+  renderRoute("/coworkers/7?tab=schedule&command=update_schedule&action_target=7:99")
+  expect(await screen.findByText("This selection is no longer available.")).toBeVisible()
+  expect(screen.queryByRole("button", { name: "Save changes" })).toBeNull()
+})
