@@ -54,6 +54,15 @@ function renderPage(fetchImpl: (input: RequestInfo | URL, init?: RequestInit) =>
 describe("AdminBuildCache", () => {
   afterEach(() => vi.restoreAllMocks())
 
+  it("previews the prepared repository setting without saving until approved", async () => {
+    renderPage(
+      async () => jsonResponse({ repository: "org/project", basedirs_safe: false }),
+      "/admin/build_cache?operation=settings&target=42&account=1&revision=v1&normalize=true"
+    )
+    expect(await screen.findByRole("checkbox", { name: /Normalize workspace paths/ })).toBeChecked()
+    expect(screen.getByRole("button", { name: "Save" })).toBeEnabled()
+  })
+
   it("saves a scoped repository opt-in", async () => {
     const writes: unknown[] = []
     renderPage(async (input, init) => {

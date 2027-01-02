@@ -1,5 +1,6 @@
 {
   "commands": {
+    "requested": "Cache-Leerung angefordert. Du musst sie noch bestätigen.",
     "cancelled": "Anfrage zurückgezogen.",
     "group": "Cache",
     "request": "Cache-Leerung anfordern",

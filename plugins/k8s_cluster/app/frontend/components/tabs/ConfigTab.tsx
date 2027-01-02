@@ -2,13 +2,13 @@ import { useQuery } from "@tanstack/react-query"
 import { PanelMessage } from "@app/components/PanelMessage"
 import { useT } from "@app/hooks/useT"
 import { errorMessage } from "@app/lib/errorMessage"
-import { fetchKubernetesConfigMaps, fetchKubernetesSecrets, type KubernetesConfigMapRow, type KubernetesSecretRow } from "../../api/kubernetesResources"
+import { type ClusterTarget, fetchKubernetesConfigMaps, fetchKubernetesSecrets, type KubernetesConfigMapRow, type KubernetesSecretRow } from "../../api/kubernetesResources"
 import { formatAge } from "../../lib/k8sFormat"
 import { KubernetesResourceTable, type KubernetesResourceTableColumn } from "../KubernetesResourceTable"
 import { DetailNameButton, ResourceDetailDrawer, useResourceDetail } from "../ResourceDetailDrawer"
 import { SearchNoMatches, TableSearch, TruncatedNotice, matchesSearch, useTableSearch } from "../TableTools"
 
-export function ConfigTab({ clusterId, namespace }: { clusterId: number; namespace: string | null }) {
+export function ConfigTab({ clusterId, namespace }: { clusterId: ClusterTarget; namespace: string | null }) {
   const { t } = useT("k8s_cluster")
 
   return (
@@ -24,7 +24,7 @@ export function ConfigTab({ clusterId, namespace }: { clusterId: number; namespa
   )
 }
 
-function ConfigMapsTable({ clusterId, namespace }: { clusterId: number; namespace: string | null }) {
+function ConfigMapsTable({ clusterId, namespace }: { clusterId: ClusterTarget; namespace: string | null }) {
   const { t } = useT("k8s_cluster")
   const detail = useResourceDetail()
   const { query, setQuery } = useTableSearch()
@@ -77,7 +77,7 @@ function ConfigMapsTable({ clusterId, namespace }: { clusterId: number; namespac
   )
 }
 
-function SecretsTable({ clusterId, namespace }: { clusterId: number; namespace: string | null }) {
+function SecretsTable({ clusterId, namespace }: { clusterId: ClusterTarget; namespace: string | null }) {
   const { t } = useT("k8s_cluster")
   const detail = useResourceDetail()
   const { query, setQuery } = useTableSearch()

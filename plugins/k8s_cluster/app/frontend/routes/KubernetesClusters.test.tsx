@@ -47,7 +47,7 @@ function setupFetchMock(initial = [stagingCluster()]) {
     const body = init?.body ? JSON.parse(String(init.body)) : undefined
     calls.push({ body, method, url })
 
-    if (url === "/api/v1/app/admin/kubernetes_clusters" && method === "GET") {
+    if (url.split("?")[0] === "/api/v1/app/admin/kubernetes_clusters" && method === "GET") {
       return Promise.resolve(
         jsonResponse({
           kubernetes_clusters: clusters,
@@ -90,7 +90,7 @@ function setupFetchMock(initial = [stagingCluster()]) {
     if (/\/api\/v1\/app\/admin\/kubernetes_clusters\/\d+\/nodes$/.test(url) && method === "GET") {
       return Promise.resolve(jsonResponse({ available: true, generated_at: "2026-01-01T00:00:00Z", truncated: false, nodes: [] }))
     }
-    if (/\/api\/v1\/app\/admin\/kubernetes_clusters\/\d+\/namespaces$/.test(url) && method === "GET") {
+    if (/\/api\/v1\/app\/admin\/kubernetes_clusters\/\d+\/namespaces$/.test(url.split("?")[0]) && method === "GET") {
       return Promise.resolve(
         jsonResponse({
           available: true,
@@ -213,6 +213,24 @@ describe("KubernetesClusters", () => {
     expect(screen.getByText("https://staging.k8s.internal:6443")).toBeInTheDocument()
     expect(screen.getByText("Bearer token")).toBeInTheDocument()
     expect(document.body.textContent).not.toContain("s3cret-token")
+  })
+
+  it("rejects a log handoff missing the selected cluster identity", async () => {
+    setupFetchMock()
+    renderClusters("/k8s_clusters/1?operation=logs&account=42&tab=logs&namespace=default&pod=web-1")
+    expect(await screen.findByText(/changed or is unavailable/)).toBeVisible()
+    expect(screen.queryByText("linked log line")).toBeNull()
+  })
+
+  it("binds the list and every subsequent log browser read to the selected account and cluster", async () => {
+    const { calls } = setupFetchMock([stagingCluster({ revision: "v1" })])
+    renderClusters("/k8s_clusters/1?operation=logs&target=1&account=42&revision=v1&tab=logs&namespace=default&pod=web-1")
+    expect(await screen.findByText("linked log line")).toBeVisible()
+    for (const call of calls) {
+      const url = new URL(call.url, window.location.origin)
+      expect(url.searchParams.get("account")).toBe("42")
+      if (url.pathname.includes("/kubernetes_clusters/1/")) expect(url.searchParams.get("revision")).toBe("v1")
+    }
   })
 
   it("opens a linked cluster logs context directly from its path and query", async () => {

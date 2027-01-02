@@ -39,15 +39,21 @@ inductive Ev where | read (c : Fin 2) | act (c : Fin 2) deriving DecidableEq, Re
 def setSeen (f : Fin 2 → Option St) (c : Fin 2) (v : St) : Fin 2 → Option St :=
   fun d => if d = c then some v else f d
 
-def act (locked : Bool) (op : Op) (s : S) (seen : Option St) : S :=
+def act (locked : Bool) (op : Op) (s : S) (seen : Option St) (revisionMatches : Bool := true) : S :=
   -- `locked`: the check reads the live row under the lock; before, the copy.
   let check := if locked then some s.st else seen
-  if check != some .pending then s else
+  if !revisionMatches || check != some .pending then s else
   match op with
   | .cancel => { s with st := .cancelled }
   | .confirm fails =>
     let s' := { s with clears := s.clears + 1, clearedAfterCancel := s.clearedAfterCancel || s.st == .cancelled }
     if fails then (if locked then { s' with st := .pending } else s') else { s' with st := .confirmed }
+
+/-- A supplied revision is checked under the same lock as pending status.
+The interleaving fixture uses matching or omitted revisions. -/
+theorem stale_revision_noop (op : Op) (s : S) (seen : Option St) :
+    act true op s seen false = s := by
+  simp [act]
 
 def step (locked : Bool) (ops : Fin 2 → Op) (s : S) : Ev → S
   | .read c => { s with seen := setSeen s.seen c s.st }

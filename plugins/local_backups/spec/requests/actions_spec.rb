@@ -1,6 +1,9 @@
 require "rails_helper"
+require_relative "../support/backup_artifacts"
 
 RSpec.describe "local_backups actions", type: :request do
+  include BackupArtifacts
+
   let(:admin) { Factories.user(admin: true) }
   let(:plugin) { PluginRecord.find_by!(name: "local_backups") }
 
@@ -10,19 +13,43 @@ RSpec.describe "local_backups actions", type: :request do
   end
 
   around do |example|
-    previous = ENV["SYRUS_BACKUP_ROOT"]
-    Dir.mktmpdir do |root|
-      ENV["SYRUS_BACKUP_ROOT"] = root
-      example.run
-    end
-  ensure
-    ENV["SYRUS_BACKUP_ROOT"] = previous
+    with_backup_storage { example.run }
   end
 
   def read(operation = "discover", account: admin.id, **params)
     body = { provider: "local_backups.backups", account:, route: "/", selection: [], query: "" }
     post "/api/v1/app/actions/#{operation}", params: body.merge(params), as: :json
     response.parsed_body.fetch("rows") if response.successful?
+  end
+
+  it "keeps a sealed backup downloadable across discovery and rescans, but rejects an older validation" do
+    root = LocalBackups::StorageRoot.new
+    capacity = LocalBackups::CapacityAdmission.new(root:, available_bytes: 10.terabytes, capacity_bytes: 20.terabytes)
+    backup = LocalBackups::Creator.new(root:, capacity:).call
+    path = "/api/v1/app/admin/local_backups"
+    download = "#{path}/#{backup.uuid}/download"
+    original = read("lookup", command: "download").find { |row| row["id"] == backup.uuid }
+    get path
+    expect(response).to have_http_status(:ok)
+    expect(response.parsed_body.fetch("backups")).to include(include("uuid" => backup.uuid, "revision" => original.fetch("revision")))
+    LocalBackups::Validator.new(root:).call(backup)
+    target = read("lookup", command: "download").find { |row| row["id"] == backup.uuid }
+    get path
+    expect(response).to have_http_status(:ok)
+    expect(backup.reload.verification_state).to eq("valid")
+    get download, params: { account: admin.id, revision: original.fetch("revision") }
+    expect(response).to have_http_status(:conflict)
+    get download, params: { account: admin.id, revision: target.fetch("revision") }, headers: { "Range" => "bytes=0-99" }
+    expect(response).to have_http_status(:partial_content)
+    expect(response.body.bytesize).to eq(100)
+
+    LocalBackups::Creator.new(root:, capacity:).call
+    candidate = read("lookup", command: "delete").find { |row| row["id"] == backup.uuid }
+    get path
+    expect(response).to have_http_status(:ok)
+    expect {
+      delete "#{path}/#{backup.uuid}", params: { account: admin.id, revision: candidate.fetch("revision") }
+    }.to have_enqueued_job(LocalBackups::DeleteJob).with(backup.id)
   end
 
   it "withdraws commands on disablement or loss of administrator access" do

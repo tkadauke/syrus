@@ -4,6 +4,7 @@ import { PanelMessage } from "@app/components/PanelMessage"
 import { useT } from "@app/hooks/useT"
 import { errorMessage } from "@app/lib/errorMessage"
 import {
+  type ClusterTarget,
   fetchKubernetesEndpoints,
   fetchKubernetesIngresses,
   fetchKubernetesServices,
@@ -20,7 +21,7 @@ import { SearchNoMatches, TableSearch, TruncatedNotice, matchesSearch, useTableS
 
 type NetworkKind = "services" | "ingresses"
 
-export function ServicesTab({ clusterId, namespace }: { clusterId: number; namespace: string | null }) {
+export function ServicesTab({ clusterId, namespace }: { clusterId: ClusterTarget; namespace: string | null }) {
   const { t } = useT("k8s_cluster")
   const [kind, setKind] = useState<NetworkKind>("services")
 
@@ -38,7 +39,7 @@ export function ServicesTab({ clusterId, namespace }: { clusterId: number; names
   )
 }
 
-function ServicesTable({ clusterId, namespace }: { clusterId: number; namespace: string | null }) {
+function ServicesTable({ clusterId, namespace }: { clusterId: ClusterTarget; namespace: string | null }) {
   const { t } = useT("k8s_cluster")
   const detail = useResourceDetail()
   const { query, setQuery } = useTableSearch()
@@ -186,7 +187,7 @@ function endpointLabel(t: ReturnType<typeof useT>["t"], endpoint: KubernetesEndp
   return endpoint ? t("services_endpoints_ready", { ready: endpoint.ready_addresses, total: endpoint.ready_addresses + endpoint.not_ready_addresses }) : "-"
 }
 
-function IngressesTable({ clusterId, namespace }: { clusterId: number; namespace: string | null }) {
+function IngressesTable({ clusterId, namespace }: { clusterId: ClusterTarget; namespace: string | null }) {
   const { t } = useT("k8s_cluster")
   const detail = useResourceDetail()
   const { query, setQuery } = useTableSearch()
