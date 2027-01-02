@@ -31,6 +31,7 @@
     "rollback": "Basis zurücksetzen",
     "revoke": "Basis-Release widerrufen",
     "support": "Supportstatus ändern",
+    "staleSelection": "Diese Auswahl ist abgelaufen. Wähle die Aktion erneut.",
     "staleRegistry": "Die Auswahl der Registry ist abgelaufen. Wähle die Aktion erneut.",
     "archive": "Wähle ein Plugin-Archiv.",
     "failed": "Der Vorgang ist fehlgeschlagen.",

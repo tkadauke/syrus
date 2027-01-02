@@ -157,6 +157,52 @@ RSpec.describe "Release actions", type: :request do
     MacosWorkerRelease.blob_for(sha)&.purge
   end
 
+  describe "protected installer selections" do
+    let(:endpoint) { "/api/v1/app/admin/plugin_installer" }
+
+    it "confirms only the reviewed pending change and rejects a replay" do
+      change = PluginChange.create!(action: "remove", plugin_name: "weather", staged_by: user, status: "pending")
+      other = PluginChange.create!(action: "remove", plugin_name: "notes", staged_by: user, status: "pending")
+      selection = { account: user.id, command: "confirmChanges", target: read("confirmChanges", "weather").fetch(0) }
+      get endpoint, params: selection
+      expect(response.parsed_body.fetch("pending_changes").pluck("id")).to eq([ change.id ])
+      post "#{endpoint}/changes/#{other.id}/confirm", params: selection, as: :json
+      expect(response).to have_http_status(:conflict)
+      expect(other.reload.status).to eq("pending")
+
+      change.touch(time: change.updated_at + 1.second)
+      post "#{endpoint}/changes/#{change.id}/confirm", params: selection, as: :json
+      expect(response).to have_http_status(:conflict)
+      expect(change.reload.status).to eq("pending")
+      fresh = selection.merge(target: read("confirmChanges", "weather").fetch(0))
+      post "#{endpoint}/changes/#{change.id}/confirm", params: fresh, as: :json
+      expect(response).to be_successful
+      expect(change.reload).to have_attributes(status: "confirmed", confirmed_by: user)
+      get endpoint, params: fresh
+      expect(response).to have_http_status(:conflict)
+    end
+
+    it "checks the stored release and account on open and its revision again on deletion" do
+      release = PluginRelease.create!(name: "weather", version: "2", content_digest: "c" * 64,
+        source: "upload", trust_label: "unsigned_local", size_bytes: 100)
+      selection = { account: user.id, command: "deleteRelease", target: read("deleteRelease", "weather").fetch(0) }
+      get endpoint, params: selection.merge(account: -1)
+      expect(response).to have_http_status(:conflict)
+      get endpoint, params: selection
+      expect(response.parsed_body.fetch("available_releases")).to contain_exactly(include("id" => release.id))
+      release.touch(time: release.updated_at + 1.second)
+      delete "#{endpoint}/releases/#{release.id}", params: selection, as: :json
+      expect(response).to have_http_status(:conflict)
+      expect(PluginRelease.exists?(release.id)).to be(true)
+      fresh = selection.merge(target: read("deleteRelease", "weather").fetch(0))
+      delete "#{endpoint}/releases/#{release.id}", params: fresh, as: :json
+      expect(response).to have_http_status(:no_content)
+      expect(PluginRelease.exists?(release.id)).to be(false)
+      get endpoint, params: fresh
+      expect(response).to have_http_status(:conflict)
+    end
+  end
+
   it "rejects registry handoffs after removal and re-registration at the same URL" do
     allow(Addrinfo).to receive(:getaddrinfo).and_call_original
     allow(Addrinfo).to receive(:getaddrinfo).with("registry.example.test", any_args).and_return([ Addrinfo.ip("93.184.216.34") ])
