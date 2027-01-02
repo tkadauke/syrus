@@ -72,6 +72,8 @@
     "attach": "Proposito adiunge",
     "mobile": "Conspectum mobilem commuta",
     "compare": "Versiones compara",
+    "pending": "Versiones onerantur…",
+    "error": "Historia versionum onerari non potuit.",
     "one": "Alia versio non praesto est.",
     "invalid": "Titulum usque ad CC litteras inscribe.",
     "failed": "Actio non successit. Colloquium renova et iterum conare."

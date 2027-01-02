@@ -1,9 +1,34 @@
 import { useLayoutEffect, useState, type RefObject } from "react"
-import type { ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types"
+import type { ExcalidrawImperativeAPI, ExcalidrawProps } from "@excalidraw/excalidraw/types"
 import { useActionPublisher, type ActionTarget } from "@app/pluginSdk"
 import { newElementId } from "@app/routes/chat/whiteboardScene"
 
-type Session = { api: ExcalidrawImperativeAPI; root: HTMLElement; id: string; signature: string }
+export const MAX_ELEMENTS = 1000
+
+// Check the editor's actual result before Excalidraw installs it. Its native
+// duplication can expand groups and bindings beyond the original selection.
+function duplicationGuard() {
+  let pending = false
+  let accepted = false
+  const onDuplicate: NonNullable<ExcalidrawProps["onDuplicate"]> = (next, previous) => {
+    if (!pending) return
+    accepted = next.length > previous.length && next.length <= MAX_ELEMENTS
+    if (!accepted) return [...previous]
+  }
+  function duplicate(dispatch: () => void) {
+    pending = true
+    accepted = false
+    try {
+      dispatch()
+      if (!accepted) throw new Error("Canvas duplication rejected")
+    } finally {
+      pending = false
+    }
+  }
+  return { onDuplicate, duplicate }
+}
+
+type Session = { duplicate: (dispatch: () => void) => void; api: ExcalidrawImperativeAPI; root: HTMLElement; id: string; signature: string }
 const sessions = new Map<string, Session>()
 
 // Selection isn't part of the persisted scene. Retire prepared commands even
@@ -11,7 +36,8 @@ const sessions = new Map<string, Session>()
 function signature(api: ExcalidrawImperativeAPI) {
   const state = api.getAppState()
   return JSON.stringify([
-    api.getSceneElements().map((e) => [e.id, e.version, e.versionNonce]),
+    api.getSceneElementsIncludingDeleted().map((e) => [e.id, e.version, e.versionNonce, e.isDeleted]),
+    state.selectedGroupIds,
     state.selectedElementIds,
     state.name,
     state.zoom.value,
@@ -28,10 +54,11 @@ export function canvasFor(target?: ActionTarget) {
 }
 
 export function useCanvasSession(id: string, api: ExcalidrawImperativeAPI | null, container: RefObject<HTMLDivElement | null>) {
+  const [guard] = useState(duplicationGuard)
   const [focus, setFocus] = useState<ActionTarget>()
   useLayoutEffect(() => {
     const root = container.current
-    if (!api?.getSceneElements || !root) return
+    if (!api?.getSceneElementsIncludingDeleted || !root) return
     let revision = ""
     let previous = ""
     function refresh() {
@@ -41,7 +68,7 @@ export function useCanvasSession(id: string, api: ExcalidrawImperativeAPI | null
       previous = next
       sessions.delete(revision)
       revision = newElementId()
-      sessions.set(revision, { api, root, id, signature: next })
+      sessions.set(revision, { api, root, id, signature: next, duplicate: guard.duplicate })
       setFocus({ type: "whiteboard", id, revision })
     }
     refresh()
@@ -50,6 +77,7 @@ export function useCanvasSession(id: string, api: ExcalidrawImperativeAPI | null
       unsubscribe()
       sessions.delete(revision)
     }
-  }, [id, api, container])
+  }, [id, api, container, guard])
   useActionPublisher(focus ? { focus } : {})
+  return guard.onDuplicate
 }

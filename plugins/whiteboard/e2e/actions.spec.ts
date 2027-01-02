@@ -1,0 +1,85 @@
+import { test, expect } from "@playwright/test"
+import { readFileSync } from "node:fs"
+import { signInAsDemo } from "../../../e2e/support/auth"
+
+test.use({ viewport: { width: 1400, height: 900 } })
+
+test("workspace Actions export and edit the real canvas with undo and confirmation", async ({ page }) => {
+  await signInAsDemo(page)
+  await page.goto("/dashboard")
+  await page.getByRole("button", { name: "New Chat", exact: true }).click()
+  await expect(page).toHaveURL(/\/chats\/\d+$/)
+  await page.getByRole("button", { name: "Open workspace panel" }).click()
+  await page.getByRole("button", { name: "Whiteboard", exact: true }).click()
+  const canvas = page.getByText("Drawing canvas", { exact: true })
+  await expect(canvas).toBeVisible()
+  await page.getByRole("button", { name: "Fullscreen", exact: true }).click()
+  await page.getByRole("radio", { name: "Rectangle" }).check({ force: true })
+  const box = await canvas.boundingBox()
+  if (!box) throw new Error("Missing drawing surface")
+  await page.mouse.move(box.x + 250, box.y + 210)
+  await page.mouse.down()
+  await page.mouse.move(box.x + 400, box.y + 350, { steps: 6 })
+  await page.mouse.up()
+  const count = (n: number) => page.getByText(new RegExp("^" + n + " canvas elements?$"))
+  await expect(count(1)).toBeVisible()
+  const dialog = page.getByRole("dialog", { name: "Actions" })
+  async function run(name: string) {
+    await page.getByRole("button", { name: "Actions", exact: true }).click()
+    await dialog.getByRole("button", { name: new RegExp(name + "$") }).click()
+  }
+  await run("Export selection")
+  const download = page.waitForEvent("download")
+  await dialog.getByRole("button", { name: "SVG" }).click()
+  const file = await download
+  expect(readFileSync(await file.path(), "utf8")).toMatch(/<svg[\s\S]*<path/)
+  await run("Duplicate selection")
+  await expect(count(2)).toBeVisible()
+  await run("Undo")
+  await expect(count(1)).toBeVisible()
+  await run("Redo")
+  await expect(count(2)).toBeVisible()
+  await canvas.click({ position: { x: 500, y: 450 } })
+  await page.keyboard.press("Control+a")
+  await run("Delete selection")
+  await dialog.getByRole("button", { name: "Cancel" }).click()
+  await expect(count(2)).toBeVisible()
+  await run("Delete selection")
+  await dialog.getByRole("button", { name: "Delete selection" }).click()
+  await expect(count(0)).toBeVisible()
+  await run("Undo")
+  await expect(count(2)).toBeVisible()
+  const zoom = page.locator(".reset-zoom-button")
+  const initial = await zoom.innerText()
+  await run("Zoom in")
+  await expect(zoom).not.toHaveText(initial)
+  await run("Zoom out")
+  await expect(zoom).toHaveText(initial)
+  await run("Zoom out")
+  await expect(zoom).not.toHaveText(initial)
+  await run("Fit canvas")
+  await expect(zoom).toHaveText(initial)
+  const saved = page.waitForResponse(
+    (response) =>
+      response.ok() &&
+      response.request().method() === "PATCH" &&
+      response.url().endsWith("/whiteboard") &&
+      response.request().postDataJSON().appState?.name === "Map of the harbor"
+  )
+  await run("Rename board")
+  await dialog.getByRole("textbox", { name: "Rename board" }).fill("Map of the harbor")
+  await dialog.getByRole("button", { name: "Rename board" }).click()
+  await expect(page.getByText("Map of the harbor", { exact: true })).toBeVisible()
+  await saved
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto(page.url().split("?")[0] + "?workspace=plugin%3Awhiteboard.canvas")
+  await expect(page.getByText("Map of the harbor", { exact: true })).toBeVisible()
+  await expect(canvas).toBeVisible()
+  await page.getByRole("button", { name: "Actions", exact: true }).click()
+  await dialog.getByRole("textbox").fill("clear")
+  await dialog.getByRole("button", { name: /Clear canvas/ }).click()
+  await expect(dialog.getByText(/recovery snapshot/)).toBeVisible()
+  await page.keyboard.press("Escape")
+  await expect(dialog).toBeHidden()
+  await expect(count(2)).toBeVisible()
+})

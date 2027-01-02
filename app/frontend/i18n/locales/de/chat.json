@@ -702,6 +702,15 @@
   "preview_share_link_copied": "Link in die Zwischenablage kopiert",
   "preview_share_link_copy_error": "Link konnte nicht kopiert werden",
   "preview_share_update_error": "Freigabe konnte nicht aktualisiert werden",
+  "workspace_actions": {
+    "done": "Erledigt · {{action}}",
+    "title": "Aktionen",
+    "search": "Aktionen oder Optionen suchen…",
+    "loading": "Wird geladen…",
+    "empty": "Keine Treffer",
+    "back": "Zurück",
+    "unavailable": "Aktion nicht verfügbar. Versuche es erneut."
+  },
   "preview_access_pending": "Zugriff wird angefragt…",
   "preview_access_denied": "Diese Vorschau konnte nicht geladen werden. Chat neu laden und erneut versuchen.",
   "preview_mode_preview": "Vorschau",

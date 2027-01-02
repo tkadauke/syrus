@@ -1,17 +1,19 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
-import { act, render, screen, waitFor } from "@testing-library/react"
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { MemoryRouter } from "react-router-dom"
 import { expect, it, onTestFinished, vi } from "vitest"
 import { ActionScope, useActionContext } from "@app/actions/ActionScope"
 import { actionHarness, scope } from "@app/actions/testing"
 import { postJson, patchJson } from "@app/api/client"
 import { ChatPreviewWorkspace } from "@app/routes/chat/WorkspacePanels"
-import type { ChatPreviewPanel } from "@app/api/chats"
+import { registerActions } from "@app/actions/providers"
+import { fetchPreviewPanelHistory, type ChatPreviewPanel } from "@app/api/chats"
 import preview from "./preview"
 
 vi.mock("@app/api/client", async (original) => ({ ...(await original<typeof import("@app/api/client")>()), postJson: vi.fn(), patchJson: vi.fn() }))
 vi.mock("@app/api/chats", async (original) => ({
   ...(await original<typeof import("@app/api/chats")>()),
+  fetchPreviewPanelHistory: vi.fn(),
   fetchChatPreviewPanelAccessToken: async () => ({ token: "temporary", url: "https://frame.example", expires_in: 30 })
 }))
 
@@ -35,16 +37,23 @@ const panel: ChatPreviewPanel = {
   versions: [11, 10].map((id) => ({ id, entry_path: "index.html", entry_content_type: "text/html", entry_viewer_kind: "html", created_at: "2026-01-01" }))
 }
 
-function setup() {
+function setup(delayed = false) {
   const harness = actionHarness(preview)
   onTestFinished(harness.dispose)
   let context: ReturnType<typeof useActionContext>
   function Panel() {
     context = useActionContext()
-    return <ChatPreviewWorkspace panel={panel} chat="7" queryKey={["chats", "7"]} onNotice={() => {}} />
+    return (
+      <ChatPreviewWorkspace
+        panel={delayed ? { ...panel, versions: panel.versions.slice(0, 1) } : panel}
+        chat="7"
+        queryKey={["chats", "7"]}
+        onNotice={() => {}}
+      />
+    )
   }
-  const queries = new QueryClient()
-  queries.setQueryData(["preview_panel_versions", 2, 11], panel)
+  const queries = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  if (!delayed) queries.setQueryData(["preview_panel_versions", 2, 11], panel)
   const workspace = (plugins: string[]) => (
     <MemoryRouter initialEntries={[location.pathname + location.search]}>
       <QueryClientProvider client={queries}>
@@ -147,4 +156,38 @@ it("refuses a missing linked version instead of opening the latest", async () =>
   expect(await screen.findByText(/could not be loaded/)).toBeVisible()
   expect(screen.queryByTitle("Plan")).toBeNull()
   expect(await search()).toEqual([])
+})
+
+it("refreshes both version actions in an open dialog as history arrives", async () => {
+  const unregister = registerActions("mockups", "preview", { default: preview })
+  onTestFinished(() => unregister?.())
+  let finish!: (data: ChatPreviewPanel) => void
+  vi.mocked(fetchPreviewPanelHistory).mockReturnValue(
+    new Promise((resolve) => {
+      finish = resolve
+    })
+  )
+  setup(true)
+  fireEvent.click(screen.getByRole("button", { name: "Actions" }))
+  for (const name of [/Switch version/, /Compare versions/]) {
+    const button = await screen.findByRole("button", { name })
+    expect(button).toBeDisabled()
+    expect(button).toHaveTextContent("Loading versions")
+  }
+  await act(async () => finish(panel))
+  for (const name of [/Switch version/, /Compare versions/]) {
+    await waitFor(() => expect(screen.getByRole("button", { name })).toBeEnabled())
+  }
+  fireEvent.click(screen.getByRole("button", { name: /Compare versions/ }))
+  fireEvent.click(await screen.findByRole("button", { name: "v10" }))
+  await waitFor(() => expect(screen.getAllByTitle("Plan").map((frame) => new URL(frame.getAttribute("src")!).searchParams.get("v"))).toEqual(["11", "10"]))
+})
+
+it("explains failed history separately from a single version", async () => {
+  const unregister = registerActions("mockups", "preview", { default: preview })
+  onTestFinished(() => unregister?.())
+  vi.mocked(fetchPreviewPanelHistory).mockRejectedValue(new Error("Unavailable"))
+  setup(true)
+  fireEvent.keyDown(document, { key: ">" })
+  await waitFor(() => expect(screen.getByRole("button", { name: /Compare versions/ })).toHaveTextContent("Version history could not be loaded"))
 })

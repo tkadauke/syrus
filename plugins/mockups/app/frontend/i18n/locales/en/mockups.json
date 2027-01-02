@@ -72,6 +72,8 @@
     "attach": "Attach to proposal",
     "mobile": "Toggle mobile viewport",
     "compare": "Compare versions",
+    "pending": "Loading versions…",
+    "error": "Version history could not be loaded.",
     "one": "No other version is available.",
     "invalid": "Enter a title of up to 200 characters.",
     "failed": "Could not complete the preview action. Reload the chat and try again."
