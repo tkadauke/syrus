@@ -111,8 +111,6 @@ describe("McpBridgeTokensPanel", () => {
     const dialog = await screen.findByRole("dialog")
     fireEvent.click(within(dialog).getByRole("button", { name: "Confirm" }))
 
-    await waitFor(() =>
-      expect(fetchSpy.mock.calls.some(([url, init]) => String(url).endsWith("/mcp_bridge_tokens/7") && init?.method === "DELETE")).toBe(true)
-    )
+    await waitFor(() => expect(fetchSpy.mock.calls.some(([url, init]) => String(url).endsWith("/mcp_bridge_tokens/7") && init?.method === "DELETE")).toBe(true))
   })
 })

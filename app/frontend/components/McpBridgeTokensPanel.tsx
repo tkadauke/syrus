@@ -33,7 +33,7 @@ export function McpBridgeTokensPanel() {
   const revoke = useMutation({
     mutationFn: revokeMcpBridgeToken,
     onSuccess: ({ token }) => {
-      setIssued((current) => current?.token.id === token.id ? null : current)
+      setIssued((current) => (current?.token.id === token.id ? null : current))
       void queryClient.invalidateQueries({ queryKey: QUERY_KEY })
     }
   })
@@ -84,8 +84,7 @@ export function McpBridgeTokensPanel() {
           {active.map((token) => (
             <li className="flex items-center justify-between gap-2 py-2 text-sm" key={token.id}>
               <span className="min-w-0 truncate">
-                <span className="font-medium">{token.name}</span>{" "}
-                <code className="font-mono text-xs text-text-muted">{token.token_prefix}…</code>{" "}
+                <span className="font-medium">{token.name}</span> <code className="font-mono text-xs text-text-muted">{token.token_prefix}…</code>{" "}
                 <span className="text-xs text-text-muted">
                   {token.last_used_at ? t("mcp_bridge.last_used", { time: new Date(token.last_used_at).toLocaleString() }) : t("mcp_bridge.never_used")}
                 </span>
