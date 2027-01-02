@@ -2,9 +2,11 @@ require "rails_helper"
 require "json"
 
 RSpec.describe "Monitors frontend locales", type: :unit do
+  include FrontendLocaleHelpers
+
   let(:locale_root) { Rails.root.join("plugins/monitors/app/frontend/i18n/locales") }
 
-  def locale(name) = JSON.parse(File.read(locale_root.join(name, "monitors.json")))
+  def locale(name) = locale_leaves(JSON.parse(File.read(locale_root.join(name, "monitors.json"))))
 
   def interpolation_tokens(value) = value.scan(/{{[^}]+}}/).sort
 
@@ -13,7 +15,7 @@ RSpec.describe "Monitors frontend locales", type: :unit do
 
     %w[de la].each do |name|
       translated = locale(name)
-      expect(translated.keys).to eq(english.keys), "#{name} keys differ"
+      expect(translated.keys).to match_array(english.keys), "#{name} keys differ"
       english.each do |key, value|
         expect(interpolation_tokens(translated.fetch(key))).to eq(interpolation_tokens(value)), "#{name}.#{key}"
       end

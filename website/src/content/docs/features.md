@@ -5,6 +5,18 @@ description: Product feature reference for Jobs, Epics, schedules, chats, creden
 
 # Features
 
+## Actions for memory, insights and reviews
+
+Available actions depend on the enabled plugins, your permissions and the
+selected record. Choose a target when there is no current one. If the
+record changes while you work, reopen it before trying again.
+
+- **Memory** lets you create and edit global or repository memories, search by content, and confirm deletion or publication changes. Preview a backup before restoring it, or confirm a download to create a backup.
+- **Insight** lets you confirm an analysis, preview a suggestion, open it for review or discuss it in chat. Administrators can open scheduling settings and confirm eligible suggestions for promotion to memory.
+- **Briefing** opens subscription and source preferences. Confirm source suggestions or regeneration, investigate a topic in a live briefing, discuss it in chat or send feedback.
+- **Review note** lets reviewers acknowledge an open range, start a discussion or reply. A reply is a draft on the original diff. Submit it separately from the Job’s Review tab.
+- **Main branch** lets repository administrators confirm a grader run, check CI or open the Health page to review and request a repair.
+
 ## Smart folders in Go to…
 
 Search **All** or **Navigation** for a built-in or personal smart folder from
@@ -3050,6 +3062,21 @@ named agents owned by one user. It stores coworker identity, globally unique
 handles, appearance, workspace remotes, explicit capability grants, and main
 or side chat associations. Existing chats remain chats with Syrus, the
 built-in engineer, unless they have an explicit coworker association.
+
+Open **Actions** on the Coworkers roster or a coworker’s profile. On the
+roster, choose a coworker by name or handle. On a profile, commands use that
+coworker. For chat membership, schedules, pending requests and failed saves,
+choose the specific item. A **↵** runs the action immediately, while **›**
+opens another step. If actions or targets fail to load, **Retry** repeats
+the search without running a command. To narrow chat choices, combine an exact **@handle**
+with words from the chat title or the chat number (for example, `@alex #42`).
+**Change chat agent** switches whether a reply wakes
+the chat. **Edit schedule** lets you change a regular schedule’s instructions
+and timing. For a system schedule, you can change only the time.
+
+Check the target before confirming. Approvals, grants, environment controls
+and provisioning cleanup open their own screens for review. If the target
+changes or you lose access, open **Actions** again to refresh the choices.
 
 Coworkers is installed but disabled by default. A self-hosted instance must
 enable beta mode before an administrator can enable it from **Admin →

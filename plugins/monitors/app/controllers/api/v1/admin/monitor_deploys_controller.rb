@@ -13,6 +13,7 @@ module Api
       # nothing.
       class MonitorDeploysController < Syrus::Host::AdminController
         before_action :require_monitors_enabled
+        include ::Monitors::ActionGuard
         rescue_from(ActiveRecord::RecordNotFound) { render_error("not_found", I18n.t("monitors.api.not_found"), status: :not_found) }
 
         def create
@@ -32,6 +33,8 @@ module Api
         end
 
         private
+
+        def action_user = current_api_user
 
         def refuse(refusals)
           refusals = Array(refusals)

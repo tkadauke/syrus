@@ -1,6 +1,10 @@
 de:
   api:
     coworkers:
+      stale_action: "Die Auswahl hat sich geändert. Öffne Aktionen erneut."
+      action_busy: "Warte, bis der Chat oder die Hintergrundarbeit abgeschlossen ist."
+      reply_wake: "Nach der Antwort aufwecken"
+      reply_quiet: "Nach der Antwort ruhig bleiben"
       navigation_parent: "Mitarbeiter"
       environment_action_completed: "Environment-Aktion abgeschlossen."
       environment_foreign_revision: "muss zu dieser Umgebung gehören"

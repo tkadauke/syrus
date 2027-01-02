@@ -1,4 +1,17 @@
 {
+  "commands": {
+    "group": "Memory",
+    "stale": "This action is no longer available. Refresh and try again.",
+    "searchGroup": "Search",
+    "new": "New memory",
+    "edit": "Edit memory",
+    "delete": "Delete memory",
+    "publish": "Publish memory",
+    "unpublish": "Unpublish memory",
+    "preview": "Preview backup",
+    "backup": "Create backup",
+    "search": "Search memories"
+  },
   "nav_memories": "Memories",
   "heading": "Memories",
   "description": "Manage persistent agent memories for your account and repositories.",
@@ -65,6 +78,8 @@
   "unpublish": "Unpublish",
   "published_label": "Published",
   "unpublished_label": "Unpublished",
+  "scope_team": "Team",
+  "scope_instance": "Instance",
   "scope_global": "Global",
   "scope_repository": "Repository",
   "title_create": "Create memory",

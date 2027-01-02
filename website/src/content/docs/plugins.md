@@ -1603,6 +1603,13 @@ Opening a monitor shows its **monitor page**: the steps and assertions,
 schedule, alert policy and enabled state, run history, per-step durations,
 failures, and saved versions with structured diffs that flag loosened checks.
 
+In **Actions**, choose **Monitor** to edit a check or run it. **Dry run** opens
+a draft for testing without saving or sending alerts. **Run now** and **Repeat
+run** start live checks after confirmation. **Deploy monitor target** lets an
+administrator announce a revision already deployed and start after-deploy
+checks. **Alert** commands let you acknowledge a failure with a reason.
+Investigations and their decisions require write access to the linked repository.
+
 The monitor failures page (`/monitors/failures`) lists open, acknowledged and recently closed failures
 of every monitor, each linked to its runs.
 

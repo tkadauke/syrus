@@ -98,7 +98,7 @@ export function VersionDiff({ monitorId, from, to }: { monitorId: number; from: 
   )
 }
 
-export function VersionsPanel({ monitorId }: { monitorId: number }) {
+export function VersionsPanel({ monitorId, compareOnly = false }: { monitorId: number; compareOnly?: boolean }) {
   const { t } = useT("monitors")
   const query = useQuery({ queryKey: [...MONITORS_QUERY_KEY, "versions", monitorId], queryFn: () => fetchMonitorVersions(monitorId), staleTime: 30_000 })
   const [from, setFrom] = useState<number | null>(null)
@@ -119,7 +119,7 @@ export function VersionsPanel({ monitorId }: { monitorId: number }) {
 
   return (
     <div className="space-y-4">
-      {pending.length > 0 ? (
+      {!compareOnly && pending.length > 0 ? (
         <section aria-label={t("approvals_aria")} className="space-y-3">
           <h3 className="text-sm font-medium text-text-primary">{t("approvals_heading")}</h3>
           {pending.map((version) => (
@@ -202,11 +202,11 @@ function PendingApproval({ monitorId, version }: { monitorId: number; version: V
       <div className="flex flex-wrap items-center gap-2 text-sm">
         <span className="font-medium text-text-primary">{t("version_label", { number: version.number })}</span>
         <TonePill tone="amber">{t("approval_pending")}</TonePill>
-        <span className="text-text-muted">{t("approval_explainer")}</span>
+        <span className="text-text-muted">{version.approval_blocked ?? t("approval_explainer")}</span>
       </div>
       {version.base_number != null ? <VersionDiff from={version.base_number} monitorId={monitorId} to={version.number} /> : null}
       <div className="flex flex-wrap items-center gap-2">
-        <Button disabled={busy} onClick={() => approve.mutate()} variant="success">
+        <Button disabled={busy || !!version.approval_blocked} onClick={() => approve.mutate()} variant="success">
           {t("approve_version", { number: version.number })}
         </Button>
         <Input

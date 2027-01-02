@@ -4,3 +4,4 @@ de:
       suggestion_not_found: "Insight-Vorschlag nicht gefunden."
       navigation_label: "Einblicke"
       navigation_page: "Seite %{page}"
+      analysis_running: "Eine Analyse läuft bereits."

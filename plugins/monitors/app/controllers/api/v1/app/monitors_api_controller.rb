@@ -8,6 +8,7 @@ module Api
         # the UI accepts and refuses exactly what the MCP tools do.
         class MonitorsApiController < Syrus::Host::AppController
           before_action :require_monitors_enabled
+          include ::Monitors::ActionGuard
           rescue_from(ActiveRecord::RecordNotFound) { render_error("not_found", I18n.t("monitors.api.not_found"), status: :not_found) }
 
           private

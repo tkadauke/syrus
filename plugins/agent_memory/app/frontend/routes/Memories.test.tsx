@@ -461,3 +461,27 @@ function memoryRow(overrides: Record<string, unknown> = {}) {
     ...overrides
   }
 }
+
+it("opens and cancels the requested memory editor without saving", async () => {
+  const fetch = vi.spyOn(window, "fetch").mockImplementation(async () => jsonResponse(memoriesPayload()))
+  renderRoute(<MemoriesRoute />, "/app-shell/memories?compose=10&revision=2026-06-23T12:00:00Z")
+  const dialog = await screen.findByRole("dialog", { name: "Edit memory" })
+  expect(within(dialog).getByDisplayValue("Use Rails for the app.")).toBeInTheDocument()
+  fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }))
+  await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument())
+  expect(fetch.mock.calls.every(([, init]) => !init?.method || init.method === "GET")).toBe(true)
+})
+
+it.each([
+  ["new", "Create memory"],
+  ["10", "Edit memory"]
+])("offers only supported scopes in %s", async (compose, title) => {
+  vi.spyOn(window, "fetch").mockImplementation(async () => jsonResponse({ ...memoriesPayload(), scopes: ["global", "repository", "team", "instance"] }))
+  renderRoute(<MemoriesRoute />, "/memories?compose=" + compose + "&revision=2026-06-23T12:00:00Z")
+  const dialog = await screen.findByRole("dialog", { name: title })
+  const scope = within(dialog).getByRole("combobox", { name: "Scope" })
+  expect(within(scope).getByRole("option", { name: "Repository" })).toHaveValue("repository")
+  expect(within(scope).getByRole("option", { name: "Global" })).toHaveValue("global")
+  fireEvent.change(scope, { target: { value: "repository" } })
+  expect(within(dialog).getByRole("combobox", { name: "Repository" })).toBeInTheDocument()
+})

@@ -3,6 +3,9 @@ module Api
     module App
       module OperatorBriefing
         class FeedbacksController < Syrus::Host::AppController
+          include ReadingGuard
+          around_action :guard_reading, only: :create
+
           def create
             feedback = ::OperatorBriefing::Feedback.create!(
               user: Syrus::Host::Current.user,

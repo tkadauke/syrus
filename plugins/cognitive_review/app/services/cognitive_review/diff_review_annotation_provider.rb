@@ -199,6 +199,7 @@ module CognitiveReview
     def self.note_props(note, matching_comments: [])
       {
         note_id: note.id,
+        action_revision: note.updated_at.iso8601(6),
         job_id: note.job_id,
         diff_review_version_id: note.diff_review_version_id,
         path: note.path,

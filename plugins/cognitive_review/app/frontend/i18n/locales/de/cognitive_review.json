@@ -1,4 +1,13 @@
 {
+  "commands": {
+    "acknowledged": "Notiz bestätigt.",
+    "draft": "Kommentarentwurf hinzugefügt.",
+    "group": "Review-Notiz",
+    "stale": "Diese Aktion ist nicht mehr verfügbar. Aktualisiere die Seite und versuche es erneut.",
+    "acknowledge": "Notiz bestätigen",
+    "discuss": "Diskussion starten",
+    "reply": "Antworten"
+  },
   "actions": {
     "acknowledge": "Bestätigen",
     "acknowledging": "Wird bestätigt...",

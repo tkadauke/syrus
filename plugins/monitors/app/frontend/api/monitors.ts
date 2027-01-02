@@ -1,3 +1,5 @@
+import type { ActionTarget } from "@app/pluginSdk"
+import type { CheckAction } from "./checkActions"
 import { ApiError, getJson, patchJson, postJson } from "@app/api/client"
 import type { FilterSchemaField } from "@app/components/FilterBar"
 
@@ -100,6 +102,8 @@ export type StepEntry = {
 
 export type RunInspection = {
   run: {
+    action_target?: ActionTarget
+    action_focus?: ActionTarget
     id: number
     state: RunState
     trigger: string
@@ -138,6 +142,7 @@ export type MonitorStepDefinition = {
 }
 
 export type MonitorSettings = {
+  action_target?: ActionTarget
   id: number
   name: string
   state: MonitorState
@@ -166,6 +171,7 @@ export type DeployEntry = {
 }
 
 export type FailureEntry = {
+  action_focus?: ActionTarget
   failure_id: number
   id: number
   state: "open" | "closed"
@@ -267,6 +273,7 @@ export type VersionEntry = {
   base_number: number | null
   approval_state: "not_required" | "pending" | "approved" | "rejected"
   pending: boolean
+  approval_blocked?: string | null
   loosening: boolean
   current: boolean
   changes_count: number
@@ -351,7 +358,7 @@ export type MonitorEditSettings = {
 }
 
 export type EditorState = {
-  monitor: MonitorEditSettings & { id: number; name: string; target_id: number }
+  monitor: MonitorEditSettings & { action_target?: ActionTarget; id: number; name: string; target_id: number }
   definition: MonitorDefinition | null
   version_number: number | null
   pending_version_number: number | null
@@ -417,11 +424,14 @@ export function createMonitor(body: { name: string; target_id: number; definitio
   return postJson<SaveOutcome>(BASE, body)
 }
 
-export function updateMonitor(monitorId: number | string, body: { definition?: MonitorDefinition; settings?: Partial<MonitorEditSettings> }) {
+export function updateMonitor(
+  monitorId: number | string,
+  body: { monitor_action?: CheckAction; definition?: MonitorDefinition; settings?: Partial<MonitorEditSettings> }
+) {
   return patchJson<SaveOutcome>(`${BASE}/${monitorId}`, body)
 }
 
-export function startDryRun(body: { target_id: number; definition: MonitorDefinition }) {
+export function startDryRun(body: { monitor_action?: CheckAction; target_id: number; definition: MonitorDefinition }) {
   return postJson<{ run: RunSummary }>(`${BASE}/dry_run`, body)
 }
 
@@ -474,7 +484,10 @@ export function rejectVersion(monitorId: number | string, number: number, reason
 export type RepositoryOption = { id: number; slug: string }
 
 export type TargetsPayload = { targets: TargetRecord[]; credentials: CredentialOption[]; repositories: RepositoryOption[] }
-export type TargetInput = Pick<TargetRecord, "name" | "base_url" | "allowed_hosts" | "credential_refs" | "revision_source" | "repository_id">
+export type TargetInput = { monitor_action?: CheckAction } & Pick<
+  TargetRecord,
+  "name" | "base_url" | "allowed_hosts" | "credential_refs" | "revision_source" | "repository_id"
+>
 
 export function fetchTargets() {
   return getJson<TargetsPayload>(`${BASE}/targets`)
@@ -492,15 +505,16 @@ export function fetchModules() {
   return getJson<{ modules: ModuleRecord[] }>(`${BASE}/modules`)
 }
 
-export function createModule(body: { name: string; description: string; source: string }) {
+export function createModule(body: { monitor_action?: CheckAction; name: string; description: string; source: string }) {
   return postJson<{ module: ModuleRecord }>(`${BASE}/modules`, body)
 }
 
-export function updateModule(moduleId: number, body: { source: string }) {
+export function updateModule(moduleId: number, body: { monitor_action?: CheckAction; source: string }) {
   return patchJson<{ module: ModuleRecord }>(`${BASE}/modules/${moduleId}`, body)
 }
 
 export type MonitorTemplate = {
+  template_revision: string
   id: number
   name: string
   version_number: number | null
@@ -515,13 +529,13 @@ export function fetchTemplates() {
   return getJson<{ templates: MonitorTemplate[] }>(`${BASE}/templates`)
 }
 
-export function createTemplate(body: { name: string; variable_names: string[]; definition: MonitorDefinition }) {
+export function createTemplate(body: { monitor_action?: CheckAction; name: string; variable_names: string[]; definition: MonitorDefinition }) {
   return postJson<{ template: MonitorTemplate }>(`${BASE}/templates`, body)
 }
 
 export function updateTemplate(
   templateId: number,
-  body: { variable_names: string[]; definition: MonitorDefinition; monitor_variables: Record<string, Record<string, unknown>> }
+  body: { monitor_action?: CheckAction; variable_names: string[]; definition: MonitorDefinition; monitor_variables: Record<string, Record<string, unknown>> }
 ) {
   return patchJson<{ template: MonitorTemplate; monitor_versions: Array<{ monitor_id: number; version: number | null; held_for_approval: boolean }> }>(
     `${BASE}/templates/${templateId}`,

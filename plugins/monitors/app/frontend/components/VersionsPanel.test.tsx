@@ -47,6 +47,16 @@ describe("VersionsPanel", () => {
     await waitFor(() => expect(fetchSpy).toHaveBeenCalledWith(expect.stringContaining("/monitors/1/diff?from=1&to=3"), expect.anything()))
   })
 
+  it("explains an expired disable and keeps rejection available", async () => {
+    const data = versionsPayload()
+    data.versions[0].approval_blocked = "The proposed disable has expired."
+    mockApi(data)
+    render(wrap(<VersionsPanel monitorId={1} />))
+    expect(await screen.findByText("The proposed disable has expired.")).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: /Approve version 3/ })).toBeDisabled()
+    expect(screen.getByRole("button", { name: /Reject version 3/ })).toBeEnabled()
+  })
+
   it("marks a pending version in the pickers", async () => {
     mockApi()
 

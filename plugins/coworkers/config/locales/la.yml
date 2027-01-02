@@ -1,6 +1,10 @@
 la:
   api:
     coworkers:
+      stale_action: "Electio mutata est. Actiones iterum aperi."
+      action_busy: "Exspecta dum colloquium aut opus in recessu finitur."
+      reply_wake: "Post responsum excita"
+      reply_quiet: "Post responsum quiesce"
       navigation_parent: "Collegae"
       environment_action_completed: "Actio environmenti perfecta est."
       environment_foreign_revision: "ad hanc environmentem pertinere debet"

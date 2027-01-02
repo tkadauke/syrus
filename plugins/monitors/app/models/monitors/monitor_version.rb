@@ -30,6 +30,15 @@ module Monitors
     def module_references = Array(definition["modules"])
 
     def pending? = approval_state == "pending"
+    def disable_expired?(now = Time.current)
+      changes_summary.any? do |change|
+        next unless %w[monitor_disabled monitor_disable_extended step_disabled step_disable_extended].include?(change["kind"])
+
+        deadline = change.dig("after", "disabled_until")
+        deadline.present? && Time.iso8601(deadline) <= now
+      end
+    end
+
     def rejected? = approval_state == "rejected"
     def current? = monitor.current_version_id == id
 

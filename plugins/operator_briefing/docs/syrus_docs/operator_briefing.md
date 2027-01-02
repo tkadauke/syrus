@@ -121,3 +121,15 @@ Generation reads `OperatorBriefing::SourcePreference.effective_for_user` before
 building a revision prompt. Disabled sources are called out for the generation
 agent, and the user's Agent Memory prompt context is loaded into the same prompt
 so explicit feedback and future dive signals use the same personalization input.
+
+## Briefing actions
+
+**Manage subscription** opens repository subscriptions. **Customize
+sources** opens source preferences. **Confirm sources** asks you to confirm
+a pending source suggestion. **Regenerate briefing** requires confirmation
+and an active subscription.
+
+Choose a live briefing to **Discuss in chat** or **Send feedback**.
+**Dive deeper** requires a generated revision and opens a form for the
+topic to investigate. If a new revision replaces the one you opened or you
+unsubscribe, reopen the current briefing before submitting.

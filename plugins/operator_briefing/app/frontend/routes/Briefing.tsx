@@ -1,3 +1,4 @@
+import { useActionPublisher } from "@app/pluginSdk"
 import { Button, Modal, Notice, Page, PageHeading, Section, SectionHeading, Text, Textarea, Toggle, buttonClasses } from "@app/components/ui"
 import { ArtifactBody } from "@app/components/artifacts/TypedArtifactPanel"
 import { UnderlineTabs } from "@app/components/Tabs"
@@ -19,6 +20,7 @@ import {
   startBriefingDive,
   updateBriefingSourcePreference,
   updateBriefingSubscription,
+  type ActionGuard,
   type BriefingBlock,
   type BriefingChartDatum,
   type BriefingDiveCandidate,
@@ -151,15 +153,40 @@ function BriefingTopicRoute({ topicId }: { topicId: string }) {
 function BriefingPage({ payload }: { payload: BriefingPayload }) {
   const { t } = useT("operator_briefing")
   const location = useLocation()
-  const [settingsOpen, setSettingsOpen] = useState(false)
-  const [activeRepositoryId, setActiveRepositoryId] = useState<number | null>(() => payload.repositories[0]?.repository.id ?? null)
+  const params = new URLSearchParams(location.search)
+  const reading = params.get("reading")
+  const selected = payload.repositories.find(
+    (entry) => entry.current && String(entry.current.id) === reading && String(entry.current.latest_revision?.id ?? "pending") === params.get("revision")
+  )
+  const [settingsOpen, setSettingsOpen] = useState(params.get("settings") === "subscription")
+  const [activeRepositoryId, setActiveRepositoryId] = useState<number | null>(() => selected?.repository.id ?? payload.repositories[0]?.repository.id ?? null)
   const activeRepo = useMemo(() => {
     if (payload.repositories.length === 0) return null
     return payload.repositories.find((entry) => entry.repository.id === activeRepositoryId) ?? payload.repositories[0]
   }, [activeRepositoryId, payload.repositories])
   const historyPath = withRoutePrefix("/briefing/history", routePrefix(location.pathname))
 
-  if (location.pathname.endsWith("/briefing/history")) {
+  const history = location.pathname.endsWith("/briefing/history")
+  const stale = Boolean(reading && !selected)
+  useEffect(() => {
+    if (stale || history || !["#sources", "#feedback", "#dive", "#discuss"].includes(location.hash)) return
+    const target = document.getElementById(location.hash.slice(1))
+    target?.scrollIntoView?.({ block: "center" })
+    const input = target?.matches("textarea") ? target : target?.querySelector("textarea")
+    input?.focus({ preventScroll: true })
+  }, [history, location.hash, stale])
+  useActionPublisher(
+    activeRepo && !history && !stale
+      ? {
+          current: { type: "briefing_repository", id: String(activeRepo.repository.id), revision: activeRepo.repository.slug },
+          ...(activeRepo.current
+            ? { focus: { type: "briefing", id: String(activeRepo.current.id), revision: String(activeRepo.current.latest_revision?.id ?? "pending") } }
+            : {})
+        }
+      : {}
+  )
+  if (stale) return <Notice tone="danger">{t("commands.stale")}</Notice>
+  if (history) {
     return <BriefingHistoryPage payload={payload} />
   }
 
@@ -185,7 +212,9 @@ function BriefingPage({ payload }: { payload: BriefingPayload }) {
         </div>
       </Page.Header>
 
-      <SourcePreferences preferences={payload.source_preferences} suggestions={payload.source_preference_suggestions} />
+      <div id="sources">
+        <SourcePreferences preferences={payload.source_preferences} suggestions={payload.source_preference_suggestions} />
+      </div>
 
       {payload.repositories.length === 0 ? (
         <Notice>{t("empty_enabled")}</Notice>
@@ -202,7 +231,7 @@ function BriefingPage({ payload }: { payload: BriefingPayload }) {
             }))}
             onSelect={setActiveRepositoryId}
           />
-          {activeRepo ? <RepositoryBriefing entry={activeRepo} pathname={location.pathname} /> : null}
+          {activeRepo ? <RepositoryBriefing key={activeRepo.repository.id} entry={activeRepo} pathname={location.pathname} /> : null}
         </section>
       )}
 
@@ -466,7 +495,7 @@ function RepositoryBriefing({ entry, pathname }: { entry: BriefingRepoPayload; p
         </Button>
       </div>
 
-      {current ? <BriefingCard briefing={current} pathname={pathname} /> : <Notice>{entry.status.message || t("no_current_briefing")}</Notice>}
+      {current ? <BriefingCard key={current.id} briefing={current} pathname={pathname} /> : <Notice>{entry.status.message || t("no_current_briefing")}</Notice>}
     </div>
   )
 }
@@ -488,17 +517,21 @@ function BriefingCard({
   const navigate = useNavigate()
   const prefix = routePrefix(pathname)
   const revision = briefing.latest_revision
+  const params = new URLSearchParams(useLocation().search)
+  const action = params.get("reading") === String(briefing.id) ? params.get("action") : null
+  const guard = action ? { action_account: Number(params.get("account")), action_revision: params.get("revision") || "" } : undefined
+  const [prompt, setPrompt] = useState("")
   const mainHref = primaryHref || briefing.job.path
   const contentRef = useRef<HTMLDivElement | null>(null)
   const [selection, setSelection] = useState<BriefingSelection | null>(null)
   const dive = useMutation({
-    mutationFn: (input: { selected_text: string; prompt?: string; evidence?: unknown[] }) => startBriefingDive(briefing.id, input),
+    mutationFn: (input: { selected_text: string; prompt?: string; evidence?: unknown[] }) => startBriefingDive(briefing.id, input, guard),
     onSuccess: () => {
       setSelection(null)
     }
   })
   const discuss = useMutation({
-    mutationFn: () => discussBriefing(briefing.id),
+    mutationFn: () => discussBriefing(briefing.id, action === "discuss" ? prompt.trim() : undefined, guard),
     onSuccess: (response) => navigate(withRoutePrefix(response.redirect_to, prefix))
   })
 
@@ -580,7 +613,7 @@ function BriefingCard({
             <SelectionDiveAffordance disabled={dive.isPending} onOpen={() => dive.mutate({ selected_text: selection.text })} selection={selection} />
           ) : null}
           {revision.content_blocks.map((block, index) => (
-            <BriefingBlockView block={block} briefingId={briefing.id} key={`${block.kind}-${index}`} prefix={prefix} />
+            <BriefingBlockView guard={guard} block={block} briefingId={briefing.id} key={`${block.kind}-${index}`} prefix={prefix} />
           ))}
         </div>
       ) : (
@@ -589,22 +622,47 @@ function BriefingCard({
 
       {!compact ? (
         <div className="flex flex-wrap items-center gap-2 border-t border-border pt-3">
+          {discuss.isError ? <Notice tone="danger">{t("commands.stale")}</Notice> : null}
+          {action === "discuss" ? (
+            <Textarea id="discuss" aria-label={t("commands.discuss")} value={prompt} onChange={(event) => setPrompt(event.target.value)} />
+          ) : null}
           <Button disabled={discuss.isPending} onClick={() => discuss.mutate()} size="sm" variant="secondary">
             {discuss.isPending ? t("discussing") : t("discuss_this")}
           </Button>
         </div>
       ) : null}
-      {!compact ? <BriefingFeedbackForm briefingId={briefing.id} /> : null}
+      {!compact && action === "dive" && revision ? (
+        <form
+          id="dive"
+          className="space-y-2"
+          onSubmit={(event) => {
+            event.preventDefault()
+            if (prompt.trim() && !dive.isPending) dive.mutate({ selected_text: prompt.trim() })
+          }}
+        >
+          <Textarea aria-label={t("commands.dive")} required maxLength={1000} value={prompt} onChange={(event) => setPrompt(event.target.value)} />
+          <Button type="submit" disabled={!prompt.trim() || dive.isPending}>
+            {t("commands.dive")}
+          </Button>
+          {dive.isSuccess ? <Notice>{t("dive_started")}</Notice> : null}
+          {dive.isError ? <Notice tone="danger">{t("commands.stale")}</Notice> : null}
+        </form>
+      ) : null}
+      {!compact ? (
+        <div id="feedback">
+          <BriefingFeedbackForm briefingId={briefing.id} guard={guard} />
+        </div>
+      ) : null}
     </Section.Root>
   )
 }
 
-function BriefingFeedbackForm({ briefingId }: { briefingId: number }) {
+function BriefingFeedbackForm({ briefingId, guard }: { briefingId: number; guard?: ActionGuard }) {
   const { t } = useT("operator_briefing")
   const [sentiment, setSentiment] = useState<"positive" | "negative" | "neutral" | null>(null)
   const [note, setNote] = useState("")
   const feedback = useMutation({
-    mutationFn: () => createBriefingFeedback({ briefing_id: briefingId, sentiment: sentiment || undefined, note: note.trim() || undefined }),
+    mutationFn: () => createBriefingFeedback({ briefing_id: briefingId, sentiment: sentiment || undefined, note: note.trim() || undefined }, guard),
     onSuccess: () => {
       setSentiment(null)
       setNote("")
@@ -649,11 +707,11 @@ function BriefingFeedbackForm({ briefingId }: { briefingId: number }) {
   )
 }
 
-function BriefingBlockView({ block, briefingId, prefix }: { block: BriefingBlock; briefingId: number; prefix: string }) {
+function BriefingBlockView({ block, briefingId, prefix, guard }: { guard?: ActionGuard; block: BriefingBlock; briefingId: number; prefix: string }) {
   const { t } = useT("operator_briefing")
 
   if (block.kind === "narrative") {
-    return <NarrativeBlock briefingId={briefingId} candidates={block.payload.dive_candidates || []} text={block.payload.text || ""} />
+    return <NarrativeBlock guard={guard} briefingId={briefingId} candidates={block.payload.dive_candidates || []} text={block.payload.text || ""} />
   }
 
   if (block.kind === "link_card") {
@@ -697,10 +755,20 @@ function BriefingBlockView({ block, briefingId, prefix }: { block: BriefingBlock
   return null
 }
 
-function NarrativeBlock({ briefingId, candidates, text }: { briefingId: number; candidates: BriefingDiveCandidate[]; text: string }) {
+function NarrativeBlock({
+  briefingId,
+  candidates,
+  text,
+  guard
+}: {
+  guard?: ActionGuard
+  briefingId: number
+  candidates: BriefingDiveCandidate[]
+  text: string
+}) {
   const dive = useMutation({
     mutationFn: (candidate: BriefingDiveCandidate) =>
-      startBriefingDive(briefingId, { selected_text: candidate.text, prompt: candidate.prompt || undefined, evidence: candidate.evidence || undefined }),
+      startBriefingDive(briefingId, { selected_text: candidate.text, prompt: candidate.prompt || undefined, evidence: candidate.evidence || undefined }, guard),
     onSuccess: () => undefined
   })
   const parts = narrativeParts(text, candidates)

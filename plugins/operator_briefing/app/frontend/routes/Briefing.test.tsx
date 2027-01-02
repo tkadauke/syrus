@@ -134,3 +134,64 @@ describe("BriefingRoute", () => {
     expect(fetchMock).toHaveBeenNthCalledWith(2, "/api/v1/app/briefing/history?briefing_id=44", expect.anything())
   })
 })
+
+it("opens subscription settings directly from Actions", async () => {
+  renderBriefing(briefingPayload(), "/app-shell/briefing?settings=subscription")
+  expect(await screen.findByRole("dialog")).toHaveTextContent("acme/widgets")
+})
+
+function liveBriefings() {
+  return briefingPayload({
+    repositories: [1, 2].map((id) => ({
+      repository: { id, slug: "acme/repo-" + id, path: "/repositories/" + id },
+      current: {
+        id,
+        slug: "BRIEFING-" + id,
+        live: true,
+        window_start: null,
+        window_end: null,
+        job: { id, slug: "JOB-" + id, title: "Report " + id, state: "running", path: "/jobs/" + id },
+        latest_revision: { id: 10 + id, revision_number: 1, generated_at: null, content_blocks: [] }
+      },
+      history: [],
+      status: { kind: "live", message: null }
+    }))
+  })
+}
+
+it("starts a dive on the requested briefing, even when another repository is first", async () => {
+  renderBriefing(liveBriefings(), "/briefing?reading=2&revision=12&account=1&action=dive")
+  const prompt = await screen.findByRole("textbox", { name: "Dive deeper" })
+  fireEvent.change(prompt, { target: { value: "Deployment failures" } })
+  vi.mocked(window.fetch).mockResolvedValueOnce(jsonResponse({ workflow_id: 42, status: "created" }))
+  fireEvent.click(screen.getByRole("button", { name: "Dive deeper" }))
+  expect(await screen.findByText("Dive started.")).toBeInTheDocument()
+  expect(window.fetch).toHaveBeenCalledWith(
+    "/api/v1/app/briefing/2/dive",
+    expect.objectContaining({
+      method: "POST",
+      body: JSON.stringify({ action_account: 1, action_revision: "12", dive: { selected_text: "Deployment failures" } })
+    })
+  )
+})
+
+it("refuses to substitute another briefing for a retired revision", async () => {
+  renderBriefing(liveBriefings(), "/briefing?reading=2&revision=9&action=dive")
+  expect(await screen.findByText(/This action is no longer available/)).toBeInTheDocument()
+  expect(screen.queryByRole("button", { name: "Dive deeper" })).not.toBeInTheDocument()
+})
+
+it.each([
+  ["discuss", "Discuss in chat", "Discuss this", "/api/v1/app/briefing/2/discuss"],
+  ["feedback", "Briefing feedback note", "Save feedback", "/api/v1/app/briefing/feedback"]
+])("keeps the original account and revision when submitting %s", async (action, label, submit, path) => {
+  renderBriefing(liveBriefings(), "/briefing?reading=2&revision=12&account=9&action=" + action)
+  const input = await screen.findByRole("textbox", { name: label })
+  fireEvent.change(input, { target: { value: "Check the release" } })
+  vi.mocked(window.fetch).mockResolvedValueOnce(new Response(null, { status: 409 }))
+  fireEvent.click(screen.getByRole("button", { name: submit }))
+  await waitFor(() => expect(window.fetch).toHaveBeenCalledWith(path, expect.objectContaining({ method: "POST" })))
+  const request = vi.mocked(window.fetch).mock.calls.find(([url]) => url === path)
+  expect(JSON.parse(String(request?.[1]?.body))).toMatchObject({ action_account: 9, action_revision: "12" })
+  expect(input).toHaveValue("Check the release")
+})

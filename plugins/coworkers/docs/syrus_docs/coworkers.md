@@ -5,6 +5,21 @@ Go to… finds your coworkers by display name or handle. Prefix a handle with
 the coworker’s profile without starting a chat or running a task. Saved links
 follow renames and stop resolving if you lose access.
 
+Open **Actions** on the Coworkers roster or a coworker’s profile. On the
+roster, choose a coworker by name or handle. On a profile, commands use that
+coworker. For chat membership, schedules, pending requests and failed saves,
+choose the specific item. A **↵** runs the action immediately, while **›**
+opens another step. If actions or targets fail to load, **Retry** repeats
+the search without running a command. To narrow chat choices, combine an exact **@handle**
+with words from the chat title or the chat number (for example, `@alex #42`).
+**Change chat agent** switches whether a reply wakes
+the chat. **Edit schedule** lets you change a regular schedule’s instructions
+and timing. For a system schedule, you can change only the time.
+
+Check the target before confirming. Approvals, grants, environment controls
+and provisioning cleanup open their own screens for review. If the target
+changes or you lose access, open **Actions** again to refresh the choices.
+
 Use **Archive coworker** to archive a coworker and hide their chats.
 Restore the coworker from the archived list to bring back the same main
 conversation. The coworker and schedules stay paused. The main chat cannot

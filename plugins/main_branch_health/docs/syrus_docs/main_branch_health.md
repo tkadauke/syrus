@@ -25,3 +25,13 @@ Everything about main-branch health and repair is provided by this plugin:
 ## Disabling the plugin
 
 The plugin can be disabled from Admin → Plugins. Syrus then runs without main-branch gating: workflows start normally, landing is not paused, and no health banner, tab, alert or setting is shown. Disabling is refused, with the reason, while a `main_grader` or `main_branch_repair` workflow is queued or running. Stored settings, health history and reports are kept and apply again when the plugin is re-enabled.
+
+## Main branch actions
+
+Repository administrators can use these commands when health monitoring
+is enabled. **Run graders** asks for confirmation and uses the checked
+commit. **Check CI now** requests a refresh when CI is configured.
+**Repair main branch** opens Health for a broken branch with repair
+enabled. Review the evidence and request repair there. An active repair,
+a failure for the same commit or the recent failure limit can block a
+new request.

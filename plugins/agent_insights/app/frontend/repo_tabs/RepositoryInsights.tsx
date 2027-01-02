@@ -1,3 +1,4 @@
+import { useActionPublisher } from "@app/pluginSdk"
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { useEffect, useState, type MouseEvent } from "react"
 import { Link, useParams, useLocation } from "react-router-dom"
@@ -44,6 +45,9 @@ export function RepositoryInsightsRoute() {
     placeholderData: keepPreviousData
   })
   const payload = query.data
+  useActionPublisher(
+    payload && !query.isPlaceholderData ? { current: { type: "insight_repository", id: String(payload.repository.id), revision: payload.repository.slug } } : {}
+  )
 
   return (
     <RepositoryPageShell
@@ -214,7 +218,13 @@ function SuggestionCard({ canWrite, repositoryId, suggestion }: { canWrite: bool
   const { t } = useT("agent_insights")
   const queryClient = useQueryClient()
   const { confirm, dialog: confirmDialog } = useConfirm()
-  const [expanded, setExpanded] = useState(false)
+  const location = useLocation()
+  const [expanded, setExpanded] = useState(location.hash === "#" + suggestion.slug)
+  useActionPublisher(
+    expanded && location.hash === "#" + suggestion.slug && suggestion.action_revision
+      ? { focus: { type: "insight", id: String(suggestion.id), revision: suggestion.action_revision } }
+      : {}
+  )
   const [showEvidence, setShowEvidence] = useState(false)
   const [showAcceptForm, setShowAcceptForm] = useState(false)
   const [acceptSuggestion, setAcceptSuggestion] = useState<InsightSuggestion | null>(null)

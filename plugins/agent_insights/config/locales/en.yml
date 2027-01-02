@@ -4,3 +4,4 @@ en:
       suggestion_not_found: "Insight suggestion not found."
       navigation_label: "Insights"
       navigation_page: "Page %{page}"
+      analysis_running: "An analysis is already running."

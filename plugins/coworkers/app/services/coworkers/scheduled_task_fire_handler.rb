@@ -1,9 +1,19 @@
 module Coworkers
   class ScheduledTaskFireHandler < ScheduledTasks::FireHandlers::Base
+    # The scheduler claims its occurrence before locking and reloading the
+    # task. Carry the manual confirmation across that boundary only.
+    class Confirmation < ActiveSupport::CurrentAttributes
+      attribute :revision
+    end
+
     def applicable_behaviors = []
 
     def fire!(now:)
-      coworker = Coworkers::Coworker.find(task.coworker_id)
+      revision = Confirmation.revision
+      coworker = Coworkers::Coworker.lock(revision.present?).find(task.coworker_id)
+      if revision && (coworker.state != "active" || Actions.revision(coworker, task) != revision)
+        raise Syrus::Host::Actions::Stale
+      end
       raise ArgumentError, "scheduled task owner does not own coworker" unless coworker.owner_user_id == task.user_id
       raise ArgumentError, "scheduled task repository is not the coworker's workspace" unless coworker.workspace_repository == task.repository
 

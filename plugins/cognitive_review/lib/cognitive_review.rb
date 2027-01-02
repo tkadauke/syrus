@@ -4,6 +4,7 @@ module CognitiveReview
   INVARIANT_PACK_ROOT = File.expand_path("../config/invariant_packs", __dir__).freeze
 
   syrus_plugin "cognitive_review" do
+    provides action_provider: "CognitiveReview::ActionProvider"
     provides "data_invariants:rule_pack" => "CognitiveReview"
     requires_syrus nil
     experimental true
@@ -24,6 +25,7 @@ module CognitiveReview
 
     route :get, "/api/v1/app/jobs/:job_id/review_notes/:id", to: "api/v1/app/cognitive_review_notes#show"
     route :post, "/api/v1/app/jobs/:job_id/review_notes/:id/acknowledge", to: "api/v1/app/cognitive_review_notes#acknowledge"
+    route :post, "/api/v1/app/jobs/:job_id/review_notes/:id/reply", to: "api/v1/app/cognitive_review_notes#reply"
     route :post, "/api/v1/app/jobs/:job_id/review_notes/:id/start_discussion", to: "api/v1/app/cognitive_review_notes#start_discussion"
     route :post, "/api/v1/app/jobs/:job_id/review_notes/:id/discussion_entries", to: "api/v1/app/cognitive_review_notes#create_discussion_entry"
 

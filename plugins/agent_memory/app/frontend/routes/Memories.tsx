@@ -1,3 +1,4 @@
+import { useActionPublisher } from "@app/pluginSdk"
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { SectionHeading } from "@app/components/Heading"
 import { RelativeTimestamp } from "@app/components/RelativeTimestamp"
@@ -170,6 +171,7 @@ function MemoryBackupControls({ metadata, onNotice }: { metadata: MemoriesMetada
               setFile(event.target.files?.[0] || null)
               setPreview(null)
             }}
+            id="backup-file"
             type="file"
             accept=".jsonl,application/x-ndjson"
           />
@@ -222,7 +224,17 @@ function MemoriesView({ payload, onNotice }: { payload: MemoriesPayload; onNotic
   const { t } = useT("agent_memory")
   const location = useLocation()
   const navigate = useNavigate()
-  const [creating, setCreating] = useState(false)
+  const params = new URLSearchParams(location.search)
+  const compose = params.get("compose")
+  const [creating, setCreating] = useState(compose === "new")
+  const editing = payload.memories.find(
+    (row) =>
+      String(row.id) === compose && row.updated_at === params.get("revision") && row.permissions.can_manage && editableScope(row.scope) && !row.deleted_at
+  )
+  function closeComposer() {
+    setCreating(false)
+    if (compose) navigate(location.pathname, { replace: true })
+  }
   const showDeleted = payload.deleted
 
   function toggleDeletedView() {
@@ -259,7 +271,19 @@ function MemoriesView({ payload, onNotice }: { payload: MemoriesPayload; onNotic
       </Section.Root>
       <MemoriesTable onNotice={onNotice} payload={payload} showDeleted={showDeleted} />
       <MemoryPagination pagination={payload.pagination} />
-      {creating ? <MemoryModal mode="create" onClose={() => setCreating(false)} onNotice={onNotice} payload={payload} /> : null}
+      {compose && compose !== "new" && !editing ? <Notice tone="danger">{t("commands.stale")}</Notice> : null}
+      {editing ? (
+        <MemoryModal
+          key={editing.id}
+          editingRevision={editing.updated_at}
+          memory={editing}
+          mode="edit"
+          onClose={closeComposer}
+          onNotice={onNotice}
+          payload={payload}
+        />
+      ) : null}
+      {creating ? <MemoryModal mode="create" onClose={closeComposer} onNotice={onNotice} payload={payload} /> : null}
     </>
   )
 }
@@ -366,7 +390,12 @@ function memoryColumns({
   return columns
 }
 
+function editableScope(scope: MemoryRow["scope"]): scope is MemoryScope {
+  return scope === "global" || scope === "repository"
+}
+
 function scopeLabel(memory: MemoryRow, t: (key: string, options?: Record<string, unknown>) => string) {
+  if (!editableScope(memory.scope)) return t("scope_" + memory.scope)
   return memory.scope === "global" ? t("scope_global") : memory.repository_name || `${t("scope_repository")} #${memory.scope_id}`
 }
 
@@ -377,6 +406,7 @@ function memoryKindKey(kind: MemoryKind) {
 function MemoryContentCell({ memory }: { memory: MemoryRow }) {
   const { t } = useT("agent_memory")
   const [viewing, setViewing] = useState(false)
+  useActionPublisher(viewing ? { current: { type: "memory", id: String(memory.id), revision: memory.updated_at } } : {})
   const [viewingHistory, setViewingHistory] = useState(false)
 
   return (
@@ -457,7 +487,7 @@ function MemoryActions({
             {t("history")}
           </Button>
         ) : null}
-        {!showDeleted && memory.permissions.can_manage ? (
+        {!showDeleted && memory.permissions.can_manage && editableScope(memory.scope) ? (
           <Button onClick={() => setEditing(true)} size="sm" variant="secondary">
             {t("edit")}
           </Button>
@@ -666,6 +696,7 @@ function actorLabel(actor: MemoryAuditEventActor, t: (key: string, options?: Rec
 }
 
 function MemoryModal({
+  editingRevision,
   memory,
   mode,
   payload,
@@ -673,6 +704,7 @@ function MemoryModal({
   onNotice
 }: {
   memory?: MemoryRow
+  editingRevision?: string
   mode: "create" | "edit"
   payload: MemoriesPayload
   onClose: () => void
@@ -681,7 +713,7 @@ function MemoryModal({
   const { t } = useT("agent_memory")
   const queryClient = useQueryClient()
   const [kind, setKind] = useState<MemoryKind>(memory?.kind || payload.kinds[0] || "user_pref")
-  const [scope, setScope] = useState<MemoryScope>(memory?.scope || "global")
+  const [scope, setScope] = useState<MemoryScope>(memory && editableScope(memory.scope) ? memory.scope : "global")
   const [scopeId, setScopeId] = useState(memory?.scope_id ? String(memory.scope_id) : "")
   const [content, setContent] = useState(memory?.content || "")
   const title = mode === "create" ? t("title_create") : t("title_edit")
@@ -701,12 +733,16 @@ function MemoryModal({
   })
   const update = useMutation({
     mutationFn: () =>
-      updateMemory(memory?.id || 0, {
-        content,
-        kind,
-        scope,
-        scope_id: scope === "repository" ? Number(scopeId) : null
-      }),
+      updateMemory(
+        memory?.id || 0,
+        {
+          content,
+          kind,
+          scope,
+          scope_id: scope === "repository" ? Number(scopeId) : null
+        },
+        editingRevision ? { action_account: payload.current_user.id, action_revision: editingRevision } : undefined
+      ),
     onSuccess: (nextPayload) => {
       invalidateMemoryPages(queryClient)
       onNotice(nextPayload.message || t("updated"))
@@ -773,7 +809,7 @@ function MemoryModal({
             <Form.Field>
               <Form.Label htmlFor="memory-scope">{t("modal_scope")}</Form.Label>
               <Select className="mt-1" id="memory-scope" onChange={(event) => setScope(event.target.value as MemoryScope)} value={scope}>
-                {payload.scopes.map((option) => (
+                {payload.scopes.filter(editableScope).map((option) => (
                   <option key={option} value={option}>
                     {option === "global" ? t("scope_global") : t("scope_repository")}
                   </option>

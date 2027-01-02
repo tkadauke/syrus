@@ -82,7 +82,15 @@ module Api
 
         def find_repository_for_admin_mutation
           repository = find_repository
-          repository if authorize_repository_admin!(repository)
+          return unless authorize_repository_admin!(repository)
+          if params.key?(:action_revision)
+            unless params[:action_account] == Syrus::Host::Current.user.id && repository.main_branch_health_enabled? &&
+                params[:action_revision] == ::MainBranchHealth::ActionProvider.identity(repository)[:revision]
+              head :conflict
+              return
+            end
+          end
+          repository
         end
 
         def health_history_json(repository)

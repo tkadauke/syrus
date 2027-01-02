@@ -7,7 +7,7 @@ export type MemoryScope = "global" | "repository"
 export type MemoryRow = {
   id: number
   kind: MemoryKind
-  scope: MemoryScope
+  scope: MemoryScope | "team" | "instance"
   scope_id: number | null
   repository_name: string | null
   content: string
@@ -115,8 +115,8 @@ export function createMemory(values: MemoryInput) {
   return postJson<MemoryMutationPayload>("/api/v1/app/memories", { memory: values })
 }
 
-export function updateMemory(id: number, values: MemoryUpdateInput) {
-  return patchJson<MemoryMutationPayload>(`/api/v1/app/memories/${id}`, { memory: values })
+export function updateMemory(id: number, values: MemoryUpdateInput, guard?: { action_account: number; action_revision: string }) {
+  return patchJson<MemoryMutationPayload>(`/api/v1/app/memories/${id}`, { memory: values, ...guard })
 }
 
 export function deleteMemory(id: number) {

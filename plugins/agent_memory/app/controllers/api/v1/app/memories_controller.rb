@@ -7,6 +7,8 @@ module Api
         PER_PAGE = 20
         AUDIT_EVENTS_PER_PAGE = 50
 
+        around_action :guard_action_target, only: %i[update destroy publish unpublish], if: -> { params.key?(:action_revision) }
+
         def index
           render json: memories_payload
         end
@@ -135,14 +137,15 @@ module Api
           {
             provider: Syrus::Host::Memory.provider,
             kinds: ::AgentMemory::Entry::KIND,
-            scopes: ::AgentMemory::Entry::SCOPE,
+            scopes: ::AgentMemory::Entry::TOOL_SCOPES,
             repositories: Syrus::Host::Current.user.repositories.active.order(:owner, :name).map { |repository| repository_json(repository) },
             controls: { filter_schema: Syrus::Host::Filters::Schema.for(subject: :memory, user: Syrus::Host::Current.user) }
           }
         end
 
         def filtered_memories
-          memory_filter.apply(visible_memories)
+          scope = memory_filter.apply(visible_memories)
+          params[:compose].to_s.match?(/\A[1-9]\d*\z/) ? scope.where(id: params[:compose]) : scope
         end
 
         def memory_filter
@@ -156,6 +159,20 @@ module Api
 
         def deleted_filter?
           ActiveModel::Type::Boolean.new.cast(params[:deleted]) || false
+        end
+
+        def guard_action_target
+          key = { "destroy" => "delete", "update" => "edit" }.fetch(action_name, action_name)
+          provider = ::AgentMemory::ActionProvider
+          target = { type: "memory", id: params[:id], revision: params[:action_revision] }
+          Syrus::Host::Actions.with_targets!(
+            provider:, command: "agent_memory.memories.#{key}", account: params[:action_account].to_i,
+            targets: [ target ], type: "memory", scope: ->(user) { provider.records(user, key) },
+            eligible: ->(user, _) { provider.selected?(user) },
+            revision: ->(record) { provider.identity(record)[:revision] }
+          ) { yield }
+        rescue Syrus::Host::Actions::Stale
+          head :conflict unless performed?
         end
 
         def find_memory_for_owner_or_admin
@@ -175,7 +192,7 @@ module Api
             kind: memory.kind,
             scope: memory.scope,
             scope_id: memory.scope_id,
-            repository_name: memory.repository&.slug,
+            repository_name: memory.repository? ? memory.repository&.slug : nil,
             content: memory.content,
             published: memory.published?,
             changed: changed,
@@ -185,7 +202,7 @@ module Api
               name: memory.deleted_by_user.display_name
             },
             created_at: memory.created_at.iso8601,
-            updated_at: memory.updated_at.iso8601,
+            updated_at: memory.updated_at.iso8601(6),
             owner: {
               id: memory.user_id,
               name: memory.user.display_name

@@ -14,6 +14,20 @@ module OperatorBriefing
     validates :generated_at, presence: true
     validate :content_blocks_are_supported
 
+    def self.latest_for(briefing_ids)
+      return {} if briefing_ids.empty?
+
+      maximums = BriefingRevision
+        .where(briefing_id: briefing_ids)
+        .select(:briefing_id, "MAX(revision_number) AS revision_number")
+        .group(:briefing_id)
+      BriefingRevision
+        .joins("INNER JOIN (#{maximums.to_sql}) latest_operator_briefing_revisions " \
+          "ON latest_operator_briefing_revisions.briefing_id = operator_briefing_revisions.briefing_id " \
+          "AND latest_operator_briefing_revisions.revision_number = operator_briefing_revisions.revision_number")
+        .index_by(&:briefing_id)
+    end
+
     def content_blocks
       Array(super)
     end
