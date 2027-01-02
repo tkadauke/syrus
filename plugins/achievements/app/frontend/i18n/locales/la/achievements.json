@@ -1,4 +1,14 @@
 {
+  "commands": {
+    "actions": "Actiones",
+    "error": "Actio defecit. Relationem renova et iterum conare.",
+    "award": "Decus",
+    "acknowledge": "Decus agnosce",
+    "replay": "Celebrationem repete",
+    "reset": "Recognitiones restitue",
+    "confirmReset": "Omnes recognitiones tuas decorum privatorum et communium delere? Ceteri non afficientur.",
+    "none": "Nulla decora idonea hic sunt."
+  },
   "nav_achievements": "Res gestae",
   "nav_workbench": "Officina honorum",
   "title": "Res gestae",

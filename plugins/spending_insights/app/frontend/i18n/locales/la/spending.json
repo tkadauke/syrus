@@ -1,4 +1,21 @@
 {
+  "commands": {
+    "actions": "Actiones",
+    "error": "Actio defecit. Relationem renova et iterum conare.",
+    "analytics": "Analytica",
+    "range": "Intervallum dierum constitue",
+    "compare": "Intervalla compara",
+    "repository": "Secundum repositorium elige",
+    "export": "Data visibilia exporta",
+    "copy": "Vinculum diagrammatis copia",
+    "reset": "Amplificationem diagrammatis restitue",
+    "custom": "Dies proprii",
+    "previous": "Intervallum prius",
+    "start": "Ab",
+    "end": "Ad",
+    "noClipboard": "Tabula exemplarium deest.",
+    "full": "Totum diagramma conspicuum est."
+  },
   "nav_spending": "Sumptus",
   "aria_insights": "Perspectiva sumptuum",
   "unable_to_load": "Perspectiva sumptuum onerari non potest.",
