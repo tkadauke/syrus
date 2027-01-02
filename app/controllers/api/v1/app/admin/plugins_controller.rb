@@ -4,6 +4,11 @@ module Api
       module Admin
         class PluginsController < BaseController
           include AdminPluginCascadeActions
+          around_action :verify_configuration_target, only: :update_config, if: -> { params.key?(:action_target) }
+
+          rescue_from Syrus::Host::Actions::Stale do
+            render_error("stale_target", I18n.t("api.release_actions.stale"), status: :conflict)
+          end
 
           def index
             render json: ::Admin::PluginsPayload.new(params: params, user: Current.user).as_json
@@ -40,6 +45,16 @@ module Api
           end
 
           private
+
+          def verify_configuration_target
+            identity = ::Actions::Catalog.identity(params.expect(action_target: %i[type id revision]).to_h)
+            PluginRecord.transaction do
+              record, = ::Actions::Providers::Releases.new.resolve!("configure", identity, lock: true)
+              raise Syrus::Host::Actions::Stale unless record.name == params[:name]
+
+              yield
+            end
+          end
 
           def find_plugin_record
             PluginRecord.find_by!(name: params[:name])

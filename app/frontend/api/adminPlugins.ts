@@ -39,6 +39,7 @@ export type AdminPlugin = {
     }
   }
   quarantine_clearable?: boolean
+  action_target?: import("../actions/types").Target | null
   name: string
   display_name: string
   display_name_i18n_key?: string | null
@@ -137,6 +138,7 @@ export type PluginInstallerChange = {
 }
 
 export type PluginInstallerPayload = {
+  revision: number
   publication: "published" | "unpublished" | "unknown"
   apply_required: boolean
   installations: Array<{ release_id: number; name: string; version: string; source: string; trust_label: string; digest: string; health: string }>
@@ -262,16 +264,19 @@ export function publishPluginChanges() {
   return postJson<void>("/api/v1/app/admin/plugin_installer/publish")
 }
 
-export function applyPluginChanges() {
-  return postJson<Record<string, unknown>>("/api/v1/app/admin/plugin_installer/apply")
+export function applyPluginChanges(revision: number) {
+  return postJson<Record<string, unknown>>("/api/v1/app/admin/plugin_installer/apply", { revision })
 }
 
 export function fetchAdminPlugin(name: string) {
   return getJson<{ beta_mode_enabled?: boolean; plugin: AdminPlugin }>(`/api/v1/app/admin/plugins/${encodeURIComponent(name)}`)
 }
 
-export function patchPluginConfig(name: string, config: Record<string, unknown>) {
-  return patchJson<Pick<AdminPlugin, "config_schema" | "config">>(`/api/v1/app/admin/plugins/${encodeURIComponent(name)}/config`, { config })
+export function patchPluginConfig(name: string, config: Record<string, unknown>, actionTarget?: AdminPlugin["action_target"]) {
+  return patchJson<Pick<AdminPlugin, "config_schema" | "config">>(`/api/v1/app/admin/plugins/${encodeURIComponent(name)}/config`, {
+    config,
+    action_target: actionTarget
+  })
 }
 
 export function enableAdminPlugin(name: string) {

@@ -501,6 +501,12 @@ la:
       stacked_children: "Filii Job strati vivi ab hoc ramo pendent: %{slugs}; eos prius repone vel terrae affer."
       state: "%{slug} ex statu %{state} reponi non potest; prius iterum conare vel reaperi."
   api:
+    release_actions:
+      no_version: Nulla editio operarii macOS activa est.
+      no_target: Nullum obiectum idoneum praesto est.
+      no_publish: Nullae mutationes extensionum edendae sunt.
+      no_apply: Mutationes primum ede aut inspice num iam adhibitae sint.
+      stale: Obiectum vel aditus mutatus est. Actionem iterum elige.
     navigation:
       repository_documents: "Documenta repositorii"
       run: "Executio #%{id}"
