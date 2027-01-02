@@ -23,6 +23,8 @@ import {
   uploadChatAttachment
 } from "../../api/chats"
 import { ApiError } from "../../api/client"
+import * as api from "../../api/client"
+import { ActionScope } from "../../actions/ActionScope"
 
 // jsdom has no Navigation API; interactive previews fail closed without it.
 beforeAll(() => {
@@ -258,6 +260,44 @@ describe("ChatSettingsDialog", () => {
   it("renders the Chat credentials link", () => {
     renderDialog(makePayload())
     expect(screen.getByRole("link", { name: "Chat credentials" })).toBeInTheDocument()
+  })
+
+  it("steps back from the recovery picker and dismisses only the active dialog", async () => {
+    const onClose = vi.fn()
+    const client = new QueryClient()
+    const bootstrap = { current_user: { id: 1, role: "user", admin: true, locale: "en" }, app: {} }
+    client.setQueryData(["bootstrap"], bootstrap)
+    const discovery = vi.spyOn(api, "postJson").mockResolvedValue({ rows: [{ key: "reenqueue_work" }] })
+    try {
+      render(
+        <QueryClientProvider client={client}>
+          <MemoryRouter>
+            <ActionScope bootstrap={bootstrap}>
+              <ChatSettingsDialog onClose={onClose} payload={makePayload()} prefix="" queryKey={["chats", "1", ""]} />
+            </ActionScope>
+          </MemoryRouter>
+        </QueryClientProvider>
+      )
+      const launcher = await screen.findByRole("button", { name: "Recovery" })
+      launcher.focus()
+      fireEvent.click(launcher)
+      fireEvent.click(await screen.findByRole("button", { name: "Re-enqueue work" }))
+      screen.getByLabelText("Target ID").focus()
+      fireEvent.keyDown(document.activeElement!, { key: "Escape" })
+      expect(onClose).not.toHaveBeenCalled()
+      const row = screen.getByRole("button", { name: "Re-enqueue work" })
+      expect(row).toHaveFocus()
+      fireEvent.click(row)
+      fireEvent.click(screen.getByRole("button", { name: "Back" }))
+      expect(screen.getByRole("button", { name: "Re-enqueue work" })).toHaveFocus()
+      fireEvent.keyDown(document, { key: "Escape" })
+      expect(onClose).not.toHaveBeenCalled()
+      expect(launcher).toHaveFocus()
+      fireEvent.keyDown(document, { key: "Escape" })
+      expect(onClose).toHaveBeenCalledOnce()
+    } finally {
+      discovery.mockRestore()
+    }
   })
 
   it("closes on Escape", () => {

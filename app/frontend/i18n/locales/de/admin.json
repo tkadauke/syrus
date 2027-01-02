@@ -1,5 +1,9 @@
 {
   "recovery": {
+    "back": "Zurück",
+    "retry": "Erneut versuchen",
+    "discovery_failed": "Einige Wiederherstellungsbefehle konnten nicht geladen werden.",
+    "empty": "Hier sind keine Wiederherstellungsbefehle verfügbar.",
     "target_id": "Ziel-ID",
     "lookup": "Ziel suchen",
     "work_target": "Erneut einzureihende Arbeit",

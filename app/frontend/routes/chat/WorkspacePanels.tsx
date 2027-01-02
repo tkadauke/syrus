@@ -1512,6 +1512,7 @@ export function ChatSettingsDialog({
 }) {
   const queryClient = useQueryClient()
   const { t } = useT("chat")
+  const [recoveryOpen, setRecoveryOpen] = useState(false)
   const selectedProvider = payload.chat.effective_chat_provider || payload.chat.chat_provider || ""
   const selectedProviderLabel = payload.chat.effective_chat_provider_label || selectedProvider
 
@@ -1532,6 +1533,7 @@ export function ChatSettingsDialog({
     <Modal
       backdropClassName="fixed inset-0 z-40 flex items-center justify-center bg-gray-950/35 p-4"
       className="w-full max-w-md rounded border border-gray-200 bg-white p-4 shadow-lg dark:border-gray-700 dark:bg-gray-900"
+      closeOnEscape={!recoveryOpen}
       labelledBy="chat-settings-title"
       onClose={onClose}
       open
@@ -1584,7 +1586,7 @@ export function ChatSettingsDialog({
           </div>
           <span className="mt-1 block text-xs text-gray-500 dark:text-gray-400">{t("mode_hint")}</span>
         </label>
-        <RecoveryActions />
+        <RecoveryActions onOpenChange={setRecoveryOpen} />
         {mode.isError ? <div className="text-xs text-red-700 dark:text-red-300">{errorMessage(mode.error, t("mode_update_error"))}</div> : null}
         {payload.chat.repository?.repository_path ? (
           <Link
