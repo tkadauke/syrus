@@ -1,9 +1,12 @@
 {
   "recovery": {
+    "target_id": "Numerus rei",
+    "lookup": "Rem quaere",
+    "work_target": "Opus iterum in ordinem ponendum",
+    "waiting_workflow": "Numerus cursus primum processum exspectantis",
     "state": "Status",
     "job_id": "Opus",
     "pr_number": "Petitio fusionis",
-    "head_sha": "Editio",
     "branch": "Ramus",
     "default_branch": "Ramus praefinitus",
     "heads": "Editiones probatae",

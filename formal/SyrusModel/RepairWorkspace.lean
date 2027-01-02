@@ -15,6 +15,13 @@ and exercised separately in Ruby. -/
 
 namespace SyrusModel.WorkspaceCheckoutSource
 
+/-- The separate PR retry path consumes its pending source pin only on
+    successful checkout of the reviewed commit. -/
+def acceptRetry (reviewed fetched : Nat) : Bool := reviewed == fetched
+
+theorem moved_retry_refused (reviewed fetched : Nat) (changed : reviewed ≠ fetched) :
+    acceptRetry reviewed fetched = false := by simp [acceptRetry, changed]
+
 /-- A staged tree failing the metadata guard cannot become writable,
     even when both the copy and the durable source are available. -/
 theorem unsafe_metadata_refused (localTree : Bool) :

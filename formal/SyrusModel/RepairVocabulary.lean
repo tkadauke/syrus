@@ -24,6 +24,8 @@ against one inventory per evaluation. Each target keeps its own requirements.
 RunQueueRouting.batch_requires_eligible_worker covers explicit capabilities.
 Default shared-queue decisions remain resolver observations.
 On Epic detail, the merge-train repair offer comes from MergeTrainStatus.
+The Recovery picker observes preloaded train members at discovery and
+rechecks membership from fresh records before execution.
 Preloading pending proposals and deployment stages for the dependency
 summary does not change the member authority or repair gates modelled here.
 -/
