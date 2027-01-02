@@ -21,7 +21,16 @@ module Api
           )
           from_template = nil
 
-          if params[:from_template].present?
+          if params[:duplicate].present?
+            source = ScheduledTasks::ScheduleActions.scope(Syrus::Host::Current.user, "duplicate", repository_id: repository.id)
+              .find(params[:duplicate])
+            unless ScheduledTasks::ScheduleActions.revision(source) == params[:revision]
+              return render_error("stale_action", I18n.t("scheduled_tasks.actions.stale"), status: :conflict)
+            end
+            task.assign_attributes(source.attributes.slice("name", "prompt", "skill_name", "skill_args", "kind",
+              "cron_expression", "schedule_input", "schedule_expression", "schedule_timezone", "fire_at",
+              "pr_pileup_policy", "auto_approve_mode"))
+          elsif params[:from_template].present?
             from_template = ScheduledTasks::CronTemplate.where(user_id: Syrus::Host::Current.user.id).find_by(id: params[:from_template])
             assign_from_template(task, from_template) if from_template
           elsif params[:preset].present?
@@ -64,12 +73,17 @@ module Api
             assign_from_template(task, template) if template
           end
 
-          if task.save
-            render json: task_mutation_payload(task, "Scheduled task created."), status: :created
-          else
-            render_error("validation_failed", task.errors.full_messages.to_sentence,
-                         status: :unprocessable_content)
+          binding = params.dig(:scheduled_task, :action_source)
+          ScheduledTasks::ScheduleActions.with_draft(binding, "duplicate", repository_id: repository.id) do
+            if task.save
+              render json: task_mutation_payload(task, "Scheduled task created."), status: :created
+            else
+              render_error("validation_failed", task.errors.full_messages.to_sentence,
+                           status: :unprocessable_content)
+            end
           end
+        rescue Syrus::Host::Actions::Stale
+          render_error("stale_action", I18n.t("scheduled_tasks.actions.stale"), status: :conflict)
         end
 
         def repository_update
@@ -107,15 +121,21 @@ module Api
           task = find_mutable_task
           return unless task
 
-          task.structured_intent = unsafe_hash(params.dig(:scheduled_task, :structured_intent))
-          task.skill_args = scheduled_task_skill_args
+          binding = params.dig(:scheduled_task, :action_source)
+          ScheduledTasks::ScheduleActions.with_draft(binding, "edit", id: params[:id]) do |locked|
+            task = locked if locked
+            task.structured_intent = unsafe_hash(params.dig(:scheduled_task, :structured_intent))
+            task.skill_args = scheduled_task_skill_args
 
-          if task.update(scheduled_task_params)
-            render json: task_mutation_payload(task, "Scheduled task updated.")
-          else
-            render_error("validation_failed", task.errors.full_messages.to_sentence,
-                         status: :unprocessable_content)
+            if task.update(scheduled_task_params)
+              render json: task_mutation_payload(task, "Scheduled task updated.")
+            else
+              render_error("validation_failed", task.errors.full_messages.to_sentence,
+                           status: :unprocessable_content)
+            end
           end
+        rescue Syrus::Host::Actions::Stale
+          render_error("stale_action", I18n.t("scheduled_tasks.actions.stale"), status: :conflict)
         end
 
         def destroy
@@ -227,6 +247,7 @@ module Api
 
         def task_summary_json(task)
           {
+            revision: ScheduledTasks::ScheduleActions.revision(task),
             id: task.id,
             name: task.name,
             kind: task.kind,

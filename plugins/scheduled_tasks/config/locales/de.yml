@@ -1,6 +1,9 @@
 ---
 de:
   scheduled_tasks:
+    actions:
+      stale: Das Ziel hat sich geändert oder ist nicht verfügbar. Wähle es erneut aus.
+      already_run: In diesem Zeitfenster bereits ausgeführt.
     navigation:
       tasks:
         parent: Zeitpläne

@@ -1,3 +1,4 @@
+import { RunPreview } from "./RunPreview"
 import { useLocation } from "react-router-dom"
 
 import { CronTemplateDetailRoute, CronTemplateFormRoute, CronTemplatesIndex } from "./CronTemplates"
@@ -12,6 +13,8 @@ import { ScheduledTaskDetailRoute, ScheduledTaskFormRoute, ScheduledTasksIndex }
 export default function ScheduledTasksPage() {
   const location = useLocation()
   const path = location.pathname.replace(/^\/app-shell/, "") || "/"
+
+  if (/^\/(scheduled_tasks|cron_templates)\/\d+$/.test(path) && new URLSearchParams(location.search).get("preview") === "1") return <RunPreview />
 
   if (path.startsWith("/repositories/")) {
     return path.endsWith("/new") ? <ScheduledTaskFormRoute mode="new" /> : <RepositoryScheduledTasksRoute />

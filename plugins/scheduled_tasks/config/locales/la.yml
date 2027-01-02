@@ -1,6 +1,9 @@
 ---
 la:
   scheduled_tasks:
+    actions:
+      stale: Res mutata est aut praesto non est. Iterum elige.
+      already_run: Hoc intervallo iam exsecutum est.
     navigation:
       tasks:
         parent: Consilia

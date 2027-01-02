@@ -1,3 +1,5 @@
+import { withActionSource } from "../api/actionSource"
+import { useActionPublisher } from "@app/pluginSdk"
 import { RelativeTimestamp } from "@app/components/RelativeTimestamp"
 import { AbsoluteTimestamp } from "@app/components/AbsoluteTimestamp"
 import { PageHeading } from "@app/components/Heading"
@@ -157,7 +159,11 @@ export function ScheduledTaskFormRoute({ mode }: { mode: "new" | "edit" }) {
   // before it can even fetch the (per-repository) new-task form payload.
   const needsRepositoryPick = mode === "new" && !routeRepositoryId
   const fromTemplate = new URLSearchParams(location.search).get("from_template")
-  const preset = new URLSearchParams(location.search).get("preset")
+  const search = new URLSearchParams(location.search)
+  const preset = search.get("preset")
+  const duplicate = search.get("duplicate")
+  const revision = search.get("revision")
+  const followUp = search.get("follow_up")
   const basePath = tasksBase(location.pathname)
 
   const repositoryOptions = useQuery({
@@ -166,8 +172,8 @@ export function ScheduledTaskFormRoute({ mode }: { mode: "new" | "edit" }) {
     enabled: needsRepositoryPick && repositoryId.length === 0
   })
   const form = useQuery({
-    queryKey: ["scheduled_tasks", "new", repositoryId, fromTemplate, preset],
-    queryFn: () => fetchNewScheduledTaskForm(repositoryId, fromTemplate, preset),
+    queryKey: ["scheduled_tasks", "new", repositoryId, fromTemplate, preset, duplicate, revision],
+    queryFn: () => fetchNewScheduledTaskForm(repositoryId, fromTemplate, preset, duplicate, revision),
     enabled: mode === "new" && repositoryId.length > 0
   })
   const detail = useQuery({
@@ -179,6 +185,13 @@ export function ScheduledTaskFormRoute({ mode }: { mode: "new" | "edit" }) {
   const loading = mode === "new" ? form.isPending : detail.isPending
   const error = form.error || detail.error
   const initial = mode === "new" && form.data ? formInput(form.data.task) : detail.data ? detailInput(detail.data.task) : null
+  if (mode === "new" && initial && followUp && /^\d{4}-\d{2}-\d{2}$/.test(followUp)) {
+    initial.kind = "one_shot"
+    initial.fire_at = followUp + "T09:00"
+    initial.schedule_timezone = Intl.DateTimeFormat().resolvedOptions().timeZone
+    initial.name = scheduledTasksT("actions.followUp")
+  }
+  const stale = mode === "edit" && revision && detail.data && revision !== detail.data.task.revision
   const options = localizeAutoApproveOptions(form.data?.options || detail.data?.options || fallbackOptions(scheduledTasksT), scheduledTasksT)
   const repository = form.data?.repository || detail.data?.task.repository
   const skillsRepositoryId = repository ? String(repository.id) : repositoryId
@@ -202,13 +215,14 @@ export function ScheduledTaskFormRoute({ mode }: { mode: "new" | "edit" }) {
         <>
           {loading ? <PanelMessage>{t("scheduled_tasks.loading_form")}</PanelMessage> : null}
           {error ? <ScheduledTasksError error={error} /> : null}
-          {!loading && !error && initial ? (
+          {stale ? <PanelMessage tone="error">{scheduledTasksT("actions.stale")}</PanelMessage> : null}
+          {!loading && !error && !stale && initial ? (
             <ScheduledTaskForm
               basePath={basePath}
               fromTemplate={fromTemplate}
               id={Number(id)}
               initial={initial}
-              key={`${mode}:${id || repositoryId}:${fromTemplate || ""}:${preset || ""}`}
+              key={`${mode}:${id || repositoryId}:${fromTemplate || ""}:${preset || ""}:${duplicate}:${revision}:${followUp}`}
               mode={mode}
               options={options}
               repositoryId={repositoryId}
@@ -393,6 +407,8 @@ function TaskDetail({ payload, basePath, prefix }: { payload: ScheduledTaskDetai
   const { t } = useT("settings")
   const queryClient = useQueryClient()
   const navigate = useNavigate()
+  const task = payload.task
+  useActionPublisher({ current: task.revision ? { type: "scheduled_task", id: String(task.id), revision: task.revision } : undefined })
   const [notice, setNotice] = useState<string | null>(payload.message || null)
 
   const command = useMutation({
@@ -603,6 +619,7 @@ function ScheduledTaskForm({
 }) {
   const { t } = useT("settings")
   const { t: tJobs } = useT("jobs")
+  const { t: scheduleLabels } = useT("scheduled_tasks")
   const queryClient = useQueryClient()
   const navigate = useNavigate()
   const [values, setValues] = useState<ScheduledTaskInput>(initial)
@@ -623,11 +640,12 @@ function ScheduledTaskForm({
     setValues((current) => ({ ...current, skill_name: skill.name, skill_args: initialArgs(skill) }))
   }
 
+  const { search } = useLocation()
   const save = useMutation({
     mutationFn: (structuredIntent: Record<string, unknown> | null) =>
       mode === "new"
-        ? createScheduledTask(repositoryId, submitInput(values, structuredIntent), fromTemplate)
-        : updateScheduledTask(id, submitInput(values, structuredIntent)),
+        ? createScheduledTask(repositoryId, withActionSource(submitInput(values, structuredIntent), search), fromTemplate)
+        : updateScheduledTask(id, withActionSource(submitInput(values, structuredIntent), search)),
     onSuccess: (payload) => {
       void queryClient.invalidateQueries({ queryKey: ["scheduled_tasks"] })
       navigate(`${basePath}/${payload.task.id}`)
@@ -681,6 +699,7 @@ function ScheduledTaskForm({
         <Form.Field controlId="scheduled-task-fire-at">
           <Form.Label>{t("scheduled_tasks.field_fire_at")}</Form.Label>
           <Form.Input onChange={(event) => setValues({ ...values, fire_at: event.target.value })} type="datetime-local" value={values.fire_at} />
+          <Form.HelpText>{scheduleLabels("actions.zone", { zone: Intl.DateTimeFormat().resolvedOptions().timeZone })}</Form.HelpText>
         </Form.Field>
       ) : (
         <>

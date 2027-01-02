@@ -5,6 +5,8 @@ from Admin -> Plugins stops schedules firing and removes the Schedules pages,
 nav entries, repository tab, and chat tools; the schedules an operator already
 configured are kept, and come back when it is re-enabled.
 
+Schedule actions use your current schedule or template, or let you choose an eligible target. Preview shows up to five upcoming times in the saved timezone. Duplicate schedule opens a new draft in the same repository. Review the prompt or skill, cadence, and approval settings before saving. The copy has its own run history. Pause, resume, run now and deletion require confirmation. Deleting a schedule archives it.
+
 When the optional `calendar` plugin is enabled, Scheduled Tasks contributes
 operator-accessible repository tasks to Calendar. Calendar expands cron/RRULE
 and one-shot occurrences only for its requested window and the task's active

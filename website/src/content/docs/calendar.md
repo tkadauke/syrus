@@ -19,3 +19,5 @@ identity. Their occurrences distinguish work waiting for a serialized turn
 from work that actually started, and correlate the resulting background
 Workflow's actual start, finish, duration, and outcome. Calendar stays
 optional: turning it off never pauses or otherwise changes a scheduled task.
+
+Calendar actions can jump to today, select a date, show a date range in the agenda, or filter events by source. Dates use the browser timezone and include both endpoints. With Scheduled Tasks enabled and write access to a repository, Schedule follow-up opens a one-shot draft for the focused event’s day or the selected date. Choose a repository, review the local time, and enter the prompt before saving.
