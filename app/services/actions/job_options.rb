@@ -59,12 +59,12 @@ module Actions
     end
 
     def owners
-      direct = RepositoryMembership.where(repository: @job.repository).select(:user_id)
-      teams = TeamRepository.where(repository: @job.repository).select(:team_id)
+      direct = RepositoryMembership.at_least("read").where(repository: @job.repository).select(:user_id)
+      teams = TeamRepository.at_least("read").where(repository: @job.repository).select(:team_id)
       members = TeamMembership.where(team_id: teams).select(:user_id)
       eligible = User.where(id: direct).or(User.where(id: members)).or(User.where(global_role: "admin"))
-      eligible.where("email_address LIKE :pattern OR name LIKE :pattern OR first_name LIKE :pattern OR last_name LIKE :pattern", pattern: @pattern).order(:id).limit(LIMIT).filter_map do |candidate|
-        [ candidate.id, "#{candidate.display_name} · #{candidate.email_address}" ] if @job.repository.member_at_least?(candidate, "read")
+      eligible.where("email_address LIKE :pattern OR name LIKE :pattern OR first_name LIKE :pattern OR last_name LIKE :pattern", pattern: @pattern).order(:id).limit(LIMIT).map do |candidate|
+        [ candidate.id, "#{candidate.display_name} · #{candidate.email_address}" ]
       end
     end
 
@@ -84,10 +84,10 @@ module Actions
 
     def epics(assignment: false)
       scope = Epic.accessible_to(@user)
+      scope = scope.where.not(id: @job.dependencies.where.not(depends_on_epic_id: nil).select(:depends_on_epic_id))
       if assignment
         scope = scope.where(repository_id: @job.repository_id, user_id: @job.user_id).where.not(state: %w[archived done])
       else
-        scope = scope.where.not(id: @job.dependencies.where.not(depends_on_epic_id: nil).select(:depends_on_epic_id))
         scope = scope.where.not(id: @job.epic_id) if @job.epic_id
       end
       scope.where("epics.title LIKE ? OR epics.number = ?", @pattern, @query.sub(/\AEPIC-/i, "").to_i)

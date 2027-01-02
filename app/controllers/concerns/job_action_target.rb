@@ -43,7 +43,7 @@ module JobActionTarget
         Epic.lock.find(epic_id) if epic_id
         job = owner.scope.lock.find_by(id: id)
         check.call(job)
-        job.reload.save! if response.successful? && %w[addTag removeTag removeDependency removeEpicDependency detach].include?(key)
+        job.reload(lock: true).save! if response.successful? && %w[addTag removeTag removeDependency removeEpicDependency detach].include?(key)
       end
     end
   end

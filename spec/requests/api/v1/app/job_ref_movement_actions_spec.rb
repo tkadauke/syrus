@@ -47,6 +47,9 @@ RSpec.describe "App API job ref-movement actions", type: :request do
     sign_in_as(user)
     enable_send_job_upstream!
     target = { type: "job", id: job.id.to_s, revision: job.entity_revision.to_s }
+    context = { account: user.id, provider: "core.jobCollaboration", route: "/jobs", selection: [] }
+    post "/api/v1/app/actions/lookup", params: context.merge(command: "move", query: ""), as: :json
+    expect(response.parsed_body.fetch("rows").pluck("id")).to eq([ job.id.to_s ])
     options = { account: user.id, target:, command: "move" }
     post app_job_path("/collaboration/options"), params: options, as: :json
     expect(response).to have_http_status(:ok)
@@ -61,6 +64,8 @@ RSpec.describe "App API job ref-movement actions", type: :request do
     post app_job_path("/ref_movement_actions"), params: action.merge(review:), as: :json
     expect(response).to have_http_status(:ok)
     expect(RefMovementAction.where(job:).sole).to be_dispatched
+    post "/api/v1/app/actions/discover", params: context, as: :json
+    expect(response.parsed_body.fetch("rows")).to include(include("key" => "move", "disabled" => be_present))
     post app_job_path("/collaboration/options"), params: options, as: :json
     expect(response).to have_http_status(:conflict)
   end

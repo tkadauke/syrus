@@ -47,11 +47,81 @@ RSpec.describe "Job collaboration actions", type: :request do
     expect(discover(target.merge(id: other.id.to_s))).to be_empty
   end
 
+  def lookup(command)
+    post "/api/v1/app/actions/lookup", params: context.merge(command:, query: ""), as: :json
+    expect(response.parsed_body.fetch("failed")).to be(false)
+    response.parsed_body.fetch("rows").pluck("id")
+  end
+
+  it "offers no explicit commands when the account cannot see any Jobs" do
+    outsider = Factories.user(admin: false)
+    sign_in_as(outsider)
+    post "/api/v1/app/actions/discover", params: context.merge(account: outsider.id), as: :json
+    expect(response.parsed_body).to include("failed" => false, "rows" => [])
+  end
+
+  it "hides explicit commands without an eligible target and looks beyond newer ineligible Jobs" do
+    expect(discover(nil)).not_to include("answer", "move", "unpin", "detach", "feedback", "removeDependency")
+    Actions::Catalog::MAX.times do |index|
+      Factories.job_record(repository:, issue_number: 100 + index, investigation: true)
+    end
+    expect(lookup("assignEpic")).to eq([ job.id.to_s ])
+    job.update!(investigation: true)
+    expect(discover(nil)).not_to include("assignEpic")
+  end
+
+  def reads
+    count = 0
+    subscriber = ->(*args) { count += 1 if args.last[:sql].match?(/\bSELECT\b/i) && !args.last[:cached] }
+    ActiveRecord::Base.uncached { ActiveSupport::Notifications.subscribed(subscriber, "sql.active_record") { yield } }
+    count
+  end
+
+  it "batches visibility, pin and owner membership reads as pickers grow" do
+    owner = Actions::Providers::JobCollaboration.new(admin)
+    choices = -> { Actions::JobOptions.new(admin, job, owner).for("owner", "").fetch(:choices) }
+    pickers = -> { [ lookup("priority"), lookup("pin"), choices.call ] }
+    pickers.call
+    baseline = reads { pickers.call }
+    6.times do |index|
+      Factories.job_record(repository:, issue_number: 200 + index)
+      RepositoryMembership.create!(repository:, user: Factories.user, role: "read")
+    end
+    # Allow incidental request bookkeeping, but not a read per additional row.
+    expect(reads { pickers.call }).to be <= baseline + 3
+    expect(lookup("pin")).to match_array(repository.jobs.ids.map(&:to_s))
+  end
+
+  it "preserves an Epic prerequisite when assignment would make the Job wait on itself" do
+    epic = Factories.epic(repository:)
+    plan("addEpicDependency", epic.id)
+    expect(response).to have_http_status(:ok)
+    target[:revision] = job.reload.entity_revision.to_s
+    expect(options("assignEpic").fetch("choices").map(&:first)).not_to include(epic.id)
+    plan("assignEpic", epic.id)
+    expect(response).to have_http_status(:conflict)
+    expect(job.reload.epic_id).to be_nil
+    expect(job.dependencies.sole.depends_on_epic).to eq(epic)
+  end
+
+  it "rejects the current Epic as a prerequisite after assignment" do
+    epic = Factories.epic(repository:)
+    plan("assignEpic", epic.id)
+    expect(response).to have_http_status(:ok)
+    target[:revision] = job.reload.entity_revision.to_s
+    plan("addEpicDependency", epic.id)
+    expect(response).to have_http_status(:conflict)
+    expect(job.reload.epic).to eq(epic)
+    expect(job.dependencies).to be_empty
+  end
+
   it "persists personal pins and priority through the guarded product endpoints" do
     post "#{path}/pin", params: guard("pin"), as: :json
     expect(response).to have_http_status(:ok)
     expect(user.job_pins.exists?(job:)).to be(true)
     expect(discover).to include("unpin")
+    expect(discover(nil)).not_to include("pin")
+    expect(lookup("unpin")).to eq([ job.id.to_s ])
     post "#{path}/pin", params: guard("pin"), as: :json
     expect(response).to have_http_status(:conflict)
     patch "#{path}/priority", params: guard("priority").merge(priority: "high"), as: :json
@@ -185,10 +255,12 @@ RSpec.describe "Job collaboration actions", type: :request do
       questions: [ { "question" => "Ready?", "options" => nil, "multiple" => false } ])
     current = target.merge(id: active.id.to_s, revision: active.reload.entity_revision.to_s)
     expect(discover(current)).to include("answer")
+    expect(lookup("answer")).to eq([ active.id.to_s ])
     post "/api/v1/app/agent_questions/#{question.id}/answer", params: guard("answer").merge(answers: [ "Yes" ]), as: :json
     expect(response).to have_http_status(:conflict)
     question.withdraw!
     expect(discover(current)).not_to include("answer")
+    expect(discover(nil)).not_to include("answer")
   end
 
   it "withdraws reversal when disabled and binds confirmation to the verified plan" do
@@ -198,6 +270,7 @@ RSpec.describe "Job collaboration actions", type: :request do
     with_landed_commit(job) do |sha|
       target[:revision] = job.reload.entity_revision.to_s
       expect(discover).to include("plan", "unland")
+      expect(lookup("plan")).to eq([ job.id.to_s ])
       get "#{path}/unland", params: guard("unland")
       expect(response.parsed_body.fetch("commits")).to eq([ sha ])
       review = response.parsed_body.fetch("review")
@@ -207,16 +280,20 @@ RSpec.describe "Job collaboration actions", type: :request do
       post "#{path}/unland", params: guard("unland").merge(review:), as: :json
       expect(response).to have_http_status(:created)
       expect(job.rollback_jobs.reload.sole.user).to eq(user)
+      expect(discover(nil)).not_to include("plan", "unland")
     end
   end
 
   it "limits feedback and failure explanation to the right state and preserves the discussion context" do
     job.update!(state: "failed")
     expect(discover).to include("feedback", "failure")
+    expect(lookup("failure")).to eq([ job.id.to_s ])
     post "#{path}/start_chat", params: guard("failure").merge(message: "Explain this failure"), as: :json
     expect(response).to have_http_status(:ok)
     expect(job.reload.discussion_chat.chat_attachments.pluck(:attachable_id)).to include(job.id)
     expect(discover).not_to include("discussion")
+    expect(discover(nil)).not_to include("discussion")
+    expect(lookup("failure")).to eq([ job.id.to_s ])
   end
 
   it "checks validity before putting invalid work back in the queue" do

@@ -56,7 +56,7 @@ export default {
         key,
         inventory: [id],
         label: t(key),
-        group: t("group"),
+        group: i18n.t("jobs:column_job"),
         aliases: ["priority", "feedback", "identifier"].includes(key) ? [t(key + "Aliases")] : [],
         icon: key === "pin" || key === "unpin" ? PinIcon : JobIcon,
         target: current ? ("current" as const) : ("explicit" as const),
