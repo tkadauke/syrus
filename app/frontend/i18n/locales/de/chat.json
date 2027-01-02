@@ -271,6 +271,8 @@
   "rename_chat_label": "Chat-Name",
   "save": "Speichern",
   "unable_to_rename": "Chat konnte nicht umbenannt werden.",
+  "unarchive": "Aus Archiv holen",
+  "unable_to_unarchive": "Chat konnte nicht aus dem Archiv geholt werden.",
   "archive": "Chat archivieren",
   "archive_chat_title": "Chat archivieren",
   "archive_confirm_body": "Dadurch wird der Chat archiviert und sein aktiver Arbeitsbereich entfernt. Der archivierte Chat bleibt sichtbar, wenn archivierte Chats angezeigt werden.",

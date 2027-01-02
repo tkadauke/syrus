@@ -471,7 +471,10 @@ Archive and clear-history mutate the shared conversation and are therefore
 owner-only, as is the session-level sidebar pin. Archiving soft-deletes the
 chat, removes its active workspace, and stops in-flight work. Archived chats
 are omitted from the sidebar by default; enable **Show archived chats** in the
-recent-chat sidebar settings to include labeled, non-navigable archive rows.
+recent-chat sidebar settings. The owner can select **Unarchive** beside a
+disabled row to reopen the same conversation. Search entries and the workspace
+are rebuilt. Removed workspace files, revoked shares, cancelled wakeups and
+stopped turns stay gone. Hiding and unhiding only change personal visibility.
 
 The recent-chat sidebar also summarizes Jobs created from confirmed proposals
 in a chat and Jobs for which that chat is the earliest active discussion

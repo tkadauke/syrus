@@ -192,6 +192,7 @@ module ChatIndexPayload
         mode: chat_session.mode,
         chat_path: chat_path(chat_session),
         archived_at: chat_session.deleted_at&.iso8601,
+        independently_archivable: chat_session.independently_archivable?,
         repository: repository ? repository_json(repository).merge(repository_path: repository_path(repository)) : nil,
         turn_in_flight: chat_session.turn_in_flight?,
         agent_busy: context.fetch(:agent_busy_ids).include?(chat_session.id),

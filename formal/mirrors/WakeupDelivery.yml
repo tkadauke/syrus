@@ -24,6 +24,10 @@ models:
       scheduled: other fire jobs and the sweep stand down until that retry is
       overdue by ChatWakeup::RETRY_LOST_AFTER (the model's lost-job recovery).
   mirrors:
+  - path: app/models/chat_session.rb
+    owner: ChatSession
+    method: restore_from_archive!
+    sha: 7ebf6c42d8001d3a
   - path: app/models/chat_wakeup.rb
     owner: ChatWakeup
     method: enqueue_fire_job
@@ -43,4 +47,4 @@ models:
   - path: app/models/chat_session.rb
     owner: ChatSession
     method: soft_delete_by!
-    sha: a0b22372fdcf6911
+    sha: 2e7c54751934172b

@@ -842,6 +842,7 @@
         "chat_sessions_unique_index_chat_sessi_f1d64b4ce042": {"family": "unique","key": "index_chat_sessions_on_user_id_and_system_kind","sources": ["db/schema.rb"],"adapters": ["mysql","sqlite"]}
       },
       "unresolved_ids": [
+        "archived_through_message_id",
         "current_turn_message_id"
       ]
     },

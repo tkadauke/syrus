@@ -24,6 +24,8 @@ module Syrus
         end
       end
 
+      def self.restore_from_archive!(chat) = chat.restore_from_archive!
+
       def self.effort_levels = ::ChatSession::EFFORT_LEVELS
 
       def self.enqueue_turn(chat, message) = ::ChatSessions::Creator.enqueue_turn(chat, message)

@@ -897,6 +897,7 @@ en:
       messages:
         coworker_about_updated: "Coworker About text updated."
         authorization_item_decided: "Permission decision recorded."
+      unarchive: "unarchive"
       errors:
         shared_read_only: "Shared chats are read-only."
         unknown_user_id: "Unknown user id."
@@ -962,6 +963,7 @@ en:
         preview_mode_required: "Choose a static or interactive preview mode."
         source_relay_unavailable: "Source preview relay is unavailable."
         repository_file_not_found: "File not found in attached repository."
+        managed_archive: "This chat is archived and restored through its parent."
         owner_action_required: "Only the chat owner can %{action} this chat."
         not_found: "Chat not found."
         invalid_source_path: "Invalid source file path."

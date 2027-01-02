@@ -11,7 +11,7 @@ The stale-check domain is an in-flight, non-deleted chat whose recorded turn
 message is still active.  Ruby conservatively refuses to fail a chat outside
 that domain: `turn_in_flight? = false` or a missing/soft-deleted turn message
 makes `confirmed_dead_turn` return false.  `begin_turn_for!` also refuses a
-deleted chat after taking its row lock.  The model abstracts each queue job and
+deleted chat or an archived message after taking its row lock.  The model abstracts each queue job and
 explicitly attributed live agent to its recorded turn id.  Ruby's legacy
 fallback that treats an un-attributed process started after the message as
 live is outside the domain and is conservative: it can only prevent failure or
@@ -82,6 +82,22 @@ def beginTurn (s : State) (turn : Turn) : State :=
   match s.current with
   | none => { s with current := some turn }
   | some current => if dead s current then { s with current := some turn } else s
+
+/-- The archive guard runs before admission and again under the claim lock.
+The execution protocol below only sees jobs that pass this guard. -/
+def beginUnlessArchived (s : State) (turn : Turn) (deleted : Bool)
+    (throughId : Option TurnId) : State :=
+  if deleted || throughId.any (turn.id ≤ ·) then s else beginTurn s turn
+
+theorem restored_chat_rejects_old_turn (s : State) (turn : Turn) (cutoff : TurnId)
+    (old : turn.id ≤ cutoff) :
+    beginUnlessArchived s turn false (some cutoff) = s := by
+  simp [beginUnlessArchived, Option.any, old]
+
+theorem restored_chat_accepts_fresh_candidate (s : State) (turn : Turn) (cutoff : TurnId)
+    (fresh : cutoff < turn.id) :
+    beginUnlessArchived s turn false (some cutoff) = beginTurn s turn := by
+  simp [beginUnlessArchived, Option.any, Nat.not_le.mpr fresh]
 
 /-- A finishing turn clears the recorded identity only when it still owns it. -/
 def endTurn (s : State) (id : TurnId) : State :=
