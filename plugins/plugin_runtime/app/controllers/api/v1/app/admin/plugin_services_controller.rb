@@ -44,6 +44,8 @@ module Api
           end
 
           def remove_volume
+            return unless current_target?("remove")
+
             controls.remove_volume!(params[:name])
             head :no_content
           rescue ::PluginRuntime::Controls::Error, ::PluginRuntime::Client::Error => e
@@ -70,7 +72,21 @@ module Api
             result
           end
 
+          def current_target?(key)
+            return true unless params.key?(:revision)
+
+            if params[:account].to_s == Syrus::Host::Current.user.id.to_s
+              return true if ::PluginRuntime::ActionProvider.choices(key).any? do |row|
+                row[:id] == params[:name] && row[:revision] == params[:revision]
+              end
+            end
+            head :conflict
+            false
+          end
+
           def act(action)
+            return unless current_target?(action.to_s.delete_suffix("!"))
+
             status = controls.public_send(action, params[:name])
             render json: { service: status.to_h }
           rescue ::PluginRuntime::Controls::Error, ::PluginRuntime::Client::Error => e

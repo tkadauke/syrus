@@ -118,16 +118,16 @@ export function createCredentialStoreCredential(input: CredentialStoreInput) {
   return postJson<CredentialStoreMutationPayload>(BASE, { credential: input })
 }
 
-export function updateCredentialStoreCredential(id: number, input: CredentialStoreInput) {
-  return patchJson<CredentialStoreMutationPayload>(`${BASE}/${id}`, { credential: input })
+export function updateCredentialStoreCredential(id: number, input: CredentialStoreInput, revision?: string) {
+  return patchJson<CredentialStoreMutationPayload>(`${BASE}/${id}`, { credential: input, revision })
 }
 
-export function rotateCredentialStoreCredential(id: number, payload: string) {
-  return postJson<CredentialStoreMutationPayload>(`${BASE}/${id}/rotate`, { credential: { payload } })
+export function rotateCredentialStoreCredential(id: number, payload: string, revision?: string) {
+  return postJson<CredentialStoreMutationPayload>(`${BASE}/${id}/rotate`, { credential: { payload }, revision })
 }
 
-export function revokeCredentialStoreCredential(id: number) {
-  return postJson<CredentialStoreMutationPayload>(`${BASE}/${id}/revoke`, {})
+export function revokeCredentialStoreCredential(id: number, revision?: string) {
+  return postJson<CredentialStoreMutationPayload>(`${BASE}/${id}/revoke`, { revision })
 }
 
 export function deleteCredentialStoreCredential(id: number) {

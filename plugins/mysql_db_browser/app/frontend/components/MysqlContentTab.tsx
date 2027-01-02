@@ -1,3 +1,4 @@
+import { type BrowserTarget, profileId } from "../api/browserTarget"
 import { keepPreviousData, useQuery } from "@tanstack/react-query"
 import { useState } from "react"
 import { useLocation } from "react-router-dom"
@@ -15,7 +16,7 @@ const PER_PAGE = 50
 // the filterSchema it renders from comes straight from the content
 // response, which derives it from the table's introspected columns
 // (MysqlDbBrowser::FilterSchemaBuilder) - no bespoke filter-chip UI here.
-export function MysqlContentTab({ connectionId, database, table }: { connectionId: number; database: string; table: string }) {
+export function MysqlContentTab({ connectionId, database, table }: { connectionId: BrowserTarget; database: string; table: string }) {
   const { t } = useT("mysql_db_browser")
   const location = useLocation()
   const [sort, setSort] = useState<MysqlGridSort | null>(null)
@@ -70,7 +71,7 @@ export function MysqlContentTab({ connectionId, database, table }: { connectionI
             onSort={onSort}
             rows={content.data.rows}
             sort={sort}
-            storageKey={`syrus.mysql_db_browser.content.${connectionId}.${database}.${table}.columns`}
+            storageKey={`syrus.mysql_db_browser.content.${profileId(connectionId)}.${database}.${table}.columns`}
           />
           <div className="flex shrink-0 items-center justify-between text-sm text-gray-600 dark:text-gray-400">
             <span>{t("content_page", { page })}</span>

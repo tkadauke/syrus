@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { useMemo, useState, type ComponentType, type FormEvent, type ReactNode } from "react"
-import { useLocation } from "react-router-dom"
+import { useActionPublisher } from "@app/pluginSdk"
+import { useEffect, useId, useRef, useMemo, useState, type ComponentType, type FormEvent, type ReactNode, type RefObject } from "react"
+import { useLocation, useNavigate } from "react-router-dom"
 import {
   Button,
   Checkbox,
@@ -115,6 +116,7 @@ const CREDENTIAL_SORT_ACCESSORS: Record<SortColumn, (credential: CredentialStore
 }
 
 type Draft = {
+  enrollment?: string
   id: number | null
   name: string
   description: string
@@ -161,7 +163,7 @@ const EMPTY_DRAFT: Draft = {
   ssh_fingerprint: ""
 }
 
-type CredentialModalState = { mode: "create" } | { mode: "edit"; credential: CredentialStoreCredential }
+type CredentialModalState = { mode: "create"; enrollment?: string; account?: string } | { mode: "edit"; credential: CredentialStoreCredential }
 type RotationModalState = { credential: CredentialStoreCredential }
 type JsonField = "safe_metadata" | "target_constraints"
 type ValidationErrors = Partial<Record<JsonField, string>>
@@ -172,8 +174,13 @@ export function CredentialStoreAdmin() {
   const location = useLocation()
   const queryClient = useQueryClient()
   const [credentialModal, setCredentialModal] = useState<CredentialModalState | null>(null)
+  const navigate = useNavigate()
+  const [reviewRevision, setReviewRevision] = useState<string>()
+  const [review, setReview] = useState<CredentialStoreCredential | null>(null)
+  const [stale, setStale] = useState(false)
   const [rotationModal, setRotationModal] = useState<RotationModalState | null>(null)
 
+  useActionPublisher({ current: credentialModal || review || rotationModal ? { type: "credential_form", id: "modal", revision: "1" } : undefined })
   const query = useQuery({
     queryKey: QUERY_KEY,
     queryFn: fetchCredentialStore
@@ -181,7 +188,7 @@ export function CredentialStoreAdmin() {
 
   const saveCredential = useMutation({
     mutationFn: ({ id, input }: { id: number | null; input: CredentialStoreInput }) =>
-      id ? updateCredentialStoreCredential(id, input) : createCredentialStoreCredential(input),
+      id ? updateCredentialStoreCredential(id, input, reviewRevision) : createCredentialStoreCredential(input),
     onSuccess: (payload) => {
       updateCredentialCache(queryClient, payload.credential)
       setCredentialModal(null)
@@ -189,7 +196,7 @@ export function CredentialStoreAdmin() {
   })
 
   const rotateCredential = useMutation({
-    mutationFn: ({ id, payload }: { id: number; payload: string }) => rotateCredentialStoreCredential(id, payload),
+    mutationFn: ({ id, payload }: { id: number; payload: string }) => rotateCredentialStoreCredential(id, payload, reviewRevision),
     onSuccess: (payload) => {
       updateCredentialCache(queryClient, payload.credential)
       setRotationModal(null)
@@ -197,11 +204,46 @@ export function CredentialStoreAdmin() {
   })
 
   const revokeCredential = useMutation({
-    mutationFn: revokeCredentialStoreCredential,
+    mutationFn: ({ id, revision }: { id: number; revision?: string }) => revokeCredentialStoreCredential(id, revision),
     onSuccess: (payload) => updateCredentialCache(queryClient, payload.credential)
   })
 
+  useEffect(() => {
+    const params = new URLSearchParams(location.hash.slice(1))
+    const action = params.get("action")
+    if (!action || !query.data || query.isFetching) return
+    navigate(location.pathname, { replace: true })
+    setStale(false)
+    if (action === "create") {
+      setCredentialModal({ mode: "create" })
+      return
+    }
+    if (action === "probe" || action === "inspect") {
+      const account = params.get("account")
+      if (
+        !account ||
+        !query.data.options.users.some((user) => String(user.id) === account) ||
+        !query.data.options.credential_types.some((type) => type.name === "ssh_private_key")
+      ) {
+        setStale(true)
+        return
+      }
+      setCredentialModal({ mode: "create", enrollment: action, account })
+      return
+    }
+    const row = query.data.credentials.find((c) => String(c.id) === params.get("id") && c.updated_at === params.get("revision") && c.can_manage)
+    if (!row || (action !== "edit" && row.revoked_at)) {
+      setStale(true)
+      return
+    }
+    setReviewRevision(row.updated_at)
+    if (action === "edit") setCredentialModal({ mode: "edit", credential: row })
+    if (action === "rotate") setRotationModal({ credential: row })
+    if (action === "revoke") setReview(row)
+  }, [location.hash, location.pathname, navigate, query.data, query.isFetching])
+
   function openCredentialModal(modal: CredentialModalState) {
+    setReviewRevision(undefined)
     saveCredential.reset()
     setCredentialModal(modal)
   }
@@ -212,6 +254,7 @@ export function CredentialStoreAdmin() {
   }
 
   function openRotationModal(modal: RotationModalState) {
+    setReviewRevision(undefined)
     rotateCredential.reset()
     setRotationModal(modal)
   }
@@ -235,18 +278,42 @@ export function CredentialStoreAdmin() {
         </Page.Actions>
       </Page.Header>
 
+      {stale && <Notice tone="warning">{t("palette.stale")}</Notice>}
+      {review && (
+        <Modal open labelledBy="revoke-title" onClose={() => setReview(null)} className="w-full max-w-md space-y-4 rounded-lg bg-surface p-5 shadow-xl">
+          <h2 id="revoke-title">{t("palette.review", { name: review.name })}</h2>
+          <Text>
+            #{review.id} · {review.scope_label}
+          </Text>
+          <Toolbar>
+            <Button variant="secondary" onClick={() => setReview(null)}>
+              {t("cancel")}
+            </Button>
+            <Button
+              variant="danger"
+              disabled={revokeCredential.isPending}
+              onClick={() => {
+                setReview(null)
+                revokeCredential.mutate({ id: review.id, revision: review.updated_at })
+              }}
+            >
+              {t("revoke")}
+            </Button>
+          </Toolbar>
+        </Modal>
+      )}
       {query.isPending ? <Notice>{t("loading")}</Notice> : null}
       {query.isError ? <Notice tone="danger">{errorMessage(query.error, t("load_error"))}</Notice> : null}
       {revokeCredential.isError ? <Notice tone="danger">{errorMessage(revokeCredential.error, t("revoke_error"))}</Notice> : null}
       {query.data ? (
         <>
           <CredentialList
-            isRevoking={revokeCredential.isPending ? revokeCredential.variables : null}
+            isRevoking={revokeCredential.isPending ? revokeCredential.variables.id : null}
             pathname={location.pathname}
             payload={query.data}
             search={location.search}
             onEdit={(credential) => openCredentialModal({ mode: "edit", credential })}
-            onRevoke={(id) => revokeCredential.mutate(id)}
+            onRevoke={(id) => revokeCredential.mutate({ id })}
             onRotate={(credential) => openRotationModal({ credential })}
           />
           {credentialModal ? (
@@ -304,7 +371,16 @@ function CredentialFormModal({
   saveError: Error | null
 }) {
   const { t } = useT("credential_store")
-  const [draft, setDraft] = useState<Draft>(() => (modal.mode === "edit" ? draftFromCredential(modal.credential) : EMPTY_DRAFT))
+  const [draft, setDraft] = useState<Draft>(() =>
+    modal.mode === "edit"
+      ? draftFromCredential(modal.credential)
+      : modal.enrollment
+        ? { ...EMPTY_DRAFT, credential_type: "ssh_private_key", scope_id: modal.account ?? "", enrollment: modal.enrollment }
+        : EMPTY_DRAFT
+  )
+  const hostInput = useRef<HTMLInputElement>(null)
+  const manualInput = useRef<HTMLTextAreaElement>(null)
+  const initialFocusRef = draft.enrollment === "inspect" ? manualInput : draft.enrollment === "probe" ? hostInput : undefined
   const [validationErrors, setValidationErrors] = useState<ValidationErrors>({})
   const title = modal.mode === "edit" ? t("form_edit_title") : t("form_create_title")
 
@@ -317,7 +393,7 @@ function CredentialFormModal({
   }
 
   return (
-    <Modal className={CREDENTIAL_MODAL_CLASS} label={title} onClose={onClose} open>
+    <Modal initialFocusRef={initialFocusRef} className={CREDENTIAL_MODAL_CLASS} label={title} onClose={onClose} open>
       <form className="flex min-h-0 flex-col" onSubmit={submit}>
         <div className="border-b border-border px-5 py-4">
           <h2 className="text-lg font-semibold text-text-primary">{title}</h2>
@@ -327,6 +403,8 @@ function CredentialFormModal({
         </div>
         <div className="min-h-0 overflow-y-auto px-5 py-4">
           <CredentialForm
+            hostInput={hostInput}
+            manualInput={manualInput}
             draft={draft}
             payload={payload}
             validationErrors={validationErrors}
@@ -355,13 +433,13 @@ function CredentialFormModal({
 }
 
 function CredentialForm({
+  hostInput,
+  manualInput,
   draft,
   onChange,
   payload,
   validationErrors
-}: {
-  draft: Draft
-  onChange: (draft: Draft) => void
+}: SpecializedFieldsProps & {
   payload: CredentialStorePayload
   validationErrors: ValidationErrors
 }) {
@@ -437,7 +515,13 @@ function CredentialForm({
         <Textarea value={draft.description} onChange={(event) => onChange({ ...draft, description: event.target.value })} />
       </Field>
       {SpecializedFields ? (
-        <SpecializedFields draft={draft} onChange={onChange} />
+        <SpecializedFields
+          hostInput={hostInput}
+          manualInput={manualInput}
+          key={JSON.stringify([draft.scope_type, draft.scope_id])}
+          draft={draft}
+          onChange={onChange}
+        />
       ) : (
         <div className="grid gap-3 lg:grid-cols-2">
           <Field label={t("safe_metadata")}>
@@ -528,12 +612,33 @@ function CredentialForm({
   )
 }
 
-type SpecializedFieldsProps = { draft: Draft; onChange: (draft: Draft) => void }
+type SpecializedFieldsProps = {
+  draft: Draft
+  onChange: (draft: Draft) => void
+  hostInput: RefObject<HTMLInputElement>
+  manualInput: RefObject<HTMLTextAreaElement>
+}
 const CREDENTIAL_FORM_FIELDS: Record<string, ComponentType<SpecializedFieldsProps>> = { ssh_private_key: SshPrivateKeyFields }
 
-function SshPrivateKeyFields({ draft, onChange }: SpecializedFieldsProps) {
+function SshPrivateKeyFields({ draft, onChange, hostInput, manualInput }: SpecializedFieldsProps) {
   const { t } = useT("credential_store")
   const [candidate, setCandidate] = useState<SshHostKeyEnrollment | null>(null)
+  const enrollmentId = useId()
+  const [revision, setRevision] = useState("draft")
+  const confirmButton = useRef<HTMLButtonElement>(null)
+  useActionPublisher({ focus: { type: "ssh_enrollment", id: enrollmentId, revision: candidate ? revision : "draft" } })
+  useEffect(() => {
+    function reveal(event: Event) {
+      const { key, target } = (event as CustomEvent).detail
+      if (target.id !== enrollmentId || target.revision !== (candidate ? revision : "draft")) return
+      const control = key === "confirm" ? confirmButton.current : key === "inspect" ? manualInput.current : hostInput.current
+      if (!control || control.disabled) return
+      event.preventDefault()
+      requestAnimationFrame(() => control.focus())
+    }
+    window.addEventListener("credential_store:enrollment", reveal)
+    return () => window.removeEventListener("credential_store:enrollment", reveal)
+  }, [candidate, enrollmentId, revision, hostInput, manualInput])
   const [manual, setManual] = useState("")
   const [error, setError] = useState<string | null>(null)
   const [pending, setPending] = useState(false)
@@ -555,7 +660,9 @@ function SshPrivateKeyFields({ draft, onChange }: SpecializedFieldsProps) {
     setError(null)
     setCandidate(null)
     try {
-      setCandidate((await request()).enrollment)
+      const value = (await request()).enrollment
+      setRevision(crypto.randomUUID())
+      setCandidate(value)
     } catch (cause) {
       setError(errorMessage(cause, fallback))
     } finally {
@@ -605,13 +712,20 @@ function SshPrivateKeyFields({ draft, onChange }: SpecializedFieldsProps) {
           />
         </Field>
         <Field label={t("ssh_host")}>
-          <Input value={draft.ssh_host} onChange={(event) => changeTarget({ ssh_host: event.target.value })} />
+          <Input disabled={pending} ref={hostInput} value={draft.ssh_host} onChange={(event) => changeTarget({ ssh_host: event.target.value })} />
         </Field>
         <Field label={t("ssh_username")}>
           <Input value={draft.ssh_username} onChange={(event) => onChange({ ...draft, ssh_username: event.target.value })} />
         </Field>
         <Field label={t("ssh_port")}>
-          <Input min="1" max="65535" type="number" value={draft.ssh_port} onChange={(event) => changeTarget({ ssh_port: event.target.value })} />
+          <Input
+            disabled={pending}
+            min="1"
+            max="65535"
+            type="number"
+            value={draft.ssh_port}
+            onChange={(event) => changeTarget({ ssh_port: event.target.value })}
+          />
         </Field>
       </div>
       <ListField
@@ -634,7 +748,15 @@ function SshPrivateKeyFields({ draft, onChange }: SpecializedFieldsProps) {
           {t("ssh_probe")}
         </Button>
         <Field label={t("ssh_manual_line")}>
-          <Textarea value={manual} onChange={(event) => setManual(event.target.value)} />
+          <Textarea
+            disabled={pending}
+            ref={manualInput}
+            value={manual}
+            onChange={(event) => {
+              setCandidate(null)
+              setManual(event.target.value)
+            }}
+          />
         </Field>
         <Button
           disabled={pending || !manual.trim() || !draft.ssh_host}
@@ -651,7 +773,7 @@ function SshPrivateKeyFields({ draft, onChange }: SpecializedFieldsProps) {
             ) : null}
             <Text>{t("ssh_candidate", { type: candidate.key_type, fingerprint: candidate.fingerprint, host: candidate.host, port: candidate.port })}</Text>
             <pre className="overflow-auto whitespace-pre-wrap break-all text-xs">{candidate.known_host}</pre>
-            <Button disabled={pending} onClick={confirm} type="button">
+            <Button ref={confirmButton} disabled={pending} onClick={confirm} type="button">
               {replacing ? t("ssh_confirm_replace") : t("ssh_confirm")}
             </Button>
           </div>

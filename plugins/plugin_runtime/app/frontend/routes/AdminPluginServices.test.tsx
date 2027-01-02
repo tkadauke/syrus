@@ -48,10 +48,10 @@ function payload(overrides: Partial<PluginServicesPayload> = {}): PluginServices
   }
 }
 
-function renderRoute(children: ReactNode) {
+function renderRoute(children: ReactNode, entry = "/admin/plugin_services") {
   render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-      <MemoryRouter initialEntries={["/admin/plugin_services"]}>{children}</MemoryRouter>
+      <MemoryRouter initialEntries={[entry]}>{children}</MemoryRouter>
     </QueryClientProvider>
   )
 }
@@ -67,6 +67,28 @@ function mockApi(list: PluginServicesPayload, onRequest: (path: string, method: 
 afterEach(() => vi.restoreAllMocks())
 
 describe("AdminPluginServices", () => {
+  it("opens logs only for the reviewed service revision", async () => {
+    const data = payload()
+    data.services[0].action_revision = "live"
+    mockApi(data, (path) => (path.includes("/logs?") ? jsonResponse({ logs: "Ready for work", cursor: "end" }) : undefined))
+    renderRoute(<AdminPluginServices />, "/admin/plugin_services#logs=git-mirror&revision=live")
+    expect(await screen.findByText(/Ready for work/)).toBeVisible()
+  })
+
+  it("shows a volume manager failure instead of reporting a stale volume", async () => {
+    mockApi(payload(), (path) => (path.includes("view=volumes") ? jsonResponse({ volumes: [], manager_error: "Manager offline" }) : undefined))
+    renderRoute(<AdminPluginServices />, "/admin/plugin_services#remove=cache&revision=free&account=1")
+    expect(await screen.findByText(/Manager offline/)).toBeVisible()
+    expect(screen.queryByText(/no longer available/)).toBeNull()
+  })
+
+  it("does not offer removal of a volume that came back into use", async () => {
+    const fetchSpy = mockApi(payload({ volumes: [{ name: "cache", service: null, plugin: null, in_use: true, action_revision: "busy" }] }))
+    renderRoute(<AdminPluginServices />, "/admin/plugin_services#remove=cache&revision=free&account=1")
+    expect(await screen.findByText(/no longer available/)).toBeVisible()
+    expect(fetchSpy.mock.calls.some(([, init]) => init?.method === "DELETE")).toBe(false)
+  })
+
   it("lists each plugin service with its state and the actions that apply", async () => {
     mockApi(payload())
 

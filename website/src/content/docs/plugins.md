@@ -1053,6 +1053,25 @@ warning instead of presenting the recorder process's local zero as complete.
 Raw one-minute samples are retained for seven days—the longest window the
 dashboard plots—and a daily recurring task prunes older rows.
 
+### Database, Service and Vault actions
+
+The **Database** commands use the current DB Browser connection or ask you
+to choose one. Choose a database or table in the browser. **Build query**
+opens the builder and **Execute query** opens the SQL editor. Enter and run
+SQL there. **Terminate query** belongs to Admin MySQL and only targets a
+live thread on Syrus’s own MySQL server. MySQL Performance Schema must
+identify the current execution. Review the statement before confirming.
+If the execution or a saved connection changes, choose the target again.
+
+**Service** commands apply to managed Plugin Runtime services. Confirm a
+start, stop or restart, open logs, or review an unused volume on Plugin
+Services before deleting its data.
+
+**Vault** commands open Credential Store for credentials you can manage.
+Probe or inspect an SSH host key in the SSH credential form, verify the
+fingerprint independently, then confirm it there. Keep passwords, keys and
+SQL out of Actions search.
+
 ### DB Browser
 
 Enable Credential Store and DB Browser (`mysql_db_browser`), then open

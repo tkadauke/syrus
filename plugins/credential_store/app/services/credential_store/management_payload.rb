@@ -38,7 +38,7 @@ module CredentialStore
         owner_user: user_json(credential.owner_user),
         last_access: access_event_json(last_access_events[credential.id]),
         created_at: credential.created_at.iso8601,
-        updated_at: credential.updated_at.iso8601
+        updated_at: credential.updated_at.iso8601(6)
       }
     end
 

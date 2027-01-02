@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { useEffect, useRef, useState } from "react"
-import { useLocation } from "react-router-dom"
+import { useActionPublisher } from "@app/pluginSdk"
+import { useLocation, useNavigate } from "react-router-dom"
 import { Button, Checkbox, CodeSurface, DataTable, Notice, Page, PageHeading, Pill, Section, SectionHeading, Select, Text, Toolbar } from "@app/components/ui"
 import { AdminEventFilterBar, AdminEventLogTable, type AdminEventFilterField, type AdminEventLogTableColumn } from "@app/components/AdminEventLogPanel"
 import type { SemanticTone } from "@app/components/ui"
@@ -56,6 +57,17 @@ export function AdminPluginServices() {
     refetchInterval: 60_000
   })
   const payload = services.data
+  const navigate = useNavigate()
+  const target = new URLSearchParams(location.hash.slice(1))
+  const volumeName = target.get("remove")
+  const logs = target.get("logs")
+  const revision = target.get("revision")
+  const selectedVolume = volumes.data?.volumes.find((row) => row.name === volumeName && !row.in_use && row.action_revision === revision)
+  const selectedService = payload?.services.find((row) => row.service === logs && row.actions.includes("logs") && row.action_revision === revision)
+  const panels = new Set([selectedService?.service, logsFor, detailsFor].filter(Boolean))
+  const current = panels.size === 1 ? payload?.services.find((row) => panels.has(row.service)) : undefined
+  useActionPublisher({ current: current?.action_revision ? { type: "service", id: current.service, revision: current.action_revision } : undefined })
+  const closeReview = () => navigate(location.pathname, { replace: true })
 
   return (
     <Page.Root aria-label={t("heading")} gutter="responsive" size="wide">
@@ -80,6 +92,26 @@ export function AdminPluginServices() {
           {!payload.manageable ? <Notice tone="info">{t("external_notice")}</Notice> : null}
           {payload.manager_error ? <Notice tone="warning">{t("manager_unreachable", { error: payload.manager_error })}</Notice> : null}
 
+          {logs &&
+            (selectedService ? <LogsPanel name={selectedService.service} onClose={closeReview} /> : <Notice tone="warning">{t("actions.stale")}</Notice>)}
+          {volumes.data?.manager_error && !payload.manager_error ? (
+            <Notice tone="warning">{t("manager_unreachable", { error: volumes.data.manager_error })}</Notice>
+          ) : null}
+          {volumeName && !volumes.isPending && (
+            <Toolbar>
+              {volumes.data?.manager_error ? null : selectedVolume ? (
+                <>
+                  <Text>{selectedVolume.name}</Text>
+                  <DeleteVolumeButton volume={selectedVolume} account={target.get("account")} />
+                </>
+              ) : (
+                <Notice tone="warning">{t("actions.stale")}</Notice>
+              )}
+              <Button variant="secondary" onClick={closeReview}>
+                {t("common:cancel")}
+              </Button>
+            </Toolbar>
+          )}
           <AdminEventFilterBar
             buildLink={buildFlatFilterLink(FILTER_FIELDS)}
             clearLabel={t("clear_filters")}
@@ -103,7 +135,9 @@ export function AdminPluginServices() {
           {detailsFor ? <DetailsPanel key={detailsFor} name={detailsFor} onClose={() => setDetailsFor(null)} /> : null}
           {logsFor ? <LogsPanel name={logsFor} onClose={() => setLogsFor(null)} /> : null}
 
-          {filterVolumes(volumes.data?.volumes ?? [], location.search).length > 0 ? <VolumesSection volumes={filterVolumes(volumes.data?.volumes ?? [], location.search)} /> : null}
+          {filterVolumes(volumes.data?.volumes ?? [], location.search).length > 0 ? (
+            <VolumesSection volumes={filterVolumes(volumes.data?.volumes ?? [], location.search)} />
+          ) : null}
         </>
       ) : null}
     </Page.Root>
@@ -442,11 +476,19 @@ function DetailsPanel({ name, onClose }: { name: string; onClose: () => void }) 
               <span>{`${(data.pagination.page - 1) * data.pagination.per_page + 1}–${Math.min(data.pagination.page * data.pagination.per_page, data.pagination.total)} of ${data.pagination.total}`}</span>
               <div className="flex gap-2">
                 {page > 1 ? (
-                  <Button onClick={() => setPage((current) => current - 1)} size="sm" variant="secondary">{t("previous")}</Button>
-                ) : <span className="rounded border border-border px-3 py-1 text-text-muted opacity-60">{t("previous")}</span>}
+                  <Button onClick={() => setPage((current) => current - 1)} size="sm" variant="secondary">
+                    {t("previous")}
+                  </Button>
+                ) : (
+                  <span className="rounded border border-border px-3 py-1 text-text-muted opacity-60">{t("previous")}</span>
+                )}
                 {page < data.pagination.total_pages ? (
-                  <Button onClick={() => setPage((current) => current + 1)} size="sm" variant="secondary">{t("next")}</Button>
-                ) : <span className="rounded border border-border px-3 py-1 text-text-muted opacity-60">{t("next")}</span>}
+                  <Button onClick={() => setPage((current) => current + 1)} size="sm" variant="secondary">
+                    {t("next")}
+                  </Button>
+                ) : (
+                  <span className="rounded border border-border px-3 py-1 text-text-muted opacity-60">{t("next")}</span>
+                )}
               </div>
             </div>
           ) : null}
@@ -525,12 +567,12 @@ function VolumesSection({ volumes }: { volumes: PluginServiceVolume[] }) {
   )
 }
 
-function DeleteVolumeButton({ volume }: { volume: PluginServiceVolume }) {
+function DeleteVolumeButton({ volume, account }: { volume: PluginServiceVolume; account?: string | null }) {
   const { t } = useT("plugin_runtime")
   const queryClient = useQueryClient()
   const { confirm, dialog } = useConfirm()
   const remove = useMutation({
-    mutationFn: () => deletePluginServiceVolume(volume.name),
+    mutationFn: () => deletePluginServiceVolume(volume.name, account && volume.action_revision ? { account, revision: volume.action_revision } : undefined),
     onSettled: () => void queryClient.invalidateQueries({ queryKey: QUERY_KEY })
   })
 

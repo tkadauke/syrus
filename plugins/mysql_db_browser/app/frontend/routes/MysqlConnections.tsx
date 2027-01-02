@@ -1,5 +1,7 @@
+import { type BrowserTarget, type ReviewedProfile, profileId } from "../api/browserTarget"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react"
+import { useActionPublisher } from "@app/pluginSdk"
 import { useLocation, useNavigate } from "react-router-dom"
 import { FilterBar, type FilterChip, type FilterNode, type FilterSchemaField, type FilterTree } from "@app/components/FilterBar"
 import { useT } from "@app/hooks/useT"
@@ -110,7 +112,7 @@ export function MysqlConnections() {
   const navigate = useNavigate()
   usePageTitle(t("heading"))
   const [notice, setNotice] = useState<string | null>(null)
-  const [browseId, setBrowseId] = useState<number | null>(null)
+  const [target, setTarget] = useState<BrowserTarget | null>(null)
   const [formTarget, setFormTarget] = useState<FormTarget | null>(null)
   const connections = useQuery({
     queryKey,
@@ -123,17 +125,70 @@ export function MysqlConnections() {
   })
   const deepLink = useMemo(() => browseSelectionFromSearch(location.search), [location.search])
 
-  const browsing = connections.data?.mysql_connections.find((candidate) => candidate.id === (browseId ?? deepLink?.connectionId))
+  const review = typeof target === "object" ? target : null
+  const browseId = target === null ? deepLink?.connectionId : profileId(target)
+  const profile = connections.data?.mysql_connections.find((candidate) => candidate.id === browseId)
+  const stale = review && (!profile || profile.updated_at !== review.revision || (profile.engine ?? "mysql") !== review.engine)
+  const browsing = stale ? undefined : profile
+
+  const [schemaAction, setSchemaAction] = useState<string | null>(null)
+  const [removal, setRemoval] = useState<MysqlConnectionRow | null>(null)
+  const queryClient = useQueryClient()
+  const remove = useMutation({
+    mutationFn: (row: MysqlConnectionRow) => deleteMysqlConnection(row, row.updated_at),
+    onSuccess: (_, row) => {
+      setRemoval(null)
+      setNotice(t("deleted_notice", { label: row.label }))
+      void queryClient.invalidateQueries({ queryKey })
+    }
+  })
+  useActionPublisher({
+    current: browsing ? { type: browsing.engine ?? "mysql", id: String(browsing.id), revision: browsing.updated_at } : undefined,
+    focus: formTarget || removal ? { type: "connection_form", id: "modal", revision: "1" } : undefined
+  })
+  useEffect(() => {
+    const params = new URLSearchParams(location.hash.slice(1))
+    const action = params.get("action")
+    if (!action || !connections.data || connections.isFetching) return
+    const row = connections.data.mysql_connections.find(
+      (c) => String(c.id) === params.get("id") && (c.engine ?? "mysql") === params.get("engine") && c.updated_at === params.get("revision")
+    )
+    navigate(location.pathname, { replace: true })
+    if (action === "create") {
+      setTarget(null)
+      setFormTarget("create")
+      return
+    }
+    if (!row) {
+      setTarget(null)
+      setNotice(t("actions.stale"))
+      return
+    }
+    if (action === "edit" || action === "remove") {
+      setTarget(null)
+      if (action === "edit") setFormTarget(row)
+      else {
+        remove.reset()
+        setRemoval(row)
+      }
+    } else if (["choose_database", "choose_table", "build", "execute"].includes(action)) {
+      setTarget({ id: row.id, revision: row.updated_at, engine: row.engine ?? "mysql" })
+      setSchemaAction(action)
+    }
+  }, [connections.data, connections.isFetching, location.hash, location.pathname, navigate, t, remove.reset])
 
   if (browsing) {
     return (
       <Page.Root aria-label={t("aria_page")} className="flex h-full flex-col overflow-hidden" gutter="responsive" size="wide">
         <SchemaBrowser
           key={browsing.id}
+          review={review}
           connection={browsing}
+          action={schemaAction}
+          onActionHandled={setSchemaAction}
           initialSelection={deepLink?.connectionId === browsing.id ? deepLink.selection : null}
           onBack={() => {
-            setBrowseId(null)
+            setTarget(null)
             if (deepLink) navigate(location.pathname, { replace: true })
           }}
         />
@@ -153,6 +208,7 @@ export function MysqlConnections() {
         </Button>
       </Page.Header>
 
+      {stale && <Panel tone="error">{t("actions.stale")}</Panel>}
       <NoticeToast message={notice} onDismiss={() => setNotice(null)} />
 
       {connections.isPending ? <Panel>{t("loading")}</Panel> : null}
@@ -160,12 +216,26 @@ export function MysqlConnections() {
       {connections.isSuccess ? (
         <ConnectionsTable
           connections={connections.data.mysql_connections}
-          onBrowse={(connection) => setBrowseId(connection.id)}
+          onBrowse={(connection) => setTarget(connection.id)}
           onEdit={(connection) => setFormTarget(connection)}
           onNotice={setNotice}
         />
       ) : null}
 
+      {removal && (
+        <Modal open labelledBy="remove-connection" onClose={() => setRemoval(null)} className="w-full max-w-md space-y-4 rounded-lg bg-surface p-5 shadow-xl">
+          <h2 id="remove-connection">{t("confirm_delete", { label: removal.label })}</h2>
+          {remove.isError && <Panel tone="error">{errorMessage(remove.error, t("delete_error_fallback"))}</Panel>}
+          <div className="flex justify-end gap-2">
+            <Button variant="secondary" onClick={() => setRemoval(null)}>
+              {t("cancel_button")}
+            </Button>
+            <Button variant="danger" disabled={remove.isPending} onClick={() => remove.mutate(removal)}>
+              {t("delete_button")}
+            </Button>
+          </div>
+        </Modal>
+      )}
       {formTarget ? (
         <ConnectionFormModal
           connection={formTarget === "create" ? null : formTarget}
@@ -236,7 +306,7 @@ function ConnectionFormModal({
     )
   const save = useMutation({
     gcTime: 0,
-    mutationFn: () => (connection ? updateMysqlConnection(connection.id, values) : createMysqlConnection(values)),
+    mutationFn: () => (connection ? updateMysqlConnection(connection.id, values, connection.updated_at) : createMysqlConnection(values)),
     onSuccess: (payload) => {
       void queryClient.invalidateQueries({ queryKey })
       onNotice(isEdit ? t("updated_notice", { label: payload.mysql_connection.label }) : t("created_notice", { label: payload.mysql_connection.label }))
@@ -1019,16 +1089,23 @@ function schemaName(connection: MysqlConnectionRow, t: ReturnType<typeof useT>["
 }
 
 function SchemaBrowser({
+  review,
+  action,
+  onActionHandled,
   connection,
   initialSelection,
   onBack
 }: {
   connection: MysqlConnectionRow
+  review: ReviewedProfile | null
+  action: string | null
+  onActionHandled: (value: null) => void
   initialSelection: BrowseSelection | null
   onBack: () => void
 }) {
   const { t } = useT("mysql_db_browser")
-  const { id: connectionId, label } = connection
+  const { label } = connection
+  const connectionId = review ?? connection.id
   const postgresql = connection.engine === "postgresql"
   const context = [
     engineName(connection),
@@ -1046,6 +1123,22 @@ function SchemaBrowser({
     queryKey: ["mysql_db_browser", "schema", connectionId, "databases"],
     queryFn: () => fetchMysqlDatabases(connectionId)
   })
+
+  const [picker, setPicker] = useState<string | null>(null)
+  const [pickerDatabase, setPickerDatabase] = useState<string | null>(null)
+  useActionPublisher({ focus: picker ? { type: "connection_form", id: picker, revision: connection.updated_at } : undefined })
+  useEffect(() => {
+    if (!action) return
+    if (action === "execute") setBrowserTab("query")
+    else if (action === "build" && selected) {
+      setBrowserTab("browse")
+      setTableTab("builder")
+    } else {
+      setPickerDatabase(selected?.database ?? null)
+      setPicker(action)
+    }
+    onActionHandled(null)
+  }, [action, selected, onActionHandled])
 
   function toggleDatabase(name: string) {
     setExpandedDatabases((previous) => {
@@ -1066,6 +1159,54 @@ function SchemaBrowser({
 
   return (
     <section className="flex h-full min-h-0 flex-col gap-4">
+      {picker && (
+        <Modal open labelledBy="schema-picker" onClose={() => setPicker(null)} className="w-full max-w-lg space-y-3 rounded-lg bg-surface p-5 shadow-xl">
+          <h2 id="schema-picker" className="font-semibold">
+            {t("actions." + picker)} · {label}
+          </h2>
+          {databases.isPending && <Panel>{t("loading_databases")}</Panel>}
+          {databases.isError && <Panel tone="error">{t("error_loading_databases")}</Panel>}
+          {databases.data?.databases.length === 0 && <Panel>{t("tool_no_databases")}</Panel>}
+          <ul className="max-h-[55dvh] divide-y divide-border overflow-y-auto">
+            {databases.data?.databases.map((database) =>
+              picker === "choose_database" ? (
+                <li key={database.name}>
+                  <Button
+                    variant="secondary"
+                    onClick={() => {
+                      setExpandedDatabases(new Set([database.name]))
+                      setSelected(null)
+                      setBrowserTab("browse")
+                      setPicker(null)
+                    }}
+                  >
+                    {database.name}
+                  </Button>
+                </li>
+              ) : (
+                <DatabaseNode
+                  key={database.name}
+                  database={database}
+                  connectionId={connectionId}
+                  expanded={pickerDatabase === database.name}
+                  onToggle={() => setPickerDatabase(pickerDatabase === database.name ? null : database.name)}
+                  selectedTable={selected?.database === database.name ? selected.table : null}
+                  onSelectTable={(table) => {
+                    setExpandedDatabases(new Set([database.name]))
+                    selectTable(database.name, table)
+                    if (picker === "build") setTableTab("builder")
+                    setBrowserTab("browse")
+                    setPicker(null)
+                  }}
+                />
+              )
+            )}
+          </ul>
+          <Button variant="secondary" onClick={() => setPicker(null)}>
+            {t("cancel_button")}
+          </Button>
+        </Modal>
+      )}
       <Page.Header className="shrink-0 items-center">
         <Page.HeadingGroup>
           <Page.Title>{t("browse_heading", { label })}</Page.Title>
@@ -1203,7 +1344,7 @@ function DatabaseNode({
   onToggle,
   selectedTable
 }: {
-  connectionId: number
+  connectionId: BrowserTarget
   database: { name: string; system_schema: boolean }
   expanded: boolean
   onSelectTable: (table: string) => void
@@ -1277,7 +1418,7 @@ function DatabaseNode({
   )
 }
 
-function TableDetail({ connectionId, database, table }: { connectionId: number; database: string; table: string }) {
+function TableDetail({ connectionId, database, table }: { connectionId: BrowserTarget; database: string; table: string }) {
   const { t } = useT("mysql_db_browser")
   const detail = useQuery({
     queryKey: ["mysql_db_browser", "schema", connectionId, "table", database, table],

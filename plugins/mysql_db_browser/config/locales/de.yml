@@ -3,3 +3,5 @@ de:
     postgresql_read_only: "PostgreSQL erlaubt ein lesendes SELECT oder EXPLAIN mit skalaren Parametern. Schreibzugriffe, Sperren und EXPLAIN ANALYZE sind nicht verfügbar."
     test_failed: "Prüfe Verbindungsdaten, Zugriff und TLS-Einstellungen."
     invalid_profile: "Prüfe die Profilfelder. Gib bei einem Server- oder Portwechsel ein neues Passwort ein."
+    no_connections: "Erstelle zuerst eine Verbindung."
+    stale_profile: "Diese Verbindung wurde geändert. Wähle sie erneut."

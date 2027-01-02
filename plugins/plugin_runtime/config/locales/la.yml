@@ -1,0 +1,4 @@
+la:
+  plugin_runtime:
+    unavailable: "Hoc opus in statu praesenti ministerii fieri non potest."
+    manager_unavailable: "Moderator ministeriorum non praesto est. Postea iterum conare."
