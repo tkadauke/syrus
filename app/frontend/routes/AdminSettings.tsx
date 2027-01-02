@@ -64,7 +64,10 @@ function SettingsView({ payload, onNotice }: { payload: AdminSettingsPayload; on
       <PlatformTokenSection heading={t("settings.discord_heading")} platform="discord" />
 
       {otherSecrets.length > 0 && (
-        <section id="secrets" className="divide-y divide-gray-200 dark:divide-gray-700 rounded border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900">
+        <section
+          id="secrets"
+          className="divide-y divide-gray-200 dark:divide-gray-700 rounded border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900"
+        >
           {otherSecrets.map((secret) => (
             <SecretRow key={secret.key} onNotice={onNotice} secret={secret} />
           ))}
