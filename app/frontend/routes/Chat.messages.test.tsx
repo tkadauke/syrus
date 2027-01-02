@@ -10,6 +10,7 @@ import { renderAppAt } from "../test/app/render"
 import { jsonResponse } from "../testSupport"
 import { bootstrapPayload } from "../test/app/bootstrap"
 import { chatPayload, sidebarChat, sidebarGroups } from "../test/app/chatPayloads"
+import { openWhiteboardPanel } from "../test/app/whiteboard"
 import { setScrollMetrics, stubChatStreamSize } from "../test/app/viewport"
 import { stubClipboardWriteText, stubScrollIntoView } from "../test/app/domGlobals"
 import { installAppTestLifecycle, registerAppTestCleanup } from "../test/app/lifecycle"
@@ -132,20 +133,15 @@ describe("App chat messages", () => {
     expect(screen.queryByRole("link", { name: "New chat" })).not.toBeInTheDocument()
     // The workspace panel is lazy-loaded; wait for it rather than relying on a
     // chunk already loaded by an earlier test.
-    const tabs = await screen.findByRole("navigation", { name: "Chat workspace tabs" })
+    await screen.findByRole("navigation", { name: "Chat workspace tabs" })
     expect(screen.getByRole("button", { name: "Resize chat workspace" })).toBeInTheDocument()
     expect(screen.queryByRole("button", { name: "Refresh repo" })).not.toBeInTheDocument()
     expect(screen.queryByRole("button", { name: "Reset workspace" })).not.toBeInTheDocument()
     expect(screen.queryByRole("link", { name: "acme/widgets" })).not.toBeInTheDocument()
     expect(screen.queryByText(/^Version \d+$/)).not.toBeInTheDocument()
-    fireEvent.click(await within(tabs).findByRole("button", { name: "Whiteboard" }))
-    // Fullscreen is owned entirely by the whiteboard plugin's own tab
-    // component (a fixed, full-viewport portal into document.body) rather
-    // than a core Chat.tsx layout shift, so the chat column/tab bar stay
-    // mounted underneath -- only the toggle/Escape behavior is asserted here.
-    // The tab component is lazily loaded, so wait for it to mount before
-    // reaching for its Fullscreen button.
-    fireEvent.click(await screen.findByRole("button", { name: "Fullscreen" }))
+    // The toolbar appears before the lazy canvas finishes mounting.
+    await openWhiteboardPanel()
+    fireEvent.click(screen.getByRole("button", { name: "Fullscreen" }))
     const exitFullscreen = await screen.findByRole("button", { name: "Exit fullscreen" })
     expect(exitFullscreen).toHaveAttribute("aria-pressed", "true")
     fireEvent.click(exitFullscreen)
