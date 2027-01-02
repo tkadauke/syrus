@@ -1,4 +1,18 @@
 {
+  "commands": {
+    "validate_done": "Backup validiert.",
+    "pin_done": "Backup angeheftet.",
+    "unpin_done": "Backup gelöst.",
+    "group": "Backup",
+    "create": "Backup erstellen",
+    "validate": "Backup validieren",
+    "pin": "Backup anheften",
+    "unpin": "Backup lösen",
+    "delete": "Backup löschen",
+    "download": "Backup herunterladen",
+    "stale": "Dieses Backup hat sich geändert oder ist nicht verfügbar.",
+    "queued": "Backup eingereiht."
+  },
   "nav_local_backups": "Lokale Backups",
   "page_title": "Lokale Backups — Administration",
   "aria_main": "Inventar lokaler Backups",

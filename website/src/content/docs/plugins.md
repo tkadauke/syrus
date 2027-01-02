@@ -17,6 +17,14 @@ Plugin commands open the selected configuration, registry or release in **Admin 
 
 Infrastructure commands can export the runtime image audit, queue reconciliation or request cancellation of a live build. Worker releases, drains and coworker base changes open a separate review in **Environment operations**. Check the worker, revision or image digest before confirming. Publishing a signed macOS archive requires a new Git revision. Activation starts an immediate fleet rollout. Force termination can interrupt active work and applies only to the selected drain on the active release. A new drain requires fresh approval. Revoking the active base blocks new launches until a replacement is active.
 
+Administrators can use the Local Backups, Build Cache and K8s Cluster Viewer
+action providers when those plugins are enabled. Choose a backup, pending
+request, repository or cluster by name or identifier. Deleting or downloading
+a backup, confirming a cache clear and managing cluster connections open the
+owning screen. In the cluster browser, pod logs retain the selected namespace.
+**Copy resource name** copies just the name from the open resource details
+or selected log pod.
+
 ## Navigation providers
 
 Plugins can register read-only destinations through `navigation_provider`. A provider can contribute to All, join a standard category, or declare an ordered, localized tab. The SDK supports local matching and server search without requiring a search index. Saved identities resolve through the enabled owner under current permissions. A search plugin can discover a destination without owning it.

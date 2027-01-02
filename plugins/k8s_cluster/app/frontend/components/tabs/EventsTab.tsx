@@ -1,3 +1,4 @@
+import { useLocation } from "react-router-dom"
 import { useQuery } from "@tanstack/react-query"
 import { PanelMessage } from "@app/components/PanelMessage"
 import { useT } from "@app/hooks/useT"
@@ -10,6 +11,7 @@ import { SearchNoMatches, TableSearch, TruncatedNotice, matchesSearch, useTableS
 
 export function EventsTab({ clusterId, namespace }: { clusterId: number; namespace: string | null }) {
   const { t } = useT("k8s_cluster")
+  const filtering = new URLSearchParams(useLocation().search).get("operation") === "events"
   const { query, setQuery } = useTableSearch()
   const events = useQuery({
     queryKey: ["k8s_cluster", "events", clusterId, namespace],
@@ -26,7 +28,7 @@ export function EventsTab({ clusterId, namespace }: { clusterId: number; namespa
 
   return (
     <div aria-label={t("aria_events_tab")} className="space-y-3">
-      <TableSearch onChange={setQuery} query={query} />
+      <TableSearch autoFocus={filtering} onChange={setQuery} query={query} />
       {events.data.truncated ? <TruncatedNotice /> : null}
       {visible.length === 0 ? (
         <SearchNoMatches />

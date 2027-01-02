@@ -45,11 +45,12 @@ module BuildCache
     # or a confirm of a copy loaded before someone cancelled it sees the
     # current state and does nothing. A failing clear rolls the claim back,
     # leaving the request pending.
-    def confirm!(user:)
+    def confirm!(user:, expected_revision: nil)
       return false unless xcode_local? || BuildCache::Client.configured?
 
       confirmed = with_lock do
         next false unless pending?
+        next false if expected_revision && expected_revision != updated_at.iso8601(6)
 
         update!(state: "confirmed", confirmed_at: Time.current)
         outcome = execute_clear!
@@ -90,9 +91,10 @@ module BuildCache
       true
     end
 
-    def cancel!
+    def cancel!(expected_revision: nil)
       with_lock do
         next false unless pending?
+        next false if expected_revision && expected_revision != updated_at.iso8601(6)
 
         update!(state: "cancelled", cancelled_at: Time.current)
       end

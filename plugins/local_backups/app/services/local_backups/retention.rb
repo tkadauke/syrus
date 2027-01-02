@@ -37,9 +37,19 @@ module LocalBackups
     end
 
     def eligible?(backup)
-      completed = Backup.where(state: "completed").includes(:replications).order(completed_at: :desc).to_a
-      candidate = completed.find { |record| record.id == backup.id }
-      candidate.present? && !ineligible?(candidate, protected: protected_backup(completed))
+      eligible_backups.exists?(id: backup.id)
+    end
+
+    # Apply the retention gates before limiting a target search. The deletion
+    # job still rechecks the full policy under lock before claiming any files.
+    def eligible_backups
+      completed = Backup.where(state: "completed").order(completed_at: :desc)
+      protected_id = completed.where(verification_state: "valid").pick(:id) || completed.pick(:id)
+      candidates = completed.where(pinned: false).where.not(id: protected_id)
+        .where.not(id: Replication.where(state: "uploading").select(:backup_id))
+      return candidates unless @require_replication
+
+      candidates.where(id: Replication.where(state: "verified").select(:backup_id))
     end
 
     def reclaim!(bytes:)

@@ -1,0 +1,12 @@
+en:
+  local_backups:
+    protected: "Retention protects this backup."
+    unconfigured: "Configure backup storage first."
+de:
+  local_backups:
+    protected: "Die Aufbewahrungsregeln schützen dieses Backup."
+    unconfigured: "Richte zuerst den Backup-Speicher ein."
+la:
+  local_backups:
+    protected: "Regulae conservationis hanc copiam protegunt."
+    unconfigured: "Primum locum copiarum configura."

@@ -22,11 +22,12 @@ export function useTableSearch() {
   return { query, setQuery }
 }
 
-export function TableSearch({ query, onChange }: { query: string; onChange: (query: string) => void }) {
+export function TableSearch({ query, onChange, autoFocus }: { autoFocus?: boolean; query: string; onChange: (query: string) => void }) {
   const { t } = useT("k8s_cluster")
 
   return (
     <Input
+      autoFocus={autoFocus}
       aria-label={t("search_label")}
       fullWidth={false}
       onChange={(event) => onChange(event.target.value)}
