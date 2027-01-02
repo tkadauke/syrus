@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query"
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react"
-import { Link, useLocation, useNavigate, useParams } from "react-router-dom"
+import { createContext, useContext, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react"
+import { Link, type LinkProps, useLocation, useNavigate, useParams } from "react-router-dom"
 import { Button, Input, Modal, Notice, PageHeading, Pill, Section, Select, Text } from "@app/components/ui"
 import { CloseIcon } from "@app/components/CloseIcon"
 import { FilterBar } from "@app/components/FilterBar"
@@ -63,6 +63,13 @@ function duration(seconds: number | null, t: Translate) {
   return t("days", { count: Math.floor(seconds / 86_400) })
 }
 
+const EmbeddedPipeline = createContext(false)
+
+function DetailLink(props: LinkProps) {
+  const embedded = useContext(EmbeddedPipeline)
+  return embedded ? <Link {...props} target="_blank" rel="noopener" /> : <Link {...props} />
+}
+
 function ItemCard({ item, onTrace, releaseTail = false }: { item: PipelineItem; onTrace?: () => void; releaseTail?: boolean }) {
   const { t } = useT("sdlc_pipeline")
   const status = resolveJobStatus(item)
@@ -95,23 +102,23 @@ function ItemCard({ item, onTrace, releaseTail = false }: { item: PipelineItem; 
             {t("view_trace")}
           </button>
         ) : null}
-        <Link className="text-brand hover:underline" to={item.paths.job}>
+        <DetailLink className="text-brand hover:underline" to={item.paths.job}>
           {t("job_details")}
-        </Link>
+        </DetailLink>
         {item.paths.workflow ? (
-          <Link className="text-brand hover:underline" to={item.paths.workflow}>
+          <DetailLink className="text-brand hover:underline" to={item.paths.workflow}>
             {t("workflow_details")}
-          </Link>
+          </DetailLink>
         ) : null}
         {item.paths.delivery ? (
-          <Link className="text-brand hover:underline" to={item.paths.delivery}>
+          <DetailLink className="text-brand hover:underline" to={item.paths.delivery}>
             {t("deployment_details")}
-          </Link>
+          </DetailLink>
         ) : null}
         {releaseTail && item.paths.release ? (
-          <Link className="text-brand hover:underline" to={item.paths.release}>
+          <DetailLink className="text-brand hover:underline" to={item.paths.release}>
             {t("release_details")}
-          </Link>
+          </DetailLink>
         ) : null}
       </div>
     </div>
@@ -143,7 +150,7 @@ function Aggregate({ group, onTrace, stage }: { group: PipelineGroup; onTrace?: 
       </button>
     )
   }
-  return group.epic ? <Link to={`/epics/${group.epic.slug}`}>{body}</Link> : body
+  return group.epic ? <DetailLink to={`/epics/${group.epic.slug}`}>{body}</DetailLink> : body
 }
 
 function StageColumn({
@@ -922,7 +929,7 @@ export function RepositoryPipelineRoute({ repositoryId, prefix }: { repositoryId
         {loading}
         {error}
         {pipeline.data ? (
-          <>
+          <EmbeddedPipeline.Provider value={embedded}>
             <div className="shrink-0 border-b border-border bg-surface px-3 py-2 sm:px-4">
               <FilterBar
                 buildLink={buildLink}
@@ -943,7 +950,7 @@ export function RepositoryPipelineRoute({ repositoryId, prefix }: { repositoryId
                 search={location.search}
               />
             </div>
-          </>
+          </EmbeddedPipeline.Provider>
         ) : null}
       </main>
     )
