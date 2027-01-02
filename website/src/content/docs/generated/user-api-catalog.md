@@ -484,6 +484,7 @@ Generated catalog of core `/api/v1/app/*` endpoints, excluding the UI-serving `/
 | core | GET | `/api/v1/app/repositories/repos` | `api/v1/app/repositories#repos` |
 | core | DELETE | `/api/v1/app/repository_documents/:id` | `api/v1/app/repository_documents#destroy` |
 | core | GET | `/api/v1/app/repository_documents/:id/file` | `api/v1/app/repository_documents#file` |
+| core | POST | `/api/v1/app/review_actions/target` | `api/v1/app/review_actions#show` |
 | core | GET | `/api/v1/app/review_diff_settings` | `api/v1/app/review_diff_settings#show` |
 | core | PATCH | `/api/v1/app/review_diff_settings` | `api/v1/app/review_diff_settings#update` |
 | core | GET | `/api/v1/app/settings/hidden_chats` | `api/v1/app/chats#hidden` |
