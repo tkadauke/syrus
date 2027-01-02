@@ -1,5 +1,9 @@
 {
   "recovery": {
+    "back": "Retro",
+    "retry": "Iterum conare",
+    "discovery_failed": "Quaedam mandata restitutionis onerari non potuerunt.",
+    "empty": "Nulla mandata restitutionis hic praesto sunt.",
     "target_id": "Numerus rei",
     "lookup": "Rem quaere",
     "work_target": "Opus iterum in ordinem ponendum",
