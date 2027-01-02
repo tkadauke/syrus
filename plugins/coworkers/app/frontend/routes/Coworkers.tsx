@@ -1775,7 +1775,7 @@ function CoworkerActivity({ id }: { id: string }) {
     }
   }, [query.data])
   const loadMore = useMutation({
-    mutationFn: () => fetchCoworkerActivity(id, activitySearch, { jobs: nextCursors.jobs, sideChats: nextCursors.side_chats }),
+    mutationFn: (cursors: typeof nextCursors) => fetchCoworkerActivity(id, activitySearch, { jobs: cursors.jobs, sideChats: cursors.side_chats }),
     onSuccess: (page) => {
       setOlderJobs((current) => [...current, ...page.jobs])
       setOlderChats((current) => [...current, ...page.side_chats])
@@ -1924,7 +1924,7 @@ function CoworkerActivity({ id }: { id: string }) {
         )}
       </div>
       {nextCursors.jobs || nextCursors.side_chats ? (
-        <button className="rounded border border-border px-3 py-2 text-sm" disabled={loadMore.isPending} onClick={() => loadMore.mutate()} type="button">
+        <button className="rounded border border-border px-3 py-2 text-sm" disabled={loadMore.isPending} onClick={() => loadMore.mutate(nextCursors)} type="button">
           {t("activity.load_more")}
         </button>
       ) : null}
