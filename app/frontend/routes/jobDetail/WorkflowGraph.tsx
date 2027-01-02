@@ -1,8 +1,9 @@
+import { WarningActions } from "./WarningActions"
 import { PluginBacklinks } from "../../components/PluginBacklinks"
 import { RelativeTimestamp } from "../../components/RelativeTimestamp"
 import { useMutation, useQuery } from "@tanstack/react-query"
 import type { ReactNode } from "react"
-import { useEffect, useRef, useState } from "react"
+import { createContext, useContext, useEffect, useRef, useState } from "react"
 import { createPortal } from "react-dom"
 import { Link, useNavigate } from "react-router-dom"
 import { PluginUiSlot, pluginUiSlotComponentFor, type UiSlotPanel } from "../../pluginUiSlots"
@@ -114,6 +115,8 @@ import { jobWorkflowDetailQueryKey } from "./queryKeys"
 // micro-components) and shared UI imports, so it carries no circular edge back to
 // the route file. Unused header imports were trimmed after the move.
 
+const WarningFocus = createContext<{ id: number | null; select: (id: number) => void } | null>(null)
+
 export function WorkflowsTab({
   payload,
   command,
@@ -128,6 +131,7 @@ export function WorkflowsTab({
   error?: unknown
 }) {
   const { t } = useT("jobs")
+  const [focusedWarning, selectWarning] = useState<number | null>(null)
   const workUnits = payload.work_units || []
   const externallyOwned = (payload.active_affecting_workflows || []).filter((workflow) => !workflow.directly_owned)
   if (loading) return <PanelMessage>{t("section_workflows_loading")}</PanelMessage>
@@ -137,22 +141,25 @@ export function WorkflowsTab({
 
   return (
     <div className="space-y-4">
-      <RecoveryCard command={command} payload={payload} />
-      <DesiredWorkPanel intent={payload.current_intent || null} />
-      <WorkUnitsPanel command={command} payload={payload} prefix={prefix} units={workUnits} />
-      <AffectingWorkflowsPanel prefix={prefix} workflows={externallyOwned} />
-      <WorkflowsPagination payload={payload} prefix={prefix} />
-      {payload.workflows.map((workflow, index) => (
-        <WorkflowCard
-          command={command}
-          defaultOpen={payload.workflows_pagination.page === 1 && index === 0}
-          key={workflow.id}
-          payload={payload}
-          prefix={prefix}
-          workflow={workflow}
-        />
-      ))}
-      <WorkflowsPagination payload={payload} prefix={prefix} />
+      <WarningFocus.Provider value={{ id: focusedWarning, select: selectWarning }}>
+        <WarningActions jobId={payload.job.id} command={command} />
+        <RecoveryCard command={command} payload={payload} />
+        <DesiredWorkPanel intent={payload.current_intent || null} />
+        <WorkUnitsPanel command={command} payload={payload} prefix={prefix} units={workUnits} />
+        <AffectingWorkflowsPanel prefix={prefix} workflows={externallyOwned} />
+        <WorkflowsPagination payload={payload} prefix={prefix} />
+        {payload.workflows.map((workflow, index) => (
+          <WorkflowCard
+            command={command}
+            defaultOpen={payload.workflows_pagination.page === 1 && index === 0}
+            key={workflow.id}
+            payload={payload}
+            prefix={prefix}
+            workflow={workflow}
+          />
+        ))}
+        <WorkflowsPagination payload={payload} prefix={prefix} />
+      </WarningFocus.Provider>
     </div>
   )
 }
@@ -2207,6 +2214,7 @@ const WARNING_SEVERITY_CLASSES: Record<string, string> = {
 // frontend code. See config/syrus_docs/workflow_warnings.md.
 function WarningPanel({ warning, jobId, command }: { warning: WorkflowWarning; jobId: number; command: ReturnType<typeof useJobCommand> }) {
   const { t } = useT("jobs")
+  const focus = useContext(WarningFocus)
   const [promptExpanded, setPromptExpanded] = useState(false)
   const [prompt, setPrompt] = useState(warning.suggested_prompt || "")
   const severityClass = WARNING_SEVERITY_CLASSES[warning.severity] || WARNING_SEVERITY_CLASSES.medium
@@ -2225,7 +2233,12 @@ function WarningPanel({ warning, jobId, command }: { warning: WorkflowWarning; j
         : t("warning_resolved")
 
   return (
-    <section className={`mt-2 rounded-[var(--radius-panel)] border border-[length:var(--border-width)] p-3 text-xs ${severityClass}`}>
+    <section
+      onFocus={() => focus?.select(warning.id)}
+      onPointerDown={() => focus?.select(warning.id)}
+      className={`mt-2 rounded-[var(--radius-panel)] border border-[length:var(--border-width)] p-3 text-xs ${severityClass}`}
+    >
+      {focus?.id === warning.id && <WarningActions jobId={jobId} command={command} warning={warning} />}
       <div className="flex min-w-0 flex-col items-start gap-2 sm:flex-row sm:items-center sm:justify-between">
         <div className="min-w-0 break-words font-semibold">{warning.title}</div>
         <SmallPill className="max-w-full break-words" wrap>

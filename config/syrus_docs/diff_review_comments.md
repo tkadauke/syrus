@@ -9,6 +9,12 @@ submitting them.
 anchors so the implementation agent can act on the reviewed location; whole
 review comments are submitted without a line anchor.
 
+In Actions, select a line using its comment control. **Request revision**
+creates a draft. **Submit review** confirms your pending comments for the
+selected file, revision, side and line. Select a comment to disambiguate
+threads on the same line. **Explain selected lines** sends the code and your
+question to the Job discussion without submitting feedback.
+
 Files classified with `generated: true` remain visible in the review, but the
 review UI hides their diff bodies by default. Repository configuration can
 classify generated outputs with `.syrus.yml` `generated[].generates` rules.

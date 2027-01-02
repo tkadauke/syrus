@@ -227,6 +227,9 @@ export function ReviewWorkspace({
       ? activeReviewAnnotations.sidebar_panels
       : activeReviewAnnotations.panels
   const feedback = useDiffReviewFeedback({
+    selectedPath,
+    baseSha: activeDiff?.version?.id === activeVersionId && !activeDiff?.diff_error ? activeDiff?.base_sha : null,
+    headSha: activeDiff?.head_sha,
     baseRef: activeDiff?.base_ref,
     diffReviewVersionId: activeVersionId,
     enabled: sourceDiff.isSuccess && Boolean(activeVersionId),
@@ -540,6 +543,7 @@ export function ReviewWorkspace({
               onCancelEditThread={feedback.onCancelEditThread}
               onChangeComposingBody={feedback.onChangeComposingBody}
               onChangeEditingThreadBody={feedback.onChangeEditingThreadBody}
+              onSelectLines={feedback.onSelectLines}
               onCommentLine={startComment}
               onDeleteThread={feedback.onDeleteThread}
               onDiscussComposing={feedback.onDiscussComposing}

@@ -1221,6 +1221,7 @@ function SummaryTab({
             previewPath={payload.paths.app_preview_path}
             queryKey={queryKey}
             repositoryId={payload.repository.id}
+            jobRevision={payload.job.entity_revision}
             canDeploy={payload.actions.can_deploy}
             initialDeploy={payload.deploy ?? null}
             deployPath={payload.paths.app_deploy_path}

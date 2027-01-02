@@ -911,6 +911,8 @@ la:
         repository_change_too_late: "Repository tantum ante primum nuntium mutari potest."
 
     base:
+      review_running: "Recensio iam iteratur."
+      approve_before_deploy: "Opus ante publicationem approba."
       stale_job: "Hic Job post ostensionem mutatus est. Statum praesentem recense antequam agas."
       approval_job_changed: "Hic Job mutatus est. Eum denuo recense antequam approbes."
       stored_file_missing: "Hic fasciculus in repositorio iam non est."

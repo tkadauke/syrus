@@ -10,7 +10,12 @@ module Api
 
         def create
           return unless job = find_mutable_job
+          return if reject_stale_job_revision?(job)
 
+          if params.key?(:expected_revision) && !::App::DeployAvailability.configured?(job.repository, user: Current.user)
+            render_error("stale_job", I18n.t("api.base.stale_job"), status: :conflict)
+            return
+          end
           unless job.deployable?
             render_error("validation_failed", "Deploy is only available for implemented, approved, or landing jobs, or landed jobs.", status: :unprocessable_content)
             return

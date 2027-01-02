@@ -47,7 +47,7 @@ module App
         body: comment.body,
         state: comment.state,
         created_at: comment.created_at&.iso8601,
-        updated_at: comment.updated_at&.iso8601,
+        updated_at: comment.updated_at&.iso8601(6),
         submitted_at: comment.submitted_at&.iso8601,
         resolved_at: comment.resolved_at&.iso8601,
         superseded_at: comment.superseded_at&.iso8601
