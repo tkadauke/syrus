@@ -1,3 +1,5 @@
+import { mockClipboardWrite } from "../test/app/viewport"
+import { restoreAppTestGlobals } from "../test/app/lifecycle"
 import { jsonResponse } from "../testSupport"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
@@ -79,6 +81,7 @@ function renderRoute(payload = credentialsPayload(), route: ReactElement = <Cred
 }
 
 describe("AccountSettings ApiTokenPanel", () => {
+  afterEach(restoreAppTestGlobals)
   afterEach(() => vi.restoreAllMocks())
 
   it("lets a non-admin create and revoke a named token while keeping Default", async () => {
@@ -112,6 +115,9 @@ describe("AccountSettings ApiTokenPanel", () => {
     })
     fireEvent.click(generate)
     expect(await within(panel).findByText("syrus_laptop")).toBeVisible()
+    const write = mockClipboardWrite()
+    fireEvent.click(within(panel).getByRole("button", { name: "Copy API token" }))
+    expect(write).toHaveBeenLastCalledWith("syrus_laptop")
     expect(input).toHaveValue("")
     const row = (await within(panel).findByText("Laptop")).closest("li")!
     fireEvent.click(within(row).getByRole("button", { name: "Revoke" }))
@@ -119,6 +125,7 @@ describe("AccountSettings ApiTokenPanel", () => {
     fireEvent.click(within(dialog).getByRole("button", { name: "Confirm" }))
     await waitFor(() => expect(within(panel).queryByText("Laptop")).not.toBeInTheDocument())
     expect(within(panel).queryByText("syrus_laptop")).not.toBeInTheDocument()
+    expect(within(panel).queryByRole("button", { name: "Copy API token" })).not.toBeInTheDocument()
     expect(within(panel).getByText("Default")).toBeVisible()
   })
 

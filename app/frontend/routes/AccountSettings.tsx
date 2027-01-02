@@ -5,7 +5,7 @@ import { Button } from "../components/Button"
 import { Checkbox } from "../components/Checkbox"
 import { Input } from "../components/Input"
 import { Select } from "../components/Select"
-import { Form, Pill, Surface } from "../components/ui"
+import { CodeSurface, Form, Pill, Surface } from "../components/ui"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import type { FormEvent } from "react"
 import { useEffect, useState } from "react"
@@ -1001,7 +1001,7 @@ function ApiTokenPanel({ payload, onNotice }: { payload: CredentialsPayload; onN
       {newToken ? (
         <div className="mt-3 rounded border border-border bg-surface-raised p-3" role="status">
           <div className="text-xs font-medium text-text-primary">{t("account_settings.new_token")}</div>
-          <code className="mt-1 block break-all font-mono text-sm">{newToken}</code>
+          <CodeSurface className="mt-1" code={newToken} copyLabel={t("account_settings.copy_api_token")} />
         </div>
       ) : null}
       {tokens.length ? (

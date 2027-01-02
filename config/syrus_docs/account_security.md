@@ -3,8 +3,9 @@
 ## Personal API tokens
 
 Under **Credentials → API tokens**, give each device or script a unique name
-and select **Generate token**. Copy the value when it appears. Each token
-has the full permissions of its owner. **Rotate token** replaces the selected
+and select **Generate token**. Use the copy icon beside the new token
+before leaving the page. Each token has the full permissions of its owner.
+**Rotate token** replaces the selected
 value. **Revoke** stops access through that token immediately. Other tokens
 keep working. Existing tokens appear as **Default**, which desktop setup also
 uses. Password resets revoke all personal API tokens.

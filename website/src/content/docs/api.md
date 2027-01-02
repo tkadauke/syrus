@@ -24,8 +24,9 @@ a JSON `401` error.
 ## Personal API tokens
 
 In **Credentials → API tokens**, enter a unique name for each device or script
-and select **Generate token**. Copy the value when it appears. Every token has
-your full current permissions. **Rotate token** replaces only that token.
+and select **Generate token**. Use the copy icon beside the new token
+before leaving the page. Every token has your full current permissions.
+**Rotate token** replaces only that token.
 **Revoke** immediately stops clients using the selected token. An existing
 token appears as **Default** and keeps working. Desktop setup reuses Default
 or creates it if needed.
@@ -191,10 +192,13 @@ curl -H "Authorization: Bearer $SYRUS_API_TOKEN" \
 
 `/mcp/bridge` serves Syrus's chat MCP tools over streamable HTTP for an
 external MCP client such as Claude Code. Authenticate with an MCP bridge
-token -- not your API token -- created under **Account settings → MCP
+token -- not your API token -- created under **Credentials → MCP
 bridge** or with `POST /api/v1/app/mcp_bridge_tokens` (`name` required; the
 plaintext is returned once). `GET` lists your tokens and
 `DELETE /api/v1/app/mcp_bridge_tokens/:id` revokes one.
+
+On the Credentials page, use the copy icon beside the token or the complete
+Claude command. Both contain the secret and are shown only once.
 
 ```bash
 claude mcp add --transport http syrus https://syrus.example.com/mcp/bridge \

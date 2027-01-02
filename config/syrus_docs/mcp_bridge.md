@@ -8,7 +8,11 @@ rules, and anything that needs your decision becomes a confirmation card.
 
 ## Tokens
 
-Create a token under **Account settings → MCP bridge**, or with the user API:
+Create a token under **Credentials → MCP bridge**. Use the copy icon beside
+the token or the full Claude command while they are visible. Both contain
+the secret.
+
+You can also create a token with the user API.
 
 ```bash
 curl -X POST -H "Authorization: Bearer $SYRUS_API_TOKEN" \
