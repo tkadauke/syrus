@@ -76,6 +76,7 @@ function returnPoint({ anchor, end, offset, endOffset, text }: SelectionSource) 
       ) {
         start.focus()
         start.setSelectionRange(offset, endOffset)
+        return true
       }
       return
     }
@@ -87,22 +88,44 @@ function returnPoint({ anchor, end, offset, endOffset, text }: SelectionSource) 
     const selection = window.getSelection()
     selection?.removeAllRanges()
     selection?.addRange(range)
+    return !!selection
   }
+}
+
+// A history entry may render a loading state before the source mounts.
+// Stop at the first match, a new user interaction, navigation or timeout.
+function restoreWhenReady(restore: ReturnType<typeof returnPoint>) {
+  if (restore()) return
+  const observer = new MutationObserver(() => {
+    if (restore()) stop()
+  })
+  const timeout = window.setTimeout(stop, 5000)
+  function stop() {
+    observer.disconnect()
+    window.clearTimeout(timeout)
+    document.removeEventListener("pointerdown", stop, true)
+    document.removeEventListener("keydown", stop, true)
+  }
+  observer.observe(document.body, { childList: true, subtree: true, characterData: true })
+  document.addEventListener("pointerdown", stop, true)
+  document.addEventListener("keydown", stop, true)
+  return stop
 }
 
 export function useSelectedTextActions() {
   const store = useActionContext()
   const navigate = useNavigate()
   const { key } = useLocation()
-  const pending = useRef<{ key: string; account: number; restore: () => void } | null>(null)
+  const pending = useRef<{ key: string; account: number; route: string; restore: ReturnType<typeof returnPoint> } | null>(null)
   useLayoutEffect(() => {
     if (!store) return
     const point = pending.current
     if (point && point.account !== store.snapshot().account) pending.current = null
-    if (pending.current?.key === key) {
+    let stopRestore: (() => void) | undefined
+    if (pending.current?.key === key && pending.current.route === store.snapshot().route) {
       const restore = pending.current.restore
       pending.current = null
-      restore()
+      stopRestore = restoreWhenReady(restore)
     }
     let release: (() => void) | undefined
     let watcher: MutationObserver | undefined
@@ -147,7 +170,7 @@ export function useSelectedTextActions() {
         account,
         route,
         remember() {
-          pending.current = { key, account, restore: returnPoint(source) }
+          pending.current = { key, account, route, restore: returnPoint(source) }
         }
       })
       const dispose = store.publish({ selection: [{ type: "selectedText", id: revision, revision }] })
@@ -160,6 +183,7 @@ export function useSelectedTextActions() {
     document.addEventListener("selectionchange", read)
     document.addEventListener("select", read, true)
     return () => {
+      stopRestore?.()
       watcher?.disconnect()
       document.removeEventListener("focusin", onFocus)
       document.removeEventListener("selectionchange", read)

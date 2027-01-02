@@ -7,6 +7,7 @@ import { MemoryRouter } from "react-router-dom"
 import { useState } from "react"
 import { onTestFinished, beforeEach, describe, expect, it, vi } from "vitest"
 import { updateChatRepository, uploadChatAttachment, type ChatPayload, type ChatPendingAction, type ChatPendingActionGroup } from "../../api/chats"
+import * as video from "../../api/videoWalkthroughs"
 import * as walkthroughRecorder from "../../components/WalkthroughRecorder"
 import { reportHandledError } from "../../lib/handledErrorReporting"
 import { SAVE_DRAFTS_EVENT } from "../../lib/appUpdate"
@@ -634,6 +635,58 @@ describe("Compose mention autocomplete", () => {
 })
 
 describe("Composer Actions", () => {
+  it.each([
+    ["note.txt", "text/plain"],
+    ["demo.mp4", "video/mp4"]
+  ])("blocks scheduling without splitting off %s", async (name, type) => {
+    const harness = actionHarness({ source: "browser", commands: () => [] })
+    onTestFinished(harness.dispose)
+    const store = vi.spyOn(actionScope, "useActionContext").mockReturnValue(harness.context)
+    onTestFinished(() => store.mockRestore())
+    const requests = vi.spyOn(api, "postJson").mockResolvedValue({ rows: [{ key: "schedule" }] })
+    onTestFinished(() => requests.mockRestore())
+    renderCompose()
+    const field = screen.getByRole("textbox")
+    fireEvent.change(field, { target: { value: "Keep together" } })
+    const schedule = async () => (await harness.search()).find((row) => row.inventory.includes(76))!
+    const duration = vi.spyOn(video, "measureVideoDuration").mockResolvedValue(5)
+    onTestFinished(() => duration.mockRestore())
+    const prepared = harness.client.prepare(await schedule())!
+    fireEvent.change(screen.getByLabelText("Chat attachments"), { target: { files: [new File(["media"], name, { type })] } })
+    if (type.startsWith("video")) await screen.findByText(name)
+    else await screen.findByTitle(name)
+    expect(await prepared.execute()).toBeUndefined()
+    const blocked = await schedule()
+    expect(blocked.disabled).toMatch(/text only/i)
+    expect(harness.client.prepare(blocked)).toBeUndefined()
+    expect(screen.queryByRole("dialog")).toBeNull()
+    expect(field).toHaveValue("Keep together")
+  })
+
+  it("schedules a text draft after the user chooses a time", async () => {
+    const harness = actionHarness({ source: "browser", commands: () => [] })
+    onTestFinished(harness.dispose)
+    const store = vi.spyOn(actionScope, "useActionContext").mockReturnValue(harness.context)
+    onTestFinished(() => store.mockRestore())
+    const requests = vi.spyOn(api, "postJson").mockResolvedValue({ rows: [{ key: "schedule" }] })
+    onTestFinished(() => requests.mockRestore())
+    renderCompose()
+    const field = screen.getByRole("textbox")
+    fireEvent.change(field, { target: { value: "Check progress" } })
+    const schedule = (await harness.search()).find((row) => row.inventory.includes(76))!
+    await act(async () => {
+      await harness.client.prepare(schedule)!.execute()
+    })
+    const modal = within(screen.getByRole("dialog"))
+    fireEvent.change(modal.getByLabelText("Time"), { target: { value: "in 1 hour" } })
+    requests.mockResolvedValueOnce({ fire_at: new Date(Date.now() + 3600000).toISOString() })
+    fireEvent.click(modal.getByRole("button", { name: "Schedule" }))
+    await waitFor(() => expect(field).toHaveValue(""))
+    expect(requests).toHaveBeenCalledWith("/api/v1/app/chats/1/scheduled_messages", {
+      scheduled_message: { body: "Check progress", fire_at: expect.any(String) }
+    })
+  })
+
   it("focuses, opens the native picker and preserves a draft on schedule and queue cancellation", async () => {
     const harness = actionHarness({ source: "browser", commands: () => [] })
     onTestFinished(harness.dispose)

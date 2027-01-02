@@ -38,6 +38,7 @@
     "busy": "Wait for the composer to finish.",
     "starting": "The command cannot be stopped yet.",
     "queueHint": "If the agent is idle, this message will be sent immediately.",
+    "scheduleTextOnly": "Scheduled messages support text only. Remove files and videos before scheduling.",
     "plainDraft": "Queue a regular message without a command or video.",
     "position": "New position",
     "unsupported": "This browser cannot copy images.",

@@ -38,6 +38,7 @@
     "busy": "Warte, bis das Nachrichtenfeld wieder bereit ist.",
     "starting": "Der Befehl kann noch nicht gestoppt werden.",
     "queueHint": "Ist der Agent frei, wird die Nachricht sofort gesendet.",
+    "scheduleTextOnly": "Geplante Nachrichten können nur Text enthalten. Entferne zuerst Dateien und Videos.",
     "plainDraft": "Reihe eine normale Nachricht ohne Befehl oder Video ein.",
     "position": "Neue Position",
     "unsupported": "Dieser Browser kann keine Bilder kopieren.",

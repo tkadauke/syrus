@@ -24,6 +24,7 @@ type ComposerControls = {
   dictate?: Binding
   queue?: Binding
   schedule(): void
+  scheduleDisabled?: string
   insert(text: string): void
   busy: boolean
   files?: number[]
@@ -45,6 +46,7 @@ export function useComposerActions(payload: ChatPayload, queryKey: ChatQueryKey,
     draft,
     controls.files,
     controls.queue?.disabled,
+    controls.scheduleDisabled,
     busy,
     queued,
     notes,
@@ -93,7 +95,7 @@ export function useComposerActions(payload: ChatPayload, queryKey: ChatQueryKey,
           }
         })
     },
-    schedule: { run: controls.schedule, disabled },
+    schedule: { run: controls.schedule, disabled: disabled || controls.scheduleDisabled },
     editQueued: choice("queued", queued, (item) =>
       show({ key: "editQueued", initial: item.text, submit: (value) => merge(updateQueuedChatMessage(path(item.app_update_path, item), value)) })
     ),

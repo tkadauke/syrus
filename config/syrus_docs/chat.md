@@ -5,6 +5,25 @@ speech-to-text availability and the Coding/Local Mode feature gates. Individual
 chat polling responses contain only session-specific state, so these static
 capabilities are not recomputed and retransmitted on every poll.
 
+## Chat actions
+
+Focus a message or attachment before opening Actions. Moving focus to another
+page control clears the previous target. **Quote in composer** inserts the
+message at the cursor. **Branch from message** copies the conversation through
+the selected message into a new chat and leaves later replies in the original.
+**Use in new chat** attaches a copy of the selected file to an unsent draft.
+
+In a writable chat, **Queue message** sends the draft immediately if the agent
+is idle. Otherwise it waits for the current turn to finish. Choose a queued
+message or scratchpad item to edit or remove it. Removal requires confirmation.
+**Schedule message** accepts text only. Remove attachments and video
+walkthroughs before scheduling.
+
+Select text to copy it, quote it in a new chat, ask for an explanation, or
+prefill a new Job for a repository you can write to. **Search for selection**
+and **Create design doc from selection** appear only when Global Search and
+Design Docs, respectively, are enabled.
+
 ## Job and Epic tool results
 
 Chat cards show the status recorded when a tool ran. A successful action can

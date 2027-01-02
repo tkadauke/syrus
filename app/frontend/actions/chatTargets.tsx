@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef } from "react"
+import { useLayoutEffect, useRef, type SyntheticEvent } from "react"
 import { useActionContext } from "./ActionScope"
 import type { Context, Invocation, Result, Target } from "./types"
 import { adapter, type Command } from "./types"
@@ -20,7 +20,7 @@ export function clearChatFocus(store: object) {
 
 export function useChatTarget(field: "focus" | "current", type: string, id: string, version: string, bindings: Bindings) {
   const store = useActionContext()
-  const activate = useRef<() => void>(() => {})
+  const activate = useRef<(owner: Element) => void>(() => {})
   const latest = useRef(bindings)
   useLayoutEffect(() => {
     latest.current = bindings
@@ -41,14 +41,32 @@ export function useChatTarget(field: "focus" | "current", type: string, id: stri
       }
     })
     let dispose: (() => void) | undefined
-    function publish() {
+    function publish(owner?: Element) {
       if (!store) return
       if (field === "focus") {
         if (store.snapshot().focus?.revision === revision) return
         clearChatFocus(store)
       }
-      dispose = store.publish({ [field]: { type, id, revision } })
-      if (field === "focus") focused.set(store, dispose)
+      const release = store.publish({ [field]: { type, id, revision } })
+      dispose = release
+      if (field === "focus" && owner) {
+        // Only the active owner watches for focus leaving its subtree. A
+        // palette takes focus while it operates on the captured target.
+        const leave = (event: Event) => {
+          const target = event.target
+          if (!(target instanceof Element) || owner.contains(target)) return
+          if (target.closest('dialog,[role="dialog"]')) return
+          clearChatFocus(store)
+        }
+        document.addEventListener("focusin", leave, true)
+        document.addEventListener("pointerdown", leave, true)
+        dispose = () => {
+          document.removeEventListener("focusin", leave, true)
+          document.removeEventListener("pointerdown", leave, true)
+          release()
+        }
+        focused.set(store, dispose)
+      }
     }
     activate.current = publish
     if (field === "current") publish()
@@ -59,7 +77,11 @@ export function useChatTarget(field: "focus" | "current", type: string, id: stri
       activate.current = () => {}
     }
   }, [store, field, type, id, version])
-  return { tabIndex: 0, onFocusCapture: () => activate.current(), onPointerDownCapture: () => activate.current() }
+  function capture(event: SyntheticEvent) {
+    if (store && !id) clearChatFocus(store)
+    else activate.current(event.currentTarget)
+  }
+  return { tabIndex: 0, onFocusCapture: capture, onPointerDownCapture: capture }
 }
 
 export function binding(context: Context, target: Target | undefined, key: string) {

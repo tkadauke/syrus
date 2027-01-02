@@ -2356,6 +2356,7 @@ export function Compose({
                 : attachmentValidationMessage(attachments) || undefined)
           }
         : undefined,
+    scheduleDisabled: attachments.length || walkthrough ? t("actions.scheduleTextOnly") : undefined,
     schedule: () => setScheduleModal({ time: "", body: text }),
     insert: (quote) => {
       const field = textareaRef.current

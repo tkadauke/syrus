@@ -1,11 +1,11 @@
-import { act, fireEvent, render, screen, within } from "@testing-library/react"
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { MemoryRouter, useLocation, useNavigate } from "react-router-dom"
 import { beforeEach, expect, it, onTestFinished, vi } from "vitest"
 import { actionHarness } from "../testing"
 import * as scope from "../ActionScope"
 import { useSelectedTextActions } from "../selectedText"
-import { postJson, postForm, deleteJson } from "../../api/client"
+import { postJson, postForm, deleteJson, patchJson } from "../../api/client"
 import { AttachmentTarget } from "../attachmentActions"
 import { useComposerActions } from "../../routes/chat/composerActions"
 import { ActionForm } from "../../routes/chat/ActionForm"
@@ -21,6 +21,7 @@ vi.mock("../../api/client", async (original) => ({
   getJson: vi.fn(async () => ({ pins: [] })),
   postJson: vi.fn(),
   postForm: vi.fn(),
+  patchJson: vi.fn(),
   deleteJson: vi.fn()
 }))
 
@@ -150,8 +151,9 @@ it("does not substitute a new focused file for a prepared command", async () => 
 const payload = {
   chat: { id: 1 },
   paths: { app_branch_path: "/branch", app_bookmarks_path: "/bookmarks" },
+  queued_messages: [{ id: 8, action_revision: "revision", text: "Queued", app_update_path: "/queue/8", app_delete_path: "/queue/8" }],
   scratchpad_items: [
-    { id: 9, action_revision: "revision", content: "First" },
+    { id: 9, action_revision: "revision", content: "First", app_update_path: "/notes/9", app_delete_path: "/notes/9" },
     { id: 10, content: "Last" }
   ]
 } as unknown as ChatPayload
@@ -177,6 +179,7 @@ it("quotes the focused message and opens the selected scratchpad draft without m
     <MemoryRouter>
       <QueryClientProvider client={new QueryClient()}>
         <Composer draft="" insert={insert} />
+        <button>Other page control</button>
         <ChatMessage
           item={{ type: "message", role: "user", id: 4, text: "Original", bookmarkable: true }}
           prefix=""
@@ -195,6 +198,10 @@ it("quotes the focused message and opens the selected scratchpad draft without m
   expect(writeText).toHaveBeenCalledWith(location.origin + "/chats/1#message-4")
   await client.prepare(await row(70))!.execute()
   expect(insert).toHaveBeenCalledWith("> Original\n\n")
+  const pendingCopy = client.prepare(await row(63))!
+  fireEvent.pointerDown(screen.getByText("Other page control"))
+  expect(await pendingCopy.execute()).toBeUndefined()
+  expect((await search()).flatMap((item) => item.inventory)).not.toContain(63)
   const edit = await row(80)
   const [choice] = await client.lookup(edit, "", signal)
   expect(client.prepare(edit)).toBeUndefined()
@@ -368,14 +375,16 @@ it("hands the selected question to its own controls and stops only a confirmed r
   expect(postJson).toHaveBeenCalledWith("/api/v1/app/chats/1/shell_commands/31/cancel")
 })
 
-it("restores the original selection on returning from a new job", async () => {
+it.each([false, true])("restores the original selection on return with delayed rendering %s", async (delayed) => {
+  let loading = false
   const { client, row } = setup()
   function Shell() {
     useSelectedTextActions()
     const navigate = useNavigate()
-    return useLocation().pathname === "/" ? <textarea id="draft" defaultValue="one two" /> : <button onClick={() => navigate(-1)}>Cancel</button>
+    if (useLocation().pathname !== "/") return <button onClick={() => navigate(-1)}>Cancel</button>
+    return loading ? <p>Loading</p> : <textarea id="draft" defaultValue="one two" />
   }
-  render(
+  const view = render(
     <MemoryRouter>
       <Shell />
     </MemoryRouter>
@@ -387,8 +396,83 @@ it("restores the original selection on returning from a new job", async () => {
   await act(async () => {
     await client.prepare(await row(724))!.execute()
   })
+  loading = delayed
   fireEvent.click(screen.getByText("Cancel"))
+  if (delayed) {
+    expect(screen.getByText("Loading")).toBeInTheDocument()
+    loading = false
+    view.rerender(
+      <MemoryRouter>
+        <Shell />
+      </MemoryRouter>
+    )
+  }
   const restored = screen.getByRole("textbox") as HTMLTextAreaElement
-  expect(restored.selectionStart).toBe(4)
+  await waitFor(() => expect(restored.selectionStart).toBe(4))
   expect(restored.selectionEnd).toBe(7)
+})
+
+it.each(["Other control", "Unavailable file"])("keeps the file through dialog focus and retires it on %s", async (destination) => {
+  const { client, row, search, writeText } = setup()
+  render(
+    <MemoryRouter>
+      <AttachmentTarget file={{ name: "one.txt", url: "/one", mime_type: "text/plain" }}>
+        <button>File</button>
+      </AttachmentTarget>
+      <div role="dialog">
+        <input aria-label="Actions" />
+      </div>
+      <button>Other control</button>
+      <AttachmentTarget file={{ name: "missing", url: "", mime_type: "text/plain" }}>
+        <button>Unavailable file</button>
+      </AttachmentTarget>
+    </MemoryRouter>
+  )
+  screen.getByText("File").focus()
+  const copy = client.prepare(await row(716))!
+  screen.getByLabelText("Actions").focus()
+  await copy.execute()
+  expect(writeText).toHaveBeenCalledWith("one.txt")
+  const prepared = client.prepare(await row(716))!
+  screen.getByText(destination).focus()
+  expect(await prepared.execute()).toBeUndefined()
+  expect((await search()).flatMap((item) => item.inventory)).not.toContain(716)
+})
+
+it.each([77, 78, 79, 80, 81, 82])("applies composer action %i to the reviewed draft", async (id) => {
+  const { client, row, signal } = setup()
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <Composer draft="" insert={() => {}} />
+    </QueryClientProvider>
+  )
+  const command = await row(id)
+  const queued = id === 77 || id === 78
+  const target = queued ? { type: "queued", id: "8", label: "Queued" } : { type: "notes", id: "9", label: "First" }
+  if (command.target === "explicit") vi.mocked(postJson).mockResolvedValueOnce({ rows: [{ ...target, revision: "revision" }] })
+  const choice = command.target === "explicit" ? (await client.lookup(command, "", signal))[0] : undefined
+  const prepared = client.prepare(command, null, choice)!
+  const path = queued ? "/queue/8?action_revision=revision" : "/notes/9?action_revision=revision"
+  if (id === 78 || id === 82) {
+    vi.mocked(deleteJson).mockResolvedValueOnce(payload)
+    await prepared.execute()
+    expect(deleteJson).not.toHaveBeenCalledWith(path)
+    await prepared.execute(true)
+    expect(deleteJson).toHaveBeenCalledWith(path)
+    return
+  }
+  await act(async () => {
+    await prepared.execute()
+  })
+  const form = within(screen.getByRole("dialog"))
+  if (id === 79) vi.mocked(postJson).mockResolvedValueOnce(payload)
+  else vi.mocked(patchJson).mockResolvedValueOnce(payload)
+  fireEvent.change(form.getByRole(id === 81 ? "combobox" : "textbox"), { target: { value: id === 81 ? "1" : "Revised" } })
+  await act(async () => {
+    fireEvent.click(form.getByRole("button", { name: command.label }))
+  })
+  expect(screen.queryByRole("dialog")).toBeNull()
+  if (id === 81) expect(patchJson).toHaveBeenCalledWith("/api/v1/app/chats/1/scratchpad_items/reorder", { ids: [10, 9], previous_order: [9, 10] })
+  else if (id === 79) expect(postJson).toHaveBeenCalledWith("/api/v1/app/chats/1/scratchpad_items", { scratchpad_item: { content: "Revised" } })
+  else expect(patchJson).toHaveBeenCalledWith(path, queued ? { chat_message: { text: "Revised" } } : { scratchpad_item: { content: "Revised" } })
 })
