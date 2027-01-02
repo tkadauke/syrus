@@ -1,4 +1,6 @@
 {
+  "recovery_group": "Recovery",
+  "reset_permission_factory": "Reset permission factory",
   "page_title_performance": "Performance — Admin",
   "page_title_tool_cards": "Tool Card Catalog — Admin",
   "page_title_artifact_renderers": "Artifact Renderer Catalog — Admin",

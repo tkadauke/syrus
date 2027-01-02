@@ -1,5 +1,31 @@
 # Admin Recovery
 
+## Recovery commands in Actions
+
+Administrators can choose **Recovery** commands for a single Job or select a
+target by ID. Open the Job to use its current revision. For a train repair,
+enter the failed train ID and check every member's approved commit. Only the
+member identified by the conflict can be ejected.
+
+Enter an audit reason and choose **Review**. Most repairs open a private chat
+where you can confirm or reject the request. If the target or its supporting
+evidence changes, start a fresh review. A review expires after five minutes.
+
+- **Emergency land** requires an eligible branch, repository administration
+  permission, the emergency landing feature and a matching Coding Mode chat.
+  Confirm the commit there. This skips Syrus reviews and graders. GitHub branch
+  protections still apply.
+- **Replace PR branch** requires the source Workflow and the phrase
+  `REPLACE PR BRANCH`. Check both commits before continuing.
+- **Reset workspace** runs on the coding workspace worker. Enter the full
+  checkout commit and type `RESET WORKSPACE`. **Discard and reset** discards
+  uncommitted changes and local-only commits. The chat reports the result.
+- **Repair provider evidence** accepts an availability record or a Run failure
+  classification. Use `evidence-` or `classification-` before the numeric ID
+  to distinguish records with the same number.
+
+## Admin tools
+
 Admin Job and Epic payloads expose `proposer` as either `null` or an object
 with `type`, `id`, `label`, and `handle`. Filter list endpoints with a bare
 handle such as `proposer=adrian`; an unknown handle returns an empty list. The

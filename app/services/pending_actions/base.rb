@@ -84,6 +84,7 @@ module PendingActions
     end
 
     def authorize_execution!
+      Actions::RecoveryRequest.revalidate!(action) if payload.key?("recovery_guard")
       require_admin! if self.class.admin_only?
     end
 

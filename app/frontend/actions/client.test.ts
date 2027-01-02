@@ -4,6 +4,12 @@ import { registerActions } from "./providers"
 import { actionHarness, book, fixtureCommand, scope } from "./testing"
 import { adapter, type Choice, type Provider } from "./types"
 
+// The client fixture owns its provider set. Product providers also perform server reads.
+vi.mock("./providers", async (original) => {
+  const registry = await original<typeof import("./providers")>()
+  return { ...registry, providers: (enabled: string[]) => registry.providers(enabled).filter(({ id }) => !id.startsWith("core.")) }
+})
+
 vi.mock("../api/client", async (original) => ({ ...(await original<typeof import("../api/client")>()), postJson: vi.fn() }))
 
 beforeEach(() => {
