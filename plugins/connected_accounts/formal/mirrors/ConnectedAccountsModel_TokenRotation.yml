@@ -30,7 +30,7 @@ models:
   - path: app/services/connected_accounts/token_broker.rb
     owner: TokenBroker
     method: self.connect!
-    sha: 6daae297bb2194cb
+    sha: d908aab5608bf9d7
   - path: app/services/connected_accounts/token_broker.rb
     owner: TokenBroker
     method: self.record_revoke_failure

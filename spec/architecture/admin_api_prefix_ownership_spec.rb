@@ -50,6 +50,21 @@ RSpec.describe "admin API prefix ownership" do
     POST /api/v1/app/admin/jobs/:job_id/force_fail api/v1/app/admin/job_lifecycle#force_fail
     GET /api/v1/app/admin/activity api/v1/app/admin/workflow_activity#index
     GET /api/v1/app/admin/work_units api/v1/app/admin/work_units#index
+    POST /api/v1/app/admin/operations/force_fail api/v1/app/admin/operations#force_fail
+    POST /api/v1/app/admin/operations/override_dependencies api/v1/app/admin/operations#override_dependencies
+    POST /api/v1/app/admin/operations/release_hold api/v1/app/admin/operations#release_hold
+    POST /api/v1/app/admin/operations/revoke_invitation api/v1/app/admin/operations#revoke_invitation
+    POST /api/v1/app/admin/operations/pause_user api/v1/app/admin/operations#pause_user
+    POST /api/v1/app/admin/operations/resume_user api/v1/app/admin/operations#resume_user
+    POST /api/v1/app/admin/operations/start_task api/v1/app/admin/operations#start_task
+    POST /api/v1/app/admin/operations/pause_task api/v1/app/admin/operations#pause_task
+    POST /api/v1/app/admin/operations/resume_task api/v1/app/admin/operations#resume_task
+    POST /api/v1/app/admin/operations/cancel_task api/v1/app/admin/operations#cancel_task
+    POST /api/v1/app/admin/operations/dismiss_task api/v1/app/admin/operations#dismiss_task
+    POST /api/v1/app/admin/operations/cleanup_workspace api/v1/app/admin/operations#cleanup_workspace
+    POST /api/v1/app/admin/operations/retry_step api/v1/app/admin/operations#retry_step
+    POST /api/v1/app/admin/operations/probe_provider api/v1/app/admin/operations#probe_provider
+    POST /api/v1/app/admin/operations/probe_options api/v1/app/admin/operations#probe_options
     POST /api/v1/app/admin/maintenance_tasks/discover api/v1/app/admin/maintenance_tasks#discover
     POST /api/v1/app/admin/maintenance_tasks/:id/start api/v1/app/admin/maintenance_tasks#start
     POST /api/v1/app/admin/maintenance_tasks/:id/pause api/v1/app/admin/maintenance_tasks#pause

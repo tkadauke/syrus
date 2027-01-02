@@ -1,5 +1,9 @@
 module Api::V1::App::ConnectedAccounts
   class InstanceAccountsController < Api::V1::App::Admin::BaseController
+    rescue_from ::ConnectedAccounts::InstanceWrite::Conflict do
+      head :conflict
+    end
+
     def index
       declarations = ::ConnectedAccounts::ProviderRegistry.all.select(&:token_authorization?)
       render json: {
@@ -9,11 +13,8 @@ module Api::V1::App::ConnectedAccounts
     end
 
     def create
-      if params[:create_only] && ::ConnectedAccounts::AccountActions.removable([ account_params.fetch(:provider) ]).exists?
-        return head :conflict
-      end
       account = ::ConnectedAccounts::TokenBroker.connect!(provider: account_params.fetch(:provider),
-        token: account_params.fetch(:token), label: account_params[:display_label], admin: Current.user)
+        create_only: params[:create_only], token: account_params.fetch(:token), label: account_params[:display_label], admin: Current.user)
       render json: { account: serialized(account) }, status: :created
     rescue ::ConnectedAccounts::TokenBroker::Error => error
       render_error("validation_failed", error.message, status: :unprocessable_content)
@@ -25,7 +26,7 @@ module Api::V1::App::ConnectedAccounts
           ::ConnectedAccounts::ProviderRegistry.all.none? { |item| item.token_authorization? && item.key == account.provider })
         return head :conflict
       end
-      ::ConnectedAccounts::Disconnector.call(account:, user: Current.user)
+      ::ConnectedAccounts::Disconnector.call(account:, user: Current.user, revision: params[:revision])
       render json: { account: serialized(account) }
     end
 

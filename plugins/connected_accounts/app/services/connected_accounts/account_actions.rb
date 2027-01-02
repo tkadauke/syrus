@@ -22,7 +22,7 @@ module ConnectedAccounts
 
       scope = removable(ProviderRegistry.all.select(&:token_authorization?).map(&:key))
       text = query.strip
-      if text.match?(/\A\d+\z/)
+      if /\A\d+\z/.match?(text)
         scope = scope.where(id: text)
       elsif text.present?
         scope = scope.where(Account.arel_table[:display_label].matches("%#{Account.sanitize_sql_like(text, "!")}%", "!"))

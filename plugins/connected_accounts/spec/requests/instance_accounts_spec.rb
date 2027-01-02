@@ -22,6 +22,41 @@ RSpec.describe "Connected account instance tokens", type: :request do
     sign_in_as(admin)
   end
 
+  it "preserves a competing connection made while the add token is being validated" do
+    winner = nil
+    allow(ConnectedAccounts::FakeProvider).to receive(:validate).and_wrap_original do |original, context|
+      if context.access_token == "late"
+        winner = ConnectedAccounts::TokenBroker.connect!(provider: "token_example", token: "first", label: "First", admin:)
+      end
+      original.call(context)
+    end
+    post "/api/v1/app/admin/connected_accounts/instance_accounts", params: {
+      create_only: true, account: { provider: "token_example", token: "late" }
+    }, as: :json
+    expect(response).to have_http_status(:conflict)
+    credential = winner.credential_store_credential
+    expect(winner.reload.credential_store_credential).to eq(credential)
+    expect(credential.reload).not_to be_revoked
+  end
+
+  it "cannot disconnect a replacement installed during the provider revoke" do
+    account = ConnectedAccounts::TokenBroker.connect!(provider: "token_example", token: "first", label: "First", admin:)
+    original_credential = account.credential_store_credential
+    rotating = false
+    allow(ConnectedAccounts::FakeProvider).to receive(:revoke).and_wrap_original do |original, context|
+      unless rotating
+        rotating = true
+        ConnectedAccounts::TokenBroker.connect!(provider: "token_example", token: "second", label: "Second", admin:)
+      end
+      original.call(context)
+    end
+    delete "/api/v1/app/admin/connected_accounts/instance_accounts/#{account.id}", params: { revision: account.updated_at.iso8601(6) }
+    expect(response).to have_http_status(:conflict)
+    expect(account.reload).to have_attributes(status: "connected", display_label: "Second")
+    expect(account.credential_store_credential).not_to be_revoked
+    expect(original_credential.reload).to be_revoked
+  end
+
   it "does not rotate an existing connection from an outdated add form" do
     account = ConnectedAccounts::TokenBroker.connect!(provider: "token_example", token: "secret-value", label: "Delivery", admin:)
     previous = account.credential_store_credential

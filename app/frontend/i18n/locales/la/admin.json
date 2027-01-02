@@ -1977,6 +1977,7 @@
     "title": "Titulus",
     "body": "Descriptio",
     "repository": "Repositorium (dominus/nomen)",
+    "start_task_review": "Quae hoc munus mutaturum sit recognovi.",
     "force_fail_review": "Hoc opus ut vitiosum nota et siste.",
     "override_dependencies_review": "Hoc opus etiam sine dependentiis completis incipere sine.",
     "cleanup_workspace_review": "Spatium operis nunc dele. Ex eo iterare non poteris.",
