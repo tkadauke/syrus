@@ -1,4 +1,5 @@
 de:
   mockups:
+    no_proposal: "Diese Version lässt sich keinem offenen Job-Vorschlag hinzufügen."
     navigation:
       parent: Mockups

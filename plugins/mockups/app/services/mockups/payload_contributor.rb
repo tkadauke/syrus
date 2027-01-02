@@ -15,7 +15,7 @@ module Mockups
         base = "/api/v1/app/chats/#{chat_session.id}/preview_panels/#{panel.id}"
         # Core owns the shape; chat adds the close mutation only it offers.
         Syrus::Host::PreviewPanelRecord::Payload.new(panel, base_path: base, scheme: scheme).as_json.merge(
-          app_close_path: base
+          app_close_path: base, action_owner: "mockups", action_revision: panel.updated_at.iso8601(6)
         )
       end
     end

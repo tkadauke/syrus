@@ -43,7 +43,43 @@ module Api
           }
         end
 
+        def rename
+          title = params[:title]
+          return head :unprocessable_content unless title.is_a?(String) && title.strip.length.between?(1, 200)
+
+          change_panel("rename") do |panel, service|
+            Mockups::Mockup.find_by(preview_panel_id: panel.id)&.update!(title: title.strip)
+            service.rename!(title.strip)
+          end
+        end
+
+        def close
+          change_panel("close") { |_panel, service| service.close! }
+        end
+
         private
+
+        def change_panel(command)
+          version = params[:version].to_s
+          provider = Mockups::PreviewActions
+          Syrus::Host::Actions.with_targets!(
+            provider: provider, command: "mockups.preview.#{command}", account: params[:account],
+            type: "chat_preview", targets: [ { type: "chat_preview", id: params[:id], revision: params[:revision] } ],
+            scope: ->(user) { invocation_scoped_chat_scope_for_panels(user) },
+            eligible: ->(_user, panel) { panel.preview_panel_versions.exists?(id: version) },
+            revision: ->(panel) { provider.revision(panel, version) }
+          ) do |_user, panels|
+            panel = panels.first
+            yield panel, Syrus::Host::PreviewPanelRecord::Service.new(panel)
+          end
+          render json: { ok: true }
+        rescue Syrus::Host::Actions::Stale
+          head :conflict
+        end
+
+        def invocation_scoped_chat_scope_for_panels(user)
+          Mockups::PreviewActions.editable(user).where(chat_session_id: invocation_scoped_chat_scope(user.accessible_chat_sessions).select(:id))
+        end
 
         # A mockup is visible to whoever can see the panel behind it, which is
         # the panel's own rule -- not a second, looser one defined here.

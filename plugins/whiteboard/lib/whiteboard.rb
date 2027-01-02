@@ -18,6 +18,7 @@ module Whiteboard
     category "agent_capability"
     default_enabled true
     disableable true
+    provides action_provider: "Whiteboard::CanvasActions"
     provides workspace_tabs: "Whiteboard::WorkspaceTabs"
     chat_integration media_sources: "Whiteboard::MediaSource",
                      payload_contributors: "Whiteboard::PayloadContributor",
