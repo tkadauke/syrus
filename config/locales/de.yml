@@ -1248,6 +1248,8 @@ de:
         dynamic: "%{count} dynamische, nicht öffentliche Host-API-Referenz(en)"
         minimum: "requires_syrus beginnt bei %{declared} und liegt unter dem abgeleiteten Minimum %{derived}"
 
+    job_actions:
+      coding_blocked: "Prüfe Branch, Zugangsdaten des Repositorys und aktive Arbeit, bevor du den Coding Mode öffnest."
     job_lifecycle:
       question_fix_filed: "Fix-Job %{slug} angelegt. Dieser Job wird fortgesetzt, nachdem er gelandet ist."
       direct_only: "Nur direkte Jobs können manuell gestartet werden."

@@ -1,3 +1,4 @@
+import { JobLifecycleReview } from "./jobDetail/JobLifecycleReview"
 import { routePrefix } from "../lib/routing"
 import { TrainRepairs } from "../components/TrainRepairs"
 import { usePluginBacklinks } from "../components/PluginBacklinks"
@@ -620,6 +621,7 @@ export function JobDetailView({
 
   return (
     <>
+      <JobLifecycleReview payload={payload} command={command} withPreviewStop={withPreviewStop} />
       <SyrusTour onEvent={(data) => handleJoyrideCallback(data)} run={tourRun} steps={tourSteps} />
       <Page.Header className="gap-3" layout="stacked">
         <PageHeading className="break-words text-xl leading-tight sm:text-2xl sm:leading-normal" data-testid="job-header-title">

@@ -50,7 +50,7 @@ function formPayload(overrides: Partial<DirectJobFormPayload> = {}): DirectJobFo
   }
 }
 
-function renderRoute(payload = formPayload(), fetchTemplate?: (id: string) => Promise<Response>) {
+function renderRoute(payload = formPayload(), fetchTemplate?: (id: string) => Promise<Response>, entry = "/jobs/new") {
   vi.spyOn(window, "fetch").mockImplementation((input) => {
     const path = typeof input === "string" ? input : input instanceof URL ? input.href : input.url
     if (path.endsWith(`/prompt_templates/${template1.id}`)) {
@@ -66,7 +66,7 @@ function renderRoute(payload = formPayload(), fetchTemplate?: (id: string) => Pr
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   render(
     <QueryClientProvider client={client}>
-      <MemoryRouter>
+      <MemoryRouter initialEntries={[entry]}>
         <DirectJobNewRoute />
       </MemoryRouter>
     </QueryClientProvider>
@@ -76,6 +76,12 @@ function renderRoute(payload = formPayload(), fetchTemplate?: (id: string) => Pr
 
 describe("DirectJobNew agent provider icon", () => {
   afterEach(() => vi.restoreAllMocks())
+
+  it("focuses the template picker on a template handoff without filling or submitting the form", async () => {
+    renderRoute(formPayload(), undefined, "/jobs/new#templates")
+    expect(await screen.findByRole("button", { name: /Add GitHub Actions CI/ })).toHaveFocus()
+    expect(screen.getByRole("textbox", { name: "Prompt" })).toHaveValue("")
+  })
 
   it("preserves an unsaved prompt when the form payload refetches", async () => {
     const client = renderRoute()

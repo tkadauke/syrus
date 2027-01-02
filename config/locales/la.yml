@@ -1248,6 +1248,8 @@ la:
         dynamic: "%{count} relatio dynamica API hospitis non publica"
         minimum: "requires_syrus a %{declared} incipit, infra minimum deductum %{derived}"
 
+    job_actions:
+      coding_blocked: "Antequam modum codicis aperias, ramum, documenta accessus et opera activa inspice."
     job_lifecycle:
       question_fix_filed: "Opus emendationis %{slug} creatum est. Hoc Opus post descensum eius resumetur."
       direct_only: "Sola opera directa manu incipi possunt."

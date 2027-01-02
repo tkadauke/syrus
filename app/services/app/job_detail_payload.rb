@@ -317,6 +317,12 @@ module App
       end
     end
 
+    # Discovery can be interrupted at any point. Read ownership without
+    # triggering terminal workflow reconciliation from active_runtime_workflows.
+    def coding_mode_takeover_available?
+      coding_mode_takeover_blocked_reason(writable: JobPolicy.new(@user, @job).manage_execution?, read_only: true).nil?
+    end
+
     private
 
     def attachments_json
@@ -1553,13 +1559,13 @@ module App
       @job.awaiting_triage_decision?
     end
 
-    def coding_mode_takeover_blocked_reason(writable:)
+    def coding_mode_takeover_blocked_reason(writable:, read_only: false)
       return "You do not have permission to open this Job in Coding Mode." unless writable
       return "Coding Mode is not enabled on this instance." unless Feature.coding_mode_enabled?
       return "Only implemented or approved Jobs can be opened in Coding Mode." unless @job.implemented? || @job.approved? || (@job.coding? && @job.linked_chat_id.present?)
       return "Job does not have a branch yet." if @job.branch_name.blank?
       return JobCodingMode::Takeover::GITHUB_TOKEN_REQUIRED_MESSAGE if @job.repository.user.github_token.blank?
-      return "#{@job.slug} has active workflow ownership and cannot be opened in Coding Mode yet." if coding_mode_takeover_incompatible_active_work?
+      return "#{@job.slug} has active workflow ownership and cannot be opened in Coding Mode yet." if coding_mode_takeover_incompatible_active_work?(read_only:)
 
       if @job.linked_chat_id.present?
         existing = ChatSession.find_by(id: @job.linked_chat_id, user_id: @user.id)
@@ -1588,10 +1594,16 @@ module App
       nil
     end
 
-    def coding_mode_takeover_incompatible_active_work?
-      @job.runs.active.exists? || @job.active_runtime_workflows.any? do |workflow|
-        !workflow.coding_takeover_hold?
+    def coding_mode_takeover_incompatible_active_work?(read_only:)
+      return true if @job.runs.active.exists?
+
+      workflows = if read_only
+        ids = WorkUnits::Ownership.active_workflow_ids([ @job.id ], kinds: WorkDefinitions.first_class_work_unit_kinds)
+        Workflow.where(id: ids.to_a)
+      else
+        @job.active_runtime_workflows
       end
+      workflows.any? { |workflow| !workflow.coding_takeover_hold? }
     end
 
     def paths_json
