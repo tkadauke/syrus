@@ -1,4 +1,5 @@
 import { createRoot } from "react-dom/client"
+import { Checkbox } from "../components/Checkbox"
 import { Modal } from "../components/Modal"
 import { Button, Input, Select, Textarea } from "../components/ui"
 import i18n from "../i18n"
@@ -6,11 +7,11 @@ import i18n from "../i18n"
 export const copy = (key: string) => i18n.t("admin:operations." + key)
 
 type Field = { name: string; options?: string[]; type?: "email" | "text" | "textarea"; optional?: boolean }
-type Options = { key: string; detail?: string; fields?: Field[]; destructive?: boolean }
+type Options = { key: string; detail?: string; acknowledgement?: string; fields?: Field[]; destructive?: boolean }
 
 // The action contract transports data only. Keep the form and its lifetime
 // with the owner, including when the host retires a pending invocation.
-export function adminForm(signal: AbortSignal, { key, detail, fields = [], destructive }: Options) {
+export function adminForm(signal: AbortSignal, { key, detail, acknowledgement, fields = [], destructive }: Options) {
   return new Promise<Record<string, string> | undefined>((resolve) => {
     if (signal.aborted) return resolve(undefined)
     const root = createRoot(document.createElement("div"))
@@ -55,6 +56,7 @@ export function adminForm(signal: AbortSignal, { key, detail, fields = [], destr
               )}
             </label>
           ))}
+          {acknowledgement && <Checkbox required label={acknowledgement} />}
           <div className="flex flex-wrap justify-end gap-2">
             <Button type="button" variant="secondary" onClick={cancel}>
               {i18n.t("common:cancel")}

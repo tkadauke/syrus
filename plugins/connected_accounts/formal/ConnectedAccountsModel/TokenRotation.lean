@@ -61,6 +61,17 @@ theorem rotation_completes : (rotate false .none).held = 1 := by decide
 
 theorem before_rotation_loses_link : working (rotate true .dbWrite) = false := by decide
 
+/-- Provider validation precedes serialization. The add operation observes
+the current live credential under the lock, even when the account was absent
+at the start of validation. A revoked or absent account has no live token. -/
+def addOnly (live : Option Nat) (token : Nat) : Option Nat :=
+  match live with
+  | some old => some old
+  | none => some token
+
+theorem concurrent_add_keeps_first (first second : Nat) :
+    addOnly (addOnly none first) second = some first := by rfl
+
 /-! ## Refresh -/
 
 /-- The provider's current generation of tokens, and the stored one. A
