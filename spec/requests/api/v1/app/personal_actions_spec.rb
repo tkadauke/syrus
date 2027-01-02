@@ -1,6 +1,9 @@
 require "rails_helper"
+require "support/app_user_broadcasts"
 
 RSpec.describe "Personal actions", type: :request do
+  include AppUserBroadcasts
+
   let(:user) { Factories.user(admin: false) }
   let(:account) { { action_account: user.id.to_s } }
 
@@ -16,6 +19,25 @@ RSpec.describe "Personal actions", type: :request do
     expect(response).to have_http_status(:ok)
     expect(response.parsed_body["failed"]).to be(false)
     response.parsed_body.fetch("rows")
+  end
+
+  it "does not publish single or bulk read events for rolled-back actions", :app_events do
+    item = user.notifications.create!(kind: "job_failed", body: "Build")
+    revision = read("inbox", "mark_read").sole.fetch("revision")
+    events = user_broadcasts(user) do
+      ApplicationRecord.transaction(requires_new: true) do
+        patch "/api/v1/app/notifications/#{item.id}/mark_read", params: account.merge(action_revision: revision), as: :json
+        expect(response).to have_http_status(:ok)
+        raise ActiveRecord::Rollback
+      end
+      ApplicationRecord.transaction(requires_new: true) do
+        post "/api/v1/app/notifications/mark_all_read", params: account, as: :json
+        expect(response).to have_http_status(:ok)
+        raise ActiveRecord::Rollback
+      end
+    end
+    expect(item.reload.read_at).to be_nil
+    expect(events).not_to include(include("type" => "notification_read"))
   end
 
   it "scopes unread items, rejects stale choices and refreshes availability" do
@@ -57,6 +79,9 @@ RSpec.describe "Personal actions", type: :request do
     expect(sources).to include(mine.id.to_s, built_in.id.to_s)
     expect(sources).not_to include(other.id.to_s)
     choice = read("theme_editor", "delete_theme").sole
+    %w[duplicate_theme_from export_theme_from].each do |key|
+      expect(read("theme_editor", key, current: choice).pluck("id")).to match_array(sources)
+    end
     mine.update!(name: "Changed")
     expect(read("theme_editor", current: choice).pluck("key")).not_to include("delete_theme")
     delete "/api/v1/app/themes/#{mine.id}", params: account.merge(action_revision: choice["revision"]), as: :json
@@ -86,13 +111,34 @@ RSpec.describe "Personal actions", type: :request do
     expect(member.reload.role).to eq("owner")
   end
 
-  it "copies saved themes with extended tokens, then rejects a stale reorder" do
+  it "rejects a replay but allows an intentional second copy of the same saved theme" do
+    base = Factories.theme(owner_user: user, tokens: copyable_tokens)
+    choice = read("theme_editor", "duplicate_theme").sole
+    submission = account.merge(source_id: base.id, action_revision: choice["revision"], theme: { name: "Copy" }, submission_key: SecureRandom.uuid)
+    post "/api/v1/app/themes", params: submission, as: :json
+    expect(response).to have_http_status(:created)
+    expect {
+      post "/api/v1/app/themes", params: submission, as: :json
+    }.not_to change { Theme.owned_custom_by(user).count }
+    expect(response).to have_http_status(:conflict)
+    expect {
+      post "/api/v1/app/themes", params: submission.merge(submission_key: SecureRandom.uuid), as: :json
+    }.to change { Theme.owned_custom_by(user).count }.by(1)
+    expect(response).to have_http_status(:created)
+  end
+
+  def copyable_tokens
     tokens = Factories.theme_tokens.deep_dup
     tokens.each_value { |mode| mode.merge!("surface" => "#ffffff", "surface-raised" => "#ffffff", "on-brand" => "#ffffff") }
     tokens["shape"] = { "radius-panel" => "1rem" }
-    base = Factories.theme(owner_user: user, tokens:)
+    tokens
+  end
+
+  it "copies saved themes with extended tokens, then rejects a stale reorder" do
+    base = Factories.theme(owner_user: user, tokens: copyable_tokens)
     choice = read("theme_editor", "duplicate_theme").sole
-    post "/api/v1/app/themes", params: account.merge(source_id: base.id, action_revision: choice["revision"], theme: { name: "Copy" }), as: :json
+    submission = account.merge(source_id: base.id, action_revision: choice["revision"], theme: { name: "Copy" }, submission_key: SecureRandom.uuid)
+    post "/api/v1/app/themes", params: submission, as: :json
     expect(response).to have_http_status(:created)
     copy = Theme.owned_custom_by(user).find(response.parsed_body.dig("theme", "id"))
     expect(copy.tokens).to eq(base.tokens)

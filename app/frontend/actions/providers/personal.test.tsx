@@ -200,9 +200,18 @@ it("shows the team and role transition before confirmation and lets the user go 
 it("returns to the local menu when a duplicate preview is cancelled", async () => {
   const { writes } = setup({ surface: "theme_editor", current, currentName: theme.name })
   fireEvent.click(screen.getByRole("button", { name: "Actions" }))
-  fireEvent.click(await screen.findByRole("button", { name: /Duplicate theme/ }))
+  fireEvent.click(await screen.findByRole("button", { name: /Duplicate theme.*Dawn/ }))
   expect(await screen.findByRole("combobox", { name: "Base theme" })).toHaveValue("7")
   fireEvent.keyDown(document, { key: "Escape" })
-  expect(await screen.findByRole("button", { name: /Duplicate theme/ })).toBeVisible()
+  expect(await screen.findByRole("button", { name: /Duplicate theme.*Dawn/ })).toBeVisible()
   expect(writes).toEqual([])
+})
+
+it("recovers inbox commands on first open when initial discovery returns no rows", async () => {
+  setup({ surface: "inbox" })
+  vi.mocked(window.fetch).mockResolvedValueOnce(jsonResponse({ rows: [] }))
+  fireEvent.click(screen.getByRole("button", { name: "Actions" }))
+  expect(await screen.findByRole("button", { name: /Refresh inbox/ })).toBeEnabled()
+  expect(screen.getByRole("button", { name: /Mark all read/ })).toBeEnabled()
+  expect(screen.getByRole("button", { name: /Mark notification read/ })).toBeEnabled()
 })
