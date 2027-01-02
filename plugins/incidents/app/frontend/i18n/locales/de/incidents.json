@@ -1,5 +1,10 @@
 {
   "graph": {
+    "ask": "Agenten fragen",
+    "request": "Anfrage",
+    "prompt": "Prüfe die aktuelle Version und ergänze neue Beobachtungen aus autorisierten Quellen, die du verifizieren kannst. Frag mich zuerst, wenn dir Daten oder Zugriff fehlen.",
+    "askHelp": "Du sendest die Referenz und deine Anfrage an einen neuen Repository-Chat. Es gelten die aktuellen Berechtigungen. Es startet keine automatische Überwachung.",
+    "send": "An neuen Chat senden",
     "invalidMarker": "Gib eine Beschriftung und einen Beginn mit Zeitzone ein. Das Ende muss später liegen.",
     "bar": "Balken",
     "scatter": "Streudiagramm",

@@ -245,7 +245,9 @@ export function IncidentOverview({
             <PendingRequests page={pending} open={setRequest} />
           )}
           {(!evidence || showImpact) && <Impact record={record} />}
-          {tab === "responseTab" && !review && <Graphs pinned key={reference} reference={reference} merged={record.merged} navigate={viewGraph} />}
+          {tab === "responseTab" && !review && (
+            <Graphs repositories={record.repositories} pinned key={reference} reference={reference} merged={record.merged} navigate={viewGraph} />
+          )}
           <div id="incident-documents" className={evidence ? "scroll-mt-20" : "scroll-mt-20 rounded border border-border bg-surface p-4"}>
             <DetailTabs names={["responseTab", "intake", "fields.evidence", "teamTab"]} active={tab} select={(key) => select(key)} label={record.title}>
               <div className="space-y-4 pt-3 leading-relaxed">
@@ -300,6 +302,7 @@ export function IncidentOverview({
                 {tab === "fields.evidence" && (
                   <div ref={work && hash === "#timeline" ? scrollToAnchor : undefined} className="scroll-mt-24 space-y-3">
                     <Graphs
+                      repositories={record.repositories}
                       key={reference}
                       reference={reference}
                       merged={record.merged}
