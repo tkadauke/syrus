@@ -1,9 +1,9 @@
 module Incidents
   class Graphs < Timeline
     PAGE = 5
-    CONTENT = %w[title caption source plot unit].freeze
+    CONTENT = %w[title caption source plot unit pinned impact markers milestones].freeze
 
-    def list(before: nil, graph: nil, version: nil)
+    def list(before: nil, graph: nil, version: nil, pinned: false)
       access = { audience: audience_revision, writable: publishable? }
       if graph
         root = entries.where.not(body: nil).find(number(graph))
@@ -15,6 +15,11 @@ module Incidents
       raise Decisions::Invalid if version
 
       roots = entries.where.not(body: nil).where(id: GraphSnapshot.where(version: 1).select(:timeline_entry_id))
+      if pinned
+        heads = GraphSnapshot.where(timeline_entry_id: roots.select(:id)).group(:timeline_entry_id).select("MAX(id)")
+        roots = roots.where(id: GraphSnapshot.where(id: heads)
+          .where("JSON_EXTRACT(snapshot, '$.pinned') = true AND JSON_EXTRACT(snapshot, '$.archived') = false").select(:timeline_entry_id))
+      end
       roots = roots.where(id: ...number(before)) if before
       ids = roots.order(id: :desc).limit(PAGE + 1).ids
       heads = GraphSnapshot.where(timeline_entry_id: ids.first(PAGE)).group(:timeline_entry_id).maximum(:id)
@@ -61,11 +66,20 @@ module Incidents
           head = versions(root).order(version: :desc).first!
           raise Decisions::Conflict unless expected == head.version && (restore || !head.snapshot["archived"])
           original = restore ? versions(root).find_by!(version: restore) : head
-          data ||= original.snapshot.slice(*CONTENT)
+          if data
+            %w[pinned impact markers].each do |field|
+              data[field] = original.snapshot[field] if !payload.key?(field) && original.snapshot.key?(field)
+            end
+          else
+            data = original.snapshot.slice(*CONTENT)
+          end
           if !data.key?("series") || data["series"] == original.series
             data.delete("series")
             data["series_version"] = original.snapshot.fetch("series_version", original.version)
           end
+        end
+        unless archive || restore
+          data["milestones"] = GraphOverlays.capture(@incident) if data.fetch("impact", true)
         end
         summary = change_summary(payload, data)
         publish(root, expected.to_i + 1, data, summary, key, digest, !!archive)

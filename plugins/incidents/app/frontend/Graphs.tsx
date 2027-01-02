@@ -8,10 +8,16 @@ import { Markdown } from "@app/lib/Markdown"
 import { useT } from "@app/hooks/useT"
 import { GraphPlot, type Plot } from "./GraphPlot"
 import { GraphDialog } from "./GraphDialog"
-import type { Series } from "./graphImport"
+import { Checkbox } from "@app/components/Checkbox"
+import { extent, peakRange, type Marker, type Milestone, type WindowRange } from "./graphData"
+import { graphCSV, type Series } from "./graphImport"
 import { type Detail, GraphConfirmation, GraphHistory, graphLink, useGraphAuthor, useSnapshot } from "./GraphHistory"
 
 export type Graph = {
+  markers?: Marker[]
+  milestones?: Milestone[]
+  pinned?: boolean
+  impact?: boolean
   archived?: boolean
   actor_kind?: string
   run_id?: number
@@ -31,11 +37,7 @@ export type Graph = {
 type Page = { graphs: Graph[]; writable: boolean; audience: string; next_before: number | null }
 
 function download(graph: Graph) {
-  const quote = (text: string) => '"' + text.replace(/^([=+@\-\s])/, "'$1").replaceAll('"', '""') + '"'
-  const rows = graph.series.flatMap((line) =>
-    line.points.map(([stamp, value]) => [new Date(stamp).toISOString(), quote(line.name), value ?? "", quote(line.unit)].join(","))
-  )
-  const url = URL.createObjectURL(new Blob([["timestamp,series,value,unit", ...rows].join("\r\n")], { type: "text/csv" }))
+  const url = URL.createObjectURL(new Blob([graphCSV(graph.series)], { type: "text/csv;charset=utf-8" }))
   const link = document.createElement("a")
   link.href = url
   link.download = `graph-${graph.id}-v${graph.version}.csv`
@@ -45,9 +47,11 @@ function download(graph: Graph) {
 
 type Selection = { id: number; version?: number }
 type Dialog = { action: "edit" | "restore" | "archive"; graph: Graph; latest: number; audience: string }
-type Controls = { setDialog: (draft: Dialog) => void; endpoint: string; audience: string; writable: boolean; select: (target: Selection) => void }
+type Sync = { range: WindowRange; minutes: number; change: (minutes: number, range: WindowRange) => void; full: WindowRange }
+type Controls = { sync?: Sync; setDialog: (draft: Dialog) => void; endpoint: string; audience: string; writable: boolean; select: (target: Selection) => void }
 function GraphCard({
   graph,
+  sync,
   setDialog,
   latest = graph.version,
   archived = graph.archived,
@@ -74,15 +78,20 @@ function GraphCard({
 
   const { t, i18n } = useT("incidents")
   const [expanded, setExpanded] = useState(false)
-  const [minutes, setMinutes] = useState(0)
+  const [localMinutes, setLocalMinutes] = useState(0)
   const [hidden, setHidden] = useState<number[]>([])
-  const times = graph.series.flatMap((line) => line.points.map(([stamp]) => stamp))
+  const minutes = sync?.minutes ?? localMinutes
+  function setMinutes(value: number) {
+    if (sync) sync.change(value, peakRange(graph.series, hidden, value, sync.full))
+    else setLocalMinutes(value)
+  }
+  const bounds = sync?.range ?? extent(graph.series)
   const date = (stamp: number) => new Date(stamp).toISOString().slice(0, 10)
-  const start = date(Math.min(...times)),
-    end = date(Math.max(...times))
+  const start = date(bounds.start),
+    end = date(bounds.end)
   const author = useGraphAuthor()(graph)
   const card = (wide: boolean) => (
-    <Card role="group" aria-label={graph.title} className="space-y-3 [overflow-wrap:anywhere]">
+    <Card role="group" aria-label={graph.title} className="space-y-2 rounded-lg! p-3! sm:p-4! [overflow-wrap:anywhere]">
       <div>
         <div className="flex flex-wrap items-center gap-2">
           <h3 className="text-base font-bold">{graph.title}</h3>
@@ -96,28 +105,30 @@ function GraphCard({
           >
             {t("graph.version", { version: graph.version })} <span aria-hidden>⌄</span>
           </button>
-          <span className="ml-auto rounded bg-page px-2 text-xs text-text-secondary">{t("graph.local")}</span>
-          <button
-            type="button"
-            className="p-1 text-text-secondary hover:text-brand"
-            aria-label={t("graph.download")}
-            disabled={csv.isPending}
-            onClick={() => csv.mutate()}
-          >
-            <svg aria-hidden width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5">
-              <path d="M8 1v9m-4-4 4 4 4-4M2 10v4h12v-4" />
-            </svg>
-          </button>
-          <button
-            type="button"
-            className="p-1 text-text-secondary hover:text-brand"
-            aria-label={t(wide ? "close" : "graph.expand")}
-            onClick={() => setExpanded(!wide)}
-          >
-            <svg aria-hidden width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5">
-              <path d={wide ? "M3 3L13 13M3 13L13 3" : "M2 6V2H6M10 2H14V6M14 10V14H10M6 14H2V10"} />
-            </svg>
-          </button>
+          <div className="ml-auto flex items-center gap-1">
+            {graph.pinned && <span className="rounded bg-page px-2 text-xs text-text-secondary">{t("graph.pinned")}</span>}
+            <button
+              type="button"
+              className="p-1 text-text-secondary hover:text-brand"
+              aria-label={t("graph.download")}
+              disabled={csv.isPending}
+              onClick={() => csv.mutate()}
+            >
+              <svg aria-hidden width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5">
+                <path d="M8 1v9m-4-4 4 4 4-4M2 10v4h12v-4" />
+              </svg>
+            </button>
+            <button
+              type="button"
+              className="p-1 text-text-secondary hover:text-brand"
+              aria-label={t(wide ? "close" : "graph.expand")}
+              onClick={() => setExpanded(!wide)}
+            >
+              <svg aria-hidden width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5">
+                <path d={wide ? "M3 3L13 13M3 13L13 3" : "M2 6V2H6M10 2H14V6M14 10V14H10M6 14H2V10"} />
+              </svg>
+            </button>
+          </div>
         </div>
         <p className="mt-1 text-xs text-text-secondary">
           {start}
@@ -147,7 +158,13 @@ function GraphCard({
           )}
         </div>
       )}
-      <GraphPlot series={graph.series} plot={graph.plot} label={graph.title} inspection={{ minutes, setMinutes, hidden, setHidden, expanded: wide }} />
+      <GraphPlot
+        markers={[...(graph.milestones ?? []), ...(graph.markers ?? [])]}
+        series={graph.series}
+        plot={graph.plot}
+        label={graph.title}
+        inspection={{ range: sync?.range, minutes, setMinutes, hidden, setHidden, expanded: wide }}
+      />
       <Markdown text={graph.caption} linkifySlugs={false} highlightCode={false} />
       <footer className="flex flex-wrap items-center gap-2 border-t border-border pt-3 text-xs text-text-secondary">
         <span aria-hidden className="rounded-full bg-page p-1 font-semibold text-brand">
@@ -204,15 +221,19 @@ function focusGraph(node: HTMLDivElement | null) {
 
 export function Graphs({
   reference,
+  pinned = false,
   merged,
   target,
   navigate
 }: {
   reference: string
+  pinned?: boolean
   merged?: boolean
   target?: Selection
   navigate?: (target: Selection) => void
 }) {
+  const [linked, setLinked] = useState(false)
+  const [zoom, setZoom] = useState<{ minutes: number; range: WindowRange }>()
   const [dialog, setDialog] = useState<Dialog>()
   const [local, setLocal] = useState<Selection>()
   const selected = target ?? local
@@ -228,18 +249,20 @@ export function Graphs({
     if (denied) setDialog(undefined)
   }, [denied])
   const query = useInfiniteQuery({
-    queryKey: ["incidents", "graphs", reference],
+    queryKey: ["incidents", "graphs", reference, pinned],
     initialPageParam: null as number | null,
-    queryFn: ({ signal, pageParam }) => getJson<Page>(endpoint + (pageParam ? "?before=" + pageParam : ""), { signal }),
+    queryFn: ({ signal, pageParam }) =>
+      getJson<Page>(endpoint + (pinned ? "?pinned=1" : "") + (pageParam ? (pinned ? "&" : "?") + "before=" + pageParam : ""), { signal }),
     getNextPageParam: (page) => page.next_before,
     gcTime: 0,
     retry: false,
     refetchInterval: 30000
   })
   if (query.isError) return <p role="alert">{t("graph.unavailable")}</p>
-  if (!query.data) return <Skeleton className="h-20" />
+  if (!query.data) return pinned ? null : <Skeleton className="h-20" />
   const first = query.data.pages[0]
   const graphs = query.data.pages.flatMap((page) => page.graphs ?? [])
+  if (pinned && !graphs.length) return null
   const writable = first.writable && !merged
   const others = graphs.filter((g) => g.id !== selected?.id)
   const access = {
@@ -250,16 +273,39 @@ export function Graphs({
       if (dialog && dialog.action !== "archive") select({ id: dialog.graph.id })
     }
   }
+  const displayed = [...others.filter((g) => !g.archived), ...(detail.data ? [detail.data.graph] : [])]
+  const full = extent(displayed.flatMap((g) => g.series))
+  const sync =
+    linked && displayed.length > 1
+      ? {
+          full,
+          range: zoom?.range ?? full,
+          minutes: zoom?.minutes ?? 0,
+          change: (minutes: number, range: WindowRange) => setZoom(minutes ? { minutes, range } : undefined)
+        }
+      : undefined
   const archived = others.filter((g) => g.archived)
   return (
     <section className="space-y-3">
       <div className="flex flex-wrap items-center gap-3">
-        <h2 className="text-lg font-bold">{t("graph.heading")}</h2>
+        <h2 className="text-lg font-bold">{t(pinned ? "graph.pinned" : "graph.heading")}</h2>
         <span className="text-xs text-text-secondary">
           {graphs.length}
           {query.hasNextPage && "+"}
         </span>
-        {writable && (
+        {displayed.length > 1 && (
+          <label className="inline-flex items-center gap-2 text-xs text-text-secondary">
+            <Checkbox
+              checked={linked}
+              onChange={(e) => {
+                setLinked(e.target.checked)
+                setZoom(undefined)
+              }}
+            />
+            {t("graph.sync")}
+          </label>
+        )}
+        {writable && !pinned && (
           <Button size="sm" className="ml-auto" onClick={() => setAudience(first.audience)}>
             <span aria-hidden>＋</span>
             {t("graph.add")}
@@ -273,6 +319,7 @@ export function Graphs({
         ) : detail.data ? (
           <div id="graph" ref={focusGraph} key={selected.id + "-" + detail.data.graph.version} className="scroll-mt-24">
             <GraphCard
+              sync={sync}
               setDialog={setDialog}
               graph={detail.data.graph}
               latest={detail.data.latest}
@@ -302,6 +349,7 @@ export function Graphs({
         .filter((g) => !g.archived)
         .map((graph) => (
           <GraphCard
+            sync={sync}
             setDialog={setDialog}
             key={graph.id + "-" + graph.version}
             graph={graph}
