@@ -50,6 +50,7 @@ module Syrus
       purge_contributor
       workspace_git_transport
       slug_type
+      action_provider
       navigation_provider
       permission_provider
       problem_provider
@@ -130,6 +131,7 @@ module Syrus
       purge_contributor: "Enumerates and removes plugin-owned resources during repository or account purges.",
       workspace_git_transport: "Provides clone and fetch transport for workflow workspaces backed by a supported repository source.",
       slug_type: "Defines parsing, lookup, and presentation for a plugin-owned canonical identifier type.",
+      action_provider: "Discovers authorized commands and looks up eligible action targets.",
       navigation_provider: "Discovers navigation targets and resolves stable identities in authorized batches.",
       permission_provider: "Declares plugin capabilities, resource scopes, presets, authorization adapters, and permission migrations.",
       problem_provider: "Detects and describes a plugin-owned class of actionable repository or workflow problems.",
@@ -196,6 +198,7 @@ module Syrus
       purge_contributor:       -> { Syrus::Plugin::PurgeContributor },
       workspace_git_transport: -> { Syrus::Plugin::WorkspaceGitTransport },
       slug_type:               -> { Syrus::Plugin::SlugType },
+      action_provider:         -> { Syrus::Host::Actions },
       navigation_provider:     -> { Syrus::Host::Navigation },
       permission_provider:     -> { Syrus::Plugin::PermissionProvider },
       problem_provider:          -> { Syrus::Plugin::ProblemProvider },
@@ -355,6 +358,15 @@ module Syrus
           # db:schema:load in progress). Ignore - the registry operates in
           # memory; the DB record will be created on first boot with DB access.
         end
+      end
+
+      def replace_direct_actions(previous, providers)
+        return if previous == providers
+
+        @mutex.synchronize do
+          @direct_providers[:action_provider] = (@direct_providers[:action_provider] - previous) | providers
+        end
+        bump_generation!
       end
 
       # Registers a provider instance for a lightweight extension point without

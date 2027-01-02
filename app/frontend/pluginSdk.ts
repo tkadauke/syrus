@@ -33,3 +33,16 @@ export type {
   Target as NavigationTarget,
   PageMetadata as NavigationPageMetadata
 } from "./navigation/types"
+
+export { registerActions } from "./actions/providers"
+export { adapter as actionAdapter } from "./actions/types"
+export { useActionPublisher } from "./actions/ActionScope"
+export type {
+  ActionModule,
+  Provider as ActionProvider,
+  Command as ActionCommand,
+  Context as ActionContext,
+  Target as ActionTarget,
+  Invocation as ActionInvocation,
+  Result as ActionResult
+} from "./actions/types"

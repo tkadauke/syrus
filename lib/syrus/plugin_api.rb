@@ -326,6 +326,7 @@ module Syrus
       #                  job_kinds:     [ { kind: "briefing", infrastructure: true, issueless: true } ],
       #                  work_definitions: [ "Briefing::WorkDefinition" ]
       #   job_origin key: "nightly", provider: "Nightly::JobOrigin"
+      #   provides action_provider: "Library::Loans"
       #   provides navigation_provider: "Library::Books"
       #   slug_type prefix: "DOC", display_label: "Design Doc", resolver: "Docs::SlugResolver", client_path: "/docs/:id"
       #   problem_provider namespace: "briefing", kinds: [ { code: "briefing.stale", scope: "run", retryable: true, default_remediation: "restart_workflow", origin: "declared_only" } ]

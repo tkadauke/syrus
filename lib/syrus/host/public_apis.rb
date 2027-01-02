@@ -19,6 +19,7 @@ require "syrus/host/external_reviewer"
   cli_command_handler sign_in_provider
 ].each { |name| require "syrus/plugin/#{name}" }
 require "syrus/host/admin_page"
+require "syrus/host/actions"
 require "syrus/host/navigation"
 require "syrus/plugin_invocation"
 require "syrus/plugin/family"

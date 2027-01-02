@@ -1,0 +1,167 @@
+import { beforeEach, expect, it, vi, onTestFinished } from "vitest"
+import { postJson } from "../api/client"
+import { registerActions } from "./providers"
+import { actionHarness, book, fixtureCommand, scope } from "./testing"
+import { adapter, type Choice, type Provider } from "./types"
+
+vi.mock("../api/client", async (original) => ({ ...(await original<typeof import("../api/client")>()), postJson: vi.fn() }))
+
+beforeEach(() => {
+  vi.mocked(postJson).mockReset()
+})
+
+function setup(options: Partial<Provider> = {}, hooks = {}) {
+  const harness = actionHarness({ source: "browser", commands: () => [fixtureCommand()], ...options }, hooks)
+  onTestFinished(harness.dispose)
+  return harness
+}
+
+it("matches aliases and consumes a reviewed operation once, including concurrent submissions", async () => {
+  const hooks = { result: vi.fn(), invalidate: vi.fn() }
+  const { client, search } = setup({}, hooks)
+  const [row] = await search("library extend")
+  expect(row.id).toBe("action_library.loans.renew")
+  const review = client.prepare(row)!
+  expect(review.targets).toEqual([book])
+  expect(await review.execute()).toBeUndefined()
+  const first = review.execute(true)
+  expect(await review.execute(true)).toBeUndefined()
+  expect(await first).toMatchObject({ status: "completed" })
+  expect(await review.execute(true)).toBeUndefined()
+  expect(hooks.invalidate).toHaveBeenCalledWith(["loans"])
+  expect(hooks.result).toHaveBeenCalledTimes(1)
+  expect(postJson).not.toHaveBeenCalled()
+})
+
+it("restores nested publishers and never narrows a changed bulk selection", async () => {
+  const { client, search, context } = setup({ commands: () => [fixtureCommand({ target: "selection" })] })
+  const selection = [book, { ...book, id: "2" }]
+  context.publish({ selection, focus: book })
+  const review = client.prepare((await search())[0])!
+  expect(review.targets).toEqual(selection)
+  const remove = context.publish({ selection: [book, book] })
+  expect(await review.execute(true)).toBeUndefined()
+  expect(await search()).toEqual([])
+  remove()
+  expect(context.snapshot()).toMatchObject({ current: book, focus: book, selection })
+})
+
+it.each([{ route: "/other" }, { account: 2 }, { plugins: [] }, { accessVersion: "revoked" }])("withdraws old commands on %j", async (change) => {
+  const { client, context, search } = setup()
+  const review = client.prepare((await search())[0])!
+  context.update({ ...scope, ...change })
+  expect(await review.execute(true)).toBeUndefined()
+  expect(await search()).toEqual([])
+})
+
+it("requires an enabled owner, ignores duplicate registrations and revokes loaded rows on unload", async () => {
+  const { client, search, context } = setup({ commands: () => [fixtureCommand(), fixtureCommand()] })
+  expect(await search()).toEqual([])
+  const provider: Provider = { source: "browser", commands: () => [fixtureCommand({ target: "global" })] }
+  const remove = registerActions("author", "work", { default: provider })!
+  onTestFinished(remove)
+  expect(await search()).toEqual([])
+  context.update({ ...scope, plugins: ["author"] })
+  expect(registerActions("author", "work", { default: provider })).toBeUndefined()
+  const [row] = await search()
+  const review = client.prepare(row)!
+  remove()
+  expect(await review.execute(true)).toBeUndefined()
+  expect(await search()).toEqual([])
+})
+
+it("isolates a failing provider and omits hidden or disabled commands from execution", async () => {
+  const remove = registerActions("action_library", "broken", async () => {
+    throw new Error("offline")
+  })!
+  onTestFinished(remove)
+  const { client, search } = setup({
+    commands: () => [fixtureCommand({ eligible: () => "On hold" }), fixtureCommand({ key: "hidden", eligible: () => false })]
+  })
+  const rows = await search()
+  expect(rows).toMatchObject([{ disabled: "On hold" }])
+  expect(client.prepare(rows[0])).toBeUndefined()
+})
+
+it("only accepts the most recent explicit lookup and drops late responses even when cancellation is ignored", async () => {
+  let finish!: (choices: Choice[]) => void
+  const late = new Promise<Choice[]>((resolve) => {
+    finish = resolve
+  })
+  const choice = { ...book, label: "Book" }
+  const { client, search, signal } = setup({
+    commands: () => [fixtureCommand({ target: "explicit" })],
+    lookup: async (_, query) => (query === "old" ? late : [choice])
+  })
+  const [row] = await search()
+  const old = client.lookup(row, "old", signal)
+  const [selected] = await client.lookup(row, "new", signal)
+  finish([{ ...choice, id: "2" }])
+  expect(await old).toEqual([])
+  expect(client.prepare(row, null, { ...selected })).toBeUndefined()
+  expect(client.prepare(row, null, selected)?.targets).toEqual([choice])
+})
+
+it("intersects server visibility with the owner module and passes cancellation through lookup", async () => {
+  const { client, search, signal, context } = setup({
+    source: "server",
+    commands: () => [fixtureCommand({ target: "explicit" }), fixtureCommand({ key: "hidden" })]
+  })
+  vi.mocked(postJson).mockResolvedValueOnce({ rows: [{ key: "renew" }] })
+  const rows = await search()
+  expect(rows.map((row) => row.key)).toEqual(["renew"])
+  vi.mocked(postJson).mockImplementationOnce(() => new Promise(() => {}))
+  const lookup = client.lookup(rows[0], "", signal)
+  context.publish({ focus: book })
+  expect(await lookup).toEqual([])
+  expect(vi.mocked(postJson).mock.lastCall?.[2]?.aborted).toBe(true)
+})
+
+it("hands protected commands to the dedicated owner without passing form data", async () => {
+  const { client, search } = setup({
+    commands: () => [{ ...fixtureCommand(), flow: "protected", handoff: async ({ targets }) => ({ status: "handoff", message: targets[0].id }) }]
+  })
+  const review = client.prepare((await search())[0])!
+  expect(await review.execute()).toEqual({ status: "handoff", message: book.id })
+})
+
+it("ignores a stale discovery after the plugin is removed during loading", async () => {
+  const { search } = setup()
+  let finish!: () => void
+  let started!: () => void
+  const loading = new Promise<void>((resolve) => {
+    started = resolve
+  })
+  const remove = registerActions("action_library", "late", async () => {
+    started()
+    await new Promise<void>((resolve) => {
+      finish = resolve
+    })
+    return { default: { source: "browser", commands: () => [fixtureCommand()] } }
+  })!
+  const pending = search()
+  await loading
+  remove()
+  finish()
+  expect(await pending).toEqual([])
+  expect((await search()).map((row) => row.id)).toEqual(["action_library.loans.renew"])
+})
+
+it("binds form confirmation to the reviewed input and every selected revision", async () => {
+  const prepare = adapter(
+    (input) => {
+      if (!input || typeof input !== "object" || !("days" in input) || typeof input.days !== "number") throw new TypeError()
+      return input as { days: number }
+    },
+    async ({ targets }, input) => ({ status: "completed", message: targets.map((t) => t.revision + "+" + input.days).join(",") })
+  )
+  const { client, context, search } = setup({ commands: () => [fixtureCommand({ flow: "form-confirmation", target: "selection", prepare })] })
+  context.publish({ selection: [book, { ...book, id: "2", revision: "4" }] })
+  const [row] = await search()
+  expect(() => client.prepare(row, {})).toThrow(TypeError)
+  const form = { days: 3 }
+  const review = client.prepare(row, form)!
+  form.days = 7
+  expect(await review.execute()).toBeUndefined()
+  expect(await review.execute(true)).toMatchObject({ message: "1+3,4+3" })
+})

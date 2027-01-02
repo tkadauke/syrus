@@ -1,3 +1,4 @@
+import { ActionScope } from "../actions/ActionScope"
 import { routePrefix, withRoutePrefix } from "../lib/routing"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { type ReactNode, useEffect, useState } from "react"
@@ -349,10 +350,12 @@ function AppShell({ initialBootstrap }: { initialBootstrap: BootstrapPayload | n
         server: bootstrap.data?.time_zones?.server.name || "UTC"
       }}
     >
-      <AppChromeV2 initialBootstrap={initialBootstrap}>
-        <UiEngagementTelemetry enabled={Boolean(bootstrap.data?.app?.ui_engagement_telemetry_enabled)} />
-        {pluginsPreloaded ? routes : null}
-      </AppChromeV2>
+      <ActionScope bootstrap={bootstrap.data}>
+        <AppChromeV2 initialBootstrap={initialBootstrap}>
+          <UiEngagementTelemetry enabled={Boolean(bootstrap.data?.app?.ui_engagement_telemetry_enabled)} />
+          {pluginsPreloaded ? routes : null}
+        </AppChromeV2>
+      </ActionScope>
     </TimeZoneProvider>
   )
 }
