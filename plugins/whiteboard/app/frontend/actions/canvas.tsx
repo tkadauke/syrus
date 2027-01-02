@@ -43,7 +43,9 @@ export default {
     const elements = api.getSceneElements()
     const selected = selection(api)
     const duplicateFits = () => api.getSceneElementsIncludingDeleted().length + selection(api, true).length <= MAX_ELEMENTS
-    const control = (selector: string) => root.querySelector<HTMLButtonElement>(selector)
+    function control(selector: string) {
+      return root.querySelector<HTMLButtonElement>(selector)
+    }
     const history = (key: string) => control('[data-testid="button-' + key + '"]')
     const editable = !state.viewModeEnabled && !state.editingLinearElement && !state.editingTextElement
     const hasSelection = !!selected.length || t("select")
