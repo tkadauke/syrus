@@ -69,6 +69,7 @@ RSpec.describe "frontend table conventions" do
     "app/frontend/routes/dashboard/JobsTable.tsx#root1" => "dashboard job table uses dashboard preference controls for sort and column reorder",
     "plugins/agent_insights/app/frontend/agentInsightToolCard.tsx#root1" => "compact chat tool-card result summary",
     "plugins/agent_memory/app/frontend/memoryToolCard.tsx#root1" => "compact chat tool-card result summary",
+    "plugins/incidents/app/frontend/GraphPlot.tsx#root1" => "chronological sample matrix preserves the graph snapshot's series order and gaps",
     "plugins/k8s_cluster/app/frontend/kubernetesToolCard.tsx#root1" => "compact chat tool-card result summary",
     "plugins/local_backups/app/frontend/routes/AdminLocalBackups.tsx#root1" => "backup inventory has fixed recovery-safety and action columns",
     "plugins/monitors/app/frontend/components/InFlightRuns.tsx#root1" => "live in-flight run table with fixed columns, ordered by queue time and updated over Action Cable",
