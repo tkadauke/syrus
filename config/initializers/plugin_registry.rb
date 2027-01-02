@@ -1,3 +1,14 @@
+# Core action providers are reloadable. Keep the registry free of stale
+# class objects without a central list of commands or optional plugins.
+previous_actions = []
+Rails.application.config.to_prepare do
+  providers = Rails.root.glob("app/services/actions/providers/*.rb").map do |path|
+    Actions::Providers.const_get(path.basename(".rb").to_s.camelize, false)
+  end
+  Syrus::PluginRegistry.replace_direct_actions(previous_actions, providers)
+  previous_actions = providers
+end
+
 Rails.application.config.after_initialize do
   # Core providers use the same extension point plugins use, and are
   # registered before the test boot snapshot is captured below.
