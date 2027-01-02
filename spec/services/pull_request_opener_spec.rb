@@ -81,6 +81,7 @@ RSpec.describe PullRequestOpener do
   end
 
   it "recovers from a transient GitHub create response when the PR was created anyway" do
+    stub_const("GithubClient::ScopedCache::STORE", ActiveSupport::Cache::MemoryStore.new)
     head = "acme:syrus/issue-1-1"
     client = GithubClient.new(user)
     # An ordinary read can still see a cached empty result after GitHub

@@ -70,6 +70,7 @@ RSpec.describe GithubClient do
 
   describe "#open_pull_request_for_head" do
     it "uses the uncached client when the caller needs an idempotency read" do
+      stub_const("GithubClient::ScopedCache::STORE", ActiveSupport::Cache::MemoryStore.new)
       headers = { "Content-Type" => "application/json", "Cache-Control" => "private, max-age=3600", "ETag" => '"empty"' }
       stub_request(:get, "https://api.github.com/repos/#{repository.slug}/pulls")
         .with(query: hash_including(state: "open", base: "main", head: "acme:syrus/issue-1-1"))
