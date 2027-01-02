@@ -186,3 +186,14 @@ it("retires a confirmation even when the next lookup returns the same cached cho
   expect(client.prepare(row, null, first)).toBeUndefined()
   expect(await client.prepare(row, null, second)!.execute(true)).toMatchObject({ status: "completed" })
 })
+
+it("keeps dedicated menus scoped to their enabled owner even when another provider matches", async () => {
+  const { client, search, context } = setup({ commands: () => [fixtureCommand({ target: "global" })] }, { local: { owner: "action_library.loans", failed: vi.fn() } })
+  const remove = registerActions("author", "works", { default: { source: "browser", commands: () => [fixtureCommand({ target: "global" })] } })!
+  onTestFinished(remove)
+  context.update({ ...scope, plugins: ["author", "action_library"] })
+  expect((await search()).map((row) => row.id)).toEqual(["action_library.loans.renew"])
+  expect(await client.search("", new AbortController().signal, { include: (id) => id === "author.works" })).toEqual([])
+  context.update({ ...scope, plugins: ["author"] })
+  expect(await search()).toEqual([])
+})
