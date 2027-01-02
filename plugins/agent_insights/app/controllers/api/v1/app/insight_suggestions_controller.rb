@@ -19,6 +19,10 @@ module Api
           repository = find_repository
           return unless repository
 
+          if params.key?(:action_account) && (params[:action_account] != Syrus::Host::Current.user.id || repository.archived? || params[:action_revision] != repository.slug)
+            return head :conflict
+          end
+
           job = AgentInsights::Scheduler.enqueue_if_idle!(repository, user: Syrus::Host::Current.user)
           unless job
             render json: { message: "An insight analysis job is already running for #{repository.slug}.", started: false }
@@ -95,6 +99,10 @@ module Api
         def discuss
           suggestion = find_suggestion
           return unless suggestion
+
+          if params.key?(:action_revision) && (params[:action_account] != Syrus::Host::Current.user.id || params[:action_revision] != AgentInsights::ActionProvider.identity(suggestion)[:revision])
+            return head :conflict
+          end
 
           chat_session = nil
           user_message = nil
@@ -306,6 +314,7 @@ module Api
           payload = {
             id: suggestion.id,
             slug: "INSIGHT-#{suggestion.id}",
+            action_revision: suggestion.updated_at.iso8601(6),
             title: suggestion.redacted_title,
             category: suggestion.redacted_category,
             severity: suggestion.severity,

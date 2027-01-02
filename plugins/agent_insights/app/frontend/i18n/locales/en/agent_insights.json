@@ -1,4 +1,14 @@
 {
+  "commands": {
+    "group": "Insight",
+    "stale": "This action is no longer available. Refresh and try again.",
+    "run": "Run analysis",
+    "review": "Review suggestion",
+    "discuss": "Discuss suggestion",
+    "preview": "Preview suggestion",
+    "promote": "Promote to memory",
+    "schedule": "Edit analysis schedule"
+  },
   "aria_insights": "Repository Insights",
   "aria_admin_insights": "Admin Insights",
   "loading": "Loading insights…",

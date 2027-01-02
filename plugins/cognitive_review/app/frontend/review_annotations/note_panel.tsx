@@ -1,6 +1,7 @@
+import { useActionPublisher } from "@app/pluginSdk"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { useNavigate } from "react-router-dom"
-import { useRef, useState, type FocusEvent, type FormEvent, type KeyboardEvent as ReactKeyboardEvent } from "react"
+import { useEffect, useRef, useState, type FocusEvent, type FormEvent, type KeyboardEvent as ReactKeyboardEvent } from "react"
 import type { PluginReviewAnnotationComponentProps } from "@app/pluginReviewAnnotations"
 import { Button } from "@app/components/Button"
 import { CloseIcon } from "@app/components/CloseIcon"
@@ -10,7 +11,8 @@ import { errorMessage } from "@app/lib/errorMessage"
 import { Markdown } from "@app/lib/Markdown"
 import { acknowledgeCognitiveReviewNote, createCognitiveReviewNoteComment, startCognitiveReviewNoteDiscussion } from "../api/cognitiveReviewNotes"
 
-type CognitiveReviewNote = {
+export type CognitiveReviewNote = {
+  action_revision?: string
   confidence?: number | null
   diff_review_version_id?: number | null
   discussion_entries?: Array<{ body: string; created_at?: string | null; id: number }>
@@ -150,6 +152,23 @@ function CognitiveReviewNoteCard({ note, showRange }: { note: CognitiveReviewNot
   const { t } = useT("cognitive_review")
   const queryClient = useQueryClient()
   const navigate = useNavigate()
+  const [active, setActive] = useState(false)
+  const card = useRef<HTMLElement>(null)
+  useEffect(() => {
+    if (!active) return
+    function clearOutside(event: Event) {
+      if (event.target instanceof Element && !event.target.closest('[role="dialog"]') && !card.current?.contains(event.target)) setActive(false)
+    }
+    document.addEventListener("focusin", clearOutside)
+    document.addEventListener("pointerdown", clearOutside)
+    return () => {
+      document.removeEventListener("focusin", clearOutside)
+      document.removeEventListener("pointerdown", clearOutside)
+    }
+  }, [active])
+  useActionPublisher(
+    active && note.action_revision ? { current: { type: "review_note", id: note.job_id + ":" + note.note_id, revision: note.action_revision } } : {}
+  )
   const hoveredRef = useRef(false)
   const focusedRef = useRef(false)
   const [replyBody, setReplyBody] = useState("")
@@ -239,10 +258,15 @@ function CognitiveReviewNoteCard({ note, showRange }: { note: CognitiveReviewNot
   return (
     <article
       className={`${NOTE_CARD_CLASS} ${openUnhandled ? OPEN_NOTE_CARD_CLASS : HANDLED_NOTE_CARD_CLASS}`}
+      ref={card}
       data-cognitive-review-note-id={note.note_id}
       data-cognitive-review-note-state={handled ? "handled" : "open"}
       onBlur={clearHighlightOnBlur}
-      onFocus={() => setHighlightCondition("focus", true)}
+      onFocus={() => {
+        setActive(true)
+        setHighlightCondition("focus", true)
+      }}
+      onClick={() => setActive(true)}
       onMouseEnter={() => setHighlightCondition("hover", true)}
       onMouseLeave={() => setHighlightCondition("hover", false)}
     >
@@ -317,12 +341,16 @@ function CognitiveReviewNoteCard({ note, showRange }: { note: CognitiveReviewNot
   )
 }
 
-function ReviewNoteDiscussionDialog({
+export function ReviewNoteDiscussionDialog({
+  reply = false,
+  target,
   error,
   isPending,
   onClose,
   onSubmit
 }: {
+  reply?: boolean
+  target?: string
   error: Error | null
   isPending: boolean
   onClose: () => void
@@ -357,7 +385,7 @@ function ReviewNoteDiscussionDialog({
     >
       <div className="flex items-start justify-between gap-3">
         <h2 className="text-base font-semibold text-text-primary" id="review-note-discussion-title">
-          {t("actions.discussion_title")}
+          {reply ? t("actions.reply") : t("actions.discussion_title")}
         </h2>
         <button
           aria-label={t("actions.close_discussion")}
@@ -370,8 +398,9 @@ function ReviewNoteDiscussionDialog({
         </button>
       </div>
       <form className="mt-4 space-y-3" onKeyDown={submitOnShortcut} onSubmit={submit}>
+        {target ? <p className="text-sm text-text-secondary">{target}</p> : null}
         <label className="block text-sm font-medium text-text-secondary" htmlFor="review-note-discussion-prompt">
-          {t("actions.discussion_prompt")}
+          {reply ? t("actions.feedback_reply_hint") : t("actions.discussion_prompt")}
         </label>
         <textarea
           autoFocus
@@ -392,7 +421,7 @@ function ReviewNoteDiscussionDialog({
             {t("actions.cancel")}
           </Button>
           <Button disabled={isPending || !trimmedPrompt} type="submit" variant="primary">
-            {isPending ? t("actions.discussing") : t("actions.start_discussion")}
+            {reply ? t("actions.save_feedback_reply") : isPending ? t("actions.discussing") : t("actions.start_discussion")}
           </Button>
         </div>
       </form>
@@ -400,7 +429,7 @@ function ReviewNoteDiscussionDialog({
   )
 }
 
-function commentInputForNote(note: CognitiveReviewNote, body: string) {
+export function commentInputForNote(note: CognitiveReviewNote, body: string) {
   const left = note.side === "old"
   const anchorLine = note.end_line
   return {

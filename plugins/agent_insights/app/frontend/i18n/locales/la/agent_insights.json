@@ -1,4 +1,14 @@
 {
+  "commands": {
+    "group": "Perspectiva",
+    "stale": "Haec actio iam non praesto est. Paginam renova et iterum conare.",
+    "run": "Analysin incipe",
+    "review": "Suggestionem recense",
+    "discuss": "Suggestionem disputa",
+    "preview": "Suggestionem inspice",
+    "promote": "In memoriam promove",
+    "schedule": "Consilium analysis emenda"
+  },
   "aria_insights": "Repositorii Perspectivae",
   "aria_admin_insights": "Perspectivae Administratoris",
   "loading": "Perspectivae onerantur…",

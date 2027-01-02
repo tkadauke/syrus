@@ -1,4 +1,16 @@
 {
+  "dive_started": "Exploratio incepta est.",
+  "commands": {
+    "group": "Relatio",
+    "stale": "Haec actio iam non praesto est. Paginam renova et iterum conare.",
+    "regenerate": "Relationem renova",
+    "dive": "Altius explora",
+    "discuss": "In colloquio disputa",
+    "feedback": "Responsum mitte",
+    "sources": "Fontes apta",
+    "confirm": "Fontes confirma",
+    "subscription": "Subscriptionem administra"
+  },
   "nav_briefing": "Compendium",
   "aria_label": "Compendium operatoris",
   "load_error": "Compendium operatoris onerari non potuit.",

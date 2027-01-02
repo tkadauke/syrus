@@ -4,3 +4,7 @@ de:
       navigation:
         briefing: "Briefing"
         topic: "Thema · %{slug}"
+  api:
+    operator_briefing:
+      enable: "Aktivieren"
+      disable: "Deaktivieren"

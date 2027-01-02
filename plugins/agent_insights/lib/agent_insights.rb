@@ -6,6 +6,7 @@ module AgentInsights
   INVARIANT_PACK_ROOT = File.expand_path("../config/invariant_packs", __dir__).freeze
 
   syrus_plugin "agent_insights" do
+    provides action_provider: "AgentInsights::ActionProvider"
     provides "data_invariants:rule_pack" => "AgentInsights"
     requires_syrus nil
     experimental true

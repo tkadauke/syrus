@@ -1,4 +1,11 @@
 {
+  "commands": {
+    "group": "Hauptbranch",
+    "stale": "Diese Aktion ist nicht mehr verfügbar. Aktualisiere die Seite und versuche es erneut.",
+    "graders": "Grader starten",
+    "repair": "Hauptbranch reparieren",
+    "ci": "CI jetzt prüfen"
+  },
   "plugin": {
     "display_name": "Main branch health",
     "description": "Syrus-Plugin Main branch health."

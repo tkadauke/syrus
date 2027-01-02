@@ -1,4 +1,17 @@
 {
+  "commands": {
+    "group": "Memoria",
+    "stale": "Haec actio iam non praesto est. Paginam renova et iterum conare.",
+    "searchGroup": "Quaestio",
+    "new": "Nova memoria",
+    "edit": "Memoriam emenda",
+    "delete": "Memoriam dele",
+    "publish": "Memoriam publica",
+    "unpublish": "Memoriam privatam redde",
+    "preview": "Exemplar servatum inspice",
+    "backup": "Exemplar serva",
+    "search": "Memorias quaere"
+  },
   "nav_memories": "Memoriae",
   "heading": "Memoriae",
   "description": "Memorias agentis persistentes pro computatro et receptaculis tuis administra.",

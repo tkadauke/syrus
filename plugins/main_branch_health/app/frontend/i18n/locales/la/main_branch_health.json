@@ -1,4 +1,11 @@
 {
+  "commands": {
+    "group": "Ramus principalis",
+    "stale": "Haec actio iam non praesto est. Paginam renova et iterum conare.",
+    "graders": "Probatores exsequere",
+    "repair": "Ramum principalem repara",
+    "ci": "CI nunc verifica"
+  },
   "plugin": {
     "display_name": "Main branch health",
     "description": "Plugin Main branch health pro Syro."

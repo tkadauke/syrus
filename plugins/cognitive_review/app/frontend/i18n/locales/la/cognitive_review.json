@@ -1,4 +1,13 @@
 {
+  "commands": {
+    "acknowledged": "Nota agnita est.",
+    "draft": "Commentarium adumbratum additum est.",
+    "group": "Nota recensionis",
+    "stale": "Haec actio iam non praesto est. Paginam renova et iterum conare.",
+    "acknowledge": "Notam agnosce",
+    "discuss": "Disputationem incipe",
+    "reply": "Responde"
+  },
   "actions": {
     "acknowledge": "Agnosce",
     "acknowledging": "Agnoscitur...",
