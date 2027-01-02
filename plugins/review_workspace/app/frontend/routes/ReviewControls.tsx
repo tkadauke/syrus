@@ -28,20 +28,33 @@ export function QueueActions({
     return { status: "completed" as const, message: jobs[(jobs.indexOf(active) + direction + jobs.length) % jobs.length].slug }
   }
   const disabled = jobs.length < 2 ? t("only_review") : undefined
-  useReviewActions(
-    "current",
-    String(active.id),
-    revision,
-    {
-      group: t("action_group"),
-      controls: [
-        { key: "next_review", inventory: 565, target: "current", label: t("next_review"), disabled, run: () => move(1) },
-        { key: "previous_review", inventory: 566, target: "current", label: t("previous_review"), disabled, run: () => move(-1) }
-      ]
-    },
-    enabled
+  const controls: ReviewControl[] = [
+    { key: "next_review", inventory: 565, target: "current", label: t("next_review"), disabled, run: () => move(1) },
+    { key: "previous_review", inventory: 566, target: "current", label: t("previous_review"), disabled, run: () => move(-1) }
+  ]
+  useReviewActions("current", String(active.id), revision, { group: t("action_group"), controls }, enabled)
+  const scope = useActionContext()?.snapshot()
+  if (!enabled || !scope?.account || !scope.plugins.includes("review_workspace")) return null
+  if (disabled) return <span className="max-w-32 text-xs text-text-secondary lg:max-w-none">{disabled}</span>
+  return (
+    <>
+      {controls
+        .slice()
+        .reverse()
+        .map((control) => (
+          <button
+            key={control.key}
+            type="button"
+            aria-label={control.label}
+            className="min-h-11 min-w-11 rounded border border-border bg-surface px-2 text-sm hover:bg-surface-subtle"
+            onClick={() => void control.run()}
+          >
+            <span aria-hidden="true">{control.key === "previous_review" ? "↑" : "↓"}</span>
+            <span className="ml-2 hidden lg:inline">{control.label}</span>
+          </button>
+        ))}
+    </>
   )
-  return null
 }
 
 function unresolved(comment: DiffReviewComment) {
@@ -62,7 +75,6 @@ export function ControlledReview(props: ComponentProps<typeof ReviewWorkspace>) 
 function EnabledReview(props: ComponentProps<typeof ReviewWorkspace>) {
   const [filters, setFilters] = useState<Filters>({})
   const [collapsed, setCollapsed] = useState(new Set<string>())
-  const [reveal, setReveal] = useState<{ path: string; focus: (file: HTMLElement) => void }>()
   function setFile(path: string, value: boolean) {
     setCollapsed((previous) => {
       const next = new Set(previous)
@@ -75,7 +87,7 @@ function EnabledReview(props: ComponentProps<typeof ReviewWorkspace>) {
     <ReviewWorkspace
       {...props}
       commentFilter={filters.reviewer || filters.unresolved ? (comment) => matches(comment, filters) : undefined}
-      disclosure={{ collapsed, setCollapsed: setFile, reveal }}
+      disclosure={{ collapsed, setCollapsed: setFile }}
       renderControls={(view) => (
         <DiffControls
           key={view.version}
@@ -87,14 +99,7 @@ function EnabledReview(props: ComponentProps<typeof ReviewWorkspace>) {
           setCollapsed={setCollapsed}
           reveal={(path, focus) => {
             setFile(path, false)
-            view.selectPath(path)
-            setReveal({
-              path,
-              focus: (file) => {
-                focus(file)
-                setReveal(undefined)
-              }
-            })
+            view.revealPath(path, focus)
           }}
         />
       )}
@@ -173,10 +178,18 @@ function DiffControls({
       target.tabIndex = -1
       target.focus({ preventScroll: true })
       target.scrollIntoView({ block: "center" })
+      setMessage(path)
     })
     setPosition((value) => value + 1)
-    return completed(path)
+    return { status: "handoff" as const }
   }
+  const splitReason = mobile
+    ? t("desktop_only")
+    : view.settingsStatus === "error"
+      ? t("settings_error")
+      : view.settingsStatus === "pending" || settings.isPending
+        ? t("common:loading")
+        : noFiles
   const controls: ReviewControl[] = [
     ...(comments
       ? [
@@ -213,7 +226,7 @@ function DiffControls({
       key: "split",
       inventory: 569,
       label: t("split"),
-      disabled: noFiles ?? (mobile ? t("desktop_only") : settings.isPending ? t("common:loading") : undefined),
+      disabled: splitReason,
       run: async () => {
         const desktop_view = view.settings.desktop_view === "split" ? "unified" : "split"
         try {
@@ -258,6 +271,7 @@ function DiffControls({
     filters,
     [...collapsed],
     view.settings.desktop_view,
+    view.settingsStatus,
     reviewers,
     mobile,
     comments?.map((item) => [item.id, item.user_id, item.state, item.workflow?.state, item.updated_at])
@@ -311,6 +325,11 @@ function DiffControls({
             )
           )}
         </div>
+        {splitReason && (
+          <p className="mt-2 text-text-secondary">
+            {t("split")} · <span>{splitReason}</span>
+          </p>
+        )}
       </details>
       <span className={settings.isError ? "text-danger-text" : "sr-only"} role="status">
         {message}
