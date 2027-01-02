@@ -63,6 +63,7 @@ export type PermissionRequestItem = {
   resulting_authority?: PermissionAuthorityReference | null
 }
 export type PermissionRequest = {
+  action_revision?: string
   group?: { members: PermissionRequest[]; snapshot: string; origin_count: number }
   grant_only?: boolean
   executable?: boolean
@@ -104,16 +105,28 @@ export const fetchPermissionRequests = (page = 1, q = "", view?: "summary") => {
 export const fetchPermissionRequestCount = () => {
   return getJson<Pick<PermissionRequestsPayload, "summary">>("/api/v1/app/permission_requests/count")
 }
-export const fetchPermissionRequest = (id: number) => {
-  return getJson<{ request: PermissionRequest }>(`/api/v1/app/permission_requests/${id}`)
+export const fetchPermissionRequest = (id: number, signal?: AbortSignal) => {
+  return getJson<{ request: PermissionRequest }>(`/api/v1/app/permission_requests/${id}`, { signal })
 }
-export const decidePermissionRequest = (id: number, decision: "approved" | "denied", duration?: string) =>
-  postJson<{ request: MutationPermissionRequest }>(`/api/v1/app/permission_requests/${id}/decide`, { decision, duration })
-export const dismissPermissionRequest = (id: number) => {
-  return deleteJson<{ request: MutationPermissionRequest }>(`/api/v1/app/permission_requests/${id}`)
+export const decidePermissionRequest = (id: number, decision: "approved" | "denied", duration?: string, guard = "") =>
+  postJson<{ request: MutationPermissionRequest }>(`/api/v1/app/permission_requests/${id}/decide${guard}`, { decision, duration })
+export const dismissPermissionRequest = (id: number, guard = "") => {
+  return deleteJson<{ request: MutationPermissionRequest }>(`/api/v1/app/permission_requests/${id}${guard}`)
 }
-export const batchDecidePermissionRequests = (requestIds: number[], decision: "approved" | "denied", duration?: string, snapshot?: string) =>
-  postJson<{ requests: MutationPermissionRequest[] }>("/api/v1/app/permission_requests/batch_decide", { request_ids: requestIds, decision, duration, snapshot })
+export const batchDecidePermissionRequests = (
+  requestIds: number[],
+  decision: "approved" | "denied",
+  duration?: string,
+  snapshot?: string,
+  review?: { action_account: number; action_targets: readonly import("../actions/types").Target[] }
+) =>
+  postJson<{ requests: MutationPermissionRequest[] }>("/api/v1/app/permission_requests/batch_decide", {
+    request_ids: requestIds,
+    decision,
+    duration,
+    snapshot,
+    ...review
+  })
 export const smartDecidePermissionRequest = (
   id: number,
   itemId: number,

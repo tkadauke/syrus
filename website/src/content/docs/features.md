@@ -84,6 +84,17 @@ for debugging production behavior.
 
 ## User-specific permission management
 
+Actions on a pending request let you approve one invocation, deny it, or
+review similar requests. Select requests in the approval inbox and choose
+**Review selected requests** to check the full selection before deciding.
+In Permissions settings, review the preview before applying a rule, profile,
+or bulk change. Delegating approvals requires an enabled approval provider
+and an explicit resource scope.
+
+Routing actions use the account, repository, or Job whose rules you are
+editing. The first matching rule wins. Use **Explain routing** to check a
+Job before reordering rules. Account credentials stay in the account editor.
+
 The Permissions Hub at `/settings/permissions` shows the durable authority a
 user has delegated to agents. User-owned rules can be added or revoked, while
 inherited core and provider policy remains visible and read-only with ownership

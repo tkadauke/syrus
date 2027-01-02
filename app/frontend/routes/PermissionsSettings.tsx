@@ -1,6 +1,8 @@
+import { useActionPublisher } from "../actions/ActionScope"
+import { useAccessActions, focusControl, identity } from "../actions/accessOwners"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import type { TFunction } from "i18next"
-import { Fragment, useEffect, useMemo, useState } from "react"
+import { Fragment, useEffect, useMemo, useRef, useState } from "react"
 import { Link, useLocation, useSearchParams } from "react-router-dom"
 import {
   applyPermissionBulk,
@@ -222,6 +224,110 @@ export function PermissionsSettingsRoute() {
     setSearchParams(next, { replace: true })
   }
 
+  const modeControl = useRef<HTMLButtonElement>(null)
+  const profileControl = useRef<HTMLSelectElement>(null)
+  const presetControl = useRef<HTMLDivElement>(null)
+  const [focusProfile, setFocusProfile] = useState(false)
+  const [focusPreset, setFocusPreset] = useState(false)
+  useEffect(() => {
+    if (focusProfile && profileControl.current) {
+      focusControl(profileControl.current)
+      setFocusProfile(false)
+    }
+    if (focusPreset && presetControl.current) {
+      focusControl(presetControl.current.querySelector<HTMLButtonElement>("[data-permission-preset]"))
+      setFocusPreset(false)
+    }
+  }, [focusProfile, focusPreset, mode, view])
+  const highlighted = rules.find((rule) => rule.id === highlightedRuleId)
+  useActionPublisher(highlighted?.action_revision ? { current: identity("permission_rule", highlighted) } : {})
+  const showAdvanced = (next: View) => {
+    setSelectedMode("advanced")
+    setView(next)
+    if (linkedView && linkedView !== next) selectView(next)
+  }
+  const newRule = () => {
+    showAdvanced("rules")
+    setSavedNotice(false)
+    setEditor({ kind: "blank", capabilities: authorableCapabilities.map(({ capability, operation }) => ({ capability, operation })) })
+  }
+  const reviewProfile = () => {
+    setSelectedMode("simple")
+    if (forcedAdvanced) setSearchParams({}, { replace: true })
+    setFocusProfile(true)
+  }
+  const blocked = t("access_actions.busy")
+  const activeRules = mode === "advanced" && view === "rules"
+  const activeMatrix = mode === "advanced" && view === "matrix"
+  const selected = activeRules ? selectedRuleIds : activeMatrix ? selectedKeys : []
+  const completeSelection = activeRules
+    ? selectedRuleIds.every((id) => rules.some((rule) => rule.id === id && rule.editable))
+    : selectedKeys.every((key) => descriptors.some((item) => keyFor(item) === key))
+  useAccessActions(
+    !query.data || editor
+      ? []
+      : preview
+        ? [
+            {
+              key: "applyBulk",
+              run: () => focusControl(document.getElementById("confirm-permission-bulk")),
+              blocked: bulkApply.isPending ? blocked : undefined
+            }
+          ]
+        : profilePreview
+          ? [
+              {
+                key: "applyProfile",
+                run: () => focusControl(document.getElementById("confirm-permission-profile")),
+                blocked: applyProfile.isPending ? blocked : undefined
+              }
+            ]
+          : [
+              { key: "preferences", run: () => focusControl(modeControl.current) },
+              { key: "previewProfile", run: reviewProfile, blocked: loadProfilePreview.isPending ? blocked : undefined },
+              ...(authorableCapabilities.length ? [{ key: "newRule", run: newRule }] : []),
+              ...rules
+                .filter((rule) => rule.editable)
+                .flatMap((rule) => {
+                  const target = identity("permission_rule", rule)
+                  return [
+                    {
+                      key: "editRule",
+                      target,
+                      run: () => {
+                        showAdvanced("rules")
+                        startEdit(rule)
+                      }
+                    },
+                    {
+                      key: "revokeRule",
+                      target,
+                      run: () => bulkPreview.mutateAsync([{ action: "revoke", id: rule.id }]),
+                      blocked: bulkPreview.isPending ? blocked : undefined
+                    }
+                  ]
+                }),
+              ...(descriptors.some((item) => item.presets?.length)
+                ? [
+                    {
+                      key: "preset",
+                      run: () => {
+                        showAdvanced("matrix")
+                        setFocusPreset(true)
+                      }
+                    }
+                  ]
+                : []),
+              {
+                key: "previewBulk",
+                blocked: !selected.length || !completeSelection ? t("access_actions.select") : bulkPreview.isPending ? blocked : undefined,
+                run: () => (activeRules ? previewRevokes() : focusControl(document.getElementById("permission-bulk-options")))
+              },
+              { key: "delegate", run: () => showAdvanced("ai_approval") }
+            ].filter((action) => action.key !== "delegate" || mode !== "advanced" || view !== "ai_approval"),
+    [mode, view, selected, preview?.digest, profilePreview?.digest, profileSubject]
+  )
+
   return (
     <main aria-label={t("permissions.title")} className="mx-auto min-w-0 max-w-7xl space-y-6 px-4 py-6 sm:px-6">
       <header>
@@ -236,6 +342,7 @@ export function PermissionsSettingsRoute() {
       <nav aria-label={t("permissions.mode_label")} className="grid max-w-md grid-cols-2 rounded-lg border border-border bg-surface-raised p-1">
         {(["simple", "advanced"] as PermissionHubMode[]).map((item) => (
           <button
+            ref={mode === item ? modeControl : undefined}
             aria-pressed={mode === item}
             className={`rounded-md px-4 py-2 text-sm font-semibold ${mode === item ? "bg-brand text-on-brand" : "text-text-secondary hover:bg-surface"}`}
             key={item}
@@ -262,6 +369,7 @@ export function PermissionsSettingsRoute() {
             <label className="text-sm font-medium text-text-secondary">
               {t("permissions.profile_for")}
               <Select
+                ref={profileControl}
                 className="ml-2"
                 fullWidth={false}
                 onChange={(event) => {
@@ -336,7 +444,7 @@ export function PermissionsSettingsRoute() {
                   <p className="mt-1 text-sm text-text-secondary">{t("permissions.matrix_help")}</p>
                 </div>
                 {selectedKeys.length ? (
-                  <div className="flex gap-2">
+                  <div id="permission-bulk-options" tabIndex={-1} className="flex gap-2">
                     <button className="rounded-md bg-brand px-3 py-2 text-sm font-semibold text-on-brand" onClick={() => previewSelected("allow")}>
                       {t("permissions.bulk_allow", { count: selectedKeys.length })}
                     </button>
@@ -537,14 +645,7 @@ export function PermissionsSettingsRoute() {
                 </div>
               ) : (
                 <div className="mt-5 border-t border-border pt-5">
-                  <button
-                    className="rounded-md bg-brand px-4 py-2 text-sm font-semibold text-on-brand"
-                    onClick={() => {
-                      setSavedNotice(false)
-                      setEditor({ kind: "blank", capabilities: authorableCapabilities.map(({ capability, operation }) => ({ capability, operation })) })
-                    }}
-                    type="button"
-                  >
+                  <button className="rounded-md bg-brand px-4 py-2 text-sm font-semibold text-on-brand" onClick={newRule} type="button">
                     {t("permission_editor.custom_rule")}
                   </button>
                   {savedNotice ? (
@@ -560,7 +661,7 @@ export function PermissionsSettingsRoute() {
             <section className="min-w-0 rounded-xl border border-border bg-surface-raised p-4 sm:p-5">
               <SectionHeading>{t("permissions.inherited_policy")}</SectionHeading>
               <p className="mt-1 text-sm text-text-secondary">{t("permissions.inherited_help")}</p>
-              <div className="mt-4 divide-y divide-border">
+              <div ref={presetControl} className="mt-4 divide-y divide-border">
                 {descriptors.map((item) => (
                   <InheritedRow item={item} key={keyFor(item)} onPreset={(name) => preset.mutate({ item, name })} t={t} />
                 ))}
@@ -604,6 +705,7 @@ export function PermissionsSettingsRoute() {
             <div className="flex flex-wrap gap-2">
               <button
                 className="rounded-md bg-brand px-4 py-2 text-sm font-semibold text-on-brand"
+                id="confirm-permission-profile"
                 disabled={applyProfile.isPending}
                 onClick={() => applyProfile.mutate()}
                 type="button"
@@ -994,7 +1096,12 @@ function BulkPreviewModal({ applying, descriptors, onClose, onConfirm, preview, 
             <button className="rounded-md border border-border px-3 py-2 text-sm" onClick={onClose}>
               {t("permissions.cancel_bulk")}
             </button>
-            <button className="rounded-md bg-brand px-3 py-2 text-sm font-semibold text-on-brand" disabled={applying} onClick={onConfirm}>
+            <button
+              className="rounded-md bg-brand px-3 py-2 text-sm font-semibold text-on-brand"
+              id="confirm-permission-bulk"
+              disabled={applying}
+              onClick={onConfirm}
+            >
               {t("permissions.confirm_bulk")}
             </button>
           </div>
@@ -1052,7 +1159,12 @@ function InheritedRow({ item, onPreset, t }: { item: InheritedPermission; onPres
             {t("permissions.presets_available", { presets: item.presets.map((preset) => preset.name).join(", ") })}
           </span>
           {item.presets.map((preset) => (
-            <button className="rounded-md border border-border px-2 py-1 text-xs text-brand" key={preset.name} onClick={() => onPreset(preset.name)}>
+            <button
+              className="rounded-md border border-border px-2 py-1 text-xs text-brand"
+              data-permission-preset
+              key={preset.name}
+              onClick={() => onPreset(preset.name)}
+            >
               {t("permissions.apply_preset", { preset: preset.name })}
             </button>
           ))}

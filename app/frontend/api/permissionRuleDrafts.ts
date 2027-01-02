@@ -49,6 +49,7 @@ export type RuleDraftOptions = {
 
 export type RuleDraftIssue = { code: string; message: string }
 export type RuleDraftPreview = {
+  request_revision?: string
   additional_matches?: number
   valid: boolean
   errors: RuleDraftIssue[]

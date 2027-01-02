@@ -1,3 +1,6 @@
+import { useActionPublisher } from "../actions/ActionScope"
+import { Modal } from "../components/Modal"
+import { useAccessActions, identity } from "../actions/accessOwners"
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { useMemo, useRef, useState } from "react"
 import { Link, useLocation } from "react-router-dom"
@@ -37,6 +40,7 @@ export function PermissionInboxRoute() {
   const filterTree = useMemo(() => decodeFilterTree(location.search), [location.search])
   const requests = query.data?.requests ?? []
   const pending = requests.filter((request) => request.state === "pending")
+  useActionPublisher(pending.length === 1 && !pending[0].group && pending[0].action_revision ? { current: identity("permission_request", pending[0]) } : {})
   const completed = requests.filter((request) => request.state !== "pending")
   return (
     <main className="mx-auto max-w-5xl space-y-5 p-6">
@@ -80,6 +84,7 @@ export function PermissionInboxRoute() {
 function RequestSection({ requests, title, onResolved }: { requests: PermissionRequest[]; title: string; onResolved?: (count: number | null) => void }) {
   const { t } = useT("settings")
   const queryClient = useQueryClient()
+  const [review, setReview] = useState<{ account: number; selection: string } | null>(null)
   const [selected, setSelected] = useState<number[]>([])
   const selectedRequests = requests.filter((request) => canSelect(request) && selected.includes(request.id))
   const durations = compatibleDurations(selectedRequests)
@@ -91,45 +96,90 @@ function RequestSection({ requests, title, onResolved }: { requests: PermissionR
       batchDecidePermissionRequests(
         selectedRequests.map(({ id }) => id),
         decision,
-        decision === "approved" ? batchDuration : undefined
+        decision === "approved" ? batchDuration : undefined,
+        undefined,
+        reviewing ? { action_account: review.account, action_targets: selection } : undefined
       ),
     onSuccess: () => {
+      setReview(null)
       setSelected([])
       void queryClient.invalidateQueries({ queryKey: ["permission_requests"] })
     }
   })
+  const selection = selectedRequests.map((request) => identity("permission_request", request))
+  const complete = selected.length > 0 && selected.length === selection.length && selection.every((target) => target.revision)
+  useActionPublisher(complete ? { selection } : {})
+  useAccessActions(
+    complete
+      ? [
+          {
+            key: "review",
+            run: (account) => setReview({ account, selection: JSON.stringify(selection) }),
+            blocked: batch.isPending ? t("access_actions.busy") : undefined
+          }
+        ]
+      : []
+  )
+  const reviewing = complete && review?.selection === JSON.stringify(selection)
+  const controls = selectedRequests.length ? (
+    <div className="flex flex-wrap items-center gap-2">
+      {durations.length ? (
+        <Select aria-label={t("approval_inbox.duration")} fullWidth={false} onChange={(event) => setDuration(event.target.value)} value={batchDuration}>
+          {durations.map((choice) => (
+            <option key={choice} value={choice}>
+              {t(`approval_inbox.durations.${choice}`, { defaultValue: choice })}
+            </option>
+          ))}
+        </Select>
+      ) : null}
+      <button
+        className="rounded bg-brand px-3 py-1.5 text-sm font-semibold text-on-brand"
+        disabled={!durations.length || batch.isPending}
+        onClick={() => batch.mutate("approved")}
+      >
+        {t("approval_inbox.approve_selected")}
+      </button>
+      <button
+        className="rounded border border-danger px-3 py-1.5 text-sm font-semibold text-danger"
+        disabled={batch.isPending}
+        onClick={() => batch.mutate("denied")}
+      >
+        {t("approval_inbox.deny_selected")}
+      </button>
+    </div>
+  ) : null
   if (!requests.length) return null
   return (
     <section className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h2 className="text-lg font-semibold">{title}</h2>
-        {selectedRequests.length ? (
-          <div className="flex items-center gap-2">
-            {durations.length ? (
-              <Select aria-label={t("approval_inbox.duration")} fullWidth={false} onChange={(event) => setDuration(event.target.value)} value={batchDuration}>
-                {durations.map((choice) => (
-                  <option key={choice} value={choice}>
-                    {t(`approval_inbox.durations.${choice}`, { defaultValue: choice })}
-                  </option>
+        {reviewing ? null : controls}
+        <Modal
+          open={reviewing}
+          onClose={() => setReview(null)}
+          label={t("access_actions.review")}
+          className="max-h-[90vh] w-full max-w-lg space-y-4 overflow-y-auto rounded-xl bg-surface p-5 shadow-lg [overflow-wrap:anywhere]"
+        >
+          <h2 className="text-lg font-semibold">{t("access_actions.review")}</h2>
+          <ul className="max-h-80 space-y-2 overflow-y-auto">
+            {selectedRequests.map((request) => (
+              <li key={request.id} className="rounded border border-border p-2 text-sm">
+                <strong>
+                  #{request.id} · {request.presentation?.statement || request.purpose}
+                </strong>
+                <p>{[request.presentation?.agent, request.presentation?.scope].filter(Boolean).join(" · ")}</p>
+                {request.presentation?.consequences?.map((effect) => (
+                  <p key={effect}>{effect}</p>
                 ))}
-              </Select>
-            ) : null}
-            <button
-              className="rounded bg-brand px-3 py-1.5 text-sm font-semibold text-on-brand"
-              disabled={!durations.length || batch.isPending}
-              onClick={() => batch.mutate("approved")}
-            >
-              {t("approval_inbox.approve_selected")}
-            </button>
-            <button
-              className="rounded border border-danger px-3 py-1.5 text-sm font-semibold text-danger"
-              disabled={batch.isPending}
-              onClick={() => batch.mutate("denied")}
-            >
-              {t("approval_inbox.deny_selected")}
-            </button>
-          </div>
-        ) : null}
+              </li>
+            ))}
+          </ul>
+          {batch.isError ? <PanelMessage tone="error">{t("approval_inbox.batch_changed")}</PanelMessage> : null}
+          {controls}
+          <button type="button" onClick={() => setReview(null)}>
+            {t("permission_editor.cancel")}
+          </button>
+        </Modal>
       </div>
       <div className="space-y-4">
         {requests.map((request) => (
