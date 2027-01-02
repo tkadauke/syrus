@@ -3,7 +3,18 @@ import { ApiError, deleteJson, patchJson, postJson } from "@app/api/client"
 import i18n from "@app/i18n"
 import { routePrefix } from "@app/lib/routing"
 import { actionAdapter, type ActionCommand, type ActionInvocation, type ActionProvider, type ActionResult } from "@app/pluginSdk"
-import { TeamIcon } from "@app/routes/appChromeV2/icons"
+import {
+  TeamIcon,
+  PlusIcon,
+  PencilIcon,
+  ScheduleIcon,
+  LockIcon,
+  ServerIcon,
+  RepositoryIcon,
+  HideIcon,
+  UserIcon,
+  ActivityIcon
+} from "@app/routes/appChromeV2/icons"
 
 const root = "/api/v1/app/coworkers"
 const t = (key: string) => i18n.t("coworkers:actions." + key)
@@ -54,6 +65,27 @@ function write(url: (id: string, child: string) => string, method = "POST"): Ope
 
 const agent = (id: string, chat: string) => `chats/${chat}/agents/${id}`
 const schedule = (suffix: string) => write((id, task) => `coworkers/${id}/schedules/${task}/${suffix}`)
+const icons: Record<string, ActionCommand["icon"]> = {
+  create: PlusIcon,
+  update: PencilIcon,
+  destroy: HideIcon,
+  restore: UserIcon,
+  update_grant: LockIcon,
+  disable_autonomy: LockIcon,
+  environment_action: ServerIcon,
+  create_chat: PlusIcon,
+  retry_workspace_save: RepositoryIcon,
+  approve: LockIcon,
+  reject: LockIcon,
+  create_schedule: ScheduleIcon,
+  update_schedule: ScheduleIcon,
+  pause_schedule: ScheduleIcon,
+  resume_schedule: ScheduleIcon,
+  fire_schedule: ScheduleIcon,
+  test_remote: RepositoryIcon,
+  retry_provisioning_cleanup: ActivityIcon,
+  acknowledge_provisioning_cleanup: ActivityIcon
+}
 const definitions: Definition[] = [
   [367, "create", "form", screen(""), "global"],
   [368, "update", "form", screen(""), "profile"],
@@ -98,7 +130,7 @@ export default {
         group: t("group"),
         label: t(key),
         aliases: [],
-        icon: TeamIcon,
+        icon: icons[key] ?? TeamIcon,
         target: scope === "profile" ? (context.current ? ("current" as const) : ("explicit" as const)) : scope,
         eligible: () => /^\/(?:app-shell\/)?coworkers(?:\/[1-9]\d*)?\/?$/.test(context.route)
       }

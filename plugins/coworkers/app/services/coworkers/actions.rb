@@ -5,6 +5,7 @@ module Coworkers
     CLEANUP = { "retry_provisioning_cleanup" => "cleanup_pending", "acknowledge_provisioning_cleanup" => "manual_attention" }.freeze
     SCHEDULES = { "pause_schedule" => %w[scheduled], "resume_schedule" => %w[paused auto_paused],
       "update_schedule" => %w[scheduled paused auto_paused], "fire_schedule" => %w[scheduled paused auto_paused] }.freeze
+    ACTIVE_SCHEDULE_COMMANDS = %w[fire_schedule resume_schedule].freeze
     CHAT = %w[add_to_chat remove_from_chat update_chat_agent].freeze
     REQUEST = %w[approve reject].freeze
     PROFILE = %w[update destroy restore update_grant disable_autonomy environment_action create_chat create_schedule test_remote].freeze
@@ -23,13 +24,46 @@ module Coworkers
       catalog = for_context(context)
       return {} unless catalog
 
+      catalog.availability(context)
+    end
+
+    # Discovery also runs before every lookup. Share equivalent visibility
+    # checks and avoid materializing target labels and revisions for lists.
+    def availability(context)
       rows = {}
-      rows["create"] = true if CoworkerPolicy.new(context.user, Coworker.new(owner_user: context.user)).create?
-      KEYS.each do |key|
-        break if context.cancelled?
-        row = catalog.choices(key, "", 1).first
-        rows[key] = row[:disabled] || true if row
+      rows["create"] = true if CoworkerPolicy.new(user, Coworker.new(owner_user: user)).create?
+      unless @id
+        ProvisioningAttempt.unresolved.where(owner_user: user).order(updated_at: :desc).limit(25).pluck(:state).each do |state|
+          key = CLEANUP.key(state)
+          rows[key] = true if key
+        end
       end
+      states = scope.distinct.pluck(:state)
+      rows["restore"] = true if states.include?("archived")
+      return rows if (states & %w[active paused]).empty?
+
+      %w[update update_grant test_remote destroy].each { |key| rows[key] = true }
+      if @id && BranchLifecycle.blockers_by_id([ @id.to_i ]).any?
+        rows["destroy"] = I18n.t("api.coworkers.action_busy")
+      end
+      rows["disable_autonomy"] = true if choices("disable_autonomy", "", 1).any?
+      rows["environment_action"] = true if user.admin? && active.joins(:environment).exists?
+      rows["create_chat"] = true if with_workspace(active).exists?
+      if defined?(ScheduledTasks) && ScheduledTasks.enabled?
+        rows["create_schedule"] = true if rows["create_chat"]
+        schedule_scope(live).joins("INNER JOIN coworkers ON coworkers.id = scheduled_tasks.coworker_id")
+          .distinct.pluck("scheduled_tasks.state", "coworkers.state").each do |state, owner_state|
+            SCHEDULES.each do |key, allowed|
+              next if ACTIVE_SCHEDULE_COMMANDS.include?(key) && owner_state != "active"
+              rows[key] = true if allowed.include?(state)
+            end
+          end
+      end
+      return rows if context.cancelled?
+
+      CHAT.each { |key| rows[key] = true if chat_scope(key).exists? }
+      REQUEST.each { |key| rows[key] = true } if request_scope.exists?
+      rows["retry_workspace_save"] = true if save_scope.exists?
       rows
     end
 
@@ -67,10 +101,11 @@ module Coworkers
       return [] if key.end_with?("schedule") && !(defined?(ScheduledTasks) && ScheduledTasks.enabled?)
 
       @child, @lock, @limit = child, lock, limit
-      @term = query.strip.delete_prefix("@").downcase
+      @term = query.strip.downcase
+      return chats(key) if CHAT.include?(key)
+      @term = @term.delete_prefix("@")
       return cleanup(key) if CLEANUP.key?(key)
       return schedules(key) if SCHEDULES.key?(key)
-      return chats(key) if CHAT.include?(key)
       return requests if REQUEST.include?(key)
       return saves if key == "retry_workspace_save"
 
@@ -84,10 +119,10 @@ module Coworkers
     def active = scope.where(state: "active")
     def live = scope.where(state: %w[active paused])
 
-    def matching(relation, *fields)
-      return relation if @term.blank?
+    def matching(relation, *fields, term: @term)
+      return relation if term.blank?
 
-      pattern = "%#{Coworker.sanitize_sql_like(@term, "!")}%"
+      pattern = "%#{Coworker.sanitize_sql_like(term, "!")}%"
       relation.where(fields.map { |field| field.lower.matches(pattern, "!") }.reduce(:or))
     end
 
@@ -118,22 +153,25 @@ module Coworkers
       relation = matching(relation, table[:name], table[:handle])
       relation = with_workspace(relation) if %w[create_schedule create_chat].include?(key)
       if key == "disable_autonomy"
-        grants = Syrus::Host::PermissionRules.where(owner_user: user, subject_selector_type: "agent", policy: "allow").active
-        families = JobAutonomy::CAPABILITIES.values.uniq
-        predicate = families.map { "capability LIKE ?" }.join(" OR ")
-        eligible = grants.where(capability: families).or(grants.where(predicate, *families.map { |name| "#{name}@v%" }))
-        relation = relation.where(id: eligible.select(:subject_selector_id))
+        relation = relation.where(id: AutonomyKillSwitch.candidates(user).select(:subject_selector_id))
       end
-      candidates = relation.order(:id).lock(@lock).limit(@limit)
-      candidates.filter_map do |record|
-        if key == "disable_autonomy"
-          grants = AutonomyKillSwitch.rules(record)
-          next if grants.empty?
-          next identity(record, *grants.sort_by(&:id))
+      candidates = relation.order(:id).lock(@lock).limit(@limit).to_a
+      if key == "disable_autonomy"
+        grants = AutonomyKillSwitch.rules_for(user, candidates.map(&:id)).group_by(&:subject_selector_id)
+        return candidates.filter_map do |record|
+          rules = grants[record.id.to_s]
+          identity(record, *rules) if rules.present?
         end
+      end
+      blockers = BranchLifecycle.blockers_by_id(candidates.map(&:id)) if key == "destroy" && candidates.any?
+      candidates.map do |record|
         row = identity(record)
-        if key == "destroy" && @id && record.chats.where(turn_in_flight: true).exists?
+        if blockers&.key?(record.id)
+          # Shared lookups carry only an identity and a label. A busy target
+          # cannot be mistaken for an executable coworker by the owner.
           row[:disabled] = I18n.t("api.coworkers.action_busy")
+          row[:type] = "coworkers.busy"
+          row[:label] = "#{row[:label].truncate(160)} · #{row[:disabled]}"
         end
         row
       end
@@ -163,18 +201,24 @@ module Coworkers
       end
     end
 
+    def schedule_scope(owners)
+      tasks = ScheduledTasks::Task.alive.where(coworker_id: owners.select(:id), user_id: user.id)
+      with_workspace(tasks, repository_id: ScheduledTasks::Task.arel_table[:repository_id])
+    end
+
     def schedules(key)
-      owners = %w[fire_schedule resume_schedule].include?(key) ? active : live
-      tasks = ScheduledTasks::Task.alive.where(coworker_id: owners.select(:id), user_id: user.id,
-        state: SCHEDULES.fetch(key))
-      tasks = with_workspace(tasks, repository_id: ScheduledTasks::Task.arel_table[:repository_id])
+      owners = ACTIVE_SCHEDULE_COMMANDS.include?(key) ? active : live
+      tasks = schedule_scope(owners).where(state: SCHEDULES.fetch(key))
       nested(tasks, ScheduledTasks::Task.arel_table[:name]) { |c, task| pair(c, task, "schedule", task.name) }
     end
 
-    def saves
-      links = Chat.where(coworker_id: live.select(:id), chat_session_id: user.chat_sessions.active.select(:id))
+    def save_scope
+      Chat.where(coworker_id: live.select(:id), chat_session_id: user.chat_sessions.active.select(:id))
         .where.not(unsaved_workspace_branch: [ nil, "" ])
-      nested(links, Chat.arel_table[:unsaved_workspace_branch]) { |c, link| pair(c, link, "save", link.unsaved_workspace_branch) }
+    end
+
+    def saves
+      nested(save_scope, Chat.arel_table[:unsaved_workspace_branch]) { |c, link| pair(c, link, "save", link.unsaved_workspace_branch) }
     end
 
     def nested(relation, field)
@@ -185,11 +229,15 @@ module Coworkers
       items.map { |item| yield parents.fetch(item.coworker_id), item }
     end
 
-    def requests
-      actions = PendingApprovals.new(owner: user).relation.where(non_actionable_at: nil)
+    def request_scope
+      PendingApprovals.new(owner: user).relation.where(non_actionable_at: nil)
         .joins("INNER JOIN coworker_chats ON coworker_chats.chat_session_id = chat_pending_actions.chat_session_id")
         .joins("INNER JOIN coworkers ON coworkers.id = coworker_chats.coworker_id")
         .where(coworkers: { id: active.select(:id) })
+    end
+
+    def requests
+      actions = request_scope
       table = Coworker.arel_table
       actions = actions.where(chat_pending_actions: { id: @term }) if @term.match?(/\A\d+\z/)
       actions = matching(actions, table[:name], table[:handle]) unless @term.match?(/\A\d+\z/)
@@ -198,16 +246,25 @@ module Coworkers
       items.map { |item| pair(parents.fetch(item.parent_id), item, "request", item.payload["tool_name"]) }
     end
 
-    def chats(key)
+    def chat_scope(key)
       owners = key == "remove_from_chat" ? live : active
       sessions = user.chat_sessions.active.ordinary_chats.where.not(id: Chat.select(:chat_session_id))
       sessions = sessions.joins("CROSS JOIN coworkers LEFT JOIN coworkers_chat_agents agents ON agents.coworker_id = coworkers.id AND agents.chat_session_id = chat_sessions.id")
         .where(coworkers: { id: owners.select(:id) })
-      sessions = key == "add_to_chat" ? sessions.where("agents.id IS NULL") : sessions.where("agents.id IS NOT NULL")
+      key == "add_to_chat" ? sessions.where("agents.id IS NULL") : sessions.where("agents.id IS NOT NULL")
+    end
+
+    def chats(key)
+      sessions = chat_scope(key)
       table = Coworker.arel_table
-      rows = matching(sessions, sessions.klass.arel_table[:title], table[:handle], table[:name])
+      rows = @term.split.reduce(sessions) do |relation, term|
+        next relation.where(chat_sessions: { id: term.delete_prefix("#") }) if term.match?(/\A#[1-9]\d{0,18}\z/)
+        next relation.where(coworkers: { handle: term.delete_prefix("@") }) if term.start_with?("@")
+
+        matching(relation, sessions.klass.arel_table[:title], table[:handle], table[:name], term:)
+      end
       items = records(rows.select("chat_sessions.*, coworkers.id AS parent_id, agents.id AS agent_id")).order("coworkers.id").to_a
-      parents = owners.where(id: items.map(&:parent_id)).index_by(&:id)
+      parents = scope.where(id: items.map(&:parent_id)).index_by(&:id)
       agents = ChatAgent.where(id: items.map(&:agent_id)).index_by(&:id)
       items.map do |item|
         agent = agents[item.agent_id]

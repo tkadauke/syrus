@@ -361,7 +361,10 @@ module Api
           task = find_schedule
           return unless task
 
-          result = ScheduledTasks::Fire.new(task).call
+          revision = params[:action_revision] if params.key?(:action_account)
+          result = Coworkers::ScheduledTaskFireHandler::Confirmation.set(revision:) do
+            ScheduledTasks::Fire.new(task).call
+          end
           render json: { schedule: schedule_json(task.reload), fired: result.fired?, reason: result.reason, job_id: result.job&.id }
         end
         def test_remote

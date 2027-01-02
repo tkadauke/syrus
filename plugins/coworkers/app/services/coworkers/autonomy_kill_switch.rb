@@ -10,7 +10,18 @@ module Coworkers
     end
 
     def self.rules(coworker)
-      coworker.permission_rules.rules.where(policy: "allow").select do |rule|
+      rules_for(coworker.owner_user, [ coworker.id ])
+    end
+
+    def self.candidates(owner)
+      grants = Syrus::Host::PermissionRules.where(owner_user: owner, subject_selector_type: "agent", policy: "allow").active
+      families = JobAutonomy::CAPABILITIES.values.uniq
+      predicate = families.map { "capability LIKE ?" }.join(" OR ")
+      grants.where(capability: families).or(grants.where(predicate, *families.map { |name| "#{name}@v%" }))
+    end
+
+    def self.rules_for(owner, ids)
+      candidates(owner).where(subject_selector_id: ids.map(&:to_s)).order(:id).select do |rule|
         Coworkers::JobAutonomy::CAPABILITIES.value?(rule.capability.to_s.sub(/@v\d+\z/, ""))
       end
     end

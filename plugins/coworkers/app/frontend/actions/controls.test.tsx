@@ -10,7 +10,7 @@ import provider from "./controls"
 
 const roster = { ...scope, route: "/coworkers" }
 const target = { type: "coworkers.coworker", id: "9", revision: "older", label: "@river" }
-function setup() {
+function setup(choices = [target]) {
   const harness = actionHarness(provider)
   onTestFinished(harness.dispose)
   harness.context.update(roster)
@@ -18,7 +18,7 @@ function setup() {
   const keys = provider.commands({ ...roster, selection: [] }).map((command) => ({ key: command.key, disabled: null }))
   vi.stubGlobal("fetch", async (path: string, init: RequestInit) => {
     if (path.endsWith("/discover")) return Response.json({ rows: keys, failed: false })
-    if (path.endsWith("/lookup")) return Response.json({ rows: [target], failed: false })
+    if (path.endsWith("/lookup")) return Response.json({ rows: choices, failed: false })
     writes.push(init.method + " " + path)
     return Response.json({ message: "Saved" })
   })
@@ -67,19 +67,59 @@ it("requires a returned choice and confirmation, then sends its exact revision o
   expect(writes).toEqual([expect.stringMatching(/^POST \/api\/v1\/app\/coworkers\/9\/restore\?.*action_revision=older/)])
 })
 
-it("renders the registered plugin picker and cancels without archiving", async () => {
-  const { writes } = setup()
+async function openPicker(profile = false) {
+  const coworker = {
+    id: 9,
+    handle: "river",
+    name: "River",
+    action_revision: "older",
+    path: "/coworkers/9",
+    state: "active",
+    role_summary: null,
+    accent_hex: "",
+    avatar_key: null,
+    avatar_url: null
+  }
   render(
     <QueryClientProvider client={new QueryClient()}>
-      <MemoryRouter initialEntries={["/coworkers"]}>
+      <MemoryRouter initialEntries={[profile ? coworker.path : "/coworkers"]}>
         <ActionScope bootstrap={{ current_user: { id: 1, role: "user", admin: false, locale: "en" }, app: { enabled_plugins: ["coworkers"] } }}>
-          <CoworkerActions />
+          <CoworkerActions coworker={profile ? coworker : undefined} />
         </ActionScope>
       </MemoryRouter>
     </QueryClientProvider>
   )
   fireEvent.click(screen.getByRole("button", { name: "Actions" }))
-  const modal = within(await screen.findByRole("dialog"))
+  return within(await screen.findByRole("dialog"))
+}
+
+it("distinguishes immediate actions from handoffs and target selection before hover", async () => {
+  setup()
+  const modal = await openPicker(true)
+  for (const name of [/Start chat/, /Test remote/]) {
+    const action = await modal.findByRole("button", { name })
+    expect(action).toHaveTextContent("@river")
+    expect(action).toHaveTextContent("↵")
+  }
+  expect(modal.getByRole("button", { name: /Edit grant/ })).toHaveTextContent("›")
+  expect(modal.getByRole("button", { name: /Edit schedule/ })).toHaveTextContent("Choose a target")
+})
+
+it("shows why a roster target is busy and prevents keyboard confirmation", async () => {
+  const { writes } = setup([{ ...target, type: "coworkers.busy", label: "@river · Work in progress" }])
+  const modal = await openPicker()
+  const chat = await modal.findByRole("button", { name: /Start chat/ })
+  expect(chat).toHaveTextContent("›")
+  fireEvent.click(modal.getByRole("button", { name: /Archive coworker/ }))
+  expect(await modal.findByRole("button", { name: /Work in progress/ })).toBeDisabled()
+  fireEvent.keyDown(modal.getByRole("textbox"), { key: "Enter" })
+  expect(modal.queryByRole("heading")).toBeNull()
+  expect(writes).toEqual([])
+})
+
+it("renders the registered plugin picker and cancels without archiving", async () => {
+  const { writes } = setup()
+  const modal = await openPicker()
   const search = modal.getByRole("textbox")
   fireEvent.change(search, { target: { value: "archive" } })
   await modal.findByRole("button", { name: /Archive coworker/ })
