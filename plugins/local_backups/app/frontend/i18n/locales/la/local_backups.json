@@ -1,4 +1,18 @@
 {
+  "commands": {
+    "validate_done": "Copia comprobata est.",
+    "pin_done": "Copia affixa est.",
+    "unpin_done": "Copia soluta est.",
+    "group": "Copia",
+    "create": "Copiam crea",
+    "validate": "Copiam comproba",
+    "pin": "Copiam affige",
+    "unpin": "Copiam solve",
+    "delete": "Copiam dele",
+    "download": "Copiam deprome",
+    "stale": "Copia mutata est aut deest.",
+    "queued": "Copia in ordine posita est."
+  },
   "nav_local_backups": "Exemplaria Localia",
   "page_title": "Exemplaria Localia — Administratio",
   "aria_main": "Inventarium exemplarium localium",

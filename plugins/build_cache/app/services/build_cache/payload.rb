@@ -102,7 +102,7 @@ module BuildCache
         created_at: request.created_at.iso8601,
         confirmed_at: request.confirmed_at&.iso8601,
         cancelled_at: request.cancelled_at&.iso8601,
-        updated_at: request.updated_at.iso8601
+        updated_at: request.updated_at.iso8601(6)
       }
     end
 

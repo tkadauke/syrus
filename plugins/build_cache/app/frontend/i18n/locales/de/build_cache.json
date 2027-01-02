@@ -1,4 +1,18 @@
 {
+  "commands": {
+    "cancelled": "Anfrage zurückgezogen.",
+    "group": "Cache",
+    "request": "Cache-Leerung anfordern",
+    "confirm": "Cache-Leerung bestätigen",
+    "cancel": "Anfrage zurückziehen",
+    "settings": "Cache-Einstellungen des Repositorys bearbeiten",
+    "stale": "Das Ziel hat sich geändert. Wähle es erneut.",
+    "normalize": "Arbeitsverzeichnisse für sccache normalisieren",
+    "warning": "Aktiviere dies nur bei stabilen, umgeschriebenen Pfaden in Coverage-Dateien. Sonst kann die Coverage falsch sein.",
+    "save": "Speichern",
+    "saved": "Cache-Einstellungen gespeichert.",
+    "close": "Schließen"
+  },
   "nav_build_cache": "Build-Cache",
   "page_title_build_cache": "Build-Cache — Administration",
   "build_cache": {

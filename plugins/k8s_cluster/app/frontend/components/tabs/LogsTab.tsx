@@ -1,3 +1,5 @@
+import { useActionPublisher } from "@app/pluginSdk"
+import { useLocation } from "react-router-dom"
 import { useQuery } from "@tanstack/react-query"
 import { useEffect, useRef, useState } from "react"
 import { Button } from "@app/components/Button"
@@ -21,6 +23,7 @@ const LOG_OUTPUT_CLASSES = "max-h-[32rem] overflow-auto rounded border border-gr
 
 export function LogsTab({ clusterId, initialPod, namespace }: { clusterId: number; initialPod?: string | null; namespace: string | null }) {
   const { t } = useT("k8s_cluster")
+  const choose = new URLSearchParams(useLocation().search).get("operation") === "logs"
   const [selectedPodKey, setSelectedPodKey] = useState<string | null>(() => (initialPod ? [namespace, initialPod].filter(Boolean).join("/") : null))
   const [selectedContainer, setSelectedContainer] = useState<string | null>(null)
   const [tailLines, setTailLines] = useState<number>(DEFAULT_TAIL_LINES)
@@ -42,6 +45,10 @@ export function LogsTab({ clusterId, initialPod, namespace }: { clusterId: numbe
   })
 
   const selectedPod = pods.data?.pods.find((pod) => `${pod.namespace}/${pod.name}` === selectedPodKey) ?? null
+
+  useActionPublisher(
+    selectedPod ? { focus: { type: "cluster_resource", id: selectedPod.name, revision: [clusterId, "pod", selectedPod.namespace].join("/") } } : {}
+  )
 
   useEffect(() => {
     if (!selectedPod) {
@@ -101,8 +108,10 @@ export function LogsTab({ clusterId, initialPod, namespace }: { clusterId: numbe
 
   return (
     <div aria-label={t("aria_logs_tab")} className="space-y-3">
+      {initialPod && !selectedPod && selectedPodKey ? <PanelMessage tone="error">{t("commands.stale")}</PanelMessage> : null}
       <div className="flex flex-wrap items-center gap-2">
         <Dropdown
+          initialOpen={choose && !initialPod}
           ariaLabel={t("logs_pod_label")}
           onChange={setSelectedPodKey}
           options={podOptions}

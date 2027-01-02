@@ -7,6 +7,7 @@ module BuildCache
 
   syrus_plugin "build_cache" do
     provides "data_invariants:rule_pack" => "BuildCache"
+    provides action_provider: "BuildCache::Actions"
     experimental false
     requires_syrus nil
     display_name "Build Cache"

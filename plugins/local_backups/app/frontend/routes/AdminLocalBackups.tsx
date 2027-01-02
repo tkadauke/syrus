@@ -1,3 +1,5 @@
+import { useLocation } from "react-router-dom"
+import { useActionPublisher } from "@app/pluginSdk"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { Button, buttonClasses, DataTable, Notice, Page, Section, Text } from "@app/components/ui"
 import { RelativeTimestamp } from "@app/components/RelativeTimestamp"
@@ -43,13 +45,19 @@ export default AdminLocalBackups
 
 function Inventory({ payload }: { payload: Awaited<ReturnType<typeof fetchAdminLocalBackups>> }) {
   const { t } = useT("local_backups")
+  const params = new URLSearchParams(useLocation().search)
+  const selected = params.get("backup")
+  const backups = selected === null ? payload.backups : payload.backups.filter((b) => b.uuid === selected && b.revision === params.get("revision"))
+  const current = backups.length === 1 && backups[0].revision ? backups[0] : undefined
+  useActionPublisher(current ? { current: { type: "backup", id: current.uuid, revision: current.revision } } : {})
+  const guard = selected && current ? new URLSearchParams({ account: params.get("account") ?? "", revision: current.revision }) : undefined
   const queryClient = useQueryClient()
   const mutation = useMutation({
     mutationFn: ({ action, id }: { action: "validate" | "pin" | "unpin" | "delete"; id: string }) => {
-      if (action === "validate") return validateLocalBackup(id)
-      if (action === "pin") return pinLocalBackup(id)
-      if (action === "unpin") return unpinLocalBackup(id)
-      return deleteLocalBackup(id)
+      if (action === "validate") return validateLocalBackup(id, guard)
+      if (action === "pin") return pinLocalBackup(id, guard)
+      if (action === "unpin") return unpinLocalBackup(id, guard)
+      return deleteLocalBackup(id, guard)
     },
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ["admin", "local_backups"] })
   })
@@ -71,7 +79,10 @@ function Inventory({ payload }: { payload: Awaited<ReturnType<typeof fetchAdminL
         <Section.Header>
           <Section.Title>{t("inventory")}</Section.Title>
         </Section.Header>
-        {payload.backups.length === 0 ? (
+        {mutation.isError ? <Notice tone="danger">{t("commands.stale")}</Notice> : null}
+        {selected !== null && !current ? (
+          <Notice tone="warning">{t("commands.stale")}</Notice>
+        ) : backups.length === 0 ? (
           <Text tone="muted">{t("empty")}</Text>
         ) : (
           <DataTable.Root>
@@ -87,10 +98,11 @@ function Inventory({ payload }: { payload: Awaited<ReturnType<typeof fetchAdminL
               </DataTable.Row>
             </DataTable.Header>
             <DataTable.Body>
-              {payload.backups.map((backup) => (
+              {backups.map((backup) => (
                 <DataTable.Row key={backup.uuid}>
                   <DataTable.Cell>
                     <RelativeTimestamp value={backup.completed_at} />
+                    {selected ? <Text>{backup.uuid}</Text> : null}
                   </DataTable.Cell>
                   <DataTable.Cell>{backup.source_application_version || "—"}</DataTable.Cell>
                   <DataTable.Cell>{backup.database_adapter || "—"}</DataTable.Cell>
@@ -105,10 +117,20 @@ function Inventory({ payload }: { payload: Awaited<ReturnType<typeof fetchAdminL
                       <Button size="sm" onClick={() => mutation.mutate({ action: backup.pinned ? "unpin" : "pin", id: backup.uuid })}>
                         {t(backup.pinned ? "unpin" : "pin")}
                       </Button>
-                      <Button size="sm" onClick={() => window.confirm(t("delete_confirm")) && mutation.mutate({ action: "delete", id: backup.uuid })}>
+                      <Button
+                        autoFocus={params.get("operation") === "delete" && !!selected}
+                        size="sm"
+                        onClick={() => window.confirm(t("delete_confirm")) && mutation.mutate({ action: "delete", id: backup.uuid })}
+                      >
                         {t("delete")}
                       </Button>
-                      <a className={buttonClasses("secondary", "sm")} href={localBackupDownloadUrl(backup.uuid)}>
+                      <a
+                        ref={(link) => {
+                          if (params.get("operation") === "download" && selected) link?.focus()
+                        }}
+                        className={buttonClasses("secondary", "sm")}
+                        href={localBackupDownloadUrl(backup.uuid, guard)}
+                      >
                         {t("download")}
                       </a>
                     </div>

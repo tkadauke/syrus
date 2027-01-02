@@ -1,4 +1,18 @@
 {
+  "commands": {
+    "copied": "Ressourcenname kopiert.",
+    "group": "Cluster",
+    "add": "Cluster hinzufügen",
+    "edit": "Cluster bearbeiten",
+    "remove": "Cluster entfernen",
+    "test": "Verbindung testen",
+    "namespace": "Namespace auswählen",
+    "pods": "Pods filtern",
+    "logs": "Pod-Logs anzeigen",
+    "events": "Ereignisse filtern",
+    "copy": "Ressourcennamen kopieren",
+    "stale": "Dieser Cluster oder diese Ressource hat sich geändert oder ist nicht verfügbar."
+  },
   "nav_k8s_clusters": "K8s-Cluster",
   "heading": "Kubernetes-Cluster",
   "description": "Kubernetes-/k3s-Cluster über eine eingefügte Kubeconfig mit Secrets aus dem Credential Store registrieren.",

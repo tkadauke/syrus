@@ -181,6 +181,29 @@ describe("KubernetesClusters", () => {
     vi.restoreAllMocks()
   })
 
+  it("opens the chosen cluster editor and leaves credentials in the owner form", async () => {
+    setupFetchMock([stagingCluster({ revision: "v1" }), stagingCluster({ id: 2, label: "East", revision: "v2" })])
+    renderClusters("/k8s_clusters?operation=edit&target=2&revision=v2&account=1")
+    const dialog = await screen.findByRole("dialog", { name: "Edit cluster" })
+    expect(within(dialog).getByLabelText("Label")).toHaveValue("East")
+  })
+
+  it("requires confirmation on the dedicated removal screen and allows cancellation", async () => {
+    const { calls } = setupFetchMock([stagingCluster({ revision: "v1" })])
+    renderClusters("/k8s_clusters?operation=remove&target=1&revision=v1&account=1")
+    fireEvent.click(await screen.findByRole("button", { name: "Delete" }))
+    const modal = await screen.findByRole("dialog")
+    fireEvent.click(within(modal).getByRole("button", { name: "Cancel" }))
+    expect(calls.some((call) => call.method === "DELETE")).toBe(false)
+  })
+
+  it("rejects a stale cluster without opening another editor", async () => {
+    setupFetchMock([stagingCluster({ revision: "v2" })])
+    renderClusters("/k8s_clusters?operation=edit&target=1&revision=v1&account=1")
+    expect(await screen.findByText(/changed or is unavailable/)).toBeVisible()
+    expect(screen.queryByRole("dialog")).toBeNull()
+  })
+
   it("lists clusters without ever rendering credentials", async () => {
     setupFetchMock()
     renderClusters()
