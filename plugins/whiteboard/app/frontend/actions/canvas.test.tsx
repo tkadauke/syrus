@@ -111,7 +111,8 @@ it("retires pending canvas writes on unload and plugin disablement", async () =>
   expect(await search()).toEqual([])
 })
 
-it("explains unavailable selection and history actions without disabling canvas navigation", async () => {
+it("explains unavailable selection and history actions and ignores zoom limits outside the active canvas", async () => {
+  render(<button className="zoom-in-button" disabled />)
   const { search, client } = setup(false)
   const rows = await search()
   for (const id of [293, 297, 298, 299, 300]) {
