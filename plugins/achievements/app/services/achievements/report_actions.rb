@@ -1,6 +1,10 @@
 module Achievements
   class ReportActions
     KEY = "report"
+    TITLES = %w[en de la].to_h do |locale|
+      path = File.expand_path("../../frontend/i18n/locales/#{locale}/achievements.json", __dir__)
+      [ locale, JSON.parse(File.read(path)) ]
+    end.freeze
     SCOPES = { "honors" => "user", "annals" => "instance" }.freeze
 
     def self.discover(context)
@@ -19,12 +23,18 @@ module Achievements
         scope = scope.live.or(scope.historical.where(id: replayed))
           .where.not(id: Acknowledgment.where(user_id: context.user.id).select(:unlock_id))
       end
-      pattern = "%#{Unlock.sanitize_sql_like(query.downcase)}%"
-      scope.where("LOWER(definition_key) LIKE ?", pattern).limit(context.limit).filter_map do |unlock|
-        next unless reveals.definition_for(unlock)
-
+      # Use the same localized catalog as the award cards and filter before
+      # limiting the authorized unlocks.
+      titles = TITLES.fetch(I18n.locale.to_s, TITLES.fetch("en"))
+      needle = query.strip.downcase
+      labels = Registry.default.for_scope(SCOPES.fetch(context.focus[:id])).filter_map do |definition|
+        path = definition.presentation["title_key"].to_s.delete_prefix("achievements:").split(".")
+        label = path.empty? ? definition.key : titles.dig(*path) || definition.key
+        [ definition.key, label ] if label.downcase.include?(needle) || definition.key.include?(needle)
+      end.to_h
+      scope.where(definition_key: labels.keys).limit(context.limit).map do |unlock|
         { type: "achievement", id: unlock.id.to_s, revision: unlock.definition_version.to_s,
-          label: unlock.definition_key.split(".").last.tr("_", " ").capitalize }
+          label: labels.fetch(unlock.definition_key) }
       end
     end
   end

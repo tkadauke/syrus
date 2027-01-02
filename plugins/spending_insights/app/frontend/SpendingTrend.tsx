@@ -1,6 +1,7 @@
 import { Input } from "@app/components/Input"
 import { reportHandledError } from "@app/lib/handledErrorReporting"
-import { useRef, useState, type ComponentType } from "react"
+import { useActionContext } from "@app/actions/ActionScope"
+import { useLayoutEffect, useRef, useState, type ComponentType } from "react"
 import { useNavigate } from "react-router-dom"
 import { useT } from "@app/hooks/useT"
 import { encodeFilterTree, filterTreeFromPayload, topFilterChildren } from "@app/components/filterBar/helpers"
@@ -22,22 +23,37 @@ function download(points: Points, format: string) {
   setTimeout(() => URL.revokeObjectURL(link.href), 1000)
 }
 
-export function SpendingTrend({
-  payload,
-  pathname,
-  search,
-  Chart
-}: {
+type TrendProps = {
   payload: SpendingPayload
   pathname: string
   search: string
   Chart: ComponentType<{ points: Points }>
-}) {
+}
+export function SpendingTrend(props: TrendProps) {
+  const scope = useActionContext()?.snapshot()
+  const { payload, pathname, search } = props
+  if (scope && (scope.account !== payload.scope.user_id || !scope.plugins.includes("spending_insights"))) return null
+  const revision = JSON.stringify([
+    scope?.account,
+    scope?.accessVersion,
+    pathname,
+    search,
+    payload.scope,
+    payload.filters,
+    payload.filter,
+    payload.trend,
+    payload.breakdowns.repositories
+  ])
+  return <ScopedTrend key={revision} {...props} revision={revision} />
+}
+
+function ScopedTrend({ payload, pathname, search, Chart, revision }: TrendProps & { revision: string }) {
   const { t } = useT("spending")
   const navigate = useNavigate()
   const [comparison, setComparison] = useState<Points>()
   const [mode, setMode] = useState<"range" | "compare">()
   const pending = useRef<AbortController | null>(null)
+  useLayoutEffect(() => () => pending.current?.abort(), [])
   const [error, setError] = useState(false)
   const group = t("commands.analytics")
   const tree = filterTreeFromPayload(payload.filter)
@@ -83,7 +99,7 @@ export function SpendingTrend({
         <span className="text-sm text-text-muted">{t("trend_days", { count: points.length })}</span>
         <Panel
           id="daily-spending"
-          revision={JSON.stringify([search, payload.filter, points, repositories])}
+          revision={revision}
           title={t("commands.actions")}
           error={t("commands.error")}
           items={[

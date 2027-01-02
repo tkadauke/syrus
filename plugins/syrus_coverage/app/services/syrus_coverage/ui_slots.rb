@@ -23,7 +23,9 @@ module SyrusCoverage
       workflow, coverage = latest_coverage(job)
       return [] if coverage.nil?
 
-      props = { coverage: coverage, workflowId: workflow.id, revision: revision(workflow) }
+      map = HitMap.blob_for(workflow)
+      coverage["hit_map_attached"] = map.present? if map || coverage.key?("hit_map_attached")
+      props = { coverage: coverage, workflowId: workflow.id, revision: revision(workflow, map: map) }
       [ { id: "syrus_coverage.card", component: "syrus_coverage/CoverageCard", order: 30, cacheable: false, props: props } ]
     end
 
