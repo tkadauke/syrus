@@ -74,6 +74,36 @@ RSpec.describe WorkflowWorkspace, :ci_only do
       expect(workflow.reload.artifact("pending_source_retry")).to be_present
     end
 
+    it "refuses a PR branch that moves after the operator confirmed a divergence retry" do
+      job = Factories.job_record(user:, repository:, state: "failed", issue_number: 8, branch_name: "recovery", pr_number: 31)
+      source = { "branch" => job.branch_name, "remote_sha" => sha }
+      result = ManualAgenticRun::Enqueuer.call(user:, job:, base: "current_pr_branch", reviewed_source: source,
+        reason: "Resolve divergence", instructions: "Repair the reviewed commit")
+      git = GitRunner.new
+      git.run("update-ref", ref, "refs/heads/main", chdir: bare_remote_dir.to_s)
+      checkout = described_class.new(result.workflow)
+      expect { checkout.setup }.to raise_error(described_class::RetrySourceUnavailable)
+      expect(result.workflow.reload.artifact("pending_source_retry")).to include("sha" => sha)
+    end
+
+    it "does not rebase or publish over a PR move after a successful reviewed checkout" do
+      job = Factories.job_record(user:, repository:, state: "failed", issue_number: 8, branch_name: "recovery", pr_number: 31)
+      result = ManualAgenticRun::Enqueuer.call(user:, job:, base: "current_pr_branch",
+        reviewed_source: { "branch" => "recovery", "remote_sha" => sha },
+        reason: "Resolve divergence", instructions: "Repair the reviewed commit")
+      checkout = described_class.new(result.workflow)
+      checkout.setup
+      git = GitRunner.new
+      expect(git.run("rev-parse", "HEAD", chdir: checkout.path.to_s).strip).to eq(sha)
+      git.run("commit", "--allow-empty", "-m", "Repair", chdir: checkout.path.to_s)
+      git.run("update-ref", ref, "refs/heads/main", chdir: bare_remote_dir.to_s)
+      moved = git.run("rev-parse", ref, chdir: bare_remote_dir.to_s).strip
+      step = result.workflow.steps.create!(kind: "push", position: 99)
+      push = step.runs.create!(job:, user:, trigger_kind: "manual_agentic_run", agent_provider: "claude")
+      expect { Steps::Push.new(push).call }.to raise_error(GitRunner::GitError)
+      expect(git.run("rev-parse", ref, chdir: bare_remote_dir.to_s).strip).to eq(moved)
+    end
+
     it "fails closed when the worker fetches a different revision" do
       workflow.update!(cleaned_up_at: Time.current)
       workflow.set_artifact!("pending_source_retry", { "ref" => ref, "sha" => "f" * 40 })

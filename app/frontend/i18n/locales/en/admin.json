@@ -1,9 +1,12 @@
 {
   "recovery": {
+    "target_id": "Target ID",
+    "lookup": "Find target",
+    "work_target": "Work to re-enqueue",
+    "waiting_workflow": "Workflow ID awaiting its first Run",
     "state": "State",
     "job_id": "Job",
     "pr_number": "Pull request",
-    "head_sha": "Commit",
     "branch": "Branch",
     "default_branch": "Default branch",
     "heads": "Approved commits",

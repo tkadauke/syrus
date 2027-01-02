@@ -13,7 +13,8 @@ class BranchDivergenceRecovery
   end
   def self.adopt_current_pr_head!(...) = new(...).adopt_current_pr_head!
 
-  def initialize(workflow:, user:)
+  def initialize(workflow:, user:, reviewed_sha: nil)
+    @reviewed_sha = reviewed_sha
     @workflow = workflow
     @job = workflow.job
     @user = user
@@ -26,9 +27,13 @@ class BranchDivergenceRecovery
     return failure("Closed Jobs cannot replace PR branches.") if job.closed?
     return failure("Cannot safely force-push without the observed remote branch SHA.") if remote_sha.blank?
 
+    if @reviewed_sha && !@reviewed_sha.match?(/\A[0-9a-f]{40}\z/)
+      return failure(I18n.t("recovery_actions.stale"))
+    end
     if workspace_path.directory?
       push_from_workspace!
     elsif publishable_checkpoint
+      return failure(I18n.t("recovery_actions.stale")) if @reviewed_sha && publishable_checkpoint.commit_sha != @reviewed_sha
       # The workflow's commit is already on the remote as a checkpoint ref, so
       # republishing the branch is a pure ref update and needs no clone. This
       # is the common case rather than the exotic one: workspaces are
@@ -165,7 +170,7 @@ class BranchDivergenceRecovery
         "push",
         "--force-with-lease=refs/heads/#{branch}:#{remote_sha}",
         url,
-        "HEAD:refs/heads/#{branch}",
+        "#{@reviewed_sha || "HEAD"}:refs/heads/#{branch}",
         chdir: workspace_path.to_s
       )
     end

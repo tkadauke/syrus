@@ -1,3 +1,4 @@
+import { RecoveryActions } from "../actions/RecoveryActions"
 import { useActionPublisher } from "../actions/ActionScope"
 import { routePrefix } from "../lib/routing"
 import { TrainRepairs } from "../components/TrainRepairs"
@@ -664,6 +665,7 @@ export function JobDetailView({
             ]}
           />
           <div className="flex w-auto min-w-0 max-w-full shrink-0 flex-wrap items-center justify-end gap-3" data-testid="job-header-actions">
+            <RecoveryActions />
             <HeaderActions
               pluginActions={pluginActions}
               command={command}

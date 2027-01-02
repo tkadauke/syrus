@@ -72,7 +72,15 @@ module Steps
     end
 
     def publish_branch(git, push_url, skip_hooks: false)
-      previous = break_glass_remote_head
+      # Operator-reviewed retries may only fast-forward the reviewed tip.
+      # Never enter the normal remote-refresh/rebase path on lease rejection.
+      source = workflow.artifact("reviewed_pr_source") if workflow.trigger_kind == Workflows::ManualAgenticRun.trigger_kind
+      if source && (source.fetch("ref") != "refs/heads/#{workspace.branch_name}" ||
+          source.fetch("target") != ::ManualAgenticRun.publication_target(Job.find(job.id)))
+        mark_failure_code!(PublicationTargetChanged::FAILURE_CODE)
+        raise PublicationTargetChanged, I18n.t("repairs.target_changed")
+      end
+      previous = source ? source.fetch("sha") : break_glass_remote_head
       return push_branch(git, push_url) unless previous || skip_hooks
 
       ref = "refs/heads/#{workspace.branch_name}"
@@ -84,12 +92,14 @@ module Steps
       # ancestry first and push the exact object we checked. A diverged repair
       # must be reconsidered before publishing a different history.
       tip = head_sha
-      return if previous == tip
+      return if !source && previous == tip
 
       creating = previous == "0" * 40
       git.run("--no-replace-objects", "merge-base", "--is-ancestor", previous, tip, chdir: dir) unless creating
       output = git.run(*options, "push", "--porcelain", "--force-with-lease=#{ref}:#{previous}",
         push_url, "#{tip}:#{ref}", chdir: dir)
+      return if source
+
       # Git reports success even when a concurrent writer already published
       # the same tip. Only a creation (*) or fast-forward (space) is ours.
       status = output.lines.find { |line| line.split("\t", 3)[1] == "#{tip}:#{ref}" }

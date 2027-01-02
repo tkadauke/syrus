@@ -84,11 +84,11 @@ models:
   - path: app/services/manual_agentic_run/enqueuer.rb
     owner: Enqueuer
     method: self.call
-    sha: bb395978dcafef27
+    sha: 1c0cff76a0b91666
   - path: app/services/manual_agentic_run/enqueuer.rb
     owner: Enqueuer
     method: initialize
-    sha: d09dea7bce15ea83
+    sha: 888c687a8285024c
   - path: app/services/manual_agentic_run/enqueuer.rb
     owner: Enqueuer
     method: record_intervention!
@@ -116,7 +116,7 @@ models:
   - path: app/services/pending_actions/retry_from_current_pr_branch.rb
     owner: RetryFromCurrentPrBranch
     method: perform
-    sha: baac6773f87eca9b
+    sha: ff560b1bf66e51be
   - path: app/models/break_glass_effect.rb
     owner: BreakGlassEffect
     method: self.record!
@@ -276,7 +276,7 @@ models:
   - path: app/services/manual_agentic_run/enqueuer.rb
     owner: Enqueuer
     method: validate!
-    sha: 5e45b6cfdfd87323
+    sha: f288f9f0963e644b
   - path: app/services/manual_agentic_run/enqueuer.rb
     owner: Enqueuer
     method: artifacts

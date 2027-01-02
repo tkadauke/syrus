@@ -30,6 +30,14 @@ latency, termination, cleanup and external effects are outside these decisions.
 -/
 namespace SyrusModel.BreakGlass
 
+/-- A reviewed PR retry must still name the selected branch at reservation.
+    The source pin conveys no additional worker or GitHub permissions. -/
+def reviewedSourceAllowed (reviewed currentPR sameBranch : Bool) :=
+  !reviewed || (currentPR && sameBranch)
+
+theorem changed_branch_refused (currentPR : Bool) :
+    reviewedSourceAllowed true currentPR false = false := by simp [reviewedSourceAllowed]
+
 def needsBroker (distributed repair workflow : Bool) :=
   !distributed && (repair || workflow)
 

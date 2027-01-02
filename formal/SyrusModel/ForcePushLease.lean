@@ -45,6 +45,13 @@ commits).
 namespace SyrusModel
 namespace ForcePushLease
 
+/-- A reviewed workspace push names the object independently of the
+    remote lease. HEAD may move after the worker checks it. -/
+def workspaceSource (reviewed : Option Nat) (head : Nat) := reviewed.getD head
+
+theorem reviewed_source_stable (sha before after : Nat) :
+    workspaceSource (some sha) before = workspaceSource (some sha) after := by rfl
+
 /-- The remote branch: `none` when it does not exist. -/
 abbrev Remote := Option Nat
 
