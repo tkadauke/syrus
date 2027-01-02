@@ -15,6 +15,7 @@ function setup(key: string, choice = target) {
     if (url.endsWith("/discover")) return jsonResponse({ rows: [{ key }] })
     if (url.endsWith("/admin/settings")) return jsonResponse({ settings: { report_issue_repo_slug: "example/project" } })
     if (url.endsWith("/lookup")) return jsonResponse({ rows: [choice] })
+    if (url.endsWith("/maintenance_tasks/42")) return jsonResponse({ id: 42, action_revision: "1", title: "Backfill agents", summary: "Update agent records" })
     writes.push([url, init?.body ? JSON.parse(String(init.body)) : undefined])
     return jsonResponse({ ok: true, message: "Sent" })
   })
@@ -109,6 +110,37 @@ it("closes a pending report when access changes without filing an issue", async 
   await screen.findByRole("dialog", { name: "Report issue" })
   context.update({ ...scope, account: 2 })
   expect(await result).toBeUndefined()
+  expect(screen.queryByRole("dialog")).toBeNull()
+  expect(writes).toEqual([])
+})
+
+it.each([true, false])("reviews the selected maintenance task before starting it (cancel = %s)", async (cancel) => {
+  const { client, search, signal, writes } = setup("start_task")
+  const [row] = await search("Start task")
+  const [choice] = await client.lookup(row, "backfill", signal)
+  const prepared = client.prepare(row, null, choice)!
+  await prepared.execute()
+  expect(writes).toEqual([])
+  const pending = prepared.execute(true)
+  await screen.findByText(/Update agent records/)
+  expect(writes).toEqual([])
+  const submit = screen.getByRole("button", { name: "Start task" })
+  fireEvent.click(submit)
+  expect(writes).toEqual([])
+  if (cancel) fireEvent.click(screen.getByRole("button", { name: "Cancel" }))
+  else {
+    fireEvent.click(screen.getByRole("checkbox", { name: /reviewed/ }))
+    fireEvent.click(submit)
+  }
+  expect(await pending).toMatchObject({ status: cancel ? "cancelled" : "completed" })
+  expect(writes).toEqual(cancel ? [] : [["/api/v1/app/admin/operations/start_task", { account: 1, target }]])
+})
+
+it("refuses to review a maintenance task that changed after selection", async () => {
+  const { client, search, signal, writes } = setup("start_task", { ...target, revision: "old" })
+  const [row] = await search("Start task")
+  const [choice] = await client.lookup(row, "backfill", signal)
+  await expect(client.prepare(row, null, choice)!.execute(true)).rejects.toThrow()
   expect(screen.queryByRole("dialog")).toBeNull()
   expect(writes).toEqual([])
 })

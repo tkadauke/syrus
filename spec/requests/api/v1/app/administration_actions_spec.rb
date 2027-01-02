@@ -111,6 +111,62 @@ RSpec.describe "Administration actions", type: :request do
     expect(actor.provider_probes.find(response.parsed_body.fetch("id"))).to have_attributes(input)
   end
 
+  it "finds an older blocked job beyond a full page of satisfied dependencies" do
+    repo = Factories.repository(user: actor)
+    waiting = Factories.job_record(repository: repo, issue_number: 1)
+    pending = Factories.job_record(repository: repo, issue_number: 2)
+    done = Factories.job_record(repository: repo, issue_number: 3, state: "closed")
+    waiting.dependencies.create!(depends_on_job: pending, source: "manual", created_by_user: actor)
+    _, initial = picker_queries("override_dependencies")
+    Actions::Catalog::MAX.times do |i|
+      newer = Factories.job_record(repository: repo, issue_number: i + 4)
+      newer.dependencies.create!(depends_on_job: done, satisfaction_mode: "closed", source: "manual", created_by_user: actor)
+    end
+    expect(read("override_dependencies").pluck("id")).to include(waiting.id.to_s)
+    _, grown = picker_queries("override_dependencies")
+    # Two pages of dependencies plus one possible batch-level lookup.
+    expect(grown).to be <= initial * 2 + 1
+  end
+
+  def picker_queries(command)
+    queries = []
+    record = lambda do |event|
+      payload = event.payload
+      queries << payload[:sql] if !payload[:cached] && payload[:sql].start_with?("SELECT")
+    end
+    context = Actions::Dispatch::Context.new(user: actor, route: "/admin", current: nil, focus: nil,
+      selection: [], limit: Actions::Catalog::MAX, deadline: Float::INFINITY)
+    rows = ActiveSupport::Notifications.subscribed(record, "sql.active_record") do
+      Actions::Providers::Administration.lookup(command, "", context)
+    end
+    [ rows, queries.size ]
+  end
+
+  it "batches cleanup, retry and hold lookups as the picker grows" do
+    add = lambda do
+      job = Factories.job_with_run(user: actor, workflow_attrs: { state: "failed" },
+        step_attrs: { state: "failed" }, run_attrs: { state: "failed" })
+      workflow = job.workflows.first
+      hold = ProviderRoutingHold.create!(workflow:, reason: "Capacity", resumption_mode: "manual",
+        condition_evidence: { matched: true }, matched_scope: { source_scope: "job", source_id: job.id })
+      { "cleanup_workspace" => workflow.id.to_s, "release_hold" => hold.id.to_s, "retry_step" => workflow.id.to_s }
+    end
+    first = add.call
+    baseline = first.keys.index_with { |command| picker_queries(command).last }
+    expected = [ first, *Array.new(6) { add.call } ]
+    baseline.each do |command, initial|
+      rows, count = picker_queries(command)
+      expect(rows.pluck(:id)).to include(*expected.pluck(command))
+      # Allow a batch-level lookup, never a query per additional workflow.
+      expect(count).to be <= initial + 1, "#{command} grew from #{initial} to #{count} queries"
+    end
+  end
+
+  it "keeps a terminal workflow with active runs out of the cleanup picker" do
+    job = Factories.job_with_run(user: actor, workflow_attrs: { state: "failed" }, run_attrs: { state: "running" })
+    expect(read("cleanup_workspace").pluck("id")).not_to include(job.workflows.first.id.to_s)
+  end
+
   it "revalidates the exact dependency set before an override" do
     job = Factories.job_record
     first = Factories.job_record
@@ -161,7 +217,11 @@ RSpec.describe "Administration actions", type: :request do
     step.update!(attrs)
     workflow.update!(attrs)
     row = read("retry_step", query: workflow.id.to_s).fetch(0)
-    expect { perform("retry_step", row) }.to change(RecoveryIntervention, :count).by(1)
+    step.update!(details: step.details.merge("operator_note" => "Revised"))
+    expect { perform("retry_step", row) }.not_to change(RecoveryIntervention, :count)
+    expect(response).to have_http_status(:conflict)
+    current = read("retry_step", query: workflow.id.to_s).fetch(0)
+    expect { perform("retry_step", current) }.to change(RecoveryIntervention, :count).by(1)
     expect(step.reload.state).to eq("queued")
     expect(workflow.reload.state).to eq("running")
   end

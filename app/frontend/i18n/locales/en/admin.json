@@ -1813,6 +1813,7 @@
     "title": "Title",
     "body": "Description",
     "repository": "Repository (owner/name)",
+    "start_task_review": "I have reviewed what this task will change.",
     "force_fail_review": "Mark this job as failed and stop its work.",
     "override_dependencies_review": "Allow this job to start with unmet dependencies.",
     "cleanup_workspace_review": "Delete the workspace now. You will lose the ability to retry from it.",

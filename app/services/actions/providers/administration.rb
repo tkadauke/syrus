@@ -26,8 +26,7 @@ module Actions
           current = context.current
           rows[key] = if current && current[:type] == target.type
             record = target.relation.call.find_by(id: current[:id])
-            (record && record.id.to_s == current[:id] && target.eligible.call(record) &&
-              target.revision(record) == current[:revision]) || I18n.t("admin_operations.unavailable")
+            (record && record.id.to_s == current[:id] && target.eligible_choice(record)&.fetch(:revision) == current[:revision]) || I18n.t("admin_operations.unavailable")
           else
             true
           end
