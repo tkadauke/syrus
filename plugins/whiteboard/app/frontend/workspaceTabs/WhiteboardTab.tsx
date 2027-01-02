@@ -1,3 +1,4 @@
+import { useCanvasSession } from "./canvasSession"
 import type { ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import type { ErrorInfo, ReactNode } from "react"
@@ -58,7 +59,7 @@ function mergeWhiteboardScenes(local: ChatWhiteboardScene, remote: ChatWhiteboar
 export default function WhiteboardTab({ payload }: PluginWorkspaceTabProps) {
   return (
     <WhiteboardBoundary>
-      <WhiteboardPanel payload={payload} />
+      <WhiteboardPanel key={payload.chat.id} payload={payload} />
     </WhiteboardBoundary>
   )
 }
@@ -108,6 +109,9 @@ function WhiteboardPanel({ payload }: { payload: ChatPayload }) {
   const [saveError, setSaveError] = useState<string | null>(null)
   const [scene, setScene] = useState<ChatWhiteboardScene>(() => whiteboardScene(payload))
   const apiRef = useRef<ExcalidrawApi | null>(null)
+  const [editor, setEditor] = useState<ExcalidrawImperativeAPI | null>(null)
+  const container = useRef<HTMLDivElement>(null)
+  useCanvasSession(String(payload.chat.id), editor, container)
   const appliedSignatureRef = useRef(signatureForScene(scene))
   const chatIdRef = useRef(payload.chat.id)
   const pathRef = useRef(payload.paths.app_whiteboard_path)
@@ -282,7 +286,7 @@ function WhiteboardPanel({ payload }: { payload: ChatPayload }) {
 
   const handleChange = useCallback(
     (nextElements: readonly ChatWhiteboardElement[], nextAppState: unknown, nextFiles: unknown) => {
-      if (remoteUpdateInProgressRef.current) return
+      if (remoteUpdateInProgressRef.current || payload.chat.read_only) return
 
       const copied = cloneWhiteboardScene({
         elements: Array.from(nextElements),
@@ -300,13 +304,15 @@ function WhiteboardPanel({ payload }: { payload: ChatPayload }) {
         void savePending()
       }, WHITEBOARD_SAVE_DEBOUNCE_MS)
     },
-    [clearPendingSave, savePending]
+    [clearPendingSave, savePending, payload.chat.read_only]
   )
 
   const panel = (
     <section className="flex h-full min-h-0 flex-col">
       <div className="mb-2 flex items-center justify-between gap-3">
-        <div className="text-xs font-semibold uppercase text-gray-500 dark:text-gray-400">{t("whiteboard_title")}</div>
+        <div className="min-w-0 truncate text-xs font-semibold text-gray-500 dark:text-gray-400">
+          {(typeof scene.appState.name === "string" && scene.appState.name) || t("whiteboard_title")}
+        </div>
         <div className="flex items-center gap-2">
           <button
             aria-pressed={fullscreen}
@@ -318,15 +324,17 @@ function WhiteboardPanel({ payload }: { payload: ChatPayload }) {
           </button>
         </div>
       </div>
-      <div className="relative min-h-0 flex-1 overflow-hidden rounded border border-gray-200 bg-gray-50 dark:border-gray-700 dark:bg-gray-950">
+      <div ref={container} className="relative min-h-0 flex-1 overflow-hidden rounded border border-gray-200 bg-gray-50 dark:border-gray-700 dark:bg-gray-950">
         {whiteboardLoading ? (
           <div className="flex h-full items-center justify-center text-sm text-gray-500 dark:text-gray-400">{t("loading_whiteboard")}</div>
         ) : whiteboard.isError ? (
           <div className="p-3 text-sm text-red-700 dark:text-red-300">{errorMessage(whiteboard.error, t("whiteboard_unavailable"))}</div>
         ) : Excalidraw ? (
           <Excalidraw
+            viewModeEnabled={payload.chat.read_only || undefined}
             excalidrawAPI={(api) => {
               apiRef.current = api
+              setEditor(api)
             }}
             initialData={{
               elements: asExcalidrawElements(scene.elements),

@@ -61,5 +61,19 @@
   "tool_viewport": "Fenestra",
   "tool_capture": "Captura",
   "tool_wait_ms": "Mora (ms)",
-  "tool_unpublished": "Non edita"
+  "tool_unpublished": "Non edita",
+  "actions": {
+    "group": "Exemplar",
+    "export": "Praevisionem exporta",
+    "rename": "Praevisionem renomina",
+    "close": "Tabulam claude",
+    "copy": "Nexum praevisionis copia",
+    "switch": "Versionem muta",
+    "attach": "Proposito adiunge",
+    "mobile": "Conspectum mobilem commuta",
+    "compare": "Versiones compara",
+    "one": "Alia versio non praesto est.",
+    "invalid": "Titulum usque ad CC litteras inscribe.",
+    "failed": "Actio non successit. Colloquium renova et iterum conare."
+  }
 }

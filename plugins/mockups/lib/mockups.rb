@@ -26,6 +26,7 @@ module Mockups
     data_policy preview_panel_retentions: "Mockups::PreviewPanelRetention"
     provides sidebar_pages: "Mockups::SidebarPages"
     provides navigation_provider: "Mockups::NavigationProvider"
+    provides action_provider: "Mockups::PreviewActions"
     chat_integration media_sources: "Mockups::MediaSource",
                      payload_contributors: "Mockups::PayloadContributor",
                      prompt_injectors: "Mockups::PromptSection"
@@ -38,6 +39,8 @@ module Mockups
       Mockups::DataCleanup.install_into(scope)
     end
 
+    route :patch, "/api/v1/app/mockups/panels/:id/rename", to: "api/v1/app/mockups#rename"
+    route :patch, "/api/v1/app/mockups/panels/:id/close", to: "api/v1/app/mockups#close"
     route :get, "/api/v1/app/mockups", to: "api/v1/app/mockups#index"
     route :get, "/api/v1/app/mockups/:id", to: "api/v1/app/mockups#show"
 

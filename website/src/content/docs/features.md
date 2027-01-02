@@ -3695,6 +3695,13 @@ and click "More info." Both paths start a `briefing_dive` follow-up Workflow on
 the same live Briefing Job and produce or revise a durable repository-scoped
 topic page.
 
+## Whiteboard actions
+
+With a chat whiteboard open, use Actions to name the board, save a snapshot,
+fit or zoom the canvas, and undo or redo edits. Select elements to duplicate
+them or export them as PNG or SVG. Deleting the selection and clearing the
+canvas require confirmation. Clearing saves a snapshot first.
+
 ## Mockups
 
 In a planning chat, an agent can sketch an interface — HTML, CSS and JavaScript
@@ -3710,6 +3717,12 @@ Republishing a mockup updates it in place, so the reference keeps working while
 an agent iterates. Closing the preview tab only dismisses it from chat; the
 published mockup remains viewable from the Mockups page. Mockups are visible to
 whoever can see the chat they came from.
+
+In an open chat preview, Actions can switch versions, compare two versions,
+toggle a phone-width view, download the displayed version, or copy a link to
+that version in the chat. The link grants no access and requires the panel
+to remain open. Chat participants can rename or close the panel and attach
+the displayed version to a pending Job proposal without filing it.
 
 Mockups run as interactive previews on their own isolated origin, never on
 Syrus itself and never with your Syrus login. Network access, form submission,

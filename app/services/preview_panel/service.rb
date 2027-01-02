@@ -20,6 +20,12 @@ class PreviewPanel::Service
     panel
   end
 
+  def rename!(title)
+    panel.update!(title: title)
+    panel.broadcast_change!
+    panel
+  end
+
   def close!
     panel.update!(state: "closed")
     panel.broadcast_change!

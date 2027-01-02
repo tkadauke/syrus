@@ -1237,10 +1237,24 @@ module Api
             return
           end
 
-          attrs = proposal_update_params
+          attrs = params[:attach_preview] ? {} : proposal_update_params
           ApplicationRecord.transaction do
             proposal.lock!
             raise ArgumentError, t("api.chats.errors.proposal_inactive") unless proposal.proposed?
+
+            if params[:attach_preview]
+              attachment = params.expect(attach_preview: [ :panel, :version, :account, :revision, :proposal_revision ])
+              panel = PreviewPanel.manageable_by(Current.user).mockups.where(chat_session: chat_session, state: "open").lock.find(attachment[:panel])
+              version = panel.preview_panel_versions.find(attachment[:version])
+              revision = [ version.id, panel.current_version&.id, panel.updated_at.iso8601(6) ].join("/")
+              ref = "preview_panel_version:#{version.id}"
+              unless attachment[:account] == Current.user.id && attachment[:revision] == revision &&
+                     attachment[:proposal_revision] == proposal.updated_at.iso8601(6) && proposal.kind == "job" &&
+                     ChatMediaRef.valid?(ref) && !proposal.media_ids.include?(ref)
+                return head :conflict
+              end
+              attrs[:media_ids] = proposal.media_ids + [ ref ]
+            end
 
             dependency_requirements, dependency_slugs, epic_tokens = edited_dependencies(chat_session, proposal, attrs)
             depends_on_job_ids = dependency_requirements.filter_map { |entry| entry["job_id"] }

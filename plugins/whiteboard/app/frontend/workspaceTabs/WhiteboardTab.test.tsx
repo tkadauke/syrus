@@ -7,7 +7,7 @@ import WhiteboardTab from "./WhiteboardTab"
 // Excalidraw takes initialData only at mount. A live scene must reach its
 // imperative API before a subsequent edit can persist the new elements.
 vi.mock("@excalidraw/excalidraw", async () => {
-  const { useState } = await import("react")
+  const { useState, useLayoutEffect } = await import("react")
   type Scene = { elements: ChatWhiteboardElement[]; appState: Record<string, unknown> }
   return {
     Excalidraw({
@@ -20,7 +20,9 @@ vi.mock("@excalidraw/excalidraw", async () => {
       onChange: (elements: ChatWhiteboardElement[], appState: unknown, files: unknown) => void
     }) {
       const [scene, setScene] = useState(initialData)
-      excalidrawAPI({ updateScene: setScene, addFiles: () => {} })
+      useLayoutEffect(() => {
+        excalidrawAPI({ updateScene: setScene, addFiles: () => {} })
+      }, [])
       const edit = (resize: boolean) => {
         if (!resize) return onChange(scene.elements, { ...scene.appState, viewBackgroundColor: "#abc" }, {})
         const elements = scene.elements.map((element) =>
