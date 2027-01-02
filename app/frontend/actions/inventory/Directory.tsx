@@ -8,7 +8,7 @@ import { useT } from "../../hooks/useT"
 import { ActionClient } from "../client"
 import type { ActionContext } from "../context"
 import type { Row } from "../types"
-import { describe, download, facets, matches, type Item } from "./rows"
+import { describe, download, facets, matches, reconcileFilters, type Item } from "./rows"
 
 function useInventory(store: ActionContext) {
   const [rows, setRows] = useState<Row[] | null>(null)
@@ -94,6 +94,10 @@ export default function Directory({ store, onClose }: { store: ActionContext; on
     [rows, t]
   )
   const [filter, setFilter] = useState<FilterTree>({})
+  useLayoutEffect(() => {
+    // A pending refresh has no options yet. Only a completed result can remove a selection.
+    if (rows !== null) setFilter((current) => reconcileFilters(current, items))
+  }, [rows, items])
   const options = (field: (typeof facets)[number]) => [...new Set(items.map((item) => item.cells[field]))].sort().map((value) => ({ value, label: value }))
   const schema = [
     { field: "search", label: t("inventory.search"), placeholder: t("inventory.placeholder"), bucket: "text", operators: ["contains"], free_text_search: true },

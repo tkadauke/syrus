@@ -30,6 +30,16 @@ export function describe(row: Row, t: TFunction<"nav">) {
 
 export type Item = ReturnType<typeof describe>
 
+export function reconcileFilters(tree: FilterTree, items: Item[]): FilterTree {
+  const chips = topFilterChildren(tree)
+  const and = chips.filter((chip) => {
+    if (!isFilterChip(chip)) return false
+    const field = facets.find((facet) => facet === chip.field)
+    return !field || items.some((item) => item.cells[field] === chip.value)
+  })
+  return and.length === chips.length ? tree : { and }
+}
+
 export function matches(item: Item, tree: FilterTree) {
   return topFilterChildren(tree).every((chip) => {
     if (!isFilterChip(chip)) return false

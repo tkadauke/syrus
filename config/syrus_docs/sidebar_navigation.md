@@ -7,10 +7,11 @@ routes.
 
 ## Action inventory
 
-Open **Action inventory** in the sidebar or choose **Browse action inventory**
-in Actions. Search by command, ID or alias and narrow the list by group,
-context, interaction or owner. The list reflects your current access, active
-plugins and selection. Expand a command to see how it works and why it might
+Open **Action inventory** in the sidebar. Search by command, ID or alias
+and narrow the list by group, context, interaction or owner. The list reflects
+your current access, active plugins and selection. If a filter option disappears
+after a refresh, Syrus clears that filter and keeps your other selections.
+Expand a command to see how it works and why it might
 be temporarily unavailable. Expanding a row never runs the command.
 
 **Export CSV** downloads the matching rows. **Reset** clears the search and
