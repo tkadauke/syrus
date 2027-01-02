@@ -34,7 +34,7 @@ class MacosWorkerRollout
   end
 
   def drain!
-    worker = selected_worker || workers.first
+    worker = (worker_storage_key || hostname) ? selected_worker : workers.first
     raise ArgumentError, "No matching macOS worker is currently heartbeating." unless worker
 
     drain = create_or_update_drain(worker)

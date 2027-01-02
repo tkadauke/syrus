@@ -146,6 +146,7 @@ module Admin
           recommendation: recommendation_payload(manifest),
           **Admin::PluginConfigPayload.new(manifest, record, user: detail ? @user : nil, history: detail).as_json
         }
+        payload[:action_target] = { type: "plugin", id: record.id.to_s, revision: record.updated_at.utc.iso8601(6) } if detail && record
         unless detail
           payload.except!(
             :long_description, :long_description_i18n_key, :homepage, :author, :source,

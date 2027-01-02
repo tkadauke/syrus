@@ -1,6 +1,8 @@
+import { useActionPublisher } from "../actions/ActionScope"
+import { ReleaseOperation } from "./ReleaseOperation"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { SectionHeading } from "../components/Heading"
-import { type ReactNode, useState } from "react"
+import { type ReactNode, useState, useCallback } from "react"
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom"
 import {
   disableAdminPlugin,
@@ -49,11 +51,25 @@ import { UnderlineTabs } from "../components/Tabs"
 
 type PluginsTab = "bundled" | "external" | "convergence"
 
+// Attach only to the requested control. A target that disappears while the
+// installer is loading must never shift focus to the next row.
+function usePluginActionFocus() {
+  const { search } = useLocation()
+  const params = new URLSearchParams(search)
+  const command = params.get("releaseAction")
+  const id = params.get("id")
+  const focus = useCallback((node: HTMLElement | null) => {
+    node?.scrollIntoView?.({ block: "center" })
+    node?.focus()
+  }, [])
+  return (key: string, target?: number | null) => (command === key && id === (target?.toString() ?? null) ? focus : undefined)
+}
+
 export function AdminPlugins() {
   const { t } = useT("admin")
   usePageTitle(t("page_title_plugins"))
   const location = useLocation()
-  const [activeTab, setActiveTab] = useState<PluginsTab>("bundled")
+  const [activeTab, setActiveTab] = useState<PluginsTab>(new URLSearchParams(location.search).has("releaseAction") ? "external" : "bundled")
 
   const plugins = useQuery({
     queryKey: ["admin", "plugins", location.search],
@@ -72,6 +88,7 @@ export function AdminPlugins() {
         </Page.HeadingGroup>
       </Page.Header>
 
+      <ReleaseOperation plugin />
       <UnderlineTabs
         activeKey={activeTab}
         ariaLabel={t("plugins.tabs_aria")}
@@ -130,6 +147,7 @@ export function AdminPlugins() {
 }
 
 function PluginInstallerPanel() {
+  const actionFocus = usePluginActionFocus()
   const { t } = useT("admin")
   const queryClient = useQueryClient()
   const [file, setFile] = useState<File | null>(null)
@@ -180,6 +198,7 @@ function PluginInstallerPanel() {
   const run = (action: () => Promise<unknown>) => mutation.mutate({ run: action })
   const pending = installer.data?.pending_changes ?? []
   const releases = installer.data?.available_releases?.filter((release) => !pending.some((change) => change.release_id === release.id)) ?? []
+  const applying = new URLSearchParams(useLocation().search).get("releaseAction") === "applyState"
   const unpublished = installer.data?.publication === "unpublished"
 
   return (
@@ -285,13 +304,23 @@ function PluginInstallerPanel() {
       {unpublished || installer.data?.apply_required ? (
         <div className="mt-3 rounded border border-warning p-3">
           <p className="text-sm">{t(unpublished ? "plugins.installer.unpublished" : "plugins.installer.restart_required")}</p>
-          <Button className="mt-2" disabled={busy} onClick={() => run(unpublished ? publishPluginChanges : applyPluginChanges)}>
+          <Button
+            ref={actionFocus(unpublished ? "publishRelease" : applying ? "applyState" : "applyRelease")}
+            className="mt-2"
+            disabled={busy}
+            onClick={() => run(unpublished ? publishPluginChanges : () => applyPluginChanges(installer.data!.revision))}
+          >
             {t(unpublished ? "plugins.installer.publish" : "plugins.installer.apply")}
           </Button>
         </div>
       ) : null}
       {pending.map((change) => (
-        <div className="mt-4 rounded border border-border p-3" key={change.id}>
+        <div
+          ref={actionFocus("confirmChanges", change.id)}
+          tabIndex={-1}
+          className="mt-4 rounded border border-border p-3 focus:ring-2 focus:ring-brand"
+          key={change.id}
+        >
           <div className="flex flex-wrap items-center gap-2">
             <strong>
               {change.name} {change.version}
@@ -351,6 +380,7 @@ function PluginInstallerPanel() {
               </Button>
               <Button
                 variant="danger"
+                ref={actionFocus("deleteRelease", release.id)}
                 disabled={busy || installer.data?.publication !== "published"}
                 onClick={() => (deleting === release.id ? run(() => deletePluginRelease(release.id)) : setDeleting(release.id))}
               >
@@ -394,6 +424,7 @@ function CapabilityChanges({ change }: { change: PluginInstallerChange }) {
 }
 
 function PluginRegistriesPanel() {
+  const actionFocus = usePluginActionFocus()
   const { t } = useT("admin")
   const queryClient = useQueryClient()
   const [url, setUrl] = useState("")
@@ -446,11 +477,15 @@ function PluginRegistriesPanel() {
             ) : null}
             {!registry.read_only && registry.id !== null ? (
               <div className="mt-2 flex gap-2">
-                <Button disabled={toggle.isPending} onClick={() => toggle.mutate({ id: registry.id!, enabled: !registry.enabled })}>
+                <Button
+                  ref={actionFocus("editRegistry", registry.id)}
+                  disabled={toggle.isPending}
+                  onClick={() => toggle.mutate({ id: registry.id!, enabled: !registry.enabled })}
+                >
                   {registry.enabled ? t("plugins.registries.disable") : t("plugins.registries.enable")}
                 </Button>
                 {!registry.canonical ? (
-                  <Button disabled={remove.isPending} onClick={() => remove.mutate(registry.id!)}>
+                  <Button ref={actionFocus("removeRegistry", registry.id)} disabled={remove.isPending} onClick={() => remove.mutate(registry.id!)}>
                     {t("plugins.registries.remove")}
                   </Button>
                 ) : null}
@@ -468,6 +503,7 @@ function PluginRegistriesPanel() {
         }}
       >
         <Input
+          ref={actionFocus("addRegistry")}
           aria-label={t("plugins.registries.url")}
           onChange={(event) => {
             setUrl(event.target.value)
@@ -852,6 +888,12 @@ function HomepageLink({ homepage }: { homepage: string }) {
 }
 
 function PluginDetailView({ plugin, betaModeEnabled }: { plugin: AdminPlugin; betaModeEnabled: boolean }) {
+  const actionFocus = usePluginActionFocus()
+  const navigate = useNavigate()
+  useActionPublisher({ current: plugin.action_target ?? undefined })
+  const params = new URLSearchParams(useLocation().search)
+  const configTarget =
+    params.get("releaseAction") === "configure" ? { type: "plugin", id: params.get("id") ?? "", revision: params.get("revision") ?? "" } : undefined
   const { t, i18n } = useT("admin")
   const displayName = localizedPluginMetadata(t, i18n, plugin.display_name_i18n_key, plugin.display_name || plugin.name)
   const description = localizedPluginMetadata(t, i18n, plugin.description_i18n_key, plugin.description)
@@ -954,7 +996,13 @@ function PluginDetailView({ plugin, betaModeEnabled }: { plugin: AdminPlugin; be
       <div className="grid min-w-0 gap-6 lg:grid-cols-[minmax(0,1fr)_18rem]">
         <div className="min-w-0 space-y-6">
           <DetailSection title={t("plugins.config_heading")}>
-            <PluginConfigSection plugin={plugin} />
+            <div tabIndex={-1} ref={actionFocus("configure", Number(plugin.action_target?.id))}>
+              <PluginConfigSection
+                plugin={plugin}
+                actionTarget={configTarget}
+                onSaved={configTarget ? () => navigate({ search: "" }, { replace: true }) : undefined}
+              />
+            </div>
           </DetailSection>
 
           {(plugin.config_schema || []).length > 0 ? (

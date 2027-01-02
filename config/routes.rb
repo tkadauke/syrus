@@ -643,6 +643,25 @@ Rails.application.routes.draw do
           patch "retention_settings", to: "retention_settings#update"
           get "environment_policy", to: "environment_policy#show"
           patch "environment_policy", to: "environment_policy#update"
+          resources :release_operations, only: [] do
+            collection do
+              post :review
+              post :stage_removal
+              post :stage_release
+              post :discard_changes
+              post :cancel_build
+              post :publish_worker
+              post :activate
+              post :advance
+              post :drain
+              post :clear_rollout
+              post :force_terminate
+              post :promote
+              post :rollback
+              post :revoke
+              post :support
+            end
+          end
           get "runtime_images", to: "runtime_images#show"
           post "runtime_images/reconcile", to: "runtime_images#reconcile"
           get "runtime_images/audit.csv", to: "runtime_images#audit", defaults: { format: :csv }
