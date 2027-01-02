@@ -17,6 +17,11 @@ en:
         missing_credentials: "Restore the target credential, then test and activate the rule."
         invalid_query: "Correct the SQL and publish a new version, then test and activate it."
   data_invariants:
+    actions:
+      inactive: "Enable the rule first."
+      version: "Publish a valid version first."
+      connection: "Restore the database connection and check the rule version."
+      pack: "The rule pack is unavailable."
     navigation:
       title: "Data Invariants"
       rules: "Rules"

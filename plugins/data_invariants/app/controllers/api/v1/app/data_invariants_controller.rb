@@ -6,6 +6,7 @@ module Api
         wrap_parameters false
 
         before_action :require_access
+        around_action :guard_intent, if: -> { params.key?(:intent) }
         rescue_from ActiveRecord::RecordNotFound, with: :unavailable
         rescue_from ActiveRecord::ReadOnlyRecord, ActiveRecord::RecordInvalid, ActiveRecord::RecordNotUnique, ActionController::ParameterMissing do
           render_error("invalid_record", I18n.t("api.data_invariants.read_unavailable"), status: :unprocessable_content)
@@ -26,7 +27,7 @@ module Api
 
         def target
           record = access.targets.find(id(:target_id))
-          render json: { target: target_payload(record), rules: views.rules.where(target: record).select(:id, :name) }
+          render json: { current: actions.identity(:target, record), target: target_payload(record), rules: views.rules.where(target: record).select(:id, :name) }
         end
 
         def create_target
@@ -52,6 +53,8 @@ module Api
         def rule
           result = read(rule_id: rule_record.id).read_data_invariant_rule
           current = rule_record.current_version
+          result[:current] = actions.identity(:rule, rule_record)
+          result[:version] = history.version(current) if params[:intent] == "publish"
           choices = [ rule_record.active_version, current ].compact.uniq.sort_by(&:number)
           reason = result[:rule][:invalid_reason]
           can_check = user.admin? || rule_record.view_grants.exists?(user_id: user.id, resource: "checks")
@@ -94,7 +97,13 @@ module Api
         end
 
         def check
-          render json: { check: history.check(views.checks.find(id(:check_id))) }
+          record = views.checks.find(id(:check_id))
+          render json: { check: history.check(record), current: actions.identity(:check, record) }
+        end
+
+        def cancel_check
+          deny! unless user.admin? && params[:intent] == "cancel_check"
+          render json: { state: @selected.cancel!.state }
         end
 
         def violations
@@ -112,7 +121,8 @@ module Api
         end
 
         def violation
-          render json: episodes.detail(episode, before: id(:before_id), related_before: id(:related_before), jobs_before: id(:jobs_before))
+          result = episodes.detail(episode, before: id(:before_id), related_before: id(:related_before), jobs_before: id(:jobs_before))
+          render json: result.merge(current: actions.identity(:violation, episode))
         end
 
         def disposition
@@ -200,6 +210,42 @@ module Api
 
         private
 
+        def actions = @actions ||= DI::InvariantActions.new(access)
+
+        # Bind the owner form and its eventual POST to the same account and
+        # resource. Remote tests and publication retain their own optimistic
+        # checks so no database lock spans a remote query.
+        def guard_intent
+          key = params[:intent]
+          deny! unless id(:actor) == user.id && DI.enabled?
+          if key == "create_target"
+            deny! unless user.admin? && %w[targets create_target].include?(action_name)
+            return yield
+          end
+
+          kind = DI::InvariantActions::COMMANDS[key]&.first
+          deny! unless kind
+          preview = { "create_rule" => "preview", "publish" => "test" }
+          allowed = request.get? ? [ kind.to_s ] : [ key, preview[key] ]
+          deny! unless allowed.include?(action_name)
+          selected_id = id(:"#{kind}_id")
+          if request.post? && %w[disable run recheck cancel_check schedule disposition job_policy file_job].include?(key)
+            DI::Rule.transaction do
+              @selected = actions.resolve!(key, selected_id, params[:revision], lock: true)
+              deny! if key == "file_job" && @selected.rule_id != id(:rule_id)
+              if %w[disable run recheck].include?(key)
+                version = key == "recheck" ? @selected.rule.active_version_id : @selected.active_version_id
+                deny! if params.key?(:version_id) && id(:version_id) != version
+                params[:version_id] = version
+              end
+              yield
+            end
+          else
+            actions.resolve!(key, selected_id, params[:revision])
+            yield
+          end
+        end
+
         def writable_repositories = Syrus::Host::Repositories.writable_by(user)
         def user = Syrus::Host::Current.user
         def access = @access ||= DI::AppAccess.new(user)
@@ -284,7 +330,9 @@ module Api
         def save_target(record)
           deny! if params.key?(:adapter) && params[:adapter] != record.adapter
           allowed = %w[name adapter connection_id replica_connection_id confirm_reset]
-          deny! if request.query_parameters.any? || (request.request_parameters.keys - allowed).any?
+          query = request.query_parameters
+          query = query.except("intent", "actor", "revision") if params[:intent]
+          deny! if query.any? || (request.request_parameters.keys - allowed).any?
           deny! unless String === params.require(:name)
           deny! if params.key?(:connection_id) && ![ String, Integer ].any? { |type| type === params[:connection_id] }
           if params[:connection_id].present?
