@@ -321,6 +321,7 @@ admin-only:
   - plugins/mysql_db_browser/app/controllers/api/v1/app/admin/mysql_connections_controller.rb
   - plugins/mysql_db_browser/app/controllers/api/v1/app/admin/mysql_query_controller.rb
   - plugins/mysql_db_browser/app/controllers/api/v1/app/admin/browser_connection.rb
+  - plugins/plugin_runtime/app/controllers/api/v1/app/admin/plugin_services_controller.rb
   - plugins/syrus_dev/app/controllers/api/v1/app/admin/tool_card_jobs_controller.rb
   - plugins/achievements/app/controllers/api/v1/app/achievements_controller.rb
   - plugins/worker_timeline/app/controllers/api/v1/app/admin/worker_timeline_controller.rb
@@ -585,6 +586,7 @@ behind `require_admin` unless a replacement admin authorization layer is added.
 | `plugins/mysql_db_browser/app/controllers/api/v1/app/admin/mysql_connections_controller.rb` | admin-only | Connection management and password testing are gated on `Current.user.admin?`; `Current.user` is recorded as the credential-store actor for stored MySQL passwords. |
 | `plugins/mysql_db_browser/app/controllers/api/v1/app/admin/mysql_query_controller.rb` | admin-only | Query execution is gated on `Current.user.admin?` in addition to per-connection agentic-access opt-in. |
 | `plugins/mysql_db_browser/app/controllers/api/v1/app/admin/browser_connection.rb` | admin-only | The admin query and schema controllers use `Current.user` to authorize profile access and audit credential leases for both engines. |
+| `plugins/plugin_runtime/app/controllers/api/v1/app/admin/plugin_services_controller.rb` | admin-only | For service controls and volume removal from Actions, the reviewed account must match `Current.user` and the target revision must still be current. |
 | `plugins/agent_activity/app/controllers/api/v1/app/agent_activity_controller.rb` | per-user/private | Sessions are scoped to repositories the current user belongs to plus Jobs they effectively own (`AgentActivity::SessionsQuery`, scope: `:mine`). |
 | `plugins/agent_activity/app/controllers/api/v1/app/admin/agent_activity_controller.rb` | admin-only | Inherits `Api::V1::App::Admin::BaseController`'s `require_admin`; lists sessions and transcripts across every repository, not just ones the admin belongs to. |
 | `plugins/agent_insights/app/controllers/api/v1/app/admin/insights_controller.rb` | admin-only | Requires admin access before listing insight suggestions across repositories; `Current.user` scopes admin smart-folder/filter state and navigation. |
