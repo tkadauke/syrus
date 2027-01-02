@@ -3,7 +3,7 @@ import type { ComponentType } from "react"
 export type Target = Readonly<{ type: string; id: string; revision: string }>
 export type Choice = Target & { readonly label: string }
 export type Published = { current?: Target; focus?: Target; selection?: readonly Target[] }
-export type Scope = { account: number; route: string; plugins: readonly string[]; accessVersion: string }
+export type Scope = { account: number; role?: string; admin?: boolean; route: string; plugins: readonly string[]; accessVersion: string }
 export type Context = Readonly<Scope & Published & { selection: readonly Target[] }>
 export type Invocation = { id: string; context: Context; targets: readonly Target[]; signal: AbortSignal }
 export type Result = { status: "completed" | "handoff" | "cancelled"; message?: string; invalidate?: readonly string[] }
