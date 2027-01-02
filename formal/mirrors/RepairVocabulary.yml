@@ -298,7 +298,7 @@ models:
     sha: 9ebe50707f381630
   - path: app/frontend/routes/jobDetail/JobHeader.tsx
     function: HeaderActions
-    sha: 8e70dbb5791694b9
+    sha: bd5c65f2e73adf3a
   - path: app/frontend/routes/jobDetail/JobHeader.tsx
     function: RetryFeedbackDialog
     sha: 4e0483a50d0c9b38
