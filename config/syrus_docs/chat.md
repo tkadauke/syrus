@@ -474,7 +474,8 @@ are omitted from the sidebar by default; enable **Show archived chats** in the
 recent-chat sidebar settings. The owner can select **Unarchive** beside a
 disabled row to reopen the same conversation. Search entries and the workspace
 are rebuilt. Removed workspace files, revoked shares, cancelled wakeups and
-stopped turns stay gone. Hiding and unhiding only change personal visibility.
+stopped turns stay gone. A loop interrupted mid-iteration stays paused until
+you resume it. Hiding and unhiding only change personal visibility.
 
 The recent-chat sidebar also summarizes Jobs created from confirmed proposals
 in a chat and Jobs for which that chat is the earliest active discussion
