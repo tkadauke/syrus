@@ -65,6 +65,15 @@ RSpec.describe "ChatTurns model conformance" do
       expect(chat.begin_turn_for!(current)).to be(true)
       expect(chat.begin_turn_for!(candidate)).to be(replacement_accepted)
       expect(chat.reload.current_turn_message_id).to eq(replacement_accepted ? candidate.id : current.id)
+
+      chat.soft_delete_by!(chat.user)
+      chat.restore_from_archive!
+      expect(chat.begin_turn_for!(candidate)).to be(example.fetch("old_accepted"))
+      fresh = message_for(chat, "user", "fresh")
+      expect(chat.begin_turn_for!(fresh)).to be(example.fetch("fresh_accepted"))
+      chat.restore_from_archive!
+      expect(chat.reload.current_turn_message_id == fresh.id && chat.archived_through_message_id == candidate.id)
+        .to be(example.fetch("repeat_preserves"))
     end
   end
 end
