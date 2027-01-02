@@ -77,7 +77,14 @@ export type DiffReviewThread = {
   workflowState?: string | null
 }
 
+export type FileDisclosure = {
+  reveal?: { path: string; focus: (file: HTMLElement) => void }
+  collapsed: ReadonlySet<string>
+  setCollapsed(path: string, collapsed: boolean): void
+}
+
 export type ReviewableDiffProps = {
+  disclosure?: FileDisclosure
   annotations?: Record<string, Record<string, LineAnnotation>> | Record<string, LineAnnotation> | null
   changedFilesPopup?: boolean
   className?: string
@@ -346,6 +353,7 @@ function estimateFileSectionHeight(
 }
 
 export function ReviewableDiff({
+  disclosure,
   annotations,
   changedFilesPopup = false,
   className,
@@ -483,6 +491,11 @@ export function ReviewableDiff({
   // the scroll happens once the file is actually part of the virtualized
   // range instead of being silently dropped.
   const pendingScrollTarget = useRef<string | null>(null)
+  const requested = useRef<FileDisclosure["reveal"]>()
+  useEffect(() => {
+    requested.current = disclosure?.reveal
+    if (requested.current) pendingScrollTarget.current = requested.current.path
+  }, [disclosure?.reveal])
   useEffect(() => {
     if (selectedPath) pendingScrollTarget.current = selectedPath
   }, [selectedPath])
@@ -500,7 +513,13 @@ export function ReviewableDiff({
       "diff_review.anchor_scroll",
       () => {
         if (scroll === "natural") {
-          document.querySelector(`[data-diff-file="${CSS.escape(target)}"]`)?.scrollIntoView({ block: "start" })
+          const file = containerRef.current?.querySelector<HTMLElement>(`[data-diff-file="${CSS.escape(target)}"]`)
+          if (file && requested.current?.path === target) {
+            requested.current.focus(file)
+            requested.current = undefined
+          } else {
+            file?.scrollIntoView({ block: "start" })
+          }
         } else {
           virtualizer.scrollToIndex(index, { align: "start" })
         }
@@ -675,6 +694,7 @@ export function ReviewableDiff({
         <DiffFileSection
           annotations={annotationsForFile(annotations, file.path)}
           cache={fileCache.current}
+          disclosure={disclosure}
           comments={comments?.[file.path]}
           composingBody={composingBody}
           composingDiscussError={composingDiscussError}
@@ -1177,6 +1197,7 @@ type FileContextState = {
 // naturally scoped and reset (via the `key={file.path}` on the parent's
 // list) whenever the underlying file actually changes.
 function DiffFileSection({
+  disclosure,
   annotations,
   cache,
   comments,
@@ -1220,6 +1241,7 @@ function DiffFileSection({
 }: {
   annotations?: Record<string, LineAnnotation>
   cache: Map<string, FileCacheEntry>
+  disclosure?: FileDisclosure
   comments?: Record<string, DiffReviewThread[]>
   composingBody?: string
   composingDiscussError?: Error | null
@@ -1282,13 +1304,14 @@ function DiffFileSection({
   const forceLoaded = cacheEntry.forceLoaded
   const shouldAutoLoadPatch =
     file.patch == null && file.patch_bytes != null && file.patch_status == null && (!file.generated || forceLoaded) && !file.is_image && Boolean(onLoadFileDiff)
-  const collapsed = cacheEntry.collapsed
+  const collapsed = disclosure?.collapsed.has(file.path) ?? cacheEntry.collapsed
   const contextState = cacheEntry.contextState
   function setForceLoaded(value: boolean) {
     updateCacheEntry({ forceLoaded: value })
   }
   function setCollapsed(value: boolean) {
-    updateCacheEntry({ collapsed: value })
+    if (disclosure) disclosure.setCollapsed(file.path, value)
+    else updateCacheEntry({ collapsed: value })
   }
   function setRenderMode(value: "code" | "preview") {
     updateCacheEntry({ renderMode: value })

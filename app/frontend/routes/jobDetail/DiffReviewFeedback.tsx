@@ -42,6 +42,7 @@ type DiffReviewFeedbackOptions = {
   includeAllVersions?: boolean
   jobId: number | string
   commentSurfaces?: string[]
+  commentFilter?: (comment: DiffReviewComment) => boolean
   // Called with a comment's file path when the caller clicks "View in
   // diff". The reviewable diff itself owns navigation (including scrolling
   // a virtualized, not-currently-mounted file into view), so this should
@@ -82,6 +83,7 @@ export function useDiffReviewFeedback({
   includeAllVersions = false,
   jobId,
   commentSurfaces,
+  commentFilter,
   onNavigateToFile,
   onViewCommentVersion,
   reviewAnnotationActions = [],
@@ -116,8 +118,12 @@ export function useDiffReviewFeedback({
 
   const commentList = comments.data?.comments ?? []
   const selectedVersionComments = commentList.filter((comment) => comment.diff_review_version_id === diffReviewVersionId)
-  const counts = useMemo(() => commentCountsByPath(selectedVersionComments), [selectedVersionComments])
-  const diffThreads = useMemo(() => diffThreadsByPath(selectedVersionComments), [selectedVersionComments])
+  // Filters change presentation only. Submission and workflow checks must
+  // always account for the complete set of comments.
+  const visibleComments = commentFilter ? commentList.filter(commentFilter) : commentList
+  const visibleVersion = commentFilter ? selectedVersionComments.filter(commentFilter) : selectedVersionComments
+  const counts = useMemo(() => commentCountsByPath(visibleVersion), [visibleVersion])
+  const diffThreads = useMemo(() => diffThreadsByPath(visibleVersion), [visibleVersion])
   const versionSummaries = useMemo(() => {
     return groupCommentsByVersion(commentList, versions).map((group) => ({
       count: group.comments.length,
@@ -336,8 +342,8 @@ export function useDiffReviewFeedback({
       <DiffReviewFeedbackPanel
         actionableComments={actionableComments}
         body={body}
-        chatFeedback={chatFeedback}
-        comments={commentList}
+        chatFeedback={commentFilter ? [] : chatFeedback}
+        comments={visibleComments}
         currentVersionId={diffReviewVersionId ?? null}
         createError={createReviewComment.error}
         createPending={createReviewComment.isPending}
@@ -377,7 +383,7 @@ export function useDiffReviewFeedback({
         replyingId={replyingId}
         reviewAnnotationActions={reviewAnnotationActions}
         reviewAnnotationCounts={reviewAnnotationCounts}
-        reviewAnnotationPanels={reviewAnnotationPanels}
+        reviewAnnotationPanels={commentFilter ? [] : reviewAnnotationPanels}
         reviewFilePaths={reviewFilePaths}
         resolveError={resolveComment.error}
         resolveErrorCommentId={resolveComment.variables?.id ?? null}
