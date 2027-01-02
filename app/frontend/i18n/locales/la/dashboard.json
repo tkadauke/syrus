@@ -28,6 +28,8 @@
     "release_from_backlog": "Opera dilata incipe",
     "move_to_backlog": "Opera differ",
     "assign_owner": "Dominum assigna",
+    "current_priority": "Nunc {{priority}}",
+    "mixed_priorities": "Prioritates diversae",
     "set_priority": "Prioritatem muta",
     "pause": "Opera selecta siste",
     "unpause": "Opera selecta continua",

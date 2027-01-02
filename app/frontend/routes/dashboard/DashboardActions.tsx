@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react"
+import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react"
 import { useNavigate } from "react-router-dom"
 import { useQueryClient } from "@tanstack/react-query"
 import { useActionContext } from "../../actions/ActionScope"
@@ -17,7 +17,7 @@ import { ApiError } from "../../api/client"
 import { reportHandledError } from "../../lib/handledErrorReporting"
 import { errorMessage } from "../../lib/errorMessage"
 import { dashboardColumnLabel, withRoutePrefix } from "./helpers"
-import { useDashboardBinding, type DashboardBinding, type Review } from "./actionBindings"
+import { table, useDashboardBinding, type DashboardBinding, type Review } from "./actionBindings"
 
 type Decision = { reviews: Review[]; finish: (approved: boolean) => void }
 type Preparation = NonNullable<ReturnType<ActionClient["prepare"]>>
@@ -69,6 +69,15 @@ export function DashboardActions(props: Pick<DashboardBinding, "payload" | "path
   )
 }
 
+const suggested = ["set_priority", "apply_tag", "assign_owner", "move_to_backlog", "claim", "copy_identifiers", "close", "export_selection", "add_to_epic"]
+
+function commandRank(action: Row) {
+  if (action.disabled) return suggested.length + 2
+  if (action.target !== "selection") return suggested.length + 1
+  const index = suggested.indexOf(action.key)
+  return index < 0 ? suggested.length : index
+}
+
 function CommandList({ view, hidden, onClose, notify }: { view: DashboardBinding; hidden: boolean; onClose: () => void; notify: (message: string) => void }) {
   const store = useActionContext()!
   const { t, payload: p } = view
@@ -96,7 +105,9 @@ function CommandList({ view, hidden, onClose, notify }: { view: DashboardBinding
     const actions = new ActionClient(store, { stale: onClose })
     client.current = actions
     void actions.search("", controller.signal).then((results) => {
-      if (!controller.signal.aborted) setRows(results.filter((r) => r.id.startsWith("core.dashboard.") || r.id.startsWith("core.dashboard_jobs.")))
+      if (controller.signal.aborted) return
+      const commands = results.filter((r) => r.id.startsWith("core.dashboard.") || r.id.startsWith("core.dashboard_jobs."))
+      setRows(commands.sort((a, b) => commandRank(a) - commandRank(b)))
     })
     return () => {
       controller.abort()
@@ -110,10 +121,23 @@ function CommandList({ view, hidden, onClose, notify }: { view: DashboardBinding
         .split(/\s+/)
         .every((term) => (r.group + " " + r.label).toLocaleLowerCase().includes(term))
     ) ?? []
-  const selected = store
-    .snapshot()
-    .selection.map((target) => "JOB-" + target.id)
-    .join(", ")
+  const activeId = matches[active]?.id
+  useLayoutEffect(() => {
+    if (!row && activeId) document.getElementById(activeId)?.scrollIntoView?.({ block: "nearest" })
+  }, [activeId, row, hidden])
+  const context = store.snapshot()
+  const selected = context.selection.map((target, index) => (
+    <Fragment key={target.id}>
+      {index > 0 && " "}
+      <span className="whitespace-nowrap">
+        JOB-{target.id}
+        {index < context.selection.length - 1 && ","}
+      </span>
+    </Fragment>
+  ))
+  const priorities = new Set(table(context)?.selected.flatMap((item) => (item.type === "job" ? [item.priority] : [])))
+  const priorityHint =
+    priorities.size === 1 ? t("actions.current_priority", { priority: t("priority_values." + [...priorities][0]) }) : t("actions.mixed_priorities")
   function fail(reason: unknown) {
     setPending(false)
     setError(errorMessage(reason, t("bulk_action_error")))
@@ -202,7 +226,7 @@ function CommandList({ view, hidden, onClose, notify }: { view: DashboardBinding
       backdropClassName="fixed inset-0 z-50 flex items-start justify-center bg-black/50 px-3 pt-[7dvh] backdrop-blur-sm"
       className="w-full max-w-2xl overflow-hidden rounded-2xl bg-surface shadow-xl"
     >
-      <div ref={panel} className="min-h-[min(24rem,60dvh)] max-h-[75dvh] overflow-y-auto p-3">
+      <div ref={panel} className={`min-h-[min(24rem,60dvh)] max-h-[75dvh] p-3 ${row ? "overflow-y-auto" : "flex flex-col"}`}>
         {row && (
           <div className="mb-4 flex items-center gap-3 border-b border-border px-2 pb-3">
             <Button variant="secondary" size="sm" onClick={back} disabled={pending}>
@@ -217,14 +241,14 @@ function CommandList({ view, hidden, onClose, notify }: { view: DashboardBinding
         )}
         {!row ? (
           <>
-            <div className="sticky top-0 z-10 mb-2 flex items-center gap-2 border-b border-border bg-surface pb-3">
+            <div className="mb-2 flex shrink-0 items-center gap-2 border-b border-border bg-surface pb-3">
               <span aria-hidden className="text-xl font-bold text-brand">
                 &gt;
               </span>
               <Input
                 aria-label={title}
                 placeholder={title}
-                aria-activedescendant={matches[active]?.id}
+                aria-activedescendant={activeId}
                 value={query}
                 onChange={(event) => {
                   setQuery(event.target.value)
@@ -237,44 +261,46 @@ function CommandList({ view, hidden, onClose, notify }: { view: DashboardBinding
                     event.preventDefault()
                     const next = (active + (event.key === "ArrowDown" ? 1 : -1) + matches.length) % matches.length
                     setActive(next)
-                    document.getElementById(matches[next].id)?.scrollIntoView?.({ block: "nearest" })
                   }
                 }}
               />
             </div>
-            {selected && p.subject === "job" && <p className="mb-2 wrap-anywhere px-3 font-mono text-xs text-text-secondary">{selected}</p>}
-            {rows && !matches.length && <p>{t("actions.empty")}</p>}
-            {matches.map((action, i) => (
-              <button
-                type="button"
-                key={action.id}
-                id={action.id}
-                disabled={!!action.disabled || pending}
-                onClick={() => void choose(action)}
-                className={
-                  "flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left text-sm hover:bg-surface-raised disabled:opacity-60 " +
-                  (active === i ? "bg-brand/10 text-brand-emphasis" : "")
-                }
-              >
-                <span
+            <div className="min-h-0 overflow-y-auto">
+              {selected.length > 0 && p.subject === "job" && <p className="mb-2 wrap-anywhere px-3 font-mono text-xs text-text-secondary">{selected}</p>}
+              {rows && !matches.length && <p>{t("actions.empty")}</p>}
+              {matches.map((action, i) => (
+                <button
+                  type="button"
+                  key={action.id}
+                  id={action.id}
+                  disabled={!!action.disabled || pending}
+                  onClick={() => void choose(action)}
                   className={
-                    "grid size-8 shrink-0 place-items-center rounded-lg " +
-                    (active === i
-                      ? "bg-brand/20 text-brand"
-                      : action.target === "selection"
-                        ? "bg-info-surface text-info-text"
-                        : "bg-neutral-surface text-neutral-text")
+                    "flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left text-sm hover:bg-surface-raised disabled:opacity-60 " +
+                    (active === i ? "bg-brand/10 text-brand-emphasis" : "")
                   }
                 >
-                  <action.icon className="size-4" />
-                </span>
-                <span>
-                  {action.group} · <strong>{action.label}</strong>
-                  {action.disabled && <span className="block text-xs">{action.disabled}</span>}
-                </span>
-                {action.flow !== "direct" && <ChevronIcon className="ml-auto size-4 shrink-0" />}
-              </button>
-            ))}
+                  <span
+                    className={
+                      "grid size-8 shrink-0 place-items-center rounded-lg " +
+                      (active === i
+                        ? "bg-brand/20 text-brand"
+                        : action.target === "selection"
+                          ? "bg-info-surface text-info-text"
+                          : "bg-neutral-surface text-neutral-text")
+                    }
+                  >
+                    <action.icon className="size-4" />
+                  </span>
+                  <span>
+                    {action.group} · <strong>{action.label}</strong>
+                    {action.key === "set_priority" && <span className="block text-xs text-text-secondary">{priorityHint}</span>}
+                    {action.disabled && <span className="block text-xs">{action.disabled}</span>}
+                  </span>
+                  {action.flow !== "direct" && <ChevronIcon className="ml-auto size-4 shrink-0" />}
+                </button>
+              ))}
+            </div>
           </>
         ) : (
           <>
@@ -304,6 +330,7 @@ function CommandList({ view, hidden, onClose, notify }: { view: DashboardBinding
                 </>
               ) : (
                 <>
+                  {row.key === "set_priority" && <p className="text-text-secondary">{priorityHint}</p>}
                   {options.map(([key, label]) => (
                     <Button key={key} className="w-full justify-start" variant="secondary" disabled={pending} onClick={() => prepare(row, key)}>
                       {label}

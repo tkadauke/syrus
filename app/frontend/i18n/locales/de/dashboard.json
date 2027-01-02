@@ -28,6 +28,8 @@
     "release_from_backlog": "Jobs aus dem Backlog starten",
     "move_to_backlog": "In den Backlog verschieben",
     "assign_owner": "Verantwortlichen zuweisen",
+    "current_priority": "Derzeit {{priority}}",
+    "mixed_priorities": "Unterschiedliche Prioritäten",
     "set_priority": "Priorität ändern",
     "pause": "Ausgewählte Jobs pausieren",
     "unpause": "Ausgewählte Jobs fortsetzen",

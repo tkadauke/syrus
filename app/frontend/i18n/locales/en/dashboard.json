@@ -28,6 +28,8 @@
     "release_from_backlog": "Start backlogged jobs",
     "move_to_backlog": "Move to backlog",
     "assign_owner": "Assign owner",
+    "current_priority": "Currently {{priority}}",
+    "mixed_priorities": "Mixed priorities",
     "set_priority": "Change priority",
     "pause": "Pause selected",
     "unpause": "Resume selected",

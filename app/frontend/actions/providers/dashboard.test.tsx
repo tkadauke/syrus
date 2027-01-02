@@ -68,6 +68,33 @@ it("covers all inventory IDs only in a mounted list and requires two visible Job
   expect(jobs.commands(store.snapshot())).toEqual([])
   expect(jobs.commands(selection)).toEqual([])
 })
+it("puts eligible selection actions first and shows the shared priority before choosing", async () => {
+  setup()
+  vi.spyOn(api, "postJson").mockResolvedValue({ rows: [{ key: "retry", disabled: "Busy" }, { key: "set_priority" }, { key: "claim" }] })
+  await choose(/Select all visible rows/)
+  fireEvent.click(screen.getByRole("button", { name: "Actions" }))
+  const menu = within(screen.getByRole("dialog"))
+  const priority = await menu.findByRole("button", { name: /Change priority/ })
+  expect(menu.getAllByRole("button")[0]).toBe(priority)
+  expect(priority).toHaveTextContent("Currently High")
+  expect(menu.getByRole("button", { name: /Retry selected/ })).toBeDisabled()
+  fireEvent.keyDown(menu.getByRole("textbox"), { key: "Enter" })
+  expect(screen.getByRole("dialog", { name: "Change priority" })).toHaveTextContent("Currently High")
+})
+
+it("describes mixed priorities without implying a common value", async () => {
+  const { change } = setup()
+  change({
+    items: ["high", "low"].map((priority, id) =>
+      dashboardJobItem({ id: id + 1, priority, action_revision: "revision" + id })
+    ) as unknown as DashboardPayload["items"]
+  })
+  vi.spyOn(api, "postJson").mockResolvedValue({ rows: [{ key: "set_priority" }] })
+  await choose(/Select all visible rows/)
+  await choose(/Change priority/)
+  expect(screen.getByRole("dialog")).toHaveTextContent("Mixed priorities")
+})
+
 it("shows exact identifiers and chosen priority, supports cancellation and submits one ordered selection", async () => {
   setup()
   const send = vi
@@ -76,7 +103,10 @@ it("shows exact identifiers and chosen priority, supports cancellation and submi
   await choose(/Select all visible rows/)
   await choose(/Change priority/)
   fireEvent.click(screen.getByRole("button", { name: "High" }))
-  expect(screen.getByText("JOB-9, JOB-4")).toBeVisible()
+  const confirmation = screen.getByRole("dialog")
+  expect(confirmation).toHaveTextContent("JOB-9, JOB-4")
+  expect(within(confirmation).getByText("JOB-9,")).toBeVisible()
+  expect(within(confirmation).getByText("JOB-4")).toBeVisible()
   fireEvent.click(screen.getByRole("button", { name: "Cancel" }))
   expect(send.mock.calls.some(([path]) => path.endsWith("/bulk"))).toBe(false)
   await choose(/Change priority/)
@@ -171,7 +201,10 @@ it("confirms Approve reviews before opening the screen and cancels without a vot
   })
   await choose(/Select all visible rows/)
   await choose(/Approve reviews/)
-  expect(screen.getByText("JOB-9, JOB-4")).toBeVisible()
+  const confirmation = screen.getByRole("dialog")
+  expect(confirmation).toHaveTextContent("JOB-9, JOB-4")
+  expect(within(confirmation).getByText("JOB-9,")).toBeVisible()
+  expect(within(confirmation).getByText("JOB-4")).toBeVisible()
   fireEvent.click(screen.getByRole("button", { name: "Confirm" }))
   expect(await screen.findByText("patch 9")).toBeVisible()
   fireEvent.click(screen.getByRole("button", { name: "Cancel" }))

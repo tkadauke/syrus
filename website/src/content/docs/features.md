@@ -319,7 +319,9 @@ columns, copy a filtered link, or manage smart folders. In the Jobs table,
 **Group by** keeps Jobs from the same repository, priority, or state together
 and preserves the chosen sort within each group.
 
-Select at least two visible Jobs to see selection commands. Review the exact
+Select at least two visible Jobs to put available selection commands first
+in **Actions**. **Change priority** shows the current priority or indicates
+that the selected Jobs have different priorities. Review the exact
 Job IDs before confirming a change. If a Job changes or becomes inaccessible,
 refresh and check the selection again. **Add to epic** accepts unassigned
 backlog Jobs with the same repository and owner. **Export selection** downloads
