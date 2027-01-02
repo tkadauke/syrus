@@ -100,6 +100,67 @@ RSpec.describe "Permission and routing actions", type: :request do
     expect(read("revokeDelegation")).to be_empty
   end
 
+  it "keeps a replacement committed after the initial account read during removal" do
+    account = user.provider_accounts.create!(provider_key: "claude", authentication_kind: "claude_oauth_token",
+      credential_payload: { "claude_oauth_token" => "original" }, position: 0)
+    choice = read("removeAccount").first
+    replaced = false
+    # Interleave the replacement after the database has returned the old
+    # snapshot and before the controller consumes that result.
+    replace = lambda do |*args|
+      event = args.last
+      next if replaced || event[:name] != "ProviderAccount Load" || !event[:sql].include?("public_id")
+
+      replaced = true
+      account.update!(credential_payload: { "claude_oauth_token" => "replacement" })
+    end
+    ActiveSupport::Notifications.subscribed(replace, "sql.active_record") do
+      delete "/api/v1/app/provider_accounts/#{account.public_id}", params: { action_revision: choice.fetch("revision"), action_account: user.id }
+    end
+    expect(response).to have_http_status(:conflict)
+    expect(account.reload.credential_payload.fetch("claude_oauth_token")).to eq("replacement")
+  end
+
+  it "batches smart request lookup as the number of eligible choices grows" do
+    descriptor = Permissions::CapabilityDescriptor.new(
+      capability: "communication.chat@v1", operation: "send@v1", effects: %i[external_write], risk: :medium,
+      requestable_roles: [ AgentRole::CHAT_PLANNER ], defaults: { AgentRole::CHAT_PLANNER => :ask },
+      maximum_autonomy: :permanent, authority_durations: %i[invocation permanent],
+      resource_scope: Permissions::ResourceScopeSchema.new(type: :none),
+      classifier: ->(_arguments) { { operation: "send@v1", confidence: :certain } },
+      fingerprint_normalizer: ->(arguments) { arguments }, redactor: ->(arguments) { arguments }
+    )
+    allow(Permissions::Catalog).to receive(:descriptors).and_return([ descriptor ])
+    session = ChatSession.create!(user:, repository:, title: "Reports")
+    add_request = lambda do
+      row = pending_request(%w[invocation permanent])
+      row.update!(action: "authorized_tool_call", origin: session, chat_session: session, runtime_role: AgentRole::CHAT_PLANNER)
+      row.authorization_items.sole.update!(resource_type: "none")
+      row.id.to_s
+    end
+    ids = [ add_request.call ]
+    lookup_cost = lambda do
+      count = 0
+      counter = ->(*args) { count += 1 if args.last[:sql].start_with?("SELECT") && !args.last[:cached] }
+      ActiveSupport::Notifications.subscribed(counter, "sql.active_record") do
+        expect(read("draft").pluck("id")).to match_array(ids)
+      end
+      count
+    end
+    expect(read("similar").pluck("id")).to match_array(ids)
+    get "/api/v1/app/permission_requests/#{ids.first}", as: :json
+    expect(response.parsed_body.dig("request", "items", 0, "smart_options")).to be_present
+    baseline = lookup_cost.call
+    5.times { ids << add_request.call }
+    # Allow one extra batch for association loading, independent of row count.
+    expect(lookup_cost.call).to be <= baseline + 1
+
+    grant_only = ChatPendingAction.find(add_request.call)
+    grant_only.update!(action: Permissions::PermissionRequest::ACTION, payload: { "requested_duration" => "permanent" })
+    expect(read("draft", query: "##{grant_only.id}")).to be_empty
+    expect(read("similar", query: "##{grant_only.id}").pluck("id")).to eq([ grant_only.id.to_s ])
+  end
+
   it "refuses a provider test or removal after the account changes" do
     account = user.provider_accounts.create!(provider_key: "claude", authentication_kind: "claude_oauth_token",
       credential_payload: { "claude_oauth_token" => "private-value" }, position: 0)

@@ -38,6 +38,8 @@ const sortOptions = (list: SmartPermissionOption[]) =>
  */
 export function SmartPermissionActions({
   actionTarget,
+  initialAction,
+  openSmartRequest,
   option,
   options,
   busy,
@@ -54,6 +56,8 @@ export function SmartPermissionActions({
   actionPhrase
 }: {
   actionTarget?: import("../actions/types").Target
+  initialAction?: "draft" | "similar"
+  openSmartRequest?: (key: "draft" | "similar", target: import("../actions/types").Target, signal: AbortSignal) => Promise<boolean>
   option: SmartPermissionOption | null | undefined
   options?: SmartPermissionOption[]
   busy: boolean
@@ -146,16 +150,22 @@ export function SmartPermissionActions({
 
   const failure = error ? (stale ? t("permission_smart.stale") : errorMessage(error, t("permission_smart.error"))) : null
   const availableOptions = sortOptions(options?.length ? options : option ? [option] : [])
-  const [picker, setPicker] = useState<{ key: "draft" | "similar"; revision: string } | null>(null)
+  const [picker, setPicker] = useState<{ key: "draft" | "similar"; revision: string } | null>(
+    initialAction && actionTarget ? { key: initialAction, revision: actionTarget.revision } : null
+  )
+  const cancelPicker = () => setPicker(null)
   const choosing = picker && picker.revision === actionTarget?.revision
   useAccessActions(
     actionTarget?.revision && request && availableOptions.length && !customizing && !choosing
-      ? (["similar", "draft"] as const).map((key) => ({
-          key,
-          target: actionTarget,
-          blocked: busy ? t("access_actions.busy") : undefined,
-          run: () => setPicker({ key, revision: actionTarget.revision })
-        }))
+      ? (["similar", "draft"] as const)
+          .filter((key) => !grantOnly || key === "similar")
+          .map((key) => ({
+            key,
+            target: actionTarget,
+            openRequest: openSmartRequest ? (target, _account, signal) => openSmartRequest(key, target, signal) : undefined,
+            blocked: busy ? t("access_actions.busy") : undefined,
+            run: () => setPicker({ key, revision: actionTarget.revision })
+          }))
       : []
   )
   const activeOption = selectedOption
@@ -195,36 +205,45 @@ export function SmartPermissionActions({
     return what ? t(`permission_smart.remember.action.${candidate.duration}`, { action: what }) : t(`permission_smart.remember.generic.${candidate.duration}`)
   }
 
+  if (choosing) {
+    const choices = (
+      <>
+        <h3 className="font-semibold">{t("access_actions." + picker.key)}</h3>
+        <p className="mt-2 text-sm text-text-secondary">{actionPhrase}</p>
+        <div className="my-4 grid gap-2">
+          {availableOptions.map((candidate) => (
+            <button
+              type="button"
+              key={optionKey(candidate)}
+              disabled={busy}
+              className="rounded-md border border-border p-3 text-left text-sm hover:bg-surface-subtle"
+              onClick={() => {
+                setPicker(null)
+                setSelectedOption(candidate)
+                setPrefix(candidate.prefix?.value ?? null)
+                setPreviewing(picker.key === "similar")
+                setCustomizing(picker.key === "draft")
+              }}
+            >
+              {rememberLabel(candidate)}
+            </button>
+          ))}
+        </div>
+      </>
+    )
+    if (initialAction) return choices
+    return (
+      <Modal open onClose={cancelPicker} className={EDITOR_PANEL} label={t("access_actions." + picker.key)}>
+        {choices}
+        <button type="button" className="text-sm text-text-secondary" onClick={cancelPicker}>
+          {t("permission_editor.cancel")}
+        </button>
+      </Modal>
+    )
+  }
+
   return (
     <div className="space-y-2" data-testid="smart-permission-actions">
-      {choosing ? (
-        <Modal open onClose={() => setPicker(null)} className={EDITOR_PANEL} label={t("access_actions." + picker.key)}>
-          <h3 className="font-semibold">{t("access_actions." + picker.key)}</h3>
-          <p className="mt-2 text-sm text-text-secondary">{actionPhrase}</p>
-          <div className="my-4 grid gap-2">
-            {availableOptions.map((candidate) => (
-              <button
-                type="button"
-                key={optionKey(candidate)}
-                disabled={busy}
-                className="rounded-md border border-border p-3 text-left text-sm hover:bg-surface-subtle"
-                onClick={() => {
-                  setPicker(null)
-                  setSelectedOption(candidate)
-                  setPrefix(candidate.prefix?.value ?? null)
-                  setPreviewing(picker.key === "similar")
-                  setCustomizing(picker.key === "draft")
-                }}
-              >
-                {rememberLabel(candidate)}
-              </button>
-            ))}
-          </div>
-          <button type="button" className="text-sm text-text-secondary" onClick={() => setPicker(null)}>
-            {t("permission_editor.cancel")}
-          </button>
-        </Modal>
-      ) : null}
       {previewing && activeOption ? (
         <section
           aria-busy={busy}

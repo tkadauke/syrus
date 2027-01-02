@@ -1,3 +1,5 @@
+import { Modal } from "./Modal"
+import type { Target } from "../actions/types"
 import { useAccessActions, identity, actionQuery } from "../actions/accessOwners"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { useState } from "react"
@@ -107,7 +109,10 @@ function ReadGroup({ request, group, onResolved }: CardProps & { group: NonNulla
   )
 }
 
-function IndividualRequest({ request, onResolved }: CardProps) {
+type SmartAction = "draft" | "similar"
+
+function IndividualRequest({ request, onResolved, initialAction, close }: CardProps & { initialAction?: SmartAction; close?: () => void }) {
+  const [picked, setPicked] = useState<{ request: PermissionRequest; action: SmartAction } | null>(null)
   const { t } = useT("settings")
   const queryClient = useQueryClient()
   const needsDetail = request.items.some((item) => !("smart_option" in item))
@@ -124,9 +129,26 @@ function IndividualRequest({ request, onResolved }: CardProps) {
   )
   const [duration, setDuration] = useState(durationChoices[0] || "invocation")
   const refresh = () => refreshApprovals(queryClient)
+  async function openSmartRequest(action: SmartAction, selected: Target, signal: AbortSignal) {
+    const { request: detail } = await fetchPermissionRequest(Number(selected.id), signal)
+    if (
+      signal.aborted ||
+      String(detail.id) !== selected.id ||
+      detail.action_revision !== selected.revision ||
+      !detail.actionable ||
+      (detail.grant_only && action === "draft") ||
+      detail.state !== "pending" ||
+      detail.items.length !== 1 ||
+      !(detail.items[0].smart_options?.length || detail.items[0].smart_option)
+    )
+      return false
+    setPicked({ request: detail, action })
+    return true
+  }
   const decide = useMutation({
     mutationFn: (decision: "approved" | "denied") =>
       decidePermissionRequest(request.id, decision, decision === "approved" ? (request.executable ? "invocation" : duration) : undefined),
+    onSuccess: close,
     onSettled: refresh
   })
   function decideIndividually(decision: "approved" | "denied") {
@@ -137,7 +159,10 @@ function IndividualRequest({ request, onResolved }: CardProps) {
   const smartDecide = useMutation({
     onMutate: () => onResolved?.(null),
     mutationFn: (option: SmartPermissionOption) => smartDecidePermissionRequest(request.id, smartItem!.id, option),
-    onSuccess: ({ additional_resolved }) => onResolved?.(additional_resolved ?? 0),
+    onSuccess: ({ additional_resolved }) => {
+      close?.()
+      onResolved?.(additional_resolved ?? 0)
+    },
     onSettled: refresh
   })
   const dismiss = useMutation({ mutationFn: () => dismissPermissionRequest(request.id), onSettled: refresh })
@@ -148,35 +173,21 @@ function IndividualRequest({ request, onResolved }: CardProps) {
 
   const target = identity("permission_request", displayedRequest)
   const blocked = decide.isPending || smartDecide.isPending || dismiss.isPending ? t("access_actions.busy") : undefined
-  const resolve = async (operation: Promise<unknown>) => {
-    onResolved?.(null)
-    await operation
+  function decisionBinding(key: string, submit: (id: number, guard: string) => Promise<unknown>) {
+    const execute = async (selected: Target, account: number) => {
+      onResolved?.(null)
+      await submit(Number(selected.id), actionQuery(account, selected.revision)).finally(refresh)
+      return true
+    }
+    return { key, target, blocked, run: (account: number) => execute(target, account), openRequest: execute }
   }
   useAccessActions(
     pending && target.revision
       ? [
-          {
-            key: "deny",
-            target,
-            blocked,
-            run: (account) => resolve(decidePermissionRequest(request.id, "denied", undefined, actionQuery(account, target.revision)).finally(refresh))
-          },
-          {
-            key: "dismiss",
-            target,
-            blocked,
-            run: (account) => resolve(dismissPermissionRequest(request.id, actionQuery(account, target.revision)).finally(refresh))
-          },
+          decisionBinding("deny", (id, guard) => decidePermissionRequest(id, "denied", undefined, guard)),
+          decisionBinding("dismiss", dismissPermissionRequest),
           ...(!request.grant_only && durationChoices.includes("invocation")
-            ? [
-                {
-                  key: "approveOnce",
-                  target,
-                  blocked,
-                  run: (account: number) =>
-                    resolve(decidePermissionRequest(request.id, "approved", "invocation", actionQuery(account, target.revision)).finally(refresh))
-                }
-              ]
+            ? [decisionBinding("approveOnce", (id, guard) => decidePermissionRequest(id, "approved", "invocation", guard))]
             : [])
         ]
       : []
@@ -194,6 +205,19 @@ function IndividualRequest({ request, onResolved }: CardProps) {
       className="min-w-0 max-w-full overflow-hidden rounded-xl border border-border bg-surface-raised p-4"
       data-testid={`permission-request-${request.id}`}
     >
+      {picked ? (
+        <Modal
+          open
+          onClose={() => setPicked(null)}
+          label={t("access_actions." + picked.action)}
+          className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-xl bg-surface p-4"
+        >
+          <IndividualRequest request={picked.request} initialAction={picked.action} onResolved={onResolved} close={() => setPicked(null)} />
+          <button type="button" className="mt-3 text-sm" onClick={() => setPicked(null)}>
+            {t("permission_editor.cancel")}
+          </button>
+        </Modal>
+      ) : null}
       <div className="flex items-start justify-between gap-3">
         <div className="flex flex-wrap items-center gap-2">
           <span className="rounded bg-warning-surface px-2 py-0.5 text-xs font-medium text-warning-text">{t("approval_inbox.request_badge")}</span>
@@ -218,6 +242,8 @@ function IndividualRequest({ request, onResolved }: CardProps) {
       {smartControls ? (
         <div className="mt-3">
           <SmartPermissionActions
+            initialAction={initialAction}
+            openSmartRequest={openSmartRequest}
             actionTarget={pending && displayedRequest.items.length === 1 ? target : undefined}
             grantOnly={request.grant_only}
             onResolved={onResolved}

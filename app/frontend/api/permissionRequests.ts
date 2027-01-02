@@ -105,8 +105,8 @@ export const fetchPermissionRequests = (page = 1, q = "", view?: "summary") => {
 export const fetchPermissionRequestCount = () => {
   return getJson<Pick<PermissionRequestsPayload, "summary">>("/api/v1/app/permission_requests/count")
 }
-export const fetchPermissionRequest = (id: number) => {
-  return getJson<{ request: PermissionRequest }>(`/api/v1/app/permission_requests/${id}`)
+export const fetchPermissionRequest = (id: number, signal?: AbortSignal) => {
+  return getJson<{ request: PermissionRequest }>(`/api/v1/app/permission_requests/${id}`, { signal })
 }
 export const decidePermissionRequest = (id: number, decision: "approved" | "denied", duration?: string, guard = "") =>
   postJson<{ request: MutationPermissionRequest }>(`/api/v1/app/permission_requests/${id}/decide${guard}`, { decision, duration })
