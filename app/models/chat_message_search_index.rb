@@ -22,30 +22,35 @@ class ChatMessageSearchIndex < SearchRecord
       chat_session = ChatSession.active.find_by(id: message.chat_session_id)
       return unless chat_session
 
-      connection.transaction do
-        connection.exec_insert(
-          <<~SQL.squish,
-            INSERT INTO chat_message_fts (
-              content,
-              user_id,
-              chat_session_id,
-              chat_message_id,
-              role,
-              created_at
-            )
-            VALUES (?, ?, ?, ?, ?, ?)
-          SQL
-          "ChatMessageSearchIndex Insert",
-          [
-            bind(indexed_content(message)),
-            bind(chat_session.user_id),
-            bind(message.chat_session_id),
-            bind(message.id),
-            bind(message.role),
-            bind(message.created_at&.iso8601)
-          ]
-        )
-        mark_indexed!(message.id)
+      connection.transaction { write_messages!(chat_session.user_id, [ message ]) }
+    end
+
+    # Keep the same primary -> search lock order as archive cleanup. Release
+    # the session between batches so a new archive can interrupt a long rebuild.
+    def restore_session!(id)
+      cursor = 0
+      loop do
+        cursor = ChatSession.transaction do
+          chat = ChatSession.active.lock.find_by(id:)
+          next unless chat
+
+          # At most 600 bind parameters per FTS insert, below SQLite's legacy limit.
+          messages = chat.messages.active.where(role: %w[user assistant]).where("id > ?", cursor)
+            .reorder(:id).limit(100).to_a
+          next if messages.empty?
+
+          connection.transaction do
+            keys = messages.map { |message| bind(indexed_message_key(message.id)) }
+            indexed = connection.select_values(
+              "SELECT key FROM chat_search_metadata WHERE key IN (#{([ '?' ] * keys.size).join(', ')})",
+              "ChatMessageSearchIndex Batch Markers", keys
+            ).to_set
+            missing = messages.select { |message| !indexed.include?(indexed_message_key(message.id)) && indexable?(message) }
+            write_messages!(chat.user_id, missing) if missing.any?
+          end
+          messages.last.id
+        end
+        break unless cursor
       end
     end
 
@@ -388,14 +393,21 @@ class ChatMessageSearchIndex < SearchRecord
 
     private
 
-    def mark_indexed!(message_id)
+    def write_messages!(user_id, messages)
+      rows = messages.flat_map do |message|
+        [ bind(indexed_content(message)), bind(user_id), bind(message.chat_session_id),
+          bind(message.id), bind(message.role), bind(message.created_at&.iso8601) ]
+      end
       connection.exec_insert(
-        "INSERT OR REPLACE INTO chat_search_metadata (key, value) VALUES (?, ?)",
+        "INSERT INTO chat_message_fts (content, user_id, chat_session_id, chat_message_id, role, created_at) " \
+        "VALUES #{([ '(?, ?, ?, ?, ?, ?)' ] * messages.size).join(', ')}",
+        "ChatMessageSearchIndex Insert", rows
+      )
+      now = Time.current.iso8601
+      connection.exec_insert(
+        "INSERT OR REPLACE INTO chat_search_metadata (key, value) VALUES #{([ '(?, ?)' ] * messages.size).join(', ')}",
         "ChatMessageSearchIndex Mark Indexed",
-        [
-          bind(indexed_message_key(message_id)),
-          bind(Time.current.iso8601)
-        ]
+        messages.flat_map { |message| [ bind(indexed_message_key(message.id)), bind(now) ] }
       )
     end
 

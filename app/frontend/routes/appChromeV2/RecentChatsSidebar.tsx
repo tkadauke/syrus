@@ -19,6 +19,7 @@ import {
   markChatRead,
   markChatUnread,
   renameChat,
+  unarchiveChat,
   updateChatPinned,
   type ChatGroupRecord,
   type ChatJobSummary,
@@ -467,6 +468,19 @@ export function RecentChatsSidebar({
       })
   }
 
+  const unarchive = useMutation({
+    mutationFn: unarchiveChat,
+    onSuccess: ({ chat }) => {
+      setLoadedSections({})
+      setLoadedCoworkerSideChats({})
+      refreshRecentChats(queryClient)
+      queryClient.removeQueries({ queryKey: ["chats", String(chat.id)] })
+      navigate(withRoutePrefix(chat.chat_path, prefix))
+      onCloseDrawer()
+    },
+    onError: (error) => onNotice(error instanceof ApiError && error.message ? error.message : t("chat:unable_to_unarchive"))
+  })
+
   function deleteRecentChat(chat: ChatNavRecord) {
     if (deletingChatIds.has(chat.id)) return
 
@@ -606,7 +620,7 @@ export function RecentChatsSidebar({
           const collapsed = collapsedSections.has(section.key)
           const loaded = loadedSections[section.key]
           const loading = loadingSections.has(section.key)
-          const visibleChats = collapsed ? [] : section.chats.filter((chat) => chat.agent_appearance?.coworker_chat_role !== "side")
+          const visibleChats = collapsed ? [] : section.chats.filter((chat) => chat.archived_at || chat.agent_appearance?.coworker_chat_role !== "side")
           const canShowMore = !collapsed && section.has_more
           const canShowLess = !collapsed && Boolean(loaded)
           const quickStartRepositoryId = section.group_by === "repository" ? section.repository_id : undefined
@@ -650,7 +664,10 @@ export function RecentChatsSidebar({
                   const isCoworkerMain = chat.agent_appearance?.coworker_chat_role === "main" && coworkerId != null
                   const payloadSideChats = isCoworkerMain
                     ? section.chats.filter(
-                        (candidate) => candidate.agent_appearance?.coworker_chat_role === "side" && candidate.agent_appearance.coworker_id === coworkerId
+                        (candidate) =>
+                          !candidate.archived_at &&
+                          candidate.agent_appearance?.coworker_chat_role === "side" &&
+                          candidate.agent_appearance.coworker_id === coworkerId
                       )
                     : []
                   const sideChats = isCoworkerMain ? uniqueChats([...payloadSideChats, ...(loadedCoworkerSideChats[coworkerId] || [])]) : []
@@ -660,12 +677,12 @@ export function RecentChatsSidebar({
                   return (
                     <Fragment key={chat.id}>
                       <div
-                        className={`group/recent-chat relative flex min-w-0 items-center rounded${draggingOverChatId === chat.id ? " animate-drag-blink dark:animate-drag-blink-dark" : ""}`}
+                        className={`group/recent-chat relative flex min-w-0 items-center rounded ${chat.archived_at ? "flex-col" : ""}${draggingOverChatId === chat.id ? " animate-drag-blink dark:animate-drag-blink-dark" : ""}`}
                         onMouseEnter={() => setHoveredChatId(chat.id)}
                         onMouseLeave={() => setHoveredChatId((current) => (current === chat.id ? null : current))}
                         onDragEnter={(e) => {
                           e.preventDefault()
-                          if (draggingOverChatId === chat.id) return
+                          if (chat.archived_at || draggingOverChatId === chat.id) return
                           if (navigateTimerRef.current !== null) clearTimeout(navigateTimerRef.current)
                           setDraggingOverChatId(chat.id)
                           navigateTimerRef.current = setTimeout(() => {
@@ -739,43 +756,44 @@ export function RecentChatsSidebar({
                           <span className={`min-w-0 flex-1 truncate ${unread ? "font-semibold text-text-primary" : "font-medium text-text-muted"}`}>
                             {title}
                           </span>
-                          {chat.archived_at ? <span className="shrink-0 text-xs text-text-muted">{t("chat:archived")}</span> : null}
-                          <span
-                            className={`${RECENT_CHAT_MARKER_SLOT_CLASS} ${canHover ? "h-6 min-w-6 justify-end pr-[0.3125rem]" : "h-6 min-w-6 justify-center"} group-hover/recent-chat:invisible ${openActionChatId === chat.id ? "invisible" : ""}`}
-                            data-testid="recent-chat-marker-slot"
-                          >
-                            <IndicatorPopover canHover={canHover} chat={chat} prefix={prefix} rowHovered={hoveredChatId === chat.id}>
-                              <span className="flex items-center gap-1">
-                                <RecentChatActivityMarker active={Boolean(chat.turn_in_flight || chat.agent_busy)} />
-                                <JobStateMarkers summary={chat.job_summary} />
-                                {chat.active_goal && (chat.active_goal.status === "active" || chat.active_goal.status === "paused") ? (
-                                  <span
-                                    className={`${RECENT_CHAT_MARKER_CELL_CLASS} ${chat.active_goal.status === "paused" ? "text-amber-500 opacity-60 dark:text-amber-400" : "text-emerald-600 dark:text-emerald-400"}`}
-                                    data-testid="chat-goal-marker"
-                                  >
-                                    <TargetIcon className="h-3.5 w-3.5" />
-                                  </span>
-                                ) : null}
-                                {(chat.pending_proposal_count ?? 0) > 0 && (
-                                  <span className={RECENT_CHAT_MARKER_CELL_CLASS}>
-                                    <span className="h-2 w-2 rounded-full bg-amber-400 dark:bg-amber-500" />
-                                  </span>
-                                )}
-                                {chat.coding_checkout_uncommitted && (
-                                  <span className={RECENT_CHAT_MARKER_CELL_CLASS}>
-                                    <span className="h-2 w-2 rounded-full bg-amber-500 dark:bg-amber-400" />
-                                  </span>
-                                )}
-                                {(chat.scratchpad_items_count ?? 0) > 0 && (
-                                  <span className={RECENT_CHAT_MARKER_CELL_CLASS}>
-                                    <span className="h-2 w-2 rounded-full bg-teal-500 dark:bg-teal-400" />
-                                  </span>
-                                )}
-                              </span>
-                            </IndicatorPopover>
-                          </span>
+                          {!chat.archived_at && (
+                            <span
+                              className={`${RECENT_CHAT_MARKER_SLOT_CLASS} ${canHover ? "h-6 min-w-6 justify-end pr-[0.3125rem]" : "h-6 min-w-6 justify-center"} group-hover/recent-chat:invisible ${openActionChatId === chat.id ? "invisible" : ""}`}
+                              data-testid="recent-chat-marker-slot"
+                            >
+                              <IndicatorPopover canHover={canHover} chat={chat} prefix={prefix} rowHovered={hoveredChatId === chat.id}>
+                                <span className="flex items-center gap-1">
+                                  <RecentChatActivityMarker active={Boolean(chat.turn_in_flight || chat.agent_busy)} />
+                                  <JobStateMarkers summary={chat.job_summary} />
+                                  {chat.active_goal && (chat.active_goal.status === "active" || chat.active_goal.status === "paused") ? (
+                                    <span
+                                      className={`${RECENT_CHAT_MARKER_CELL_CLASS} ${chat.active_goal.status === "paused" ? "text-amber-500 opacity-60 dark:text-amber-400" : "text-emerald-600 dark:text-emerald-400"}`}
+                                      data-testid="chat-goal-marker"
+                                    >
+                                      <TargetIcon className="h-3.5 w-3.5" />
+                                    </span>
+                                  ) : null}
+                                  {(chat.pending_proposal_count ?? 0) > 0 && (
+                                    <span className={RECENT_CHAT_MARKER_CELL_CLASS}>
+                                      <span className="h-2 w-2 rounded-full bg-amber-400 dark:bg-amber-500" />
+                                    </span>
+                                  )}
+                                  {chat.coding_checkout_uncommitted && (
+                                    <span className={RECENT_CHAT_MARKER_CELL_CLASS}>
+                                      <span className="h-2 w-2 rounded-full bg-amber-500 dark:bg-amber-400" />
+                                    </span>
+                                  )}
+                                  {(chat.scratchpad_items_count ?? 0) > 0 && (
+                                    <span className={RECENT_CHAT_MARKER_CELL_CLASS}>
+                                      <span className="h-2 w-2 rounded-full bg-teal-500 dark:bg-teal-400" />
+                                    </span>
+                                  )}
+                                </span>
+                              </IndicatorPopover>
+                            </span>
+                          )}
                         </Link>
-                        {chat.agent_appearance?.coworker_chat_role === "main" ? (
+                        {!chat.archived_at && chat.agent_appearance?.coworker_chat_role === "main" ? (
                           <button
                             aria-label={t("nav:new_coworker_side_chat", { name: chat.agent_appearance.name })}
                             className={`${RECENT_CHATS_ICON_BUTTON_CLASS} absolute right-2 top-1/2 z-10 -translate-y-1/2`}
@@ -786,7 +804,21 @@ export function RecentChatsSidebar({
                             <PlusIcon />
                           </button>
                         ) : null}
-                        {chat.archived_at ? null : (
+                        {chat.archived_at ? (
+                          <div className="flex w-full flex-wrap items-center justify-between gap-x-1 px-2 pb-1 text-xs">
+                            <span className="text-text-muted">{t("chat:archived")}</span>
+                            {canArchiveChat(chat) && (
+                              <button
+                                className="rounded px-2 py-1 font-medium text-brand hover:bg-surface-muted"
+                                disabled={unarchive.isPending}
+                                onClick={() => unarchive.mutate(chat.id)}
+                                type="button"
+                              >
+                                {t("chat:unarchive")}
+                              </button>
+                            )}
+                          </div>
+                        ) : (
                           <RecentChatActionsMenu
                             chat={chat}
                             coworkerMain={isCoworkerMain}
@@ -1681,6 +1713,10 @@ function ChatModeIcon({ codingModeEnabled, localModeEnabled, mode }: { codingMod
   )
 }
 
+function canArchiveChat(chat: ChatNavRecord) {
+  return chat.user_id === chat.current_user_id && chat.independently_archivable !== false && chat.agent_appearance?.coworker_chat_role !== "main"
+}
+
 function RecentChatActionsMenu({
   chat,
   coworkerMain = false,
@@ -1868,7 +1904,7 @@ function RecentChatActionsMenu({
               <CopyableSlug slug={`CHAT-${chat.id}`} />
             </div>
             <div className={SIDEBAR_DIVIDER_CLASS} />
-            {currentUserIsOwner ? (
+            {canArchiveChat(chat) ? (
               <button
                 className={SIDEBAR_DANGER_BUTTON_CLASS}
                 disabled={deleteDisabled}

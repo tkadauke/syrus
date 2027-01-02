@@ -11,7 +11,7 @@ The stale-check domain is an in-flight, non-deleted chat whose recorded turn
 message is still active.  Ruby conservatively refuses to fail a chat outside
 that domain: `turn_in_flight? = false` or a missing/soft-deleted turn message
 makes `confirmed_dead_turn` return false.  `begin_turn_for!` also refuses a
-deleted chat after taking its row lock.  The model abstracts each queue job and
+deleted chat or an archived message after taking its row lock.  The model abstracts each queue job and
 explicitly attributed live agent to its recorded turn id.  Ruby's legacy
 fallback that treats an un-attributed process started after the message as
 live is outside the domain and is conservative: it can only prevent failure or
@@ -68,6 +68,8 @@ structure State where
   jobs : List TurnId
   agents : List TurnId
   failed : List TurnId
+  deleted : Bool := false
+  throughId : Option TurnId := none
 deriving DecidableEq, Repr
 
 def ownJob (s : State) (turn : Turn) : Bool := turn.id ∈ s.jobs
@@ -83,6 +85,18 @@ def beginTurn (s : State) (turn : Turn) : State :=
   | none => { s with current := some turn }
   | some current => if dead s current then { s with current := some turn } else s
 
+/-- Archive and restore are serialized with claims. The restore event supplies
+the maximum persisted message id under the lock (none for empty history).
+Ids increase and are not reused. The claim abstracts the session busy flag,
+not the separate loop scheduler, search index, or workspace. -/
+def archive (s : State) : State := { s with deleted := true, current := none }
+
+def restore (s : State) (latest : Option TurnId) : State :=
+  if s.deleted then { s with deleted := false, current := none, throughId := latest } else s
+
+def beginUnlessArchived (s : State) (turn : Turn) : State :=
+  if s.deleted || s.throughId.any (turn.id ≤ ·) then s else beginTurn s turn
+
 /-- A finishing turn clears the recorded identity only when it still owns it. -/
 def endTurn (s : State) (id : TurnId) : State :=
   match s.current with
@@ -97,6 +111,8 @@ def staleCheck (s : State) : State :=
   | none => s
 
 inductive Event
+  | archive
+  | restore (latest : Option TurnId)
   | begin (turn : Turn)
   | end (id : TurnId)
   | jobStarts (id : TurnId)
@@ -109,7 +125,9 @@ deriving DecidableEq, Repr
 def without (id : TurnId) (ids : List TurnId) := ids.filter (· != id)
 
 def step (s : State) : Event → State
-  | .begin turn => beginTurn s turn
+  | .archive => archive s
+  | .restore latest => restore s latest
+  | .begin turn => beginUnlessArchived s turn
   | .end id => endTurn s id
   | .jobStarts id => { s with jobs := id :: s.jobs }
   | .jobEnds id => { s with jobs := without id s.jobs }
@@ -120,6 +138,20 @@ def step (s : State) : Event → State
 def run : State → List Event → State
   | s, [] => s
   | s, event :: rest => run (step s event) rest
+
+theorem restored_chat_rejects_old_turn (s : State) (turn : Turn) (cutoff : TurnId)
+    (old : turn.id ≤ cutoff) :
+    (run s [.archive, .restore (some cutoff), .begin turn]).current = none := by
+  simp [run, step, archive, restore, beginUnlessArchived, Option.any, old]
+
+theorem restored_chat_accepts_fresh_candidate (s : State) (turn : Turn) (cutoff : TurnId)
+    (fresh : cutoff < turn.id) :
+    (run s [.archive, .restore (some cutoff), .begin turn]).current = some turn := by
+  simp [run, step, archive, restore, beginUnlessArchived, Option.any, Nat.not_le.mpr fresh, beginTurn]
+
+theorem repeat_restore_preserves_live_state (s : State) (latest : Option TurnId)
+    (live : s.deleted = false) : step s (.restore latest) = s := by
+  simp [step, restore, live]
 
 /-- The safety assertion at one stale check. -/
 def Safe (s : State) : Prop :=

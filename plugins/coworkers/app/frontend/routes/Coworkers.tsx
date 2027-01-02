@@ -1924,7 +1924,12 @@ function CoworkerActivity({ id }: { id: string }) {
         )}
       </div>
       {nextCursors.jobs || nextCursors.side_chats ? (
-        <button className="rounded border border-border px-3 py-2 text-sm" disabled={loadMore.isPending} onClick={() => loadMore.mutate(nextCursors)} type="button">
+        <button
+          className="rounded border border-border px-3 py-2 text-sm"
+          disabled={loadMore.isPending}
+          onClick={() => loadMore.mutate(nextCursors)}
+          type="button"
+        >
           {t("activity.load_more")}
         </button>
       ) : null}

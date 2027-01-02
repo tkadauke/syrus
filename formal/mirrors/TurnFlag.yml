@@ -16,10 +16,14 @@ models:
       Ready, Claimed and Blocked executions; a Solid Queue row lost before it
       ran and database failures are outside the model.
   mirrors:
+  - path: app/models/chat_session.rb
+    owner: ChatSession
+    method: archived_turn?
+    sha: 8be6147e80605c9b
   - path: app/jobs/chat_turn_job.rb
     owner: ChatTurnJob
     method: perform
-    sha: 68dfc111f02e629a
+    sha: 38f7a44f2186c2d5
   - path: app/jobs/chat_turn_job.rb
     owner: ChatTurnJob
     method: settle_unclaimed_turn!
@@ -31,7 +35,7 @@ models:
   - path: app/models/chat_session.rb
     owner: ChatSession
     method: begin_turn_for!
-    sha: 2e7c5627da330024
+    sha: cd551927e4620fa2
   - path: app/models/chat_session.rb
     owner: ChatSession
     method: end_turn_for!

@@ -543,6 +543,38 @@ RSpec.describe ChatTurnJob, :ci_only do
     expect(chat.messages.where.not(role: "user")).to be_empty
   end
 
+  it "pauses an interrupted loop without replaying the iteration on restore" do
+    loop_record = chat.chat_loops.create!(user:, prompt: "keep going", cadence: "immediate",
+      status: "active", expires_at: 1.day.from_now)
+    ChatLoopScheduler.fire!(loop_record)
+    expect(loop_record.reload.turn_in_flight?).to be(true)
+    iteration = chat.messages.last
+    chat.soft_delete_by!(user)
+    chat.restore_from_archive!
+    described_class.perform_now(chat.id, iteration.id)
+    expect(loop_record.reload).to have_attributes(status: "paused", turn_in_flight: false, iteration_count: 1)
+    expect(chat.messages.last).to eq(iteration)
+    loop_record.resume!
+    expect(loop_record.reload.iteration_count).to eq(2)
+  end
+
+  it "discards late output and queued retries across an archive and restore" do
+    message = user_message
+    ChatTurnJob.agent_runner = ->(**kwargs) {
+      chat.soft_delete_by!(user)
+      chat.restore_from_archive!
+      kwargs.fetch(:log_sink).call("late output", kind: "assistant_text")
+      result_fixture(session_id: "s1", final_text: "late output")
+    }
+    described_class.perform_now(chat.id, message.id)
+    expect(chat.reload.archived_through_message_id).to eq(message.id)
+    ChatTurnJob.agent_runner = ->(**_) { result_fixture(session_id: "s2", final_text: "retry") }
+    described_class.perform_now(chat.id, message.id)
+    expect(chat.reload.turn_in_flight?).to be(false)
+    expect(chat.messages.where.not(role: "user")).to be_empty
+    expect(chat.provider_session).to be_nil
+  end
+
   it "stops without writing agent output when the chat is deleted during invocation" do
     ChatTurnJob.agent_runner = ->(**kwargs) {
       chat.soft_delete_by!(user)

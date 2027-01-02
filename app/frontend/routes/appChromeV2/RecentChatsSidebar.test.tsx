@@ -1361,11 +1361,50 @@ describe("RecentChatsSidebar action and marker slot", () => {
 
     const archived = screen.getByRole("link", { name: "Past planning" })
     expect(archived).toHaveAttribute("aria-disabled", "true")
+    expect(archived).toHaveTextContent("Past planning")
+    expect(archived).not.toHaveTextContent("Archived")
+    expect(screen.queryByTestId("recent-chat-marker-slot")).not.toBeInTheDocument()
     expect(screen.getByText("Archived")).toBeInTheDocument()
     expect(screen.queryByRole("button", { name: "Chat actions for Past planning" })).not.toBeInTheDocument()
 
     fireEvent.click(archived)
     expect(screen.getByTestId("location")).toHaveTextContent("/")
+  })
+
+  it("opens the restored side conversation from a disabled archive row and refreshes recent chats", async () => {
+    const chat = chatNav({
+      id: 7,
+      title: "Past planning",
+      archived_at: "2026-11-14T12:00:00Z",
+      agent_appearance: { name: "Maya", accent_hex: "#B6492E", avatar_key: null, avatar_url: null, coworker_id: 7, coworker_chat_role: "side" }
+    })
+    vi.spyOn(window, "fetch").mockImplementation((input, init) => {
+      if (String(input) === "/api/v1/app/chats/7/unarchive" && init?.method === "PATCH") {
+        return Promise.resolve(jsonResponse({ chat: { ...chat, archived_at: null } }))
+      }
+      return Promise.resolve(jsonResponse(chatsIndexPayload({ groups: [] })))
+    })
+    renderSidebar([
+      chat,
+      chatNav({ id: 8, user_id: 2, archived_at: chat.archived_at }),
+      chatNav({ id: 9, independently_archivable: false, archived_at: chat.archived_at })
+    ])
+    expect(screen.getByRole("link", { name: "Past planning" })).toHaveAttribute("aria-disabled", "true")
+    fireEvent.click(screen.getByRole("button", { name: "Unarchive" }))
+    await waitFor(() => expect(screen.getByTestId("location")).toHaveTextContent("/chats/7"))
+    await waitFor(() => expect(screen.queryByText("Archived")).not.toBeInTheDocument())
+  })
+
+  it("omits Archive Chat from the coworker main menu", async () => {
+    renderSidebar([
+      chatNav({
+        title: "Maya",
+        agent_appearance: { name: "Maya", accent_hex: "#B6492E", avatar_key: null, avatar_url: null, coworker_id: 7, coworker_chat_role: "main" }
+      })
+    ])
+    fireEvent.click(screen.getByRole("button", { name: "Chat actions for Maya" }))
+    expect(await screen.findByText("CHAT-1")).toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: "Archive Chat" })).not.toBeInTheDocument()
   })
 
   it("keeps a newly archived chat listed when archived chats are shown", async () => {

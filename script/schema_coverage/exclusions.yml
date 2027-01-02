@@ -413,6 +413,7 @@ identifiers:
   - branch_publications.workflow_id
   - chat_context_checkpoints.compacted_through_message_id
   - chat_proposals.insert_after_job_id
+  - chat_sessions.archived_through_message_id
   - chat_sessions.current_turn_message_id
   - cognitive_engagement_events.evidence_id
   - coworker_chats.last_delivered_message_id

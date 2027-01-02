@@ -8,6 +8,85 @@ import { RepositoryPipelineRoute } from "./RepositoryPipeline"
 describe("RepositoryPipelineRoute", () => {
   afterEach(() => vi.restoreAllMocks())
 
+  function renderGroupedBoard(search: string) {
+    const epic = { id: 2, slug: "EPIC-2", title: "Release reliability" }
+    const at = "2026-10-31T10:00:00Z"
+    const item = {
+      id: 9,
+      slug: "JOB-9",
+      title: "Ship widgets",
+      state: "closed",
+      age_seconds: 60,
+      epic,
+      evidence: { type: "job_state" },
+      paths: {
+        job: "/jobs/JOB-9",
+        workflow: "/jobs/JOB-9?tab=workflows#workflow-3",
+        delivery: "/jobs/JOB-9?tab=delivery",
+        release: "/releases/4"
+      }
+    }
+    vi.spyOn(globalThis, "fetch").mockImplementation(async () =>
+      jsonResponse({
+        repository: { id: 1, slug: "acme/widgets" },
+        generated_at: at,
+        evidence: { status: "complete", incomplete_count: 0 },
+        groups: [{ key: "epic:2", label: epic.title, epic, total: 1, stage_totals: { released: 1 } }],
+        stages: [{ key: "released", label: "Released", kind: "deployment", total: 1, release_tail: true, highlighted_items: [item] }],
+        drill_down: { items: [item], total: 1, limit: 25 },
+        history: {
+          from: "2026-10-30T12:00:00Z",
+          to: at,
+          checkpoint: { at, placements: [{ job_id: item.id, stage: "released", item }] },
+          deltas: [],
+          ticks: [at],
+          traces: [],
+          accuracy: { status: "reconstructed", truncated: false, message: "" }
+        }
+      })
+    )
+    render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <MemoryRouter initialEntries={[`/repositories/1/plugin/sdlc-pipeline?q=chat-filter${search}`]}>
+          <RepositoryPipelineRoute repositoryId="1" prefix="" />
+        </MemoryRouter>
+      </QueryClientProvider>
+    )
+    return item.paths
+  }
+
+  it.each([true, false])("opens live details in a new tab only when embedded (embedded=%s)", async (embedded) => {
+    const paths = renderGroupedBoard(embedded ? "&syrus_presentation=embedded" : "")
+    function checkLink(link: HTMLElement, href: string) {
+      expect(link).toHaveAttribute("href", href)
+      if (embedded) {
+        expect(link).toHaveAttribute("target", "_blank")
+        expect(link).toHaveAttribute("rel", expect.stringContaining("noopener"))
+      } else {
+        expect(link).not.toHaveAttribute("target")
+      }
+    }
+    async function checkCard(container: HTMLElement) {
+      const card = within(container)
+      checkLink(await card.findByRole("link", { name: "Job" }), paths.job)
+      checkLink(card.getByRole("link", { name: "Workflow" }), paths.workflow)
+      checkLink(card.getByRole("link", { name: "Deployment" }), paths.delivery)
+      checkLink(card.getByRole("link", { name: "Release" }), paths.release)
+    }
+    const board = await screen.findByRole("region", { name: "Pipeline stages" })
+    checkLink(within(board).getByRole("link", { name: /Release reliability/ }), "/epics/EPIC-2")
+    await checkCard(board)
+    fireEvent.click(within(board).getByRole("button", { name: /^Released/ }))
+    await checkCard(await screen.findByRole("dialog", { name: "Released stage details" }))
+  })
+
+  it("keeps embedded historical Epic and Job traces as board controls", async () => {
+    renderGroupedBoard("&syrus_presentation=embedded&at=2026-10-31T10%3A00%3A00Z")
+    expect(await screen.findByRole("button", { name: /Release reliability.*View Epic trace/ })).toBeVisible()
+    expect(screen.getByRole("button", { name: "View trace" })).toBeVisible()
+    expect(screen.getByRole("link", { name: "Job" })).toHaveAttribute("target", "_blank")
+  })
+
   it.each([1280, 390])("keeps the %ipx embedded view focused on filters, canvas, and history", async (width) => {
     Object.defineProperty(window, "innerWidth", { configurable: true, value: width })
     vi.spyOn(globalThis, "fetch").mockResolvedValue(

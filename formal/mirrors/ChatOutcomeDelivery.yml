@@ -7,6 +7,10 @@ models:
       function. Ruby regression specs cover dedupe, terminal-state locking, crash
       cleanup, retry, reconciliation, cancellation, and dismissal against real records.
   mirrors:
+  - path: app/models/chat_session.rb
+    owner: ChatSession
+    method: archived_turn?
+    sha: 8be6147e80605c9b
   - path: app/models/job.rb
     owner: Job
     method: publish_deterministic_chat_outcome
@@ -78,7 +82,7 @@ models:
   - path: app/jobs/chat_turn_job.rb
     owner: ChatTurnJob
     method: flush_current_assistant_content!
-    sha: 7acc23fc26287bef
+    sha: 7b406806c122f209
   - path: app/jobs/chat_turn_job.rb
     owner: ChatTurnJob
     method: finalize_scoped_event_delivery!

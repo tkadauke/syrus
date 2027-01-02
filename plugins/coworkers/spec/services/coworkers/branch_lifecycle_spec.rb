@@ -154,6 +154,64 @@ RSpec.describe Coworkers::BranchLifecycle do
     expect(remote.branches).to contain_exactly("coworkers/maya")
   end
 
+  it "restores the same main conversation and keeps schedules and archived side chats paused" do
+    chat = ChatSession.create!(user: owner)
+    message = chat.messages.create!(role: "user", content: { "text" => "Remember this" })
+    link = Coworkers::Chat.create!(coworker:, chat_session: chat, role: "main")
+    side = ChatSession.create!(user: owner)
+    Coworkers::Chat.create!(coworker:, chat_session: side, role: "side")
+    task = ScheduledTasks::Task.create!(user: owner, repository: Factories.repository(user: owner), coworker_id: coworker.id,
+      system_key: "journaling", name: "Journaling", kind: "cron", schedule_input: "30 0 * * *",
+      schedule_timezone: "UTC", after_run: "quiet", pr_pileup_policy: "skip", auto_approve_mode: "never", state: "scheduled")
+    chat.soft_delete_by!(owner)
+    side.soft_delete_by!(owner)
+    lifecycle.archive!
+    lifecycle.restore!
+
+    expect(coworker.reload.state).to eq("paused")
+    expect(task.reload.state).to eq("auto_paused")
+    expect(link.reload.chat_session).to eq(chat)
+    expect(chat.reload).not_to be_deleted
+    expect(chat.messages).to include(message)
+    expect(chat.chat_participants.find_by!(user: owner).hidden_at).to be_nil
+    expect(side.reload).to be_deleted
+  end
+
+  it "rejects stale side chat writes when archive wins between reading the parent and mutating" do
+    side = ChatSession.create!(user: owner)
+    Coworkers::Chat.create!(coworker:, chat_session: side, role: "side")
+    side.soft_delete_by!(owner)
+    pending = ChatSession.preload(coworker_chat: :coworker).find(side.id)
+    expect(pending.independently_archivable?).to be(true)
+
+    lifecycle.archive!
+    pending.with_parent_archive_lock(visibility_only: false) { pending.restore_from_archive! }
+    participant = pending.chat_participants.find_by!(user: owner)
+    pending.with_parent_archive_lock(visibility_only: true) { participant.update!(hidden_at: nil) }
+    expect(side.reload).to be_deleted
+    expect(participant.reload.hidden_at).to be_present
+  end
+
+  it "repairs only deleted main chats of active or paused coworkers, once" do
+    chats = %w[active paused archived].map do |state|
+      person = Coworkers::Coworker.create!(owner_user: owner, name: state, handle: "test-#{state}", state:, workspace_repo: coworker.workspace_repo)
+      chat = ChatSession.create!(user: owner, hidden_at: Time.current)
+      Coworkers::Chat.create!(coworker: person, chat_session: chat, role: "main")
+      chat.soft_delete_by!(owner)
+      chat
+    end
+    side = ChatSession.create!(user: owner)
+    Coworkers::Chat.create!(coworker:, chat_session: side, role: "side")
+    side.soft_delete_by!(owner)
+    2.times { Coworkers::BranchLifecycle.repair_main_chats! }
+    chats.first(2).each do |chat|
+      expect(chat.reload).not_to be_deleted
+      expect(chat.chat_participants.find_by!(user: owner).hidden_at).to be_nil
+    end
+    expect(chats.last.reload).to be_deleted
+    expect(side.reload).to be_deleted
+  end
+
   it "preserves queued chat content while archived and after restoration to paused" do
     chat = ChatSession.create!(user: owner, title: "Maya")
     Coworkers::Chat.create!(coworker:, chat_session: chat, role: "main")

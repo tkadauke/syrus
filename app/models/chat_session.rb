@@ -255,6 +255,7 @@ class ChatSession < ApplicationRecord
       now = Time.current
       update!(
         deleted_at: now,
+        share_token: nil,
         deleted_by_user: actor.is_a?(User) ? actor : nil,
         stop_requested_at: now,
         current_turn_message_id: nil,
@@ -263,6 +264,35 @@ class ChatSession < ApplicationRecord
       chat_shares.destroy_all
       wakeups.pending.update_all(state: "cancelled", updated_at: now)
     end
+  end
+
+  def independently_archivable?
+    !respond_to?(:managed_chat_archive?) || !managed_chat_archive?
+  end
+
+  def restore_from_archive!
+    with_lock do
+      next false unless deleted?
+
+      # An interrupted loop never reaches normal turn finalization. Leave
+      # the next iteration to an explicit resume, including for legacy archives.
+      chat_loops.where(turn_in_flight: true).lock.each do |loop_record|
+        loop_record.turn_in_flight = false
+        loop_record.active? ? loop_record.pause! : loop_record.save!
+      end
+
+      # A delayed job for an old message must stay cancelled even after the
+      # transient stop request is cleared and new turns can run again.
+      update!(deleted_at: nil, deleted_by_user: nil, stop_requested_at: nil, share_token: nil,
+        current_turn_message_id: nil, turn_in_flight: false,
+        archived_through_message_id: messages.maximum(:id))
+      ActiveRecord.after_all_transactions_commit { ChatSessionRestoreJob.perform_later(id) }
+      true
+    end
+  end
+
+  def archived_turn?(message_id)
+    deleted? || (archived_through_message_id.present? && message_id.to_i <= archived_through_message_id)
   end
 
   def ensure_agent_record!
@@ -446,7 +476,7 @@ class ChatSession < ApplicationRecord
   def begin_turn_for!(message, job_id: nil)
     transaction do
       lock!
-      return false if deleted?
+      return false if archived_turn?(message.id)
 
       if current_turn_message_id.present?
         liveness = ChatTurnLiveness.new(self)

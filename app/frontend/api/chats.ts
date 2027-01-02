@@ -186,6 +186,7 @@ export type ChatNavRecord = {
   chat_type?: ChatType
   origin_platform?: string | null
   archived_at?: string | null
+  independently_archivable?: boolean
 }
 
 export type ChatJobSummary = {
@@ -1753,6 +1754,10 @@ export function clearChatHistory(path: string) {
 // worker removes local workspace and search-index artifacts.
 export function deleteChat(id: number | string) {
   return deleteJson<{ message: string }>(`/api/v1/app/chats/${id}`)
+}
+
+export function unarchiveChat(id: number | string) {
+  return patchJson<{ chat: ChatNavRecord }>(`/api/v1/app/chats/${id}/unarchive`)
 }
 
 export function branchChat(path: string) {

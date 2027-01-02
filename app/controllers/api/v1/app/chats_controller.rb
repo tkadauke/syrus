@@ -585,11 +585,17 @@ module Api
         def destroy
           chat_session = find_chat_session
           return unless require_chat_owner(chat_session, action: "delete")
-
-          chat_session.soft_delete_by!(Current.user)
+          return unless with_archive_permission(chat_session) { chat_session.soft_delete_by!(Current.user) }
           request_chat_process_kill!(chat_session, kinds: %w[agent chat_prepare])
 
           render json: { message: "Chat archived." }
+        end
+
+        def unarchive
+          chat_session = invocation_scoped_chat_scope(Current.user.accessible_chat_sessions).find(params[:id])
+          return unless require_chat_owner(chat_session, action: t("api.chats.unarchive"))
+          return unless with_archive_permission(chat_session) { chat_session.restore_from_archive! }
+          render json: { chat: chat_nav_json(chat_session) }
         end
 
         def clear_messages
@@ -632,7 +638,10 @@ module Api
 
         def unhide
           chat_session = find_chat_session
-          current_participant_for(chat_session).update!(hidden_at: nil)
+          return unless with_archive_permission(chat_session, visibility_only: true) {
+            current_participant_for(chat_session).update!(hidden_at: nil)
+          }
+
           render json: { message: "Chat restored.", chat: chat_nav_json(chat_session.reload) }
         end
 
@@ -1836,6 +1845,17 @@ module Api
         end
 
         private
+
+        def with_archive_permission(chat_session, visibility_only: false, &mutation)
+          unless chat_session.respond_to?(:with_parent_archive_lock)
+            mutation.call
+            return true
+          end
+          return true if chat_session.with_parent_archive_lock(visibility_only:, &mutation)
+
+          render_error("managed_chat_archive", t("api.chats.errors.managed_archive"), status: :forbidden)
+          false
+        end
 
         def require_chat_owner(chat_session, action:)
           return true if chat_session.user_id == Current.user.id

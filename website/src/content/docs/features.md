@@ -415,7 +415,9 @@ the read-only `show_pipeline` chat tool. Multi-repository chats ask the operator
 to choose a repository; live tool calls may present the view once, while saved
 tool cards retain explicit open and copy-link actions without reopening on
 transcript replay. The popup is a focused presentation of the editable
-FilterBar, pipeline canvas, and compact right-hand history rail. The normal
+FilterBar, pipeline canvas, and compact right-hand history rail. In the popup,
+Epic, Job, Workflow, deployment, and release links open in a new tab so the
+board keeps its filters, selected time, and scroll position. The normal
 repository page uses that same rail implementation, and its presentation action
 preserves `q`, `at`, `range_start`, and `range_end`. In both views the canvas and
 history rail consume the useful remaining height while stage columns scroll
@@ -1731,7 +1733,16 @@ confirmation dialog, and only the owner may clear its shared history.
 Archiving soft-deletes the conversation (recording who archived it and when)
 and removes it from chat search and the chat agent's own tools. Archived chats
 can be included as labeled, non-navigable rows with the sidebar's **Show
-archived chats** setting. Archiving leaves
+archived chats** setting. Choose **Unarchive** beside an archived row to
+reopen the same conversation as its owner. Syrus rebuilds the search index and
+recreates the workspace if needed. Files removed during cleanup stay gone.
+Sharing links, cancelled wakeups and stopped turns stay inactive. If archiving
+interrupted a loop iteration, the loop stays paused until you resume it.
+
+A coworker's main chat follows the coworker's archive and restore actions.
+Restoring brings back the same main chat with the coworker and schedules
+paused. Independently archived side chats stay archived until their owner
+unarchives them. Archiving leaves
 the underlying conversation, messages, attachments, proposals, and whiteboard
 in place for audit. The chat's search-index entries and its workspace on disk
 are still cleaned up. If an agent turn or workspace preparation is running,
@@ -3096,14 +3107,13 @@ successful validation and persistence stay silent, while failed validation,
 exhausted retries, or the one-hour deadline produce one warning without
 discarding either side. Worker-local checkouts are disposable and are
 re-cloned from the durable remote when lost.
-Renaming a coworker moves its home branch while no turn is running. An owner
-can delete an idle coworker from the **Danger zone** on its page after typing
-the coworker's handle to confirm. Syrus archives every main, side, and mention
-chat so it stays readable under the former coworker's name and handle, retires
-the handle permanently, removes the coworker's schedules, and keeps the home
-branch under `coworkers/archived/<handle>-<date>`. Deletion waits while a chat
-turn or background run is active, or while a message or delivery is queued;
-the confirmation dialog identifies the work that must finish first.
+Renaming a coworker moves its home branch while no turn is running.
+To take a coworker offline, choose **Archive coworker** in the **Danger zone**
+after active turns and background runs finish. The coworker's handle, home
+branch and conversation history are preserved. The owner can select
+**Archived** in the coworkers list, open the coworker and choose **Restore**.
+The original main chat returns with the same link. The coworker and schedules
+stay paused until explicitly resumed.
 
 From any main or side coworker chat, `run_coworker_job` launches immediate
 one-off background work and returns a receipt naming its Job, Workflow, and
