@@ -108,12 +108,17 @@ RSpec.describe "Column writes that can reopen a record" do
     end
   end
 
+  def writes_in(source, path)
+    return [] unless WRITERS.any? { |writer| source.include?(writer.to_s) }
+
+    finder = ReopenWriteFinder.new(path)
+    Prism.parse(source).value.accept(finder)
+    finder.hits
+  end
+
   def reopen_writes
-    Dir.glob(Rails.root.join("{app,lib,plugins/*/app,plugins/*/lib}/**/*.rb")).sort.flat_map do |file|
-      relative = Pathname(file).relative_path_from(Rails.root).to_s
-      finder = ReopenWriteFinder.new(relative)
-      Prism.parse_file(file).value.accept(finder)
-      finder.hits
+    Dir.glob("{app,lib,plugins/*/app,plugins/*/lib}/**/*.rb", base: Rails.root).sort.flat_map do |file|
+      writes_in(Rails.root.join(file).read, file)
     end
   end
 
@@ -129,10 +134,12 @@ RSpec.describe "Column writes that can reopen a record" do
         end
       end
     RUBY
-    finder = ReopenWriteFinder.new("example.rb")
-    Prism.parse(source).value.accept(finder)
+    expect(writes_in(source, "example.rb")).to eq([ { key: "example.rb#Example#reopen!", line: 3 } ])
+  end
 
-    expect(finder.hits).to eq([ { key: "example.rb#Example#reopen!", line: 3 } ])
+  it "also detects single-column and bulk writes in separate files" do
+    expect(writes_in('step.update_column(:state, "queued")', "single.rb")).to contain_exactly(include(line: 1))
+    expect(writes_in('steps.update_all(state: "running")', "bulk.rb")).to contain_exactly(include(line: 1))
   end
 
   it "only reopens records through the sanctioned paths" do
