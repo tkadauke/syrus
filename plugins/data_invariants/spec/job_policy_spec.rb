@@ -280,6 +280,47 @@ RSpec.describe DataInvariants::JobPolicy, type: :request do
       save(manual, "manual")
     end
 
+    it "keeps filing lookup reads bounded as eligible episodes accumulate on a rule" do
+      grant("file_job")
+      context = { provider: "data_invariants.invariants", account: user.id, selection: [], route: "/",
+        command: "file_job", query: "" }
+      lookup = lambda do |ids|
+        metrics = capture_performance_budget { post "/api/v1/app/actions/lookup", params: context, as: :json }
+        expect(response.parsed_body.fetch("rows").pluck("id")).to match_array(ids.map(&:to_s))
+        metrics.fetch(:queries).grep(/\ASELECT/i).size
+      end
+      lookup.call([ episode.id ])
+      baseline = lookup.call([ episode.id ])
+      check = episode.occurrences.sole.check
+      others = 8.times.map do |i|
+        row = episode.dup
+        row.update!(fingerprint: "additional-#{i}")
+        row.occurrences.create!(check:, fingerprint: row.fingerprint, detected_at: Time.current, evidence: {})
+        row.id
+      end
+      episode.dup.update!(fingerprint: "unconfirmed")
+      # Allow two extra fixed association reads, independent of the number of prompts.
+      expect(lookup.call([ episode.id, *others ])).to be <= baseline + 2
+    end
+
+    it "offers only eligible episodes and files the exact reviewed proposal through Actions" do
+      grant("file_job")
+      context = { provider: "data_invariants.invariants", account: user.id, selection: [], route: "/",
+        command: "file_job", query: "##{episode.id}" }
+      post "/api/v1/app/actions/lookup", params: context, as: :json
+      choice = response.parsed_body.fetch("rows").sole
+      expect(choice).to include("type" => "invariant_violation", "id" => episode.id.to_s)
+      query = { intent: "file_job", actor: user.id, revision: choice.fetch("revision") }.to_query
+      get "/api/v1/app/data_invariants/violations/#{episode.id}?#{query}"
+      preview = response.parsed_body.fetch("filing")
+      args = preview.slice("violation_id", "confirmation")
+      post "#{endpoint}?#{query}", params: args, as: :json
+      expect(response).to have_http_status(:not_found)
+      expect(repo.jobs).to be_empty
+      post "#{endpoint}?#{query}", params: args.merge(confirm: true), as: :json
+      expect(repo.jobs.sole.issue_body).to eq(preview.fetch("rendered_prompt"))
+    end
+
     it "shows a separate policy manager's instructions and binds approval to the masked evidence" do
       filer = Factories.user(admin: false)
       repo.repository_memberships.create!(user: filer, role: "write")

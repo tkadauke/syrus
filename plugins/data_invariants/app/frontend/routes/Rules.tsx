@@ -1,6 +1,7 @@
-import { JobLinks } from "./JobLinks"
+import { useActionPublisher, type ActionTarget } from "@app/pluginSdk"
+import { FileJob, JobLinks } from "./JobLinks"
 import { JobPolicyEditor, type PolicyEditor } from "./JobPolicyEditor"
-import { useState, type ReactNode } from "react"
+import { useContext, useState, type ReactNode } from "react"
 import { useQuery } from "@tanstack/react-query"
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom"
 import { UnderlineTabs } from "@app/components/Tabs"
@@ -8,8 +9,8 @@ import { ApiError, getJson } from "@app/api/client"
 import { Button, Checkbox, Input, Notice, Page, Section, Select, Text } from "@app/components/ui"
 import { usePageTitle } from "@app/hooks/usePageTitle"
 import { useT } from "@app/hooks/useT"
-import { ViolationList, ViolationDetail, type ViolationPayload } from "./Violations"
-import { api, root, Editor, Feedback, TestReport, useAction, type Draft, type Report } from "./Editor"
+import { Controls, ViolationList, ViolationDetail, type ViolationPayload } from "./Violations"
+import { ActionCompletion, api, root, Editor, Feedback, TestReport, useAction, useActionConfirm, type Draft, type Report } from "./Editor"
 
 type Named = { id: number; name: string }
 type Connection = { id: number; engine: string; label?: string; database?: string; schema?: string }
@@ -81,6 +82,7 @@ type Check = {
 type Access = { violations: boolean; rules: boolean; checks: boolean; targets: boolean; create_target: boolean; local_target: boolean }
 type Payload = ViolationPayload &
   Options & {
+    current?: ActionTarget
     rules?: Rule[]
     rule?: Rule
     targets?: Target[]
@@ -94,6 +96,8 @@ type Payload = ViolationPayload &
   }
 
 function Panel({ title, children }: { title: string; children: ReactNode }) {
+  const inDialog = useContext(ActionCompletion)
+  if (inDialog) return <div className="grid min-w-0 gap-3 break-words">{children}</div>
   return (
     <Section.Root>
       <Section.Header>
@@ -112,6 +116,7 @@ function TargetForm({ target, local, options, onSelection }: { target?: Target; 
   const { t } = useT("data_invariants")
   const action = useAction()
   const navigate = useNavigate()
+  const inDialog = useContext(ActionCompletion)
   const [name, setName] = useState(target?.name ?? "")
   const [adapter, setAdapter] = useState(target?.adapter ?? "postgresql")
   const [ref, setRef] = useState("")
@@ -202,7 +207,11 @@ function TargetForm({ target, local, options, onSelection }: { target?: Target; 
               </Text>
             </>
           )}
-          {options.management_path && <Link to={options.management_path}>{t("manageProfiles")}</Link>}
+          {options.management_path && (
+            <Link target={inDialog ? "_blank" : undefined} to={options.management_path}>
+              {t("manageProfiles")}
+            </Link>
+          )}
           {reset && (
             <>
               <Notice tone="warning">{t("resetWarning")}</Notice>
@@ -232,7 +241,7 @@ function TargetForm({ target, local, options, onSelection }: { target?: Target; 
                 setReplica("")
                 setConfirmed(false)
                 onSelection?.(false)
-                if (!target && result.target) navigate(root + "/targets/" + result.target.id)
+                if (!inDialog && !target && result.target) navigate(root + "/targets/" + result.target.id)
               }
             }
           )
@@ -249,10 +258,12 @@ function TargetForm({ target, local, options, onSelection }: { target?: Target; 
   )
 }
 
-function RuleControls({ rule }: { rule: Rule }) {
+function RuleControls({ rule, intent }: { rule: Rule; intent?: string }) {
+  const { confirm, dialog } = useActionConfirm()
   const { t } = useT("data_invariants")
   const navigate = useNavigate()
   const action = useAction()
+  const inDialog = useContext(ActionCompletion)
   const publication = useLocation().state as { publishedVersion?: number; report?: Report } | null
   const [operation, setOperation] = useState("")
   const [from, setFrom] = useState("")
@@ -278,11 +289,11 @@ function RuleControls({ rule }: { rule: Rule }) {
     <Panel title={rule.name}>
       <div className="flex flex-wrap gap-3">
         <Text>{t(rule.state)}</Text>
-        <Link to={root + "/targets/" + rule.target_id}>
+        <Link target={inDialog ? "_blank" : undefined} to={root + "/targets/" + rule.target_id}>
           {t("target")} #{rule.target_id}
         </Link>
-        {rule.violations && <Link to={root + "/violations?rule_id=" + rule.id}>{t("violation_count")}</Link>}
-        {rule.checks && <Link to={root + "/checks?rule_id=" + rule.id}>{t("checks")}</Link>}
+        {!inDialog && rule.violations && <Link to={root + "/violations?rule_id=" + rule.id}>{t("violation_count")}</Link>}
+        {!inDialog && rule.checks && <Link to={root + "/checks?rule_id=" + rule.id}>{t("checks")}</Link>}
         <Text>{t("every", { seconds: rule.interval_seconds })}</Text>
       </div>
       {rule.state !== "enabled" && <Text muted>{t("suspended")}</Text>}
@@ -293,24 +304,24 @@ function RuleControls({ rule }: { rule: Rule }) {
         </Notice>
       )}
       <div className="flex flex-wrap items-end gap-3">
-        {rule.state === "enabled" && can("activate") && (
+        {!intent && rule.state === "enabled" && can("activate") && (
           <Button variant="secondary" disabled={action.isPending} onClick={() => invoke("disable", { version_id: rule.active_version_id })}>
             {t("disable")}
           </Button>
         )}
-        {rule.state === "enabled" && can("run") && (
+        {!intent && rule.state === "enabled" && can("run") && (
           <Button variant="secondary" disabled={action.isPending} onClick={() => invoke("checks", { version_id: rule.active_version_id })}>
             {t("run")}
           </Button>
         )}
-        {can("edit") && can("activate") && (
+        {(!intent || intent === "schedule") && can("edit") && can("activate") && (
           <>
             <label>
               {t("interval")}
               <Input type="number" min="1" value={interval} onChange={(e) => setIntervalValue(e.target.value)} />
             </label>
             <Button
-              variant="secondary"
+              variant={intent ? "primary" : "secondary"}
               disabled={action.isPending || !/^[1-9]\d*$/.test(interval)}
               onClick={() => invoke("schedule", { interval_seconds: interval })}
             >
@@ -319,7 +330,7 @@ function RuleControls({ rule }: { rule: Rule }) {
           </>
         )}
       </div>
-      {version && rule.invalid_reason !== "connection_changed" && can("test") && (
+      {intent !== "schedule" && version && rule.invalid_reason !== "connection_changed" && can("test") && (
         <div className="flex flex-wrap items-end gap-3">
           <label>
             {t("version")}
@@ -340,7 +351,7 @@ function RuleControls({ rule }: { rule: Rule }) {
           <Button variant="secondary" disabled={action.isPending} onClick={() => invoke("test", { version_id: versionId })}>
             {t("test")}
           </Button>
-          {can("activate") && (
+          {intent !== "test" && can("activate") && (
             <>
               <label>
                 {t("cursor")}
@@ -360,7 +371,25 @@ function RuleControls({ rule }: { rule: Rule }) {
               <Button
                 variant="primary"
                 disabled={action.isPending || !operation || (operation === "rewind" && !/^[1-9]\d*$/.test(from))}
-                onClick={() => invoke("activate", { version_id: versionId, operation, from_check_id: operation === "rewind" ? from : undefined })}
+                onClick={async () => {
+                  if (
+                    intent &&
+                    !(await confirm({
+                      message: t("commands.review", { action: t("commands.activate") }),
+                      content: (
+                        <div className="grid gap-2">
+                          <Text>{t("activateEffect")}</Text>
+                          <Text>
+                            {rule.name} #{rule.id} · {t("version")} {version.number} · {t(operation === "full_reset" ? "reset" : operation)}{" "}
+                            {operation === "rewind" && from}
+                          </Text>
+                        </div>
+                      )
+                    }))
+                  )
+                    return
+                  invoke("activate", { version_id: versionId, operation, from_check_id: operation === "rewind" ? from : undefined })
+                }}
               >
                 {t("activate")}
               </Button>
@@ -368,6 +397,7 @@ function RuleControls({ rule }: { rule: Rule }) {
           )}
         </div>
       )}
+      {dialog}
       {action.isIdle && publication?.report && publication.publishedVersion === versionId && <TestReport report={publication.report} />}
       <Feedback action={action} />
     </Panel>
@@ -447,7 +477,7 @@ function CheckDetail({ check }: { check: Check }) {
 function useResource<T>(path: string, refresh?: (data: T) => boolean) {
   return useQuery({
     queryKey: [root, path],
-    queryFn: () => getJson<T>(api + path),
+    queryFn: ({ signal }) => getJson<T>(api + path, { signal }),
     retry: false,
     gcTime: 0,
     refetchInterval: (query) => (query.state.data && refresh?.(query.state.data) ? 5000 : false)
@@ -456,14 +486,57 @@ function useResource<T>(path: string, refresh?: (data: T) => boolean) {
 
 function Content({ path, access }: { path: string; access: Access }) {
   const { t } = useT("data_invariants")
+  const inDialog = useContext(ActionCompletion)
   const { rule_id } = useParams()
   const [selecting, setSelecting] = useState(false)
   const { search, pathname } = useLocation()
   const query = new URLSearchParams(search)
   const resource = useResource<Payload>(path + search, (data) => !!data.check && !data.check.finished_at)
+  useActionPublisher(resource.data?.current && !resource.isError ? { current: resource.data.current } : {})
   if (resource.isPending) return <Notice>{t("loading")}</Notice>
   if (resource.isError) return <Notice tone="danger">{t("error")}</Notice>
   const { rules, rule, targets, target, versions, version, checks, check, cursor_check, next_before_id } = resource.data
+  const intent = query.get("intent")
+  if (intent) {
+    const { filing, violation } = resource.data
+    const forms: Record<string, () => ReactNode> = {
+      create_target: () => targets && access.create_target && <TargetForm options={resource.data} local={access.local_target} />,
+      update_target: () => target?.actions.includes("connections") && <TargetForm target={target} options={target} />,
+      create_rule: () => target?.actions.includes("edit") && target.actions.includes("test") && <Editor path={path} save />,
+      preview: () => target?.actions.includes("test") && <Editor path={path} save={false} />,
+      publish: () => version?.editable && version.draft && <Editor initial={version.draft} number={version.number} path={path} save />,
+      test: () => rule && <RuleControls rule={rule} intent={intent} />,
+      activate: () => rule && <RuleControls rule={rule} intent={intent} />,
+      schedule: () => rule && <RuleControls rule={rule} intent={intent} />,
+      job_policy: () => rule?.policy_editor && <JobPolicyEditor id={rule.id} initial={rule.job_policy} editor={rule.policy_editor} />,
+      disposition: () => violation?.decide && <Controls record={violation} classify />,
+      file_job: () => filing && violation?.id === filing.violation_id && <FileJob proposal={filing} reviewing />
+    }
+    const form = Object.hasOwn(forms, intent) && forms[intent]()
+    if (!form) return <Notice tone="danger">{t("error")}</Notice>
+    if (inDialog)
+      return (
+        <div className="grid min-w-0 gap-4">
+          {resource.data.current && (
+            <Text muted>
+              {rule?.name ?? target?.name ?? t("violation")} #{resource.data.current.id}
+            </Text>
+          )}
+          {form}
+        </div>
+      )
+    return (
+      <Panel title={t("commands." + intent)}>
+        <div className="flex flex-wrap justify-between gap-2">
+          <Text>
+            {rule?.name ?? target?.name ?? (violation && t("violation"))} {resource.data.current && "#" + resource.data.current.id}
+          </Text>
+          <Link to={pathname}>{t("cancelJob")}</Link>
+        </div>
+        {form}
+      </Panel>
+    )
+  }
   query.set("before_id", String(next_before_id))
   return (
     <>
@@ -575,11 +648,20 @@ function Content({ path, access }: { path: string; access: Access }) {
   )
 }
 
+export function FormContent() {
+  const { t } = useT("data_invariants")
+  const { pathname } = useLocation()
+  const access = useResource<Access>("")
+  if (access.isPending) return <Notice>{t("loading")}</Notice>
+  if (access.isError) return <Notice tone="danger">{t("error")}</Notice>
+  return <Content path={pathname.slice(root.length)} access={access.data} />
+}
+
 export default function Rules() {
   const { t } = useT("data_invariants")
   usePageTitle(t("title"))
   const access = useResource<Access>("")
-  const { pathname } = useLocation()
+  const { pathname, search } = useLocation()
   const sections = (["rules", "targets", "checks", "violations"] as const).filter((key) => access.data?.[key])
   const path =
     pathname
@@ -605,7 +687,7 @@ export default function Rules() {
       ) : access.isError || !sections.length ? (
         <Notice tone="danger">{t("error")}</Notice>
       ) : (
-        <Content key={path} path={path} access={access.data} />
+        <Content key={path + search} path={path} access={access.data} />
       )}
     </Page.Root>
   )

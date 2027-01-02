@@ -1,6 +1,7 @@
-import { useState } from "react"
+import { useConfirm } from "@app/hooks/useConfirm"
+import { createContext, useContext, useState } from "react"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
-import { useNavigate } from "react-router-dom"
+import { useLocation, useNavigate } from "react-router-dom"
 import { postJson } from "@app/api/client"
 import { Button, Checkbox, Input, Notice, Section, Text, Textarea } from "@app/components/ui"
 import { useT } from "@app/hooks/useT"
@@ -18,12 +19,46 @@ export type Report = {
 }
 type Result = Report & { state?: string; test?: Report; version_id?: number; rule_id?: number; check_id?: number; target?: { id: number } }
 
+export const ActionCompletion = createContext<((outcome: "report" | "saved" | "cancelled") => void) | null>(null)
+
+export const ActionReview = createContext<((open: boolean) => void) | null>(null)
+
+export function useActionConfirm() {
+  const setReviewing = useContext(ActionReview)
+  const { confirm, dialog } = useConfirm()
+  return {
+    dialog,
+    async confirm(options: Parameters<typeof confirm>[0]) {
+      setReviewing?.(true)
+      try {
+        return await confirm(options)
+      } finally {
+        setReviewing?.(false)
+      }
+    }
+  }
+}
+
 export function useAction() {
+  const complete = useContext(ActionCompletion)
   const client = useQueryClient()
+  const { pathname, search } = useLocation()
+  const navigate = useNavigate()
+  const intent = new URLSearchParams(search).get("intent")
   return useMutation({
     gcTime: 0,
-    mutationFn: ({ path, body }: { path: string; body: unknown }) => postJson<Result>(api + path, body),
+    mutationFn: ({ path, body }: { path: string; body: unknown }) => postJson<Result>(api + path + (intent ? search : ""), body),
+    onSuccess: (result, { path }) => {
+      if (complete) {
+        if (path.endsWith("/test")) {
+          if ((intent === "preview" || intent === "test") && result.status === "ok") complete("report")
+        } else if (!result.status || result.status === "filed") complete("saved")
+      } else if (intent && !path.endsWith("/test") && !result.status && intent !== "create_target" && intent !== "publish" && intent !== "create_rule") {
+        navigate(pathname, { replace: true })
+      }
+    },
     onSettled: () => {
+      if (intent) return
       void client.invalidateQueries({ queryKey: [root] })
     }
   })
@@ -77,6 +112,9 @@ export function Editor({ path, initial, number, save }: { path: string; initial?
   const { t } = useT("data_invariants")
   const navigate = useNavigate()
   const action = useAction()
+  const { confirm, dialog } = useActionConfirm()
+  const inDialog = useContext(ActionCompletion)
+  const publishing = new URLSearchParams(useLocation().search).get("intent") === "publish"
   const [name, setName] = useState("")
   const [confirmed, setConfirmed] = useState(false)
   const { sql: statement, identity_columns, pagination, cursor, ...options } = initial ?? { sql: "", identity_columns: ["id"] }
@@ -87,7 +125,7 @@ export function Editor({ path, initial, number, save }: { path: string; initial?
   const [extra, setExtra] = useState(json(options))
   const [invalid, setInvalid] = useState<"badJson" | "unsafeInteger" | null>(null)
 
-  function submit(test: boolean) {
+  async function submit(test: boolean) {
     try {
       const settings = parseOptions(extra)
       if (!settings || Array.isArray(settings) || typeof settings !== "object") throw new SyntaxError()
@@ -98,6 +136,21 @@ export function Editor({ path, initial, number, save }: { path: string; initial?
         pagination: parseOptions(page),
         cursor: parseOptions(bounds)
       }
+      if (
+        !test &&
+        publishing &&
+        !(await confirm({
+          message: t("commands.review", { action: t("commands.publish") }),
+          content: (
+            <div>
+              <Text>{t("publishEffect")}</Text>
+              {t("rules")} #{path.split("/").at(-1)} · {t("version")} {number! + 1}
+              <pre className="max-h-60 overflow-auto whitespace-pre-wrap">{json(draft)}</pre>
+            </div>
+          )
+        }))
+      )
+        return
       setInvalid(null)
       action.mutate(
         {
@@ -106,7 +159,7 @@ export function Editor({ path, initial, number, save }: { path: string; initial?
         },
         {
           onSuccess: (result) => {
-            if (!result.rule_id) return
+            if (inDialog || !result.rule_id) return
             const { status, warnings, rows, bytes, duration_ms, explain } = result.test ?? {}
             navigate(root + "/rules/" + result.rule_id, {
               state: { publishedVersion: result.version_id, report: { status, warnings, rows, bytes, duration_ms, explain } }
@@ -123,9 +176,11 @@ export function Editor({ path, initial, number, save }: { path: string; initial?
 
   return (
     <Section.Root>
-      <Section.Header>
-        <Section.Title>{t(number ? "edit" : "newRule")}</Section.Title>
-      </Section.Header>
+      {!inDialog && (
+        <Section.Header>
+          <Section.Title>{t(number ? "edit" : "newRule")}</Section.Title>
+        </Section.Header>
+      )}
       <div className="grid gap-3">
         {!number && save && (
           <label>
@@ -168,6 +223,7 @@ export function Editor({ path, initial, number, save }: { path: string; initial?
             </Button>
           )}
         </div>
+        {dialog}
         {invalid && <Notice tone="danger">{t(invalid)}</Notice>}
         <Feedback action={action} />
       </div>

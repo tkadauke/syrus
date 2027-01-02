@@ -55,6 +55,7 @@ module DataInvariants
     } } }
     provides sidebar_pages: "DataInvariants::SidebarPages"
     provides navigation_provider: "DataInvariants::RuleNavigation"
+    provides action_provider: "DataInvariants::InvariantActions"
     frontend routes: { "data_invariants/Rules" => "app/frontend/routes/Rules.tsx" },
       i18n: [ "app/frontend/i18n/locales/*/data_invariants.json" ]
     DataInvariants::PATHS.each do |path|
@@ -79,6 +80,7 @@ module DataInvariants
     route :post, "/api/v1/app/data_invariants/violations/:violation_id/recheck", to: "api/v1/app/data_invariants#recheck"
     route :get, "/api/v1/app/data_invariants/checks", to: "api/v1/app/data_invariants#checks"
     route :get, "/api/v1/app/data_invariants/checks/:check_id", to: "api/v1/app/data_invariants#check"
+    route :post, "/api/v1/app/data_invariants/checks/:check_id/cancel", to: "api/v1/app/data_invariants#cancel_check"
     route :post, "/api/v1/app/data_invariants/targets", to: "api/v1/app/data_invariants#create_target"
     route :post, "/api/v1/app/data_invariants/targets/:target_id", to: "api/v1/app/data_invariants#update_target"
     route :post, "/api/v1/app/data_invariants/targets/:target_id/rules", to: "api/v1/app/data_invariants#create_rule"
