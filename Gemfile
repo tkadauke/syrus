@@ -8,7 +8,7 @@ gem "propshaft"
 # Use sqlite3 for development/test. Versions starting at 2.11 discard writable
 # connections inherited by the forked RSpec workers, while the suite prepares
 # and pins its transactional primary/search connections before forking.
-gem "sqlite3", ">= 2.1", "< 2.13"
+gem "sqlite3", ">= 2.1", "< 2.11"
 # Use the Puma web server [https://github.com/puma/puma]
 gem "puma", ">= 5.0"
 gem "kubeclient", "~> 4.13"
@@ -130,7 +130,7 @@ group :development, :test do
   # RSpec for tests [https://github.com/rspec/rspec-rails]
   # 8.1.2 regresses transactional fixtures across the primary and search
   # connections, making committed search writes invisible inside examples.
-  gem "rspec-rails", "~> 8.1.2"
+  gem "rspec-rails", "~> 8.1.0", "< 8.1.1"
 end
 
 group :development do
