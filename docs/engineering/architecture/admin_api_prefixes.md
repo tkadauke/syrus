@@ -26,6 +26,11 @@ to drive React UI state belong under `/api/v1/app/admin/*`. If the same
 capability needs both consumers, expose it deliberately on both prefixes and
 keep the payload/auth contract for each consumer explicit.
 
+The Recovery dialogs in Job detail and Chat settings use
+`POST /api/v1/app/admin/recovery/preview` to review a specific target and
+`POST /api/v1/app/admin/recovery/submit` to submit the signed review. These
+UI endpoints preserve the owning repair workflow's confirmation requirements.
+
 The plugin convergence read and local-quarantine recovery action are UI-only
 app-admin routes. Desired-state inspection and apply remain token-authenticated
 operator API operations under `/api/v1/admin/*`.
