@@ -56,7 +56,7 @@ models:
   - path: app/services/repairs/train.rb
     owner: Train
     method: initialize
-    sha: 956404129691a378
+    sha: b5dd632548f53c57
   - path: app/models/job_dependency.rb
     owner: JobDependency
     method: lock_dependency_jobs

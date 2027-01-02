@@ -1,3 +1,4 @@
+import { RecoveryActions } from "../../actions/RecoveryActions"
 import { RelativeTimestamp } from "../../components/RelativeTimestamp"
 import { Button } from "../../components/Button"
 import { PanelMessage } from "../../components/PanelMessage"
@@ -1583,6 +1584,7 @@ export function ChatSettingsDialog({
           </div>
           <span className="mt-1 block text-xs text-gray-500 dark:text-gray-400">{t("mode_hint")}</span>
         </label>
+        <RecoveryActions />
         {mode.isError ? <div className="text-xs text-red-700 dark:text-red-300">{errorMessage(mode.error, t("mode_update_error"))}</div> : null}
         {payload.chat.repository?.repository_path ? (
           <Link

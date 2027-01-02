@@ -50,6 +50,7 @@ const reviewKeys = new Set([
   "user_id",
   "provider",
   "queue_name",
+  "workflow_id",
   "workflow_ids",
   "run_ids",
   "run_id",
@@ -103,8 +104,15 @@ function RecoveryScreen({ request, command, names, finish }: Props) {
   const [busy, setBusy] = useState(false)
   const target = request.targets[0]
   const reset = command === "reset_workspace"
+  const [workTarget, setWorkTarget] = useState("run_id")
+  const reenqueue = command === "reenqueue_work"
   const title = text(command)
-  const lines = review ? reviewLines(review.details) : []
+  const lines = review
+    ? reviewLines(review.details).filter(([key, value]) => {
+        if (key === "operation" && value === command) return false
+        return key !== "job_ids" || target?.type !== "job" || value !== target.id
+      })
+    : []
   const cancel = () => {
     if (!busy) finish()
   }
@@ -152,10 +160,20 @@ function RecoveryScreen({ request, command, names, finish }: Props) {
         {command === "replace_pr_branch_with_workflow_output" && <p className="text-danger">{text("replace")}</p>}
         {command === "cancel_stale_work" && <p className="text-danger">{text("cancel_work")}</p>}
         <fieldset className="space-y-3" disabled={busy || !!review}>
-          {[...names, "reason"].map((name) => (
+          {reenqueue && (
+            <label className="block space-y-1">
+              <span>{text("work_target")}</span>
+              <Select value={workTarget} onChange={(event) => setWorkTarget(event.target.value)}>
+                <option value="run_id">{text("run_id")}</option>
+                <option value="workflow_id">{text("waiting_workflow")}</option>
+              </Select>
+            </label>
+          )}
+          {[...(reenqueue ? [workTarget] : names), "reason"].map((name) => (
             <label key={name} className="block space-y-1">
               <span>
-                {text(name)} {name === "confirmation" && (reset ? "RESET WORKSPACE" : "REPLACE PR BRANCH")}
+                {text(reenqueue && name === "workflow_id" ? "waiting_workflow" : name)}{" "}
+                {name === "confirmation" && (reset ? "RESET WORKSPACE" : "REPLACE PR BRANCH")}
               </span>
               {choices[name] ? (
                 <Select name={name} required defaultValue="">
@@ -183,7 +201,7 @@ function RecoveryScreen({ request, command, names, finish }: Props) {
           <dl className="space-y-2 rounded-[var(--radius-control)] bg-surface-raised p-3">
             {lines.map(([key, value], index) => (
               <div key={key + index} className="grid min-w-0 grid-cols-[minmax(0,2fr)_minmax(0,3fr)] gap-2">
-                <dt className="wrap-anywhere text-text-secondary">{text(key)}</dt>
+                <dt className="wrap-anywhere text-text-secondary">{text(key === "workflow_id" && reenqueue ? "waiting_workflow" : key)}</dt>
                 <dd className="whitespace-pre-wrap wrap-anywhere font-mono">{value}</dd>
               </div>
             ))}

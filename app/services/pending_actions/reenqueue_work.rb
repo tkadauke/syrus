@@ -52,8 +52,11 @@ module PendingActions
       raise PreconditionMoot.new("workflow_id or run_id is required when the Job has no queued Run.", reason_code: "no_queued_run") unless workflow
       raise PreconditionMoot.new("#{workflow.slug} is #{workflow.state}, not queued or running.", reason_code: "inactive_workflow") unless workflow.queued? || workflow.running?
 
+      if payload["first_step_id"] && (!workflow.queued? || workflow.first_step&.id != payload["first_step_id"] || workflow.runs.active.exists?)
+        raise PreconditionMoot.new(I18n.t("recovery_actions.stale"), reason_code: "workflow_already_started")
+      end
       queued_run = workflow.runs.where(state: "queued").reorder(created_at: :desc, id: :desc).first
-      return reenqueue_run!(queued_run) if queued_run
+      return reenqueue_run!(queued_run) if queued_run && !payload["first_step_id"]
 
       raise PreconditionMoot.new("#{workflow.slug} is running but has no queued Run to re-enqueue.", reason_code: "no_queued_run") if workflow.running?
       first_step = workflow.first_step
@@ -77,6 +80,8 @@ module PendingActions
     end
 
     def target_run(job)
+      return if payload["first_step_id"]
+
       if payload["run_id"].present?
         job.runs.find_by(id: payload["run_id"]) ||
           raise(PreconditionMoot.new("Run not found.", reason_code: "run_not_found"))

@@ -1,5 +1,6 @@
 en:
   recovery_actions:
+    no_dead_queue: No queued Run is waiting on an unavailable worker with a live replacement.
     failed: The workspace reset failed. Check the checkout before retrying.
     unapprove: An approved, landing or closed Job cannot have its PR branch replaced.
     title: Recovery
@@ -7,6 +8,7 @@ en:
     reset: The coding workspace was reset to the default branch.
 de:
   recovery_actions:
+    no_dead_queue: Kein wartender Run benötigt einen verfügbaren Ersatz für einen ausgefallenen Worker.
     failed: Das Zurücksetzen ist fehlgeschlagen. Prüfe den Checkout vor dem nächsten Versuch.
     unapprove: Bei genehmigten, landenden oder geschlossenen Jobs kann der PR-Branch nicht ersetzt werden.
     title: Wiederherstellung
@@ -14,6 +16,7 @@ de:
     reset: Der Coding-Arbeitsbereich wurde auf den Standardbranch zurückgesetzt.
 la:
   recovery_actions:
+    no_dead_queue: Nullus processus exspectans operarium substituendum habet.
     failed: Restitutio spatii operis defecit. Exemplar ante iterationem examina.
     unapprove: Ramus PR operis probati, integrandi aut clausi mutari non potest.
     title: Restitutio

@@ -19,3 +19,13 @@ it("rechecks plugin access before opening the protected permission reset", async
     })
   ).toEqual({ status: "cancelled" })
 })
+
+it("discovers the protected reset only while its owner is enabled", async () => {
+  await import("@app/builtInPluginContributions")
+  const { providers } = await import("@app/actions/providers")
+  const find = (plugins: string[]) => providers(plugins).find(({ id }) => id === "syrus_dev.recovery")
+  expect(find([])).toBeUndefined()
+  const loaded = await find(["syrus_dev"])?.load()
+  expect(loaded?.default).toBe(recovery)
+  expect(find([])).toBeUndefined()
+})
