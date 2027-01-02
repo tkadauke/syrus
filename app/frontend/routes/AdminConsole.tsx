@@ -1,3 +1,4 @@
+import { useAdminSection } from "../actions/useAdminSection"
 import { RelativeTimestamp } from "../components/RelativeTimestamp"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import type { ReactNode } from "react"
@@ -54,6 +55,7 @@ export function AdminConsole() {
 }
 
 function ConsoleView({ payload }: { payload: AdminConsolePayload }) {
+  useAdminSection("permissions", "restart", "reaper")
   const { t } = useT("admin")
   return (
     <>
@@ -75,6 +77,7 @@ function ConsoleView({ payload }: { payload: AdminConsolePayload }) {
           warning={payload.settings.runs_paused}
         />
         <TogglePanel
+          id="permissions"
           command={payload.settings.permissions_enforced ? "disable_permission_enforcement" : "enable_permission_enforcement"}
           description={t("console.permissions_description")}
           label={payload.settings.permissions_enforced ? t("console.permissions_disable") : t("console.permissions_enable")}
@@ -97,6 +100,7 @@ function ConsoleView({ payload }: { payload: AdminConsolePayload }) {
 }
 
 function TogglePanel({
+  id,
   title,
   description,
   value,
@@ -108,6 +112,7 @@ function TogglePanel({
   description: string
   value: string
   label: string
+  id?: string
   command: ConsoleCommand
   warning: boolean
 }) {
@@ -123,7 +128,7 @@ function TogglePanel({
   })
 
   return (
-    <section className="rounded border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 p-4">
+    <section id={id} className="rounded border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 p-4">
       <div className="flex items-start justify-between gap-4">
         <div>
           <h2 className="font-medium text-gray-900 dark:text-gray-100">{title}</h2>
@@ -164,7 +169,7 @@ function ReaperPanel() {
   })
 
   return (
-    <section className="rounded border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 p-4">
+    <section id="reaper" className="rounded border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 p-4">
       <div className="flex items-start justify-between gap-4">
         <div>
           <h2 className="font-medium text-gray-900 dark:text-gray-100">{t("console.reap_heading")}</h2>
@@ -222,7 +227,7 @@ function MaintenanceSection({ activeRuns }: { activeRuns: number }) {
   const { t } = useT("admin")
 
   return (
-    <section className="rounded border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900">
+    <section id="restart" className="rounded border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900">
       <div className="border-b border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-800 px-4 py-2 text-xs font-medium uppercase text-gray-500 dark:text-gray-400">
         {t("console.maintenance_heading")}
       </div>

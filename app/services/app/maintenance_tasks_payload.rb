@@ -97,6 +97,7 @@ module App
     def self.serialize_task(task, include_documentation:)
       {
         id: task.id,
+        action_revision: task.updated_at.iso8601(6),
         definition_key: task.definition_key,
         task_key: task.task_key,
         state: task.state,
