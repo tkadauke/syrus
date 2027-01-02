@@ -1,3 +1,4 @@
+import { useQueryClient } from "@tanstack/react-query"
 import { useEffect, useState } from "react"
 import { ActionClient } from "./client"
 import type { ActionContext } from "./context"
@@ -25,6 +26,8 @@ type MenuProps = {
 
 export function PersonalMenu({ store, group, currentName, close, onCompleted }: MenuProps) {
   const { t } = useT("common")
+  const queryClient = useQueryClient()
+  const inbox = store.snapshot().focus?.type === "inbox"
   const [attempt, setAttempt] = useState(0)
   const [client, setClient] = useState<ActionClient>()
   const [rows, setRows] = useState<Row[]>()
@@ -40,26 +43,49 @@ export function PersonalMenu({ store, group, currentName, close, onCompleted }: 
     const actions = new ActionClient(store)
     const unsubscribe = store.subscribe(close)
     setClient(actions)
+    // Refresh is always available in the inbox. An empty result here means
+    // discovery failed. Give startup requests time to drain between reads.
+    const delays = inbox ? [1000, 2000] : []
+    let retryTimer: number | undefined
     async function discover() {
       const results = await actions.search(group, controller.signal)
-      return results.filter((row) => row.id.startsWith("core.personal."))
+      if (controller.signal.aborted) return
+      const personal = results.filter((row) => row.id.startsWith("core.personal."))
+      const delay = delays.shift()
+      if (!personal.length && delay !== undefined) {
+        retryTimer = window.setTimeout(discover, delay)
+        return
+      }
+      setRows(personal)
     }
-    void discover().then(async (initial) => {
-      if (controller.signal.aborted) return
-      // A cold provider can exhaust discovery's time budget. The inbox always
-      // has Refresh, so retry the read once without replaying any operation.
-      const inbox = store.snapshot().focus?.type === "inbox"
-      const results = inbox && !initial.length ? await discover() : initial
-      if (controller.signal.aborted) return
-      if (inbox && !results.length) setError(t("personal.failed"))
-      else setRows(results)
-    })
+    // On startup, finishing one query can immediately enable another. Give
+    // the queue a quiet interval before starting the shared provider clock.
+    // A stuck background query must not prevent discovery or manual retry.
+    let unsubscribeQueries: (() => void) | undefined
+    let deadline: number | undefined
+    function stopWaiting() {
+      unsubscribeQueries?.()
+      window.clearTimeout(deadline)
+      window.clearTimeout(retryTimer)
+    }
+    function start() {
+      stopWaiting()
+      void discover()
+    }
+    if (inbox && attempt === 0 && queryClient.isFetching()) {
+      unsubscribeQueries = queryClient.getQueryCache().subscribe(() => {
+        window.clearTimeout(retryTimer)
+        if (!queryClient.isFetching()) retryTimer = window.setTimeout(start, 350)
+      })
+      deadline = window.setTimeout(start, 6000)
+    } else start()
     return () => {
+      stopWaiting()
       controller.abort()
       unsubscribe()
       actions.dispose()
     }
-  }, [store, close, attempt, group, t])
+  }, [store, close, attempt, group, inbox, queryClient])
 
   useEffect(() => {
     if (!client || !picker) return
@@ -70,6 +96,11 @@ export function PersonalMenu({ store, group, currentName, close, onCompleted }: 
     })
     return () => controller.abort()
   }, [client, picker, query])
+
+  function retryDiscovery() {
+    setRows(undefined)
+    setAttempt((number) => number + 1)
+  }
 
   function back() {
     if (review) setReview(undefined)
@@ -87,9 +118,8 @@ export function PersonalMenu({ store, group, currentName, close, onCompleted }: 
         setPicker(undefined)
         setReview(undefined)
         setQuery("")
-        setRows(undefined)
         setRunning(false)
-        setAttempt((number) => number + 1)
+        retryDiscovery()
         return
       }
       if (result?.status === "completed") onCompleted(operation.row.label)
@@ -158,6 +188,8 @@ export function PersonalMenu({ store, group, currentName, close, onCompleted }: 
           </>
         ) : !rows ? (
           <p>{t("loading")}</p>
+        ) : !rows.length && inbox ? (
+          <p role="alert">{t("personal.discovery_failed")}</p>
         ) : !rows.length ? (
           <p>{t("personal.empty")}</p>
         ) : (
@@ -182,9 +214,12 @@ export function PersonalMenu({ store, group, currentName, close, onCompleted }: 
           </div>
         )}
         {(!review || error) && (
-          <Button variant="secondary" onClick={error ? close : back}>
-            {t(picker && !error ? "personal.back" : "cancel")}
-          </Button>
+          <div className="flex flex-wrap gap-2">
+            <Button variant="secondary" onClick={error ? close : back}>
+              {t(picker && !error ? "personal.back" : "cancel")}
+            </Button>
+            {inbox && rows?.length === 0 && !error && <Button onClick={retryDiscovery}>{t("personal.retry")}</Button>}
+          </div>
         )}
       </div>
     </Modal>

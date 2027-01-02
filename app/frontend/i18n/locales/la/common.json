@@ -4,6 +4,8 @@
     "actions": "Actiones",
     "find": "Destinatum quaere…",
     "empty": "Nullae actiones aut res congruunt.",
+    "discovery_failed": "Actiones nuntiorum onerari non potuerunt.",
+    "retry": "Iterum conare",
     "failed": "Actio perfici non potuit. Renova et iterum conare.",
     "mark_all_read_review": "Omnia nuntia huius rationis ut lecta notas?",
     "delete_theme_review": "Hoc thema proprium in perpetuum deles?",

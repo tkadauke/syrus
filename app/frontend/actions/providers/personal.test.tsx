@@ -207,11 +207,60 @@ it("returns to the local menu when a duplicate preview is cancelled", async () =
   expect(writes).toEqual([])
 })
 
-it("recovers inbox commands on first open when initial discovery returns no rows", async () => {
+it("recovers inbox commands on first open after two missed discovery responses", async () => {
   setup({ surface: "inbox" })
-  vi.mocked(window.fetch).mockResolvedValueOnce(jsonResponse({ rows: [] }))
+  vi.mocked(window.fetch)
+    .mockResolvedValueOnce(jsonResponse({ rows: [] }))
+    .mockResolvedValueOnce(jsonResponse({ rows: [] }))
   fireEvent.click(screen.getByRole("button", { name: "Actions" }))
   expect(await screen.findByRole("button", { name: /Refresh inbox/ })).toBeEnabled()
   expect(screen.getByRole("button", { name: /Mark all read/ })).toBeEnabled()
   expect(screen.getByRole("button", { name: /Mark notification read/ })).toBeEnabled()
+})
+
+it("retries unavailable inbox discovery inside the dialog without invoking a command", async () => {
+  const { writes } = setup({ surface: "inbox" })
+  const fetch = vi.mocked(window.fetch)
+  const available = fetch.getMockImplementation()!
+  fetch.mockImplementation(async (input, init) => (String(input).endsWith("/discover") ? jsonResponse({ rows: [] }) : available(input, init)))
+  fireEvent.click(screen.getByRole("button", { name: "Actions" }))
+  const dialog = within(await screen.findByRole("dialog", { name: "Actions" }))
+  expect(await dialog.findByRole("alert")).toBeVisible()
+  fetch.mockImplementation(available)
+  fireEvent.click(dialog.getByRole("button", { name: "Retry" }))
+  expect(await dialog.findByRole("button", { name: /Refresh inbox/ })).toBeEnabled()
+  expect(writes).toEqual([])
+  expect(screen.queryByRole("status")).toBeNull()
+})
+
+it("keeps first-open inbox discovery pending until startup queries settle", async () => {
+  const { cache } = setup({ surface: "inbox" })
+  function pendingQuery(key: string) {
+    let finish!: () => void
+    const result = cache.fetchQuery({
+      queryKey: [key],
+      queryFn: () =>
+        new Promise<boolean>((resolve) => {
+          finish = () => resolve(true)
+        })
+    })
+    return async () => {
+      finish()
+      await result
+    }
+  }
+
+  const finishSidebar = pendingQuery("sidebar")
+  fireEvent.click(screen.getByRole("button", { name: "Actions" }))
+  const dialog = within(screen.getByRole("dialog", { name: "Actions" }))
+  let finishCount!: () => Promise<void>
+  await act(async () => {
+    await vi.dynamicImportSettled()
+    await finishSidebar()
+    finishCount = pendingQuery("review-count")
+    await vi.dynamicImportSettled()
+  })
+  expect(dialog.getByText(/Loading/)).toBeVisible()
+  await act(finishCount)
+  expect(await dialog.findByRole("button", { name: /Refresh inbox/ })).toBeEnabled()
 })
