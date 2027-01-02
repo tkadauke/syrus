@@ -244,9 +244,9 @@ function Controls({ handle, close, client }: { handle?: string; close: () => voi
             )}
           </div>
           <div className="hidden shrink-0 flex-wrap items-center gap-4 border-t sm:flex border-border px-5 py-3 text-xs text-text-secondary">
-            <span>↑ ↓ {t("actions.move")}</span>
-            <span>↵ {t("actions.select")}</span>
-            <span>Esc {t("archive.cancel")}</span>
+            <span>{t("actions.moveHint")}</span>
+            <span>{t("actions.selectHint")}</span>
+            <span>{t("actions.cancelHint")}</span>
             {handle && <strong className="ml-auto">@{handle}</strong>}
           </div>
         </>
