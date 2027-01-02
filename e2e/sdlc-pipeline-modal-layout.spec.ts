@@ -121,6 +121,7 @@ test("opening a live Epic leaves the filtered Pipeline in the chat dialog", asyn
   const board = dialog.frameLocator("iframe")
   const link = board.getByRole("link", { name: new RegExp(epic.title) })
   await expect(link).toBeVisible()
+  await expect(link).toHaveAttribute("href", `/epics/${epic.slug}`)
   const boardUrl = await link.evaluate((node) => node.ownerDocument.URL)
   await expect(board.getByTestId("history-rail-label").nth(6)).toBeAttached()
   const rail = board.getByTestId("history-rail-scroll")
@@ -132,7 +133,8 @@ test("opening a live Epic leaves the filtered Pipeline in the chat dialog", asyn
   const popup = page.waitForEvent("popup")
   await link.click()
   const detail = await popup
-  await expect(detail).toHaveURL("/epics/EPIC-1")
+  await expect(detail).toHaveURL(`/epics/${epic.id}`)
+  expect(await detail.evaluate(() => window.opener === null)).toBe(true)
   await expect(detail.getByRole("heading", { name: new RegExp(epic.title) })).toBeVisible()
   await expect(detail.getByRole("navigation", { name: "Account" })).toHaveCount(1)
   await expect(page).toHaveURL(chatUrl)
