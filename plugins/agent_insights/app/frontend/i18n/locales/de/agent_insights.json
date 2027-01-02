@@ -1,4 +1,14 @@
 {
+  "commands": {
+    "group": "Einblick",
+    "stale": "Diese Aktion ist nicht mehr verfügbar. Aktualisiere die Seite und versuche es erneut.",
+    "run": "Analyse starten",
+    "review": "Vorschlag prüfen",
+    "discuss": "Vorschlag besprechen",
+    "preview": "Vorschau des Vorschlags",
+    "promote": "Als Erinnerung veröffentlichen",
+    "schedule": "Analysezeitplan bearbeiten"
+  },
   "aria_insights": "Repository-Einblicke",
   "aria_admin_insights": "Admin-Einblicke",
   "loading": "Lade Einblicke…",

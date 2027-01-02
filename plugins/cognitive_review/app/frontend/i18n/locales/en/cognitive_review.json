@@ -1,4 +1,13 @@
 {
+  "commands": {
+    "acknowledged": "Note acknowledged.",
+    "draft": "Draft comment added.",
+    "group": "Review note",
+    "stale": "This action is no longer available. Refresh and try again.",
+    "acknowledge": "Acknowledge note",
+    "discuss": "Start discussion",
+    "reply": "Reply"
+  },
   "actions": {
     "acknowledge": "Acknowledge",
     "acknowledging": "Acknowledging...",

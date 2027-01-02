@@ -1,4 +1,11 @@
 {
+  "commands": {
+    "group": "Main branch",
+    "stale": "This action is no longer available. Refresh and try again.",
+    "graders": "Run graders",
+    "repair": "Repair main branch",
+    "ci": "Check CI now"
+  },
   "plugin": {
     "display_name": "Main branch health",
     "description": "Main branch health plugin for Syrus."

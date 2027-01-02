@@ -16,6 +16,7 @@ module AgentMemory
   INVARIANT_PACK_ROOT = File.expand_path("../config/invariant_packs", __dir__).freeze
 
   syrus_plugin "agent_memory" do
+    provides action_provider: "AgentMemory::ActionProvider"
     provides "data_invariants:rule_pack" => "AgentMemory"
     experimental false
     requires_syrus nil

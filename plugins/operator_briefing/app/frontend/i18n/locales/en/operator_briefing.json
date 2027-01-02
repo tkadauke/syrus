@@ -1,4 +1,16 @@
 {
+  "dive_started": "Dive started.",
+  "commands": {
+    "group": "Briefing",
+    "stale": "This action is no longer available. Refresh and try again.",
+    "regenerate": "Regenerate briefing",
+    "dive": "Dive deeper",
+    "discuss": "Discuss in chat",
+    "feedback": "Send feedback",
+    "sources": "Customize sources",
+    "confirm": "Confirm sources",
+    "subscription": "Manage subscription"
+  },
   "nav_briefing": "Briefing",
   "aria_label": "Operator briefing",
   "load_error": "Unable to load the operator briefing.",

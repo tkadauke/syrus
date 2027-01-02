@@ -4,3 +4,7 @@ la:
       navigation:
         briefing: "Compendium"
         topic: "Argumentum · %{slug}"
+  api:
+    operator_briefing:
+      enable: "Activa"
+      disable: "Inactiva"

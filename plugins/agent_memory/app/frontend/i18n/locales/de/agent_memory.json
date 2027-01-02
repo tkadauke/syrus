@@ -1,4 +1,17 @@
 {
+  "commands": {
+    "group": "Erinnerung",
+    "stale": "Diese Aktion ist nicht mehr verfügbar. Aktualisiere die Seite und versuche es erneut.",
+    "searchGroup": "Suche",
+    "new": "Neue Erinnerung",
+    "edit": "Erinnerung bearbeiten",
+    "delete": "Erinnerung löschen",
+    "publish": "Erinnerung veröffentlichen",
+    "unpublish": "Veröffentlichung zurücknehmen",
+    "preview": "Sicherung vorab ansehen",
+    "backup": "Sicherung erstellen",
+    "search": "Erinnerungen durchsuchen"
+  },
   "nav_memories": "Erinnerungen",
   "heading": "Erinnerungen",
   "description": "Verwalte persistente Agent-Erinnerungen für dein Konto und deine Repositories.",

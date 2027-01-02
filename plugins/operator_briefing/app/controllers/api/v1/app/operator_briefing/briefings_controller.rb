@@ -22,6 +22,13 @@ module Api
 
           def regenerate
             repository = Syrus::Host::Repositories.where(id: Syrus::Host::Repositories.accessible_repository_ids_for(Syrus::Host::Current.user)).find(params[:repository_id])
+            if params.key?(:action_revision)
+              user = Syrus::Host::Current.user
+              unless params[:action_account] == user.id && params[:action_revision] == repository.slug &&
+                  ::OperatorBriefing::ActionProvider.repositories(user).exists?(id: repository.id)
+                return head :conflict
+              end
+            end
             ::OperatorBriefing::BriefingSubscription.find_or_create_by!(user: Syrus::Host::Current.user, repository: repository)
             result = ::OperatorBriefing::Generator.generate!(user: Syrus::Host::Current.user, repository: repository, mode: :on_demand)
 

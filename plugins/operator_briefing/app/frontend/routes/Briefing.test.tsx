@@ -134,3 +134,46 @@ describe("BriefingRoute", () => {
     expect(fetchMock).toHaveBeenNthCalledWith(2, "/api/v1/app/briefing/history?briefing_id=44", expect.anything())
   })
 })
+
+it("opens subscription settings directly from Actions", async () => {
+  renderBriefing(briefingPayload(), "/app-shell/briefing?settings=subscription")
+  expect(await screen.findByRole("dialog")).toHaveTextContent("acme/widgets")
+})
+
+function liveBriefings() {
+  return briefingPayload({
+    repositories: [1, 2].map((id) => ({
+      repository: { id, slug: "acme/repo-" + id, path: "/repositories/" + id },
+      current: {
+        id,
+        slug: "BRIEFING-" + id,
+        live: true,
+        window_start: null,
+        window_end: null,
+        job: { id, slug: "JOB-" + id, title: "Report " + id, state: "running", path: "/jobs/" + id },
+        latest_revision: { id: 10 + id, revision_number: 1, generated_at: null, content_blocks: [] }
+      },
+      history: [],
+      status: { kind: "live", message: null }
+    }))
+  })
+}
+
+it("starts a dive on the requested briefing, even when another repository is first", async () => {
+  renderBriefing(liveBriefings(), "/briefing?reading=2&revision=12&action=dive")
+  const prompt = await screen.findByRole("textbox", { name: "Dive deeper" })
+  fireEvent.change(prompt, { target: { value: "Deployment failures" } })
+  vi.mocked(window.fetch).mockResolvedValueOnce(jsonResponse({ workflow_id: 42, status: "created" }))
+  fireEvent.click(screen.getByRole("button", { name: "Dive deeper" }))
+  expect(await screen.findByText("Dive started.")).toBeInTheDocument()
+  expect(window.fetch).toHaveBeenCalledWith(
+    "/api/v1/app/briefing/2/dive",
+    expect.objectContaining({ method: "POST", body: JSON.stringify({ dive: { selected_text: "Deployment failures" } }) })
+  )
+})
+
+it("refuses to substitute another briefing for a retired revision", async () => {
+  renderBriefing(liveBriefings(), "/briefing?reading=2&revision=9&action=dive")
+  expect(await screen.findByText(/This action is no longer available/)).toBeInTheDocument()
+  expect(screen.queryByRole("button", { name: "Dive deeper" })).not.toBeInTheDocument()
+})

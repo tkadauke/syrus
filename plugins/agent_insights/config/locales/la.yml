@@ -4,3 +4,4 @@ la:
       suggestion_not_found: "Suggestio perspectionis non inventa."
       navigation_label: "Perspectivae"
       navigation_page: "Pagina %{page}"
+      analysis_running: "Analysis iam fit."

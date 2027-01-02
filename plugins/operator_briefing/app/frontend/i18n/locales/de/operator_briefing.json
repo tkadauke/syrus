@@ -1,4 +1,16 @@
 {
+  "dive_started": "Vertiefung gestartet.",
+  "commands": {
+    "group": "Briefing",
+    "stale": "Diese Aktion ist nicht mehr verfügbar. Aktualisiere die Seite und versuche es erneut.",
+    "regenerate": "Briefing neu erstellen",
+    "dive": "Vertiefen",
+    "discuss": "Im Chat besprechen",
+    "feedback": "Feedback senden",
+    "sources": "Quellen anpassen",
+    "confirm": "Quellen bestätigen",
+    "subscription": "Abonnement verwalten"
+  },
   "nav_briefing": "Briefing",
   "aria_label": "Operator-Briefing",
   "load_error": "Das Operator-Briefing konnte nicht geladen werden.",
