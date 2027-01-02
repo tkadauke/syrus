@@ -820,7 +820,7 @@ it("rejects Capture frame (440) when the provider reports a failure", async () =
   renderPanel()
   await screen.findByText("Browser")
   harness.context.publish({ focus: runtimeTarget(8, session) })
-  const [capture] = await harness.search("Capture frame")
+  const [capture] = await harness.client.search("Capture frame", harness.signal, "core.runtime")
   await expect(harness.client.prepare(capture)!.execute()).rejects.toMatchObject({ status: 422, code: "capture_failed" })
   expect(screen.getByText("Browser")).toBeVisible()
 })
@@ -829,7 +829,7 @@ it("binds Runtime Actions 438–441 to the selected live session, updates its co
   const harness = actionHarness({ source: "browser", commands: () => [] })
   onTestFinished(harness.dispose)
   const { context, client } = harness
-  const search = async (term = "") => (await harness.search(term)).filter((row) => row.id.startsWith("core.runtime."))
+  const search = (term = "") => client.search(term, harness.signal, "core.runtime")
   let session = sessionFixture()
   const writes: string[] = []
   mockFetch((url, method) => {
