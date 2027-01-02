@@ -1361,6 +1361,9 @@ describe("RecentChatsSidebar action and marker slot", () => {
 
     const archived = screen.getByRole("link", { name: "Past planning" })
     expect(archived).toHaveAttribute("aria-disabled", "true")
+    expect(archived).toHaveTextContent("Past planning")
+    expect(archived).not.toHaveTextContent("Archived")
+    expect(screen.queryByTestId("recent-chat-marker-slot")).not.toBeInTheDocument()
     expect(screen.getByText("Archived")).toBeInTheDocument()
     expect(screen.queryByRole("button", { name: "Chat actions for Past planning" })).not.toBeInTheDocument()
 
