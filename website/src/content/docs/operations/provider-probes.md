@@ -11,3 +11,7 @@ Provider probes do not create Jobs or workflow records. Results distinguish a
 start failure, a missing or incorrect tool call, a timeout, and a provider
 error, so monitoring can alert on stable codes instead of interpreting error
 messages.
+
+In Actions, administrators can choose **Admin · Probe provider**, select a
+provider and worker operating system, and submit the form. Syrus returns the
+queued probe ID. Queueing a probe does not establish that the provider passed.

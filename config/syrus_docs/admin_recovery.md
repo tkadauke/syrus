@@ -108,3 +108,16 @@ Restart mechanics and deployed recovery procedures live in [admin recovery
 operations](../../docs/engineering/operations/admin-recovery.md). Admin React
 mutation-feedback internals live in [admin recovery
 architecture](../../docs/engineering/architecture/admin-recovery.md).
+
+## Administrative Actions
+
+Administrators can choose an eligible target in Actions. On a process, user
+or maintenance task detail page, check the current record before continuing.
+If the record has changed, refresh and review it again. Workspace cleanup
+removes the option to retry from that workspace. Releasing a routing hold
+requires a reason.
+
+**Start polling** starts all configured platform connectors. **Resume polling**
+restores recurring repository polling. **Refresh installation** queues a sync
+of all GitHub App installations. Manage instance accounts and provider settings
+on the Connected Accounts administration screen when available.

@@ -3,6 +3,11 @@ module Api
     module App
       class ReportIssueController < BaseController
         def create
+          repository = AppSetting.report_issue_repo_slug
+          if params.key?(:action_account) && (!Current.user.admin? || current_invocation_context ||
+              params[:action_account] != Current.user.id || params[:expected_repository] != repository)
+            return render_error("stale_action", I18n.t("admin_operations.unavailable"), status: :conflict)
+          end
           if Current.user.github_token.blank?
             render_error(
               "github_token_required",
@@ -20,7 +25,7 @@ module Api
           end
 
           issue = GithubClient.for_user(Current.user).create_issue(
-            AppSetting.report_issue_repo_slug,
+            repository,
             title: title,
             body: body
           )

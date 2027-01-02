@@ -72,5 +72,13 @@
       "backup_export": "exportatio exemplaris",
       "backup_import": "importatio exemplaris"
     }
+  },
+  "operations": {
+    "add_account": "Rationem instantiae adde",
+    "remove_account": "Rationem instantiae remove",
+    "edit_provider": "Configurationem provisoris muta",
+    "administration": "Administratio",
+    "removed": "Ratio disiuncta est.",
+    "unavailable": "Haec ratio aut provisor iam non praesto est."
   }
 }

@@ -1,3 +1,4 @@
+import { useAdminTarget } from "../actions/useAdminTarget"
 import { RelativeTimestamp } from "../components/RelativeTimestamp"
 import { routePrefix } from "../lib/routing"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
@@ -109,6 +110,7 @@ export function AdminUserDetailRoute() {
     queryFn: () => fetchAdminUser(id),
     enabled: id.length > 0
   })
+  useAdminTarget("user", user.data)
 
   return (
     <Page.Root aria-label={t("users.aria_detail")} gutter="responsive">
