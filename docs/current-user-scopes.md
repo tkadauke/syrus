@@ -169,6 +169,7 @@ per-user/private:
   - app/controllers/api/v1/app/diff_review_comments_controller.rb
   - app/controllers/api/v1/app/diff_review_versions_controller.rb
   - app/controllers/api/v1/app/direct_jobs_controller.rb
+  - app/controllers/api/v1/app/epic_actions_controller.rb
   - app/controllers/api/v1/app/epics_controller.rb
   - plugins/mockups/app/controllers/api/v1/app/mockups_controller.rb
   - app/controllers/api/v1/app/preview_panels_controller.rb
@@ -439,6 +440,7 @@ instead of broader model scopes.
 | `plugins/scheduled_tasks/app/controllers/api/v1/app/cron_templates_controller.rb` | per-user/private | Cron templates and selectable repositories are scoped to the current user. |
 | `app/controllers/api/v1/app/dashboard_controller.rb` | per-user/private | Dashboard payload, preferences, bulk job actions, tags, approvals, and broadcasts operate on `Current.user` jobs/epics/tags. |
 | `app/controllers/api/v1/app/direct_jobs_controller.rb` | per-user/private | Direct jobs can only be created in active repositories owned by the current user, using that user's configured agent providers. |
+| `app/controllers/api/v1/app/epic_actions_controller.rb` | per-user/private | Binds previews and writes to the signed-in account. Resolves visible Epics through the policy scope and rechecks repository access, role, ownership and revision before acting. |
 | `app/controllers/api/v1/app/epics_controller.rb` | per-user/private | Epic create/update paths use `Current.user.epics`; repository choices come from the same user. Index/find/dependency-target lookups go through `EpicPolicy` (`policy_scope(Epic)`, exactly `Epic.accessible_to(Current.user)` — see [Policy layer](#policy-layer-repositoryjobepic)); unclaim, reassign, and state-advancement checks are `EpicPolicy` predicates. |
 | `app/controllers/api/v1/app/filters_controller.rb` | per-user/private | Foreign-key filter options resolve against user-owned repositories, epics, jobs, and tags. Hostnames are a cross-system option but only labels, not user data. |
 | `app/controllers/api/v1/app/diff_review_comments_controller.rb` | team-visible | Diff review threads hang off a Job resolved through `policy_scope(Job)`, so everyone who can see the Job sees the thread; `Current.user` is the comment's author and the actor authorization checks for mutations. |
