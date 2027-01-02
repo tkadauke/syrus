@@ -1,3 +1,4 @@
+import { useActionPublisher } from "@app/pluginSdk"
 import { useQuery } from "@tanstack/react-query"
 import { useCallback, useEffect, useState } from "react"
 import { createPortal } from "react-dom"
@@ -72,6 +73,9 @@ export function useResourceDetail() {
 // apply -- the drawer never issues anything but the describe GET.
 export function ResourceDetailDrawer({ clusterId, selection, onClose }: { clusterId: number; selection: ResourceDetailSelection | null; onClose: () => void }) {
   const { t } = useT("k8s_cluster")
+  useActionPublisher(
+    selection ? { focus: { type: "cluster_resource", id: selection.name, revision: [clusterId, selection.kind, selection.namespace ?? ""].join("/") } } : {}
+  )
   const detail = useQuery({
     queryKey: ["k8s_cluster", "describe", selection?.kind, clusterId, selection?.namespace, selection?.name],
     queryFn: () => DETAIL_FETCHERS[selection!.kind](clusterId, selection!.namespace ?? "", selection!.name),

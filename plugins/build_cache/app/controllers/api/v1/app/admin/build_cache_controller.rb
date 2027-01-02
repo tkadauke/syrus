@@ -10,6 +10,8 @@ module Api
         # separate `confirm` call actually mutates the bucket. See
         # BuildCache::ClearRequest.
         class BuildCacheController < Syrus::Host::AppAdminController
+          before_action :check_action_account
+
           def show
             render json: payload.show(include_stats: include_stats?)
           end
@@ -31,7 +33,7 @@ module Api
 
           def confirm_clear_request
             request = BuildCache::ClearRequest.find(params[:id])
-            if request.confirm!(user: Syrus::Host::Current.user)
+            if request.confirm!(user: Syrus::Host::Current.user, expected_revision: params[:revision])
               render json: payload.request(request.reload)
             else
               render_error("cannot_confirm", "Request is no longer pending, or the build cache bucket is not configured.",
@@ -41,7 +43,7 @@ module Api
 
           def cancel_clear_request
             request = BuildCache::ClearRequest.find(params[:id])
-            if request.cancel!
+            if request.cancel!(expected_revision: params[:revision])
               render json: payload.request(request.reload)
             else
               render_error("cannot_cancel", "Request is no longer pending.", status: :unprocessable_content)
@@ -49,6 +51,13 @@ module Api
           end
 
           private
+
+          def check_action_account
+            return unless params[:account] || params[:revision]
+
+            head :conflict unless BuildCache.enabled? && current_user.id.to_s == params[:account].to_s &&
+              !Syrus::Host::Current.delegated_repository_ids
+          end
 
           def payload
             ::BuildCache::Payload.new(params: params)

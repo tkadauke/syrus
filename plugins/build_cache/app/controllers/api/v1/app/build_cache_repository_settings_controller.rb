@@ -12,7 +12,14 @@ module Api
           repository = find_repository
           return unless repository
 
-          render json: settings_json(BuildCache::RepositorySettings.for_repository(repository))
+          data = settings_json(BuildCache::RepositorySettings.for_repository(repository))
+          if params[:revision]
+            return unless authorize_repository_admin!(repository)
+            return head :conflict unless current_target?(repository)
+
+            data[:repository] = "#{repository.owner}/#{repository.name}"
+          end
+          render json: data
         end
 
         def update
@@ -20,6 +27,21 @@ module Api
           return unless repository
           return unless authorize_repository_admin!(repository)
 
+          repository.with_lock do
+            return head :conflict if params[:revision] && !current_target?(repository)
+
+            save_settings(repository)
+          end
+        end
+
+        private
+
+        def current_target?(repository)
+          BuildCache.enabled? && current_user.admin? && !Syrus::Host::Current.delegated_repository_ids &&
+            current_user.id.to_s == params[:account].to_s && BuildCache::Actions.revision(repository) == params[:revision]
+        end
+
+        def save_settings(repository)
           settings = BuildCache::RepositorySettings.for_repository(repository) ||
             BuildCache::RepositorySettings.new(repository: repository)
           settings.assign_attributes(settings_params)
@@ -30,8 +52,6 @@ module Api
             render_error("validation_failed", settings.errors.full_messages.to_sentence, status: :unprocessable_content)
           end
         end
-
-        private
 
         def find_repository
           repo = Syrus::Host::RepositoryRecord.accessible_to(Syrus::Host::Current.user).active.find_by(id: params[:id])

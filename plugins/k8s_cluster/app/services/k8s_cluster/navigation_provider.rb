@@ -58,6 +58,5 @@ module K8sCluster
 
       !label.match?(/\b(?:\d{1,3}\.){3}\d{1,3}\b|-----BEGIN|\bBearer\s+|\beyJ[\w-]+\.[\w-]+\.[\w-]+/i)
     end
-    private_class_method :safe_label?
   end
 end

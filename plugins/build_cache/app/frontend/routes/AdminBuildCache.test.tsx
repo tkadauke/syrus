@@ -39,12 +39,12 @@ function pendingRequestPayload(overrides: Record<string, unknown> = {}) {
   }
 }
 
-function renderPage(fetchImpl: (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>) {
+function renderPage(fetchImpl: (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>, entry = "/admin/build_cache") {
   vi.spyOn(window, "fetch").mockImplementation(fetchImpl as any)
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   render(
     <QueryClientProvider client={client}>
-      <MemoryRouter>
+      <MemoryRouter initialEntries={[entry]}>
         <AdminBuildCache />
       </MemoryRouter>
     </QueryClientProvider>
@@ -53,6 +53,30 @@ function renderPage(fetchImpl: (input: RequestInfo | URL, init?: RequestInit) =>
 
 describe("AdminBuildCache", () => {
   afterEach(() => vi.restoreAllMocks())
+
+  it("saves a scoped repository opt-in", async () => {
+    const writes: unknown[] = []
+    renderPage(async (input, init) => {
+      expect(String(input)).toContain("/repositories/42/build_cache_settings?account=1&revision=v1")
+      if (init?.method === "PATCH") writes.push(JSON.parse(String(init.body)))
+      return jsonResponse({ repository: "org/project", basedirs_safe: false })
+    }, "/admin/build_cache?operation=settings&target=42&account=1&revision=v1")
+    const checkbox = await screen.findByRole("checkbox", { name: /Normalize workspace paths/ })
+    expect(screen.getByText(/org\/project/)).toBeVisible()
+    fireEvent.click(checkbox)
+    fireEvent.click(screen.getByRole("button", { name: "Save" }))
+    expect(await screen.findByText("Cache settings saved.")).toBeVisible()
+    expect(writes).toEqual([{ basedirs_safe: true }])
+  })
+
+  it("hides a replacement request during a protected handoff", async () => {
+    renderPage(
+      async () => jsonResponse(buildCachePayload({ pending_request: pendingRequestPayload({ id: 8, updated_at: "v2" }) })),
+      "/admin/build_cache?operation=confirm&target=7&account=1&revision=v1"
+    )
+    expect(await screen.findByText(/target has changed/)).toBeVisible()
+    expect(screen.queryByTestId("build-cache-pending-request")).toBeNull()
+  })
 
   it("keeps host-local Xcode clearing available when SCCACHE_BUCKET is unset", async () => {
     renderPage(() => Promise.resolve(jsonResponse(buildCachePayload({ configured: false, stats: null }))))

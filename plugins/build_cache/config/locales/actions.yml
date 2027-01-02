@@ -1,0 +1,12 @@
+en:
+  build_cache:
+    pending: "Review the pending request first."
+    unconfigured: "Configure the cache bucket first."
+de:
+  build_cache:
+    pending: "Prüfe zuerst die offene Anfrage."
+    unconfigured: "Richte zuerst den Cache-Bucket ein."
+la:
+  build_cache:
+    pending: "Primum petitionem pendentem inspice."
+    unconfigured: "Primum receptaculum configura."

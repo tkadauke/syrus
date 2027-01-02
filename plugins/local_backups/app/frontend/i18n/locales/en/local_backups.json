@@ -1,4 +1,18 @@
 {
+  "commands": {
+    "validate_done": "Backup validated.",
+    "pin_done": "Backup pinned.",
+    "unpin_done": "Backup unpinned.",
+    "group": "Backup",
+    "create": "Create backup",
+    "validate": "Validate backup",
+    "pin": "Pin backup",
+    "unpin": "Unpin backup",
+    "delete": "Delete backup",
+    "download": "Download backup",
+    "stale": "This backup has changed or is unavailable.",
+    "queued": "Backup queued."
+  },
   "nav_local_backups": "Local Backups",
   "page_title": "Local Backups — Admin",
   "aria_main": "Local backup inventory",

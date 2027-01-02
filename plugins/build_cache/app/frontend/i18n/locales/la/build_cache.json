@@ -1,4 +1,18 @@
 {
+  "commands": {
+    "cancelled": "Petitio revocata est.",
+    "group": "Memoria temporaria",
+    "request": "Purgationem pete",
+    "confirm": "Purgationem confirma",
+    "cancel": "Petitionem revoca",
+    "settings": "Optiones memoriae repositorii muta",
+    "stale": "Destinatio mutata est. Iterum elige.",
+    "normalize": "Semitas operis ad sccache normaliza",
+    "warning": "Activa tantum si semitae in fasciculis probationum stabiles sunt. Aliter mensura falsa esse potest.",
+    "save": "Serva",
+    "saved": "Optiones servatae sunt.",
+    "close": "Claude"
+  },
   "nav_build_cache": "Thesaurus Aedificationis",
   "page_title_build_cache": "Thesaurus Aedificationis — Administratio",
   "build_cache": {

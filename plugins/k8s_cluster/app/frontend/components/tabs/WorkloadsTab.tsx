@@ -1,3 +1,4 @@
+import { useLocation } from "react-router-dom"
 import { useQuery } from "@tanstack/react-query"
 import { useState } from "react"
 import { PanelMessage } from "@app/components/PanelMessage"
@@ -57,6 +58,7 @@ export function WorkloadsTab({ clusterId, namespace }: { clusterId: number; name
 function PodsTable({ clusterId, namespace }: { clusterId: number; namespace: string | null }) {
   const { t } = useT("k8s_cluster")
   const detail = useResourceDetail()
+  const filtering = new URLSearchParams(useLocation().search).get("operation") === "pods"
   const { query, setQuery } = useTableSearch()
   const pods = useQuery({
     queryKey: ["k8s_cluster", "pods", clusterId, namespace],
@@ -101,7 +103,7 @@ function PodsTable({ clusterId, namespace }: { clusterId: number; namespace: str
 
   return (
     <>
-      <TableSearch onChange={setQuery} query={query} />
+      <TableSearch autoFocus={filtering} onChange={setQuery} query={query} />
       {pods.data.truncated ? <TruncatedNotice /> : null}
       {visible.length === 0 ? (
         <SearchNoMatches />

@@ -9,6 +9,14 @@ description: How Syrus plugins extend UI, tools, prompts, graders, previews, and
 
 Enabled plugins can contribute commands through `action_provider`. Owners supply labels, icons, aliases and eligibility rules. Commands can use the current record, a selection or an explicit target. The SDK supports browser operations and authorized target lookup. Mutations remain in the owning workflow, which checks permissions and revisions again. Registering an action does not add a Go to… destination or record a visit.
 
+Administrators can use the Local Backups, Build Cache and K8s Cluster Viewer
+action providers when those plugins are enabled. Choose a backup, pending
+request, repository or cluster by name or identifier. Deleting or downloading
+a backup, confirming a cache clear and managing cluster connections open the
+owning screen. In the cluster browser, pod logs retain the selected namespace.
+**Copy resource name** copies just the name from the open resource details
+or selected log pod.
+
 ## Navigation providers
 
 Plugins can register read-only destinations through `navigation_provider`. A provider can contribute to All, join a standard category, or declare an ordered, localized tab. The SDK supports local matching and server search without requiring a search index. Saved identities resolve through the enabled owner under current permissions. A search plugin can discover a destination without owning it.
