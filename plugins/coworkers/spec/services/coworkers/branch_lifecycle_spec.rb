@@ -177,6 +177,21 @@ RSpec.describe Coworkers::BranchLifecycle do
     expect(side.reload).to be_deleted
   end
 
+  it "rejects stale side chat writes when archive wins between reading the parent and mutating" do
+    side = ChatSession.create!(user: owner)
+    Coworkers::Chat.create!(coworker:, chat_session: side, role: "side")
+    side.soft_delete_by!(owner)
+    pending = ChatSession.preload(coworker_chat: :coworker).find(side.id)
+    expect(pending.independently_archivable?).to be(true)
+
+    lifecycle.archive!
+    pending.with_parent_archive_lock(visibility_only: false) { pending.restore_from_archive! }
+    participant = pending.chat_participants.find_by!(user: owner)
+    pending.with_parent_archive_lock(visibility_only: true) { participant.update!(hidden_at: nil) }
+    expect(side.reload).to be_deleted
+    expect(participant.reload.hidden_at).to be_present
+  end
+
   it "repairs only deleted main chats of active or paused coworkers, once" do
     chats = %w[active paused archived].map do |state|
       person = Coworkers::Coworker.create!(owner_user: owner, name: state, handle: "test-#{state}", state:, workspace_repo: coworker.workspace_repo)
