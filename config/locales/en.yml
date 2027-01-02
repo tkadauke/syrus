@@ -972,6 +972,8 @@ en:
         repository_change_too_late: "Repository can only be changed before the first message."
 
     base:
+      review_running: "A review retry is already in progress."
+      approve_before_deploy: "Approve the Job before deploying."
       stale_job: "This Job changed after it was displayed. Review its current state before acting."
       approval_job_changed: "The Job changed. Review it again before approving."
       stored_file_missing: "This file is no longer in storage."

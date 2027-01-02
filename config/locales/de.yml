@@ -912,6 +912,8 @@ de:
         repository_change_too_late: "Das Repository kann nur vor der ersten Nachricht geändert werden."
 
     base:
+      review_running: "Die Wiederholung des Reviews läuft bereits."
+      approve_before_deploy: "Gib den Job vor dem Deployment frei."
       stale_job: "Dieser Job hat sich seit der Anzeige geändert. Prüfe den aktuellen Stand, bevor du handelst."
       approval_job_changed: "Der Job hat sich geändert. Prüfe ihn erneut, bevor du ihn genehmigst."
       stored_file_missing: "Diese Datei ist nicht mehr im Speicher vorhanden."

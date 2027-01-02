@@ -3,7 +3,11 @@ class PostImplementationReviewRecovery
     def success? = error.blank?
   end
 
-  def self.retry(warning:, actor:)
+  def self.retry(warning:, actor:, &guard)
+    with_recovery_lock(warning, guard) { launch_retry(warning, actor) }
+  end
+
+  def self.launch_retry(warning, actor)
     return failure(warning, "This warning is already resolved.") unless warning.pending?
     return failure(warning, "Only post-implementation review warnings can be retried.") unless eligible?(warning)
     return failure(warning, "The implementation PR is not available for review.") unless warning.job.pr_number.present?
@@ -29,11 +33,9 @@ class PostImplementationReviewRecovery
     failure(warning, "Another workflow is already active for this Job.")
   end
 
-  def self.skip(warning:, actor:)
-    return failure(warning, "Only post-implementation review warnings can be skipped.") unless eligible?(warning)
-
-    warning.with_lock do
-      warning.reload(lock: true)
+  def self.skip(warning:, actor:, &guard)
+    with_recovery_lock(warning, guard) do
+      return failure(warning, "Only post-implementation review warnings can be skipped.") unless eligible?(warning)
       return Result.new(workflow: nil, run: nil, warning: warning, error: nil) unless warning.pending?
 
       warning.update!(
@@ -48,7 +50,19 @@ class PostImplementationReviewRecovery
     Result.new(workflow: nil, run: nil, warning: warning, error: nil)
   end
 
+  # Retry is Job-wide. Two different warnings can refer to the same active review.
+  def self.with_recovery_lock(warning, guard)
+    job = warning.job
+    job.with_lock do
+      warning.with_lock do
+        warning.job = job
+        guard&.call(warning)
+        yield
+      end
+    end
+  end
+
   def self.eligible?(warning) = warning.kind == PostImplementationReviewFailure::KIND
   def self.failure(warning, message) = Result.new(workflow: nil, run: nil, warning: warning, error: message)
-  private_class_method :eligible?, :failure
+  private_class_method :eligible?, :failure, :with_recovery_lock, :launch_retry
 end

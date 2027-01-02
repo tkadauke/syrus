@@ -642,6 +642,7 @@ module App
       def workflow_warning_json(warning)
         {
           id: warning.id,
+          action_revision: warning.updated_at.iso8601(6),
           kind: warning.kind,
           severity: warning.severity,
           title: warning.redacted_title,

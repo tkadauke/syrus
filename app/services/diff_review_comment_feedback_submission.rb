@@ -1,4 +1,6 @@
 class DiffReviewCommentFeedbackSubmission
+  class StaleSelection < StandardError; end
+
   ALLOWED_JOB_STATES = %w[implemented approved failed].freeze
   RETRYABLE_WORKFLOW_STATES = %w[failed cancelled].freeze
 
@@ -6,21 +8,47 @@ class DiffReviewCommentFeedbackSubmission
     def success? = error.blank?
   end
 
-  def self.call(job:, comment_ids:, actor:, diff_review_version: nil)
-    new(job: job, comment_ids: comment_ids, actor: actor, diff_review_version: diff_review_version).call
+  def self.call(job:, comment_ids:, actor:, diff_review_version: nil, action_revisions: nil)
+    new(job:, comment_ids:, actor:, diff_review_version:, action_revisions:).call
   end
 
-  def initialize(job:, comment_ids:, actor:, diff_review_version:)
+  def initialize(job:, comment_ids:, actor:, diff_review_version:, action_revisions: nil)
     @job = job
+    @action_revisions = action_revisions
+    @requested_ids = Array(comment_ids).map(&:to_s).sort if action_revisions
     @comment_ids = Array(comment_ids).filter_map { |id| id.to_s.presence&.to_i }.uniq
     @actor = actor
     @diff_review_version = diff_review_version
   end
 
   def call
-    return Result.new(workflow: nil, comments: [], error: "Select at least one diff comment to submit.") if comment_ids.empty?
+    return submit(selected_comments) unless @action_revisions
 
-    comments = selected_comments
+    # Serialize with chat feedback and keep the confirmed rows locked through
+    # workflow creation and the transition from draft to submitted.
+    job.with_lock do
+      comments = selected_comments
+      raise StaleSelection unless confirmed_selection?(comments)
+
+      submit(comments)
+    end
+  rescue ActiveRecord::RecordInvalid => e
+    Result.new(workflow: nil, comments: [], error: e.record.errors.full_messages.to_sentence)
+  end
+
+  private
+
+  def confirmed_selection?(comments)
+    return false unless diff_review_version && actor && comments.any?
+    return false unless @requested_ids == @action_revisions.keys.sort && comments.size == @requested_ids.size
+
+    comments.all? do |comment|
+      comment.user_id == actor.id && @action_revisions[comment.id.to_s] == comment.updated_at.iso8601(6)
+    end
+  end
+
+  def submit(comments)
+    return Result.new(workflow: nil, comments: [], error: "Select at least one diff comment to submit.") if comment_ids.empty?
     return Result.new(workflow: nil, comments: [], error: "No pending or retryable diff comments were selected.") if comments.empty?
 
     result = ChatFeedbackSubmission.call(
@@ -37,11 +65,7 @@ class DiffReviewCommentFeedbackSubmission
     comments.each { |comment| mark_submitted!(comment, result.workflow) }
 
     Result.new(workflow: result.workflow, comments: comments, error: nil)
-  rescue ActiveRecord::RecordInvalid => e
-    Result.new(workflow: nil, comments: [], error: e.record.errors.full_messages.to_sentence)
   end
-
-  private
 
   attr_reader :job, :comment_ids, :actor, :diff_review_version
 
@@ -50,6 +74,7 @@ class DiffReviewCommentFeedbackSubmission
        .includes(:user, :workflow, :diff_review_version)
        .where(id: comment_ids)
        .for_diff_review_version(diff_review_version&.id)
+       .lock(!@action_revisions.nil?)
        .ordered
        .select { |comment| submittable_comment?(comment) }
        .to_a

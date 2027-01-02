@@ -35,7 +35,7 @@ module Api
           job = find_job
           return unless authorize_job_review!(job)
 
-          comment = find_versioned_comment(job)
+          return unless comment = find_versioned_comment(job)
           if comment.update(comment_params.except(:diff_review_version_id))
             render json: { comments: comments_payload(job, [ comment ], version: comment.diff_review_version)[:comments] }
           else
@@ -47,7 +47,7 @@ module Api
           job = find_job
           return unless authorize_job_review!(job)
 
-          comment = find_versioned_comment(job)
+          return unless comment = find_versioned_comment(job)
           unless comment.state == "draft"
             render_error("validation_failed", "Only draft comments can be deleted.", status: :unprocessable_content)
             return
@@ -61,7 +61,7 @@ module Api
           job = find_job
           return unless authorize_job_review!(job)
 
-          comment = find_versioned_comment(job)
+          return unless comment = find_versioned_comment(job)
           comment.resolve!
           render json: { comments: comments_payload(job, [ comment ], version: comment.diff_review_version)[:comments] }
         end
@@ -70,7 +70,7 @@ module Api
           job = find_job
           return unless authorize_job_review!(job)
 
-          parent = find_versioned_comment(job)
+          return unless parent = find_versioned_comment(job)
           reply = parent.build_reply(user: Current.user, body: params[:body])
           if reply.save
             render json: { comments: comments_payload(job, [ reply ], version: parent.diff_review_version)[:comments] }, status: :created
@@ -83,9 +83,15 @@ module Api
           job = find_job
           return unless authorize_job_review!(job)
 
+          if params.key?(:action_revisions)
+            revisions = params[:action_revisions]
+            raise DiffReviewCommentFeedbackSubmission::StaleSelection unless revisions.is_a?(ActionController::Parameters) && !params[:all_versions]
+          end
+
           result = DiffReviewCommentFeedbackSubmission.call(
             job: job,
             comment_ids: params[:comment_ids],
+            action_revisions: revisions,
             diff_review_version: ActiveModel::Type::Boolean.new.cast(params[:all_versions]) ? nil : selected_version(job),
             actor: Current.user
           )
@@ -104,6 +110,8 @@ module Api
             },
             comments: comments_payload(job, result.comments, version: nil)[:comments]
           }, status: :created
+        rescue DiffReviewCommentFeedbackSubmission::StaleSelection
+          render_error("stale_comment", I18n.t("api.base.stale_job"), status: :conflict)
         end
 
         private
@@ -144,7 +152,17 @@ module Api
           version = selected_version(job)
           raise ActiveRecord::RecordNotFound unless version
 
-          job.diff_review_comments.for_diff_review_version(version.id).find(params[:id])
+          comment = job.diff_review_comments.for_diff_review_version(version.id).find(params[:id])
+          return comment unless params.key?(:action_revision)
+
+          owned_draft = comment.user_id == Current.user.id && comment.state == "draft"
+          editable = !%w[update destroy].include?(action_name) || owned_draft
+          if editable && !%w[resolved superseded].include?(comment.state) && params[:action_revision] == comment.updated_at.iso8601(6)
+            return comment
+          end
+
+          render_error("stale_comment", I18n.t("api.base.stale_job"), status: :conflict)
+          nil
         end
 
         def filter_surfaces(scope)
