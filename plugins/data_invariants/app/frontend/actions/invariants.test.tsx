@@ -65,6 +65,7 @@ function setup(type = "invariant_rule", state = "queued") {
       return jsonResponse({ rule, version })
     }
     writes.push(String(url))
+    if (String(url).includes("/test?")) return jsonResponse({ status: "ok" })
     return jsonResponse({ state })
   })
   return { ...harness, writes, reads }
@@ -175,4 +176,36 @@ it("removes a draft when plugin access disappears while the form is open", async
   expect(await result).toBeUndefined()
   expect(screen.queryByRole("dialog")).toBeNull()
   expect(writes).toEqual([])
+})
+
+it("returns from publish confirmation to the edited SQL on a single Escape", async () => {
+  const { client, context, search, writes } = setup()
+  context.publish({ current: rule })
+  const [row] = await search("Publish rule")
+  const result = client.prepare(row)!.execute(true)
+  const sql = "SELECT id FROM owners WHERE active"
+  fireEvent.change(await screen.findByRole("textbox", { name: "Read-only SQL query" }), { target: { value: sql } })
+  const save = screen.getByRole("button", { name: "Test and save version" })
+  save.focus()
+  fireEvent.click(save)
+  await screen.findByRole("dialog", { name: "Confirm Publish rule" })
+  fireEvent.keyDown(document.activeElement!, { key: "Escape" })
+  await waitFor(() => expect(screen.queryByRole("dialog", { name: "Confirm Publish rule" })).toBeNull())
+  expect(screen.getByRole("textbox", { name: "Read-only SQL query" })).toHaveValue(sql)
+  expect(save).toHaveFocus()
+  fireEvent.keyDown(save, { key: "Escape" })
+  expect(await result).toEqual({ status: "cancelled" })
+  expect(writes).toEqual([])
+})
+
+it("tests the selected version from activation without activating it", async () => {
+  const { client, context, search, writes } = setup()
+  context.publish({ current: rule })
+  const [row] = await search("Activate rule")
+  const result = client.prepare(row)!.execute(true)
+  fireEvent.click(await screen.findByRole("button", { name: "Test query" }))
+  expect(await screen.findByRole("status")).toHaveTextContent("ok")
+  expect(writes).toEqual(["/api/v1/app/data_invariants/rules/8/test?intent=activate&actor=1&revision=original"])
+  fireEvent.click(screen.getByRole("button", { name: "Back" }))
+  expect(await result).toEqual({ status: "cancelled" })
 })

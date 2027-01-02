@@ -39,6 +39,7 @@ module DataInvariants
         rule_ids = target.persisted? ? target.rules.lock.order(:id).pluck(:id) : []
         if target.persisted?
           target.lock!
+          yield if block_given?
           deny! unless target.rules.lock.order(:id).pluck(:id) == rule_ids
         end
         deny! unless target.replica_credential_id.present? == replica_connection_id.present?
