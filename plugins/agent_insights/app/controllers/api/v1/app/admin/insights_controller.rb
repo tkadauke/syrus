@@ -26,6 +26,8 @@ module Api
             "retired_at" => [ "agent_insight_suggestions.retired_at" ]
           }.freeze
 
+          around_action :guard_promotion, only: :promote_memory, if: -> { params.key?(:action_revision) }
+
           def index
             page     = page_param
             per_page = per_page_param
@@ -89,6 +91,19 @@ module Api
           end
 
           private
+
+          def guard_promotion
+            user = Syrus::Host::Current.user
+            provider = AgentInsights::ActionProvider
+            AgentInsights::Suggestion.transaction do
+              record = provider.suggestions(user, "promote").lock.find_by(id: params[:id])
+              if record && params[:action_account] == user.id && params[:action_revision] == provider.identity(record)[:revision]
+                yield
+              else
+                head :conflict
+              end
+            end
+          end
 
           def current_filter(active_folder: self.active_smart_folder, raw_params: params)
             Syrus::Host::Filters::SmartFolderResolution.call(

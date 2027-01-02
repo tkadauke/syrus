@@ -17,14 +17,16 @@ export type CognitiveReviewNotesPayload = {
   note: CognitiveReviewNotePayload
 }
 
-export function acknowledgeCognitiveReviewNote(jobId: number, noteId: number) {
-  return postJson<CognitiveReviewNotesPayload>(`/api/v1/app/jobs/${jobId}/review_notes/${noteId}/acknowledge`)
+type ActionGuard = { action_account: number; action_revision: string }
+
+export function acknowledgeCognitiveReviewNote(jobId: number, noteId: number, guard?: ActionGuard) {
+  return postJson<CognitiveReviewNotesPayload>(`/api/v1/app/jobs/${jobId}/review_notes/${noteId}/acknowledge`, guard)
 }
 
-export function startCognitiveReviewNoteDiscussion(jobId: number, noteId: number, message?: string) {
+export function startCognitiveReviewNoteDiscussion(jobId: number, noteId: number, message?: string, guard?: ActionGuard) {
   return postJson<CognitiveReviewNotesPayload & { redirect_to: string }>(
     `/api/v1/app/jobs/${jobId}/review_notes/${noteId}/start_discussion`,
-    message ? { message } : undefined
+    message || guard ? { message, ...guard } : undefined
   )
 }
 

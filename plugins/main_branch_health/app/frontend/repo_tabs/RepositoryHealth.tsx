@@ -1,3 +1,4 @@
+import { useActionPublisher } from "@app/pluginSdk"
 import { repositoryDetailQueryKey } from "../../../../../app/frontend/routes/repositoryDetail/shared"
 import { MainBranchHealthSection } from "../components/MainBranchHealth"
 import { PanelMessage } from "../../../../../app/frontend/components/PanelMessage"
@@ -40,6 +41,11 @@ export function RepositoryHealthRoute() {
     isPending: detail.isPending || health.isPending
   }
   usePageTitle(payload?.repository.slug)
+  useActionPublisher(
+    payload
+      ? { current: { type: "health", id: String(payload.repository.id), revision: health.data?.health_history?.last_health_checked_sha || "pending" } }
+      : {}
+  )
 
   return <RepositoryHealth detail={composedDetail} prefix={prefix} queryKey={detailQueryKey} />
 }

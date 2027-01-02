@@ -19,6 +19,7 @@ export type InsightJobSummary = {
 }
 
 export type InsightSuggestion = {
+  action_revision?: string
   id: number
   slug: string
   title: string
@@ -186,8 +187,8 @@ export function acceptRemoveMemoryInsight(id: number) {
   })
 }
 
-export function discussInsightSuggestion(id: number) {
-  return postJson<InsightSuggestionDiscussPayload>(`/api/v1/app/insight_suggestions/${id}/discuss`, {})
+export function discussInsightSuggestion(id: number, guard?: { action_account: number; action_revision: string }) {
+  return postJson<InsightSuggestionDiscussPayload>(`/api/v1/app/insight_suggestions/${id}/discuss`, guard ?? {})
 }
 
 export function fetchAdminInsights(search = "", page = 1, perPage = 20) {
@@ -205,6 +206,6 @@ export function fetchInsightSuggestion(id: string | number) {
   return getJson<{ suggestion: InsightSuggestion }>(`/api/v1/app/insight_suggestions/${id}`)
 }
 
-export function promoteInsightMemory(id: number) {
-  return postJson<{ message: string; memory_id: number }>(`/api/v1/app/admin/insights/${id}/promote_memory`, {})
+export function promoteInsightMemory(id: number, guard?: { action_account: number; action_revision: string }) {
+  return postJson<{ message: string; memory_id: number }>(`/api/v1/app/admin/insights/${id}/promote_memory`, guard ?? {})
 }

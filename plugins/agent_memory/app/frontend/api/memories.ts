@@ -115,8 +115,8 @@ export function createMemory(values: MemoryInput) {
   return postJson<MemoryMutationPayload>("/api/v1/app/memories", { memory: values })
 }
 
-export function updateMemory(id: number, values: MemoryUpdateInput) {
-  return patchJson<MemoryMutationPayload>(`/api/v1/app/memories/${id}`, { memory: values })
+export function updateMemory(id: number, values: MemoryUpdateInput, guard?: { action_account: number; action_revision: string }) {
+  return patchJson<MemoryMutationPayload>(`/api/v1/app/memories/${id}`, { memory: values, ...guard })
 }
 
 export function deleteMemory(id: number) {

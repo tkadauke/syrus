@@ -152,8 +152,10 @@ export function fetchBriefingTopic(id: string | number, cursor?: number) {
   return getJson<BriefingTopicPayload>(`/api/v1/app/briefing/topics/${id}${cursor ? `?cursor=${cursor}` : ""}`)
 }
 
-export function regenerateBriefing(repositoryId: number) {
-  return postJson<BriefingMutationResponse>(`/api/v1/app/briefing/repositories/${repositoryId}/regenerate`)
+type ActionGuard = { action_account: number; action_revision: string }
+
+export function regenerateBriefing(repositoryId: number, guard?: ActionGuard) {
+  return postJson<BriefingMutationResponse>(`/api/v1/app/briefing/repositories/${repositoryId}/regenerate`, guard)
 }
 
 export function startBriefingDive(briefingId: number, input: { selected_text: string; prompt?: string; evidence?: unknown[] }) {
@@ -180,8 +182,8 @@ export function updateBriefingSourcePreference(id: number, enabled: boolean) {
   })
 }
 
-export function confirmBriefingSourcePreference(id: number) {
-  return postJson<BriefingSourcePreferenceResponse>(`/api/v1/app/briefing/source_preferences/${id}/confirm`)
+export function confirmBriefingSourcePreference(id: number, guard?: ActionGuard) {
+  return postJson<BriefingSourcePreferenceResponse>(`/api/v1/app/briefing/source_preferences/${id}/confirm`, guard)
 }
 
 export function createBriefingFeedback(input: { briefing_id?: number; briefing_item_id?: number; sentiment?: string; note?: string }) {

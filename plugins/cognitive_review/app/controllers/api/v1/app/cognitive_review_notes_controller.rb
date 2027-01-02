@@ -16,7 +16,15 @@ module Api
           return unless authorize_job_review!(job)
 
           note = find_note(job)
-          note.acknowledge!(user: Syrus::Host::Current.user)
+          if params.key?(:action_revision)
+            note.with_lock do
+              return head :conflict unless action_current?(note) && CognitiveReview::Note.open_for_pr_debt([ note ]).any?
+
+              note.acknowledge!(user: Syrus::Host::Current.user)
+            end
+          else
+            note.acknowledge!(user: Syrus::Host::Current.user)
+          end
           render json: { note: note_json(note) }
         end
 
@@ -45,6 +53,10 @@ module Api
           previous_state = note.state
 
           Syrus::Host::Record.transaction do
+            if params.key?(:action_revision)
+              note.lock!
+              return head :conflict unless action_current?(note)
+            end
             started_discussion = note.start_discussion!(user: Syrus::Host::Current.user)
             chat_session = discussion_chat_for(job)
             if started_discussion
@@ -65,6 +77,11 @@ module Api
         end
 
         private
+
+        def action_current?(note)
+          !note.dismissed? && Syrus::Host::Current.user.id == params[:action_account] &&
+            CognitiveReview::ActionProvider.identity(note)[:revision] == params[:action_revision]
+        end
 
         def find_job
           find_job_by_ref(policy_scope(Syrus::Host::Jobs.all).includes(:repository), params[:job_id])

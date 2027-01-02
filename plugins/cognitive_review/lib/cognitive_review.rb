@@ -4,6 +4,7 @@ module CognitiveReview
   INVARIANT_PACK_ROOT = File.expand_path("../config/invariant_packs", __dir__).freeze
 
   syrus_plugin "cognitive_review" do
+    provides action_provider: "CognitiveReview::ActionProvider"
     provides "data_invariants:rule_pack" => "CognitiveReview"
     requires_syrus nil
     experimental true
