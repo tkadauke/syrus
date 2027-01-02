@@ -21,7 +21,9 @@ Administrators can use the Local Backups, Build Cache and K8s Cluster Viewer
 action providers when those plugins are enabled. Choose a backup, pending
 request, repository or cluster by name or identifier. Deleting or downloading
 a backup, confirming a cache clear and managing cluster connections open the
-owning screen. In the cluster browser, pod logs retain the selected namespace.
+owning screen. A cache clear request records the scope and reason and waits
+for confirmation. In the cluster browser, pod logs retain the selected namespace.
+If the cluster connection changes, select the cluster again.
 **Copy resource name** copies just the name from the open resource details
 or selected log pod.
 

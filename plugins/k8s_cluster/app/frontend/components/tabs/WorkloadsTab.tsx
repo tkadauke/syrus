@@ -5,6 +5,7 @@ import { PanelMessage } from "@app/components/PanelMessage"
 import { useT } from "@app/hooks/useT"
 import { errorMessage } from "@app/lib/errorMessage"
 import {
+  type ClusterTarget,
   fetchKubernetesCronJobs,
   fetchKubernetesDaemonSets,
   fetchKubernetesDeployments,
@@ -29,7 +30,7 @@ import { SearchNoMatches, TableSearch, TruncatedNotice, matchesSearch, useTableS
 
 type WorkloadKind = "pods" | "deployments" | "statefulsets" | "daemonsets" | "jobs" | "cronjobs"
 
-export function WorkloadsTab({ clusterId, namespace }: { clusterId: number; namespace: string | null }) {
+export function WorkloadsTab({ clusterId, namespace }: { clusterId: ClusterTarget; namespace: string | null }) {
   const { t } = useT("k8s_cluster")
   const [kind, setKind] = useState<WorkloadKind>("pods")
 
@@ -55,11 +56,12 @@ export function WorkloadsTab({ clusterId, namespace }: { clusterId: number; name
   )
 }
 
-function PodsTable({ clusterId, namespace }: { clusterId: number; namespace: string | null }) {
+function PodsTable({ clusterId, namespace }: { clusterId: ClusterTarget; namespace: string | null }) {
   const { t } = useT("k8s_cluster")
   const detail = useResourceDetail()
-  const filtering = new URLSearchParams(useLocation().search).get("operation") === "pods"
-  const { query, setQuery } = useTableSearch()
+  const params = new URLSearchParams(useLocation().search)
+  const filtering = params.get("operation") === "pods"
+  const { query, setQuery } = useTableSearch(filtering ? params.get("filter") ?? "" : "")
   const pods = useQuery({
     queryKey: ["k8s_cluster", "pods", clusterId, namespace],
     queryFn: () => fetchKubernetesPods(clusterId, namespace)
@@ -123,7 +125,7 @@ function PodsTable({ clusterId, namespace }: { clusterId: number; namespace: str
   )
 }
 
-function DeploymentsTable({ clusterId, namespace }: { clusterId: number; namespace: string | null }) {
+function DeploymentsTable({ clusterId, namespace }: { clusterId: ClusterTarget; namespace: string | null }) {
   const { t } = useT("k8s_cluster")
   const detail = useResourceDetail()
   const { query, setQuery } = useTableSearch()
@@ -175,7 +177,7 @@ function DeploymentsTable({ clusterId, namespace }: { clusterId: number; namespa
   )
 }
 
-function StatefulSetsTable({ clusterId, namespace }: { clusterId: number; namespace: string | null }) {
+function StatefulSetsTable({ clusterId, namespace }: { clusterId: ClusterTarget; namespace: string | null }) {
   const { t } = useT("k8s_cluster")
   const detail = useResourceDetail()
   const { query, setQuery } = useTableSearch()
@@ -227,7 +229,7 @@ function StatefulSetsTable({ clusterId, namespace }: { clusterId: number; namesp
   )
 }
 
-function DaemonSetsTable({ clusterId, namespace }: { clusterId: number; namespace: string | null }) {
+function DaemonSetsTable({ clusterId, namespace }: { clusterId: ClusterTarget; namespace: string | null }) {
   const { t } = useT("k8s_cluster")
   const detail = useResourceDetail()
   const { query, setQuery } = useTableSearch()
@@ -279,7 +281,7 @@ function DaemonSetsTable({ clusterId, namespace }: { clusterId: number; namespac
   )
 }
 
-function JobsTable({ clusterId, namespace }: { clusterId: number; namespace: string | null }) {
+function JobsTable({ clusterId, namespace }: { clusterId: ClusterTarget; namespace: string | null }) {
   const { t } = useT("k8s_cluster")
   const detail = useResourceDetail()
   const { query, setQuery } = useTableSearch()
@@ -332,7 +334,7 @@ function JobsTable({ clusterId, namespace }: { clusterId: number; namespace: str
   )
 }
 
-function CronJobsTable({ clusterId, namespace }: { clusterId: number; namespace: string | null }) {
+function CronJobsTable({ clusterId, namespace }: { clusterId: ClusterTarget; namespace: string | null }) {
   const { t } = useT("k8s_cluster")
   const detail = useResourceDetail()
   const { query, setQuery } = useTableSearch()

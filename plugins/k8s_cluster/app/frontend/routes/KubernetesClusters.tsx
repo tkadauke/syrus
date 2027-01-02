@@ -50,24 +50,25 @@ export function KubernetesClusters() {
   usePageTitle(t("heading"))
   const [notice, setNotice] = useState<string | null>(null)
   const [connectionModal, setConnectionModal] = useState<ConnectionModalState | null>(null)
+  const params = new URLSearchParams(location.search)
+  const account = params.has("target") || params.has("operation") ? (params.get("account") ?? "") : undefined
   const clusters = useQuery({
-    queryKey,
-    queryFn: fetchKubernetesClusters
+    queryKey: account === undefined ? queryKey : [...queryKey, account, params.get("revision")],
+    queryFn: () => fetchKubernetesClusters(account)
   })
   const pathClusterId = clusterIdFromPath(location.pathname)
   const pathCluster = clusters.data?.kubernetes_clusters.find((cluster) => cluster.id === pathClusterId)
-  const browseTarget = pathCluster ? { clusterId: pathCluster.id, label: pathCluster.label } : null
 
-  const params = new URLSearchParams(location.search)
   const operation = params.get("operation")
   const selected = clusters.data?.kubernetes_clusters.find(
     (cluster) => String(cluster.id) === params.get("target") && cluster.revision === params.get("revision")
   )
   const stale =
     (operation === "add" && params.has("target")) ||
-    ((params.has("target") || operation === "edit" || operation === "remove") && (!selected || (pathClusterId !== null && selected.id !== pathClusterId)))
+    ((params.has("target") || (operation !== null && operation !== "add")) && (!selected || (pathClusterId !== null && selected.id !== pathClusterId)))
   const current = stale ? undefined : (pathCluster ?? selected)
   useActionPublisher(current?.revision ? { current: { type: "cluster", id: String(current.id), revision: current.revision } } : {})
+  if (account !== undefined && clusters.isError) return <PanelMessage tone="error">{t("commands.stale")}</PanelMessage>
   if (clusters.isSuccess && stale) return <PanelMessage tone="error">{t("commands.stale")}</PanelMessage>
   const closeAction = () => navigate("/k8s_clusters", { replace: true })
   const guard = new URLSearchParams({ account: params.get("account") ?? "", revision: params.get("revision") ?? "" })
@@ -103,10 +104,11 @@ export function KubernetesClusters() {
     )
   }
 
-  if (browseTarget) {
+  if (pathCluster) {
+    const clusterId = selected && account !== undefined ? { id: selected.id, account, revision: params.get("revision") ?? "" } : pathCluster.id
     return (
       <Page.Root aria-label={t("aria_page")} className="flex h-full flex-col overflow-hidden" gutter="responsive" size="wide">
-        <ClusterBrowser clusterId={browseTarget.clusterId} label={browseTarget.label} onBack={() => navigate("/k8s_clusters")} />
+        <ClusterBrowser key={location.search} clusterId={clusterId} label={pathCluster.label} onBack={() => navigate("/k8s_clusters")} />
       </Page.Root>
     )
   }

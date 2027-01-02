@@ -32,6 +32,15 @@ RSpec.describe "build_cache ClearConfirm model conformance" do
     expect(cases.map { |c| c.values_at("ops", "order") }).to match_array(ops.product(ops).product(orders))
   end
 
+  it "leaves a pending request untouched for either stale operation" do
+    request = BuildCache::ClearRequest.create!(user:, scope: "full", reason: "cleanup")
+    revision = request.updated_at.iso8601(6)
+    request.touch(time: request.updated_at + 1.second)
+    expect(request.confirm!(user:, expected_revision: revision)).to be(false)
+    expect(request.cancel!(expected_revision: revision)).to be(false)
+    expect(request.reload).to be_pending
+  end
+
   cases.each do |example|
     ops, order = example.values_at("ops", "order")
     state, clears, cleared_after_cancel = example.values_at("state", "clears", "cleared_after_cancel")

@@ -17,8 +17,8 @@ export function matchesSearch(query: string, ...haystacks: Array<string | number
   })
 }
 
-export function useTableSearch() {
-  const [query, setQuery] = useState("")
+export function useTableSearch(initial = "") {
+  const [query, setQuery] = useState(initial)
   return { query, setQuery }
 }
 

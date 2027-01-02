@@ -44,8 +44,11 @@ export type KubernetesClusterTestResult = {
   error?: string
 }
 
-export function fetchKubernetesClusters() {
-  return getJson<{ kubernetes_clusters: KubernetesClusterRow[]; credential_scope_options: CredentialScopeOptions }>("/api/v1/app/admin/kubernetes_clusters")
+export function fetchKubernetesClusters(account?: string) {
+  const suffix = account === undefined ? "" : "?" + new URLSearchParams({ account })
+  return getJson<{ kubernetes_clusters: KubernetesClusterRow[]; credential_scope_options: CredentialScopeOptions }>(
+    "/api/v1/app/admin/kubernetes_clusters" + suffix
+  )
 }
 
 export function createKubernetesCluster(values: KubernetesClusterInput, account?: string | null) {

@@ -1,5 +1,6 @@
 {
   "commands": {
+    "requested": "Purgatio memoriae postulata est. Confirmatio adhuc requiritur.",
     "cancelled": "Petitio revocata est.",
     "group": "Memoria temporaria",
     "request": "Purgationem pete",
