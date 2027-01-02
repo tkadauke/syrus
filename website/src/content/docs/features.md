@@ -1470,6 +1470,8 @@ Jobs are landing as one unit.
 
 Schedule actions use the current task or template, or let you pick one you can manage. Preview shows the next occurrences in the saved timezone. Duplicate opens an editable draft in the original repository. Saving creates a separate task. Pause, resume, immediate runs and deletion require confirmation. Deleting a schedule archives it.
 
+A duplicate keeps the saved recurrence unless you edit the cadence or time zone. Run now skips tasks that already ran in the current window. If all matching tasks have run, the action explains why it is unavailable.
+
 Schedules ship as a bundled plugin, enabled by default. Turning it off from
 Admin -> Plugins stops schedules firing and hides the Schedules pages; the
 schedules you configured are kept and return when it is re-enabled.

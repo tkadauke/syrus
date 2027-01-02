@@ -6,7 +6,7 @@ import { topFilterChildren, type FilterTree } from "@app/components/FilterBar"
 import { encodeFilterTree } from "@app/components/filterBar/helpers"
 import { useT } from "@app/hooks/useT"
 import { dayKey, type CalendarOperation } from "./calendarActions"
-import { addCalendarDays } from "./calendarLayout"
+import { addCalendarDays, validCalendarRange } from "./calendarLayout"
 
 export function CalendarDialog({
   operation,
@@ -58,7 +58,7 @@ export function CalendarDialog({
             const last = range ? new Date(values.get("end") + "T00:00:00") : first
             const exclusive = addCalendarDays(last, 1)
             const days = Math.round((+exclusive - +first) / 86400000)
-            if (!Number.isFinite(days) || days < 1 || days > 42 || +exclusive - +first > 42 * 86400000) {
+            if (!validCalendarRange(first, exclusive)) {
               setInvalid(true)
               return
             }

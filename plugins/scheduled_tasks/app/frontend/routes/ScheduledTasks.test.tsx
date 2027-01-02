@@ -349,6 +349,30 @@ describe("ScheduledTaskFormRoute cadence preview", () => {
     await i18n.changeLanguage("en")
   })
 
+  it("shows the saved assisted cadence until the duplicate's input changes", async () => {
+    const explanation = "Every Monday at 9:00 AM Europe/Berlin"
+    vi.spyOn(window, "fetch").mockImplementation(async (input, init) => {
+      if (String(input).endsWith("/preview_schedule")) {
+        const fields = JSON.parse(String(init?.body))
+        return jsonResponse({ ...fields, errors: [], schedule_explanation: "Every Friday at 11:00 AM Europe/Berlin" })
+      }
+      return jsonResponse(
+        newFormPayload({
+          schedule_input: "moday at 9am in tjhe mornin",
+          schedule_timezone: "Europe/Berlin",
+          schedule_explanation: explanation
+        })
+      )
+    })
+    renderNewForm("/app-shell/repositories/1/scheduled_tasks/new?duplicate=7&revision=v1&account=1")
+    expect(await screen.findByText(explanation)).toBeInTheDocument()
+    const cadence = screen.getByLabelText("Cadence")
+    fireEvent.change(cadence, { target: { value: "0 11 * * 5" } })
+    expect(await screen.findByText("Every Friday at 11:00 AM Europe/Berlin")).toBeInTheDocument()
+    fireEvent.change(cadence, { target: { value: "moday at 9am in tjhe mornin" } })
+    expect(screen.getByText(explanation)).toBeInTheDocument()
+  })
+
   it("opens a copy for review and creates a separate schedule with the saved cadence and source revision", async () => {
     const submissions: unknown[] = []
     vi.spyOn(window, "fetch").mockImplementation(async (input, init) => {

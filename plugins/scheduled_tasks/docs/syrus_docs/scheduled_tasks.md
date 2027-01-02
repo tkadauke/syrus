@@ -7,6 +7,8 @@ configured are kept, and come back when it is re-enabled.
 
 Schedule actions use your current schedule or template, or let you choose an eligible target. Preview shows up to five upcoming times in the saved timezone. Duplicate schedule opens a new draft in the same repository. Review the prompt or skill, cadence, and approval settings before saving. The copy has its own run history. Pause, resume, run now and deletion require confirmation. Deleting a schedule archives it.
 
+A duplicate keeps the saved recurrence unless you edit the cadence or time zone. Run now skips tasks that already ran in the current window. If all matching tasks have run, the action explains why it is unavailable.
+
 When the optional `calendar` plugin is enabled, Scheduled Tasks contributes
 operator-accessible repository tasks to Calendar. Calendar expands cron/RRULE
 and one-shot occurrences only for its requested window and the task's active

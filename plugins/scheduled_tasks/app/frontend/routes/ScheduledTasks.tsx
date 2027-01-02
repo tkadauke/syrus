@@ -654,22 +654,25 @@ function ScheduledTaskForm({
   const preview = useMutation({
     mutationFn: previewScheduledTaskSchedule
   })
-  // The preview result only reflects values.schedule_input once it resolves for
-  // that exact string — while the debounce timer or the request itself is
-  // still in flight, a stale (possibly unrelated) explanation must not linger
-  // next to newly-typed, unvalidated input. Before any preview has run yet,
-  // fall back to the persisted explanation (edit mode's initial render).
-  const previewMatchesInput = preview.data?.schedule_input === values.schedule_input && preview.data?.schedule_timezone === values.schedule_timezone
+  // A duplicate retains the saved rule until its cadence changes. Re-parsing
+  // assisted text could display a different schedule from the one being copied.
+  const savedCadence =
+    new URLSearchParams(search).has("duplicate") &&
+    initial.kind === "cron" &&
+    values.schedule_input === initial.schedule_input &&
+    values.schedule_timezone === initial.schedule_timezone
+  const previewMatchesInput =
+    !savedCadence && preview.data?.schedule_input === values.schedule_input && preview.data?.schedule_timezone === values.schedule_timezone
   const previewErrors = previewMatchesInput ? preview.data?.errors || [] : []
-  const previewExplanation = preview.data ? (previewMatchesInput ? preview.data.schedule_explanation : null) : values.schedule_explanation
+  const previewExplanation = savedCadence ? initial.schedule_explanation : previewMatchesInput ? preview.data?.schedule_explanation : null
   const previewSource = previewMatchesInput ? preview.data?.source : null
 
   useEffect(() => {
-    if (values.kind !== "cron" || !values.schedule_input.trim()) return
+    if (savedCadence || values.kind !== "cron" || !values.schedule_input.trim()) return
 
     const timer = window.setTimeout(() => preview.mutate({ scheduleInput: values.schedule_input, scheduleTimezone: values.schedule_timezone }), 300)
     return () => window.clearTimeout(timer)
-  }, [values.kind, values.schedule_input, values.schedule_timezone])
+  }, [savedCadence, values.kind, values.schedule_input, values.schedule_timezone])
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -711,7 +714,7 @@ function ScheduledTaskForm({
               type="text"
               value={values.schedule_input}
             />
-            <SchedulePreviewState errors={previewErrors} explanation={previewExplanation} loading={preview.isPending} source={previewSource} />
+            <SchedulePreviewState errors={previewErrors} explanation={previewExplanation} loading={!savedCadence && preview.isPending} source={previewSource} />
             <Form.HelpText>{t("scheduled_tasks.schedule_help")}</Form.HelpText>
           </Form.Field>
           <Form.Field controlId="scheduled-task-timezone">
@@ -913,6 +916,7 @@ function formInput(input: ScheduledTaskInput): ScheduledTaskInput {
     cron_expression: input.cron_expression || "0 9 * * 1",
     schedule_input: input.schedule_input || input.cron_expression || "Every Monday at 9:00 AM",
     schedule_expression: input.schedule_expression || "",
+    schedule_explanation: input.schedule_explanation,
     schedule_timezone: input.schedule_timezone || "UTC",
     fire_at: toDatetimeLocal(input.fire_at),
     pr_pileup_policy: input.pr_pileup_policy || "skip",

@@ -67,6 +67,39 @@ RSpec.describe "Schedule actions", type: :request do
     expect(response).to have_http_status(:conflict)
   end
 
+  it "copies a resolved assisted cadence without a fallback service and parses an edited cadence normally" do
+    source = ScheduledTasks::Task.create!(**attrs, repository:, kind: "cron", cron_expression: nil,
+      schedule_input: "moday at 9am in tjhe mornin", schedule_timezone: "Europe/Berlin",
+      structured_intent: { frequency: "WEEKLY", day: "monday", hour: 9, minute: 0 })
+    target = read("duplicate").find { |row| row["id"] == source.id.to_s }
+    path = "/api/v1/app/repositories/#{repository.id}/scheduled_tasks"
+    get "#{path}/new", params: { duplicate: source.id, revision: target.fetch("revision") }
+    draft = response.parsed_body.fetch("task").merge("name" => "Copy",
+      "action_source" => { account: user.id, duplicate: source.id, revision: target.fetch("revision") })
+    # The user has no provider credentials. Only the locked source can supply the saved rule.
+    draft.delete("schedule_expression")
+    post path, params: { scheduled_task: draft }, as: :json
+    expect(response).to have_http_status(:created)
+    copy = ScheduledTasks::Task.find(response.parsed_body.dig("task", "id"))
+    expect(copy).to have_attributes(schedule_input: source.schedule_input, schedule_expression: source.schedule_expression,
+      schedule_timezone: source.schedule_timezone)
+
+    post path, params: { scheduled_task: draft.merge("schedule_input" => "0 11 * * 5") }, as: :json
+    expect(response).to have_http_status(:created)
+    expect(ScheduledTasks::Task.find(response.parsed_body.dig("task", "id")).schedule_explanation).to eq("Every Friday at 11:00 AM Europe/Berlin")
+  end
+
+  it "explains an exhausted manual window and looks beyond a full page of blocked matches" do
+    freeze_time do
+      task.update!(last_fired_at: Time.current)
+      expect(read).to include(include("key" => "run", "disabled" => be_present))
+      # Fill the remaining slots in the 40-result picker with the same name.
+      39.times { ScheduledTasks::Task.create!(**attrs, repository:, kind: "cron", last_fired_at: Time.current) }
+      eligible = ScheduledTasks::Task.create!(**attrs, repository:, kind: "cron")
+      expect(read("run").pluck("id")).to eq([ eligible.id.to_s ])
+    end
+  end
+
   it "checks template ownership, identity and revision across preview, edit and deletion" do
     target = read("editTemplate").find { |row| row["id"] == template.id.to_s }
     execute("previewTemplate", target)
@@ -121,7 +154,7 @@ RSpec.describe "Schedule actions", type: :request do
     expect(foreign.reload).to be_active
   end
 
-  context "when a collaborator loses write access" do
+  context "with a non-admin collaborator" do
     let(:owner) { Factories.user }
     let(:user) do
       owner # The first account is automatically an administrator.
@@ -131,6 +164,21 @@ RSpec.describe "Schedule actions", type: :request do
       repo = Factories.repository(user: owner)
       repo.repository_memberships.create!(user:, role: "write")
       repo
+    end
+
+    it "keeps lookup query cost flat across writable repositories" do
+      read("edit")
+      small = capture_performance_budget { read("edit") }
+      more = 6.times.map do |index|
+        repo = Factories.repository(user: owner, name: "extra-#{index}")
+        repo.repository_memberships.create!(user:, role: "write")
+        ScheduledTasks::Task.create!(**attrs, repository: repo, kind: "cron")
+      end
+      large = capture_performance_budget do
+        expect(read("edit").pluck("id")).to include(*more.map { |item| item.id.to_s })
+      end
+      # Allow a separate preload or request bookkeeping, but no per-result permission reads.
+      expect(large[:sql_count]).to be <= small[:sql_count] + 2
     end
 
     it "hides repository actions and rejects the previously picked schedule" do

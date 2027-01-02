@@ -11,6 +11,12 @@ export function addCalendarDays(input: Date, days: number) {
   return date
 }
 
+// EventQuery caps elapsed time. A 42-day local range can include an extra hour.
+export function validCalendarRange(start: Date, end: Date) {
+  const duration = end.getTime() - start.getTime()
+  return duration > 0 && duration <= 42 * 86400000
+}
+
 export type DurationResolution = {
   seconds: number
   provenance: "actual" | "planned" | "representative" | "source" | "fallback"
