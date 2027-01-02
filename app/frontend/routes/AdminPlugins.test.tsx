@@ -1429,6 +1429,31 @@ describe("AdminPlugins", () => {
     expect(screen.queryByText(/Suggested for this instance/)).not.toBeInTheDocument()
   })
 
+  it("opens the external tab and focuses the selected change without confirming it", async () => {
+    const writes: string[] = []
+    vi.spyOn(window, "fetch").mockImplementation(async (input, init) => {
+      if (init?.method === "POST") writes.push(String(input))
+      if (String(input).endsWith("plugin_installer"))
+        return jsonResponse({
+          installations: [],
+          pending_changes: ["first", "second"].map((name, i) => ({
+            id: i + 1,
+            name,
+            version: "1.0",
+            action: "install",
+            capability_diff: {},
+            capability_manifest: {}
+          }))
+        })
+      return jsonResponse({ plugins: [], registries: [], entries: [] })
+    })
+    renderRoute(<AdminPlugins />, "/admin/plugins?releaseAction=confirmChanges&id=2")
+    expect(await screen.findByText("second 1.0")).toBeVisible()
+    expect(document.activeElement).toHaveTextContent("second 1.0")
+    expect(document.activeElement).not.toHaveTextContent("first 1.0")
+    expect(writes).toEqual([])
+  })
+
   it("renders pending installer capability differences and the disclosure confirmation", async () => {
     vi.spyOn(window, "fetch").mockImplementation((input) => {
       const url = String(input)

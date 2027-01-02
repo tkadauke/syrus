@@ -124,10 +124,16 @@ module Api
           end
 
           def apply
-            unless publication_status == "published"
-              return render_error("plugin_unpublished", I18n.t("server.errors.plugin_release.unpublished"), status: :conflict)
+            state = PluginDesiredState.current
+            state.with_lock do
+              if params.key?(:revision) && (params[:revision] != state.revision || state.revision <= state.apply_revision.to_i)
+                return render_error("stale_target", I18n.t("api.release_actions.stale"), status: :conflict)
+              end
+              unless publication_status(state) == "published"
+                return render_error("plugin_unpublished", I18n.t("server.errors.plugin_release.unpublished"), status: :conflict)
+              end
+              render json: PluginDesiredState::ApplyChanges.new(actor: Current.user).call, status: :accepted
             end
-            render json: PluginDesiredState::ApplyChanges.new(actor: Current.user).call, status: :accepted
           rescue StandardError => error
             Rails.error.report(error, handled: true)
             render_error("plugin_apply_failed", error.message, status: :internal_server_error)
@@ -169,7 +175,7 @@ module Api
             publication = publication_status(state)
             loaded = Syrus::PluginRegistry.all_plugins.index_by(&:name)
             {
-              publication:,
+              publication:, revision: state.revision,
               apply_required: publication == "published" && state.revision > state.apply_revision.to_i,
               installations: installations.map do |installation|
                 name = installation.plugin_name
