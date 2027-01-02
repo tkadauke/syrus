@@ -1,3 +1,4 @@
+import { PersonalActions } from "../actions/PersonalActions"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import type { FormEvent, ReactNode } from "react"
 import { useMemo, useState } from "react"
@@ -67,6 +68,7 @@ function TagsView({ payload, onNotice }: { payload: TagsPayload; onNotice: (mess
   const { t } = useT("settings")
   return (
     <>
+      <PersonalActions surface="tag_manager" />
       <CreateTagForm onNotice={onNotice} palette={payload.palette} />
       <TagsTable onNotice={onNotice} palette={payload.palette} tags={payload.tags} />
     </>
@@ -189,9 +191,7 @@ function TagsTable({ tags, palette, onNotice }: { tags: TagRow[]; palette: TagPa
         </DataTable.Header>
         <DataTable.Body>
           {visibleTags.length === 0 ? (
-            <DataTable.Row>
-              <DataTable.Empty colSpan={columns.length}>{t("tags.empty")}</DataTable.Empty>
-            </DataTable.Row>
+            <DataTable.Empty colSpan={columns.length}>{t("tags.empty")}</DataTable.Empty>
           ) : (
             visibleTags.map((tag) => <TagTableRow columns={columns} key={tag.id} onNotice={onNotice} order={preferences.order} palette={palette} tag={tag} />)
           )}
@@ -262,7 +262,7 @@ function buildTagColumns({
       label: t("tags.col_rename"),
       required: true,
       pin: "end",
-      renderCell: (tag) => <TagEditForm onNotice={onNotice} palette={palette} tag={tag} />
+      renderCell: (tag) => <TagEditForm key={tag.name} onNotice={onNotice} palette={palette} tag={tag} />
     },
     {
       key: "actions",

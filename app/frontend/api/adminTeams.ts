@@ -4,6 +4,7 @@ export const TEAM_MEMBERSHIP_ROLES = ["member", "owner"] as const
 export type TeamMembershipRole = (typeof TEAM_MEMBERSHIP_ROLES)[number]
 
 export type AdminTeamRow = {
+  action_revision?: string
   id: number
   name: string
   member_count: number

@@ -1,3 +1,4 @@
+import { PersonalActions } from "../actions/PersonalActions"
 import { Input } from "../components/Input"
 import { Select } from "../components/Select"
 import { Button } from "../components/Button"
@@ -80,6 +81,7 @@ export function AdminTeamsIndex() {
       {teams.isError ? <TeamsError error={teams.error} /> : null}
       {teams.isSuccess ? (
         <AdminFiltersLayout>
+          <PersonalActions surface="team_manager" />
           <TeamsTable teams={teams.data.teams} />
 
           <CreateTeamForm
@@ -287,6 +289,12 @@ function TeamDetail({ payload, prefix }: { payload: AdminTeamDetailPayload; pref
   return (
     <>
       <NoticeToast message={notice} onDismiss={() => setNotice(null)} />
+      <PersonalActions
+        surface="team_manager"
+        currentName={payload.team.name}
+        current={{ type: "team", id: String(teamId), revision: payload.team.action_revision ?? "unknown" }}
+        deletedTeam={() => navigate(withRoutePrefix("/admin/teams", prefix))}
+      />
       {!payload.can_manage ? <PanelMessage>{t("teams.cannot_manage")}</PanelMessage> : null}
       {rename.isError ? <PanelMessage tone="error">{errorMessage(rename.error, t("teams.error_rename"))}</PanelMessage> : null}
       {destroy.isError ? <PanelMessage tone="error">{errorMessage(destroy.error, t("teams.error_delete"))}</PanelMessage> : null}
@@ -294,7 +302,7 @@ function TeamDetail({ payload, prefix }: { payload: AdminTeamDetailPayload; pref
       {payload.can_manage ? (
         <section className="rounded border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 p-4">
           <h2 className="text-sm font-semibold uppercase text-gray-500 dark:text-gray-400">{t("teams.heading")}</h2>
-          <RenameTeamForm disabled={rename.isPending} initialName={payload.team.name} onSubmit={(name) => rename.mutate(name)} />
+          <RenameTeamForm key={payload.team.name} disabled={rename.isPending} initialName={payload.team.name} onSubmit={(name) => rename.mutate(name)} />
           <div className="mt-4 border-t border-gray-100 dark:border-gray-800 pt-4">
             <Button
               className="disabled:bg-red-300"

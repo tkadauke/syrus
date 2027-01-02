@@ -2,9 +2,11 @@ module Api
   module V1
     module App
       class ThemesController < BaseController
+        include PersonalActionGuard
+
         def index
           themes = Theme.selectable_by(Current.user).order(built_in: :desc, position: :asc, name: :asc)
-          render json: { themes: themes.map { |theme| params[:full] == "1" ? theme.public_payload : theme.picker_payload } }
+          render json: { themes: themes.map { |theme| params[:full] == "1" ? editor_payload(theme) : theme.picker_payload } }
         end
 
         def create
@@ -14,13 +16,13 @@ module Api
             owner_user: Current.user,
             built_in: false,
             position: next_position,
-            tokens: normalized_tokens(theme_attributes)
+            tokens: @action_source ? @action_source.tokens.deep_dup : normalized_tokens(theme_attributes)
           )
 
           return render_contrast_errors(theme, action: "installing") if theme.contrast_issues.any?
 
           if theme.save
-            render json: { theme: theme.public_payload }, status: :created
+            render json: { theme: editor_payload(theme) }, status: :created
           else
             render_error("validation_failed", theme.errors.full_messages.to_sentence, status: :unprocessable_content)
           end
@@ -35,7 +37,7 @@ module Api
         def show
           theme = Theme.selectable_by(Current.user).find(params[:id])
           render json: {
-            theme: theme.public_payload,
+            theme: params.key?(:action_account) ? editor_payload(theme) : theme.public_payload,
             contrast_warnings: theme.contrast_warning_messages
           }
         end
@@ -48,7 +50,7 @@ module Api
           return render_contrast_errors(theme, action: "saving") if theme.contrast_issues.any?
 
           if theme.save
-            render json: { theme: theme.public_payload }
+            render json: { theme: editor_payload(theme) }
           else
             render_error("validation_failed", theme.errors.full_messages.to_sentence, status: :unprocessable_content)
           end
@@ -100,10 +102,30 @@ module Api
             end
           end
 
-          render json: { themes: editable_themes.order(:position, :name, :id).map(&:public_payload) }
+          render json: { themes: editable_themes.order(:position, :name, :id).map { |theme| editor_payload(theme) } }
         end
 
         private
+
+        def editor_payload(theme)
+          theme.public_payload.merge(action_revision: Actions::Providers::Personal.revision(theme))
+        end
+
+        def personal_action_current?
+          return true if action_name == "index"
+          if action_name == "reorder"
+            expected = editable_themes.order(:id).lock.map { |theme| [ theme.id.to_s, Actions::Providers::Personal.revision(theme) ] }
+            return expected.size >= 2 && expected == params[:action_order] && Array(params[:ids]).map(&:to_s).sort == expected.map(&:first).sort
+          end
+
+          if action_name == "create"
+            @action_source = Theme.selectable_by(Current.user).lock.find_by(id: params[:source_id])
+            return reviewed?(@action_source)
+          end
+
+          scope = action_name == "show" ? Theme.selectable_by(Current.user) : editable_themes
+          reviewed?(scope.lock.find_by(id: params[:id]))
+        end
 
         def editable_themes
           Theme.owned_custom_by(Current.user)

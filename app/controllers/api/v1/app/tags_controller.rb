@@ -2,6 +2,8 @@ module Api
   module V1
     module App
       class TagsController < BaseController
+        include PersonalActionGuard
+
         def index
           render json: tags_payload
         end
@@ -36,6 +38,10 @@ module Api
         end
 
         private
+
+        def personal_action_current?
+          action_name.in?(%w[index create]) || reviewed?(Current.user.tags.lock.find_by(id: params[:id]))
+        end
 
         def tags_payload
           tags = Current.user.tags.ordered.to_a
