@@ -134,11 +134,17 @@ class RuntimeControlLease < ApplicationRecord
   # races an already-dispatched provider mutation waits on ControlBarrier so
   # no provider mutation can begin after the abort returns. No-op (returns an
   # empty array) when the agent holds no active lease.
-  def self.abort_agent_control!(runtime_session:, reason: nil)
+  # A confirmed takeover validates its target after waiting for both locks.
+  # Acquire the replacement in the same transaction so failure restores the holder.
+  def self.abort_agent_control!(runtime_session:, reason: nil, input_only: false, guard: nil)
     RuntimeSessions::ControlBarrier.call(runtime_session) do
-      transaction do
-        runtime_session.lock!
-        runtime_session.runtime_control_leases.active.held_by("agent").map { |lease| lease.abort!(reason: reason) }
+      runtime_session.with_lock(requires_new: true) do
+        next if guard && !guard.call
+
+        agents = runtime_session.runtime_control_leases.active.held_by("agent")
+        agents = agents.for_mode("input") if input_only
+        revoked = agents.lock.map { |lease| lease.abort!(reason: reason) }
+        block_given? ? yield : revoked
       end
     end
   end
@@ -395,7 +401,7 @@ class RuntimeControlLease < ApplicationRecord
 
   def finish(event:)
     self.class.send(:audit!, runtime_session: runtime_session, action: event, lease: self)
-    notify_channel(event: event)
+    self.class.current_transaction.after_commit { notify_channel(event: event) }
   end
 
   def notify_channel(event:, details: nil)

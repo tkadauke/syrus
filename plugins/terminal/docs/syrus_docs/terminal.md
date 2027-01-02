@@ -2,6 +2,23 @@
 
 The terminal gives operators interactive PTY access to the agent's workspace during a workflow run. It ships as the `terminal` plugin, disabled by default.
 
+## Terminal Actions
+
+In Terminal, **New terminal** opens the workspace picker for administrators.
+A shell starts only when you select an available workspace. Escape closes
+the picker. **Split pane** lets you choose another open session without
+starting one. Click a pane to focus it.
+
+For your focused live shell, **Find in terminal** selects matching output
+and **Rename session** opens a name field. **Copy selection** requires
+selected text and browser clipboard access. **Clear scrollback** asks for
+confirmation and clears the local view, leaving the worker replay buffer
+intact. **Terminate session** asks before stopping the focused shell.
+
+Use **Remove session** to choose an ended session of yours and confirm
+deletion from history. Runtime-managed shells are excluded. When a pane
+disappears, a pending confirmation cannot act on the hidden shell.
+
 ## Enabling
 
 Enable it from Admin -> Plugins, or:
