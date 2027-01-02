@@ -408,4 +408,44 @@ RSpec.describe "App API runtime sessions", type: :request do
       expect(parse_body.dig("error", "code")).to eq("validation_failed")
     end
   end
+  describe "Runtime Actions" do
+    let(:runtime) { build_runtime_session }
+    let(:revision) { "#{chat_session.id}:stub:running::" }
+    let(:path) { "/api/v1/app/chats/#{chat_session.id}/runtime_sessions/#{runtime.id}" }
+
+    before { sign_in_as(user) }
+
+    def commands(version)
+      focus = { type: "runtime", id: runtime.id.to_s, revision: version }
+      post "/api/v1/app/actions/discover", params: {
+        provider: "core.runtime", account: user.id, route: "/chats/#{chat_session.id}", selection: [], focus:
+      }, as: :json
+      expect(response).to have_http_status(:ok)
+      parse_body.fetch("rows").pluck("key")
+    end
+
+    it "binds control to the current operator's exact input lease" do
+      expect(commands(revision)).to contain_exactly("capture", "logs", "take_control")
+      guard = { action_account: user.id, action_revision: revision }
+      post "#{path}/take_control", params: guard, as: :json
+      expect(response).to have_http_status(:ok)
+      lease = runtime.active_user_input_lease("operator:#{user.id}")
+      expect(commands(revision)).to be_empty
+      expect(commands(revision + lease.id.to_s)).to contain_exactly("release_control", "capture", "logs")
+      post "#{path}/release_control", params: guard, as: :json
+      expect(response).to have_http_status(:conflict)
+      expect(lease.reload.state).to eq("active")
+      post "#{path}/release_control", params: guard.merge(action_revision: revision + lease.id.to_s), as: :json
+      expect(lease.reload.state).to eq("released")
+    end
+
+    it "withdraws access for missing providers and refuses stale captures" do
+      runtime.update!(provider_key: "missing")
+      expect(commands("#{chat_session.id}:missing:running::")).to be_empty
+      runtime.update!(provider_key: "stub", state: "stopped")
+      post "#{path}/capture", params: { action_account: user.id, action_revision: revision }, as: :json
+      expect(response).to have_http_status(:conflict)
+      expect(commands("#{chat_session.id}:stub:stopped::")).to be_empty
+    end
+  end
 end

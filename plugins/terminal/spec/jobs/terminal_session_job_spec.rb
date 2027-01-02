@@ -44,6 +44,13 @@ RSpec.describe TerminalSessionJob, type: :job do
     end
   end
 
+  it "does not open a shell after an ended session is removed before dispatch" do
+    session = terminal_session(finished_at: Time.current)
+    session.destroy!
+    described_class.perform_now(session.id)
+    expect(PTY).not_to have_received(:spawn)
+  end
+
   it "starts a bash terminal relay for a running session" do
     session = terminal_session
     forward_terminal_environment

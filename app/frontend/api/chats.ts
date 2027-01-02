@@ -969,6 +969,7 @@ export type ChatShellCommandRecord = {
 }
 
 export type ChatWalkthroughMedia = {
+  action_revision?: string
   id: number
   title: string
   state: string

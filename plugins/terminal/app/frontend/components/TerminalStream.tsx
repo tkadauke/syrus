@@ -12,6 +12,7 @@ export type TerminalConnectionState = {
 }
 
 type TerminalStreamProps = {
+  onTerminal?: (terminal?: Terminal) => void
   terminalSessionId: number
   inputEnabled?: boolean
   className?: string
@@ -22,6 +23,7 @@ type TerminalStreamProps = {
 
 export function TerminalStream({
   terminalSessionId,
+  onTerminal,
   inputEnabled = true,
   className = "relative flex min-h-0 flex-1 flex-col",
   containerClassName = "min-h-0 flex-1 overflow-hidden bg-gray-900 p-2",
@@ -98,6 +100,7 @@ export function TerminalStream({
     const fitAddon = new FitAddon()
     terminal.loadAddon(fitAddon)
     terminal.open(containerRef.current)
+    onTerminal?.(terminal)
 
     const doFit = () => {
       fitAddon.fit()
@@ -145,9 +148,10 @@ export function TerminalStream({
       inputDisposable.dispose()
       resizeDisposable.dispose()
       subscription.unsubscribe()
+      onTerminal?.()
       terminal.dispose()
     }
-  }, [ paneReady, terminalSessionId ])
+  }, [ paneReady, terminalSessionId, onTerminal ])
 
   return (
     <div className={className}>

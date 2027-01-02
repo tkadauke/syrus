@@ -24,6 +24,12 @@ Open a Syrus chat, attach the relevant repository, then use the composer:
 4. Narrate what you are doing, what feels wrong, and what outcome you want.
 5. Click **Stop & attach**, add an optional note in the composer, then send.
 
+In Actions, **Record walkthrough** opens the same recording workflow after
+confirmation. Choose what to share, then review and send the attachment in
+chat. **Retry recording** retries analysis or delivery of your selected
+failed walkthrough using its saved note. It does not start screen capture.
+If the video expired before analysis succeeded, record a new walkthrough.
+
 You can also click `+` and choose a video file, drag a video into the composer,
 or paste a video file from the clipboard. Video walkthroughs are sent by a
 separate upload path instead of the normal message-attachment path, so large

@@ -1,4 +1,7 @@
 {
+  "record": "Walkthrough aufnehmen",
+  "retry": "Aufnahme erneut versuchen",
+  "busy": "Beende oder entferne zuerst die aktuelle Aufnahme.",
   "walkthrough": "Walkthrough",
   "segments": "Segmente",
   "issues": "Probleme",

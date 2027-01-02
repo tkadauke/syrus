@@ -1,7 +1,11 @@
+import "@app/builtInPluginContributions"
+import { ActionScope, useActionContext } from "@app/actions/ActionScope"
+import { ActionClient } from "@app/actions/client"
+import type { ActionContext } from "@app/actions/context"
 import { jsonResponse } from "@app/testSupport"
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react"
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest"
 import { MemoryRouter, useLocation } from "react-router-dom"
 import type { ReactElement } from "react"
 import { AppChromeV2 } from "@app/routes/AppChromeV2"
@@ -21,6 +25,8 @@ const actionCable = vi.hoisted(() => {
 })
 
 const xtermMock = vi.hoisted(() => ({
+  clear: vi.fn(),
+  select: vi.fn(),
   terminalConstructor: vi.fn(),
   open: vi.fn(),
   write: vi.fn(),
@@ -37,6 +43,12 @@ vi.mock("@rails/actioncable", () => ({
 
 vi.mock("xterm", () => ({
   Terminal: class {
+    clear = xtermMock.clear
+    select = xtermMock.select
+    scrollToLine = vi.fn()
+    getSelection = () => "selected output"
+    hasSelection = () => true
+    buffer = { active: { length: 1, getLine: () => ({ length: 6, getCell: (index: number) => ({ getChars: () => "a test"[index], getWidth: () => 1 }) }) } }
     cols = 132
     element: HTMLElement | null = null
     rows = 43
@@ -121,6 +133,93 @@ describe("TerminalRoute", () => {
     xtermMock.onResize.mockClear()
     xtermMock.loadAddon.mockClear()
     xtermMock.fit.mockClear()
+  })
+
+  it("runs Terminal Actions on the focused pane without opening a shell or intercepting input", async () => {
+    const sessions = terminalSessionsPayload().sessions.map((item) => ({ ...item, revision: "v1" }))
+    const writes: string[] = []
+    const keys = ["create", "terminate", "remove", "split", "copy", "clear", "find", "rename"]
+    vi.spyOn(window, "fetch").mockImplementation(async (input, init) => {
+      const url = String(input)
+      if (url.endsWith("/discover")) return jsonResponse({ rows: keys.map((key) => ({ key })) })
+      if (url.endsWith("/lookup")) return jsonResponse({ rows: [{ type: "terminal", id: "9", revision: "old", label: "Ended" }] })
+      if (init?.method === "POST") {
+        writes.push(url)
+        if (url.endsWith("/rename")) sessions[0].name = JSON.parse(String(init.body)).name
+        return jsonResponse({ ok: true })
+      }
+      return jsonResponse({ ...terminalSessionsPayload(), sessions })
+    })
+    const clipboard = vi.fn()
+    Object.defineProperty(navigator, "clipboard", { value: { writeText: clipboard }, configurable: true })
+    onTestFinished(() => {
+      Reflect.deleteProperty(navigator, "clipboard")
+    })
+    let store!: ActionContext
+    function Surface() {
+      store = useActionContext()!
+      return <TerminalRoute />
+    }
+    const bootstrap = bootstrapPayload()
+    renderWithClient(
+      <MemoryRouter initialEntries={["/terminal?session=1"]}>
+        <ActionScope bootstrap={{ ...bootstrap, app: { enabled_plugins: ["terminal"] } }}>
+          <Surface />
+        </ActionScope>
+      </MemoryRouter>,
+      bootstrap
+    )
+    await waitFor(() => expect(xtermMock.open).toHaveBeenCalled())
+    const client = new ActionClient(store)
+    onTestFinished(() => client.dispose())
+    const signal = new AbortController().signal
+    const search = async () => (await client.search("", signal)).filter((row) => row.id.startsWith("terminal.sessions."))
+    const rows = await search()
+    expect(rows.flatMap((row) => row.inventory)).toEqual([430, 431, 432, 433, 434, 435, 436, 437])
+    const prepare = async (id: number) => {
+      const row = (await search()).find((item) => item.inventory.includes(id))!
+      const choice = row.target === "explicit" ? (await client.lookup(row, "", signal))[0] : undefined
+      return client.prepare(row, undefined, choice)!
+    }
+    const run = async (id: number, confirm = false) => {
+      const prepared = await prepare(id)
+      await act(async () => {
+        await prepared.execute(confirm)
+      })
+    }
+    await run(430)
+    expect(await screen.findByRole("menuitem", { name: /Scratch on local/ })).toBeVisible()
+    fireEvent.click(screen.getByRole("button", { name: "+" }))
+    expect(writes).toEqual([])
+    await run(434)
+    expect(clipboard).toHaveBeenCalledWith("selected output")
+    await run(435)
+    expect(xtermMock.clear).not.toHaveBeenCalled()
+    await run(435, true)
+    expect(xtermMock.clear).toHaveBeenCalled()
+    await run(436)
+    fireEvent.change(screen.getByRole("textbox", { name: "Find in terminal" }), { target: { value: "test" } })
+    fireEvent.click(screen.getByRole("button", { name: "Find in terminal" }))
+    expect(xtermMock.select).toHaveBeenCalledWith(2, 0, 4)
+    await run(437)
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }))
+    expect(writes).toEqual([])
+    await run(437)
+    fireEvent.change(screen.getByRole("textbox"), { target: { value: "Renamed" } })
+    fireEvent.click(screen.getByRole("button", { name: "Rename session" }))
+    expect(await screen.findByRole("tab", { name: "Renamed" })).toBeVisible()
+    await run(432, true)
+    await run(433)
+    const review = await prepare(431)
+    fireEvent.click(screen.getByRole("button", { name: /Deploy shell · #2/ }))
+    expect(await screen.findByRole("tab", { name: "Deploy shell", selected: true })).toBeVisible()
+    expect(await review.execute(true)).toBeUndefined()
+    await run(431, true)
+    expect(writes).toEqual(["/api/v1/app/terminal_sessions/1/rename", "/api/v1/app/terminal_sessions/9/remove", "/api/v1/app/terminal_sessions/2/terminate"])
+    const stale = await prepare(430)
+    store.update({ ...store.snapshot(), plugins: [] })
+    expect(await stale.execute(true)).toBeUndefined()
+    expect(await search()).toEqual([])
   })
 
   it("renders session tabs and activates the session from the URL", async () => {

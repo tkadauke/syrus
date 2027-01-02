@@ -29,6 +29,10 @@ module RuntimeTerminal
 
     always do |scope|
       RuntimeTerminal::DataCleanup.install_into(scope)
+      scope.effect("reserve runtime shells") do
+        Terminal.managed_session_ids = -> { RuntimeTerminal::SessionLink.select(:terminal_session_id) }
+        -> { Terminal.managed_session_ids = nil }
+      end
     end
   end
 end
