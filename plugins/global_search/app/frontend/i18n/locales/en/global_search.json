@@ -1,4 +1,6 @@
 {
+  "workspace": "Workspace",
+  "focus_sidebar": "Focus sidebar search",
   "aria": {
     "loading_results": "Loading search results",
     "page": "Search",

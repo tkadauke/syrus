@@ -171,7 +171,7 @@ function eligibleProviders(manifest: Manifest, query: string, category: Context[
   })
 }
 
-function validTarget(row: Target, manifest: Manifest, context: Context, local?: Descriptor, query?: string) {
+export function validTarget(row: Target, manifest: Manifest, context: Context, local?: Descriptor, query?: string) {
   if (!row || typeof row.title !== "string" || !row.title.trim()) return false
   if (Object.values(row).some((value) => typeof value === "function") || "action" in row || "method" in row) return false
   const parts = row.excerptParts

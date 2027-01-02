@@ -1,3 +1,5 @@
+import { useDestinationActions } from "../../actions/workspace/destinations"
+import { useActionContext } from "../../actions/ActionScope"
 import {
   useCallback,
   useContext,
@@ -96,6 +98,8 @@ function useKeyboardHeight(open: boolean) {
 }
 
 export type GoToDialogProps = {
+  openForEdit?: () => void
+  editTarget?: string
   open: boolean
   onClose: () => void
   prefix: string
@@ -135,9 +139,23 @@ export function GoToDialog(props: GoToDialogProps) {
   const [editing, setEditing] = useState(false)
   const preference = useContext(ShortcutPreference)
   const shortcutEnabled = preference.enabled
-  const saved = useFavorites(props.open, props.persistFavorites && (props.open || shortcutEnabled) ? props.client : null, props.manifest)
+  const store = useActionContext()
+  const [editTarget, setEditTarget] = useState<string>()
+  const saved = useFavorites(props.open, props.persistFavorites && (props.open || shortcutEnabled || !!store) ? props.client : null, props.manifest)
   const { open, navigate, prefix, onClose, onPick } = props
   const { list, busy, verify } = saved
+  useDestinationActions({
+    client: props.client,
+    manifest: props.manifest,
+    saved,
+    prefix,
+    pages: props.targets,
+    edit(id) {
+      setEditTarget(id)
+      setEditing(true)
+      props.openForEdit?.()
+    }
+  })
   const activation = useRef<AbortController | null>(null)
   const queuedEnter = useRef<QueuedEnter>(null)
   useLayoutEffect(() => () => activation.current?.abort(), [open, editing, prefix, shortcutEnabled, props.manifest?.scope])
@@ -186,6 +204,7 @@ export function GoToDialog(props: GoToDialogProps) {
   useEffect(() => {
     if (!props.open) {
       setEditing(false)
+      setEditTarget(undefined)
       queuedEnter.current = null
     }
   }, [props.open])
@@ -197,12 +216,22 @@ export function GoToDialog(props: GoToDialogProps) {
   const maxHeight = keyboardHeight ? `${keyboardHeight - 24}px` : undefined
   return (
     <Modal open={props.open} backdropClassName={styles.backdrop} className={styles.panel} label={t("nav:go_to.dialog_label")} onClose={close}>
-      <GoToPanel queuedEnter={queuedEnter} {...props} saved={saved} onClose={close} editing={editing} setEditing={setEditing} maxHeight={maxHeight} />
+      <GoToPanel
+        queuedEnter={queuedEnter}
+        {...props}
+        editTarget={editTarget}
+        saved={saved}
+        onClose={close}
+        editing={editing}
+        setEditing={setEditing}
+        maxHeight={maxHeight}
+      />
     </Modal>
   )
 }
 
 function GoToPanel({
+  editTarget,
   saved,
   editing,
   setEditing,
@@ -241,7 +270,7 @@ function GoToPanel({
   const [category, setCategory] = useState<Category>("all")
   // Until the user moves, the best row is the default and may change as better results arrive.
   // After that the choice is held by identity and never follows the ordering.
-  const [selection, setSelection] = useState<{ id: string | null; moved: boolean }>({ id: null, moved: false })
+  const [selection, setSelection] = useState<{ id: string | null; moved: boolean }>({ id: editTarget ?? null, moved: !!editTarget })
   const pointerInside = useRef(false)
   const hoveredId = useRef<string | null>(null)
   const orderRef = useRef<{ key: string; ids: string[] }>({ key: "", ids: [] })
@@ -268,8 +297,13 @@ function GoToPanel({
   }, [allTabs, category, resetSelection])
 
   useEffect(() => {
-    if (editing && !favoriteRows?.length) setEditing(false)
-  }, [editing, favoriteRows, setEditing])
+    if (!editing || saved.busy) return
+    if (editTarget && !favoriteRows?.some((row) => row.id === editTarget)) {
+      setEditing(false)
+      return
+    }
+    if (!favoriteRows?.length) setEditing(false)
+  }, [editing, editTarget, saved.busy, favoriteRows, setEditing])
 
   const orderKey = JSON.stringify([trimmed, category, scope])
   const frozen = selection.moved || pointerInside.current

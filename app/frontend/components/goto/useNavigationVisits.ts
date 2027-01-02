@@ -5,7 +5,7 @@ import { matchesRoute, type NavigationClient } from "../../navigation/client"
 
 // Keep only selectors declared by destination owners. Never forward the
 // location's search string, transient message anchors or free-form filters.
-function destination(path: string, search: string, manifest: Manifest) {
+export function destination(path: string, search: string, manifest: Manifest) {
   const params = new URLSearchParams(search)
   const folder = params.get("smart_folder_id")
   if (folder && /^[1-9]\d{0,18}$/.test(folder)) {

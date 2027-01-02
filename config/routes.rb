@@ -83,6 +83,8 @@ Rails.application.routes.draw do
         get "sidebar_pages", to: "sidebar_pages#index"
         post "actions/discover", to: "actions#discover"
         post "actions/lookup", to: "actions#lookup"
+        post "workspace_search/code", to: "workspace_search#code"
+        post "workspace_search/docs", to: "workspace_search#docs"
         post "navigation/search", to: "navigation#search"
         post "navigation/resolve", to: "navigation#resolve"
         post "navigation/visit", to: "navigation#visit"

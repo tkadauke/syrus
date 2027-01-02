@@ -122,6 +122,7 @@ export function GoToLauncher({
   return (
     <GoToDialog
       client={client}
+      openForEdit={() => onOpenChange(true)}
       onPick={onPick}
       persistFavorites={Boolean(manifest?.providers.length)}
       manifest={manifest}

@@ -1970,8 +1970,18 @@ export function updateChatProposal(path: string, values: ChatProposalUpdateInput
   return patchJson<ChatProposalUpdatePayload>(path, { proposal: values })
 }
 
-export function searchChatProposals(chatId: string | number, query: string, excludeId: number, options: { signal?: AbortSignal } = {}) {
-  const params = new URLSearchParams({ q: query, exclude_id: String(excludeId) })
+export function searchChatProposals(
+  chatId: string | number,
+  query: string,
+  excludeId: number | undefined,
+  options: { signal?: AbortSignal; action?: { account: number; revision: string } } = {}
+) {
+  const params = new URLSearchParams({ q: query })
+  if (excludeId !== undefined) params.set("exclude_id", String(excludeId))
+  if (options.action) {
+    params.set("account", String(options.action.account))
+    params.set("chat_revision", options.action.revision)
+  }
   return getJson<{ proposals: ChatProposalSearchResult[] }>(`/api/v1/app/chats/${chatId}/proposals/search?${params}`, options).then(
     (payload) => payload.proposals || []
   )

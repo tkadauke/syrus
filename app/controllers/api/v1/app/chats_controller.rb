@@ -1825,6 +1825,10 @@ module Api
 
         def search_proposals
           chat_session = find_chat_session
+          if params.key?(:chat_revision)
+            return head :conflict unless params[:account] == Current.user.id.to_s &&
+              params[:chat_revision] == chat_session.created_at.iso8601(6) && visible_chat_scope.exists?(id: chat_session.id)
+          end
           query = params[:q].to_s.strip
           scope = chat_session.proposals
           scope = scope.where.not(id: params[:exclude_id]) if params[:exclude_id].present?

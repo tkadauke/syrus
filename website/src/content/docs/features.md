@@ -473,6 +473,22 @@ window is open (or it hasn't granted permission yet) — it stands down
 whenever the app window is already showing notifications itself, so you get
 exactly one native notification per event either way.
 
+## Workspace actions
+
+**Search everywhere** opens Go to… with the destinations and search providers
+available to you. **Focus sidebar search** opens the sidebar and puts the cursor
+in Search when Global Search is enabled. **Search jobs** and **Search chats**
+open their respective filtered lists. To search proposals, choose a chat.
+For repository code, choose a repository and optionally narrow the search to
+a file or directory on its default branch. A partial result means that some
+files could not be searched. **Search Syrus docs** returns matching sections
+of the feature documentation.
+
+For a bookmarkable destination, you can copy its link, open it in a new tab,
+or add or remove a favorite. **Edit favorites** opens the Go to… editor.
+**Customize shortcuts** controls G and the numbered favorite shortcuts together.
+**Sign out** requires confirmation.
+
 ## Go to… dialog
 
 Press **G** or click the **Go to…** magnifying glass in the sidebar header

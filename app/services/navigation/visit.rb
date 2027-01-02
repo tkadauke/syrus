@@ -15,13 +15,20 @@ module Navigation
       return unless @foreground || @id
       return if @id && (!@owner.present? || @catalog.owner(@id)&.id != @owner)
 
-      ids = @id ? [ @id ] : candidates
-      resolved = Dispatch.new(@catalog, limit: Dispatch::MAX).resolve(ids)
-      target = resolved[:targets].find { |row| normalized(row[:url]) == normalized(@route) }
+      target = destination(unique: false)
       return unless target
 
       target = target.except(:parentId) unless @catalog.owner(target[:parentId])
       NavigationUsage.record(@catalog.user, target, explicit: @id.present?, foreground: @foreground)
+    end
+
+    def destination(unique: true)
+      return unless Target.safe_path?(@route)
+
+      ids = @id ? [ @id ] : candidates
+      resolved = Dispatch.new(@catalog, limit: Dispatch::MAX).resolve(ids)
+      matches = resolved[:targets].select { |row| normalized(row[:url]) == normalized(@route) }
+      matches.first if !unique || (matches.one? && !resolved[:failed])
     end
 
     private

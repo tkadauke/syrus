@@ -17,7 +17,12 @@ module Api
         end
 
         def resolve
-          dispatch_navigation { |service| service.resolve(params[:ids]) }
+          dispatch_navigation do |service, catalog|
+            next service.resolve(params[:ids]) unless params.key?(:navigation_route)
+
+            target = ::Navigation::Visit.new(catalog, navigation_route: params[:navigation_route]).destination
+            { targets: [ target ].compact, failed: false }
+          end
         end
 
         def visit

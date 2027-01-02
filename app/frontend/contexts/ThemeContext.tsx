@@ -15,7 +15,7 @@ type ThemeContextValue = {
   theme: Theme
   // What's actually applied right now — "system" resolved against the OS preference.
   resolvedTheme: ResolvedTheme
-  setTheme: (theme: Theme) => void
+  setTheme: (theme: Theme) => Promise<boolean>
   // The user's selected color theme (built-in or their own custom theme); null
   // falls back to the unscoped default (Terracotta) CSS values.
   colorTheme: ColorTheme | null
@@ -126,11 +126,13 @@ export function ThemeProvider({ children, theme, colorTheme = null }: { children
     try {
       const payload = await patchJson<{ theme: Theme }>("/api/v1/app/theme", { theme: nextTheme })
       queryClient.setQueryData<BootstrapPayload>(["bootstrap"], (current) => updateBootstrapTheme(current, payload.theme))
+      return true
     } catch {
       applyResolvedTheme(previousResolved)
       applyColorTheme(colorTheme, previousResolved, appliedCustomPropertyNames.current)
       setResolvedTheme(previousResolved)
       queryClient.setQueryData<BootstrapPayload>(["bootstrap"], (current) => updateBootstrapTheme(current, previousTheme))
+      return false
     }
   }
 

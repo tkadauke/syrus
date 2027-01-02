@@ -124,7 +124,7 @@ export function useFavorites(open: boolean, client?: NavigationClient | null, ma
   function toggle(target: Target, starred: boolean) {
     if (!list) return
     const { id, owner, title } = target
-    void refresh(
+    return refresh(
       starred ? { operation: "remove", id, revision: list.revision } : { operation: "add", id, owner },
       t(starred ? "nav:go_to.removed" : "nav:go_to.added", { title })
     )

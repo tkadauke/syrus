@@ -1,3 +1,4 @@
+import { WorkspaceOwner } from "../actions/workspace/WorkspaceOwner"
 import { CarouselControls } from "../components/CarouselControls"
 import { PUBLILIUS_SYRUS_QUOTES } from "./appChromeV2/quotes"
 import {
@@ -374,6 +375,26 @@ export function AppChromeV2({ children, initialBootstrap }: { children?: ReactNo
   const sidebarPeekOpenTimerRef = useRef<number | null>(null)
   const sidebarPeekCloseTimerRef = useRef<number | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
+  const { handleSignOut } = useShellSignOut(user, prefix, () => setDrawerOpen(false), setNotice)
+  const [focusRequested, setFocusRequested] = useState(false)
+  useEffect(() => {
+    if (!user || inOnboarding) return
+    function focusSearch(event: Event) {
+      event.preventDefault()
+      if (!isDesktopSidebarViewport) setDrawerOpen(true)
+      else if (sidebarSplitter.collapsed) sidebarSplitter.toggleCollapsed()
+      setFocusRequested(true)
+    }
+    window.addEventListener("syrus:focus-sidebar-search", focusSearch)
+    return () => window.removeEventListener("syrus:focus-sidebar-search", focusSearch)
+  }, [user, inOnboarding, isDesktopSidebarViewport, sidebarSplitter])
+  useEffect(() => {
+    if (!focusRequested) return
+    const input = document.querySelector<HTMLInputElement>(isDesktopSidebarViewport ? "[data-workspace-search=desktop]" : "[data-workspace-search=mobile]")
+    input?.focus()
+    input?.select()
+    setFocusRequested(false)
+  }, [focusRequested, isDesktopSidebarViewport])
   const [bugReportAttachments, setBugReportAttachments] = useState<BugReportOptionalAttachment[]>([])
   const [groupChatPickerOpen, setGroupChatPickerOpen] = useState(false)
   const [groupChatCreating, setGroupChatCreating] = useState(false)
@@ -779,6 +800,13 @@ export function AppChromeV2({ children, initialBootstrap }: { children?: ReactNo
             <GlobalShortcutsHelp />
             {user && !inOnboarding ? (
               <ShortcutPreference.Provider value={shortcutPreference}>
+                <WorkspaceOwner
+                  prefix={prefix}
+                  sidebar={() => (isDesktopSidebarViewport ? sidebarSplitter.toggleCollapsed() : setDrawerOpen((value) => !value))}
+                  go={() => setGoToOpen(true)}
+                  bug={openBugReport}
+                  signOut={handleSignOut}
+                />
                 <GoToLauncher
                   admin={Boolean(user.admin)}
                   featureFlags={data?.feature_flags ?? {}}
@@ -798,6 +826,7 @@ export function AppChromeV2({ children, initialBootstrap }: { children?: ReactNo
             <div
               className="app-chrome flex h-[var(--syrus-app-viewport-height,100dvh)] overflow-hidden bg-gray-50 text-gray-900 dark:bg-gray-900 dark:text-white"
               data-testid="app-chrome-root"
+              data-sidebar-search-available={user && !inOnboarding ? "true" : undefined}
               style={appViewportStyle}
             >
               <aside
@@ -1887,7 +1916,13 @@ function SidebarContent({
         </Button>
       ) : null}
       {collapsed ? goToTrigger : null}
-      <SidebarSearchForm collapsed={collapsed} onCloseDrawer={onCloseDrawer} prefix={prefix} searchShortcutsEnabled={searchShortcutsEnabled} />
+      <SidebarSearchForm
+        mobileDrawer={mobileDrawer}
+        collapsed={collapsed}
+        onCloseDrawer={onCloseDrawer}
+        prefix={prefix}
+        searchShortcutsEnabled={searchShortcutsEnabled}
+      />
       {collapsed ? null : <SidebarMaintenanceTasks admin={Boolean(user?.admin)} prefix={prefix} />}
     </>
   )
@@ -2116,6 +2151,7 @@ function isCoarsePointer() {
 }
 
 function SidebarSearchForm({
+  mobileDrawer,
   collapsed,
   onCloseDrawer,
   prefix,
@@ -2124,6 +2160,7 @@ function SidebarSearchForm({
   collapsed: boolean
   onCloseDrawer: () => void
   prefix: string
+  mobileDrawer?: boolean
   searchShortcutsEnabled: boolean
 }) {
   const location = useLocation()
@@ -2205,6 +2242,7 @@ function SidebarSearchForm({
       <Input
         className="h-9 pl-9"
         id={searchId}
+        data-workspace-search={mobileDrawer ? "mobile" : "desktop"}
         onChange={(event) => {
           userEditedRef.current = true
           setQuery(event.target.value)
@@ -2495,6 +2533,36 @@ function SidebarDashboardSubjects({ onCloseDrawer, payload, prefix }: { onCloseD
   )
 }
 
+function useShellSignOut(user: BootstrapPayload["current_user"] | undefined, prefix: string, onCloseDrawer: () => void, onNotice: (message: string) => void) {
+  const { t } = useTranslation("nav")
+  const navigate = useNavigate()
+  const queryClient = useQueryClient()
+  const [signingOut, setSigningOut] = useState(false)
+
+  async function handleSignOut() {
+    if (!user || signingOut) return false
+    setSigningOut(true)
+    try {
+      const payload = await signOut()
+      const currentBootstrap = queryClient.getQueryData<BootstrapPayload>(["bootstrap"])
+      markPublicLocaleReconciled(user.locale)
+      queryClient.clear()
+      if (currentBootstrap) {
+        queryClient.setQueryData<BootstrapPayload>(["bootstrap"], signedOutBootstrapPayload(currentBootstrap))
+      }
+      onCloseDrawer()
+      navigate(withRoutePrefix(payload.redirect_to, prefix), { replace: true })
+      return true
+    } catch (_error) {
+      setSigningOut(false)
+      onNotice(t("nav:sign_out_failed"))
+      return false
+    }
+  }
+
+  return { signingOut, handleSignOut }
+}
+
 function SettingsPopup({
   collapsed,
   onCloseDrawer,
@@ -2513,30 +2581,10 @@ function SettingsPopup({
   user: NonNullable<BootstrapPayload["current_user"]>
 }) {
   const { t } = useTranslation("nav")
-  const navigate = useNavigate()
-  const queryClient = useQueryClient()
+  const { signingOut, handleSignOut } = useShellSignOut(user, prefix, onCloseDrawer, onNotice)
   const [open, setOpen] = useState(false)
-  const [signingOut, setSigningOut] = useState(false)
   const menuRef = useDismissiblePopup<HTMLDivElement>(open, () => setOpen(false))
   const appSettingsBridge = window.webkit?.messageHandlers?.syrusAppSettings
-
-  async function handleSignOut() {
-    setSigningOut(true)
-    try {
-      const payload = await signOut()
-      const currentBootstrap = queryClient.getQueryData<BootstrapPayload>(["bootstrap"])
-      markPublicLocaleReconciled(user.locale)
-      queryClient.clear()
-      if (currentBootstrap) {
-        queryClient.setQueryData<BootstrapPayload>(["bootstrap"], signedOutBootstrapPayload(currentBootstrap))
-      }
-      onCloseDrawer()
-      navigate(withRoutePrefix(payload.redirect_to, prefix), { replace: true })
-    } catch (_error) {
-      setSigningOut(false)
-      onNotice(t("nav:sign_out_failed"))
-    }
-  }
 
   return (
     <div className="relative" ref={menuRef}>

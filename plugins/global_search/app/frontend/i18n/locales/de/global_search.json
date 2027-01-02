@@ -1,4 +1,6 @@
 {
+  "workspace": "Arbeitsbereich",
+  "focus_sidebar": "Suche in der Seitenleiste fokussieren",
   "aria": {
     "loading_results": "Suchergebnisse werden geladen",
     "page": "Suche",

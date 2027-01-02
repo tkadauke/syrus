@@ -2713,6 +2713,13 @@ describe("AppChromeV2 desktop sidebar collapse", () => {
     expect(separator.className).toContain("hover:bg-brand/30")
   })
 
+  it("reveals and focuses the real sidebar search from a workspace action", () => {
+    window.localStorage.setItem(SIDEBAR_COLLAPSED_KEY, "true")
+    renderAppChrome()
+    fireEvent(window, new Event("syrus:focus-sidebar-search", { cancelable: true }))
+    expect(within(screen.getByTestId("desktop-sidebar")).getByRole("searchbox", { name: "Search Syrus" })).toHaveFocus()
+  })
+
   it("does not focus the closed peek search input from the global search shortcut", () => {
     vi.useFakeTimers()
     window.localStorage.setItem(SIDEBAR_COLLAPSED_KEY, "true")
