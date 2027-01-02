@@ -1,7 +1,9 @@
+import { useActionPublisher } from "@app/pluginSdk"
 import { useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { Link } from "react-router-dom"
 import { getJson, postJson } from "@app/api/client"
+import { Checkbox } from "@app/components/Checkbox"
 import { Button } from "@app/components/Button"
 import { Select } from "@app/components/Select"
 import { useT } from "@app/hooks/useT"
@@ -33,8 +35,9 @@ export function GroupChat({ reference }: { reference: string }) {
   )
 }
 
-function ChatPanel({ path }: { path: string }) {
+export function ChatPanel({ path, connectOnly }: { path: string; connectOnly?: { close: () => void; reference: string } }) {
   const { t } = useT("incidents")
+  const [confirmed, confirm] = useState(false)
   const [choice, setChoice] = useState("")
   const [selecting, setSelecting] = useState(false)
   const status = usePrivateData<Status>(path)
@@ -43,6 +46,7 @@ function ChatPanel({ path }: { path: string }) {
       const [field, id] = choice.split(":")
       return postJson(path, { [field]: Number(id), idempotency_key: crypto.randomUUID() })
     },
+    onSuccess: connectOnly?.close,
     onSettled: async () => {
       await status.refetch()
     }
@@ -50,6 +54,7 @@ function ChatPanel({ path }: { path: string }) {
   if (status.isError) return <p role="alert">{t("chatUnavailable")}</p>
   const data = status.data
   if (!data) return null
+  if (connectOnly && "group_id" in data) return <p role="alert">{t("chatUnavailable")}</p>
   return (
     <div className="mt-3 space-y-3 text-sm">
       <p>{t("chatPrivacy")}</p>
@@ -65,7 +70,14 @@ function ChatPanel({ path }: { path: string }) {
         </>
       ) : (
         <div className="flex flex-wrap items-center gap-2">
-          <Select aria-label={t("groupChat")} value={choice} onChange={(e) => setChoice(e.target.value)}>
+          <Select
+            aria-label={t("groupChat")}
+            value={choice}
+            onChange={(e) => {
+              confirm(false)
+              setChoice(e.target.value)
+            }}
+          >
             <option value="">{t("choose")}</option>
             <optgroup label={t("linkGroup")}>
               {data.groups.map(([id, name]) => (
@@ -82,7 +94,14 @@ function ChatPanel({ path }: { path: string }) {
               ))}
             </optgroup>
           </Select>
-          <Button disabled={!choice || connect.isPending} onClick={() => connect.mutate()}>
+          {connectOnly && choice && (
+            <Checkbox
+              label={t("commands.confirmChange", { reference: connectOnly.reference })}
+              checked={confirmed}
+              onChange={(event) => confirm(event.target.checked)}
+            />
+          )}
+          <Button disabled={!choice || Boolean(connectOnly && !confirmed) || connect.isPending} onClick={() => connect.mutate()}>
             {t(choice.startsWith("member") ? "createGroup" : "linkGroup")}
           </Button>
           {connect.isError && <p role="alert">{t("chatUnavailable")}</p>}
@@ -92,7 +111,7 @@ function ChatPanel({ path }: { path: string }) {
   )
 }
 
-function Picker({ path, close }: { path: string; close: () => void }) {
+export function Picker({ path, close }: { path: string; close: () => void }) {
   const { t } = useT("incidents")
   const [before, setBefore] = useState<number | null>(null)
   const [selection, setSelection] = useState<Selection>()
@@ -124,11 +143,11 @@ function Picker({ path, close }: { path: string; close: () => void }) {
   )
 }
 
-function Review({ path, selection, close }: { path: string; selection: Selection; close: () => void }) {
+export function Review({ path, selection, close, expected }: { path: string; selection: Selection; close: () => void; expected?: string }) {
   const { t } = useT("incidents")
   const client = useQueryClient()
   const preview = useQuery({
-    queryKey: ["incident-chat-preview", path, selection],
+    queryKey: ["incident-chat-preview", path, selection, expected],
     queryFn: () => postJson<Preview>(path + "/preview", selection),
     gcTime: 0,
     retry: false,
@@ -141,7 +160,19 @@ function Review({ path, selection, close }: { path: string; selection: Selection
       void client.invalidateQueries({ queryKey: ["incidents"] })
     }
   })
-  if (preview.isError || promote.isError) return <p role="alert">{t("chatUnavailable")}</p>
+  const value = preview.data
+  useActionPublisher(
+    value && !expected && !preview.isError && !promote.isError
+      ? {
+          focus: {
+            type: "incidentMessage",
+            id: [value.destination, selection.message_id, selection.attachment_id].filter(Boolean).join(":"),
+            revision: value.revision
+          }
+        }
+      : {}
+  )
+  if (preview.isError || promote.isError || (expected && value && value.revision !== expected)) return <p role="alert">{t("chatUnavailable")}</p>
   const item = preview.data
   if (!item) return null
   return (

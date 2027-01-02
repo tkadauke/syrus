@@ -32,6 +32,8 @@ module Incidents
       record("draft_review", fields, **args)
     end
 
+    def follow_up_available? = choices(list).any?
+
     def request(review_revision:, follow_up_id: nil, **args)
       raise Decisions::Invalid unless review_revision.is_a?(Integer)
       draft = DecisionPolicy::Review.drafts(@incident).find(review_revision)
