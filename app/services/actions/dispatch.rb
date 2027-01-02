@@ -8,7 +8,7 @@ module Actions
       @user = user
       @params = params
       @id = params[:provider]
-      @provider = Catalog.owner(@id)
+      @provider = ActiveRecord::Base.uncached { Catalog.owner(@id) }
     end
 
     def discover
@@ -42,6 +42,10 @@ module Actions
       end
     end
 
+    def access_version(actor)
+      @provider.access_version(actor).to_s.dup if @provider.respond_to?(:access_version)
+    end
+
     def read(operation)
       return unless @provider && @user.id == @params[:account]
 
@@ -55,12 +59,21 @@ module Actions
       return if targets.include?(nil) || targets.uniq { |t| t.values_at(:type, :id) }.size != targets.size
       return if (@params[:current] && !current) || (@params[:focus] && !focus)
 
+      scope = ActiveRecord::Base.uncached { ProviderAccessScope.new(@user).digest }
       context = Context.new(user: @user, route:, current:, focus:, selection: targets, limit: Catalog::MAX,
         deadline: Process.clock_gettime(Process::CLOCK_MONOTONIC) + 0.4)
       response = Syrus::PluginInvocation.call(extension_point: :action_provider, provider: @provider, operation:, timeout: 0.4) do
-        yield context
+        version = ActiveRecord::Base.uncached { access_version(@user) }
+        rows = yield context
+        ActiveRecord::Base.uncached do
+          actor = User.find_by(id: @params[:account])
+          next unless actor && Catalog.owner(@id).equal?(@provider)
+          next unless ProviderAccessScope.new(actor).digest == scope && access_version(actor) == version
+
+          rows
+        end
       end
-      return unless Catalog.owner(@id).equal?(@provider)
+      return if response.nil?
 
       { rows: Syrus::PluginInvocation.value(response) || [], failed: response.is_a?(Syrus::PluginInvocation::Failed) }
     end

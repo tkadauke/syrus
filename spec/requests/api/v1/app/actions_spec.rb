@@ -51,6 +51,47 @@ RSpec.describe "Actions", type: :request do
     expect(read).to be_empty
   end
 
+  def revoke_during_lookup(&revoke)
+    allow(ActionLibrary::Loans).to receive(:lookup).and_wrap_original do |lookup, *args|
+      lookup.call(*args).tap do |rows|
+        expect(rows).to be_present
+        # Simulate another connection's write without clearing this request's query cache.
+        ActiveRecord::Base.uncached(dirties: false, &revoke)
+      end
+    end
+    ActiveRecord::Base.cache { read(:lookup) }
+    expect(response).to have_http_status(:conflict)
+    expect(response.body).to be_empty
+  end
+
+  it "withholds labels when the owner is disabled during lookup" do
+    revoke_during_lookup { PluginRecord.find_by!(name: "action_library").update_columns(enabled: false) }
+  end
+
+  it "withholds labels when the actor loses their role during lookup" do
+    Factories.user(admin: true)
+    revoke_during_lookup { User.find(user.id).update!(global_role: "user") }
+  end
+
+  it "withholds labels when repository membership changes during lookup" do
+    repo = Factories.repository(user: Factories.user(admin: true))
+    grant = RepositoryMembership.create!(user:, repository: repo, role: "read")
+    revoke_during_lookup { grant.destroy! }
+  end
+
+  it "withholds labels when the provider's own grants change during lookup" do
+    version = 1
+    owner = ActionLibrary::Loans.dup
+    owner.define_singleton_method(:access_version) { |_actor| version }
+    owner.define_singleton_method(:lookup) do |*args|
+      ActionLibrary::Loans.lookup(*args).tap { version += 1 }
+    end
+    Syrus::PluginRegistry.register_direct(:action_provider, owner)
+    read(:lookup, provider: "core.loans")
+    expect(response).to have_http_status(:conflict)
+    expect(response.body).to be_empty
+  end
+
   it "isolates provider errors and rejects ambiguous core owners without any plugins" do
     Syrus::PluginRegistry.reset!
     broken = Class.new { def self.discover(*) = raise("broken") }

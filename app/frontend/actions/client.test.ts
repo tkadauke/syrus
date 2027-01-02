@@ -165,3 +165,18 @@ it("binds form confirmation to the reviewed input and every selected revision", 
   expect(await review.execute()).toBeUndefined()
   expect(await review.execute(true)).toMatchObject({ message: "1+3,4+3" })
 })
+
+it("retires a confirmation even when the next lookup returns the same cached choice", async () => {
+  const cached = { ...book, label: "Book" }
+  const { client, search, signal } = setup({
+    commands: () => [fixtureCommand({ target: "explicit" })],
+    lookup: async () => [cached]
+  })
+  const [row] = await search()
+  const [first] = await client.lookup(row, "b", signal)
+  const old = client.prepare(row, null, first)!
+  const [second] = await client.lookup(row, "book", signal)
+  expect(await old.execute(true)).toBeUndefined()
+  expect(client.prepare(row, null, first)).toBeUndefined()
+  expect(await client.prepare(row, null, second)!.execute(true)).toMatchObject({ status: "completed" })
+})
