@@ -71,6 +71,8 @@ RSpec.describe "Design document actions", type: :request do
   it "offers exact heading choices and blocks comparison without a previous version" do
     expect(actions).to include(include("key" => "compare", "disabled" => be_present))
     expect(actions("copy")).to include(include("id" => "#{doc.id}:0", "revision" => current[:revision]))
+    expect(actions("jobs", query: "EcKo")).to include(include("id" => "#{doc.id}:0", "label" => include("Checkout")))
+    expect(actions("copy", query: "Pay now")).to be_empty
     expect(actions("jobs", query: "missing")).to be_empty
     expect(actions("edit", target: nil, query: doc.display_id)).to include(include("id" => doc.id.to_s))
   end
