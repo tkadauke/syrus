@@ -74,7 +74,7 @@ async function execute(key: string, request: ActionInvocation, values?: DisableB
     if (!path) return openReview(action, request)
     const result = await postJson<Partial<SaveOutcome>>(base + "/" + path(p), { ...values, monitor_action: action }, request.signal)
     const message = result.held_for_approval ? i18n.t("monitors:held_body") : key === "acknowledge" ? i18n.t("monitors:failure_acknowledged") : t(key + "_done")
-    return { status: "completed", invalidate: ["monitors"], message }
+    return { status: "completed", invalidate: key === "acknowledge" ? ["monitors", "bootstrap"] : ["monitors"], message }
   } catch (error) {
     // handled-error-expected: the API client reports request failures. Surface refusals to the operator and retire this preparation.
     if (request.signal.aborted) return { status: "cancelled" }

@@ -76,6 +76,7 @@ module Monitors
       notification_channel_invalid: [],
       no_change: [],
       version_not_pending: %i[state],
+      disable_expired: [],
       version_not_based_on_current: [],
       version_of_other_record: [],
       module_source_blank: [],

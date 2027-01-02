@@ -108,6 +108,7 @@ en:
       notification_channel_invalid: "Notification channels must be a list of distinct channel names."
       no_change: "Nothing changed."
       version_not_pending: "Only a version waiting for approval can be decided; this one is %{state}."
+      disable_expired: "The proposed disable has expired. Reject this version and propose a new deadline."
       version_not_based_on_current: "The monitor changed since this version was proposed; propose it again against the current version."
       version_of_other_record: "This version belongs to another record."
       module_source_blank: "The module source must not be empty."

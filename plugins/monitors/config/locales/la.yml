@@ -108,6 +108,7 @@ la:
       notification_channel_invalid: "Canales notificationum index nominum distinctorum esse debent."
       no_change: "Nihil mutatum est."
       version_not_pending: "Sola versio quae approbationem exspectat decerni potest; haec est %{state}."
+      disable_expired: "Tempus cessationis propositae praeteriit. Hanc versionem reice et novum terminum propone."
       version_not_based_on_current: "Monitor post propositam hanc versionem mutatus est; eam rursus contra versionem currentem propone."
       version_of_other_record: "Haec versio ad aliud recordum pertinet."
       module_source_blank: "Fons moduli vacuus esse non debet."

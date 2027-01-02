@@ -15,6 +15,13 @@ module Monitors
       { type: "monitor", id: monitor.id.to_s, revision: }
     end
 
+    # Bind propagation to the same rows that supplied the editor's variables.
+    def self.template_revision(template, members)
+      digest(template.id, template.current_version_id, members.sort_by(&:id).map do |member|
+        [ member.id, member.updated_at.iso8601(6), member.current_version_id, member.target_id, member.template_variables ]
+      end)
+    end
+
     def self.digest(*parts)
       Digest::SHA256.hexdigest(parts.map { |v| v.respond_to?(:iso8601) ? v.iso8601(6) : v }.to_json)
     end
@@ -111,7 +118,10 @@ module Monitors
       record = Monitor.find(id)
       locked_target = record.target
       locked_target.with_lock do
+        # Serialize edits from different members before locking individual monitors.
+        template = Template.lock.find(record.template_id) if payload["key"] == "edit_template"
         record.lock!
+        raise Stale if template && record.template_id != template.id
         raise Stale unless record.target_id == locked_target.id
 
         lock_subject!(record, payload["key"], target["id"].split(":", 2).last)
@@ -125,7 +135,6 @@ module Monitors
     # Some subjects can change without changing the monitor itself. Lock
     # those rows before rebuilding the eligibility and revision evidence.
     def self.lock_subject!(record, key, child)
-      record.template&.lock! if key == "edit_template"
       return unless child&.match?(/\A[1-9]\d{0,17}\z/)
 
       if ALERT.include?(key)
@@ -216,8 +225,23 @@ module Monitors
         return numbered(scope, :id, query, id).includes(:monitor_version).limit(limit).map { |run| run_choice(run) }
       end
       scope = monitor.versions.pending
-      scope = scope.where(base_version_id: monitor.current_version_id) if key == "approve_version"
-      numbered(scope, :number, query, id).limit(limit).map do |version|
+      approving = key == "approve_version"
+      scope = scope.where(base_version_id: monitor.current_version_id) if approving
+      candidates = numbered(scope, :number, query, id)
+      # Expiry lives in the change summary. Filter before limiting so an
+      # expired proposal cannot hide an older eligible version.
+      versions = []
+      batch_size = [ limit, 20 ].max
+      while versions.size < limit
+        return [] if @context&.cancelled?
+
+        batch = candidates.limit(batch_size).to_a
+        versions.concat(batch.reject { |version| approving && version.disable_expired? })
+        break if batch.size < batch_size
+
+        candidates = candidates.where(number: ...batch.last.number)
+      end
+      versions.first(limit).map do |version|
         child_choice("version", version.number, "v#{version.number}", version.id, version.updated_at)
       end
     end

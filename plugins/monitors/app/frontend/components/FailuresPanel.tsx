@@ -110,7 +110,7 @@ function AcknowledgeForm({ failureId, monitorId, onDone }: { failureId: number; 
   const acknowledge = useMutation({
     mutationFn: () => acknowledgeFailure(monitorId, failureId, reason),
     onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: MONITORS_QUERY_KEY })
+      await Promise.all([queryClient.invalidateQueries({ queryKey: MONITORS_QUERY_KEY }), queryClient.invalidateQueries({ queryKey: ["bootstrap"] })])
       onDone()
     }
   })
