@@ -2,6 +2,17 @@ require "rails_helper"
 require "active_storage/service/s3_service"
 
 RSpec.describe PluginInstaller do
+  it "rechecks the reviewed revision after locking a change" do
+    actor = Factories.user(admin: true)
+    change = PluginChange.create!(action: "remove", plugin_name: "weather", staged_by: actor, status: "pending")
+    reviewed_at = change.updated_at
+    PluginChange.find(change.id).touch(time: reviewed_at + 1.second)
+
+    expect { described_class.new(actor:).confirm!(change, expected_updated_at: reviewed_at) }
+      .to raise_error(PluginInstaller::StaleChange)
+    expect(change.reload.status).to eq("pending")
+  end
+
   it "stages an archive and publishes the signed selection through S3 on confirmation" do
     client = Aws::S3::Client.new(stub_responses: true, region: "us-east-1")
     service = ActiveStorage::Service::S3Service.new(bucket: "test-plugins", client:)

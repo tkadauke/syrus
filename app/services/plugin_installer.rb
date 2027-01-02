@@ -2,6 +2,7 @@ require "digest"
 
 class PluginInstaller
   Error = Class.new(StandardError)
+  StaleChange = Class.new(StandardError)
 
   # More than one registry offers the release and none is canonical, so the
   # caller has to choose. Carries the candidate registry names so clients
@@ -84,9 +85,10 @@ class PluginInstaller
     stage!(name, "remove", nil, {})
   end
 
-  def confirm!(change)
+  def confirm!(change, expected_updated_at: nil)
     installation = PluginChange.transaction do
       change.lock!
+      raise StaleChange if expected_updated_at && change.updated_at != expected_updated_at
       raise Error, "plugin change has already been confirmed" unless change.status == "pending"
       if change.plugin_release && trust_store_for(change.plugin_release).revoked?(change.plugin_release)
         raise Error, "plugin release has been revoked"

@@ -133,6 +133,7 @@
     "rollback": "Fundamentum restitue",
     "revoke": "Editionem fundamenti revoca",
     "support": "Statum auxilii muta",
+    "staleSelection": "Electio exspiravit. Actionem iterum elige.",
     "staleRegistry": "Electio registri exspiravit. Actionem iterum elige.",
     "archive": "Archivum extensionis elige.",
     "failed": "Operatio defecit.",

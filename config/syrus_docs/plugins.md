@@ -114,10 +114,13 @@ current target. A registry added again at the same URL needs a fresh selection.
   source. Environment-managed sources are read-only. You can disable the
   canonical registry but cannot remove it.
 - Stage an installation, stored release, or removal, then review the capability
-  changes. Confirm or discard each pending change. Importing a lockfile stages
-  changes and can replace pending work. Export a lockfile to preserve the
-  current selection. Publish the desired revision before applying it. Applying
-  the revision requests a fleet restart.
+  changes. **Confirm staged changes** opens one pending change for approval.
+  Discard a pending change to leave the installed version in place.
+  **Delete release** requires a separate confirmation for an unused release.
+  If the selection expires, choose **Close** and select the item again.
+  Importing a lockfile stages changes and can replace pending work.
+  Export a lockfile to preserve the current selection. Publish the desired
+  revision before applying it. Applying the revision requests a fleet restart.
 - **Environment operations** lets you audit or reconcile runtime images and
   cancel live builds. Review the platform and digest before promoting a
   coworker base or rolling back to a retired release. Changing the support
