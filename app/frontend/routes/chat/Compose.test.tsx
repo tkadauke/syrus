@@ -773,6 +773,87 @@ describe("Composer Actions", () => {
     expect(field).toHaveValue("New draft")
   })
 
+  async function pendingSchedule() {
+    const { client, row, requests, field, upload } = draftActions("Original draft")
+    await act(async () => {
+      await client.prepare(await row(76))!.execute()
+    })
+    const dialog = screen.getByRole("dialog")
+    const modal = within(dialog)
+    fireEvent.change(modal.getByLabelText("Time"), { target: { value: "in 1 hour" } })
+    let finish!: () => void
+    let fail!: () => void
+    requests.mockImplementationOnce(
+      () =>
+        new Promise((resolve, reject) => {
+          fail = () => reject(new Error("Schedule unavailable"))
+          finish = () => resolve({ fire_at: new Date(Date.now() + 3600000).toISOString() })
+        })
+    )
+    fireEvent.click(modal.getByRole("button", { name: "Schedule" }))
+    await waitFor(() => expect(modal.getByText("Cancel")).toBeDisabled())
+    return {
+      field,
+      dialog,
+      upload,
+      fail,
+      complete: async () => {
+        await act(async () => finish())
+        await waitFor(() => expect(dialog).not.toBeInTheDocument())
+      }
+    }
+  }
+
+  it("keeps the schedule dialog open through Escape and backdrop clicks while saving", async () => {
+    const { dialog, field, complete } = await pendingSchedule()
+    fireEvent.keyDown(document, { key: "Escape" })
+    expect(dialog).toBeInTheDocument()
+    fireEvent.click(screen.getByRole("presentation"))
+    expect(dialog).toBeInTheDocument()
+    await complete()
+    expect(field).toHaveValue("")
+    expect(localStorage.getItem("syrus.chat.draft.1")).toBeNull()
+  })
+
+  it("allows Escape again after scheduling fails and keeps the draft", async () => {
+    const { dialog, field, fail } = await pendingSchedule()
+    const modal = within(dialog)
+    expect(modal.getByLabelText("Time")).toBeDisabled()
+    expect(modal.getByDisplayValue("Original draft")).toBeDisabled()
+    await act(async () => fail())
+    await waitFor(() => expect(modal.getByText("Cancel")).toBeEnabled())
+    expect(modal.getByDisplayValue("Original draft")).toBeEnabled()
+    fireEvent.keyDown(document, { key: "Escape" })
+    expect(dialog).not.toBeInTheDocument()
+    expect(field).toHaveValue("Original draft")
+  })
+
+  it("keeps a replacement draft even when its text matches the submitted one", async () => {
+    const { field, complete } = await pendingSchedule()
+    fireEvent.change(field, { target: { value: "" } })
+    fireEvent.change(field, { target: { value: "Original draft" } })
+    await complete()
+    expect(field).toHaveValue("Original draft")
+    expect(localStorage.getItem("syrus.chat.draft.1")).toBe("Original draft")
+  })
+
+  it("preserves newer composer text and its saved copy when scheduling finishes", async () => {
+    const { field, complete } = await pendingSchedule()
+    fireEvent.change(field, { target: { value: "Next message" } })
+    await complete()
+    expect(field).toHaveValue("Next message")
+    expect(localStorage.getItem("syrus.chat.draft.1")).toBe("Next message")
+  })
+
+  it("preserves the complete draft when a file arrives during schedule submission", async () => {
+    const { field, upload, complete } = await pendingSchedule()
+    await upload("later.txt", 88)()
+    await complete()
+    expect(field).toHaveValue("Original draft")
+    expect(screen.getByTitle("later.txt")).toBeInTheDocument()
+    expect(localStorage.getItem("syrus.chat.draft.1")).toBe("Original draft")
+  })
+
   it("schedules a text draft after the user chooses a time", async () => {
     const { client, field, row, requests } = draftActions("Check progress")
     await act(async () => {

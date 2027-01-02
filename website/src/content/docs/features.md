@@ -1578,8 +1578,9 @@ new Job. Search and Design Docs also accept selections when enabled.
 Wait for file uploads and video preparation to finish before queuing or
 scheduling the current draft. Queuing sends immediately if the
 agent is idle. Scheduling accepts text only. Remove files and video walkthroughs
-before scheduling. When editing or removing a queued message or scratchpad
-item, choose the item first.
+before scheduling. The dialog stays open while the schedule is saved. Any
+newer draft stays in the composer. When editing or removing a queued message
+or scratchpad item, choose the item first.
 
 Chat tool cards show Job and Epic status as recorded in the result. A successful
 action can leave a Job in a failed state. Older results that say only **Closed**

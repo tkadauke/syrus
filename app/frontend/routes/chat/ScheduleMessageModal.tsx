@@ -27,6 +27,10 @@ export function ScheduleMessageModal({
 
   useEffect(() => {
     timeRef.current?.focus()
+  }, [])
+
+  useEffect(() => {
+    if (submitting) return
 
     function handleKeyDown(event: KeyboardEvent) {
       if (event.key === "Escape") onCancel()
@@ -34,7 +38,7 @@ export function ScheduleMessageModal({
 
     document.addEventListener("keydown", handleKeyDown)
     return () => document.removeEventListener("keydown", handleKeyDown)
-  }, [onCancel])
+  }, [onCancel, submitting])
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -57,7 +61,7 @@ export function ScheduleMessageModal({
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4" onClick={onCancel} role="presentation">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4" onClick={submitting ? undefined : onCancel} role="presentation">
       <section
         aria-labelledby="schedule-message-title"
         aria-modal="true"
@@ -73,6 +77,7 @@ export function ScheduleMessageModal({
             <span className="text-sm font-medium text-gray-700 dark:text-gray-300">{t("schedule_message_time")}</span>
             <Input
               className="mt-1"
+              disabled={submitting}
               onChange={(event) => setTimeText(event.target.value)}
               placeholder={t("schedule_message_time_placeholder")}
               ref={timeRef}
@@ -84,6 +89,7 @@ export function ScheduleMessageModal({
             <span className="text-sm font-medium text-gray-700 dark:text-gray-300">{t("schedule_message_message")}</span>
             <textarea
               className="mt-1 block min-h-28 w-full resize-y rounded border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 focus:border-brand focus:ring-brand dark:border-gray-700 dark:bg-gray-950 dark:text-gray-100"
+              disabled={submitting}
               onChange={(event) => setBody(event.target.value)}
               value={body}
             />

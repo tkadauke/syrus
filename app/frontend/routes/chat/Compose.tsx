@@ -409,8 +409,6 @@ export function Compose({
   const [attachments, setAttachments] = useState<ChatComposeAttachment[]>(() => getDraftAttachments(chatId))
   const submittedDraftRef = useRef<ComposerDraftSnapshot | null>(null)
   const submittedGoalDraftRef = useRef<ComposerDraftSnapshot | null>(null)
-  const currentDraftRef = useRef<ComposerDraftSnapshot>({ composerText: text, attachments })
-  currentDraftRef.current = { composerText: text, attachments }
   const [annotatingIndex, setAnnotatingIndex] = useState<number | null>(null)
   const [annotationError, setAnnotationError] = useState<{ message: string; retry: () => void } | null>(null)
   const [attachmentError, setAttachmentError] = useState<string | null>(null)
@@ -433,6 +431,11 @@ export function Compose({
   // narrates its lifecycle: ready -> uploading(pct) -> analyzing -> failed;
   // an analyzed walkthrough clears the chip (its turn appears in the thread).
   const [walkthrough, setWalkthrough] = useState<WalkthroughDraft | null>(null)
+  // Retain identity across request-state renders, but retire the submitted
+  // snapshot on any edit or media intake, even if the text later matches.
+  const currentDraft = useMemo(() => ({ composerText: text, attachments, walkthrough, pendingMedia }), [text, attachments, walkthrough, pendingMedia])
+  const currentDraftRef = useRef<ComposerDraftSnapshot>(currentDraft)
+  currentDraftRef.current = currentDraft
   const [nativeScreencastRecording, setNativeScreencastRecording] = useState(false)
   // Reassuring lines the chip rotates through while Gemini analyzes — the wait
   // can run minutes, so a single frozen line reads as stuck. The first entry is
@@ -991,22 +994,19 @@ export function Compose({
     }
   })
   const scheduleMessage = useMutation({
-    mutationFn: (input: { fireAt: Date; body: string }) =>
+    mutationFn: (input: { fireAt: Date; body: string; source: ComposerDraftSnapshot | undefined }) =>
       scheduleChatMessage(payload.paths.app_scheduled_messages_path, {
         body: input.body,
         fireAt: input.fireAt.toISOString()
       }),
     onSuccess: (result, input) => {
       rememberSubmittedPrompt(input.body)
-      setText("")
-      setHistoryMode(null)
-      setPendingConfirmation(null)
-      setScheduleModal(null)
-      try {
-        window.localStorage.removeItem(CHAT_DRAFT_KEY_PREFIX + chatId)
-      } catch (_error) {
-        // Local storage can be unavailable in hardened browser modes.
+      if (currentDraftRef.current === input.source) {
+        setText("")
+        setHistoryMode(null)
+        setPendingConfirmation(null)
       }
+      setScheduleModal(null)
       onNotice(t("message_scheduled_for", { time: formatScheduledTime(new Date(result.fire_at)) }))
     },
     onError: (error) => {
@@ -1417,7 +1417,7 @@ export function Compose({
     if (command.name === "/schedule") {
       const parsed = parseScheduleCommandArgs(argsText)
       if (parsed) {
-        scheduleMessage.mutate(parsed)
+        scheduleMessage.mutate({ ...parsed, source: currentDraft })
       } else {
         setScheduleModal(prefillScheduleModal(argsText))
         setText("")
@@ -2477,7 +2477,7 @@ export function Compose({
             setScheduleModal(null)
             textareaRef.current?.focus()
           }}
-          onSchedule={(input) => scheduleMessage.mutate(input)}
+          onSchedule={(input) => scheduleMessage.mutate({ ...input, source: scheduleModal.fromDraft ? currentDraft : undefined })}
         />
       ) : null}
       {

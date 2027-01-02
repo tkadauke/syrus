@@ -18,7 +18,8 @@ is idle. Otherwise it waits for the current turn to finish. Choose a queued
 message or scratchpad item to edit or remove it. Removal requires confirmation.
 Wait for uploads and video preparation to finish before queuing or scheduling.
 **Schedule message** accepts text only. Remove attachments and video
-walkthroughs before scheduling.
+walkthroughs before scheduling. The dialog stays open while Syrus saves the
+schedule. A successful save leaves any newer composer draft intact.
 
 Select text to copy it, quote it in a new chat, ask for an explanation, or
 prefill a new Job for a repository you can write to. **Search for selection**
