@@ -125,7 +125,7 @@ module Monitors
         raise Stale unless record.target_id == locked_target.id
 
         lock_subject!(record, payload["key"], target["id"].split(":", 2).last)
-        provider = new(user.reload, identity(record))
+        provider = new(user.reload(lock: true), identity(record))
         yield provider.resolve!(payload["key"], target.symbolize_keys)
       end
     rescue ActiveRecord::RecordNotFound
