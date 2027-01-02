@@ -9,6 +9,40 @@ Syrus separates the operator-facing Job from the scheduler-owned work needed
 to move it forward. This keeps retries, pauses, deploy interruptions, and
 preemption visible without turning every internal state into a Job state.
 
+## Recovery commands in Actions
+
+Open **Recovery** in the Job toolbar or in Chat settings. If some commands
+fail to load, choose **Retry** to refresh the list. In the target picker,
+choose **Back** or press Escape to return to the commands.
+
+For a target outside the current page, enter its ID, choose **Find target**
+and select the matching record. For **Re-enqueue work**, choose a queued
+Run or a queued Workflow still waiting for its first Run. If that Workflow
+starts before confirmation, the request expires. **Repair queue affinity**
+requires a stalled worker queue and a live replacement.
+
+Administrators can choose **Recovery** commands for a single Job or select a
+target by ID. Open the Job to use its current revision. For a train repair,
+enter the failed train ID and check every member's approved commit. Only the
+member identified by the conflict can be ejected.
+
+Enter an audit reason and choose **Review**. Most repairs open a private chat
+where you can confirm or reject the request. If the target or its supporting
+evidence changes, start a fresh review. A review expires after five minutes.
+
+- **Emergency land** requires an eligible branch, repository administration
+  permission, the emergency landing feature and a matching Coding Mode chat.
+  Confirm the commit there. This skips Syrus reviews and graders. GitHub branch
+  protections still apply.
+- **Replace PR branch** requires the source Workflow and the phrase
+  `REPLACE PR BRANCH`. Check both commits before continuing.
+- **Reset workspace** runs on the coding workspace worker. Enter the full
+  checkout commit and type `RESET WORKSPACE`. **Discard and reset** discards
+  uncommitted changes and local-only commits. The chat reports the result.
+- **Repair provider evidence** accepts an availability record or a Run failure
+  classification. Use `evidence-` or `classification-` before the numeric ID
+  to distinguish records with the same number.
+
 ## Repeating work in chat with loops
 
 Use `/loop <prompt>` to repeat one exact prompt in the current chat. With no

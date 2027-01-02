@@ -14,7 +14,8 @@ module PendingActions
       raise ArgumentError, result.error unless result.success?
 
       progress!("Queueing branch recovery job...")
-      BranchDivergenceRecoveryJob.perform_later(workflow.id, user.id)
+      review = payload["recovery_guard"] ? [ action.id ] : []
+      BranchDivergenceRecoveryJob.perform_later(workflow.id, user.id, *review)
       progress!("Recording repair audit...")
       audit!("queued PR branch replacement from #{workflow.slug}", run: job.current_run || workflow.latest_run)
       workflow

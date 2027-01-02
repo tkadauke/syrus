@@ -11,6 +11,14 @@ It excludes queue delivery, process termination and other callbacks.
 -/
 namespace SyrusModel.BreakGlass
 
+/-- A normal operator retry uses the reviewed source lease, without
+    entering the break-glass inverse journal or rebasing on lease failure. -/
+def retryWrite (sameTarget ancestor leaseAccepted : Bool) :=
+  sameTarget && ancestor && leaseAccepted
+
+theorem retry_moved_remote (target ancestor : Bool) :
+    retryWrite target ancestor false = false := by simp [retryWrite]
+
 /-- An up-to-date publication produces no inverse, even if the observed
     old tip differed. A leased write must actually change the ref. -/
 def journalPush (leaseAccepted changed : Bool) : Bool := leaseAccepted && changed

@@ -23,6 +23,7 @@ module SyrusDev
 
     hosts :permission_reset_actors
     provides admin_pages: "SyrusDev::AdminPages",
+             action_provider: "SyrusDev::RecoveryActions",
              system_alert_provider: "SyrusDev::InvariantAlertProvider"
     toolkit workflow_tools: "SyrusDev::WorkflowToolSet", chat_tools: "SyrusDev::ChatToolSet", permissions: "SyrusDev::PermissionProvider"
     route :get, "/api/v1/app/admin/performance", to: "api/v1/app/admin/performance#show"

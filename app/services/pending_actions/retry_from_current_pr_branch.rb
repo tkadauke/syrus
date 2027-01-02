@@ -17,6 +17,7 @@ module PendingActions
         base: "current_pr_branch",
         instructions: instructions,
         reason: reason,
+        reviewed_source: payload["recovery_guard"] && payload.fetch("evidence").slice("branch", "remote_sha"),
         push: true
       )
       recovery = BranchDivergenceRecovery.retry_from_current_pr_branch!(workflow: workflow, user: user)

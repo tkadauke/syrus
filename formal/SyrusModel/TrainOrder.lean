@@ -11,7 +11,9 @@ dependencies, unless overridden), ties broken by the members' original order,
 and any members left over (a dependency cycle) appended in original order.
 `MergeTrainDispatcher` / `JobBundleDispatcher` store that order as member
 positions, and `Steps::MergeTrainBuild` integrates each membership’s Job
-(ordered by position).
+(ordered by position). Recovery discovery also reads this association
+in position order, with Jobs preloaded across a batch of failed trains.
+Reservation uses a fresh locking read in the same order.
 
 This file is that ordering, transcribed. Checked exhaustively over every
 dependency graph on up to four members (`native_decide`):
