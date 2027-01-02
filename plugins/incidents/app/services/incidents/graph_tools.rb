@@ -3,6 +3,11 @@ module Incidents
     POINT_PAGE = 100
     HISTORY_PAGE = 20
 
+    def snapshots(**options)
+      page = list(**options)
+      receipt(page, page.fetch(:graphs) { [ page.fetch(:graph) ] })
+    end
+
     def index(before: nil)
       page = list(before:)
       page[:graphs].each do |graph|
@@ -39,7 +44,9 @@ module Incidents
         page.map { |row| row.merge("id" => root.id) })
     end
 
-    def save(**fields)
+    def publish_full(**fields) = save(full: true, **fields)
+
+    def save(full: false, **fields)
       raise Decisions::Invalid if fields.to_json.bytesize > 64.kilobytes
       raise Decisions::Invalid if fields.key?(:id) && !positive?(fields[:id])
       raise Decisions::Invalid if fields.key?(:restore_version) && !positive?(fields[:restore_version])
@@ -50,7 +57,7 @@ module Incidents
         raise Decisions::Forbidden unless publishable?
         raise Decisions::Conflict unless fields[:audience] == audience_revision
       end
-      batch = GraphBatch.new(fields.deep_stringify_keys, @incident, @agent) unless fields[:archive] || fields[:restore_version]
+      batch = GraphBatch.new(fields.deep_stringify_keys, @incident, @agent) unless full || fields[:archive] || fields[:restore_version]
       result = publish_from_tool(**fields, batch:)
       receipt(result, [ result ])
     end
