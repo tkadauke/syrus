@@ -52,22 +52,30 @@ module Api
           walkthrough = VideoWalkthroughs::Walkthrough
             .where(chat_session_id: invocation_scoped_chat_scope(Syrus::Host::Current.user.accessible_chat_sessions).select(:id), user_id: Syrus::Host::Current.user.id)
             .find(params[:id])
-          unless walkthrough.failed?
-            render_error("not_retryable", "Only failed analyses can be retried.", status: :unprocessable_content)
-            return
-          end
+          walkthrough.with_lock do
+            if params.key?(:action_revision)
+              return head :conflict unless params[:action_account] == Syrus::Host::Current.user.id &&
+                params[:chat_id] == walkthrough.chat_session_id &&
+                params[:action_revision] == VideoWalkthroughs::RecordingActions.revision(walkthrough) &&
+                Syrus::Host::Current.user.accessible_chat_sessions.active.exists?(id: walkthrough.chat_session_id)
+            end
+            unless walkthrough.failed?
+              render_error("not_retryable", "Only failed analyses can be retried.", status: :unprocessable_content)
+              return
+            end
 
-          # Re-analysis needs the video; re-delivery (analysis already present)
-          # doesn't. If the blob was pruned and we'd need to re-analyze, say so
-          # cleanly instead of failing mid-job.
-          if walkthrough.analysis.blank? && !walkthrough.file.attached?
-            render_error("video_expired",
-                         "This walkthrough's video has been cleaned up — record a new one to analyze it.",
-                         status: :unprocessable_content)
-            return
-          end
+            # Re-analysis needs the video; re-delivery (analysis already present)
+            # doesn't. If the blob was pruned and we'd need to re-analyze, say so
+            # cleanly instead of failing mid-job.
+            if walkthrough.analysis.blank? && !walkthrough.file.attached?
+              render_error("video_expired",
+                           "This walkthrough's video has been cleaned up — record a new one to analyze it.",
+                           status: :unprocessable_content)
+              return
+            end
 
-          walkthrough.update!(state: "uploaded", error_message: nil)
+            walkthrough.update!(state: "uploaded", error_message: nil)
+          end
           VideoWalkthroughs::AnalysisJob.perform_later(walkthrough.id)
           render json: { video_walkthrough: walkthrough_json(walkthrough) }
         end

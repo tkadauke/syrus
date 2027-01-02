@@ -281,4 +281,45 @@ RSpec.describe "API: /api/v1/app video walkthroughs", type: :request do
       expect(body["message"]).to eq(body["credential_test"]["message"])
     end
   end
+  describe "Walkthrough Actions" do
+    before { sign_in_as(user) }
+
+    it "explains an expired current video and withdraws its stale retry" do
+      failed = create_walkthrough(chat:, state: "failed")
+      failed.file.purge
+      target = { type: "walkthrough", id: failed.id.to_s, revision: VideoWalkthroughs::RecordingActions.revision(failed.reload) }
+      body = { account: user.id, provider: "video_walkthroughs.recordings", selection: [], route: "/chats/#{chat.id}", current: target }
+      post "/api/v1/app/actions/discover", params: body, as: :json
+      expect(parse_body.fetch("rows")).to contain_exactly(include("key" => "retry", "disabled" => be_present))
+      failed.update!(state: "analyzed")
+      post "/api/v1/app/actions/discover", params: body, as: :json
+      expect(parse_body.fetch("rows")).to be_empty
+    end
+
+    it "offers only the viewer's failed recordings in this chat and rejects superseded attempts" do
+      failed = create_walkthrough(chat:, state: "failed")
+      create_walkthrough(chat:, state: "failed", user: Factories.user)
+      create_walkthrough(chat: ChatSession.create!(user: user), state: "failed")
+      create_walkthrough(chat:, state: "analyzed")
+      body = { account: user.id, provider: "video_walkthroughs.recordings", selection: [], route: "/chats/#{chat.id}",
+        current: { type: "chat", id: chat.id.to_s, revision: "ready" } }
+      post "/api/v1/app/actions/discover", params: body, as: :json
+      expect(parse_body.fetch("rows").pluck("key")).to contain_exactly("record", "retry")
+      post "/api/v1/app/actions/lookup", params: body.merge(query: "", command: "retry"), as: :json
+      rows = parse_body.fetch("rows")
+      expect(rows.pluck("id")).to eq([ failed.id.to_s ])
+      guard = { action_account: user.id, chat_id: chat.id, action_revision: rows.first.fetch("revision") }
+      path = "/api/v1/app/video_walkthroughs/#{failed.id}/retry"
+      failed.update!(error_message: "New failure")
+      post path, params: guard, as: :json
+      expect(response).to have_http_status(:conflict)
+      expect(failed.reload).to be_failed
+      post path, params: guard.merge(action_revision: VideoWalkthroughs::RecordingActions.revision(failed)), as: :json
+      expect(failed.reload).to be_uploaded
+      expect(VideoWalkthroughs::AnalysisJob).to have_been_enqueued.with(failed.id).once
+      PluginRecord.find_by!(name: "video_walkthroughs").update!(enabled: false)
+      post "/api/v1/app/actions/discover", params: body, as: :json
+      expect(response).to have_http_status(:conflict)
+    end
+  end
 end

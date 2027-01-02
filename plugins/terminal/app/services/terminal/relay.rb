@@ -265,7 +265,7 @@ module Terminal
 
     def session_finished?
       with_connection do
-        @session.reload.finished_at.present?
+        !Terminal::Session.running.exists?(id: @session.id)
       end
     end
 

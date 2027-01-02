@@ -1,4 +1,11 @@
 {
+  "runtime_actions": {
+    "take_control": "Steuerung übernehmen",
+    "release_control": "Steuerung freigeben",
+    "capture": "Einzelbild aufnehmen",
+    "logs": "Protokolle herunterladen"
+  },
+  "runtime_download_limit": "Der Download enthält die ersten 100 Protokollseiten.",
   "background_run_completed": "Hintergrundlauf abgeschlossen",
   "background_run_failed": "Hintergrundlauf fehlgeschlagen",
   "background_run_show_result": "Vollständiges Ergebnis anzeigen",

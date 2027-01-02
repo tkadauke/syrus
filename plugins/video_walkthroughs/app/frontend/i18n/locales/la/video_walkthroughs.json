@@ -1,4 +1,7 @@
 {
+  "record": "Demonstrationem registrare",
+  "retry": "Registrationem iterum conari",
+  "busy": "Primum registrationem praesentem fini aut remove.",
   "walkthrough": "Demonstratio",
   "segments": "Segmenta",
   "issues": "Problemata",

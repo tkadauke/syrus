@@ -27,6 +27,7 @@ module VideoWalkthroughs
 
     lifecycle callback_providers: "VideoWalkthroughs::Callbacks"
     slug_type prefix: "WALKTHROUGH", display_label: "Walkthrough", resolver: "VideoWalkthroughs::SlugType"
+    provides action_provider: "VideoWalkthroughs::RecordingActions"
     provides "metrics_dashboard:tab" => "VideoWalkthroughs::MetricsDashboardTabs"
     chat_integration payload_contributors: "VideoWalkthroughs::PayloadContributor",
                      turn_orientations: "VideoWalkthroughs::TurnOrientation"

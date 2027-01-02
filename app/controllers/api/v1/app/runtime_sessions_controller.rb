@@ -17,6 +17,8 @@ module Api
         before_action :require_runtime_capable_chat
         before_action :find_runtime_session, except: [ :index ]
 
+        before_action :check_action_target, only: %i[take_control release_control capture logs], if: -> { params.key?(:action_revision) }
+
         # GET /api/v1/app/chats/:chat_id/runtime_sessions
         def index
           records = @chat_session.runtime_sessions.order(:created_at).to_a
@@ -137,9 +139,18 @@ module Api
         # Operator-side runtime_release_control (owner: "user") -- releases
         # the operator's own active lease(s), returning control to the agent.
         def release_control
-          released = RuntimeControlLease.release_control!(
-            runtime_session: @runtime_session, owner: "user", owner_ref: "operator:#{Current.user.id}"
-          )
+          released = @runtime_session.with_lock do
+            if params.key?(:action_revision)
+              check_action_target
+              return if performed?
+
+              [ current_user_input_lease.release! ]
+            else
+              RuntimeControlLease.release_control!(
+                runtime_session: @runtime_session, owner: "user", owner_ref: "operator:#{Current.user.id}"
+              )
+            end
+          end
           render json: { runtime_session: session_payload(@runtime_session.reload), released: released.map { |lease| RuntimeSessionPresenter.lease_payload(lease) } }
         end
 
@@ -202,6 +213,11 @@ module Api
         end
 
         private
+
+        def check_action_target
+          available = ::Actions::Providers::Runtime.available(@runtime_session, Current.user, params[:action_revision])
+          head :conflict unless params[:action_account].to_s == Current.user.id.to_s && available[action_name]
+        end
 
         def require_coding_mode_feature
           render_error("feature_disabled", "Coding Mode is not enabled on this instance.", status: :not_found) unless Feature.coding_mode_enabled?

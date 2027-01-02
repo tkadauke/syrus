@@ -4,6 +4,9 @@ module Terminal
 
   INVARIANT_PACK_ROOT = File.expand_path("../config/invariant_packs", __dir__).freeze
 
+  # Adapters can reserve the shells they manage, including after disablement.
+  mattr_accessor :managed_session_ids
+
   syrus_plugin "terminal" do
     provides "data_invariants:rule_pack" => "Terminal"
     disableable true
@@ -26,7 +29,8 @@ module Terminal
     link "Open Terminal", "/terminal", description: "Open the top-level Terminal workspace browser."
 
     lifecycle callback_providers: "Terminal::Callbacks"
-    provides sidebar_pages: "Terminal::SidebarPages",
+    provides action_provider: "Terminal::SessionActions",
+             sidebar_pages: "Terminal::SidebarPages",
              navigation_provider: "Terminal::SessionNavigation",
              ui_slots:      "Terminal::UiSlots"
 
@@ -36,6 +40,9 @@ module Terminal
     route :get,    "/api/v1/app/terminal_sessions/workspaces", to: "api/v1/app/terminal_sessions#workspaces"
     route :get,    "/api/v1/app/terminal_sessions/:id", to: "api/v1/app/terminal_sessions#show"
     route :delete, "/api/v1/app/terminal_sessions/:id", to: "api/v1/app/terminal_sessions#destroy"
+    route :post,   "/api/v1/app/terminal_sessions/:id/terminate", to: "api/v1/app/terminal_sessions#terminate"
+    route :post,   "/api/v1/app/terminal_sessions/:id/remove", to: "api/v1/app/terminal_sessions#remove"
+    route :post,   "/api/v1/app/terminal_sessions/:id/rename", to: "api/v1/app/terminal_sessions#rename"
     route :post,   "/api/v1/app/terminal_sessions/:id/kill", to: "api/v1/app/terminal_sessions#kill"
 
     # Bearer-token, admin-scoped surface — mirrors core's
