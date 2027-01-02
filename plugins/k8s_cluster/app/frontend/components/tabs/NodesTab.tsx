@@ -22,9 +22,7 @@ export function NodesTab({ clusterId }: { clusterId: ClusterTarget }) {
   if (nodes.isError) return <PanelMessage tone="error">{errorMessage(nodes.error, t("nodes_error_loading"))}</PanelMessage>
   if (nodes.data.nodes.length === 0) return <PanelMessage>{t("nodes_empty")}</PanelMessage>
 
-  const visible = nodes.data.nodes.filter((node) =>
-    matchesSearch(query, node.name, node.internal_ip, node.kubelet_version, ...node.roles)
-  )
+  const visible = nodes.data.nodes.filter((node) => matchesSearch(query, node.name, node.internal_ip, node.kubelet_version, ...node.roles))
 
   const open = (node: KubernetesNodeRow) =>
     detail.openDetail({
