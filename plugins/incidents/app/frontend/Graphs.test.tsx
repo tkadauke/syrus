@@ -4,6 +4,7 @@ import { afterEach, expect, it, vi } from "vitest"
 import { jsonResponse } from "@app/testSupport"
 import { resetApiClientStateForTests } from "@app/api/clientTestState"
 import { Graphs } from "./Graphs"
+import { GraphPlot } from "./GraphPlot"
 
 afterEach(() => {
   vi.restoreAllMocks()
@@ -396,4 +397,65 @@ it("publishes a labeled deployment interval and overview preference with the cho
     plot: "bar",
     markers: [{ kind: "deployment", label: "Deploy", at: "2026-01-01T00:01:00.000Z", end: "2026-01-01T00:02:00.000Z" }]
   })
+})
+
+const edgeSeries = [
+  {
+    name: "Reads",
+    unit: "ms",
+    points: [
+      [0, 80],
+      [3000, 20],
+      [57000, 30],
+      [60000, 90]
+    ] as [number, number][]
+  }
+]
+
+it("inspects the actual bar under the pointer near either end of an uneven range", () => {
+  render(<GraphPlot label="Latency" plot="bar" series={edgeSeries} />)
+  const chart = screen.getByRole("img", { name: "Latency" })
+  vi.spyOn(chart, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 1000, 200))
+  for (const [clientX, value] of [
+    [28, 80],
+    [54, 20],
+    [946, 30],
+    [972, 90]
+  ]) {
+    fireEvent(chart, new MouseEvent("pointermove", { bubbles: true, clientX }))
+    expect(within(chart).getByText(`Reads · ${value} ms`)).toBeVisible()
+  }
+})
+
+it.each(["bar", "scatter"] as const)("matches %s symbols to the legend independently of theme colors", (plot) => {
+  const series = ["A", "B", "C", "D", "E", "F"].map((name) => ({ ...edgeSeries[0], name }))
+  render(
+    <div data-theme="terracotta">
+      <GraphPlot label="Latency" plot={plot} series={series} />
+    </div>
+  )
+  const chart = screen.getByRole("img", { name: "Latency" })
+  const styles = series.map(({ name }) => {
+    const key = screen.getByRole("button", { name }).querySelector("svg")!
+    const group = chart.querySelector(`g[aria-label="${name}"]`)!
+    if (plot === "bar") {
+      const fill = group.querySelector("path")!.getAttribute("fill")
+      expect(fill).toMatch(/^url\(#/)
+      expect(key.querySelector("rect[fill^=url]")?.getAttribute("fill")).toBe(fill)
+      const pattern = document.getElementById(fill!.slice(5, -1))!
+      return pattern.querySelector("path")?.getAttribute("d")
+    }
+    const shape = key.querySelector("path")!.getAttribute("d")!
+    expect(group.querySelector("path")!.getAttribute("d")).toContain(shape.slice(4))
+    return shape
+  })
+  expect(new Set(styles).size).toBe(series.length)
+})
+
+it("continues labeling dense milestones after skipping nearby annotations", () => {
+  const markers = Array.from({ length: 11 }, (_, i) => ({ kind: "detected_at" as const, at: new Date(i * 6000).toISOString(), pending: i % 2 === 1 }))
+  render(<GraphPlot label="Latency" plot="step" series={edgeSeries} markers={markers} />)
+  const chart = within(screen.getByRole("img", { name: "Latency" }))
+  expect(chart.getAllByText(/Awaiting a decision/)[0]).toBeVisible()
+  expect(chart.getAllByText(/00:00:[3-5]|00:01:00/).length).toBeGreaterThan(0)
 })
