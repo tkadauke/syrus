@@ -1,5 +1,7 @@
 import { MemoryRouter } from "react-router-dom"
-import { graphCard } from "./graphCard"
+import updateCard from "./tool_cards/update_incident_graph"
+import publishCard from "./tool_cards/publish_incident_graph"
+import readCard from "./tool_cards/read_incident_graphs"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import { afterEach, expect, it, vi } from "vitest"
@@ -506,9 +508,8 @@ it("keeps an editable request pinned to the inspected version until explicitly s
   await waitFor(() => expect(sent).toEqual([["/api/v1/app/chats", { repository_id: "8", chat_message: { text: "INC-7 · graph:42:v2\nCheck recovery once" } }]]))
 })
 
-it("renders only freshly authorized graph links from a private tool receipt", async () => {
+it.each([updateCard, publishCard, readCard])("renders only freshly authorized graph links for $toolName", async (card) => {
   vi.spyOn(window, "fetch").mockResolvedValue(jsonResponse({ incident: "INC-7", links: [[42, 3]] }))
-  const card = graphCard("update_incident_graph", false)
   render(
     <QueryClientProvider client={new QueryClient()}>
       {card.renderExpanded({
