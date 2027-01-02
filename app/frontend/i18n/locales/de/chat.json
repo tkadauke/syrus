@@ -38,6 +38,8 @@
     "busy": "Warte, bis das Nachrichtenfeld wieder bereit ist.",
     "starting": "Der Befehl kann noch nicht gestoppt werden.",
     "queueHint": "Ist der Agent frei, wird die Nachricht sofort gesendet.",
+    "mediaPending": "Warte, bis alle Dateien hochgeladen und Videos vorbereitet sind.",
+    "draftChanged": "Der Entwurf hat sich geändert. Öffne „Nachricht planen“ erneut, um ihn zu prüfen.",
     "scheduleTextOnly": "Geplante Nachrichten können nur Text enthalten. Entferne zuerst Dateien und Videos.",
     "plainDraft": "Reihe eine normale Nachricht ohne Befehl oder Video ein.",
     "position": "Neue Position",

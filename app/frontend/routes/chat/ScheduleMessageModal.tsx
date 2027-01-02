@@ -8,12 +8,14 @@ export function ScheduleMessageModal({
   initialTime = "",
   initialBody = "",
   submitting = false,
+  blockedReason,
   onCancel,
   onSchedule
 }: {
   initialTime?: string
   initialBody?: string
   submitting?: boolean
+  blockedReason?: string
   onCancel: () => void
   onSchedule: (input: { fireAt: Date; body: string }) => void
 }) {
@@ -36,6 +38,7 @@ export function ScheduleMessageModal({
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
+    if (blockedReason || submitting) return
     const fireAt = parseScheduleTime(timeText)
     const trimmedBody = body.trim()
 
@@ -85,12 +88,16 @@ export function ScheduleMessageModal({
               value={body}
             />
           </label>
-          {error ? <p className="text-sm text-red-700 dark:text-red-300">{error}</p> : null}
+          {blockedReason || error ? (
+            <p role="alert" className="text-sm text-danger-text">
+              {blockedReason || error}
+            </p>
+          ) : null}
           <div className="flex justify-end gap-2">
             <button className={secondaryButton()} disabled={submitting} onClick={onCancel} type="button">
               {t("cancel")}
             </button>
-            <button className={primaryButton()} disabled={submitting} type="submit">
+            <button className={primaryButton()} disabled={submitting || !!blockedReason} type="submit">
               {t("schedule_message_submit")}
             </button>
           </div>

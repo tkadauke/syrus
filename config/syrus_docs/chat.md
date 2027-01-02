@@ -16,6 +16,7 @@ the selected message into a new chat and leaves later replies in the original.
 In a writable chat, **Queue message** sends the draft immediately if the agent
 is idle. Otherwise it waits for the current turn to finish. Choose a queued
 message or scratchpad item to edit or remove it. Removal requires confirmation.
+Wait for uploads and video preparation to finish before queuing or scheduling.
 **Schedule message** accepts text only. Remove attachments and video
 walkthroughs before scheduling.
 

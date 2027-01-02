@@ -1575,7 +1575,8 @@ a new chat, choose **Use in new chat** and review the attachment before sending.
 
 Select text to start a quoted draft, ask for an explanation, or prefill a
 new Job. Search and Design Docs also accept selections when enabled.
-Composer actions use the current draft. Queuing sends immediately if the
+Wait for file uploads and video preparation to finish before queuing or
+scheduling the current draft. Queuing sends immediately if the
 agent is idle. Scheduling accepts text only. Remove files and video walkthroughs
 before scheduling. When editing or removing a queued message or scratchpad
 item, choose the item first.

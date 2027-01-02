@@ -38,6 +38,8 @@
     "busy": "Exspecta dum scriptorium paratum sit.",
     "starting": "Imperium nondum sisti potest.",
     "queueHint": "Si agens vacat, nuntius statim mittetur.",
+    "mediaPending": "Exspecta dum fasciculi mittuntur et pelliculae parantur.",
+    "draftChanged": "Adumbratio mutata est. Aperi iterum formam temporis ut eam recognoscas.",
     "scheduleTextOnly": "Nuntii ad tempus constituti solum textum continere possunt. Prius fasciculos et pelliculas remove.",
     "plainDraft": "Nuntium sine imperio aut pellicula in ordinem adde.",
     "position": "Locus novus",

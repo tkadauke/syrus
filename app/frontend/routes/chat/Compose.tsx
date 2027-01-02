@@ -414,12 +414,19 @@ export function Compose({
   const [annotatingIndex, setAnnotatingIndex] = useState<number | null>(null)
   const [annotationError, setAnnotationError] = useState<{ message: string; retry: () => void } | null>(null)
   const [attachmentError, setAttachmentError] = useState<string | null>(null)
+  // Picker, drop, annotation and native imports can overlap. Keep draft
+  // actions blocked until the last intake has settled.
+  const [pendingMedia, setPendingMedia] = useState(0)
+  function trackMedia<T>(work: Promise<T>) {
+    setPendingMedia((count) => count + 1)
+    return work.finally(() => setPendingMedia((count) => count - 1))
+  }
   const [isDragOver, setIsDragOver] = useState(false)
   const [pendingConfirmation, setPendingConfirmation] = useState<PendingSlashCommandConfirmation | null>(null)
   const [activeCommandIndex, setActiveCommandIndex] = useState(0)
   const [activeMentionIndex, setActiveMentionIndex] = useState(0)
   const [clearConfirmationOpen, setClearConfirmationOpen] = useState(false)
-  const [scheduleModal, setScheduleModal] = useState<{ time: string; body: string } | null>(null)
+  const [scheduleModal, setScheduleModal] = useState<{ time: string; body: string; fromDraft?: boolean } | null>(null)
   const bugReportTrigger = useBugReportTrigger()
   const [attachmentPopoverOpen, setAttachmentPopoverOpen] = useState(false)
   // One walkthrough video per message (v1). The chip above the composer
@@ -598,13 +605,16 @@ export function Compose({
 
   useEffect(() => {
     const importItems = () => {
-      void importNativeIntake(
-        chatId,
-        currentDraftRef.current.attachments,
-        (value) => setText((current) => (current ? `${current}\n${value}` : value)),
-        (attachment) => setAttachments((current) => (current.some((entry) => entry.id === attachment.id) ? current : [...current, attachment])),
-        (error) => setAttachmentError(t(error === "policy" ? "native_capture_policy_error" : "attachment_read_error")),
-        (file, nativeIntakeId) => intakeWalkthroughVideo(file, { nativeIntakeId })
+      if (!nativeCaptureAvailable()) return
+      void trackMedia(
+        importNativeIntake(
+          chatId,
+          currentDraftRef.current.attachments,
+          (value) => setText((current) => (current ? `${current}\n${value}` : value)),
+          (attachment) => setAttachments((current) => (current.some((entry) => entry.id === attachment.id) ? current : [...current, attachment])),
+          (error) => setAttachmentError(t(error === "policy" ? "native_capture_policy_error" : "attachment_read_error")),
+          (file, nativeIntakeId) => intakeWalkthroughVideo(file, { nativeIntakeId })
+        )
       )
     }
     window.addEventListener("syrus:native-intake-ready", importItems)
@@ -1553,7 +1563,7 @@ export function Compose({
       return "rejected" as const
     }
 
-    const durationSeconds = options.knownDuration ?? (await measureVideoDuration(file))
+    const durationSeconds = options.knownDuration ?? (await trackMedia(measureVideoDuration(file)))
     if (durationSeconds && durationSeconds > MAX_WALKTHROUGH_DURATION_SECONDS) {
       setAttachmentError(t("walkthrough_too_long", { limit: formatClock(MAX_WALKTHROUGH_DURATION_SECONDS), actual: formatClock(durationSeconds) }))
       return "rejected" as const
@@ -1828,19 +1838,21 @@ export function Compose({
       return
     }
 
-    void Promise.all(selectedFiles.map((file) => uploadChatAttachment(chatId, file)))
-      .then((uploaded) => {
-        const newAttachments = uploaded.map((attachment) => ({
-          id: attachment.id,
-          name: attachment.name,
-          mimeType: attachment.mime_type,
-          size: attachment.size,
-          url: attachment.url
-        }))
-        setAttachments((current) => [...current, ...newAttachments])
-        setAttachmentError(null)
-      })
-      .catch(() => setAttachmentError(t("attachment_read_error")))
+    void trackMedia(
+      Promise.all(selectedFiles.map((file) => uploadChatAttachment(chatId, file)))
+        .then((uploaded) => {
+          const newAttachments = uploaded.map((attachment) => ({
+            id: attachment.id,
+            name: attachment.name,
+            mimeType: attachment.mime_type,
+            size: attachment.size,
+            url: attachment.url
+          }))
+          setAttachments((current) => [...current, ...newAttachments])
+          setAttachmentError(null)
+        })
+        .catch(() => setAttachmentError(t("attachment_read_error")))
+    )
   }
 
   function handleDragOver(event: DragEvent<HTMLFormElement>) {
@@ -1898,28 +1910,30 @@ export function Compose({
       return
     }
 
-    void uploadChatAttachment(chatId, new File([blob], attachment.name, { type: "image/png" }))
-      .then((uploaded) => {
-        setAttachments((current) =>
-          current.map((item) =>
-            item.id === attachment.id
-              ? { id: uploaded.id, name: uploaded.name, mimeType: uploaded.mime_type, size: uploaded.size, url: uploaded.url, shapes }
-              : item
+    void trackMedia(
+      uploadChatAttachment(chatId, new File([blob], attachment.name, { type: "image/png" }))
+        .then((uploaded) => {
+          setAttachments((current) =>
+            current.map((item) =>
+              item.id === attachment.id
+                ? { id: uploaded.id, name: uploaded.name, mimeType: uploaded.mime_type, size: uploaded.size, url: uploaded.url, shapes }
+                : item
+            )
           )
-        )
-        setAnnotationError(null)
-        setAnnotatingIndex(null)
-      })
-      .catch((error: unknown) => {
-        reportHandledError(error, {
-          surface: "chat_composer",
-          operation: "replace_attachment",
-          stage: "upload",
-          recoverability: "retryable",
-          diagnostics: { mime_category: "image", byte_size_bucket: byteSizeBucket(blob.size) }
+          setAnnotationError(null)
+          setAnnotatingIndex(null)
         })
-        setAnnotationError({ message: t("annotation_replace_error"), retry })
-      })
+        .catch((error: unknown) => {
+          reportHandledError(error, {
+            surface: "chat_composer",
+            operation: "replace_attachment",
+            stage: "upload",
+            recoverability: "retryable",
+            diagnostics: { mime_category: "image", byte_size_bucket: byteSizeBucket(blob.size) }
+          })
+          setAnnotationError({ message: t("annotation_replace_error"), retry })
+        })
+    )
   }
 
   function openAttachmentFilePicker() {
@@ -1930,7 +1944,7 @@ export function Compose({
   async function openNativeCapture(source: NativeCaptureSource) {
     setAttachmentPopoverOpen(false)
     try {
-      const result = await requestNativeCapture(source)
+      const result = await trackMedia(requestNativeCapture(source))
       if (result === "selected") window.dispatchEvent(new CustomEvent("syrus:native-intake-ready"))
     } catch (error) {
       const code = String(error)
@@ -2330,6 +2344,10 @@ export function Compose({
     firstControl?.focus()
   }, [attachmentPopoverOpen])
 
+  const preparingMedia =
+    pendingMedia > 0 || geminiSheetOpen || nativeScreencastRecording || recorder.state.phase === "starting" || recorder.state.phase === "recording"
+  const mediaPendingReason = preparingMedia ? t("actions.mediaPending") : undefined
+  const scheduleDisabled = mediaPendingReason || (attachments.length || walkthrough ? t("actions.scheduleTextOnly") : attachmentError || undefined)
   const actions = useComposerActions(payload, queryKey, {
     focus: () => textareaRef.current?.focus(),
     attach: () => fileInputRef.current?.click(),
@@ -2350,14 +2368,15 @@ export function Compose({
         ? {
             run: () => sendComposerDraft(text, text, true),
             disabled:
+              mediaPendingReason ||
               attachmentError ||
               (walkthrough || bangCommandModeActive || findSlashCommand(text, slashCommandContext)
                 ? t("actions.plainDraft")
                 : attachmentValidationMessage(attachments) || undefined)
           }
         : undefined,
-    scheduleDisabled: attachments.length || walkthrough ? t("actions.scheduleTextOnly") : undefined,
-    schedule: () => setScheduleModal({ time: "", body: text }),
+    scheduleDisabled,
+    schedule: () => setScheduleModal({ time: "", body: text, fromDraft: true }),
     insert: (quote) => {
       const field = textareaRef.current
       const at = field?.selectionEnd ?? text.length
@@ -2450,6 +2469,7 @@ export function Compose({
       ) : null}
       {scheduleModal ? (
         <ScheduleMessageModal
+          blockedReason={scheduleModal.fromDraft ? scheduleDisabled || (scheduleModal.body !== text ? t("actions.draftChanged") : undefined) : undefined}
           initialBody={scheduleModal.body}
           initialTime={scheduleModal.time}
           submitting={scheduleMessage.isPending}

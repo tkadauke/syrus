@@ -635,47 +635,148 @@ describe("Compose mention autocomplete", () => {
 })
 
 describe("Composer Actions", () => {
-  it.each([
-    ["note.txt", "text/plain"],
-    ["demo.mp4", "video/mp4"]
-  ])("blocks scheduling without splitting off %s", async (name, type) => {
+  function draftActions(text = "Keep together") {
     const harness = actionHarness({ source: "browser", commands: () => [] })
     onTestFinished(harness.dispose)
     const store = vi.spyOn(actionScope, "useActionContext").mockReturnValue(harness.context)
     onTestFinished(() => store.mockRestore())
-    const requests = vi.spyOn(api, "postJson").mockResolvedValue({ rows: [{ key: "schedule" }] })
+    const requests = vi.spyOn(api, "postJson").mockResolvedValue({ rows: [{ key: "queue" }, { key: "schedule" }] })
     onTestFinished(() => requests.mockRestore())
     renderCompose()
     const field = screen.getByRole("textbox")
-    fireEvent.change(field, { target: { value: "Keep together" } })
-    const schedule = async () => (await harness.search()).find((row) => row.inventory.includes(76))!
+    fireEvent.change(field, { target: { value: text } })
+    const picker = screen.getByLabelText("Chat attachments")
+    function upload(name: string, id: number) {
+      let finish!: () => void
+      vi.mocked(uploadChatAttachment).mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            finish = () => resolve({ id, name, mime_type: "text/plain", size: 1, url: "/file/" + id })
+          })
+      )
+      fireEvent.change(picker, { target: { files: [new File(["a"], name, { type: "text/plain" })] } })
+      return async () => {
+        await act(async () => finish())
+        await screen.findByTitle(name)
+      }
+    }
+    const row = async (id: number) => (await harness.search()).find((item) => item.inventory.includes(id))!
+    return { ...harness, row, upload, requests, field }
+  }
+
+  it("waits for every pending upload before queuing the complete draft", async () => {
+    const { client, row, upload, requests } = draftActions()
+    const stale = client.prepare(await row(75))!
+    const first = upload("first.txt", 101)
+    const second = upload("second.txt", 102)
+    expect(await stale.execute()).toBeUndefined()
+    for (const id of [75, 76]) {
+      const blocked = await row(id)
+      expect(blocked.disabled).toMatch(/upload/i)
+      expect(client.prepare(blocked)).toBeUndefined()
+    }
+    await first()
+    expect((await row(75)).disabled).toMatch(/upload/i)
+    await second()
+    await act(async () => {
+      await client.prepare(await row(75))!.execute()
+    })
+    requests.mockResolvedValueOnce(makePayload())
+    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Queue message" }))
+    await waitFor(() =>
+      expect(requests).toHaveBeenCalledWith(
+        "/api/v1/app/chats/1/queued_messages",
+        expect.objectContaining({ chat_message: { text: "Keep together", attachments: [{ id: 101 }, { id: 102 }] } })
+      )
+    )
+  })
+
+  it("rechecks pending and completed media in an open schedule form", async () => {
+    const { client, row, upload, requests, field } = draftActions()
+    await act(async () => {
+      await client.prepare(await row(76))!.execute()
+    })
+    const modal = within(screen.getByRole("dialog"))
+    fireEvent.change(modal.getByLabelText("Time"), { target: { value: "in 1 hour" } })
+    const submit = modal.getByRole("button", { name: "Schedule" })
+    const finish = upload("late.txt", 42)
+    expect(submit).toBeDisabled()
+    expect(modal.getByRole("alert")).toHaveTextContent(/upload/i)
+    await finish()
+    expect(submit).toBeDisabled()
+    expect(modal.getByRole("alert")).toHaveTextContent(/text only/i)
+    fireEvent.submit(submit.closest("form")!)
+    expect(requests).not.toHaveBeenCalledWith("/api/v1/app/chats/1/scheduled_messages", expect.anything())
+    fireEvent.click(modal.getByText("Cancel"))
+    expect(field).toHaveValue("Keep together")
+    expect(screen.getByTitle("late.txt")).toBeInTheDocument()
+  })
+
+  it.each([
+    ["note.txt", "text/plain"],
+    ["demo.mp4", "video/mp4"]
+  ])("blocks scheduling without splitting off %s", async (name, type) => {
+    const { client, field, row } = draftActions()
+    const schedule = () => row(76)
     const duration = vi.spyOn(video, "measureVideoDuration").mockResolvedValue(5)
     onTestFinished(() => duration.mockRestore())
-    const prepared = harness.client.prepare(await schedule())!
+    const prepared = client.prepare(await schedule())!
     fireEvent.change(screen.getByLabelText("Chat attachments"), { target: { files: [new File(["media"], name, { type })] } })
     if (type.startsWith("video")) await screen.findByText(name)
     else await screen.findByTitle(name)
     expect(await prepared.execute()).toBeUndefined()
     const blocked = await schedule()
     expect(blocked.disabled).toMatch(/text only/i)
-    expect(harness.client.prepare(blocked)).toBeUndefined()
+    expect(client.prepare(blocked)).toBeUndefined()
     expect(screen.queryByRole("dialog")).toBeNull()
     expect(field).toHaveValue("Keep together")
   })
 
-  it("schedules a text draft after the user chooses a time", async () => {
-    const harness = actionHarness({ source: "browser", commands: () => [] })
-    onTestFinished(harness.dispose)
-    const store = vi.spyOn(actionScope, "useActionContext").mockReturnValue(harness.context)
-    onTestFinished(() => store.mockRestore())
-    const requests = vi.spyOn(api, "postJson").mockResolvedValue({ rows: [{ key: "schedule" }] })
-    onTestFinished(() => requests.mockRestore())
-    renderCompose()
-    const field = screen.getByRole("textbox")
-    fireEvent.change(field, { target: { value: "Check progress" } })
-    const schedule = (await harness.search()).find((row) => row.inventory.includes(76))!
+  it("keeps the draft on upload failure and allows queueing after a successful retry", async () => {
+    const { row, upload, field } = draftActions()
+    vi.mocked(uploadChatAttachment).mockRejectedValueOnce(new Error("Upload failed"))
+    fireEvent.change(screen.getByLabelText("Chat attachments"), { target: { files: [new File(["a"], "retry.txt", { type: "text/plain" })] } })
+    const error = await screen.findByText("Unable to read the selected attachment.")
+    for (const id of [75, 76]) expect((await row(id)).disabled).toBe(error.textContent)
+    expect(field).toHaveValue("Keep together")
+    const retry = upload("retry.txt", 42)
+    await retry()
+    expect((await row(75)).disabled).toBeUndefined()
+    expect((await row(76)).disabled).toMatch(/text only/i)
+  })
+
+  it("holds queue and schedule while a walkthrough is being measured", async () => {
+    const { row } = draftActions()
+    let measured!: (seconds: number) => void
+    const duration = vi.spyOn(video, "measureVideoDuration").mockReturnValue(
+      new Promise<number>((resolve) => {
+        measured = resolve
+      })
+    )
+    onTestFinished(() => duration.mockRestore())
+    fireEvent.change(screen.getByLabelText("Chat attachments"), { target: { files: [new File(["video"], "demo.mp4", { type: "video/mp4" })] } })
+    for (const id of [75, 76]) expect((await row(id)).disabled).toMatch(/video preparation/i)
+    await act(async () => measured(5))
+    expect((await row(76)).disabled).toMatch(/text only/i)
+  })
+
+  it("keeps a newer composer draft when the schedule form is stale", async () => {
+    const { client, row, field } = draftActions()
     await act(async () => {
-      await harness.client.prepare(schedule)!.execute()
+      await client.prepare(await row(76))!.execute()
+    })
+    fireEvent.change(field, { target: { value: "New draft" } })
+    const modal = within(screen.getByRole("dialog"))
+    expect(modal.getByRole("alert")).toHaveTextContent(/draft changed/i)
+    expect(modal.getByRole("button", { name: "Schedule" })).toBeDisabled()
+    fireEvent.click(modal.getByText("Cancel"))
+    expect(field).toHaveValue("New draft")
+  })
+
+  it("schedules a text draft after the user chooses a time", async () => {
+    const { client, field, row, requests } = draftActions("Check progress")
+    await act(async () => {
+      await client.prepare(await row(76))!.execute()
     })
     const modal = within(screen.getByRole("dialog"))
     fireEvent.change(modal.getByLabelText("Time"), { target: { value: "in 1 hour" } })
