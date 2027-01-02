@@ -108,7 +108,8 @@ module Monitors
       result = nil
       Template.transaction do
         template.lock!
-        monitors = template.monitors.to_a
+        monitors = template.monitors.order(:id).lock.to_a
+        yield monitors if block_given?
         rows = monitor_variables.stringify_keys.transform_values(&:stringify_keys)
         unknown_monitor_ids = rows.keys - monitors.map { |monitor| monitor.id.to_s }
         if unknown_monitor_ids.any?
@@ -159,6 +160,11 @@ module Monitors
 
       result = nil
       Monitor.transaction do
+        template.lock!
+        if template.current_version_id != version.id
+          result = Result.refused([ Refusal.new(:version_not_based_on_current) ])
+          raise ActiveRecord::Rollback
+        end
         result = create_monitor(name: name, target: target, definition: TemplateRenderer.call(version.definition, variables.to_h), settings: settings, actor: actor)
         raise ActiveRecord::Rollback unless result.ok?
 
@@ -494,12 +500,13 @@ module Monitors
 
     def decide(version, actor:, state:, reason:)
       monitor = version.monitor
-      monitor.with_lock do
+      monitor.with_lock(requires_new: true) do
         version.reload(lock: true)
         next Result.refused([ Refusal.new(:version_not_pending, state: version.approval_state) ]) unless version.pending?
 
         if state == "approved"
           next Result.refused([ Refusal.new(:version_not_based_on_current) ]) unless version.base_version_id == monitor.current_version_id
+          next Result.refused([ Refusal.new(:disable_expired) ]) if version.disable_expired?
 
           revalidated = validate_definition(version.definition, target: monitor.target)
           next Result.refused(revalidated.refusals) unless revalidated.ok?
@@ -518,6 +525,12 @@ module Monitors
         end
         Result.ok(version)
       end
+    rescue ActiveRecord::RecordInvalid => error
+      # A deadline can pass during definition validation. Roll the decision
+      # back before returning the same refusal as an already expired choice.
+      raise unless error.record.equal?(monitor) && monitor.errors.of_kind?(:disabled_until, :not_in_future)
+
+      Result.refused([ Refusal.new(:disable_expired) ])
     end
 
     def save_target(target, attributes, actor:)

@@ -1,5 +1,5 @@
 import { useState, type ComponentType } from "react"
-import { useMutation, useQuery } from "@tanstack/react-query"
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { useLocation, useNavigate } from "react-router-dom"
 import { useActionPublisher } from "@app/pluginSdk"
 import { reportHandledError } from "@app/lib/handledErrorReporting"
@@ -11,6 +11,7 @@ import { useT } from "@app/hooks/useT"
 import { routePrefix, withRoutePrefix } from "@app/lib/routing"
 import { base, CheckScope, preview, reviewRequest, type CheckAction, type Preview } from "../api/checkActions"
 import { fetchEditorState, fetchModules, fetchTargets, fetchTemplates, startDryRun, type DisableBody, type SaveOutcome } from "../api/monitors"
+import { MONITORS_QUERY_KEY } from "../api/monitorsLive"
 import { DisableForm } from "../components/DisableForm"
 import { DryRunPanel } from "../components/DryRunPanel"
 import { RefusalList } from "../components/RefusalList"
@@ -112,13 +113,17 @@ function AlertForm({ action, record, done }: Props) {
   const { t } = useT("monitors")
   const [reason, setReason] = useState("")
   const acknowledge = action.key === "acknowledge"
+  const client = useQueryClient()
   const save = useMutation({
     mutationFn: () =>
       postJson(base + "/" + record.monitor_id + "/failures/" + record.child + (acknowledge ? "/acknowledge" : "/investigate"), {
         monitor_action: action,
         reason
       }),
-    onSuccess: done
+    onSuccess: async () => {
+      await Promise.all([client.invalidateQueries({ queryKey: MONITORS_QUERY_KEY }), acknowledge && client.invalidateQueries({ queryKey: ["bootstrap"] })])
+      done()
+    }
   })
   return (
     <form
@@ -129,7 +134,7 @@ function AlertForm({ action, record, done }: Props) {
       }}
     >
       {acknowledge ? (
-        <label>
+        <label className="block space-y-1">
           {t("failure_acknowledge_reason")}
           <Input required value={reason} onChange={(event) => setReason(event.target.value)} />
         </label>

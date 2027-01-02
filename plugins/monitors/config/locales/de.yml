@@ -108,6 +108,7 @@ de:
       notification_channel_invalid: "Benachrichtigungskanäle müssen eine Liste verschiedener Kanalnamen sein."
       no_change: "Nichts hat sich geändert."
       version_not_pending: "Nur eine Version, die auf Freigabe wartet, kann entschieden werden; diese ist %{state}."
+      disable_expired: "Die vorgeschlagene Deaktivierung ist abgelaufen. Lehne diese Version ab und schlage eine neue Frist vor."
       version_not_based_on_current: "Der Monitor hat sich seit dem Vorschlag dieser Version geändert; schlage sie erneut gegen die aktuelle Version vor."
       version_of_other_record: "Diese Version gehört zu einem anderen Eintrag."
       module_source_blank: "Der Modulquelltext darf nicht leer sein."

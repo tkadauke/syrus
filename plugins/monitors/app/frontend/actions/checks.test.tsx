@@ -1,4 +1,4 @@
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
+import { QueryClient, QueryClientProvider, useQuery } from "@tanstack/react-query"
 import { fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { MemoryRouter, Route, Routes } from "react-router-dom"
 import { afterEach, expect, it, onTestFinished, vi } from "vitest"
@@ -88,6 +88,50 @@ it("does not follow a stale preview into a write", async () => {
   expect(fetch.mock.calls.some(([url]) => String(url).endsWith("/run_now"))).toBe(false)
 })
 
+it("requests a banner refresh when the palette collects the acknowledgement reason", async () => {
+  const { client, context, search } = setup()
+  context.publish({ current, focus: { type: "monitor_alert", id: "1:12", revision: "open" } })
+  const [row] = await search("Acknowledge")
+  const result = await client.prepare(row, { reason: "Investigating" })?.execute(true)
+  expect(result).toMatchObject({ status: "completed", invalidate: expect.arrayContaining(["monitors", "bootstrap"]) })
+})
+
+it("refreshes the system warning and cached failure after acknowledgement", async () => {
+  let acknowledged = false
+  vi.spyOn(window, "fetch").mockImplementation(async (input) => {
+    if (String(input).endsWith("/1/failures/12/acknowledge")) acknowledged = true
+    return jsonResponse({ ...record, child: "12" })
+  })
+  function Status() {
+    const banner = useQuery({ queryKey: ["bootstrap"], queryFn: async () => !acknowledged, staleTime: Infinity })
+    const failure = useQuery({ queryKey: ["monitors", "monitor", 1], queryFn: async () => acknowledged, staleTime: Infinity })
+    return (
+      <>
+        {banner.data && <div>Unacknowledged failure</div>}
+        {failure.data && <div>Failure acknowledged</div>}
+      </>
+    )
+  }
+  const target = { type: "monitor_alert", id: "1:12", revision: "open" }
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <MemoryRouter initialEntries={[reviewPath({ key: "acknowledge", account: 1, target })]}>
+        <Status />
+        <Routes>
+          <Route path="/monitors" element={<MonitorsPage />} />
+          <Route path="/monitors/1" element={<div>Monitor detail</div>} />
+        </Routes>
+      </MemoryRouter>
+    </QueryClientProvider>
+  )
+  await screen.findByText("Unacknowledged failure")
+  fireEvent.change(await screen.findByLabelText("Reason"), { target: { value: "Investigating" } })
+  fireEvent.click(screen.getByRole("button", { name: "Acknowledge" }))
+  await screen.findByText("Monitor detail")
+  expect(screen.queryByText("Unacknowledged failure")).toBeNull()
+  expect(await screen.findByText("Failure acknowledged")).toBeInTheDocument()
+})
+
 function renderReview(key: string) {
   const fetch = vi.spyOn(window, "fetch").mockImplementation(async (input) => {
     const path = String(input)
@@ -95,7 +139,8 @@ function renderReview(key: string) {
     if (path.includes("/diff?")) return jsonResponse(diffPayload())
     if (path.endsWith("/modules")) return jsonResponse({ modules: [{ id: 12, name: "helpers", source: "export const value = 2" }] })
     if (path.endsWith("/targets")) return jsonResponse({ targets: [targetRecord({ id: 2, name: "other" }), targetRecord()], credentials: [], repositories: [] })
-    if (path.endsWith("/templates")) return jsonResponse({ templates: [{ id: 5, name: "probe", variable_names: ["region"], definition: {}, monitors: [] }] })
+    if (path.endsWith("/templates"))
+      return jsonResponse({ templates: [{ id: 5, name: "probe", template_revision: "reviewed", variable_names: ["region"], definition: {}, monitors: [] }] })
     if (path.endsWith("/options")) return jsonResponse(editorOptions())
     if (path.endsWith("/definition")) return jsonResponse(editorState({ monitor: { ...editorState().monitor, action_target: current } }))
     if (path.endsWith("/dry_run")) return jsonResponse({ run: runSummary() })
@@ -177,6 +222,14 @@ it.each([
 ])("opens the %s variable editor", async (key, value) => {
   renderReview(key)
   expect(await screen.findByLabelText("Variables (comma-separated)")).toHaveValue(value)
+})
+
+it("submits the member revision shown in the template editor", async () => {
+  const fetch = renderReview("edit_template")
+  fireEvent.click(await screen.findByRole("button", { name: "Save template" }))
+  await screen.findByText("Monitor detail")
+  const write = fetch.mock.calls.find(([url]) => String(url).endsWith("/templates/5"))
+  expect(JSON.parse(String(write?.[1]?.body))).toMatchObject({ monitor_action: { template_revision: "reviewed" } })
 })
 
 it("compares versions of this monitor without embedding decision controls", async () => {
