@@ -2842,7 +2842,10 @@ a `/skill-name key=value ...` slash command, instead of launching a Job.
 Account actions open the relevant settings form or ask for confirmation before
 removing a device, platform link, or personal document. In **Credentials**,
 you can test a saved credential, check a pasted GitHub token or Gemini key
-without saving it, and manage API and MCP bridge tokens. Enter secrets only in
+without saving it, and manage API and MCP bridge tokens. For a fine-grained
+GitHub token, enter the repository as `owner/repo` when prompted and test again.
+If a credential or connection changes in another tab, reopen the action to
+review the current selection. Enter secrets only in
 the dedicated settings screen. The desktop app uses the Default API token.
 
 Each user owns their own profile, credentials, defaults, and preferences:

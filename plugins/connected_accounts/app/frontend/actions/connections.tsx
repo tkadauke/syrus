@@ -43,6 +43,10 @@ function command(current: boolean, n: number, key: string, flow: "protected" | "
         targets: [target]
       } = request
       const params = new URLSearchParams({ action: key, target: target.id })
+      if (key === "edit" || key === "rotatePersonal") {
+        params.set("action_account", String(request.context.account))
+        params.set("action_revision", target.revision)
+      }
       window.location.assign(routePrefix(route) + "/settings/connected_accounts?" + params)
       return { status: "handoff" as const }
     } catch {

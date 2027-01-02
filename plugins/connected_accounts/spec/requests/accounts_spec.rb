@@ -28,6 +28,22 @@ RSpec.describe "Connected account settings", type: :request do
       "status" => "connected", "read_only" => false, "last_used_at" => nil)
   end
 
+  it "rejects an edit opened before another tab disconnected the account" do
+    path = "/api/v1/app/connected_accounts/accounts/#{account.id}"
+    target = actions("edit").first
+    guard = { action_account: user.id, action_revision: target.fetch("revision") }
+    account.update!(display_label: "Changed")
+    patch path, params: guard.merge(account: { read_only: true }), as: :json
+    expect(response).to have_http_status(:conflict)
+    expect(account.reload.read_only).to be(false)
+    guard[:action_revision] = actions("edit").first.fetch("revision")
+    delete path
+    expect(account.reload.status).to eq("revoked")
+    patch path, params: guard.merge(account: { read_only: true }), as: :json
+    expect(response).to have_http_status(:conflict)
+    expect(account.reload).to have_attributes(status: "revoked", read_only: false)
+  end
+
   it "applies the provider's safe read-only ceiling" do
     patch "/api/v1/app/connected_accounts/accounts/#{account.id}", params: { account: { read_only: true } }, as: :json
 
@@ -106,6 +122,23 @@ RSpec.describe "Connected account settings", type: :request do
       expect(created.credential_store_credential.access_events.map(&:attributes).to_s).not_to include("personal-secret-token")
     end
 
+    it "cannot revive a disconnected account from an open rotation form" do
+      post "/api/v1/app/connected_accounts/personal_tokens", params: {
+        account: { provider: declaration.key, token: "first-personal-secret" }
+      }, as: :json
+      target = actions("rotatePersonal").first
+      created = ConnectedAccounts::Account.find(target.fetch("id"))
+      previous = created.credential_store_credential_id
+      path = "/api/v1/app/connected_accounts/accounts/#{created.id}"
+      delete path
+      expect(created.reload.status).to eq("revoked")
+      patch "#{path}/personal_token", params: {
+        action_account: user.id, action_revision: target.fetch("revision"), account: { token: "replacement" }
+      }, as: :json
+      expect(response).to have_http_status(:conflict)
+      expect(created.reload).to have_attributes(status: "revoked", credential_store_credential_id: previous)
+    end
+
     it "rotates only an account owned by the signed-in user" do
       post "/api/v1/app/connected_accounts/personal_tokens", params: {
         account: { provider: "personal_example", token: "first-personal-secret" }
@@ -118,6 +151,7 @@ RSpec.describe "Connected account settings", type: :request do
       expect(actions("connect")).to be_empty
 
       patch "/api/v1/app/connected_accounts/accounts/#{created.id}/personal_token", params: {
+        action_account: user.id, action_revision: actions("rotatePersonal").first.fetch("revision"),
         account: { token: "rotated-personal-secret" }
       }, as: :json
       expect(response).to have_http_status(:ok), response.body
