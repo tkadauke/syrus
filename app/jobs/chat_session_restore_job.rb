@@ -11,6 +11,6 @@ class ChatSessionRestoreJob < ApplicationJob
     return unless chat
 
     ChatWorkspace.ensure_root!(chat)
-    chat.messages.active.find_each { |message| ChatMessageSearchIndex.insert(message) }
+    ChatMessageSearchIndex.restore_session!(id)
   end
 end
