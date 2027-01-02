@@ -1401,3 +1401,89 @@ it("reports a rejected highlight while the event composer is closed", async () =
   fireEvent.click(await screen.findByRole("button", { name: "Highlight" }))
   expect(await within(screen.getByRole("complementary")).findByRole("alert")).toHaveTextContent(/highlight/i)
 })
+
+it("opens the snapshot cited by a graph event even outside the first Evidence page", async () => {
+  const item = {
+    entry_id: 91,
+    version: 0,
+    operation: "event",
+    body: "Restored",
+    graph_id: 7,
+    graph_version: 2,
+    user_id: 4,
+    occurred_at: "2026-01-01T12:00:00Z"
+  }
+  let erased = false
+  vi.spyOn(window, "fetch").mockImplementation(async (input, init) => {
+    if (init?.method === "POST") {
+      erased = true
+      return jsonResponse({})
+    }
+    const url = new URL(String(input), location.origin)
+    if (url.pathname.endsWith("/work")) return jsonResponse({ responding: false, relations: { job: ["evidence"] }, links: [], incoming: [] })
+    if (url.pathname.endsWith("/timeline")) return jsonResponse({ items: erased ? [] : [item], readers: 3, can_redact: true })
+    if (url.pathname.endsWith("/graphs")) {
+      if (!url.searchParams.has("graph")) return jsonResponse({ graphs: [], writable: false })
+      if (erased || url.searchParams.get("graph") !== "7" || url.searchParams.get("version") !== "2") return jsonResponse({}, 404)
+      return jsonResponse({
+        latest: 4,
+        graph: {
+          id: 7,
+          version: 2,
+          title: "Peak load",
+          plot: "step",
+          unit: "ms",
+          source: "Sample",
+          caption: "Older snapshot",
+          author: "Rae",
+          created_at: item.occurred_at,
+          series: [{ name: "Read", unit: "ms", points: [[100, 1]] }]
+        }
+      })
+    }
+    return jsonResponse({ incident: { ...incident, repositories: [] }, decisions: [] })
+  })
+  visit(incident.web_path + "?work=1&source=1&graph=7&version=2#graph")
+  expect(await screen.findByText("Older snapshot")).toBeVisible()
+  expect(screen.getByText("Viewing v2 of 4")).toBeVisible()
+  expect(screen.queryByRole("button", { name: "Restore v2" })).toBeNull()
+  const activity = within(screen.getByRole("complementary"))
+  expect(await activity.findByRole("link", { name: "graph:7:v2" })).toHaveAttribute("href", "?work=1&source=1&graph=7&version=2#graph")
+  fireEvent.click(activity.getByRole("button", { name: "Redact" }))
+  fireEvent.change(activity.getByRole("combobox", { name: /Permanently erase/ }), { target: { value: "secret" } })
+  fireEvent.click(activity.getAllByRole("button", { name: "Redact" })[0])
+  expect(await screen.findByText("No graphs yet.")).toBeVisible()
+  expect(screen.queryByText("Older snapshot")).toBeNull()
+})
+
+it("shows pinned evidence below Impact and keeps impact details available in Evidence", async () => {
+  const graph = {
+    id: 9,
+    version: 2,
+    pinned: true,
+    title: "Queue depth",
+    caption: "Recovered",
+    source: "Metrics",
+    created_at: "2026-01-01T00:00:00Z",
+    author: "Rae",
+    unit: "Jobs",
+    plot: "bar",
+    series: [{ name: "Waiting", unit: "Jobs", points: [[0, 3]] }]
+  }
+  vi.spyOn(window, "fetch").mockImplementation(async (input) => {
+    const url = new URL(String(input), location.origin)
+    if (url.pathname.endsWith("/graphs"))
+      return jsonResponse({ graphs: url.searchParams.get("pinned") === "1" ? [graph] : [graph, { ...graph, id: 10, pinned: false, title: "Unpinned" }] })
+    if (url.pathname.endsWith("/work")) return jsonResponse({ links: [], incoming: [], relations: { job: [] } })
+    return jsonResponse({ incident: { ...incident, repositories: [], impact: "Longer waits" }, decisions: [], items: [] })
+  })
+  visit(incident.web_path)
+  const plot = await screen.findByRole("img", { name: graph.title })
+  expect(screen.getByText("Longer waits").compareDocumentPosition(plot) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  expect(screen.queryByText("Unpinned")).toBeNull()
+  fireEvent.click(screen.getByRole("tab", { name: "Evidence" }))
+  expect(await screen.findByText("Unpinned")).toBeVisible()
+  expect(screen.queryByText("Longer waits")).toBeNull()
+  fireEvent.click(screen.getByRole("button", { name: "Show impact" }))
+  expect(screen.getByText("Longer waits")).toBeVisible()
+})

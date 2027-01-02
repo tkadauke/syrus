@@ -594,7 +594,7 @@ module Syrus
         PendingActionApiInvocation: [ "Invokes a registered pending action from a plugin-owned authenticated API surface with validation, authorization, and audit logging; persistence and confirmation internals are not promised.", %w[new call] ],
         PendingActionAuthorizedToolCall: [ "Bases pending actions that replay an authorized tool call; replay internals are not promised.", %w[new] ],
         PendingActionPermissionManagement: [ "Bases pending actions that change durable permissions; permission storage is not promised.", %w[new] ],
-        McpTools: [ "Provides database-connection and MCP response helpers; core tool implementations are not promised.", %w[with_database_connection success invalid not_authorized unauthorized truncate_text run_from_context utf8 write_log] ],
+        McpTools: [ "Provides database-connection and MCP response helpers; core tool implementations are not promised.", %w[with_database_connection private_card private_card_reference success invalid not_authorized unauthorized truncate_text run_from_context utf8 write_log] ],
         AdminController: [ "Bases admin-token plugin API controllers; core filters and implementation details are not promised.", %w[params render] ],
         AppController: [ "Bases authenticated plugin application API controllers; core filters are not promised.", %w[params render] ],
         AppAdminController: [ "Bases authenticated plugin admin API controllers; core filters are not promised.", %w[params render] ],

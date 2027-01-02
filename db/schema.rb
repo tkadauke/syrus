@@ -14,7 +14,7 @@
 # MySQL schema authority is the migration history; do not load this SQLite
 # snapshot into MySQL.
 
-ActiveRecord::Schema[8.1].define(version: 2027_01_01_044303) do
+ActiveRecord::Schema[8.1].define(version: 2027_01_01_225723) do
 
   create_table "achievements_acknowledgments", force: :cascade do |t|
     t.bigint "unlock_id", null: false
@@ -2391,6 +2391,15 @@ ActiveRecord::Schema[8.1].define(version: 2027_01_01_044303) do
     t.index ["work_link_id"], name: "index_incident_follow_ups_on_work_link_id", unique: true
   end
 
+  create_table "incident_graph_snapshots", force: :cascade do |t|
+    t.integer "timeline_entry_id", null: false
+    t.integer "version", null: false
+    t.json "snapshot", null: false
+    t.datetime "created_at", null: false
+    t.index ["timeline_entry_id", "version"], name: "incident_graph_version", unique: true
+    t.index ["timeline_entry_id"], name: "index_incident_graph_snapshots_on_timeline_entry_id"
+  end
+
   create_table "incident_media", force: :cascade do |t|
     t.integer "timeline_entry_id", null: false
     t.string "upload_key", null: false
@@ -2511,6 +2520,11 @@ ActiveRecord::Schema[8.1].define(version: 2027_01_01_044303) do
     t.boolean "suggested", default: false, null: false
     t.integer "lock_version", default: 0, null: false
     t.string "promotion_revision"
+    t.bigint "graph_root_id"
+    t.json "graph_revision"
+    t.string "graph_request", limit: 64
+    t.index ["graph_request"], name: "index_incident_timeline_entries_on_graph_request", unique: true
+    t.index ["graph_root_id"], name: "index_incident_timeline_entries_on_graph_root_id"
     t.index ["incident_id", "occurred_at", "id"], name: "idx_on_incident_id_occurred_at_id_c918f8d12f"
     t.index ["incident_id", "parent_id", "id"], name: "idx_on_incident_id_parent_id_id_61f825b219"
     t.index ["promotion_revision"], name: "index_incident_timeline_entries_on_promotion_revision", unique: true

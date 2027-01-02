@@ -121,6 +121,34 @@ module Api
             attachment_id: params[:attachment_id], revision: params[:revision], confirmed: params[:confirmed])
         end
 
+        def graph_card
+          incident_id, pairs = Syrus::Host::McpTools.private_card_reference(params[:chat_id], "incidents.graphs", params[:token])
+          raise ActiveRecord::RecordNotFound unless incident_id
+
+          incident = ::Incidents::Policy.new(@user).find!(incident_id)
+          roots = ::Incidents::TimelineEntry.where(incident: incident).where.not(body: nil).select(:id)
+          visible = ::Incidents::GraphSnapshot.where(timeline_entry_id: roots)
+          links = visible.where([ :timeline_entry_id, :version ] => pairs).pluck(:timeline_entry_id, :version) unless pairs.empty?
+          render json: { incident: incident.display_id, links: pairs & Array(links) }
+        end
+
+        def graphs
+          render json: ::Incidents::Graphs.new(params[:id]).list(pinned: params[:pinned] == "1", before: params[:before], graph: params[:graph], version: params[:version])
+        end
+
+        def create_graph
+          raise ::Incidents::Decisions::Invalid unless request.media_type == "application/json" && request.raw_post.bytesize <= 600_000
+
+          # Rails removes null array members from params. Preserve explicit gaps.
+          # Keep the original decimal magnitude until underflow has been checked.
+          body = JSON.parse(request.raw_post, decimal_class: BigDecimal)
+          raise ::Incidents::Decisions::Invalid unless body.is_a?(Hash)
+
+          render json: ::Incidents::Graphs.new(params[:id]).publish_graph(body["payload"])
+        rescue JSON::ParserError
+          raise ::Incidents::Decisions::Invalid
+        end
+
         def media
           before = Integer(params[:before], 10) if params[:before]
           render json: ::Incidents::Media.new(params[:id]).list(before: before)

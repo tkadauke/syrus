@@ -953,7 +953,7 @@ class ChatTurnJob < ApplicationJob
     @transcript_filter ||= ToolTranscriptFilter.new
     if @transcript_filter.omit?(tool_name, tool_use_id)
       tool_input = {}
-      tool_result_content = ToolPayloadRedactor::REDACTED
+      tool_result_content = @transcript_filter.chat_result(tool_result_content, @chat.id)
     end
 
     case kind.to_s

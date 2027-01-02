@@ -13,7 +13,7 @@ module Incidents
       raise Decisions::Invalid unless entry_id.nil? || (entry_id.is_a?(Integer) && entry_id.positive?)
 
       @cursor = decode(before) if before
-      entries = TimelineEntry.where(incident: @incident).preload(upload: { file_attachment: :blob })
+      entries = TimelineEntry.where(incident: @incident).preload(:graph_snapshots, upload: { file_attachment: :blob })
       entries = entries.where(event: false) if comments
       entries = entries.where(event: true).or(entries.where(highlighted: true)) if digest
       if entry_id
@@ -87,10 +87,13 @@ module Incidents
     end
 
     def discussion(row)
+      graph = row.body && (row.graph_revision || row.graph_snapshots.any?)
       row.slice(*ACTOR, :parent_id, :highlighted, :suggested, :occurred_at).symbolize_keys.merge(
         entry_id: row.id, version: row.lock_version, recorded_at: row.created_at, operation: row.event? ? "event" : "comment",
         media: row.body && row.upload&.metadata, body: SharedText.redact(row.body), backdated: row.occurred_at < row.created_at,
-        editable: row.body.present? && row.slice(*@actor.keys) == @actor.stringify_keys && (!row.event? || @responding))
+        graph_id: row.graph_root_id || (row.id if graph),
+        graph_version: (row.graph_revision&.fetch("version") || 1 if graph),
+        editable: row.body.present? && !graph && row.slice(*@actor.keys) == @actor.stringify_keys && (!row.event? || @responding))
     end
   end
 end

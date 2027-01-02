@@ -1,5 +1,10 @@
 en:
   incidents:
+    graph_append: "Appended observations · %{count}"
+    graph_edit: "Edited graph"
+    graph_archive: "Archived graph"
+    graph_restore: "Restored v%{version}"
+    graph_import: "Imported graph · %{title}"
     my_folders: "My folders"
     folders:
       incidents_all: "All incidents"

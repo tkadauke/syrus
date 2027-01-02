@@ -278,7 +278,8 @@ theorem existing_pull_request_prevents_successful_closure (s : State)
     only when the underlying no-change evidence is still actionable.
     This models the server decision. For an abandonment recommendation,
     the recovery card explains the options and the Job header offers
-    Abandon in its overflow menu subject to authority and availability. -/
+    Abandon in its overflow menu subject to authority and availability.
+    Plugin links can also open that menu without making Abandon available. -/
 def closureRecommendation (s : State) (runaway : Bool) : Option Operation :=
   if offered .closeNoChange s then
     some (if runaway then .abandon else .closeNoChange)

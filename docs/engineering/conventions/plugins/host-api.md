@@ -2840,6 +2840,8 @@ Supported members:
 
 - `invalid`
 - `not_authorized`
+- `private_card`
+- `private_card_reference`
 - `run_from_context`
 - `success`
 - `truncate_text`

@@ -1,5 +1,10 @@
 de:
   incidents:
+    graph_append: "Messwerte angefügt · %{count}"
+    graph_edit: "Diagramm bearbeitet"
+    graph_archive: "Diagramm archiviert"
+    graph_restore: "v%{version} wiederhergestellt"
+    graph_import: "Diagramm importiert · %{title}"
     my_folders: "Meine Ordner"
     folders:
       incidents_all: "Alle Vorfälle"

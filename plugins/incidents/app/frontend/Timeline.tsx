@@ -1,4 +1,5 @@
 import { actorLabel } from "./actorLabel"
+import { graphLink } from "./GraphHistory"
 import { DetailTabs } from "./DetailTabs"
 import { useState, useLayoutEffect, useRef, type FormEvent } from "react"
 import { useLocation, useSearchParams } from "react-router-dom"
@@ -19,6 +20,8 @@ type Item = {
   operation: string
   request_id?: number
   outcome?: string
+  graph_id?: number
+  graph_version?: number
   entry_id?: number
   parent_id?: number
   target_id?: number
@@ -50,6 +53,13 @@ type GalleryPage = {
 }
 
 export function Evidence({ value, path = "" }: { value: string; path?: string }) {
+  const graph = /^graph:([1-9]\d*):v([1-9]\d*)$/.exec(value)
+  if (graph)
+    return (
+      <a className="text-brand hover:underline" href={path + graphLink(Number(graph[1]), Number(graph[2]))}>
+        {value}
+      </a>
+    )
   const id = /^timeline:([1-9]\d*)$/.exec(value)?.[1]
   return id ? (
     <a className="text-brand hover:underline" href={`${path}?entry=${id}#timeline`}>
@@ -180,9 +190,13 @@ export function Timeline({ reference, composer, revealReview, showReport, merged
     time: occurred,
     setTime
   } = gallery ? composer.media : discussion ? composer.comments : composer.timeline
-  function navigate(next: Record<string, string>) {
+  function navigate(next: Record<string, string>, erasedGraph?: number) {
     const search = new URLSearchParams(params)
     for (const key of ["entry", "comments", "digest", "media", "cursor", "comment_cursor"]) search.delete(key)
+    if (erasedGraph && Number(search.get("graph")) === erasedGraph) {
+      search.delete("graph")
+      search.delete("version")
+    }
     if (merged) search.set("source", "1")
     for (const [key, value] of Object.entries(next)) search.set(key, value)
     setParams(search, { state, preventScrollReset: true })
@@ -204,18 +218,24 @@ export function Timeline({ reference, composer, revealReview, showReport, merged
     mutationFn: (body: Draft & { upload?: FormData; body?: FormDataEntryValue; reason?: FormDataEntryValue | null; occurred_at?: string }) =>
       body.upload ? postForm(mediaEndpoint, body.upload) : postJson(endpoint, body),
     // The user can switch tabs before an upload finishes. Clear only its originating draft.
-    onMutate: () => ({ reset, url }),
+    onMutate: (body) => ({
+      reset,
+      url,
+      erasedGraph: body.operation === "redact" ? data?.items.find((item) => item.entry_id === body.entry_id)?.graph_id : undefined
+    }),
     onSuccess: async (_, variables, origin) => {
       if (variables.operation === "highlight" || variables.operation === "unhighlight") return
       if (variables.operation === "redact") {
         await client.cancelQueries({ queryKey: ["incidents", "timeline"] })
+        client.removeQueries({ queryKey: ["incidents", "graphs"], type: "inactive" })
+        await client.resetQueries({ queryKey: ["incidents", "graphs"], type: "active" })
         client.setQueriesData<Page>({ queryKey: ["incidents", "timeline"] }, (page) => page && { ...page, items: [] })
       }
       client.removeQueries({ queryKey: ["incidents", "timeline"], type: "inactive" })
       origin.reset({ operation: "comment" })
       if (origin.url !== url) return
       setPosted((n) => n + 1)
-      navigate(gallery ? { media: "1" } : discussion ? { comments: "1" } : {})
+      navigate(gallery ? { media: "1" } : discussion ? { comments: "1" } : {}, origin.erasedGraph)
     },
     onSettled: () => client.invalidateQueries({ queryKey: ["incidents"] })
   })
@@ -336,7 +356,7 @@ export function Timeline({ reference, composer, revealReview, showReport, merged
                   {draft.parent_id && <p>{t("replyTo", { id: draft.parent_id })}</p>}
                   {draft.operation === "redact" && active ? (
                     <label className="block">
-                      {t("erase", { id: active.entry_id, time: date(active.occurred_at) })}
+                      {active.graph_id ? t("graph.erase") : t("erase", { id: active.entry_id, time: date(active.occurred_at) })}
                       <Select name="reason" required defaultValue="">
                         <option disabled value="">
                           {t("chooseReason")}
@@ -455,7 +475,13 @@ export function Timeline({ reference, composer, revealReview, showReport, merged
                   )}
                   {item.media && <FilePreview file={item.media} endpoint={mediaEndpoint} />}
                   {item.body && <Markdown text={item.body} linkifySlugs={false} highlightCode={false} />}
-                  {item.body === null && <em>{t("redacted")}</em>}
+                  {item.graph_id && item.graph_version && <Evidence value={`graph:${item.graph_id}:v${item.graph_version}`} />}
+                  {item.body === null && (
+                    <em>
+                      {item.graph_id && t("graph.heading") + " · "}
+                      {t("redacted")}
+                    </em>
+                  )}
                   {item.reason && <p>{item.operation === "redact" ? t(item.reason) : item.reason}</p>}
                   {Object.entries(item.fields ?? {}).map(([key, value]) => (
                     <p key={key}>

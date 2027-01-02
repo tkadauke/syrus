@@ -132,6 +132,7 @@ associations:
   - Incidents::Incident.incident_repositories has_many {}
   - Incidents::Incident.incident_slugs has_many {}
   - Incidents::Incident.subscriptions has_many {}
+  - Incidents::TimelineEntry.graph_snapshots has_many {}
   - Incidents::TimelineEntry.mentions has_many {}
   - Incidents::TimelineEntry.timeline_changes has_many {}
   - Incidents::TimelineEntry.upload has_one {}
@@ -586,6 +587,10 @@ migrations:
   - plugins/whiteboard/db/migrate/20260526014022_drop_repository_whiteboards.rb
   - plugins/whiteboard/db/migrate/20260904031753_drop_orphaned_chat_whiteboards_table.rb
 optional_attributes:
+- owner: Incidents
+  reason: Ordinary entries have no graph revision. Redaction clears both the body and revision metadata while preserving the audit event.
+  items:
+  - incident_timeline_entries body(TEXT) graph_revision(json)
 - owner: Navigation
   reason: An ordinary visit has no selection time and a new-tab selection may have no foreground visit.
   items:
@@ -673,7 +678,6 @@ optional_attributes:
   - incident_media fingerprint(varchar)
   - incident_participation_events previous_lead(varchar) reason(TEXT) target(varchar)
   - incident_timeline_changes previous_body(TEXT) reason(varchar)
-  - incident_timeline_entries body(TEXT)
   - incident_work_links certainty(varchar) rationale(TEXT) removed_at(datetime(6)) removed_by(json)
   - incidents impact(TEXT) intake(json) navigation_title(TEXT) objective(TEXT)
   - input_sources credentials(TEXT)

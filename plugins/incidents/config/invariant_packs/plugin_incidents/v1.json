@@ -105,6 +105,26 @@
       }
     },
     {
+      "id": "incident_graph_snapshots",
+      "sql": "SELECT x.id AS row_id FROM incident_graph_snapshots x LEFT JOIN incident_timeline_entries p ON p.id = x.timeline_entry_id WHERE p.id IS NULL",
+      "identity_columns": [
+        "row_id"
+      ],
+      "consistency": "snapshot",
+      "pagination": {
+        "columns": [
+          "row_id"
+        ],
+        "page_size": 250
+      },
+      "settings": {
+        "evidence_columns": [],
+        "timeout_ms": 5000,
+        "max_rows": 5000,
+        "max_bytes": 2097152
+      }
+    },
+    {
       "id": "incident_media",
       "sql": "SELECT x.id AS row_id FROM incident_media x LEFT JOIN incident_timeline_entries p ON p.id = x.timeline_entry_id WHERE p.id IS NULL",
       "identity_columns": [
