@@ -11,7 +11,7 @@ import {
   registerPluginContribution,
   subscribeToPluginContributions
 } from "../pluginContributionRegistry"
-import { assertShortcutCatalog, byOrder, describeShortcut } from "./registry"
+import { assertShortcutCatalog, byOrder, catalogKey, describeShortcut } from "./registry"
 import type { ShortcutDefinition, ShortcutModule } from "./types"
 
 const core = import.meta.glob<ShortcutModule>(["./catalog/*.{ts,tsx}", "!./catalog/*.test.{ts,tsx}"])
@@ -71,8 +71,19 @@ export function useShortcutCatalog() {
         reportHandledError(error, { surface: "shortcuts", operation: "catalog", stage: "provider", recoverability: "retryable" })
       }
     }
-    // Do not let a late provider replace an existing ID.
-    const unique = definitions.filter((row) => definitions.filter((other) => other.id === row.id).length === 1)
+    // Neither side of a collision wins by loading first. Keep unrelated rows.
+    const ids = new Set<string>()
+    const keys = new Set<string>()
+    const duplicateIds = new Set<string>()
+    const duplicateKeys = new Set<string>()
+    for (const row of definitions) {
+      const key = catalogKey(row)
+      if (ids.has(row.id)) duplicateIds.add(row.id)
+      if (keys.has(key)) duplicateKeys.add(key)
+      ids.add(row.id)
+      keys.add(key)
+    }
+    const unique = definitions.filter((row) => !duplicateIds.has(row.id) && !duplicateKeys.has(catalogKey(row)))
     return unique.sort((a, b) => a.surface.localeCompare(b.surface) || byOrder(a, b))
   }, [context, loaded, sources, i18n.language])
 }
