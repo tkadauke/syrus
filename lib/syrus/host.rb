@@ -18,7 +18,11 @@ module Syrus
           members: Array(members).map(&:to_s).freeze
         )
         validate!(entry)
-        raise ArgumentError, "duplicate plugin host API: #{entry.name}" if apis.any? { |api| api.name == entry.name }
+        existing = apis.find { |api| api.name == entry.name }
+        # A code reload re-evaluates an autoloaded declaration file while this
+        # catalog, held by the non-reloadable Host module, keeps its entry.
+        return existing if existing == entry
+        raise ArgumentError, "duplicate plugin host API: #{entry.name}" if existing
 
         apis << entry
         entry

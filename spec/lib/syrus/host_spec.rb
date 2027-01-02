@@ -48,6 +48,14 @@ RSpec.describe Syrus::Host do
     end.to raise_error(ArgumentError)
   end
 
+  it "keeps one entry when a code reload re-evaluates the same declaration" do
+    first = described_class.api("Syrus::Host::Example", since: "1.2.3", summary: "Example.", members: %w[call])
+    again = described_class.api("Syrus::Host::Example", since: "1.2.3", summary: "Example.", members: [ :call ])
+
+    expect(again).to eq(first)
+    expect(described_class.apis.map(&:name)).to eq([ "Syrus::Host::Example" ])
+  end
+
   it "rejects duplicate API names" do
     2.times do |index|
       if index.zero?
