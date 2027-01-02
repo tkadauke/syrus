@@ -1,4 +1,4 @@
-import graphs from "./read_incident_graphs"
+import { graphCard } from "../graphCard"
 
-export default { ...graphs, toolName: "publish_incident_graph", readOnly: false }
-export { examples } from "./read_incident_graphs"
+export default graphCard("publish_incident_graph", false)
+export { examples } from "../graphCard"
