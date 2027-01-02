@@ -21,11 +21,13 @@ export function ActionScope({ bootstrap, children }: { bootstrap?: Session; chil
     () =>
       new ActionContext({
         account,
+        role: user?.role,
+        admin: user?.admin,
         plugins: plugins ? plugins.split("\0") : [],
         route: location.pathname,
         accessVersion
       }),
-    [account, plugins, location, accessVersion]
+    [account, plugins, location, accessVersion, user?.role, user?.admin]
   )
   useLayoutEffect(() => store.mount(), [store])
   return <Store.Provider value={store}>{children}</Store.Provider>

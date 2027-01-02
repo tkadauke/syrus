@@ -25,6 +25,7 @@ module DesignDocs
         summary(design_doc).merge(
           rendered_markdown: DesignDocs::AnchorMarkers.strip(design_doc.markdown),
           canonical_revision: design_doc.canonical_revision,
+          sections: DocumentActions.sections(design_doc).map(&:to_h),
           permissions: permissions_json(design_doc, user),
           pending_suggestions_count: design_doc.suggestions.where(state: "pending").count,
           open_threads_count: design_doc.threads.where(state: "open").count,
@@ -53,6 +54,7 @@ module DesignDocs
       def suggestion(suggestion)
         {
           id: suggestion.id,
+          action_revision: suggestion.action_revision,
           state: suggestion.state,
           suggested_by_kind: suggestion.suggested_by_kind,
           suggested_by: user_json(suggestion.suggested_by_user),
@@ -76,6 +78,7 @@ module DesignDocs
       def thread(thread)
         {
           id: thread.id,
+          action_revision: thread.action_revision,
           state: thread.state,
           anchor: anchor_json(thread.anchor),
           opened_by: user_json(thread.opened_by_user),

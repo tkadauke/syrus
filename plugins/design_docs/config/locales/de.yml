@@ -3,3 +3,6 @@ de:
     errors:
       pending_suggestion_overlap: "überschneidet sich mit dem ausstehenden Vorschlag #%{suggestion_id}; nimm ihn zuerst an oder lehne ihn ab"
       visible_body_blank: "sichtbarer Text darf nicht leer sein"
+      history: "Speichere eine weitere Version zum Vergleichen."
+      heading: "Füge zuerst eine Markdown-Überschrift hinzu."
+      stale: "Das Dokument oder die Diskussion wurde geändert. Lade die Seite neu."

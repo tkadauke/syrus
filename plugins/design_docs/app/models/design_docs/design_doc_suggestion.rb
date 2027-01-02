@@ -29,6 +29,10 @@ module DesignDocs
     validate :agent_run_belongs_to_doc
     validate :review_metadata_matches_state
 
+    def action_revision
+      updated_at.utc.iso8601(6)
+    end
+
     def user_suggester?
       suggested_by_kind == "user"
     end

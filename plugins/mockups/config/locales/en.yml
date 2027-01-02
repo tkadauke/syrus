@@ -1,4 +1,5 @@
 en:
   mockups:
+    no_proposal: "No pending Job proposal can accept this version."
     navigation:
       parent: Mockups

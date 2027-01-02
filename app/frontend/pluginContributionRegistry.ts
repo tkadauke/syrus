@@ -1,5 +1,6 @@
 export type PluginContributionKind =
   | "action_provider"
+  | "shortcut_catalog"
   | "navigation_provider"
   | "workspace_tab"
   | "admin_page"

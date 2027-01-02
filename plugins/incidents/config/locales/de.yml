@@ -1,5 +1,8 @@
 de:
   incidents:
+    action_review: "Vervollständige den Entwurf und wähle eine Folgemaßnahme, bevor du die Freigabe anforderst."
+    action_resolve_first: "Löse zuerst den Vorfall oder schließe die geplante Arbeit ab."
+    action_active: "Der Vorfall muss aktiv oder eingedämmt sein."
     graph_append: "Messwerte angefügt · %{count}"
     graph_edit: "Diagramm bearbeitet"
     graph_archive: "Diagramm archiviert"

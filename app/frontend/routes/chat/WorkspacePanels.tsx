@@ -1,10 +1,13 @@
+import { WorkspaceActions } from "./WorkspaceActions"
+import { useActionContext } from "../../actions/ActionScope"
+import { usePreviewSession } from "./previewSession"
 import { RelativeTimestamp } from "../../components/RelativeTimestamp"
 import { Button } from "../../components/Button"
 import { PanelMessage } from "../../components/PanelMessage"
 import { useMutation, useQuery, useQueryClient, type UseQueryResult } from "@tanstack/react-query"
 import type { KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent, MutableRefObject } from "react"
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react"
-import { Link } from "react-router-dom"
+import { Link, useLocation, useNavigate } from "react-router-dom"
 import { ApiError } from "../../api/client"
 import { formatClock } from "../../components/WalkthroughRecorder"
 import { mergeChatPayloadUpdate, updateRecentChatCache } from "../../lib/chatCache"
@@ -253,7 +256,7 @@ export function ChatWorkspacePanel({
         </nav>
       )}
       <div className={`min-h-0 flex-1 ${activeTab === "files" || activePreviewPanel || isPluginTab(activeTab) ? "overflow-hidden" : "overflow-y-auto p-4"}`}>
-        {activePreviewPanel ? <PreviewPanelFrame key={activePreviewPanel.id} onNotice={onNotice} panel={activePreviewPanel} queryKey={queryKey} /> : null}
+        {activePreviewPanel ? <ChatPreviewWorkspace chat={String(payload.chat.id)} onNotice={onNotice} panel={activePreviewPanel} queryKey={queryKey} /> : null}
         {activeTab === "media" ? <MediaGallery payload={payload} queryKey={queryKey} onNotice={onNotice} /> : null}
         {activeTab === "pinned" ? <PinnedPanel payload={payload} queryKey={queryKey} onSelectMessage={onBookmarkSelect} /> : null}
         {activeTab === "files" ? (
@@ -348,7 +351,7 @@ function previewExportUrl(panel: PreviewPanelPayload, versionId: number | null) 
 }
 
 function selectedPreviewVersion(panel: PreviewPanelPayload, selectedVersionId: number | null): ChatPreviewPanelVersion | null {
-  return panel.versions.find((version) => version.id === selectedVersionId) ?? panel.versions[0] ?? null
+  return panel.versions.find((version) => version.id === (selectedVersionId ?? panel.current_version_id)) ?? null
 }
 
 // Toolbar dropdown pattern (button + absolutely positioned listbox), same
@@ -631,17 +634,133 @@ function newViewerId() {
   return Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("")
 }
 
+function usePreviewHistory(panel: PreviewPanelPayload) {
+  return useQuery({
+    queryKey: ["preview_panel_versions", panel.id, panel.current_version_id],
+    queryFn: async () => (await fetchPreviewPanelHistory(panel.id)) ?? panel,
+    staleTime: Infinity
+  })
+}
+
+type ChatPreviewProps = {
+  chat: string
+  panel: ChatPreviewPanel
+  queryKey: readonly unknown[]
+  onNotice: (message: string | null) => void
+}
+
+export function ChatPreviewWorkspace(props: ChatPreviewProps) {
+  const { panel } = props
+  const context = useActionContext()
+  const search = new URLSearchParams(useLocation().search)
+  const linked = search.get("workspace") === previewTabId(panel.id) ? search.get("version") : null
+  const { t } = useT("chat")
+  if (panel.action_owner && context && !context.snapshot().plugins.includes(panel.action_owner)) {
+    return <PanelMessage>{t("plugin_tab_unavailable")}</PanelMessage>
+  }
+  return <VersionedPreview key={JSON.stringify([panel.id, linked])} {...props} linked={linked} />
+}
+
+function VersionedPreview({ chat, panel, queryKey, onNotice, linked }: ChatPreviewProps & { linked: string | null }) {
+  const { t } = useT("chat")
+  const client = useQueryClient()
+  const location = useLocation()
+  const navigate = useNavigate()
+  const [chosen, setChosen] = useState<number | null>(() => (linked === null ? null : /^[1-9]\d*$/.test(linked) ? Number(linked) : NaN))
+  const [comparison, setComparison] = useState<number | null>(null)
+  const [mobile, setMobile] = useState(false)
+  const version = chosen ?? panel.current_version_id
+  const history = usePreviewHistory(panel)
+  const versions = history.data?.versions ?? panel.versions
+  const valid = versions.some((item) => item.id === version)
+  function select(next: number) {
+    setChosen(next)
+    setComparison(null)
+    // A linked preview can unmount when switching tabs. Keep the link in
+    // sync so returning to this panel preserves the user's explicit choice.
+    if (linked !== null && String(next) !== linked) {
+      const search = new URLSearchParams(location.search)
+      search.set("version", String(next))
+      navigate({ search: search.toString(), hash: location.hash }, { replace: true })
+    }
+  }
+  usePreviewSession(
+    valid && version && panel.action_revision
+      ? {
+          chat,
+          panel: panel.id,
+          version,
+          history: history.status,
+          versions: versions.map((v) => v.id),
+          revision: [version, panel.current_version_id, panel.action_revision].join("/"),
+          exportUrl: previewExportUrl(panel, version),
+          select,
+          compare: (other) => {
+            setChosen(version)
+            setComparison(other)
+          },
+          toggleMobile: () => setMobile((value) => !value),
+          refresh: () => client.invalidateQueries({ queryKey })
+        }
+      : null
+  )
+  if (chosen !== null && !valid) return <PanelMessage>{t(history.isPending ? "preview_access_pending" : "preview_access_denied")}</PanelMessage>
+  return (
+    <div className="flex h-full min-h-0 flex-col gap-2 overflow-auto lg:flex-row">
+      <div className="mx-auto min-h-64 w-full min-w-0 flex-1 lg:min-h-0" style={mobile ? { maxWidth: 390 } : undefined}>
+        <PreviewPanelFrame
+          panel={panel}
+          queryKey={queryKey}
+          onNotice={onNotice}
+          version={version}
+          onVersionChange={select}
+          actions={
+            panel.action_owner && panel.action_revision && valid ? (
+              <WorkspaceActions provider={panel.action_owner + ".preview"} target={panel.title + " · v" + version} />
+            ) : null
+          }
+        />
+      </div>
+      {comparison !== null && (
+        <section className="flex min-h-64 min-w-0 flex-1 flex-col border-l border-border lg:min-h-0">
+          <div className="flex items-center justify-between px-2 text-sm">
+            <span>
+              v{version} ↔ v{comparison}
+            </span>
+            <Button size="sm" variant="secondary" onClick={() => setComparison(null)}>
+              {t("aria_close_panel")}
+            </Button>
+          </div>
+          <div className="min-h-0 flex-1">
+            {versions.some((v) => v.id === comparison) ? (
+              <PreviewPanelFrame key={comparison} panel={panel} queryKey={queryKey} onNotice={onNotice} version={comparison} />
+            ) : (
+              <PanelMessage tone="error">{t("preview_access_denied")}</PanelMessage>
+            )}
+          </div>
+        </section>
+      )}
+    </div>
+  )
+}
+
 // Origin isolation (the panel's own preview-panel-<id> subdomain, enforced by
 // PreviewProxyMiddleware) is the real security boundary; sandbox is
 // defense-in-depth on top of it. Never add allow-same-origin — combined with
 // allow-scripts that would let framed content reach for the parent origin.
 export function PreviewPanelFrame({
+  actions,
+  version,
+  onVersionChange,
   panel,
   queryKey,
   onNotice,
   onVisibilityChange,
   onVisibilityUpdated
 }: {
+  actions?: React.ReactNode
+  version?: number | null
+  onVersionChange?: (version: number) => void
   panel: PreviewPanelPayload
   queryKey: readonly unknown[]
   onNotice: (message: string | null) => void
@@ -649,13 +768,10 @@ export function PreviewPanelFrame({
   onVisibilityUpdated?: (updated: unknown) => void
 }) {
   const { t } = useT("chat")
-  const [selectedVersionId, setSelectedVersionId] = useState(panel.current_version_id)
+  const [localVersion, setSelectedVersionId] = useState(panel.current_version_id)
+  const selectedVersionId = version === undefined ? localVersion : version
   const lastCurrentVersionId = useRef(panel.current_version_id)
-  const historyQuery = useQuery({
-    queryKey: ["preview_panel_versions", panel.id, panel.current_version_id],
-    queryFn: async () => (await fetchPreviewPanelHistory(panel.id)) ?? panel,
-    staleTime: Infinity
-  })
+  const historyQuery = usePreviewHistory(panel)
   const panelWithHistory = historyQuery.data?.versions ? historyQuery.data : panel
 
   useEffect(() => {
@@ -693,8 +809,11 @@ export function PreviewPanelFrame({
 
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <div className="flex items-center gap-2 border-b border-gray-200 px-2 py-1.5 dark:border-gray-700">
-        <PreviewVersionSelector onChange={setSelectedVersionId} panel={panelWithHistory} selectedVersionId={selectedVersionId} />
+      <div className="flex flex-wrap items-center gap-2 border-b border-gray-200 px-2 py-1.5 dark:border-gray-700">
+        {version === undefined || onVersionChange ? (
+          <PreviewVersionSelector onChange={onVersionChange ?? setSelectedVersionId} panel={panelWithHistory} selectedVersionId={selectedVersionId} />
+        ) : null}
+        {actions}
         <PreviewShareControl
           onNotice={onNotice}
           onVisibilityChange={onVisibilityChange}

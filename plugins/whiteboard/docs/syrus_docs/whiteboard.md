@@ -8,6 +8,14 @@ operators. It is default-ON, customer-facing, category `agent_capability`,
 the ChatIntegration family capabilities `media_sources`,
 `payload_contributors`, and `prompt_injectors`.
 
+## Actions on the active board
+
+Choose **Actions** beside the board title or press `>` outside a text field.
+Save a named snapshot, rename the board, fit or zoom the canvas, or undo
+and redo edits. Select shapes to export a PNG or SVG, duplicate them, or
+delete them. Delete and Clear canvas ask for confirmation. Clearing saves a
+recovery snapshot first. Changing the selection cancels a pending deletion.
+
 ## Schema
 
 - `whiteboard_boards` (renamed from `whiteboards` in a later migration to

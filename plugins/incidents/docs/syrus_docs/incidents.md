@@ -10,6 +10,25 @@ Use a reference such as `INC-42` in Markdown. The canonical address is
 keep working after a rename. Changing the title or impact level leaves the
 address unchanged.
 
+In **Actions**, choose **Find related incidents** to check symptoms against
+reports and signed lessons before filing. On an incident, commands use the
+open record. Elsewhere, choose an accessible incident by title or reference.
+Select a work link in **Evidence** before using **Unlink work**.
+**Copy incident link** keeps the selected report visible even after a merge.
+If the incident or its readers change while you prepare a timeline update or
+upload, reopen the action and check the audience before sharing.
+
+In a linked group chat, open **Incidents**, choose **Select evidence** under
+the destination, and preview a message or image. **Promote to incident
+evidence** shows the source and how many incident readers are outside the
+chat. Confirm only the copy you intend to share.
+
+Under **Team**, responders can request participation from existing readers.
+The recipient can join or decline on the incident or through **Respond to
+participation request**. Joining grants no additional repository access.
+**Draft resolution** opens a proposal, and **Request review** sends a saved
+draft for human sign-off. Both decisions still require a human responder.
+
 In **Go to…**, search **All** with at least two characters of an incident
 title or enter its INC reference. Results show the level and current status.
 Only incidents you can open appear. The lookup skips evidence and impact text.

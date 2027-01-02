@@ -1092,6 +1092,8 @@ la:
       deleted: "Signum deletum est."
 
     epics:
+      action_blocked: "Inspice statum Epos (%{state}), possessorem, opera confirmata et nexus."
+      action_stale: "Epos aut accessus tuus mutatus est. Renova et electionem recense."
       created: "Epos creatum est."
       updated: "Epos renovatum est."
       archived_already: "Epos iam in archivo est."

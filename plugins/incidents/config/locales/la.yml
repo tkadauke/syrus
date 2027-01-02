@@ -1,5 +1,8 @@
 la:
   incidents:
+    action_review: "Perfice recensionem et elige opus sequens antequam approbationem petas."
+    action_resolve_first: "Primum casum solve vel opus destinatum perfice."
+    action_active: "Casus activus aut mitigatus esse debet."
     graph_append: "Observationes additae · %{count}"
     graph_edit: "Diagramma mutatum"
     graph_archive: "Diagramma reconditum"

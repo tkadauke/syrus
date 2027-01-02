@@ -17,6 +17,20 @@ module Api
           render_error("invalid_request", I18n.t("incidents.invalid"), status: :unprocessable_content)
         end
 
+        def related
+          raise ::Incidents::Decisions::Forbidden unless ::Incidents::ActionProvider.filing?(@user)
+
+          query = params.require(:query)
+          raise ::Incidents::Decisions::Invalid unless query.is_a?(String) && query.length <= 256
+
+          facts = ::Incidents::SearchFacts.new(@user)
+          render json: { incidents: ::Incidents::RelatedIncidents.new(facts, query:).page(facts.policy.scope, limit: 20) }
+        end
+
+        def invitation
+          render json: ::Incidents::Invitations.new(params[:id]).submit(**params.permit(:user_id, :request_id, :accept).to_h.symbolize_keys)
+        end
+
         def preferences
           repositories = ::Incidents::Policy.new(@user).repositories.order(:owner, :name).to_a
           preference = ::Incidents::Preference.for(@user)
@@ -163,7 +177,7 @@ module Api
 
           parent = Integer(params[:parent_id], 10) if params[:parent_id]
           render json: service.publish_file(::Incidents::MediaFile.new(file.original_filename, file.read),
-            body: params[:body], idempotency_key: params[:idempotency_key], parent_id: parent)
+            body: params[:body], idempotency_key: params[:idempotency_key], parent_id: parent, response_revision: params[:response_revision])
         rescue ArgumentError, TypeError
           raise ::Incidents::Decisions::Invalid
         end
@@ -193,7 +207,7 @@ module Api
         end
 
         def publish
-          args = params.permit(:operation, :body, :parent_id, :entry_id, :version, :occurred_at, :reason).to_h
+          args = params.permit(:operation, :body, :parent_id, :entry_id, :version, :occurred_at, :reason, :response_revision).to_h
           render json: ::Incidents::Timeline.new(params[:id]).publish!(**args.symbolize_keys)
         rescue ArgumentError
           raise ::Incidents::Decisions::Invalid
@@ -209,7 +223,8 @@ module Api
 
         def participants
           team = ::Incidents::Participation.new(params[:id])
-          render json: team.roster.merge(team.options)
+          extra = Syrus::Host::Current.interactive_user ? ::Incidents::Invitations.new(params[:id]).options : {}
+          render json: team.roster.merge(team.options).merge(extra)
         end
 
         def participate
@@ -228,7 +243,7 @@ module Api
         def index
           incident = ::Incidents::Policy.new(@user).find!(params[:incident_id]) if params[:incident_id].present?
           page = ::Incidents::DecisionPage.new(@user, incident: incident, before: params[:before], history: params[:history] == "1",
-            pending: params[:pending] == "1")
+            pending: params[:pending] == "1", reviewable: params[:reviewable] == "1")
           ids = page.rows.filter_map { |row| row.proposal["canonical_id"] }
           @destination_titles = ::Incidents::Policy.new(@user).scope.where(id: ids).pluck(:id, :title).to_h
           @review_visibility = ::Incidents::Reviews::Visibility.new(page.rows.map(&:proposal), @user)

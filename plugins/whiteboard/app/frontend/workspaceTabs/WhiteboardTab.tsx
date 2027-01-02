@@ -1,3 +1,5 @@
+import { WorkspaceActions } from "@app/routes/chat/WorkspaceActions"
+import { useCanvasSession } from "./canvasSession"
 import type { ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import type { ErrorInfo, ReactNode } from "react"
@@ -58,7 +60,7 @@ function mergeWhiteboardScenes(local: ChatWhiteboardScene, remote: ChatWhiteboar
 export default function WhiteboardTab({ payload }: PluginWorkspaceTabProps) {
   return (
     <WhiteboardBoundary>
-      <WhiteboardPanel payload={payload} />
+      <WhiteboardPanel key={payload.chat.id} payload={payload} />
     </WhiteboardBoundary>
   )
 }
@@ -108,6 +110,9 @@ function WhiteboardPanel({ payload }: { payload: ChatPayload }) {
   const [saveError, setSaveError] = useState<string | null>(null)
   const [scene, setScene] = useState<ChatWhiteboardScene>(() => whiteboardScene(payload))
   const apiRef = useRef<ExcalidrawApi | null>(null)
+  const [editor, setEditor] = useState<ExcalidrawImperativeAPI | null>(null)
+  const container = useRef<HTMLDivElement>(null)
+  const onDuplicate = useCanvasSession(String(payload.chat.id), editor, container)
   const appliedSignatureRef = useRef(signatureForScene(scene))
   const chatIdRef = useRef(payload.chat.id)
   const pathRef = useRef(payload.paths.app_whiteboard_path)
@@ -129,7 +134,7 @@ function WhiteboardPanel({ payload }: { payload: ChatPayload }) {
     if (!fullscreen) return
 
     function handleKeyDown(event: globalThis.KeyboardEvent) {
-      if (event.key === "Escape") setFullscreen(false)
+      if (event.key === "Escape" && !(event.target instanceof Element && event.target.closest('[role="dialog"]'))) setFullscreen(false)
     }
 
     window.addEventListener("keydown", handleKeyDown)
@@ -282,7 +287,7 @@ function WhiteboardPanel({ payload }: { payload: ChatPayload }) {
 
   const handleChange = useCallback(
     (nextElements: readonly ChatWhiteboardElement[], nextAppState: unknown, nextFiles: unknown) => {
-      if (remoteUpdateInProgressRef.current) return
+      if (remoteUpdateInProgressRef.current || payload.chat.read_only) return
 
       const copied = cloneWhiteboardScene({
         elements: Array.from(nextElements),
@@ -300,14 +305,23 @@ function WhiteboardPanel({ payload }: { payload: ChatPayload }) {
         void savePending()
       }, WHITEBOARD_SAVE_DEBOUNCE_MS)
     },
-    [clearPendingSave, savePending]
+    [clearPendingSave, savePending, payload.chat.read_only]
   )
 
+  const visibleCount = scene.elements.filter((element) => !element.isDeleted).length
+  const title = (typeof scene.appState.name === "string" && scene.appState.name) || t("whiteboard_title")
   const panel = (
     <section className="flex h-full min-h-0 flex-col">
       <div className="mb-2 flex items-center justify-between gap-3">
-        <div className="text-xs font-semibold uppercase text-gray-500 dark:text-gray-400">{t("whiteboard_title")}</div>
+        <div className="min-w-0 truncate text-xs font-semibold text-gray-500 dark:text-gray-400">{title}</div>
         <div className="flex items-center gap-2">
+          {editor && (
+            <WorkspaceActions
+              provider="whiteboard.canvas"
+              target={title}
+              consequence={(key) => t("actions." + key + "Confirm", { count: Object.values(editor.getAppState().selectedElementIds).filter(Boolean).length })}
+            />
+          )}
           <button
             aria-pressed={fullscreen}
             className="rounded border border-gray-300 bg-white px-2 py-1 text-xs font-medium text-gray-700 hover:bg-gray-50 dark:border-gray-600 dark:bg-gray-900 dark:text-gray-200 dark:hover:bg-gray-800"
@@ -318,15 +332,18 @@ function WhiteboardPanel({ payload }: { payload: ChatPayload }) {
           </button>
         </div>
       </div>
-      <div className="relative min-h-0 flex-1 overflow-hidden rounded border border-gray-200 bg-gray-50 dark:border-gray-700 dark:bg-gray-950">
+      <div ref={container} className="relative min-h-0 flex-1 overflow-hidden rounded border border-gray-200 bg-gray-50 dark:border-gray-700 dark:bg-gray-950">
         {whiteboardLoading ? (
           <div className="flex h-full items-center justify-center text-sm text-gray-500 dark:text-gray-400">{t("loading_whiteboard")}</div>
         ) : whiteboard.isError ? (
           <div className="p-3 text-sm text-red-700 dark:text-red-300">{errorMessage(whiteboard.error, t("whiteboard_unavailable"))}</div>
         ) : Excalidraw ? (
           <Excalidraw
+            onDuplicate={onDuplicate}
+            viewModeEnabled={payload.chat.read_only || undefined}
             excalidrawAPI={(api) => {
               apiRef.current = api
+              if (typeof api.getSceneElementsIncludingDeleted === "function") setEditor(api)
             }}
             initialData={{
               elements: asExcalidrawElements(scene.elements),
@@ -338,13 +355,13 @@ function WhiteboardPanel({ payload }: { payload: ChatPayload }) {
         ) : (
           <div className="flex h-full items-center justify-center p-4 text-sm text-gray-500 dark:text-gray-400">{loadError || t("canvas_loading")}</div>
         )}
-        {scene.elements.length === 0 ? (
+        {visibleCount === 0 ? (
           <div className="pointer-events-none absolute inset-0 flex items-center justify-center px-6 text-center text-sm text-gray-400 dark:text-gray-500">
             {t("canvas_empty_hint")}
           </div>
         ) : null}
       </div>
-      <div className="mt-1 text-xs text-gray-500 dark:text-gray-400">{saveError || t("canvas_elements", { count: scene.elements.length })}</div>
+      <div className="mt-1 text-xs text-gray-500 dark:text-gray-400">{saveError || t("canvas_elements", { count: visibleCount })}</div>
     </section>
   )
 

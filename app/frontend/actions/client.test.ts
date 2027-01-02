@@ -5,6 +5,11 @@ import { actionHarness, book, fixtureCommand, scope } from "./testing"
 import { adapter, type Choice, type Provider } from "./types"
 
 vi.mock("../api/client", async (original) => ({ ...(await original<typeof import("../api/client")>()), postJson: vi.fn() }))
+// Exercise only the synthetic providers registered by these contract examples.
+vi.mock("./providers", async (original) => {
+  const registry = await original<typeof import("./providers")>()
+  return { ...registry, providers: (enabled: string[]) => registry.providers(enabled).filter((entry) => !entry.id.startsWith("core.")) }
+})
 
 beforeEach(() => {
   vi.mocked(postJson).mockReset()
@@ -13,7 +18,7 @@ beforeEach(() => {
 function setup(options: Partial<Provider> = {}, hooks = {}) {
   const harness = actionHarness({ source: "browser", commands: () => [fixtureCommand()], ...options }, hooks)
   onTestFinished(harness.dispose)
-  return harness
+  return { ...harness, search: harness.searchAll }
 }
 
 it("matches aliases and consumes a reviewed operation once, including concurrent submissions", async () => {
@@ -179,4 +184,15 @@ it("retires a confirmation even when the next lookup returns the same cached cho
   expect(await old.execute(true)).toBeUndefined()
   expect(client.prepare(row, null, first)).toBeUndefined()
   expect(await client.prepare(row, null, second)!.execute(true)).toMatchObject({ status: "completed" })
+})
+
+it("scopes workspace reads to an enabled owner and ignores cancelled requests", async () => {
+  const readFailed = vi.fn()
+  const { client, signal } = setup({}, { readFailed })
+  const remove = registerActions("action_library", "other", { default: { source: "server", commands: () => [fixtureCommand()] } })!
+  onTestFinished(remove)
+  expect((await client.search("", signal, "action_library.loans")).map((row) => row.key)).toEqual(["renew"])
+  expect(postJson).not.toHaveBeenCalled()
+  expect(await client.search("", AbortSignal.abort(), "action_library.other")).toEqual([])
+  expect(readFailed).not.toHaveBeenCalled()
 })

@@ -2,6 +2,7 @@ module Unlanding
   class Create
     class Ineligible < StandardError; end
     Disabled = Unlanding::Eligibility::Disabled
+    ACTIVE_STATES = (Job::STATES - (Job::TERMINAL_STATES + %w[failed])).freeze
 
     Plan = Data.define(:original, :affected, :base_sha, :commit_shas, :files, :dependents,
                        :deployment_stages, :warnings, :graders) do
@@ -20,12 +21,41 @@ module Unlanding
       end
     end
 
+    # Relational counterpart of validate_epic! for pickers. Keep rollback
+    # checks on both the Epic and its individual children before pagination.
+    def self.eligible_epics(scope)
+      return scope.none unless Unlanding::Eligibility.enabled?
+
+      children = Job.where("jobs.epic_id = epics.id")
+      successful = Job.where(state: "closed", closure_reason: Job::SUCCESSFUL_CLOSURE_REASONS)
+      incomplete = children.where(
+        "state <> ? OR closure_reason IS NULL OR closure_reason NOT IN (?) OR COALESCE(TRIM(landed_sha), '') = ''",
+        "closed", Job::SUCCESSFUL_CLOSURE_REASONS
+      )
+      blocking = successful.or(Job.where(state: ACTIVE_STATES))
+      reverted = children.where(id: blocking.where.not(rollback_of_id: nil).select(:rollback_of_id))
+      scope.where(children.arel.exists)
+        .where.not(incomplete.arel.exists)
+        .where.not(reverted.arel.exists)
+        .where.not(blocking.where("jobs.rollback_epic_id = epics.id").arel.exists)
+    end
+
+    # Lightweight discovery uses the same landing and active rollback checks
+    # as preflight without syncing a clone or reading the grader configuration.
+    def eligible?
+      Unlanding::Eligibility.ensure_enabled!
+      validate_original!
+      true
+    rescue Disabled, Ineligible
+      false
+    end
+
     def self.plan!(original:, user: nil)
       new(original:, user:, agent_provider: nil).plan!
     end
 
-    def self.call!(original:, user: nil, agent_provider: nil)
-      new(original:, user:, agent_provider:).call!
+    def self.call!(original:, user: nil, agent_provider: nil, &review)
+      new(original:, user:, agent_provider:).call!(&review)
     end
 
     def initialize(original:, user:, agent_provider:)
@@ -38,6 +68,7 @@ module Unlanding
       Unlanding::Eligibility.ensure_enabled!
       original.unland_lock_record.with_lock do
         plan = plan!
+        yield plan if block_given?
 
         rollback = Job.create!(
           user:, repository: original.repository, kind: "direct",
@@ -101,10 +132,10 @@ module Unlanding
         raise Ineligible, "only successfully landed Jobs can be unlanded"
       end
       raise Ineligible, "Job was already successfully unlanded" if original.unlanded_by
-      if original.rollback_jobs.where(state: active_states).exists?
+      if original.rollback_jobs.where(state: ACTIVE_STATES).exists?
         raise Ineligible, "an unland is already active for this Job"
       end
-      if original.epic&.rollback_jobs&.where(state: active_states)&.exists?
+      if original.epic&.rollback_jobs&.where(state: ACTIVE_STATES)&.exists?
         raise Ineligible, "an Epic unland is already active for this Job"
       end
     end
@@ -118,20 +149,16 @@ module Unlanding
       reverted = children.select(&:unlanded_by)
       raise Ineligible, "Epic contains previously reverted children: #{reverted.map(&:slug).join(', ')}" if reverted.any?
       raise Ineligible, "Epic was already successfully unlanded" if original.unlanded_by
-      if original.rollback_jobs.where(state: active_states).exists?
+      if original.rollback_jobs.where(state: ACTIVE_STATES).exists?
         raise Ineligible, "an unland is already active for this Epic"
       end
-      if Job.where(rollback_of_id: children.map(&:id), state: active_states).exists?
+      if Job.where(rollback_of_id: children.map(&:id), state: ACTIVE_STATES).exists?
         raise Ineligible, "an unland is already active for an Epic child"
       end
     end
 
     def landed_job?(job)
       job.closed? && Job::SUCCESSFUL_CLOSURE_REASONS.include?(job.closure_reason) && job.landed_sha.present?
-    end
-
-    def active_states
-      Job::STATES - (Job::TERMINAL_STATES + %w[failed])
     end
 
     def verified_commits

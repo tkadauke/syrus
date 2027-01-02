@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { MemoryRouter, Route, Routes, useLocation, useParams } from "react-router-dom"
+import { ActionScope, useActionContext } from "@app/actions/ActionScope"
 import { jsonResponse } from "@app/testSupport"
 import { setSlugReferenceRegistryForTests, type SlugReferenceRegistryEntry } from "@app/lib/slugReferenceRegistry"
 import { applyAppEvent } from "@app/lib/appEvents"
@@ -763,6 +764,22 @@ describe("DesignDocsSurface", () => {
     } else {
       Reflect.deleteProperty(window, "matchMedia")
     }
+  })
+
+  it("opens the exact section from a copied link, including after Unicode text", async () => {
+    const detail = { ...docWithMarkdown("🌱\n# Pricing\nDetails"), sections: [{ start_offset: 2, end_offset: 19, level: 1, text: "Pricing" }] }
+    mockFetch(detail)
+    renderSurface("/design_docs/1?section=2&revision=1-revision-1")
+    const section = await screen.findByRole("region", { name: "Pricing" })
+    expect(within(section).getByRole("heading", { name: "Pricing" })).toBeInTheDocument()
+    expect(section).toHaveTextContent("Details")
+    expect(section).not.toHaveTextContent("🌱")
+  })
+
+  it("warns when a copied section link has been superseded", async () => {
+    mockFetch()
+    renderSurface("/design_docs/1?section=0&revision=old")
+    expect(await screen.findByText(/This link refers to a different revision/)).toBeInTheDocument()
   })
 
   it("refetches an open document and renders another actor's suggestion after a live event", async () => {
@@ -3698,6 +3715,55 @@ describe("DesignDocsSurface", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Accept" }))
 
     expect(await screen.findByRole("alert")).toHaveTextContent("Original text no longer matches the suggestion anchor.")
+  })
+
+  it("287 and 288 never infer a canonical section from shifted suggestion offsets after autosave", async () => {
+    const markdown = "# One\nA\n# Two\nMore details"
+    const draft = "Introduction\n" + markdown
+    const detail = {
+      ...docWithMarkdown(markdown, { permissions: reviewerDocDetail.permissions }),
+      sections: [
+        { text: "One", level: 1, start_offset: 0, end_offset: 8 },
+        { text: "Two", level: 1, start_offset: 8, end_offset: markdown.length }
+      ]
+    }
+    const fetch = mockFetch(detail)
+    let readFocus: () => string | undefined
+    function Probe() {
+      const context = useActionContext()
+      readFocus = () => context?.snapshot().focus?.id
+      return null
+    }
+    const client = new QueryClient()
+    render(
+      <QueryClientProvider client={client}>
+        <MemoryRouter initialEntries={["/design_docs/1"]}>
+          <ActionScope>
+            <Probe />
+            <Routes>
+              <Route path="/design_docs/:id" element={<DesignDocsTestRoute />} />
+            </Routes>
+          </ActionScope>
+        </MemoryRouter>
+      </QueryClientProvider>
+    )
+    fireEvent.click(await screen.findByRole("tab", { name: "Markdown" }))
+    const editor = screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Markdown editor" })
+    editor.setSelectionRange(2, 2)
+    fireEvent.keyUp(editor)
+    expect(readFocus!()).toBe("1:0")
+    const suggestion = { ...docDetail.suggestions[0], proposed_markdown: draft, original_markdown: markdown, thread_id: null }
+    fetch.mockResolvedValueOnce(jsonResponse({ canonical_revision: detail.canonical_revision, suggestion }, 201))
+    fireEvent.change(editor, { target: { value: draft } })
+    await waitFor(() =>
+      expect(client.getQueryData(["design_docs", "detail", "1"])).toMatchObject({
+        design_doc: { suggestions: [expect.objectContaining({ proposed_markdown: draft })] }
+      })
+    )
+    editor.setSelectionRange(draft.indexOf("One"), draft.indexOf("One") + 3)
+    fireEvent.keyUp(editor)
+    expect(readFocus!()).toBeUndefined()
+    expect(editor).toHaveValue(draft)
   })
 
   it("autosaves pending suggestions so reload preserves them before owner review", async () => {

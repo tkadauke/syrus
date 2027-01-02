@@ -38,6 +38,7 @@ module Incidents
              "global_search:source" => "Incidents::SearchSource"
     provides ui_slots: "Incidents::UiSlots"
     provides navigation_provider: "Incidents::NavigationProvider"
+    provides action_provider: "Incidents::ActionProvider"
     slug_type prefix: "INC", display_label: "Incident", preview_available: true,
               client_path: "/incidents/INC-:id", resolver: "Incidents::SlugType"
     provides ecosystem: "Incidents::Ecosystem", implements: %i[prompt_context review_criteria]
@@ -51,6 +52,8 @@ module Incidents
       { key: "urgent_review_days", label: "L1 and L2 review (working days)", type: :integer, default: 2 },
       { key: "l3_review_days", label: "L3 review (working days)", type: :integer, default: 7 }
     ]
+    route :post, "/api/v1/app/incident_actions/related", to: "api/v1/app/incident_decisions#related"
+    route :post, "/api/v1/app/incidents/:id/invitations", to: "api/v1/app/incident_decisions#invitation"
     route :get, "/api/v1/app/incident_preferences", to: "api/v1/app/incident_decisions#preferences"
     route :post, "/api/v1/app/incident_preferences", to: "api/v1/app/incident_decisions#save_preferences"
     private_transcript_tools "search_incidents", "list_incidents", "read_incident", "find_related_incidents", "read_incident_review", "draft_incident_review", "request_incident_review_sign_off", "list_outstanding_incident_work", "propose_incident_follow_up", "set_incident_disposition", "list_incident_links", "link_incident_resource", "unlink_incident_resource", "connect_incident_chat", "preview_incident_chat", *GRAPH_READS, *GRAPH_WRITES, "read_incident_graphs", "publish_incident_graph", "read_incident_timeline", "write_incident_timeline", "list_incident_media", "attach_incident_media", "read_incident_media"

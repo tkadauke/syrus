@@ -37,7 +37,9 @@ export function actionHarness(provider: Provider, hooks: ConstructorParameters<t
     context,
     client,
     signal,
-    search: (query = "") => client.search(query, signal),
+    // Provider fixtures often stub discovery with keys shared by other providers.
+    search: (query = "") => client.search(query, signal, "action_library.loans"),
+    searchAll: (query = "") => client.search(query, signal),
     dispose() {
       client.dispose()
       unregister?.()

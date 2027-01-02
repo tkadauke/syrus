@@ -211,6 +211,8 @@ Generated catalog of core `/api/v1/app/*` endpoints, excluding the UI-serving `/
 | core | PATCH | `/api/v1/app/epics/:id/unclaim` | `api/v1/app/epics#unclaim` |
 | core | GET | `/api/v1/app/epics/:id/unland` | `api/v1/app/epics#unland_plan` |
 | core | POST | `/api/v1/app/epics/:id/unland` | `api/v1/app/epics#unland` |
+| core | POST | `/api/v1/app/epics/actions/execute` | `api/v1/app/epic_actions#execute` |
+| core | POST | `/api/v1/app/epics/actions/preview` | `api/v1/app/epic_actions#preview` |
 | core | GET | `/api/v1/app/epics/graph` | `api/v1/app/epics#graph` |
 | core | GET | `/api/v1/app/epics/new` | `api/v1/app/epics#new` |
 | core | POST | `/api/v1/app/event_actions/file_job` | `api/v1/app/event_actions#file_job` |

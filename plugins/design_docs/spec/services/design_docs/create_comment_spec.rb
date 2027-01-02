@@ -4,6 +4,17 @@ RSpec.describe DesignDocs::CreateComment do
   let(:owner) { Factories.user(email_address: "owner@example.com") }
   let(:collaborator) { Factories.user(email_address: "collaborator@example.com") }
 
+  it "rejects a reply when the document was archived after the caller loaded it" do
+    doc = DesignDocs::Create.call(user: owner, attributes: { title: "Review", markdown: "Draft" }).design_doc
+    thread = described_class.call(design_doc: doc, user: owner, attributes: { body: "Question" }).thread
+    DesignDocs::Archive.call(design_doc: DesignDocs::DesignDoc.find(doc.id), user: owner)
+
+    expect {
+      described_class.call(design_doc: doc, user: owner, attributes: { thread_id: thread.id, body: "Reply" })
+    }.to raise_error(Pundit::NotAuthorizedError)
+    expect(thread.comments.reload.pluck(:body)).not_to include("Reply")
+  end
+
   it "rejects stale anchor selections before taking the document write lock" do
     design_doc = DesignDocs::Create.call(
       user: owner,

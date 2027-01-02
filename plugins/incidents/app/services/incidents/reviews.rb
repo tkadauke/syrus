@@ -32,6 +32,26 @@ module Incidents
       record("draft_review", fields, **args)
     end
 
+    def self.ready_ids(records, user, scope)
+      drafts = DecisionPolicy::Review.current_drafts(records)
+        .where.not(incident_id: DecisionRequest.pending.where(action: "reopen").where.not(incident_id: nil).select(:incident_id))
+        .index_by(&:incident_id)
+      candidates = records.select { |record| drafts.key?(record.id) }
+      return [] if candidates.empty?
+
+      peaks = ResponseHistory.peak_levels(candidates)
+      complete = candidates.select do |record|
+        fields = drafts.fetch(record.id).proposal
+        DecisionPolicy::Review.new(record, fields).required(peak_level: peaks.fetch(record.id)).all? { |key| fields[key].present? }
+      end
+      planned, unplanned = complete.partition(&:planned?)
+      return planned.map(&:id) if unplanned.empty?
+
+      items = FollowUp.where(incident: unplanned).where.not(owner_user_id: nil)
+      choices = selectable(project_follow_ups(user, scope, items))
+      planned.map(&:id) | items.where(id: choices.keys).distinct.pluck(:incident_id)
+    end
+
     def request(review_revision:, follow_up_id: nil, **args)
       raise Decisions::Invalid unless review_revision.is_a?(Integer)
       draft = DecisionPolicy::Review.drafts(@incident).find(review_revision)
@@ -90,8 +110,10 @@ module Incidents
       { request_id: row.id, status: row.decision&.outcome || "pending" }
     end
 
-    def choices(work)
-      work[:follow_ups].select do |item|
+    def choices(work) = self.class.selectable(work[:follow_ups])
+
+    def self.selectable(items)
+      items.select do |item|
         item[:id] && item[:owner_user_id] && (
           (FollowUp::DECISIONS.include?(item[:status]) && item[:rationale].present?) ||
           (item[:link_id] && item[:due_on] && %w[pending merged].include?(item[:status]))

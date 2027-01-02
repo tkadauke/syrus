@@ -1015,6 +1015,8 @@ export type PreviewPanelPayload = {
 }
 
 export type ChatPreviewPanel = PreviewPanelPayload & {
+  action_owner?: string
+  action_revision?: string
   app_close_path: string
 }
 

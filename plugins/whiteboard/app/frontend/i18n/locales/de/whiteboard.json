@@ -124,5 +124,27 @@
   "tool_load_snapshot": "Canvas-Snapshot laden",
   "tool_load_snapshot_attempt": "{{snapshot}} im Modus {{mode}} laden",
   "tool_load_snapshot_recovery": "Prüfe, ob die Snapshot-ID zu diesem Chat gehört und der ausgewählte Modus gültig ist.",
-  "tool_loaded_canvas_summary": "{{snapshot}} geladen{{mode}}"
+  "tool_loaded_canvas_summary": "{{snapshot}} geladen{{mode}}",
+  "actions": {
+    "snapshot": "Schnappschuss speichern",
+    "rename": "Whiteboard umbenennen",
+    "export": "Auswahl exportieren",
+    "fit": "Leinwand einpassen",
+    "zoomIn": "Vergrößern",
+    "zoomOut": "Verkleinern",
+    "undo": "Rückgängig",
+    "redo": "Wiederholen",
+    "duplicate": "Auswahl duplizieren",
+    "delete": "Auswahl löschen",
+    "clear": "Leinwand leeren",
+    "select": "Wähle zuerst Elemente aus.",
+    "empty": "Die Leinwand ist leer.",
+    "deleteConfirm": "Ausgewählte Elemente löschen ({{count}})?",
+    "clearConfirm": "Alle Elemente auf diesem Whiteboard löschen? Zuerst wird ein Schnappschuss zur Wiederherstellung gespeichert.",
+    "noUndo": "Nichts zum Rückgängigmachen.",
+    "noRedo": "Nichts zum Wiederholen.",
+    "limit": "Grenze der Leinwand erreicht.",
+    "invalid": "Gib einen Namen mit bis zu 200 Zeichen ein.",
+    "failed": "Aktion fehlgeschlagen. Prüfe die Leinwand und versuche es erneut."
+  }
 }

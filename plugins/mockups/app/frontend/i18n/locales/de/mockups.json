@@ -61,5 +61,21 @@
   "tool_viewport": "Viewport",
   "tool_capture": "Aufnahme",
   "tool_wait_ms": "Wartezeit (ms)",
-  "tool_unpublished": "Unveröffentlicht"
+  "tool_unpublished": "Unveröffentlicht",
+  "actions": {
+    "group": "Mockup",
+    "export": "Vorschau exportieren",
+    "rename": "Vorschau umbenennen",
+    "close": "Panel schließen",
+    "copy": "Vorschaulink kopieren",
+    "switch": "Version wechseln",
+    "attach": "An Vorschlag anhängen",
+    "mobile": "Mobilansicht umschalten",
+    "compare": "Versionen vergleichen",
+    "pending": "Versionen werden geladen…",
+    "error": "Der Versionsverlauf konnte nicht geladen werden.",
+    "one": "Keine andere Version verfügbar.",
+    "invalid": "Gib einen Titel mit bis zu 200 Zeichen ein.",
+    "failed": "Aktion fehlgeschlagen. Lade den Chat neu und versuche es erneut."
+  }
 }

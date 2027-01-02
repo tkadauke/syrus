@@ -73,6 +73,7 @@ export type DesignDocAgentRun = {
 }
 
 export type DesignDocThread = {
+  action_revision?: string
   id: number
   state: "open" | "resolved"
   anchor: DesignDocAnchor
@@ -86,6 +87,7 @@ export type DesignDocThread = {
 }
 
 export type DesignDocSuggestion = {
+  action_revision?: string
   id: number
   state: "pending" | "accepted" | "rejected" | "stale" | "conflict"
   suggested_by_kind: string
@@ -132,7 +134,10 @@ export type DesignDocPreviewPayload = {
   design_doc: DesignDocPreview
 }
 
+export type DocSection = { text: string; start_offset: number; end_offset: number; level: number }
+
 export type DesignDocDetail = DesignDocSummary & {
+  sections?: DocSection[]
   rendered_markdown: string
   canonical_revision: string
   permissions: {
@@ -149,6 +154,7 @@ export type DesignDocDetail = DesignDocSummary & {
 }
 
 export type DesignDocVersion = {
+  visible_markdown?: string
   id: number
   version_number: number
   markdown?: string
@@ -205,6 +211,7 @@ export type DesignDocVersionThreadsPayload = {
 }
 
 export type DesignDocWritePayload = {
+  sections?: DocSection[]
   design_doc?: DesignDocDetail
   canonical_revision: string
   message?: string
@@ -233,39 +240,46 @@ export type DesignDocInput = {
   base_revision?: string
 }
 
+export type ActionGuard = { action_account: number; action_doc_id?: number; action_revision?: string; record_revision?: string }
+
 export function fetchDesignDocs(search = "") {
   return getJson<DesignDocsIndexPayload>(`/api/v1/app/design_docs${search}`)
 }
 
-export function updateDesignDocPreferences(input: { visible_columns?: string[] }) {
-  return patchJson<{ message: string; preferences: DesignDocsIndexPayload["preferences"] }>("/api/v1/app/design_docs/preferences", { preferences: input })
+export function updateDesignDocPreferences(input: { visible_columns?: string[] }, guard?: ActionGuard) {
+  return patchJson<{ message: string; preferences: DesignDocsIndexPayload["preferences"] }>("/api/v1/app/design_docs/preferences", {
+    ...guard,
+    preferences: input
+  })
 }
 
 export function fetchRepositoryDesignDocs(repositoryId: string | number, search = "") {
   return getJson<RepositoryDesignDocsPayload>(`/api/v1/app/repositories/${repositoryId}/design_docs${search}`)
 }
 
-export function fetchDesignDoc(id: string | number) {
-  return getJson<DesignDocDetailPayload>(`/api/v1/app/design_docs/${id}`).then(hydrateSuggestionThreads)
+export function fetchDesignDoc(id: string | number, guard?: ActionGuard) {
+  const search = guard ? "?" + new URLSearchParams(Object.entries(guard).map(([key, value]) => [key, String(value)])) : ""
+  return getJson<DesignDocDetailPayload>(`/api/v1/app/design_docs/${id}${search}`).then(hydrateSuggestionThreads)
 }
 
 export function fetchDesignDocPreview(id: string | number) {
   return getJson<DesignDocPreviewPayload>(`/api/v1/app/design_docs/${id}/preview`)
 }
 
-export function createDesignDoc(input: DesignDocInput) {
-  return postJson<DesignDocDetailPayload>("/api/v1/app/design_docs", { design_doc: input })
+export function createDesignDoc(input: DesignDocInput, guard?: ActionGuard) {
+  return postJson<DesignDocDetailPayload>("/api/v1/app/design_docs", { ...guard, design_doc: input })
 }
 
-export function updateDesignDoc(id: string | number, input: DesignDocInput) {
-  return patchJson<DesignDocWritePayload>(`/api/v1/app/design_docs/${id}`, { design_doc: input })
+export function updateDesignDoc(id: string | number, input: DesignDocInput, guard?: ActionGuard) {
+  return patchJson<DesignDocWritePayload>(`/api/v1/app/design_docs/${id}`, { ...guard, design_doc: input })
 }
 
 export function createDesignDocComment(
   id: string | number,
-  input: { body: string; start_offset?: number; end_offset?: number; selected_markdown?: string; selected_text?: string; thread_id?: number }
+  input: { body: string; start_offset?: number; end_offset?: number; selected_markdown?: string; selected_text?: string; thread_id?: number },
+  guard?: ActionGuard
 ) {
-  return postJson<DesignDocWritePayload>(`/api/v1/app/design_docs/${id}/comments`, { comment: input })
+  return postJson<DesignDocWritePayload>(`/api/v1/app/design_docs/${id}/comments`, { ...guard, comment: input })
 }
 
 export function createDesignDocSuggestion(
@@ -278,25 +292,26 @@ export function createDesignDocSuggestion(
     change_summary?: string
     selected_text?: string
     autosave?: boolean
-  }
+  },
+  guard?: ActionGuard
 ) {
-  return postJson<DesignDocWritePayload>(`/api/v1/app/design_docs/${id}/suggestions`, { suggestion: { ...input, change_type: "replace" } })
+  return postJson<DesignDocWritePayload>(`/api/v1/app/design_docs/${id}/suggestions`, { ...guard, suggestion: { ...input, change_type: "replace" } })
 }
 
-export function resolveDesignDocThread(id: string | number, threadId: string | number) {
-  return postJson<DesignDocWritePayload>(`/api/v1/app/design_docs/${id}/threads/${threadId}/resolve`)
+export function resolveDesignDocThread(id: string | number, threadId: string | number, guard?: ActionGuard) {
+  return postJson<DesignDocWritePayload>(`/api/v1/app/design_docs/${id}/threads/${threadId}/resolve`, guard)
 }
 
-export function acceptDesignDocSuggestion(id: string | number, suggestionId: string | number) {
-  return postJson<DesignDocWritePayload>(`/api/v1/app/design_docs/${id}/suggestions/${suggestionId}/accept`)
+export function acceptDesignDocSuggestion(id: string | number, suggestionId: string | number, guard?: ActionGuard) {
+  return postJson<DesignDocWritePayload>(`/api/v1/app/design_docs/${id}/suggestions/${suggestionId}/accept`, guard)
 }
 
-export function rejectDesignDocSuggestion(id: string | number, suggestionId: string | number) {
-  return postJson<DesignDocWritePayload>(`/api/v1/app/design_docs/${id}/suggestions/${suggestionId}/reject`)
+export function rejectDesignDocSuggestion(id: string | number, suggestionId: string | number, guard?: ActionGuard) {
+  return postJson<DesignDocWritePayload>(`/api/v1/app/design_docs/${id}/suggestions/${suggestionId}/reject`, guard)
 }
 
-export function fetchDesignDocVersions(id: string | number) {
-  return getJson<DesignDocVersionsPayload>(`/api/v1/app/design_docs/${id}/versions`)
+export function fetchDesignDocVersions(id: string | number, page = 1) {
+  return getJson<DesignDocVersionsPayload>(`/api/v1/app/design_docs/${id}/versions${page > 1 ? "?page=" + page : ""}`)
 }
 
 export function fetchDesignDocVersionThreads(id: string | number, versionId: string | number) {

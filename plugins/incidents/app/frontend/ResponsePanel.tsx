@@ -50,10 +50,24 @@ const actions: Record<string, string[]> = {
 }
 const times = ["next_update", "impact_ended_at", "started_at", "mitigated_at", "detected_at"]
 
-export function ResponsePanel({ record, live, onMergeRequested }: { record: RecordInfo; live: LiveResponse; onMergeRequested: (id: number) => void }) {
+export function ResponsePanel({
+  record,
+  live,
+  onMergeRequested,
+  mode,
+  close
+}: {
+  mode?: "propose" | "resolve"
+  close?: () => void
+  record: RecordInfo
+  live: LiveResponse
+  onMergeRequested: (id: number) => void
+}) {
   const { t } = useT("incidents")
   const client = useQueryClient()
-  const [draft, setDraft] = useState<{ operation: string; revision: string; key: string }>()
+  const [draft, setDraft] = useState<{ operation: string; revision: string; key: string } | undefined>(() =>
+    mode === "resolve" ? { operation: "resolve", revision: live.revision, key: crypto.randomUUID() } : undefined
+  )
   const operations = [...(record.planned && live.state === "active" ? ["update", "complete"] : (actions[live.state] ?? [])), "merge"]
   const operation = draft?.operation ?? ""
   const fields = operation === "update" && !record.planned ? [...summary, "impact", "level"] : (forms[operation] ?? [])
@@ -62,6 +76,7 @@ export function ResponsePanel({ record, live, onMergeRequested }: { record: Reco
     mutationFn: (body: object) => postJson<{ request_id: number }>("/api/v1/app/incidents/" + record.display_id + "/response", body),
     onSuccess: ({ request_id }) => {
       setDraft(undefined)
+      close?.()
       if (operation === "merge") onMergeRequested(request_id)
     },
     onSettled: () => Promise.all(["incidents", "incidentDecisions"].map((key) => client.invalidateQueries({ queryKey: [key] })))
@@ -98,9 +113,88 @@ export function ResponsePanel({ record, live, onMergeRequested }: { record: Reco
     change.reset()
     setDraft({ operation: action, revision: live.revision, key: crypto.randomUUID() })
   }
+  const form = draft && (
+    <form onSubmit={submit} className="space-y-3">
+      <h3 className="font-semibold">{t(operation)}</h3>
+      {operation === "merge" && (
+        <div className="space-y-1 text-sm">
+          <p>{t("mergeHelp")}</p>
+          <datalist id="merge-matches">
+            {record.matches?.map((row) => (
+              <option key={row.display_id} value={row.display_id}>
+                {row.title}
+              </option>
+            ))}
+          </datalist>
+          {!!record.matches?.length && <h4 className="font-semibold">{t("matches")}</h4>}
+          {record.matches?.map((row) => (
+            <a key={row.display_id} href={row.web_path} className="block text-brand hover:underline" target="_blank" rel="noreferrer">
+              {row.display_id} · {row.title}
+            </a>
+          ))}
+        </div>
+      )}
+      <p className="text-sm">{t("shareEvidence", { count: live.readers })}</p>
+      {fields.some((name) => times.includes(name)) && <p className="text-sm">{t("responseTimes")}</p>}
+      <fieldset disabled={change.isPending || draft.revision !== live.revision || !live.responding} className="min-w-0 space-y-2">
+        {[...fields, "rationale", "evidence"].map((name) => {
+          const value = inputValue(name)
+          return (
+            <label className="block" key={name}>
+              {t("fields." + name)}
+              {name === "canonical" ? (
+                <Input required name={name} list="merge-matches" />
+              ) : name === "level" ? (
+                <Select name={name} defaultValue={value}>
+                  {["L1", "L2", "L3"].map((level) => (
+                    <option key={level} value={level}>
+                      {level} · {t(level)}
+                    </option>
+                  ))}
+                </Select>
+              ) : times.includes(name) ? (
+                <Input name={name} type="datetime-local" step="1" required={name === "impact_ended_at"} defaultValue={value} />
+              ) : (
+                <Textarea
+                  name={name}
+                  placeholder={name === "evidence" ? t("cite") : undefined}
+                  rows={2}
+                  required={!summary.includes(name)}
+                  defaultValue={value}
+                />
+              )}
+            </label>
+          )
+        })}
+        <Button type="submit">{t(approval ? "request" : "saveResponse")}</Button>
+      </fieldset>
+      <Button
+        variant="secondary"
+        disabled={change.isPending}
+        onClick={() => {
+          setDraft(undefined)
+          if (mode === "resolve") close?.()
+        }}
+      >
+        {t("cancel")}
+      </Button>
+      {(change.isError || draft.revision !== live.revision || !live.responding) && <p role="alert">{t("responseFailed")}</p>}
+    </form>
+  )
   return (
     <>
-      {live.responding && (
+      {mode === "propose" && live.responding && (
+        <div className="grid gap-3">
+          {operations
+            .filter((key) => ["resolve", "complete", "reopen", "merge"].includes(key))
+            .map((key) => (
+              <Button key={key} onClick={() => start(key)}>
+                {t(key)}
+              </Button>
+            ))}
+        </div>
+      )}
+      {!mode && live.responding && (
         <div className="relative flex items-center gap-2">
           {operations.includes("update") && (
             <Button aria-label={t("update")} onClick={() => start("update")}>
@@ -133,76 +227,22 @@ export function ResponsePanel({ record, live, onMergeRequested }: { record: Reco
           </details>
         </div>
       )}
-      <Modal
-        open={!!draft}
-        label={t(operation || "actions")}
-        onClose={() => {
-          if (!change.isPending) setDraft(undefined)
-        }}
-        className="max-h-[90dvh] w-full max-w-xl overflow-y-auto rounded bg-surface p-5 [overflow-wrap:anywhere]"
-      >
-        {draft && (
-          <form onSubmit={submit} className="space-y-3">
-            <h3 className="font-semibold">{t(operation)}</h3>
-            {operation === "merge" && (
-              <div className="space-y-1 text-sm">
-                <p>{t("mergeHelp")}</p>
-                <datalist id="merge-matches">
-                  {record.matches?.map((row) => (
-                    <option key={row.display_id} value={row.display_id}>
-                      {row.title}
-                    </option>
-                  ))}
-                </datalist>
-                {!!record.matches?.length && <h4 className="font-semibold">{t("matches")}</h4>}
-                {record.matches?.map((row) => (
-                  <a key={row.display_id} href={row.web_path} className="block text-brand hover:underline" target="_blank" rel="noreferrer">
-                    {row.display_id} · {row.title}
-                  </a>
-                ))}
-              </div>
-            )}
-            <p className="text-sm">{t("shareEvidence", { count: live.readers })}</p>
-            {fields.some((name) => times.includes(name)) && <p className="text-sm">{t("responseTimes")}</p>}
-            <fieldset disabled={change.isPending || draft.revision !== live.revision || !live.responding} className="min-w-0 space-y-2">
-              {[...fields, "rationale", "evidence"].map((name) => {
-                const value = inputValue(name)
-                return (
-                  <label className="block" key={name}>
-                    {t("fields." + name)}
-                    {name === "canonical" ? (
-                      <Input required name={name} list="merge-matches" />
-                    ) : name === "level" ? (
-                      <Select name={name} defaultValue={value}>
-                        {["L1", "L2", "L3"].map((level) => (
-                          <option key={level} value={level}>
-                            {level} · {t(level)}
-                          </option>
-                        ))}
-                      </Select>
-                    ) : times.includes(name) ? (
-                      <Input name={name} type="datetime-local" step="1" required={name === "impact_ended_at"} defaultValue={value} />
-                    ) : (
-                      <Textarea
-                        name={name}
-                        placeholder={name === "evidence" ? t("cite") : undefined}
-                        rows={2}
-                        required={!summary.includes(name)}
-                        defaultValue={value}
-                      />
-                    )}
-                  </label>
-                )
-              })}
-              <Button type="submit">{t(approval ? "request" : "saveResponse")}</Button>
-            </fieldset>
-            <Button variant="secondary" disabled={change.isPending} onClick={() => setDraft(undefined)}>
-              {t("cancel")}
-            </Button>
-            {(change.isError || draft.revision !== live.revision || !live.responding) && <p role="alert">{t("responseFailed")}</p>}
-          </form>
-        )}
-      </Modal>
+      {mode ? (
+        form
+      ) : (
+        <Modal
+          open={!!draft}
+          label={t(operation || "actions")}
+          onClose={() => {
+            if (!change.isPending) {
+              setDraft(undefined)
+            }
+          }}
+          className="max-h-[90dvh] w-full max-w-xl overflow-y-auto rounded bg-surface p-5 [overflow-wrap:anywhere]"
+        >
+          {form}
+        </Modal>
+      )}
     </>
   )
 }

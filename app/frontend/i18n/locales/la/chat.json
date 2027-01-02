@@ -709,6 +709,17 @@
   "preview_share_link_copied": "Nexus exscriptus",
   "preview_share_link_copy_error": "Nexus exscribi non potuit",
   "preview_share_update_error": "Communicatio mutari non potuit",
+  "workspace_actions": {
+    "load_failed": "Actiones aut optiones onerari non potuerunt.",
+    "retry": "Itera",
+    "done": "Perfectum · {{action}}",
+    "title": "Actiones",
+    "search": "Actiones vel optiones quaere…",
+    "loading": "Oneratur…",
+    "empty": "Nihil inventum",
+    "back": "Retro",
+    "unavailable": "Actio non praesto est. Iterum conare."
+  },
   "preview_access_pending": "Accessus petitur…",
   "preview_access_denied": "Hic prospectus onerari non potuit. Colloquium denuo onera ut iterum coneris.",
   "preview_mode_preview": "Prospectus",

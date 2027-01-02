@@ -485,6 +485,12 @@ window is open (or it hasn't granted permission yet) — it stands down
 whenever the app window is already showing notifications itself, so you get
 exactly one native notification per event either way.
 
+## Keyboard shortcut focus
+
+Press **?** to see shortcuts for the current screen. While the guide is
+open, page shortcuts stay inactive. Press **Esc** to return. Select text
+or focus an editor to keep ordinary typing and selection under your control.
+
 ## Go to… dialog
 
 Press **G** or click the **Go to…** magnifying glass in the sidebar header
@@ -1274,6 +1280,17 @@ and scrubs the values from the Job log and failure output.
 
 Epics group related Jobs inside one repository. They are useful when a
 goal is larger than one PR but still needs visible sequencing.
+
+Epic commands in **Actions** use the open Epic or let you choose one by
+title or identifier. **Compare history** shows the title and description
+before and after a selected edit. To start several ready Epics, select
+them on the Epics dashboard and confirm **Start selected epics**. If any
+selection has changed or is no longer eligible, review the selection again.
+
+**Plan reversal** previews a landed Epic’s rollback when unlanding is enabled.
+**Unland epic** requires reviewing the affected commits, Jobs and deployment
+warnings before starting a rollback. Admins can also use **Restack epic**
+to review branch order and skipped Jobs, then provide a reason for the repair.
 
 The Epic progress bar and status pills group Jobs by their current activity
 or outcome. Focus, hover over, or tap the bar for a count of each group.
@@ -3738,6 +3755,15 @@ and click "More info." Both paths start a `briefing_dive` follow-up Workflow on
 the same live Briefing Job and produce or revise a durable repository-scoped
 topic page.
 
+## Whiteboard actions
+
+With a chat whiteboard open, choose **Actions** beside the board title or
+press `>` outside a text field to name the board, save a snapshot,
+fit or zoom the canvas, and undo or redo edits. Select elements to duplicate
+them or export them as PNG or SVG. Deleting the selection and clearing the
+canvas require confirmation. Press Escape to cancel and keep your selection
+in fullscreen. Clearing saves a snapshot first.
+
 ## Mockups
 
 In a planning chat, an agent can sketch an interface — HTML, CSS and JavaScript
@@ -3753,6 +3779,14 @@ Republishing a mockup updates it in place, so the reference keeps working while
 an agent iterates. Closing the preview tab only dismisses it from chat; the
 published mockup remains viewable from the Mockups page. Mockups are visible to
 whoever can see the chat they came from.
+
+In an open chat preview, choose **Actions** in the toolbar to switch versions, compare two versions,
+toggle a phone-width view, download the displayed version, or copy a link to
+that version in the chat. The link grants no access and requires the panel
+to remain open. Chat participants can rename or close the panel and attach
+the displayed version to a pending Job proposal without filing it.
+Press Enter to choose the highlighted version. If actions or choices fail to
+load, choose **Retry** to repeat the search.
 
 Mockups run as interactive previews on their own isolated origin, never on
 Syrus itself and never with your Syrus login. Network access, form submission,

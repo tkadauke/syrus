@@ -558,6 +558,25 @@ can access. L1–L3 describe impact, while L4 describes planned work such as a
 migration or drill. The reference and previous readable addresses survive
 renames. Disabling the plugin preserves these records.
 
+In **Actions**, choose **Find related incidents** to check symptoms against
+reports and signed lessons before filing. On an incident, commands use the
+open record. Elsewhere, choose an accessible incident by title or reference.
+Select a work link in **Evidence** before using **Unlink work**.
+**Copy incident link** keeps the selected report visible even after a merge.
+If the incident or its readers change while you prepare a timeline update or
+upload, reopen the action and check the audience before sharing.
+
+In a linked group chat, open **Incidents**, choose **Select evidence** under
+the destination, and preview a message or image. **Promote to incident
+evidence** shows the source and how many incident readers are outside the
+chat. Confirm only the copy you intend to share.
+
+Under **Team**, responders can request participation from existing readers.
+The recipient can join or decline on the incident or through **Respond to
+participation request**. Joining grants no additional repository access.
+**Draft resolution** opens a proposal, and **Request review** sends a saved
+draft for human sign-off. Both decisions still require a human responder.
+
 The incident list shows each incident’s level, reference, title, state,
 repositories you can read, lead and last activity. Open **Incident views**
 beside **File incident** for **Filing requests** (including **Filing history**),
@@ -1027,6 +1046,16 @@ confirm in **Decisions** or on the expanded chat card. Check the linked
 incident and its history before approving. If the audience changes, preview it again.
 Removing a repository immediately cuts off readers who relied on that
 link alone. The last repository cannot be removed.
+
+Design Docs contributes Actions for creating private drafts, editing or suggesting
+changes, previewing Markdown, comparing versions, commenting, and choosing list
+columns. Owners can resolve open threads and confirm suggestion decisions.
+**Export Markdown** downloads the saved text without discussion markers.
+
+Select a heading or choose a section to copy a link to that revision.
+**Create jobs from section** opens a chat form with the section for review.
+Sending it asks for Job proposals that you can review before creating work.
+**Discuss in chat** starts a conversation about the document.
 
 The Design Docs plugin gives chat agents a grouped archive tool for
 multi-document cleanup. A single request can preview up to 100 `DOC-N`

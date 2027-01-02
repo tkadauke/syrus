@@ -16,7 +16,7 @@ it("hands 442 to the chat recorder after approval and retries only the chosen fa
   const harness = actionHarness({ source: "browser", commands: () => [] })
   onTestFinished(harness.dispose)
   const { context, client, signal } = harness
-  const search = async () => (await harness.search()).filter((row) => row.id.startsWith("video_walkthroughs.recordings."))
+  const search = () => client.search("", signal, "video_walkthroughs.recordings")
   context.update({ ...scope, plugins: ["video_walkthroughs"] })
   context.publish({ current: { type: "chat", id: "8", revision: "ready" } })
   const requests: string[] = []
