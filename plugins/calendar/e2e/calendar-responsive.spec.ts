@@ -101,3 +101,48 @@ async function expectNoPageOverflow(page: Page) {
 async function retainScreenshot(page: Page, testInfo: TestInfo, filename: string) {
   await page.screenshot({ path: testInfo.outputPath(filename), fullPage: false })
 }
+
+test.describe("Calendar actions on a narrow screen", () => {
+  test.use({ viewport: VIEWPORTS[0], timezoneId: "America/New_York" })
+
+  test("reveals the chosen day between the sticky hours and the right edge", async ({ page }) => {
+    await mockDenseCalendar(page)
+    await signInAsDemo(page)
+    await page.goto("/calendar?action=date")
+    await page.getByRole("dialog").getByLabel("Choose date").fill("2027-01-17")
+    await page.getByRole("button", { name: "Apply" }).click()
+
+    const grid = page.getByTestId("week-time-grid")
+    const selected = grid.locator('[aria-current="date"]')
+    await expect(selected).toHaveText(/Sun, Jan 17/)
+    const hours = await grid.getByText("12:00", { exact: true }).boundingBox()
+    const bounds = await grid.boundingBox()
+    const day = await selected.boundingBox()
+    expect(day!.x).toBeGreaterThanOrEqual(hours!.x + hours!.width)
+    expect(day!.x + day!.width).toBeLessThanOrEqual(bounds!.x + bounds!.width)
+    await expectNoPageOverflow(page)
+  })
+
+  test("keeps the current selection when paging 42 days would cross fall-back", async ({ page }) => {
+    const requestedSpans: number[] = []
+    page.on("request", (request) => {
+      const url = new URL(request.url())
+      if (url.pathname !== "/api/v1/app/calendar/events") return
+      requestedSpans.push(Date.parse(url.searchParams.get("ends_at")!) - Date.parse(url.searchParams.get("starts_at")!))
+    })
+    await mockDenseCalendar(page)
+    await signInAsDemo(page)
+    await page.goto("/calendar?action=range")
+    await page.getByLabel("Start date").fill("2027-09-01")
+    await page.getByLabel("End date").fill("2027-10-12")
+    await page.getByRole("button", { name: "Apply" }).click()
+    const range = page.getByText(/2027-09-01 – 2027-10-12/)
+    await expect(range).toBeVisible()
+    await page.getByRole("button", { name: "Next range" }).click()
+    await expect(page.getByText(/shorter range/i)).toBeVisible()
+    await expect(range).toBeVisible()
+    await page.getByRole("button", { name: "Week", exact: true }).click()
+    await expect(page.getByTestId("week-time-grid").locator('[aria-current="date"]')).toHaveText(/Wed, Sep 1/)
+    expect(Math.max(...requestedSpans)).toBe(42 * 86400000)
+  })
+})

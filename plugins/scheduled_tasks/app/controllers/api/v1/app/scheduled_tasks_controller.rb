@@ -74,7 +74,8 @@ module Api
           end
 
           binding = params.dig(:scheduled_task, :action_source)
-          ScheduledTasks::ScheduleActions.with_draft(binding, "duplicate", repository_id: repository.id) do
+          ScheduledTasks::ScheduleActions.with_draft(binding, "duplicate", repository_id: repository.id) do |source|
+            task.duplicate_source = source
             if task.save
               render json: task_mutation_payload(task, "Scheduled task created."), status: :created
             else

@@ -32,6 +32,7 @@ module ScheduledTasks
     # save-time canonicalization can reuse that structured intent instead of
     # calling the LLM again.
     attr_accessor :structured_intent, :system_destruction
+    attr_writer :duplicate_source
 
     scope :active, -> { where(archived_at: nil).where(state: %w[ scheduled ]) }
     scope :archived, -> { where.not(archived_at: nil) }
@@ -374,6 +375,15 @@ module ScheduledTasks
 
     def canonicalize_recurring_schedule
       return unless cron?
+
+      # Only reuse the server-locked rule. Assisted input may resolve differently
+      # on a second parse, and the normal expression validations still apply.
+      source = @duplicate_source
+      if new_record? && source&.cron? && schedule_input == (source.schedule_input || source.cron_expression) &&
+          schedule_timezone == source.schedule_timezone
+        assign_attributes(source.attributes.slice("schedule_format", "schedule_expression", "cron_expression", "legacy_cron_expression"))
+        return
+      end
 
       input = schedule_input.presence || cron_expression.presence || legacy_cron_expression.presence || schedule_expression
       result = Schedules::CadencePreview.call(input: input, structured_intent: structured_intent, timezone: schedule_timezone, user: user)
