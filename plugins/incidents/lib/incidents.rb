@@ -1,6 +1,8 @@
 module Incidents
   extend Syrus::Host::PluginApi
 
+  GRAPH_READS = %w[list_incident_graphs read_incident_graph list_incident_graph_versions].freeze
+  GRAPH_WRITES = %w[create_incident_graph update_incident_graph restore_incident_graph_version archive_incident_graph].freeze
   INVARIANT_PACK_ROOT = File.expand_path("../config/invariant_packs", __dir__).freeze
 
   syrus_plugin "incidents" do
@@ -51,7 +53,7 @@ module Incidents
     ]
     route :get, "/api/v1/app/incident_preferences", to: "api/v1/app/incident_decisions#preferences"
     route :post, "/api/v1/app/incident_preferences", to: "api/v1/app/incident_decisions#save_preferences"
-    private_transcript_tools "search_incidents", "list_incidents", "read_incident", "find_related_incidents", "read_incident_review", "draft_incident_review", "request_incident_review_sign_off", "list_outstanding_incident_work", "propose_incident_follow_up", "set_incident_disposition", "list_incident_links", "link_incident_resource", "unlink_incident_resource", "connect_incident_chat", "preview_incident_chat", "read_incident_graphs", "publish_incident_graph", "read_incident_timeline", "write_incident_timeline", "list_incident_media", "attach_incident_media", "read_incident_media"
+    private_transcript_tools "search_incidents", "list_incidents", "read_incident", "find_related_incidents", "read_incident_review", "draft_incident_review", "request_incident_review_sign_off", "list_outstanding_incident_work", "propose_incident_follow_up", "set_incident_disposition", "list_incident_links", "link_incident_resource", "unlink_incident_resource", "connect_incident_chat", "preview_incident_chat", *GRAPH_READS, *GRAPH_WRITES, "read_incident_graphs", "publish_incident_graph", "read_incident_timeline", "write_incident_timeline", "list_incident_media", "attach_incident_media", "read_incident_media"
     toolkit chat_tools: "Incidents::ChatToolSet", workflow_tools: "Incidents::WorkflowToolSet", permissions: "Incidents::PermissionProvider"
     route :get, "/api/v1/app/incident_decisions", to: "api/v1/app/incident_decisions#index"
     route :get, "/api/v1/app/incident_decisions/options", to: "api/v1/app/incident_decisions#options"
@@ -76,6 +78,7 @@ module Incidents
     route :get, "/api/v1/app/incidents/:id/chat/messages", to: "api/v1/app/incident_decisions#chat_messages"
     route :post, "/api/v1/app/incidents/:id/chat/preview", to: "api/v1/app/incident_decisions#chat_preview"
     route :post, "/api/v1/app/incidents/:id/chat/promote", to: "api/v1/app/incident_decisions#promote"
+    route :get, "/api/v1/app/incident_graph_cards/:chat_id", to: "api/v1/app/incident_decisions#graph_card"
     route :get, "/api/v1/app/incidents/:id/graphs", to: "api/v1/app/incident_decisions#graphs"
     route :post, "/api/v1/app/incidents/:id/graphs", to: "api/v1/app/incident_decisions#create_graph"
     route :get, "/api/v1/app/incidents/:id/media", to: "api/v1/app/incident_decisions#media"

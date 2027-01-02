@@ -50,6 +50,15 @@ module Mcp
         end
       end
 
+      def private_card(chat_id, namespace, reference)
+        ToolTranscriptFilter.issue(chat_id, namespace, reference)
+      end
+
+      def private_card_reference(chat_id, namespace, token)
+        owner, reference = ToolTranscriptFilter.resolve(chat_id, token)
+        reference if namespace == owner
+      end
+
       def success(payload)
         MCP::Tool::Response.new([ { type: "text", text: JSON.generate(payload) } ])
       end

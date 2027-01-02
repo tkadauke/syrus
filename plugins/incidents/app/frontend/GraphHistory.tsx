@@ -6,6 +6,8 @@ import { CloseIcon } from "@app/components/CloseIcon"
 import { Modal } from "@app/components/Modal"
 import { useT } from "@app/hooks/useT"
 import type { Graph } from "./Graphs"
+import { graphLink } from "./graphLink"
+export { graphLink } from "./graphLink"
 
 type Revision = Pick<Graph, "version" | "created_at" | "author" | "actor_kind" | "user_id" | "run_id" | "coworker_id"> & {
   series_count: number
@@ -14,10 +16,6 @@ type Revision = Pick<Graph, "version" | "created_at" | "author" | "actor_kind" |
 }
 export type Detail = { graph: Graph; history: Revision[]; latest: number; archived: boolean; audience: string; writable: boolean }
 export type Access = { endpoint: string; audience: string; close: () => void; published?: () => void }
-
-export function graphLink(id: number, version?: number) {
-  return `?work=1&source=1&graph=${id}${version !== undefined ? "&version=" + version : ""}#graph`
-}
 
 export function useSnapshot(endpoint: string, id?: number, version?: number) {
   return useQuery({
