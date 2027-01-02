@@ -55,8 +55,7 @@ export default {
           const currentNamespace = selected?.namespace || (focus?.type === "cluster_namespace" && focus.revision === cluster.id ? focus.id : "")
           if (operation !== "namespace" && currentNamespace && input?.namespace !== undefined && input.namespace !== currentNamespace)
             return { status: "cancelled" } as const
-          if (input?.pod && selected?.kind === "pod" && selected.name !== input.pod)
-            return { status: "cancelled" } as const
+          if (input?.pod && selected?.kind === "pod" && selected.name !== input.pod) return { status: "cancelled" } as const
           const namespace = input?.namespace ?? currentNamespace
           params.set("tab", tab)
           if (namespace) params.set("namespace", namespace)

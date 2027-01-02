@@ -2,7 +2,13 @@ import { useQuery } from "@tanstack/react-query"
 import { PanelMessage } from "@app/components/PanelMessage"
 import { useT } from "@app/hooks/useT"
 import { errorMessage } from "@app/lib/errorMessage"
-import { type ClusterTarget, fetchKubernetesConfigMaps, fetchKubernetesSecrets, type KubernetesConfigMapRow, type KubernetesSecretRow } from "../../api/kubernetesResources"
+import {
+  type ClusterTarget,
+  fetchKubernetesConfigMaps,
+  fetchKubernetesSecrets,
+  type KubernetesConfigMapRow,
+  type KubernetesSecretRow
+} from "../../api/kubernetesResources"
 import { formatAge } from "../../lib/k8sFormat"
 import { KubernetesResourceTable, type KubernetesResourceTableColumn } from "../KubernetesResourceTable"
 import { DetailNameButton, ResourceDetailDrawer, useResourceDetail } from "../ResourceDetailDrawer"
@@ -37,9 +43,7 @@ function ConfigMapsTable({ clusterId, namespace }: { clusterId: ClusterTarget; n
   if (configMaps.isError) return <PanelMessage tone="error">{errorMessage(configMaps.error, t("config_error_loading_configmaps"))}</PanelMessage>
   if (configMaps.data.config_maps.length === 0) return <PanelMessage>{t("config_empty_configmaps")}</PanelMessage>
 
-  const visible = configMaps.data.config_maps.filter((configMap) =>
-    matchesSearch(query, configMap.name, configMap.namespace, ...configMap.key_names)
-  )
+  const visible = configMaps.data.config_maps.filter((configMap) => matchesSearch(query, configMap.name, configMap.namespace, ...configMap.key_names))
 
   const open = (configMap: KubernetesConfigMapRow) =>
     detail.openDetail({
@@ -90,9 +94,7 @@ function SecretsTable({ clusterId, namespace }: { clusterId: ClusterTarget; name
   if (secrets.isError) return <PanelMessage tone="error">{errorMessage(secrets.error, t("config_error_loading_secrets"))}</PanelMessage>
   if (secrets.data.secrets.length === 0) return <PanelMessage>{t("config_empty_secrets")}</PanelMessage>
 
-  const visible = secrets.data.secrets.filter((secret) =>
-    matchesSearch(query, secret.name, secret.namespace, secret.type, ...secret.key_names)
-  )
+  const visible = secrets.data.secrets.filter((secret) => matchesSearch(query, secret.name, secret.namespace, secret.type, ...secret.key_names))
 
   const open = (secret: KubernetesSecretRow) =>
     detail.openDetail({

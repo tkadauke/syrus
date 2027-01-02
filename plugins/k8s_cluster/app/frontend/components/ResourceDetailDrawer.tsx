@@ -6,7 +6,8 @@ import { PanelMessage } from "@app/components/PanelMessage"
 import { useT } from "@app/hooks/useT"
 import { errorMessage } from "@app/lib/errorMessage"
 import {
-  targetId, type ClusterTarget,
+  targetId,
+  type ClusterTarget,
   fetchKubernetesConfigMapDetail,
   fetchKubernetesCronJobDetail,
   fetchKubernetesDaemonSetDetail,
@@ -72,10 +73,20 @@ export function useResourceDetail() {
 // One read-only drawer reused by every cluster-browser tab: key fields from
 // the clicked row plus the full describe object as YAML. No editing, no
 // apply -- the drawer never issues anything but the describe GET.
-export function ResourceDetailDrawer({ clusterId, selection, onClose }: { clusterId: ClusterTarget; selection: ResourceDetailSelection | null; onClose: () => void }) {
+export function ResourceDetailDrawer({
+  clusterId,
+  selection,
+  onClose
+}: {
+  clusterId: ClusterTarget
+  selection: ResourceDetailSelection | null
+  onClose: () => void
+}) {
   const { t } = useT("k8s_cluster")
   useActionPublisher(
-    selection ? { focus: { type: "cluster_resource", id: selection.name, revision: [targetId(clusterId), selection.kind, selection.namespace ?? ""].join("/") } } : {}
+    selection
+      ? { focus: { type: "cluster_resource", id: selection.name, revision: [targetId(clusterId), selection.kind, selection.namespace ?? ""].join("/") } }
+      : {}
   )
   const detail = useQuery({
     queryKey: ["k8s_cluster", "describe", selection?.kind, clusterId, selection?.namespace, selection?.name],
