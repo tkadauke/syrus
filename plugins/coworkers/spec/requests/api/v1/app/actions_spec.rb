@@ -213,6 +213,7 @@ RSpec.describe "Coworker Actions", type: :request do
     archive = binding_for("destroy")
     current = rows("update").sole.except("label")
     chat.update!(turn_in_flight: true)
+    expect(rows("destroy").sole).to include("type" => "coworkers.busy", "label" => include(I18n.t("api.coworkers.action_busy")))
     row = rows(route: "/coworkers/#{coworker.id}", current:).find { |item| item["key"] == "destroy" }
     expect(row.fetch("disabled")).to be_present
     delete "/api/v1/app/coworkers/#{coworker.id}", params: archive
@@ -230,5 +231,78 @@ RSpec.describe "Coworker Actions", type: :request do
     expect(Job.find(response.parsed_body.fetch("job_id"))).to have_attributes(scheduled_task_id: task.id, origin_id: coworker.id.to_s)
     post path, params: fire
     expect(response).to have_http_status(:conflict)
+  end
+
+  it "keeps idle coworkers selectable when another coworker has a running background step" do
+    idle = Coworkers::Coworker.create!(owner_user: owner, name: "Idle", handle: "idle", workspace_repo: coworker.workspace_repo)
+    job = Job.create!(user: owner, repository:, kind: "coworker_task", priority: "low", origin: "coworkers",
+      origin_id: coworker.id.to_s, issue_title: "Background work", issue_body: "Review")
+    step = Coworkers::Workflow.instantiate(job:).steps.find_by!(kind: "coworker_run")
+    step.update!(state: "running")
+    targets = rows("destroy").index_by { |row| row["id"] }
+    expect(targets.fetch(coworker.id.to_s)).to include("type" => "coworkers.busy")
+    expect(targets.fetch(idle.id.to_s)).to include("type" => "coworkers.coworker")
+    current = rows("update").first.except("label")
+    expect(rows(route: "/coworkers/#{coworker.id}", current:).find { |row| row["key"] == "destroy" }.fetch("disabled")).to be_present
+  end
+
+  it "narrows both dimensions of chat membership before the result limit" do
+    40.times do |i|
+      Coworkers::Coworker.create!(owner_user: owner, name: "Member #{i}", handle: "member-#{i}", workspace_repo: coworker.workspace_repo)
+      ChatSession.create!(user: owner, title: "Discussion #{i}")
+    end
+    last = Coworkers::Coworker.create!(owner_user: owner, name: "Robin", handle: "last-member", workspace_repo: coworker.workspace_repo)
+    chat = ChatSession.create!(user: owner, title: "Planning meeting")
+    query = "@last-member planning"
+    pair = "#{last.id}:#{chat.id}"
+    expect(rows("add_to_chat", query:).pluck("id")).to eq([ pair ])
+    expect(rows("add_to_chat", query: "planning last-member").pluck("id")).to eq([ pair ])
+    last.chat_agents.create!(chat_session: chat, added_by_user: owner, after_reply: "quiet")
+    %w[remove_from_chat update_chat_agent].each do |key|
+      expect(rows(key, query: "@last-member ##{chat.id}").pluck("id")).to eq([ pair ])
+    end
+  end
+
+  it "keeps autonomy lookup queries independent of roster size" do
+    grant = lambda do |member|
+      member.permission_rules.update!(capability: "coworker.jobs.retry", approval_policy: "auto", actor: owner,
+        scope: repository.id, constraints: { mode: "enabled" })
+    end
+    measure = lambda do
+      reads = 0
+      count = ->(*args) { reads += 1 if args.last[:sql].match?(/SELECT.*permission_rules/i) }
+      ActiveSupport::Notifications.subscribed(count, "sql.active_record") do
+        targets = Coworkers::Actions.new(owner).choices("disable_autonomy", "", 40)
+        expect(targets.pluck(:id)).to match_array(Coworkers::Coworker.where(owner_user: owner).ids.map(&:to_s))
+      end
+      reads
+    end
+    grant.call(coworker)
+    baseline = measure.call
+    5.times do |i|
+      grant.call(Coworkers::Coworker.create!(owner_user: owner, name: "Helper #{i}", handle: "helper-#{i}", workspace_repo: coworker.workspace_repo))
+    end
+    expect(measure.call).to be <= baseline
+  end
+
+  {
+    schedule: ->(task) { task.update!(prompt: "Replacement") },
+    coworker: ->(_task) { coworker.update!(name: "Changed") }
+  }.each do |subject_name, edit|
+    it "rejects an intervening #{subject_name} edit after schedule selection but before the locked fire" do
+      task = coworker.schedules.create!(user: owner, repository:, name: "Once", prompt: "Review",
+        kind: "one_shot", fire_at: 1.hour.from_now, pr_pileup_policy: "skip", auto_approve_mode: "never")
+      fire = binding_for("fire_schedule")
+      # Interleave an edit at the scheduler boundary, after the controller preflight.
+      allow(ScheduledTasks::Fire).to receive(:new).and_wrap_original do |original, *args, **kwargs|
+        instance_exec(task, &edit)
+        original.call(*args, **kwargs)
+      end
+      expect {
+        post "/api/v1/app/coworkers/#{coworker.id}/schedules/#{task.id}/fire_now", params: fire
+      }.not_to change(Job, :count)
+      expect(response).to have_http_status(:conflict)
+      expect(task.reload).not_to be_fired
+    end
   end
 end

@@ -3066,7 +3066,10 @@ built-in engineer, unless they have an explicit coworker association.
 Open **Actions** on the Coworkers roster or a coworker’s profile. On the
 roster, choose a coworker by name or handle. On a profile, commands use that
 coworker. For chat membership, schedules, pending requests and failed saves,
-choose the specific item. **Change chat agent** switches whether a reply wakes
+choose the specific item. A **↵** runs the action immediately, while **›**
+opens another step. To narrow chat choices, combine an exact **@handle**
+with words from the chat title or the chat number (for example, `@alex #42`).
+**Change chat agent** switches whether a reply wakes
 the chat. **Edit schedule** lets you change a regular schedule’s instructions
 and timing. For a system schedule, you can change only the time.
 

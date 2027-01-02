@@ -2,7 +2,7 @@ la:
   api:
     coworkers:
       stale_action: "Electio mutata est. Actiones iterum aperi."
-      action_busy: "Exspecta dum responsum finitur."
+      action_busy: "Exspecta dum colloquium aut opus in recessu finitur."
       reply_wake: "Post responsum excita"
       reply_quiet: "Post responsum quiesce"
       navigation_parent: "Collegae"

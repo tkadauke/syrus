@@ -1,5 +1,9 @@
 {
   "actions": {
+    "search": "Aktion eingeben…",
+    "choose": "Ziel auswählen…",
+    "immediate": "Wird sofort ausgeführt",
+    "continue": "Weiter",
     "move": "Navigieren",
     "select": "Auswählen",
     "group": "Mitarbeiter",

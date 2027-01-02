@@ -2,7 +2,7 @@ en:
   api:
     coworkers:
       stale_action: "This selection has changed. Open Actions again."
-      action_busy: "Wait for the current turn to finish."
+      action_busy: "Wait for the current chat or background work to finish."
       reply_wake: "Wake after reply"
       reply_quiet: "Stay quiet after reply"
       navigation_parent: "Coworkers"
