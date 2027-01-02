@@ -1,0 +1,21 @@
+en:
+  recovery_actions:
+    failed: The workspace reset failed. Check the checkout before retrying.
+    unapprove: An approved, landing or closed Job cannot have its PR branch replaced.
+    title: Recovery
+    stale: The target changed or this repair is unavailable. Check the IDs, state and permissions before trying again.
+    reset: The coding workspace was reset to the default branch.
+de:
+  recovery_actions:
+    failed: Das Zurücksetzen ist fehlgeschlagen. Prüfe den Checkout vor dem nächsten Versuch.
+    unapprove: Bei genehmigten, landenden oder geschlossenen Jobs kann der PR-Branch nicht ersetzt werden.
+    title: Wiederherstellung
+    stale: Das Ziel hat sich geändert oder diese Reparatur ist nicht verfügbar. Prüfe IDs, Status und Berechtigungen.
+    reset: Der Coding-Arbeitsbereich wurde auf den Standardbranch zurückgesetzt.
+la:
+  recovery_actions:
+    failed: Restitutio spatii operis defecit. Exemplar ante iterationem examina.
+    unapprove: Ramus PR operis probati, integrandi aut clausi mutari non potest.
+    title: Restitutio
+    stale: Res mutata est aut reparatio fieri non potest. Identificatores, statum et potestates examina.
+    reset: Spatium operis ad ramum praefinitum restitutum est.
