@@ -102,3 +102,8 @@ Use these rules for the Rails-hosted React application, shared interaction patte
   `@total_<collection>` and reads `PER_PAGE` from the controller constant;
   the view computes `first_item`/`last_item` inline. Only show the
   pagination block when `total_pages > 1`.
+
+## Keyboard shortcuts
+
+Use the [shared shortcut contract](shortcuts.md) for the live registry,
+catalog discovery, focus ownership, keyboard hints and preferences.

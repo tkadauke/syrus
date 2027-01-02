@@ -89,3 +89,13 @@ export function registerActionModules(modules: Record<string, () => Promise<Acti
 }
 
 registerActionModules(import.meta.glob<ActionModule>(["../../plugins/*/app/frontend/actions/*.tsx", "!../../plugins/*/app/frontend/actions/*.test.tsx"]))
+
+registerModules(
+  "shortcut_catalog",
+  "shortcuts",
+  import.meta.glob<import("./shortcuts/types").ShortcutModule>([
+    "../../plugins/*/app/frontend/shortcuts/*.tsx",
+    "!../../plugins/*/app/frontend/shortcuts/*.test.tsx"
+  ]),
+  null
+)
