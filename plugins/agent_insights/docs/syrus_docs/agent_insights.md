@@ -217,7 +217,9 @@ is not a supported product behavior.
 
 Confirm **Run analysis** for an accessible active repository. An analysis
 already in progress blocks another run. **Edit analysis schedule** opens
-repository settings for administrators.
+the selected repository’s schedule for administrators. Toggle automatic
+analysis, adjust the minimum and maximum coding Job counts, then save
+or cancel. Reopen the editor if someone else changed the schedule.
 
 **Preview suggestion** shows the summary. **Discuss suggestion** opens a
 chat. Writers can use **Review suggestion** to open a pending or dismissed
