@@ -73,7 +73,6 @@ module Api::V1::App::Admin
       workflow = reviewed_record
       job = workflow.job
       mode = RetryJobs::Modes::FailedStep.new(job:, source_workflow_id: workflow.id)
-      raise Stale unless mode.preflight.eligible?
       result = RecoveryInterventions::Perform.call(
         job:, source_workflow: workflow, action: mode.recovery_action, mode: "failed_step",
         actor_type: "operator", actor: Current.user, origin: "admin_api", reason: params[:reason], guidance: nil
@@ -116,8 +115,7 @@ module Api::V1::App::Admin
 
     def reviewed_record
       record = definition.relation.call.find(target.fetch(:id))
-      raise Stale unless definition.eligible.call(record) &&
-        definition.choice(record).slice(:type, :id, :revision) == target
+      raise Stale unless definition.eligible_choice(record)&.slice(:type, :id, :revision) == target
       record
     end
 

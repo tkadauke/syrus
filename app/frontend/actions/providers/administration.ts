@@ -5,7 +5,7 @@ import { createAdminInvitation } from "../../api/adminInvitations"
 import { fetchAdminSettings, startPlatformPolling } from "../../api/adminSettings"
 import { getJson, postJson } from "../../api/client"
 import { fileEventJob } from "../../api/eventActions"
-import { discoverMaintenanceTasks } from "../../api/maintenanceTasks"
+import { discoverMaintenanceTasks, fetchAdminMaintenanceTask } from "../../api/maintenanceTasks"
 import i18n from "../../i18n"
 import { routePrefix } from "../../lib/routing"
 import { ServerIcon, TeamIcon, SetupIcon } from "../../routes/appChromeV2/icons"
@@ -34,6 +34,20 @@ async function recheck({ context, targets, signal }: Invocation, key: string) {
 
 function write(request: Invocation, key: string, extra = {}) {
   return postJson(operations + key, { account: request.context.account, target: request.targets[0], ...extra }, request.signal)
+}
+
+async function startTask(request: Invocation) {
+  const [target] = request.targets
+  const task = await fetchAdminMaintenanceTask(target.id, request.signal)
+  if (String(task.id) !== target.id || task.action_revision !== target.revision) throw new Error(copy("stale"))
+  const review = await adminForm(request.signal, {
+    key: "start_task",
+    detail: [`#${task.id} · ${task.title}`, task.summary, task.pending_reason, task.current_step_title].filter(Boolean).join("\n"),
+    acknowledgement: copy("start_task_review")
+  })
+  if (!review || request.signal.aborted) return cancelled
+  await write(request, "start_task")
+  return completed()
 }
 
 async function probe({ context, signal }: Invocation) {
@@ -130,7 +144,7 @@ function commands(context: Context): Command[] {
       )
     }
   }
-  function mutation(id: number, key: string, type: string, flow: "confirmation" | "form-confirmation" | "direct" = "confirmation") {
+  function mutation(id: number, key: string, type: string, flow: "confirmation" | "direct" = "confirmation") {
     return action(
       id,
       key,
@@ -240,7 +254,7 @@ function commands(context: Context): Command[] {
       await discoverMaintenanceTasks()
       return completed()
     }),
-    mutation(652, "start_task", "maintenance_task", "form-confirmation"),
+    action(652, "start_task", "form-confirmation", startTask, "maintenance_task"),
     mutation(653, "pause_task", "maintenance_task"),
     mutation(654, "resume_task", "maintenance_task"),
     mutation(655, "cancel_task", "maintenance_task"),

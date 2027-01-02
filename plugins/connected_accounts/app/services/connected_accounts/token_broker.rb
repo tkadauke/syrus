@@ -2,7 +2,7 @@ module ConnectedAccounts
   class TokenBroker
     class Error < StandardError; end
 
-    def self.connect!(provider:, token:, label:, admin:)
+    def self.connect!(provider:, token:, label:, admin:, create_only: false)
       raise Error, "administrator required" unless admin&.admin?
       declaration = ProviderRegistry.fetch(provider)
       raise Error, "provider does not support token entry" unless declaration.token_authorization?
@@ -19,8 +19,10 @@ module ConnectedAccounts
       # rotation committed: revoking first lost the working link whenever a
       # later write rolled the account back to that (already revoked) token.
       previous = nil
-      account = Account.transaction do
-        account = Account.find_or_initialize_by(owner_kind: "instance", owner_user_id: nil, provider: provider)
+      account = InstanceWrite.call(declaration.key) do
+        account = Account.lock.find_or_initialize_by(owner_kind: "instance", owner_user_id: nil, provider: declaration.key)
+        raise InstanceWrite::Conflict if create_only && account.persisted? && !account.revoked?
+
         previous = account.credential_store_credential
         credential = CredentialStore::Credential.create!(name: "connected-account-#{provider}-instance-#{SecureRandom.hex(6)}",
           credential_type: AccountClient::CREDENTIAL_TYPE, scope_type: "instance", scope_id: nil, owner_user: nil,
@@ -39,6 +41,8 @@ module ConnectedAccounts
       end
       record_revoke_failure(previous, admin, provider, account, revoke_previous(declaration, previous))
       account
+    rescue InstanceWrite::Conflict
+      raise
     rescue StandardError => error
       raise Error, CredentialStore::Broker.redact(error.message, extra_secrets: [ token.to_s ])
     end
