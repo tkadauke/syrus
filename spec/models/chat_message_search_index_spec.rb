@@ -13,6 +13,36 @@ RSpec.describe ChatMessageSearchIndex do
     prepare_search_tables
   end
 
+  it "restores missing rows with batch-sized query costs and skips rearchived sessions" do
+    chat = ChatSession.create!(user:)
+    add_messages = lambda do |count|
+      count.times.map do
+        chat.messages.create!(role: "user", content: { "text" => "archipelago" }, skip_turn_trigger: true)
+      end
+    end
+    restore_queries = lambda do
+      statements = []
+      collect = lambda do |event|
+        sql = event.payload[:sql]
+        statements << sql if sql.match?(/chat_sessions|chat_messages|chat_message_fts|chat_search_metadata/)
+      end
+      ActiveSupport::Notifications.subscribed(collect, "sql.active_record") { described_class.restore_session!(chat.id) }
+      statements.size
+    end
+
+    first = add_messages.call(1)
+    baseline = restore_queries.call
+    more = add_messages.call(25)
+    expect(restore_queries.call).to be <= baseline
+    expect(described_class.search("archipelago", chat_session_ids: [ chat.id ], limit: 50).pluck(:chat_message_id))
+      .to match_array((first + more).map(&:id))
+
+    chat.soft_delete_by!(user)
+    described_class.delete_for_chat_session(chat.id)
+    described_class.restore_session!(chat.id)
+    expect(described_class.search("archipelago", chat_session_ids: [ chat.id ])).to be_empty
+  end
+
   it "inserts a chat message and finds it by FTS query" do
     message = ChatMessage.create!(
       chat_session: session,
