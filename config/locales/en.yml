@@ -546,6 +546,7 @@ en:
       invalid_passkey: "The passkey could not be verified."
       updated: "Account security settings updated."
     runtime_sessions:
+      capture_failed: "Could not capture a runtime frame."
       control_busy: "A provider operation is in progress. Retry taking control in a moment."
       stream_unavailable: "This runtime session has no live media stream."
       stream_no_frames: "The live media stream has not produced a frame yet. Retry shortly."

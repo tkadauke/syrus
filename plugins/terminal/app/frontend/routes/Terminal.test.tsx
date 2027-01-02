@@ -161,7 +161,7 @@ describe("TerminalRoute", () => {
       return <TerminalRoute />
     }
     const bootstrap = bootstrapPayload()
-    renderWithClient(
+    const { queryClient } = renderWithClient(
       <MemoryRouter initialEntries={["/terminal?session=1"]}>
         <ActionScope bootstrap={{ ...bootstrap, app: { enabled_plugins: ["terminal"] } }}>
           <Surface />
@@ -216,6 +216,14 @@ describe("TerminalRoute", () => {
     expect(await review.execute(true)).toBeUndefined()
     await run(431, true)
     expect(writes).toEqual(["/api/v1/app/terminal_sessions/1/rename", "/api/v1/app/terminal_sessions/9/remove", "/api/v1/app/terminal_sessions/2/terminate"])
+    const pendingTermination = await prepare(431)
+    sessions.shift()
+    await act(async () => {
+      await queryClient.refetchQueries({ type: "active" })
+    })
+    expect(await screen.findByText("This terminal session is unavailable.")).toBeVisible()
+    expect(await pendingTermination.execute(true)).toBeUndefined()
+    expect((await search()).flatMap((row) => row.inventory)).toEqual([430, 432])
     const stale = await prepare(430)
     store.update({ ...store.snapshot(), plugins: [] })
     expect(await stale.execute(true)).toBeUndefined()

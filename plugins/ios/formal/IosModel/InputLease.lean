@@ -51,6 +51,21 @@ def takeOver (s : State) (owner : Sender) : State :=
   if s.activeDelivery.isSome then s
   else { s with lease := ⟨owner, s.lease.generation + 1⟩ }
 
+/-- Actions compares the confirmed input generation inside the critical
+section. A failed acquisition rolls back the entire change of holder.
+Release uses the same generation guard before retiring the current lease. -/
+def confirmedChange (s : State) (expected : Nat) (nextOwner : Sender) (committed : Bool) : State :=
+  if s.lease.generation = expected ∧ committed = true then takeOver s nextOwner else s
+
+theorem stale_confirmation_preserves_replacement (s : State) (expected : Nat)
+    (nextOwner : Sender) (committed : Bool) (stale : s.lease.generation ≠ expected) :
+    confirmedChange s expected nextOwner committed = s := by
+  simp [confirmedChange, stale]
+
+theorem failed_acquisition_preserves_holder (s : State) (expected : Nat) (nextOwner : Sender) :
+    confirmedChange s expected nextOwner false = s := by
+  simp [confirmedChange]
+
 def deliver (s : State) (sender : Sender) : State :=
   if s.activeDelivery == some sender && s.lease.owner == sender then
     { s with activeDelivery := none,

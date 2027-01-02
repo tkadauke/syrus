@@ -424,6 +424,54 @@ RSpec.describe "App API runtime sessions", type: :request do
       parse_body.fetch("rows").pluck("key")
     end
 
+    it "preserves a replacement input lease acquired while takeover waits at the barrier" do
+      original = RuntimeControlLease.acquire!(runtime_session: runtime, owner: "agent", mode: "input")
+      replacement = nil
+      allow(RuntimeSessions::ControlBarrier).to receive(:call).and_wrap_original do |call, session, &block|
+        original.release!
+        replacement = RuntimeControlLease.acquire!(runtime_session: runtime, owner: "agent", mode: "input")
+        call.call(session, &block)
+      end
+
+      post "#{path}/take_control", params: { action_account: user.id, action_revision: "#{chat_session.id}:stub:running:#{original.id}:" }, as: :json
+      expect(response).to have_http_status(:conflict)
+      expect(runtime.reload.active_agent_input_lease).to eq(replacement)
+      expect(runtime.active_user_input_lease("operator:#{user.id}")).to be_nil
+    end
+
+    it "rolls back revocation when the operator cannot acquire control" do
+      agent = RuntimeControlLease.acquire!(runtime_session: runtime, owner: "agent", mode: "input")
+      RuntimeControlLease.acquire!(runtime_session: runtime, owner: "user", mode: "build")
+      post "#{path}/take_control", params: { mode: "build" }, as: :json
+      expect(response).to have_http_status(:unprocessable_content)
+      expect(agent.reload.state).to eq("active")
+    end
+
+    it "takes only the confirmed input lease and leaves independent operations running" do
+      build = RuntimeControlLease.acquire!(runtime_session: runtime, owner: "agent", mode: "build")
+      input = RuntimeControlLease.acquire!(runtime_session: runtime, owner: "agent", mode: "input")
+      guard = { action_account: user.id, action_revision: "#{chat_session.id}:stub:running:#{input.id}:" }
+
+      post "#{path}/take_control", params: guard.merge(mode: "build"), as: :json
+      expect(response).to have_http_status(:conflict)
+      expect(input.reload.state).to eq("active")
+
+      post "#{path}/take_control", params: guard, as: :json
+      expect(response).to have_http_status(:ok)
+      expect(input.reload.state).to eq("cancelled")
+      expect(build.reload.state).to eq("active")
+      expect(runtime.reload.active_user_input_lease("operator:#{user.id}")).to be_present
+    end
+
+    [ { error: true, content: [] }, { "error" => "relay_failure", "retryable" => true } ].each do |failure|
+      it "rejects a reported frame capture failure (#{failure.inspect})" do
+        allow_any_instance_of(stub_runtime_provider_class).to receive(:snapshot).and_return(failure)
+        post "#{path}/capture", params: { action_account: user.id, action_revision: revision }, as: :json
+        expect(response).to have_http_status(:unprocessable_content)
+        expect(parse_body.dig("error", "code")).to eq("capture_failed")
+      end
+    end
+
     it "binds control to the current operator's exact input lease" do
       expect(commands(revision)).to contain_exactly("capture", "logs", "take_control")
       guard = { action_account: user.id, action_revision: revision }

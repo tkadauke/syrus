@@ -6,11 +6,13 @@ build/reload) under runtime control leases. A mutation's provider call runs
 inside `RuntimeSessions::ControlBarrier` (a per-session MySQL `GET_LOCK`, or
 a file lock outside MySQL) and re-checks its exact lease there
 (`RuntimeControlLease.require_active_operation_control!`) before
-dispatching. An operator abort (`RuntimeControlLease.abort_agent_leases!`)
+dispatching. An operator abort (`RuntimeControlLease.abort_agent_control!`)
 takes the same barrier, then revokes the agent's lease under the session
 row lock. The barrier waits at most a second; a busy barrier raises
 `Unavailable`, which the controller answers with 503 "runtime control busy"
-without revoking anything.
+without revoking anything. This schedule models full operator abort with
+successful replacement acquisition. An input-only Actions takeover leaves
+build and lifecycle leases alone and is outside this mutation schedule.
 
 Proved over every interleaving of one mutation (take barrier, check lease,
 dispatch, release) and one abort (take barrier or give up busy, revoke,

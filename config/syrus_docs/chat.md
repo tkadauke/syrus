@@ -5,6 +5,20 @@ speech-to-text availability and the Coding/Local Mode feature gates. Individual
 chat polling responses contain only session-specific state, so these static
 capabilities are not recomputed and retransmitted on every poll.
 
+## Runtime Actions
+
+Select an active session in the Runtime panel of a Coding Mode chat you can
+access. The session's provider must be enabled. Commands apply to that
+session only and never start a session.
+
+- **Take control** asks for confirmation before replacing the agent's input
+  lease. It leaves builds and lifecycle operations running. If another
+  operator holds input, wait for release. If the lease changes while you
+  confirm, check the session again before retrying.
+- **Release control** immediately gives up your own input lease.
+- **Capture frame** asks the provider for a fresh snapshot.
+- **Download logs** saves up to 100 pages of available output as plain text.
+
 ## Job and Epic tool results
 
 Chat cards show the status recorded when a tool ran. A successful action can
