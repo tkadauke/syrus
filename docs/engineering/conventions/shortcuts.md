@@ -69,6 +69,10 @@ needed. The loader imports enabled plugins and their translations on demand.
 An external plugin can call `registerShortcutCatalog(plugin, key, loader)`
 and invoke the returned disposer on removal.
 
+Use a unique ID across catalogs. Within a surface and scope, each normalized
+key combination must also be unique. If independent providers collide, All
+omits both conflicting rows and keeps unrelated rows in either load order.
+
 ```ts
 const books: ShortcutCatalog = context =>
   canReadLibrary(context) ? [{ ...openDefinition(), contextual: true }] : []
@@ -90,7 +94,8 @@ contextual examples for dynamic shortcuts and omit record-specific positions.
   descriptions and only the supported operations from `collectionKeys`.
   Each can override `combo`. Spread `rowProps(id)` onto a focusable row,
   preserving its focus outline. Supply `reveal(id)` for virtual rows and
-  pass a route-owned `memory` ref for back navigation. Use `focus(id)` after
+  pass a route-owned `memory` ref for back navigation. Moving focus or pressing
+  the pointer outside the list cancels pending row restoration. Use `focus(id)` after
   closing a preview. Render `ShortcutSelectionStatus` with a localized
   selection message and `ShortcutHintStrip items={list.hints}` where space
   permits. Pointer use hides the strip.

@@ -375,3 +375,74 @@ it("does not treat dead Option keys as letters or leak an opted-out accelerator"
   expect(fireEvent.keyDown(window, { key: "a", code: "KeyA", altKey: true })).toBe(true)
   expect(run).not.toHaveBeenCalled()
 })
+
+it("keeps claimed keys from bubbling to legacy navigation without cancelling native defaults", () => {
+  const legacy = vi.fn()
+  const run = vi.fn()
+  function Reader({ binding }: { binding: Partial<ShortcutBinding> }) {
+    const root = useRef<HTMLDivElement>(null)
+    useShortcutBinding(fixtureShortcut({ scope: "widget", root, defaultCombo: "n", run, ...binding }))
+    return (
+      <div ref={root} tabIndex={0}>
+        Reader
+      </div>
+    )
+  }
+  const view = (binding: Partial<ShortcutBinding>) => (
+    <Session>
+      <Reader binding={binding} />
+    </Session>
+  )
+  const { rerender } = render(view({ available: false }))
+  const reader = screen.getByText("Reader")
+  act(() => reader.focus())
+  window.addEventListener("keydown", legacy)
+  onTestFinished(() => window.removeEventListener("keydown", legacy))
+  expect(fireEvent.keyDown(reader, { key: "n" })).toBe(true)
+  rerender(view({ target: book }))
+  expect(fireEvent.keyDown(reader, { key: "n" })).toBe(true)
+  rerender(view({}))
+  expect(fireEvent.keyDown(reader, { key: "n", repeat: true })).toBe(true)
+  expect(legacy).not.toHaveBeenCalled()
+  expect(run).not.toHaveBeenCalled()
+  fireEvent.keyDown(reader, { key: "p" })
+  expect(legacy).toHaveBeenCalledWith(expect.objectContaining({ key: "p" }))
+})
+
+it.each(["left", "right"])("isolates normalized conflicts across catalogs when %s loads first", async (first) => {
+  const releases = new Map<string, () => void>()
+  for (const name of ["left", "right"]) {
+    const ready = new Promise<void>((resolve) => releases.set(name, resolve))
+    const remove = registerShortcutCatalog("library_" + name, "books", async () => {
+      await ready
+      return {
+        default: () => [
+          fixtureShortcut({ id: name, label: name, defaultCombo: name === "left" ? "alt+shift+x" : "Shift+Alt+X" }),
+          fixtureShortcut({ id: name + ".safe", label: name + " safe", defaultCombo: name[0] })
+        ]
+      }
+    })!
+    onTestFinished(remove)
+  }
+  function All() {
+    return (
+      <>
+        {useShortcutCatalog().map((item) => (
+          <div key={item.id}>{item.label}</div>
+        ))}
+      </>
+    )
+  }
+  render(
+    <Session plugins={["library_left", "library_right"]}>
+      <All />
+    </Session>
+  )
+  releases.get(first)!()
+  await screen.findByText(first)
+  releases.get(first === "left" ? "right" : "left")!()
+  await screen.findByText("left safe")
+  await screen.findByText("right safe")
+  expect(screen.queryByText("left")).toBeNull()
+  expect(screen.queryByText("right")).toBeNull()
+})
