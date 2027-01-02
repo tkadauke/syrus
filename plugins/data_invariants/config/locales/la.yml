@@ -17,6 +17,11 @@ la:
         missing_credentials: "Restitue documenta accessus, deinde regulam proba et activa."
         invalid_query: "Emenda SQL et versionem novam publica, deinde eam proba et activa."
   data_invariants:
+    actions:
+      inactive: "Primum regulam activa."
+      version: "Primum versionem validam publica."
+      connection: "Connexionem restitue et versionem regulae inspice."
+      pack: "Fasciculus regularum deest."
     navigation:
       title: "Invariabilia datorum"
       rules: "Regulae"

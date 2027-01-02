@@ -573,3 +573,41 @@ it("excludes the selected primary from replica choices and clears the replica wh
   expect(replica).not.toHaveTextContent("Archive")
   expect(save).toBeDisabled()
 })
+
+it("keeps the chosen rule and revision through the scoped schedule form", async () => {
+  const search = "?intent=schedule&actor=1&revision=original"
+  const rule = { id: 4, name: "Owners", state: "enabled", actions: ["edit", "activate", "run"], interval_seconds: 60, versions: [] }
+  const fetch = vi.spyOn(window, "fetch").mockImplementation(async (url) => jsonResponse(String(url).endsWith("invariants") ? { rules: true } : { rule }))
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <MemoryRouter initialEntries={["/data_invariants/rules/4" + search]}>
+        <Rules />
+      </MemoryRouter>
+    </QueryClientProvider>
+  )
+  fireEvent.change(await screen.findByRole("spinbutton", { name: "Interval in seconds" }), { target: { value: "90" } })
+  expect(screen.queryByRole("button", { name: "Disable" })).toBeNull()
+  fireEvent.click(screen.getByRole("button", { name: "Save schedule" }))
+  await waitFor(() => expect(postedBody(fetch, "/rules/4/schedule" + search)).toEqual({ interval_seconds: "90" }))
+})
+
+it("reviews the draft before publishing and leaves it intact on cancellation", async () => {
+  const search = "?intent=publish&actor=1&revision=original"
+  const version = { number: 2, editable: true, draft: { sql: "SELECT id FROM owners", identity_columns: ["id"] } }
+  const fetch = vi.spyOn(window, "fetch").mockImplementation(async (url) => jsonResponse(String(url).endsWith("invariants") ? { rules: true } : { version }))
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <MemoryRouter initialEntries={["/data_invariants/rules/4" + search]}>
+        <Rules />
+      </MemoryRouter>
+    </QueryClientProvider>
+  )
+  const save = await screen.findByRole("button", { name: "Test and save version" })
+  fireEvent.click(save)
+  expect(await screen.findByRole("dialog")).toHaveTextContent(version.draft.sql)
+  fireEvent.click(screen.getByRole("button", { name: "Cancel" }))
+  expect(postedBody(fetch, "/rules/4/versions" + search)).toBeUndefined()
+  fireEvent.click(save)
+  fireEvent.click(await screen.findByRole("button", { name: "Confirm" }))
+  await waitFor(() => expect(postedBody(fetch, "/rules/4/versions" + search)).toMatchObject({ expected_number: 2, draft: version.draft }))
+})

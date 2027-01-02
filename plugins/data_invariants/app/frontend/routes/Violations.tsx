@@ -135,7 +135,7 @@ export function ViolationList({ data }: { data: ViolationPayload }) {
   )
 }
 
-function Controls({ record }: { record: Detail }) {
+export function Controls({ record, classify = false }: { record: Detail; classify?: boolean }) {
   const { t } = useT("data_invariants")
   const [decision, setDecision] = useState("")
   const [reason, setReason] = useState("")
@@ -172,7 +172,7 @@ function Controls({ record }: { record: Detail }) {
           </div>
         </>
       )}
-      {record.recheck_version && (
+      {!classify && record.recheck_version && (
         <div className="flex flex-wrap items-center gap-3">
           <Button
             variant="secondary"

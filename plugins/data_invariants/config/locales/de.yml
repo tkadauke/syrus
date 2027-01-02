@@ -17,6 +17,11 @@ de:
         missing_credentials: "Stelle die Zugangsdaten wieder her. Teste und aktiviere dann die Regel."
         invalid_query: "Korrigiere das SQL und veröffentliche eine neue Version. Teste und aktiviere sie."
   data_invariants:
+    actions:
+      inactive: "Aktiviere zuerst die Regel."
+      version: "Veröffentliche zuerst eine gültige Version."
+      connection: "Stelle die Datenbankverbindung wieder her und prüfe die Regelversion."
+      pack: "Das Regelpaket ist nicht verfügbar."
     navigation:
       title: "Dateninvarianten"
       rules: "Regeln"
