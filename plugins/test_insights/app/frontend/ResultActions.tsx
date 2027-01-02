@@ -165,14 +165,16 @@ export function ResultActions({ data }: { data: JobTestResultsPayload }) {
                   t("tests_failed_count", { count: r.failed_count }),
                   t("tests_error_count", { count: r.error_count }),
                   t("tests_skipped_count", { count: r.skipped_count }),
-                  r.duration_ms != null && r.duration_ms + " ms"
+                  r.duration_ms != null && t("commands.duration", { ms: r.duration_ms })
                 ]
                   .filter(Boolean)
                   .join(" · ")}
               </p>
             </div>
           ))}
-          {detail.comparison && detail.runs.every((r) => r.duration_ms != null) && <p>Δ {detail.runs[1].duration_ms! - detail.runs[0].duration_ms!} ms</p>}
+          {detail.comparison && detail.runs.every((r) => r.duration_ms != null) && (
+            <p>{t("commands.durationDelta", { ms: detail.runs[1].duration_ms! - detail.runs[0].duration_ms! })}</p>
+          )}
           {detail.comparison?.map((row) => (
             <div key={row.id} className="break-words border-t border-border pt-2">
               <strong>
@@ -180,7 +182,9 @@ export function ResultActions({ data }: { data: JobTestResultsPayload }) {
               </strong>
               <p>
                 {[row.previous, row.latest]
-                  .map((sample) => [t("tests_status_" + sample.status), sample.duration_ms != null ? sample.duration_ms + " ms" : ""].join(" "))
+                  .map((sample) =>
+                    [t("tests_status_" + sample.status), sample.duration_ms != null ? t("commands.duration", { ms: sample.duration_ms }) : ""].join(" ")
+                  )
                   .join(" → ")}
               </p>
             </div>
