@@ -12,7 +12,7 @@ import { warmableChunk } from "./lib/chunkWarmup"
 // infrastructure they share -- arrive with the first route that renders them
 // rather than with startup, and are registered before its first render.
 //
-// Each lazy loader is warmable: background warm-up fetches plugin chunks after
+// Most lazy loaders are warmable: background warm-up fetches plugin chunks after
 // the core product routes and before administration (routes/routeChunks.ts).
 const PLUGIN_CONTRIBUTION_WARMUP = { priority: 2 }
 const PLUGIN_ROUTE_WARMUP = { priority: 3 }
@@ -50,7 +50,7 @@ function registerModules(
   kind: PluginContributionKind,
   directory: string,
   modules: Record<string, PluginModuleLoader>,
-  warmup: { priority: number } = PLUGIN_CONTRIBUTION_WARMUP
+  warmup: { priority: number } | null = PLUGIN_CONTRIBUTION_WARMUP
 ) {
   const pattern = new RegExp(`^\\.\\.\\/\\.\\.\\/plugins\\/([^/]+)\\/app\\/frontend\\/${directory}\\/([^/]+)\\.tsx$`)
 
@@ -58,7 +58,7 @@ function registerModules(
     const match = path.match(pattern)
     // Keyed by module path, so a module registered under two kinds (a plugin
     // route is both an admin and a sidebar page candidate) shares one loader.
-    if (match) registerPluginContribution(kind, match[1], match[2], warmableChunk(`plugin:${path}`, loader, warmup))
+    if (match) registerPluginContribution(kind, match[1], match[2], warmup ? warmableChunk(`plugin:${path}`, loader, warmup) : loader)
   })
 }
 
@@ -83,8 +83,9 @@ registerEagerModules(
   "navigation",
   import.meta.glob<PluginModule>(["../../plugins/*/app/frontend/navigation/*.tsx", "!../../plugins/*/app/frontend/navigation/*.test.tsx"], { eager: true })
 )
-registerModules(
-  "action_provider",
-  "actions",
-  import.meta.glob<ActionModule>(["../../plugins/*/app/frontend/actions/*.tsx", "!../../plugins/*/app/frontend/actions/*.test.tsx"])
-)
+export function registerActionModules(modules: Record<string, () => Promise<ActionModule>>) {
+  // Only an enabled owner's search may evaluate its actions.
+  registerModules("action_provider", "actions", modules, null)
+}
+
+registerActionModules(import.meta.glob<ActionModule>(["../../plugins/*/app/frontend/actions/*.tsx", "!../../plugins/*/app/frontend/actions/*.test.tsx"]))
