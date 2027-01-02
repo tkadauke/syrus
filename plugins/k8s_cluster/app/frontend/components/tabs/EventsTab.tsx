@@ -13,7 +13,7 @@ export function EventsTab({ clusterId, namespace }: { clusterId: ClusterTarget; 
   const { t } = useT("k8s_cluster")
   const params = new URLSearchParams(useLocation().search)
   const filtering = params.get("operation") === "events"
-  const { query, setQuery } = useTableSearch(filtering ? params.get("filter") ?? "" : "")
+  const { query, setQuery } = useTableSearch(filtering ? (params.get("filter") ?? "") : "")
   const events = useQuery({
     queryKey: ["k8s_cluster", "events", clusterId, namespace],
     queryFn: () => fetchKubernetesEvents(clusterId, namespace)
