@@ -12,8 +12,8 @@ module Actions
         "revokeBridge" => [ "bridge", :name, ->(user) { user.mcp_bridge_tokens.active } ]
       }.freeze
 
-      def self.discover(context) = new(context).discover
-      def self.lookup(key, query, context) = new(context).lookup(key, query)
+      def self.discover(context) = new(context.user, context).discover
+      def self.lookup(key, query, context) = new(context.user, context).lookup(key, query)
       def self.revision(record) = record.updated_at.utc.iso8601(6)
 
       def self.destroy!(key, account, id, revision)
@@ -24,9 +24,29 @@ module Actions
         ) { |_, records| records.first.destroy! }
       end
 
-      def initialize(context)
+      def initialize(user, context = nil)
         @context = context
-        @user = context.user
+        @user = user
+      end
+
+      def credential_actions
+        { revision: self.class.revision(@user), clearable: saved, test_gemini: !!gemini_probe }
+      end
+
+      def clearable?(credential) = saved.include?(credential)
+
+      def gemini_probe
+        handler = probes["gemini_api_key"]
+        handler if handler.respond_to?(:key)
+      end
+
+      def self.clear!(account, credential, revision)
+        Syrus::Host::Actions.with_targets!(
+          provider: self, command: "core.account.clearCredential", account: account.to_i, type: "clearCredential",
+          targets: [ { type: "clearCredential", id: account.to_s, revision: } ],
+          scope: ->(user) { User.where(id: user.id) }, revision: method(:revision),
+          eligible: ->(_, user) { new(user).clearable?(credential) }
+        ) { |_, records| records.first.clear_credential!(credential) }
       end
 
       def discover
@@ -105,7 +125,7 @@ module Actions
         commands["createDesktop"] = true if @user.api_token.blank?
         commands["clearCredential"] = true if saved.any?
         commands["testCredential"] = true if testable.any?
-        commands["testGemini"] = true if probes["gemini_api_key"].respond_to?(:key)
+        commands["testGemini"] = true if gemini_probe
         commands["testClaude"] = true if probes["claude_oauth_token"].respond_to?(:cli_ready)
         commands["connectClaude"] = true if agents.include?("claude")
         commands["connectCodex"] = true if agents.include?("codex")

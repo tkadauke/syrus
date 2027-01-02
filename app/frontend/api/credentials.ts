@@ -98,6 +98,7 @@ export type CredentialsOptions = {
 }
 
 export type CredentialsPayload = {
+  credential_actions?: { revision: string; clearable: string[]; test_gemini: boolean }
   user: CredentialsUser
   credential_status: CredentialStatus
   github_rate_limit: GithubRateLimit | null
@@ -296,14 +297,16 @@ export function savePartialCredentials(values: Partial<CredentialsInput>) {
   })
 }
 
-export function clearCredential(credential: string) {
+export function clearCredential(credential: string, guard?: { action_account: string; action_revision: string }) {
   return postJson<CredentialsMutationPayload>("/api/v1/app/credentials/clear_credential", {
+    ...guard,
     credential
   })
 }
 
-export function testGeminiKey(geminiApiKey: string) {
+export function testGeminiKey(geminiApiKey: string, actionAccount?: string) {
   return postJson<CredentialTestPayload>("/api/v1/app/credentials/test_gemini_key", {
+    action_account: actionAccount,
     gemini_api_key: geminiApiKey
   })
 }

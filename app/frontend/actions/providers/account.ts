@@ -44,6 +44,8 @@ function screen(n: number, key: string, path: string, target: Command["target"] 
       const id = request.targets[0]?.id
       const destination = path.replace(":id", encodeURIComponent(id ?? ""))
       const params = new URLSearchParams({ action: key })
+      if (key === "clearCredential" || key === "testGemini") params.set("action_account", String(request.context.account))
+      if (key === "clearCredential") params.set("action_revision", request.targets[0].revision)
       if (id) params.set("target", id)
       window.location.assign(routePrefix(request.context.route) + destination + "?" + params)
       return { status: "handoff" as const }
