@@ -1,5 +1,6 @@
 {
   "back": "Zurück",
+  "escapeKey": "Esc",
   "publishEffect": "Teste und speichere diese Version. Die aktive Version bleibt unverändert.",
   "activateEffect": "Teste und aktiviere diese Version. Laufende Prüfungen werden gestoppt.",
   "commands": {

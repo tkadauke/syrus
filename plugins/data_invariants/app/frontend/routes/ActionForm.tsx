@@ -26,7 +26,7 @@ function Dialog({ label, close }: { label: string; close: () => void }) {
           &gt;
         </span>
         <h2 className="min-w-0 flex-1 text-lg font-semibold">{label}</h2>
-        <kbd className="rounded border border-border px-1 text-xs">Esc</kbd>
+        <kbd className="rounded border border-border px-1 text-xs">{t("escapeKey")}</kbd>
       </div>
       <ActionReview.Provider value={setReviewing}>
         <FormContent />
