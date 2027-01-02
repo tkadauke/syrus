@@ -2,10 +2,12 @@ require "rails_helper"
 require "json"
 
 RSpec.describe "Operator briefing frontend locales", type: :unit do
+  include FrontendLocaleHelpers
+
   let(:locale_root) { Rails.root.join("plugins/operator_briefing/app/frontend/i18n/locales") }
 
   def locale(name)
-    JSON.parse(File.read(locale_root.join(name, "operator_briefing.json")))
+    locale_leaves(JSON.parse(File.read(locale_root.join(name, "operator_briefing.json"))))
   end
 
   it "provides translated German and Latin copy while preserving interpolation tokens" do
