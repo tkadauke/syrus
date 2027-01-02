@@ -1730,7 +1730,8 @@ can be included as labeled, non-navigable rows with the sidebar's **Show
 archived chats** setting. Choose **Unarchive** beside an archived row to
 reopen the same conversation as its owner. Syrus rebuilds the search index and
 recreates the workspace if needed. Files removed during cleanup stay gone.
-Sharing links, cancelled wakeups and stopped turns stay inactive.
+Sharing links, cancelled wakeups and stopped turns stay inactive. If archiving
+interrupted a loop iteration, the loop stays paused until you resume it.
 
 A coworker's main chat follows the coworker's archive and restore actions.
 Restoring brings back the same main chat with the coworker and schedules
