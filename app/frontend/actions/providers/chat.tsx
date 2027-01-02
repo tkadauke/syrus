@@ -1,3 +1,6 @@
+import { PinIcon } from "../../components/PinIcon"
+import { StopIcon } from "../../components/StopIcon"
+import { GearIcon } from "../../components/GearIcon"
 import { postJson } from "../../api/client"
 import i18n from "../../i18n"
 import { routePrefix, withRoutePrefix } from "../../lib/routing"
@@ -58,6 +61,39 @@ function ChatIcon({ className }: { className?: string }) {
       <path d="M5 4h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-9l-6 4v-4a2 2 0 0 1-1-2V6a2 2 0 0 1 2-2Z" />
     </svg>
   )
+}
+
+function actionIcon(path: string) {
+  return function ActionIcon({ className }: { className?: string }) {
+    return (
+      <svg viewBox="0 0 24 24" className={className} fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+        <path d={path} />
+      </svg>
+    )
+  }
+}
+
+const branchIcon = actionIcon("M6 3v18M6 16c0-8 12-2 12-12m-4 4 4-4 4 4")
+const icons: Partial<Record<Key, Command["icon"]>> = {
+  new_chat: actionIcon("M5 12h14M12 5v14"),
+  new_in_repository: actionIcon("M2 6h8l2 2h10v12H2zM12 11v6m-3-3h6"),
+  rename: actionIcon("M4 16 16 4l4 4L8 20H4zM13 7l4 4"),
+  branch: branchIcon,
+  fork: branchIcon,
+  copy_link: actionIcon("M9 9h11v12H9zM5 15H3V3h11v2"),
+  find: actionIcon("M17 10a7 7 0 1 1-14 0 7 7 0 0 1 14 0Zm-2 5 6 6"),
+  bookmarks: actionIcon("M5 3h14v18l-7-5-7 5z"),
+  share: actionIcon("M12 15V3m-5 5 5-5 5 5M4 13v8h16v-8"),
+  destroy: actionIcon("M3 6h18M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7m4-7v7"),
+  schedule: actionIcon("M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0ZM12 7v5l4 2"),
+  pin: PinIcon,
+  unpin: PinIcon,
+  pins: PinIcon,
+  stop: StopIcon,
+  stop_goal: StopIcon,
+  stop_loop: StopIcon,
+  switch_provider: GearIcon,
+  participants: GearIcon
 }
 
 type Values = Record<string, string | string[]>
@@ -171,7 +207,7 @@ export default {
         group: i18n.t("chat:title"),
         inventory: [number],
         aliases: [],
-        icon: ChatIcon,
+        icon: icons[key] ?? ChatIcon,
         target: key === "new_chat" ? "global" : key === "new_in_repository" || (!current && explicit.includes(key)) ? "explicit" : "current",
         eligible() {
           if (key === "new_chat" || key === "new_in_repository") return true

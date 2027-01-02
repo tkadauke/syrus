@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react"
 import { useActionContext } from "../../actions/ActionScope"
 import { ActionClient } from "../../actions/client"
 import type { Choice, Row } from "../../actions/types"
+import { ChevronIcon } from "../../components/ChevronIcon"
 import { Button } from "../../components/Button"
 import { Input } from "../../components/Input"
 import { Modal } from "../../components/Modal"
@@ -21,6 +22,7 @@ export function ChatActionsMenu({ chatId, onClose }: { chatId: number; onClose()
   const list = useRef<HTMLDivElement>(null)
   const inputRef = useRef<HTMLInputElement>(null)
   const formController = useRef<AbortController | null>(null)
+  const [searchFocused, setSearchFocused] = useState(false)
   const [query, setQuery] = useState("")
   const [rows, setRows] = useState<Row[]>()
   const [picker, setPicker] = useState<Row>()
@@ -131,6 +133,10 @@ export function ChatActionsMenu({ chatId, onClose }: { chatId: number; onClose()
         <Button onClick={onClose}>{t("back")}</Button>
       </Modal>
     )
+  const firstEnabled = rows?.find((row) => !row.disabled)
+  const itemStyle =
+    "flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left hover:enabled:bg-brand/10 focus:bg-brand/10 focus:text-brand focus-visible:outline-brand disabled:text-text-secondary"
+  const defaultStyle = searchFocused ? "bg-brand/10 text-brand" : ""
   const consequence =
     review?.key === "destroy"
       ? t("archive_confirm_body")
@@ -155,11 +161,19 @@ export function ChatActionsMenu({ chatId, onClose }: { chatId: number; onClose()
         ) : (
           <Input
             ref={inputRef}
+            onFocus={() => setSearchFocused(true)}
+            onBlur={() => setSearchFocused(false)}
             aria-label={title}
             onKeyDown={(event) => {
               if (event.nativeEvent.isComposing) return
               const first = list.current?.querySelector<HTMLButtonElement>("button:enabled")
-              if (event.key === "Enter") first?.click()
+              if (event.key === "Enter") {
+                // The editor may take focus during this keydown. Suppress the
+                // browser's implicit form submission for the opening key.
+                event.preventDefault()
+                event.stopPropagation()
+                if (!event.repeat) first?.click()
+              }
               if (event.key === "ArrowDown") {
                 event.preventDefault()
                 first?.focus()
@@ -184,7 +198,7 @@ export function ChatActionsMenu({ chatId, onClose }: { chatId: number; onClose()
       )}
       <div
         ref={list}
-        className="overflow-y-auto p-3"
+        className="overflow-y-auto p-2"
         onKeyDown={(event) => {
           if (review || !["ArrowUp", "ArrowDown"].includes(event.key)) return
           event.preventDefault()
@@ -211,10 +225,10 @@ export function ChatActionsMenu({ chatId, onClose }: { chatId: number; onClose()
             {!(picker ? choices : rows) && <p role="status">{t("loading_chat")}</p>}
             {(picker ? choices : rows)?.length === 0 && <p>{t("actions.empty")}</p>}
             {picker
-              ? choices?.map((choice) => (
+              ? choices?.map((choice, index) => (
                   <button
                     key={choice.id}
-                    className="block w-full rounded px-3 py-2 text-left hover:bg-surface-raised"
+                    className={`${itemStyle} [overflow-wrap:anywhere] ${index === 0 ? defaultStyle : ""}`}
                     onClick={() => void choose(picker, choice)}
                   >
                     {choice.label}
@@ -224,15 +238,33 @@ export function ChatActionsMenu({ chatId, onClose }: { chatId: number; onClose()
                   <button
                     key={row.id}
                     disabled={!!row.disabled}
-                    className="flex w-full items-center gap-3 rounded px-3 py-2 text-left hover:bg-surface-raised disabled:text-text-secondary"
+                    className={`${itemStyle} ${row === firstEnabled ? defaultStyle : ""}`}
                     onClick={() => void choose(row)}
                   >
-                    <row.icon className="h-5 w-5 shrink-0 text-brand" />
-                    <span>
+                    <span className="rounded-lg bg-brand/10 p-2 text-brand">
+                      <row.icon className="h-4 w-4" />
+                    </span>
+                    <span className="min-w-0 flex-1 font-semibold [overflow-wrap:anywhere]">
                       {row.label}
                       {row.flow !== "direct" && "…"}
-                      {row.disabled && <small className="block">{row.disabled}</small>}
+                      {row.disabled && <small className="block font-normal">{row.disabled}</small>}
                     </span>
+                    <span className="max-w-[32%] text-right text-xs text-text-secondary [overflow-wrap:anywhere]">
+                      {row.target === "global"
+                        ? t("actions.workspace")
+                        : row.target === "explicit"
+                          ? row.key === "new_in_repository"
+                            ? t("actions.choose_repository")
+                            : t("actions.choose")
+                          : `CHAT-${chatId}`}
+                    </span>
+                    {row.flow === "direct" ? (
+                      <span aria-hidden className="w-4">
+                        ↵
+                      </span>
+                    ) : (
+                      <ChevronIcon className="h-4 w-4 shrink-0" />
+                    )}
                   </button>
                 ))}
           </>

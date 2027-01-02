@@ -1,5 +1,7 @@
 {
   "actions": {
+    "choose_repository": "Repositorium elige…",
+    "workspace": "Spatium operis",
     "menu": "Actiones colloquii",
     "stale": "Colloquium mutatum est aut actio iam non praesto est. Iterum quaere.",
     "cancel_checkout": "Mutationes locales delebuntur et opus codicis adiunctum solvetur. Pergere?",

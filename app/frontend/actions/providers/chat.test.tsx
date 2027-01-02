@@ -119,14 +119,23 @@ it("opens the owner find and bookmark controls and copies the private link witho
   expect(writes).toEqual([])
 })
 
-it("runs a scoped Chat settings action after review and returns to the previous search on Back", async () => {
+function openSettingsActions() {
   const payload = chatPayload({ id: 17 }) as unknown as ChatPayload
   payload.action_revision = target.revision
   payload.chat.entity_revision = 3
   const writes: unknown[] = []
   vi.mocked(postJson).mockImplementation(async (path, data) => {
     if (path.endsWith("/discover"))
-      return { rows: [{ key: "start_loop" }, { key: "clear_messages" }, { key: "switch_provider", disabled: "Wait for this turn to finish." }] }
+      return {
+        rows: [
+          { key: "rename" },
+          { key: "fork" },
+          { key: "new_in_repository" },
+          { key: "start_loop" },
+          { key: "clear_messages" },
+          { key: "switch_provider", disabled: "Wait for this turn to finish." }
+        ]
+      }
     writes.push({ path, data })
   })
   const close = vi.fn()
@@ -144,7 +153,39 @@ it("runs a scoped Chat settings action after review and returns to the previous 
     </MemoryRouter>
   )
   fireEvent.click(screen.getByRole("button", { name: "Chat actions" }))
-  expect(await screen.findByRole("button", { name: /Change agent/ })).toBeDisabled()
+  return { writes, close }
+}
+
+it("consumes Enter in action search before focusing the rename editor", async () => {
+  const { writes } = openSettingsActions()
+  const search = screen.getByRole("textbox", { name: "Chat actions" })
+  fireEvent.change(search, { target: { value: "rename" } })
+  await screen.findByRole("button", { name: /Rename chat/ })
+  expect(fireEvent.keyDown(search, { key: "Enter" })).toBe(false)
+  expect(await screen.findByRole("textbox", { name: "New title" })).toHaveFocus()
+  expect(writes).toEqual([])
+  fireEvent.click(screen.getByRole("button", { name: "Back" }))
+  expect(await screen.findByDisplayValue("rename")).toBeVisible()
+})
+
+it("requires a checked message and sends its identity when forking", async () => {
+  const { writes, close } = openSettingsActions()
+  fireEvent.click(await screen.findByRole("button", { name: /Fork with selected context/ }))
+  const message = await screen.findByRole("checkbox", { name: /Discuss aqueducts/ })
+  const save = screen.getByRole("button", { name: "Save" })
+  expect(save).toBeDisabled()
+  fireEvent.click(message)
+  expect(message).toBeChecked()
+  fireEvent.click(save)
+  await vi.waitFor(() => expect(close).toHaveBeenCalled())
+  expect(writes).toEqual([{ path: "/api/v1/app/chats/17/actions/fork", data: expect.objectContaining({ message_ids: ["9"] }) }])
+})
+
+it("runs a scoped Chat settings action after review and returns to the previous search on Back", async () => {
+  const { writes, close } = openSettingsActions()
+  expect(await screen.findByRole("button", { name: /New chat in repository.*Choose repository/ })).toBeVisible()
+  expect(screen.getByRole("button", { name: /Rename chat.*CHAT-17/ })).toBeVisible()
+  expect(screen.getByRole("button", { name: /Change agent/ })).toBeDisabled()
   fireEvent.change(screen.getByRole("textbox", { name: "Chat actions" }), { target: { value: "Clear messages" } })
   fireEvent.click(await screen.findByRole("button", { name: /Clear messages/ }))
   fireEvent.click(await screen.findByRole("button", { name: "Cancel" }))

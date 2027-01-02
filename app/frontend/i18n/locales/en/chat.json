@@ -1,5 +1,7 @@
 {
   "actions": {
+    "choose_repository": "Choose repository…",
+    "workspace": "Workspace",
     "menu": "Chat actions",
     "stale": "The chat changed or the action is no longer available. Search again.",
     "cancel_checkout": "This discards local checkout changes and releases any attached coding Job. Continue?",

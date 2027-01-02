@@ -2,6 +2,7 @@ import { useEffect, useState } from "react"
 import { createRoot } from "react-dom/client"
 import { fetchChatShareCandidates, fetchChatShares, fetchInvitableUsers } from "../../api/chats"
 import { postJson } from "../../api/client"
+import { Checkbox } from "../../components/Checkbox"
 import { Button } from "../../components/Button"
 import { Modal } from "../../components/Modal"
 import { Textarea } from "../../components/Textarea"
@@ -61,6 +62,7 @@ export function ChatActionForm({ form, finish }: { form: Form; finish(values?: V
   const [choices, setChoices] = useState<Choice[]>()
   const [failed, setFailed] = useState(false)
   const [pending, setPending] = useState<Values>()
+  const [selected, setSelected] = useState<number[]>([])
   const picker = pickers[key]
   const goal = payload?.active_goal ?? payload?.chat.active_goal
   const messages = payload?.messages.filter((m) => ["user", "assistant"].includes(m.role) && m.text?.trim()) ?? []
@@ -165,16 +167,37 @@ export function ChatActionForm({ form, finish }: { form: Form; finish(values?: V
             </label>
           )}
           {key === "fork" && (
-            <label className="block">
-              {t("actions.context")}
-              <Select required multiple size={8} className="min-h-48" name="message_ids">
-                {messages.map((m) => (
-                  <option key={m.id} value={m.id}>
-                    #{m.id} · {m.text}
-                  </option>
-                ))}
-              </Select>
-            </label>
+            <fieldset className="min-w-0">
+              <legend className="mb-2">
+                {t("actions.context")} · {selected.length}/40
+              </legend>
+              <div className="max-h-[42dvh] divide-y divide-border overflow-y-auto rounded border border-border">
+                {messages.map((m) => {
+                  const checked = selected.includes(m.id)
+                  return (
+                    <label key={m.id} className="flex items-start gap-3 p-3 text-sm hover:bg-surface-raised has-checked:bg-brand/10">
+                      <Checkbox
+                        className="mt-0.5"
+                        name="message_ids"
+                        value={m.id}
+                        checked={checked}
+                        disabled={!checked && selected.length >= 40}
+                        onChange={() => setSelected(checked ? selected.filter((id) => id !== m.id) : [...selected, m.id])}
+                      />
+                      <span className="min-w-0 whitespace-pre-wrap [overflow-wrap:anywhere]">
+                        <span className="text-text-secondary">#{m.id} · </span>
+                        {m.text}
+                      </span>
+                    </label>
+                  )
+                })}
+                {!messages.length && (
+                  <p className="p-3" role="status">
+                    {t("actions.empty")}
+                  </p>
+                )}
+              </div>
+            </fieldset>
           )}
           {prompt && (
             <label className="block">
@@ -232,7 +255,7 @@ export function ChatActionForm({ form, finish }: { form: Form; finish(values?: V
           <Button variant="secondary" type="button" onClick={close}>
             {t("back")}
           </Button>
-          <Button type="submit" disabled={!!picker && !choices?.length}>
+          <Button type="submit" disabled={(!!picker && !choices?.length) || (key === "fork" && !selected.length)}>
             {t(pending ? "confirm" : review ? "actions.review" : "save")}
           </Button>
         </div>

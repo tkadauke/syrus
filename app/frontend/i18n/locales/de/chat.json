@@ -1,5 +1,7 @@
 {
   "actions": {
+    "choose_repository": "Repository auswählen…",
+    "workspace": "Arbeitsbereich",
     "menu": "Chat-Aktionen",
     "stale": "Der Chat hat sich geändert oder die Aktion ist nicht mehr verfügbar. Suche erneut.",
     "cancel_checkout": "Lokale Änderungen im Checkout werden verworfen und der angehängte Coding-Job wird freigegeben. Fortfahren?",
