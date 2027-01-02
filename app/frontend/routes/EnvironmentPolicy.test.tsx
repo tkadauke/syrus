@@ -48,16 +48,27 @@ describe("EnvironmentPolicy", () => {
     renderPage()
     await screen.findByLabelText("Concurrent builds")
     const policy = Object.entries(payload.policy).flatMap(([section, values]) =>
-      Object.keys(values).map((key) => section === "scratch" ? "scratch_" + key : key)
+      Object.keys(values).map((key) => (section === "scratch" ? "scratch_" + key : key))
     )
     const fields = adminSearchFields((key) => key, {
-      policy, severities: ["critical", "high", "medium", "low", "unknown"],
-      users: [], teams: [], registries: [], plugins: [], tables: [], rules: [], sources: [], features: []
+      policy,
+      severities: ["critical", "high", "medium", "low", "unknown"],
+      users: [],
+      teams: [],
+      registries: [],
+      plugins: [],
+      tables: [],
+      rules: [],
+      sources: [],
+      features: []
     }).environment_policy.filter((field) => !field.to)
     const main = screen.getByRole("main")
     for (const control of main.querySelectorAll("input,select")) {
       const id = control.closest("[data-setting]")?.getAttribute("data-setting")
-      expect(fields.filter((field) => field.id === id), control.outerHTML).toHaveLength(1)
+      expect(
+        fields.filter((field) => field.id === id),
+        control.outerHTML
+      ).toHaveLength(1)
     }
     for (const field of fields) expect(main.querySelectorAll(`[data-setting="${field.id}"]`), field.label).toHaveLength(1)
   })

@@ -340,9 +340,13 @@ function CredentialFormModal({
     <Modal initialFocusRef={initialFocus} className={CREDENTIAL_MODAL_CLASS} label={title} onClose={onClose} open>
       <form
         ref={(form) => {
-          initialFocus.current = target && form ? Array.from(form.querySelectorAll<HTMLElement>("[data-setting]")).find((row) => row.dataset.setting === target.id) ?? null : null
+          initialFocus.current =
+            target && form ? (Array.from(form.querySelectorAll<HTMLElement>("[data-setting]")).find((row) => row.dataset.setting === target.id) ?? null) : null
         }}
-        data-setting-portal={target?.id} className="flex min-h-0 flex-col" onSubmit={submit}>
+        data-setting-portal={target?.id}
+        className="flex min-h-0 flex-col"
+        onSubmit={submit}
+      >
         <div className="border-b border-border px-5 py-4">
           <h2 className="text-lg font-semibold text-text-primary">{title}</h2>
           <Text className="mt-1" muted>
@@ -490,7 +494,8 @@ function CredentialForm({
       )}
       <div className="grid gap-3 sm:grid-cols-2">
         <ListField
-          setting={`credential-${draft.id ?? "new"}-allowed_surfaces`} label={t("allowed_surfaces")}
+          setting={`credential-${draft.id ?? "new"}-allowed_surfaces`}
+          label={t("allowed_surfaces")}
           values={splitList(draft.allowed_surfaces)}
           onChange={(values) => onChange({ ...draft, allowed_surfaces: values.join(", ") })}
         />
@@ -619,7 +624,10 @@ function SshPrivateKeyFields({ draft, onChange }: SpecializedFieldsProps) {
             onChange={(event) => onChange({ ...draft, ssh_private_key: event.target.value })}
           />
         </Field>
-        <Field setting={`credential-${draft.id ?? "new"}-ssh_passphrase_optional`} label={draft.id ? t("ssh_passphrase_optional_edit") : t("ssh_passphrase_optional")}>
+        <Field
+          setting={`credential-${draft.id ?? "new"}-ssh_passphrase_optional`}
+          label={draft.id ? t("ssh_passphrase_optional_edit") : t("ssh_passphrase_optional")}
+        >
           <Input
             aria-label={t("ssh_passphrase_optional")}
             autoComplete="new-password"
@@ -640,7 +648,8 @@ function SshPrivateKeyFields({ draft, onChange }: SpecializedFieldsProps) {
       </div>
       <ListField
         hostValidation
-        setting={`credential-${draft.id ?? "new"}-ssh_allowed_hosts`} label={t("ssh_allowed_hosts")}
+        setting={`credential-${draft.id ?? "new"}-ssh_allowed_hosts`}
+        label={t("ssh_allowed_hosts")}
         values={draft.ssh_allowed_hosts}
         onChange={(values) => onChange({ ...draft, ssh_allowed_hosts: values })}
       />

@@ -72,7 +72,8 @@ export function EnvironmentPolicy() {
               {Object.entries(policy.builder).map(([key, value]) => (
                 <NumberField
                   key={key}
-                  field={key} label={t(`environment_policy.fields.${key}`)}
+                  field={key}
+                  label={t(`environment_policy.fields.${key}`)}
                   onChange={(next) => number("builder", key, next)}
                   step={key === "cpus" ? "0.1" : "1"}
                   value={value}
@@ -111,7 +112,8 @@ export function EnvironmentPolicy() {
               </div>
             </fieldset>
             <TextField
-              field="prohibited_packages" label={t("environment_policy.fields.prohibited_packages")}
+              field="prohibited_packages"
+              label={t("environment_policy.fields.prohibited_packages")}
               onChange={(value) =>
                 setPolicy({
                   ...policy,
@@ -131,7 +133,13 @@ export function EnvironmentPolicy() {
             <Card heading={t("environment_policy.base_heading")} help={t("environment_policy.base_help")}>
               <Fields>
                 {Object.entries(policy.base).map(([key, value]) => (
-                  <NumberField key={key} field={key} label={t(`environment_policy.fields.${key}`)} onChange={(next) => number("base", key, next)} value={value} />
+                  <NumberField
+                    key={key}
+                    field={key}
+                    label={t(`environment_policy.fields.${key}`)}
+                    onChange={(next) => number("base", key, next)}
+                    value={value}
+                  />
                 ))}
               </Fields>
             </Card>
@@ -142,7 +150,8 @@ export function EnvironmentPolicy() {
                   .map(([key, value]) => (
                     <NumberField
                       key={key}
-                      field={key} label={t(`environment_policy.fields.${key}`)}
+                      field={key}
+                      label={t(`environment_policy.fields.${key}`)}
                       onChange={(next) => number("cache", key, next)}
                       value={value as number}
                     />
@@ -157,7 +166,8 @@ export function EnvironmentPolicy() {
             </Card>
             <Card heading={t("environment_policy.revocation_heading")} help={t("environment_policy.revocation_help")}>
               <SelectField
-                field="severe_running_turns" label={t("environment_policy.fields.severe_running_turns")}
+                field="severe_running_turns"
+                label={t("environment_policy.fields.severe_running_turns")}
                 onChange={(value) => setPolicy({ ...policy, revocation: { severe_running_turns: value as Policy["revocation"]["severe_running_turns"] } })}
                 options={[
                   ["terminate", t("environment_policy.terminate")],
@@ -168,7 +178,8 @@ export function EnvironmentPolicy() {
             </Card>
             <Card heading={t("environment_policy.scratch_heading")} help={t("environment_policy.scratch_help")}>
               <SelectField
-                field="scratch_profile" label={t("environment_policy.fields.scratch_profile")}
+                field="scratch_profile"
+                label={t("environment_policy.fields.scratch_profile")}
                 onChange={(value) => setPolicy({ ...policy, scratch: { ...policy.scratch, profile: value as Policy["scratch"]["profile"] } })}
                 options={[
                   ["standard", t("environment_policy.standard_scratch")],
@@ -177,7 +188,8 @@ export function EnvironmentPolicy() {
                 value={policy.scratch.profile}
               />
               <TextField
-                field="scratch_size" label={t("environment_policy.fields.scratch_size")}
+                field="scratch_size"
+                label={t("environment_policy.fields.scratch_size")}
                 onChange={(value) => setPolicy({ ...policy, scratch: { ...policy.scratch, size: value } })}
                 value={policy.scratch.size}
               />
@@ -218,7 +230,19 @@ function Card({ heading, help, children }: { heading: string; help: string; chil
 function Fields({ children }: { children: ReactNode }) {
   return <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">{children}</div>
 }
-function NumberField({ field, label, value, onChange, step = "1" }: { field: string; label: string; value: number; onChange: (value: string) => void; step?: string }) {
+function NumberField({
+  field,
+  label,
+  value,
+  onChange,
+  step = "1"
+}: {
+  field: string
+  label: string
+  value: number
+  onChange: (value: string) => void
+  step?: string
+}) {
   return (
     <label data-setting={`policy-${field}`} className="text-sm text-text-primary">
       {label}
@@ -234,7 +258,19 @@ function TextField({ field, label, value, onChange }: { field: string; label: st
     </label>
   )
 }
-function SelectField({ field, label, value, options, onChange }: { field: string; label: string; value: string; options: string[][]; onChange: (value: string) => void }) {
+function SelectField({
+  field,
+  label,
+  value,
+  options,
+  onChange
+}: {
+  field: string
+  label: string
+  value: string
+  options: string[][]
+  onChange: (value: string) => void
+}) {
   return (
     <label data-setting={`policy-${field}`} className="block text-sm text-text-primary">
       {label}

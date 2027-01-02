@@ -161,7 +161,11 @@ export default function ConnectedAccountsAdmin() {
         <Text>{t("settings.description")}</Text>
         <label className="block space-y-1">
           <span>{t("settings.provider")}</span>
-          <Select data-setting={current ? "account-provider" : undefined} value={selectedProvider} onChange={(event) => changeProvider(event.currentTarget.value)}>
+          <Select
+            data-setting={current ? "account-provider" : undefined}
+            value={selectedProvider}
+            onChange={(event) => changeProvider(event.currentTarget.value)}
+          >
             {query.data?.map((item) => (
               <option key={item.provider_key} value={item.provider_key}>
                 {item.display_name}

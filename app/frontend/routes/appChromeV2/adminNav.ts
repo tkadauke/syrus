@@ -178,13 +178,14 @@ export function adminSearchPages(nav: AdminNavItems, translate: Parameters<typeo
     label,
     to,
     fields: settings?.map(({ id, label, context }) => ({ id, label: context ? `${label} · ${context}` : label })) ?? fields[id],
-    ...(!settings && id === "settings" && {
-      aliases: [translate("settings.heading")],
-      fields: adminSettingsFields.map((field) => ({
-        id: field.id,
-        label: translate(field.labelKey),
-        aliases: [translate(`${field.labelKey}_alias`)]
-      }))
-    })
+    ...(!settings &&
+      id === "settings" && {
+        aliases: [translate("settings.heading")],
+        fields: adminSettingsFields.map((field) => ({
+          id: field.id,
+          label: translate(field.labelKey),
+          aliases: [translate(`${field.labelKey}_alias`)]
+        }))
+      })
   }))
 }

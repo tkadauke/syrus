@@ -321,7 +321,17 @@ function TeamDetail({ payload, prefix }: { payload: AdminTeamDetailPayload; pref
   )
 }
 
-function RenameTeamForm({ teamId, initialName, onSubmit, disabled }: { teamId: number; initialName: string; onSubmit: (name: string) => void; disabled: boolean }) {
+function RenameTeamForm({
+  teamId,
+  initialName,
+  onSubmit,
+  disabled
+}: {
+  teamId: number
+  initialName: string
+  onSubmit: (name: string) => void
+  disabled: boolean
+}) {
   const { t } = useT("admin")
   const [name, setName] = useState(initialName)
 
