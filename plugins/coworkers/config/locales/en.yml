@@ -1,6 +1,10 @@
 en:
   api:
     coworkers:
+      stale_action: "This selection has changed. Open Actions again."
+      action_busy: "Wait for the current turn to finish."
+      reply_wake: "Wake after reply"
+      reply_quiet: "Stay quiet after reply"
       navigation_parent: "Coworkers"
       environment_action_completed: "Environment action completed."
       environment_foreign_revision: "must belong to this environment"

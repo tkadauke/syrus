@@ -3047,6 +3047,17 @@ handles, appearance, workspace remotes, explicit capability grants, and main
 or side chat associations. Existing chats remain chats with Syrus, the
 built-in engineer, unless they have an explicit coworker association.
 
+Open **Actions** on the Coworkers roster or a coworker’s profile. On the
+roster, choose a coworker by name or handle. On a profile, commands use that
+coworker. For chat membership, schedules, pending requests and failed saves,
+choose the specific item. **Change chat agent** switches whether a reply wakes
+the chat. **Edit schedule** lets you change a regular schedule’s instructions
+and timing. For a system schedule, you can change only the time.
+
+Check the target before confirming. Approvals, grants, environment controls
+and provisioning cleanup open their own screens for review. If the target
+changes or you lose access, open **Actions** again to refresh the choices.
+
 Coworkers is installed but disabled by default. A self-hosted instance must
 enable beta mode before an administrator can enable it from **Admin →
 Plugins**. When enabled, it exposes a Coworkers page for creating named agents,

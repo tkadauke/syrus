@@ -1,0 +1,96 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
+import { fireEvent, render, screen, within } from "@testing-library/react"
+import { MemoryRouter } from "react-router-dom"
+import { expect, it, vi, onTestFinished } from "vitest"
+import { ActionScope } from "@app/actions/ActionScope"
+import { actionHarness, scope } from "@app/actions/testing"
+import "@app/builtInPluginContributions"
+import { CoworkerActions } from "../routes/CoworkerActions"
+import provider from "./controls"
+
+const roster = { ...scope, route: "/coworkers" }
+const target = { type: "coworkers.coworker", id: "9", revision: "older", label: "@river" }
+function setup() {
+  const harness = actionHarness(provider)
+  onTestFinished(harness.dispose)
+  harness.context.update(roster)
+  const writes: string[] = []
+  const keys = provider.commands({ ...roster, selection: [] }).map((command) => ({ key: command.key, disabled: null }))
+  vi.stubGlobal("fetch", async (path: string, init: RequestInit) => {
+    if (path.endsWith("/discover")) return Response.json({ rows: keys, failed: false })
+    if (path.endsWith("/lookup")) return Response.json({ rows: [target], failed: false })
+    writes.push(init.method + " " + path)
+    return Response.json({ message: "Saved" })
+  })
+  onTestFinished(() => {
+    vi.unstubAllGlobals()
+  })
+  return { ...harness, writes }
+}
+
+it("covers the coworker inventory once and hands protected decisions to the owner", async () => {
+  const { search, context } = setup()
+  const rows = await search()
+  expect(rows.flatMap((row) => row.inventory).sort((a, b) => a - b)).toEqual(Array.from({ length: 22 }, (_, i) => 367 + i))
+  expect(rows.filter((row) => row.flow === "protected").flatMap((row) => row.inventory)).toEqual([371, 373, 379, 387, 388])
+  expect(rows.find((row) => row.key === "remove_from_chat")?.flow).toBe("form-confirmation")
+  context.update({ ...roster, route: "/jobs" })
+  expect(await search()).toEqual([])
+})
+
+it("withdraws confirmations after a current identity change and plugin disablement", async () => {
+  const { context, client, search, writes } = setup()
+  context.update({ ...roster, route: "/coworkers/9" })
+  context.publish({ current: target })
+  const [row] = await search("archive coworker")
+  const first = client.prepare(row)!
+  await first.execute()
+  context.publish({ current: { ...target, revision: "new" } })
+  await first.execute(true)
+  const second = client.prepare((await search("archive coworker"))[0])!
+  context.update({ ...roster, plugins: [] })
+  await second.execute(true)
+  expect(await search()).toEqual([])
+  expect(writes).toEqual([])
+})
+
+it("requires a returned choice and confirmation, then sends its exact revision once", async () => {
+  const { client, search, writes, signal } = setup()
+  const [row] = await search("restore")
+  expect(client.prepare(row, undefined, target)).toBeUndefined()
+  const [choice] = await client.lookup(row, "river", signal)
+  const prepared = client.prepare(row, undefined, choice)!
+  await prepared.execute()
+  expect(writes).toEqual([])
+  expect(await prepared.execute(true)).toMatchObject({ status: "completed" })
+  await prepared.execute(true)
+  expect(writes).toEqual([expect.stringMatching(/^POST \/api\/v1\/app\/coworkers\/9\/restore\?.*action_revision=older/)])
+})
+
+it("renders the registered plugin picker and cancels without archiving", async () => {
+  const { writes } = setup()
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <MemoryRouter initialEntries={["/coworkers"]}>
+        <ActionScope bootstrap={{ current_user: { id: 1, role: "user", admin: false, locale: "en" }, app: { enabled_plugins: ["coworkers"] } }}>
+          <CoworkerActions />
+        </ActionScope>
+      </MemoryRouter>
+    </QueryClientProvider>
+  )
+  fireEvent.click(screen.getByRole("button", { name: "Actions" }))
+  const modal = within(await screen.findByRole("dialog"))
+  const search = modal.getByRole("textbox")
+  fireEvent.change(search, { target: { value: "archive" } })
+  await modal.findByRole("button", { name: /Archive coworker/ })
+  fireEvent.keyDown(search, { key: "Enter" })
+  await modal.findByRole("button", { name: /@river/ })
+  fireEvent.click(modal.getByRole("button", { name: /← Archive coworker/ }))
+  expect(search).toHaveValue("archive")
+  fireEvent.click(await modal.findByRole("button", { name: /Archive coworker/ }))
+  fireEvent.click(await modal.findByRole("button", { name: /@river/ }))
+  expect(await modal.findByRole("heading", { name: /Archive coworker.*@river/ })).toBeVisible()
+  fireEvent.click(modal.getByRole("button", { name: "Cancel" }))
+  expect(screen.queryByRole("dialog")).toBeNull()
+  expect(writes).toEqual([])
+})

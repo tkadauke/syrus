@@ -5,6 +5,12 @@ module Api
         include Syrus::Host::ChatProviderOptions
         include Syrus::Host::AgentProviderCatalogOptions
 
+        around_action :validate_action_target, if: -> { params.key?(:action_account) || action_name == "action_check" }
+
+        def action_check
+          head :no_content
+        end
+
         def index
           coworkers = scope.includes(avatar_attachment: :blob).order(Arel.sql("LOWER(name) ASC"), :id).to_a
           weekly_spend = Coworkers::Activity.weekly_spend_by_coworker(
@@ -374,6 +380,81 @@ module Api
 
         private
 
+        # The route still selects the operation. The palette only supplies an
+        # additional precondition, including for submissions from a handoff.
+        def validate_action_target
+          actor = Syrus::Host::Current.user
+          key = action_name == "action_check" ? params[:command] : action_name
+          raise Syrus::Host::Actions::Stale if current_invocation_context || !Coworkers.enabled? ||
+            actor.reload.id.to_s != params[:action_account].to_s || key != params[:command]
+
+          return yield if key == "create"
+          if %w[destroy restore create_chat create_schedule].include?(action_name)
+            return with_profile_target(key, actor) { yield }
+          end
+
+          # Provisioning, remote checks and environment work have their own
+          # transaction boundaries. Do not hold row locks across remote calls.
+          if %w[action_check update test_remote environment_action fire_schedule].include?(action_name)
+            check_choice!(actor, key, lock: false)
+            yield
+          else
+            Coworkers::Coworker.transaction do
+              check_choice!(actor, key, lock: true)
+              yield
+            end
+          end
+        rescue Syrus::Host::Actions::Stale
+          render_error("stale_action", I18n.t("api.coworkers.stale_action"), status: :conflict)
+        end
+
+        def with_profile_target(key, actor)
+          target = { type: params[:action_type], id: params[:action_target], revision: params[:action_revision] }
+          Syrus::Host::Actions.with_targets!(
+            provider: Coworkers::Actions, command: "coworkers.controls.#{key}", account: actor.id,
+            type: Coworkers::Actions::TYPE, targets: [ target ],
+            scope: ->(user) { Coworkers::Actions.new(user, params[:id]).scope },
+            eligible: ->(user, record) {
+              choice = Coworkers::Actions.new(user, record.id).choices(key, "", 1).first
+              choice && !choice[:disabled]
+            },
+            revision: ->(record) { Coworkers::Actions.revision(record) }
+          ) do |_user, records|
+            yield
+            raise ActiveRecord::Rollback unless response.successful?
+
+            # Child creation consumes the reviewed parent revision as well.
+            records.first.touch if %w[create_chat create_schedule].include?(key)
+          end
+        end
+
+        def check_choice!(actor, key, lock:)
+          identity = params[:action_target].to_s
+          raise Syrus::Host::Actions::Stale unless identity.match?(/\A[1-9]\d{0,18}(?::[1-9]\d{0,18})?\z/)
+
+          parent, child = identity.split(":")
+          cleanup = Coworkers::Actions::CLEANUP.key?(key)
+          catalog = Coworkers::Actions.new(actor, cleanup ? nil : parent)
+          if lock && !cleanup
+            raise Syrus::Host::Actions::Stale unless catalog.scope.lock.first
+          end
+          row = catalog.choices(key, "", 1, child: cleanup ? parent : child, lock:).first
+          raise Syrus::Host::Actions::Stale unless row && !row[:disabled] && row[:id] == identity &&
+            row[:revision] == params[:action_revision] && row[:type] == params[:action_type]
+          return if action_name == "action_check"
+
+          if cleanup
+            raise Syrus::Host::Actions::Stale unless params[:attempt_id].to_s == parent
+          elsif key == "test_remote"
+            params[:workspace_repo] = catalog.scope.first!.workspace_repo
+          else
+            raise Syrus::Host::Actions::Stale unless params[:id].to_s == parent
+            expected = params.values_at(:schedule_id, :approval_id, :chat_id).compact.map(&:to_s)
+            raise Syrus::Host::Actions::Stale unless expected == Array(child)
+            params[:after_reply] = row[:after_reply] if key == "update_chat_agent"
+          end
+        end
+
         def environment_coworker
           return Coworkers::Coworker.includes(coworker_chats: :chat_session).find(params[:id]) if Syrus::Host::Current.user.admin?
 
@@ -472,7 +553,7 @@ module Api
           weekly_spend_usd ||= Coworkers::Activity.new(coworker: coworker, user: Syrus::Host::Current.user).week_spend
           {
             id: coworker.id, name: coworker.name, handle: coworker.handle, role_summary: coworker.role_summary,
-            state: coworker.state, accent_hex: coworker.accent_hex, avatar_key: coworker.avatar_key,
+            action_revision: Coworkers::Actions.revision(coworker), state: coworker.state, accent_hex: coworker.accent_hex, avatar_key: coworker.avatar_key,
             avatar_url: coworker.avatar_url, path: "/coworkers/#{coworker.id}",
             weekly_spend_usd: weekly_spend_usd
           }
