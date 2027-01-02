@@ -50,4 +50,27 @@ RSpec.describe "agent_insights actions", type: :request do
     expect(rows(current: target).pluck("key")).not_to include("review", "preview")
     expect(rows("review")).to be_empty
   end
+
+  it "saves 401 only for the selected repository, account and unchanged schedule" do
+    path = "/api/v1/app/repositories/#{repository.id}/insight_schedule_config"
+    target = rows("schedule").find { |row| row["id"] == repository.id.to_s }
+    get path
+    values = { action_account: user.id, action_revision: target.fetch("revision"),
+      schedule_revision: response.parsed_body.fetch("schedule_revision"),
+      enabled: true, min_jobs_since_last_run: 4, max_jobs_since_last_run: 9 }
+
+    [ { action_account: admin.id }, { action_revision: "old/name" } ].each do |change|
+      patch path, params: values.merge(change), as: :json
+      expect(response).to have_http_status(:conflict)
+    end
+    expect(AgentInsights::ScheduleConfig.for_repository(repository)).to be_nil
+
+    patch path, params: values, as: :json
+    expect(response).to have_http_status(:ok)
+    config = AgentInsights::ScheduleConfig.for_repository(repository)
+    expect(config).to have_attributes(enabled: true, min_jobs_since_last_run: 4, max_jobs_since_last_run: 9)
+    patch path, params: values.merge(enabled: false), as: :json
+    expect(response).to have_http_status(:conflict)
+    expect(config.reload).to be_enabled
+  end
 end
