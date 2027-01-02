@@ -303,6 +303,7 @@ admin-only:
   - app/controllers/api/v1/app/admin/provider_routing_holds_controller.rb
   - app/controllers/api/v1/app/admin/queue_controller.rb
   - app/controllers/api/v1/app/admin/recovery_controller.rb
+  - app/controllers/api/v1/app/admin/release_operations_controller.rb
   - app/controllers/api/v1/app/admin/restart_controller.rb
   - app/controllers/api/v1/app/admin/runtime_image_build_network_rules_controller.rb
   - app/controllers/api/v1/app/admin/runtime_images_controller.rb
@@ -568,6 +569,7 @@ behind `require_admin` unless a replacement admin authorization layer is added.
 | `app/controllers/api/v1/app/admin/queue_controller.rb` | admin-only | Reads queue/process state through admin-only payloads and user-aware filters. |
 | `app/controllers/api/v1/app/admin/restart_controller.rb` | admin-only | Writes the Rails.cache restart poison-pill and passes the current admin as actor for `AdminAction` audit logging. |
 | `app/controllers/api/v1/app/admin/runtime_image_build_network_rules_controller.rb` | admin-only | Manages runtime-image build network rules, stamping the current admin as rule actor and audit user. |
+| `app/controllers/api/v1/app/admin/release_operations_controller.rb` | admin-only | Checks that the current administrator matches the acting account, rejects delegated access and attributes release operations to that user. |
 | `app/controllers/api/v1/app/admin/runtime_images_controller.rb` | admin-only | Reads runtime-image health and audit exports; records the current admin as actor when queueing a reconcile. |
 | `app/controllers/api/v1/app/admin/spawned_processes_controller.rb` | admin-only | Lists and kills subprocesses through admin payloads, with the current admin passed for authorization/audit. |
 | `app/controllers/api/v1/app/admin/users_controller.rb` | admin-only | Lists user records through an admin payload with the current admin as actor. |

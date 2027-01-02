@@ -188,6 +188,7 @@ RSpec.describe "Frontend locale keys", type: :unit do
         nav_teams nav_plugins browser_errors.id browser_errors.revision_scope browser_errors.stack
         backend_exceptions.revision_scope backend_exceptions.backtrace users.col_admin users.col_agent
         users.ok users.info_admin teams.heading teams.col_name teams.name_label operational_logs.revision_scope
+        releaseActions.plugin releaseActions.version
         operational_logs.col_refs plugins.heading plugins.homepage plugins.version plugins.back_to_plugins
         plugins.col_tags installations.col_app_credential installations.col_pat_credential
         stuck.filter_status stuck.col_status console.runs_title queue.col_pid queue.col_threads

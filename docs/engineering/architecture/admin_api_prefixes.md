@@ -33,7 +33,14 @@ UI endpoints preserve the owning repair workflow's confirmation requirements.
 
 The plugin convergence read and local-quarantine recovery action are UI-only
 app-admin routes. Desired-state inspection and apply remain token-authenticated
-operator API operations under `/api/v1/admin/*`.
+operator API operations under `/api/v1/admin/*` for automation.
+
+The Actions menu and its protected admin screens use
+`/api/v1/app/admin/release_operations/*` to review selections, stage or
+discard plugin changes, cancel image builds, manage macOS worker releases
+and drains, and update coworker base releases. These UI requests bind the
+acting administrator to the account that opened Actions and recheck selected
+targets. The separate operator API remains the entry point for automation.
 
 The macOS worker updater routes under `/api/v1/app/admin/macos_worker_update`
 (desired release, status reports, and the release artifact download) are
@@ -47,8 +54,9 @@ catalog and registry-source management endpoints are page-shaped operations
 used by the administrator browser. The remaining installer routes are shared
 by the administrator page and the built-in CLI, which uses the authenticated
 app API; they stage uploads, registry or stored releases, removals,
-confirmations, and lockfile transfers. Fleet-wide
-desired-state application remains on the token-only operator API.
+confirmations, and lockfile transfers. The installer applies the revision
+reviewed on the Plugins screen. Automated fleet-wide application uses the
+token-only operator API.
 
 `POST /api/v1/admin/pending_actions/invoke` is the generic operator
 automation bridge for `PendingActions` operations. The request names an
