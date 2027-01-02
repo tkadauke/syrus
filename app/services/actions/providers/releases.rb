@@ -15,7 +15,7 @@ module Actions
       def self.lookup(key, query, context)
         return [] unless context.user.admin? && !context.cancelled?
 
-        new.lookup(key, query, context.limit)
+        new.lookup(key, query, context.limit, context)
       end
 
       def discover(context)
@@ -25,7 +25,7 @@ module Actions
         targets.each do |key, target|
           break if context.cancelled?
 
-          rows[key] = target.scope.exists? || I18n.t("api.release_actions.no_target")
+          rows[key] = target.choices(target.scope, 1, context).any? || I18n.t("api.release_actions.no_target")
         end
         if context.current&.fetch(:type) == "plugin"
           record = targets.fetch("configure").scope.find_by(id: context.current[:id])
@@ -37,7 +37,7 @@ module Actions
         rows
       end
 
-      def lookup(key, query, limit)
+      def lookup(key, query, limit, context = nil)
         if key == "clearQuarantine"
           return quarantines.select { |name, _| name.downcase.include?(query.downcase) }.first(limit).map do |name, reason|
             quarantine_choice(name, reason)
@@ -52,7 +52,7 @@ module Actions
           columns = target.columns.map { |column| "#{column} LIKE :q ESCAPE '!'" }
           scope = scope.where(columns.join(" OR "), q: match)
         end
-        scope.order(id: :desc).limit(limit).filter_map { |record| target.choice(record) }
+        target.choices(scope, limit, context)
       end
 
       def resolve!(key, identity, lock: false)
@@ -82,11 +82,18 @@ module Actions
       private
 
       Target = Data.define(:type, :scope, :columns, :label, :version) do
+        def choices(relation, limit, context)
+          relation.find_each(order: :desc, batch_size: Catalog::MAX).lazy
+            .take_while { !context&.cancelled? }
+            .filter_map { |record| choice(record) }.first(limit)
+        end
+
         def choice(record)
           text = label.call(record)
           return if text.blank?
 
-          { type:, id: record.id.to_s, revision: version.call(record), label: text.truncate(256) }
+          row = { type:, id: record.id.to_s, revision: version.call(record), label: text.truncate(256) }
+          row if Catalog.identity(row)
         end
       end
 
@@ -136,17 +143,21 @@ module Actions
             end
           end
           base = lambda do |scope, launch: false|
+            scope = scope.where(runtime_image_id: RuntimeImage.pullable.select(:id)) if launch
             target("base", scope.includes(:runtime_image), "platform", "status", "id") do |row|
-              next if launch && RuntimeImages::BaseReleases.new.launch_problems(row).any?
+              next if launch && RuntimeImages::BaseReleases.new.compatibility_problems(row).any?
 
               "##{row.id} · #{row.platform} · #{row.status} · #{row.digest} · #{row.supported_until&.iso8601}"
             end
           end
           drain = lambda do |scope|
-            target("drain", scope, "hostname", "worker_storage_key") do |row|
+            version = ->(row) { [ row.updated_at.utc.iso8601(6), row.desired_git_sha ].join("/") }
+            target("drain", scope, "hostname", "worker_storage_key", version:) do |row|
               "#{row.hostname} · #{row.worker_storage_key} · #{row.state} · #{row.desired_git_sha}"
             end
           end
+          forceable = MacosWorkerDrain.blocking_admission.where(force_terminate_at: nil, desired_git_sha: desired)
+          forceable = forceable.none if desired.blank?
           artifacts = ActiveStorage::Blob.where("key LIKE ?", "#{MacosWorkerRelease.key("")}%")
           artifacts = artifacts.where.not(key: MacosWorkerRelease.key(desired)) if desired.present?
           workers = InstanceVersion.fresh.where(role: "worker").where("capabilities LIKE ?", "%macos%")
@@ -173,7 +184,7 @@ module Actions
               "#{row.hostname} · #{row.version} → #{desired}" if desired.present? && MacosWorkerRelease.macos_worker?(row)
             end,
             "clearRollout" => drain.call(MacosWorkerDrain.active),
-            "forceTerminate" => drain.call(MacosWorkerDrain.blocking_admission.where(force_terminate_at: nil)),
+            "forceTerminate" => drain.call(forceable),
             "promote" => base.call(CoworkerBaseRelease.candidates, launch: true),
             "rollback" => base.call(CoworkerBaseRelease.retired, launch: true),
             "revoke" => base.call(CoworkerBaseRelease.where.not(status: "revoked")),
