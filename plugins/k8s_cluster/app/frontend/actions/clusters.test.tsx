@@ -51,13 +51,40 @@ it.each(["add", "edit", "remove", "namespace", "pods", "events", "logs"])("opens
   const h = setup()
   h.context.publish({ current: choice, focus: { type: "cluster_resource", id: "worker", revision: "7/pod/qa" } })
   const row = (await h.search()).find((item) => item.key === key)!
-  await h.client.prepare(row)!.execute()
+  const input = { namespace: key === "namespace" ? "prod" : "qa", pod: "worker", filter: "api" }
+  await h.client.prepare(row, input)!.execute()
   const url = new URL(h.assign.mock.calls[0][0], "https://example.org")
   expect(url.searchParams.get("operation")).toBe(key)
   if (key !== "add") expect(url.searchParams.get("target")).toBe("7")
-  if (row.flow === "picker") expect(url.searchParams.get("namespace")).toBe("qa")
+  if (row.flow === "picker") expect(url.searchParams.get("namespace")).toBe(input.namespace)
+  if (key === "pods" || key === "events") expect(url.searchParams.get("filter")).toBe("api")
   if (key === "logs") expect(url.searchParams.get("pod")).toBe("worker")
 })
+it.each(["namespace", "pods", "events", "logs"])("cancels %s without a choice", async (key) => {
+  const h = setup()
+  h.context.publish({ current: choice })
+  const row = (await h.search()).find((item) => item.key === key)!
+  expect(await h.client.prepare(row)!.execute()).toMatchObject({ status: "cancelled" })
+  expect(h.assign).not.toHaveBeenCalled()
+})
+
+it.each(["events", "pods"])("carries a namespace and filter for explicit %s targets", async (key) => {
+  const h = setup()
+  const row = (await h.search()).find((item) => item.key === key)!
+  const [target] = await h.client.lookup(row, "", h.signal)
+  await h.client.prepare(row, { namespace: "east", filter: "worker" }, target)!.execute()
+  const url = new URL(h.assign.mock.calls[0][0], "https://example.org")
+  expect(Object.fromEntries(url.searchParams)).toMatchObject({ target: "7", revision: "v1", namespace: "east", filter: "worker" })
+})
+
+it("does not substitute a same-named pod from a different namespace", async () => {
+  const h = setup()
+  h.context.publish({ current: choice, focus: { type: "cluster_resource", id: "worker", revision: "7/pod/qa" } })
+  const row = (await h.search()).find((item) => item.key === "logs")!
+  expect(await h.client.prepare(row, { namespace: "prod", pod: "worker" })!.execute()).toMatchObject({ status: "cancelled" })
+  expect(h.assign).not.toHaveBeenCalled()
+})
+
 it("tests an explicit cluster and withholds copy without a focused resource", async () => {
   const h = setup()
   const rows = await h.search()

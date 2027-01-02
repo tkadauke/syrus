@@ -1,5 +1,6 @@
 {
   "commands": {
+    "requested": "Cache clear requested. Confirmation is still required.",
     "cancelled": "Clear request cancelled.",
     "group": "Cache",
     "request": "Request cache clear",

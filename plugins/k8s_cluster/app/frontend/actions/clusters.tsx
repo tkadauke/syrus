@@ -11,13 +11,36 @@ function resource({ current, focus }: ActionContext) {
   return { kind, namespace, name: focus.id }
 }
 
+type Selection = { namespace?: string; pod?: string; filter?: string }
+
+function namespaceInput(input: unknown): Selection | null {
+  if (!input || typeof input !== "object" || !("namespace" in input)) return null
+  const namespace = input.namespace
+  if (typeof namespace !== "string" || namespace.length > 63 || (namespace && !/^[a-z0-9]([-a-z0-9]*[a-z0-9])?$/.test(namespace))) return null
+  return { namespace }
+}
+
+function podInput(input: unknown): Selection | null {
+  const selection = namespaceInput(input)
+  if (!selection?.namespace || !input || typeof input !== "object" || !("pod" in input)) return null
+  const pod = input.pod
+  if (typeof pod !== "string" || pod.length > 253 || !/^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$/.test(pod)) return null
+  return { ...selection, pod }
+}
+
+function filterInput(input: unknown): Selection | null {
+  if (!input || typeof input !== "object" || !("filter" in input) || typeof input.filter !== "string" || !input.filter.trim()) return null
+  const scope = "namespace" in input ? namespaceInput(input) : {}
+  return scope && { ...scope, filter: input.filter.trim() }
+}
+
 export default {
   source: "server",
   commands(context) {
     const t = i18n.getFixedT(null, "k8s_cluster", "commands")
     const target = context.current?.type === "cluster" ? "current" : "explicit"
     const base = (key: string, id: number) => ({ key, inventory: [id], label: t(key), group: t("group"), icon: GearIcon, aliases: [], eligible: () => true })
-    function open(operation: string, tab?: string) {
+    function open(operation: string, tab?: string, input?: Selection) {
       return async ({ context, targets }: ActionInvocation) => {
         const cluster = targets[0]
         const params = new URLSearchParams({ operation, account: String(context.account) })
@@ -29,17 +52,31 @@ export default {
         if (tab) {
           const selected = resource(context)
           const focus = context.focus
-          const namespace = selected?.namespace || (focus?.type === "cluster_namespace" && focus.revision === cluster.id ? focus.id : "")
+          const currentNamespace = selected?.namespace || (focus?.type === "cluster_namespace" && focus.revision === cluster.id ? focus.id : "")
+          if (operation !== "namespace" && currentNamespace && input?.namespace !== undefined && input.namespace !== currentNamespace)
+            return { status: "cancelled" } as const
+          if (input?.pod && selected?.kind === "pod" && selected.name !== input.pod)
+            return { status: "cancelled" } as const
+          const namespace = input?.namespace ?? currentNamespace
           params.set("tab", tab)
           if (namespace) params.set("namespace", namespace)
-          if (tab === "logs" && selected?.kind === "pod" && namespace) params.set("pod", selected.name)
+          if (input?.pod) params.set("pod", input.pod)
+          if (input?.filter) params.set("filter", input.filter)
         }
         window.location.assign("/k8s_clusters" + (tab ? "/" + cluster.id : "") + "?" + params)
         return { status: "handoff" } as const
       }
     }
-    function browse(key: string, id: number, tab: string): ActionCommand {
-      return { ...base(key, id), target, flow: "picker", prepare: actionAdapter(() => null, open(key, tab)) }
+    function browse(key: string, id: number, tab: string, parse: (input: unknown) => Selection | null): ActionCommand {
+      return {
+        ...base(key, id),
+        target,
+        flow: "picker",
+        prepare: actionAdapter(parse, async (request, input) => {
+          if (!input) return { status: "cancelled" }
+          return open(key, tab, input)(request)
+        })
+      }
     }
     return [
       { ...base("add", 584), target: "global", flow: "protected", handoff: open("add") },
@@ -60,10 +97,10 @@ export default {
           }
         )
       },
-      browse("namespace", 588, "workloads"),
-      browse("pods", 589, "workloads"),
-      browse("logs", 590, "logs"),
-      browse("events", 591, "events"),
+      browse("namespace", 588, "workloads", namespaceInput),
+      browse("pods", 589, "workloads", filterInput),
+      browse("logs", 590, "logs", podInput),
+      browse("events", 591, "events", filterInput),
       {
         ...base("copy", 592),
         target: "focus",

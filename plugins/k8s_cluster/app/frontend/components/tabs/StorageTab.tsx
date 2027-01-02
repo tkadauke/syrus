@@ -2,14 +2,14 @@ import { useQuery } from "@tanstack/react-query"
 import { PanelMessage } from "@app/components/PanelMessage"
 import { useT } from "@app/hooks/useT"
 import { errorMessage } from "@app/lib/errorMessage"
-import { fetchKubernetesPersistentVolumeClaims, type KubernetesPersistentVolumeClaimRow } from "../../api/kubernetesResources"
+import { type ClusterTarget, fetchKubernetesPersistentVolumeClaims, type KubernetesPersistentVolumeClaimRow } from "../../api/kubernetesResources"
 import { formatAge } from "../../lib/k8sFormat"
 import { KubernetesResourceTable, type KubernetesResourceTableColumn } from "../KubernetesResourceTable"
 import { DetailNameButton, ResourceDetailDrawer, useResourceDetail } from "../ResourceDetailDrawer"
 import { StatusBadge } from "../StatusBadge"
 import { SearchNoMatches, TableSearch, TruncatedNotice, matchesSearch, useTableSearch } from "../TableTools"
 
-export function StorageTab({ clusterId, namespace }: { clusterId: number; namespace: string | null }) {
+export function StorageTab({ clusterId, namespace }: { clusterId: ClusterTarget; namespace: string | null }) {
   const { t } = useT("k8s_cluster")
   const detail = useResourceDetail()
   const { query, setQuery } = useTableSearch()

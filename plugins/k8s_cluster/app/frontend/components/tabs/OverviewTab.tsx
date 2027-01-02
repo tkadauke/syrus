@@ -5,6 +5,7 @@ import { classes } from "@app/components/ui/classes"
 import { useT } from "@app/hooks/useT"
 import { errorMessage } from "@app/lib/errorMessage"
 import {
+  type ClusterTarget,
   fetchKubernetesNamespaces,
   fetchKubernetesNodes,
   fetchKubernetesOverview,
@@ -17,7 +18,7 @@ import { DetailNameButton, ResourceDetailDrawer, useResourceDetail } from "../Re
 import { StatusBadge } from "../StatusBadge"
 import { SearchNoMatches, TableSearch, TruncatedNotice, matchesSearch, useTableSearch } from "../TableTools"
 
-export function OverviewTab({ clusterId }: { clusterId: number }) {
+export function OverviewTab({ clusterId }: { clusterId: ClusterTarget }) {
   const { t } = useT("k8s_cluster")
   const restoredHeadingGutter = usePageGutterRestoreClassName("padding")
   const sectionHeadingClassName = classes("text-xs font-semibold uppercase text-gray-500 dark:text-gray-400", restoredHeadingGutter)

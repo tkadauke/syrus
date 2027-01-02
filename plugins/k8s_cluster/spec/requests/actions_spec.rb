@@ -15,6 +15,21 @@ RSpec.describe "k8s_cluster actions", type: :request do
     response.parsed_body.fetch("rows") if response.successful?
   end
 
+  it "rejects a different account or a repointed cluster before reading resources" do
+    cluster = Factories.kubernetes_cluster(label: "West")
+    base = "/api/v1/app/admin/kubernetes_clusters"
+    get base, params: { account: admin.id }
+    row = response.parsed_body.fetch("kubernetes_clusters").find { |item| item["id"] == cluster.id }
+    guard = { account: admin.id, revision: row.fetch("revision") }
+    get "#{base}/#{cluster.id}/namespaces", params: guard.merge(account: admin.id + 1)
+    expect(response).to have_http_status(:conflict)
+    cluster.update!(api_server_url: "https://replacement.invalid")
+    %w[namespaces pods events pods/web/logs].each do |resource|
+      get "#{base}/#{cluster.id}/#{resource}", params: guard.merge(namespace: "qa")
+      expect(response).to have_http_status(:conflict)
+    end
+  end
+
   it "withdraws commands on disablement or loss of administrator access" do
     expect(read).to be_present
     member = Factories.user(global_role: "user")

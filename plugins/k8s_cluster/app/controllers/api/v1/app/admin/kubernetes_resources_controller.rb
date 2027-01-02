@@ -194,6 +194,11 @@ module Api
 
           def set_cluster
             @cluster = Syrus::Host::KubernetesCluster.find(params[:id])
+            return unless params.key?(:account) || params.key?(:revision)
+            return if current_user.id.to_s == params[:account] && !Syrus::Host::Current.delegated_repository_ids &&
+              @cluster.updated_at.utc.iso8601(6) == params[:revision]
+
+            head :conflict
           end
 
           def require_k8s_cluster_enabled

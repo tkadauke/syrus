@@ -2,14 +2,14 @@ import { useQuery } from "@tanstack/react-query"
 import { PanelMessage } from "@app/components/PanelMessage"
 import { useT } from "@app/hooks/useT"
 import { errorMessage } from "@app/lib/errorMessage"
-import { fetchKubernetesNodes, type KubernetesNodeRow } from "../../api/kubernetesResources"
+import { type ClusterTarget, fetchKubernetesNodes, type KubernetesNodeRow } from "../../api/kubernetesResources"
 import { formatAge, formatKubernetesCpu, formatKubernetesMemory } from "../../lib/k8sFormat"
 import { KubernetesResourceTable, type KubernetesResourceTableColumn } from "../KubernetesResourceTable"
 import { DetailNameButton, ResourceDetailDrawer, useResourceDetail } from "../ResourceDetailDrawer"
 import { StatusBadge } from "../StatusBadge"
 import { SearchNoMatches, TableSearch, TruncatedNotice, matchesSearch, useTableSearch } from "../TableTools"
 
-export function NodesTab({ clusterId }: { clusterId: number }) {
+export function NodesTab({ clusterId }: { clusterId: ClusterTarget }) {
   const { t } = useT("k8s_cluster")
   const detail = useResourceDetail()
   const { query, setQuery } = useTableSearch()
