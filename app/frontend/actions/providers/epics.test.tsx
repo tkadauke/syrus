@@ -26,7 +26,7 @@ function setup(key: string, details = {}, current = true, status = 200) {
     }
     throw Error(input)
   })
-  return { ...harness, writes }
+  return { ...harness, search: harness.searchAll, writes }
 }
 
 it("maps all twenty inventory IDs to their Epic commands and resolves current or explicit targets", () => {

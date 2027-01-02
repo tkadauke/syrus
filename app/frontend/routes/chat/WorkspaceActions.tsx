@@ -5,6 +5,8 @@ import type { ActionContext } from "../../actions/context"
 import type { Choice, Row } from "../../actions/types"
 import { NoticeToast } from "../../components/NoticeToast"
 import { Button, Input, Modal } from "../../components/ui"
+import { useShortcutPreferences } from "../../contexts/ShortcutsContext"
+import { matches, owned } from "../../shortcuts/keyboard"
 import { hasDismissLayers } from "../../lib/dismissLayers"
 import { useT } from "../../hooks/useT"
 
@@ -17,16 +19,17 @@ export function WorkspaceActions(props: Props) {
   const { t } = useT("chat")
   const [open, setOpen] = useState(false)
   const [notice, setNotice] = useState("")
+  const { singleCharacter } = useShortcutPreferences()
   const enabled = context?.snapshot().plugins.includes(props.provider.split(".")[0])
   useEffect(() => {
-    if (!enabled || open) return
+    if (!enabled || open || !singleCharacter) return
     function shortcut(event: KeyboardEvent) {
-      if (event.key !== ">" || event.repeat || event.isComposing || event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey) return
+      if (event.repeat || !matches(event, ">", false) || owned(event, false, false)) return
       if (
         // Inline editor toolbars can use aria-modal even when no overlay is open.
         hasDismissLayers() ||
         document.querySelector('dialog[open], [aria-modal="true"]:is([aria-labelledby],[aria-label],[role="alertdialog"])') ||
-        (event.target instanceof Element && event.target.closest('input,textarea,select,[contenteditable],[role=textbox],[aria-modal="true"]'))
+        (event.target instanceof Element && event.target.closest('[aria-modal="true"]'))
       )
         return
       event.preventDefault()
@@ -34,7 +37,7 @@ export function WorkspaceActions(props: Props) {
     }
     document.addEventListener("keydown", shortcut)
     return () => document.removeEventListener("keydown", shortcut)
-  }, [enabled, open])
+  }, [enabled, open, singleCharacter])
   if (!context || !enabled) return null
   return (
     <>

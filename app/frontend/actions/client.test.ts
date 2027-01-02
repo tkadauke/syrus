@@ -18,7 +18,7 @@ beforeEach(() => {
 function setup(options: Partial<Provider> = {}, hooks = {}) {
   const harness = actionHarness({ source: "browser", commands: () => [fixtureCommand()], ...options }, hooks)
   onTestFinished(harness.dispose)
-  return harness
+  return { ...harness, search: harness.searchAll }
 }
 
 it("matches aliases and consumes a reviewed operation once, including concurrent submissions", async () => {
