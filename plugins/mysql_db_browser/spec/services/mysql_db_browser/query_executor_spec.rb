@@ -30,6 +30,14 @@ RSpec.describe MysqlDbBrowser::QueryExecutor do
   end
 
   describe "#execute" do
+    it "refuses a destination changed between loading the editor profile and opening its session" do
+      selected = Factories.mysql_connection
+      executor = described_class.new(selected)
+      MysqlConnection.find(selected.id).update!(host: "replacement.example", updated_at: 1.minute.from_now)
+      expect(Mysql2::Client).not_to receive(:new)
+      expect { executor.execute("SELECT 1", user:) }.to raise_error(described_class::Unavailable)
+    end
+
     it "keeps rejected SQL literals out of persisted audit rows without leasing a credential" do
       expect(Mysql2::Client).not_to receive(:new)
       [

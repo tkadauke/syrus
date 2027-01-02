@@ -107,7 +107,7 @@ module MysqlDbBrowser
         consumer: tool_name || CredentialMaterial::ADMIN_TOOL_NAME)
       raise Unavailable, "Database connection unavailable" unless service
 
-      service.with_mysql_client(connection.id, &block)
+      service.with_mysql_client(connection.id, expected_updated_at: connection.updated_at, &block)
     rescue CredentialStore::DatabaseConnections::Unavailable => e
       raise Unavailable, e.message
     end

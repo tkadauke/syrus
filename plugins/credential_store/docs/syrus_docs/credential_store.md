@@ -66,6 +66,19 @@ They intentionally do not store payload material. Credentials are
 revocation-only at the model layer so destroying a credential cannot delete its
 audit history.
 
+## Vault actions
+
+**Create credential** opens the protected form. Choose a credential you
+manage for **Edit credential**, **Rotate credential** or **Revoke credential**.
+Rotation and revocation require an active credential. Review the selected
+name and scope before confirming. Enter secrets only in Credential Store.
+
+For SSH enrollment, **Probe host key** focuses the primary host and
+**Inspect host key** focuses the manual known-hosts line. Use the form to
+discover or validate a key. Verify its fingerprint through an independent
+channel. **Confirm host key** takes you to the confirmation control for that
+candidate. Enrollment still requires your confirmation in the form.
+
 ## Brokered Tool Access
 
 The plugin exposes a Ruby broker API for other bundled plugins that declare

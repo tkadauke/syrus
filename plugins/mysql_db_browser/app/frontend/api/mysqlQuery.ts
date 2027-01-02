@@ -1,3 +1,4 @@
+import { type BrowserTarget, schemaPath, profileId } from "./browserTarget"
 import { getJson, postJson } from "@app/api/client"
 import type { FilterSchemaField } from "@app/components/FilterBar"
 
@@ -30,12 +31,13 @@ export type MysqlContentResult = MysqlQueryResult & {
   next_offset?: number
 }
 
-export function executeMysqlQuery(connectionId: number, sql: string) {
-  return postJson<MysqlQueryResult>(`/api/v1/app/admin/mysql_connections/${connectionId}/query`, { mysql_query: { sql } })
+export function executeMysqlQuery(connectionId: BrowserTarget, sql: string) {
+  const review = typeof connectionId === "number" ? {} : { engine: connectionId.engine, revision: connectionId.revision }
+  return postJson<MysqlQueryResult>(`/api/v1/app/admin/mysql_connections/${profileId(connectionId)}/query`, { ...review, mysql_query: { sql } })
 }
 
 export function fetchMysqlTableContent(
-  connectionId: number,
+  connectionId: BrowserTarget,
   database: string,
   table: string,
   params: { q?: string; sort_by?: string; sort_dir?: "asc" | "desc"; page?: number; offset?: number; per_page?: number }
@@ -48,9 +50,7 @@ export function fetchMysqlTableContent(
   if (params.offset !== undefined) search.set("offset", String(params.offset))
   if (params.per_page) search.set("per_page", String(params.per_page))
 
-  const query = search.toString()
-  const path = `/api/v1/app/admin/mysql_connections/${connectionId}/schema/${encodeURIComponent(database)}/tables/${encodeURIComponent(table)}/content`
-  return getJson<MysqlContentResult>(query ? `${path}?${query}` : path)
+  return getJson<MysqlContentResult>(schemaPath(connectionId, `/${encodeURIComponent(database)}/tables/${encodeURIComponent(table)}/content`, search))
 }
 
 // Query builder spec - mirrors MysqlDbBrowser::QueryBuilderCompiler's spec
@@ -86,11 +86,10 @@ export type MysqlQueryBuilderSpec = {
   limit?: number
 }
 
-export function fetchMysqlQueryBuilderResult(connectionId: number, database: string, spec: MysqlQueryBuilderSpec, params: { q?: string } = {}) {
+export function fetchMysqlQueryBuilderResult(connectionId: BrowserTarget, database: string, spec: MysqlQueryBuilderSpec, params: { q?: string } = {}) {
   const search = new URLSearchParams()
   search.set("spec", JSON.stringify(spec))
   if (params.q) search.set("q", params.q)
 
-  const path = `/api/v1/app/admin/mysql_connections/${connectionId}/schema/${encodeURIComponent(database)}/query_builder`
-  return getJson<MysqlContentResult>(`${path}?${search.toString()}`)
+  return getJson<MysqlContentResult>(schemaPath(connectionId, `/${encodeURIComponent(database)}/query_builder`, search))
 }

@@ -1,3 +1,4 @@
+import { type BrowserTarget } from "../api/browserTarget"
 import { useQuery } from "@tanstack/react-query"
 import { useState } from "react"
 import { Surface, Text } from "@app/components/ui"
@@ -29,7 +30,7 @@ const CANNED_QUERIES = [
   }
 ] as const
 
-export function MysqlLiveTab({ connectionId }: { connectionId: number }) {
+export function MysqlLiveTab({ connectionId }: { connectionId: BrowserTarget }) {
   const { t } = useT("mysql_db_browser")
   const [selectedId, setSelectedId] = useState<(typeof CANNED_QUERIES)[number]["id"]>(CANNED_QUERIES[0].id)
   const canned = CANNED_QUERIES.find((query) => query.id === selectedId) ?? CANNED_QUERIES[0]

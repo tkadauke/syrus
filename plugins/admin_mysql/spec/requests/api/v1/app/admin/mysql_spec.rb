@@ -49,11 +49,26 @@ RSpec.describe "API: /api/v1/app/admin/mysql", type: :request do
 
   include MysqlDiagnostics
 
+  it "withdraws termination targets when MySQL cannot report statement events" do
+    sign_in_as(admin)
+    PluginRecord.find_by!(name: "admin_mysql").update!(enabled: true)
+    stub_mysql(processes: [ { "Id" => 12, "Command" => "Query", "Info" => "SELECT 123" } ])
+    allow(mysql_connection).to receive(:exec_query).with(/events_statements_current/).and_raise(ActiveRecord::StatementInvalid)
+    post "/api/v1/app/actions/lookup", params: { account: admin.id, provider: "admin_mysql.queries", route: "/",
+      selection: [], command: "terminate", query: "" }, as: :json
+    expect(parse_body).to include("rows" => [], "failed" => false)
+    post "/api/v1/app/admin/mysql/kill_query", params: { thread_id: 12, revision: "stale" }, as: :json
+    expect(parse_body).to include("killed" => false)
+    expect(mysql_connection).not_to have_received(:execute).with(/KILL/)
+  end
+
   it "keeps SQL out of Actions and declines a replacement statement on the reviewed thread" do
     sign_in_as(admin)
     PluginRecord.find_by!(name: "admin_mysql").update!(enabled: true)
     process = { "Id" => 12, "Command" => "Query", "Info" => "SELECT 123" }
     stub_mysql(processes: [ process, { "Id" => 13, "Command" => "Sleep" } ])
+    process.merge!("THREAD_ID" => 42, "EVENT_ID" => 7)
+    allow(mysql_connection).to receive(:exec_query).with(/events_statements_current/) { [ process.dup ] }
     post "/api/v1/app/actions/lookup", params: { account: admin.id, provider: "admin_mysql.queries", route: "/",
       selection: [], command: "terminate", query: "" }, as: :json
     row = parse_body.fetch("rows").sole
@@ -64,7 +79,18 @@ RSpec.describe "API: /api/v1/app/admin/mysql", type: :request do
     post "/api/v1/app/admin/mysql/kill_query", params: { thread_id: 12, revision: row["revision"] }
     expect(parse_body).to include("killed" => false)
     expect(mysql_connection).not_to have_received(:execute).with(/KILL/)
-    process["Info"] = "SELECT 123"
+    process.merge!("Info" => "SELECT 123", "EVENT_ID" => 9)
+    post "/api/v1/app/admin/mysql/kill_query", params: { thread_id: 12, revision: row["revision"] }
+    expect(parse_body).to include("killed" => false)
+    process["EVENT_ID"] = nil
+    post "/api/v1/app/admin/mysql/kill_query", params: { thread_id: 12, revision: row["revision"] }
+    expect(parse_body).to include("killed" => false)
+    expect(mysql_connection).not_to have_received(:execute).with(/KILL/)
+
+    process["EVENT_ID"] = 10
+    post "/api/v1/app/actions/lookup", params: { account: admin.id, provider: "admin_mysql.queries", route: "/",
+      selection: [], command: "terminate", query: "" }, as: :json
+    row = parse_body.fetch("rows").sole
     post "/api/v1/app/admin/mysql/kill_query", params: { thread_id: 12, revision: row["revision"] }
     expect(parse_body).to include("killed" => true, "thread_id" => 12)
   end

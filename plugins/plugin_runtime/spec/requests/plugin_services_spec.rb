@@ -189,6 +189,22 @@ RSpec.describe "API: admin plugin services", type: :request do
     expect(json.dig("error", "code")).to eq("forbidden")
   end
 
+  it "explains manager failures before explicit selection and recovers on rediscovery" do
+    sign_in_as(admin)
+    params = { account: admin.id, provider: "plugin_runtime.services", route: "/", selection: [] }
+    %w[services volumes].each { |path| stub_request(:get, "#{manager}/v1/#{path}").to_return(status: 503) }
+    post "/api/v1/app/actions/discover", params: params, as: :json
+    statuses = json.fetch("rows").index_by { |row| row.fetch("key") }
+    %w[start stop restart logs remove].each { |key| expect(statuses.fetch(key)["disabled"]).to be_present }
+
+    stub_request(:get, "#{manager}/v1/services").to_return(body: { services: [] }.to_json)
+    post "/api/v1/app/actions/discover", params: params, as: :json
+    expect(json.fetch("rows")).to include(include("key" => "start", "disabled" => nil), include("key" => "remove", "disabled" => be_present))
+    stub_request(:get, "#{manager}/v1/volumes").to_return(body: { volumes: [] }.to_json)
+    post "/api/v1/app/actions/discover", params: params, as: :json
+    expect(json.fetch("rows")).to include(include("key" => "remove", "disabled" => nil))
+  end
+
   it "only offers applicable service Actions and refuses a changed container after confirmation" do
     sign_in_as(admin)
     service = { service: "git-mirror", state: "running", container_id: "original" }
@@ -217,6 +233,7 @@ RSpec.describe "API: admin plugin services", type: :request do
 
   it "restricts volume Actions to unused rows and checks again before deletion" do
     sign_in_as(admin)
+    stub_request(:get, "#{manager}/v1/services").to_return(body: { services: [] }.to_json)
     volume = { name: "cache", in_use: false }
     stub_request(:get, "#{manager}/v1/volumes").to_return(status: 200, body: { volumes: [ volume, { name: "live", in_use: true } ] }.to_json)
     post "/api/v1/app/actions/lookup", params: { account: admin.id, provider: "plugin_runtime.services", route: "/",

@@ -85,7 +85,7 @@ module MysqlDbBrowser
         consumer: tool_name || dialect.admin)
       raise Unavailable, "Database connection unavailable" unless service
 
-      dialect.metadata(service, connection.id, &block)
+      dialect.metadata(service, connection, &block)
     rescue CredentialStore::DatabaseConnections::Unavailable => e
       raise Unavailable, e.message
     end
