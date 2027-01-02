@@ -49,9 +49,12 @@ it.each([
   const [choice] = await client.lookup(row, "", signal)
   const prepared = client.prepare(row, undefined, choice)!
   if (prepared.confirmation) expect(await prepared.execute()).toBeUndefined()
-  expect(await prepared.execute(true)).toMatchObject({ status: "completed" })
+  expect(await prepared.execute(true)).toMatchObject({ status: "completed", message: "Saved", invalidate: ["memories"] })
   const [url, init] = fetch.mock.calls.at(-1)!
-  expect(String(url).split("?")[0]).toBe(path)
+  const request = new URL(String(url), window.location.origin)
+  expect(request.pathname).toBe(path)
+  expect(request.searchParams.get("action_account")).toBe(String(scope.account))
+  expect(request.searchParams.get("action_revision")).toBe(choice.revision)
   expect(init?.method).toBe(method)
 })
 

@@ -260,6 +260,7 @@ per-user/private:
   - plugins/incidents/app/controllers/api/v1/app/incidents_controller.rb
   - plugins/operator_briefing/app/controllers/api/v1/app/operator_briefing/briefings_controller.rb
   - plugins/operator_briefing/app/controllers/api/v1/app/operator_briefing/feedbacks_controller.rb
+  - plugins/operator_briefing/app/controllers/api/v1/app/operator_briefing/reading_guard.rb
   - plugins/operator_briefing/app/controllers/api/v1/app/operator_briefing/source_preferences_controller.rb
   - plugins/operator_briefing/app/controllers/api/v1/app/operator_briefing/subscriptions_controller.rb
   - plugins/operator_briefing/app/controllers/api/v1/app/operator_briefing/topics_controller.rb
