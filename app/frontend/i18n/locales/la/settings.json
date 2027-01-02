@@ -34,6 +34,7 @@
     "createBridge": "Tesseram pontis MCP crea",
     "revokeBridge": "Tesseram pontis MCP revoca",
     "desktopDetail": "Tesseram API communem applicationi et CLI creat. Applicatio eam sponte accipit.",
+    "clearNamedCredential": "{{name}} dele",
     "confirmClear": "{{name}} ex ratione tua delere?",
     "unsupported": "Hoc navigatrum claves aditus non sustinet.",
     "unavailable": "Actio non praesto est. Paginam renova et iterum tempta.",
