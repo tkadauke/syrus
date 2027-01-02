@@ -89,3 +89,56 @@ test("moving the cursor keeps filters intact and scrolls only the rail", async (
   expect(await stages.evaluate((node) => node.scrollLeft)).toBe(before)
   await expect(page.getByTestId("history-rail-cursor")).toBeInViewport()
 })
+
+test("opening a live Epic leaves the filtered Pipeline in the chat dialog", async ({ page }) => {
+  test.slow()
+  const epic = { id: 1, slug: "EPIC-1", title: "Preview the operator workflow" }
+  await page.route("**/api/v1/app/repositories/1/sdlc_pipeline*", (route) =>
+    route.fulfill({
+      json: {
+        ...body,
+        stages: [{ ...stage, key: "ready", label: "Ready", total: 2 }],
+        groups: [{ key: "epic:1", label: epic.title, epic, total: 2, stage_totals: { ready: 2 } }]
+      }
+    })
+  )
+  await signInAsDemo(page)
+  await page.getByRole("link", { name: "Preview walkthrough" }).click()
+  await expect(page.getByTestId("chat-message-stream")).toBeVisible()
+  const chatUrl = page.url()
+  await page.evaluate(() => {
+    window.dispatchEvent(
+      new CustomEvent("syrus:tool-presentation", {
+        detail: {
+          chat_session_id: location.pathname.split("/").pop(),
+          title: "Repository Pipeline",
+          path: "/repositories/1/plugin/sdlc-pipeline?q=chat-filter"
+        }
+      })
+    )
+  })
+  const dialog = page.getByRole("dialog", { name: "Repository Pipeline" })
+  const board = dialog.frameLocator("iframe")
+  const link = board.getByRole("link", { name: new RegExp(epic.title) })
+  await expect(link).toBeVisible()
+  const boardUrl = await link.evaluate((node) => node.ownerDocument.URL)
+  await expect(board.getByTestId("history-rail-label").nth(6)).toBeAttached()
+  const rail = board.getByTestId("history-rail-scroll")
+  const scroll = await rail.evaluate((node) => {
+    node.scrollTop = 100
+    return node.scrollTop
+  })
+  expect(scroll).toBeGreaterThan(0)
+  const popup = page.waitForEvent("popup")
+  await link.click()
+  const detail = await popup
+  await expect(detail).toHaveURL("/epics/EPIC-1")
+  await expect(detail.getByRole("heading", { name: new RegExp(epic.title) })).toBeVisible()
+  await expect(detail.getByRole("navigation", { name: "Account" })).toHaveCount(1)
+  await expect(page).toHaveURL(chatUrl)
+  expect(await link.evaluate((node) => node.ownerDocument.URL)).toBe(boardUrl)
+  await expect(link).toBeVisible()
+  await expect(board.getByRole("button", { name: "Chat is 8" })).toBeVisible()
+  await expect(board.locator("[data-sidebar-account-footer]")).toHaveCount(0)
+  expect(await rail.evaluate((node) => node.scrollTop)).toBe(scroll)
+})
