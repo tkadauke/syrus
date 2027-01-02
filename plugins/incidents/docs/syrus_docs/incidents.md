@@ -650,3 +650,7 @@ Enter the time the intervention took effect when marking impact mitigated.
 Missing times stay unknown and are excluded from averages. The original
 detection time applies only to the first episode. When reopening, enter
 the new detection time if you know it.
+
+## Find settings in Admin
+
+In Admin, search for **L1 update interval** or **L3 review** to open the corresponding timing setting in the Incidents plugin configuration.

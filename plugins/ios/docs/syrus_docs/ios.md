@@ -328,3 +328,7 @@ session is still choosing its device.
 Coverage note: this provider has been exercised only against fakes (a fake relay,
 driver and command runner). It has not run against a real simulator, idb or
 `xcodebuild`.
+
+## Find settings in Admin
+
+In Admin, search for **Zealot base URL** or **Apple team ID** to open the corresponding iOS plugin setting. Search lists credential fields without their saved values.

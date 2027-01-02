@@ -30,6 +30,16 @@ RSpec.describe "API: /api/v1/app/credential_store/credentials", type: :request d
     }.merge(attrs))
   end
 
+  it "indexes configurable credential fields by opaque id without values or names" do
+    record = create_credential(name: "private-example", payload: "secret-value")
+    sign_in_as(admin)
+    get "/api/v1/app/admin/plugin_pages"
+    fields = parse_body.fetch("pages").find { |page| page["id"] == "credential_store.credentials" }.fetch("settings")
+    expect(fields).to include(include("id" => "credential-#{record.id}-expires_at", "context" => "##{record.id}"))
+    expect(fields).not_to include(include("id" => "credential-#{record.id}-ssh_host"))
+    %w[private-example secret-value deploy-bot].each { |value| expect(fields.to_json).not_to include(value) }
+  end
+
   it "lists only visible credentials and never returns payload material" do
     visible = create_credential(scope_type: "user", scope_id: operator.id, payload: "visible-secret")
     hidden = create_credential(scope_type: "user", scope_id: other_user.id, owner_user: other_user, payload: "hidden-secret")

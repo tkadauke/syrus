@@ -1,0 +1,10 @@
+{
+  "admin_config": {
+    "zealot_base_url": "URL basalis Zealot",
+    "zealot_token_credential": "Documentum tesserae API Zealot",
+    "asc_api_key_credential": "Documentum clavis API App Store Connect (.p8)",
+    "asc_key_id_credential": "Documentum indicis clavis App Store Connect",
+    "asc_issuer_id_credential": "Documentum indicis auctoris App Store Connect",
+    "apple_team_id": "Index turmae Apple"
+  }
+}

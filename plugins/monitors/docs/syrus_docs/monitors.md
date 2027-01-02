@@ -1122,3 +1122,7 @@ enforces two instance settings: step results are kept
 and logs) `artifact_retention_days` (default 14). A run stays after its step
 results are purged, so history and pass rates survive. A dry-run record that is
 older than the step result retention is deleted with its results.
+
+## Find settings in Admin
+
+In Admin, search for **Runner pool size**, **Step result retention** or **Artifact retention** to open that field in the Monitors plugin configuration.

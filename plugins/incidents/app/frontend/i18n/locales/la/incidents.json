@@ -1,4 +1,10 @@
 {
+  "admin_config": {
+    "l1_minutes": "Intervallum nuntiorum L1 (minuta)",
+    "l2_minutes": "Intervallum nuntiorum L2 (minuta)",
+    "urgent_review_days": "Recognitio L1 et L2 (dies operosi)",
+    "l3_review_days": "Recognitio L3 (dies operosi)"
+  },
   "mentionReader": "Lectorem commemora",
   "latestStart": "Initium novissimi effectus",
   "proposedEnd": "Finis effectus propositus",

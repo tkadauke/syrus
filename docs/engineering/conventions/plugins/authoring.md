@@ -3195,6 +3195,19 @@ Admin-page plugins should declare:
 
 - `admin_page` provider metadata with `id`, fallback `label`, `label_key`,
   `path`, `paths`, `component`, `order`, and optionally `group_id`.
+- Optional `settings:` on an admin page accepts an array or a callable returning
+  entries such as `{ id: "sync-period", label_key: "example:sync.period" }`.
+  The callable runs for the admin index after page authorization. Include only
+  available controls. Use a stable identifier per repeated row and a safe
+  `context_key` or `context` (a declared provider label or opaque record ID).
+  Keep saved values, credential names and secrets out of every property.
+  Put the same `data-setting="sync-period"` on the rendered field row.
+  For a conditional editor, `useAdminSetting()` from `@app/components/ui`
+  returns the authorized destination’s `id` and navigation `key`. Reveal
+  the corresponding row without submitting. Mark a portaled editor with
+  `data-setting-portal={target?.id}`. Editable `config_schema` fields are
+  indexed automatically. Translate their labels under
+  `<plugin>:admin_config.<key>` or provide a `label_key`.
 - install-time `frontend.routes` metadata mapping component keys such as
   `syrus_dev/AdminPerformance` to plugin frontend files.
 - install-time `frontend.i18n` metadata listing plugin locale files.

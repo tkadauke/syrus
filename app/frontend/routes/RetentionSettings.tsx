@@ -1,5 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import type { FormEvent, ReactNode } from "react"
+import { retentionFields } from "./appChromeV2/adminSearchFields"
+import { useSettingDestination } from "../components/settingsSearch/useSettingDestination"
 import { useEffect, useState } from "react"
 import { fetchRetentionArchives, type RetentionArchiveRow } from "../api/retentionArchives"
 import { fetchRetentionSettings, updateRetentionSettings, type RetentionSettingsPayload, type RetentionTableRow } from "../api/retentionSettings"
@@ -61,6 +63,8 @@ export function RetentionSettings() {
 }
 
 function RetentionSettingsView({ payload, onNotice }: { payload: RetentionSettingsPayload; onNotice: (message: string | null) => void }) {
+  const { t } = useT("admin")
+  useSettingDestination(retentionFields(t, payload.tables))
   return (
     <>
       <AvailableSpaceCard onNotice={onNotice} payload={payload} />
@@ -107,11 +111,11 @@ function CoworkerEnvironmentRecoveryCard({ payload, onNotice }: { payload: Reten
       >
         <label className="text-xs text-text-secondary">
           {t("retention_settings.rollback_count_label")}
-          <Input className="mt-1 w-32" min={0} onChange={(event) => setRollbackCount(event.target.value)} type="number" value={rollbackCount} />
+          <Input id="retention-rollback" className="mt-1 w-32" min={0} onChange={(event) => setRollbackCount(event.target.value)} type="number" value={rollbackCount} />
         </label>
         <label className="text-xs text-text-secondary">
           {t("retention_settings.launch_failure_threshold_label")}
-          <Input className="mt-1 w-32" min={1} onChange={(event) => setFailureThreshold(event.target.value)} type="number" value={failureThreshold} />
+          <Input id="retention-launch-failure" className="mt-1 w-32" min={1} onChange={(event) => setFailureThreshold(event.target.value)} type="number" value={failureThreshold} />
         </label>
         <Button disabled={save.isPending} size="sm" type="submit">
           {save.isPending ? t("retention_settings.saving") : t("retention_settings.save")}
@@ -317,6 +321,7 @@ function TableRow({
             <span className="text-xs text-text-secondary">{t(`retention_settings.unit_${table.unit}`)}</span>
           </div>
           <Checkbox
+            id={`retention-infinite-${table.key}`}
             checked={infinite}
             label={<span className="text-xs text-text-primary">{t("retention_settings.infinite_label")}</span>}
             onChange={(event) => {
@@ -326,6 +331,7 @@ function TableRow({
           />
           {table.archivable ? (
             <Checkbox
+              id={`retention-archive-${table.key}`}
               checked={archiveBeforeDelete}
               label={<span className="text-xs text-text-primary">{t("retention_settings.archives.archive_before_delete_label")}</span>}
               onChange={(event) => setArchiveBeforeDelete(event.target.checked)}

@@ -1,4 +1,9 @@
 {
+  "admin_config": {
+    "runner_pool_size": "Runner pool size",
+    "step_result_retention_days": "Step result retention",
+    "artifact_retention_days": "Artifact retention"
+  },
   "nav_monitors": "Monitors",
   "nav_failures": "Monitor failures",
   "heading": "Monitors",

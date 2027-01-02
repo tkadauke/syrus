@@ -99,7 +99,7 @@ function CreateInvitationForm({ onNotice }: { onNotice: (message: string | null)
     <section className="rounded border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 p-4">
       <h2 className="text-sm font-semibold uppercase text-gray-500 dark:text-gray-400">{t("invitations.new_section")}</h2>
       <form className="mt-4 flex flex-col gap-3 sm:flex-row sm:items-end" onSubmit={submit}>
-        <label className="flex-1 text-sm font-medium text-gray-700 dark:text-gray-200">
+        <label data-setting="invitation-email" className="flex-1 text-sm font-medium text-gray-700 dark:text-gray-200">
           {t("invitations.email_label")}
           <Input autoComplete="off" className="mt-1" onChange={(event) => setEmailAddress(event.target.value)} required type="email" value={emailAddress} />
         </label>

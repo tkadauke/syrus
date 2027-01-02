@@ -99,7 +99,7 @@ export function SettingsSearch({ pages, scope, prefix, label, inline, children }
             hit.parent && path === location.pathname + "#" + hit.id ? { pathname: location.pathname, search: location.search, hash: "#" + hit.id } : path
           return (
             <Link
-              key={hit.id}
+              key={hit.to}
               aria-label={[hit.label, hit.parent ? t("settings_search_field") : t("settings_search_page"), hit.parent, hit.alias].filter(Boolean).join(" ")}
               id={id + "-" + i}
               role="option"
@@ -124,7 +124,7 @@ export function SettingsSearch({ pages, scope, prefix, label, inline, children }
               ) : (
                 <DocumentIcon />
               )}
-              <span className="min-w-0">
+              <span className="min-w-0 [overflow-wrap:anywhere]">
                 {highlight(hit.label, query)}
                 <span className="block text-xs text-text-secondary">
                   {hit.parent ?? t("settings_search_page")}

@@ -10,6 +10,11 @@ module Api
           # toggle yet.
           ALWAYS_HIDDEN_SLUGS = [].freeze
 
+          def self.visible_declarations
+            declarations = Features::SyncFromYaml.declarations.uniq { |d| d.fetch(:slug) }
+            declarations.reject { |declaration| ALWAYS_HIDDEN_SLUGS.include?(declaration.fetch(:slug)) }
+          end
+
           def index
             render json: features_payload
           end
@@ -65,8 +70,7 @@ module Api
           end
 
           def declared_features
-            declarations = Features::SyncFromYaml.declarations.uniq { |d| d.fetch(:slug) }
-            declarations = declarations.reject { |declaration| ALWAYS_HIDDEN_SLUGS.include?(declaration.fetch(:slug)) }
+            declarations = self.class.visible_declarations
             records = Feature.where(slug: declarations.map { |declaration| declaration.fetch(:slug) }).index_by(&:slug)
 
             declarations.map do |declaration|

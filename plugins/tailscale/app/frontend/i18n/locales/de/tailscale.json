@@ -1,4 +1,8 @@
 {
+  "admin_config": {
+    "hostname": "Gerätehostname",
+    "exit_node": "Als Exit Node anbieten"
+  },
   "nav_tailscale": "Tailscale",
   "page_title": "Tailscale — Administration",
   "section_label": "Administration",

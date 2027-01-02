@@ -1,6 +1,8 @@
 module TeamSerialization
   extend ActiveSupport::Concern
 
+  MEMBERSHIPS_PER_PAGE = 50
+
   private
 
   def teams_payload(message: nil)
@@ -14,7 +16,7 @@ module TeamSerialization
 
   def team_detail_payload(team, message: nil)
     membership_page = [ params[:membership_page].to_i, 1 ].max
-    membership_per_page = 50
+    membership_per_page = MEMBERSHIPS_PER_PAGE
     memberships = team.team_memberships.includes(:user).order(:id)
     membership_total = memberships.count
     {

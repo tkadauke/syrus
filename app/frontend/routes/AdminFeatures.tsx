@@ -109,7 +109,7 @@ function FeatureCard({ feature, betaModeEnabled }: { feature: AdminFeature; beta
   const betaEnableBlocked = feature.experimental && !feature.enabled && !betaModeEnabled
 
   return (
-    <article className="rounded border border-gray-200 bg-white p-4 shadow-sm dark:border-gray-700 dark:bg-gray-900">
+    <article data-setting={`feature-${feature.slug}`} className="rounded border border-gray-200 bg-white p-4 shadow-sm dark:border-gray-700 dark:bg-gray-900">
       <div className="flex items-start justify-between gap-4">
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">

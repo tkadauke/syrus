@@ -1,4 +1,10 @@
 {
+  "admin_config": {
+    "l1_minutes": "L1-Aktualisierungsintervall (Minuten)",
+    "l2_minutes": "L2-Aktualisierungsintervall (Minuten)",
+    "urgent_review_days": "L1- und L2-Überprüfung (Arbeitstage)",
+    "l3_review_days": "L3-Überprüfung (Arbeitstage)"
+  },
   "mentionReader": "Leser erwähnen",
   "latestStart": "Letzte Auswirkung begann",
   "proposedEnd": "Vorgeschlagenes Ende der Auswirkungen",

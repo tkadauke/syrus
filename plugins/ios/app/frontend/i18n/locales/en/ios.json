@@ -1,0 +1,10 @@
+{
+  "admin_config": {
+    "zealot_base_url": "Zealot base URL",
+    "zealot_token_credential": "Zealot API token credential",
+    "asc_api_key_credential": "App Store Connect API key (.p8) credential",
+    "asc_key_id_credential": "App Store Connect key ID credential",
+    "asc_issuer_id_credential": "App Store Connect issuer ID credential",
+    "apple_team_id": "Apple team ID"
+  }
+}

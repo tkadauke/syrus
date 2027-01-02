@@ -297,7 +297,7 @@ function RoleOverride({ user }: { user: AdminUserDetail }) {
   })
 
   return (
-    <div>
+    <div data-setting={`user-aria_role-${user.id}`}>
       <Select
         aria-label={t("users.aria_role")}
         disabled={mutation.isPending}
@@ -366,7 +366,7 @@ function SchedulingButton({ user }: { user: AdminUserDetail }) {
   })
 
   return (
-    <div>
+    <div data-setting={`user-scheduling-${user.id}`}>
       <button className={schedulingButtonClassName} disabled={mutation.isPending} onClick={() => mutation.mutate()} type="button">
         {mutation.isPending ? t("users.saving") : user.scheduling_paused ? t("users.resume_scheduling") : t("users.pause_scheduling")}
       </button>

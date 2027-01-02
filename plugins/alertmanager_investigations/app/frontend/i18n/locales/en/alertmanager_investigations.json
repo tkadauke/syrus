@@ -1,0 +1,10 @@
+{
+  "admin_config": {
+    "base_url": "Alertmanager URL",
+    "rate_limit_minutes": "Fingerprint window",
+    "host_label": "Host label",
+    "max_jobs_per_tick": "Jobs per poll",
+    "max_open_jobs_per_repository": "Open Jobs per repository",
+    "allowed_runbooks": "Allowed runbooks"
+  }
+}
