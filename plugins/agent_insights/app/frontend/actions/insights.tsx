@@ -1,33 +1,15 @@
 import { createRoot } from "react-dom/client"
 import { ConfirmDialog } from "@app/components/ConfirmDialog"
 import i18n from "@app/i18n"
-import { ApiError, postJson } from "@app/api/client"
+import { postJson } from "@app/api/client"
 import { actionAdapter, type ActionCommand, type ActionInvocation, type ActionProvider, type ActionResult } from "@app/pluginSdk"
-import { routePrefix, withRoutePrefix } from "@app/lib/routing"
+import { ownerWorkflow } from "@app/actions/ownerWorkflow"
 import { GearIcon as Icon } from "@app/components/GearIcon"
 import { discussInsightSuggestion, fetchInsightSuggestion, fetchInsightPreview, promoteInsightMemory } from "../api/insights"
 
 const t = (key: string) => i18n.t("agent_insights:commands." + key)
 
-async function available({ context, targets, signal }: ActionInvocation, key: string) {
-  const { account, route } = context
-  try {
-    const response = await postJson<{ rows: { key: string; disabled: string | null }[]; failed: boolean }>(
-      "/api/v1/app/actions/discover",
-      { account, route, provider: "agent_insights.insights", current: targets[0], selection: [] },
-      signal
-    )
-    return !signal.aborted && !response.failed && response.rows.some((row) => row.key === key && !row.disabled)
-  } catch (error) {
-    if (signal.aborted || (error instanceof ApiError && [403, 404, 409].includes(error.status))) return false
-    throw error
-  }
-}
-
-function open(request: ActionInvocation, path: string) {
-  window.location.assign(withRoutePrefix(path, routePrefix(request.context.route)))
-  return { status: "handoff" } as const
-}
+const { available, open } = ownerWorkflow("agent_insights.insights")
 
 function guard(request: ActionInvocation) {
   return { action_account: request.context.account, action_revision: request.targets[0].revision }

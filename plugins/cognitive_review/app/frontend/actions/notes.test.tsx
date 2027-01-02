@@ -78,8 +78,8 @@ it.each([410, 411])("collects input for %i and preserves the review note anchor"
     expect(body.message).toEqual("Check this range")
     expect(assign).toHaveBeenCalledWith("/chats/4")
   } else {
-    expect(path).toBe("/api/v1/app/jobs/3/diff_review_comments")
-    expect(body.diff_review_comment).toMatchObject({ path: "example.rb", new_line: 9, body: "Check this range", context: { review_note_id: 8 } })
+    expect(path).toBe("/api/v1/app/jobs/3/review_notes/8/reply")
+    expect(body).toMatchObject({ body: "Check this range", action_account: 1, action_revision: "7" })
   }
 })
 
@@ -90,5 +90,5 @@ it("discards a cancelled reply without posting a draft", async () => {
   const result = client.prepare(row, undefined, choice)!.execute()
   fireEvent.click(await screen.findByRole("button", { name: "Cancel" }))
   expect(await result).toMatchObject({ status: "cancelled" })
-  expect(fetch.mock.calls.some(([path]) => String(path).endsWith("/diff_review_comments"))).toBe(false)
+  expect(fetch.mock.calls.some(([path]) => String(path).endsWith("/reply"))).toBe(false)
 })

@@ -7,7 +7,7 @@ export type MemoryScope = "global" | "repository"
 export type MemoryRow = {
   id: number
   kind: MemoryKind
-  scope: MemoryScope
+  scope: MemoryScope | "team" | "instance"
   scope_id: number | null
   repository_name: string | null
   content: string

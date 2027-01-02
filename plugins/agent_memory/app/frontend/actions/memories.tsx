@@ -1,30 +1,12 @@
 import i18n from "@app/i18n"
-import { ApiError, deleteJson, postJson } from "@app/api/client"
+import { deleteJson, postJson } from "@app/api/client"
 import { actionAdapter, type ActionCommand, type ActionInvocation, type ActionProvider, type ActionResult } from "@app/pluginSdk"
-import { routePrefix, withRoutePrefix } from "@app/lib/routing"
+import { ownerWorkflow } from "@app/actions/ownerWorkflow"
 import { PinIcon as Icon } from "@app/components/PinIcon"
 
 const t = (key: string) => i18n.t("agent_memory:commands." + key)
 
-async function available({ context, targets, signal }: ActionInvocation, key: string) {
-  const { account, route } = context
-  try {
-    const response = await postJson<{ rows: { key: string; disabled: string | null }[]; failed: boolean }>(
-      "/api/v1/app/actions/discover",
-      { account, route, provider: "agent_memory.memories", current: targets[0], selection: [] },
-      signal
-    )
-    return !signal.aborted && !response.failed && response.rows.some((row) => row.key === key && !row.disabled)
-  } catch (error) {
-    if (signal.aborted || (error instanceof ApiError && [403, 404, 409].includes(error.status))) return false
-    throw error
-  }
-}
-
-function open(request: ActionInvocation, path: string) {
-  window.location.assign(withRoutePrefix(path, routePrefix(request.context.route)))
-  return { status: "handoff" } as const
-}
+const { available, open } = ownerWorkflow("agent_memory.memories")
 
 type Run = (request: ActionInvocation, input: unknown) => ActionResult | Promise<ActionResult>
 

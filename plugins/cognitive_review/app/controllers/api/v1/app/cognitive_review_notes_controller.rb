@@ -28,6 +28,33 @@ module Api
           render json: { note: note_json(note) }
         end
 
+        def reply
+          job = find_job
+          return unless authorize_job_review!(job)
+
+          note = find_note(job)
+          note.with_lock do
+            return head :conflict unless action_current?(note)
+
+            version = note.diff_review_version
+            comment = job.diff_review_comments.create!(
+              user: Syrus::Host::Current.user, diff_review_version: version,
+              base_ref: version.base_sha, head_ref: version.head_sha, surface: "job_review_workspace",
+              anchor_kind: "line", path: note.path, side: CognitiveReview::CommentCoverage::COMMENT_SIDE_BY_NOTE_SIDE.fetch(note.side),
+              CognitiveReview::CommentCoverage::COMMENT_LINE_BY_NOTE_SIDE.fetch(note.side) => note.end_line,
+              body: params.require(:body), context: {
+                source: "review_note", review_note_id: note.id, review_note_title: note.title,
+                review_note_summary: note.summary, review_note_explanation: note.explanation,
+                review_note_reason_codes: note.reason_codes, review_note_priority: note.priority,
+                review_note_confidence: note.confidence&.to_f, review_note_range: note.slice(:path, :side, :start_line, :end_line)
+              }
+            )
+            render json: { id: comment.id, state: comment.state }, status: :created
+          end
+        rescue ActiveRecord::RecordInvalid => e
+          render_error("validation_failed", e.record.errors.full_messages.to_sentence, status: :unprocessable_content)
+        end
+
         def create_discussion_entry
           job = find_job
           return unless authorize_job_review!(job)
@@ -79,7 +106,7 @@ module Api
         private
 
         def action_current?(note)
-          !note.dismissed? && Syrus::Host::Current.user.id == params[:action_account] &&
+          CognitiveReview.enabled? && !note.dismissed? && Syrus::Host::Current.user.id == params[:action_account] &&
             CognitiveReview::ActionProvider.identity(note)[:revision] == params[:action_revision]
         end
 
