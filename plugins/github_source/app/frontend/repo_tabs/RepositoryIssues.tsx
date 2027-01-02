@@ -124,8 +124,16 @@ export function RepositoryIssues({
   ] as const
   const [notice, setNotice] = useState<string | null>(payload.message || null)
   const [selected, setSelected] = useState<number[]>([])
-  useActionPublisher({selection: selected.map(number => payload.issues.find(issue => issue.number === number)?.action_target ??
-    { type: "githubIssue", id: `${payload.repository.id}:${number}`, revision: "missing" })})
+  useActionPublisher({
+    selection: selected.map(
+      (number) =>
+        payload.issues.find((issue) => issue.number === number)?.action_target ?? {
+          type: "githubIssue",
+          id: `${payload.repository.id}:${number}`,
+          revision: "missing"
+        }
+    )
+  })
   const [mobileSelectionMode, setMobileSelectionMode] = useState(false)
   const isMobile = useMediaQuery("(max-width: 767px)")
   const allSelected = payload.issues.length > 0 && selected.length === payload.issues.length
@@ -756,7 +764,9 @@ export default function RepositoryIssuesTab() {
     >
       {issues.isPending ? <PanelMessage>{t("repository.loading_issues")}</PanelMessage> : null}
       {!issues.isPending && (issues.isError || !payload) ? <PanelMessage tone="error">{t("repository.load_error")}</PanelMessage> : null}
-      {payload ? <RepositoryIssues key={payload.repository.id} isRefreshing={issues.isFetching} onRefresh={() => issues.refetch()} payload={payload} prefix={prefix} /> : null}
+      {payload ? (
+        <RepositoryIssues key={payload.repository.id} isRefreshing={issues.isFetching} onRefresh={() => issues.refetch()} payload={payload} prefix={prefix} />
+      ) : null}
     </RepositoryPageShell>
   )
 }

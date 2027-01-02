@@ -134,50 +134,67 @@ function RepositoryDetail({
           <NoticeToast message={notice} onDismiss={() => setNotice(null)} />
           {operation && isRepositoryOperation(operation) ? (
             <div className="space-y-4">
-              <Link className="text-brand underline" to={withRoutePrefix("/repositories/" + payload.repository.id, prefix)}>{payload.repository.slug}</Link>
-              <OperationPanel key={payload.repository.id + operation} operation={operation} payload={payload} prefix={prefix} queryKey={queryKey} onNotice={setNotice} />
-            </div>
-          ) : <div className="grid gap-6 lg:grid-cols-[62%_38%]">
-            <div className="space-y-6">
-              <RepositorySummary payload={payload} />
-              <PluginBacklinks type="repository" id={payload.repository.id} />
-              <Actions payload={payload} prefix={prefix} queryKey={queryKey} onNotice={setNotice} />
-              <NeedsTriageJobs payload={payload} prefix={prefix} queryKey={queryKey} onNotice={setNotice} />
-              {payload.delivery ? (
-                <DeliveryTracksSection
-                  delivery={payload.delivery}
-                  prefix={prefix}
-                  dispatchPath={payload.paths.app_ref_movement_actions_repository_path || undefined}
-                  queryKey={queryKey}
-                  onNotice={setNotice}
-                />
-              ) : null}
-              <PluginUiSlot panels={payload.ui_panels} props={{ repository: payload.repository }} />
-              <RecentJobs payload={payload} prefix={prefix} setupStatus={setupStatus} />
-            </div>
-            <div className="space-y-6">
-              <RepositoryDetailsCard payload={payload} prefix={prefix} />
-              <SyrusYmlCard payload={payload} />
-              <PreviewPanel
-                canStart={!payload.repository.archived}
-                initialPreview={payload.preview}
-                queryKeyPrefix="repository"
-                entityId={payload.repository.id}
-                previewPath={payload.paths.app_preview_path}
-                previewLogsPath={payload.paths.app_preview_logs_path}
+              <Link className="text-brand underline" to={withRoutePrefix("/repositories/" + payload.repository.id, prefix)}>
+                {payload.repository.slug}
+              </Link>
+              <OperationPanel
+                key={payload.repository.id + operation}
+                operation={operation}
+                payload={payload}
+                prefix={prefix}
                 queryKey={queryKey}
-                repositoryId={payload.repository.id}
+                onNotice={setNotice}
               />
-              <CredentialNotice payload={payload} />
             </div>
-          </div>}
+          ) : (
+            <div className="grid gap-6 lg:grid-cols-[62%_38%]">
+              <div className="space-y-6">
+                <RepositorySummary payload={payload} />
+                <PluginBacklinks type="repository" id={payload.repository.id} />
+                <Actions payload={payload} prefix={prefix} queryKey={queryKey} onNotice={setNotice} />
+                <NeedsTriageJobs payload={payload} prefix={prefix} queryKey={queryKey} onNotice={setNotice} />
+                {payload.delivery ? (
+                  <DeliveryTracksSection
+                    delivery={payload.delivery}
+                    prefix={prefix}
+                    dispatchPath={payload.paths.app_ref_movement_actions_repository_path || undefined}
+                    queryKey={queryKey}
+                    onNotice={setNotice}
+                  />
+                ) : null}
+                <PluginUiSlot panels={payload.ui_panels} props={{ repository: payload.repository }} />
+                <RecentJobs payload={payload} prefix={prefix} setupStatus={setupStatus} />
+              </div>
+              <div className="space-y-6">
+                <RepositoryDetailsCard payload={payload} prefix={prefix} />
+                <SyrusYmlCard payload={payload} />
+                <PreviewPanel
+                  canStart={!payload.repository.archived}
+                  initialPreview={payload.preview}
+                  queryKeyPrefix="repository"
+                  entityId={payload.repository.id}
+                  previewPath={payload.paths.app_preview_path}
+                  previewLogsPath={payload.paths.app_preview_logs_path}
+                  queryKey={queryKey}
+                  repositoryId={payload.repository.id}
+                />
+                <CredentialNotice payload={payload} />
+              </div>
+            </div>
+          )}
         </>
       ) : null}
     </RepositoryPageShell>
   )
 }
 
-function OperationPanel({ operation, payload, prefix, queryKey, onNotice }: {
+function OperationPanel({
+  operation,
+  payload,
+  prefix,
+  queryKey,
+  onNotice
+}: {
   operation: string
   payload: RepositoryDetailPayload
   prefix: string
@@ -206,7 +223,7 @@ function OperationPanel({ operation, payload, prefix, queryKey, onNotice }: {
   }
   if (operation === "move") {
     if (!payload.can_write || repository.archived) return unavailable
-    if (!delivery?.ref_movement_actions.some(action => action.name === "promote_development_to_release")) {
+    if (!delivery?.ref_movement_actions.some((action) => action.name === "promote_development_to_release")) {
       return <PanelMessage>{t("repository_actions.unconfigured")}</PanelMessage>
     }
     return (

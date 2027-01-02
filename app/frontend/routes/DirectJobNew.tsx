@@ -55,7 +55,9 @@ export function DirectJobNewRoute() {
       {form.isError ? <PanelMessage tone="error">{errorMessage(form.error, t("direct_job_load_error"))}</PanelMessage> : null}
       {form.isSuccess && form.data.selected_repository_id && !form.data.repositories.some((repo) => String(repo.id) === form.data.selected_repository_id) ? (
         <PanelMessage tone="error">{t("direct_job_load_error")}</PanelMessage>
-      ) : form.isSuccess ? <DirectJobForm key={location.search} payload={form.data} prefix={prefix} /> : null}
+      ) : form.isSuccess ? (
+        <DirectJobForm key={location.search} payload={form.data} prefix={prefix} />
+      ) : null}
     </main>
   )
 }
