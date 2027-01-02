@@ -47,7 +47,7 @@ function setupFetchMock(initial = [stagingCluster()]) {
     const body = init?.body ? JSON.parse(String(init.body)) : undefined
     calls.push({ body, method, url })
 
-    if (url === "/api/v1/app/admin/kubernetes_clusters" && method === "GET") {
+    if (url.split("?")[0] === "/api/v1/app/admin/kubernetes_clusters" && method === "GET") {
       return Promise.resolve(
         jsonResponse({
           kubernetes_clusters: clusters,
@@ -90,7 +90,7 @@ function setupFetchMock(initial = [stagingCluster()]) {
     if (/\/api\/v1\/app\/admin\/kubernetes_clusters\/\d+\/nodes$/.test(url) && method === "GET") {
       return Promise.resolve(jsonResponse({ available: true, generated_at: "2026-01-01T00:00:00Z", truncated: false, nodes: [] }))
     }
-    if (/\/api\/v1\/app\/admin\/kubernetes_clusters\/\d+\/namespaces$/.test(url) && method === "GET") {
+    if (/\/api\/v1\/app\/admin\/kubernetes_clusters\/\d+\/namespaces$/.test(url.split("?")[0]) && method === "GET") {
       return Promise.resolve(
         jsonResponse({
           available: true,
@@ -181,6 +181,29 @@ describe("KubernetesClusters", () => {
     vi.restoreAllMocks()
   })
 
+  it("opens the chosen cluster editor and leaves credentials in the owner form", async () => {
+    setupFetchMock([stagingCluster({ revision: "v1" }), stagingCluster({ id: 2, label: "East", revision: "v2" })])
+    renderClusters("/k8s_clusters?operation=edit&target=2&revision=v2&account=1")
+    const dialog = await screen.findByRole("dialog", { name: "Edit cluster" })
+    expect(within(dialog).getByLabelText("Label")).toHaveValue("East")
+  })
+
+  it("requires confirmation on the dedicated removal screen and allows cancellation", async () => {
+    const { calls } = setupFetchMock([stagingCluster({ revision: "v1" })])
+    renderClusters("/k8s_clusters?operation=remove&target=1&revision=v1&account=1")
+    fireEvent.click(await screen.findByRole("button", { name: "Delete" }))
+    const modal = await screen.findByRole("dialog")
+    fireEvent.click(within(modal).getByRole("button", { name: "Cancel" }))
+    expect(calls.some((call) => call.method === "DELETE")).toBe(false)
+  })
+
+  it("rejects a stale cluster without opening another editor", async () => {
+    setupFetchMock([stagingCluster({ revision: "v2" })])
+    renderClusters("/k8s_clusters?operation=edit&target=1&revision=v1&account=1")
+    expect(await screen.findByText(/changed or is unavailable/)).toBeVisible()
+    expect(screen.queryByRole("dialog")).toBeNull()
+  })
+
   it("lists clusters without ever rendering credentials", async () => {
     setupFetchMock()
     renderClusters()
@@ -190,6 +213,24 @@ describe("KubernetesClusters", () => {
     expect(screen.getByText("https://staging.k8s.internal:6443")).toBeInTheDocument()
     expect(screen.getByText("Bearer token")).toBeInTheDocument()
     expect(document.body.textContent).not.toContain("s3cret-token")
+  })
+
+  it("rejects a log handoff missing the selected cluster identity", async () => {
+    setupFetchMock()
+    renderClusters("/k8s_clusters/1?operation=logs&account=42&tab=logs&namespace=default&pod=web-1")
+    expect(await screen.findByText(/changed or is unavailable/)).toBeVisible()
+    expect(screen.queryByText("linked log line")).toBeNull()
+  })
+
+  it("binds the list and every subsequent log browser read to the selected account and cluster", async () => {
+    const { calls } = setupFetchMock([stagingCluster({ revision: "v1" })])
+    renderClusters("/k8s_clusters/1?operation=logs&target=1&account=42&revision=v1&tab=logs&namespace=default&pod=web-1")
+    expect(await screen.findByText("linked log line")).toBeVisible()
+    for (const call of calls) {
+      const url = new URL(call.url, window.location.origin)
+      expect(url.searchParams.get("account")).toBe("42")
+      if (url.pathname.includes("/kubernetes_clusters/1/")) expect(url.searchParams.get("revision")).toBe("v1")
+    }
   })
 
   it("opens a linked cluster logs context directly from its path and query", async () => {

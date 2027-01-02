@@ -1,3 +1,4 @@
+import { useActionPublisher } from "@app/pluginSdk"
 import { useQuery } from "@tanstack/react-query"
 import { useEffect, useState } from "react"
 import { useLocation } from "react-router-dom"
@@ -6,7 +7,7 @@ import { PanelMessage } from "@app/components/PanelMessage"
 import { Page } from "@app/components/ui"
 import { useT } from "@app/hooks/useT"
 import { errorMessage } from "@app/lib/errorMessage"
-import { fetchKubernetesNamespaces } from "../api/kubernetesResources"
+import { targetId, type ClusterTarget, fetchKubernetesNamespaces } from "../api/kubernetesResources"
 import { Dropdown } from "./Dropdown"
 import { ConfigTab } from "./tabs/ConfigTab"
 import { EventsTab } from "./tabs/EventsTab"
@@ -24,7 +25,7 @@ type ClusterTab = "overview" | "workloads" | "services" | "storage" | "config" |
 
 const NAMESPACE_SCOPED_TABS: ClusterTab[] = ["workloads", "services", "storage", "config", "events", "logs"]
 
-export function ClusterBrowser({ clusterId, label, onBack }: { clusterId: number; label: string; onBack: () => void }) {
+export function ClusterBrowser({ clusterId, label, onBack }: { clusterId: ClusterTarget; label: string; onBack: () => void }) {
   const { t } = useT("k8s_cluster")
   const location = useLocation()
   const initialContext = clusterBrowserContext(location.search)
@@ -60,6 +61,7 @@ export function ClusterBrowser({ clusterId, label, onBack }: { clusterId: number
       </Page.Header>
 
       <Page.Nav className="flex shrink-0 flex-nowrap items-center gap-2">
+        <NamespaceContext clusterId={clusterId} namespace={namespace} />
         <Dropdown ariaLabel={t("tab_switcher_label")} onChange={setTab} options={tabOptions} value={tab} />
         {NAMESPACE_SCOPED_TABS.includes(tab) ? <NamespacePicker clusterId={clusterId} namespace={namespace} onChange={setNamespace} /> : null}
         <Button className="ml-auto shrink-0" onClick={onBack} size="sm" variant="secondary">
@@ -67,7 +69,7 @@ export function ClusterBrowser({ clusterId, label, onBack }: { clusterId: number
         </Button>
       </Page.Nav>
 
-      <div className="min-h-0 flex-1 overflow-y-auto">
+      <div key={JSON.stringify(clusterId)} className="min-h-0 flex-1 overflow-y-auto">
         {tab === "overview" ? <OverviewTab clusterId={clusterId} /> : null}
         {tab === "workloads" ? <WorkloadsTab clusterId={clusterId} namespace={effectiveNamespace} /> : null}
         {tab === "services" ? <ServicesTab clusterId={clusterId} namespace={effectiveNamespace} /> : null}
@@ -75,7 +77,14 @@ export function ClusterBrowser({ clusterId, label, onBack }: { clusterId: number
         {tab === "config" ? <ConfigTab clusterId={clusterId} namespace={effectiveNamespace} /> : null}
         {tab === "nodes" ? <NodesTab clusterId={clusterId} /> : null}
         {tab === "events" ? <EventsTab clusterId={clusterId} namespace={effectiveNamespace} /> : null}
-        {tab === "logs" ? <LogsTab clusterId={clusterId} initialPod={initialContext.pod} namespace={effectiveNamespace} /> : null}
+        {tab === "logs" ? (
+          <LogsTab
+            key={namespace}
+            clusterId={clusterId}
+            initialPod={namespace === initialContext.namespace ? initialContext.pod : null}
+            namespace={effectiveNamespace}
+          />
+        ) : null}
         {tab === "live" ? <LiveTab clusterId={clusterId} /> : null}
       </div>
     </section>
@@ -93,8 +102,14 @@ function clusterBrowserContext(search: string) {
   }
 }
 
-function NamespacePicker({ clusterId, namespace, onChange }: { clusterId: number; namespace: string; onChange: (namespace: string) => void }) {
+function NamespaceContext({ clusterId, namespace }: { clusterId: ClusterTarget; namespace: string }) {
+  useActionPublisher(namespace ? { focus: { type: "cluster_namespace", id: namespace, revision: String(targetId(clusterId)) } } : {})
+  return null
+}
+
+function NamespacePicker({ clusterId, namespace, onChange }: { clusterId: ClusterTarget; namespace: string; onChange: (namespace: string) => void }) {
   const { t } = useT("k8s_cluster")
+  const choose = new URLSearchParams(useLocation().search).get("operation") === "namespace"
   const namespaces = useQuery({
     queryKey: ["k8s_cluster", "namespaces", clusterId],
     queryFn: () => fetchKubernetesNamespaces(clusterId)
@@ -105,5 +120,5 @@ function NamespacePicker({ clusterId, namespace, onChange }: { clusterId: number
 
   const options = [{ value: ALL_NAMESPACES, label: t("all_namespaces") }, ...namespaces.data.namespaces.map((ns) => ({ value: ns.name, label: ns.name }))]
 
-  return <Dropdown ariaLabel={t("namespace_filter_label")} onChange={onChange} options={options} value={namespace} />
+  return <Dropdown initialOpen={choose} ariaLabel={t("namespace_filter_label")} onChange={onChange} options={options} value={namespace} />
 }

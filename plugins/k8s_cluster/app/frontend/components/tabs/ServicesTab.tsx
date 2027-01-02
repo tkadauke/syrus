@@ -4,6 +4,7 @@ import { PanelMessage } from "@app/components/PanelMessage"
 import { useT } from "@app/hooks/useT"
 import { errorMessage } from "@app/lib/errorMessage"
 import {
+  type ClusterTarget,
   fetchKubernetesEndpoints,
   fetchKubernetesIngresses,
   fetchKubernetesServices,
@@ -20,7 +21,7 @@ import { SearchNoMatches, TableSearch, TruncatedNotice, matchesSearch, useTableS
 
 type NetworkKind = "services" | "ingresses"
 
-export function ServicesTab({ clusterId, namespace }: { clusterId: number; namespace: string | null }) {
+export function ServicesTab({ clusterId, namespace }: { clusterId: ClusterTarget; namespace: string | null }) {
   const { t } = useT("k8s_cluster")
   const [kind, setKind] = useState<NetworkKind>("services")
 
@@ -38,7 +39,7 @@ export function ServicesTab({ clusterId, namespace }: { clusterId: number; names
   )
 }
 
-function ServicesTable({ clusterId, namespace }: { clusterId: number; namespace: string | null }) {
+function ServicesTable({ clusterId, namespace }: { clusterId: ClusterTarget; namespace: string | null }) {
   const { t } = useT("k8s_cluster")
   const detail = useResourceDetail()
   const { query, setQuery } = useTableSearch()
@@ -63,9 +64,7 @@ function ServicesTable({ clusterId, namespace }: { clusterId: number; namespace:
   if (services.isError) return <PanelMessage tone="error">{errorMessage(services.error, t("services_error_loading"))}</PanelMessage>
   if (services.data.services.length === 0) return <PanelMessage>{t("services_empty")}</PanelMessage>
 
-  const visible = services.data.services.filter((service) =>
-    matchesSearch(query, service.name, service.namespace, service.type, service.cluster_ip)
-  )
+  const visible = services.data.services.filter((service) => matchesSearch(query, service.name, service.namespace, service.type, service.cluster_ip))
 
   const open = (service: KubernetesServiceRow) =>
     detail.openDetail({
@@ -186,7 +185,7 @@ function endpointLabel(t: ReturnType<typeof useT>["t"], endpoint: KubernetesEndp
   return endpoint ? t("services_endpoints_ready", { ready: endpoint.ready_addresses, total: endpoint.ready_addresses + endpoint.not_ready_addresses }) : "-"
 }
 
-function IngressesTable({ clusterId, namespace }: { clusterId: number; namespace: string | null }) {
+function IngressesTable({ clusterId, namespace }: { clusterId: ClusterTarget; namespace: string | null }) {
   const { t } = useT("k8s_cluster")
   const detail = useResourceDetail()
   const { query, setQuery } = useTableSearch()
@@ -199,9 +198,7 @@ function IngressesTable({ clusterId, namespace }: { clusterId: number; namespace
   if (ingresses.isError) return <PanelMessage tone="error">{errorMessage(ingresses.error, t("ingresses_error_loading"))}</PanelMessage>
   if (ingresses.data.ingresses.length === 0) return <PanelMessage>{t("ingresses_empty")}</PanelMessage>
 
-  const visible = ingresses.data.ingresses.filter((ingress) =>
-    matchesSearch(query, ingress.name, ingress.namespace, ingress.ingress_class, ...ingress.hosts)
-  )
+  const visible = ingresses.data.ingresses.filter((ingress) => matchesSearch(query, ingress.name, ingress.namespace, ingress.ingress_class, ...ingress.hosts))
 
   const open = (ingress: KubernetesIngressRow) =>
     detail.openDetail({
@@ -284,9 +281,7 @@ function ingressColumns(
       header: t("col_tls"),
       filterValue: (ingress) => (ingress.tls_hosts.length > 0 ? t("yes") : t("no")),
       render: (ingress) => (
-        <StatusBadge tone={ingress.tls_hosts.length > 0 ? "success" : "neutral"}>
-          {ingress.tls_hosts.length > 0 ? t("yes") : t("no")}
-        </StatusBadge>
+        <StatusBadge tone={ingress.tls_hosts.length > 0 ? "success" : "neutral"}>{ingress.tls_hosts.length > 0 ? t("yes") : t("no")}</StatusBadge>
       ),
       sort: "tls",
       sortValue: (ingress) => ingress.tls_hosts.length
@@ -311,9 +306,9 @@ function ingressColumns(
 }
 
 function ingressBackends(ingress: KubernetesIngressRow) {
-  const backends = ingress.rules.flatMap((rule) =>
-    rule.paths.map((path) => (path.service_name ? `${path.service_name}${path.service_port ? `:${path.service_port}` : ""}` : null))
-  ).filter((backend): backend is string => backend !== null)
+  const backends = ingress.rules
+    .flatMap((rule) => rule.paths.map((path) => (path.service_name ? `${path.service_name}${path.service_port ? `:${path.service_port}` : ""}` : null)))
+    .filter((backend): backend is string => backend !== null)
 
   return [...new Set(backends)]
 }

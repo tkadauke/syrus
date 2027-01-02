@@ -2,13 +2,19 @@ import { useQuery } from "@tanstack/react-query"
 import { PanelMessage } from "@app/components/PanelMessage"
 import { useT } from "@app/hooks/useT"
 import { errorMessage } from "@app/lib/errorMessage"
-import { fetchKubernetesConfigMaps, fetchKubernetesSecrets, type KubernetesConfigMapRow, type KubernetesSecretRow } from "../../api/kubernetesResources"
+import {
+  type ClusterTarget,
+  fetchKubernetesConfigMaps,
+  fetchKubernetesSecrets,
+  type KubernetesConfigMapRow,
+  type KubernetesSecretRow
+} from "../../api/kubernetesResources"
 import { formatAge } from "../../lib/k8sFormat"
 import { KubernetesResourceTable, type KubernetesResourceTableColumn } from "../KubernetesResourceTable"
 import { DetailNameButton, ResourceDetailDrawer, useResourceDetail } from "../ResourceDetailDrawer"
 import { SearchNoMatches, TableSearch, TruncatedNotice, matchesSearch, useTableSearch } from "../TableTools"
 
-export function ConfigTab({ clusterId, namespace }: { clusterId: number; namespace: string | null }) {
+export function ConfigTab({ clusterId, namespace }: { clusterId: ClusterTarget; namespace: string | null }) {
   const { t } = useT("k8s_cluster")
 
   return (
@@ -24,7 +30,7 @@ export function ConfigTab({ clusterId, namespace }: { clusterId: number; namespa
   )
 }
 
-function ConfigMapsTable({ clusterId, namespace }: { clusterId: number; namespace: string | null }) {
+function ConfigMapsTable({ clusterId, namespace }: { clusterId: ClusterTarget; namespace: string | null }) {
   const { t } = useT("k8s_cluster")
   const detail = useResourceDetail()
   const { query, setQuery } = useTableSearch()
@@ -37,9 +43,7 @@ function ConfigMapsTable({ clusterId, namespace }: { clusterId: number; namespac
   if (configMaps.isError) return <PanelMessage tone="error">{errorMessage(configMaps.error, t("config_error_loading_configmaps"))}</PanelMessage>
   if (configMaps.data.config_maps.length === 0) return <PanelMessage>{t("config_empty_configmaps")}</PanelMessage>
 
-  const visible = configMaps.data.config_maps.filter((configMap) =>
-    matchesSearch(query, configMap.name, configMap.namespace, ...configMap.key_names)
-  )
+  const visible = configMaps.data.config_maps.filter((configMap) => matchesSearch(query, configMap.name, configMap.namespace, ...configMap.key_names))
 
   const open = (configMap: KubernetesConfigMapRow) =>
     detail.openDetail({
@@ -77,7 +81,7 @@ function ConfigMapsTable({ clusterId, namespace }: { clusterId: number; namespac
   )
 }
 
-function SecretsTable({ clusterId, namespace }: { clusterId: number; namespace: string | null }) {
+function SecretsTable({ clusterId, namespace }: { clusterId: ClusterTarget; namespace: string | null }) {
   const { t } = useT("k8s_cluster")
   const detail = useResourceDetail()
   const { query, setQuery } = useTableSearch()
@@ -90,9 +94,7 @@ function SecretsTable({ clusterId, namespace }: { clusterId: number; namespace: 
   if (secrets.isError) return <PanelMessage tone="error">{errorMessage(secrets.error, t("config_error_loading_secrets"))}</PanelMessage>
   if (secrets.data.secrets.length === 0) return <PanelMessage>{t("config_empty_secrets")}</PanelMessage>
 
-  const visible = secrets.data.secrets.filter((secret) =>
-    matchesSearch(query, secret.name, secret.namespace, secret.type, ...secret.key_names)
-  )
+  const visible = secrets.data.secrets.filter((secret) => matchesSearch(query, secret.name, secret.namespace, secret.type, ...secret.key_names))
 
   const open = (secret: KubernetesSecretRow) =>
     detail.openDetail({

@@ -3,6 +3,13 @@
 The Build Cache plugin is disabled by default on fresh installations. Enable it
 from **Admin → Plugins** to activate its workflow integration and admin surface.
 
+**Request cache clear** creates a pending request with the selected scope and
+audit reason. **Confirm cache clear** opens the separate review screen.
+Confirm the exact pending request there, or choose **Cancel clear
+request** and confirm cancellation. **Edit repository cache settings** lets an
+administrator select an active repository they administer and preview the
+workspace path normalization setting before saving. Enable it only after verifying the coverage recipe below.
+
 ## Native Xcode compiler CAS
 
 The plugin also supplies the trust-scope environment used by an explicitly

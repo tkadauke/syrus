@@ -406,6 +406,23 @@ describe("ClusterBrowser", () => {
     vi.restoreAllMocks()
   })
 
+  it.each([
+    ["workloads", "pods"],
+    ["events", "events"]
+  ])("focuses the scoped %s search", async (tab, operation) => {
+    setupFetchMock()
+    renderBrowser("/k8s_clusters/1?tab=" + tab + "&namespace=default&filter=web&operation=" + operation)
+    expect(await screen.findByRole("searchbox")).toHaveValue("web")
+    expect(await screen.findByRole("searchbox")).toHaveFocus()
+  })
+  it("opens the namespace picker for a scoped action", async () => {
+    setupFetchMock()
+    renderBrowser("/k8s_clusters/1?tab=workloads&namespace=default&operation=namespace")
+    expect(await screen.findByRole("option", { name: "default" })).toHaveAttribute("aria-selected", "true")
+    fireEvent.click(screen.getByRole("option", { name: "kube-system" }))
+    expect(screen.getByRole("button", { name: /namespace/i })).toHaveTextContent("kube-system")
+  })
+
   it("shows the heading and starts on the Overview tab", async () => {
     setupFetchMock()
     renderBrowser()

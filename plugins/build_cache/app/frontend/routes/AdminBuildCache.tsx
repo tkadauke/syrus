@@ -1,5 +1,7 @@
+import { useActionPublisher } from "@app/pluginSdk"
+import { CacheSettings } from "../CacheSettings"
 import { useState, type FormEvent, type ReactNode } from "react"
-import { useLocation } from "react-router-dom"
+import { useLocation, useNavigate } from "react-router-dom"
 import { Button, DataTable, Notice, Page, Section, SectionHeading, Text } from "@app/components/ui"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { ApiError } from "@app/api/client"
@@ -55,7 +57,9 @@ export function AdminBuildCache() {
   const { t } = useT("build_cache")
   const location = useLocation()
   usePageTitle(t("page_title_build_cache"))
-  const query = useQuery({ queryKey: [...QUERY_KEY, location.search], queryFn: () => fetchAdminBuildCache(location.search) })
+  const params = new URLSearchParams(location.search)
+  const editing = params.get("operation") === "settings"
+  const query = useQuery({ enabled: !editing, queryKey: [...QUERY_KEY, location.search], queryFn: () => fetchAdminBuildCache(location.search) })
 
   return (
     <Page.Root aria-label={t("build_cache.aria_main")} gutter="responsive" size="wide">
@@ -69,9 +73,9 @@ export function AdminBuildCache() {
         <Page.Description>{t("build_cache.description")}</Page.Description>
       </Page.Header>
 
-      {query.isPending ? <Notice>{t("build_cache.loading")}</Notice> : null}
+      {editing ? <CacheSettings key={location.search} params={params} /> : query.isPending ? <Notice>{t("build_cache.loading")}</Notice> : null}
       {query.isError ? <Notice tone="danger">{query.error instanceof ApiError ? query.error.message : t("build_cache.error_load")}</Notice> : null}
-      {query.isSuccess ? <BuildCacheContent payload={query.data} search={location.search} /> : null}
+      {!editing && query.isSuccess ? <BuildCacheContent payload={query.data} search={location.search} /> : null}
     </Page.Root>
   )
 }
@@ -79,6 +83,12 @@ export function AdminBuildCache() {
 function BuildCacheContent({ payload, search }: { payload: AdminBuildCachePayload; search: string }) {
   const { t } = useT("build_cache")
 
+  const params = new URLSearchParams(search)
+  const pending = payload.pending_request
+  const reviewing = params.get("operation") === "confirm"
+  const stale = reviewing && (!pending || String(pending.id) !== params.get("target") || pending.updated_at !== params.get("revision"))
+  useActionPublisher(pending && !stale ? { current: { type: "cache_clear", id: String(pending.id), revision: pending.updated_at } } : {})
+  if (stale) return <Notice tone="warning">{t("commands.stale")}</Notice>
   return (
     <>
       {!payload.configured ? (
@@ -209,15 +219,20 @@ function ClearRequestForm({ search, sccacheConfigured }: { search: string; sccac
   const queryClient = useQueryClient()
   const [scope, setScope] = useState<BuildCacheClearRequestScope>(sccacheConfigured ? "full" : "xcode_local")
   const [olderThanDays, setOlderThanDays] = useState("30")
+  const params = new URLSearchParams(search)
+  const requesting = params.get("operation") === "request"
   const [reason, setReason] = useState("")
 
   const create = useMutation({
     mutationFn: () =>
-      createBuildCacheClearRequest({
-        scope,
-        older_than_days: scope === "partial" ? Number(olderThanDays) : null,
-        reason
-      }),
+      createBuildCacheClearRequest(
+        {
+          scope,
+          older_than_days: scope === "partial" ? Number(olderThanDays) : null,
+          reason
+        },
+        requesting ? Number(params.get("account")) : undefined
+      ),
     onSuccess: (result) => {
       const request = result.request ?? (result as unknown as AdminBuildCachePayload).pending_request
       if (!request) return
@@ -298,6 +313,7 @@ function ClearRequestForm({ search, sccacheConfigured }: { search: string; sccac
         <Form.Field controlId="build-cache-clear-reason">
           <Form.Label>{t("build_cache.reason_label")}</Form.Label>
           <Form.Textarea
+            autoFocus={requesting}
             onChange={(event) => setReason(event.target.value)}
             placeholder={t("build_cache.reason_placeholder")}
             required
@@ -324,10 +340,15 @@ function PendingRequestCard({ request, search }: { request: BuildCacheClearReque
   const { t } = useT("build_cache")
   const queryClient = useQueryClient()
   const { confirm, dialog } = useConfirm()
+  const navigate = useNavigate()
 
+  const params = new URLSearchParams(search)
+  const reviewing = params.get("operation") === "confirm"
   const confirmMutation = useMutation({
-    mutationFn: () => confirmBuildCacheClearRequest(request.id),
+    mutationFn: () =>
+      confirmBuildCacheClearRequest(request.id, reviewing ? { account: Number(params.get("account")), revision: request.updated_at } : undefined),
     onSuccess: (result) => {
+      if (reviewing) navigate("/admin/build_cache", { replace: true })
       const updated = result.request ?? (result as unknown as AdminBuildCachePayload).recent_requests?.[0]
       if (!updated) return
       queryClient.setQueryData<AdminBuildCachePayload>([...QUERY_KEY, search], (current) =>
@@ -339,8 +360,10 @@ function PendingRequestCard({ request, search }: { request: BuildCacheClearReque
     }
   })
   const cancelMutation = useMutation({
-    mutationFn: () => cancelBuildCacheClearRequest(request.id),
+    mutationFn: () =>
+      cancelBuildCacheClearRequest(request.id, reviewing ? { account: Number(params.get("account")), revision: request.updated_at } : undefined),
     onSuccess: (result) => {
+      if (reviewing) navigate("/admin/build_cache", { replace: true })
       const updated = result.request ?? (result as unknown as AdminBuildCachePayload).recent_requests?.[0]
       if (!updated) return
       queryClient.setQueryData<AdminBuildCachePayload>([...QUERY_KEY, search], (current) =>
@@ -391,7 +414,7 @@ function PendingRequestCard({ request, search }: { request: BuildCacheClearReque
       ) : null}
 
       <div className="mt-3 flex gap-2">
-        <Button disabled={confirmMutation.isPending} onClick={onConfirmClick} variant="danger">
+        <Button autoFocus={reviewing} disabled={confirmMutation.isPending} onClick={onConfirmClick} variant="danger">
           {confirmMutation.isPending ? t("build_cache.confirming") : t("build_cache.confirm_button")}
         </Button>
         <Button disabled={cancelMutation.isPending} onClick={() => cancelMutation.mutate()} variant="secondary">

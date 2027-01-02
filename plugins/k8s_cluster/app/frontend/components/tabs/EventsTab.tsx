@@ -1,16 +1,19 @@
+import { useLocation } from "react-router-dom"
 import { useQuery } from "@tanstack/react-query"
 import { PanelMessage } from "@app/components/PanelMessage"
 import { useT } from "@app/hooks/useT"
 import { errorMessage } from "@app/lib/errorMessage"
-import { fetchKubernetesEvents, type KubernetesEventRow } from "../../api/kubernetesResources"
+import { type ClusterTarget, fetchKubernetesEvents, type KubernetesEventRow } from "../../api/kubernetesResources"
 import { formatAge } from "../../lib/k8sFormat"
 import { KubernetesResourceTable, type KubernetesResourceTableColumn } from "../KubernetesResourceTable"
 import { StatusBadge } from "../StatusBadge"
 import { SearchNoMatches, TableSearch, TruncatedNotice, matchesSearch, useTableSearch } from "../TableTools"
 
-export function EventsTab({ clusterId, namespace }: { clusterId: number; namespace: string | null }) {
+export function EventsTab({ clusterId, namespace }: { clusterId: ClusterTarget; namespace: string | null }) {
   const { t } = useT("k8s_cluster")
-  const { query, setQuery } = useTableSearch()
+  const params = new URLSearchParams(useLocation().search)
+  const filtering = params.get("operation") === "events"
+  const { query, setQuery } = useTableSearch(filtering ? (params.get("filter") ?? "") : "")
   const events = useQuery({
     queryKey: ["k8s_cluster", "events", clusterId, namespace],
     queryFn: () => fetchKubernetesEvents(clusterId, namespace)
@@ -26,7 +29,7 @@ export function EventsTab({ clusterId, namespace }: { clusterId: number; namespa
 
   return (
     <div aria-label={t("aria_events_tab")} className="space-y-3">
-      <TableSearch onChange={setQuery} query={query} />
+      <TableSearch autoFocus={filtering} onChange={setQuery} query={query} />
       {events.data.truncated ? <TruncatedNotice /> : null}
       {visible.length === 0 ? (
         <SearchNoMatches />

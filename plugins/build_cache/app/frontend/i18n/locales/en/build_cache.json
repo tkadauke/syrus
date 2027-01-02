@@ -1,4 +1,19 @@
 {
+  "commands": {
+    "requested": "Cache clear requested. Confirmation is still required.",
+    "cancelled": "Clear request cancelled.",
+    "group": "Cache",
+    "request": "Request cache clear",
+    "confirm": "Confirm cache clear",
+    "cancel": "Cancel clear request",
+    "settings": "Edit repository cache settings",
+    "stale": "The cache target has changed. Choose it again.",
+    "normalize": "Normalize workspace paths for sccache",
+    "warning": "Enable only when coverage files use stable, remapped paths. Otherwise cached coverage may be inaccurate.",
+    "save": "Save",
+    "saved": "Cache settings saved.",
+    "close": "Close"
+  },
   "nav_build_cache": "Build Cache",
   "page_title_build_cache": "Build Cache — Admin",
   "build_cache": {

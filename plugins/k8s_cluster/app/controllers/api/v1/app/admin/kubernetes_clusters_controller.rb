@@ -5,6 +5,9 @@ module Api
         class KubernetesClustersController < Syrus::Host::AppAdminController
           before_action :require_k8s_cluster_enabled
 
+          before_action :check_action_account
+          rescue_from Syrus::Host::Actions::Stale, with: -> { head :conflict }
+
           def index
             clusters = Syrus::Host::KubernetesCluster.order(:label).to_a
             credentials = K8sCluster::ClusterCredential.credentials_by_id_for(clusters)
@@ -37,6 +40,7 @@ module Api
             cluster = find_cluster
 
             cluster.with_lock do
+              check_revision(cluster)
               cluster.assign_attributes(cluster_params)
               apply_kubeconfig!(cluster, require_kubeconfig: false)
               raise ActiveRecord::RecordInvalid.new(cluster) if cluster.errors.any?
@@ -59,7 +63,11 @@ module Api
           end
 
           def destroy
-            find_cluster.destroy!
+            cluster = find_cluster
+            cluster.with_lock do
+              check_revision(cluster)
+              cluster.destroy!
+            end
             head :no_content
           end
 
@@ -129,8 +137,19 @@ module Api
 
           def pending_kubeconfig = @pending_kubeconfig
 
+          def check_action_account
+            return unless params[:account] || params[:revision]
+
+            head :conflict unless current_user.id.to_s == params[:account].to_s && !Syrus::Host::Current.delegated_repository_ids
+          end
+
+          def check_revision(cluster)
+            return unless params[:revision]
+            raise Syrus::Host::Actions::Stale unless cluster.updated_at.utc.iso8601(6) == params[:revision]
+          end
+
           def find_cluster
-            Syrus::Host::KubernetesCluster.find(params[:id])
+            Syrus::Host::KubernetesCluster.find(params[:id]).tap { |cluster| check_revision(cluster) }
           end
 
           def cluster_params
@@ -140,6 +159,7 @@ module Api
           def cluster_json(cluster, credential: K8sCluster::ClusterCredential.credential_for(cluster))
             {
               id: cluster.id,
+              revision: cluster.updated_at.utc.iso8601(6),
               label: cluster.label,
               api_server_url: cluster.api_server_url,
               agentic_access_enabled: cluster.agentic_access_enabled,

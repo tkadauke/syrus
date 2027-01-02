@@ -1,6 +1,7 @@
 import { deleteJson, getJson, postJson } from "@app/api/client"
 
 export type LocalBackup = {
+  revision: string
   uuid: string
   reason: string | null
   database_adapter: string | null
@@ -28,9 +29,14 @@ export function fetchAdminLocalBackups() {
   return getJson<LocalBackupsPayload>("/api/v1/app/admin/local_backups")
 }
 
-export const createLocalBackup = () => postJson("/api/v1/app/admin/local_backups") as Promise<{ queued: boolean }>
-export const validateLocalBackup = (id: string) => postJson(`/api/v1/app/admin/local_backups/${id}/validate`)
-export const pinLocalBackup = (id: string) => postJson(`/api/v1/app/admin/local_backups/${id}/pin`)
-export const unpinLocalBackup = (id: string) => deleteJson(`/api/v1/app/admin/local_backups/${id}/pin`)
-export const deleteLocalBackup = (id: string) => deleteJson(`/api/v1/app/admin/local_backups/${id}`)
-export const localBackupDownloadUrl = (id: string) => `/api/v1/app/admin/local_backups/${id}/download`
+export const createLocalBackup = (account?: number) =>
+  postJson("/api/v1/app/admin/local_backups", account ? { account } : undefined) as Promise<{ queued: boolean }>
+function path(id: string, suffix: string, guard?: URLSearchParams) {
+  return `/api/v1/app/admin/local_backups/${encodeURIComponent(id)}${suffix}${guard ? "?" + guard : ""}`
+}
+
+export const validateLocalBackup = (id: string, guard?: URLSearchParams) => postJson(path(id, "/validate", guard))
+export const pinLocalBackup = (id: string, guard?: URLSearchParams) => postJson(path(id, "/pin", guard))
+export const unpinLocalBackup = (id: string, guard?: URLSearchParams) => deleteJson(path(id, "/pin", guard))
+export const deleteLocalBackup = (id: string, guard?: URLSearchParams) => deleteJson(path(id, "", guard))
+export const localBackupDownloadUrl = (id: string, guard?: URLSearchParams) => path(id, "/download", guard)
