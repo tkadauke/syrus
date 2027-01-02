@@ -224,6 +224,7 @@ export function PermissionsSettingsRoute() {
     setSearchParams(next, { replace: true })
   }
 
+  const modeControl = useRef<HTMLButtonElement>(null)
   const profileControl = useRef<HTMLSelectElement>(null)
   const presetControl = useRef<HTMLDivElement>(null)
   const [focusProfile, setFocusProfile] = useState(false)
@@ -234,7 +235,7 @@ export function PermissionsSettingsRoute() {
       setFocusProfile(false)
     }
     if (focusPreset && presetControl.current) {
-      focusControl(presetControl.current)
+      focusControl(presetControl.current.querySelector<HTMLButtonElement>("[data-permission-preset]"))
       setFocusPreset(false)
     }
   }, [focusProfile, focusPreset, mode, view])
@@ -282,7 +283,7 @@ export function PermissionsSettingsRoute() {
               }
             ]
           : [
-              { key: "preferences", run: () => focusControl(document.querySelector<HTMLButtonElement>("#permission-mode button[aria-pressed=true]")) },
+              { key: "preferences", run: () => focusControl(modeControl.current) },
               { key: "previewProfile", run: reviewProfile, blocked: loadProfilePreview.isPending ? blocked : undefined },
               ...(authorableCapabilities.length ? [{ key: "newRule", run: newRule }] : []),
               ...rules
@@ -338,13 +339,10 @@ export function PermissionsSettingsRoute() {
           </Link>
         ) : null}
       </header>
-      <nav
-        id="permission-mode"
-        aria-label={t("permissions.mode_label")}
-        className="grid max-w-md grid-cols-2 rounded-lg border border-border bg-surface-raised p-1"
-      >
+      <nav aria-label={t("permissions.mode_label")} className="grid max-w-md grid-cols-2 rounded-lg border border-border bg-surface-raised p-1">
         {(["simple", "advanced"] as PermissionHubMode[]).map((item) => (
           <button
+            ref={mode === item ? modeControl : undefined}
             aria-pressed={mode === item}
             className={`rounded-md px-4 py-2 text-sm font-semibold ${mode === item ? "bg-brand text-on-brand" : "text-text-secondary hover:bg-surface"}`}
             key={item}
@@ -661,11 +659,9 @@ export function PermissionsSettingsRoute() {
           ) : null}
           {view === "matrix" ? (
             <section className="min-w-0 rounded-xl border border-border bg-surface-raised p-4 sm:p-5">
-              <div ref={presetControl} tabIndex={-1}>
-                <SectionHeading>{t("permissions.inherited_policy")}</SectionHeading>
-              </div>
+              <SectionHeading>{t("permissions.inherited_policy")}</SectionHeading>
               <p className="mt-1 text-sm text-text-secondary">{t("permissions.inherited_help")}</p>
-              <div className="mt-4 divide-y divide-border">
+              <div ref={presetControl} className="mt-4 divide-y divide-border">
                 {descriptors.map((item) => (
                   <InheritedRow item={item} key={keyFor(item)} onPreset={(name) => preset.mutate({ item, name })} t={t} />
                 ))}
@@ -1163,7 +1159,12 @@ function InheritedRow({ item, onPreset, t }: { item: InheritedPermission; onPres
             {t("permissions.presets_available", { presets: item.presets.map((preset) => preset.name).join(", ") })}
           </span>
           {item.presets.map((preset) => (
-            <button className="rounded-md border border-border px-2 py-1 text-xs text-brand" key={preset.name} onClick={() => onPreset(preset.name)}>
+            <button
+              className="rounded-md border border-border px-2 py-1 text-xs text-brand"
+              data-permission-preset
+              key={preset.name}
+              onClick={() => onPreset(preset.name)}
+            >
               {t("permissions.apply_preset", { preset: preset.name })}
             </button>
           ))}

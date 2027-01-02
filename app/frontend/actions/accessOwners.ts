@@ -4,7 +4,14 @@ import type { ActionContext } from "./context"
 import type { Context, Target } from "./types"
 
 export type Handler = (account: number) => void | Promise<unknown>
-export type Binding = { key: string; target?: Target; run: Handler; blocked?: string }
+export type Binding = {
+  key: string
+  target?: Target
+  run: Handler
+  blocked?: string
+  // A request may be picked from another page of the same user's inbox.
+  openRequest?: (target: Target, account: number, signal: AbortSignal) => Promise<boolean>
+}
 type Owner = { store: ActionContext; bindings: Binding[] }
 const owners = new Set<Owner>()
 

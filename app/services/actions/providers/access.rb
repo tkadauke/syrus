@@ -31,7 +31,7 @@ module Actions
 
       def lookup(key, query)
         if REQUESTS.include?(key)
-          choices(requests.preload(authorization_items: :prerequisites), query, "permission_request", %i[purpose action]) do |request|
+          choices(requests.preload(:origin, authorization_items: :prerequisites), query, "permission_request", %i[purpose action]) do |request|
             next unless eligible_request?(request, key)
 
             request.purpose.presence || request.action
@@ -97,10 +97,23 @@ module Actions
         end
 
         return false unless items.one?
+        return false if row.action == Permissions::PermissionRequest::ACTION && key != "similar"
 
-        @smart ||= {}
-        @smart[row.id] ||= Permissions::SmartDecision.new(request: row, item: items.first, user:).options
-        @smart[row.id].any?
+        # The selected request's presenter builds the full, policy-checked
+        # previews. Lookup only needs the registered operation and lifetimes.
+        item = items.first
+        decision = Permissions::SmartDecision.new(request: row, item:, user:)
+        return false unless decision.supported?
+
+        @descriptors ||= Permissions::Catalog.descriptors.index_by { |entry| [ entry.capability, entry.operation ] }
+        descriptor = @descriptors[[ item.versioned_capability, item.versioned_operation ]]
+        return false unless descriptor && descriptor.requestable_roles.include?(row.runtime_role)
+
+        rank = Permissions::AuthorityGrant::Base::AUTONOMY_RANK
+        Permissions::SmartDecision::CANDIDATES.any? do |duration|
+          descriptor.authority_durations.include?(duration.to_sym) && decision.allows_duration?(duration) &&
+            rank.fetch(duration.to_sym) <= rank.fetch(descriptor.maximum_autonomy)
+        end
       end
 
       def routing
@@ -138,8 +151,8 @@ module Actions
           label = yield(row)
           next unless label && (!exact || exact == id)
 
-          text = "##{id} · #{label}".truncate(256)
-          { type:, id:, revision: row.updated_at.iso8601(6), label: text } if text.downcase.include?(query.downcase)
+          choice_label = "##{id} · #{label}".truncate(256)
+          { type:, id:, revision: row.updated_at.iso8601(6), label: choice_label } if choice_label.downcase.include?(query.downcase)
         end
       end
     end
