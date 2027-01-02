@@ -350,3 +350,67 @@ test("touch inspection and CSV download use the selected historical observations
   expect(csv).toContain("1970-01-01T00:00:01.000Z,N/A,3")
   expect(csv).toContain("1970-01-01T00:20:00.000Z,2,N/A")
 })
+
+test("event and deployment captions stay separate and bar groups remain individually inspectable at both edges", async ({ page }) => {
+  const incident = { display_id: "INC-7", title: "Storage", level: "L2", impact: "Slow", repositories: [] }
+  const graph = {
+    id: 1,
+    title: "Storage latency",
+    caption: "Delay",
+    plot: "bar",
+    unit: "ms",
+    source: "Metrics",
+    author: "Rae",
+    created_at: "2026-01-01T00:01:00Z",
+    version: 1,
+    markers: [
+      { kind: "event", label: "Storage queue saturation", at: "1970-01-01T00:00:38Z" },
+      { kind: "deployment", label: "Production rollout", at: "1970-01-01T00:00:55Z" }
+    ],
+    series: ["Reads", "Writes"].map((name, i) => ({ name, unit: "ms", points: [0, 3000, 57000, 60000].map((t, j) => [t, 10 + j + i]) }))
+  }
+  await page.route("**/api/v1/app/incidents/INC-7**", (route) => {
+    const path = new URL(route.request().url()).pathname
+    if (path.endsWith("/graphs")) return route.fulfill({ json: { graphs: [graph] } })
+    if (path.endsWith("/timeline")) return route.fulfill({ json: { readers: 1, items: [] } })
+    if (path.endsWith("/work")) return route.fulfill({ json: { links: [], incoming: [], relations: { job: [] } } })
+    return route.fulfill({ json: { incident } })
+  })
+  await page.goto("/incidents/INC-7?work=1")
+  const plot = page.getByRole("img", { name: graph.title })
+  await expect(plot).toBeVisible()
+  for (const width of [1280, 393]) {
+    await page.setViewportSize({ width, height: 852 })
+    const event = plot.getByText(/Storage queue saturation/)
+    const deployment = plot.getByText(/Production rollout/)
+    await expect(event).toBeVisible()
+    await expect(deployment).toBeVisible()
+    expect(await event.evaluate((node) => node.getBoundingClientRect().right)).toBeLessThan(
+      await deployment.evaluate((node) => node.getBoundingClientRect().left)
+    )
+
+    // Sample the painted bars above the baseline, in screen coordinates, to
+    // verify that each pair is separate and its tooltip matches its timestamp.
+    const bars = await plot.evaluate((node) => {
+      const paths = Array.from(node.querySelectorAll<SVGPathElement>("g[aria-label] path"))
+      const rect = node.getBoundingClientRect()
+      const spans: { start: number; end: number }[] = []
+      let previous = -1
+      for (let x = 0; x < rect.width; x++) {
+        const point = new DOMPoint(rect.left + x, rect.top + 0.75 * rect.height)
+        const hits = paths.filter((path) => path.isPointInFill(point.matrixTransform(path.getScreenCTM()!.inverse())))
+        if (hits.length > 1) throw new Error("Bars from different timestamps overlap")
+        const index = paths.indexOf(hits[0])
+        if (index >= 0 && previous !== index) spans.push({ start: x, end: x })
+        if (index >= 0) spans[spans.length - 1].end = x
+        previous = index
+      }
+      return spans
+    })
+    expect(bars).toHaveLength(graph.series.length * graph.series[0].points.length)
+    for (const [i, bar] of bars.entries()) {
+      await plot.hover({ position: { x: (bar.start + bar.end) / 2, y: 100 } })
+      await expect(plot.getByText(`Reads · ${10 + Math.floor(i / 2)} ms`)).toBeVisible()
+    }
+  }
+})
