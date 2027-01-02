@@ -8,6 +8,7 @@ import { Button } from "./Button"
 import { SectionHeading } from "./Heading"
 import { Input } from "./Input"
 import { PanelMessage } from "./PanelMessage"
+import { CodeSurface } from "./ui"
 
 const QUERY_KEY = ["mcp-bridge-tokens"]
 
@@ -49,11 +50,13 @@ export function McpBridgeTokensPanel() {
       {issued ? (
         <div className="mt-3 rounded border border-success-border bg-success-surface p-3">
           <div className="text-xs font-medium uppercase text-success-text">{t("mcp_bridge.new_token")}</div>
-          <code className="mt-1 block break-all font-mono text-sm">{issued.plaintext}</code>
+          <CodeSurface className="mt-1" code={issued.plaintext} copyLabel={t("mcp_bridge.copy_token")} />
           <div className="mt-2 text-xs text-text-secondary">{t("mcp_bridge.register_hint")}</div>
-          <code className="mt-1 block break-all font-mono text-xs">
-            {`claude mcp add --transport http syrus ${issued.endpoint} --header "Authorization: Bearer ${issued.plaintext}"`}
-          </code>
+          <CodeSurface
+            className="mt-1"
+            code={`claude mcp add --transport http syrus ${issued.endpoint} --header "Authorization: Bearer ${issued.plaintext}"`}
+            copyLabel={t("mcp_bridge.copy_command")}
+          />
         </div>
       ) : null}
 
