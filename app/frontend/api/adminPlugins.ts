@@ -197,8 +197,8 @@ export function fetchAdminPlugins(search = "") {
   return getJson<AdminPluginsPayload>(`/api/v1/app/admin/plugins${search}`)
 }
 
-export function fetchPluginInstaller() {
-  return getJson<PluginInstallerPayload>("/api/v1/app/admin/plugin_installer")
+export function fetchPluginInstaller(query = "") {
+  return getJson<PluginInstallerPayload>("/api/v1/app/admin/plugin_installer" + query)
 }
 
 export function fetchPluginRegistryCatalog(term = "", registry = "") {
@@ -209,13 +209,13 @@ export function fetchPluginRegistryCatalog(term = "", registry = "") {
   return getJson<PluginRegistryCatalog>("/api/v1/app/admin/plugin_installer/catalog" + query)
 }
 
-export function registryHandoff(search: string) {
+export function pluginHandoff(search: string, commands: string[]) {
   const params = new URLSearchParams(search)
   const command = params.get("releaseAction")
-  if (command !== "editRegistry" && command !== "removeRegistry") return
+  if (!command || !commands.includes(command)) return
   const query = new URLSearchParams({ command, account: params.get("account") ?? "" })
   for (const field of ["type", "id", "revision"]) query.set(`target[${field}]`, params.get(field) ?? "")
-  return { command, query: "?" + query.toString() }
+  return { command, id: params.get("id"), query: "?" + query.toString() }
 }
 
 export function fetchPluginRegistries(query = "") {
@@ -248,21 +248,21 @@ export function stageStoredPluginRelease(name: string, version: string, registry
   return postJson<PluginInstallerChange>("/api/v1/app/admin/plugin_installer/stage_release", { name, version, registry })
 }
 
-export function confirmPluginChange(id: number) {
+export function confirmPluginChange(id: number, query = "") {
   return postJson<{
     change: PluginInstallerChange
     restart_required: boolean
     apply_path: string
     error?: { code: "plugin_change_saved"; message: string }
-  }>(`/api/v1/app/admin/plugin_installer/changes/${id}/confirm`)
+  }>(`/api/v1/app/admin/plugin_installer/changes/${id}/confirm${query}`)
 }
 
 export function discardPluginChange(id: number) {
   return deleteJson<void>(`/api/v1/app/admin/plugin_installer/changes/${id}`)
 }
 
-export function deletePluginRelease(id: number) {
-  return deleteJson<void>(`/api/v1/app/admin/plugin_installer/releases/${id}`)
+export function deletePluginRelease(id: number, query = "") {
+  return deleteJson<void>(`/api/v1/app/admin/plugin_installer/releases/${id}${query}`)
 }
 
 export function stageUploadedPluginRelease(id: number) {

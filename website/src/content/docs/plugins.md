@@ -13,6 +13,8 @@ Enabled plugins can contribute commands through `action_provider`. Owners supply
 
 Plugin commands open the selected configuration, registry or release in **Admin → Plugins**. If the registry changed or was removed and added again, select it again in Actions. Staging an archive, a stored release or a removal leaves a pending change. Review the capability differences and confirm each change before applying it. Importing a lockfile also stages changes. Applying a published revision requests a fleet restart.
 
+**Confirm staged changes** opens the selected change with its capability differences. **Delete release** opens the selected stored release and asks you to confirm permanent deletion. If the selection expires, choose **Close** and select the current item in Actions.
+
 Infrastructure commands can export the runtime image audit, queue reconciliation or request cancellation of a live build. Worker releases, drains and coworker base changes open a separate review in **Environment operations**. Check the worker, revision or image digest before confirming. Publishing a signed macOS archive requires a new Git revision. Activation starts an immediate fleet rollout. Force termination can interrupt active work and applies only to the selected drain on the active release. A new drain requires fresh approval. Revoking the active base blocks new launches until a replacement is active.
 
 ## Navigation providers
