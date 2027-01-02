@@ -19,7 +19,13 @@ module Incidents
       audience: { type: "string" }, expected_version: { type: "integer", minimum: 0 }, idempotency_key: { type: "string" },
       id: { type: "integer", minimum: 1 }, change_summary: { type: "string" },
       title: { type: "string" }, caption: { type: "string" }, source: { type: "string" },
-      plot: { type: "string", enum: %w[line step] }, unit: { type: "string" },
+      plot: { type: "string", enum: %w[line step bar scatter] }, unit: { type: "string" },
+      pinned: { type: "boolean" }, impact: { type: "boolean" },
+      markers: { type: "array", maxItems: 20, items: {
+        type: "object", required: %w[kind label at], additionalProperties: false,
+        properties: { kind: { type: "string", enum: %w[event deployment] }, label: { type: "string" },
+          at: { type: "string", format: "date-time" }, end: { type: "string", format: "date-time" } }
+      } },
       series: { type: "array", minItems: 1, maxItems: 6, items: {
         type: "object", required: %w[name unit points], additionalProperties: false,
         properties: { name: { type: "string" }, unit: { type: "string" },

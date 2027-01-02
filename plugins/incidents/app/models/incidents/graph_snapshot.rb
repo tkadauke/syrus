@@ -27,6 +27,7 @@ module Incidents
 
     def projection(lines: series)
       SharedText.fields(snapshot.except("series_version")).merge(
+        "markers" => snapshot.fetch("markers", []).map { |marker| SharedText.fields(marker) },
         "series" => lines.map { |line| SharedText.fields(line) },
         "id" => timeline_entry_id, "version" => version, "created_at" => created_at
       )
