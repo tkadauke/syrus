@@ -141,6 +141,7 @@ Generated catalog of core `/api/v1/app/*` endpoints, excluding the UI-serving `/
 | core | GET | `/api/v1/app/chats/:id/source_file/raw` | `api/v1/app/chats#source_file_raw` |
 | core | POST | `/api/v1/app/chats/:id/stop` | `api/v1/app/chats#stop` |
 | core | POST | `/api/v1/app/chats/:id/switch_provider` | `api/v1/app/chats#switch_provider` |
+| core | PATCH | `/api/v1/app/chats/:id/unarchive` | `api/v1/app/chats#unarchive` |
 | core | PATCH | `/api/v1/app/chats/:id/unhide` | `api/v1/app/chats#unhide` |
 | core | GET | `/api/v1/app/chats/more` | `api/v1/app/chats#more` |
 | core | GET | `/api/v1/app/chats/new` | `api/v1/app/chats#new` |
