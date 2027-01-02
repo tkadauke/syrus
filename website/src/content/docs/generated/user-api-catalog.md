@@ -532,4 +532,6 @@ Generated catalog of core `/api/v1/app/*` endpoints, excluding the UI-serving `/
 | core | GET | `/api/v1/app/workflows/:workflow_id/preview` | `api/v1/app/workflows#preview` |
 | core | GET | `/api/v1/app/workflows/:workflow_id/target_graph` | `api/v1/app/target_graphs#workflow` |
 | core | GET | `/api/v1/app/workflows/:workflow_id/visual_artifact` | `api/v1/app/workflows#visual_artifact` |
+| core | POST | `/api/v1/app/workspace_search/code` | `api/v1/app/workspace_search#code` |
+| core | POST | `/api/v1/app/workspace_search/docs` | `api/v1/app/workspace_search#docs` |
 
