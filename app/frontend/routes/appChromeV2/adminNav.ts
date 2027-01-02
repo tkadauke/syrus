@@ -1,6 +1,7 @@
 import type { SettingsPage } from "../../components/settingsSearch/search"
 import { adminSettingsFields } from "../adminSettingsFields"
-import type { AdminPluginPage } from "../../api/adminPluginPages"
+import { adminSearchFields } from "./adminSearchFields"
+import type { AdminSearchMetadata, AdminPluginPage } from "../../api/adminPluginPages"
 
 export type AdminNavGroup = {
   id: string
@@ -19,6 +20,7 @@ export type CoreAdminNavItem = {
 }
 
 export type MergedAdminNavItem = {
+  settings?: AdminPluginPage["settings"]
   id: string
   label: string
   to: string
@@ -28,6 +30,7 @@ export type MergedAdminNavItem = {
 }
 
 export type AdminNavItems = {
+  searchOnly: MergedAdminNavItem[]
   overviewItem: MergedAdminNavItem | undefined
   groups: Array<{ group: AdminNavGroup; items: MergedAdminNavItem[] }>
   ungroupedExtensions: MergedAdminNavItem[]
@@ -142,16 +145,18 @@ export function buildAdminNavItems(
     order: item.order
   }))
 
-  const pluginItems: MergedAdminNavItem[] = pluginPages.map((page) => ({
+  const pluginItem = (page: AdminPluginPage): MergedAdminNavItem => ({
     id: page.id,
+    settings: page.settings ?? [],
     label: page.label_key ? translate(page.label_key, { defaultValue: page.label }) : page.label,
     to: page.path,
     paths: page.paths,
     groupId: page.group_id != null && KNOWN_GROUP_IDS.has(page.group_id) ? page.group_id : null,
     order: page.order
-  }))
+  })
 
-  const allItems = [...coreItems, ...pluginItems]
+  const searchOnly = pluginPages.filter((page) => page.search_only).map(pluginItem)
+  const allItems = [...coreItems, ...pluginPages.filter((page) => !page.search_only).map(pluginItem)]
   const overviewItem = allItems.find((item) => item.id === "overview")
   const nonOverview = allItems.filter((item) => item.id !== "overview")
 
@@ -163,23 +168,26 @@ export function buildAdminNavItems(
   const claimedIds = new Set(groups.flatMap(({ items }) => items.map((i) => i.id)))
   const ungroupedExtensions = nonOverview.filter((item) => !claimedIds.has(item.id)).sort((a, b) => a.order - b.order || a.label.localeCompare(b.label))
 
-  return { overviewItem, groups, ungroupedExtensions }
+  return { overviewItem, groups, ungroupedExtensions, searchOnly }
 }
 
-export function adminSearchPages(nav: AdminNavItems, translate: (key: string) => string): SettingsPage[] {
-  const pages = [...(nav.overviewItem ? [nav.overviewItem] : []), ...nav.groups.flatMap((group) => group.items), ...nav.ungroupedExtensions]
-  return pages.map(({ id, label, to }) => ({
+export function adminSearchPages(nav: AdminNavItems, translate: Parameters<typeof adminSearchFields>[0], data?: AdminSearchMetadata): SettingsPage[] {
+  const fields = adminSearchFields(translate, data)
+  const pages = [...(nav.overviewItem ? [nav.overviewItem] : []), ...nav.groups.flatMap((group) => group.items), ...nav.ungroupedExtensions, ...nav.searchOnly]
+  return pages.map(({ id, label, to, settings }) => ({
     scope: "admin",
     id,
     label,
     to,
-    ...(id === "settings" && {
-      aliases: [translate("settings.heading")],
-      fields: adminSettingsFields.map((field) => ({
-        id: field.id,
-        label: translate(field.labelKey),
-        aliases: [translate(`${field.labelKey}_alias`)]
-      }))
-    })
+    fields: settings?.map(({ id, label, context, path }) => ({ id, to: path, label: context ? `${label} · ${context}` : label })) ?? fields[id],
+    ...(!settings &&
+      id === "settings" && {
+        aliases: [translate("settings.heading")],
+        fields: adminSettingsFields.map((field) => ({
+          id: field.id,
+          label: translate(field.labelKey),
+          aliases: [translate(`${field.labelKey}_alias`)]
+        }))
+      })
   }))
 }

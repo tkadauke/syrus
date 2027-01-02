@@ -11,15 +11,24 @@ an instance-wide default with a future per-repository override.
 
 ## Find an Admin setting
 
-Use **Search settings** in Admin to find a page you can access, including
-plugin pages, or an individual field on **App settings**. Search runs locally
-on names and aliases. It excludes saved values, secrets and help text.
+Use **Search settings** in Admin to find accessible pages and controls.
+Search runs locally on labels and aliases. It excludes saved values, secrets
+and help text. Pages without configurable settings still appear as page links.
 
-For example, type `retention` and choose **Walkthrough video retention (days)**
-under **Settings**. Use the arrow keys and Enter, or tap a result. Syrus
-scrolls to the field and briefly highlights it. You can copy the URL to
-share that location with another administrator. Jumping to a field leaves
-its value unchanged. Use **Save** to apply edits.
+Type `retention` to find **Retention Settings**, each table’s retention
+window and infinite retention switch, and **Walkthrough video retention (days)**
+on **Settings**. Tables that support archiving also have an **Archive before
+delete** result. Search by table name to narrow the list.
+
+Use the arrow keys and Enter, or tap a result. Syrus opens the relevant
+page, tab or editor and briefly highlights the field after it loads. Repeated
+fields show the table, provider, plugin or record number they belong to.
+A bookmarked team role follows the member when the list moves to another page.
+Enabled plugins can link directly to a field in a record’s editor.
+Opening a result never saves a change. You can copy the URL to share the
+location with another administrator who has access. Disabled plugins withdraw
+their settings and contributed pages. Their activation controls remain
+available under **Plugins**.
 
 Press Escape or clear the search to dismiss results. On mobile this brings
 back the navigation groups.

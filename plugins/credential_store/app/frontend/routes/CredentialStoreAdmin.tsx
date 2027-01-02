@@ -1,7 +1,8 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { useMemo, useState, type ComponentType, type FormEvent, type ReactNode } from "react"
+import { useEffect, useMemo, useRef, useState, type ComponentType, type FormEvent, type ReactNode } from "react"
 import { useLocation } from "react-router-dom"
 import {
+  useAdminSetting,
   Button,
   Checkbox,
   DataTable,
@@ -179,12 +180,23 @@ export function CredentialStoreAdmin() {
     queryFn: fetchCredentialStore
   })
 
+  const target = useAdminSetting()
+  const opened = useRef<string | null>(null)
+  useEffect(() => {
+    if (!target || !query.data || opened.current === target.key) return
+    const credential = query.data.credentials.find((item) => item.can_manage && target.id.startsWith(`credential-${item.id}-`))
+    if (credential) setCredentialModal({ mode: "edit", credential })
+    else if (target.id.startsWith("credential-new-")) setCredentialModal({ mode: "create" })
+    opened.current = target.key
+  }, [target, query.data])
+
   const saveCredential = useMutation({
     mutationFn: ({ id, input }: { id: number | null; input: CredentialStoreInput }) =>
       id ? updateCredentialStoreCredential(id, input) : createCredentialStoreCredential(input),
     onSuccess: (payload) => {
       updateCredentialCache(queryClient, payload.credential)
       setCredentialModal(null)
+      void queryClient.invalidateQueries({ queryKey: ["admin", "plugin_pages"] })
     }
   })
 
@@ -304,7 +316,15 @@ function CredentialFormModal({
   saveError: Error | null
 }) {
   const { t } = useT("credential_store")
-  const [draft, setDraft] = useState<Draft>(() => (modal.mode === "edit" ? draftFromCredential(modal.credential) : EMPTY_DRAFT))
+  const target = useAdminSetting()
+  const initialFocus = useRef<HTMLElement | null>(null)
+  const [draft, setDraft] = useState<Draft>(() => {
+    if (modal.mode === "edit") return draftFromCredential(modal.credential)
+    if (target?.id.startsWith("credential-new-ssh_") && payload.options.credential_types.some((item) => item.name === "ssh_private_key")) {
+      return { ...EMPTY_DRAFT, credential_type: "ssh_private_key" }
+    }
+    return EMPTY_DRAFT
+  })
   const [validationErrors, setValidationErrors] = useState<ValidationErrors>({})
   const title = modal.mode === "edit" ? t("form_edit_title") : t("form_create_title")
 
@@ -317,8 +337,16 @@ function CredentialFormModal({
   }
 
   return (
-    <Modal className={CREDENTIAL_MODAL_CLASS} label={title} onClose={onClose} open>
-      <form className="flex min-h-0 flex-col" onSubmit={submit}>
+    <Modal initialFocusRef={initialFocus} className={CREDENTIAL_MODAL_CLASS} label={title} onClose={onClose} open>
+      <form
+        ref={(form) => {
+          initialFocus.current =
+            target && form ? (Array.from(form.querySelectorAll<HTMLElement>("[data-setting]")).find((row) => row.dataset.setting === target.id) ?? null) : null
+        }}
+        data-setting-portal={target?.id}
+        className="flex min-h-0 flex-col"
+        onSubmit={submit}
+      >
         <div className="border-b border-border px-5 py-4">
           <h2 className="text-lg font-semibold text-text-primary">{title}</h2>
           <Text className="mt-1" muted>
@@ -379,10 +407,10 @@ function CredentialForm({
 
   return (
     <div className="space-y-4">
-      <Field label={t("name")}>
+      <Field setting={`credential-${draft.id ?? "new"}-name`} label={t("name")}>
         <Input value={draft.name} onChange={(event) => onChange({ ...draft, name: event.target.value })} />
       </Field>
-      <Field label={t("credential_type")}>
+      <Field setting={`credential-${draft.id ?? "new"}-credential_type`} label={t("credential_type")}>
         <Select
           disabled={Boolean(draft.id && pluginManaged)}
           value={draft.credential_type}
@@ -402,7 +430,7 @@ function CredentialForm({
         ) : null}
       </Field>
       <div className="grid gap-3 sm:grid-cols-2">
-        <Field label={t("scope_type")}>
+        <Field setting={`credential-${draft.id ?? "new"}-scope_type`} label={t("scope_type")}>
           <Select value={draft.scope_type} onChange={(event) => onChange({ ...draft, scope_type: event.target.value as Draft["scope_type"], scope_id: "" })}>
             {payload.options.scopes.map((scope) => (
               <option key={scope.value} value={scope.value}>
@@ -411,7 +439,7 @@ function CredentialForm({
             ))}
           </Select>
         </Field>
-        <Field label={t("scope_target")}>
+        <Field setting={`credential-${draft.id ?? "new"}-scope_target`} label={t("scope_target")}>
           <Select disabled={draft.scope_type === "instance"} value={draft.scope_id} onChange={(event) => onChange({ ...draft, scope_id: event.target.value })}>
             <option value="">{draft.scope_type === "instance" ? t("scope_instance") : t("choose_scope")}</option>
             {scopeOptions.map((option) => (
@@ -423,7 +451,7 @@ function CredentialForm({
         </Field>
       </div>
       {!SpecializedFields ? (
-        <Field label={draft.id ? t("payload_optional") : t("payload")}>
+        <Field setting={`credential-${draft.id ?? "new"}-payload`} label={draft.id ? t("payload_optional") : t("payload")}>
           <Textarea
             aria-label={t("payload")}
             autoComplete="new-password"
@@ -433,14 +461,14 @@ function CredentialForm({
           />
         </Field>
       ) : null}
-      <Field label={t("description_label")}>
+      <Field setting={`credential-${draft.id ?? "new"}-description_label`} label={t("description_label")}>
         <Textarea value={draft.description} onChange={(event) => onChange({ ...draft, description: event.target.value })} />
       </Field>
       {SpecializedFields ? (
         <SpecializedFields draft={draft} onChange={onChange} />
       ) : (
         <div className="grid gap-3 lg:grid-cols-2">
-          <Field label={t("safe_metadata")}>
+          <Field setting={`credential-${draft.id ?? "new"}-safe_metadata`} label={t("safe_metadata")}>
             <Textarea
               aria-label={t("safe_metadata")}
               value={draft.safe_metadata}
@@ -451,7 +479,7 @@ function CredentialForm({
             </Text>
             {validationErrors.safe_metadata ? <FieldError>{validationErrors.safe_metadata}</FieldError> : null}
           </Field>
-          <Field label={t("target_constraints")}>
+          <Field setting={`credential-${draft.id ?? "new"}-target_constraints`} label={t("target_constraints")}>
             <Textarea
               aria-label={t("target_constraints")}
               value={draft.target_constraints}
@@ -466,12 +494,13 @@ function CredentialForm({
       )}
       <div className="grid gap-3 sm:grid-cols-2">
         <ListField
+          setting={`credential-${draft.id ?? "new"}-allowed_surfaces`}
           label={t("allowed_surfaces")}
           values={splitList(draft.allowed_surfaces)}
           onChange={(values) => onChange({ ...draft, allowed_surfaces: values.join(", ") })}
         />
         {existingCredential?.invariant_access ? (
-          <Field label={t("invariant_access")}>
+          <Field setting={`credential-${draft.id ?? "new"}-invariant_access`} label={t("invariant_access")}>
             <Select
               value={draft.invariant_access ?? existingCredential.invariant_access}
               onChange={(event) => onChange({ ...draft, invariant_access: event.target.value })}
@@ -485,7 +514,7 @@ function CredentialForm({
             </Text>
           </Field>
         ) : !pluginManaged ? (
-          <div className="space-y-1.5">
+          <div data-setting={`credential-${draft.id ?? "new"}-allowed_credential_wrappers`} className="space-y-1.5">
             <span className="text-sm font-medium text-text-primary">{t("allowed_credential_wrappers")}</span>
             <div className="space-y-2">
               {wrapperOptions.map((wrapper) => (
@@ -521,7 +550,7 @@ function CredentialForm({
           </Text>
         )}
       </div>
-      <Field label={t("expires_at")}>
+      <Field setting={`credential-${draft.id ?? "new"}-expires_at`} label={t("expires_at")}>
         <Input type="datetime-local" value={draft.expires_at} onChange={(event) => onChange({ ...draft, expires_at: event.target.value })} />
       </Field>
     </div>
@@ -587,7 +616,7 @@ function SshPrivateKeyFields({ draft, onChange }: SpecializedFieldsProps) {
   return (
     <section className="space-y-4 rounded border border-border p-4" aria-label={t("ssh_settings")}>
       <div className="grid gap-3 lg:grid-cols-2">
-        <Field label={draft.id ? t("ssh_private_key_optional") : t("ssh_private_key")}>
+        <Field setting={`credential-${draft.id ?? "new"}-ssh_private_key`} label={draft.id ? t("ssh_private_key_optional") : t("ssh_private_key")}>
           <Textarea
             aria-label={t("ssh_private_key")}
             autoComplete="new-password"
@@ -595,7 +624,10 @@ function SshPrivateKeyFields({ draft, onChange }: SpecializedFieldsProps) {
             onChange={(event) => onChange({ ...draft, ssh_private_key: event.target.value })}
           />
         </Field>
-        <Field label={draft.id ? t("ssh_passphrase_optional_edit") : t("ssh_passphrase_optional")}>
+        <Field
+          setting={`credential-${draft.id ?? "new"}-ssh_passphrase_optional`}
+          label={draft.id ? t("ssh_passphrase_optional_edit") : t("ssh_passphrase_optional")}
+        >
           <Input
             aria-label={t("ssh_passphrase_optional")}
             autoComplete="new-password"
@@ -604,18 +636,19 @@ function SshPrivateKeyFields({ draft, onChange }: SpecializedFieldsProps) {
             onChange={(event) => onChange({ ...draft, ssh_passphrase: event.target.value })}
           />
         </Field>
-        <Field label={t("ssh_host")}>
+        <Field setting={`credential-${draft.id ?? "new"}-ssh_host`} label={t("ssh_host")}>
           <Input value={draft.ssh_host} onChange={(event) => changeTarget({ ssh_host: event.target.value })} />
         </Field>
-        <Field label={t("ssh_username")}>
+        <Field setting={`credential-${draft.id ?? "new"}-ssh_username`} label={t("ssh_username")}>
           <Input value={draft.ssh_username} onChange={(event) => onChange({ ...draft, ssh_username: event.target.value })} />
         </Field>
-        <Field label={t("ssh_port")}>
+        <Field setting={`credential-${draft.id ?? "new"}-ssh_port`} label={t("ssh_port")}>
           <Input min="1" max="65535" type="number" value={draft.ssh_port} onChange={(event) => changeTarget({ ssh_port: event.target.value })} />
         </Field>
       </div>
       <ListField
         hostValidation
+        setting={`credential-${draft.id ?? "new"}-ssh_allowed_hosts`}
         label={t("ssh_allowed_hosts")}
         values={draft.ssh_allowed_hosts}
         onChange={(values) => onChange({ ...draft, ssh_allowed_hosts: values })}
@@ -633,7 +666,7 @@ function SshPrivateKeyFields({ draft, onChange }: SpecializedFieldsProps) {
         >
           {t("ssh_probe")}
         </Button>
-        <Field label={t("ssh_manual_line")}>
+        <Field setting={`credential-${draft.id ?? "new"}-ssh_manual_line`} label={t("ssh_manual_line")}>
           <Textarea value={manual} onChange={(event) => setManual(event.target.value)} />
         </Field>
         <Button
@@ -663,11 +696,13 @@ function SshPrivateKeyFields({ draft, onChange }: SpecializedFieldsProps) {
 }
 
 function ListField({
+  setting,
   hostValidation = false,
   label,
   onChange,
   values
 }: {
+  setting: string
   hostValidation?: boolean
   label: string
   onChange: (values: string[]) => void
@@ -677,7 +712,7 @@ function ListField({
   const [value, setValue] = useState("")
   const valid = !hostValidation || /^[A-Za-z0-9][A-Za-z0-9.:-]*$/.test(value)
   return (
-    <fieldset className="space-y-2">
+    <fieldset data-setting={setting} className="space-y-2">
       <legend className="text-sm font-medium text-text-primary">{label}</legend>
       <div className="flex gap-2">
         <Input aria-label={t("list_value", { label })} value={value} onChange={(event) => setValue(event.target.value)} />
@@ -1149,9 +1184,9 @@ function CredentialStatusPill({ credential }: { credential: CredentialStoreCrede
   )
 }
 
-function Field({ children, label }: { children: ReactNode; label: string }) {
+function Field({ children, label, setting }: { setting?: string; children: ReactNode; label: string }) {
   return (
-    <label className="block space-y-1.5">
+    <label data-setting={setting} className="block space-y-1.5">
       <span className="text-sm font-medium text-text-primary">{label}</span>
       {children}
     </label>

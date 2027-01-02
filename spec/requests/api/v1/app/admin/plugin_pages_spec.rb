@@ -27,6 +27,16 @@ RSpec.describe "API: /api/v1/app/admin/plugin_pages", type: :request do
     expect(parse_body.dig("error", "code")).to eq("forbidden")
   end
 
+  it "projects only the retention registry identity and capability for every table" do
+    sign_in_as(admin)
+    get "/api/v1/app/admin/plugin_pages"
+    tables = parse_body.dig("settings", "tables")
+    expect(tables).to match_array(RetentionPolicyRegistry.definitions.map do |row|
+      { "key" => row.key.to_s, "table_name" => row.table_name.to_s, "archivable" => row.archivable }
+    end)
+    expect(tables.pluck("key")).to eq(tables.pluck("key").uniq)
+  end
+
   it "returns admin pages from enabled plugins" do
     sign_in_as(admin)
     Syrus::PluginRegistry.reset!
@@ -40,26 +50,48 @@ RSpec.describe "API: /api/v1/app/admin/plugin_pages", type: :request do
             label: "Performance",
             label_key: "dev:nav_performance",
             path: "/admin/performance",
-            paths: [ "/admin/performance" ],
+            paths: [ "/admin/performance", "/admin/performance/:id/edit" ],
+            authorize_path: ->(path) { path != "/admin/performance/2/edit" },
             component: "dev/AdminPerformance",
             order: 50,
-            group_id: "observability"
+            group_id: "observability",
+            settings: [
+              { id: "limit", label_key: "admin:settings.max_job_failures_label", value: "sensitive" },
+              { id: "nested", path: "/admin/performance/1/edit", label_key: "admin:settings.max_job_failures_label" },
+              { id: "denied", path: "/admin/performance/2/edit", label_key: "admin:settings.max_job_failures_label" },
+              { id: "other", path: "/admin/users", label_key: "admin:settings.max_job_failures_label" },
+              { id: "unsafe", path: "/admin/performance/../edit", label_key: "admin:settings.max_job_failures_label" },
+              { id: "bad#fragment", label_key: "admin:settings.max_job_failures_label" }
+            ]
+          },
+          {
+            id: "dev.private", label: "Private", path: "/admin/private", authorize_path: ->(_) { false }
           }
         ]
       end
     end
-    Syrus::PluginRegistry.register(default_enabled: true, disableable: true, experimental: false, requires_syrus: nil, name: "page-plugin", version: "0.1.0", provides: { admin_page: page_provider })
+    Syrus::PluginRegistry.register(default_enabled: true, disableable: true, experimental: false, requires_syrus: nil, name: "page-plugin",
+      version: "0.1.0", provides: { admin_page: page_provider }, config_schema: [
+        { key: "limit", type: :integer, label: "Worker limit", default: 12345 },
+        { key: "private_key", type: :secret_env, env_var: "EXAMPLE_SECRET" }
+      ])
 
     get "/api/v1/app/admin/plugin_pages"
 
     expect(response).to have_http_status(:ok)
+    expect(parse_body.dig("settings", "plugins")).to include(include("name" => "page-plugin",
+      "fields" => [ { "key" => "limit", "label" => "Worker limit" } ]))
+    expect(parse_body.dig("pages", 0, "settings")).to contain_exactly(
+      { "id" => "limit", "label" => a_kind_of(String) },
+      { "id" => "nested", "label" => a_kind_of(String), "path" => "/admin/performance/1/edit" }
+    )
     expect(parse_body.fetch("pages")).to contain_exactly(
       include(
         "id" => "dev.performance",
         "label" => "Performance",
         "label_key" => "dev:nav_performance",
         "path" => "/admin/performance",
-        "paths" => [ "/admin/performance" ],
+        "paths" => [ "/admin/performance", "/admin/performance/:id/edit" ],
         "component" => "dev/AdminPerformance",
         "order" => 50,
         "group_id" => "observability"
@@ -133,12 +165,17 @@ RSpec.describe "API: /api/v1/app/admin/plugin_pages", type: :request do
       include Syrus::Plugin::AdminPage
       def self.admin_pages = [ { id: "hidden", label: "Hidden", path: "/admin/hidden" } ]
     end
-    Syrus::PluginRegistry.register(default_enabled: true, disableable: true, experimental: false, requires_syrus: nil, name: "page-plugin", version: "0.1.0", provides: { admin_page: page_provider })
+    Syrus::PluginRegistry.register(default_enabled: true, disableable: true, experimental: false, requires_syrus: nil, name: "page-plugin",
+      version: "0.1.0", provides: { admin_page: page_provider }, config_schema: [
+        { key: "limit", type: :integer, label: "Worker limit", default: 12345 },
+        { key: "private_key", type: :secret_env, env_var: "EXAMPLE_SECRET" }
+      ])
     PluginRecord.find_by!(name: "page-plugin").update!(enabled: false)
 
     get "/api/v1/app/admin/plugin_pages"
 
     expect(response).to have_http_status(:ok)
-    expect(parse_body).to eq("v" => 1, "pages" => [])
+    expect(parse_body).to include("v" => 1, "pages" => [])
+    expect(parse_body.dig("settings", "plugins")).to include(include("name" => "page-plugin", "fields" => []))
   end
 end

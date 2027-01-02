@@ -1,4 +1,8 @@
 {
+  "admin_config": {
+    "hostname": "Device Hostname",
+    "exit_node": "Advertise as exit node"
+  },
   "nav_tailscale": "Tailscale",
   "page_title": "Tailscale — Admin",
   "section_label": "Admin",

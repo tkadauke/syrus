@@ -82,3 +82,4 @@ export type { TextareaProps } from "../Textarea"
 
 export { Toggle } from "../Toggle"
 export type { ToggleProps } from "../Toggle"
+export { useAdminSetting } from "../settingsSearch/useSettingDestination"

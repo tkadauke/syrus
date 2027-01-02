@@ -35,6 +35,8 @@ module Navigation
 
     def self.build(provider, page, admin:)
       page = page.to_h.symbolize_keys
+      return if admin && page[:search_only]
+
       id = page[:id].to_s
       path = page[:path].to_s
       return unless id.present? && Target.safe_path?(path)

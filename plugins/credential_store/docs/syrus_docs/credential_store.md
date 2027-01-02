@@ -496,3 +496,7 @@ can use agent connections. Reviewers cannot use them. Shared read queries
 fail if they exceed 500 rows, 1,000,000 bytes of column names and values,
 five seconds or the remaining lease time. Narrow the selection and retry
 in a fresh session if a query exceeds a limit.
+
+## Find settings in Admin
+
+Search Admin settings by field name, such as **Expires at** or **Allowed surfaces**. Choose **New credential** or the credential number to open the matching editor. Search excludes credential names, payloads and saved metadata.

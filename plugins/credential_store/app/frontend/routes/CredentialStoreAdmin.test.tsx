@@ -3,6 +3,7 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import type { ReactNode } from "react"
 import { MemoryRouter } from "react-router-dom"
 import { afterEach, describe, expect, it, vi } from "vitest"
+import { AdminDestination, useAdminDestination } from "@app/components/settingsSearch/useSettingDestination"
 import { jsonResponse } from "@app/testSupport"
 import { CredentialStoreAdmin, normalizeSshPrivateKey, sshCredentialPayload } from "./CredentialStoreAdmin"
 import type { CredentialStorePayload } from "../api/credentialStore"
@@ -23,6 +24,29 @@ describe("CredentialStoreAdmin", () => {
       private_key: `${key}\n`,
       passphrase: "json passphrase\n"
     })
+  })
+
+  it("reveals the matching credential inside the modal without populating a secret", async () => {
+    const path = "/admin/credential_store"
+    const id = "credential-32-expires_at"
+    function Destination() {
+      const { content, target } = useAdminDestination([{ scope: "admin", id: "store", to: path, label: "Store", fields: [{ id, label: "Expires at" }] }], path)
+      return (
+        <div ref={content}>
+          <AdminDestination.Provider value={target}>
+            <CredentialStoreAdmin />
+          </AdminDestination.Provider>
+        </div>
+      )
+    }
+    vi.spyOn(window, "fetch").mockResolvedValue(
+      jsonResponse(payload({ credentials: [credential({ id: 18, name: "First" }), credential({ id: 32, name: "Second" })] }))
+    )
+    renderRoute(<Destination />, path + "#" + id)
+    const dialog = within(await screen.findByRole("dialog", { name: "Edit credential" }))
+    await waitFor(() => expect(dialog.getByLabelText("Expires at").closest("label")).toHaveFocus())
+    expect(dialog.getByLabelText("Name")).toHaveValue("Second")
+    expect(dialog.getByLabelText("Payload")).toHaveValue("")
   })
 
   it("frames the normal credential page without an admin eyebrow", async () => {

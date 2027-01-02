@@ -57,7 +57,14 @@ export function usePluginAdminPage() {
     refetchOnWindowFocus: false
   })
 
-  const page = pages.data?.pages.find((candidate) => candidate.paths.some((path) => matchPath({ path, end: false }, normalizedPath) !== null))
+  const page = pages.isSuccess
+    ? pages.data.pages?.find((candidate) => {
+        if (candidate.search_only) {
+          return candidate.path === normalizedPath || candidate.settings?.some((field) => field.path === normalizedPath)
+        }
+        return candidate.paths.some((path) => matchPath({ path, end: false }, normalizedPath) !== null)
+      })
+    : undefined
 
   return { isPending: pages.isPending, page, Component: pluginAdminComponentFor(page?.component) }
 }

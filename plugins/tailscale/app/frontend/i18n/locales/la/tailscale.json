@@ -1,4 +1,8 @@
 {
+  "admin_config": {
+    "hostname": "Nomen hospitis machinae",
+    "exit_node": "Ut nodum exitus nuntia"
+  },
   "nav_tailscale": "Tailscale",
   "page_title": "Tailscale — Administratio",
   "section_label": "Administratio",

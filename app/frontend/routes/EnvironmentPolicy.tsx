@@ -72,6 +72,7 @@ export function EnvironmentPolicy() {
               {Object.entries(policy.builder).map(([key, value]) => (
                 <NumberField
                   key={key}
+                  field={key}
                   label={t(`environment_policy.fields.${key}`)}
                   onChange={(next) => number("builder", key, next)}
                   step={key === "cpus" ? "0.1" : "1"}
@@ -86,11 +87,12 @@ export function EnvironmentPolicy() {
             </Link>
           </Card>
           <Card heading={t("environment_policy.verification_heading")} help={t("environment_policy.verification_help")}>
-            <fieldset>
+            <fieldset data-setting="policy-blocked_severities">
               <legend className="text-sm font-medium text-text-primary">{t("environment_policy.fields.blocked_severities")}</legend>
               <div className="mt-2 flex flex-wrap gap-4">
                 {severityNames.map((severity) => (
                   <Checkbox
+                    data-setting={`policy-severity-${severity}`}
                     checked={policy.verification.blocked_severities.includes(severity)}
                     key={severity}
                     label={t(`environment_policy.severities.${severity}`)}
@@ -110,6 +112,7 @@ export function EnvironmentPolicy() {
               </div>
             </fieldset>
             <TextField
+              field="prohibited_packages"
               label={t("environment_policy.fields.prohibited_packages")}
               onChange={(value) =>
                 setPolicy({
@@ -130,7 +133,13 @@ export function EnvironmentPolicy() {
             <Card heading={t("environment_policy.base_heading")} help={t("environment_policy.base_help")}>
               <Fields>
                 {Object.entries(policy.base).map(([key, value]) => (
-                  <NumberField key={key} label={t(`environment_policy.fields.${key}`)} onChange={(next) => number("base", key, next)} value={value} />
+                  <NumberField
+                    key={key}
+                    field={key}
+                    label={t(`environment_policy.fields.${key}`)}
+                    onChange={(next) => number("base", key, next)}
+                    value={value}
+                  />
                 ))}
               </Fields>
             </Card>
@@ -141,6 +150,7 @@ export function EnvironmentPolicy() {
                   .map(([key, value]) => (
                     <NumberField
                       key={key}
+                      field={key}
                       label={t(`environment_policy.fields.${key}`)}
                       onChange={(next) => number("cache", key, next)}
                       value={value as number}
@@ -148,6 +158,7 @@ export function EnvironmentPolicy() {
                   ))}
               </Fields>
               <Checkbox
+                data-setting="policy-prefetch_active"
                 checked={policy.cache.prefetch_active}
                 label={t("environment_policy.fields.prefetch_active")}
                 onChange={(event) => setPolicy({ ...policy, cache: { ...policy.cache, prefetch_active: event.target.checked } })}
@@ -155,6 +166,7 @@ export function EnvironmentPolicy() {
             </Card>
             <Card heading={t("environment_policy.revocation_heading")} help={t("environment_policy.revocation_help")}>
               <SelectField
+                field="severe_running_turns"
                 label={t("environment_policy.fields.severe_running_turns")}
                 onChange={(value) => setPolicy({ ...policy, revocation: { severe_running_turns: value as Policy["revocation"]["severe_running_turns"] } })}
                 options={[
@@ -166,6 +178,7 @@ export function EnvironmentPolicy() {
             </Card>
             <Card heading={t("environment_policy.scratch_heading")} help={t("environment_policy.scratch_help")}>
               <SelectField
+                field="scratch_profile"
                 label={t("environment_policy.fields.scratch_profile")}
                 onChange={(value) => setPolicy({ ...policy, scratch: { ...policy.scratch, profile: value as Policy["scratch"]["profile"] } })}
                 options={[
@@ -175,6 +188,7 @@ export function EnvironmentPolicy() {
                 value={policy.scratch.profile}
               />
               <TextField
+                field="scratch_size"
                 label={t("environment_policy.fields.scratch_size")}
                 onChange={(value) => setPolicy({ ...policy, scratch: { ...policy.scratch, size: value } })}
                 value={policy.scratch.size}
@@ -216,25 +230,49 @@ function Card({ heading, help, children }: { heading: string; help: string; chil
 function Fields({ children }: { children: ReactNode }) {
   return <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">{children}</div>
 }
-function NumberField({ label, value, onChange, step = "1" }: { label: string; value: number; onChange: (value: string) => void; step?: string }) {
+function NumberField({
+  field,
+  label,
+  value,
+  onChange,
+  step = "1"
+}: {
+  field: string
+  label: string
+  value: number
+  onChange: (value: string) => void
+  step?: string
+}) {
   return (
-    <label className="text-sm text-text-primary">
+    <label data-setting={`policy-${field}`} className="text-sm text-text-primary">
       {label}
       <Input className="mt-1" min={0} onChange={(event) => onChange(event.target.value)} required step={step} type="number" value={value} />
     </label>
   )
 }
-function TextField({ label, value, onChange }: { label: string; value: string; onChange: (value: string) => void }) {
+function TextField({ field, label, value, onChange }: { field: string; label: string; value: string; onChange: (value: string) => void }) {
   return (
-    <label className="block text-sm text-text-primary">
+    <label data-setting={`policy-${field}`} className="block text-sm text-text-primary">
       {label}
       <Input className="mt-1" onChange={(event) => onChange(event.target.value)} value={value} />
     </label>
   )
 }
-function SelectField({ label, value, options, onChange }: { label: string; value: string; options: string[][]; onChange: (value: string) => void }) {
+function SelectField({
+  field,
+  label,
+  value,
+  options,
+  onChange
+}: {
+  field: string
+  label: string
+  value: string
+  options: string[][]
+  onChange: (value: string) => void
+}) {
   return (
-    <label className="block text-sm text-text-primary">
+    <label data-setting={`policy-${field}`} className="block text-sm text-text-primary">
       {label}
       <Select className="mt-1" onChange={(event) => onChange(event.target.value)} value={value}>
         {options.map(([key, text]) => (

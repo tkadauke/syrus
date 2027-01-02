@@ -12,8 +12,10 @@ module CredentialStore
         "checks" => [ "data_invariants", SCHEDULED ]
       }.freeze
 
+      def self.supported?(type) = [ Mysql::TYPE, Postgresql::TYPE, LEGACY ].include?(type)
+
       def self.mode_for(credential)
-        return unless [ Mysql::TYPE, Postgresql::TYPE, LEGACY ].include?(credential.credential_type)
+        return unless supported?(credential.credential_type)
 
         GRANTS.keys.reverse.find { |mode| (GRANTS.fetch(mode) - Array(credential.allowed_tools)).empty? }
       end

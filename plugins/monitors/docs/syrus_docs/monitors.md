@@ -11,6 +11,11 @@ UI: the monitors list, the runs in flight, the run inspector, the monitor page,
 and the editor, targets and controls (see [The Monitors page](#the-monitors-page)
 and [Creating and editing monitors](#creating-and-editing-monitors)).
 
+In Admin search, enter **Interval in minutes** or **after each deploy**.
+Select **New monitor** or a monitor number to open that field in the editor.
+Search also finds the alert policy, product regression handling and notification
+channels. Opening a result leaves the schedule unchanged.
+
 In **Go to…**, search **All** by monitor, target or shared module name. A monitor
 opens its detail page. A target or module opens its list with the matching row
 selected. Bookmark the URL to return to that entry without opening an editor
@@ -1122,3 +1127,7 @@ enforces two instance settings: step results are kept
 and logs) `artifact_retention_days` (default 14). A run stays after its step
 results are purged, so history and pass rates survive. A dry-run record that is
 older than the step result retention is deleted with its results.
+
+## Find settings in Admin
+
+In Admin, search for **Runner pool size**, **Step result retention** or **Artifact retention** to open that field in the Monitors plugin configuration.

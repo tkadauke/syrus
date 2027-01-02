@@ -1,4 +1,9 @@
 {
+  "admin_config": {
+    "runner_pool_size": "Runner pool size",
+    "step_result_retention_days": "Step result retention",
+    "artifact_retention_days": "Artifact retention"
+  },
   "nav_monitors": "Monitors",
   "nav_failures": "Monitor failures",
   "heading": "Monitors",
@@ -244,6 +249,7 @@
   "editor_error_loading": "Unable to load the editor.",
   "editor_heading_edit": "Edit monitor",
   "editor_heading_new": "New monitor",
+  "interval_label": "Interval in minutes",
   "editor_interval": "Interval in minutes ({{min}} to {{max}})",
   "editor_modules": "Shared modules (JSON list)",
   "editor_modules_hint": "Available modules: {{modules}}",

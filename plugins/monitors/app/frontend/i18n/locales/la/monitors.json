@@ -1,4 +1,9 @@
 {
+  "admin_config": {
+    "runner_pool_size": "Numerus exsecutorum",
+    "step_result_retention_days": "Retentio eventuum graduum",
+    "artifact_retention_days": "Retentio artificiorum"
+  },
   "nav_monitors": "Monitores",
   "nav_failures": "Defectus Monitorum",
   "heading": "Monitores",
@@ -244,6 +249,7 @@
   "editor_error_loading": "Editor onerari non potuit.",
   "editor_heading_edit": "Monitorem recensere",
   "editor_heading_new": "Monitor novus",
+  "interval_label": "Intervallum minutis",
   "editor_interval": "Intervallum in minutis ({{min}} usque ad {{max}})",
   "editor_modules": "Moduli communes (index JSON)",
   "editor_modules_hint": "Moduli praesto: {{modules}}",

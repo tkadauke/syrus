@@ -55,6 +55,7 @@ export function AdminTeamsIndex() {
 
   const create = useMutation({
     mutationFn: (name: string) => createAdminTeam(name),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: ["admin", "plugin_pages"] }),
     onSuccess: (payload) => {
       if (payload.team) {
         queryClient.setQueryData<AdminTeamsPayload>(["admin", "teams"], (current) =>
@@ -217,7 +218,7 @@ function CreateTeamForm({ onSubmit, pending, error }: { onSubmit: (name: string)
         </div>
       ) : null}
       <form className="mt-3 flex flex-wrap items-end gap-3" onSubmit={submit}>
-        <label className="block text-sm font-medium text-gray-700 dark:text-gray-300">
+        <label data-setting="team-create" className="block text-sm font-medium text-gray-700 dark:text-gray-300">
           {t("teams.name_label")}
           <div className="mt-1">
             <Input onChange={(event) => setName(event.target.value)} placeholder={t("teams.name_placeholder")} required type="text" value={name} />
@@ -231,6 +232,13 @@ function CreateTeamForm({ onSubmit, pending, error }: { onSubmit: (name: string)
   )
 }
 
+// Keep bookmarks independent of the member's current page, including older
+// bookmarks that still carry a membership_page query parameter.
+function teamSearch(location: ReturnType<typeof useLocation>) {
+  const member = /^#membership-(\d+)$/.exec(location.hash)
+  return member ? `?membership_id=${member[1]}` : location.search
+}
+
 export function AdminTeamDetailRoute() {
   const { t } = useT("admin")
   const location = useLocation()
@@ -238,8 +246,8 @@ export function AdminTeamDetailRoute() {
   const id = params.id || ""
   const prefix = routePrefix(location.pathname)
   const team = useQuery({
-    queryKey: ["admin", "teams", id, location.search],
-    queryFn: () => fetchAdminTeam(id, location.search),
+    queryKey: ["admin", "teams", id, teamSearch(location)],
+    queryFn: () => fetchAdminTeam(id, teamSearch(location)),
     enabled: id.length > 0
   })
 
@@ -278,6 +286,7 @@ function TeamDetail({ payload, prefix }: { payload: AdminTeamDetailPayload; pref
 
   const destroy = useMutation({
     mutationFn: () => deleteAdminTeam(teamId),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: ["admin", "plugin_pages"] }),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ["admin", "teams"] })
       navigate(withRoutePrefix("/admin/teams", prefix))
@@ -294,7 +303,7 @@ function TeamDetail({ payload, prefix }: { payload: AdminTeamDetailPayload; pref
       {payload.can_manage ? (
         <section className="rounded border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 p-4">
           <h2 className="text-sm font-semibold uppercase text-gray-500 dark:text-gray-400">{t("teams.heading")}</h2>
-          <RenameTeamForm disabled={rename.isPending} initialName={payload.team.name} onSubmit={(name) => rename.mutate(name)} />
+          <RenameTeamForm teamId={teamId} disabled={rename.isPending} initialName={payload.team.name} onSubmit={(name) => rename.mutate(name)} />
           <div className="mt-4 border-t border-gray-100 dark:border-gray-800 pt-4">
             <Button
               className="disabled:bg-red-300"
@@ -319,7 +328,17 @@ function TeamDetail({ payload, prefix }: { payload: AdminTeamDetailPayload; pref
   )
 }
 
-function RenameTeamForm({ initialName, onSubmit, disabled }: { initialName: string; onSubmit: (name: string) => void; disabled: boolean }) {
+function RenameTeamForm({
+  teamId,
+  initialName,
+  onSubmit,
+  disabled
+}: {
+  teamId: number
+  initialName: string
+  onSubmit: (name: string) => void
+  disabled: boolean
+}) {
   const { t } = useT("admin")
   const [name, setName] = useState(initialName)
 
@@ -331,7 +350,7 @@ function RenameTeamForm({ initialName, onSubmit, disabled }: { initialName: stri
 
   return (
     <form className="mt-3 flex flex-wrap items-end gap-3" onSubmit={submit}>
-      <label className="block text-sm font-medium text-gray-700 dark:text-gray-300">
+      <label data-setting={`team-name-${teamId}`} className="block text-sm font-medium text-gray-700 dark:text-gray-300">
         {t("teams.name_label")}
         <div className="mt-1">
           <Input disabled={disabled} onChange={(event) => setName(event.target.value)} required type="text" value={name} />
@@ -360,7 +379,7 @@ function TeamMembers({
   const queryClient = useQueryClient()
   const location = useLocation()
   const navigate = useNavigate()
-  const queryKey = ["admin", "teams", String(teamId), location.search] as const
+  const queryKey = ["admin", "teams", String(teamId), teamSearch(location)] as const
 
   function goToPage(page: number) {
     const params = new URLSearchParams(location.search)
@@ -385,6 +404,7 @@ function TeamMembers({
 
   const destroy = useMutation({
     mutationFn: (membership: TeamMembership) => removeTeamMember(teamId, membership.id),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: ["admin", "plugin_pages"] }),
     onSuccess: (_updated, removed) =>
       queryClient.setQueryData<AdminTeamDetailPayload>(queryKey, (current) =>
         current
@@ -421,7 +441,7 @@ function TeamMembers({
       ) : (
         <ul className="divide-y divide-gray-100 dark:divide-gray-800 px-4">
           {memberships.map((membership) => (
-            <li className="flex items-center gap-3 py-3" key={membership.id}>
+            <li data-setting={canManage ? `membership-${membership.id}` : undefined} className="flex items-center gap-3 py-3" key={membership.id}>
               <div className="min-w-0 flex-1">
                 <div className="break-words text-sm font-medium text-gray-900 dark:text-gray-100">{membership.user.name}</div>
                 <div className="break-all text-xs text-gray-500 dark:text-gray-400">{membership.user.email_address}</div>
@@ -496,6 +516,7 @@ function AddMemberForm({ teamId }: { teamId: number }) {
 
   const create = useMutation({
     mutationFn: () => addTeamMember(teamId, { email, role }),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: ["admin", "plugin_pages"] }),
     onSuccess: (updated) => {
       if (updated.membership) {
         queryClient.setQueriesData<AdminTeamDetailPayload>({ queryKey: ["admin", "teams", String(teamId)] }, (current) =>
@@ -528,13 +549,13 @@ function AddMemberForm({ teamId }: { teamId: number }) {
         </div>
       ) : null}
       <form className="mt-3 flex flex-wrap items-end gap-3" onSubmit={submit}>
-        <label className="block text-sm font-medium text-gray-700 dark:text-gray-300">
+        <label data-setting={`team-email-${teamId}`} className="block text-sm font-medium text-gray-700 dark:text-gray-300">
           {t("teams.email_label")}
           <div className="mt-1">
             <Input onChange={(event) => setEmail(event.target.value)} placeholder={t("teams.email_placeholder")} required type="email" value={email} />
           </div>
         </label>
-        <label className="block text-sm font-medium text-gray-700 dark:text-gray-300">
+        <label data-setting={`team-role-${teamId}`} className="block text-sm font-medium text-gray-700 dark:text-gray-300">
           {t("teams.role_label")}
           <div className="mt-1">
             <TeamRoleSelect disabled={create.isPending} onChange={setRole} value={role} />

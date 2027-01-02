@@ -8,6 +8,22 @@ RSpec.describe "Connected accounts provider configuration", type: :request do
     sign_in_as(admin)
   end
 
+  it "limits search to editable provider fields and omits configuration values" do
+    provider = ConnectedAccounts::ProviderRegistry.fetch("generic_oauth2")
+    managed = provider.with(key: "managed", configuration: { "managed" => true, "token_url" => "https://private.example" })
+    allow(ConnectedAccounts::ProviderRegistry).to receive(:all).and_return([ provider, managed ])
+    get "/api/v1/app/admin/plugin_pages"
+    fields = response.parsed_body.fetch("pages").find { |page| page["id"] == "connected_accounts.settings" }.fetch("settings")
+    ids = fields.pluck("id")
+    shared = %w[client_id client_secret allow_as_owner]
+    custom = %w[authorize_url token_url revoke_url identity_url validate_url scope_catalog read_only_scopes api_origins]
+    expect(ids.grep(/\Aaccount-/)).to match_array(
+      [ "account-provider" ] + shared.map { |key| "account-managed-#{key}" } +
+        (shared + custom).map { |key| "account-generic_oauth2-#{key}" }
+    )
+    expect(fields.to_json).not_to include("private.example")
+  end
+
   it "saves a valid generic OAuth provider configuration" do
     patch "/api/v1/app/admin/connected_accounts/provider_config", params: {
       provider_config: {

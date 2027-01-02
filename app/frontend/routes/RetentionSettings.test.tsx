@@ -4,6 +4,7 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import { MemoryRouter } from "react-router-dom"
 import { describe, expect, it, vi, afterEach } from "vitest"
 
+import { retentionFields } from "./appChromeV2/adminSearchFields"
 import { RetentionSettings } from "./RetentionSettings"
 
 function retentionPayload(overrides: Record<string, unknown> = {}) {
@@ -88,14 +89,14 @@ function retentionForm(label: string) {
   return screen.getByLabelText<HTMLInputElement>(label).form!
 }
 
-function renderRoute() {
+function renderRoute(fragment = "") {
   if (!vi.isMockFunction(window.fetch)) {
     vi.spyOn(window, "fetch").mockImplementation(() => Promise.resolve(jsonResponse(retentionPayload())))
   }
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   render(
     <QueryClientProvider client={client}>
-      <MemoryRouter>
+      <MemoryRouter initialEntries={["/admin/retention_settings" + fragment]}>
         <RetentionSettings />
       </MemoryRouter>
     </QueryClientProvider>
@@ -104,6 +105,26 @@ function renderRoute() {
 
 describe("RetentionSettings", () => {
   afterEach(() => vi.restoreAllMocks())
+
+  it.each([
+    ["retention-value-run_diagnostic", "Retention window for run_diagnostics"],
+    ["retention-infinite-run_diagnostic", "Infinite retention"],
+    ["retention-archive-run_diagnostic", "Archive before delete"]
+  ])("resolves #%s in the correct loaded table without editing it", async (id, label) => {
+    const tables = [...retentionPayload().tables, archivableTable()]
+    vi.spyOn(window, "fetch").mockResolvedValue(jsonResponse(retentionPayload({ tables })))
+    renderRoute("#" + id)
+    await screen.findByText("run_diagnostics")
+    const form = retentionForm("Retention window for run_diagnostics")
+    const control = within(form).getByLabelText(label)
+    await waitFor(() => expect(control.parentElement).toHaveFocus())
+    expect(within(form).getByRole("spinbutton")).toHaveValue(30)
+    for (const checkbox of within(form).getAllByRole("checkbox")) expect(checkbox).not.toBeChecked()
+    const ids = retentionFields((key) => key, tables).map((field) => field.id)
+    const inputs = Array.from(screen.getByRole("main").querySelectorAll("input"), (input) => input.id)
+    expect(ids.sort()).toEqual(inputs.sort())
+    expect(new Set(ids).size).toBe(ids.length)
+  })
 
   it("renders a row per table with current and estimated size", async () => {
     renderRoute()

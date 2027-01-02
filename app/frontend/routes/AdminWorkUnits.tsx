@@ -73,6 +73,7 @@ export function AdminWorkUnits() {
             <button
               className="inline-flex shrink-0 items-center justify-center rounded border border-green-300 bg-green-50 px-3 py-2 text-sm font-medium text-green-700 hover:bg-green-100 disabled:cursor-not-allowed disabled:opacity-60 dark:border-green-800 dark:bg-green-950/40 dark:text-green-300"
               disabled={toggleDebug.isPending || workUnits.isPending}
+              data-setting="work-unit-debug"
               onClick={() => toggleDebug.mutate(!debugVisible)}
               type="button"
             >
@@ -82,6 +83,7 @@ export function AdminWorkUnits() {
             <Button
               className="shrink-0"
               disabled={toggleDebug.isPending || workUnits.isPending}
+              data-setting="work-unit-debug"
               onClick={() => toggleDebug.mutate(!debugVisible)}
               variant="secondary"
             >
