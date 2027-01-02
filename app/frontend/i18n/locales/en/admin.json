@@ -542,6 +542,13 @@
       "operations": "Operations"
     },
     "slugs": {
+      "grader_fanout_overlay": { "name": "Grader fan-out overlay" },
+      "distributed_workflow_dag": { "name": "Distributed workflow DAG" },
+      "early_epic_dependency_execution": { "name": "Early Epic dependency execution" },
+      "per_spawn_resource_limits": { "name": "Per-spawn resource limits" },
+      "execution_request_assertions": { "name": "Execution request assertions" },
+      "coworker_connected_accounts": { "name": "Coworker connected accounts" },
+      "coworker_custom_environments": { "name": "Coworker custom environments" },
       "terminal": {
         "name": "Terminal",
         "description": "Enables the interactive terminal experience."

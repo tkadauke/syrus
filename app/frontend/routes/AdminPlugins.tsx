@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { SectionHeading } from "../components/Heading"
-import { type ReactNode, useState } from "react"
+import { type ReactNode, useEffect, useState } from "react"
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom"
 import {
   disableAdminPlugin,
@@ -43,7 +43,7 @@ import { errorMessage } from "../lib/errorMessage"
 import { Markdown } from "../lib/Markdown"
 import * as pageReload from "../lib/pageReload"
 import { routePrefix, withRoutePrefix } from "../lib/routing"
-import { DataTable, Input, Page, Select, Surface } from "../components/ui"
+import { DataTable, Input, Page, Select, Surface, useAdminSetting } from "../components/ui"
 import { PluginConfigHistory, PluginConfigSection } from "./PluginConfigSection"
 import { UnderlineTabs } from "../components/Tabs"
 
@@ -54,6 +54,11 @@ export function AdminPlugins() {
   usePageTitle(t("page_title_plugins"))
   const location = useLocation()
   const [activeTab, setActiveTab] = useState<PluginsTab>("bundled")
+
+  const target = useAdminSetting()
+  useEffect(() => {
+    if (target?.id.startsWith("registry-")) setActiveTab("external")
+  }, [target])
 
   const plugins = useQuery({
     queryKey: ["admin", "plugins", location.search],
@@ -402,6 +407,7 @@ function PluginRegistriesPanel() {
   const registries = useQuery({ queryKey: ["admin", "plugin-registries"], queryFn: fetchPluginRegistries })
   const catalog = useQuery({ queryKey: ["admin", "plugin-registry-overview"], queryFn: () => fetchPluginRegistryCatalog() })
   const refresh = () => {
+    void queryClient.invalidateQueries({ queryKey: ["admin", "plugin_pages"] })
     void queryClient.invalidateQueries({ queryKey: ["admin", "plugin-registries"] })
     void queryClient.invalidateQueries({ queryKey: ["admin", "plugin-registry"] })
     void queryClient.invalidateQueries({ queryKey: ["admin", "plugin-registry-overview"] })
@@ -424,7 +430,7 @@ function PluginRegistriesPanel() {
       {registries.isPending ? <p className="mt-2 text-sm text-text-secondary">{t("plugins.registries.loading")}</p> : null}
       <div className="mt-3 space-y-2">
         {registries.data?.registries?.map((registry) => (
-          <div className="rounded border border-border p-3" key={`${registry.id}-${registry.url}`}>
+          <div className="rounded border border-border p-3" data-setting={registry.read_only ? undefined : `registry-${registry.id}`} key={`${registry.id}-${registry.url}`}>
             <div className="flex flex-wrap items-center gap-2">
               <strong>{registry.name}</strong>
               {registry.canonical ? <span className="rounded-full bg-surface-secondary px-2 py-0.5 text-xs">{t("plugins.registries.canonical")}</span> : null}
@@ -468,7 +474,7 @@ function PluginRegistriesPanel() {
         }}
       >
         <Input
-          aria-label={t("plugins.registries.url")}
+          data-setting="registry-url" aria-label={t("plugins.registries.url")}
           onChange={(event) => {
             setUrl(event.target.value)
             setConfirming(false)
@@ -479,7 +485,7 @@ function PluginRegistriesPanel() {
           value={url}
         />
         <Input
-          aria-label={t("plugins.registries.name")}
+          data-setting="registry-name" aria-label={t("plugins.registries.name")}
           onChange={(event) => {
             setName(event.target.value)
             setConfirming(false)
@@ -745,6 +751,7 @@ function usePluginToggle(plugin: AdminPlugin, betaModeEnabled: boolean, onToggle
         return
       }
       void queryClient.invalidateQueries({ queryKey: ["sidebar", "plugin_pages"] })
+      void queryClient.invalidateQueries({ queryKey: ["admin", "plugin_pages"] })
       onToggled(!plugin.enabled)
     }
   })
@@ -920,7 +927,7 @@ function PluginDetailView({ plugin, betaModeEnabled }: { plugin: AdminPlugin; be
               </p>
             ) : null}
           </div>
-          <div className="flex shrink-0 flex-col items-start gap-3 md:items-end">
+          <div data-setting={`plugin-toggle-${plugin.name}`} className="flex shrink-0 flex-col items-start gap-3 md:items-end">
             <PluginToggleButton plugin={plugin} state={toggleState} />
             <PluginMetadata plugin={plugin} />
           </div>

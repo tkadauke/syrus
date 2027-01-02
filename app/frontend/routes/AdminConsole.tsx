@@ -62,6 +62,7 @@ function ConsoleView({ payload }: { payload: AdminConsolePayload }) {
           command={payload.settings.polling_paused ? "unpause_polling" : "pause_polling"}
           description={t("console.polling_description")}
           label={payload.settings.polling_paused ? t("console.polling_resume") : t("console.polling_pause")}
+          id="console-polling"
           title={t("console.polling_title")}
           value={payload.settings.polling_paused ? t("console.state_paused") : t("console.state_running")}
           warning={payload.settings.polling_paused}
@@ -70,6 +71,7 @@ function ConsoleView({ payload }: { payload: AdminConsolePayload }) {
           command={payload.settings.runs_paused ? "unpause_runs" : "pause_runs"}
           description={t("console.runs_description")}
           label={payload.settings.runs_paused ? t("console.runs_resume") : t("console.runs_pause")}
+          id="console-runs"
           title={t("console.runs_title")}
           value={payload.settings.runs_paused ? t("console.state_paused") : t("console.state_running")}
           warning={payload.settings.runs_paused}
@@ -78,6 +80,7 @@ function ConsoleView({ payload }: { payload: AdminConsolePayload }) {
           command={payload.settings.permissions_enforced ? "disable_permission_enforcement" : "enable_permission_enforcement"}
           description={t("console.permissions_description")}
           label={payload.settings.permissions_enforced ? t("console.permissions_disable") : t("console.permissions_enable")}
+          id="console-permissions"
           title={t("console.permissions_title")}
           value={payload.settings.permissions_enforced ? t("console.state_enforced") : t("console.state_not_enforced")}
           warning={!payload.settings.permissions_enforced}
@@ -97,6 +100,7 @@ function ConsoleView({ payload }: { payload: AdminConsolePayload }) {
 }
 
 function TogglePanel({
+  id,
   title,
   description,
   value,
@@ -108,6 +112,7 @@ function TogglePanel({
   description: string
   value: string
   label: string
+  id: string
   command: ConsoleCommand
   warning: boolean
 }) {
@@ -123,7 +128,7 @@ function TogglePanel({
   })
 
   return (
-    <section className="rounded border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 p-4">
+    <section data-setting={id} className="rounded border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 p-4">
       <div className="flex items-start justify-between gap-4">
         <div>
           <h2 className="font-medium text-gray-900 dark:text-gray-100">{title}</h2>

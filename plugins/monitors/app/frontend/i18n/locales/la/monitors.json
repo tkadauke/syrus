@@ -1,4 +1,9 @@
 {
+  "admin_config": {
+    "runner_pool_size": "Numerus exsecutorum",
+    "step_result_retention_days": "Retentio eventuum graduum",
+    "artifact_retention_days": "Retentio artificiorum"
+  },
   "nav_monitors": "Monitores",
   "nav_failures": "Defectus Monitorum",
   "heading": "Monitores",

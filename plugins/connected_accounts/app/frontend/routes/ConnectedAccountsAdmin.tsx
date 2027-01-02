@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from "react"
 import { useMutation, useQuery } from "@tanstack/react-query"
-import { Button, Card, Checkbox, Input, Notice, Page, Select, Text } from "@app/components/ui"
+import { Button, Card, Checkbox, Input, Notice, Page, Select, Text, useAdminSetting } from "@app/components/ui"
 import { useT } from "@app/hooks/useT"
 import { loadPluginLocales } from "@app/i18n"
 import { deleteJson, getJson, patchJson, postJson } from "@app/api/client"
@@ -48,6 +48,7 @@ export function ProviderSettingsNotice({ notice, i18nKey, pluginName }: { notice
 
 export default function ConnectedAccountsAdmin() {
   const { t } = useT("connected_accounts")
+  const target = useAdminSetting()
   const [draft, setDraft] = useState<Record<string, string | boolean>>({})
   const [configuredSecretProviders, setConfiguredSecretProviders] = useState<Set<string>>(() => new Set())
   const [provider, setProvider] = useState("")
@@ -71,6 +72,21 @@ export default function ConnectedAccountsAdmin() {
   const selectedTokenProvider = instanceQuery.data?.providers?.some((item) => item.key === tokenProvider)
     ? tokenProvider
     : instanceQuery.data?.providers?.[0]?.key || ""
+  useEffect(() => {
+    if (!target) return
+    const account = query.data?.find((item) => target.id.startsWith(`account-${item.provider_key}-`))
+    if (account && account.provider_key !== selectedProvider) {
+      setDraft({})
+      setProvider(account.provider_key)
+    }
+    const instance = instanceQuery.data?.providers.find((item) => target.id.startsWith(`instance-${item.key}-`))
+    if (instance && instance.key !== selectedTokenProvider) {
+      setToken("")
+      setLabel("")
+      setTokenProvider(instance.key)
+    }
+  }, [target, query.data, instanceQuery.data])
+
   const connectToken = useMutation({
     mutationFn: (provider: string) =>
       postJson("/api/v1/app/admin/connected_accounts/instance_accounts", { account: { provider, token, display_label: label } }),
@@ -145,7 +161,7 @@ export default function ConnectedAccountsAdmin() {
         <Text>{t("settings.description")}</Text>
         <label className="block space-y-1">
           <span>{t("settings.provider")}</span>
-          <Select value={selectedProvider} onChange={(event) => changeProvider(event.currentTarget.value)}>
+          <Select data-setting={current ? "account-provider" : undefined} value={selectedProvider} onChange={(event) => changeProvider(event.currentTarget.value)}>
             {query.data?.map((item) => (
               <option key={item.provider_key} value={item.provider_key}>
                 {item.display_name}
@@ -164,13 +180,13 @@ export default function ConnectedAccountsAdmin() {
         {save.isSuccess && <Notice tone="success">{t("settings.saved")}</Notice>}
         {save.isError && <Notice tone="danger">{save.error.message || t("settings.save_failed")}</Notice>}
         {visibleFields.map((field) => (
-          <label key={field} className="block space-y-1">
+          <label data-setting={current ? `account-${selectedProvider}-${field}` : undefined} key={field} className="block space-y-1">
             <span>{t(`settings.${field}`)}</span>
             <Input
               aria-label={t(`settings.${field}`)}
               type={field === "client_secret" ? "password" : "text"}
               value={String(draft[field] ?? current?.[field] ?? "")}
-              onChange={(event) => setDraft((value) => ({ ...value, [field]: event.target.value }))}
+              onChange={({ target: { value } }) => setDraft((prior) => ({ ...prior, [field]: value }))}
             />
             {field === "client_secret" && clientSecretConfigured && (
               <Text variant="caption" tone="muted">
@@ -180,9 +196,10 @@ export default function ConnectedAccountsAdmin() {
           </label>
         ))}
         <Checkbox
+          data-setting={current ? `account-${selectedProvider}-allow_as_owner` : undefined}
           checked={Boolean(draft.allow_as_owner ?? current?.allow_as_owner ?? false)}
           label={t("settings.allow_as_owner")}
-          onChange={(event) => setDraft((value) => ({ ...value, allow_as_owner: event.target.checked }))}
+          onChange={({ target: { checked } }) => setDraft((value) => ({ ...value, allow_as_owner: checked }))}
         />
         <Button type="submit" disabled={save.isPending}>
           {t("settings.save")}
@@ -195,7 +212,7 @@ export default function ConnectedAccountsAdmin() {
           {connectToken.isError && <Notice tone="danger">{connectToken.error.message}</Notice>}
           <label className="block space-y-1">
             <span>{t("settings.provider")}</span>
-            <Select value={selectedTokenProvider} onChange={(event) => setTokenProvider(event.currentTarget.value)}>
+            <Select data-setting="instance-provider" value={selectedTokenProvider} onChange={(event) => setTokenProvider(event.currentTarget.value)}>
               {instanceQuery.data.providers.map((item) => (
                 <option key={item.key} value={item.key}>
                   {item.display_name}
@@ -221,11 +238,11 @@ export default function ConnectedAccountsAdmin() {
           ))}
           <label className="block space-y-1">
             <span>{t("instance.label")}</span>
-            <Input value={label} onChange={(event) => setLabel(event.target.value)} />
+            <Input data-setting={`instance-${selectedTokenProvider}-label`} value={label} onChange={(event) => setLabel(event.target.value)} />
           </label>
           <label className="block space-y-1">
             <span>{t("instance.token")}</span>
-            <Input type="password" value={token} onChange={(event) => setToken(event.target.value)} />
+            <Input data-setting={`instance-${selectedTokenProvider}-token`} type="password" value={token} onChange={(event) => setToken(event.target.value)} />
           </label>
           <Button type="button" disabled={!token || connectToken.isPending} onClick={() => connectToken.mutate(selectedTokenProvider)}>
             {t("instance.connect")}

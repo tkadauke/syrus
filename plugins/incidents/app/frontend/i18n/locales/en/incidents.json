@@ -1,4 +1,10 @@
 {
+  "admin_config": {
+    "l1_minutes": "L1 update interval (minutes)",
+    "l2_minutes": "L2 update interval (minutes)",
+    "urgent_review_days": "L1 and L2 review (working days)",
+    "l3_review_days": "L3 review (working days)"
+  },
   "graph": {
     "ask": "Ask an agent",
     "request": "Request",

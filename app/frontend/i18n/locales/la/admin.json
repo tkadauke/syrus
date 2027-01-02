@@ -385,6 +385,13 @@
       "operations": "Operationes"
     },
     "slugs": {
+      "grader_fanout_overlay": { "name": "Conspectus aestimatorum parallelorum" },
+      "distributed_workflow_dag": { "name": "Graphus operis distributi" },
+      "early_epic_dependency_execution": { "name": "Praematura exsecutio nexuum Epicorum" },
+      "per_spawn_resource_limits": { "name": "Limites copiarum per processum" },
+      "execution_request_assertions": { "name": "Assertiones petitionum exsecutionis" },
+      "coworker_connected_accounts": { "name": "Rationes collegarum conexae" },
+      "coworker_custom_environments": { "name": "Ambitus proprii collegarum" },
       "terminal": {
         "name": "Terminale",
         "description": "Experientiam terminalem interactivam activat."

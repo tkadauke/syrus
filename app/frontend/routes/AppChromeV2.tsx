@@ -93,6 +93,8 @@ import { fetchSmartFolderNavigation, sidebarFolderQueryKey } from "../api/smartF
 import { fetchTheme, fetchThemePickerThemes } from "../api/themes"
 import { useT } from "../hooks/useT"
 import { BugIcon, BugReportButton, type BugReportButtonHandle } from "../components/BugReportButton"
+import { getPluginContribution } from "../pluginContributionRegistry"
+import { AdminDestination, useAdminDestination } from "../components/settingsSearch/useSettingDestination"
 import { SettingsSearch } from "../components/settingsSearch/SettingsSearch"
 import type { SettingsPage } from "../components/settingsSearch/search"
 import { Input } from "../components/Input"
@@ -1527,9 +1529,18 @@ function AdminNav({
     staleTime: 5 * 60_000,
     refetchOnWindowFocus: false
   })
-  const adminNavItems = useMemo(() => buildAdminNavItems(featureFlags, pluginPages.data?.pages || [], t), [featureFlags, pluginPages.data, t])
+  const metadata = pluginPages.isSuccess ? pluginPages.data : undefined
+  const adminNavItems = useMemo(() => buildAdminNavItems(featureFlags, metadata?.pages ?? [], t), [featureFlags, metadata, t])
   const { overviewItem, groups, ungroupedExtensions } = adminNavItems
-  const pages = useMemo(() => adminSearchPages(adminNavItems, t), [adminNavItems, t])
+  const pages = useMemo(() => {
+    const unavailable = new Set(metadata?.pages?.filter((page) => {
+      if (!page.component) return false
+      const [plugin, component] = page.component.split("/")
+      return !getPluginContribution("admin_page", plugin, component)
+    }).map((page) => page.path))
+    return adminSearchPages(adminNavItems, t, metadata?.settings).filter((page) => !unavailable.has(page.to))
+  }, [adminNavItems, t, metadata])
+  const { content, target } = useAdminDestination(pages, normalizedPath)
 
   return (
     <>
@@ -1568,7 +1579,7 @@ function AdminNav({
         </div>
       </nav>
       {/* Content area: mobile accordion above page content */}
-      <div className="min-w-0 flex-1">
+      <div ref={content} className="min-w-0 flex-1">
         <div className="border-b border-gray-200 bg-white dark:border-gray-800 dark:bg-gray-950 lg:hidden">
           <AdminNavAccordion
             groups={groups}
@@ -1579,7 +1590,7 @@ function AdminNav({
             ungroupedExtensions={ungroupedExtensions}
           />
         </div>
-        {children}
+        <AdminDestination.Provider value={target}>{children}</AdminDestination.Provider>
       </div>
     </>
   )
@@ -1614,11 +1625,12 @@ function AdminNavAccordion({
     () => groups.find(({ items }) => items.some((item) => item.paths.some((p) => adminNavItemActive(normalizedPath, p))))?.group.id ?? null,
     [groups, normalizedPath]
   )
+  const { key } = useLocation()
   const [expandedId, setExpandedId] = useState<string | null>(activeGroupId)
 
   useEffect(() => {
     setExpandedId(activeGroupId)
-  }, [activeGroupId])
+  }, [activeGroupId, key])
 
   return (
     <SettingsSearch inline label={t("nav:admin_nav_search_label")} pages={pages} prefix={prefix} scope="admin">

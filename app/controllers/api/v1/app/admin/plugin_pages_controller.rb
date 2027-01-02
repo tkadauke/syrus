@@ -4,7 +4,8 @@ module Api
       module Admin
         class PluginPagesController < BaseController
           def index
-            render json: ::Admin::PluginPagesPayload.new.as_json
+            settings = ::Admin::SettingsSearchMetadata.new(features: FeaturesController.visible_declarations)
+            render json: ::Admin::PluginPagesPayload.new.as_json.merge(settings: settings.as_json)
           end
         end
       end

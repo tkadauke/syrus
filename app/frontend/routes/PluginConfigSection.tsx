@@ -86,6 +86,7 @@ export function PluginConfigSection({ plugin }: { plugin: AdminPlugin }) {
           const key = entryKey(entry)
           return (
             <ConfigField
+              pluginName={plugin.enabled ? plugin.name : undefined}
               draftValue={draft[key]}
               editing={editing && isEditable(entry)}
               entry={entry}
@@ -126,6 +127,7 @@ export function PluginConfigSection({ plugin }: { plugin: AdminPlugin }) {
 }
 
 function ConfigField({
+  pluginName,
   entry,
   value,
   draftValue,
@@ -134,6 +136,7 @@ function ConfigField({
   options,
   onChange
 }: {
+  pluginName?: string
   entry: SchemaEntry
   value: unknown
   draftValue: unknown
@@ -191,7 +194,7 @@ function ConfigField({
   }
 
   return (
-    <div className="grid gap-1 text-sm">
+    <div data-setting={pluginName && isEditable(entry) ? `plugin-setting-${pluginName}-${key}` : undefined} className="grid gap-1 text-sm">
       {editing && type === "boolean" ? null : (
         <label className="font-medium text-text-secondary" htmlFor={editing ? inputId : undefined}>
           {label}

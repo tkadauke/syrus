@@ -67,3 +67,7 @@ Code-level guards limit noise and unsafe duplication:
   investigations (default 10). Alerts deferred by the repository cap are
   recorded for the fingerprint window without fetching the runbook content
   again on each poll.
+
+## Find settings in Admin
+
+In Admin, search for **Fingerprint window** or **Allowed runbooks** to open the corresponding plugin setting. Search excludes the environment-provided bearer token.

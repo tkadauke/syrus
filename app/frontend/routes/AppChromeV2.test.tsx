@@ -1,3 +1,5 @@
+import { EnvironmentNetworkRules } from "./EnvironmentNetworkRules"
+import type { AdminSearchMetadata } from "../api/adminPluginPages"
 import { searchSettings } from "../components/settingsSearch/search"
 import { latestJsonRequest } from "../../../spec/support/jsonRequest"
 import { jsonResponse } from "../testSupport"
@@ -24,6 +26,22 @@ import {
 import { buildAdminNavItems, adminSearchPages, ADMIN_NAV_GROUPS, CORE_ADMIN_NAV_ITEMS } from "./appChromeV2/adminNav"
 import { useMobileChatHeaderControls } from "./chat/MobileChatHeaderContext"
 import { useShortcut } from "../contexts/ShortcutsContext"
+
+const searchMetadata: AdminSearchMetadata = {
+  tables: [
+    { key: "notification", table_name: "notifications", archivable: false },
+    { key: "log", table_name: "job_logs", archivable: true }
+  ],
+  users: [4], teams: [{ id: 2, per_page: 1, members: [3, 8] }], registries: [7],
+  features: [{ slug: "sample", name: "Sample flag", experimental: false }],
+  plugins: [{ name: "example", label: "Example", toggle: true, experimental: false, fields: [{ key: "limit", label: "Worker limit" }] }],
+  policy: ["cpus"], severities: ["critical"],
+  sources: [
+    { key: "source_host", path_scoped: false, ecosystem_configurable: false, requirable: false },
+    { key: "internal_mirror", path_scoped: false, ecosystem_configurable: true, requirable: true }
+  ],
+  rules: [[42, "internal_mirror"]]
+}
 
 const html2canvasMock = vi.hoisted(() =>
   vi.fn(async () => ({
@@ -3766,10 +3784,75 @@ describe("AdminNav grouped navigation", () => {
     expect(screen.queryByRole("link", { name: "Features" })).not.toBeInTheDocument()
   })
 
+  it("opens a nested conditional control from an Admin link after its rule loads", async () => {
+    vi.spyOn(window, "fetch").mockImplementation(async (input) => {
+      if (String(input).endsWith("/plugin_pages")) return jsonResponse({ pages: [], settings: searchMetadata })
+      if (String(input).endsWith("/runtime_image_build_network_rules")) return jsonResponse({
+        source_classes: searchMetadata.sources,
+        rules: [{ id: 42, source_class: "internal_mirror", enabled: true, host: "example.org", port: 443, required: false, ecosystem: "npm" }]
+      })
+      return jsonResponse({})
+    })
+    renderAppChrome(<EnvironmentNetworkRules />, { initialEntries: ["/app-shell/admin/environment_policy/network_rules#network-42-required_mirror"] })
+    const mirror = await screen.findByRole("checkbox", { name: "Required mirror" })
+    await waitFor(() => expect(mirror.closest("label")).toHaveFocus())
+    expect(mirror).not.toBeChecked()
+    expect(screen.getByDisplayValue("example.org")).toBeVisible()
+  })
+
+  it("restores the destination accordion and selects a contributed field on mobile", async () => {
+    const page = { id: "sample.page", label: "Samples", path: "/admin/sample", paths: ["/admin/sample"], group_id: "system", order: 1,
+      settings: [{ id: "sample-size", label: "Sample size" }] }
+    vi.spyOn(window, "fetch").mockImplementation(async () => jsonResponse({ pages: [page] }))
+    renderAppChrome(<label data-setting="sample-size">Size<input defaultValue="7" /></label>, { initialEntries: ["/admin"] })
+    const desktop = await screen.findByRole("navigation", { name: "Admin" })
+    const mobile = screen.getAllByRole("combobox", { name: "Search admin pages and settings" }).find((input) => !desktop.contains(input))!
+    fireEvent.change(mobile, { target: { value: "sample size" } })
+    fireEvent.click(await screen.findByRole("option", { name: /Sample size.*Samples/ }))
+    await waitFor(() => expect(screen.getByLabelText("Size").closest("label")).toHaveFocus())
+    expect(screen.getByRole("button", { name: "System" })).toHaveAttribute("aria-expanded", "true")
+    expect(mobile).toHaveValue("")
+  })
+
+  it("withholds the search and ignores field links without Admin access", async () => {
+    const base = bootstrapPayload()
+    renderAppChrome(<section data-setting="console-permissions">Example panel</section>, {
+      initialEntries: ["/admin/console#console-permissions"],
+      bootstrap: { ...base, current_user: { ...base.current_user!, admin: false } }
+    })
+    expect(await screen.findByText("Example panel")).not.toHaveFocus()
+    expect(screen.queryByRole("combobox", { name: "Search admin pages and settings" })).toBeNull()
+  })
+
+  it("ignores a plugin field link when its frontend contribution is unavailable", async () => {
+    const page = { id: "gone.page", component: "gone/Missing", label: "Missing page", path: "/admin/gone", paths: ["/admin/gone"], order: 1,
+      settings: [{ id: "gone-row", label: "Missing field" }] }
+    vi.spyOn(window, "fetch").mockImplementation(async () => jsonResponse({ pages: [page] }))
+    renderAppChrome(<section data-setting="gone-row">Example panel</section>, { initialEntries: ["/admin/gone#gone-row"] })
+    const navigation = await screen.findByRole("navigation", { name: "Admin" })
+    await within(navigation).findByRole("link", { name: "Missing page" })
+    fireEvent.change(within(navigation).getByRole("combobox"), { target: { value: "Missing field" } })
+    expect(screen.queryByRole("option")).toBeNull()
+    expect(screen.getByText("Example panel")).not.toHaveFocus()
+  })
+
+  it("ignores direct links for unavailable contributions and hidden feature controls", async () => {
+    vi.spyOn(window, "fetch").mockImplementation(async () => jsonResponse({ pages: [], settings: searchMetadata }))
+    renderAppChrome(<article data-setting="feature-sample">Hidden</article>, {
+      initialEntries: ["/admin/features#feature-sample"], bootstrap: bootstrapPayload({ feature_flags: {} })
+    })
+    const desktop = await screen.findByRole("navigation", { name: "Admin" })
+    fireEvent.change(within(desktop).getByRole("combobox"), { target: { value: "Worker limit" } })
+    expect(await screen.findByRole("option", { name: /Worker limit/ })).toHaveAttribute("href", "/admin/plugins/example#plugin-setting-example-limit")
+    expect(screen.getByText("Hidden")).not.toHaveFocus()
+    fireEvent.change(within(desktop).getByRole("combobox"), { target: { value: "Sample flag" } })
+    expect(screen.queryByRole("option")).toBeNull()
+  })
+
   it("floats ranked page and setting results outside the desktop scroll container", async () => {
     vi.spyOn(window, "fetch").mockImplementation((input) => {
       if (String(input) === "/api/v1/app/admin/plugin_pages") {
-        return Promise.resolve(jsonResponse({ pages: [] }))
+        return Promise.resolve(jsonResponse({ pages: [], settings: searchMetadata }))
       }
       return Promise.resolve(jsonResponse({}))
     })
@@ -3785,11 +3868,13 @@ describe("AdminNav grouped navigation", () => {
     const page = within(results).getByRole("option", { name: /Retention Settings Page/i })
     expect(page).toHaveAttribute("aria-selected", "true")
     expect(page).toHaveAttribute("href", "/admin/retention_settings")
+    expect(await within(results).findByRole("option", { name: /Retention window for notifications/ })).toHaveAttribute("href", "/admin/retention_settings#retention-value-notification")
+    expect(within(results).getByRole("option", { name: /Infinite retention · job_logs/ })).toHaveAttribute("href", "/admin/retention_settings#retention-infinite-log")
     const input = within(navigation).getByRole("combobox")
     fireEvent.keyDown(input, { key: "ArrowDown" })
+    expect(input).toHaveAttribute("aria-activedescendant", within(results).getAllByRole("option")[1].id)
     const setting = within(results).getByRole("option", { name: /Walkthrough video retention/i })
     expect(setting).toHaveAttribute("href", "/settings/edit#admin-settings-video-retention")
-    expect(input).toHaveAttribute("aria-activedescendant", setting.id)
     fireEvent.keyDown(input, { key: "Escape" })
     expect(input).toHaveValue("")
     expect(screen.queryByRole("listbox")).not.toBeInTheDocument()
@@ -4002,6 +4087,18 @@ describe("buildAdminNavItems", () => {
 
 describe("adminSearchPages", () => {
   const translate = (key: string, options?: { defaultValue?: string }) => options?.defaultValue ?? key
+
+  it("keeps every visible page and gives each setting a unique destination", () => {
+    const pages = adminSearchPages(buildAdminNavItems({ sample: true }, [], translate), translate, searchMetadata)
+    for (const item of CORE_ADMIN_NAV_ITEMS) expect(pages).toContainEqual(expect.objectContaining({ id: item.id, to: item.to }))
+    const targets = pages.flatMap((page) => (page.fields ?? []).map((field) => (field.to ?? page.to) + "#" + field.id))
+    expect(new Set(targets).size).toBe(targets.length)
+    expect(targets).toContain("/admin/teams/2?membership_page=2#membership-8")
+    expect(targets).toContain("/admin/retention_settings#retention-archive-log")
+    expect(targets).not.toContain("/admin/retention_settings#retention-archive-notification")
+    expect(targets).not.toContain("/admin/environment_policy/network_rules#network-new-source_host-required_mirror")
+    expect(pages.find((page) => page.id === "queue")?.fields ?? []).toEqual([])
+  })
 
   it("searches plugin and core labels and excludes hidden pages", () => {
     const navItems = buildAdminNavItems(

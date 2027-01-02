@@ -1,4 +1,9 @@
 {
+  "admin_config": {
+    "runner_pool_size": "Größe des Runner-Pools",
+    "step_result_retention_days": "Aufbewahrung der Schrittergebnisse",
+    "artifact_retention_days": "Aufbewahrung der Artefakte"
+  },
   "nav_monitors": "Monitore",
   "nav_failures": "Monitor-Fehler",
   "heading": "Monitore",

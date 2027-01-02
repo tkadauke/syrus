@@ -209,3 +209,7 @@ Older Syrus installs ran `tailscaled` inside the worker process
 
 See `docs/plans/tailscale-privileged-service-lane.md` for the full design
 rationale behind this migration.
+
+## Find settings in Admin
+
+In Admin, search for **Device Hostname** or **Advertise as exit node** to open the corresponding Tailscale setting. The environment-provided auth key stays out of search.

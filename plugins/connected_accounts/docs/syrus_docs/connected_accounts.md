@@ -72,3 +72,7 @@ Service plugins name capabilities for the user-facing concept rather than for a 
 Each service splits authority at least into read/search, draft or private creation, actions that send/share/invite or otherwise reach other people, delete, and administration. Operations that affect another person default to `ask`, with `maximum_autonomy: :invocation` and invocation-only authority durations. A plugin may define typed `sub_resources` inside the connected-account scope (mailboxes, calendars, drives, channels, and similar service concepts), while account selection and acting mode retain their common broker semantics.
 
 Revoked and failed account records, their encrypted Credential Store records, and their broker audit rows follow the instance retention policy. Credential Store's purge contribution also removes credentials and audit rows belonging to Connected Accounts after this plugin is uninstalled.
+
+## Find settings in Admin
+
+Search Admin settings for a field such as **Client ID** or **Provider token** and select the provider shown in the result. Syrus opens that provider’s form. Managed providers expose only their editable settings. Saved account labels, tokens and client secrets are excluded from search.

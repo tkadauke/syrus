@@ -1,0 +1,10 @@
+{
+  "admin_config": {
+    "base_url": "URL Alertmanager",
+    "rate_limit_minutes": "Intervallum per signum",
+    "host_label": "Titulus hospitis",
+    "max_jobs_per_tick": "Opera per interrogationem",
+    "max_open_jobs_per_repository": "Opera aperta per repositorium",
+    "allowed_runbooks": "Manualia permissa"
+  }
+}

@@ -1,5 +1,5 @@
 export type Setting = { id: string; label: string; aliases?: string[] }
-export type SettingsPage = Setting & { scope: "admin" | "user"; to: string; fields?: Setting[] }
+export type SettingsPage = Setting & { scope: "admin" | "user"; to: string; fields?: (Setting & { to?: string })[] }
 export type SettingsHit = Setting & { to: string; parent?: string; alias?: string; rank: number }
 
 export function searchSettings(pages: SettingsPage[], scope: SettingsPage["scope"], query: string) {
@@ -19,7 +19,7 @@ export function searchSettings(pages: SettingsPage[], scope: SettingsPage["scope
   for (const page of pages) {
     if (page.scope !== scope) continue
     match(page, page.to)
-    for (const field of page.fields ?? []) match(field, `${page.to}#${field.id}`, page.label)
+    for (const field of page.fields ?? []) match(field, `${field.to ?? page.to}#${field.id}`, page.label)
   }
   return hits.sort((a, b) => a.rank - b.rank)
 }

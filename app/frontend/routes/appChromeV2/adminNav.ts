@@ -1,6 +1,7 @@
 import type { SettingsPage } from "../../components/settingsSearch/search"
 import { adminSettingsFields } from "../adminSettingsFields"
-import type { AdminPluginPage } from "../../api/adminPluginPages"
+import { adminSearchFields } from "./adminSearchFields"
+import type { AdminSearchMetadata, AdminPluginPage } from "../../api/adminPluginPages"
 
 export type AdminNavGroup = {
   id: string
@@ -19,6 +20,7 @@ export type CoreAdminNavItem = {
 }
 
 export type MergedAdminNavItem = {
+  settings?: AdminPluginPage["settings"]
   id: string
   label: string
   to: string
@@ -144,6 +146,7 @@ export function buildAdminNavItems(
 
   const pluginItems: MergedAdminNavItem[] = pluginPages.map((page) => ({
     id: page.id,
+    settings: page.settings ?? [],
     label: page.label_key ? translate(page.label_key, { defaultValue: page.label }) : page.label,
     to: page.path,
     paths: page.paths,
@@ -166,14 +169,16 @@ export function buildAdminNavItems(
   return { overviewItem, groups, ungroupedExtensions }
 }
 
-export function adminSearchPages(nav: AdminNavItems, translate: (key: string) => string): SettingsPage[] {
+export function adminSearchPages(nav: AdminNavItems, translate: Parameters<typeof adminSearchFields>[0], data?: AdminSearchMetadata): SettingsPage[] {
+  const fields = adminSearchFields(translate, data)
   const pages = [...(nav.overviewItem ? [nav.overviewItem] : []), ...nav.groups.flatMap((group) => group.items), ...nav.ungroupedExtensions]
-  return pages.map(({ id, label, to }) => ({
+  return pages.map(({ id, label, to, settings }) => ({
     scope: "admin",
     id,
     label,
     to,
-    ...(id === "settings" && {
+    fields: settings?.map(({ id, label, context }) => ({ id, label: context ? `${label} · ${context}` : label })) ?? fields[id],
+    ...(!settings && id === "settings" && {
       aliases: [translate("settings.heading")],
       fields: adminSettingsFields.map((field) => ({
         id: field.id,
