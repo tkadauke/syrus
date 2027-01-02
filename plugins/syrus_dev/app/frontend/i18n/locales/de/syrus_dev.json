@@ -1,4 +1,6 @@
 {
+  "recovery_group": "Wiederherstellung",
+  "reset_permission_factory": "Berechtigungen auf Werkseinstellungen zurücksetzen",
   "page_title_performance": "Performance — Administration",
   "page_title_tool_cards": "Tool-Karten-Katalog — Administration",
   "page_title_artifact_renderers": "Artefakt-Renderer-Katalog — Administration",

@@ -542,6 +542,8 @@ Rails.application.routes.draw do
         end
 
         namespace :admin do
+          post "recovery/preview", to: "recovery#preview"
+          post "recovery/submit", to: "recovery#submit"
           get "runs/:run_id/transcript/events/:event_index", to: "transcripts#event"
           get "overview", to: "overview#show"
           get "worker_health", to: "worker_health#show"
