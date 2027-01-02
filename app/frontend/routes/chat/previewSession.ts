@@ -1,11 +1,12 @@
 import { useLayoutEffect, useId } from "react"
-import { useActionPublisher } from "../../actions/ActionScope"
+import { useActionContext } from "../../actions/ActionScope"
 import type { Target } from "../../actions/types"
 
 export type PreviewSession = {
   chat: string
   panel: number
   version: number
+  history: "pending" | "error" | "success"
   versions: readonly number[]
   revision: string
   exportUrl: string
@@ -35,5 +36,12 @@ export function usePreviewSession(session: PreviewSession | null) {
       mounted.delete(mount)
     }
   }, [mount, session])
-  useActionPublisher(session ? { focus: { type: "chat_preview", id: String(session.panel), revision: session.revision } } : {})
+  // Republish when history settles without changing the server's revision.
+  const context = useActionContext()
+  const panel = session?.panel
+  const revision = session?.revision
+  const historyKey = JSON.stringify([session?.history, session?.versions])
+  useLayoutEffect(() => {
+    if (panel && revision) return context?.publish({ focus: { type: "chat_preview", id: String(panel), revision } })
+  }, [context, panel, revision, historyKey])
 }

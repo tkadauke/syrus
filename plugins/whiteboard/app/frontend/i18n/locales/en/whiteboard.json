@@ -139,6 +139,8 @@
     "clear": "Clear canvas",
     "select": "Select elements first.",
     "empty": "The canvas is empty.",
+    "deleteConfirm": "Delete the selected elements ({{count}})?",
+    "clearConfirm": "Clear all elements from this board? A recovery snapshot will be saved first.",
     "noUndo": "Nothing to undo.",
     "noRedo": "Nothing to redo.",
     "limit": "Canvas limit reached.",

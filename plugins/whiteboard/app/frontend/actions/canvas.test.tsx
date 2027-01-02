@@ -11,17 +11,20 @@ import canvas from "./canvas"
 
 vi.mock("@app/api/client", async (original) => ({ ...(await original<typeof import("@app/api/client")>()), postJson: vi.fn() }))
 
-function setup(selected = true) {
+type ElementFixture = { id: string; version: number; type?: string; frameId?: string; containerId?: string; isDeleted?: boolean }
+function setup(selected = true, initial?: ElementFixture[]) {
   const harness = actionHarness(canvas)
   onTestFinished(harness.dispose)
   let context: ReturnType<typeof useActionContext>
-  let elements = [
+  let elements: ElementFixture[] = initial ?? [
     { id: "first", version: 1 },
     { id: "second", version: 1 }
   ]
   const state = { name: "Plan", zoom: { value: 1 }, selectedElementIds: (selected ? { first: true } : {}) as Record<string, boolean> }
   const api = {
-    getSceneElements: () => elements,
+    getSceneElements: () => elements.filter((e) => !e.isDeleted),
+    getName: () => state.name,
+    getSceneElementsIncludingDeleted: () => elements,
     getAppState: () => state,
     getFiles: () => ({}),
     onChange: () => () => {},
@@ -47,6 +50,8 @@ function setup(selected = true) {
   const snapshots: unknown[] = []
   vi.mocked(postJson).mockImplementation(async (path, body) => {
     if (path.endsWith("/discover")) return { rows: canvas.commands(harness.context.snapshot()).map(({ key }) => ({ key })) }
+    if (path.endsWith("/lookup"))
+      return { rows: ["SVG", "PNG"].map((id) => ({ id, label: id, type: "format", revision: harness.context.snapshot().focus!.revision })) }
     if (path.endsWith("/whiteboard_snapshots")) snapshots.push(body)
     return {}
   })
@@ -121,9 +126,58 @@ it("keeps new edits if the board changes while the recovery snapshot is being sa
   const { client, row, api } = setup()
   const clear = client.prepare(await row(301))!
   vi.mocked(postJson).mockImplementationOnce(async () => {
-    api.getSceneElements().push({ id: "later", version: 1 })
+    api.getSceneElementsIncludingDeleted().push({ id: "later", version: 1 })
     return {}
   })
   await clear.execute(true)
   expect(api.getSceneElements().map((e) => e.id)).toEqual(["first", "second", "later"])
 })
+
+const labeled = [
+  { id: "first", type: "rectangle", version: 1 },
+  { id: "label", type: "text", containerId: "first", version: 1 }
+]
+const frame = [
+  { id: "first", type: "frame", version: 1 },
+  { id: "child", type: "rectangle", frameId: "first", version: 1 },
+  { id: "caption", type: "text", containerId: "child", frameId: "first", version: 1 }
+]
+
+vi.mock("@excalidraw/excalidraw", () => ({
+  exportToBlob: async ({ elements }: { elements: ElementFixture[] }) => new Blob([JSON.stringify(elements.map((e) => e.id))]),
+  exportToSvg: async ({ elements }: { elements: ElementFixture[] }) => ({ outerHTML: JSON.stringify(elements.map((e) => e.id)) })
+}))
+
+it.each([
+  { format: "PNG", shape: labeled },
+  { format: "SVG", shape: frame }
+])("exports all selected content to $format and excludes unrelated elements", async ({ format, shape }) => {
+  const { client, row, signal } = setup(true, [...shape, { id: "outside", version: 1 }])
+  const action = await row(293)
+  const choice = (await client.lookup(action, "", signal)).find((c) => c.id === format)!
+  let data!: Blob
+  const create = vi.spyOn(URL, "createObjectURL").mockImplementation((blob) => {
+    data = blob as Blob
+    return "blob:selection"
+  })
+  const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {})
+  onTestFinished(() => {
+    create.mockRestore()
+    click.mockRestore()
+  })
+  expect((await client.prepare(action, undefined, choice)!.execute())?.status).toBe("completed")
+  expect(JSON.parse(await data.text())).toEqual(shape.map((e) => e.id))
+})
+
+it.each([labeled, frame].map((shape) => ({ shape })))(
+  "counts bound records, frame children and deleted records at the persisted duplicate limit",
+  async ({ shape }) => {
+    const scene = Array.from({ length: 1000 - shape.length * 2 }, (_, i) => ({ id: String(i), version: 1, isDeleted: i === 0 }))
+    const exact = setup(true, [...shape, ...scene])
+    expect((await exact.row(299)).disabled).toBeUndefined()
+    exact.view.unmount()
+    exact.dispose()
+    const over = setup(true, [...shape, ...scene, { id: "last", version: 1 }])
+    expect((await over.row(299)).disabled).toBeTruthy()
+  }
+)

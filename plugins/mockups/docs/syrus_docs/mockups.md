@@ -8,7 +8,8 @@ and makes the results first-class objects an operator can find later.
 
 ## Actions in a chat preview
 
-Use Actions to switch or compare versions, toggle a phone-width view,
+Choose **Actions** in the preview toolbar or press `>` with focus outside
+the frame and text fields. Use it to switch or compare versions, toggle a phone-width view,
 download a ZIP, or copy a link to the displayed version. The link requires
 chat access and an open panel. Participants can also rename or close the
 panel and attach the displayed version to a pending Job proposal in the

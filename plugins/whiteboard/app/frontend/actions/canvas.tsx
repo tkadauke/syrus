@@ -1,10 +1,11 @@
+import type { ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types"
 import { reportHandledError } from "@app/lib/handledErrorReporting"
 import { ApiError } from "@app/api/client"
 import i18n from "@app/i18n"
 import { createWhiteboardSnapshot } from "@app/api/chats"
 import { actionAdapter, type ActionCommand, type ActionProvider } from "@app/pluginSdk"
 import { cleanWhiteboardAppState, cleanWhiteboardFiles } from "@app/routes/chat/whiteboardScene"
-import { canvasFor } from "../workspaceTabs/canvasSession"
+import { canvasFor, MAX_ELEMENTS } from "../workspaceTabs/canvasSession"
 
 const t = (key: string) => i18n.t("whiteboard:actions." + key)
 function BoardIcon({ className }: { className?: string }) {
@@ -16,6 +17,22 @@ function BoardIcon({ className }: { className?: string }) {
   )
 }
 
+// The public editor API exposes selected IDs, but not its internal selection
+// expansion. Preserve scene order and include each dependent record once.
+function selection(api: ExcalidrawImperativeAPI, includeDeleted = false) {
+  const elements = includeDeleted ? api.getSceneElementsIncludingDeleted() : api.getSceneElements()
+  const { selectedElementIds, selectedGroupIds } = api.getAppState()
+  const ids = new Set<string>()
+  for (const e of elements) {
+    if (selectedElementIds[e.id] || e.groupIds?.some((id) => selectedGroupIds?.[id])) {
+      ids.add(e.id)
+      if (e.type === "text" && e.containerId) ids.add(e.containerId)
+    }
+  }
+  for (const e of elements) if (e.frameId && ids.has(e.frameId)) ids.add(e.id)
+  return elements.filter((e) => ids.has(e.id) || (e.type === "text" && e.containerId && ids.has(e.containerId)))
+}
+
 export default {
   source: "server",
   commands({ focus }) {
@@ -24,7 +41,8 @@ export default {
     const { api, root, id } = session
     const state = api.getAppState()
     const elements = api.getSceneElements()
-    const selected = elements.filter((e) => state.selectedElementIds[e.id])
+    const selected = selection(api)
+    const duplicateFits = () => api.getSceneElementsIncludingDeleted().length + selection(api, true).length <= MAX_ELEMENTS
     const control = (selector: string) => root.querySelector<HTMLButtonElement>(selector)
     const history = (key: string) => control('[data-testid="button-' + key + '"]')
     const editable = !state.viewModeEnabled && !state.editingLinearElement && !state.editingTextElement
@@ -104,7 +122,10 @@ export default {
       command(296, "zoomOut", "direct", !control(".zoom-out-button")?.disabled || t("limit"), () => shortcut("-", "Minus")),
       command(297, "undo", "direct", editable && (history("undo")?.disabled === false || t("noUndo")), () => step("undo")),
       command(298, "redo", "direct", editable && (history("redo")?.disabled === false || t("noRedo")), () => step("redo")),
-      command(299, "duplicate", "direct", editable && (elements.length + selected.length > 1000 ? t("limit") : hasSelection), () => shortcut("d", "KeyD")),
+      command(299, "duplicate", "direct", editable && (duplicateFits() ? hasSelection : t("limit")), () => {
+        if (!duplicateFits()) throw new Error()
+        session.duplicate(() => shortcut("d", "KeyD"))
+      }),
       command(300, "delete", "confirmation", editable && hasSelection, () => shortcut("Delete", "Delete", false)),
       command(301, "clear", "confirmation", editable && nonempty, async (_, signal) => {
         await snapshot("auto_clear")

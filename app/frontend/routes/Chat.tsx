@@ -1542,13 +1542,15 @@ function ChatWorkspace({
   }, [activeMobileTab, activeTab, availableTabs, payload])
 
   useEffect(() => {
-    if (requestedTab === null || !availableTabs.includes(requestedTab)) return
+    // requestedWorkspaceTab already checks availability. Reapply only on navigation,
+    // never on an unrelated render after the user has chosen another tab.
+    if (requestedTab === null) return
 
     setPanelCollapsed(false)
     setActiveTab(requestedTab)
     setActiveMobileTab(requestedTab)
     setActiveFindSurface("workspace")
-  }, [availableTabs, payload.chat.id, requestedTab])
+  }, [location.key, payload.chat.id, requestedTab])
 
   useEffect(() => {
     if (!showMobileWorkspaceTabs && activeMobileTab !== "chat") setActiveMobileTab("chat")
