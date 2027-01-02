@@ -60,6 +60,7 @@ export type ProviderRoutingAction = {
 }
 
 export type ProviderRoutingRule = {
+  action_revision?: string
   id: number
   scope_type: "user" | "repository" | "job"
   scope_id: number

@@ -123,6 +123,7 @@ export type SignInIdentity = {
 }
 
 export type ProviderAccount = {
+  action_revision?: string
   id: string
   provider_key: string
   name: string
@@ -239,12 +240,12 @@ export function updateProviderAccount(id: string, input: ProviderAccountUpdate) 
   return patchJson<{ provider_account: ProviderAccount; message: string }>(`/api/v1/app/provider_accounts/${id}`, input)
 }
 
-export function removeProviderAccount(id: string) {
-  return deleteJson<{ id: string; message: string }>(`/api/v1/app/provider_accounts/${id}`)
+export function removeProviderAccount(id: string, guard = "") {
+  return deleteJson<{ id: string; message: string }>(`/api/v1/app/provider_accounts/${id}${guard}`)
 }
 
-export function testProviderAccount(id: string) {
-  return postJson<{ provider_account: ProviderAccount; message?: string }>(`/api/v1/app/provider_accounts/${id}/test`, {})
+export function testProviderAccount(id: string, guard = "") {
+  return postJson<{ provider_account: ProviderAccount; message?: string }>(`/api/v1/app/provider_accounts/${id}/test${guard}`, {})
 }
 
 export function fetchCredentialOptions() {

@@ -1,5 +1,12 @@
 # Permission authority
 
+In the approval inbox, **Approve once** requires confirmation and covers
+only the chosen invocation. Grant-only requests require a scoped rule.
+**Review selected requests** opens the selected requests together. If a
+request changes, review the selection again. For a lasting change, open
+**Draft rule from request**, check the scope and preview, and confirm in
+the rule editor. Cancelling the editor leaves the request pending.
+
 ## Reviewing similar requests
 
 Activity, the desktop drawer and the approval inbox group comparable pending

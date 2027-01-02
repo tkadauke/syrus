@@ -1,3 +1,5 @@
+import { useActionContext, useActionPublisher } from "../actions/ActionScope"
+import { useAccessActions, identity, focusControl, actionQuery } from "../actions/accessOwners"
 import { useEffect, useRef, useState } from "react"
 import type { DragEvent, KeyboardEvent, SVGProps } from "react"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
@@ -58,12 +60,13 @@ type DraftRule = {
 type DraftErrors = Partial<Record<"name" | "trigger" | "candidates" | "panel" | "holdReason" | "resumeAt" | "conditions", string>>
 
 export type RoutingRulesPanelProps = {
+  actionScope?: string
   description: string
   destroyError?: unknown
   destroyPending?: boolean
   inheritedContext?: ProviderRoutingInheritedContext[]
   onCreateRule: (input: ProviderRoutingRuleInput) => Promise<unknown> | unknown
-  onDeleteRule: (rule: ProviderRoutingRule) => Promise<unknown> | unknown
+  onDeleteRule: (rule: ProviderRoutingRule, guard?: string) => Promise<unknown> | unknown
   /** Enables the Test entry point; runs the rule set against a Job. */
   onExplain?: (input: ProviderRoutingExplainInput) => Promise<ProviderRoutingExplanation>
   onReorderRules: (ids: number[]) => void
@@ -114,22 +117,27 @@ export function ProviderRoutingRulesEditor({
   scope?: ConditionScope
 }) {
   const queryClient = useQueryClient()
+  const account = useActionContext()?.snapshot().account
+  const match = basePath.match(/^\/api\/v1\/app\/(jobs|repositories)\/(\d+)\/provider_routing_rules$/)
+  const actionScope = match
+    ? (match[1] === "jobs" ? "job/" : "repository/") + match[2]
+    : basePath === "/api/v1/app/credentials/provider_routing_rules" && account
+      ? "user/" + account
+      : undefined
   const [displayRules, setDisplayRules] = useState(rules || [])
 
   useEffect(() => setDisplayRules(rules || []), [rules])
 
   const save = useMutation({
     mutationFn: (variables: { rule: ProviderRoutingRule; input: ProviderRoutingRuleUpdate } | { rule?: undefined; input: ProviderRoutingRuleInput }) =>
-      variables.rule
-        ? updateProviderRoutingRule(`${basePath}/${variables.rule.id}`, variables.input)
-        : createProviderRoutingRule(basePath, variables.input),
+      variables.rule ? updateProviderRoutingRule(`${basePath}/${variables.rule.id}`, variables.input) : createProviderRoutingRule(basePath, variables.input),
     onSuccess: () => {
       onSaved?.()
       void queryClient.invalidateQueries({ queryKey })
     }
   })
   const destroy = useMutation({
-    mutationFn: (rule: ProviderRoutingRule) => deleteProviderRoutingRule(`${basePath}/${rule.id}`),
+    mutationFn: ({ rule, guard = "" }: { rule: ProviderRoutingRule; guard?: string }) => deleteProviderRoutingRule(`${basePath}/${rule.id}${guard}`),
     onSuccess: () => {
       onSaved?.()
       void queryClient.invalidateQueries({ queryKey })
@@ -152,12 +160,13 @@ export function ProviderRoutingRulesEditor({
 
   return (
     <RoutingRulesPanel
+      actionScope={actionScope}
       description={description}
       destroyError={destroy.error}
       destroyPending={destroy.isPending}
       inheritedContext={inheritedContext}
       onCreateRule={(input) => save.mutateAsync({ input })}
-      onDeleteRule={(rule) => destroy.mutateAsync(rule)}
+      onDeleteRule={(rule, guard) => destroy.mutateAsync({ rule, guard })}
       onExplain={(input) => explainProviderRouting(basePath, input)}
       onReorderRules={reorderOptimistically}
       onToggleRule={(rule, enabled) => save.mutateAsync({ rule, input: { enabled } })}
@@ -175,6 +184,7 @@ export function ProviderRoutingRulesEditor({
 }
 
 export function RoutingRulesPanel({
+  actionScope,
   description,
   destroyError,
   destroyPending = false,
@@ -266,8 +276,50 @@ export function RoutingRulesPanel({
     onReorderRules(ids)
   }
 
+  const panel = useRef<HTMLElement>(null)
+  const blocked = saving || destroyPending || reorderPending ? t("access_actions.busy") : undefined
+  useActionPublisher(actionScope ? { focus: { type: "provider_routing", id: actionScope, revision: "1" } } : {})
+  useAccessActions(
+    !actionScope || draft
+      ? []
+      : [
+          { key: "addRouting", blocked, run: openNewRule },
+          ...(onExplain
+            ? [
+                {
+                  key: "explain",
+                  blocked,
+                  run: () => {
+                    setTesting(true)
+                    requestAnimationFrame(() => panel.current?.querySelector<HTMLInputElement>("input")?.focus())
+                  }
+                }
+              ]
+            : []),
+          {
+            key: "reorder",
+            blocked: routingRules.length < 2 ? t("access_actions.order") : blocked,
+            run: () => focusControl(panel.current?.querySelector<HTMLButtonElement>("[draggable=true]") ?? null)
+          },
+          ...routingRules.flatMap((rule) => {
+            const target = identity("routing_rule", rule)
+            return [
+              { key: "editRouting", target, blocked, run: () => edit(rule) },
+              {
+                key: "deleteRouting",
+                target,
+                blocked,
+                run: async (account: number) => {
+                  await onDeleteRule(rule, actionQuery(account, target.revision))
+                }
+              }
+            ]
+          })
+        ],
+    actionScope
+  )
   return (
-    <section className="space-y-4 border-t border-border pt-4">
+    <section ref={panel} className="space-y-4 border-t border-border pt-4">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
         <div>
           <h3 className="text-sm font-medium text-text-primary">{title}</h3>

@@ -11,7 +11,7 @@ module ProviderAccountSerialization
     availability ||= ::App::ProviderAvailability.for_user(Current.user, account.provider_key, provider_account: account)
     active_reference_ids ||= ProviderAccount.actively_referenced_ids([ account ])
     {
-      id: account.public_id,
+      id: account.public_id, action_revision: account.updated_at.iso8601(6),
       provider_key: account.provider_key,
       name: account.display_label,
       label: account.label,

@@ -115,6 +115,7 @@ module Api
             payload = preview.to_h
             if params[:request_id].present? && preview.draft[:policy] == "allow"
               source = ChatPendingAction.where(user: Current.user, request_kind: "authorization_request").find(params[:request_id])
+              payload[:request_revision] = source.updated_at.iso8601(6) if source.pending? && source.actionable?
               payload[:additional_matches] = draft.additional_matches(source)
             end
             return render json: { preview: payload }
