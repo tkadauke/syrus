@@ -1307,6 +1307,8 @@ en:
         dynamic: "%{count} dynamic non-public host API reference(s)"
         minimum: "requires_syrus starts at %{declared}, below the derived minimum %{derived}"
 
+    job_actions:
+      coding_blocked: "Check the branch, repository credentials and active work before opening Coding Mode."
     job_lifecycle:
       question_fix_filed: "Fix Job %{slug} filed. This Job will resume after it lands."
       direct_only: "Only direct Jobs can be started manually."

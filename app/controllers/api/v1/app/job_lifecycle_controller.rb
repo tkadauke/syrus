@@ -2,6 +2,15 @@ module Api
   module V1
     module App
       class JobLifecycleController < BaseController
+        include JobActionReview
+
+        def action_review
+          return head :bad_request unless @job_action_options
+
+          response.headers["Cache-Control"] = "private, no-store"
+          render json: { options: @job_action_options }
+        end
+
         def start
           job = find_job
           unless job.direct?
