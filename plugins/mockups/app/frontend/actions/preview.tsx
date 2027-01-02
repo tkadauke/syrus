@@ -22,7 +22,7 @@ export default {
     if (!session) return []
     const { chat, panel, version, revision, versions, refresh, mount } = session
     const identity = { account, version, revision }
-    const alternatives = versions.some((id) => id !== version) || t("one")
+    const alternatives = session.history === "success" ? versions.some((id) => id !== version) || t("one") : t(session.history)
     function command(
       n: number,
       key: string,

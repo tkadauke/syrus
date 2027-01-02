@@ -139,6 +139,8 @@
     "clear": "Leinwand leeren",
     "select": "Wähle zuerst Elemente aus.",
     "empty": "Die Leinwand ist leer.",
+    "deleteConfirm": "Ausgewählte Elemente löschen ({{count}})?",
+    "clearConfirm": "Alle Elemente auf diesem Whiteboard löschen? Zuerst wird ein Schnappschuss zur Wiederherstellung gespeichert.",
     "noUndo": "Nichts zum Rückgängigmachen.",
     "noRedo": "Nichts zum Wiederholen.",
     "limit": "Grenze der Leinwand erreicht.",

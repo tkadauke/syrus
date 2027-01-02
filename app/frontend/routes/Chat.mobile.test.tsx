@@ -455,6 +455,28 @@ describe("App chat mobile", () => {
     }
   })
 
+  it("lets the user leave a linked workspace after the initial navigation", async () => {
+    const restoreMedia = mockMediaQuery(false)
+    const payload = chatPayload()
+    vi.spyOn(window, "fetch").mockImplementation(async () => Response.json(payload))
+    try {
+      render(
+        <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+          <MemoryRouter initialEntries={["/app-shell/chats/8?workspace=files"]}>
+            <App />
+          </MemoryRouter>
+        </QueryClientProvider>
+      )
+      const tabs = within(await screen.findByRole("navigation", { name: "Chat mobile tabs" }))
+      expect(tabs.getByRole("button", { name: "Files" })).toHaveClass("border-brand")
+      fireEvent.click(tabs.getByRole("button", { name: "Chat" }))
+      expect(await screen.findByText("Discuss aqueducts.")).toBeVisible()
+      expect(tabs.getByRole("button", { name: "Chat" })).toHaveClass("border-brand")
+    } finally {
+      restoreMedia()
+    }
+  })
+
   it("truncates a long preview-panel tab title in the mobile tab strip instead of stretching it", async () => {
     const restoreMedia = mockMediaQuery(false)
     const longTitle = "A very long preview panel title that should never be allowed to stretch the tab strip or wrap onto a second line"

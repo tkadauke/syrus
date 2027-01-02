@@ -72,6 +72,8 @@
     "attach": "An Vorschlag anhängen",
     "mobile": "Mobilansicht umschalten",
     "compare": "Versionen vergleichen",
+    "pending": "Versionen werden geladen…",
+    "error": "Der Versionsverlauf konnte nicht geladen werden.",
     "one": "Keine andere Version verfügbar.",
     "invalid": "Gib einen Titel mit bis zu 200 Zeichen ein.",
     "failed": "Aktion fehlgeschlagen. Lade den Chat neu und versuche es erneut."

@@ -1,3 +1,4 @@
+import { WorkspaceActions } from "./WorkspaceActions"
 import { useActionContext } from "../../actions/ActionScope"
 import { usePreviewSession } from "./previewSession"
 import { RelativeTimestamp } from "../../components/RelativeTimestamp"
@@ -6,7 +7,7 @@ import { PanelMessage } from "../../components/PanelMessage"
 import { useMutation, useQuery, useQueryClient, type UseQueryResult } from "@tanstack/react-query"
 import type { KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent, MutableRefObject } from "react"
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react"
-import { Link, useLocation } from "react-router-dom"
+import { Link, useLocation, useNavigate } from "react-router-dom"
 import { ApiError } from "../../api/client"
 import { formatClock } from "../../components/WalkthroughRecorder"
 import { mergeChatPayloadUpdate, updateRecentChatCache } from "../../lib/chatCache"
@@ -255,9 +256,7 @@ export function ChatWorkspacePanel({
         </nav>
       )}
       <div className={`min-h-0 flex-1 ${activeTab === "files" || activePreviewPanel || isPluginTab(activeTab) ? "overflow-hidden" : "overflow-y-auto p-4"}`}>
-        {activePreviewPanel ? (
-          <ChatPreviewWorkspace chat={String(payload.chat.id)} onNotice={onNotice} panel={activePreviewPanel} queryKey={queryKey} />
-        ) : null}
+        {activePreviewPanel ? <ChatPreviewWorkspace chat={String(payload.chat.id)} onNotice={onNotice} panel={activePreviewPanel} queryKey={queryKey} /> : null}
         {activeTab === "media" ? <MediaGallery payload={payload} queryKey={queryKey} onNotice={onNotice} /> : null}
         {activeTab === "pinned" ? <PinnedPanel payload={payload} queryKey={queryKey} onSelectMessage={onBookmarkSelect} /> : null}
         {activeTab === "files" ? (
@@ -665,6 +664,8 @@ export function ChatPreviewWorkspace(props: ChatPreviewProps) {
 function VersionedPreview({ chat, panel, queryKey, onNotice, linked }: ChatPreviewProps & { linked: string | null }) {
   const { t } = useT("chat")
   const client = useQueryClient()
+  const location = useLocation()
+  const navigate = useNavigate()
   const [chosen, setChosen] = useState<number | null>(() => (linked === null ? null : /^[1-9]\d*$/.test(linked) ? Number(linked) : NaN))
   const [comparison, setComparison] = useState<number | null>(null)
   const [mobile, setMobile] = useState(false)
@@ -675,6 +676,13 @@ function VersionedPreview({ chat, panel, queryKey, onNotice, linked }: ChatPrevi
   function select(next: number) {
     setChosen(next)
     setComparison(null)
+    // A linked preview can unmount when switching tabs. Keep the link in
+    // sync so returning to this panel preserves the user's explicit choice.
+    if (linked !== null && String(next) !== linked) {
+      const search = new URLSearchParams(location.search)
+      search.set("version", String(next))
+      navigate({ search: search.toString(), hash: location.hash }, { replace: true })
+    }
   }
   usePreviewSession(
     valid && version && panel.action_revision
@@ -682,6 +690,7 @@ function VersionedPreview({ chat, panel, queryKey, onNotice, linked }: ChatPrevi
           chat,
           panel: panel.id,
           version,
+          history: history.status,
           versions: versions.map((v) => v.id),
           revision: [version, panel.current_version_id, panel.action_revision].join("/"),
           exportUrl: previewExportUrl(panel, version),
@@ -699,7 +708,18 @@ function VersionedPreview({ chat, panel, queryKey, onNotice, linked }: ChatPrevi
   return (
     <div className="flex h-full min-h-0 flex-col gap-2 overflow-auto lg:flex-row">
       <div className="mx-auto min-h-64 w-full min-w-0 flex-1 lg:min-h-0" style={mobile ? { maxWidth: 390 } : undefined}>
-        <PreviewPanelFrame panel={panel} queryKey={queryKey} onNotice={onNotice} version={version} onVersionChange={select} />
+        <PreviewPanelFrame
+          panel={panel}
+          queryKey={queryKey}
+          onNotice={onNotice}
+          version={version}
+          onVersionChange={select}
+          actions={
+            panel.action_owner && panel.action_revision && valid ? (
+              <WorkspaceActions provider={panel.action_owner + ".preview"} target={panel.title + " · v" + version} />
+            ) : null
+          }
+        />
       </div>
       {comparison !== null && (
         <section className="flex min-h-64 min-w-0 flex-1 flex-col border-l border-border lg:min-h-0">
@@ -729,6 +749,7 @@ function VersionedPreview({ chat, panel, queryKey, onNotice, linked }: ChatPrevi
 // defense-in-depth on top of it. Never add allow-same-origin — combined with
 // allow-scripts that would let framed content reach for the parent origin.
 export function PreviewPanelFrame({
+  actions,
   version,
   onVersionChange,
   panel,
@@ -737,6 +758,7 @@ export function PreviewPanelFrame({
   onVisibilityChange,
   onVisibilityUpdated
 }: {
+  actions?: React.ReactNode
   version?: number | null
   onVersionChange?: (version: number) => void
   panel: PreviewPanelPayload
@@ -791,6 +813,7 @@ export function PreviewPanelFrame({
         {version === undefined || onVersionChange ? (
           <PreviewVersionSelector onChange={onVersionChange ?? setSelectedVersionId} panel={panelWithHistory} selectedVersionId={selectedVersionId} />
         ) : null}
+        {actions}
         <PreviewShareControl
           onNotice={onNotice}
           onVisibilityChange={onVisibilityChange}
