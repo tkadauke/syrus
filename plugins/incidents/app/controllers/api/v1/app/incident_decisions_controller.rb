@@ -177,7 +177,7 @@ module Api
 
           parent = Integer(params[:parent_id], 10) if params[:parent_id]
           render json: service.publish_file(::Incidents::MediaFile.new(file.original_filename, file.read),
-            body: params[:body], idempotency_key: params[:idempotency_key], parent_id: parent)
+            body: params[:body], idempotency_key: params[:idempotency_key], parent_id: parent, response_revision: params[:response_revision])
         rescue ArgumentError, TypeError
           raise ::Incidents::Decisions::Invalid
         end
@@ -207,7 +207,7 @@ module Api
         end
 
         def publish
-          args = params.permit(:operation, :body, :parent_id, :entry_id, :version, :occurred_at, :reason).to_h
+          args = params.permit(:operation, :body, :parent_id, :entry_id, :version, :occurred_at, :reason, :response_revision).to_h
           render json: ::Incidents::Timeline.new(params[:id]).publish!(**args.symbolize_keys)
         rescue ArgumentError
           raise ::Incidents::Decisions::Invalid
@@ -243,7 +243,7 @@ module Api
         def index
           incident = ::Incidents::Policy.new(@user).find!(params[:incident_id]) if params[:incident_id].present?
           page = ::Incidents::DecisionPage.new(@user, incident: incident, before: params[:before], history: params[:history] == "1",
-            pending: params[:pending] == "1")
+            pending: params[:pending] == "1", reviewable: params[:reviewable] == "1")
           ids = page.rows.filter_map { |row| row.proposal["canonical_id"] }
           @destination_titles = ::Incidents::Policy.new(@user).scope.where(id: ids).pluck(:id, :title).to_h
           @review_visibility = ::Incidents::Reviews::Visibility.new(page.rows.map(&:proposal), @user)

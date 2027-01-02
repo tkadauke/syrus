@@ -68,9 +68,12 @@ export function ChatPanel({ path, connectOnly }: { path: string; connectOnly?: {
           </div>
           {selecting && <Picker path={path} close={() => setSelecting(false)} />}
         </>
+      ) : !data.groups.length && !data.members.length ? (
+        <p role="status">{t("commands.noGroups")}</p>
       ) : (
         <div className="flex flex-wrap items-center gap-2">
           <Select
+            className="min-w-0 max-w-full"
             aria-label={t("groupChat")}
             value={choice}
             onChange={(e) => {
@@ -78,7 +81,7 @@ export function ChatPanel({ path, connectOnly }: { path: string; connectOnly?: {
               setChoice(e.target.value)
             }}
           >
-            <option value="">{t("choose")}</option>
+            <option value="">{t("commands.chooseGroup")}</option>
             <optgroup label={t("linkGroup")}>
               {data.groups.map(([id, name]) => (
                 <option key={id} value={"group_id:" + id}>

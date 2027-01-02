@@ -14,6 +14,9 @@ In **Actions**, choose **Find related incidents** to check symptoms against
 reports and signed lessons before filing. On an incident, commands use the
 open record. Elsewhere, choose an accessible incident by title or reference.
 Select a work link in **Evidence** before using **Unlink work**.
+**Copy incident link** keeps the selected report visible even after a merge.
+If the incident or its readers change while you prepare a timeline update or
+upload, reopen the action and check the audience before sharing.
 
 In a linked group chat, open **Incidents**, choose **Select evidence** under
 the destination, and preview a message or image. **Promote to incident

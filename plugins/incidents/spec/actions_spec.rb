@@ -29,6 +29,122 @@ RSpec.describe "Incident actions", type: :request do
     response.parsed_body.fetch("rows")
   end
 
+  def proposal(record, action, fields, preview: nil)
+    request = Incidents::DecisionRequest.create!(incident: record, action:, proposal: fields, audience_preview: preview,
+      revision: SecureRandom.hex, idempotency_key: SecureRandom.uuid, rationale: "Recovery", evidence: "Probe")
+    Incidents::DecisionEvent.create!(decision_request: request, user_id: user.id, actor_kind: "human", outcome: "requested", terminal: false)
+    request
+  end
+
+  def resolved_record
+    record = create_record(repo)
+    Incidents::Responder.create!(incident: record, user_id: user.id)
+    request = proposal(record, "resolve", { impact_ended_at: 1.hour.ago.iso8601, verification: "Probe", risks: "None" })
+    Incidents::DecisionEvent.create!(decision_request: request, user_id: user.id, actor_kind: "human",
+      outcome: "accepted", terminal: true, result_incident_id: record.id)
+    record
+  end
+
+  it "discovers only eligible global actions and limits after lifecycle filtering" do
+    expect(read.pluck("key")).not_to include("draft", "request")
+    (Actions::Catalog::MAX + 1).times { resolved_record }
+    %w[attach resolve].each do |command|
+      expect(read("lookup", command:, query: "slow").pluck("id")).to eq([ incident.display_id ])
+    end
+    expect(read.pluck("key")).to include("draft")
+  end
+
+  it "finds a reviewable decision behind a page of read-only merge destinations" do
+    eligible = proposal(incident, "resolve", { verification: "Probe" })
+    destination = create_record(repo)
+    Incidents::DecisionPage::PER_PAGE.times { proposal(incident, "merge", { canonical_id: destination.id }) }
+    expect(read("lookup", command: "reviewDecision", query: "slow").pluck("id")).to include(incident.display_id)
+    get "/api/v1/app/incident_decisions", params: { incident_id: incident.display_id, reviewable: "1" }
+    expect(response.parsed_body.fetch("decisions")).to include(include("id" => eligible.id, "can_decide" => true))
+  end
+
+  def review_candidate
+    record = resolved_record
+    draft = proposal(record, "draft_review", { lesson: "Observe the queue" })
+    Incidents::DecisionEvent.create!(decision_request: draft, user_id: user.id, actor_kind: "human", outcome: "recorded", terminal: true)
+    Incidents::FollowUp.create!(incident: record, disposition: "no_action", rationale: "Fixed", owner_user_id: user.id, author: { user_id: user.id })
+    proposal(record, "sign_off", { review_revision: draft.id.to_s })
+    record
+  end
+
+  it "scans past incomplete reviews and respects the peak impact level and reopening" do
+    available = review_candidate
+    prior = review_candidate
+    update = proposal(prior, "update", { level: "L3" }, preview: { previous_level: "L2" })
+    Incidents::DecisionEvent.create!(decision_request: update, user_id: user.id, actor_kind: "human", outcome: "recorded", terminal: true)
+    waiting = review_candidate
+    proposal(waiting, "reopen", { started_at: Time.current.iso8601 })
+    Actions::Catalog::MAX.times do
+      record = resolved_record
+      draft = proposal(record, "draft_review", { investigation: "Still investigating" })
+      Incidents::DecisionEvent.create!(decision_request: draft, user_id: user.id, actor_kind: "human", outcome: "recorded", terminal: true)
+    end
+    expect(read("lookup", command: "request", query: "slow").pluck("id")).to eq([ available.display_id ])
+  end
+
+  def lookup_queries(command, expected)
+    queries = 0
+    counter = ->(*args) { queries += 1 if args.last[:sql].match?(/\ASELECT/i) && !args.last[:cached] }
+    ActiveSupport::Notifications.subscribed(counter, "sql.active_record") do
+      expect(read("lookup", command:, query: "slow").pluck("id")).to match_array(expected.map(&:display_id))
+    end
+    queries
+  end
+
+  it "batches review and decision eligibility across a picker page" do
+    records = [ review_candidate ]
+    budgets = %w[reviewDecision request].index_with { |command| lookup_queries(command, records) }
+    records.concat(Array.new(6) { review_candidate })
+    budgets.each do |command, baseline|
+      # Allow a pair of extra access checks, never one query per candidate.
+      expect(lookup_queries(command, records)).to be <= baseline + 2
+    end
+  end
+
+  it "opens the selected merged source even when the destination is readable" do
+    destination = create_record(repo)
+    incident.update!(merged_into_id: destination.id)
+    expect(read("lookup", command: "copyLink", query: incident.display_id).pluck("id")).to include(incident.display_id)
+    get path
+    expect(response.parsed_body["redirect_to"]).to eq(destination.web_path)
+    get path, params: { source: "1" }
+    expect(response.parsed_body.dig("incident", "display_id")).to eq(incident.display_id)
+  end
+
+  it "publishes both kinds of evidence with a current reader preview" do
+    get path
+    revision = response.parsed_body.fetch("incident").fetch("response").fetch("revision")
+    post "#{path}/timeline", params: { operation: "event", body: "Recovered", response_revision: revision }, as: :json
+    expect(Incidents::TimelineEntry.find(response.parsed_body.fetch("entry_id"))).to have_attributes(incident:, body: "Recovered")
+    file = Rack::Test::UploadedFile.new(StringIO.new("Trace"), "text/plain", true, original_filename: "trace.txt")
+    post "#{path}/media", params: { payload: file, body: "Proof", idempotency_key: "trace", response_revision: revision }
+    expect(Incidents::TimelineEntry.find(response.parsed_body.fetch("entry_id"))).to have_attributes(incident:, body: "Proof")
+  end
+
+  %i[audience merge].each do |change|
+    it "rejects action uploads and events after the #{change} changes" do
+      get path
+      revision = response.parsed_body.fetch("incident").fetch("response").fetch("revision")
+      if change == :merge
+        incident.update!(merged_into_id: create_record(repo).id)
+      else
+        RepositoryMembership.create!(repository: repo, user: peer, role: "read")
+      end
+      expect do
+        post "#{path}/timeline", params: { operation: "event", body: "Private", response_revision: revision }, as: :json
+        expect(response).to have_http_status(:conflict)
+        file = Rack::Test::UploadedFile.new(StringIO.new("Private"), "text/plain", true, original_filename: "proof.txt")
+        post "#{path}/media", params: { payload: file, body: "Proof", idempotency_key: "proof", response_revision: revision }
+        expect(response).to have_http_status(:conflict)
+      end.not_to change { Incidents::TimelineEntry.count }
+    end
+  end
+
   def current
     get path
     { type: "incident", id: incident.display_id, revision: response.parsed_body.fetch("incident").fetch("action_revision") }

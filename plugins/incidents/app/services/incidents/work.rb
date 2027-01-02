@@ -110,9 +110,13 @@ module Incidents
     end
 
     def self.outstanding_for(user, scope, incident)
-      targets = WorkTargets.new(user, scope)
       owned = FollowUp.where(incident: incident, owner_user_id: user.id)
-      rows = WorkLink.active.where(incident: incident, target_type: "job", relationship: "prevents", id: owned.select(:work_link_id))
+      project_follow_ups(user, scope, owned).select { |item| item[:id] && item[:outstanding] }
+    end
+
+    def self.project_follow_ups(user, scope, owned)
+      targets = WorkTargets.new(user, scope)
+      rows = WorkLink.active.where(incident_id: owned.select(:incident_id), target_type: "job", relationship: "prevents", id: owned.select(:work_link_id))
       jobs = targets.resolve_many("job", rows.map(&:target_ref))
       links = rows.filter_map do |row|
         target = jobs[row.target_ref]
@@ -121,7 +125,6 @@ module Incidents
         attribution(row).merge(id: row.id, target: target, target_type: "job", target_ref: row.target_ref)
       end
       follow_ups(owned, links, targets, scope, today: Time.current.in_time_zone(user.time_zone).to_date)
-        .select { |item| item[:id] && item[:outstanding] }
     end
 
     def self.follow_ups(items, links, targets, scope, today:)
