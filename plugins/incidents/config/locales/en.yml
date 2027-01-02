@@ -1,5 +1,8 @@
 en:
   incidents:
+    action_review: "Complete the review draft and choose a follow-up before requesting sign-off."
+    action_resolve_first: "Resolve the incident or complete the planned work first."
+    action_active: "This requires an active or mitigated incident."
     graph_append: "Appended observations · %{count}"
     graph_edit: "Edited graph"
     graph_archive: "Archived graph"

@@ -167,13 +167,14 @@ export function DecisionCard({ row }: { row: Request }) {
   )
 }
 
-export function Decisions({ reference }: { reference?: string }) {
+export function Decisions({ reference, pendingOnly }: { reference?: string; pendingOnly?: boolean }) {
   const { t } = useT("incidents")
   const { hash } = useLocation()
   const [before, setBefore] = useState<number | null>(null)
   const [history, setHistory] = useState(false)
   const params = new URLSearchParams()
   if (reference) params.set("incident_id", reference)
+  if (pendingOnly) params.set("pending", "1")
   if (history) params.set("history", "1")
   if (before) params.set("before", String(before))
   const url = params.size ? `${path}?${params}` : path

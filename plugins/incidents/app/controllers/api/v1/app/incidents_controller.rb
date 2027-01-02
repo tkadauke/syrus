@@ -44,6 +44,7 @@ module Api
           end
           repositories = policy.repositories_for(incident).order(:id).map { |repo| { id: repo.id, slug: repo.slug } }
           render json: { incident: summary(incident).merge(
+            action_revision: ::Incidents::ActionProvider.revision(incident),
             merged: incident.merged_into_id.present?, canonical: destination && summary(destination),
             sources: sources.map { |source| summary(source) }, matches: matches,
             response: ::Incidents::ResponseHistory.new(incident).payload.merge(

@@ -46,6 +46,14 @@ module Incidents
       { next_before: cursor, messages: items }
     end
 
+    def selectable?(message_id, attachment_id)
+      chat = linked_group
+      row = messages(chat).find(message_id)
+      return row.extract_text_from_content.present? unless attachment_id
+
+      row.chat_file_attachments.where(chat_session_id: chat.id, id: attachment_id).where("mime_type LIKE ?", "image/%").exists?
+    end
+
     def preview(message_id:, attachment_id: nil)
       chat = linked_group
       # Agents can preview only inside the source conversation.

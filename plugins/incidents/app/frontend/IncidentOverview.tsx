@@ -1,3 +1,4 @@
+import { useActionPublisher } from "@app/pluginSdk"
 import { useState, type ReactNode } from "react"
 import { Link, useLocation, useSearchParams } from "react-router-dom"
 import { Button } from "@app/components/Button"
@@ -134,6 +135,7 @@ export function IncidentOverview({
   const { hash, state } = useLocation()
   const [params, setParams] = useSearchParams()
   const reference = record.display_id
+  useActionPublisher(record.action_revision ? { current: { type: "incident", id: reference, revision: record.action_revision } } : {})
   const live = record.response
   const pending = usePending(reference)
   const resolution = pending.data?.decisions?.find((row) => row.action === "resolve" && !row.decision && (row.proposal.verification || row.proposal.risks))
@@ -315,7 +317,7 @@ export function IncidentOverview({
                     />
                     <h2 className="font-semibold">{t("work")}</h2>
                     {record.intake?.source_links && <p className="whitespace-pre-wrap">{record.intake.source_links}</p>}
-                    <Work key={reference + from + ref} reference={reference} planned={record.planned} source={source} />
+                    <Work revision={record.action_revision} key={reference + from + ref} reference={reference} planned={record.planned} source={source} />
                   </div>
                 )}
                 {tab === "teamTab" && (
