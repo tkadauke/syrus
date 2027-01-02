@@ -40,6 +40,7 @@ function setup(props: ComponentProps<typeof PersonalActions>, choice?: Choice) {
   const writes: { url: string; method: string; body: unknown }[] = []
   vi.spyOn(window, "fetch").mockImplementation(async (input, init) => {
     const url = String(input)
+    if (url === "/api/v1/app/browser_errors") return jsonResponse({})
     if (url.endsWith("/discover")) return jsonResponse({ rows: personal.commands(store.snapshot()).map(({ key }) => ({ key })) })
     if (url.endsWith("/lookup")) return jsonResponse({ rows: choice ? [choice] : [] })
     if (init?.method && init.method !== "GET") {
@@ -233,34 +234,47 @@ it("retries unavailable inbox discovery inside the dialog without invoking a com
   expect(screen.queryByRole("status")).toBeNull()
 })
 
-it("keeps first-open inbox discovery pending until startup queries settle", async () => {
-  const { cache } = setup({ surface: "inbox" })
-  function pendingQuery(key: string) {
-    let finish!: () => void
-    const result = cache.fetchQuery({
-      queryKey: [key],
-      queryFn: () =>
-        new Promise<boolean>((resolve) => {
-          finish = () => resolve(true)
-        })
-    })
-    return async () => {
-      finish()
-      await result
-    }
-  }
-
-  const finishSidebar = pendingQuery("sidebar")
+it.each([
+  ["inbox", /Refresh inbox/],
+  ["theme_editor", /Create theme/],
+  ["team_manager", /Create team/],
+  ["tag_manager", /New tag/]
+] as const)("recovers failed %s discovery without reopening or executing", async (surface, label) => {
+  const { writes } = setup({ surface })
+  vi.mocked(window.fetch).mockResolvedValueOnce(jsonResponse({ failed: true, rows: [] }))
   fireEvent.click(screen.getByRole("button", { name: "Actions" }))
-  const dialog = within(screen.getByRole("dialog", { name: "Actions" }))
-  let finishCount!: () => Promise<void>
-  await act(async () => {
-    await vi.dynamicImportSettled()
-    await finishSidebar()
-    finishCount = pendingQuery("review-count")
-    await vi.dynamicImportSettled()
-  })
-  expect(dialog.getByText(/Loading/)).toBeVisible()
-  await act(finishCount)
-  expect(await dialog.findByRole("button", { name: /Refresh inbox/ })).toBeEnabled()
+  const dialog = within(screen.getByRole("dialog"))
+  expect(await dialog.findByRole("alert")).toBeVisible()
+  fireEvent.click(dialog.getByRole("button", { name: "Retry" }))
+  expect(await dialog.findByRole("button", { name: label })).toBeEnabled()
+  expect(writes).toEqual([])
+})
+
+it("keeps a slow first discovery and target lookup alive past the palette deadlines", async () => {
+  setup({ surface: "theme_editor", current, currentName: theme.name }, { ...current, label: "Ocean", id: "8" })
+  // Model a cold server taking ten seconds without sleeping in the test.
+  vi.spyOn(AbortSignal, "timeout").mockImplementation((ms) => (ms <= 10000 ? AbortSignal.abort() : new AbortController().signal))
+  fireEvent.click(screen.getByRole("button", { name: "Actions" }))
+  fireEvent.click(await screen.findByRole("button", { name: /Duplicate theme.*Choose theme/ }))
+  expect(await screen.findByRole("button", { name: "Ocean" })).toBeEnabled()
+})
+
+it("retries a failed picker with its query intact and distinguishes a real empty response", async () => {
+  const { writes } = setup({ surface: "tag_manager" }, { type: "tag", id: "3", revision: "r3", label: "Priority" })
+  fireEvent.click(screen.getByRole("button", { name: "Actions" }))
+  fireEvent.click(await screen.findByRole("button", { name: /Rename tag/ }))
+  const input = await screen.findByRole("textbox")
+  expect(await screen.findByRole("button", { name: "Priority" })).toBeVisible()
+  vi.mocked(window.fetch).mockResolvedValueOnce(jsonResponse({ failed: true, rows: [] }))
+  fireEvent.change(input, { target: { value: "Pri" } })
+  expect(await screen.findByRole("alert")).toBeVisible()
+  expect(screen.queryByText(/No matching/)).toBeNull()
+  fireEvent.click(screen.getByRole("button", { name: "Retry" }))
+  expect(await screen.findByRole("button", { name: "Priority" })).toBeVisible()
+  expect(input).toHaveValue("Pri")
+  vi.mocked(window.fetch).mockResolvedValueOnce(jsonResponse({ rows: [] }))
+  fireEvent.change(input, { target: { value: "missing" } })
+  expect(await screen.findByText(/No matching/)).toBeVisible()
+  expect(screen.queryByRole("button", { name: "Retry" })).toBeNull()
+  expect(writes).toEqual([])
 })

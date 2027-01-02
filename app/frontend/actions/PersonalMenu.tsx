@@ -1,4 +1,3 @@
-import { useQueryClient } from "@tanstack/react-query"
 import { useEffect, useState } from "react"
 import { ActionClient } from "./client"
 import type { ActionContext } from "./context"
@@ -26,7 +25,8 @@ type MenuProps = {
 
 export function PersonalMenu({ store, group, currentName, close, onCompleted }: MenuProps) {
   const { t } = useT("common")
-  const queryClient = useQueryClient()
+  const [failure, setFailure] = useState<"discover" | "lookup">()
+  const [lookupAttempt, setLookupAttempt] = useState(0)
   const inbox = store.snapshot().focus?.type === "inbox"
   const [attempt, setAttempt] = useState(0)
   const [client, setClient] = useState<ActionClient>()
@@ -40,7 +40,16 @@ export function PersonalMenu({ store, group, currentName, close, onCompleted }: 
 
   useEffect(() => {
     const controller = new AbortController()
-    const actions = new ActionClient(store)
+    let discoveryFailed = false
+    const actions = new ActionClient(store, {
+      local: {
+        owner: "core.personal",
+        failed(operation) {
+          if (operation === "discover") discoveryFailed = true
+          else setFailure(operation)
+        }
+      }
+    })
     const unsubscribe = store.subscribe(close)
     setClient(actions)
     // Refresh is always available in the inbox. An empty result here means
@@ -50,54 +59,37 @@ export function PersonalMenu({ store, group, currentName, close, onCompleted }: 
     async function discover() {
       const results = await actions.search(group, controller.signal)
       if (controller.signal.aborted) return
-      const personal = results.filter((row) => row.id.startsWith("core.personal."))
+
       const delay = delays.shift()
-      if (!personal.length && delay !== undefined) {
+      if (!discoveryFailed && !results.length && delay !== undefined) {
         retryTimer = window.setTimeout(discover, delay)
         return
       }
-      setRows(personal)
+      if (discoveryFailed || (inbox && !results.length)) setFailure("discover")
+      setRows(results)
     }
-    // On startup, finishing one query can immediately enable another. Give
-    // the queue a quiet interval before starting the shared provider clock.
-    // A stuck background query must not prevent discovery or manual retry.
-    let unsubscribeQueries: (() => void) | undefined
-    let deadline: number | undefined
-    function stopWaiting() {
-      unsubscribeQueries?.()
-      window.clearTimeout(deadline)
-      window.clearTimeout(retryTimer)
-    }
-    function start() {
-      stopWaiting()
-      void discover()
-    }
-    if (inbox && attempt === 0 && queryClient.isFetching()) {
-      unsubscribeQueries = queryClient.getQueryCache().subscribe(() => {
-        window.clearTimeout(retryTimer)
-        if (!queryClient.isFetching()) retryTimer = window.setTimeout(start, 350)
-      })
-      deadline = window.setTimeout(start, 6000)
-    } else start()
+    void discover()
     return () => {
-      stopWaiting()
+      window.clearTimeout(retryTimer)
       controller.abort()
       unsubscribe()
       actions.dispose()
     }
-  }, [store, close, attempt, group, inbox, queryClient])
+  }, [store, close, attempt, group, inbox])
 
   useEffect(() => {
     if (!client || !picker) return
     const controller = new AbortController()
+    setFailure(undefined)
     setChoices(undefined)
     void client.lookup(picker, query, controller.signal).then((results) => {
       if (!controller.signal.aborted) setChoices(results)
     })
     return () => controller.abort()
-  }, [client, picker, query])
+  }, [client, picker, query, lookupAttempt])
 
   function retryDiscovery() {
+    setFailure(undefined)
     setRows(undefined)
     setAttempt((number) => number + 1)
   }
@@ -105,6 +97,7 @@ export function PersonalMenu({ store, group, currentName, close, onCompleted }: 
   function back() {
     if (review) setReview(undefined)
     else if (picker) {
+      setFailure(undefined)
       setPicker(undefined)
       setQuery("")
     } else close()
@@ -169,7 +162,9 @@ export function PersonalMenu({ store, group, currentName, close, onCompleted }: 
               value={query}
               onChange={(event) => setQuery(event.target.value)}
             />
-            {!choices ? (
+            {failure === "lookup" ? (
+              <p role="alert">{t("personal.lookup_failed")}</p>
+            ) : !choices ? (
               <p>{t("loading")}</p>
             ) : !choices.length ? (
               <p>{t("personal.empty")}</p>
@@ -188,7 +183,7 @@ export function PersonalMenu({ store, group, currentName, close, onCompleted }: 
           </>
         ) : !rows ? (
           <p>{t("loading")}</p>
-        ) : !rows.length && inbox ? (
+        ) : failure === "discover" ? (
           <p role="alert">{t("personal.discovery_failed")}</p>
         ) : !rows.length ? (
           <p>{t("personal.empty")}</p>
@@ -218,7 +213,9 @@ export function PersonalMenu({ store, group, currentName, close, onCompleted }: 
             <Button variant="secondary" onClick={error ? close : back}>
               {t(picker && !error ? "personal.back" : "cancel")}
             </Button>
-            {inbox && rows?.length === 0 && !error && <Button onClick={retryDiscovery}>{t("personal.retry")}</Button>}
+            {failure && !error && (picker || rows) && (
+              <Button onClick={picker ? () => setLookupAttempt((number) => number + 1) : retryDiscovery}>{t("personal.retry")}</Button>
+            )}
           </div>
         )}
       </div>
