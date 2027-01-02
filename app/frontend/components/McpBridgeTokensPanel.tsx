@@ -1,3 +1,4 @@
+import { actionFocus } from "../routes/accountActionFocus"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { useState, type FormEvent } from "react"
 import { fetchMcpBridgeTokens, issueMcpBridgeToken, revokeMcpBridgeToken, type IssuedMcpBridgeToken } from "../api/mcpBridgeTokens"
@@ -63,7 +64,7 @@ export function McpBridgeTokensPanel() {
         </div>
       ) : null}
 
-      <form className="mt-3 flex gap-2" onSubmit={submit}>
+      <form {...actionFocus("createBridge")} className="mt-3 flex gap-2" onSubmit={submit}>
         <Input
           aria-label={t("mcp_bridge.name_label")}
           onChange={(event) => setName(event.target.value)}
@@ -90,6 +91,7 @@ export function McpBridgeTokensPanel() {
                 </span>
               </span>
               <Button
+                {...actionFocus("revokeBridge", token.id)}
                 disabled={revoke.isPending}
                 onClick={async () => {
                   if (await confirm({ message: t("mcp_bridge.revoke_confirm", { name: token.name }), destructive: true })) revoke.mutate(token.id)

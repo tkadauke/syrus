@@ -33,7 +33,14 @@ module Api
           end
         end
 
+        rescue_from Syrus::Host::Actions::Stale, with: -> { head :conflict }
+
         def destroy
+          if params.key?(:action_revision)
+            ::Actions::Providers::Account.destroy!("removeDocument", params[:action_account], params[:id], params[:action_revision])
+            return head :no_content
+          end
+
           document = Current.user.documents.find(params[:id])
           document.destroy!
 

@@ -33,7 +33,14 @@ module Api
           render_error("validation_failed", e.record.errors.full_messages.to_sentence, status: :unprocessable_content)
         end
 
+        rescue_from Syrus::Host::Actions::Stale, with: -> { head :conflict }
+
         def unregister
+          if params.key?(:action_revision)
+            ::Actions::Providers::Account.destroy!("unregister", params[:action_account], params[:id], params[:action_revision])
+            return head :no_content
+          end
+
           token = params.require(:token).to_s.downcase
           Current.user.mobile_devices.where(platform: params.fetch(:platform, "ios"), token: token).destroy_all
           head :no_content
@@ -42,7 +49,15 @@ module Api
         # Only ever touches the current user's devices; `token` (optional)
         # narrows the push to the calling installation.
         def test_notification
-          result = MobileDevices::TestPush.new(user: Current.user, token: params[:token]).call
+          token = params[:token]
+          if params.key?(:device_id)
+            device = Current.user.mobile_devices.active.find(params[:device_id])
+            return head :conflict unless params[:action_account] == Current.user.id &&
+              params[:action_revision] == ::Actions::Providers::Account.revision(device)
+
+            token = device.token
+          end
+          result = MobileDevices::TestPush.new(user: Current.user, token:).call
           unless result.configured
             return render_error("apns_not_configured", I18n.t("mobile_devices.test_push.not_configured"), status: :service_unavailable)
           end

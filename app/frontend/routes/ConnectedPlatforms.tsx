@@ -1,3 +1,4 @@
+import { actionFocus } from "./accountActionFocus"
 import { PageHeading } from "../components/Heading"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import type { ReactNode } from "react"
@@ -135,7 +136,7 @@ function PlatformRow({
   }
 
   return (
-    <div className="p-5">
+    <div {...actionFocus("linkPlatform", availablePlatform.platform)} className="p-5">
       <div className="flex items-center justify-between gap-4">
         <div>
           <div className="text-sm font-medium text-gray-900 dark:text-gray-100">{label}</div>
