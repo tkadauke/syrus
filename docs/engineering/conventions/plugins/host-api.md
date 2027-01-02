@@ -7,6 +7,16 @@ unlisted members are internal.
 
 ## Public APIs
 
+### `Syrus::Host::Actions`
+
+Since: `0.1.16`
+
+Guards owner workflow mutations against stale or unauthorized action targets.
+
+Supported members:
+
+- `with_targets!`
+
 ### `Syrus::Host::ActivityRecords`
 
 Since: `0.1.16`

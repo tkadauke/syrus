@@ -1,3 +1,4 @@
+import type { ActionModule } from "./actions/types"
 import { registerPluginContribution, type PluginContributionKind } from "./pluginContributionRegistry"
 import { warmableChunk } from "./lib/chunkWarmup"
 
@@ -81,4 +82,9 @@ registerEagerModules(
   "navigation_provider",
   "navigation",
   import.meta.glob<PluginModule>(["../../plugins/*/app/frontend/navigation/*.tsx", "!../../plugins/*/app/frontend/navigation/*.test.tsx"], { eager: true })
+)
+registerModules(
+  "action_provider",
+  "actions",
+  import.meta.glob<ActionModule>(["../../plugins/*/app/frontend/actions/*.tsx", "!../../plugins/*/app/frontend/actions/*.test.tsx"])
 )

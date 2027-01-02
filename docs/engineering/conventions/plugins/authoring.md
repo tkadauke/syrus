@@ -11,6 +11,10 @@ be pasted whole into an LLM context and records its generated size.
 
 See the [navigation provider SDK](navigation.md) for the shared search and batch resolution contract, canonical keys, page metadata, and a runnable plugin fixture.
 
+## Actions providers
+
+See the [Actions provider contract](actions.md) for command registration, context publishers, authorized lookup, invocation adapters and reusable fixtures.
+
 ## Review extension contracts
 
 Review plugins may register `reviewer_target_provider`,
