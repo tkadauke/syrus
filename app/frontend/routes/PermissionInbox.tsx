@@ -167,9 +167,7 @@ function RequestSection({ requests, title, onResolved }: { requests: PermissionR
                 <strong>
                   #{request.id} · {request.presentation?.statement || request.purpose}
                 </strong>
-                <p>
-                  {[request.presentation?.agent, request.presentation?.scope].filter(Boolean).join(" · ")}
-                </p>
+                <p>{[request.presentation?.agent, request.presentation?.scope].filter(Boolean).join(" · ")}</p>
                 {request.presentation?.consequences?.map((effect) => (
                   <p key={effect}>{effect}</p>
                 ))}
