@@ -691,6 +691,14 @@ pane to the existing session; killing a tab ends that session. Creating a
 session is restricted to admins, and scratch paths are selected by Syrus rather
 than accepted from the request.
 
+In Actions, **New terminal** opens the workspace picker. Only choosing a
+workspace starts a shell. **Split pane** lets you select a second open
+session. Focus a pane to copy its selection, search its output, rename the
+session or clear its local scrollback. Clearing the view leaves the worker's
+replay buffer intact. **Terminate session** stops a live shell after
+confirmation. **Remove session** deletes a selected ended session from
+your history. Runtime-managed shells are excluded from these commands.
+
 ## Coding Mode
 
 Coding Mode is on by default (`coding_mode` feature flag). When a chat
@@ -855,6 +863,13 @@ live video in the Runtime panel: Syrus serves the worker's JPEG frames as an
 MJPEG stream, and the panel falls back to the latest captured frame whenever no
 live source is attached or the stream ends. Streams are viewer-capped per
 session and globally, and end when the session stops or fails.
+
+With an active session selected in the Runtime panel, Actions can capture a
+frame or download the available logs (up to 100 pages). **Take control**
+asks for confirmation before interrupting agent control. **Release control**
+returns your input lease to the pool. Switching sessions cancels pending
+confirmations.
+
 One-off coworker background tasks use the originating chat's attached
 repositories and keep their Runtime Sessions explicitly visible and
 controllable in that chat. Execution ownership, implicit lookup, reuse, and

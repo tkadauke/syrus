@@ -1,4 +1,11 @@
 {
+  "runtime_actions": {
+    "take_control": "Moderationem suscipere",
+    "release_control": "Moderationem relinquere",
+    "capture": "Imaginem capere",
+    "logs": "Acta deponere"
+  },
+  "runtime_download_limit": "Primae centum paginae actorum depositae sunt.",
   "background_run_completed": "Cursus absens perfectus est",
   "background_run_failed": "Cursus absens defecit",
   "background_run_show_result": "Exitum integrum ostende",

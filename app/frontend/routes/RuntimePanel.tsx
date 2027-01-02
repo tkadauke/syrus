@@ -1,3 +1,4 @@
+import { useRuntimeActions } from "./runtimeActions"
 import { Fragment, useEffect, useRef, useState } from "react"
 import type { ClipboardEvent, KeyboardEvent, PointerEvent } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
@@ -467,6 +468,15 @@ function RuntimeSessionDetail({ chatId, session }: { chatId: string | number; se
       current ? { runtime_sessions: current.runtime_sessions.map((candidate) => (candidate.id === updated.id ? updated : candidate)) } : current
     )
   }
+
+  useRuntimeActions({
+    chatId,
+    session,
+    update(updated) {
+      patchSession(updated)
+      void queryClient.invalidateQueries({ queryKey: ["chat_media", String(chatId)] })
+    }
+  })
 
   const capture = useMutation({
     mutationFn: () => captureRuntimeArtifact(chatId, session.id),

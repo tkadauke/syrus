@@ -36,6 +36,7 @@ module VideoWalkthroughs
         {
           id: walkthrough.id,
           title: walkthrough.display_title,
+          action_revision: RecordingActions.revision(walkthrough),
           state: walkthrough.state,
           duration_seconds: walkthrough.duration_seconds,
           byte_size: walkthrough.byte_size,

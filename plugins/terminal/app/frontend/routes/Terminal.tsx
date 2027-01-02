@@ -1,3 +1,7 @@
+import type { Terminal } from "xterm"
+import { useActionContext } from "@app/actions/ActionScope"
+import { useTerminalActions } from "../terminalActions"
+import { TerminalForm } from "../components/TerminalForm"
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { useEffect, useMemo, useState } from "react"
 import { matchPath, Navigate, useLocation, useNavigate } from "react-router-dom"
@@ -11,6 +15,7 @@ import {
 } from "../api/terminal"
 import { useT } from "@app/hooks/useT"
 import { usePageTitle } from "@app/hooks/usePageTitle"
+import { Button } from "@app/components/Button"
 import { CloseIcon } from "@app/components/CloseIcon"
 import { Input } from "@app/components/Input"
 import { TerminalStream, type TerminalConnectionState } from "../components/TerminalStream"
@@ -73,6 +78,30 @@ function TerminalPage({ requested }: { requested: string | null }) {
       ? (sessions.find((session) => session.id === defaultId) ?? sessions[0])
       : sessions.find((session) => String(session.id) === requested && !session.finished_at)
 
+  const [split, setSplit] = useState(false)
+  const [secondId, setSecondId] = useState<number>()
+  const [secondFocused, setSecondFocused] = useState(false)
+  const [firstTerminal, setFirstTerminal] = useState<Terminal>()
+  const [secondTerminal, setSecondTerminal] = useState<Terminal>()
+  const [form, setForm] = useState<{ kind: "find" | "rename"; id: number; revision?: string; account: number }>()
+  const scope = useActionContext()?.snapshot()
+  const alternatives = sessions.filter((item) => !item.managed && !item.finished_at && item.id !== activeSession?.id)
+  const second = alternatives.find((item) => item.id === secondId)
+  const focused = secondFocused ? second : activeSession
+  const terminal = secondFocused ? secondTerminal : firstTerminal
+  const refresh = () => queryClient.invalidateQueries({ queryKey: terminalSessionsQueryKey })
+  useTerminalActions({
+    session: focused,
+    terminal,
+    split,
+    refresh,
+    openPicker: () => setWorkspacePickerOpen(true),
+    openSplit: () => setSplit(true),
+    openForm: (kind) => {
+      if (focused && scope) setForm({ kind, id: focused.id, revision: focused.revision, account: scope.account })
+    }
+  })
+
   const createMutation = useMutation({
     mutationFn: createTerminalSession,
     onSuccess(payload) {
@@ -84,7 +113,12 @@ function TerminalPage({ requested }: { requested: string | null }) {
         }
       })
       setWorkspacePickerOpen(false)
-      navigate(`?session=${payload.session.id}`, { replace: true })
+      if (split && !second && activeSession) {
+        setSecondId(payload.session.id)
+        setSecondFocused(true)
+      } else {
+        navigate(`?session=${payload.session.id}`, { replace: true })
+      }
     }
   })
 
@@ -112,13 +146,17 @@ function TerminalPage({ requested }: { requested: string | null }) {
           <div className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto" role="tablist" aria-label={tCommon("terminal.sessions")}>
             {sessions.map((session) => (
               <div
-                className={`group inline-flex h-9 min-w-0 max-w-64 items-center gap-2 rounded border px-2 text-sm ${activeSession?.id === session.id ? "border-brand bg-brand text-on-brand" : "border-gray-700 bg-gray-900 text-gray-300 hover:border-gray-600 hover:bg-gray-800"}`}
+                className={`group inline-flex h-9 min-w-0 max-w-64 items-center gap-2 rounded border px-2 text-sm ${focused?.id === session.id ? "border-brand bg-brand text-on-brand" : "border-gray-700 bg-gray-900 text-gray-300 hover:border-gray-600 hover:bg-gray-800"}`}
                 key={session.id}
               >
                 <button
-                  aria-selected={activeSession?.id === session.id}
+                  aria-selected={focused?.id === session.id}
                   className="min-w-0 truncate"
                   onClick={() => {
+                    if (split && (session.id === activeSession?.id || session.id === second?.id)) {
+                      setSecondFocused(session.id === second?.id)
+                      return
+                    }
                     navigate(`?session=${session.id}`, { replace: true })
                   }}
                   role="tab"
@@ -150,7 +188,16 @@ function TerminalPage({ requested }: { requested: string | null }) {
                 +
               </button>
               {workspacePickerOpen ? (
-                <div className="absolute right-0 z-20 mt-2 w-96 overflow-hidden rounded border border-gray-700 bg-gray-900 shadow-xl" role="menu">
+                <div
+                  className="absolute right-0 z-20 mt-2 w-96 max-w-[calc(100vw-2rem)] rounded border border-gray-700 bg-gray-900 shadow-xl"
+                  role="menu"
+                  onKeyDown={(event) => {
+                    if (event.key === "Escape") {
+                      event.stopPropagation()
+                      setWorkspacePickerOpen(false)
+                    }
+                  }}
+                >
                   <div className="border-b border-gray-800 p-2">
                     <Input
                       aria-label={t("terminal:search_workspaces")}
@@ -210,18 +257,78 @@ function TerminalPage({ requested }: { requested: string | null }) {
         ) : sessionsQuery.isError ? (
           <div className="flex flex-1 items-center justify-center text-sm text-red-300">{tCommon("terminal.load_error")}</div>
         ) : activeSession ? (
-          <TerminalPane key={activeSession.id} session={activeSession} />
+          <div className="flex min-h-0 flex-1 flex-col sm:flex-row">
+            <div
+              className="flex min-h-0 min-w-0 flex-1 overflow-hidden"
+              onFocusCapture={() => setSecondFocused(false)}
+              onPointerDown={() => setSecondFocused(false)}
+            >
+              <TerminalPane key={activeSession.id} session={activeSession} onTerminal={setFirstTerminal} />
+            </div>
+            {split && (
+              <div className="flex min-h-0 min-w-0 flex-1 flex-col border-l border-border">
+                <div className="flex items-center justify-between gap-2 bg-gray-900 p-2 text-sm text-gray-100">
+                  <span className="truncate">{second?.name ?? t("choose_session")}</span>
+                  <button
+                    type="button"
+                    aria-label={t("close_split")}
+                    onClick={() => {
+                      setSplit(false)
+                      setSecondId(undefined)
+                      setSecondFocused(false)
+                    }}
+                  >
+                    <CloseIcon />
+                  </button>
+                </div>
+                {second ? (
+                  <div
+                    className="flex min-h-0 min-w-0 flex-1 overflow-hidden"
+                    onFocusCapture={() => setSecondFocused(true)}
+                    onPointerDown={() => setSecondFocused(true)}
+                  >
+                    <TerminalPane key={second.id} session={second} onTerminal={setSecondTerminal} />
+                  </div>
+                ) : (
+                  <div className="overflow-auto p-3">
+                    {alternatives.map((item) => (
+                      <button
+                        type="button"
+                        className="block w-full truncate p-2 text-left"
+                        key={item.id}
+                        onClick={() => {
+                          setSecondId(item.id)
+                          setSecondFocused(true)
+                        }}
+                      >
+                        {item.name} · #{item.id}
+                      </button>
+                    ))}
+                    {alternatives.length === 0 && <p>{t("no_second")}</p>}
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
         ) : (
           <div className="flex flex-1 items-center justify-center text-sm text-gray-400">
             {requested === null ? tCommon("terminal.empty") : t("session_unavailable")}
           </div>
         )}
       </div>
+      {form &&
+        focused &&
+        form.id === focused.id &&
+        form.revision === focused.revision &&
+        scope?.plugins.includes("terminal") &&
+        scope.account === form.account && (
+          <TerminalForm kind={form.kind} session={focused} terminal={terminal} account={form.account} close={() => setForm(undefined)} refresh={refresh} />
+        )}
     </main>
   )
 }
 
-export function TerminalPane({ session }: { session: TerminalSessionRecord }) {
+export function TerminalPane({ session, onTerminal }: { session: TerminalSessionRecord; onTerminal?: (terminal?: Terminal) => void }) {
   const { t } = useT("common")
   const queryClient = useQueryClient()
   const [connected, setConnected] = useState(true)
@@ -240,10 +347,11 @@ export function TerminalPane({ session }: { session: TerminalSessionRecord }) {
   })
 
   return (
-    <div className="relative flex min-h-0 flex-1 flex-col">
+    <div className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
       <TerminalStream
         className="relative flex min-h-0 flex-1 flex-col"
         onConnectionChange={(state: TerminalConnectionState) => setConnected(state.connected)}
+        onTerminal={onTerminal}
         terminalSessionId={session.id}
       />
       <div className="flex shrink-0 items-center gap-3 border-t border-gray-800 bg-gray-900 px-3 py-2 text-xs text-gray-300">
@@ -252,14 +360,9 @@ export function TerminalPane({ session }: { session: TerminalSessionRecord }) {
         </span>
         <span className="min-w-0 flex-1 truncate font-mono">{session.working_directory}</span>
         <span>{elapsed}</span>
-        <button
-          className="rounded border border-red-500 px-2 py-1 font-medium text-red-200 hover:bg-red-950 disabled:opacity-50"
-          disabled={killMutation.isPending}
-          onClick={() => killMutation.mutate()}
-          type="button"
-        >
+        <Button variant="danger" size="sm" disabled={killMutation.isPending} onClick={() => killMutation.mutate()}>
           {t("terminal.kill")}
-        </button>
+        </Button>
       </div>
     </div>
   )

@@ -404,4 +404,56 @@ RSpec.describe "App API terminal sessions", type: :request do
     expect(session.reload.outcome).to be_nil
     expect(session.finished_at).to be_nil
   end
+  describe "Terminal Actions" do
+    let(:shell) { terminal_session }
+    let(:focus) { { type: "terminal", id: shell.id.to_s, revision: Terminal::SessionActions.revision(shell) } }
+    let(:request_body) { { account: user.id, provider: "terminal.sessions", route: "/terminal", selection: [], focus: } }
+
+    before { sign_in_as(user) }
+
+    it "discovers live commands for the owner and withholds expired or disabled targets" do
+      post "/api/v1/app/actions/discover", params: request_body, as: :json
+      expect(parse_body.fetch("rows").pluck("key")).to include(*%w[terminate rename split copy clear find])
+      shell.update!(name: "Changed")
+      post "/api/v1/app/actions/discover", params: request_body, as: :json
+      expect(parse_body.fetch("rows").pluck("key")).not_to include("terminate", "rename")
+      PluginRecord.find_by!(name: "terminal").update!(enabled: false)
+      post "/api/v1/app/actions/discover", params: request_body, as: :json
+      expect(response).to have_http_status(:conflict)
+    end
+
+    it "renames once, rejects stale termination, and only removes the selected ended session" do
+      path = "/api/v1/app/terminal_sessions/#{shell.id}"
+      guard = { account: user.id, revision: focus[:revision] }
+      post "#{path}/rename", params: guard.merge(name: "  Local  "), as: :json
+      expect(response).to have_http_status(:ok)
+      expect(shell.reload.name).to eq("Local")
+      post "#{path}/terminate", params: guard, as: :json
+      expect(response).to have_http_status(:conflict)
+      guard[:revision] = Terminal::SessionActions.revision(shell)
+      post "#{path}/remove", params: guard, as: :json
+      expect(response).to have_http_status(:conflict)
+      expect(shell.reload).to be_running
+      post "#{path}/terminate", params: guard, as: :json
+      expect(shell.reload.outcome).to eq("killed")
+      other = terminal_session(user: other_user, name: "Local", finished_at: Time.current)
+      post "/api/v1/app/actions/lookup", params: request_body.merge(command: "remove", query: "Local"), as: :json
+      rows = parse_body.fetch("rows")
+      expect(rows.pluck("id")).to eq([ shell.id.to_s ])
+      post "#{path}/remove", params: guard.merge(revision: rows.first.fetch("revision")), as: :json
+      expect(Terminal::Session.exists?(shell.id)).to be(false)
+      expect(other.reload).to be_finished
+    end
+
+    it "does not let a member create a shell or act on someone else's session" do
+      Factories.user(admin: true)
+      member = Factories.user(admin: false)
+      sign_in_as(member)
+      post "/api/v1/app/actions/discover", params: request_body.merge(account: member.id), as: :json
+      expect(parse_body.fetch("rows")).to be_empty
+      post "/api/v1/app/terminal_sessions/#{shell.id}/terminate", params: { account: member.id, revision: focus[:revision] }, as: :json
+      expect(response).to have_http_status(:conflict)
+      expect(shell.reload).to be_running
+    end
+  end
 end

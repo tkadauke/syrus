@@ -1,6 +1,8 @@
 import { deleteJson, getJson, postJson } from "@app/api/client"
 
 export type TerminalSessionRecord = {
+  managed?: boolean
+  revision?: string
   id: number
   name: string
   working_directory: string
@@ -80,4 +82,8 @@ export function createTerminalSession(input: CreateTerminalSessionInput) {
 
 export function killTerminalSession(id: number) {
   return deleteJson<TerminalSessionPayload>(`/api/v1/app/terminal_sessions/${id}`)
+}
+
+export async function changeSession(key: "terminate" | "rename" | "remove", account: number, id: string, revision: string, name?: string) {
+  await postJson(`/api/v1/app/terminal_sessions/${encodeURIComponent(id)}/${key}`, { account, revision, name })
 }

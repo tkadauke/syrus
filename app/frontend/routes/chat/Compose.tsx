@@ -1,3 +1,4 @@
+import { useWalkthroughActions } from "./walkthroughActions"
 import type {
   ChatComposeAttachment,
   ChatSystemAction,
@@ -1760,6 +1761,23 @@ export function Compose({
       keyed((current) => ({ ...current, status: "failed", error: message }))
     }
   }
+
+  useWalkthroughActions(
+    walkthroughsEnabled
+      ? {
+          chatId: payload.chat.id,
+          retryPath: payload.paths.app_video_walkthrough_retry_path,
+          failed:
+            walkthrough?.status === "failed" ? payload.video_walkthroughs?.find((item) => item.id === walkthrough.id && item.state === "failed") : undefined,
+          busy: Boolean(walkthrough) || recorder.state.phase === "starting" || recording || nativeScreencastRecording,
+          start: startWalkthroughRecording,
+          retried(id) {
+            setWalkthrough((current) => (current?.id === id && current.status === "failed" ? { ...current, status: "analyzing", error: undefined } : current))
+            void queryClient.invalidateQueries({ queryKey })
+          }
+        }
+      : null
+  )
 
   function retryWalkthroughAnalysis() {
     const retryPath = payload.paths.app_video_walkthrough_retry_path

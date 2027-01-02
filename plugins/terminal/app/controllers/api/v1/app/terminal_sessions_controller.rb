@@ -11,7 +11,8 @@ module Api
           sessions = scope.order(started_at: :desc).to_a
           return unless stale?(etag: [ "terminal-sessions", Syrus::Host::Current.user.id, sessions.map { |s| [ s.id, s.updated_at.to_f ] } ])
 
-          render json: { sessions: sessions.map { |session| session_json(session) } }
+          owned = ::Terminal::SessionActions.scope(Syrus::Host::Current.user).running.ids.to_set
+          render json: { sessions: sessions.map { |session| session_json(session).merge(managed: !owned.include?(session.id)) } }
         end
 
         def workspaces
@@ -54,7 +55,39 @@ module Api
           render json: { session: session_json(session) }
         end
 
+        def terminate
+          change_session("terminate") { |session| ::Terminal::KillSession.call(session) }
+        end
+
+        def remove
+          change_session("remove", finished: true, &:destroy!)
+        end
+
+        def rename
+          name = params[:name]
+          return head :unprocessable_content unless name.is_a?(String) && name.strip.length.between?(1, 120)
+
+          change_session("rename") do |session|
+            raise Syrus::Host::Actions::Stale if session.name == name.strip
+
+            session.update!(name: name.strip)
+          end
+        end
+
         private
+
+        def change_session(key, finished: false)
+          provider = ::Terminal::SessionActions
+          target = { type: "terminal", id: params[:id], revision: params[:revision] }
+          Syrus::Host::Actions.with_targets!(
+            provider:, command: "terminal.sessions.#{key}", account: params[:account],
+            targets: [ target ], type: "terminal", scope: provider.method(:scope),
+            eligible: ->(_, session) { session.finished? == finished }, revision: provider.method(:revision)
+          ) { |_, sessions| yield sessions.first }
+          render json: { ok: true }
+        rescue Syrus::Host::Actions::Stale
+          head :conflict
+        end
 
         def find_session
           ::Terminal::Session.where(user: Syrus::Host::Current.user).find(params[:id])

@@ -1,4 +1,7 @@
 {
+  "record": "Record walkthrough",
+  "retry": "Retry recording",
+  "busy": "Finish or remove the current recording first.",
   "walkthrough": "Walkthrough",
   "segments": "Segments",
   "issues": "Issues",

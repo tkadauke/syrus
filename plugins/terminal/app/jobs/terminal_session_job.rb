@@ -2,8 +2,8 @@ class TerminalSessionJob < Syrus::Host::PluginJob
   plugin :terminal
 
   def perform(terminal_session_id, runtime_session_id: nil, provider_key: nil)
-    session = Terminal::Session.find(terminal_session_id)
-    return if session.finished?
+    session = Terminal::Session.running.find_by(id: terminal_session_id)
+    return unless session
 
     # A working directory that no longer exists would make PTY.spawn raise
     # Errno::ENOENT on every retry; close the session instead. The update is

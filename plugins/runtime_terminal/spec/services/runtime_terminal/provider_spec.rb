@@ -28,6 +28,18 @@ RSpec.describe RuntimeTerminal::Provider do
     end
   end
 
+  it "keeps managed shells out of Terminal Actions even after the adapter is disabled" do
+    PluginRecord.find_or_create_by!(name: "terminal").update!(enabled: true, disableable: true)
+    adapter = PluginRecord.find_or_create_by!(name: "runtime_terminal")
+    adapter.update!(enabled: true, disableable: true)
+    shell = Terminal::Session.create!(user:, name: "Managed", working_directory: "/app", started_at: Time.current)
+    RuntimeTerminal::SessionLink.create!(runtime_session:, terminal_session: shell)
+    expect(Terminal::SessionActions.scope(user)).not_to include(shell)
+    adapter.update!(enabled: false)
+    shell.update!(finished_at: Time.current)
+    expect(Terminal::SessionActions.scope(user)).not_to include(shell)
+  end
+
   describe ".detect" do
     it "does not auto-detect until repository runtime config exists" do
       expect(described_class.detect(repository, workspace_path: "/workspace/chat-1")).to be false
