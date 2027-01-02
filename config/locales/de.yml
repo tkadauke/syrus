@@ -1091,6 +1091,8 @@ de:
       deleted: "Tag gelöscht."
 
     epics:
+      action_blocked: "Prüfe den Epic-Status (%{state}), die Zuständigkeit, bestätigte Jobs und Abhängigkeiten."
+      action_stale: "Das Epic oder dein Zugriff hat sich geändert. Aktualisiere die Seite und prüfe deine Auswahl."
       created: "Epic erstellt."
       updated: "Epic aktualisiert."
       archived_already: "Epic ist bereits archiviert."

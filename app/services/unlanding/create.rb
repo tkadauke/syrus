@@ -20,12 +20,22 @@ module Unlanding
       end
     end
 
+    # Lightweight discovery uses the same landing and active rollback checks
+    # as preflight without syncing a clone or reading the grader configuration.
+    def eligible?
+      Unlanding::Eligibility.ensure_enabled!
+      validate_original!
+      true
+    rescue Disabled, Ineligible
+      false
+    end
+
     def self.plan!(original:, user: nil)
       new(original:, user:, agent_provider: nil).plan!
     end
 
-    def self.call!(original:, user: nil, agent_provider: nil)
-      new(original:, user:, agent_provider:).call!
+    def self.call!(original:, user: nil, agent_provider: nil, &review)
+      new(original:, user:, agent_provider:).call!(&review)
     end
 
     def initialize(original:, user:, agent_provider:)
@@ -38,6 +48,7 @@ module Unlanding
       Unlanding::Eligibility.ensure_enabled!
       original.unland_lock_record.with_lock do
         plan = plan!
+        yield plan if block_given?
 
         rollback = Job.create!(
           user:, repository: original.repository, kind: "direct",

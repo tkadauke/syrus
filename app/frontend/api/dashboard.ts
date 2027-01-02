@@ -193,6 +193,7 @@ export type DashboardJobItem = {
 }
 
 export type DashboardEpicItem = {
+  action_revision?: string
   type: "epic"
   id: number
   number: number

@@ -84,6 +84,7 @@ export type EpicOwner = {
 }
 
 export type EpicDetailRecord = {
+  action_revision?: string
   id: number
   number: number
   display_number: string

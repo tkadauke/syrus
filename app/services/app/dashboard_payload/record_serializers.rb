@@ -337,6 +337,7 @@ module App
           title: epic.title,
           description: epic.description.to_s.truncate(200),
           state: epic.state,
+          action_revision: ::Actions::Providers::Epics.revision(epic),
           landing: landing,
           work_status: WorkStatus.epic(epic.state, landing:),
           stuck: epic_stuck?(epic, child_jobs, stats),

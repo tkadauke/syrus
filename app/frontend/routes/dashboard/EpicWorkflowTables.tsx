@@ -1,3 +1,4 @@
+import { useActionPublisher } from "../../actions/ActionScope"
 import {
   EpicStatePill,
   SortableColumnHeader,
@@ -63,6 +64,8 @@ export function EpicsTable({
   const [selectedIds, setSelectedIds] = useState<Set<number>>(() => new Set())
   const visibleIds = useMemo(() => items.map((item) => item.id), [items])
   const selectedArray = useMemo(() => Array.from(selectedIds), [selectedIds])
+  const revisions = new Map(items.map((epic) => [epic.id, epic.action_revision]))
+  useActionPublisher({ selection: selectedArray.map((id) => ({ type: "epic", id: String(id), revision: revisions.get(id) ?? "" })) })
   const allSelected = visibleIds.length > 0 && visibleIds.every((id) => selectedIds.has(id))
   const isDesktop = useMediaQuery("(min-width: 1024px)", true)
   const { dragOverKey, dragProps, draggable, orderedColumns } = useOrderedColumns({
