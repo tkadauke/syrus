@@ -6,6 +6,8 @@ require "rails_helper"
 # docs/engineering/architecture/admin_api_prefixes.md.
 RSpec.describe "admin API prefix ownership" do
   REVIEWED_APP_ADMIN_ROUTES = <<~ROUTES.lines.map(&:strip).reject(&:blank?).freeze
+    POST /api/v1/app/admin/recovery/preview api/v1/app/admin/recovery#preview
+    POST /api/v1/app/admin/recovery/submit api/v1/app/admin/recovery#submit
     GET /api/v1/app/admin/overview api/v1/app/admin/overview#show
     GET /api/v1/app/admin/worker_health api/v1/app/admin/worker_health#show
     GET /api/v1/app/admin/macos_worker_update api/v1/app/admin/macos_worker_updates#desired

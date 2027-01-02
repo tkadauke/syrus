@@ -54,6 +54,16 @@ RSpec.describe "Recovery actions", type: :request do
     expect(ChatPendingAction.where(user:)).to be_empty
   end
 
+  it "refuses a Job changed after the submission loaded its target" do
+    fields[:event] = "retry_after_failure"
+    token = request_repair("force_state_transition", target:).fetch("token")
+    submission = Actions::RecoveryRequest.new(user, "force_state_transition", target, fields.stringify_keys)
+    job.update!(priority: "high")
+
+    expect { submission.submit!(token) }.to raise_error(Actions::RecoveryRequest::Stale)
+    expect(ChatPendingAction.where(user:)).to be_empty
+  end
+
   it "rejects unavailable targets and unknown operations" do
     %w[rebuild_merge_train eject_train_member hold_job_relaunches repair_queue_affinity replace_pr_branch_with_workflow_output
       adopt_current_pr_head retry_from_current_pr_branch rerun_ci_repair base_refresh_retry_job cancel_stale_work
