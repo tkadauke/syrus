@@ -394,7 +394,7 @@
   "templates_heading": "Monitor templates",
   "templates_monitor_count": "{{count}} monitors",
   "templates_new": "New template",
-  "templates_rows": "Monitor variable rows",
+  "templates_affected": "Affected monitors ({{count}})",
   "templates_save_error": "The template could not be saved.",
   "templates_save": "Save template",
   "templates_variables": "Variables (comma-separated)",

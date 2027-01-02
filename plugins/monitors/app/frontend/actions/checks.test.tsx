@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider, useQuery } from "@tanstack/react-query"
-import { fireEvent, render, screen, waitFor } from "@testing-library/react"
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import { MemoryRouter, Route, Routes } from "react-router-dom"
 import { afterEach, expect, it, onTestFinished, vi } from "vitest"
 import { actionHarness, scope } from "@app/actions/testing"
@@ -140,7 +140,22 @@ function renderReview(key: string) {
     if (path.endsWith("/modules")) return jsonResponse({ modules: [{ id: 12, name: "helpers", source: "export const value = 2" }] })
     if (path.endsWith("/targets")) return jsonResponse({ targets: [targetRecord({ id: 2, name: "other" }), targetRecord()], credentials: [], repositories: [] })
     if (path.endsWith("/templates"))
-      return jsonResponse({ templates: [{ id: 5, name: "probe", template_revision: "reviewed", variable_names: ["region"], definition: {}, monitors: [] }] })
+      return jsonResponse({
+        templates: [
+          {
+            id: 5,
+            name: "Regional health",
+            version_number: 7,
+            template_revision: "reviewed",
+            variable_names: ["region"],
+            definition: {},
+            monitors: [
+              { id: 1, name: "Checkout", variables: { region: "east" } },
+              { id: 2, name: "Payments", variables: { region: "west" } }
+            ]
+          }
+        ]
+      })
     if (path.endsWith("/options")) return jsonResponse(editorOptions())
     if (path.endsWith("/definition")) return jsonResponse(editorState({ monitor: { ...editorState().monitor, action_target: current } }))
     if (path.endsWith("/dry_run")) return jsonResponse({ run: runSummary() })
@@ -222,6 +237,20 @@ it.each([
 ])("opens the %s variable editor", async (key, value) => {
   renderReview(key)
   expect(await screen.findByLabelText("Variables (comma-separated)")).toHaveValue(value)
+})
+
+it("identifies the reviewed template and every affected monitor before saving", async () => {
+  renderReview("edit_template")
+  await screen.findByRole("button", { name: "Save template" })
+  expect(screen.getByRole("heading", { name: /Regional health.*Version 7/ })).toBeVisible()
+  expect(screen.getByText(/Saving a change creates a new version of every monitor/)).toBeVisible()
+  const affected = within(screen.getByRole("group", { name: /Affected monitors/ }))
+  expect(affected.getByText("Checkout")).toBeVisible()
+  expect(affected.getByText("Payments")).toBeVisible()
+  fireEvent.change(screen.getByLabelText("Variables (comma-separated)"), { target: { value: "" } })
+  expect(affected.getByText("Payments")).toBeVisible()
+  fireEvent.click(screen.getByRole("button", { name: "Cancel" }))
+  expect(await screen.findByText("Monitor detail")).toBeVisible()
 })
 
 it("submits the member revision shown in the template editor", async () => {

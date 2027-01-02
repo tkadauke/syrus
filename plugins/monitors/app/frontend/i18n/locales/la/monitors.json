@@ -394,7 +394,7 @@
   "templates_heading": "Formae monitorum",
   "templates_monitor_count": "{{count}} monitores",
   "templates_new": "Forma nova",
-  "templates_rows": "Ordines variabilium monitorum",
+  "templates_affected": "Monitores affecti ({{count}})",
   "templates_save_error": "Forma servari non potuit.",
   "templates_save": "Formam servare",
   "templates_variables": "Variabiles (commatibus separatae)",

@@ -394,7 +394,7 @@
   "templates_heading": "Monitorvorlagen",
   "templates_monitor_count": "{{count}} Monitore",
   "templates_new": "Neue Vorlage",
-  "templates_rows": "Variablenzeilen der Monitore",
+  "templates_affected": "Betroffene Monitore ({{count}})",
   "templates_save_error": "Die Vorlage konnte nicht gespeichert werden.",
   "templates_save": "Vorlage speichern",
   "templates_variables": "Variablen (durch Kommas getrennt)",
