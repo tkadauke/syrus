@@ -86,7 +86,7 @@ function TerminalPage({ requested }: { requested: string | null }) {
   const [form, setForm] = useState<{ kind: "find" | "rename"; id: number; revision?: string; account: number }>()
   const scope = useActionContext()?.snapshot()
   const alternatives = sessions.filter((item) => !item.managed && !item.finished_at && item.id !== activeSession?.id)
-  const second = alternatives.find((item) => item.id === secondId)
+  const second = activeSession && split ? alternatives.find((item) => item.id === secondId) : undefined
   const focused = secondFocused ? second : activeSession
   const terminal = secondFocused ? secondTerminal : firstTerminal
   const refresh = () => queryClient.invalidateQueries({ queryKey: terminalSessionsQueryKey })

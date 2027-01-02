@@ -512,6 +512,7 @@ la:
       invalid_passkey: "Clavis transitus comprobari non potuit."
       updated: "Praesidia rationis renovata sunt."
     runtime_sessions:
+      capture_failed: "Imago exsecutionis capi non potuit."
       control_busy: "Operatio provisoris nunc agitur. Paulo post iterum potestatem accipere tenta."
       stream_unavailable: "Haec sessio runtime fluxum mediorum vivum non habet."
       stream_no_frames: "Fluxus mediorum vivus nondum imaginem edidit. Paulo post iterum tenta."

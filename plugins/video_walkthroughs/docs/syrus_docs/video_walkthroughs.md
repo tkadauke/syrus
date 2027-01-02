@@ -2,6 +2,18 @@
 
 The video walkthroughs feature lets operators record or attach a narrated screen recording to a Syrus Chat session. Gemini analyzes the video; the chat agent then uses the analysis to autonomously propose an Epic capturing the operator's intent.
 
+## Walkthrough Actions
+
+In a chat with walkthroughs enabled, choose **Record walkthrough** and
+confirm to open the browser's screen picker. Choose what to share, then
+review and send the recording from the composer. Finish or remove an
+existing recording first. Recording requires browser screen capture support.
+
+**Retry recording** uses your current failed walkthrough or lets you choose
+one of your failed recordings in this chat. Confirm to retry analysis or
+delivery with the saved note. This does not record your screen again.
+If neither the video nor its analysis remains, record a new walkthrough.
+
 ## Enabling
 
 Walkthrough Videos ships as a plugin, off by default. Turn it on from

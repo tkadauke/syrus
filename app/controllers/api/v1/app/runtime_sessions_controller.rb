@@ -47,7 +47,10 @@ module Api
 
         # POST /api/v1/app/chats/:chat_id/runtime_sessions/:id/capture
         def capture
-          with_runtime_provider(@runtime_session) { |provider| provider.snapshot(@runtime_session.id, artifact_type: params[:artifact_type]) }
+          result = with_runtime_provider(@runtime_session) { |provider| provider.snapshot(@runtime_session.id, artifact_type: params[:artifact_type]) }
+          if result.is_a?(Hash) && (result[:error] || result["error"])
+            return render_error("capture_failed", I18n.t("api.runtime_sessions.capture_failed"), status: :unprocessable_content)
+          end
           render json: { runtime_session: session_payload(@runtime_session.reload) }
         rescue RuntimeSessionProviders::ConfigurationError => e
           render_error("validation_failed", e.message, status: :unprocessable_content)
@@ -103,8 +106,8 @@ module Api
 
         # POST /api/v1/app/chats/:chat_id/runtime_sessions/:id/take_control
         # Operator-side runtime_acquire_control (owner: "user"). Always
-        # aborts any active agent lease first -- DOC-17: "the operator can
-        # always abort agent control immediately."
+        # aborts agent control before acquiring the replacement. Actions
+        # confirms only the input lease, leaving build and lifecycle alone.
         def take_control
           mode = params[:mode].presence || "input"
           unless RuntimeControlLease::MODES.include?(mode) && mode != "observe_only"
@@ -112,15 +115,23 @@ module Api
             return
           end
 
-          RuntimeControlLease.abort_agent_control!(runtime_session: @runtime_session, reason: "operator took control")
-          lease = RuntimeControlLease.acquire!(
-            runtime_session: @runtime_session,
-            owner: "user",
-            owner_ref: "operator:#{Current.user.id}",
-            mode: mode,
-            reason: params[:reason].presence || "operator took control",
-            duration_seconds: params[:duration_seconds]
-          )
+          guarded = params.key?(:action_revision)
+          return head :conflict if guarded && mode != "input"
+
+          lease = RuntimeControlLease.abort_agent_control!(
+            runtime_session: @runtime_session, reason: "operator took control", input_only: guarded,
+            guard: guarded ? method(:valid_action_target?) : nil
+          ) do
+            RuntimeControlLease.acquire!(
+              runtime_session: @runtime_session,
+              owner: "user",
+              owner_ref: "operator:#{Current.user.id}",
+              mode: mode,
+              reason: params[:reason].presence || "operator took control",
+              duration_seconds: params[:duration_seconds]
+            )
+          end
+          return head :conflict unless lease
 
           render json: { runtime_session: session_payload(@runtime_session.reload), lease: RuntimeSessionPresenter.lease_payload(lease) }
         rescue RuntimeControlLease::Conflict => e
@@ -215,8 +226,12 @@ module Api
         private
 
         def check_action_target
+          head :conflict unless valid_action_target?
+        end
+
+        def valid_action_target?
           available = ::Actions::Providers::Runtime.available(@runtime_session, Current.user, params[:action_revision])
-          head :conflict unless params[:action_account].to_s == Current.user.id.to_s && available[action_name]
+          params[:action_account].to_s == Current.user.id.to_s && available[action_name]
         end
 
         def require_coding_mode_feature

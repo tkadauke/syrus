@@ -35,8 +35,13 @@ models:
   - scope: core
     path: app/controllers/api/v1/app/runtime_sessions_controller.rb
     owner: RuntimeSessionsController
+    method: take_control
+    sha: 13a358ee4e58f8b9
+  - scope: core
+    path: app/controllers/api/v1/app/runtime_sessions_controller.rb
+    owner: RuntimeSessionsController
     method: release_control
-    sha: d54c240690daa1f9
+    sha: 68defc33c98eac00
   - scope: core
     path: app/services/mcp/tools/runtime_input_tool.rb
     owner: RuntimeInputTool
