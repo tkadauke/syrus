@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef, useState } from "react"
 import { useTranslation } from "react-i18next"
 import { fetchAdminPluginPages } from "../../api/adminPluginPages"
 import type { SidebarPluginPage } from "../../api/sidebarPages"
+import { useShortcutHint } from "../../contexts/ShortcutsContext"
 import { buildAdminNavItems } from "../../routes/appChromeV2/adminNav"
 import type { MergedNavItem } from "../../routes/appChromeV2/sidebarNav"
 import { safePath } from "../../navigation/catalog"
@@ -59,7 +60,13 @@ export function GoToLauncher({
     enabled: admin && open
   })
 
-  useGoToShortcut(() => onOpenChange(true), shortcutEnabled && !open)
+  const shortcutActive = shortcutEnabled && !open
+  useGoToShortcut(() => onOpenChange(true), shortcutActive)
+  useShortcutHint("g", shortcutActive, {
+    description: t("nav:go_to.trigger"),
+    group: t("nav:shortcuts.group_global"),
+    groupOrder: 0
+  })
 
   const manifestRef = useRef(manifest)
   manifestRef.current = manifest
