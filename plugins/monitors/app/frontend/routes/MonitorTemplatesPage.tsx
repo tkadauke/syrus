@@ -86,45 +86,55 @@ export function TemplateForm({ template: initialTemplate, onDone }: { template: 
   })
   return (
     <form
-      className="my-4 space-y-4 rounded-[var(--radius-panel)] border border-border bg-surface p-4"
+      className={action ? "space-y-4" : "my-4 space-y-4 rounded-[var(--radius-panel)] border border-border bg-surface p-4"}
       onSubmit={(event) => {
         event.preventDefault()
         mutation.mutate()
       }}
     >
-      {!template ? (
+      {template ? (
+        <div className="space-y-1">
+          <h2 className="break-words text-base font-medium text-text-primary">
+            {template.name}
+            {template.version_number != null && <span className="text-sm text-text-muted"> · {t("version_label", { number: template.version_number })}</span>}
+          </h2>
+          {action && <p className="text-sm text-text-muted">{t("templates_description")}</p>}
+        </div>
+      ) : (
         <label className="block space-y-1 text-sm">
           <span>{t("editor_name")}</span>
           <Input value={name} onChange={(event) => setName(event.target.value)} />
         </label>
-      ) : null}
+      )}
       <label className="block space-y-1 text-sm">
         <span>{t("templates_variables")}</span>
         <Input value={variables} onChange={(event) => setVariables(event.target.value)} />
       </label>
       {template?.monitors.length ? (
-        <fieldset className="space-y-3">
-          <legend className="text-sm font-medium">{t("templates_rows")}</legend>
+        <fieldset className="min-w-0 space-y-3">
+          <legend className="text-sm font-medium">{t("templates_affected", { count: template.monitors.length })}</legend>
           {template.monitors.map((monitor) => (
-            <div className="rounded border border-border p-3" key={monitor.id}>
-              <div className="mb-2 text-sm font-medium">{monitor.name}</div>
-              <div className="grid gap-2 sm:grid-cols-2">
-                {variableNames.map((variable) => (
-                  <label className="space-y-1 text-sm" key={variable}>
-                    <span>{variable}</span>
-                    <Input
-                      aria-label={`${monitor.name}: ${variable}`}
-                      value={String(monitorVariables[String(monitor.id)]?.[variable] ?? "")}
-                      onChange={(event) =>
-                        setMonitorVariables((current) => ({
-                          ...current,
-                          [String(monitor.id)]: { ...current[String(monitor.id)], [variable]: event.target.value }
-                        }))
-                      }
-                    />
-                  </label>
-                ))}
-              </div>
+            <div className="space-y-2 rounded border border-border p-3" key={monitor.id}>
+              <div className="break-words text-sm font-medium">{monitor.name}</div>
+              {variableNames.length > 0 && (
+                <div className="grid gap-2 sm:grid-cols-2">
+                  {variableNames.map((variable) => (
+                    <label className="space-y-1 text-sm" key={variable}>
+                      <span>{variable}</span>
+                      <Input
+                        aria-label={`${monitor.name}: ${variable}`}
+                        value={String(monitorVariables[String(monitor.id)]?.[variable] ?? "")}
+                        onChange={(event) =>
+                          setMonitorVariables((current) => ({
+                            ...current,
+                            [String(monitor.id)]: { ...current[String(monitor.id)], [variable]: event.target.value }
+                          }))
+                        }
+                      />
+                    </label>
+                  ))}
+                </div>
+              )}
             </div>
           ))}
         </fieldset>
