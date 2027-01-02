@@ -6,7 +6,7 @@ import { providers } from "./providers"
 import { prepareWorkflow } from "./types"
 import type { Choice, Command, Context, Provider, Result, Row, Target } from "./types"
 
-type Hooks = { result?(result: Result): void; invalidate?(keys: readonly string[]): void; stale?(): void }
+type Hooks = { result?(result: Result): void; invalidate?(keys: readonly string[]): void; stale?(): void; readFailed?(owner: string): void }
 type Visibility = { key: string; disabled: string | null }
 type Entry = { row: Row; command: Command; provider: Provider; owner: string }
 const limit = 40
@@ -117,13 +117,13 @@ export class ActionClient {
     this.choices.clear()
   }
 
-  async search(query: string, cancel: AbortSignal) {
+  async search(query: string, cancel: AbortSignal, owner?: string) {
     this.clear()
     const context = this.context.snapshot()
     if (this.closed || !context.account || query.length > 256 || !valid(context.selection)) return []
     const signal = AbortSignal.any([cancel, this.epoch.signal])
     const terms = query.trim().toLocaleLowerCase().split(/\s+/)
-    const sources = providers(context.plugins)
+    const sources = providers(context.plugins).filter(({ id }) => owner === undefined || owner === id)
     const batches: Entry[][] = []
     const budget = AbortSignal.any([signal, AbortSignal.timeout(3000)])
     let next = 0
@@ -143,7 +143,10 @@ export class ActionClient {
             })
           })
         } catch (error) {
-          if (!signal.aborted) reportHandledError(error, { surface: "actions", operation: "discover", stage: "provider", recoverability: "retryable" })
+          if (!signal.aborted) {
+            reportHandledError(error, { surface: "actions", operation: "discover", stage: "provider", recoverability: "retryable" })
+            this.hooks.readFailed?.(id)
+          }
         }
       }
     }
@@ -173,7 +176,10 @@ export class ActionClient {
       for (const choice of choices) this.choices.set(Object.freeze({ ...choice }), row)
       return [...this.choices.keys()]
     } catch (error) {
-      if (!signal.aborted) reportHandledError(error, { surface: "actions", operation: "lookup", stage: "provider", recoverability: "retryable" })
+      if (!signal.aborted) {
+        reportHandledError(error, { surface: "actions", operation: "lookup", stage: "provider", recoverability: "retryable" })
+        this.hooks.readFailed?.(owner)
+      }
       return []
     }
   }

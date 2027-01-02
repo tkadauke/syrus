@@ -1002,6 +1002,8 @@
   "preview_share_link_copy_error": "Could not copy link",
   "preview_share_update_error": "Could not update sharing",
   "workspace_actions": {
+    "load_failed": "Could not load actions or choices.",
+    "retry": "Retry",
     "done": "Completed · {{action}}",
     "title": "Actions",
     "search": "Search actions or choices…",

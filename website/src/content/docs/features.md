@@ -3701,7 +3701,8 @@ With a chat whiteboard open, choose **Actions** beside the board title or
 press `>` outside a text field to name the board, save a snapshot,
 fit or zoom the canvas, and undo or redo edits. Select elements to duplicate
 them or export them as PNG or SVG. Deleting the selection and clearing the
-canvas require confirmation. Clearing saves a snapshot first.
+canvas require confirmation. Press Escape to cancel and keep your selection
+in fullscreen. Clearing saves a snapshot first.
 
 ## Mockups
 
@@ -3724,6 +3725,8 @@ toggle a phone-width view, download the displayed version, or copy a link to
 that version in the chat. The link grants no access and requires the panel
 to remain open. Chat participants can rename or close the panel and attach
 the displayed version to a pending Job proposal without filing it.
+Press Enter to choose the highlighted version. If actions or choices fail to
+load, choose **Retry** to repeat the search.
 
 Mockups run as interactive previews on their own isolated origin, never on
 Syrus itself and never with your Syrus login. Network access, form submission,
