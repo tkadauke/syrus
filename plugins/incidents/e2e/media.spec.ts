@@ -290,3 +290,63 @@ test("scientific tick labels and inspection tooltips fit saved, expanded and pre
   await page.setViewportSize({ width: 393, height: 852 })
   await checkTooltip(preview)
 })
+
+test("touch inspection and CSV download use the selected historical observations", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  const incident = { display_id: "INC-7", title: "Latency", level: "L2", impact: "Slow requests", repositories: [] }
+  const graph = {
+    id: 3,
+    version: 1,
+    title: "Queue times",
+    caption: "Recovery",
+    source: "Metrics",
+    author: "Rae",
+    created_at: "2026-01-01T00:00:00Z",
+    unit: "s",
+    plot: "scatter",
+    series: [
+      {
+        name: "=Queue",
+        unit: "s",
+        points: [
+          [0, 1],
+          [600000, 8],
+          [1200000, 2]
+        ]
+      },
+      { name: "Other", unit: "s", points: [[1000, 3]] }
+    ],
+    markers: [{ kind: "deployment", label: "Rollout", at: "1970-01-01T00:10:00Z" }]
+  }
+  await page.route("**/api/v1/app/incidents/INC-7**", (route) => {
+    const url = new URL(route.request().url())
+    if (url.pathname.endsWith("/graphs")) {
+      if (url.searchParams.has("graph"))
+        return route.fulfill({ json: { graph: url.searchParams.get("version") === "1" ? graph : { ...graph, version: 2 }, latest: 2, history: [] } })
+      return route.fulfill({ json: { graphs: [] } })
+    }
+    if (url.pathname.endsWith("/work")) return route.fulfill({ json: { links: [], incoming: [], relations: { job: [] } } })
+    if (url.pathname.endsWith("/timeline")) return route.fulfill({ json: { items: [], readers: 1 } })
+    return route.fulfill({ json: { incident } })
+  })
+  await page.goto("/incidents/INC-7?work=1&graph=3&version=1")
+  const plot = page.getByRole("img", { name: graph.title })
+  await expect(plot).toBeVisible()
+  await plot.scrollIntoViewIfNeeded()
+  const box = await plot.boundingBox()
+  await plot.dispatchEvent("pointerdown", { pointerType: "touch", clientX: box!.x + box!.width / 2 })
+  await plot.dispatchEvent("pointerleave", { pointerType: "touch" })
+  await expect(plot.getByText("=Queue · 8 s")).toBeVisible()
+  await page.getByRole("button", { name: "Other" }).click()
+  await page.getByLabel("Time range").selectOption("5")
+  const download = page.waitForEvent("download")
+  await page.getByRole("button", { name: "Download CSV" }).click()
+  const file = await download
+  expect(file.suggestedFilename()).toBe("graph-3-v1.csv")
+  const stream = await file.createReadStream()
+  let csv = ""
+  for await (const chunk of stream) csv += chunk
+  expect(csv).toContain(`"'=Queue","Other"`)
+  expect(csv).toContain("1970-01-01T00:00:01.000Z,N/A,3")
+  expect(csv).toContain("1970-01-01T00:20:00.000Z,2,N/A")
+})

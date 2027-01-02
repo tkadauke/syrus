@@ -1434,3 +1434,35 @@ it("opens the snapshot cited by a graph event even outside the first Evidence pa
   expect(await screen.findByText("No graphs yet.")).toBeVisible()
   expect(screen.queryByText("Older snapshot")).toBeNull()
 })
+
+it("shows pinned evidence below Impact and keeps impact details available in Evidence", async () => {
+  const graph = {
+    id: 9,
+    version: 2,
+    pinned: true,
+    title: "Queue depth",
+    caption: "Recovered",
+    source: "Metrics",
+    created_at: "2026-01-01T00:00:00Z",
+    author: "Rae",
+    unit: "Jobs",
+    plot: "bar",
+    series: [{ name: "Waiting", unit: "Jobs", points: [[0, 3]] }]
+  }
+  vi.spyOn(window, "fetch").mockImplementation(async (input) => {
+    const url = new URL(String(input), location.origin)
+    if (url.pathname.endsWith("/graphs"))
+      return jsonResponse({ graphs: url.searchParams.get("pinned") === "1" ? [graph] : [graph, { ...graph, id: 10, pinned: false, title: "Unpinned" }] })
+    if (url.pathname.endsWith("/work")) return jsonResponse({ links: [], incoming: [], relations: { job: [] } })
+    return jsonResponse({ incident: { ...incident, repositories: [], impact: "Longer waits" }, decisions: [], items: [] })
+  })
+  visit(incident.web_path)
+  const plot = await screen.findByRole("img", { name: graph.title })
+  expect(screen.getByText("Longer waits").compareDocumentPosition(plot) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  expect(screen.queryByText("Unpinned")).toBeNull()
+  fireEvent.click(screen.getByRole("tab", { name: "Evidence" }))
+  expect(await screen.findByText("Unpinned")).toBeVisible()
+  expect(screen.queryByText("Longer waits")).toBeNull()
+  fireEvent.click(screen.getByRole("button", { name: "Show impact" }))
+  expect(screen.getByText("Longer waits")).toBeVisible()
+})

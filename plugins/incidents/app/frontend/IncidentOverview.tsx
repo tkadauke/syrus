@@ -65,7 +65,7 @@ function Metadata({ record }: { record: Detail }) {
     ["visibility", live?.readers != null ? t("readers", { count: live.readers }) : "—"]
   ]
   return (
-    <dl className="grid grid-cols-2 gap-4 md:grid-cols-3 xl:flex xl:justify-between">
+    <dl className="grid grid-cols-2 gap-2 sm:gap-4 md:grid-cols-3 xl:flex xl:justify-between">
       {fields.map(([key, value]) => (
         <div key={key} className="min-w-0">
           <dt className="text-xs text-text-secondary">{t(key)}</dt>
@@ -157,11 +157,21 @@ export function IncidentOverview({
     if (record.merged || work || review) next.set("source", "1")
     if (next.toString() !== params.toString()) setParams(next, { state, preventScrollReset: true })
   }
+  const evidence = tab === "fields.evidence"
+  const [showImpact, setShowImpact] = useState(false)
+  function viewGraph({ id, version }: { id: number; version?: number }) {
+    const next = new URLSearchParams(params)
+    next.set("work", "1")
+    next.set("graph", String(id))
+    if (version) next.set("version", String(version))
+    else next.delete("version")
+    setParams(next, { state, preventScrollReset: true })
+  }
   const status = live?.state ?? record.state
   return (
     <article className="min-w-0 bg-page text-sm text-text-primary [overflow-wrap:anywhere]">
       <header className="border-b border-border bg-surface">
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-border px-4 py-4 lg:px-6">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-border px-4 py-2 sm:py-4 lg:px-6">
           <Link className="text-brand hover:underline" to={back}>
             {t("title")}
           </Link>
@@ -186,7 +196,7 @@ export function IncidentOverview({
             </button>
           </div>
         </div>
-        <div className="space-y-4 px-4 py-5 lg:px-6">
+        <div className="space-y-2 px-4 py-3 sm:space-y-4 sm:py-5 lg:px-6">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex flex-wrap items-center gap-2 text-xs">
               {status && (
@@ -208,13 +218,37 @@ export function IncidentOverview({
         </div>
       </header>
       <div className="grid items-start lg:grid-cols-[minmax(0,1fr)_clamp(20rem,24vw,28rem)]">
-        <div className="min-w-0 space-y-4 p-4 lg:p-6">
+        <div className="min-w-0 space-y-2 p-3 sm:space-y-3 lg:px-6 lg:py-4">
           {children}
-          {hash === "#incident-decisions" ? <Decisions reference={reference} /> : <PendingRequests page={pending} open={setRequest} />}
-          <Impact record={record} />
-          <Card id="incident-documents" className="scroll-mt-20">
+          {evidence && hash !== "#incident-decisions" ? (
+            <div
+              className={`flex flex-wrap items-center gap-2 text-xs ${resolution ? "rounded-lg border border-warning-border bg-warning-surface px-3 py-2" : ""}`}
+            >
+              {resolution && <strong className="mr-auto min-w-24 flex-1 text-sm text-warning-text">{t("resolutionPending")}</strong>}
+              <button type="button" className="text-brand" aria-expanded={showImpact} onClick={() => setShowImpact(!showImpact)}>
+                {t(showImpact ? "graph.hideImpact" : "graph.showImpact")}
+              </button>
+              {resolution && (
+                <Button variant="secondary" size="sm" onClick={() => setRequest(resolution.id)}>
+                  {t("reviewRequest")}
+                </Button>
+              )}
+              {!resolution && !!pending.data?.decisions?.length && (
+                <button type="button" className="text-brand" onClick={() => setRequest("all")}>
+                  {t("pending")}
+                </button>
+              )}
+            </div>
+          ) : hash === "#incident-decisions" ? (
+            <Decisions reference={reference} />
+          ) : (
+            <PendingRequests page={pending} open={setRequest} />
+          )}
+          {(!evidence || showImpact) && <Impact record={record} />}
+          {tab === "responseTab" && !review && <Graphs pinned key={reference} reference={reference} merged={record.merged} navigate={viewGraph} />}
+          <div id="incident-documents" className={evidence ? "scroll-mt-20" : "scroll-mt-20 rounded border border-border bg-surface p-4"}>
             <DetailTabs names={["responseTab", "intake", "fields.evidence", "teamTab"]} active={tab} select={(key) => select(key)} label={record.title}>
-              <div className="space-y-4 pt-4 leading-relaxed">
+              <div className="space-y-4 pt-3 leading-relaxed">
                 {tab === "responseTab" &&
                   (review ? (
                     <section ref={hash === "#timeline" ? scrollToAnchor : undefined} className="scroll-mt-24">
@@ -274,14 +308,7 @@ export function IncidentOverview({
                           ? { id: Number(params.get("graph")), version: params.has("version") ? Number(params.get("version")) : undefined }
                           : undefined
                       }
-                      navigate={({ id, version }) => {
-                        const next = new URLSearchParams(params)
-                        next.set("work", "1")
-                        next.set("graph", String(id))
-                        if (version) next.set("version", String(version))
-                        else next.delete("version")
-                        setParams(next, { state, preventScrollReset: true })
-                      }}
+                      navigate={viewGraph}
                     />
                     <h2 className="font-semibold">{t("work")}</h2>
                     {record.intake?.source_links && <p className="whitespace-pre-wrap">{record.intake.source_links}</p>}
@@ -296,7 +323,7 @@ export function IncidentOverview({
                 )}
               </div>
             </DetailTabs>
-          </Card>
+          </div>
         </div>
         <Timeline
           showReport={() => {
