@@ -75,6 +75,8 @@ module Api
             render_error("not_found", I18n.t("api.repository_preview.active_not_found"), status: :not_found)
             return
           end
+          return head :conflict if params.key?(:action_revision) && params[:action_revision].split("|").last != env.id.to_s
+
           env.begin_stopping! if env.may_begin_stopping?
           env.save!
           render json: { preview: preview_json(env.reload), message: I18n.t("api.preview.stopping") }
@@ -86,6 +88,11 @@ module Api
           repository = find_readable_repository
           return repository if %w[show logs].include?(action_name)
 
+          if params.key?(:action_revision) && (params[:account].to_s != Current.user.id.to_s ||
+              params[:action_revision] != ::Actions::Providers::Repositories.revision(repository))
+            head :conflict
+            return
+          end
           find_writable_repository(repository.id)
         end
 

@@ -1077,6 +1077,7 @@ en:
       welcome: "Welcome to Syrus."
 
     repositories:
+      probe_in_flight: "A readiness probe is already running."
       tabs:
         overview: "Overview"
         health: "Health"

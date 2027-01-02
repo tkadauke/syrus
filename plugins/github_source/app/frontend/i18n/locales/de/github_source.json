@@ -1,4 +1,20 @@
 {
+  "actions": {
+    "repository": "Repository",
+    "issue": "Issue",
+    "poll": "Änderungen abrufen",
+    "sync": "Fork synchronisieren",
+    "clone": "Klon-URL kopieren",
+    "delegate": "Issue delegieren",
+    "close": "Issue schließen",
+    "delegateSelected": "Ausgewählte Issues delegieren",
+    "closeSelected": "Ausgewählte Issues schließen",
+    "copy": "Issue-Link kopieren",
+    "discuss": "Issue im Chat besprechen",
+    "stale": "Das Ziel hat sich geändert. Lade die Seite neu und wähle erneut.",
+    "copied": "Link kopiert",
+    "message": "Gib eine Nachricht zum Issue ein."
+  },
   "tab_issues": "GitHub-Vorgänge",
   "nav_github_api_usage": "GitHub-API-Nutzung",
   "nav_api_usage": "GitHub-API-Nutzung",

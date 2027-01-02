@@ -73,6 +73,7 @@ export function RepositoryDocumentsRoute() {
 
 function RepositoryDocumentsView({ payload, prefix }: { payload: RepositoryDocumentsPayload; prefix: string }) {
   const { t } = useT("settings")
+  const operation = new URLSearchParams(useLocation().search).get("operation")
   const { confirm, dialog } = useConfirm()
   const queryClient = useQueryClient()
   const [notice, setNotice] = useState<string | null>(payload.message || null)
@@ -110,7 +111,8 @@ function RepositoryDocumentsView({ payload, prefix }: { payload: RepositoryDocum
       <NoticeToast message={notice} onDismiss={() => setNotice(null)} />
       {destroy.isError ? <PanelMessage tone="error">{errorMessage(destroy.error, t("repository_documents.unable_to_delete"))}</PanelMessage> : null}
 
-      <section className="rounded border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900">
+      {operation === "document" && !payload.can_write ? <PanelMessage>{t("repository_actions.stale")}</PanelMessage> : null}
+      {operation !== "document" ? <section className="rounded border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900">
         <div className="border-b border-gray-200 dark:border-gray-700 px-4 py-3">
           <SectionHeading>{t("repository_documents.documentation")}</SectionHeading>
         </div>
@@ -132,12 +134,14 @@ function RepositoryDocumentsView({ payload, prefix }: { payload: RepositoryDocum
                     <DocumentBadge document={document} />
                     <DocumentSummary document={document} />
                   </button>
-                  {payload.can_write ? (
+                  {operation === "download" && document.file_path ? (
+                    <a className="text-brand underline" download={document.filename || document.title} href={document.file_path}>{t("repository_actions.download")}</a>
+                  ) : payload.can_write && operation !== "download" ? (
                     <button
                       className="shrink-0 rounded bg-gray-100 dark:bg-gray-800 px-2 py-1 text-xs font-medium text-gray-700 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-gray-700 disabled:text-gray-300 dark:disabled:text-gray-600"
                       disabled={destroy.isPending}
                       onClick={async () => {
-                        if (await confirm({ message: t("repository_documents.confirm_delete"), destructive: true })) destroy.mutate(document)
+                        if (await confirm({ message: [document.title, t("repository_documents.confirm_delete")].join(" · "), destructive: true })) destroy.mutate(document)
                       }}
                       type="button"
                     >
@@ -149,18 +153,18 @@ function RepositoryDocumentsView({ payload, prefix }: { payload: RepositoryDocum
             ))}
           </ul>
         )}
-      </section>
+      </section> : null}
 
-      {payload.pagination.total_pages > 1 ? (
+      {operation !== "document" && payload.pagination.total_pages > 1 ? (
         <nav className="flex justify-end gap-2" aria-label={t("repository_documents.pagination_label")}>
-          {payload.pagination.page > 1 ? <Link to={`?page=${payload.pagination.page - 1}`}>{t("repository_documents.previous")}</Link> : null}
+          {payload.pagination.page > 1 ? <Link to={`?page=${payload.pagination.page - 1}&operation=${encodeURIComponent(operation ?? "")}`}>{t("repository_documents.previous")}</Link> : null}
           {payload.pagination.page < payload.pagination.total_pages ? (
-            <Link to={`?page=${payload.pagination.page + 1}`}>{t("repository_documents.next")}</Link>
+            <Link to={`?page=${payload.pagination.page + 1}&operation=${encodeURIComponent(operation ?? "")}`}>{t("repository_documents.next")}</Link>
           ) : null}
         </nav>
       ) : null}
 
-      {payload.can_write ? <DocumentForms acceptedTypes={REPOSITORY_DOCUMENT_ACCEPTED_FILE_CONTENT_TYPES} onNotice={setNotice} payload={payload} /> : null}
+      {payload.can_write && !operation?.match(/^(deleteDocument|download)$/) ? <DocumentForms acceptedTypes={REPOSITORY_DOCUMENT_ACCEPTED_FILE_CONTENT_TYPES} onNotice={setNotice} payload={payload} /> : null}
       {previewDocument && previewDocument.file_path ? (
         <DocumentPreviewModal
           file={{ title: previewDocument.title, rawUrl: previewDocument.file_path, contentType: previewDocument.content_type }}

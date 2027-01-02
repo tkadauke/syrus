@@ -1,3 +1,7 @@
+import { useConfirm } from "../hooks/useConfirm"
+import { RepositoryOperation, isRepositoryOperation } from "./repositoryDetail/RepositoryOperation"
+import { PreviewPreferenceSection } from "./RepositoryForm"
+import { useRepositoryTarget } from "./repositoryDetail/actionTarget"
 import { PluginBacklinks } from "../components/PluginBacklinks"
 import { type RepositoryDetailQueryKey, appendSearch, buttonClass, repositoryDetailPageSearch, repositoryDetailQueryKey } from "./repositoryDetail/shared"
 import { PanelMessage } from "../components/PanelMessage"
@@ -32,7 +36,7 @@ import { usePageGutterRestoreClassName } from "../components/ui/Page"
 import { WorkStatusPill } from "../components/WorkStatus"
 import { resolveJobStatus } from "../lib/workStatus"
 import { TonePill, type PillTone } from "../components/StatusPill"
-import { PreviewPanel } from "../components/PreviewPanel"
+import { PreviewPanel, PreviewLogsModal } from "../components/PreviewPanel"
 import { useDismissiblePopup } from "../lib/useDismissiblePopup"
 import {
   fetchRepositoryCognitiveDebt,
@@ -85,6 +89,7 @@ export function RepositoryDetailRoute() {
     isPending: detail.isPending || jobs.isPending || delivery.isPending || syrusYml.isPending
   }
   usePageTitle(payload?.repository.slug)
+  useRepositoryTarget(detail.data?.repository)
 
   return <RepositoryDetail activeTab={tab} detail={composedDetail} prefix={prefix} queryKey={detailQueryKey} />
 }
@@ -103,6 +108,7 @@ function RepositoryDetail({
   const { t } = useT("settings")
   const setupStatus = useSetupStatus()
   const payload = detail.data
+  const operation = new URLSearchParams(useLocation().search).get("operation")
   const [notice, setNotice] = useState<string | null>(payload?.message || null)
 
   return (
@@ -126,7 +132,12 @@ function RepositoryDetail({
       {payload ? (
         <>
           <NoticeToast message={notice} onDismiss={() => setNotice(null)} />
-          <div className="grid gap-6 lg:grid-cols-[62%_38%]">
+          {operation && isRepositoryOperation(operation) ? (
+            <div className="space-y-4">
+              <Link className="text-brand underline" to={withRoutePrefix("/repositories/" + payload.repository.id, prefix)}>{payload.repository.slug}</Link>
+              <OperationPanel key={payload.repository.id + operation} operation={operation} payload={payload} prefix={prefix} queryKey={queryKey} onNotice={setNotice} />
+            </div>
+          ) : <div className="grid gap-6 lg:grid-cols-[62%_38%]">
             <div className="space-y-6">
               <RepositorySummary payload={payload} />
               <PluginBacklinks type="repository" id={payload.repository.id} />
@@ -159,17 +170,67 @@ function RepositoryDetail({
               />
               <CredentialNotice payload={payload} />
             </div>
-          </div>
+          </div>}
         </>
       ) : null}
     </RepositoryPageShell>
   )
 }
 
+function OperationPanel({ operation, payload, prefix, queryKey, onNotice }: {
+  operation: string
+  payload: RepositoryDetailPayload
+  prefix: string
+  queryKey: RepositoryDetailQueryKey
+  onNotice: (message: string | null) => void
+}) {
+  const { t } = useT("settings")
+  const navigate = useNavigate()
+  const { repository, delivery } = payload
+  const unavailable = <PanelMessage>{t("repository_actions.stale")}</PanelMessage>
+  if (operation === "logs") {
+    if (!payload.preview) return unavailable
+    return (
+      <PreviewLogsModal
+        queryKeyPrefix="repository"
+        entityId={repository.id}
+        previewLogsPath={payload.paths.app_preview_logs_path}
+        running={payload.preview.state === "running"}
+        onClose={() => navigate({ search: "" }, { replace: true })}
+      />
+    )
+  }
+  if (operation === "preferences") return <PreviewPreferenceSection repositoryId={repository.id} />
+  if (operation === "release") {
+    return payload.can_release_triage_jobs ? <NeedsTriageJobs payload={payload} prefix={prefix} queryKey={queryKey} onNotice={onNotice} /> : unavailable
+  }
+  if (operation === "move") {
+    if (!payload.can_write || repository.archived) return unavailable
+    if (!delivery?.ref_movement_actions.some(action => action.name === "promote_development_to_release")) {
+      return <PanelMessage>{t("repository_actions.unconfigured")}</PanelMessage>
+    }
+    return (
+      <DeliveryTracksSection
+        delivery={delivery}
+        prefix={prefix}
+        dispatchPath={payload.paths.app_ref_movement_actions_repository_path || undefined}
+        queryKey={queryKey}
+        onNotice={onNotice}
+      />
+    )
+  }
+  if (operation === "deploy") {
+    if (!payload.can_write || repository.archived) return unavailable
+    if (!payload.syrus_yml?.deploy_configured) return <PanelMessage>{t("repository_actions.noDeploy")}</PanelMessage>
+  } else if (!payload.can_manage_access) return unavailable
+  return <RepositoryOperation operation={operation} repo={repository.id} slug={repository.slug} />
+}
+
 function RepositorySummary({ payload }: { payload: RepositoryDetailPayload }) {
   const { t } = useT("settings")
   const { t: commonT } = useT("common")
-  const [readinessOpen, setReadinessOpen] = useState(false)
+  const location = useLocation()
+  const [readinessOpen, setReadinessOpen] = useState(() => new URLSearchParams(location.search).get("operation") === "override")
   const readinessSummary = useQuery({
     queryKey: ["repository-readiness-summary", payload.repository.id],
     queryFn: () => fetchRepositoryReadinessSummary(payload.repository.id),
@@ -1038,6 +1099,8 @@ function NeedsTriageJobs({
   const queryClient = useQueryClient()
   const search = ""
   const contentGutter = useRepositoryContentGutterClassName()
+  const { confirm, dialog } = useConfirm()
+  const releasing = new URLSearchParams(useLocation().search).get("operation") === "release"
   const release = useMutation({
     mutationFn: (jobId: number) =>
       releaseNeedsTriageRepositoryJob(appendSearch(payload.paths.app_release_needs_triage_job_repository_path, search), jobId, payload.pagination.page),
@@ -1103,7 +1166,11 @@ function NeedsTriageJobs({
                     <button
                       className={buttonClass("blue")}
                       disabled={release.isPending}
-                      onClick={() => {
+                      onClick={async () => {
+                        if (releasing) {
+                          const message = [t("repository.release_for_triage"), payload.repository.slug, `JOB-${job.id}`, job.issue_title].join(" · ")
+                          if (!(await confirm({ message }))) return
+                        }
                         onNotice(null)
                         release.mutate(job.id)
                       }}
@@ -1120,6 +1187,7 @@ function NeedsTriageJobs({
           <Surface className="text-sm text-gray-600 dark:text-gray-400">{t("repository.no_triage_jobs")}</Surface>
         )}
       </div>
+      {dialog}
       {release.isError ? <PanelMessage tone="error">{errorMessage(release.error, t("repository.release_triage_failed"))}</PanelMessage> : null}
     </section>
   )

@@ -53,7 +53,9 @@ export function DirectJobNewRoute() {
 
       {form.isPending ? <PanelMessage>{t("direct_job_loading")}</PanelMessage> : null}
       {form.isError ? <PanelMessage tone="error">{errorMessage(form.error, t("direct_job_load_error"))}</PanelMessage> : null}
-      {form.isSuccess ? <DirectJobForm key={location.search} payload={form.data} prefix={prefix} /> : null}
+      {form.isSuccess && form.data.selected_repository_id && !form.data.repositories.some((repo) => String(repo.id) === form.data.selected_repository_id) ? (
+        <PanelMessage tone="error">{t("direct_job_load_error")}</PanelMessage>
+      ) : form.isSuccess ? <DirectJobForm key={location.search} payload={form.data} prefix={prefix} /> : null}
     </main>
   )
 }
@@ -69,7 +71,12 @@ function DirectJobForm({ payload, prefix }: { payload: DirectJobFormPayload; pre
   const promptEditRef = useRef(0)
   const [notice, setNotice] = useState<string | null>(null)
   const [files, setFiles] = useState<File[]>([])
-  const [values, setValues] = useState<DirectJobFormState>(() => initialValues(payload))
+  const location = useLocation()
+  const [values, setValues] = useState<DirectJobFormState>(() => {
+    const initial = initialValues(payload)
+    if (new URLSearchParams(location.search).get("operation") === "skill") initial.prompt = t("settings:repository_actions.skillPrompt")
+    return initial
+  })
   const [appliedTemplate, setAppliedTemplate] = useState<DirectJobPromptTemplate | null>(null)
   const providerRoutingOptions = payload.provider_routing_options || EMPTY_PROVIDER_ROUTING_OPTIONS
   const selectedRepository = useMemo(

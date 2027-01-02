@@ -304,3 +304,19 @@ For token requirements:
 - **PAT** — create a classic token with `repo` for private-repository use or `public_repo` instead for intentionally public-only use. Add the optional `workflow` scope only if agents must modify GitHub Actions workflow files through that token, and use an expiration you can rotate. Fine-grained tokens remain supported through repository-specific validation in Credentials.
 
 For credential setup, see [Per-User Settings](/docs/configuration#per-user-settings) and [GitHub App and PAT Behavior](/docs/features#github-app-and-pat-behavior).
+
+## Repository actions
+
+On a repository page, Actions uses the current repository. From elsewhere,
+choose a repository you can access. Check the repository name and the
+selected members, teams or documents before confirming a change. **Create
+skill** opens an editable Job draft for a new repository skill. Describe
+what the skill should do before submitting the Job.
+
+**Pause landing queue** affects your own queue. **Resume landing** on a
+repository clears that repository’s main-branch health pause. These controls
+operate independently.
+
+With GitHub Source enabled, select issues on the repository’s Issues tab to
+delegate or close them together. If any selected issue has changed, refresh
+the list and review the selection again.

@@ -1,3 +1,4 @@
+import { useRepositoryTarget } from "./repositoryDetail/actionTarget"
 import { routePrefix, withRoutePrefix } from "../lib/routing"
 import { PageHeading, SectionHeading } from "../components/Heading"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
@@ -85,6 +86,7 @@ function RepositoryForm({ mode, payload, prefix }: { mode: "new" | "edit"; paylo
   const navigate = useNavigate()
   const queryClient = useQueryClient()
   const location = useLocation()
+  useRepositoryTarget(payload.repository.id ? { id: payload.repository.id, action_revision: payload.repository.action_revision } : undefined)
   const [values, setValues] = useState<RepositoryInput>(() => inputFromPayload(payload))
   const [landingDraft, setLandingDraft] = useState<string | null>(null)
   const [repairTouched, setRepairTouched] = useState(mode === "edit")
@@ -742,7 +744,7 @@ function DangerZoneSection({ payload, prefix }: { payload: RepositoryFormPayload
 // Personal setting, saved on its own: it belongs to the signed-in user, applies
 // only to them, and is deliberately not part of the repository record or
 // `.syrus.yml`, so repository content can never choose its own trust level.
-function PreviewPreferenceSection({ repositoryId }: { repositoryId: number }) {
+export function PreviewPreferenceSection({ repositoryId }: { repositoryId: number }) {
   const { t } = useT("settings")
   const queryClient = useQueryClient()
   const queryKey = ["repositories", repositoryId, "preview_preference"] as const

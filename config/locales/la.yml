@@ -1017,6 +1017,7 @@ la:
       welcome: "Syro salve."
 
     repositories:
+      probe_in_flight: "Probatio iam agitur."
       tabs:
         overview: "Conspectus"
         health: "Sanitas"

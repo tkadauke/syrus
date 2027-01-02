@@ -1,3 +1,4 @@
+import { useRepositoryTarget } from "../routes/repositoryDetail/actionTarget"
 import { useQuery } from "@tanstack/react-query"
 import type { ReactNode } from "react"
 import { useParams } from "react-router-dom"
@@ -38,6 +39,7 @@ export function RepositoryPageShell({
     enabled: repositoryId.length > 0,
     staleTime: REPOSITORY_TABS_STALE_TIME
   })
+  useRepositoryTarget(activeTab !== "overview" ? { id: Number(repositoryId), action_revision: tabs.data?.action_revision } : undefined)
 
   return (
     <Page.Root aria-label={ariaLabel} gutter="responsive" size="wide">

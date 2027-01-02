@@ -1,4 +1,9 @@
 {
+  "actions": {
+    "repository": "Repositorium",
+    "resume": "Integrationem continua",
+    "stale": "Integratio huius repositorii iam non sistitur."
+  },
   "plugin": {
     "display_name": "Main branch health",
     "description": "Plugin Main branch health pro Syro."

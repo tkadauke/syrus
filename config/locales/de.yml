@@ -1017,6 +1017,7 @@ de:
       welcome: "Willkommen bei Syrus."
 
     repositories:
+      probe_in_flight: "Eine Bereitschaftsprüfung läuft bereits."
       tabs:
         overview: "Übersicht"
         health: "Zustand"

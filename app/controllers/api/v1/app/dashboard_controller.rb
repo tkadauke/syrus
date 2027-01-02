@@ -87,6 +87,20 @@ module Api
         end
 
         def landing_pause
+          if params.key?(:expected_paused)
+            return head :conflict unless params[:account] == Current.user.id
+
+            Current.user.with_lock do
+              return head :conflict unless Current.user.landing_paused? == params[:expected_paused]
+
+              toggle_landing_pause
+            end
+          else
+            toggle_landing_pause
+          end
+        end
+
+        def toggle_landing_pause
           pausing = !Current.user.landing_paused?
           if pausing && !ActiveModel::Type::Boolean.new.cast(params[:confirmed])
             render_error("confirmation_required", dashboard_t("confirm_landing_pause"), status: :unprocessable_content)
@@ -101,6 +115,8 @@ module Api
             landing_paused: Current.user.landing_paused?
           }
         end
+
+        private :toggle_landing_pause
 
         def bulk_jobs
           job_ids = Array(params[:job_ids]).filter_map { |id| Integer(id, exception: false) }.uniq

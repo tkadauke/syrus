@@ -16,6 +16,8 @@ module Api
           "unknown" => "Unknown"
         }.freeze
 
+        before_action :verify_action_repository, only: %i[archive unarchive resume_landing readiness_probe sync_fork poll]
+
         def index
           render_cached_json(repositories_payload)
         end
@@ -248,6 +250,8 @@ module Api
 
         def resume_landing
           return unless (repository = find_repository_for_admin_mutation)
+          return head :conflict if params.key?(:action_revision) && !(repository.main_branch_health_enabled? && repository.landing_paused?)
+
           repository.update!(landing_paused: false)
           LandingQueueProcessorJob.perform_later
           expire_repository_detail_counts(repository)
@@ -298,6 +302,14 @@ module Api
         end
 
         private
+
+        def verify_action_repository
+          return unless params.key?(:action_revision)
+
+          repository = find_repository
+          head :conflict unless params[:account] == Current.user.id &&
+            params[:action_revision].to_s.split("|").first == repository.updated_at.utc.iso8601(6)
+        end
 
         def execution_probe_json(probe)
           return nil unless probe
@@ -352,6 +364,8 @@ module Api
               provider_retry_status: PerformanceLogging.phase("repository_detail.provider_retry_status", repository_id: repository.id) { provider_retry_status_json(repository, provider: effective_provider) },
               config_issues: repository.config_issues.open_issues.order(:id).map(&:as_json_for_page),
               can_edit: RepositoryPolicy.new(Current.user, repository).admin?,
+              can_manage_access: policy_scope(Repository).exists?(id: repository.id),
+              can_write: writable_repository?(repository),
               can_release_triage_jobs: can_release_triage_jobs?(repository),
               needs_triage_count: PerformanceLogging.phase("repository_detail.needs_triage_count", repository_id: repository.id) { needs_triage_jobs_count(repository) },
               needs_triage_jobs: PerformanceLogging.phase("repository_detail.needs_triage_jobs", repository_id: repository.id) { needs_triage_jobs_json(repository) },
@@ -363,6 +377,7 @@ module Api
               paths: repository_detail_paths(repository)
             }
 
+            payload[:repository][:action_revision] = ::Actions::Providers::Repositories.revision(repository)
             payload.merge(extra)
           end
         end
@@ -517,6 +532,7 @@ module Api
 
         def repository_form_json(repository)
           {
+            action_revision: repository.persisted? ? ::Actions::Providers::Repositories.revision(repository) : nil,
             id: repository.id,
             owner: repository.owner.to_s,
             name: repository.name.to_s,
@@ -588,6 +604,7 @@ module Api
             source: loaded.source,
             note: loaded.note,
             present: true,
+            deploy_configured: config.deploy.present?,
             prepare_commands_count: config.prepare.is_a?(Array) ? config.prepare.size : 0,
             graders_count: graders.size,
             required_graders_count: graders.count(&:required),

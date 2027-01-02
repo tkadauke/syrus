@@ -4,7 +4,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { MemoryRouter } from "react-router-dom"
 import type { EpicFormPayload } from "../api/epics"
-import { EpicForm } from "./EpicForm"
+import { EpicForm, EpicFormRoute } from "./EpicForm"
 
 function formPayload(overrides: Partial<EpicFormPayload["epic"]> = {}): EpicFormPayload {
   return {
@@ -40,6 +40,23 @@ function renderForm(mode: "new" | "edit", payload = formPayload()) {
 
 describe("EpicForm create buttons", () => {
   afterEach(() => vi.restoreAllMocks())
+
+  it.each(["1", "999"])("uses only the requested repository when opening a new epic for %s", async (requested) => {
+    vi.spyOn(window, "fetch").mockResolvedValue(jsonResponse(formPayload({ repository_id: null })))
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <MemoryRouter initialEntries={["/epics/new?repository_id=" + requested]}>
+          <EpicFormRoute mode="new" />
+        </MemoryRouter>
+      </QueryClientProvider>
+    )
+    if (requested === "1") {
+      expect(await screen.findByDisplayValue("acme/widgets")).toBeTruthy()
+    } else {
+      expect(await screen.findByText("Unable to load epic form.")).toBeTruthy()
+      expect(screen.queryByDisplayValue("acme/widgets")).toBeNull()
+    }
+  })
 
   it("preserves unsaved fields when the payload refetches", () => {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })

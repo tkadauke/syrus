@@ -14,6 +14,7 @@ export type RepoPluginTab = {
 }
 
 export type RepoPluginTabsPayload = {
+  action_revision?: string
   tabs: RepoPluginTab[]
 }
 

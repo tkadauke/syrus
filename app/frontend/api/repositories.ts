@@ -64,6 +64,7 @@ export type RepositoriesPayload = {
 }
 
 export type RepositoryFormRecord = {
+  action_revision?: string
   id: number | null
   owner: string
   name: string
@@ -301,6 +302,8 @@ export type UiSlotPanel = {
 }
 
 export type RepositoryDetailPayload = {
+  can_manage_access?: boolean
+  can_write?: boolean
   ui_panels?: UiSlotPanel[]
   message?: string | null
   repository: RepositoryDetailRecord
@@ -377,6 +380,7 @@ export type RepositoryDetailPayload = {
 }
 
 export type RepositorySyrusYmlSummary = {
+  deploy_configured?: boolean
   source: string
   note: string | null
   present: boolean
@@ -480,6 +484,7 @@ export type RepositoryRecommendationTogglePayload = {
 }
 
 export type RepositoryDetailRecord = {
+  action_revision?: string
   id: number
   slug: string
   owner: string

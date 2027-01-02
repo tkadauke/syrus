@@ -35,6 +35,7 @@ export type RepositoryIssuesPayload = {
 }
 
 export type RepositoryIssue = {
+  action_target?: import("@app/pluginSdk").ActionTarget
   number: number
   title: string
   state: string

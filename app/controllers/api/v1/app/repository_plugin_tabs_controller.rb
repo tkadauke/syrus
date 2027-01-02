@@ -5,6 +5,7 @@ module Api
         def index
           repository = find_repository
           payload = ::Repositories::PluginRepoTabsPayload.new(repository: repository, user: Current.user).as_json
+          payload = payload.merge(action_revision: ::Actions::Providers::Repositories.revision(repository))
           response.headers["Cache-Control"] = "private, max-age=60"
           fresh_when(etag: payload, public: false)
           render json: payload unless performed?

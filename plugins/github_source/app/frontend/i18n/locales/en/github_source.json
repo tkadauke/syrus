@@ -1,4 +1,20 @@
 {
+  "actions": {
+    "repository": "Repository",
+    "issue": "Issue",
+    "poll": "Poll for changes",
+    "sync": "Sync fork",
+    "clone": "Copy clone URL",
+    "delegate": "Delegate issue",
+    "close": "Close issue",
+    "delegateSelected": "Delegate selected issues",
+    "closeSelected": "Close selected issues",
+    "copy": "Copy issue link",
+    "discuss": "Discuss issue in chat",
+    "stale": "This target changed. Refresh and choose again.",
+    "copied": "Link copied",
+    "message": "Enter a message to discuss this issue."
+  },
   "tab_issues": "GitHub Issues",
   "nav_github_api_usage": "GitHub API Usage",
   "nav_api_usage": "GitHub API Usage",

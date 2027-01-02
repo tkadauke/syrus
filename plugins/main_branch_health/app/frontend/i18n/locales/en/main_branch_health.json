@@ -1,4 +1,9 @@
 {
+  "actions": {
+    "repository": "Repository",
+    "resume": "Resume landing",
+    "stale": "Landing is no longer paused for this repository."
+  },
   "plugin": {
     "display_name": "Main branch health",
     "description": "Main branch health plugin for Syrus."

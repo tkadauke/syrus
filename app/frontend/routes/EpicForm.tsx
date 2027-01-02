@@ -24,6 +24,7 @@ export function EpicFormRoute({ mode }: { mode: "new" | "edit" }) {
   const location = useLocation()
   const id = params.id || ""
   const prefix = routePrefix(location.pathname)
+  const requested = mode === "new" ? new URLSearchParams(location.search).get("repository_id") : null
   const form = useQuery({
     queryKey: ["epics", mode, id],
     queryFn: () => mode === "new" ? fetchNewEpicForm() : fetchEditEpicForm(id),
@@ -34,7 +35,16 @@ export function EpicFormRoute({ mode }: { mode: "new" | "edit" }) {
     <main aria-label={mode === "new" ? t("new_epic") : t("edit_epic")} className="mx-auto max-w-2xl space-y-6 p-6">
       {form.isPending ? <PanelMessage>{t("form_loading")}</PanelMessage> : null}
       {form.isError ? <PanelMessage tone="error">{errorMessage(form.error, t("form_load_error"))}</PanelMessage> : null}
-      {form.isSuccess ? <EpicForm key={`${mode}:${id}`} mode={mode} payload={form.data} prefix={prefix} /> : null}
+      {form.isSuccess && requested && !form.data.repositories.some((repo) => String(repo.id) === requested) ? (
+        <PanelMessage tone="error">{t("form_load_error")}</PanelMessage>
+      ) : form.isSuccess ? (
+        <EpicForm
+          key={`${mode}:${id}:${requested}`}
+          mode={mode}
+          payload={requested ? { ...form.data, epic: { ...form.data.epic, repository_id: Number(requested) } } : form.data}
+          prefix={prefix}
+        />
+      ) : null}
     </main>
   )
 }

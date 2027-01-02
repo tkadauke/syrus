@@ -1,4 +1,20 @@
 {
+  "actions": {
+    "repository": "Repositorium",
+    "issue": "Quaestio",
+    "poll": "Mutationes quaere",
+    "sync": "Ramum derivatum aequa",
+    "clone": "URL ad exscribendum exscribe",
+    "delegate": "Quaestionem delega",
+    "close": "Quaestionem claude",
+    "delegateSelected": "Quaestiones electas delega",
+    "closeSelected": "Quaestiones electas claude",
+    "copy": "Nexum quaestionis exscribe",
+    "discuss": "De quaestione colloquere",
+    "stale": "Res mutata est. Renova et iterum elige.",
+    "copied": "Nexus exscriptus est",
+    "message": "Nuntium de quaestione inscribe."
+  },
   "tab_issues": "Quaestiones GitHub",
   "nav_github_api_usage": "Usus API GitHub",
   "nav_api_usage": "Usus API GitHub",

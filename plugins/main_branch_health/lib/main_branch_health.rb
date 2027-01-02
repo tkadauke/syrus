@@ -33,6 +33,7 @@ module MainBranchHealth
     data_policy retention_policies: "MainBranchHealth::RetentionPolicy"
     surface ui_slots: "MainBranchHealth::UiSlots", repo_page_tabs: "MainBranchHealth::RepoPageTabs"
     toolkit workflow_tools: "MainBranchHealth::McpToolSet", permissions: "MainBranchHealth::PermissionProvider"
+    provides action_provider: "MainBranchHealth::LandingActions"
     provides work_gate: "MainBranchHealthProvider",
              system_alert_provider: "MainBranchHealthProvider",
              repair_classifier: "MainBranchHealthProvider",

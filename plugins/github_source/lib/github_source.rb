@@ -18,6 +18,7 @@ module SyrusGithubSource
     category "input_source"
     default_enabled true
     disableable true
+    provides action_provider: "GithubSource::Actions"
     provides repo_page_tabs: "GithubSource::RepoPageTabs",
              ui_slots: "GithubSource::UiSlots",
              admin_pages: "GithubSource::AdminPages"

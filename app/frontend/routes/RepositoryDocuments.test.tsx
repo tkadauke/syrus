@@ -27,11 +27,11 @@ function documentsPayload(overrides: Record<string, unknown> = {}) {
   }
 }
 
-function renderRoute() {
+function renderRoute(search = "") {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   render(
     <QueryClientProvider client={client}>
-      <MemoryRouter initialEntries={["/app-shell/repositories/1/documents"]}>
+      <MemoryRouter initialEntries={["/app-shell/repositories/1/documents" + search]}>
         <Routes>
           <Route element={<RepositoryDocumentsRoute />} path="/app-shell/repositories/:repositoryId/documents" />
         </Routes>
@@ -65,6 +65,17 @@ function renderRouteWithDocuments(documents: Record<string, unknown>[], rawConte
 
 describe("RepositoryDocumentsRoute delete", () => {
   afterEach(() => vi.restoreAllMocks())
+
+  it("offers an actual download for the picked repository without delete controls", async () => {
+    const file_path = "/api/v1/app/repository_documents/20/file"
+    const payload = documentsPayload()
+    vi.spyOn(window, "fetch").mockImplementation(async () => jsonResponse({ ...payload, documents: [{ ...payload.documents[0], file_path }] }))
+    renderRoute("?operation=download")
+    const link = await screen.findByRole("link", { name: "Download document" })
+    expect(link.getAttribute("href")).toBe(file_path)
+    expect(link.getAttribute("download")).toBe("architecture.pdf")
+    expect(screen.queryByRole("button", { name: "Delete" })).toBeNull()
+  })
 
   it("opens confirm dialog instead of window.confirm when deleting a document", async () => {
     vi.spyOn(window, "fetch").mockImplementation(async () => jsonResponse(documentsPayload()))

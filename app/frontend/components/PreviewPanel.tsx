@@ -358,7 +358,7 @@ function PreviewLogs({
   )
 }
 
-function PreviewLogsModal({
+export function PreviewLogsModal({
   queryKeyPrefix,
   entityId,
   previewLogsPath,

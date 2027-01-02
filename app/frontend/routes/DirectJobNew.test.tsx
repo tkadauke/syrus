@@ -50,7 +50,7 @@ function formPayload(overrides: Partial<DirectJobFormPayload> = {}): DirectJobFo
   }
 }
 
-function renderRoute(payload = formPayload(), fetchTemplate?: (id: string) => Promise<Response>) {
+function renderRoute(payload = formPayload(), fetchTemplate?: (id: string) => Promise<Response>, path = "/jobs/new") {
   vi.spyOn(window, "fetch").mockImplementation((input) => {
     const path = typeof input === "string" ? input : input instanceof URL ? input.href : input.url
     if (path.endsWith(`/prompt_templates/${template1.id}`)) {
@@ -66,7 +66,7 @@ function renderRoute(payload = formPayload(), fetchTemplate?: (id: string) => Pr
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   render(
     <QueryClientProvider client={client}>
-      <MemoryRouter>
+      <MemoryRouter initialEntries={[path]}>
         <DirectJobNewRoute />
       </MemoryRouter>
     </QueryClientProvider>
@@ -75,6 +75,13 @@ function renderRoute(payload = formPayload(), fetchTemplate?: (id: string) => Pr
 }
 
 describe("DirectJobNew agent provider icon", () => {
+  it("opens a skill authoring request as an editable draft", async () => {
+    renderRoute(formPayload(), undefined, "/jobs/new?repository_id=1&operation=skill")
+    const draft = await screen.findByDisplayValue(/\.syrus\/skills\//)
+    fireEvent.change(draft, { target: { value: "Create a release checklist skill" } })
+    expect(screen.getByDisplayValue("Create a release checklist skill")).toBeTruthy()
+  })
+
   afterEach(() => vi.restoreAllMocks())
 
   it("preserves an unsaved prompt when the form payload refetches", async () => {

@@ -15,6 +15,8 @@ module Api
         SORT_COLUMNS = %w[number title state author created_at delegated].freeze
         SORT_DIRECTIONS = %w[asc desc].freeze
 
+        before_action :validate_action_targets, only: %i[close_issue delegate_issue bulk_issues]
+
         def issues
           repository = find_repository
           render json: repository_issues_payload(repository, folder: issue_folder, filter: issue_filter, sort: issue_sort, page: issue_page)
@@ -115,6 +117,7 @@ module Api
 
         def issue_json(repository, issue)
           {
+            action_target: GithubSource::Actions.identity(repository, issue),
             number: issue.number,
             title: issue.title.to_s,
             state: issue.state.to_s,
@@ -134,7 +137,7 @@ module Api
         end
 
         def issue_list_columns
-          %i[id number title state html_url author_login github_created_at labels linked_open_pr] +
+          %i[id github_id updated_at number title state html_url author_login github_created_at labels linked_open_pr] +
             [ Arel.sql("SUBSTR(body, 1, 240) AS body_excerpt_text") ]
         end
 
@@ -237,6 +240,25 @@ module Api
 
 
         private
+
+        def validate_action_targets
+          return unless params.key?(:action_targets)
+          return head :conflict unless SyrusGithubSource.enabled? && params[:account] == Syrus::Host::Current.user.id
+
+          repository = find_writable_repository
+          return unless repository
+          return head :conflict unless repository.vcs == "git" && !repository.archived? && InputSources::Github.exists?(repository_id: repository.id)
+
+          targets = params.permit(action_targets: [ :type, :id, :revision ]).fetch(:action_targets, []).map { |t| t.to_h.symbolize_keys }
+          numbers = action_name == "bulk_issues" ? selected_issue_numbers : [ params[:issue_number].to_i ]
+          return head :conflict unless targets.pluck(:id) == numbers.map { |n| "#{repository.id}:#{n}" }
+
+          delegate = action_name == "delegate_issue" || params[:bulk_action] == "delegate"
+          selected = GithubSource::Actions.selection(repository, targets)
+          return head :conflict unless selected && selected.all? { |issue| issue.state == "open" }
+
+          head :conflict if delegate && selected.any? { |issue| issue.delegated?(repository.trigger_label) }
+        end
 
         def issue_mutation_payload(repository, issue_numbers, message)
           scope = GithubSource::Issue.where(repository: repository)
