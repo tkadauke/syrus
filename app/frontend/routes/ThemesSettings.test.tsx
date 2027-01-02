@@ -1,3 +1,5 @@
+import { MemoryRouter } from "react-router-dom"
+import { ActionScope } from "../actions/ActionScope"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import { afterEach, describe, expect, it, vi } from "vitest"
@@ -11,6 +13,52 @@ describe("ThemesSettingsRoute", () => {
     vi.restoreAllMocks()
     document.documentElement.removeAttribute("data-theme")
     document.documentElement.removeAttribute("style")
+  })
+
+  it("keeps the custom shortcut and lets the user duplicate and export a saved built-in", async () => {
+    const base = { ...terracottaTheme(), action_revision: "r1" }
+    const download = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {})
+    const copies: unknown[] = []
+    vi.spyOn(window, "fetch").mockImplementation(async (input, init) => {
+      const url = String(input)
+      if (url.endsWith("/discover")) {
+        return jsonResponse({ rows: ["duplicate_theme", "export_theme", "duplicate_theme_from", "export_theme_from"].map((key) => ({ key })) })
+      }
+      if (url.endsWith("/lookup")) return jsonResponse({ rows: [{ type: "theme", id: "1", revision: "r1", label: base.name }] })
+      if (url === "/api/v1/app/themes/1?action_account=1&action_revision=r1") return jsonResponse({ theme: base })
+      if (init?.method === "POST") {
+        copies.push(JSON.parse(String(init.body)))
+        return jsonResponse({ theme: solarTheme() }, 201)
+      }
+      return jsonResponse({ themes: [base, solarTheme({ action_revision: "r2" })] })
+    })
+    render(
+      <MemoryRouter>
+        <ActionScope bootstrap={{ current_user: { id: 1, role: "user", admin: false, locale: "en" }, app: { enabled_plugins: [] } }}>
+          <QueryClientProvider client={new QueryClient()}>
+            <ThemeProvider colorTheme={base} theme="light">
+              <ThemesSettingsRoute />
+            </ThemeProvider>
+          </QueryClientProvider>
+        </ActionScope>
+      </MemoryRouter>
+    )
+    await screen.findByRole("region", { name: "Edit Solar Draft" })
+    for (const command of ["Duplicate theme", "Export theme"]) {
+      fireEvent.click(screen.getByRole("button", { name: "Actions" }))
+      expect(await screen.findByRole("button", { name: new RegExp(command + ".*Solar Draft") })).toBeEnabled()
+      fireEvent.click(screen.getByRole("button", { name: new RegExp(command + ".*Choose theme") }))
+      fireEvent.click(await screen.findByRole("button", { name: "Terracotta" }))
+      if (command === "Duplicate theme") {
+        const form = within(await screen.findByRole("dialog", { name: command }))
+        expect(form.getByRole("combobox")).toHaveValue("1")
+        fireEvent.change(form.getByRole("textbox"), { target: { value: "Copper" } })
+        fireEvent.click(form.getByRole("button", { name: "Apply" }))
+        await waitFor(() => expect(copies).toMatchObject([{ source_id: 1, submission_key: expect.any(String), theme: { name: "Copper" } }]))
+        await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
+      }
+    }
+    await waitFor(() => expect(download.mock.instances[0]).toMatchObject({ download: "terracotta.json" }))
   })
 
   it("lists only custom themes in the editable order list", async () => {

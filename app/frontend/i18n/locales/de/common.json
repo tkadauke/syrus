@@ -37,6 +37,7 @@
     "email": "E-Mail",
     "color": "Farbe",
     "role": "Rolle",
+    "choose_theme": "Design auswählen…",
     "source": "Ausgangsdesign",
     "up": "{{name}} nach oben verschieben",
     "down": "{{name}} nach unten verschieben",

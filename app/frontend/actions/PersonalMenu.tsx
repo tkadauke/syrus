@@ -40,15 +40,26 @@ export function PersonalMenu({ store, group, currentName, close, onCompleted }: 
     const actions = new ActionClient(store)
     const unsubscribe = store.subscribe(close)
     setClient(actions)
-    void actions.search(group, controller.signal).then((results) => {
-      if (!controller.signal.aborted) setRows(results.filter((row) => row.id.startsWith("core.personal.")))
+    async function discover() {
+      const results = await actions.search(group, controller.signal)
+      return results.filter((row) => row.id.startsWith("core.personal."))
+    }
+    void discover().then(async (initial) => {
+      if (controller.signal.aborted) return
+      // A cold provider can exhaust discovery's time budget. The inbox always
+      // has Refresh, so retry the read once without replaying any operation.
+      const inbox = store.snapshot().focus?.type === "inbox"
+      const results = inbox && !initial.length ? await discover() : initial
+      if (controller.signal.aborted) return
+      if (inbox && !results.length) setError(t("personal.failed"))
+      else setRows(results)
     })
     return () => {
       controller.abort()
       unsubscribe()
       actions.dispose()
     }
-  }, [store, close, attempt, group])
+  }, [store, close, attempt, group, t])
 
   useEffect(() => {
     if (!client || !picker) return
@@ -163,7 +174,9 @@ export function PersonalMenu({ store, group, currentName, close, onCompleted }: 
                 <span>
                   {row.group} · {row.label}
                 </span>
-                <span className="ml-auto truncate text-xs text-text-secondary">{row.disabled || (row.target === "current" && currentName)}</span>
+                <span className="ml-auto min-w-0 break-words text-xs text-text-secondary">
+                  {row.disabled || (row.target === "current" && currentName) || (row.key.endsWith("_from") && t("personal.choose_theme"))}
+                </span>
               </button>
             ))}
           </div>
