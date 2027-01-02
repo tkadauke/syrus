@@ -73,6 +73,7 @@ Every manifest must explicitly declare `default_enabled`, `disableable`, `experi
 
 ## Extension points
 
+- `action_provider` — Discovers authorized commands and looks up eligible action targets. Implement `Syrus::Host::Actions`; interface contract: `lib/syrus/host/actions.rb`.
 - `admin_page` — Registers a plugin-owned page in the administrative SPA and its navigation metadata. Implement `Syrus::Plugin::AdminPage`; interface contract: `lib/syrus/plugin/admin_page.rb`.
 - `agent_provider` — Runs implementation and review agents and publishes the models and configuration options the host may offer. Implement `Syrus::Plugin::AgentProvider`; interface contract: `lib/syrus/plugin/agent_provider.rb`.
 - `approval_provider` — Supplies an external approval source that can satisfy host authorization decisions. Implement `Syrus::Plugin::ApprovalProvider`; interface contract: `lib/syrus/plugin/approval_provider.rb`.
@@ -165,6 +166,7 @@ The workflow kernel hosts `workflow:judge`, `workflow:post_implementation`, and 
 
 ## Public host surface
 
+- `Syrus::Host::Actions` (since 0.1.16) — Guards owner workflow mutations against stale or unauthorized action targets. Supported members: `with_targets!`.
 - `Syrus::Host::ActivityRecords` (since 0.1.16) — Returns relations over job approvals, state transitions, review comments, chat proposals, engagement samples, job logs, chat spend entries, steps, and agent processes; schema and persistence are not promised. Supported members: `chat_proposals`, `chat_spend_entries`, `job_approvals`, `job_logs`, `pr_review_comments`, `spawned_processes`, `state_transitions`, `steps`, `ui_engagement_samples`.
 - `Syrus::Host::Adjudication` (since 0.1.16) — Main-branch health plugin access to a core workflow/landing internal; only the listed members are supported and everything else on it is internal. Only the listed members are supported. Supported members: `dismiss`, `inconclusive`.
 - `Syrus::Host::AdminAction` (since 0.1.16) — Records and queries admin audit actions (log!, where, last, count); the audit schema beyond those is not promised. Only the listed members are supported. Supported members: `count`, `last`, `log!`, `where`.
@@ -694,4 +696,4 @@ Keep all plugin code, migrations, frontend assets, locales, and documentation in
 - Registering irreversible work in lifecycle hooks or assuming disable/uninstall removes owned data.
 - Adding chat MCP tools without an explicit tool-card rendering status.
 
-Size: 164477 bytes (UTF-8, including this line).
+Size: 164810 bytes (UTF-8, including this line).

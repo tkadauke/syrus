@@ -1,4 +1,5 @@
 export type PluginContributionKind =
+  | "action_provider"
   | "navigation_provider"
   | "workspace_tab"
   | "admin_page"
