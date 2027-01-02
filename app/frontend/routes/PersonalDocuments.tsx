@@ -1,3 +1,4 @@
+import { actionFocus } from "./accountActionFocus"
 import { PageHeading, SectionHeading } from "../components/Heading"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import type { FormEvent, ReactNode } from "react"
@@ -211,7 +212,7 @@ function DocumentsPanel({ payload, onNotice }: { payload: PersonalDocumentsPaylo
 
       <DocumentsPagination pagination={payload.pagination} search={location.search} />
 
-      <form className="mt-4 space-y-3" onSubmit={submit}>
+      <form {...actionFocus("addDocument")} className="mt-4 space-y-3" onSubmit={submit}>
         {upload.isError ? <PanelMessage tone="error">{errorMessage(upload.error, "Unable to add document.")}</PanelMessage> : null}
         {destroy.isError ? <PanelMessage tone="error">{errorMessage(destroy.error, "Unable to delete document.")}</PanelMessage> : null}
         <Field label={t("personal_documents.upload_files")}>

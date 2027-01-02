@@ -71,7 +71,7 @@ module ConnectedAccounts
       nil
     end
     data_policy retention_policies: "ConnectedAccounts::RetentionPolicy"
-    provides action_provider: "ConnectedAccounts::AccountActions"
+    provides action_provider: [ "ConnectedAccounts::AccountActions", "ConnectedAccounts::SettingsActions" ]
     provides admin_pages: "ConnectedAccounts::AdminPages",
              sidebar_pages: "ConnectedAccounts::SidebarPages"
     toolkit permissions: "ConnectedAccounts::PermissionProvider"

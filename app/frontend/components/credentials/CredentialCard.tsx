@@ -253,10 +253,10 @@ function primaryButtonClass() {
 
 // ---------- GitHub ----------
 
-export function GithubCredentialCard({ payload, onNotice }: CardProps) {
+export function GithubCredentialCard({ payload, onNotice, edit = false }: CardProps & { edit?: boolean }) {
   const { t } = useT("settings")
   const set = payload.credential_status.github_token
-  const [editing, setEditing] = useState(false)
+  const [editing, setEditing] = useState(edit)
   const [appPanelOpen, setAppPanelOpen] = useState(false)
   const { headingRef, focusHeading } = useCardFocus()
   const actions = useCredentialActions(onNotice, focusHeading)

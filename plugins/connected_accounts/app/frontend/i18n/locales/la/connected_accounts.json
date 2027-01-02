@@ -1,4 +1,14 @@
 {
+  "actions": {
+    "group": "Coniunctiones",
+    "connect": "Rationem coniunge",
+    "memory": "Repositorium memoriae elige",
+    "edit": "Coniunctionem modifica",
+    "disconnect": "Rationem disiunge",
+    "createPersonal": "Tesseram propriam crea",
+    "rotatePersonal": "Tesseram propriam renova",
+    "unavailable": "Coniunctio non praesto est. Paginam renova et iterum tempta."
+  },
   "settings": {
     "title": "Rationes conexae",
     "description": "Praebitores rationum coniunctarum totius instantiae configura. Ambitus et origines API mutabiles commatibus separa.",
