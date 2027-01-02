@@ -32,7 +32,10 @@ export function McpBridgeTokensPanel() {
   })
   const revoke = useMutation({
     mutationFn: revokeMcpBridgeToken,
-    onSuccess: () => void queryClient.invalidateQueries({ queryKey: QUERY_KEY })
+    onSuccess: ({ token }) => {
+      setIssued((current) => current?.token.id === token.id ? null : current)
+      void queryClient.invalidateQueries({ queryKey: QUERY_KEY })
+    }
   })
 
   const submit = (event: FormEvent) => {
