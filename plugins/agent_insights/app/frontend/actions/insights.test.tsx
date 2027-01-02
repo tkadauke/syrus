@@ -16,6 +16,10 @@ function setup() {
         rows: [{ id: "8", type: ["run", "schedule"].includes(command) ? "insight_repository" : "insight", revision: "7", label: "Target" }],
         failed: false
       })
+    if (String(path).endsWith("/insight_schedule_config")) {
+      if (init?.method === "PATCH") return jsonResponse({ message: "Saved" })
+      return jsonResponse({ enabled: true, min_jobs_since_last_run: 3, max_jobs_since_last_run: 8, schedule_revision: "original" })
+    }
     if (String(path).endsWith("/preview"))
       return jsonResponse({
         insight: {
@@ -76,8 +80,7 @@ it("executes 396 on the chosen repository", async () => {
 
 it.each([
   [397, "/repositories/3/plugin/insights?state=all&page=1#INSIGHT-8"],
-  [398, "/chats/5"],
-  [401, "/repositories/8/edit"]
+  [398, "/chats/5"]
 ] as const)("opens the intended owner workflow for %i", async (id, path) => {
   const assign = vi.fn()
   vi.stubGlobal("location", { ...window.location, assign })
@@ -109,4 +112,59 @@ it("reviews the memory text before promoting with 400", async () => {
   fireEvent.click(screen.getByRole("button", { name: "Promote to repository memory" }))
   expect(await result).toMatchObject({ status: "completed" })
   expect(fetch.mock.calls.at(-1)?.[0]).toBe("/api/v1/app/admin/insights/8/promote_memory")
+})
+
+async function openSchedule() {
+  const harness = setup()
+  const row = (await harness.search()).find((row) => row.inventory.includes(401))!
+  const [choice] = await harness.client.lookup(row, "", harness.signal)
+  const result = harness.client.prepare(row, undefined, choice)!.execute()
+  const dialog = await screen.findByRole("dialog", { name: "Edit analysis schedule" })
+  expect(dialog).toHaveTextContent(choice.revision)
+  return { ...harness, result }
+}
+
+it("401 edits the selected repository's schedule and validates the thresholds", async () => {
+  const { result, fetch } = await openSchedule()
+  const min = screen.getByRole("spinbutton", { name: "Minimum jobs" })
+  expect(min).toHaveValue(3)
+  fireEvent.change(min, { target: { value: "9" } })
+  fireEvent.click(screen.getByRole("button", { name: "Save" }))
+  expect(await screen.findByRole("alert")).toHaveTextContent(/minimum/i)
+  fireEvent.change(min, { target: { value: "4" } })
+  fireEvent.click(screen.getByRole("button", { name: "Save" }))
+  expect(await result).toMatchObject({ status: "completed" })
+  const [url, init] = fetch.mock.calls.find(([, init]) => init?.method === "PATCH")!
+  expect(url).toBe("/api/v1/app/repositories/8/insight_schedule_config")
+  expect(JSON.parse(String(init?.body))).toMatchObject({
+    enabled: true,
+    min_jobs_since_last_run: 4,
+    max_jobs_since_last_run: 8,
+    action_account: scope.account,
+    action_revision: "7",
+    schedule_revision: "original"
+  })
+  expect(screen.queryByRole("dialog")).toBeNull()
+})
+
+it.each(["cancel", "disable"])("401 discards unsaved changes on %s", async (mode) => {
+  const { result, fetch, context } = await openSchedule()
+  fireEvent.click(screen.getByRole("checkbox"))
+  if (mode === "cancel") fireEvent.click(screen.getByRole("button", { name: "Cancel" }))
+  else context.update({ ...scope, plugins: [] })
+  await result
+  expect(screen.queryByRole("dialog")).toBeNull()
+  expect(fetch.mock.calls.some(([, init]) => init?.method === "PATCH")).toBe(false)
+})
+
+it("401 retains the draft and explains a conflicting schedule update", async () => {
+  const { result, fetch } = await openSchedule()
+  const min = screen.getByRole("spinbutton", { name: "Minimum jobs" })
+  fireEvent.change(min, { target: { value: "4" } })
+  fetch.mockResolvedValueOnce(jsonResponse({}, 409))
+  fireEvent.click(screen.getByRole("button", { name: "Save" }))
+  expect(await screen.findByRole("alert")).toHaveTextContent(/refresh/i)
+  expect(min).toHaveValue(4)
+  fireEvent.click(screen.getByRole("button", { name: "Cancel" }))
+  expect(await result).toMatchObject({ status: "cancelled" })
 })

@@ -1,3 +1,4 @@
+import { editSchedule } from "../components/ScheduleDialog"
 import { createRoot } from "react-dom/client"
 import { ConfirmDialog } from "@app/components/ConfirmDialog"
 import i18n from "@app/i18n"
@@ -95,7 +96,7 @@ export default {
         return { status: "completed", message: [insight.display_id, insight.title, insight.summary].filter(Boolean).join(" · ") }
       }),
       command(400, "promote", suggestion, "form", promote),
-      command(401, "schedule", repository, "form", async (request, id) => open(request, `/repositories/${id}/edit`))
+      command(401, "schedule", repository, "form", editSchedule)
     ]
   }
 } satisfies ActionProvider
