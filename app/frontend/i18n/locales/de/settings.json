@@ -34,6 +34,7 @@
     "createBridge": "MCP-Bridge-Token erstellen",
     "revokeBridge": "MCP-Bridge-Token widerrufen",
     "desktopDetail": "Erstellt das Standard-API-Token für Desktop-App und CLI. Die Desktop-App ruft es automatisch ab.",
+    "clearNamedCredential": "{{name}} löschen",
     "confirmClear": "{{name}} aus deinem Konto löschen?",
     "unsupported": "Dieser Browser unterstützt keine Passkeys.",
     "unavailable": "Aktion nicht verfügbar. Lade die Seite neu und versuche es erneut.",

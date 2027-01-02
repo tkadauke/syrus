@@ -34,6 +34,7 @@
     "createBridge": "Create MCP bridge token",
     "revokeBridge": "Revoke MCP bridge token",
     "desktopDetail": "Creates the Default API token shared by the desktop app and CLI. The desktop app retrieves it automatically.",
+    "clearNamedCredential": "Clear {{name}}",
     "confirmClear": "Clear {{name}} from your account?",
     "unsupported": "This browser does not support passkeys.",
     "unavailable": "Action unavailable. Refresh and try again.",
