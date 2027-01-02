@@ -241,6 +241,7 @@ Generated catalog of core `/api/v1/app/*` endpoints, excluding the UI-serving `/
 | core | GET | `/api/v1/app/jobs/:id/waterfall` | `api/v1/app/jobs#waterfall` |
 | core | GET | `/api/v1/app/jobs/:id/workflows` | `api/v1/app/jobs#workflows` |
 | core | POST | `/api/v1/app/jobs/:job_id/accept_triage` | `api/v1/app/job_lifecycle#accept_triage` |
+| core | GET | `/api/v1/app/jobs/:job_id/action_review` | `api/v1/app/job_lifecycle#action_review` |
 | core | POST | `/api/v1/app/jobs/:job_id/approve` | `api/v1/app/job_lifecycle#approve` |
 | core | POST | `/api/v1/app/jobs/:job_id/attachments` | `api/v1/app/job_attachments#create` |
 | core | DELETE | `/api/v1/app/jobs/:job_id/attachments/:id` | `api/v1/app/job_attachments#destroy` |
