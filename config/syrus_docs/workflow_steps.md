@@ -5,6 +5,26 @@ below describe behavior that repository agents and operators can configure or
 observe. Internal placement, failure-reporting, recovery, and audit mechanics
 are documented in the [workflow-step architecture reference](../../docs/engineering/architecture/workflow-steps.md).
 
+## Review actions
+
+On a Job with a pull request, copy the PR link, edit diff preferences, poll
+for feedback or check mergeability. Recheck pending or failing checks on the
+current head. Rebase may cancel active work. Retry ingestion for a blocked
+external PR. With browser support enabled and visual review configured, run a
+visual review or compare existing screenshots.
+
+After a failure, review the named graders and source revision before rerunning
+them. Push commits includes unfinished edits. If the remote branch diverged,
+choose whether to replace it or discard the workflow output. A one-time
+landing override requires a reason and cannot replace missing approval.
+
+## Feedback actions
+
+Select a pending comment to apply its instructions, replace them with edited
+instructions, or ignore it. Retry a failed attempt to reuse its previous
+instructions, including any replacement. Applying, replacing or retrying
+feedback starts work and can consume additional compute.
+
 ## Run actions
 
 Select a specific Run in the Job’s Workflows tab to copy its identifier or

@@ -9,7 +9,7 @@ module Api
           key = params[:command]
           target = params.expect(target: [ :type, :id, :revision ])
           subject = ::Actions::Providers::Review.resolve(Current.user, key, target)
-          return head :conflict unless subject && subject.commands[key] == true
+          return head :conflict unless subject && subject.commands([ key ])[key] == true
 
           render json: subject.details(key)
         end

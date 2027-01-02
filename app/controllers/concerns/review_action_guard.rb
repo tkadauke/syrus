@@ -27,11 +27,11 @@ module ReviewActionGuard
 
         ::Actions::Review::Visual.new(Current.user, job)
       else
-        ::Actions::Providers::Review.resolve(Current.user, key, guard, jobs: Job.where(id: job.id))
+        ::Actions::Providers::Review.resolve(Current.user, key, guard, jobs: policy_scope(Job).where(id: job.id))
       end
       return head :conflict unless subject
       subject.lock_for_action!
-      return head :conflict unless subject.revision == guard[:revision] && subject.commands[key] == true
+      return head :conflict unless subject.revision == guard[:revision] && subject.commands([ key ])[key] == true
       return head :conflict unless review_action_matches?(subject.details(key), key)
 
       yield
@@ -39,7 +39,7 @@ module ReviewActionGuard
   end
 
   def review_action_matches?(details, key)
-    return false if key == "override_outcome" && !details.fetch(:fingerprints).include?(params[:fingerprint_digest])
+    return false if key == "override_outcome" && !params[:fingerprint_digest].in?(details.fetch(:fingerprints))
     return false if key == "rerun_graders" && (!details[:batch] || details[:batch] != params[:batch])
     return false if key == "retry_step" && params[:mode].present?
     return false if key == "override_landing_blocker" && (params[:reason].blank? || params[:blocker_key] != details[:blocker_key])

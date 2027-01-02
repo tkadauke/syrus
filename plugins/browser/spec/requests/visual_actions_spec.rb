@@ -20,6 +20,27 @@ RSpec.describe "Visual workflow actions", type: :request do
     response.parsed_body.fetch("rows").pluck("key")
   end
 
+  it "launches the selected manual visual review" do
+    expect {
+      post "/api/v1/app/jobs/#{job.id}/visual_review",
+        params: { review_action: target.merge(account: user.id, provider:) }, as: :json
+    }.to change { job.workflows.where(trigger_kind: "manual_visual_review").count }.by(1)
+    expect(response).to be_successful
+  end
+
+  it "finds eligible comparison evidence behind newer Jobs without screenshots" do
+    job.workflows.create!(trigger_kind: "manual_visual_review", state: "succeeded", artifacts: {
+      "visual_review_iterations" => [ { "iteration" => 1, "artifacts" => [ { "image_url" => "/preview.png" } ] } ]
+    })
+    Actions::Catalog::MAX.times do |i|
+      Factories.job_record(user:, repository: job.repository, state: "implemented", issue_number: 100 + i)
+    end
+    post "/api/v1/app/actions/lookup", params: {
+      account: user.id, provider:, route: "/jobs", selection: [], command: "run_visual_diff", query: job.slug
+    }, as: :json
+    expect(response.parsed_body.fetch("rows").pluck("id")).to include(job.id.to_s)
+  end
+
   it "offers comparison only with evidence and launches a comparison for the selected Job" do
     expect(discover).to include("run_visual_review")
     expect(discover).not_to include("run_visual_diff")
