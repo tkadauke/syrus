@@ -1,5 +1,4 @@
 import { useActionPublisher, type ActionTarget } from "@app/pluginSdk"
-import { useConfirm } from "@app/hooks/useConfirm"
 import { FileJob, JobLinks } from "./JobLinks"
 import { JobPolicyEditor, type PolicyEditor } from "./JobPolicyEditor"
 import { useContext, useState, type ReactNode } from "react"
@@ -11,7 +10,7 @@ import { Button, Checkbox, Input, Notice, Page, Section, Select, Text } from "@a
 import { usePageTitle } from "@app/hooks/usePageTitle"
 import { useT } from "@app/hooks/useT"
 import { Controls, ViolationList, ViolationDetail, type ViolationPayload } from "./Violations"
-import { ActionCompletion, api, root, Editor, Feedback, TestReport, useAction, type Draft, type Report } from "./Editor"
+import { ActionCompletion, api, root, Editor, Feedback, TestReport, useAction, useActionConfirm, type Draft, type Report } from "./Editor"
 
 type Named = { id: number; name: string }
 type Connection = { id: number; engine: string; label?: string; database?: string; schema?: string }
@@ -260,7 +259,7 @@ function TargetForm({ target, local, options, onSelection }: { target?: Target; 
 }
 
 function RuleControls({ rule, intent }: { rule: Rule; intent?: string }) {
-  const { confirm, dialog } = useConfirm()
+  const { confirm, dialog } = useActionConfirm()
   const { t } = useT("data_invariants")
   const navigate = useNavigate()
   const action = useAction()

@@ -31,17 +31,28 @@ module DataInvariants
         jobs_before: jobs[:next_before_id] }.merge(events(record, before, check_access))
     end
 
-    def recheck_version(record)
+    def recheck_version(record, version: record.rule.active_version)
       rule = record.rule
-      return unless observable?(record, rule, rule.active_version) && @access.actions.allowed?(:run, target: rule.target)
+      return unless observable?(record, rule, version) && version.id == rule.active_version_id
+      return unless runnable?(rule.target)
 
-      rule.target.database(context: @access.context).authorize_execution!(@access.context)
       rule.active_version_id
-    rescue Database::Rejected, ActiveRecord::RecordNotFound
-      nil
     end
 
     private
+
+    def runnable?(target)
+      @runnable ||= {}
+      @runnable.fetch(target.id) do
+        @runnable[target.id] = begin
+          @access.actions.authorize_target!(target, :run)
+          target.database(context: @access.context).authorize_execution!(@access.context)
+          true
+        rescue Database::Rejected, ActiveRecord::RecordNotFound
+          false
+        end
+      end
+    end
 
     def page(scope, before)
       scope = scope.where(id: ...before) if before

@@ -1,3 +1,4 @@
+import { useState } from "react"
 import { createRoot } from "react-dom/client"
 import { MemoryRouter } from "react-router-dom"
 import { QueryClient, QueryClientProvider, useIsMutating } from "@tanstack/react-query"
@@ -5,14 +6,21 @@ import { Modal } from "@app/components/Modal"
 import { Button } from "@app/components/ui"
 import type { ActionResult } from "@app/pluginSdk"
 import { useT } from "@app/hooks/useT"
-import { ActionCompletion, root } from "./Editor"
+import { ActionCompletion, ActionReview, root } from "./Editor"
 import { FormContent } from "./Rules"
 
 function Dialog({ label, close }: { label: string; close: () => void }) {
   const { t } = useT("data_invariants")
+  const [reviewing, setReviewing] = useState(false)
   const busy = useIsMutating() > 0
   return (
-    <Modal open label={label} onClose={() => !busy && close()} className="max-h-[85dvh] w-full max-w-2xl overflow-y-auto rounded-xl bg-surface p-5 shadow-xl">
+    <Modal
+      open
+      label={label}
+      closeOnEscape={!reviewing}
+      onClose={() => !busy && !reviewing && close()}
+      className="max-h-[85dvh] w-full max-w-2xl overflow-y-auto rounded-xl bg-surface p-5 shadow-xl"
+    >
       <div className="mb-4 flex items-center gap-3 border-b border-border pb-4">
         <span aria-hidden="true" className="font-bold text-brand">
           &gt;
@@ -20,7 +28,9 @@ function Dialog({ label, close }: { label: string; close: () => void }) {
         <h2 className="min-w-0 flex-1 text-lg font-semibold">{label}</h2>
         <kbd className="rounded border border-border px-1 text-xs">Esc</kbd>
       </div>
-      <FormContent />
+      <ActionReview.Provider value={setReviewing}>
+        <FormContent />
+      </ActionReview.Provider>
       <div className="mt-4 flex justify-start border-t border-border pt-3">
         <Button variant="secondary" disabled={busy} onClick={close}>
           {t("back")}
