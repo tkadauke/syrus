@@ -154,6 +154,44 @@ RSpec.describe "workflow agent questions API", type: :request do
     expect(retry_workflow.reload.runs.active).to exist
   end
 
+  it "files a guarded fix only for the reviewed workflow and active questions" do
+    user.update!(claude_oauth_token: "claude-token")
+    workflow = run.workflow
+    attach_work_unit(workflow, state: "running") unless workflow.work_unit
+    question = AgentQuestion.create!(run:, asked_at: Time.current, questions: [ { "question" => "Which dependency?", "options" => nil, "multiple" => false } ])
+    post "/api/v1/app/jobs/#{job.id}/file_question_fix", params: {
+      action_account: user.id, expected_revision: job.reload.entity_revision,
+      workflow_id: workflow.id, question_ids: question.id.to_s
+    }, as: :json
+    expect(response).to have_http_status(:ok)
+    expect(job.dependencies.find_by!(satisfaction_mode: "landed").depends_on_job).to be_direct
+    expect(question.reload).not_to be_active
+    expect(workflow.reload).to be_cancelled
+    expect(job.workflows.where(trigger_kind: "retry", state: "queued")).to exist
+  end
+
+  it "rejects a question replaced between the action check and the execution lock" do
+    question = AgentQuestion.create!(run:, asked_at: Time.current, questions: [ { "question" => "Which branch?", "options" => nil, "multiple" => false } ])
+    workflow = run.workflow
+    replacement = nil
+    allow(Lineage).to receive(:lock_active_work!).and_wrap_original do |original, *args, **kwargs|
+      unless replacement
+        question.withdraw!
+        replacement = AgentQuestion.create!(run:, asked_at: Time.current, questions: [ { "question" => "Which project?", "options" => nil, "multiple" => false } ])
+      end
+      original.call(*args, **kwargs)
+    end
+    post "/api/v1/app/jobs/#{job.id}/file_question_fix", params: {
+      action_account: user.id, expected_revision: job.reload.entity_revision,
+      workflow_id: workflow.id, question_ids: question.id.to_s
+    }, as: :json
+    expect(replacement).to be_present
+    expect(response).to have_http_status(:conflict)
+    expect(job.reload.dependencies).to be_empty
+    expect(workflow.reload).to be_running
+    expect(job.workflows.where(trigger_kind: "retry")).not_to exist
+  end
+
   it "rolls back the fix Job and dependency when the retry transition fails" do
     question = AgentQuestion.create!(run:, asked_at: Time.current, questions: [ { "question" => "Which dependency?", "options" => nil, "multiple" => false } ])
     workflow = run.workflow

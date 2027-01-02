@@ -13,8 +13,11 @@ success metrics meaningful and makes `cancelled` mean only a human close where
 no more specific reason was supplied. Reopening a Job clears its current
 closure reason without deleting its transition history.
 
-In Actions, **Close job** and **Cancel job** both ask you to confirm
-cancelling active work and closing the selected Job as `cancelled`.
+In Actions, **Cancel job** records `cancelled`. Choose **Close job** to
+decline work as obsolete, out of scope, infeasible, or something you
+won’t do. The last two choices require an explanation. Both actions ask
+for confirmation before cancelling active work and closing the Job.
+
 **Move to backlog** keeps unstarted work open. Releasing it may start
 execution immediately. **Restart** creates a replacement Job and redirects
 dependent Jobs to it. Review the Job identifier and consequences before

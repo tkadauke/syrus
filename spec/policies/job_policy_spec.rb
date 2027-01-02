@@ -37,6 +37,7 @@ RSpec.describe JobPolicy do
       job.update!(origin: "private_tasks", origin_id: "7")
 
       with_job_visibility_restriction(origin: "private_tasks", visible_origin_ids: []) do
+        expect(described_class.reviewable_by(owner)).not_to include(job)
         expect(described_class.new(owner, job)).not_to be_show
         expect(described_class.new(admin, job)).to be_show
       end
@@ -87,6 +88,7 @@ RSpec.describe JobPolicy do
       policy = described_class.new(member, job)
 
       expect(policy).to be_review
+      expect(described_class.reviewable_by(member)).to include(job)
       expect(policy).not_to be_claim
       expect(policy).not_to be_manage_execution
     end
@@ -98,11 +100,13 @@ RSpec.describe JobPolicy do
       policy = described_class.new(member, job)
 
       expect(policy).to be_review
+      expect(described_class.reviewable_by(member)).to include(job)
       expect(policy).not_to be_claim
       expect(policy).not_to be_manage_execution
     end
 
     it "does not treat an unrelated read-tier member as a reviewer" do
+      expect(described_class.reviewable_by(member)).not_to include(job)
       expect(described_class.new(member, job)).not_to be_review
     end
 

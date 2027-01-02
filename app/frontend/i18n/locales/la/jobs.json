@@ -1,6 +1,5 @@
 {
   "lifecycle": {
-    "group": "Opus",
     "back": "Retro",
     "choose": "Elige…",
     "feedback": "Mandata ad libitum",
@@ -48,8 +47,17 @@
       "unpause": "Opera exspectantia et integrationem pergere sine.",
       "open_in_local_mode": "Opus cum colloquio locali electo coniunge. Approbatio revocabitur.",
       "cancel_local_mode": "Huic operi nulla petitio est. Exitus e modo locali opus claudet. Mutationes nondum missae perire possunt.",
-      "open_in_coding_mode": "Ramum in colloquio codicis aperi et mandata scripta mitte. Approbatio revocabitur."
-    }
+      "open_in_coding_mode": "Ramum in colloquio codicis aperi et mandata scripta mitte. Approbatio revocabitur.",
+      "close": "Laborem intermittere et opus propter causam electam claudere? Petitio aperta et ramus deleri possunt."
+    },
+    "reasons": {
+      "obsolete": "Obsoletum",
+      "out_of_scope": "Extra fines operis",
+      "wont_do": "Non faciemus",
+      "infeasible": "Fieri non potest"
+    },
+    "note_required": "Causa necessaria",
+    "note_optional": "Causa ad libitum"
   },
   "rebuild_train": "Agmen refice",
   "eject_member": "JOB-{{id}} exime et agmen refice",

@@ -30,7 +30,7 @@ export default {
         inventory: [inventory],
         label: t(`lifecycle.labels.${key}`),
         aliases: aliases[key] ?? [],
-        group: t("lifecycle.group"),
+        group: t("column_job"),
         icon: EnqueueIcon,
         target: create ? "global" : current ? "current" : "explicit",
         flow: "protected",

@@ -113,13 +113,13 @@ it("explains backlog consequences and submits only after confirmation", async ()
 })
 
 it.each([
-  ["file_question_fix", "File question fix", "file_question_fix", { question_ids: "91" }],
+  ["file_question_fix", "File question fix", "file_question_fix", { question_ids: "91", workflow_id: 12 }],
   ["open_in_local_mode", "Open in local mode", "open_in_local_mode", { chat_id: "91" }],
   ["dismiss_workflow", "Dismiss workflow", "workflows/91/dismiss", {}],
   ["repair", "Repair", "repair", { operation: "hold" }]
 ])("requires an explicit option for %s", async (key, label, suffix, body) => {
   const value = key === "repair" ? "hold" : "91"
-  const { posts } = show(key, "7", [{ value, label: "Selected" }])
+  const { posts } = show(key, "7", [{ value, label: "Selected", workflow_id: 12 }])
   const submit = await screen.findByRole("button", { name: label })
   expect(submit).toBeDisabled()
   fireEvent.change(screen.getByRole("combobox"), { target: { value } })
@@ -148,7 +148,6 @@ it.each([
   ["accept_triage", "Accept triage", "accept_triage"],
   ["reject_triage", "Reject triage", "reject_triage"],
   ["cancel", "Cancel job", "cancel"],
-  ["close", "Close job", "cancel"],
   ["stop_landing", "Stop landing", "stop_landing"],
   ["approve", "Approve job", "approve"],
   ["unapprove", "Withdraw approval", "unapprove"],
@@ -166,6 +165,23 @@ it.each([
   fireEvent.click(submit)
   await waitFor(() =>
     expect(posts).toContainEqual({ path: `/api/v1/app/jobs/42/${suffix}`, body: expect.objectContaining({ expected_revision: "7", action_account: "1" }) })
+  )
+})
+
+it("requires the selected closure reason and its evidence before confirming", async () => {
+  const { posts } = show("close", "7", [{ value: "infeasible", requires_note: true }])
+  const submit = await screen.findByRole("button", { name: "Close job" })
+  expect(submit).toBeDisabled()
+  fireEvent.change(screen.getByRole("combobox"), { target: { value: "infeasible" } })
+  expect(submit).toBeDisabled()
+  fireEvent.change(screen.getByRole("textbox", { name: "Explanation (required)" }), { target: { value: "No supported runtime" } })
+  expect(posts).toEqual([])
+  fireEvent.click(submit)
+  await waitFor(() =>
+    expect(posts).toContainEqual({
+      path: "/api/v1/app/jobs/42/close",
+      body: expect.objectContaining({ closure_reason: "infeasible", note: "No supported runtime" })
+    })
   )
 })
 

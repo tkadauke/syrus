@@ -1,6 +1,5 @@
 {
   "lifecycle": {
-    "group": "Job",
     "back": "Back",
     "choose": "Choose an option…",
     "feedback": "Optional instructions",
@@ -48,8 +47,17 @@
       "unpause": "Allow queued work and landing to continue.",
       "open_in_local_mode": "Link this Job to the selected Local Mode chat. Any approval will be withdrawn.",
       "cancel_local_mode": "This Job has no pull request. Exiting Local Mode will close it. Unpushed changes may be lost.",
-      "open_in_coding_mode": "Open the Job branch in a Coding Mode chat and send any instructions entered here. Any approval will be withdrawn."
-    }
+      "open_in_coding_mode": "Open the Job branch in a Coding Mode chat and send any instructions entered here. Any approval will be withdrawn.",
+      "close": "Cancel active work and close this Job for the selected reason? Its open pull request and branch may be removed."
+    },
+    "reasons": {
+      "obsolete": "Obsolete",
+      "out_of_scope": "Out of scope",
+      "wont_do": "Won’t do",
+      "infeasible": "Infeasible"
+    },
+    "note_required": "Explanation (required)",
+    "note_optional": "Explanation (optional)"
   },
   "rebuild_train": "Rebuild train",
   "eject_member": "Eject JOB-{{id}} and rebuild",

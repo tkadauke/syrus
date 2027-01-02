@@ -1311,6 +1311,8 @@ en:
     job_actions:
       coding_blocked: "Check the branch, repository credentials and active work before opening Coding Mode."
     job_lifecycle:
+      closure_note_invalid: "Provide the required explanation and keep it within 1,000 characters."
+      job_declined: "Job closed."
       question_fix_filed: "Fix Job %{slug} filed. This Job will resume after it lands."
       direct_only: "Only direct Jobs can be started manually."
       thread_closed: "Thread is closed - reopen it before starting work."

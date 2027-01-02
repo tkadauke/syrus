@@ -1,6 +1,5 @@
 {
   "lifecycle": {
-    "group": "Job",
     "back": "Zurück",
     "choose": "Option auswählen…",
     "feedback": "Optionale Anweisungen",
@@ -35,7 +34,7 @@
       "close": "Job schließen"
     },
     "effects": {
-      "start": "Stelle den ersten Run für diesen Job in die Warteschlange.",
+      "start": "Reihe die erste Ausführung dieses Jobs in die Warteschlange ein.",
       "release_from_backlog": "Der Job kann sofort starten oder auf die Triage oder sein Epic warten.",
       "move_to_backlog": "Dieser Job bleibt bis zur Freigabe außerhalb der Warteschlange.",
       "accept_triage": "Nimm den Job zur Bearbeitung an. Die Arbeit kann sofort beginnen.",
@@ -48,8 +47,17 @@
       "unpause": "Gib wartende Arbeit und das Landing wieder frei.",
       "open_in_local_mode": "Verknüpfe diesen Job mit dem gewählten Local-Mode-Chat. Eine Freigabe wird zurückgezogen.",
       "cancel_local_mode": "Dieser Job hat keinen Pull Request. Beim Verlassen des Local Mode wird er geschlossen. Nicht gepushte Änderungen können verloren gehen.",
-      "open_in_coding_mode": "Öffne den Branch im Coding-Mode-Chat und sende die eingegebenen Anweisungen. Eine Freigabe wird zurückgezogen."
-    }
+      "open_in_coding_mode": "Öffne den Branch im Coding-Mode-Chat und sende die eingegebenen Anweisungen. Eine Freigabe wird zurückgezogen.",
+      "close": "Aktive Arbeit abbrechen und diesen Job aus dem gewählten Grund schließen? Der offene Pull Request und der Branch können gelöscht werden."
+    },
+    "reasons": {
+      "obsolete": "Überholt",
+      "out_of_scope": "Außerhalb des Projektumfangs",
+      "wont_do": "Wird nicht umgesetzt",
+      "infeasible": "Nicht umsetzbar"
+    },
+    "note_required": "Begründung (erforderlich)",
+    "note_optional": "Begründung (optional)"
   },
   "rebuild_train": "Merge Train neu aufbauen",
   "eject_member": "JOB-{{id}} entfernen und neu aufbauen",

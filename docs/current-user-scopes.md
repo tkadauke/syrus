@@ -182,6 +182,7 @@ per-user/private:
   - app/controllers/api/v1/app/job_claims_controller.rb
   - app/controllers/api/v1/app/job_coding_mode_controller.rb
   - app/controllers/api/v1/app/job_deploy_controller.rb
+  - app/controllers/concerns/job_action_review.rb
   - app/controllers/api/v1/app/job_lifecycle_controller.rb
   - app/controllers/api/v1/app/local_daemon_sessions_controller.rb
   - app/controllers/api/v1/app/job_metadata_controller.rb
@@ -447,7 +448,8 @@ instead of broader model scopes.
 | `app/controllers/api/v1/app/job_attachments_controller.rb` | per-user/private | Job attachment changes first find the job via `Current.user.jobs` and broadcast back to that user. |
 | `app/controllers/api/v1/app/job_claims_controller.rb` | per-user/private | Job claim and release actions find jobs through `Current.user.jobs` and broadcast ownership updates back to that user. |
 | `app/controllers/api/v1/app/job_coding_mode_controller.rb` | per-user/private | Opens or reuses a coding-mode ChatSession linked to a Job found through `Current.user.jobs`, and initialises the Job branch checkout inside that user's chat workspace. |
-| `app/controllers/api/v1/app/job_lifecycle_controller.rb` | per-user/private and repository-write affordance | Retry, approval, cancellation, close, and broadcasts operate on jobs found through `Current.user.jobs`, except `approve`/`run_again`/`cancel`, which resolve through `policy_scope(Job)` and `authorize_job_mutation!` (`JobPolicy#write?` — see [Policy layer](#policy-layer-repositoryjobepic)) so a write-tier-or-higher repository member can act on a job it doesn't own. |
+| `app/controllers/concerns/job_action_review.rb` | per-user/private | Checks the signed-in account, visible Job revision, and execution or review permission before an Actions handoff. |
+| `app/controllers/api/v1/app/job_lifecycle_controller.rb` | per-user/private and repository review | Approval and withdrawal require review permission. Execution controls such as retry, cancellation, and closure require execution ownership or administrator access. |
 | `app/controllers/api/v1/app/local_daemon_sessions_controller.rb` | per-user/private | Daemon tunnel sessions are created, read, and destroyed through `Current.user.chat_sessions`; auth tokens belong to the current user. |
 | `app/controllers/api/v1/app/job_metadata_controller.rb` | per-user/private and admin gate | Tags and dependency targets are user-scoped. Dependency override is separately admin-only. |
 | `app/controllers/api/v1/app/job_pins_controller.rb` | per-user/private | Pins are per-user rows on jobs found through `Current.user.jobs`. |
