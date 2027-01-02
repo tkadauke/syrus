@@ -1,7 +1,9 @@
+import { actionHarness } from "../actions/testing"
+import { runtimeTarget } from "./runtimeActions"
 import { jsonResponse } from "../testSupport"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest"
 import { RuntimePanel } from "./RuntimePanel"
 import type { RuntimeControlLease, RuntimeSession } from "../api/chats"
 
@@ -804,4 +806,69 @@ describe("RuntimePanel control lease heartbeat", () => {
     expect(await screen.findByText("Control lapsed before it could be renewed. Take Control again to resume.")).toBeInTheDocument()
     expect(screen.getByText("None")).toBeInTheDocument()
   })
+})
+
+it("binds Runtime Actions 438–441 to the selected live session, updates its controls and downloads paged logs", async () => {
+  const harness = actionHarness({ source: "browser", commands: () => [] })
+  onTestFinished(harness.dispose)
+  const { context, client } = harness
+  const search = async (term = "") => (await harness.search(term)).filter((row) => row.id.startsWith("core.runtime."))
+  let session = sessionFixture()
+  const writes: string[] = []
+  mockFetch((url, method) => {
+    if (url.endsWith("/discover"))
+      return jsonResponse({ rows: [{ key: session.active_user_input_lease ? "release_control" : "take_control" }, { key: "capture" }, { key: "logs" }] })
+    if (url.includes("/logs")) return jsonResponse(url.includes("cursor=1") ? { entries: [], cursor: 1 } : { entries: ["line"], cursor: 1 })
+    if (method === "POST") {
+      writes.push(url)
+      if (url.endsWith("/take_control"))
+        session = sessionFixture({ active_user_input_lease: agentLease({ id: 8, owner: "user", owner_ref: "operator:1", expires_at: null }) })
+      if (url.endsWith("/release_control")) session = sessionFixture()
+      if (url.endsWith("/capture")) session = sessionFixture({ display_name: "Captured" })
+      return jsonResponse({ runtime_session: session })
+    }
+    return jsonResponse({ runtime_sessions: [session] })
+  })
+  renderPanel()
+  await screen.findByText("Browser")
+  context.publish({ focus: runtimeTarget(8, session) })
+  const rows = await search()
+  expect(rows.flatMap((row) => row.inventory)).toEqual([438, 440, 441])
+  const take = client.prepare(rows[0])!
+  await take.execute()
+  expect(writes).toEqual([])
+  await act(async () => {
+    await take.execute(true)
+  })
+  expect(await screen.findByRole("button", { name: "Release Control" })).toBeVisible()
+  context.publish({ focus: runtimeTarget(8, session) })
+  const [release] = await search()
+  expect(release.inventory).toEqual([439])
+  await act(async () => {
+    await client.prepare(release)!.execute()
+  })
+  await screen.findByRole("button", { name: "Take Control" })
+  context.publish({ focus: runtimeTarget(8, session) })
+  const capture = (await search("Capture frame"))[0]
+  await act(async () => {
+    await client.prepare(capture)!.execute()
+  })
+  await screen.findByText("Captured")
+  const download = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {})
+  const create = vi.fn(() => "blob:logs")
+  vi.stubGlobal(
+    "URL",
+    class extends URL {
+      static createObjectURL = create
+      static revokeObjectURL = vi.fn()
+    }
+  )
+  const logs = (await search("Download logs"))[0]
+  await client.prepare(logs)!.execute()
+  expect(download.mock.instances[0]).toMatchObject({ download: "runtime-101.log" })
+  expect(writes).toEqual(["take_control", "release_control", "capture"].map((key) => "/api/v1/app/chats/8/runtime_sessions/101/" + key))
+  const stale = client.prepare((await search("Take control"))[0])!
+  context.publish({ focus: runtimeTarget(8, sessionFixture({ id: 202 })) })
+  expect(await stale.execute(true)).toBeUndefined()
+  expect(await search()).toEqual([])
 })

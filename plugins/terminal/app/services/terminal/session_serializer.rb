@@ -11,6 +11,7 @@ module Terminal
     def render
       {
         id: @session.id,
+        revision: SessionActions.revision(@session),
         name: @session.name,
         working_directory: @session.working_directory,
         relay_address: @session.relay_address,
