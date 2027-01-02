@@ -77,7 +77,14 @@ export type DiffReviewThread = {
   workflowState?: string | null
 }
 
+export type FileDisclosure = {
+  reveal?: { path: string; focus: (file: HTMLElement) => void }
+  collapsed: ReadonlySet<string>
+  setCollapsed(path: string, collapsed: boolean): void
+}
+
 export type ReviewableDiffProps = {
+  disclosure?: FileDisclosure
   annotations?: Record<string, Record<string, LineAnnotation>> | Record<string, LineAnnotation> | null
   changedFilesPopup?: boolean
   className?: string
@@ -346,6 +353,7 @@ function estimateFileSectionHeight(
 }
 
 export function ReviewableDiff({
+  disclosure,
   annotations,
   changedFilesPopup = false,
   className,
@@ -484,6 +492,9 @@ export function ReviewableDiff({
   // range instead of being silently dropped.
   const pendingScrollTarget = useRef<string | null>(null)
   useEffect(() => {
+    if (disclosure?.reveal) pendingScrollTarget.current = disclosure.reveal.path
+  }, [disclosure?.reveal])
+  useEffect(() => {
     if (selectedPath) pendingScrollTarget.current = selectedPath
   }, [selectedPath])
   useEffect(() => {
@@ -500,7 +511,8 @@ export function ReviewableDiff({
       "diff_review.anchor_scroll",
       () => {
         if (scroll === "natural") {
-          document.querySelector(`[data-diff-file="${CSS.escape(target)}"]`)?.scrollIntoView({ block: "start" })
+          const file = containerRef.current?.querySelector<HTMLElement>(`[data-diff-file="${CSS.escape(target)}"]`)
+          if (disclosure?.reveal?.path !== target) file?.scrollIntoView({ block: "start" })
         } else {
           virtualizer.scrollToIndex(index, { align: "start" })
         }
@@ -675,6 +687,8 @@ export function ReviewableDiff({
         <DiffFileSection
           annotations={annotationsForFile(annotations, file.path)}
           cache={fileCache.current}
+          containerRef={containerRef}
+          disclosure={disclosure}
           comments={comments?.[file.path]}
           composingBody={composingBody}
           composingDiscussError={composingDiscussError}
@@ -1177,6 +1191,8 @@ type FileContextState = {
 // naturally scoped and reset (via the `key={file.path}` on the parent's
 // list) whenever the underlying file actually changes.
 function DiffFileSection({
+  containerRef,
+  disclosure,
   annotations,
   cache,
   comments,
@@ -1220,6 +1236,8 @@ function DiffFileSection({
 }: {
   annotations?: Record<string, LineAnnotation>
   cache: Map<string, FileCacheEntry>
+  containerRef: RefObject<HTMLDivElement | null>
+  disclosure?: FileDisclosure
   comments?: Record<string, DiffReviewThread[]>
   composingBody?: string
   composingDiscussError?: Error | null
@@ -1282,13 +1300,14 @@ function DiffFileSection({
   const forceLoaded = cacheEntry.forceLoaded
   const shouldAutoLoadPatch =
     file.patch == null && file.patch_bytes != null && file.patch_status == null && (!file.generated || forceLoaded) && !file.is_image && Boolean(onLoadFileDiff)
-  const collapsed = cacheEntry.collapsed
+  const collapsed = disclosure?.collapsed.has(file.path) ?? cacheEntry.collapsed
   const contextState = cacheEntry.contextState
   function setForceLoaded(value: boolean) {
     updateCacheEntry({ forceLoaded: value })
   }
   function setCollapsed(value: boolean) {
-    updateCacheEntry({ collapsed: value })
+    if (disclosure) disclosure.setCollapsed(file.path, value)
+    else updateCacheEntry({ collapsed: value })
   }
   function setRenderMode(value: "code" | "preview") {
     updateCacheEntry({ renderMode: value })
@@ -1385,6 +1404,16 @@ function DiffFileSection({
     autoLoadedPatchSource.current = patchSource
     void loadFullDiff()
   }, [patchSource, shouldAutoLoadPatch])
+
+  // The file can mount before its rows. Only this section re-renders when
+  // the lazy patch settles, so finish navigation here after that commit.
+  const reveal = disclosure?.reveal
+  const waitingForPatch = patchLoadState === "loading" || (shouldAutoLoadPatch && effectiveFile.patch == null && patchLoadState === "idle")
+  useEffect(() => {
+    if (!reveal || reveal.path !== file.path || !selected || collapsed || waitingForPatch) return
+    const section = containerRef.current?.querySelector<HTMLElement>(`[data-diff-file="${CSS.escape(file.path)}"]`)
+    if (section) reveal.focus(section)
+  }, [reveal, file.path, selected, collapsed, waitingForPatch, containerRef])
 
   useEffect(() => {
     if (

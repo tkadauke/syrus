@@ -13,7 +13,7 @@ import { hasDismissLayers } from "@app/lib/dismissLayers"
 import { normalizeJobDetailPayload } from "@app/lib/entityStore"
 import { Markdown } from "@app/lib/Markdown"
 import { routePrefix, withRoutePrefix } from "@app/lib/routing"
-import { ReviewWorkspace as CanonicalReviewWorkspace } from "@app/routes/jobDetail/ReviewWorkspace"
+import { ControlledReview, QueueActions } from "./ReviewControls"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { type PointerEvent as ReactPointerEvent, type ReactNode, useCallback, useEffect, useRef, useState } from "react"
 import { Link, Navigate, useLocation, useNavigate, useNavigationType, useParams } from "react-router-dom"
@@ -144,26 +144,7 @@ export default function ReviewWorkspaceRoute() {
           <span className="text-sm text-text-secondary">{t("position", { current: jobs.indexOf(active) + 1, count: jobs.length })}</span>
         </div>
         <div className="flex items-center gap-1">
-          {jobs.length > 1 ? (
-            <>
-              <button
-                aria-label={t("previous_job")}
-                className="min-h-11 min-w-11 rounded border border-border bg-surface px-2 text-sm lg:hidden"
-                onClick={() => selectJob(-1)}
-                type="button"
-              >
-                ↑
-              </button>
-              <button
-                aria-label={t("next_job")}
-                className="min-h-11 min-w-11 rounded border border-border bg-surface px-2 text-sm lg:hidden"
-                onClick={() => selectJob(1)}
-                type="button"
-              >
-                ↓
-              </button>
-            </>
-          ) : null}
+          <QueueActions active={active} jobs={jobs} selectJob={selectJob} enabled={review.isSuccess} />
           <button
             aria-label={t("details")}
             className="min-h-11 min-w-11 rounded border border-border bg-surface px-2 text-sm lg:hidden"
@@ -532,7 +513,7 @@ function DetailsSheet({
           {t("gesture_help")}
         </button>
         <div className="mt-4 w-full min-w-0 max-w-full" data-testid="mobile-details-content">
-          <CanonicalReviewWorkspace key={job.id} payload={payload} />
+          <ControlledReview key={job.id} payload={payload} />
         </div>
       </section>
     </div>
@@ -661,7 +642,7 @@ function JobReview({
         <h1 className="mt-1 min-w-0 break-words text-2xl font-semibold tracking-tight [overflow-wrap:anywhere]">{job.title}</h1>
       </div>
       {isDesktop ? (
-        <CanonicalReviewWorkspace
+        <ControlledReview
           key={job.id}
           conversationPortalTarget={conversationTarget}
           payload={detail.data}

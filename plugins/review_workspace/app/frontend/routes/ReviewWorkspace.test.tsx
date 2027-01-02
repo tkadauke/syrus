@@ -5,12 +5,13 @@ import { createPortal } from "react-dom"
 import { useState } from "react"
 import { createMemoryRouter, Link, MemoryRouter, Route, RouterProvider, Routes, useLocation } from "react-router-dom"
 import { afterEach, describe, expect, it, vi } from "vitest"
+import { ActionScope } from "@app/actions/ActionScope"
 import i18n from "@app/i18n"
 import { ShortcutsHelpModal } from "@app/components/ShortcutsHelpModal"
 import { ShortcutsProvider, useShortcut } from "@app/contexts/ShortcutsContext"
 import { ApiError } from "@app/api/client"
 import { registerDismissLayer } from "@app/lib/dismissLayers"
-import ReviewWorkspaceRoute from "./ReviewWorkspace"
+import WorkspaceRoute from "./ReviewWorkspace"
 import { resetReviewSessionStoreForTests } from "../lib/reviewSession"
 
 class TestPointerEvent extends MouseEvent {
@@ -88,6 +89,14 @@ afterEach(() => {
   vi.useRealTimers()
   vi.restoreAllMocks()
 })
+
+function ReviewWorkspaceRoute() {
+  return (
+    <ActionScope bootstrap={{ current_user: { id: 1, role: "user", admin: false, locale: "en" }, app: { enabled_plugins: ["review_workspace"] } }}>
+      <WorkspaceRoute />
+    </ActionScope>
+  )
+}
 
 function ShortcutHelp() {
   const [open, setOpen] = useState(false)
@@ -173,7 +182,7 @@ describe("ReviewWorkspaceRoute", () => {
     fireEvent.click(screen.getByRole("link", { name: "Enter review" }))
 
     await screen.findByRole("heading", { name: "Review 1" })
-    fireEvent.click(screen.getByRole("button", { name: "Next Job" }))
+    fireEvent.click(screen.getByRole("button", { name: "Next pending review" }))
     await screen.findByRole("heading", { name: "Review 2" })
     let card = screen.getByTestId("mobile-review-card")
     fireEvent.pointerDown(card, { clientX: 150, clientY: 250, pointerId: 31, pointerType: "touch" })
@@ -198,7 +207,7 @@ describe("ReviewWorkspaceRoute", () => {
     fireEvent.click(screen.getByRole("link", { name: "Enter review" }))
     await waitFor(() => expect(router.state.location.pathname).toBe("/review/JOB-42"))
     await screen.findByRole("heading", { name: "Review 1" })
-    fireEvent.click(screen.getByRole("button", { name: "Next Job" }))
+    fireEvent.click(screen.getByRole("button", { name: "Next pending review" }))
     await waitFor(() => expect(router.state.location.pathname).toBe("/review/JOB-43"))
 
     fireEvent.click(screen.getByRole("button", { name: "Exit review workspace" }))
@@ -212,7 +221,7 @@ describe("ReviewWorkspaceRoute", () => {
     const router = renderSessionRouter("/repositories/7", "/review/JOB-42")
     fireEvent.click(screen.getByRole("link", { name: "Enter review" }))
     await screen.findByRole("heading", { name: "Review 1" })
-    fireEvent.click(screen.getByRole("button", { name: "Next Job" }))
+    fireEvent.click(screen.getByRole("button", { name: "Next pending review" }))
     await screen.findByRole("heading", { name: "Review 2" })
 
     await router.navigate(-1)
@@ -1112,17 +1121,17 @@ describe("ReviewWorkspaceRoute", () => {
     renderRoute("/review/JOB-42")
 
     expect(await screen.findByText("1 of 3")).toHaveClass("sr-only")
-    fireEvent.click(screen.getByRole("button", { name: "Next Job" }))
+    fireEvent.click(screen.getByRole("button", { name: "Next pending review" }))
     expect(await screen.findByRole("heading", { name: "Review next" })).toBeInTheDocument()
     expect(await screen.findByText("1 of 1")).toHaveClass("sr-only")
     expect(screen.queryByRole("group", { name: "Choose visual evidence" })).not.toBeInTheDocument()
-    fireEvent.click(screen.getByRole("button", { name: "Previous Job" }))
+    fireEvent.click(screen.getByRole("button", { name: "Previous pending review" }))
     expect(await screen.findByRole("heading", { name: "Review me" })).toBeInTheDocument()
     const carousel = configureCarousel(300)
     fireEvent.click(screen.getByRole("button", { name: "Show visual evidence 3 of 3" }))
     await waitFor(() => expect(screen.getByText("3 of 3")).toBeInTheDocument())
 
-    fireEvent.click(screen.getByRole("button", { name: "Next Job" }))
+    fireEvent.click(screen.getByRole("button", { name: "Next pending review" }))
 
     expect(await screen.findByRole("heading", { name: "Review next" })).toBeInTheDocument()
     expect(screen.getByText("1 of 1")).toBeInTheDocument()
@@ -1226,7 +1235,7 @@ describe("ReviewWorkspaceRoute", () => {
     expect(first.image.style.transform).toBe("")
     pinch(first.frame)
     expect(screen.getByRole("button", { name: "Reset zoom" })).toBeInTheDocument()
-    fireEvent.click(screen.getByRole("button", { name: "Next Job" }))
+    fireEvent.click(screen.getByRole("button", { name: "Next pending review" }))
     await screen.findByRole("heading", { name: "Review next" })
     await screen.findByText("1 of 2")
     expect(screen.queryByRole("button", { name: "Reset zoom" })).not.toBeInTheDocument()

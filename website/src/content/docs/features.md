@@ -231,6 +231,17 @@ actionable count and links into Review. The Review route remains available
 independently of the dashboard, so replacing or disabling the dashboard does
 not remove direct links or the sidebar destination.
 
+Use **Previous pending review** and **Next pending review** in the header
+to cycle through the queue. On small screens, use the up and down arrows.
+The header tells you when there are no other pending reviews.
+
+Open **Review controls** above the diff to filter the current Job’s comments
+by reviewer or show only unresolved threads. **Clear filters** restores the
+conversation. Filtering leaves all drafts in the submission. You can expand
+or collapse every file, move between changes in file order, and switch
+between split and unified views on wider screens. Change navigation waits
+for the destination file to load before focusing its first or last change.
+
 Review opens as a full-screen, distraction-free workspace with the eligible
 Job rail, canonical Job review evidence and source diff, and approval and
 feedback controls. Visual evidence, diff versions, annotations, and

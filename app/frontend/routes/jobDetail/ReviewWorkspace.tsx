@@ -1,5 +1,5 @@
 import { keepPreviousData, useQuery } from "@tanstack/react-query"
-import type { KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent, RefObject } from "react"
+import type { ReactNode, KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent, RefObject } from "react"
 import { useEffect, useId, useMemo, useRef, useState } from "react"
 import { createPortal } from "react-dom"
 import { Button } from "../../components/Button"
@@ -31,7 +31,14 @@ import {
 } from "../../api/jobs"
 import { DEFAULT_REVIEW_DIFF_SETTINGS, fetchReviewDiffSettings, type ReviewDiffSettings } from "../../api/reviewDiffSettings"
 import { ImageDiffThumbnails, renderedFileKind } from "../../components/diff/ImageDiffThumbnails"
-import { ReviewableDiff, diffLineMetricProvidersForReview, type DiffLineMetricProvider, type DiffLineSelection } from "../../components/diff/ReviewableDiff"
+import {
+  type FileDisclosure,
+  ReviewableDiff,
+  sortReviewFiles,
+  diffLineMetricProvidersForReview,
+  type DiffLineMetricProvider,
+  type DiffLineSelection
+} from "../../components/diff/ReviewableDiff"
 import { useOptionalShortcut } from "../../contexts/ShortcutsContext"
 import { useResizableSplitter } from "../chat/useResizableSplitter"
 import { useMediaQuery } from "../dashboard/components"
@@ -111,7 +118,21 @@ export async function fetchProfiledSourceDiff(jobId: string, search = "") {
   }
 }
 
+export type ReviewViewState = {
+  version: string
+  comments?: DiffReviewComment[]
+  paths: string[]
+  selectedPath: string | null
+  revealPath: (path: string, focus: (file: HTMLElement) => void) => void
+  settingsStatus: "pending" | "error" | "success"
+  settings: ReviewDiffSettings
+  ready: boolean
+}
+
 export function ReviewWorkspace({
+  commentFilter,
+  disclosure,
+  renderControls,
   conversationPortalTarget = null,
   diffLineMetricProviders,
   payload,
@@ -119,6 +140,9 @@ export function ReviewWorkspace({
   showEmptyVisualEvidence = false,
   visualEvidenceNavigation
 }: {
+  commentFilter?: (comment: DiffReviewComment) => boolean
+  disclosure?: FileDisclosure
+  renderControls?: (view: ReviewViewState) => ReactNode
   conversationPortalTarget?: Element | null
   diffLineMetricProviders?: DiffLineMetricProvider[]
   payload: JobDetailPayload
@@ -218,6 +242,19 @@ export function ReviewWorkspace({
   const activeReviewAnnotations = activeDiff?.review_annotations ?? EMPTY_REVIEW_ANNOTATIONS
   const activeBaseContentRef = activeDiff?.base_sha ?? activeDiff?.base_ref ?? null
   const activeHeadContentRef = activeDiff?.head_sha ?? activeDiff?.head_ref ?? null
+  const viewVersion = JSON.stringify([activeVersionId, activeBaseContentRef, activeHeadContentRef, selectedRange])
+  const [request, setRequest] = useState<FileDisclosure["reveal"] & { version: string }>()
+  const reveal =
+    request &&
+    request.version === viewVersion &&
+    request.path === selectedPath &&
+    !disclosure?.collapsed.has(request.path) &&
+    activeDiff?.files.some((file) => file.path === request.path)
+      ? request
+      : undefined
+  useEffect(() => {
+    if (request && !reveal) setRequest(undefined)
+  }, [request, reveal])
   const sidebarReviewAnnotationCounts =
     activeReviewAnnotations.sidebar_counts && activeReviewAnnotations.sidebar_counts.length > 0
       ? activeReviewAnnotations.sidebar_counts
@@ -235,6 +272,7 @@ export function ReviewWorkspace({
     jobId,
     chatFeedback: payload.feedback_history.filter((entry) => entry.kind === "chat_feedback"),
     commentSurfaces: REVIEW_COMMENT_SURFACES,
+    commentFilter,
     onNavigateToFile: setSelectedPath,
     onViewCommentVersion: viewCommentVersion,
     reviewAnnotationActions: activeReviewAnnotations.actions,
@@ -469,6 +507,37 @@ export function ReviewWorkspace({
                   </Button>
                 </div>
               </div>
+              {renderControls?.({
+                version: viewVersion,
+                comments:
+                  activeVersionId && feedback.commentsQuery.isSuccess && feedback.commentsQuery.data.job_id === jobId
+                    ? feedback.commentsQuery.data.comments
+                    : undefined,
+                paths: sortReviewFiles(activeDiff.files, reviewSettings.file_sort).map((file) => file.path),
+                selectedPath,
+                revealPath(path, focus) {
+                  setSelectedPath(path)
+                  setRequest({
+                    path,
+                    version: viewVersion,
+                    focus(file) {
+                      setRequest(undefined)
+                      focus(file)
+                    }
+                  })
+                },
+                settingsStatus: settingsQuery.status,
+                settings: reviewSettings,
+                ready:
+                  sourceDiff.data.job_id === jobId &&
+                  activeDiff.job_id === jobId &&
+                  !sourceDiff.isPlaceholderData &&
+                  !sourceDiff.isFetching &&
+                  !historicalVersion.isFetching &&
+                  !historicalVersion.isError &&
+                  !rangeDiff.isFetching &&
+                  (!historicalVersionSelected || historicalVersionBelongsToJob)
+              })}
               <div className="text-xs">
                 <DiffReviewVersionSelector
                   disabled={sourceDiff.isFetching || historicalVersion.isFetching || rangeDiff.isFetching}
@@ -517,6 +586,8 @@ export function ReviewWorkspace({
         */}
           <Section.Root className={`min-w-0 max-w-full ${SURFACE_CLIP_ROUNDED_CLASS}`} data-testid="review-diff-natural-scroll-panel" padding="none">
             <ReviewableDiff
+              key={disclosure ? viewVersion : undefined}
+              disclosure={disclosure && { ...disclosure, reveal }}
               changedFilesPopup={reviewSettings.file_list}
               comments={feedback.diffThreads}
               composingBody={feedback.composingBody}
