@@ -53,6 +53,25 @@ module Coworkers
             coworker_chat&.main? || parent_archived?
           end
 
+          # Take the same parent lock as BranchLifecycle before touching a
+          # session or participant. A preloaded parent may already be stale.
+          define_method(:with_parent_archive_lock) do |visibility_only:, &mutation|
+            link = coworker_chat
+            unless link
+              mutation.call
+              next true
+            end
+
+            Coworkers::Coworker.transaction do
+              parent = Coworkers::Coworker.lock.find_by(id: link.coworker_id)
+              next false unless parent && parent.state != "archived"
+              next false if link.main? && !visibility_only
+
+              mutation.call
+              true
+            end
+          end
+
           define_method(:coworker) do
             coworker_chat&.coworker || ::Coworker::Syrus.for(user)
           end
@@ -95,7 +114,7 @@ module Coworkers
 
         -> do
           Syrus::Host::ChatMessages.remove_after_commit_on_create(:delegate_coworker_mention)
-          %i[parent_archived? managed_chat_archive? coworker ephemeral_agent_turn? owner_facing_chat_session workspace_file_read_policy coworker_workspace? coworker_workspace_repository coworker_workspace_repository_id].each do |method|
+          %i[with_parent_archive_lock parent_archived? managed_chat_archive? coworker ephemeral_agent_turn? owner_facing_chat_session workspace_file_read_policy coworker_workspace? coworker_workspace_repository coworker_workspace_repository_id].each do |method|
             Syrus::Host::ChatSessions.extend_model { remove_method(method) if instance_methods(false).include?(method) }
           end
         end
