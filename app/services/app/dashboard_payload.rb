@@ -45,14 +45,14 @@ module App
 
     # Discovery must be read-only. The single-record active_runtime_work?
     # fallback synchronizes terminal workflows, so use the list snapshot.
-    def selection_capabilities(jobs)
+    def selection_capabilities(jobs, policies)
       ids = jobs.map(&:id)
       snapshot = WorkUnits::Ownership.snapshot_for_job_ids(ids)
       running = Run.where(job_id: ids, state: "running").distinct.pluck(:job_id)
       @job_runtime_active_job_ids = (running | snapshot.runnable_job_ids.to_a).index_with(true)
       @job_runtime_active_landing_work_by_job_id = snapshot.active_landing_work_by_job_id
       @job_runtime_latest_workflows_by_job_id = latest_workflows_for_jobs(jobs)
-      jobs.map { |job| dashboard_job_bulk_actions(job) }
+      jobs.zip(policies).map { |job, policy| dashboard_job_bulk_actions(job, policy) }
     end
 
     def call

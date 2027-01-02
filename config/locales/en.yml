@@ -725,6 +725,7 @@ en:
       select_job: "Select at least one job."
       select_epic: "Select at least one Epic."
       choose_bulk_action: "Choose a bulk action."
+      selection_votes: "Votes recorded. Approved Jobs: %{approved}. Awaiting further approval: %{pending}."
       selection_blocked: "This action is unavailable for one or more selected Jobs."
       jobs_added: "Selected Jobs added to %{epic}."
       bulk_lock_conflict: "The selected jobs changed concurrently. Retry the bulk action."

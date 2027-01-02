@@ -21,7 +21,10 @@ Job IDs before confirming a change. If a Job changes or becomes inaccessible,
 refresh and check the selection again. **Add to epic** accepts unassigned
 backlog Jobs with the same repository and owner. **Export selection** downloads
 the displayed selection as CSV or JSON. Review approvals open a separate
-screen where you can inspect each Job before committing approvals.
+screen that shows the latest implementation diff and commit for each Job.
+If the commit changes, reopen the review. Each vote follows the repository's
+review policy. Jobs awaiting another vote stay implemented. Epics with open
+Jobs owned by someone else are excluded from the destination list.
 
 In the Dashboard Jobs list, **Latest** shows the running Workflow’s current
 step and how many top-level steps are done. Skipped steps count as resolved.

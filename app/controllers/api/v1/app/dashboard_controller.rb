@@ -224,7 +224,11 @@ module Api
             raise stale unless rows.size == targets.size && targets.all? { |row| rows[row["id"]] && provider.revision(rows[row["id"]]) == row["revision"] }
             selection = provider.new(Current.user, rows.values)
             raise stale unless selection.availability[key] == true
-            return bulk_review_approval(jobs) if key == "review_approve"
+            if key == "review_approve"
+              runs = selection.review_runs
+              reviews = rows.values.map { |job| review_job_json(job, runs.fetch(job.id) { raise stale }) }
+              return render json: { message: dashboard_t("review_selected"), action: key, review_jobs: reviews }
+            end
 
             options = {
               "retry_provider" => -> { Current.user.configured_agent_providers.map { |name| [ name, name.titleize ] } },
@@ -254,13 +258,10 @@ module Api
               owner = User.find_by(id: params[:owner_user_id])
               raise stale unless owner && records.all? { |job| job.repository.member_at_least?(owner, "read") }
             end
-            if key == "commit_review_approval"
-              choices = request.request_parameters["approval_choices"]
-              raise stale unless choices == records.to_h { |job| [ job.id.to_s, "approve" ] }
-              revisions = request.request_parameters["review_revisions"]
-              raise stale unless revisions == records.to_h { |job| [ job.id.to_s, review_revision(job) ] }
-            end
-            if key == "add_to_epic"
+            if %w[approve commit_review_approval].include?(key)
+              approve_selection(records, selection, key)
+            elsif key == "add_to_epic"
+              raise stale unless records.all?(&:definition_editable?)
               raise stale unless epic && selection.epics.exists?(epic.id) && EpicPolicy.new(user, epic).write?
               records.each do |job|
                 job.update!(epic: epic)
@@ -828,14 +829,6 @@ module Api
         end
 
         def bulk_github_approval_note(jobs)
-          if @selected_ids
-            # Never publish a GitHub approval for a rolled-back selection.
-            ActiveRecord.after_all_transactions_commit do
-              jobs.each { |job| Job::ApprovalPropagator.approve(job, user: Current.user) }
-            end
-            return
-          end
-
           results = jobs.map { |job| Job::ApprovalPropagator.approve(job, user: Current.user) }
           successes = results.count(&:success?)
           failures = results.select(&:failure?)
@@ -890,12 +883,37 @@ module Api
           }.merge(extra)
         end
 
-        def review_revision(job)
-          run = job.initial_run
-          Digest::SHA256.hexdigest([ run&.id, run&.agent_diff, job.pr_number, job.branch_name ].to_json)
+        def approve_selection(records, selection, key)
+          stale = Syrus::Host::Actions::Stale
+          runs = {}
+          if key == "commit_review_approval"
+            choices = request.request_parameters["approval_choices"]
+            raise stale unless choices == records.to_h { |job| [ job.id.to_s, "approve" ] }
+            runs = selection.review_runs
+            revisions = records.to_h { |job| [ job.id.to_s, review_revision(job, runs.fetch(job.id) { raise stale }) ] }
+            raise stale unless revisions == request.request_parameters["review_revisions"]
+          end
+
+          batch_id = SecureRandom.uuid
+          transitioned = records.filter_map do |job|
+            result = Jobs::ApprovalCommand.call(job:, user: Current.user, via: "bulk", require_auto_merge: true,
+              expected_head: runs[job.id]&.head_sha, evidence: { "batch_id" => batch_id })
+            raise stale unless result.success?
+            job.id if result.transitioned?
+          end
+          pending = records.map(&:id) - transitioned
+          render_bulk_success(dashboard_t("selection_votes", approved: transitioned.size, pending: pending.size),
+            affected_job_ids: records.map(&:id), action: key,
+            extra: { batch_id:, approved_job_ids: transitioned, pending_job_ids: pending })
+        rescue Jobs::ApprovalCommand::AutoMergeDisabled
+          raise Syrus::Host::Actions::Stale
         end
 
-        def review_job_json(job)
+        def review_revision(job, run)
+          Digest::SHA256.hexdigest([ run.id, run.head_sha, run.agent_diff, job.pr_number, job.branch_name ].to_json)
+        end
+
+        def review_job_json(job, run = nil)
           {
             id: job.id,
             title: job.issue_title.to_s,
@@ -905,9 +923,8 @@ module Api
               id: job.repository.id,
               slug: job.repository.slug
             },
-            review_revision: review_revision(job),
-            diff: job.initial_run&.agent_diff.to_s
-          }
+            diff: (run || job.initial_run)&.agent_diff.to_s
+          }.merge(run ? { review_revision: review_revision(job, run), head_sha: run.head_sha } : {})
         end
       end
     end

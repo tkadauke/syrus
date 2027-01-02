@@ -5,7 +5,7 @@ import type { DashboardEpicItem, DashboardJobItem, DashboardPayload } from "../.
 import type { NavigateFunction } from "react-router-dom"
 import type { QueryClient } from "@tanstack/react-query"
 
-export type Review = { review_revision: string; id: number; title: string; diff: string; job_path: string; repository: { slug: string } }
+export type Review = { head_sha: string; review_revision: string; id: number; title: string; diff: string; job_path: string; repository: { slug: string } }
 export type DashboardBinding = {
   payload: DashboardPayload
   pathname: string

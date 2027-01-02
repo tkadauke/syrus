@@ -376,6 +376,7 @@ function ReviewScreen({ decision, prefix }: { decision: Decision; prefix: string
             <a className="text-brand" href={withRoutePrefix(job.job_path, prefix)} target="_blank" rel="noreferrer">
               JOB-{job.id} · {job.repository.slug} · {job.title}
             </a>
+            <code className="block wrap-anywhere text-xs text-text-secondary">{job.head_sha}</code>
             <pre className="overflow-x-auto bg-surface-raised p-3 text-xs">{job.diff || t("actions.no_diff")}</pre>
             <Checkbox
               label={t("approve") + " JOB-" + job.id}

@@ -136,26 +136,25 @@ module App
         job.can_add_job_approval?(user)
       end
 
-      def dashboard_job_can_release_from_backlog?(job)
+      def dashboard_job_can_release_from_backlog?(job, policy)
         job.backlog? &&
           job.open? &&
           !dashboard_job_active_runtime_work?(job) &&
           job.may_release_from_backlog? &&
-          JobPolicy.new(user, job).write?
+          policy.write?
       end
 
-      def dashboard_job_can_move_to_backlog?(job)
+      def dashboard_job_can_move_to_backlog?(job, policy)
         job.open? &&
           job.state.in?(%w[needs_triage triaging blocked_by_epic queued]) &&
           job.pr_number.blank? &&
           job.external_pr_number.blank? &&
           job.fork_review_pr_number.blank? &&
           !dashboard_job_active_runtime_work?(job) &&
-          JobPolicy.new(user, job).write?
+          policy.write?
       end
 
-      def dashboard_job_bulk_actions(job)
-        policy = JobPolicy.new(user, job)
+      def dashboard_job_bulk_actions(job, policy = JobPolicy.new(user, job))
         writable = policy.manage_execution?
         active_runtime_work = dashboard_job_active_runtime_work?(job)
         latest_workflow = latest_workflow_for(job)
@@ -163,8 +162,8 @@ module App
 
         {
           retry: writable && dashboard_job_can_retry?(job, active_runtime_work: active_runtime_work, latest_workflow: latest_workflow),
-          release_from_backlog: dashboard_job_can_release_from_backlog?(job),
-          move_to_backlog: dashboard_job_can_move_to_backlog?(job),
+          release_from_backlog: dashboard_job_can_release_from_backlog?(job, policy),
+          move_to_backlog: dashboard_job_can_move_to_backlog?(job, policy),
           pause: writable && open && !job.manual_paused?,
           unpause: writable && open && job.manual_paused?,
           claim: policy.claim? && job.claimed_by_user_id.blank?,

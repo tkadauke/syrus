@@ -153,12 +153,39 @@ it("does not offer folder mutations for a built-in or actions for placeholder ro
   expect(view.commands(store.snapshot())).toEqual([])
 })
 
+it("confirms Approve reviews before opening the screen and cancels without a vote", async () => {
+  setup()
+  const send = vi.spyOn(api, "postJson").mockImplementation(async (path) => {
+    if (path.endsWith("discover")) return { rows: [{ key: "review_approve" }] }
+    return {
+      review_jobs: [9, 4].map((id) => ({
+        id,
+        title: "Review",
+        diff: "patch " + id,
+        head_sha: "head-" + id,
+        job_path: "/jobs/" + id,
+        repository: { slug: "owner/project" },
+        review_revision: "revision" + id
+      }))
+    }
+  })
+  await choose(/Select all visible rows/)
+  await choose(/Approve reviews/)
+  expect(screen.getByText("JOB-9, JOB-4")).toBeVisible()
+  fireEvent.click(screen.getByRole("button", { name: "Confirm" }))
+  expect(await screen.findByText("patch 9")).toBeVisible()
+  fireEvent.click(screen.getByRole("button", { name: "Cancel" }))
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
+  expect(send.mock.calls.filter(([url]) => url.endsWith("/bulk")).map(([, body]) => body)).toEqual([expect.objectContaining({ bulk_action: "review_approve" })])
+})
+
 it("opens the dedicated review screen with every diff and requires all approvals", async () => {
   setup()
   const reviews = [9, 4].map((id) => ({
     id,
     title: "Review",
     diff: "diff " + id,
+    head_sha: "commit-" + id,
     job_path: "/jobs/" + id,
     repository: { slug: "owner/project" },
     review_revision: "review" + id
@@ -172,6 +199,8 @@ it("opens the dedicated review screen with every diff and requires all approvals
   await choose(/Commit review approvals/)
   expect(await screen.findByText("diff 9")).toBeVisible()
   expect(screen.getByText("diff 4")).toBeVisible()
+  expect(screen.getByText("commit-9")).toBeVisible()
+  expect(screen.getByText("commit-4")).toBeVisible()
   const dialog = within(screen.getByRole("dialog"))
   const commit = dialog.getByRole("button", { name: "Commit review approvals" })
   fireEvent.click(dialog.getByRole("checkbox", { name: /JOB-4/ }))

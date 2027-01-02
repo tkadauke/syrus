@@ -691,6 +691,7 @@ de:
       select_job: "Wähle mindestens einen Job aus."
       select_epic: "Wähle mindestens ein Epic aus."
       choose_bulk_action: "Wähle eine Sammelaktion aus."
+      selection_votes: "Stimmen gespeichert. Genehmigte Jobs: %{approved}. Weitere Zustimmung erforderlich: %{pending}."
       selection_blocked: "Diese Aktion ist für mindestens einen ausgewählten Job nicht verfügbar."
       jobs_added: "Ausgewählte Jobs zu %{epic} hinzugefügt."
       bulk_lock_conflict: "Die ausgewählten Jobs wurden gleichzeitig geändert. Versuche die Sammelaktion erneut."

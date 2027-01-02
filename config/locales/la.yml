@@ -691,6 +691,7 @@ la:
       select_job: "Elige saltem unum Job."
       select_epic: "Elige saltem unum Epic."
       choose_bulk_action: "Elige actionem collectivam."
+      selection_votes: "Suffragia relata sunt. Opera approbata: %{approved}. Aliam approbationem exspectant: %{pending}."
       selection_blocked: "Haec actio uni vel pluribus operibus selectis non licet."
       jobs_added: "Opera selecta ad %{epic} addita sunt."
       bulk_lock_conflict: "Jobs electa simul mutata sunt. Actionem collectivam iterum tenta."
