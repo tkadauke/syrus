@@ -1,5 +1,10 @@
 {
   "graph": {
+    "ask": "Agentem roga",
+    "request": "Petitio",
+    "prompt": "Versionem novissimam inspice et observationes novas adde quas ex fontibus permissis comprobare potes. Si data vel accessus desunt, me prius roga.",
+    "askHelp": "Nota et petitio tua ad novum colloquium repositorii mittuntur. Accessus a permissionibus praesentibus pendet. Observatio continua non sponte incipit.",
+    "send": "Ad novum colloquium mitte",
     "invalidMarker": "Titulum et initium cum zona temporis inscribe. Finis posterior esse debet.",
     "bar": "Columnae",
     "scatter": "Puncta",

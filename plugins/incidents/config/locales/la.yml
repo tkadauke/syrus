@@ -1,5 +1,6 @@
 la:
   incidents:
+    graph_append: "Observationes additae · %{count}"
     graph_edit: "Diagramma mutatum"
     graph_archive: "Diagramma reconditum"
     graph_restore: "Versio %{version} restituta"

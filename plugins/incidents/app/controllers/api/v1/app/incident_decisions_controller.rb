@@ -118,6 +118,17 @@ module Api
             attachment_id: params[:attachment_id], revision: params[:revision], confirmed: params[:confirmed])
         end
 
+        def graph_card
+          incident_id, pairs = Syrus::Host::McpTools.private_card_reference(params[:chat_id], "incidents.graphs", params[:token])
+          raise ActiveRecord::RecordNotFound unless incident_id
+
+          incident = ::Incidents::Policy.new(@human).find!(incident_id)
+          roots = ::Incidents::TimelineEntry.where(incident: incident).where.not(body: nil).select(:id)
+          visible = ::Incidents::GraphSnapshot.where(timeline_entry_id: roots)
+          links = visible.where([ :timeline_entry_id, :version ] => pairs).pluck(:timeline_entry_id, :version) unless pairs.empty?
+          render json: { incident: incident.display_id, links: pairs & Array(links) }
+        end
+
         def graphs
           render json: ::Incidents::Graphs.new(params[:id]).list(pinned: params[:pinned] == "1", before: params[:before], graph: params[:graph], version: params[:version])
         end

@@ -1,5 +1,10 @@
 {
   "graph": {
+    "ask": "Ask an agent",
+    "request": "Request",
+    "prompt": "Check the latest version. Append verified observations from authorized sources. Ask if you need access.",
+    "askHelp": "This sends the reference and your request to a new repository chat. Access depends on current permissions. No monitoring starts automatically.",
+    "send": "Send to new chat",
     "invalidMarker": "Enter a label and a start time with a time zone. Any end time must be later.",
     "bar": "Bar",
     "scatter": "Scatter",

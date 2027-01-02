@@ -29,6 +29,129 @@ RSpec.describe "Incident evidence graphs", type: :request do
     response.parsed_body
   end
 
+  describe "delegated graph tools" do
+    let(:run) { Factories.job_with_run(user:, repository: repo).runs.first }
+    let(:tools) { Incidents::WorkflowToolSet.new }
+    let(:created) { call_tool("create_incident_graph", **payload, expected_version: 0, idempotency_key: "initial") }
+    let(:id) { created.fetch("id") }
+    let(:write) { { id:, audience: payload[:audience], expected_version: 1, idempotency_key: "sample" } }
+    let(:batch) { write.merge(append: [ { name: "Read", unit: "ms", points: [ [ 3000, 4 ], [ 4000, 9 ] ] } ]) }
+
+    def invoke(name, **args)
+      tools.handle(name, { incident: incident.display_id }.merge(args), { run: run })
+    end
+
+    def call_tool(name, **args)
+      result = invoke(name, **args)
+      expect(result.error?).to be_falsey, "#{name} failed: #{result.content}"
+      JSON.parse(result.content.first.fetch(:text))
+    end
+
+    it "registers private plugin cards for all graph operations in chat and coworker grants" do
+      names = %w[list_incident_graphs read_incident_graph list_incident_graph_versions create_incident_graph
+        update_incident_graph restore_incident_graph_version archive_incident_graph]
+      expect(Incidents::ChatToolSet.tool_definitions(tier: :deferred).pluck(:name)).to include(*names)
+      grant = Incidents::ChatToolSet.coworker_grants.find { |row| row[:name] == "incidents.participate" }
+      expect(grant.fetch(:tools)).to include(*names)
+      expect(Syrus::PluginRegistry.private_transcript_tools).to include(*names)
+      report = Admin::McpToolCardCoverage.call(usages: McpToolUsage.none, advertised_tools: names)
+      expect(report.fetch(:unused_advertised_tools)).to all(include(card_status: "registered"))
+    end
+
+    it "publishes each batch once, attributes it and restores the immutable earlier samples" do
+      expect(call_tool("list_incident_graphs").fetch("audience")).to eq(payload[:audience])
+      first = call_tool("read_incident_graph", id:)
+      edit = batch.merge(caption: "Observed", add: [ { name: "Queue", unit: "ms", points: [ [ 4000, 7 ] ] } ])
+      twice = Array.new(2) { call_tool("update_incident_graph", **edit) }
+      expect(twice.pluck("version")).to eq([ 2, 2 ])
+      expect(invoke("update_incident_graph", **edit.merge(caption: "Other")).error?).to be(true)
+      expect(invoke("update_incident_graph", **batch.merge(idempotency_key: "stale")).error?).to be(true)
+      newer = batch.merge(expected_version: 2, idempotency_key: "later")
+      expect(invoke("update_incident_graph", **newer).error?).to be(true)
+      line = batch[:append].first
+      expect(invoke("update_incident_graph", **newer.merge(append: [ line.merge(points: [ [ 3000, 5 ] ]) ])).error?).to be(true)
+      call_tool("update_incident_graph", **newer.merge(append: [ line.merge(points: [ [ 5000, 8 ] ]) ]))
+      current = call_tool("read_incident_graph", id:)
+      expect(current.dig("graph", "series", 0, "points")).to eq(first.dig("graph", "series", 0, "points") + [ [ 4000, 9 ], [ 5000, 8 ] ])
+      expect(current.dig("graph", "series").pluck("name")).to eq(%w[Read Write Queue])
+      expect(call_tool("read_incident_graph", id:, version: 1)["graph"]).to eq(first["graph"])
+      get path.sub(/graphs$/, "timeline")
+      expect(response.parsed_body.fetch("items").select { |item| item["graph_id"] == id }).to match(
+        [ 3, 2, 1 ].map { |v| include("graph_version" => v, "run_id" => run.id, "actor_kind" => "agent") })
+      call_tool("archive_incident_graph", **write.merge(expected_version: 3, idempotency_key: "archive"))
+      call_tool("restore_incident_graph_version", **write.merge(expected_version: 4, idempotency_key: "restore", restore_version: 1))
+      expect(call_tool("read_incident_graph", id:)["graph"]).to include(first["graph"].slice("series", "caption").merge("version" => 5, "archived" => false))
+      history = call_tool("list_incident_graph_versions", id:, limit: 2)
+      expect(history["versions"].pluck("version")).to eq([ 5, 4 ])
+      expect(call_tool("list_incident_graph_versions", id:, before: history.fetch("next_before"))["versions"].pluck("version")).to eq([ 3, 2, 1 ])
+    end
+
+    it "rejects oversized inline batches, foreign uploads and mixed valid and invalid changes atomically" do
+      other = Incidents::Incident.create!(title: "Other", level: "L2", impact: "Slow", lead_user_id: user.id,
+        incident_repositories: [ Incidents::IncidentRepository.new(repository: repo) ])
+      file = call_tool("attach_incident_media", incident: other.display_id, filename: "other.json", body: "Other", idempotency_key: "foreign",
+        data_base64: Base64.strict_encode64(batch.slice(:append).to_json))
+      expect(invoke("update_incident_graph", **write.merge(media_id: file.fetch("media_id"))).error?).to be(true)
+      expect(invoke("update_incident_graph", **batch.merge(add: [ { name: "Write", points: [ [ 5000, 1 ] ], unit: "ms" } ])).error?).to be(true)
+      lines = 4.times.map { |i| { name: "Series #{i}", unit: "ms", points: Array.new(2000) { |t| [ t, 12345 ] } } }
+      expect(invoke("update_incident_graph", **write.merge(series: lines)).error?).to be(true)
+      expect(call_tool("read_incident_graph", id:)["latest"]).to eq(1)
+    end
+
+    it "pages a fixed version and imports replacement series only from visible incident files" do
+      points = (1..105).map { |time| [ time, 3 ] }
+      file = call_tool("attach_incident_media", filename: "samples.json", body: "Metrics", idempotency_key: "file",
+        data_base64: Base64.strict_encode64({ replace: [ { name: "Read", unit: "ms", points: } ] }.to_json))
+      import = write.merge(media_id: file.fetch("media_id"))
+      expect(invoke("update_incident_graph", **import.merge(audience: "old")).error?).to be(true)
+      call_tool("update_incident_graph", **import)
+      first = call_tool("read_incident_graph", id:)
+      expect(first.dig("graph", "series", 0, "points")).to eq(points.first(100))
+      expect(invoke("read_incident_graph", id:, offset: 100).error?).to be(true)
+      rest = call_tool("read_incident_graph", id:, version: 2, offset: first.fetch("next_offset"))
+      expect(rest.dig("graph", "series", 0, "points")).to eq(points.drop(100))
+      expect(rest["next_offset"]).to be_nil
+      post path.sub(/graphs$/, "timeline"), params: { operation: "redact", entry_id: file["entry_id"], version: 0, reason: "secret" }, as: :json
+      expect(response.status).to eq(200)
+      expect(invoke("update_incident_graph", **import).error?).to be(true)
+      expect(invoke("update_incident_graph", **import.merge(idempotency_key: "new", expected_version: 2)).error?).to be(true)
+    end
+
+    it "keeps evidence out of transcript results and resolves only accessible snapshot links" do
+      chat = ChatSession.create!(user:, repository: repo)
+      result = Incidents::ChatToolSet.new.handle("read_incident_graph", { incident: incident.display_id, id: }, { chat_session: chat })
+      expect(result.content.to_json).to include("Spike")
+      filter = ToolTranscriptFilter.new
+      expect(filter.omit?("mcp__syrus-chat-sidecar__read_incident_graph", "read")).to be(true)
+      expect(filter.omit?(nil, "read")).to be(true)
+      stored = filter.chat_result(result.content, chat.id)
+      expect(stored).not_to match(/Spike|Latency|Metrics|audience/)
+      token = JSON.parse(stored).fetch("private_card")
+      expect(filter.chat_result(result.content, chat.id + 1)).to eq(ToolPayloadRedactor::REDACTED)
+      expect(filter.chat_result({ private_card: "secret" }, chat.id)).to eq(ToolPayloadRedactor::REDACTED)
+      url = "/api/v1/app/incident_graph_cards/#{chat.id}"
+      get url, params: { token: }
+      expect(response.parsed_body).to include("incident" => incident.display_id, "links" => [ [ id, 1 ] ])
+      sign_in_as(Factories.user(admin: false))
+      get url, params: { token: }
+      expect(response.status).to eq(404)
+    end
+
+    it "rechecks the responder and repository grant even on retries" do
+      call_tool("update_incident_graph", **batch)
+      membership = RepositoryMembership.find_by!(repository: repo, user:)
+      membership.update!(role: "read")
+      expect(invoke("update_incident_graph", **batch).error?).to be(true)
+      expect(call_tool("read_incident_graph", id:)["writable"]).to be(false)
+      membership.update!(role: "write")
+      Incidents::Responder.where(incident:, user_id: user.id).delete_all
+      expect(invoke("update_incident_graph", **batch).error?).to be(true)
+      RepositoryMembership.where(repository: repo, user: user).delete_all
+      expect(invoke("read_incident_graph", id:).error?).to be(true)
+      expect(invoke("list_incident_graphs").error?).to be(true)
+    end
+  end
+
   it "pins only the current revision and restores its original pending and recorded markers" do
     incident.update!(intake: { started_at: "1970-01-01T00:00:01Z" })
     proposal = Incidents::DecisionRequest.create!(incident:, action: "resolve", proposal: { impact_ended_at: "1970-01-01T00:00:03Z" },
@@ -99,7 +222,17 @@ RSpec.describe "Incident evidence graphs", type: :request do
     expect(tools.handle("publish_incident_graph", args, { chat_session: chat }).error?).to be(true)
     Incidents::CoworkerResponder.create!(incident: incident, user_id: user.id, coworker_id: 9)
     expect(tools.handle("publish_incident_graph", args, { chat_session: chat }).error?).to be_falsey
-    expect(page.fetch("graphs").sole).to include("actor_kind" => "agent", "coworker_id" => 9)
+    graph = page.fetch("graphs").sole
+    expect(graph).to include("actor_kind" => "agent", "coworker_id" => 9)
+    edit = { incident: incident.display_id, id: graph.fetch("id"), expected_version: 1, audience: args[:audience],
+      idempotency_key: "observe", append: [ { name: "Read", unit: "ms", points: [ [ 4000, 8 ] ] } ] }
+    expect(tools.handle("update_incident_graph", edit, { chat_session: chat }).error?).to be_falsey
+    expect(page.fetch("graphs").sole).to include("version" => 2, "coworker_id" => 9)
+    revoked = McpToolContext.new(surface: :chat, role: AgentRole::COWORKER_CHAT, user:, chat_session: chat,
+      agent_actor: context.agent_actor, allowed_repository_ids: [ repo.id ])
+    allow(McpToolContext).to receive(:from_server_context).with({ chat_session: chat }).and_return(revoked)
+    expect(tools.handle("update_incident_graph", edit, { chat_session: chat }).error?).to be(true)
+    expect(tools.handle("read_incident_graph", edit.slice(:incident, :id), { chat_session: chat }).error?).to be(true)
   end
 
   it "loads reused observations in bounded queries as the page fills" do

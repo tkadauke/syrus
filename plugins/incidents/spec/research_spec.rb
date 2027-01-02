@@ -123,6 +123,8 @@ RSpec.describe "Incident research", type: :request do
     expect(names).to include("search_incidents", "read_incident", "list_incidents", "find_related_incidents", "read_incident_timeline", "read_incident_graphs")
     expect(names).not_to include("write_incident_timeline")
     expect(names).not_to include("publish_incident_graph")
+    expect(names).to include("list_incident_graphs", "read_incident_graph", "list_incident_graph_versions")
+    expect(names & %w[create_incident_graph update_incident_graph restore_incident_graph_version archive_incident_graph]).to be_empty
     expect(tool("list_incidents", {}, run: run).fetch("incidents").sole.fetch("display_id")).to eq(shared.display_id)
     expect(tool("read_incident", { incident: hidden.display_id }, run: run)).to eq(:refused)
     coworker = McpToolContext.new(surface: :chat, role: AgentRole::COWORKER_CHAT, user: user, chat_session: chat,

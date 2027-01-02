@@ -27,13 +27,13 @@ module Incidents
       access.merge(graphs: GraphSnapshot.projections(graphs), next_before: (ids[PAGE - 1] if ids.size > PAGE))
     end
 
-    def publish_from_tool(**fields)
+    def publish_from_tool(batch: nil, **fields)
       raise Decisions::Invalid unless @agent && fields[:idempotency_key].present? && fields[:expected_version].is_a?(Integer)
 
-      publish_graph(fields.deep_stringify_keys).slice("id", "version", "created_at")
+      publish_graph(fields.deep_stringify_keys, batch:).slice("id", "version", "created_at")
     end
 
-    def publish_graph(payload)
+    def publish_graph(payload, batch: nil)
       raise Decisions::Invalid unless payload.is_a?(Hash)
       root = payload["id"]
       expected = payload["expected_version"]
@@ -49,12 +49,13 @@ module Incidents
       raise Decisions::Invalid if restore && (!positive?(restore) || archive)
       raise Decisions::Invalid if (archive || restore) && !root
       raise Decisions::Invalid if archive && archive != true
-      data = GraphImport.new.parse(payload).deep_stringify_keys unless restore || archive
+      data = GraphImport.new.parse(payload).deep_stringify_keys unless restore || archive || batch
 
       with_write_access do
         raise Decisions::Forbidden unless publishable?
         raise Decisions::Conflict unless payload["audience"] == audience_revision
 
+        batch&.verify!
         if key && (record = entries.find_by(graph_request: key))
           raise Decisions::Conflict unless record.body && record.graph_revision["digest"] == digest
 
@@ -66,6 +67,7 @@ module Incidents
           head = versions(root).order(version: :desc).first!
           raise Decisions::Conflict unless expected == head.version && (restore || !head.snapshot["archived"])
           original = restore ? versions(root).find_by!(version: restore) : head
+          data = batch.build(head) if batch
           if data
             %w[pinned impact markers].each do |field|
               data[field] = original.snapshot[field] if !payload.key?(field) && original.snapshot.key?(field)
@@ -78,10 +80,11 @@ module Incidents
             data["series_version"] = original.snapshot.fetch("series_version", original.version)
           end
         end
+        data = batch.build(nil) if !root && batch
         unless archive || restore
           data["milestones"] = GraphOverlays.capture(@incident) if data.fetch("impact", true)
         end
-        summary = change_summary(payload, data)
+        summary = change_summary(payload, data, batch)
         publish(root, expected.to_i + 1, data, summary, key, digest, !!archive)
       end
     end
@@ -99,24 +102,30 @@ module Incidents
       GraphSnapshot.create!(timeline_entry_id: root || event.id, version:, snapshot:, created_at: now).projection
     end
 
-    def change_summary(payload, data)
+    def change_summary(payload, data, batch)
       return I18n.t("incidents.graph_import", title: data.fetch("title")) unless payload["id"]
       return I18n.t("incidents.graph_archive") if payload["archive"]
       return I18n.t("incidents.graph_restore", version: payload["restore_version"]) if payload["restore_version"]
 
       summary = payload["change_summary"]
-      return I18n.t("incidents.graph_edit") if summary.nil? || summary == ""
+      if summary.nil? || summary == ""
+        return I18n.t("incidents.graph_append", count: batch.appended) if batch && batch.appended.positive?
+        return I18n.t("incidents.graph_edit")
+      end
 
       raise Decisions::Invalid unless summary.is_a?(String) && summary.length <= 300
 
       clean(summary.strip)
     end
 
-    def history(root)
+    def history(root, before: nil, limit: nil)
       events = entries.where(graph_root_id: root.id).or(entries.where(id: root.id))
-      events.order(id: :desc).map do |event|
+      events = events.where(id: ...number(before)) if before
+      events.order(id: :desc).limit(limit).map do |event|
         metadata = event.graph_revision || legacy_metadata(root)
-        SharedText.fields(metadata.except("digest")).merge(event.slice(*TimelinePage::ACTOR, :created_at),
+        fields = SharedText.fields(metadata.except("digest"))
+        fields["cursor"] = event.id if limit
+        fields.merge(event.slice(*TimelinePage::ACTOR, :created_at),
           "change_summary" => SharedText.redact(event.body))
       end
     end
