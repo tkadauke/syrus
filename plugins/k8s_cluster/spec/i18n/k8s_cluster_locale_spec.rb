@@ -2,10 +2,12 @@ require "rails_helper"
 require "json"
 
 RSpec.describe "Kubernetes cluster frontend locales", type: :unit do
+  include FrontendLocaleHelpers
+
   let(:locale_root) { Rails.root.join("plugins/k8s_cluster/app/frontend/i18n/locales") }
 
   def locale(name)
-    JSON.parse(File.read(locale_root.join(name, "k8s_cluster.json")))
+    locale_leaves(JSON.parse(File.read(locale_root.join(name, "k8s_cluster.json"))))
   end
 
   def interpolation_tokens(value)
