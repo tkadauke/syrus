@@ -28,10 +28,6 @@ module DesignDocs
       "#{doc.current_version&.version_number}-#{doc.canonical_revision}"
     end
 
-    def self.record_revision(record)
-      record.updated_at.utc.iso8601(6)
-    end
-
     def initialize(context)
       @context = context
       @scope = DesignDocPolicy::Scope.new(context.user, DesignDoc).resolve
@@ -96,7 +92,7 @@ module DesignDocs
 
       record = relation.find_by(id: focus[:id].split(":").last)
       record && focus[:id] == "#{doc.id}:#{record.id}" &&
-        focus[:revision] == "#{current[:revision]}:#{self.class.record_revision(record)}"
+        focus[:revision] == "#{current[:revision]}:#{record.action_revision}"
     end
 
     def writable
@@ -152,7 +148,7 @@ module DesignDocs
         label = "#{doc.display_id} · ##{record.id} #{yield(record)}".squish
 
         { type: "design_doc_#{type}", id: "#{doc.id}:#{record.id}",
-          revision: "#{current[:revision]}:#{self.class.record_revision(record)}", label: label.truncate(256) }
+          revision: "#{current[:revision]}:#{record.action_revision}", label: label.truncate(256) }
       end
     end
 

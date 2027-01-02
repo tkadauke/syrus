@@ -16,9 +16,11 @@ module DesignDocs
     def call
       raise Pundit::NotAuthorizedError unless DesignDocPolicy.new(user, design_doc).suggest?
 
-      result = DesignDoc.transaction do
+      # A guarded action may rescue validation failures inside its document lock.
+      # Roll back the anchor and version before control returns to that caller.
+      result = DesignDoc.transaction(requires_new: true) do
         if attributes[:thread_id].present?
-          thread = design_doc.threads.find(attributes[:thread_id])
+          thread = design_doc.threads.lock.find(attributes[:thread_id])
           comment = thread.comments.create!(
             author_kind: actor_kind,
             author_user: actor_kind == "user" ? user : nil,

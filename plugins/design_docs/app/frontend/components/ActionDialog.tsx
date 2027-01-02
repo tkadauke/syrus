@@ -1,3 +1,4 @@
+import { ApiError } from "@app/api/client"
 import { createRoot } from "react-dom/client"
 import { useState, type ReactNode } from "react"
 import { Button } from "@app/components/Button"
@@ -10,26 +11,39 @@ type Options = {
   target?: string
   body: ReactNode
   submit?: string
+  validate?(form: FormData): string | undefined
   save?(form: FormData): Promise<ActionResult>
 }
 
 function ActionForm({ options, close }: { options: Options; close(result: ActionResult): void }) {
   const { t } = useT("design_docs")
   const [pending, setPending] = useState(false)
-  const [error, setError] = useState("")
+  const [error, setError] = useState<{ message: string; correctable: boolean }>()
   return (
     <form
       aria-busy={pending}
       className="flex max-h-[85dvh] flex-col break-words"
+      onChange={() => {
+        if (error?.correctable) setError(undefined)
+      }}
       onSubmit={async (event) => {
         event.preventDefault()
         if (pending || error) return
+        const form = new FormData(event.currentTarget)
+        const validation = options.validate?.(form)
+        if (validation) {
+          setError({ message: validation, correctable: true })
+          return
+        }
         setPending(true)
         try {
-          close(options.save ? await options.save(new FormData(event.currentTarget)) : { status: "completed" })
+          close(options.save ? await options.save(form) : { status: "completed" })
         } catch (cause) {
-          // handled-error-expected: show owner API validation and revision conflicts without resubmitting.
-          setError(errorMessage(cause, t("error_write")))
+          // handled-error-expected: only input validation can be retried against the same target.
+          setError({
+            message: errorMessage(cause, t("error_write")),
+            correctable: cause instanceof ApiError && cause.status === 422 && cause.code === "validation_failed"
+          })
           setPending(false)
         }
       }}
@@ -41,7 +55,7 @@ function ActionForm({ options, close }: { options: Options; close(result: Action
       <div className="space-y-4 overflow-auto p-5 text-sm">{options.body}</div>
       {error && (
         <p role="alert" className="px-5 pb-3 text-danger">
-          {error}
+          {error.message}
         </p>
       )}
       <footer className="flex justify-end gap-2 border-t border-border p-4">

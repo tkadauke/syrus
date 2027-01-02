@@ -195,6 +195,7 @@ const workflows = {
           <Textarea aria-label={t("comment")} name="body" rows={4} required />
         </>
       ),
+      validate: (form) => (field(form, "body").trim() ? undefined : t("tool_empty_comment")),
       save: (form) => write(session, () => createDesignDocComment(doc.id, { body: field(form, "body"), start_offset, end_offset, selected_markdown }, guard))
     })
   },
