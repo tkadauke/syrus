@@ -1,0 +1,30 @@
+en:
+  job_actions:
+    feedback_active: Feedback is already queued or running for this Job.
+    full: This Job has reached its attachment limit.
+    paused: This Job is manually paused. Resume it to allow work to start.
+    permission: An agent is waiting for permission. Review the pending request.
+    blocked: Work is blocked. %{reason}.
+    dependencies: This Job is waiting for its dependencies or Epic to be ready.
+    failed: The latest attempt failed. Review the failed step before retrying.
+    clear: No active blocker was found. Current state is %{state}.
+de:
+  job_actions:
+    feedback_active: Für diesen Job ist bereits Feedback eingereiht oder in Bearbeitung.
+    full: Dieser Job hat die maximale Anzahl an Anhängen erreicht.
+    paused: Dieser Job wurde manuell pausiert. Setze ihn fort, um die Arbeit zu starten.
+    permission: Ein Agent wartet auf eine Berechtigung. Prüfe die offene Anfrage.
+    blocked: Die Arbeit ist blockiert. %{reason}.
+    dependencies: Dieser Job wartet auf seine Abhängigkeiten oder sein Epic.
+    failed: Der letzte Versuch ist fehlgeschlagen. Prüfe vor dem erneuten Versuch den fehlgeschlagenen Schritt.
+    clear: Keine aktive Blockierung gefunden. Aktueller Status ist %{state}.
+la:
+  job_actions:
+    feedback_active: Responsum huius operis iam exspectat aut agitur.
+    full: Hoc opus maximum numerum documentorum adnexorum habet.
+    paused: Opus manu suspensum est. Perge ut opus incipiat.
+    permission: Agens veniam exspectat. Petitionem inspice.
+    blocked: Opus impeditur. %{reason}.
+    dependencies: Opus dependentias vel epicum exspectat.
+    failed: Ultimus conatus defecit. Gradum inspice antequam iterum coneris.
+    clear: Nullum impedimentum repertum est. Status est %{state}.

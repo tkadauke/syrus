@@ -494,3 +494,21 @@ publishes). The active engine-level initiative is
 which consolidates the separate vocabularies that chain composition,
 admission, failure classification, and reconciliation each use for the
 same failure event into one shared `Problem` code and remediation table.
+
+## Job actions
+
+Job actions use the Job you’re viewing or ask you to choose an eligible Job.
+Check the identifier before confirming a change. If the Job changes while you
+are deciding, reopen Actions to review its current state.
+
+Use **Give feedback** on an implemented or failed Job to request another
+attempt. **Start discussion** opens a linked chat. **Explain why stuck**
+checks for a pause, a permission request, or a dependency blocking progress.
+
+You can replace a manual dependency in one operation. The new dependency
+keeps the original completion requirement. If it would create a cycle, the
+original dependency stays in place. Removing a dependency may start waiting
+work immediately.
+
+**Plan reversal** previews the effects of reversing a landed Job. **Unland
+job** requires reviewing the plan and confirming creation of a rollback Job.

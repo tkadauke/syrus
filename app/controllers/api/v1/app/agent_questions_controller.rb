@@ -2,6 +2,9 @@ module Api
   module V1
     module App
       class AgentQuestionsController < BaseController
+        include JobActionTarget
+        guard_job_actions answer: "answer"
+
         def index
           scope = visible_questions
           scope = scope.where(runs: { job_id: params[:job_id] }) if params[:job_id].present?

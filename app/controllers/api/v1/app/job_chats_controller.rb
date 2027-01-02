@@ -7,6 +7,9 @@ module Api
       # ownership of the implement step; this link is a plain conversation
       # and never blocks or takes over the Job.
       class JobChatsController < BaseController
+        include JobActionTarget
+        guard_job_actions create: %w[discussion failure]
+
         DISCUSSION_CONTEXT_LIMIT = 4_000
 
         include ChatLockErrors
