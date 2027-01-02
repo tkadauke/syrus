@@ -67,6 +67,24 @@ RSpec.describe MacosWorkerRollout do
     end
   end
 
+  it "requires fresh approval to interrupt work after clearing a forced update" do
+    travel_to(now) do
+      mac_worker(hostname: "mac-a")
+      described_class.advance!(desired_version:, now: now - 1.minute)
+      described_class.force_terminate!(hostname: "mac-a", desired_version:, now: now - 1.minute)
+      described_class.clear!(hostname: "mac-a", now: now - 1.minute)
+      run = Factories.job.initial_run
+      run.workflow.update!(worker_hostname: "mac-a")
+      run.update!(state: "running", started_at: now)
+      next_release = { "git_sha" => "nextsha" }
+      drain = described_class.drain!(hostname: "mac-a", desired_version: next_release, now:).drain
+      expect(drain.directive_payload).to include(force_terminate: false)
+      expect(drain).to have_attributes(update_started_at: nil, drain_started_at: now)
+      expect(drain.metadata).not_to have_key("force_terminate_requested_at")
+      expect(described_class.advance!(desired_version: next_release, now:).state).to eq("waiting_for_active_work")
+    end
+  end
+
   it "requests update once the drained worker is idle" do
     travel_to(now) do
       mac_worker(hostname: "mac-mini-a")

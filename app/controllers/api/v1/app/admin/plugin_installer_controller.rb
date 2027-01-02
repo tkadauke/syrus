@@ -12,6 +12,24 @@ module Api
               status: :unprocessable_content
           end
 
+          HANDOFF_COMMANDS = {
+            "index" => %w[confirmChanges deleteRelease],
+            "confirm" => %w[confirmChanges],
+            "destroy_release" => %w[deleteRelease],
+            "registries" => %w[editRegistry removeRegistry],
+            "update_registry" => %w[editRegistry],
+            "destroy_registry" => %w[removeRegistry]
+          }.freeze
+
+          before_action :load_installer_target, only: %i[index confirm destroy_release],
+            if: -> { params.key?(:command) || params.key?(:target) }
+          around_action :with_registry_target, only: %i[registries update_registry destroy_registry],
+            if: -> { params.key?(:command) || params.key?(:target) }
+
+          rescue_from Syrus::Host::Actions::Stale, PluginInstaller::StaleChange do
+            render_error("stale_target", I18n.t("api.release_actions.stale"), status: :conflict)
+          end
+
           def index = render(json: payload)
 
           def catalog
@@ -23,7 +41,7 @@ module Api
           end
 
           def registries
-            sources = PluginRegistry.sources
+            sources = @registry ? [ @registry ] : PluginRegistry.sources
             source_ids = sources.filter_map(&:id)
             release_counts = PluginRelease.where(plugin_registry_id: source_ids).group(:plugin_registry_id).count
             render json: { registries: sources.map do |source|
@@ -45,14 +63,14 @@ module Api
           end
 
           def update_registry
-            registry = PluginRegistry.active.find(params[:id])
+            registry = @registry || PluginRegistry.active.find(params[:id])
             raise PluginInstaller::Error, "environment-provided registries are read-only" if registry.read_only?
             registry.update!(enabled: ActiveModel::Type::Boolean.new.cast(params.require(:enabled)))
             render json: serialize_registry(registry)
           end
 
           def destroy_registry
-            registry = PluginRegistry.active.find(params[:id])
+            registry = @registry || PluginRegistry.active.find(params[:id])
             raise PluginInstaller::Error, "the canonical registry can be disabled but not removed" if registry.canonical?
             raise PluginInstaller::Error, "environment-provided registries are read-only" if registry.read_only?
             registry.update!(enabled: false, removed_at: Time.current)
@@ -80,13 +98,15 @@ module Api
           end
 
           def confirm
-            change = PluginChange.pending.find(params[:id])
+            change = @installer_target || PluginChange.pending.find(params[:id])
             payload = { restart_required: true, apply_path: "/api/v1/app/admin/plugin_installer/apply" }
-            installer.confirm!(change) do |error|
+            installer.confirm!(change, expected_updated_at: @installer_target&.updated_at) do |error|
               payload[:restart_required] = false
               payload[:error] = { code: "plugin_change_saved", message: error.message }
             end
             render json: payload.merge(change: serialize_change(change))
+          rescue PluginInstaller::StaleChange
+            raise
           rescue StandardError => error
             raise unless change && PluginChange.exists?(id: change.id, status: "confirmed", confirmed_by: Current.user)
 
@@ -104,8 +124,10 @@ module Api
           end
 
           def destroy_release
-            release = stored_releases.find(params[:id])
+            release = @installer_target || stored_releases.find(params[:id])
+            reviewed_at = @installer_target&.updated_at
             release.with_lock do
+              raise Syrus::Host::Actions::Stale if reviewed_at && release.updated_at != reviewed_at
               if release.plugin_installations.exists? || PluginChange.pending.exists?(plugin_release: release) || publication_status != "published"
                 return render_error("plugin_release_in_use", I18n.t("server.errors.plugin_release.in_use"), status: :conflict)
               end
@@ -124,10 +146,16 @@ module Api
           end
 
           def apply
-            unless publication_status == "published"
-              return render_error("plugin_unpublished", I18n.t("server.errors.plugin_release.unpublished"), status: :conflict)
+            state = PluginDesiredState.current
+            state.with_lock do
+              if params.key?(:revision) && (params[:revision] != state.revision || state.revision <= state.apply_revision.to_i)
+                return render_error("stale_target", I18n.t("api.release_actions.stale"), status: :conflict)
+              end
+              unless publication_status(state) == "published"
+                return render_error("plugin_unpublished", I18n.t("server.errors.plugin_release.unpublished"), status: :conflict)
+              end
+              render json: PluginDesiredState::ApplyChanges.new(actor: Current.user).call, status: :accepted
             end
-            render json: PluginDesiredState::ApplyChanges.new(actor: Current.user).call, status: :accepted
           rescue StandardError => error
             Rails.error.report(error, handled: true)
             render_error("plugin_apply_failed", error.message, status: :internal_server_error)
@@ -146,6 +174,31 @@ module Api
 
           def installer = PluginInstaller.new(actor: Current.user)
 
+          def load_installer_target
+            @installer_target = resolve_handoff
+          end
+
+          def with_registry_target
+            PluginRegistry.transaction do
+              @registry = resolve_handoff(lock: !request.get?)
+              yield
+            end
+          end
+
+          def resolve_handoff(lock: false)
+            command = params[:command]
+            unless HANDOFF_COMMANDS.fetch(action_name).include?(command) && Current.user.id.to_s == params[:account].to_s &&
+                !Current.delegated_repository_ids && ::Actions::Catalog.owner("core.releases") == ::Actions::Providers::Releases
+              raise Syrus::Host::Actions::Stale
+            end
+
+            identity = ::Actions::Catalog.identity(params.expect(target: %i[type id revision]).to_h)
+            record, = ::Actions::Providers::Releases.new.resolve!(command, identity, lock:)
+            raise Syrus::Host::Actions::Stale unless request.get? || record.id.to_s == params[:id]
+
+            record
+          end
+
           def serialize_registry(source)
             cache = WorkflowWorkspace.data_root.join("plugin-registries", source.cache_key)
             refreshed_at = cache.join("refreshed-at")
@@ -160,7 +213,20 @@ module Api
             PluginDesiredState::Publisher.new(service: ActiveStorage::Blob.service).publication_status(state.revision)
           end
 
+          def serialize_release(release)
+            { id: release.id, digest: release.content_digest, name: release.name, version: release.version, source: release.source, trust_label: release.trust_label }
+          end
+
           def payload
+            if @installer_target
+              state = PluginDesiredState.current
+              return {
+                publication: publication_status(state), revision: state.revision, apply_required: false, installations: [],
+                pending_changes: params[:command] == "confirmChanges" ? [ serialize_change(@installer_target) ] : [],
+                available_releases: params[:command] == "deleteRelease" ? [ serialize_release(@installer_target) ] : []
+              }
+            end
+
             installations = PluginInstallation.includes(:plugin_release).order(:plugin_name).to_a
             records = PluginRecord.where(name: installations.map(&:plugin_name)).index_by(&:name)
             installed_by_name = installations.index_by(&:plugin_name)
@@ -169,7 +235,7 @@ module Api
             publication = publication_status(state)
             loaded = Syrus::PluginRegistry.all_plugins.index_by(&:name)
             {
-              publication:,
+              publication:, revision: state.revision,
               apply_required: publication == "published" && state.revision > state.apply_revision.to_i,
               installations: installations.map do |installation|
                 name = installation.plugin_name
@@ -180,9 +246,7 @@ module Api
               end,
               available_releases: stored_releases.includes(:plugin_registry)
                 .where.not(id: installations.map(&:plugin_release_id)).order(:name, :version)
-                .reject { |release| Syrus::PluginPackage::TrustStore.for_release(release).revoked?(release) }.map do |release|
-                { id: release.id, digest: release.content_digest, name: release.name, version: release.version, source: release.source, trust_label: release.trust_label }
-              end
+                .reject { |release| Syrus::PluginPackage::TrustStore.for_release(release).revoked?(release) }.map { |release| serialize_release(release) }
             }
           end
 

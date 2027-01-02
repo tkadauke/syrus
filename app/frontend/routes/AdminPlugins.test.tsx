@@ -1429,6 +1429,83 @@ describe("AdminPlugins", () => {
     expect(screen.queryByText(/Suggested for this instance/)).not.toBeInTheDocument()
   })
 
+  it.each([
+    ["confirmChanges", "change"],
+    ["deleteRelease", "release"]
+  ])("explains an expired %s selection and restores the installer only on Close", async (command, type) => {
+    vi.spyOn(window, "fetch").mockImplementation(async (input) => {
+      if (String(input).includes("plugin_installer?")) return jsonResponse({ error: { code: "stale_target", message: "Choose the action again." } }, 409)
+      return jsonResponse({ plugins: [], registries: [], entries: [], pending_changes: [], installations: [] })
+    })
+    renderRoute(<AdminPlugins />, "/admin/plugins?releaseAction=" + command + "&account=1&type=" + type + "&id=99&revision=expired")
+    expect(await screen.findByRole("alert")).toHaveTextContent("Choose the action again.")
+    expect(screen.queryByLabelText("Registry URL")).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole("button", { name: "Close" }))
+    expect(await screen.findByLabelText("Registry URL")).toBeVisible()
+  })
+
+  it("keeps the deletion confirmation bound to the selected release and allows cancellation", async () => {
+    const deletes: URL[] = []
+    vi.spyOn(window, "fetch").mockImplementation(async (input, init) => {
+      const url = new URL(String(input), "https://example.test")
+      if (init?.method === "DELETE") {
+        deletes.push(url)
+        return jsonResponse(undefined, 204)
+      }
+      if (url.pathname.endsWith("plugin_installer"))
+        return jsonResponse({
+          publication: "published",
+          pending_changes: [],
+          installations: [],
+          available_releases: [{ id: 7, name: "weather", version: "1.0", source: "upload", trust_label: "unsigned_local" }]
+        })
+      return jsonResponse({ plugins: [] })
+    })
+    renderRoute(<AdminPlugins />, "/admin/plugins?releaseAction=deleteRelease&account=1&type=release&id=7&revision=v2")
+    const button = await screen.findByRole("button", { name: "Delete weather 1.0" })
+    expect(button).toHaveFocus()
+    fireEvent.click(button)
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }))
+    expect(deletes).toEqual([])
+    fireEvent.click(button)
+    fireEvent.click(screen.getByRole("button", { name: "Permanently delete weather 1.0" }))
+    expect(await screen.findByRole("status")).toHaveTextContent("Operation completed.")
+    expect(deletes[0].pathname).toMatch(/releases\/7$/)
+    expect(deletes[0].searchParams.get("target[revision]")).toBe("v2")
+  })
+
+  it("opens the external tab and focuses the selected change without confirming it", async () => {
+    const writes: string[] = []
+    vi.spyOn(window, "fetch").mockImplementation(async (input, init) => {
+      if (init?.method === "POST") writes.push(String(input))
+      if (String(input).includes("plugin_installer?"))
+        return jsonResponse({
+          installations: [],
+          pending_changes: ["first", "second"].map((name, i) => ({
+            id: i + 1,
+            name,
+            version: "1.0",
+            action: "install",
+            capability_diff: {},
+            capability_manifest: {}
+          }))
+        })
+      return jsonResponse({ plugins: [], registries: [], entries: [] })
+    })
+    renderRoute(<AdminPlugins />, "/admin/plugins?releaseAction=confirmChanges&account=1&type=change&id=2&revision=v1")
+    expect(await screen.findByText("second 1.0")).toBeVisible()
+    expect(document.activeElement).toHaveTextContent("second 1.0")
+    expect(document.activeElement).not.toHaveTextContent("first 1.0")
+    expect(screen.queryByText("first 1.0")).not.toBeInTheDocument()
+    expect(screen.queryByLabelText("Registry URL")).not.toBeInTheDocument()
+    expect(writes).toEqual([])
+    fireEvent.click(screen.getByRole("button", { name: "Install second 1.0" }))
+    expect(await screen.findByRole("status")).toHaveTextContent("Operation completed.")
+    const submitted = new URL(writes[0], "https://example.test")
+    expect(submitted.pathname).toMatch(/changes\/2\/confirm$/)
+    expect(submitted.searchParams.get("target[revision]")).toBe("v1")
+  })
+
   it("renders pending installer capability differences and the disclosure confirmation", async () => {
     vi.spyOn(window, "fetch").mockImplementation((input) => {
       const url = String(input)
@@ -1606,6 +1683,48 @@ describe("AdminPlugins", () => {
     await waitFor(() => expect(screen.queryByText("Apply changes")).toBeNull())
     expect(screen.queryByText("Restart unavailable")).toBeNull()
     expect(screen.getByText(/Degraded. Check plugin errors/)).toBeVisible()
+  })
+
+  it.each(["id=2&revision=expired", "revision=missing"])("withholds registry controls on a stale handoff (%s)", async (selection) => {
+    vi.spyOn(window, "fetch").mockImplementation(async (input) => {
+      if (String(input).includes("/registries?")) return jsonResponse({ error: { code: "stale_target", message: "Choose the action again." } }, 409)
+      return jsonResponse({ plugins: [], registries: [{ id: 2, enabled: true, name: "replacement" }], entries: [] })
+    })
+    renderRoute(<AdminPlugins />, "/admin/plugins?releaseAction=editRegistry&account=1&type=registry&" + selection)
+    expect(await screen.findByRole("alert")).toHaveTextContent("Choose the action again.")
+    expect(screen.queryByRole("button", { name: "Disable" })).not.toBeInTheDocument()
+    expect(screen.queryByLabelText("Registry URL")).not.toBeInTheDocument()
+  })
+
+  it.each([
+    ["editRegistry", "Disable", "PATCH"],
+    ["removeRegistry", "Remove", "DELETE"]
+  ])("binds %s to the reviewed registry through submission", async (command, label, method) => {
+    const requests: URL[] = []
+    vi.spyOn(window, "fetch").mockImplementation(async (input, init) => {
+      const url = new URL(String(input), "https://example.test")
+      if (url.pathname.includes("/registries")) {
+        requests.push(url)
+        if (init?.method === method) return jsonResponse({ error: { code: "stale_target", message: "Selection expired." } }, 409)
+        return jsonResponse({ registries: [{ id: 2, enabled: true, name: "partners", url: "https://partners.example" }] })
+      }
+      return jsonResponse({ plugins: [], entries: [] })
+    })
+    renderRoute(<AdminPlugins />, "/admin/plugins?releaseAction=" + command + "&account=1&type=registry&id=2&revision=v1")
+    const button = await screen.findByRole("button", { name: label })
+    expect(button).toHaveFocus()
+    fireEvent.click(button)
+    expect(await screen.findByRole("alert")).toHaveTextContent("Selection expired.")
+    expect(button).not.toBeInTheDocument()
+    for (const url of requests) {
+      expect(Object.fromEntries(url.searchParams)).toMatchObject({
+        command,
+        account: "1",
+        "target[id]": "2",
+        "target[type]": "registry",
+        "target[revision]": "v1"
+      })
+    }
   })
 
   it("manages registry states and confirms additions with inline API errors", async () => {

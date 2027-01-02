@@ -535,6 +535,12 @@ en:
       stacked_children: "Live stacked children depend on this branch: %{slugs}; reset or land them first."
       state: "%{slug} cannot be reset from %{state}; retry or reopen it first."
   api:
+    release_actions:
+      no_version: No macOS worker release is active.
+      no_target: No eligible target is available.
+      no_publish: No unpublished plugin changes are waiting.
+      no_apply: Publish changes first or check whether they are already applied.
+      stale: The target or your access changed. Choose the action again.
     navigation:
       repository_documents: "Repository documents"
       run: "Run #%{id}"

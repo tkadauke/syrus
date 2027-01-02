@@ -10,7 +10,7 @@ module Api
           def reconcile
             RuntimeImageReconcileJob.perform_later
             AdminAction.log!(user: Current.user, action: :reconcile_runtime_images, params: {})
-            head :accepted
+            render json: { queued: true }, status: :accepted
           end
 
           def audit

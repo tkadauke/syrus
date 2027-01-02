@@ -10,6 +10,9 @@ features.
 The complete installed inventory is available under **Admin → Plugins**. Plugin
 authors should use the engineering plugin-authoring reference (`docs/engineering/conventions/plugins/authoring.md` in the Syrus repository); this page describes behavior that operators and agents need when using plugins.
 
+See [Administrator actions for plugins and infrastructure](release_actions.md)
+for staging, release approval, registry management and worker rollouts.
+
 Enabled, healthy plugins may also declare server-backed CLI commands. The CLI
 catalog exposes nested command paths, summaries, positional arguments, and
 flags in stable order. Execution uses the authenticated API user, so command

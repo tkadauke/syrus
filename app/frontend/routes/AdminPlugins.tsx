@@ -1,6 +1,8 @@
+import { useActionPublisher } from "../actions/ActionScope"
+import { ReleaseOperation } from "./ReleaseOperation"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { SectionHeading } from "../components/Heading"
-import { type ReactNode, useState } from "react"
+import { type ReactNode, useState, useCallback } from "react"
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom"
 import {
   disableAdminPlugin,
@@ -12,6 +14,7 @@ import {
   fetchPluginInstaller,
   fetchPluginRegistryCatalog,
   fetchPluginRegistries,
+  pluginHandoff,
   createPluginRegistry,
   updatePluginRegistry,
   removePluginRegistry,
@@ -49,11 +52,25 @@ import { UnderlineTabs } from "../components/Tabs"
 
 type PluginsTab = "bundled" | "external" | "convergence"
 
+// Attach only to the requested control. A target that disappears while the
+// installer is loading must never shift focus to the next row.
+function usePluginActionFocus() {
+  const { search } = useLocation()
+  const params = new URLSearchParams(search)
+  const command = params.get("releaseAction")
+  const id = params.get("id")
+  const focus = useCallback((node: HTMLElement | null) => {
+    node?.scrollIntoView?.({ block: "center" })
+    node?.focus()
+  }, [])
+  return (key: string, target?: number | null) => (command === key && id === (target?.toString() ?? null) ? focus : undefined)
+}
+
 export function AdminPlugins() {
   const { t } = useT("admin")
   usePageTitle(t("page_title_plugins"))
   const location = useLocation()
-  const [activeTab, setActiveTab] = useState<PluginsTab>("bundled")
+  const [activeTab, setActiveTab] = useState<PluginsTab>(new URLSearchParams(location.search).has("releaseAction") ? "external" : "bundled")
 
   const plugins = useQuery({
     queryKey: ["admin", "plugins", location.search],
@@ -72,6 +89,7 @@ export function AdminPlugins() {
         </Page.HeadingGroup>
       </Page.Header>
 
+      <ReleaseOperation plugin />
       <UnderlineTabs
         activeKey={activeTab}
         ariaLabel={t("plugins.tabs_aria")}
@@ -86,7 +104,7 @@ export function AdminPlugins() {
       />
 
       <div hidden={activeTab !== "external"}>
-        <PluginInstallerPanel />
+        <PluginInstallerPanel key={location.search} />
       </div>
 
       <div hidden={activeTab !== "convergence"}>
@@ -130,23 +148,32 @@ export function AdminPlugins() {
 }
 
 function PluginInstallerPanel() {
+  const actionFocus = usePluginActionFocus()
   const { t } = useT("admin")
   const queryClient = useQueryClient()
   const [file, setFile] = useState<File | null>(null)
   const [fileInputKey, setFileInputKey] = useState(0)
   const [catalogTerm, setCatalogTerm] = useState("")
   const [catalogRegistry, setCatalogRegistry] = useState("")
-  const installer = useQuery({ queryKey: ["admin", "plugin-installer"], queryFn: fetchPluginInstaller })
+  const locationSearch = useLocation().search
+  const handoff = pluginHandoff(locationSearch, ["confirmChanges", "deleteRelease"])
+  const navigate = useNavigate()
+  const installer = useQuery({
+    queryKey: handoff ? ["admin", "plugin-installer", handoff.query] : ["admin", "plugin-installer"],
+    queryFn: () => fetchPluginInstaller(handoff?.query),
+    ...(handoff && { retry: false, gcTime: 0, refetchOnWindowFocus: false })
+  })
   const catalog = useQuery({
+    enabled: !handoff,
     queryKey: ["admin", "plugin-registry", catalogTerm, catalogRegistry],
     queryFn: () => fetchPluginRegistryCatalog(catalogTerm, catalogRegistry)
   })
-  const catalogOverview = useQuery({ queryKey: ["admin", "plugin-registry-overview"], queryFn: () => fetchPluginRegistryCatalog() })
+  const catalogOverview = useQuery({ enabled: !handoff, queryKey: ["admin", "plugin-registry-overview"], queryFn: () => fetchPluginRegistryCatalog() })
   const [notice, setNotice] = useState("")
   const [deleting, setDeleting] = useState<number | null>(null)
   const mutation = useMutation({
     mutationFn: async (action: { run: () => Promise<unknown>; change?: never } | { change: PluginInstallerChange }) => {
-      if (action.change) return confirmPluginChange(action.change.id)
+      if (action.change) return confirmPluginChange(action.change.id, handoff?.query)
       await action.run()
     },
     onMutate: () => {
@@ -154,6 +181,15 @@ function PluginInstallerPanel() {
       setDeleting(null)
     },
     onSettled: async (confirmation, error, { change }) => {
+      if (handoff) {
+        void queryClient.invalidateQueries({ queryKey: ["admin", "plugin-installer"], exact: true })
+        void queryClient.invalidateQueries({ queryKey: ["admin", "plugins"] })
+        if (change && (confirmation?.error || (error instanceof ApiError && error.code === "plugin_change_saved"))) {
+          const outcome = t(`plugins.installer.saved.${change.action}`, { name: change.name, version: change.version })
+          setNotice(t("plugins.installer.saved_error", { outcome, message: confirmation?.error?.message ?? errorMessage(error, t("plugins.installer.error")) }))
+        }
+        return
+      }
       const result = await installer.refetch()
       void queryClient.invalidateQueries({ queryKey: ["admin", "plugins"] })
       if (!error && !confirmation?.error) return
@@ -180,7 +216,99 @@ function PluginInstallerPanel() {
   const run = (action: () => Promise<unknown>) => mutation.mutate({ run: action })
   const pending = installer.data?.pending_changes ?? []
   const releases = installer.data?.available_releases?.filter((release) => !pending.some((change) => change.release_id === release.id)) ?? []
+  const applying = new URLSearchParams(locationSearch).get("releaseAction") === "applyState"
   const unpublished = installer.data?.publication === "unpublished"
+  const selectedChanges = handoff ? pending.filter((row) => handoff.command === "confirmChanges" && String(row.id) === handoff.id) : pending
+  const selectedReleases = handoff ? releases.filter((row) => handoff.command === "deleteRelease" && String(row.id) === handoff.id) : releases
+  const changeCards = selectedChanges.map((change) => (
+    <div
+      ref={actionFocus("confirmChanges", change.id)}
+      tabIndex={-1}
+      className="mt-4 rounded border border-border p-3 focus:ring-2 focus:ring-brand"
+      key={change.id}
+    >
+      <div className="flex flex-wrap items-center gap-2">
+        <strong>
+          {change.name} {change.version}
+        </strong>
+        {change.trust_label && <span className="text-sm">{t(`plugins.trust_labels.${change.trust_label}`)}</span>}
+      </div>
+      <CapabilityChanges change={change} />
+      <p className="mt-2 text-sm text-warning">{t("plugins.installer.disclosure")}</p>
+      <div className="mt-3 flex flex-wrap gap-2">
+        <Button disabled={busy} variant={change.action === "remove" ? "danger" : "primary"} onClick={() => mutation.mutate({ change })}>
+          {t(`plugins.installer.actions.${change.action}`, { name: change.name, version: change.version })}
+        </Button>
+        {!handoff && (
+          <Button disabled={busy} variant="secondary" onClick={() => run(() => discardPluginChange(change.id))}>
+            {t("plugins.installer.discard", { name: change.name })}
+          </Button>
+        )}
+      </div>
+    </div>
+  ))
+  const releaseCards = selectedReleases.length ? (
+    <div className="mt-4 space-y-2">
+      <SectionHeading>{t("plugins.installer.stored_releases")}</SectionHeading>
+      {selectedReleases.map((release) => (
+        <div className="flex flex-wrap items-center gap-2 text-sm" key={release.id}>
+          <span className="mr-auto">
+            {release.name} {release.version} · {t(`plugins.installer.sources.${release.source}`)} · {t(`plugins.trust_labels.${release.trust_label}`)} ·{" "}
+            {release.digest?.slice(0, 12)}
+          </span>
+          {!handoff && (
+            <Button
+              variant="secondary"
+              disabled={busy || pending.some((change) => change.name === release.name)}
+              onClick={() => run(() => stageUploadedPluginRelease(release.id))}
+            >
+              {t("plugins.installer.restore", release)}
+            </Button>
+          )}
+          <Button
+            variant="danger"
+            ref={actionFocus("deleteRelease", release.id)}
+            disabled={busy || installer.data?.publication !== "published"}
+            onClick={() => (deleting === release.id ? run(() => deletePluginRelease(release.id, handoff?.query)) : setDeleting(release.id))}
+          >
+            {t(deleting === release.id ? "plugins.installer.confirm_delete" : "plugins.installer.delete", release)}
+          </Button>
+          {deleting === release.id && (
+            <Button variant="secondary" onClick={() => setDeleting(null)}>
+              {t("plugins.installer.cancel")}
+            </Button>
+          )}
+        </div>
+      ))}
+    </div>
+  ) : null
+  if (handoff) {
+    const error = installer.error ?? mutation.error
+    const missing = !selectedChanges.length && !selectedReleases.length
+    const expired = missing || (handoff.command === "deleteRelease" && installer.data?.publication !== "published")
+    return (
+      <Surface aria-label={t("plugins.installer.aria")} role="region">
+        <SectionHeading>{t("releaseActions." + handoff.command)}</SectionHeading>
+        {notice ? (
+          <p role="alert">{notice}</p>
+        ) : mutation.isSuccess ? (
+          <p role="status">{t("releaseActions.completed")}</p>
+        ) : installer.isFetching ? (
+          <p>{t("loading")}</p>
+        ) : error || expired ? (
+          <p role="alert">{errorMessage(error, t("releaseActions.staleSelection"))}</p>
+        ) : (
+          <>
+            {changeCards}
+            {releaseCards}
+          </>
+        )}
+        <Button className="mt-3" variant="secondary" disabled={busy} onClick={() => navigate({ search: "" }, { replace: true })}>
+          {t("releaseActions.close")}
+        </Button>
+      </Surface>
+    )
+  }
 
   return (
     <Surface aria-label={t("plugins.installer.aria")} role="region">
@@ -188,7 +316,7 @@ function PluginInstallerPanel() {
       <p className="mt-1 text-sm text-text-secondary">{t("plugins.installer.body")}</p>
       <p className="mt-2 text-sm text-text-secondary">{t("plugins.installer.trust")}</p>
       <div className="mt-4 border-t border-border pt-4">
-        <PluginRegistriesPanel />
+        <PluginRegistriesPanel key={locationSearch} />
       </div>
       <div className="mt-4 border-t border-border pt-4">
         <SectionHeading>{t("plugins.registry.heading")}</SectionHeading>
@@ -285,31 +413,17 @@ function PluginInstallerPanel() {
       {unpublished || installer.data?.apply_required ? (
         <div className="mt-3 rounded border border-warning p-3">
           <p className="text-sm">{t(unpublished ? "plugins.installer.unpublished" : "plugins.installer.restart_required")}</p>
-          <Button className="mt-2" disabled={busy} onClick={() => run(unpublished ? publishPluginChanges : applyPluginChanges)}>
+          <Button
+            ref={actionFocus(unpublished ? "publishRelease" : applying ? "applyState" : "applyRelease")}
+            className="mt-2"
+            disabled={busy}
+            onClick={() => run(unpublished ? publishPluginChanges : () => applyPluginChanges(installer.data!.revision))}
+          >
             {t(unpublished ? "plugins.installer.publish" : "plugins.installer.apply")}
           </Button>
         </div>
       ) : null}
-      {pending.map((change) => (
-        <div className="mt-4 rounded border border-border p-3" key={change.id}>
-          <div className="flex flex-wrap items-center gap-2">
-            <strong>
-              {change.name} {change.version}
-            </strong>
-            {change.trust_label && <span className="text-sm">{t(`plugins.trust_labels.${change.trust_label}`)}</span>}
-          </div>
-          <CapabilityChanges change={change} />
-          <p className="mt-2 text-sm text-warning">{t("plugins.installer.disclosure")}</p>
-          <div className="mt-3 flex flex-wrap gap-2">
-            <Button disabled={busy} variant={change.action === "remove" ? "danger" : "primary"} onClick={() => mutation.mutate({ change })}>
-              {t(`plugins.installer.actions.${change.action}`, { name: change.name, version: change.version })}
-            </Button>
-            <Button disabled={busy} variant="secondary" onClick={() => run(() => discardPluginChange(change.id))}>
-              {t("plugins.installer.discard", { name: change.name })}
-            </Button>
-          </div>
-        </div>
-      ))}
+      {changeCards}
       {installer.data?.installations?.length ? (
         <div className="mt-4 space-y-2">
           <SectionHeading>{t("plugins.installer.installed")}</SectionHeading>
@@ -333,38 +447,7 @@ function PluginInstallerPanel() {
           ))}
         </div>
       ) : null}
-      {releases.length ? (
-        <div className="mt-4 space-y-2">
-          <SectionHeading>{t("plugins.installer.stored_releases")}</SectionHeading>
-          {releases.map((release) => (
-            <div className="flex flex-wrap items-center gap-2 text-sm" key={release.id}>
-              <span className="mr-auto">
-                {release.name} {release.version} · {t(`plugins.installer.sources.${release.source}`)} · {t(`plugins.trust_labels.${release.trust_label}`)} ·{" "}
-                {release.digest?.slice(0, 12)}
-              </span>
-              <Button
-                variant="secondary"
-                disabled={busy || pending.some((change) => change.name === release.name)}
-                onClick={() => run(() => stageUploadedPluginRelease(release.id))}
-              >
-                {t("plugins.installer.restore", release)}
-              </Button>
-              <Button
-                variant="danger"
-                disabled={busy || installer.data?.publication !== "published"}
-                onClick={() => (deleting === release.id ? run(() => deletePluginRelease(release.id)) : setDeleting(release.id))}
-              >
-                {t(deleting === release.id ? "plugins.installer.confirm_delete" : "plugins.installer.delete", release)}
-              </Button>
-              {deleting === release.id && (
-                <Button variant="secondary" onClick={() => setDeleting(null)}>
-                  {t("plugins.installer.cancel")}
-                </Button>
-              )}
-            </div>
-          ))}
-        </div>
-      ) : null}
+      {releaseCards}
     </Surface>
   )
 }
@@ -394,12 +477,21 @@ function CapabilityChanges({ change }: { change: PluginInstallerChange }) {
 }
 
 function PluginRegistriesPanel() {
+  const actionFocus = usePluginActionFocus()
   const { t } = useT("admin")
   const queryClient = useQueryClient()
   const [url, setUrl] = useState("")
   const [name, setName] = useState("")
   const [confirming, setConfirming] = useState(false)
-  const registries = useQuery({ queryKey: ["admin", "plugin-registries"], queryFn: fetchPluginRegistries })
+  const handoff = pluginHandoff(useLocation().search, ["editRegistry", "removeRegistry"])
+  const navigate = useNavigate()
+  const close = () => navigate({ search: "" }, { replace: true })
+  const registries = useQuery({
+    queryKey: ["admin", "plugin-registries", handoff?.query],
+    queryFn: () => fetchPluginRegistries(handoff?.query),
+    retry: false,
+    gcTime: handoff ? 0 : undefined
+  })
   const catalog = useQuery({ queryKey: ["admin", "plugin-registry-overview"], queryFn: () => fetchPluginRegistryCatalog() })
   const refresh = () => {
     void queryClient.invalidateQueries({ queryKey: ["admin", "plugin-registries"] })
@@ -415,8 +507,26 @@ function PluginRegistriesPanel() {
       refresh()
     }
   })
-  const toggle = useMutation({ mutationFn: ({ id, enabled }: { id: number; enabled: boolean }) => updatePluginRegistry(id, enabled), onSuccess: refresh })
-  const remove = useMutation({ mutationFn: removePluginRegistry, onSuccess: refresh })
+  const saved = () => {
+    if (handoff) close()
+    refresh()
+  }
+  const toggle = useMutation({
+    mutationFn: ({ id, enabled }: { id: number; enabled: boolean }) => updatePluginRegistry(id, enabled, handoff?.query),
+    onSuccess: saved
+  })
+  const remove = useMutation({ mutationFn: (id: number) => removePluginRegistry(id, handoff?.query), onSuccess: saved })
+  const error = registries.error ?? toggle.error ?? remove.error
+  if (handoff && (error || registries.isFetching || !registries.data?.registries.length)) {
+    return (
+      <section aria-label={t("plugins.registries.aria")}>
+        {registries.isFetching ? <p>{t("plugins.registries.loading")}</p> : <p role="alert">{errorMessage(error, t("releaseActions.staleRegistry"))}</p>}
+        <Button variant="secondary" onClick={close}>
+          {t("releaseActions.close")}
+        </Button>
+      </section>
+    )
+  }
 
   return (
     <section aria-label={t("plugins.registries.aria")}>
@@ -446,11 +556,17 @@ function PluginRegistriesPanel() {
             ) : null}
             {!registry.read_only && registry.id !== null ? (
               <div className="mt-2 flex gap-2">
-                <Button disabled={toggle.isPending} onClick={() => toggle.mutate({ id: registry.id!, enabled: !registry.enabled })}>
-                  {registry.enabled ? t("plugins.registries.disable") : t("plugins.registries.enable")}
-                </Button>
-                {!registry.canonical ? (
-                  <Button disabled={remove.isPending} onClick={() => remove.mutate(registry.id!)}>
+                {handoff?.command !== "removeRegistry" && (
+                  <Button
+                    ref={actionFocus("editRegistry", registry.id)}
+                    disabled={toggle.isPending}
+                    onClick={() => toggle.mutate({ id: registry.id!, enabled: !registry.enabled })}
+                  >
+                    {registry.enabled ? t("plugins.registries.disable") : t("plugins.registries.enable")}
+                  </Button>
+                )}
+                {handoff?.command !== "editRegistry" && !registry.canonical ? (
+                  <Button ref={actionFocus("removeRegistry", registry.id)} disabled={remove.isPending} onClick={() => remove.mutate(registry.id!)}>
                     {t("plugins.registries.remove")}
                   </Button>
                 ) : null}
@@ -459,46 +575,53 @@ function PluginRegistriesPanel() {
           </div>
         ))}
       </div>
-      <form
-        className="mt-4 space-y-2"
-        onSubmit={(event) => {
-          event.preventDefault()
-          if (confirming) add.mutate({ name: name || `registry-${new URL(url).hostname.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`, url })
-          else setConfirming(true)
-        }}
-      >
-        <Input
-          aria-label={t("plugins.registries.url")}
-          onChange={(event) => {
-            setUrl(event.target.value)
-            setConfirming(false)
-          }}
-          placeholder={t("plugins.registries.url")}
-          required
-          type="url"
-          value={url}
-        />
-        <Input
-          aria-label={t("plugins.registries.name")}
-          onChange={(event) => {
-            setName(event.target.value)
-            setConfirming(false)
-          }}
-          pattern="[a-z][a-z0-9_-]*"
-          placeholder={t("plugins.registries.name")}
-          value={name}
-        />
-        {confirming ? (
-          <div className="rounded border border-warning p-3 text-sm">
-            <p>{t("plugins.registries.trust_disclosure")}</p>
-            <p className="mt-2">{t("plugins.installer.disclosure")}</p>
-          </div>
-        ) : null}
-        {add.isError ? <p className="text-sm text-danger">{errorMessage(add.error, t("plugins.registries.add_error"))}</p> : null}
-        <Button disabled={add.isPending} type="submit">
-          {confirming ? t("plugins.registries.confirm_add") : t("plugins.registries.add")}
+      {handoff ? (
+        <Button variant="secondary" onClick={close}>
+          {t("plugins.installer.cancel")}
         </Button>
-      </form>
+      ) : (
+        <form
+          className="mt-4 space-y-2"
+          onSubmit={(event) => {
+            event.preventDefault()
+            if (confirming) add.mutate({ name: name || `registry-${new URL(url).hostname.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`, url })
+            else setConfirming(true)
+          }}
+        >
+          <Input
+            ref={actionFocus("addRegistry")}
+            aria-label={t("plugins.registries.url")}
+            onChange={(event) => {
+              setUrl(event.target.value)
+              setConfirming(false)
+            }}
+            placeholder={t("plugins.registries.url")}
+            required
+            type="url"
+            value={url}
+          />
+          <Input
+            aria-label={t("plugins.registries.name")}
+            onChange={(event) => {
+              setName(event.target.value)
+              setConfirming(false)
+            }}
+            pattern="[a-z][a-z0-9_-]*"
+            placeholder={t("plugins.registries.name")}
+            value={name}
+          />
+          {confirming ? (
+            <div className="rounded border border-warning p-3 text-sm">
+              <p>{t("plugins.registries.trust_disclosure")}</p>
+              <p className="mt-2">{t("plugins.installer.disclosure")}</p>
+            </div>
+          ) : null}
+          {add.isError ? <p className="text-sm text-danger">{errorMessage(add.error, t("plugins.registries.add_error"))}</p> : null}
+          <Button disabled={add.isPending} type="submit">
+            {confirming ? t("plugins.registries.confirm_add") : t("plugins.registries.add")}
+          </Button>
+        </form>
+      )}
     </section>
   )
 }
@@ -852,6 +975,12 @@ function HomepageLink({ homepage }: { homepage: string }) {
 }
 
 function PluginDetailView({ plugin, betaModeEnabled }: { plugin: AdminPlugin; betaModeEnabled: boolean }) {
+  const actionFocus = usePluginActionFocus()
+  const navigate = useNavigate()
+  useActionPublisher({ current: plugin.action_target ?? undefined })
+  const params = new URLSearchParams(useLocation().search)
+  const configTarget =
+    params.get("releaseAction") === "configure" ? { type: "plugin", id: params.get("id") ?? "", revision: params.get("revision") ?? "" } : undefined
   const { t, i18n } = useT("admin")
   const displayName = localizedPluginMetadata(t, i18n, plugin.display_name_i18n_key, plugin.display_name || plugin.name)
   const description = localizedPluginMetadata(t, i18n, plugin.description_i18n_key, plugin.description)
@@ -954,7 +1083,13 @@ function PluginDetailView({ plugin, betaModeEnabled }: { plugin: AdminPlugin; be
       <div className="grid min-w-0 gap-6 lg:grid-cols-[minmax(0,1fr)_18rem]">
         <div className="min-w-0 space-y-6">
           <DetailSection title={t("plugins.config_heading")}>
-            <PluginConfigSection plugin={plugin} />
+            <div tabIndex={-1} ref={actionFocus("configure", Number(plugin.action_target?.id))}>
+              <PluginConfigSection
+                plugin={plugin}
+                actionTarget={configTarget}
+                onSaved={configTarget ? () => navigate({ search: "" }, { replace: true }) : undefined}
+              />
+            </div>
           </DetailSection>
 
           {(plugin.config_schema || []).length > 0 ? (

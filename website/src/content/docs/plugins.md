@@ -9,6 +9,14 @@ description: How Syrus plugins extend UI, tools, prompts, graders, previews, and
 
 Enabled plugins can contribute commands through `action_provider`. Owners supply labels, icons, aliases and eligibility rules. Commands can use the current record, a selection or an explicit target. The SDK supports browser operations and authorized target lookup. Mutations remain in the owning workflow, which checks permissions and revisions again. Registering an action does not add a Go to… destination or record a visit.
 
+### Administrator actions
+
+Plugin commands open the selected configuration, registry or release in **Admin → Plugins**. If the registry changed or was removed and added again, select it again in Actions. Staging an archive, a stored release or a removal leaves a pending change. Review the capability differences and confirm each change before applying it. Importing a lockfile also stages changes. Applying a published revision requests a fleet restart.
+
+**Confirm staged changes** opens the selected change with its capability differences. **Delete release** opens the selected stored release and asks you to confirm permanent deletion. If the selection expires, choose **Close** and select the current item in Actions.
+
+Infrastructure commands can export the runtime image audit, queue reconciliation or request cancellation of a live build. Worker releases, drains and coworker base changes open a separate review in **Environment operations**. Check the worker, revision or image digest before confirming. Publishing a signed macOS archive requires a new Git revision. Activation starts an immediate fleet rollout. Force termination can interrupt active work and applies only to the selected drain on the active release. A new drain requires fresh approval. Revoking the active base blocks new launches until a replacement is active.
+
 ## Navigation providers
 
 Plugins can register read-only destinations through `navigation_provider`. A provider can contribute to All, join a standard category, or declare an ordered, localized tab. The SDK supports local matching and server search without requiring a search index. Saved identities resolve through the enabled owner under current permissions. A search plugin can discover a destination without owning it.
