@@ -1,3 +1,4 @@
+import { fireEvent, screen, within } from "@testing-library/react"
 import { expect, it, vi, onTestFinished } from "vitest"
 import { actionHarness, scope } from "@app/actions/testing"
 import { postJson } from "@app/api/client"
@@ -62,4 +63,47 @@ it.each(["copy", "discuss", "clone"])("uses the revalidated GitHub repository fo
   } else {
     expect(writeText).toHaveBeenCalledWith(key === "copy" ? "https://github.com/acme/widgets/issues/8" : "https://github.com/acme/widgets.git")
   }
+})
+
+it.each(["delegate", "delegateSelected"])("reviews the trigger label and all targets before %s", async (key) => {
+  const { context, search, client, dispose, signal } = actionHarness(provider)
+  onTestFinished(dispose)
+  context.update({ ...scope, plugins: [...scope.plugins, "github_source"] })
+  const bulk = key === "delegateSelected"
+  const targets = bulk ? selection : selection.slice(0, 1)
+  if (bulk) context.publish({ selection })
+  const issues = targets.map((target) => ({ number: Number(target.id.split(":")[1]), title: "Example" }))
+  const writes: unknown[] = []
+  vi.mocked(postJson)
+    .mockReset()
+    .mockImplementation(async (path, body) => {
+      if (path.endsWith("/discover")) return { rows: (body as { provider: string }).provider === "action_library.loans" ? [{ key }] : [] }
+      if (path.endsWith("/lookup")) return { rows: [{ ...targets[0], label: "acme/widgets#8 Example" }] }
+      if (path.endsWith("/review")) return { slug: "acme/widgets", trigger_label: "triage", issues }
+      writes.push(body)
+      return { message: "ok" }
+    })
+  for (const approve of [false, true]) {
+    const [row] = await search()
+    const choice = bulk ? undefined : (await client.lookup(row, "Example", signal))[0]
+    const result = client.prepare(row, undefined, choice)!.execute()
+    const dialog = within(await screen.findByRole("dialog"))
+    expect(dialog.getByText("acme/widgets")).toBeTruthy()
+    for (const issue of issues) expect(dialog.getByText("#" + issue.number + " Example")).toBeTruthy()
+    const input = dialog.getByRole("textbox")
+    fireEvent.change(input, { target: { value: "wrong" } })
+    expect(dialog.getByRole("button", { name: "Review" })).toBeDisabled()
+    fireEvent.change(input, { target: { value: "triage" } })
+    fireEvent.click(dialog.getByRole("button", { name: "Review" }))
+    expect(writes).toEqual([])
+    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: approve ? /Delegate/ : "Cancel" }))
+    expect(await result).toMatchObject({ status: approve ? "handoff" : "cancelled" })
+  }
+  expect(writes).toEqual([
+    expect.objectContaining({
+      trigger_label: "triage",
+      action_targets: targets.map((target) => expect.objectContaining(target)),
+      ...(bulk ? { issue_numbers: [8, 12], bulk_action: "delegate" } : { issue_number: 8 })
+    })
+  ])
 })

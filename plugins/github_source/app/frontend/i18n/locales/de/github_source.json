@@ -13,6 +13,11 @@
     "discuss": "Issue im Chat besprechen",
     "stale": "Das Ziel hat sich geändert. Lade die Seite neu und wähle erneut.",
     "copied": "Link kopiert",
+    "applyLabel": "Mit dem Label „{{label}}“ delegierst du die Auswahl an Syrus.",
+    "enterLabel": "Gib das Auslöser-Label ein, um fortzufahren",
+    "review": "Prüfen",
+    "cancel": "Abbrechen",
+    "pageSelection": "Aktionen unterstützt bis zu 40 Issues. Prüfe alle {{total}} ausgewählten Issues mit den Schaltflächen hier.",
     "message": "Gib eine Nachricht zum Issue ein."
   },
   "tab_issues": "GitHub-Vorgänge",

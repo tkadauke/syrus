@@ -1,3 +1,5 @@
+import type { ActionTarget } from "@app/pluginSdk"
+import { ActionScope, useActionContext } from "@app/actions/ActionScope"
 import { jsonResponse } from "@app/testSupport"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react"
@@ -23,6 +25,7 @@ function tabs() {
 
 function issue(overrides: Partial<RepositoryIssue> = {}): RepositoryIssue {
   return {
+    action_target: { type: "githubIssue", id: "1:" + (overrides.number ?? 7), revision: "v1" },
     number: 7,
     title: "Fix the forum",
     state: "open",
@@ -74,6 +77,8 @@ const ISSUE_FILTER_SCHEMA = [
 
 function issuesPayload(overrides: Partial<RepositoryIssuesPayload> = {}): RepositoryIssuesPayload {
   return {
+    action_account: 1,
+    can_write: true,
     repository: repository(),
     folder: "inbox",
     query: null,
@@ -103,7 +108,11 @@ function encodeFilterTree(tree: Record<string, unknown>): string {
   return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "")
 }
 
-function renderRoute(initialEntry = "/repositories/1/plugin/issues") {
+function renderRoute(initialEntry = "/repositories/1/plugin/issues", inspect?: (selection: readonly ActionTarget[]) => void) {
+  function SelectionProbe() {
+    const context = useActionContext()!
+    return <button onClick={() => inspect?.(context.snapshot().selection)}>Inspect selection</button>
+  }
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   client.setQueryData(["repositories", "1", "plugin_tabs"], {
     tabs: tabs().map((tab, order) => ({ ...tab, id: tab.key, paths: [tab.path], order }))
@@ -111,9 +120,12 @@ function renderRoute(initialEntry = "/repositories/1/plugin/issues") {
   return render(
     <QueryClientProvider client={client}>
       <MemoryRouter initialEntries={[initialEntry]}>
-        <Routes>
-          <Route element={<RepositoryIssuesTab />} path="/repositories/:repositoryId/plugin/issues" />
-        </Routes>
+        <ActionScope>
+          {inspect && <SelectionProbe />}
+          <Routes>
+            <Route element={<RepositoryIssuesTab />} path="/repositories/:repositoryId/plugin/issues" />
+          </Routes>
+        </ActionScope>
       </MemoryRouter>
     </QueryClientProvider>
   )
@@ -146,6 +158,13 @@ function findRowContaining(text: string) {
   const match = rows.find((row) => row.textContent?.includes(text))
   if (!match) throw new Error(`No row found containing "${text}"`)
   return match
+}
+
+function approveDelegation() {
+  const dialog = within(screen.getByRole("dialog"))
+  fireEvent.change(dialog.getByRole("textbox"), { target: { value: "syrus" } })
+  fireEvent.click(dialog.getByRole("button", { name: "Review" }))
+  fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: /Delegate/ }))
 }
 
 describe("RepositoryIssuesTab", () => {
@@ -190,6 +209,7 @@ describe("RepositoryIssuesTab", () => {
     expect(screen.getByRole("button", { name: "Close selected" })).toBeInTheDocument()
     fireEvent.click(screen.getByRole("checkbox", { name: "Select all issues" }))
     fireEvent.click(screen.getByRole("button", { name: "Delegate selected" }))
+    approveDelegation()
 
     await screen.findByText("2 issues delegated to Syrus.")
     expect(issuePosts(fetchSpy.mock.calls, "bulk")).toContainEqual(expect.objectContaining({ issue_numbers: [7, 8], bulk_action: "delegate" }))
@@ -391,6 +411,38 @@ describe("RepositoryIssuesTab", () => {
     expect(screen.queryByRole("textbox")).not.toBeInTheDocument()
   })
 
+  it.each([40, 41, 50])("reviews all %i selected issues without splitting the write", async (count) => {
+    const issues = Array.from({ length: count }, (_, index) => issue({ number: index + 1, title: "Task " + (index + 1) }))
+    const fetchSpy = vi.spyOn(window, "fetch").mockImplementation(async () => jsonResponse(issuesPayload({ issues, issue_count: count })))
+    let published: readonly ActionTarget[] = []
+    renderRoute("/repositories/1/plugin/issues", (selection) => {
+      published = selection
+    })
+    fireEvent.click(await screen.findByRole("checkbox", { name: "Select all issues" }))
+    const probe = screen.getByRole("button", { name: "Inspect selection" })
+    fireEvent.click(probe)
+    expect(published.length).toBeLessThanOrEqual(40)
+    if (count === 40) expect(published).toEqual(issues.map((item) => item.action_target))
+    else expect(published).toEqual([expect.objectContaining({ type: "githubIssuePage" })])
+    expect(Boolean(screen.queryByText(/Actions accepts/))).toBe(count > 40)
+    fireEvent.click(screen.getByRole("button", { name: "Close selected" }))
+    const dialog = within(screen.getByRole("dialog"))
+    expect(dialog.getAllByRole("listitem").map((item) => item.textContent)).toEqual(issues.map((item) => "#" + item.number + " " + item.title))
+    fireEvent.click(dialog.getByRole("button", { name: "Cancel" }))
+    expect(issuePosts(fetchSpy.mock.calls, "bulk")).toEqual([])
+    fireEvent.click(screen.getByRole("button", { name: "Delegate selected" }))
+    approveDelegation()
+    await waitFor(() =>
+      expect(issuePosts(fetchSpy.mock.calls, "bulk")).toEqual([
+        expect.objectContaining({
+          issue_numbers: issues.map((item) => item.number),
+          action_targets: issues.map((item) => item.action_target),
+          trigger_label: "syrus"
+        })
+      ])
+    )
+  })
+
   it("selects issues and performs a bulk delegate, disabling the button while pending", async () => {
     let resolveBulk: ((response: Response) => void) | null = null
     const fetchSpy = vi.spyOn(window, "fetch").mockImplementation((input, init) => {
@@ -415,6 +467,7 @@ describe("RepositoryIssuesTab", () => {
     fireEvent.click(await screen.findByRole("checkbox", { name: "Select all issues" }))
     const delegateSelected = screen.getByRole("button", { name: "Delegate selected" })
     fireEvent.click(delegateSelected)
+    approveDelegation()
 
     await waitFor(() => {
       expect(delegateSelected).toBeDisabled()
@@ -456,6 +509,7 @@ describe("RepositoryIssuesTab", () => {
 
     fireEvent.click(screen.getByRole("checkbox", { name: "Select all issues" }))
     fireEvent.click(screen.getByRole("button", { name: "Delegate selected" }))
+    approveDelegation()
 
     await screen.findByText("1 issue delegated to Syrus.")
     expect(issuePosts(fetchSpy.mock.calls, "bulk")).toContainEqual(
@@ -477,7 +531,7 @@ describe("RepositoryIssuesTab", () => {
     fireEvent.click(await screen.findByRole("checkbox", { name: "Select all issues" }))
 
     expect(screen.queryByRole("button", { name: "Close selected" })).not.toBeInTheDocument()
-    expect(screen.getByRole("button", { name: "Delegate selected" })).toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: "Delegate selected" })).not.toBeInTheDocument()
     expect(screen.queryByRole("button", { name: "Close" })).not.toBeInTheDocument()
   })
 

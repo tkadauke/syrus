@@ -15,11 +15,16 @@ module Api
         SORT_COLUMNS = %w[number title state author created_at delegated].freeze
         SORT_DIRECTIONS = %w[asc desc].freeze
 
-        before_action :validate_action_targets, only: %i[close_issue delegate_issue bulk_issues]
+        before_action :validate_action_targets, only: %i[review_issues close_issue delegate_issue bulk_issues]
 
         def issues
           repository = find_repository
           render json: repository_issues_payload(repository, folder: issue_folder, filter: issue_filter, sort: issue_sort, page: issue_page)
+        end
+
+        def review_issues
+          render json: { slug: @review_repository.slug, trigger_label: @review_repository.trigger_label,
+            issues: @review_issues.map { |issue| { number: issue.number, title: issue.title } } }
         end
 
         def close_issue
@@ -84,6 +89,8 @@ module Api
           {
             message: message,
             error_message: error_message,
+            action_account: Syrus::Host::Current.user.id,
+            can_write: writable_repository?(repository) && !repository.archived?,
             freshness: {
               synchronized: repository.github_issues_synced_at.present?,
               synced_at: repository.github_issues_synced_at&.iso8601,
@@ -242,7 +249,8 @@ module Api
         private
 
         def validate_action_targets
-          return unless params.key?(:action_targets)
+          review = action_name == "review_issues"
+          return unless review || params.key?(:action_targets)
           return head :conflict unless SyrusGithubSource.enabled? && params[:account] == Syrus::Host::Current.user.id
 
           repository = find_writable_repository
@@ -250,14 +258,18 @@ module Api
           return head :conflict unless repository.vcs == "git" && !repository.archived? && InputSources::Github.exists?(repository_id: repository.id)
 
           targets = params.permit(action_targets: [ :type, :id, :revision ]).fetch(:action_targets, []).map { |t| t.to_h.symbolize_keys }
-          numbers = action_name == "bulk_issues" ? selected_issue_numbers : [ params[:issue_number].to_i ]
+          numbers = (review || action_name == "bulk_issues") ? selected_issue_numbers : [ params[:issue_number].to_i ]
           return head :conflict unless targets.pluck(:id) == numbers.map { |n| "#{repository.id}:#{n}" }
 
           delegate = action_name == "delegate_issue" || params[:bulk_action] == "delegate"
-          selected = GithubSource::Actions.selection(repository, targets)
+          selected = GithubSource::Actions.selection(repository, targets, limit: ISSUES_PER_PAGE)
           return head :conflict unless selected && selected.all? { |issue| issue.state == "open" }
 
-          head :conflict if delegate && selected.any? { |issue| issue.delegated?(repository.trigger_label) }
+          return head :conflict if delegate && selected.any? { |issue| issue.delegated?(repository.trigger_label) }
+          return head :conflict if delegate && !review && params[:trigger_label] != repository.trigger_label
+
+          @review_repository = repository
+          @review_issues = selected
         end
 
         def issue_mutation_payload(repository, issue_numbers, message)

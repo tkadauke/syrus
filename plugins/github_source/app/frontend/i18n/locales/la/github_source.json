@@ -13,6 +13,11 @@
     "discuss": "De quaestione colloquere",
     "stale": "Res mutata est. Renova et iterum elige.",
     "copied": "Nexus exscriptus est",
+    "applyLabel": "Appone titulum «{{label}}» ut quaestiones electas Syro deleges.",
+    "enterLabel": "Inscribe titulum incitantem ut pergas",
+    "review": "Recense",
+    "cancel": "Revoca",
+    "pageSelection": "Actiones usque ad 40 quaestiones accipiunt. His globulis omnes {{total}} quaestiones electas recense.",
     "message": "Nuntium de quaestione inscribe."
   },
   "tab_issues": "Quaestiones GitHub",

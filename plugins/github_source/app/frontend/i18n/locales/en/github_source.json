@@ -13,6 +13,11 @@
     "discuss": "Discuss issue in chat",
     "stale": "This target changed. Refresh and choose again.",
     "copied": "Link copied",
+    "applyLabel": "Apply the “{{label}}” label to delegate these issues to Syrus.",
+    "enterLabel": "Type the trigger label to continue",
+    "review": "Review",
+    "cancel": "Cancel",
+    "pageSelection": "Actions accepts up to 40 issues. Use the buttons here to review all {{total}} selected issues.",
     "message": "Enter a message to discuss this issue."
   },
   "tab_issues": "GitHub Issues",

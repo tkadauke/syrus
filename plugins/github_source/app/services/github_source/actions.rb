@@ -18,8 +18,8 @@ module GithubSource
       { type: "githubIssue", id: "#{repository.id}:#{issue.number}", revision: revision }
     end
 
-    def self.selection(repository, targets)
-      return unless targets.size.between?(1, 40)
+    def self.selection(repository, targets, limit: 40)
+      return unless targets.size.between?(1, limit)
 
       numbers = targets.map { |target| target[:id].to_s.split(":").last.to_i }
       issues = Issue.where(repository: repository, number: numbers).index_by(&:number)
@@ -57,6 +57,8 @@ module GithubSource
       rows["poll"] = true if admins.exists?
       rows["sync"] = true if admins.where.not(upstream_repository_id: nil).exists?
       selection = @context.selection
+      return rows if selection.any? { |target| target[:type] == "githubIssuePage" }
+
       if selection.any? { |target| target[:type] == "githubIssue" }
         repo = @repositories.find_by(id: selection.first[:id].split(":").first)
         selected = repo && self.class.selection(repo, selection)
@@ -93,9 +95,8 @@ module GithubSource
       else
         scope = scope.where("LOWER(title) LIKE ?", "%#{Issue.sanitize_sql_like(query.downcase)}%")
       end
-      scope.includes(repository: :github_input_source).order(id: :desc).limit(@context.limit).filter_map do |issue|
+      scope.preload(repository: :github_input_source).order(id: :desc).limit(@context.limit).map do |issue|
         repo = issue.repository
-        next if key == "delegate" && issue.delegated?(repo.trigger_label)
 
         self.class.identity(repo, issue).merge(label: "#{repo.slug}##{issue.number} #{issue.title}".truncate(256))
       end
@@ -109,9 +110,10 @@ module GithubSource
 
     def delegatable
       scope = issues(@write).open
-      return scope unless @current
+      query = IssueDelegationQuery.for(Issue.connection)
+      return scope.joins(repository: :github_input_source).where.not(query.source_condition) unless @current
 
-      scope.where.not(IssueDelegationQuery.for(Issue.connection).condition(@current.trigger_label))
+      scope.where.not(query.condition(@current.trigger_label))
     end
 
     def admins
