@@ -47,10 +47,8 @@ module Actions
           keys -= %w[cancel close pause unpause run_again retry_implementation file_question_fix] if (states - %w[closed]).empty?
           keys.delete("unpause") unless scope.where(manual_paused: true).exists?
           keys.delete("start") unless scope.where(kind: "direct", user_id: user.id, state: "queued").exists?
-          REVIEW.each do |key|
-            candidates = Job.visible_to(user).where(state: STATES.fetch(key))
-            keys << key if candidates.includes(:repository).limit(context.limit).any? { |job| !context.cancelled? && JobPolicy.new(user, job).review? }
-          end
+          review_states = JobPolicy.reviewable_by(user).where(state: STATES.values_at(*REVIEW).flatten).distinct.pluck(:state)
+          keys.concat(REVIEW.select { |key| review_states.intersect?(STATES.fetch(key)) })
           keys -= %w[open_in_local_mode cancel_local_mode] unless Feature.local_mode_enabled?
           keys.delete("open_in_coding_mode") unless Feature.coding_mode_enabled?
           keys.each { |key| commands[key] = true }
@@ -68,12 +66,24 @@ module Actions
       def self.lookup(key, query, context)
         return [] if context.current&.fetch(:type) == "job" || !(MANAGEMENT + REVIEW).include?(key)
 
-        scope = REVIEW.include?(key) ? Job.visible_to(context.user) : managed(context.user)
+        scope = REVIEW.include?(key) ? JobPolicy.reviewable_by(context.user) : managed(context.user)
         scope = scope.where(state: STATES[key]) if STATES.key?(key)
         scope = scope.where.not(state: "closed") if %w[cancel close pause unpause].include?(key)
         scope = scope.where(manual_paused: key == "unpause") if %w[pause unpause].include?(key)
         scope = scope.where(investigation: true) if key == "close_investigation"
         scope = scope.where(user_id: context.user.id, kind: "direct") if key == "start"
+        scope = scope.where.not(id: Run.where.not(job_id: nil).select(:job_id)) if key == "start"
+        if key == "move_to_backlog"
+          scope = scope.where.not(id: Workflow.where(state: %w[queued running]).select(:job_id))
+        end
+        if %w[run_again retry_implementation].include?(key)
+          openings = Workflow.where(trigger_kind: RetryWorkflowEligibility::OPENING_TRIGGER_KINDS)
+          scope = scope.where.not(state: %w[closed backlog approved landing]).where(id: openings.select(:job_id))
+        end
+        if key == "dismiss_workflow"
+          scope = scope.where(id: dismissible_workflows.select(:job_id))
+        end
+        scope = scope.where.not(state: "closed") if key == "repair" && !context.user.admin?
         term = query.strip
         if /\A(?:JOB-|#)?\d+\z/i.match?(term)
           scope = scope.where(id: term[/\d+/])
@@ -81,10 +91,12 @@ module Actions
           scope = scope.where("jobs.issue_title LIKE :term OR jobs.slug LIKE :term", term: "%#{Job.sanitize_sql_like(term)}%")
         end
         choices = []
-        scope.includes(:repository).reorder(updated_at: :desc, id: :desc).limit(context.limit).each do |job|
+        jobs = scope.includes(:repository).reorder(updated_at: :desc, id: :desc).limit(context.limit).to_a
+        eligible = Lookup.new(jobs, context.user).predicate(key)
+        jobs.each do |job|
           break if context.cancelled?
 
-          next unless new(job, context.user).status(key) == true
+          next unless eligible.call(job)
 
           choices << { type: "job", id: job.id.to_s, revision: job.entity_revision.to_s,
             label: [ job.slug, job.repository.slug, job.issue_title ].compact.join(" · ").truncate(256) }
@@ -150,7 +162,7 @@ module Actions
       end
 
       def cancel = job.open?
-      alias close cancel
+      def close = job.may_close?
 
       def file_question_fix
         workflow = job.latest_workflow
@@ -192,6 +204,7 @@ module Actions
       end
 
       PICKERS = {
+        "close" => [ :closure_reason, :closure_options ],
         "file_question_fix" => [ :question_ids, :question_options ],
         "open_in_local_mode" => [ :chat_id, :chat_options ],
         "dismiss_workflow" => [ :workflow_id, :workflow_options ],
@@ -208,7 +221,15 @@ module Actions
         return true unless picker
 
         options(key).any? do |choice|
-          choice[:value] == params[picker.first].to_s && (!choice[:unit] || choice[:unit].to_s == params[:work_unit_id].to_s)
+          choice[:value] == params[picker.first].to_s &&
+            (!choice[:workflow_id] || choice[:workflow_id].to_s == params[:workflow_id].to_s) &&
+            (!choice[:unit] || choice[:unit].to_s == params[:work_unit_id].to_s)
+        end
+      end
+
+      def closure_options
+        %w[obsolete out_of_scope wont_do infeasible].map do |reason|
+          { value: reason, requires_note: Job::ClosureReason.fetch(reason).requires_note }
         end
       end
 
@@ -216,10 +237,10 @@ module Actions
         workflow = job.latest_workflow
         return [] unless workflow&.running?
 
-        questions = AgentQuestion.active.where(run_id: workflow.runs.select(:id)).to_a
+        questions = AgentQuestion.active.where(run_id: workflow.runs.select(:id)).reorder(:id).to_a
         return [] if questions.empty?
 
-        [ { value: questions.map(&:id).join(","), label: questions.flat_map(&:questions_payload).pluck(:question).join(" · ") } ]
+        [ { workflow_id: workflow.id, value: questions.map(&:id).join(","), label: questions.flat_map(&:questions_payload).pluck(:question).join(" · ") } ]
       end
 
       def chat_options
@@ -260,9 +281,11 @@ module Actions
         end
       end
 
-      def workflows
-        job.workflows.where(state: Workflow::OPERATOR_DISMISSABLE_STATES, trigger_kind: Workflow::TriggerKind::IMPLEMENTED_STATE_COMPATIBLE_VALUES)
+      def self.dismissible_workflows
+        Workflow.where(state: Workflow::OPERATOR_DISMISSABLE_STATES, trigger_kind: Workflow::TriggerKind::IMPLEMENTED_STATE_COMPATIBLE_VALUES)
       end
+
+      def workflows = self.class.dismissible_workflows.where(job_id: job.id)
 
       def local_chats = user.accessible_chat_sessions.active.where(mode: "local")
       def availability = @availability ||= Repairs::Availability.new(job, can_release_lock: @policy.administer?)

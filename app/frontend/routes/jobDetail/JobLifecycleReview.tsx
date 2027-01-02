@@ -20,7 +20,7 @@ type Props = {
   command: JobCommand
   withPreviewStop: (proceed: () => void) => void
 }
-type Option = { value: string; label?: string; unit?: number }
+type Option = { value: string; label?: string; unit?: number; workflow_id?: number; requires_note?: boolean }
 type ReviewProps = Props & { action: LifecycleKey; account: string; revision: string; close: () => void }
 
 export function JobLifecycleReview(props: Props) {
@@ -60,10 +60,11 @@ function Review({ payload, command, action, account, revision, close, withPrevie
   })
   const stale = revision !== String(job.entity_revision)
   const ready = !stale && review.isSuccess
-  const path = `${base}/${action === "close" ? "cancel" : action}`
+  const path = `${base}/${action}`
   const options = review.data?.options ?? []
   const selected = options.find((option) => option.value === selection)
-  const picker = ["repair", "dismiss_workflow", "open_in_local_mode", "file_question_fix"].includes(action)
+  const missingNote = selected?.requires_note === true && !feedback.trim()
+  const picker = ["close", "repair", "dismiss_workflow", "open_in_local_mode", "file_question_fix"].includes(action)
   const reset = action === "reset" ? headerActions(payload, t).find((item) => item.key === "reset_job") : undefined
   const placement = action === "accept_triage" && job.triaging_reason === "placement_confirmation"
   const unavailable =
@@ -102,8 +103,7 @@ function Review({ payload, command, action, account, revision, close, withPrevie
     close_investigation: "confirm_close_investigation",
     file_question_fix: "question_file_fix_consequence",
     pause: "repair_hold_confirm",
-    cancel: job.state === "backlog" ? "confirm_remove_from_backlog" : "repair_abandon_confirm",
-    close: "repair_abandon_confirm"
+    cancel: job.state === "backlog" ? "confirm_remove_from_backlog" : "repair_abandon_confirm"
   }
   function consequence() {
     if (reset) return reset.input.confirm
@@ -113,11 +113,12 @@ function Review({ payload, command, action, account, revision, close, withPrevie
   }
 
   function submit() {
-    if (!ready || unavailable || command.isPending || (picker && !selected)) return
+    if (!ready || unavailable || command.isPending || missingNote || (picker && !selected)) return
     const body = {
       ...guard,
+      ...(action === "close" && { closure_reason: selection, note: feedback.trim() }),
       ...(action === "repair" && { operation: selected?.value, work_unit_id: selected?.unit }),
-      ...(action === "file_question_fix" && { question_ids: selection }),
+      ...(action === "file_question_fix" && { question_ids: selection, workflow_id: selected?.workflow_id }),
       ...(action === "open_in_local_mode" && { chat_id: selection }),
       ...(action === "open_in_coding_mode" && { feedback: feedback.trim() })
     }
@@ -137,7 +138,7 @@ function Review({ payload, command, action, account, revision, close, withPrevie
       className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-[var(--radius-panel)] bg-surface shadow-xl"
     >
       <div className="border-b border-border px-6 py-4 text-sm text-text-secondary">
-        {t("lifecycle.group")} · {jobSlug(job.id)}
+        {t("column_job")} · {jobSlug(job.id)}
       </div>
       <div className="space-y-4 p-6">
         <h2 className="text-xl font-semibold text-text-primary">{label}</h2>
@@ -153,12 +154,24 @@ function Review({ payload, command, action, account, revision, close, withPrevie
                 <option value="">{t("lifecycle.choose")}</option>
                 {options.map((option) => (
                   <option key={option.value} value={option.value}>
-                    {option.label ?? t(`repair_${option.value}`, { unit: option.unit })}
+                    {action === "close" ? t(`lifecycle.reasons.${option.value}`) : (option.label ?? t(`repair_${option.value}`, { unit: option.unit }))}
                   </option>
                 ))}
               </Select>
             ) : null}
             <p className="whitespace-pre-line text-sm text-text-primary">{consequence()}</p>
+            {action === "close" && selected ? (
+              <label className="block text-sm text-text-primary">
+                {t(selected.requires_note ? "lifecycle.note_required" : "lifecycle.note_optional")}
+                <textarea
+                  className="mt-2 w-full rounded border border-border bg-surface p-3"
+                  maxLength={1000}
+                  required={selected.requires_note}
+                  value={feedback}
+                  onChange={(event) => setFeedback(event.target.value)}
+                />
+              </label>
+            ) : null}
             {action === "open_in_coding_mode" ? (
               <textarea
                 className="w-full rounded border border-border bg-surface p-3"
@@ -175,7 +188,7 @@ function Review({ payload, command, action, account, revision, close, withPrevie
             {t("lifecycle.back")}
           </Button>
           {ready && !unavailable ? (
-            <Button disabled={command.isPending || (picker && !selected)} variant="primary" onClick={submit}>
+            <Button disabled={command.isPending || missingNote || (picker && !selected)} variant="primary" onClick={submit}>
               {label}
             </Button>
           ) : null}

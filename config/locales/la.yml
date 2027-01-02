@@ -1250,6 +1250,8 @@ la:
     job_actions:
       coding_blocked: "Antequam modum codicis aperias, ramum, documenta accessus et opera activa inspice."
     job_lifecycle:
+      closure_note_invalid: "Causam necessariam non pluribus quam mille litteris scribe."
+      job_declined: "Opus clausum est."
       question_fix_filed: "Opus emendationis %{slug} creatum est. Hoc Opus post descensum eius resumetur."
       direct_only: "Sola opera directa manu incipi possunt."
       thread_closed: "Filum clausum est - id rursus aperi antequam opus incipias."

@@ -304,14 +304,49 @@ module Api
           render_job(job.reload, message: lifecycle_t("cancellation_requested"), changed: [ "state", "runs" ])
         end
 
+        def close
+          return head :bad_request unless params.key?(:action_account)
+
+          job = find_mutable_job
+          return unless authorize_job_mutation!(job)
+
+          reason = params[:closure_reason]
+          note = params[:note].is_a?(String) ? params[:note].strip : ""
+          if note.length > 1_000 || (Job::ClosureReason.fetch(reason).requires_note && note.blank?)
+            return render_error("validation_failed", lifecycle_t("closure_note_invalid"), status: :unprocessable_content)
+          end
+
+          Repairs::JobOperation.with_execution_lock(job, Current.user) do
+            unless job.may_close? && job.entity_revision.to_s == params[:expected_revision].to_s
+              raise PendingActions::PreconditionMoot, I18n.t("api.base.stale_job")
+            end
+
+            StateTransition.with_source("operator", user: Current.user, reason:,
+              metadata: { "actor_type" => "human", "actor_id" => Current.user.id, "via" => "UI" }) do
+              job.cancel_active_execution!
+              job.close_with_reason!(reason, note:)
+            end
+          end
+          render_job(job.reload, message: lifecycle_t("job_declined"), changed: [ "state", "runs" ])
+        rescue PendingActions::PreconditionMoot => e
+          render_error("stale_job", e.message, status: :conflict)
+        end
+
         def file_question_fix
           job = find_mutable_job
           return unless authorize_job_mutation!(job)
 
-          result = AgentQuestions::FileFixJob.call(job: job, actor: Current.user)
+          reviewed = if params.key?(:action_account)
+            { reviewed_workflow_id: params[:workflow_id].to_i, reviewed_question_ids: params[:question_ids].to_s.split(",").map(&:to_i) }
+          else
+            {}
+          end
+          result = AgentQuestions::FileFixJob.call(job:, actor: Current.user, **reviewed)
           render_job(job.reload, message: lifecycle_t("question_fix_filed", slug: result.job.slug), changed: [ "dependencies" ])
         rescue ActiveRecord::RecordInvalid => e
           render_error("validation_failed", e.record.errors.full_messages.to_sentence, status: :unprocessable_content)
+        rescue AgentQuestions::FileFixJob::StaleQuestions => e
+          render_error("stale_questions", e.message, status: :conflict)
         rescue AgentQuestions::FileFixJob::RetryFailed => e
           render_error("validation_failed", e.message, status: :unprocessable_content)
         end

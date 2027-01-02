@@ -187,12 +187,74 @@ RSpec.describe "Job lifecycle actions", type: :request do
     expect(visible(record.reload)).to include("file_question_fix")
     get "/api/v1/app/jobs/#{record.id}/action_review",
       params: { action_account: user.id, expected_revision: record.entity_revision, command: "file_question_fix" }
-    expect(response.parsed_body.fetch("options")).to include(include("value" => question.id.to_s))
+    expect(response.parsed_body.fetch("options")).to include(include("value" => question.id.to_s, "workflow_id" => workflow.id))
     question.withdraw!
     AgentQuestion.create!(run:, asked_at: Time.current, questions: [ { "question" => "Which project?", "options" => nil, "multiple" => false } ])
-    execute("file_question_fix", record.reload, question_ids: question.id.to_s)
+    execute("file_question_fix", record.reload, workflow_id: workflow.id, question_ids: question.id.to_s)
     expect(response).to have_http_status(:conflict)
     expect(record.dependencies).to be_empty
+  end
+
+  it "closes with a reviewed decline reason and enforces its required evidence" do
+    execute("close", job, closure_reason: "pr_merged")
+    expect(response).to have_http_status(:conflict)
+    execute("close", job, closure_reason: "infeasible", note: "  ")
+    expect(response).to have_http_status(:unprocessable_content)
+    expect(job.reload).to be_backlog
+    execute("close", job, closure_reason: "infeasible", note: "Unsupported hardware")
+    expect(response).to have_http_status(:ok)
+    expect(job.reload).to be_closed
+    expect(job.closure_reason).to eq("infeasible")
+    expect(StateTransition.for_subject(job).order(:id).last.metadata).to include("closure_note" => "Unsupported hardware")
+  end
+
+  it "finds reviewable Jobs beyond a full page of read-only Jobs" do
+    other = Factories.repository
+    RepositoryMembership.create!(repository: other, user:, role: "read")
+    Actions::Catalog::MAX.times do |i|
+      Factories.job_record(repository: other, state: "implemented", issue_number: i + 1)
+    end
+    writable = Factories.repository(auto_merge_enabled: true)
+    RepositoryMembership.create!(repository: writable, user:, role: "write")
+    record = Factories.job_record(repository: writable, state: "implemented")
+    expect(read(:lookup, command: "approve", query: record.slug)).to include(include(target(record).stringify_keys))
+    expect(read(:lookup, command: "approve", query: "").pluck("id")).to eq([ record.id.to_s ])
+
+    approved = Factories.job_record(repository: writable, state: "approved", issue_number: 99)
+    expect(read(:lookup, command: "unapprove", query: approved.slug)).to include(include(target(approved).stringify_keys))
+  end
+
+  it "keeps explicit lookup reads bounded as the number of eligible Jobs grows" do
+    context = Actions::Dispatch::Context.new(user:, route: "/jobs", current: nil, focus: nil, selection: [],
+      limit: Actions::Catalog::MAX, deadline: Float::INFINITY)
+    measure = lambda do |key, records|
+      reads = 0
+      subscriber = ->(*args) { reads += 1 if args.last[:sql].match?(/\ASELECT/i) }
+      ActiveSupport::Notifications.subscribed(subscriber, "sql.active_record") do
+        rows = Actions::Providers::JobLifecycle.lookup(key, "", context)
+        expect(rows.pluck(:id)).to match_array(records.map { |record| record.id.to_s })
+      end
+      reads
+    end
+    repository.update!(auto_merge_enabled: true)
+    records = [ Factories.job_record(repository:, state: "implemented") ]
+    baseline = %w[cancel approve repair].index_with { |key| measure.call(key, records) }
+    8.times { |i| records << Factories.job_record(repository:, state: "implemented", issue_number: i + 100) }
+    baseline.each do |key, reads|
+      # Allow one extra preload for a multi-record relation.
+      expect(measure.call(key, records)).to be <= reads + 1
+    end
+
+    fail_job = lambda do |record|
+      record.update!(state: "failed")
+      Workflow.create!(job: record, trigger_kind: "initial", state: "failed", finished_at: Time.current)
+    end
+    fail_job.call(records.first)
+    retry_reads = %w[run_again retry_implementation].index_with { |key| measure.call(key, records.first(1)) }
+    records.drop(1).each { |record| fail_job.call(record) }
+    retry_reads.each do |key, reads|
+      expect(measure.call(key, records)).to be <= reads + 1
+    end
   end
 
   it "shows a temporary coding block and keeps stale or unavailable repair operations from running" do

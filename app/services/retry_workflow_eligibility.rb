@@ -10,6 +10,25 @@ class RetryWorkflowEligibility
 
   def self.call(...) = new(...).call
 
+  # An idle Job has neither active Runs nor WorkUnits, so there is no
+  # competing retry. Read the first opening attempt for all candidates at once.
+  def self.eligible_idle_ids(jobs)
+    openings = Workflow.where(job_id: jobs.map(&:id), trigger_kind: OPENING_TRIGGER_KINDS)
+      .reorder(:created_at, :id).select(:id, :job_id, :started_at, :finished_at, :state)
+      .each_with_object({}) { |workflow, rows| rows[workflow.job_id] ||= workflow }
+    pending = openings.values.reject { |workflow| started?(workflow) }
+    runs = Run.joins(:step).where(steps: { workflow_id: pending.map(&:id) })
+    started = runs.where.not(started_at: nil).or(runs.terminal).pluck("steps.workflow_id").to_set
+    jobs.filter_map do |job|
+      opening = openings[job.id]
+      job.id if opening && (started?(opening) || started.include?(opening.id)) && new(job:).job_refusal.nil?
+    end.to_set
+  end
+
+  def self.started?(workflow)
+    workflow.started_at.present? || workflow.finished_at.present? || workflow.running? || workflow.terminal?
+  end
+
   # failed_landing_recovery: the caller rebuilds from the Job's published
   # checkpoint (a base refresh), which keeps the implemented work. A Job that
   # failed after its landing failed -- runaway protection, say -- cannot be
@@ -21,13 +40,20 @@ class RetryWorkflowEligibility
     @failed_landing_recovery = failed_landing_recovery
   end
 
-  def call
+  def job_refusal
     return failure("closed", closed_job_message) if CLOSED_JOB_STATES.include?(job.state)
     return failure("approved", "Job is already approved for landing - unapprove it before retrying.") if APPROVAL_JOB_STATES.include?(job.state)
     if job.landing_failure_reason.present? && !(@failed_landing_recovery && job.failed?)
       return failure("landing_failed", "Landing failed - reapprove the Job or retry the failed landing workflow instead of retrying implementation.")
     end
     return failure("pr_ready", "PR is already current and checks are passing.") if pr_ready?
+    nil
+  end
+
+  def call
+    refusal = job_refusal
+    return refusal if refusal
+
     return failure("active_run", "A Run is already in progress - wait for it to finish.") if other_active_run?
     return failure("duplicate_retry", "A retry workflow is already queued or running for this Job.") if duplicate_active_retry_workflow?
     return failure("superseded", "Retry workflow was superseded by a newer successful workflow.") if workflow_superseded?
@@ -118,8 +144,7 @@ class RetryWorkflowEligibility
   def initial_workflow_ran?
     initial = job.workflows.where(trigger_kind: OPENING_TRIGGER_KINDS).order(:created_at, :id).first
     return false unless initial
-    return true if initial.started_at.present? || initial.finished_at.present?
-    return true if initial.running? || initial.terminal?
+    return true if self.class.started?(initial)
 
     initial.runs.where.not(started_at: nil).exists? || initial.runs.terminal.exists?
   end
