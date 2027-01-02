@@ -149,6 +149,7 @@ per-user/private:
   - app/controllers/concerns/chat_goal_actions.rb
   - app/controllers/concerns/chat_ingress_idempotency.rb
   - app/controllers/concerns/chat_index_payload.rb
+  - app/controllers/concerns/chat_proposal_actions.rb
   - app/controllers/concerns/chat_provider_options.rb
   - app/controllers/concerns/agent_provider_catalog_options.rb
   - app/controllers/concerns/chat_serialization.rb
@@ -427,6 +428,7 @@ instead of broader model scopes.
 | `app/controllers/concerns/chat_index_payload.rb` | per-user/private | Chat index / recent-chats payload builders (extracted from `ChatsController`) list and group the current user's chat sessions through `Current.user.chat_sessions`. |
 | `app/controllers/concerns/chat_serialization.rb` | per-user/private | Chat JSON serializers (extracted from `ChatsController`) build the chat/message/attachment payloads, reading `Current.user` for unread state and ownership-scoped fields. |
 | `app/controllers/concerns/chat_session_lifecycle.rb` | per-user/private | Chat-session lifecycle helpers (extracted from `ChatsController`) create the session as `Current.user` and branch from a source chat. |
+| `app/controllers/concerns/chat_proposal_actions.rb` | per-user/private | Proposal reviews bind the selected chat and target to `Current.user`. Submissions recheck account and chat ownership under lock. |
 | `app/controllers/concerns/chat_provider_options.rb` | per-user/private | Chat-provider picker helpers (extracted from `ChatsController`) build options from `Current.user`'s configured agent providers. |
 | `app/controllers/concerns/agent_provider_catalog_options.rb` | per-user/private | Builds the agent-provider/model/effort-level catalog options for the routing-rule editors and direct-job forms, using `Current.user`'s configured providers to mark which options are usable. |
 | `app/controllers/concerns/chat_search.rb` | per-user/private | Chat-search helpers (extracted from `ChatsController`) search and filter `Current.user`'s chats and serialize the results. |

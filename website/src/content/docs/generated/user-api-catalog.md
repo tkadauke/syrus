@@ -67,7 +67,9 @@ Generated catalog of core `/api/v1/app/*` endpoints, excluding the UI-serving `/
 | core | DELETE | `/api/v1/app/chats/:id` | `api/v1/app/chats#destroy` |
 | core | GET | `/api/v1/app/chats/:id` | `api/v1/app/chats#show` |
 | core | PATCH | `/api/v1/app/chats/:id` | `api/v1/app/chats#update` |
+| core | POST | `/api/v1/app/chats/:id/action_review` | `api/v1/app/chats#action_review` |
 | core | POST | `/api/v1/app/chats/:id/agent_questions/:agent_question_id/answer` | `api/v1/app/chats#answer_agent_question` |
+| core | POST | `/api/v1/app/chats/:id/automation` | `api/v1/app/chats#automation` |
 | core | GET | `/api/v1/app/chats/:id/bookmarks` | `api/v1/app/chats#bookmarks` |
 | core | POST | `/api/v1/app/chats/:id/bookmarks` | `api/v1/app/chats#create_bookmark` |
 | core | POST | `/api/v1/app/chats/:id/branch` | `api/v1/app/chats#branch` |
