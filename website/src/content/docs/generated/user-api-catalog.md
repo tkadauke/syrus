@@ -252,6 +252,8 @@ Generated catalog of core `/api/v1/app/*` endpoints, excluding the UI-serving `/
 | core | DELETE | `/api/v1/app/jobs/:job_id/claim` | `api/v1/app/job_claims#destroy` |
 | core | POST | `/api/v1/app/jobs/:job_id/claim` | `api/v1/app/job_claims#create` |
 | core | POST | `/api/v1/app/jobs/:job_id/close_investigation` | `api/v1/app/job_lifecycle#close_investigation` |
+| core | POST | `/api/v1/app/jobs/:job_id/collaboration/options` | `api/v1/app/job_collaboration#options` |
+| core | POST | `/api/v1/app/jobs/:job_id/collaboration/planning` | `api/v1/app/job_collaboration#planning` |
 | core | POST | `/api/v1/app/jobs/:job_id/dependencies` | `api/v1/app/job_metadata#add_dependency` |
 | core | DELETE | `/api/v1/app/jobs/:job_id/dependencies/:dependency_id` | `api/v1/app/job_metadata#remove_dependency` |
 | core | GET | `/api/v1/app/jobs/:job_id/dependency_options` | `api/v1/app/job_metadata#dependency_options` |
