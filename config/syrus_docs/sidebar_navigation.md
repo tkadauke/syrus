@@ -5,6 +5,18 @@ Schedules, Team, plus pages contributed by enabled plugins). Each user can
 customize it; preferences are stored per user and only affect the sidebar, not
 routes.
 
+## Action shortcuts and recent actions
+
+In **Preferences → Manage action shortcuts**, pick **>** (the default),
+**!**, or a custom character. Enter the character your keyboard produces,
+including Shift if needed. Syrus reserves **G**, **/**, **?**, **N** and **P**
+for other shortcuts. **Disabled** keeps your chosen character for when you
+turn shortcuts back on. Reset restores **>** and enables it across your devices.
+
+Recent actions keeps up to eight distinct completed commands per account in
+this browser. Only commands available to you in the current context appear.
+**Clear recent actions** asks for confirmation and leaves Go to… history intact.
+
 ## Go to… dialog
 
 Press **G** or click the **Go to…** magnifying glass in the sidebar header

@@ -83,6 +83,7 @@ Rails.application.routes.draw do
         get "sidebar_pages", to: "sidebar_pages#index"
         post "actions/discover", to: "actions#discover"
         post "actions/lookup", to: "actions#lookup"
+        patch "actions/shortcut", to: "action_shortcuts#update"
         post "navigation/search", to: "navigation#search"
         post "navigation/resolve", to: "navigation#resolve"
         post "navigation/visit", to: "navigation#visit"

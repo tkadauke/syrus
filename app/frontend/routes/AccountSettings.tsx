@@ -1,3 +1,4 @@
+import { ActionPreferences } from "../actions/ActionPreferences"
 import type { SeenToursPayload } from "../api/me"
 import { PageHeading, SectionHeading } from "../components/Heading"
 import { routePrefix, withRoutePrefix } from "../lib/routing"
@@ -106,6 +107,7 @@ function AccountSettingsPage({ description, label, section }: { description: str
       </header>
 
       <NoticeToast message={notice} onDismiss={() => setNotice(null)} />
+      {section === "preferences" ? <ActionPreferences /> : null}
       <CredentialsAccountPanel onNotice={setNotice} section={section} />
     </main>
   )

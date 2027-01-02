@@ -1,3 +1,4 @@
+import { recordCompletedAction } from "./recent"
 import { postJson } from "../api/client"
 import { reportHandledError } from "../lib/handledErrorReporting"
 import { subscribeToPluginContributions } from "../pluginContributionRegistry"
@@ -197,6 +198,7 @@ export class ActionClient {
         try {
           const result = await run()
           if (signal.aborted) return
+          if (result.status === "completed") recordCompletedAction(context.account, row)
           this.hooks.invalidate?.(result.invalidate ?? [])
           this.hooks.result?.(result)
           return result

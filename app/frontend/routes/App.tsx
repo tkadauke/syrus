@@ -1,3 +1,4 @@
+import { useActionPreferencesOwner } from "../actions/preferences"
 import { ActionScope } from "../actions/ActionScope"
 import { routePrefix, withRoutePrefix } from "../lib/routing"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
@@ -303,6 +304,7 @@ function AppShell({ initialBootstrap }: { initialBootstrap: BootstrapPayload | n
     staleTime: initialBootstrap ? Number.POSITIVE_INFINITY : 0
   })
   useBrowserTimeZone(bootstrap.data)
+  useActionPreferencesOwner()
   const enabledPluginNames = bootstrap.data?.app?.enabled_plugins ?? []
   const pluginPreloadKey = enabledPluginNames.join("\0")
   const requiresPluginPreload = pluginContributionsRequirePreload(enabledPluginNames)

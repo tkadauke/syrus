@@ -1,4 +1,22 @@
 {
+  "action_preferences": {
+    "group": "Aktionen",
+    "manage": "Tastenkürzel für Aktionen verwalten",
+    "toggle": "Tastenkürzel für Aktionen umschalten",
+    "clear": "Letzte Aktionen löschen",
+    "hint": "Wähle ein Tastenkürzel oder gib genau das Zeichen ein, das deine Tastatur erzeugt. Diese Einstellung gilt auf allen deinen Geräten.",
+    "options": "Optionen",
+    "character": "Eigenes Zeichen",
+    "save": "Tastenkürzel speichern",
+    "reset": "Auf > zurücksetzen",
+    "invalid": "Gib ein sichtbares Zeichen ein.",
+    "conflict": "Syrus verwendet diese Taste bereits. Wähle ein anderes Zeichen.",
+    "disabled": "Deaktiviert",
+    "saved": "Tastenkürzel für Aktionen gespeichert ({{character}}).",
+    "confirm": "Letzte Aktionen für dein Konto in diesem Browser löschen?",
+    "cleared": "Letzte Aktionen gelöscht.",
+    "failed": "Die Einstellungen konnten nicht aktualisiert werden. Überprüfe sie und versuche es erneut."
+  },
   "title": "Einstellungen",
   "nav": {
     "profile": "Profil",

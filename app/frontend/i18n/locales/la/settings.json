@@ -1,4 +1,22 @@
 {
+  "action_preferences": {
+    "group": "Actiones",
+    "manage": "Compendia actionum administra",
+    "toggle": "Compendia actionum commuta",
+    "clear": "Actiones recentes dele",
+    "hint": "Elige compendium aut ipsum signum quod claviatura tua reddit inscribe. Haec optio in omnibus instrumentis tuis valet.",
+    "options": "Optiones",
+    "character": "Signum proprium",
+    "save": "Compendium serva",
+    "reset": "Ad > restitue",
+    "invalid": "Unum signum visibile inscribe.",
+    "conflict": "Syrus hac clave iam utitur. Aliud signum elige.",
+    "disabled": "Inactivum",
+    "saved": "Compendium actionum servatum est ({{character}}).",
+    "confirm": "Actiones recentes rationis tuae in hoc navigatro delere visne?",
+    "cleared": "Actiones recentes deletae sunt.",
+    "failed": "Optiones mutari non potuerunt. Eas inspice et iterum conare."
+  },
   "title": "Optiones",
   "nav": {
     "profile": "Imago",

@@ -1,4 +1,22 @@
 {
+  "action_preferences": {
+    "group": "Actions",
+    "manage": "Manage action shortcuts",
+    "toggle": "Toggle action shortcuts",
+    "clear": "Clear recent actions",
+    "hint": "Choose a shortcut or enter the exact character your keyboard produces. This setting follows your account across devices.",
+    "options": "Options",
+    "character": "Custom character",
+    "save": "Save shortcut",
+    "reset": "Reset to >",
+    "invalid": "Enter one visible character.",
+    "conflict": "That key is already used by Syrus. Choose another character.",
+    "disabled": "Disabled",
+    "saved": "Actions shortcut saved ({{character}}).",
+    "confirm": "Clear recent actions for your account in this browser?",
+    "cleared": "Recent actions cleared.",
+    "failed": "Could not update preferences. Check your settings and try again."
+  },
   "title": "Settings",
   "nav": {
     "profile": "Profile",
