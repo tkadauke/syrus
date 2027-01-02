@@ -7,6 +7,8 @@ export type IssueFolder = "all" | "inbox" | "delegated" | "open" | "closed"
 export const ISSUE_FOLDERS: IssueFolder[] = ["all", "inbox", "delegated", "open", "closed"]
 
 export type RepositoryIssuesPayload = {
+  action_account: number
+  can_write: boolean
   message?: string | null
   error_message?: string | null
   repository: RepositoryDetailRecord
@@ -102,6 +104,9 @@ export function bulkRepositoryIssues(
   path: string,
   values: {
     issueNumbers: number[]
+    account: number
+    targets: import("@app/pluginSdk").ActionTarget[]
+    triggerLabel: string
     bulkAction: "close" | "delegate"
     folder: IssueFolder
     filterParam: string
@@ -110,6 +115,9 @@ export function bulkRepositoryIssues(
 ) {
   return postJson<RepositoryIssuesMutationPayload>(path, {
     issue_numbers: values.issueNumbers,
+    account: values.account,
+    action_targets: values.targets,
+    trigger_label: values.triggerLabel,
     bulk_action: values.bulkAction,
     folder: values.folder,
     ...(values.filterParam ? { q: values.filterParam } : {}),

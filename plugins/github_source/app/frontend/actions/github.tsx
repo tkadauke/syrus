@@ -2,6 +2,7 @@ import { actionAdapter, type ActionCommand, type ActionInvocation, type ActionPr
 import { postJson } from "@app/api/client"
 import { createChat } from "@app/api/chats"
 import { routePrefix, withRoutePrefix } from "@app/lib/routing"
+import { reviewDelegation, type IssueReviewData } from "../IssueReview"
 import i18n from "@app/i18n"
 
 const t = (key: string) => i18n.t("github_source:actions." + key)
@@ -44,12 +45,30 @@ async function mutate({ targets, context, signal }: ActionInvocation, operation:
   const repo = targets[0].id.split(":")[0]
   if (!/^\d+$/.test(repo) || targets.some((target) => target.type !== "githubIssue" || !new RegExp("^" + repo + ":\\d+$").test(target.id))) return stale()
   const numbers = targets.map((target) => Number(target.id.split(":")[1]))
+  const base = `/api/v1/app/repositories/${repo}/issues`
+  let trigger_label: string | undefined
+  if (operation === "delegate") {
+    const review = await postJson<IssueReviewData>(
+      base + "/review",
+      {
+        account: context.account,
+        action_targets: targets,
+        issue_numbers: numbers,
+        bulk_action: operation
+      },
+      signal
+    )
+    if (review.issues.length !== numbers.length || review.issues.some((issue, index) => issue.number !== numbers[index])) return stale()
+    trigger_label = await reviewDelegation(review, signal)
+    if (!trigger_label || signal.aborted) return { status: "cancelled" } as const
+  }
   const payload = bulk ? { issue_numbers: numbers, bulk_action: operation } : { issue_number: numbers[0] }
   const result = await postJson<{ message: string }>(
-    `/api/v1/app/repositories/${repo}/issues/${bulk ? "bulk" : operation}`,
+    base + "/" + (bulk ? "bulk" : operation),
     {
       account: context.account,
       action_targets: targets,
+      trigger_label,
       ...payload
     },
     signal
@@ -98,13 +117,21 @@ export default {
       }
     }
     function change(id: number, key: string, operation: "delegate" | "close", bulk: boolean): ActionCommand {
-      return {
+      const command = {
         ...common(id, key),
-        target: bulk ? "selection" : common(id, key).target,
-        flow: operation === "delegate" ? "form-confirmation" : "confirmation",
+        target: bulk ? ("selection" as const) : common(id, key).target,
+
         eligible: () =>
-          context.plugins.includes("github_source") && (bulk ? selected && context.selection.length > 1 : !selected || context.selection.length === 1),
-        prepare: (request) => () => mutate(request, operation, bulk)
+          context.plugins.includes("github_source") && (bulk ? selected && context.selection.length > 1 : !selected || context.selection.length === 1)
+      }
+      if (operation === "close") return { ...command, flow: "confirmation", prepare: (request) => () => mutate(request, operation, bulk) }
+      return {
+        ...command,
+        flow: "protected",
+        async handoff(request) {
+          const result = await mutate(request, operation, bulk)
+          return { ...result, status: result.status === "completed" ? "handoff" : "cancelled" }
+        }
       }
     }
     return [

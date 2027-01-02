@@ -1,4 +1,5 @@
-import { useActionPublisher } from "@app/pluginSdk"
+import { IssueReview } from "../IssueReview"
+import { useActionPublisher, type ActionTarget } from "@app/pluginSdk"
 import { AdminFiltersLayout } from "@app/components/AdminFiltersLayout"
 import { PanelMessage } from "@app/components/PanelMessage"
 import { TonePill } from "@app/components/StatusPill"
@@ -49,7 +50,7 @@ import { errorMessage } from "@app/lib/errorMessage"
 type IssueCommand =
   | { kind: "close"; issueNumber: number }
   | { kind: "delegate"; issueNumber: number }
-  | { kind: "bulk"; bulkAction: "close" | "delegate"; issueNumbers: number[] }
+  | { kind: "bulk"; bulkAction: "close" | "delegate"; issueNumbers: number[]; targets: ActionTarget[]; triggerLabel: string }
 
 function resolveFolder(searchParams: URLSearchParams): IssueFolder {
   const folder = searchParams.get("folder")
@@ -124,25 +125,28 @@ export function RepositoryIssues({
   ] as const
   const [notice, setNotice] = useState<string | null>(payload.message || null)
   const [selected, setSelected] = useState<number[]>([])
+  const [review, setReview] = useState<{ action: "close" | "delegate"; revision: string } | null>(null)
+  const selectedIssues = selected.flatMap((number) => payload.issues.filter((issue) => issue.number === number))
+  const targets = selectedIssues.flatMap((issue) => issue.action_target ?? [])
+  const revision = JSON.stringify([payload.action_account, targets])
+  const oversized = selected.length > 40
+  const stale = selected.length !== targets.length
+  // Keep the full selection on this page. A page marker prevents a fallback
+  // to individual issue pickers without blocking unrelated action providers.
   useActionPublisher({
-    selection: selected.map(
-      (number) =>
-        payload.issues.find((issue) => issue.number === number)?.action_target ?? {
-          type: "githubIssue",
-          id: `${payload.repository.id}:${number}`,
-          revision: "missing"
-        }
-    )
+    selection: oversized || stale ? [{ type: "githubIssuePage", id: String(payload.repository.id), revision: String(selected.length) }] : targets
   })
   const [mobileSelectionMode, setMobileSelectionMode] = useState(false)
   const isMobile = useMediaQuery("(max-width: 767px)")
   const allSelected = payload.issues.length > 0 && selected.length === payload.issues.length
-  const canBulkClose = payload.issues.some((issue) => issue.state === "open")
+  const canBulkClose = payload.can_write && !stale && selectedIssues.every((issue) => issue.state === "open")
+  const canDelegate = canBulkClose && selectedIssues.every((issue) => !issue.delegated)
 
   useEffect(() => {
     setSelected([])
     setMobileSelectionMode(false)
-  }, [payload.folder, payload.query])
+    setReview(null)
+  }, [payload.folder, payload.query, currentPage])
 
   const command = useMutation({
     mutationFn: (action: IssueCommand) => {
@@ -155,6 +159,9 @@ export function RepositoryIssues({
         case "bulk":
           return bulkRepositoryIssues(payload.paths.app_bulk_issues_path, {
             issueNumbers: action.issueNumbers,
+            account: payload.action_account,
+            targets: action.targets,
+            triggerLabel: action.triggerLabel,
             bulkAction: action.bulkAction,
             folder,
             filterParam,
@@ -214,6 +221,23 @@ export function RepositoryIssues({
     [t, payload.folder, payload.folder_counts, location.pathname, location.search]
   )
 
+  const selectionControls = (
+    <>
+      {oversized && canBulkClose ? <p className="w-full">{t("actions.pageSelection", { total: selected.length })}</p> : null}
+      {stale ? <p role="alert">{t("actions.stale")}</p> : null}
+      {canBulkClose ? (
+        <Button disabled={command.isPending} onClick={() => setReview({ action: "close", revision })} size="sm" variant="danger">
+          {t("repository.close_selected")}
+        </Button>
+      ) : null}
+      {canDelegate ? (
+        <Button disabled={command.isPending} onClick={() => setReview({ action: "delegate", revision })} size="sm" variant="primary">
+          {t("repository.delegate_selected")}
+        </Button>
+      ) : null}
+    </>
+  )
+
   return (
     <>
       <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2 text-xs text-gray-600 sm:gap-x-5 sm:text-sm dark:text-gray-400">
@@ -234,6 +258,18 @@ export function RepositoryIssues({
         </Button>
       </div>
 
+      {review && review.revision !== revision ? <PanelMessage tone="error">{t("actions.stale")}</PanelMessage> : null}
+      {review && review.revision === revision && canBulkClose && (review.action === "close" || canDelegate) ? (
+        <IssueReview
+          review={{ slug: payload.repository.slug, trigger_label: payload.repository.trigger_label, issues: selectedIssues }}
+          delegate={review.action === "delegate"}
+          onCancel={() => setReview(null)}
+          onApprove={(triggerLabel) => {
+            setReview(null)
+            command.mutate({ kind: "bulk", bulkAction: review.action, issueNumbers: selected, targets, triggerLabel })
+          }}
+        />
+      ) : null}
       <NoticeToast message={notice} onDismiss={() => setNotice(null)} />
       {payload.error_message ? <PanelMessage tone="error">{payload.error_message}</PanelMessage> : null}
       {command.isError ? <PanelMessage tone="error">{errorMessage(command.error, t("repository.command_failed"))}</PanelMessage> : null}
@@ -300,24 +336,7 @@ export function RepositoryIssues({
             {!isMobile && selected.length > 0 ? (
               <div className="flex flex-wrap items-center gap-2 rounded border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-800 px-3 py-2 text-sm text-gray-700 dark:text-gray-300">
                 <span>{t("repository.selected_count", { count: selected.length })}</span>
-                {canBulkClose ? (
-                  <Button
-                    disabled={command.isPending}
-                    onClick={() => command.mutate({ kind: "bulk", bulkAction: "close", issueNumbers: selected })}
-                    size="sm"
-                    variant="danger"
-                  >
-                    {t("repository.close_selected")}
-                  </Button>
-                ) : null}
-                <Button
-                  disabled={command.isPending}
-                  onClick={() => command.mutate({ kind: "bulk", bulkAction: "delegate", issueNumbers: selected })}
-                  size="sm"
-                  variant="primary"
-                >
-                  {t("repository.delegate_selected")}
-                </Button>
+                {selectionControls}
               </div>
             ) : null}
 
@@ -363,24 +382,7 @@ export function RepositoryIssues({
             {isMobile && mobileSelectionMode && selected.length > 0 ? (
               <div className="sticky bottom-2 z-10 flex min-w-0 flex-wrap items-center gap-2 rounded-lg border border-gray-200 bg-white p-2 text-sm shadow-lg dark:border-gray-700 dark:bg-gray-900">
                 <span className="mr-auto text-gray-700 dark:text-gray-300">{t("repository.selected_count", { count: selected.length })}</span>
-                {canBulkClose ? (
-                  <Button
-                    disabled={command.isPending}
-                    onClick={() => command.mutate({ kind: "bulk", bulkAction: "close", issueNumbers: selected })}
-                    size="sm"
-                    variant="danger"
-                  >
-                    {t("repository.close_selected")}
-                  </Button>
-                ) : null}
-                <Button
-                  disabled={command.isPending}
-                  onClick={() => command.mutate({ kind: "bulk", bulkAction: "delegate", issueNumbers: selected })}
-                  size="sm"
-                  variant="primary"
-                >
-                  {t("repository.delegate_selected")}
-                </Button>
+                {selectionControls}
               </div>
             ) : null}
             {totalPages > 1 ? (

@@ -320,3 +320,9 @@ operate independently.
 With GitHub Source enabled, select issues on the repository’s Issues tab to
 delegate or close them together. If any selected issue has changed, refresh
 the list and review the selection again.
+
+For delegation, enter the repository’s trigger label and review the issue
+numbers and titles before confirming. Only open issues without that label
+are eligible. Actions accepts up to 40 selected issues. For a larger
+selection, use **Delegate selected** or **Close selected** on the Issues tab
+to review the entire page together.

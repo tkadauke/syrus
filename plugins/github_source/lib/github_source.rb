@@ -33,6 +33,7 @@ module SyrusGithubSource
     route :get, "/api/v1/app/repositories/:repository_id/issues", to: "api/v1/app/repository_issues#issues"
     route :post, "/api/v1/app/repositories/:repository_id/issues/close", to: "api/v1/app/repository_issues#close_issue"
     route :post, "/api/v1/app/repositories/:repository_id/issues/delegate", to: "api/v1/app/repository_issues#delegate_issue"
+    route :post, "/api/v1/app/repositories/:repository_id/issues/review", to: "api/v1/app/repository_issues#review_issues"
     route :post, "/api/v1/app/repositories/:repository_id/issues/bulk", to: "api/v1/app/repository_issues#bulk_issues"
     frontend routes: {
           "github_source/RepositoryIssues" => "app/frontend/repo_tabs/RepositoryIssues.tsx",
