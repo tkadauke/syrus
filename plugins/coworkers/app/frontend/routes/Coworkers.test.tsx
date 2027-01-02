@@ -510,6 +510,8 @@ it("loads older activity through the returned cursors", { timeout: 20_000 }, asy
   fireEvent.click(await screen.findByRole("button", { name: "Load more" }))
 
   expect(await screen.findByRole("link", { name: /^JOB-1\b/ }, { timeout: 10_000 })).toBeInTheDocument()
+  expect(screen.getByRole("link", { name: /^JOB-51\b/ })).toBeInTheDocument()
+  expect(screen.queryByRole("button", { name: "Load more" })).not.toBeInTheDocument()
 })
 
 it("renders Job-centered activity with linked attempts and a bounded failure reason", async () => {
