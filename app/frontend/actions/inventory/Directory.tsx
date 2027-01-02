@@ -123,7 +123,9 @@ export default function Directory({ store, onClose }: { store: ActionContext; on
       >
         <div className="mx-auto max-w-[1240px] p-4 md:px-[4%] md:py-7">
           <header className="flex flex-wrap items-center justify-between gap-2">
-            <strong>Syrus　/　{t("inventory.actions")}</strong>
+            <strong>
+              {t("common:app_name")}　/　{t("inventory.actions")}
+            </strong>
             <div className="flex items-center gap-2">
               <Button disabled={!visible.length} onClick={() => download(visible, t)}>
                 {t("inventory.export")} ↓

@@ -1,4 +1,5 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
+import { I18nextProvider } from "react-i18next"
 import { MemoryRouter } from "react-router-dom"
 import { expect, it, onTestFinished, vi } from "vitest"
 import manifest from "../../../../spec/fixtures/actions/inventory.json"
@@ -6,6 +7,7 @@ import { ActionScope, useActionPublisher } from "../ActionScope"
 import { actionHarness, book, fixtureCommand, scope } from "../testing"
 import { registerActions } from "../providers"
 import { InventoryHost, InventoryTrigger } from "./entry"
+import i18n from "../../i18n"
 import { postJson } from "../../api/client"
 
 vi.mock("../../api/client", async (original) => ({ ...(await original<typeof import("../../api/client")>()), postJson: vi.fn() }))
@@ -60,6 +62,15 @@ it("maps 701 in the frozen 742-ID manifest to a discoverable, cancellable global
   await waitFor(() => expect(screen.getByRole("searchbox")).toHaveFocus())
   fireEvent.keyDown(document, { key: "Escape" })
   expect(screen.queryByRole("dialog")).toBeNull()
+})
+
+it("uses the localized application name in the inventory breadcrumb", async () => {
+  await i18n.loadNamespaces(["nav", "common"])
+  const locale = i18n.cloneInstance({ forkResourceStore: true })
+  locale.addResource("en", "common", "app_name", "Example workspace")
+  render(<I18nextProvider i18n={locale}>{app()}</I18nextProvider>)
+  fireEvent.click(await screen.findByRole("button", { name: "Action inventory" }))
+  expect(await screen.findByText("Example workspace / Actions")).toBeVisible()
 })
 
 it("filters the authorized inventory, expands without executing, resets and withdraws unloaded commands", async () => {
