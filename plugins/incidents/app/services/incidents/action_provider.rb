@@ -1,6 +1,7 @@
 module Incidents
   class ActionProvider
     KEY = "response"
+    LIFECYCLE = %w[attach resolve draft request].freeze
     READ = %w[copyId copyLink preferences download].freeze
     PARTICIPANT = %w[upload connect promote respond attach].freeze
     RESPONDER = %w[link followUp post manage propose reviewDecision draft request resolve].freeze
@@ -72,15 +73,11 @@ module Incidents
       title = Incident.arel_table[:navigation_title]
       matches = scope.where(title.matches("%#{Incident.sanitize_sql_like(term, "!")}%", "!"))
       matches = matches.or(scope.where(id: number)).order(Incident.arel_table[:id].eq(number).desc) if number
-      records = matches.order(id: :desc).limit(@context.limit).to_a
-      states = Incident.decision_states(records)
-      revisions = self.class.revisions(records)
-      records.filter_map do |record|
-        break [] if @context.cancelled?
-        next unless lifecycle(key, record, states[record.id]) == true
-        next if key == "reviewDecision" && !pending?(record)
-        next if key == "request" && !ready?(record)
+      records = eligible_records(key, matches.order(id: :desc), @context.limit)
+      return [] if records.empty? || @context.cancelled?
 
+      revisions = self.class.revisions(records)
+      records.map do |record|
         { type: "incident", id: record.display_id, revision: revisions.fetch(record.id),
           label: "#{record.display_id} · #{SharedText.redact(record.title)}".truncate(256) }
       end
@@ -97,7 +94,7 @@ module Incidents
         open_records = @visible.canonical
         writable = @policy.repositories.where(id: Syrus::Host::RepositoryRecord.writable_by(@user).select(:id))
         groups = Syrus::Host::ChatSessions.groups_for(@user)
-        pending = DecisionRequest.pending.with_readable_target(@policy.repositories)
+        pending = DecisionPage.reviewable(@user, @policy.repositories)
         READ.index_with { @visible }.merge(PARTICIPANT.index_with { open_records }, RESPONDER.index_with { @responding }).merge(
           "connect" => open_records.where.not(id: ChatLink.select(:incident_id)),
           "promote" => open_records.where(id: ChatLink.where(group_id: groups.select(:id)).select(:incident_id)),
@@ -113,8 +110,12 @@ module Incidents
 
     def available_scopes(record = nil)
       checks = {}.compare_by_identity
-      scopes.select do |_, scope|
+      scopes.select do |key, scope|
         next false if @context.cancelled?
+
+        if !record && LIFECYCLE.include?(key)
+          next eligible_records(key, scope.order(id: :desc), 1).any?
+        end
 
         checks.fetch(scope) { checks[scope] = record ? scope.exists?(id: record.id) : scope.exists? }
       end
@@ -122,12 +123,8 @@ module Incidents
 
     def availability(record)
       state = record.decision_state
-      rows = available_scopes(record).keys.filter_map do |key|
-        next if key == "reviewDecision" && !pending?(record)
-
-        [ key, lifecycle(key, record, state) ]
-      end.to_h
-      if rows["draft"] == true && !ready?(record)
+      rows = available_scopes(record).keys.index_with { |key| lifecycle(key, record, state) }
+      if rows["draft"] == true && Reviews.ready_ids([ record ], @user, @policy).empty?
         rows["request"] = I18n.t("incidents.action_review")
       end
       rows
@@ -143,18 +140,31 @@ module Incidents
       true
     end
 
-    def ready?(record)
-      return false if DecisionRequest.pending.exists?(incident: record, action: "reopen")
+    # Preserve exact-reference ranking while scanning past ineligible rows.
+    # Only the selected results need action revisions.
+    def eligible_records(key, ordered, limit)
+      return ordered.limit(limit).to_a unless LIFECYCLE.include?(key)
 
-      draft = DecisionPolicy::Review.new(record, {}).current
-      return false unless draft && DecisionPolicy::Review.new(record, draft.proposal).required.all? { |field| draft.proposal[field].present? }
+      found = []
+      offset = 0
+      batch_size = @context.limit
+      ordered = ordered.select(:id, :level, :title, :updated_at)
+      until @context.cancelled?
+        batch = ordered.limit(batch_size).offset(offset).to_a
+        break if batch.empty?
 
-      record.planned? || Reviews.new(record.id).follow_up_available?
-    end
+        states = Incident.decision_states(batch)
+        eligible = batch.select { |record| lifecycle(key, record, states.fetch(record.id)) == true }
+        if key == "request" && eligible.any?
+          ready = Reviews.ready_ids(eligible, @user, @policy).to_set
+          eligible.select! { |record| ready.include?(record.id) }
+        end
+        found.concat(eligible)
+        break if found.size >= limit || batch.size < batch_size
 
-    def pending?(record)
-      page = DecisionPage.new(@user, incident: record, before: nil, history: false, pending: true)
-      page.rows.any? { |row| page.eligible?(row) }
+        offset += batch_size
+      end
+      found.first(limit)
     end
 
     def selected_link?(record)

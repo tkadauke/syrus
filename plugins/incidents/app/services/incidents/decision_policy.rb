@@ -236,16 +236,20 @@ module Incidents
         DecisionRequest.where(incident: incident, action: "draft_review")
       end
 
-      def current
-        # A recurrence starts with a blank review, even if the prior draft was unsigned.
-        reopening = DecisionEvent.where(result_incident_id: incident.id, outcome: "accepted")
-          .joins(:decision_request).where(incident_decision_requests: { action: "reopen" }).maximum("incident_decision_events.id")
-        self.class.drafts(incident).joins(:decision).where("incident_decision_events.id > ?", reopening || 0)
-          .order(id: :desc).first
+      # A recurrence starts with a blank review, even if the prior draft was unsigned.
+      def self.current_drafts(records)
+        later_reopening = DecisionEvent.where(reopening: { outcome: "accepted", decision_request_id: DecisionRequest.where(action: "reopen").select(:id) })
+          .from("incident_decision_events AS reopening").select("1")
+          .where("reopening.result_incident_id = incident_decision_requests.incident_id AND reopening.id > incident_decision_events.id")
+        latest = drafts(records).joins(:decision).where(later_reopening.arel.exists.not)
+          .group(:incident_id).select("MAX(incident_decision_requests.id)")
+        DecisionRequest.where(id: latest)
       end
 
-      def required
-        return %w[lesson] unless %w[L1 L2].include?(ResponseHistory.new(incident).payload[:peak_level])
+      def current = self.class.current_drafts([ incident ]).first
+
+      def required(peak_level: ResponseHistory.new(incident).payload[:peak_level])
+        return %w[lesson] unless %w[L1 L2].include?(peak_level)
 
         %w[lesson] + ANALYSIS + (proposal["uncertainty"] == "unknown" ? %w[investigation] : [])
       end

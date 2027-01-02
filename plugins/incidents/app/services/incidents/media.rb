@@ -36,7 +36,7 @@ module Incidents
       raise Decisions::Invalid
     end
 
-    def publish_file(file, body:, idempotency_key:, parent_id: nil)
+    def publish_file(file, body:, idempotency_key:, parent_id: nil, response_revision: nil)
       authorize_agent_write! if @agent
       raise Decisions::Invalid unless idempotency_key.is_a?(String) && idempotency_key.present? && idempotency_key.bytesize <= 200
 
@@ -49,7 +49,7 @@ module Incidents
       return receipt(prior, fingerprint) if prior
 
       file.stage do |blob|
-        with_write_access do
+        with_write_access(response_revision) do
           upload = Upload.lock.find_by(upload_key: key)
           unless upload
             entry = comment!(body: body, parent_id: parent_id)

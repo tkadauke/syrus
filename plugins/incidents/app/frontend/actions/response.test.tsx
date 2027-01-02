@@ -33,7 +33,7 @@ afterEach(() => {
   resetApiClientStateForTests()
 })
 
-function setup(id: number, options: { explicit?: boolean; stale?: boolean } = {}) {
+function setup(id: number, options: { explicit?: boolean; stale?: boolean; noGroups?: boolean } = {}) {
   const h = actionHarness(provider)
   onTestFinished(h.dispose)
   const focus = id === 71 ? message : link
@@ -63,7 +63,7 @@ function setup(id: number, options: { explicit?: boolean; stale?: boolean } = {}
       })
     if (url.endsWith("/preview_attachment")) return jsonResponse({ display_id: current.id, revision: "proof", readers: 3 })
     if (init?.method === "POST") {
-      writes.push({ url, body: JSON.parse(String(init.body)) })
+      writes.push({ url, body: init.body instanceof FormData ? Object.fromEntries(init.body) : JSON.parse(String(init.body)) })
       return jsonResponse({ request_id: 20 })
     }
     if (url.endsWith("/options")) return jsonResponse({ repositories: [{ id: 2, slug: "org/web" }], user_id: 1 })
@@ -78,7 +78,7 @@ function setup(id: number, options: { explicit?: boolean; stale?: boolean } = {}
       })
     if (url.endsWith("/participants"))
       return jsonResponse({ responding: id !== 344, responders: [], handovers: [], invitation: id === 344 ? { id: 17, from: 2 } : undefined })
-    if (url.endsWith("/chat")) return jsonResponse({ groups: [[7, "Responders"]], members: [] })
+    if (url.endsWith("/chat")) return jsonResponse({ groups: options.noGroups ? [] : [[7, "Responders"]], members: [] })
     if (url.endsWith("/messages")) return jsonResponse({ messages: [{ id: 47, excerpt: "Canary failed", images: [] }] })
     if (url.endsWith("/media")) return jsonResponse({ items: [{ id: 3, filename: "trace.log", content_type: "text/plain", byte_size: 128 }] })
     if (url.endsWith("/review"))
@@ -94,7 +94,7 @@ function setup(id: number, options: { explicit?: boolean; stale?: boolean } = {}
         owners: [],
         suggestions: []
       })
-    if (url.includes("pending=1"))
+    if (url.includes("reviewable=1"))
       return jsonResponse({ decisions: [{ id: 32, action: "resolve", requester: actor, proposal: { verification: "Probe OK" }, can_decide: true }] })
     if (url.endsWith("incident_preferences")) return jsonResponse({ repositories: [], repository_ids: [], levels: [], channels: [] })
     return jsonResponse({}, 404)
@@ -162,7 +162,7 @@ it.each([
 it.each([352, 353])("copies only the picked incident for %i and retires stale targets", async (id) => {
   const { prepare, clipboard, context, search } = setup(id, { explicit: true })
   await (await prepare()).execute()
-  expect(clipboard).toHaveBeenCalledWith(id === 352 ? "INC-8" : window.location.origin + "/incidents/INC-8")
+  expect(clipboard).toHaveBeenCalledWith(id === 352 ? "INC-8" : window.location.origin + "/incidents/INC-8?source=1")
   const stale = await prepare()
   clipboard.mockClear()
   context.update({ ...scope, plugins: [] })
@@ -200,7 +200,12 @@ it("posts an update on the chosen explicit incident", async () => {
   await open()
   fireEvent.change(await screen.findByRole("textbox"), { target: { value: "Recovered" } })
   fireEvent.click(screen.getByText("Record event"))
-  await waitFor(() => expect(writes).toContainEqual({ url: "/api/v1/app/incidents/INC-8/timeline", body: { operation: "event", body: "Recovered" } }))
+  await waitFor(() =>
+    expect(writes).toContainEqual({
+      url: "/api/v1/app/incidents/INC-8/timeline",
+      body: { operation: "event", body: "Recovered", response_revision: "response" }
+    })
+  )
 })
 it("requires a preview before attaching evidence", async () => {
   const { open, writes } = setup(346)
@@ -221,6 +226,10 @@ it("requires a preview before attaching evidence", async () => {
 it("requests a decision on the draft without accepting it", async () => {
   const { open, writes } = setup(354)
   await open()
+  const verification = await screen.findByLabelText("Verification")
+  const dialog = screen.getByRole("dialog")
+  expect(dialog).toContainElement(verification)
+  expect(dialog).toHaveTextContent("INC-8 · Slow builds")
   for (const [label, value] of Object.entries({
     "Impact ended": "2026-01-02T10:00",
     Verification: "Canary passed",
@@ -330,4 +339,22 @@ it("discovers the selected chat excerpt through the installed provider and remov
   page.rerender(view(true))
   expect(await screen.findByText("Select evidence")).toBeVisible()
   expect(await search()).toEqual([])
+})
+
+it("explains how to connect when there are no groups or other readers", async () => {
+  const { open } = setup(339, { noGroups: true })
+  await open()
+  expect(await screen.findByText(/create or join a group chat/i)).toBeVisible()
+  expect(screen.queryByRole("combobox")).toBeNull()
+})
+
+it("binds an upload to the reader preview for the selected incident", async () => {
+  const { open, writes } = setup(341)
+  await open()
+  fireEvent.change(await screen.findByLabelText("Caption"), { target: { value: "Trace" } })
+  fireEvent.change(screen.getByLabelText(/Paste, drop or choose/), { target: { files: [new File(["data"], "trace.txt", { type: "text/plain" })] } })
+  fireEvent.click(screen.getByRole("button", { name: "Attach file" }))
+  await waitFor(() =>
+    expect(writes).toContainEqual({ url: "/api/v1/app/incidents/INC-8/media", body: expect.objectContaining({ response_revision: "response", body: "Trace" }) })
+  )
 })

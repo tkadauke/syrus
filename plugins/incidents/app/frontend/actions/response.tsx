@@ -79,7 +79,7 @@ export default {
             if (!id || !/^INC-[1-9]\d*$/.test(id) || !(await allowed(request, invocation.signal)))
               return { status: "cancelled", message: translate("unavailable") }
             invocation.signal.throwIfAborted()
-            await navigator.clipboard.writeText(key === "copyId" ? id : new URL("/incidents/" + id, window.location.origin).href)
+            await navigator.clipboard.writeText(key === "copyId" ? id : new URL("/incidents/" + id + "?source=1", window.location.origin).href)
             return { status: "completed", message: i18n.t("common:copy.copied") }
           }
         )

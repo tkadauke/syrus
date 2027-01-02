@@ -10,10 +10,10 @@ module Incidents
       raise Decisions::Invalid
     end
 
-    def publish!(operation: nil, **args)
+    def publish!(operation: nil, response_revision: nil, **args)
       raise Decisions::Forbidden unless (@agent ? AGENT : HUMAN).include?(operation)
 
-      with_write_access do
+      with_write_access(response_revision) do
         entry = send("#{operation}!", **args)
         { entry_id: entry.id, version: entry.lock_version }
       end
@@ -23,11 +23,15 @@ module Incidents
 
     private
 
-    def with_write_access
+    def with_write_access(response_revision = nil)
       Incident.uncached do
         @incident.with_lock do
           @policy.lock_access!(@user)
           raise Decisions::Forbidden unless @scope.scope.exists?(id: @incident.id)
+
+          if !response_revision.nil? && (@incident.merged_into_id || response_revision != @policy.response_revision)
+            raise Decisions::Conflict
+          end
 
           authorize_agent_write! if @agent
           yield

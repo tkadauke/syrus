@@ -1,5 +1,8 @@
 {
   "commands": {
+    "chooseGroup": "Gruppenchat oder Leser auswählen",
+    "noGroups": "Es gibt keine verfügbaren Gruppenchats oder weiteren Leser des Vorfalls. Erstelle einen Gruppenchat oder tritt einem bei und öffne dieses Formular erneut.",
+    "refreshAudience": "Der Vorfall oder sein Leserkreis hat sich geändert. Öffne die Aktion erneut und prüfe, wer deine Aktualisierung sehen kann.",
     "confirmChange": "Änderung an {{reference}} bestätigen",
     "message": "Als Vorfallbeleg übernehmen",
     "file": "Vorfall melden",

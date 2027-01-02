@@ -1,7 +1,7 @@
 import { useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { Link } from "react-router-dom"
-import { getJson, postForm, postJson } from "@app/api/client"
+import { ApiError, getJson, postForm, postJson } from "@app/api/client"
 import { Button } from "@app/components/Button"
 import { Input } from "@app/components/Input"
 import { Textarea } from "@app/components/Textarea"
@@ -110,7 +110,9 @@ export function Attach({ reference, close }: Props) {
   )
 }
 
-export function Publish({ reference, close, upload, readers }: Props & { upload: boolean; readers: number }) {
+export function Publish({ reference, close, upload, audience }: Props & { upload: boolean; audience: { readers: number; revision: string } }) {
+  // A background refresh must never change the audience of an in-progress draft.
+  const [{ readers, revision }] = useState(audience)
   const { t } = useT("incidents")
   const client = useQueryClient()
   const attachment = useAttachment()
@@ -122,10 +124,16 @@ export function Publish({ reference, close, upload, readers }: Props & { upload:
       if (upload) {
         const form = attachment.form(body)
         if (!form) throw new Error(t("uploadFailed"))
+        form.set("response_revision", revision)
         return postForm(path + "/media", form)
       }
       const time = fields.get("occurred_at")
-      return postJson(path + "/timeline", { operation: "event", body, occurred_at: time ? new Date(String(time)).toISOString() : undefined })
+      return postJson(path + "/timeline", {
+        operation: "event",
+        body,
+        response_revision: revision,
+        occurred_at: time ? new Date(String(time)).toISOString() : undefined
+      })
     },
     onSuccess: () => {
       close()
@@ -158,7 +166,11 @@ export function Publish({ reference, close, upload, readers }: Props & { upload:
           {t(upload ? "attachFile" : "event")}
         </Button>
       </fieldset>
-      {save.isError && <p role="alert">{t(upload ? "uploadFailed" : "responseFailed")}</p>}
+      {save.isError && (
+        <p role="alert">
+          {t(save.error instanceof ApiError && save.error.status === 409 ? "commands.refreshAudience" : upload ? "uploadFailed" : "responseFailed")}
+        </p>
+      )}
     </form>
   )
 }
