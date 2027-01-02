@@ -3,6 +3,7 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import { useLayoutEffect, type ReactNode } from "react"
 import { MemoryRouter } from "react-router-dom"
 import { afterEach, beforeEach, expect, it, onTestFinished, vi } from "vitest"
+import type { PreviewEnvironmentRecord } from "../../api/jobs"
 import { ActionScope, useActionContext } from "../ActionScope"
 import { actionHarness } from "../testing"
 import { jsonResponse } from "../../testSupport"
@@ -19,7 +20,7 @@ import { inventory } from "../../routes/jobDetail/jobActions"
 const writeText = vi.fn()
 const calls: { path: string; method: string; body: Record<string, unknown> }[] = []
 const keys = Object.values(inventory).flatMap((group) => Object.keys(group))
-const preview = { id: 91, state: "running" as const, url: "https://demo.example.com/app", expires_at: null, error_message: null, error_reason: null }
+const preview: PreviewEnvironmentRecord = { id: 91, state: "running", url: "https://demo.example.com/app", expires_at: null, error_message: null, error_reason: null }
 const warning = { id: "15", label: "Review failed", type: "warning", revision: "v3" }
 const source = jobSourcePayload({ withFile: true })
 const draft = {
@@ -40,6 +41,7 @@ let running = true
 beforeEach(() => {
   visible = keys
   running = true
+  preview.state = "running"
   calls.length = 0
   Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } })
   vi.spyOn(window, "fetch").mockImplementation(async (input, init) => {
@@ -257,6 +259,24 @@ it("190 starts only the selected project after confirmation", async () => {
   await run(190, undefined, true)
   expect(calls).toContainEqual({ path: "/preview", method: "POST", body: { project_id: "web" } })
 })
+it.each(["starting", "seeding"] as const)("191 confirms the exact %s preview without offering its URL", async (state) => {
+  preview.state = state
+  const { run, ids } = mount(<Delivery />)
+  expect(await ids()).not.toContain(192)
+  await run(191)
+  expect(calls.some((call) => call.method === "DELETE")).toBe(false)
+  await run(191, undefined, true)
+  expect(calls).toContainEqual(expect.objectContaining({ method: "DELETE", path: "/preview?preview_id=91" }))
+})
+
+it("hides stop and copy while the preview is stopping", async () => {
+  preview.state = "stopping"
+  const { ids } = mount(<Delivery />)
+  const available = await ids()
+  expect(available).not.toContain(191)
+  expect(available).not.toContain(192)
+})
+
 it("191–194 scope logs and stop to the active environment and leave deployment to the operator", async () => {
   const { run, ids } = mount(<Delivery />)
   expect(await ids()).toEqual([191, 192, 193, 194])

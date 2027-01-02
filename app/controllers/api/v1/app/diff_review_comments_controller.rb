@@ -83,11 +83,15 @@ module Api
           job = find_job
           return unless authorize_job_review!(job)
 
-          return if params.key?(:action_revisions) && !current_drafts?(job)
+          if params.key?(:action_revisions)
+            revisions = params[:action_revisions]
+            raise DiffReviewCommentFeedbackSubmission::StaleSelection unless revisions.is_a?(ActionController::Parameters) && !params[:all_versions]
+          end
 
           result = DiffReviewCommentFeedbackSubmission.call(
             job: job,
             comment_ids: params[:comment_ids],
+            action_revisions: revisions,
             diff_review_version: ActiveModel::Type::Boolean.new.cast(params[:all_versions]) ? nil : selected_version(job),
             actor: Current.user
           )
@@ -106,6 +110,8 @@ module Api
             },
             comments: comments_payload(job, result.comments, version: nil)[:comments]
           }, status: :created
+        rescue DiffReviewCommentFeedbackSubmission::StaleSelection
+          render_error("stale_comment", I18n.t("api.base.stale_job"), status: :conflict)
         end
 
         private
@@ -157,27 +163,6 @@ module Api
 
           render_error("stale_comment", I18n.t("api.base.stale_job"), status: :conflict)
           nil
-        end
-
-        # The ordinary feedback service accepts a subset. An action confirms
-        # specific drafts, so a changed member must retire the whole selection.
-        def current_drafts?(job)
-          version = selected_version(job)
-          ids = Array(params[:comment_ids]).map(&:to_s)
-          drafts = job.diff_review_comments.where(diff_review_version: version, user: Current.user, id: ids).includes(:workflow).to_a
-          if version && params[:action_revisions].is_a?(ActionController::Parameters) && !params[:all_versions] && drafts.size == ids.size && drafts.all? { |draft| current_draft?(draft) }
-            return true
-          end
-
-          render_error("stale_comment", I18n.t("api.base.stale_job"), status: :conflict)
-          false
-        end
-
-        def current_draft?(draft)
-          return false unless params[:action_revisions][draft.id.to_s] == draft.updated_at.iso8601(6)
-
-          draft.state == "draft" || (draft.state == "submitted" &&
-            DiffReviewCommentFeedbackSubmission::RETRYABLE_WORKFLOW_STATES.include?(draft.workflow&.state))
         end
 
         def filter_surfaces(scope)

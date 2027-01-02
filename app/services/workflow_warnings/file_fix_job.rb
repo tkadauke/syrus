@@ -19,14 +19,14 @@ module WorkflowWarnings
 
     def self.call(warning:, actor:, prompt:)
       existing_job = warning.created_job
-      return Result.ok(warning: warning, job: existing_job) if existing_job.present?
+      return Result.ok(warning: warning, job: existing_job) if existing_job.present? && !block_given?
 
       prompt_text = prompt.to_s.strip
       return Result.error("Prompt can't be blank.") if prompt_text.blank?
 
       created_job = PROCESS_MUTEX.synchronize do
         warning.with_lock do
-          warning.reload(lock: true)
+          yield warning if block_given?
           if warning.created_job.present?
             warning.created_job
           else

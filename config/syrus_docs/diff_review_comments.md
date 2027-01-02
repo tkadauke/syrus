@@ -1,13 +1,9 @@
 # Diff review comments
 
-Reviewers can leave comments on a specific diff line or on the review as a
-whole. They can reply to existing comments and delete their own drafts before
-submitting them.
-
-**Submit feedback** submits the selected draft comments and creates a
-`chat_feedback` workflow. Line comments retain their file, side, and line
-anchors so the implementation agent can act on the reviewed location; whole
-review comments are submitted without a line anchor.
+Reviewers can comment on a line or the whole review, reply to threads and
+delete their own drafts. **Submit feedback** creates a `chat_feedback`
+workflow from selected comments. Line comments retain their file, side and
+line. Whole-review comments have no line anchor.
 
 In Actions, select a line using its comment control. **Request revision**
 creates a draft. **Submit review** confirms your pending comments for the

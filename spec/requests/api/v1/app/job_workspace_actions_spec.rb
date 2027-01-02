@@ -48,6 +48,32 @@ RSpec.describe "Job workspace actions", type: :request do
     expect(draft.reload.workflow.artifact("diff_comments").sole).to include("id" => draft.id, "side" => "left", "old_line" => 3)
   end
 
+  %i[edit resolve delete].each do |change|
+    it "rejects the whole confirmation when a draft changes during submission (#{change})" do
+      version = DiffReviewVersions::Creator.call(job:, base_sha: "base", head_sha: "head", source_key: "spec", trigger_kind: "initial", files: [])
+      drafts = %w[first second].map do |body|
+        job.diff_review_comments.create!(diff_review_version: version, user:, surface: "job_review",
+          path: "file.rb", side: "right", new_line: 2, body:)
+      end
+      revisions = drafts.to_h { |draft| [ draft.id.to_s, draft.updated_at.iso8601(6) ] }
+
+      # Let another request win after the controller accepts the selection but before submission takes its locks.
+      allow(DiffReviewCommentFeedbackSubmission).to receive(:call).and_wrap_original do |submit, **args, &block|
+        drafts.last.update!(body: "Unconfirmed") if change == :edit
+        drafts.last.resolve! if change == :resolve
+        drafts.last.destroy! if change == :delete
+        submit.call(**args, &block)
+      end
+
+      post "/api/v1/app/jobs/#{job.id}/diff_review_comments/submit", params: {
+        diff_review_version_id: version.id, comment_ids: drafts.map(&:id), action_revisions: revisions
+      }, as: :json
+      expect(response).to have_http_status(:conflict)
+      expect(job.workflows.where(trigger_kind: "chat_feedback")).to be_empty
+      expect(drafts.first.reload.state).to eq("draft")
+    end
+  end
+
   it "rejects edited or foreign drafts and never submits a surviving subset" do
     version = DiffReviewVersions::Creator.call(job:, base_sha: "base", head_sha: "head", source_key: "spec", trigger_kind: "initial", files: [])
     attrs = { diff_review_version: version, surface: "job_review", path: "file.rb", side: "right", new_line: 2, body: "Draft" }
@@ -58,6 +84,8 @@ RSpec.describe "Job workspace actions", type: :request do
     delete "#{path}/#{other.id}", params: { diff_review_version_id: version.id, action_revision: revisions[other.id.to_s] }, as: :json
     expect(response).to have_http_status(:conflict)
     post "#{path}/submit", params: { diff_review_version_id: version.id, comment_ids: [ mine.id, other.id ], action_revisions: revisions }, as: :json
+    expect(response).to have_http_status(:conflict)
+    post "#{path}/submit", params: { diff_review_version_id: version.id, comment_ids: [ mine.id ], action_revisions: revisions }, as: :json
     expect(response).to have_http_status(:conflict)
     expect(mine.reload.state).to eq("draft")
     mine.update!(body: "Edited")
@@ -124,6 +152,46 @@ RSpec.describe "Job workspace actions", type: :request do
     expect(warning.reload).to be_pending
     warning.dismiss!
     expect(read("workflow")).to be_empty
+  end
+
+  it "does not file a follow-up when dismissal wins before the filing lock" do
+    allow(WorkflowWarnings::FileFixJob).to receive(:call).and_wrap_original do |file, **args, &block|
+      warning.dismiss!
+      file.call(**args, &block)
+    end
+
+    post "/api/v1/app/jobs/#{job.id}/workflow_warnings/#{warning.id}/file_job",
+      params: { from_actions: true, action_revision: warning.updated_at.iso8601(6), prompt: "Fix it" }, as: :json
+    expect(response).to have_http_status(:conflict)
+    expect(warning.reload.created_job).to be_nil
+  end
+
+  it "keeps the warning pending when a retry starts before skip takes the lock" do
+    job.update!(pr_number: 12)
+    warning.update!(kind: PostImplementationReviewFailure::KIND)
+    allow(PostImplementationReviewRecovery).to receive(:skip).and_wrap_original do |skip, **args, &block|
+      Workflow.create!(job:, trigger_kind: "manual_post_implementation_review", state: "running")
+      skip.call(**args, &block)
+    end
+
+    post "/api/v1/app/jobs/#{job.id}/workflow_warnings/#{warning.id}/skip_review",
+      params: { from_actions: true, action_revision: warning.updated_at.iso8601(6) }, as: :json
+    expect(response).to have_http_status(:conflict)
+    expect(warning.reload).to be_pending
+  end
+
+  it "does not retry a warning skipped before the retry lock" do
+    job.update!(pr_number: 12)
+    warning.update!(kind: PostImplementationReviewFailure::KIND)
+    allow(PostImplementationReviewRecovery).to receive(:retry).and_wrap_original do |retry_review, **args, &block|
+      PostImplementationReviewRecovery.skip(warning:, actor: user)
+      retry_review.call(**args, &block)
+    end
+
+    post "/api/v1/app/jobs/#{job.id}/workflow_warnings/#{warning.id}/retry_review",
+      params: { from_actions: true, action_revision: warning.updated_at.iso8601(6) }, as: :json
+    expect(response).to have_http_status(:conflict)
+    expect(job.workflows.where(trigger_kind: "manual_post_implementation_review")).to be_empty
   end
 
   it "reserves recovery for failed post-implementation reviews with retry gated on a PR" do

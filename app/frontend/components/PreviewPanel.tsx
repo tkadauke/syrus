@@ -272,7 +272,7 @@ export function PreviewPanel({
           disabled: disabled || (!selectedPreviewProjectId ? t("workspaceActions.project") : undefined),
           run: () => start.mutateAsync(selectedPreviewProjectId)
         },
-      stopPreview: running && { disabled, run: () => stop.mutateAsync(env.id) },
+      stopPreview: active && env.state !== "stopping" && { disabled, run: () => stop.mutateAsync(env.id) },
       copyPreview: previewUrl ? { run: () => navigator.clipboard.writeText(previewUrl) } : false,
       previewLogs: active && { run: () => setLogsId(env.id) },
       deploy: !!canDeploy &&
