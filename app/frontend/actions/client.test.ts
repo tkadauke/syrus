@@ -4,6 +4,12 @@ import { registerActions } from "./providers"
 import { actionHarness, book, fixtureCommand, scope } from "./testing"
 import { adapter, type Choice, type Provider } from "./types"
 
+// Exercise only the registered fixtures, independent of installed core catalogs.
+vi.mock("./providers", async (original) => {
+  const actual = await original<typeof import("./providers")>()
+  return { ...actual, providers: (enabled: readonly string[]) => actual.providers(enabled).filter(({ id }) => !id.startsWith("core.")) }
+})
+
 vi.mock("../api/client", async (original) => ({ ...(await original<typeof import("../api/client")>()), postJson: vi.fn() }))
 
 beforeEach(() => {
@@ -179,4 +185,14 @@ it("retires a confirmation even when the next lookup returns the same cached cho
   expect(await old.execute(true)).toBeUndefined()
   expect(client.prepare(row, null, first)).toBeUndefined()
   expect(await client.prepare(row, null, second)!.execute(true)).toMatchObject({ status: "completed" })
+})
+
+it("keeps dedicated menus scoped to their enabled owner even when another provider matches", async () => {
+  const { search, context } = setup({ commands: () => [fixtureCommand({ target: "global" })] }, { local: { owner: "action_library.loans", failed: vi.fn() } })
+  const remove = registerActions("author", "works", { default: { source: "browser", commands: () => [fixtureCommand({ target: "global" })] } })!
+  onTestFinished(remove)
+  context.update({ ...scope, plugins: ["author", "action_library"] })
+  expect((await search()).map((row) => row.id)).toEqual(["action_library.loans.renew"])
+  context.update({ ...scope, plugins: ["author"] })
+  expect(await search()).toEqual([])
 })

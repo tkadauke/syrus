@@ -1,3 +1,4 @@
+import { ActionScope } from "../actions/ActionScope"
 import { jsonResponse } from "../testSupport"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react"
@@ -8,6 +9,37 @@ import { NotificationsBell, NotificationsRoute } from "./Notifications"
 describe("Notifications", () => {
   afterEach(() => {
     vi.unstubAllGlobals()
+  })
+
+  it("waits for the initial inbox before offering Actions and shows available commands on first open", async () => {
+    let finish!: (response: Response) => void
+    const inbox = new Promise<Response>((resolve) => {
+      finish = resolve
+    })
+    vi.spyOn(window, "fetch").mockImplementation(async (input) => {
+      if (String(input).endsWith("/discover"))
+        return jsonResponse({
+          rows: [
+            { key: "mark_all_read", disabled: "All notifications are read." },
+            { key: "mark_read", disabled: "All notifications are read." },
+            { key: "refresh_inbox" }
+          ]
+        })
+      return inbox
+    })
+    renderWithClient(
+      <MemoryRouter initialEntries={["/notifications"]}>
+        <ActionScope bootstrap={{ current_user: { id: 1, role: "user", admin: false, locale: "en" }, app: { enabled_plugins: [] } }}>
+          <NotificationsRoute />
+        </ActionScope>
+      </MemoryRouter>
+    )
+    expect(screen.queryByRole("button", { name: "Actions" })).toBeNull()
+    finish(jsonResponse(notificationsPayload()))
+    fireEvent.click(await screen.findByRole("button", { name: "Actions" }))
+    expect(await screen.findByRole("button", { name: /Refresh inbox/ })).toBeEnabled()
+    expect(screen.getByRole("button", { name: /Mark all read.*All notifications are read/ })).toBeDisabled()
+    expect(screen.getByRole("button", { name: /Mark notification read.*All notifications are read/ })).toBeDisabled()
   })
 
   it("renders the bell without a badge when there are no unread notifications", async () => {

@@ -6,10 +6,17 @@ import { providers } from "./providers"
 import { prepareWorkflow } from "./types"
 import type { Choice, Command, Context, Provider, Result, Row, Target } from "./types"
 
-type Hooks = { result?(result: Result): void; invalidate?(keys: readonly string[]): void; stale?(): void }
+type Hooks = {
+  // A dedicated menu waits for one provider and can surface its read failures.
+  local?: { owner: string; failed(operation: "discover" | "lookup"): void }
+  result?(result: Result): void
+  invalidate?(keys: readonly string[]): void
+  stale?(): void
+}
 type Visibility = { key: string; disabled: string | null }
 type Entry = { row: Row; command: Command; provider: Provider; owner: string }
 const limit = 40
+const localReadMs = 30000
 
 function targetsFor(command: Command, context: Context, choice?: Choice): readonly Target[] {
   const single = (target?: Target) => (target ? [target] : [])
@@ -42,8 +49,8 @@ async function read<T>(path: "discover" | "lookup", context: Context, provider: 
 }
 
 // Also bound loaders and browser callbacks that ignore AbortSignal.
-async function bounded<T>(parent: AbortSignal, work: (signal: AbortSignal) => Promise<T>) {
-  const signal = AbortSignal.any([parent, AbortSignal.timeout(1500)])
+async function bounded<T>(parent: AbortSignal, work: (signal: AbortSignal) => Promise<T>, timeout = 1500) {
+  const signal = AbortSignal.any([parent, AbortSignal.timeout(timeout)])
   signal.throwIfAborted()
   let abort: () => void
   const stopped = new Promise<never>((_, reject) => {
@@ -123,9 +130,10 @@ export class ActionClient {
     if (this.closed || !context.account || query.length > 256 || !valid(context.selection)) return []
     const signal = AbortSignal.any([cancel, this.epoch.signal])
     const terms = query.trim().toLocaleLowerCase().split(/\s+/)
-    const sources = providers(context.plugins)
+    const local = this.hooks.local
+    const sources = providers(context.plugins).filter(({ id }) => !local || id === local.owner)
     const batches: Entry[][] = []
-    const budget = AbortSignal.any([signal, AbortSignal.timeout(3000)])
+    const budget = local ? signal : AbortSignal.any([signal, AbortSignal.timeout(3000)])
     let next = 0
     // Limit concurrent reads and preserve provider order regardless of latency.
     const worker = async () => {
@@ -133,16 +141,21 @@ export class ActionClient {
         const index = next++
         const { id, load } = sources[index]
         try {
-          batches[index] = await bounded(budget, async (deadline) => {
-            const module = await load()
-            deadline.throwIfAborted()
-            const entries = await discover(id, module.default, structuredClone(context), deadline)
-            return entries.filter(({ row }) => {
-              const text = [row.group, row.label, ...row.aliases].join(" ").toLocaleLowerCase()
-              return terms.every((term) => text.includes(term))
-            })
-          })
+          batches[index] = await bounded(
+            budget,
+            async (deadline) => {
+              const module = await load()
+              deadline.throwIfAborted()
+              const entries = await discover(id, module.default, structuredClone(context), deadline)
+              return entries.filter(({ row }) => {
+                const text = [row.group, row.label, ...row.aliases].join(" ").toLocaleLowerCase()
+                return terms.every((term) => text.includes(term))
+              })
+            },
+            local ? localReadMs : undefined
+          )
         } catch (error) {
+          if (!signal.aborted) local?.failed("discover")
           if (!signal.aborted) reportHandledError(error, { surface: "actions", operation: "discover", stage: "provider", recoverability: "retryable" })
         }
       }
@@ -163,16 +176,20 @@ export class ActionClient {
     const context = this.context.snapshot()
     const signal = AbortSignal.any([cancel, this.picker.signal])
     try {
-      const rows = await bounded(signal, (deadline) =>
-        provider.source === "server"
-          ? read<Choice>("lookup", context, owner, deadline, { command: row.key, query })
-          : (provider.lookup?.(row.key, query, context, deadline) ?? Promise.resolve([]))
+      const rows = await bounded(
+        signal,
+        (deadline) =>
+          provider.source === "server"
+            ? read<Choice>("lookup", context, owner, deadline, { command: row.key, query })
+            : (provider.lookup?.(row.key, query, context, deadline) ?? Promise.resolve([])),
+        this.hooks.local ? localReadMs : undefined
       )
       const choices = rows.slice(0, limit)
       if (signal.aborted || !valid(choices) || choices.some((choice) => !choice.label.trim())) return []
       for (const choice of choices) this.choices.set(Object.freeze({ ...choice }), row)
       return [...this.choices.keys()]
     } catch (error) {
+      if (!signal.aborted) this.hooks.local?.failed("lookup")
       if (!signal.aborted) reportHandledError(error, { surface: "actions", operation: "lookup", stage: "provider", recoverability: "retryable" })
       return []
     }

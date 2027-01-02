@@ -74,7 +74,8 @@ describe("Tags", () => {
     await waitFor(() => {
       expect(fetchSpy).toHaveBeenCalledWith("/api/v1/app/tags/4", expect.objectContaining({ method: "DELETE" }))
     })
-    expect(await screen.findByText("No tags yet.")).toBeInTheDocument()
+    expect(await screen.findByRole("cell", { name: "No tags yet." })).toBeVisible()
+    expect(screen.getByRole("table").querySelector("tr tr")).toBeNull()
   })
 
   it("does not delete when the shared confirm dialog is cancelled", async () => {
