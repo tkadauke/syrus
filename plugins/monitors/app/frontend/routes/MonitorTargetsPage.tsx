@@ -1,4 +1,5 @@
-import { useState } from "react"
+import { CheckScope } from "../api/checkActions"
+import { useContext, useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { Link, useLocation } from "react-router-dom"
 import { Button } from "@app/components/Button"
@@ -154,7 +155,7 @@ export function MonitorTargetsPage({ selectedId }: { selectedId?: string }) {
   )
 }
 
-function TargetForm({
+export function TargetForm({
   credentials,
   onDone,
   repositories,
@@ -165,12 +166,13 @@ function TargetForm({
   repositories: RepositoryOption[]
   target: TargetRecord | null
 }) {
+  const monitor_action = useContext(CheckScope)
   const { t } = useT("monitors")
   const queryClient = useQueryClient()
   const [draft, setDraft] = useState<TargetDraft>(target ? draftOf(target) : EMPTY)
   const patch = (changes: Partial<TargetDraft>) => setDraft((previous) => ({ ...previous, ...changes }))
   const mutation = useMutation({
-    mutationFn: () => (target ? updateTarget(target.id, inputOf(draft)) : createTarget(inputOf(draft))),
+    mutationFn: () => (target ? updateTarget(target.id, { ...inputOf(draft), monitor_action }) : createTarget({ ...inputOf(draft), monitor_action })),
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: MONITORS_QUERY_KEY })
       onDone()

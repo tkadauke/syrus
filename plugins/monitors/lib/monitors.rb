@@ -31,6 +31,7 @@ module Monitors
     lifecycle callback_providers: "Monitors::Callbacks"
     toolkit chat_tools: "Monitors::ChatToolSet", permissions: "Monitors::PermissionProvider"
     provides sidebar_pages: "Monitors::SidebarPages",
+             action_provider: "Monitors::ActionProvider",
              "incidents:work_target" => "Monitors::WorkTarget",
              navigation_provider: "Monitors::NavigationProvider",
              system_alert_provider: "Monitors::IncidentAlertProvider"
@@ -41,6 +42,7 @@ module Monitors
     # normal Syrus authentication or application work is unhealthy.
     route :get, "/api/v1/monitors/heartbeat", to: "api/v1/public/monitor_heartbeat#show"
     route :get, "/api/v1/app/monitors", to: "api/v1/app/monitors#index"
+    route :post, "/api/v1/app/monitors/action_preview", to: "api/v1/app/monitor_actions#preview"
     route :get, "/api/v1/app/monitors/in_flight", to: "api/v1/app/monitors#in_flight"
     route :get, "/api/v1/app/monitors/options", to: "api/v1/app/monitor_edits#options"
     route :post, "/api/v1/app/monitors/dry_run", to: "api/v1/app/monitor_edits#dry_run"
