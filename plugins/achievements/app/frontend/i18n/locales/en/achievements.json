@@ -1,4 +1,14 @@
 {
+  "commands": {
+    "actions": "Actions",
+    "error": "The action failed. Refresh the report and try again.",
+    "award": "Achievement",
+    "acknowledge": "Acknowledge award",
+    "replay": "Replay celebration",
+    "reset": "Reset acknowledgments",
+    "confirmReset": "Clear all your acknowledgments for personal and instance awards? Other users are unaffected.",
+    "none": "No eligible awards here."
+  },
   "nav_achievements": "Achievements",
   "nav_workbench": "Achievements workbench",
   "title": "Achievements",

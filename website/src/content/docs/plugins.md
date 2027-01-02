@@ -9,6 +9,14 @@ description: How Syrus plugins extend UI, tools, prompts, graders, previews, and
 
 Enabled plugins can contribute commands through `action_provider`. Owners supply labels, icons, aliases and eligibility rules. Commands can use the current record, a selection or an explicit target. The SDK supports browser operations and authorized target lookup. Mutations remain in the owning workflow, which checks permissions and revisions again. Registering an action does not add a Go to… destination or record a visit.
 
+The **Actions** button on a report lists the commands available there. Search by name, choose a target when prompted, or use the back arrow to return to the same search. Escape closes the menu.
+
+- In **Spending Insights**, set dates, compare a previous or custom period, or pick a repository from the report. The daily chart supports 7-day and 30-day zoom. Copy its filtered link or export the visible daily amounts as CSV or JSON.
+- In **Job → Tests**, filter failures or errors, inspect grader results, or compare two runs of the same grader on that Job. Comparisons include uniquely matched tests on the current page. Choose a failing test to open a draft Job for review. Refresh if the results change.
+- On a **Coverage** card, preview the report or select a file to highlight lines with zero hits while the hit map is available.
+- In **Honors** or **Annals**, acknowledge or replay an award. Reset asks for confirmation and clears your own acknowledgments across both collections.
+- In **Admin → Performance**, select an SQL sample to open the plan inspector. Running the query plan remains a separate choice.
+
 ### Administrator actions
 
 Plugin commands open the selected configuration, registry or release in **Admin → Plugins**. If the registry changed or was removed and added again, select it again in Actions. Staging an archive, a stored release or a removal leaves a pending change. Review the capability differences and confirm each change before applying it. Importing a lockfile also stages changes. Applying a published revision requests a fleet restart.

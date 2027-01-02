@@ -40,11 +40,12 @@ module SyrusCoverage
         for_workflow(workflow)&.blob&.attached? || legacy_attachment_for(workflow).present?
       end
 
-      # Parsed hit map, or nil when none is attached. Reads a legacy
-      # Workflow-attached blob too, until the TTL has expired it.
-      def data_for(workflow)
-        record = for_workflow(workflow)
-        attachment = record&.blob&.attached? ? record.blob : legacy_attachment_for(workflow)&.blob
+      def blob_for(workflow)
+        for_workflow(workflow)&.blob&.blob || legacy_attachment_for(workflow)&.blob
+      end
+
+      # Use the same immutable blob for revision validation and download.
+      def data_for(workflow, attachment: blob_for(workflow))
         return nil unless attachment
 
         JSON.parse(Zlib::GzipReader.new(StringIO.new(attachment.download)).read)

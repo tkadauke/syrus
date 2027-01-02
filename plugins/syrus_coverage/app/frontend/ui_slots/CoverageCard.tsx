@@ -1,3 +1,4 @@
+import { CoverageActions } from "../CoverageActions"
 import { useState } from "react"
 import { useT } from "@app/hooks/useT"
 import type { CoverageArtifact } from "@app/api/jobs"
@@ -5,10 +6,12 @@ import { Card } from "@app/components/Card"
 import { TonePill, type PillTone } from "@app/components/StatusPill"
 
 type CoverageCardProps = {
+  workflowId?: number
+  revision?: string
   coverage: CoverageArtifact
 }
 
-export default function CoverageCard({ coverage }: CoverageCardProps) {
+export default function CoverageCard({ coverage, workflowId, revision }: CoverageCardProps) {
   const { t } = useT("syrus_coverage")
   const [filesExpanded, setFilesExpanded] = useState(false)
 
@@ -37,6 +40,7 @@ export default function CoverageCard({ coverage }: CoverageCardProps) {
 
   return (
     <Card data-testid="coverage-card">
+      {workflowId && revision && <CoverageActions key={revision} workflowId={workflowId} revision={revision} coverage={coverage} />}
       <h2 className="text-sm font-semibold text-gray-900 dark:text-gray-100">{t("coverage_title")}</h2>
 
       {summary ? (

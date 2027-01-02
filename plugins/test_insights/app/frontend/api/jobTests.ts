@@ -2,6 +2,7 @@ import { getJson } from "@app/api/client"
 
 export type JobTestCase = {
   id: number
+  test_run_id: number
   name: string
   suite_name: string
   file_path: string | null
@@ -29,6 +30,8 @@ export type JobTestSuite = {
 
 export type JobTestRun = {
   id: number
+  head_sha: string | null
+  revision: string
   grader_name: string
   run_id: number
   total_count: number
@@ -40,7 +43,13 @@ export type JobTestRun = {
   suites?: JobTestSuite[]
 }
 
+type CaseStats = Pick<JobTestCase, "status" | "duration_ms">
 export type JobTestResultsPayload = {
+  comparison?: { id: number; name: string; suite: string; previous: CaseStats; latest: CaseStats }[]
+  revision: string
+  repository_id: number
+  baselines: JobTestRun[]
+  can_file: boolean
   job_id: number
   workflow_id: number | null
   test_runs: JobTestRun[]
@@ -59,6 +68,6 @@ export type JobTestResultsPayload = {
   }
 }
 
-export function fetchJobTestResults(path: string) {
-  return getJson<JobTestResultsPayload>(path)
+export function fetchJobTestResults(path: string, signal?: AbortSignal) {
+  return getJson<JobTestResultsPayload>(path, { signal })
 }

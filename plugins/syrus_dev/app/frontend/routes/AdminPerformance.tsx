@@ -1,3 +1,4 @@
+import { Panel } from "../actions/report"
 import { useMutation, useQuery } from "@tanstack/react-query"
 import { useState, type ReactNode } from "react"
 import { useLocation } from "react-router-dom"
@@ -156,8 +157,32 @@ function PerformanceView({ payload, search }: { payload: AdminPerformancePayload
     setExplainSqlText(sql)
   }
 
+  const samples = payload.summaries.sql_fingerprints
+    .slice(0, activeTab === "overview" ? OVERVIEW_ROW_LIMIT : undefined)
+    .flatMap((row, index) =>
+      row.sample_sql ? [{ id: String(index), label: [row.name, row.fingerprint].filter(Boolean).join(" · "), run: () => openExplain(row.sample_sql!) }] : []
+    )
   return (
     <div className="space-y-6">
+      {["overview", "sql"].includes(activeTab) && !requestDetail && !browserDetail && !explainSqlText && (
+        <Panel
+          id={activeTab}
+          revision={JSON.stringify([activeTab, payload.summaries.sql_fingerprints])}
+          title={t("commands.actions")}
+          error={t("commands.error")}
+          items={[
+            {
+              key: "explain",
+              inventory: 561,
+              group: t("commands.analytics"),
+              label: t("commands.explain"),
+              flow: "picker",
+              options: samples,
+              disabled: samples.length ? undefined : t("commands.noSample")
+            }
+          ]}
+        />
+      )}
       <section aria-label={t("performance.aria_summary")} className="grid gap-3 md:grid-cols-2 xl:grid-cols-5">
         <Metric title={t("performance.enabled")} value={payload.enabled ? t("performance.yes") : t("performance.no")} tone={payload.enabled ? "ok" : "warn"} />
         <Metric title={t("performance.events")} value={eventCount} context={t("performance.events_context", { max: payload.storage.max_events })} />
@@ -1626,21 +1651,14 @@ function ConfigurablePerformanceTable<TRow>({
   )
 }
 
-function sortRows<TRow>(
-  rows: TRow[],
-  columns: PerformanceColumnDef<TRow>[],
-  sort: SortState
-) {
+function sortRows<TRow>(rows: TRow[], columns: PerformanceColumnDef<TRow>[], sort: SortState) {
   const column = columns.find((candidate) => candidate.sortKey === sort.column || candidate.key === sort.column)
   if (!column) return rows
   const direction = sort.direction === "asc" ? 1 : -1
   return [...rows].sort((a, b) => compareSortValues(sortValue(column, a), sortValue(column, b)) * direction)
 }
 
-function sortValue<TRow>(
-  column: PerformanceColumnDef<TRow>,
-  row: TRow
-) {
+function sortValue<TRow>(column: PerformanceColumnDef<TRow>, row: TRow) {
   return column.sortValue ? column.sortValue(row) : ""
 }
 
