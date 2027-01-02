@@ -151,6 +151,10 @@ RSpec.describe "Incident evidence graphs", type: :request do
       url = "/api/v1/app/incident_graph_cards/#{chat.id}"
       get url, params: { token: }
       expect(response.parsed_body).to include("incident" => incident.display_id, "links" => [ [ id, 1 ] ])
+      RepositoryMembership.find_by!(repository: repo, user:).destroy!
+      get url, params: { token: }
+      expect(response.status).to eq(404)
+
       sign_in_as(Factories.user(admin: false))
       get url, params: { token: }
       expect(response.status).to eq(404)
