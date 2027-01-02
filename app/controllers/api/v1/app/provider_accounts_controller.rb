@@ -44,11 +44,17 @@ module Api
         end
 
         def destroy
-          if @account.actively_referenced?
-            return render_error("provider_account_in_use", I18n.t("api.provider_accounts.in_use"), status: :conflict)
-          end
+          ProviderAccount.transaction do
+            @account = Current.user.provider_accounts.lock.find_by!(public_id: params[:id])
+            next head :conflict unless reviewed_account?
+            if @account.actively_referenced?
+              next render_error("provider_account_in_use", I18n.t("api.provider_accounts.in_use"), status: :conflict)
+            end
 
-          @account.destroy!
+            @account.destroy!
+          end
+          return if performed?
+
           render json: { id: @account.public_id, message: I18n.t("api.provider_accounts.removed") }
         end
 
@@ -64,9 +70,13 @@ module Api
 
         def set_account
           @account = Current.user.provider_accounts.find_by!(public_id: params[:id])
-          return unless params.key?(:action_revision)
+          head :conflict unless reviewed_account?
+        end
 
-          head :conflict unless !current_invocation_context && params[:action_account].to_i == Current.user.id &&
+        def reviewed_account?
+          return true unless params.key?(:action_revision)
+
+          !current_invocation_context && params[:action_account].to_i == Current.user.id &&
             @account.updated_at.iso8601(6) == params[:action_revision] && @account.provider_key.in?(User.agent_providers)
         end
 

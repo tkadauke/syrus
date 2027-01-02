@@ -76,10 +76,16 @@ function commands(context: Context): Command[] {
     } as const
     async function run(request: Invocation) {
       if (!(await fresh(request, key, !!type)) || request.signal.aborted) return { status: "cancelled", message: t("changed") } as const
-      const matches = bindingsFor(request.context).filter(
-        (option) => option.key === key && !option.blocked && same(option.target, type ? request.targets[0] : undefined)
-      )
-      if (matches.length !== 1) {
+      const owners = bindingsFor(request.context).filter((option) => option.key === key)
+      const selected = type ? request.targets[0] : undefined
+      const matches = owners.filter((option) => same(option.target, selected))
+      if (target === "explicit" && selected?.type === "permission_request" && !owners.some((option) => option.target?.id === selected.id)) {
+        if (!Number.isSafeInteger(Number(selected.id)) || String(Number(selected.id)) !== selected.id)
+          return { status: "cancelled", message: t("changed") } as const
+        const open = owners.find((option) => !option.blocked && option.openRequest)?.openRequest
+        if (await open?.(selected, request.context.account, request.signal)) return { status: "handoff" } as const
+      }
+      if (matches.length !== 1 || matches[0].blocked) {
         return { status: "cancelled", message: t("changed") } as const
       }
       await matches[0].run(request.context.account)
