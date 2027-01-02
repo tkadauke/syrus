@@ -16,7 +16,7 @@ it("offers sidebar focus only with a mounted search surface and retires it immed
     input.remove()
     harness.dispose()
   })
-  const find = async () => (await harness.search()).find((row) => row.inventory.includes(8))
+  const find = async () => (await harness.search("Focus sidebar search")).find((row) => row.inventory.includes(8))
   harness.context.update({ ...scope, plugins: ["global_search"] })
   expect(await find()).toBeUndefined()
   input.dataset.sidebarSearchAvailable = "true"

@@ -7,7 +7,15 @@ module Actions
 
       def repositories(user)
         scope = Syrus::Plugin::Policy.filter_repositories(Repository.accessible_to(user), user:)
-        user.github_token.present? ? scope : scope.where(installation_id: Installation.active.select(:id))
+        return scope if user.github_token.present?
+
+        # GithubClient.active_installation_for selects the membership override
+        # before checking activity. Even a removed override blocks fallback.
+        overrides = RepositoryMembership.where(user:).where.not(installation_id: nil)
+        active = Installation.active.select(:id)
+        membership = scope.where(id: overrides.where(installation_id: active).select(:repository_id))
+        fallback = scope.where.not(id: overrides.select(:repository_id)).where(installation_id: active)
+        membership.or(fallback)
       end
 
       def chats(user)

@@ -13,7 +13,6 @@ import type { Manifest, Target } from "../../navigation/types"
 import { ActionScope, useActionContext } from "../ActionScope"
 import { actionHarness } from "../testing"
 import { WorkspaceOwner } from "../workspace/WorkspaceOwner"
-import type { Row } from "../types"
 
 vi.mock("../../api/client", async (original) => ({
   ...(await original<typeof import("../../api/client")>()),
@@ -21,6 +20,31 @@ vi.mock("../../api/client", async (original) => ({
   patchJson: vi.fn(),
   getJson: vi.fn()
 }))
+
+// Search each public label independently so unrelated providers cannot fill the result window.
+const inventory = [
+  [1, "workspace", "sidebar", "Toggle sidebar"],
+  [2, "workspace", "scheme", "Toggle color scheme"],
+  [3, "workspace", "fullscreen", "Toggle full screen"],
+  [4, "workspace", "help", "Show keyboard shortcuts"],
+  [5, "workspace", "customize", "Customize shortcuts"],
+  [6, "workspace", "bug", "Report a bug"],
+  [9, "workspace", "everywhere", "Search everywhere"],
+  [10, "navigation", "favorites", "Edit favorites"],
+  [11, "workspace", "theme", "Switch theme"],
+  [12, "workspace", "signOut", "Sign out"],
+  [13, "navigation", "add", "Add to favorites"],
+  [14, "navigation", "remove", "Remove from favorites"],
+  [15, "navigation", "reorder", "Reorder favorites"],
+  [16, "navigation", "preferences", "Change shortcut preferences"],
+  [17, "navigation", "copy", "Copy link"],
+  [18, "navigation", "newTab", "Open in new tab"],
+  [703, "scopedSearch", "code", "Search repository code"],
+  [704, "scopedSearch", "chats", "Search chats"],
+  [705, "scopedSearch", "jobs", "Search jobs"],
+  [706, "scopedSearch", "docs", "Search Syrus docs"],
+  [708, "scopedSearch", "proposals", "Search proposals"]
+] as const
 
 const manifest: Manifest = {
   scope: "user",
@@ -123,8 +147,14 @@ async function setup() {
     vi.restoreAllMocks()
     vi.unstubAllGlobals()
   })
+  async function find(key: string) {
+    const entry = inventory.find(([, , name]) => name === key.replace(/Current$/, ""))
+    if (!entry) throw new Error("Unknown workspace action " + key)
+    const [, provider, , label] = entry
+    return (await fixture.search(label)).find((row) => row.id === `core.${provider}.${key}`)
+  }
   async function row(key: string) {
-    const result = (await fixture.search()).find((row) => row.key === key)
+    const result = await find(key)
     expect(result, key).toBeDefined()
     return result!
   }
@@ -134,26 +164,29 @@ async function setup() {
     const task = fixture.client.prepare(item, undefined, choice)!
     return act(async () => await task.execute())
   }
-  await waitFor(async () => expect((await fixture.search()).some((r) => r.key === "removeCurrent")).toBe(true))
-  return { ...fixture, actions, row, run, available, favorites, searchKeys }
+  await waitFor(async () => expect(await find("removeCurrent")).toBeDefined())
+  return { ...fixture, actions, find, row, run, available, favorites, searchKeys }
 }
 
 it("discovers the signed-in inventory through the owning modules and hides denied searches", async () => {
-  const { search, searchKeys, context } = await setup()
-  const ids = (rows: Row[]) => new Set(rows.flatMap((row) => row.inventory))
-  expect(ids(await search())).toEqual(new Set([1, 2, 3, 4, 5, 6, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 703, 704, 705, 706, 708]))
+  const { find, row, search, searchKeys, context } = await setup()
+  for (const [id, , key, label] of inventory) {
+    const item = await row(key)
+    expect(item.label).toBe(label)
+    expect(item.inventory, label).toContain(id)
+  }
   searchKeys.delete("code")
-  expect(ids(await search()).has(703)).toBe(false)
+  expect(await find("code")).toBeUndefined()
   context.update({ ...context.snapshot(), account: 0 })
   expect(await search()).toEqual([])
 })
 
 it("never substitutes the page when a different destination has been published", async () => {
-  const { context, search } = await setup()
+  const { context, find } = await setup()
   const release = context.publish({ current: { type: "destination", id: book(2).id, revision: book(2).owner } })
-  expect((await search()).map((row) => row.key)).not.toContain("newTabCurrent")
+  expect(await find("newTabCurrent")).toBeUndefined()
   release()
-  expect((await search()).map((row) => row.key)).toContain("newTabCurrent")
+  expect(await find("newTabCurrent")).toBeDefined()
 })
 
 it("uses the shell, shows help and preferences, and requires confirmation before logout", async () => {

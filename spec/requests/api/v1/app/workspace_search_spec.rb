@@ -37,6 +37,29 @@ RSpec.describe "Workspace search actions", type: :request do
     expect(response).to have_http_status(:not_found)
   end
 
+  it "searches with an active membership installation alone" do
+    user.update!(github_token: nil)
+    repo.repository_memberships.find_by!(user:).update!(installation: Factories.installation(user:))
+    stub_repository_content(repo, files: { "widget.rb" => "class Widget" })
+
+    expect(read(:discover).pluck("key")).to include("code", "currentCode")
+    expect(read(:lookup, command: "code").pluck("id")).to include(repo.id.to_s)
+    post "/api/v1/app/workspace_search/code", params: { account: user.id, repository_id: repo.id, slug: repo.slug, query: "Widget" }, as: :json
+    expect(response.parsed_body.fetch("results")).to include(include("path" => "widget.rb"))
+  end
+
+  it "rejects a stale choice when a removed membership installation overrides the repository installation" do
+    user.update!(github_token: nil)
+    repo.update!(installation: Factories.installation(user:))
+    expect(read(:lookup, command: "code").pluck("id")).to include(repo.id.to_s)
+    repo.repository_memberships.find_by!(user:).update!(installation: Factories.installation(user:, removed_at: Time.current))
+
+    expect(read(:discover).pluck("key")).not_to include("code", "currentCode")
+    expect(read(:lookup, command: "code")).to be_empty
+    post "/api/v1/app/workspace_search/code", params: { account: user.id, repository_id: repo.id, slug: repo.slug, query: "Widget" }, as: :json
+    expect(response).to have_http_status(:not_found)
+  end
+
   it "withdraws repository search without a source credential and rejects malformed queries" do
     repo
     user.update!(github_token: nil)
