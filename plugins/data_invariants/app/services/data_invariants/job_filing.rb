@@ -29,6 +29,12 @@ module DataInvariants
       proposal_for(violation_id)&.first
     end
 
+    # Discovery needs the same policy and observation gates as manual filing,
+    # but only the selected episode should load evidence and render a prompt.
+    def reviewable_episodes
+      reviewable? ? candidates : Violation.none
+    end
+
     def manual(violation_id:, confirm:, confirmation: nil)
       @rule.with_lock(requires_new: true) do
         @repository = nil
@@ -85,9 +91,12 @@ module DataInvariants
       publisher && target.database(context: publisher).authorized_source?(config)
     end
 
+    def reviewable?
+      @rule.enabled? && !@rule.invalid_reason && @rule.filing_policy.operator && authorized?
+    end
+
     def proposal_for(violation_id)
-      return unless @rule.enabled? && !@rule.invalid_reason && @rule.filing_policy.operator
-      return unless authorized?
+      return unless reviewable?
 
       scope = violation_id ? candidates.where(id: violation_id) : unlinked.where(disposition: nil)
       episode = scope.first

@@ -1793,6 +1793,16 @@ the same violations or reset identity. Changing the identity columns, their
 observed types or the resolved database connection requires a reset, even if
 the credential reference stays the same. Local Syrus targets use a dedicated MySQL reader.
 
+In Actions, search for **Invariant** to see commands available to you.
+Use the current item or choose a database target, rule, running check or
+violation by ID. You can register or edit a target, preview SQL and create
+a rule. **Publish rule** saves a tested version. **Activate rule** separately
+confirms the version and cursor choice. You can also test or disable a rule,
+change its schedule, run a check or cancel a running check as an administrator.
+For violations, you can request a recheck or record a classification.
+**Edit job policy** opens the rule’s policy screen. **File corrective job**
+lets you review the destination and instructions before confirming a filing.
+
 To register the local target after deployment, enable Credential Store,
 MySQL DB Browser and Data Invariants. Save a MySQL DB Browser connection
 with writes disabled and a separate SELECT-only account. Match the Rails

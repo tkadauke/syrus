@@ -280,6 +280,29 @@ RSpec.describe DataInvariants::JobPolicy, type: :request do
       save(manual, "manual")
     end
 
+    it "keeps filing lookup reads bounded as eligible episodes accumulate on a rule" do
+      grant("file_job")
+      context = { provider: "data_invariants.invariants", account: user.id, selection: [], route: "/",
+        command: "file_job", query: "" }
+      lookup = lambda do |ids|
+        metrics = capture_performance_budget { post "/api/v1/app/actions/lookup", params: context, as: :json }
+        expect(response.parsed_body.fetch("rows").pluck("id")).to match_array(ids.map(&:to_s))
+        metrics.fetch(:queries).grep(/\ASELECT/i).size
+      end
+      lookup.call([ episode.id ])
+      baseline = lookup.call([ episode.id ])
+      check = episode.occurrences.sole.check
+      others = 8.times.map do |i|
+        row = episode.dup
+        row.update!(fingerprint: "additional-#{i}")
+        row.occurrences.create!(check:, fingerprint: row.fingerprint, detected_at: Time.current, evidence: {})
+        row.id
+      end
+      episode.dup.update!(fingerprint: "unconfirmed")
+      # Allow two extra fixed association reads, independent of the number of prompts.
+      expect(lookup.call([ episode.id, *others ])).to be <= baseline + 2
+    end
+
     it "offers only eligible episodes and files the exact reviewed proposal through Actions" do
       grant("file_job")
       context = { provider: "data_invariants.invariants", account: user.id, selection: [], route: "/",

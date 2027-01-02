@@ -90,9 +90,71 @@ RSpec.describe "Invariant actions", type: :request do
     post "#{path}/activate?#{intent('activate', choice)}", params: activation, as: :json
     expect(response).to have_http_status(:not_found)
     expect(staged.reload).not_to be_enabled
-    post "#{path}/activate?#{intent('activate', read('activate').sole)}", params: activation, as: :json
+    post "#{path}/test?#{intent('activate', choice)}", params: activation.slice(:version_id), as: :json
+    expect(response).to have_http_status(:not_found)
+    selected = read("activate").sole
+    post "#{path}/test?#{intent('activate', selected)}", params: { draft: }, as: :json
+    expect(response).to have_http_status(:not_found)
+    post "#{path}/test?#{intent('activate', selected)}", params: activation.slice(:version_id), as: :json
+    expect(response.parsed_body).to include("status" => "ok")
+    expect(staged.reload).not_to be_enabled
+    post "#{path}/activate?#{intent('activate', selected)}", params: activation, as: :json
     expect(staged.reload).to be_enabled
     expect(staged.active_version).to eq(staged.current_version)
+  end
+
+  [ false, true ].each do |rebind|
+    it "rejects a concurrent rename after selection when rebind is #{rebind}" do
+      target
+      choice = read("update_target").sole
+      body = { name: "Stale name" }
+      body[:connection_id] = profile.id if rebind
+      # Interleave a committed edit after the request reads its first target snapshot.
+      changed = false
+      edit = lambda do |*args|
+        next if changed || args.last[:class_name] != "DataInvariants::Target"
+
+        changed = true
+        target.update!(name: "Concurrent name")
+      end
+      ActiveSupport::Notifications.subscribed(edit, "instantiation.active_record") do
+        post "#{api}/targets/#{target.id}?#{intent('update_target', choice)}", params: body, as: :json
+      end
+      expect(target.reload.name).to eq("Concurrent name")
+      expect(response).to have_http_status(:not_found)
+    end
+  end
+
+  it "finds an eligible episode beyond a page of obsolete identities" do
+    version
+    episode
+    41.times do |index|
+      episode.dup.update!(fingerprint: "other-#{index}", identity_generation: 2)
+    end
+    expect(read.pluck("key")).to include("recheck")
+    expect(read("recheck").pluck("id")).to include(episode.id.to_s)
+    expect(read("recheck", query: "##{episode.id}").sole.fetch("id")).to eq(episode.id.to_s)
+  end
+
+  def lookup_queries(command)
+    metrics = capture_performance_budget { yield read(command) }
+    metrics.fetch(:queries).grep(/\ASELECT/i).size
+  end
+
+  it "batches version and target reads as more rules match" do
+    version
+    read("test")
+    baseline = lookup_queries("test") { |rows| expect(rows.pluck("id")).to include(rule.id.to_s) }
+    others = 10.times.map do |i|
+      other = target.rules.create!(name: "Owners #{i}")
+      copy = version.dup
+      copy.rule = other
+      copy.save!(validate: false)
+      other
+    end
+    expanded = lookup_queries("test") { |rows| expect(rows.pluck("id")).to include(*others.map { |r| r.id.to_s }) }
+    # Allow two extra fixed preload queries, independent of the ten added rules.
+    expect(expanded).to be <= baseline + 2
   end
 
   it "opens and changes the job policy only for the selected rule" do

@@ -21,6 +21,24 @@ type Result = Report & { state?: string; test?: Report; version_id?: number; rul
 
 export const ActionCompletion = createContext<((outcome: "report" | "saved" | "cancelled") => void) | null>(null)
 
+export const ActionReview = createContext<((open: boolean) => void) | null>(null)
+
+export function useActionConfirm() {
+  const setReviewing = useContext(ActionReview)
+  const { confirm, dialog } = useConfirm()
+  return {
+    dialog,
+    async confirm(options: Parameters<typeof confirm>[0]) {
+      setReviewing?.(true)
+      try {
+        return await confirm(options)
+      } finally {
+        setReviewing?.(false)
+      }
+    }
+  }
+}
+
 export function useAction() {
   const complete = useContext(ActionCompletion)
   const client = useQueryClient()
@@ -94,7 +112,7 @@ export function Editor({ path, initial, number, save }: { path: string; initial?
   const { t } = useT("data_invariants")
   const navigate = useNavigate()
   const action = useAction()
-  const { confirm, dialog } = useConfirm()
+  const { confirm, dialog } = useActionConfirm()
   const inDialog = useContext(ActionCompletion)
   const publishing = new URLSearchParams(useLocation().search).get("intent") === "publish"
   const [name, setName] = useState("")
