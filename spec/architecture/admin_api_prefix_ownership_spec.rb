@@ -105,6 +105,21 @@ RSpec.describe "admin API prefix ownership" do
     PATCH /api/v1/app/admin/retention_settings api/v1/app/admin/retention_settings#update
     GET /api/v1/app/admin/environment_policy api/v1/app/admin/environment_policy#show
     PATCH /api/v1/app/admin/environment_policy api/v1/app/admin/environment_policy#update
+    POST /api/v1/app/admin/release_operations/review api/v1/app/admin/release_operations#review
+    POST /api/v1/app/admin/release_operations/stage_removal api/v1/app/admin/release_operations#stage_removal
+    POST /api/v1/app/admin/release_operations/stage_release api/v1/app/admin/release_operations#stage_release
+    POST /api/v1/app/admin/release_operations/discard_changes api/v1/app/admin/release_operations#discard_changes
+    POST /api/v1/app/admin/release_operations/cancel_build api/v1/app/admin/release_operations#cancel_build
+    POST /api/v1/app/admin/release_operations/publish_worker api/v1/app/admin/release_operations#publish_worker
+    POST /api/v1/app/admin/release_operations/activate api/v1/app/admin/release_operations#activate
+    POST /api/v1/app/admin/release_operations/advance api/v1/app/admin/release_operations#advance
+    POST /api/v1/app/admin/release_operations/drain api/v1/app/admin/release_operations#drain
+    POST /api/v1/app/admin/release_operations/clear_rollout api/v1/app/admin/release_operations#clear_rollout
+    POST /api/v1/app/admin/release_operations/force_terminate api/v1/app/admin/release_operations#force_terminate
+    POST /api/v1/app/admin/release_operations/promote api/v1/app/admin/release_operations#promote
+    POST /api/v1/app/admin/release_operations/rollback api/v1/app/admin/release_operations#rollback
+    POST /api/v1/app/admin/release_operations/revoke api/v1/app/admin/release_operations#revoke
+    POST /api/v1/app/admin/release_operations/support api/v1/app/admin/release_operations#support
     GET /api/v1/app/admin/runtime_images api/v1/app/admin/runtime_images#show
     POST /api/v1/app/admin/runtime_images/reconcile api/v1/app/admin/runtime_images#reconcile
     GET /api/v1/app/admin/runtime_images/audit.csv api/v1/app/admin/runtime_images#audit
