@@ -2,13 +2,24 @@ module Api
   module V1
     module App
       class WorkflowWarningsController < BaseController
+        class StaleWarning < StandardError; end
+        class ReviewRunning < StandardError; end
+
+        rescue_from StaleWarning do
+          render_error("conflict", I18n.t("api.base.stale_job"), status: :conflict)
+        end
+
+        rescue_from ReviewRunning do
+          render_error("review_running", I18n.t("api.base.review_running"), status: :conflict)
+        end
+
         def file_job
           return unless job = find_mutable_job
 
           warning = find_warning(job)
           return unless warning
 
-          result = WorkflowWarnings::FileFixJob.call(warning: warning, actor: Current.user, prompt: params[:prompt])
+          result = WorkflowWarnings::FileFixJob.call(warning: warning, actor: Current.user, prompt: params[:prompt], &action_guard)
           unless result.ok?
             render_error("validation_failed", result.message, status: :unprocessable_content)
             return
@@ -27,7 +38,11 @@ module Api
           warning = find_warning(job)
           return unless warning
 
-          unless warning.dismiss!
+          dismissed = warning.with_lock do
+            action_guard&.call(warning)
+            warning.dismiss!
+          end
+          unless dismissed
             render_error("validation_failed", "Warning cannot be dismissed (already dismissed).", status: :unprocessable_content)
             return
           end
@@ -42,7 +57,7 @@ module Api
           return unless job = find_mutable_job
           return unless warning = find_warning(job)
 
-          result = PostImplementationReviewRecovery.retry(warning: warning, actor: Current.user)
+          result = PostImplementationReviewRecovery.retry(warning: warning, actor: Current.user, &action_guard)
           unless result.success?
             render_error("validation_failed", result.error, status: :unprocessable_content)
             return
@@ -55,7 +70,7 @@ module Api
           return unless job = find_mutable_job
           return unless warning = find_warning(job)
 
-          result = PostImplementationReviewRecovery.skip(warning: warning, actor: Current.user)
+          result = PostImplementationReviewRecovery.skip(warning: warning, actor: Current.user, &action_guard)
           unless result.success?
             render_error("validation_failed", result.error, status: :unprocessable_content)
             return
@@ -76,19 +91,22 @@ module Api
             render_error("not_found", "Warning not found.", status: :not_found)
             return nil
           end
-          if params[:from_actions]
-            stale = params[:action_revision] != warning.updated_at.iso8601(6)
-            recovery = warning.kind == PostImplementationReviewFailure::KIND
-            if %w[retry_review skip_review].include?(action_name) && ::Actions::Providers::JobWorkspace.retry_active?(job)
-              render_error("review_running", I18n.t("api.base.review_running"), status: :conflict)
-              return nil
-            end
-            if stale || !warning.pending? || warning.created_job_id || (recovery && action_name == "dismiss")
-              render_error("conflict", I18n.t("api.base.stale_job"), status: :conflict)
-              return nil
+          warning
+        end
+
+        # Run after the owner acquires its write lock, including the filing
+        # service's process mutex. Ordinary requests keep their idempotency.
+        def action_guard
+          return unless params[:from_actions]
+
+          lambda do |warning|
+            raise StaleWarning unless warning.pending? && !warning.created_job_id && params[:action_revision] == warning.updated_at.iso8601(6)
+            raise StaleWarning if action_name == "dismiss" && warning.kind == PostImplementationReviewFailure::KIND
+            raise StaleWarning if action_name == "file_job" && warning.suggested_prompt.blank?
+            if %w[retry_review skip_review].include?(action_name) && ::Actions::Providers::JobWorkspace.retry_active?(warning.job)
+              raise ReviewRunning
             end
           end
-          warning
         end
 
         def warning_json(warning)

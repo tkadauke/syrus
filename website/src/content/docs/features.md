@@ -232,8 +232,8 @@ Choose a comment on that line to act on a particular thread. **Submit review**
 asks for confirmation and submits your pending feedback on that line only.
 
 On the Job summary, choose the preview project before confirming a start.
-You can open logs, copy the running preview URL, or confirm a stop. **Deploy
-job** opens the deployment controls for a separate decision. In **Workflows**,
+You can open logs and confirm a stop during startup, seeding or normal
+operation. Copy the preview URL once the preview is running. **Deploy job** opens the deployment controls for a separate decision. In **Workflows**,
 select a warning or choose one from the matching warnings. A failed
 post-implementation review has separate retry and skip actions. Skipping
 requires an explicit acknowledgement.
