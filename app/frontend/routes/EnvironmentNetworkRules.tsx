@@ -34,6 +34,10 @@ const emptyRule = (sourceClass = "source_host"): BuildNetworkRuleInput => ({
   note: ""
 })
 
+function changeSource(current: BuildNetworkRuleInput, source: string) {
+  return current.source_class === source ? current : { ...emptyRule(source), enabled: current.enabled }
+}
+
 export function EnvironmentNetworkRules() {
   const { t } = useT("admin")
   const query = useQuery({ queryKey, queryFn: fetchBuildNetworkRules })
@@ -167,7 +171,7 @@ function RuleForm({
   useEffect(() => {
     if (!target || ruleId) return
     const selected = catalogue.source_classes.find(({ key }) => target.id.startsWith(`network-new-${key}-`))
-    if (selected) setRule((current) => (current.source_class === selected.key ? current : { ...current, source_class: selected.key }))
+    if (selected) setRule((current) => changeSource(current, selected.key))
   }, [target, catalogue.source_classes, ruleId])
   const prefix = `network-${ruleId ?? `new-${rule.source_class}`}-`
   const source = catalogue.source_classes.find((item) => item.key === rule.source_class)
@@ -188,7 +192,7 @@ function RuleForm({
     <form className="mt-4 space-y-4" onSubmit={submit}>
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <Field target={prefix + "source_class"} label={t("environment_network_rules.source_class")}>
-          <Select onChange={(event) => setRule({ ...emptyRule(event.target.value), enabled: rule.enabled })} value={rule.source_class}>
+          <Select onChange={(event) => setRule(changeSource(rule, event.target.value))} value={rule.source_class}>
             {catalogue.source_classes.map((item) => (
               <option key={item.key} value={item.key}>
                 {t(`environment_network_rules.source_classes.${item.key}`)}

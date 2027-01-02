@@ -43,14 +43,14 @@ export function adminSearchFields(t: Translate, data?: AdminSearchMetadata): Rec
     const to = `/admin/users/${id}`
     for (const key of ["aria_role", "scheduling"]) fields.users.push({ id: `user-${key}-${id}`, label: `${t(`users.${key}`)} · #${id}`, to })
   }
-  for (const { id, members, per_page } of data.teams) {
+  for (const { id, members } of data.teams) {
     const to = `/admin/teams/${id}`
     for (const key of ["name", "email", "role"]) fields.teams.push({ id: `team-${key}-${id}`, label: `${t(`teams.${key}_label`)} · #${id}`, to })
-    members.forEach((member, index) =>
+    members.forEach((member) =>
       fields.teams.push({
         id: `membership-${member}`,
         label: `${t("teams.role_label")} · #${id} · ${t("teams.members")} #${member}`,
-        to: `${to}?membership_page=${Math.floor(index / per_page) + 1}`
+        to
       })
     )
   }

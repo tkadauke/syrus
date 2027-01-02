@@ -64,7 +64,9 @@ export function MonitorEditorPage({ monitorId }: { monitorId?: number }) {
       </Page.Header>
       {loading && !failed ? <Notice>{t("loading")}</Notice> : null}
       {failed ? <Notice tone="danger">{t("editor_error_loading")}</Notice> : null}
-      {options.isSuccess && (monitorId === undefined || state.isSuccess) ? <Editor monitorId={monitorId} options={options.data} state={state.data} /> : null}
+      {options.isSuccess && (monitorId === undefined || state.isSuccess) ? (
+        <Editor key={monitorId ?? "new"} monitorId={monitorId} options={options.data} state={state.data} />
+      ) : null}
     </Page.Root>
   )
 }
@@ -126,6 +128,7 @@ function Editor({ monitorId, options, state }: { monitorId?: number; options: Ed
       return updateMonitor(monitorId, { settings: built.settings, ...(definitionChanged ? { definition: built.definition } : {}) })
     },
     onSuccess: async (outcome) => {
+      if (monitorId === undefined) void queryClient.invalidateQueries({ queryKey: ["admin", "plugin_pages"] })
       await queryClient.invalidateQueries({ queryKey: MONITORS_QUERY_KEY })
       if (outcome.held_for_approval) setSaved(outcome)
       else navigate(withRoutePrefix(`/monitors/${outcome.monitor_id}`, prefix))
@@ -162,11 +165,11 @@ function Editor({ monitorId, options, state }: { monitorId?: number; options: Ed
       <section aria-label={t("editor_section_settings")} className="space-y-4 rounded-[var(--radius-panel)] border border-border bg-surface p-4">
         <h2 className="text-base font-medium text-text-primary">{t("editor_section_settings")}</h2>
         <div className="grid gap-4 sm:grid-cols-2">
-          <label className="space-y-1 text-sm">
+          <label data-setting={monitorId === undefined ? "monitor-new-editor_name" : undefined} className="space-y-1 text-sm">
             <span className="text-text-muted">{t("editor_name")}</span>
             <Input disabled={monitorId !== undefined} onChange={(event) => setDraft({ ...draft, name: event.target.value })} value={draft.name} />
           </label>
-          <label className="space-y-1 text-sm">
+          <label data-setting={monitorId === undefined ? "monitor-new-fact_target" : undefined} className="space-y-1 text-sm">
             <span className="text-text-muted">{t("fact_target")}</span>
             <Select disabled={monitorId !== undefined} onChange={(event) => setDraft({ ...draft, targetId: event.target.value })} value={draft.targetId}>
               {options.targets.length === 0 ? <option value="">{t("editor_no_targets")}</option> : null}
@@ -177,18 +180,19 @@ function Editor({ monitorId, options, state }: { monitorId?: number; options: Ed
               ))}
             </Select>
           </label>
-          <label className="space-y-1 text-sm">
+          <label data-setting={`monitor-${monitorId ?? "new"}-interval_label`} className="space-y-1 text-sm">
             <span className="text-text-muted">{t("editor_interval", { min: options.interval_range.min, max: options.interval_range.max })}</span>
             <Input inputMode="numeric" onChange={(event) => setSettings({ interval_minutes: event.target.value })} value={draft.settings.interval_minutes} />
           </label>
           <div className="flex items-end">
             <Checkbox
+              data-setting={`monitor-${monitorId ?? "new"}-schedule_after_deploy`}
               checked={draft.settings.after_deploy}
               label={t("schedule_after_deploy")}
               onChange={(event) => setSettings({ after_deploy: event.target.checked })}
             />
           </div>
-          <label className="space-y-1 text-sm">
+          <label data-setting={`monitor-${monitorId ?? "new"}-fact_alert_policy`} className="space-y-1 text-sm">
             <span className="text-text-muted">{t("fact_alert_policy")}</span>
             <Select onChange={(event) => setSettings({ alert_policy: event.target.value })} value={draft.settings.alert_policy}>
               {options.alert_policies.map((policy) => (
@@ -198,7 +202,7 @@ function Editor({ monitorId, options, state }: { monitorId?: number; options: Ed
               ))}
             </Select>
           </label>
-          <label className="space-y-1 text-sm">
+          <label data-setting={`monitor-${monitorId ?? "new"}-fact_product_regression`} className="space-y-1 text-sm">
             <span className="text-text-muted">{t("fact_product_regression")}</span>
             <Select onChange={(event) => setSettings({ product_regression_handling: event.target.value })} value={draft.settings.product_regression_handling}>
               {options.product_regression_handling.map((handling) => (
@@ -208,7 +212,7 @@ function Editor({ monitorId, options, state }: { monitorId?: number; options: Ed
               ))}
             </Select>
           </label>
-          <label className="space-y-1 text-sm sm:col-span-2">
+          <label data-setting={`monitor-${monitorId ?? "new"}-editor_channels`} className="space-y-1 text-sm sm:col-span-2">
             <span className="text-text-muted">{t("editor_channels")}</span>
             <Input onChange={(event) => setSettings({ notificationChannels: event.target.value })} value={draft.settings.notificationChannels} />
           </label>

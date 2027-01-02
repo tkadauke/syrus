@@ -1,7 +1,8 @@
+import { useAdminDestination } from "@app/components/settingsSearch/useSettingDestination"
 import { jsonResponse } from "@app/testSupport"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react"
-import { MemoryRouter } from "react-router-dom"
+import { MemoryRouter, useLocation } from "react-router-dom"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { editorOptions, editorState, runInspection, runSummary } from "../monitorsFixtures"
 import MonitorsPage from "./MonitorsPage"
@@ -10,12 +11,31 @@ vi.mock("@app/lib/actionCable", () => ({ getAppConsumer: () => ({ subscriptions:
 
 type Handler = (url: string, init?: RequestInit) => Response | undefined
 
-function renderAt(path: string) {
+function LinkedEditor() {
+  const { pathname } = useLocation()
+  const { content } = useAdminDestination(
+    [
+      {
+        scope: "admin",
+        id: "monitors.index",
+        label: "Monitors",
+        to: "/admin/monitors",
+        fields: [{ id: "monitor-1-schedule_after_deploy", label: "after each deploy", to: "/admin/monitors/1/edit" }]
+      }
+    ],
+    pathname
+  )
+  return (
+    <div ref={content}>
+      <MonitorsPage />
+    </div>
+  )
+}
+
+function renderAt(path: string, page = <MonitorsPage />) {
   render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-      <MemoryRouter initialEntries={[path]}>
-        <MonitorsPage />
-      </MemoryRouter>
+      <MemoryRouter initialEntries={[path]}>{page}</MemoryRouter>
     </QueryClientProvider>
   )
 }
@@ -88,6 +108,24 @@ describe("MonitorEditorPage", () => {
     fireEvent.change(screen.getByLabelText("Assertion 2 of step health"), { target: { value: JSON.stringify({ id: "fast", type: "latency", max_ms: 400 }) } })
     expect(screen.getByRole("button", { name: "Save changes" })).toBeDisabled()
     expect(screen.queryByRole("region", { name: "Dry run result" })).not.toBeInTheDocument()
+  })
+
+  it("focuses the linked schedule in the loaded admin editor and marks each editable setting once", async () => {
+    mockApi()
+    renderAt("/admin/monitors/1/edit#monitor-1-schedule_after_deploy", <LinkedEditor />)
+    const schedule = await screen.findByLabelText("after each deploy")
+    await waitFor(() => expect(schedule.closest("label")).toHaveFocus())
+    const section = schedule.closest("section")!
+    const fields = Array.from(section.querySelectorAll("input:enabled, select:enabled"), (control) =>
+      control.closest("[data-setting]")?.getAttribute("data-setting")
+    )
+    expect(fields.sort()).toEqual([
+      "monitor-1-editor_channels",
+      "monitor-1-fact_alert_policy",
+      "monitor-1-fact_product_regression",
+      "monitor-1-interval_label",
+      "monitor-1-schedule_after_deploy"
+    ])
   })
 
   it("does not hold up a settings-only change for a dry run and sends no definition", async () => {

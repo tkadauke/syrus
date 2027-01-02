@@ -31,7 +31,7 @@ module Admin
     def teams
       ids = TeamPolicy::Scope.new(Current.user, Team).resolve.ids
       members = TeamMembership.where(team_id: ids).order(:id).pluck(:team_id, :id).group_by(&:first)
-      ids.map { |id| { id:, per_page: TeamSerialization::MEMBERSHIPS_PER_PAGE, members: members.fetch(id, []).map(&:last) } }
+      ids.map { |id| { id:, members: members.fetch(id, []).map(&:last) } }
     end
 
     def plugin(manifest)

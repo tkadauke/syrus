@@ -11,6 +11,11 @@ UI: the monitors list, the runs in flight, the run inspector, the monitor page,
 and the editor, targets and controls (see [The Monitors page](#the-monitors-page)
 and [Creating and editing monitors](#creating-and-editing-monitors)).
 
+In Admin search, enter **Interval in minutes** or **after each deploy**.
+Select **New monitor** or a monitor number to open that field in the editor.
+Search also finds the alert policy, product regression handling and notification
+channels. Opening a result leaves the schedule unchanged.
+
 In **Go to…**, search **All** by monitor, target or shared module name. A monitor
 opens its detail page. A target or module opens its list with the matching row
 selected. Bookmark the URL to return to that entry without opening an editor

@@ -31,6 +31,7 @@ module Monitors
     lifecycle callback_providers: "Monitors::Callbacks"
     toolkit chat_tools: "Monitors::ChatToolSet", permissions: "Monitors::PermissionProvider"
     provides sidebar_pages: "Monitors::SidebarPages",
+             admin_pages: "Monitors::AdminPages",
              "incidents:work_target" => "Monitors::WorkTarget",
              navigation_provider: "Monitors::NavigationProvider",
              system_alert_provider: "Monitors::IncidentAlertProvider"

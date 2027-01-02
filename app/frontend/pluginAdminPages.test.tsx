@@ -77,6 +77,21 @@ describe("usePluginAdminPage", () => {
     expect(await screen.findByText("matched:widgets.index")).toBeInTheDocument()
   })
 
+  it.each([
+    ["/admin/widgets/42/edit", "matched:widgets"],
+    ["/admin/widgets/43/edit", "no match"]
+  ])("resolves only contributed search-only editor routes at %s", async (path, expected) => {
+    renderAt(path, [
+      {
+        id: "widgets",
+        paths: ["/admin/widgets", "/admin/widgets/:id/edit"],
+        search_only: true,
+        settings: [{ id: "widget-42-size", label: "Size", path: "/admin/widgets/42/edit" }]
+      }
+    ])
+    expect(await screen.findByText(expected)).toBeInTheDocument()
+  })
+
   it("does not match an unrelated path", async () => {
     renderAt("/admin/other", [{ id: "widgets.index", paths: ["/admin/widgets"] }])
 

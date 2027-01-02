@@ -31,6 +31,8 @@ delete** result. Search by table name to narrow the list.
 Use the arrow keys and Enter, or tap a result. Syrus opens the relevant
 page, tab or editor and briefly highlights the field after it loads. Repeated
 fields show the table, provider, plugin or record number they belong to.
+A bookmarked team role follows the member when the list moves to another page.
+Enabled plugins can link directly to a field in a record’s editor.
 Opening a result never saves a change. You can copy the URL to share the
 location with another administrator who has access. Disabled plugins withdraw
 their settings and contributed pages. Their activation controls remain

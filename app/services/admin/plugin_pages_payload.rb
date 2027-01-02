@@ -23,6 +23,7 @@ module Admin
       return unless Navigation::Target.safe_path?(page[:path].to_s)
       return if page[:authorize_path] && !page[:authorize_path].call(page[:path])
 
+      paths = Array(page[:paths].presence || page[:path]).map(&:to_s)
       plugin = page[:component].to_s.split("/").first
       translations = {}
       translate = ->(key) { translations[key] ||= Navigation::FrontendText.t(key, plugin:) if key }
@@ -33,16 +34,22 @@ module Admin
         next unless /\A[a-zA-Z0-9_.-]+\z/.match?(field[:id].to_s)
         label = translate.call(field[:label_key]) or next
         context = translate.call(field[:context_key]) || Navigation::Target.text(field[:context])
-        { id: field[:id].to_s, label:, context: }.compact
+        path = field[:path]
+        if field.key?(:path)
+          next unless Navigation::Target.authorized_route?(path, paths)
+          next if page[:authorize_path] && !page[:authorize_path].call(path)
+        end
+        { id: field[:id].to_s, label:, context:, path: }.compact
       end
       {
+        **(page[:search_only] ? { search_only: true } : {}),
         settings: settings.uniq { |field| field[:id] },
         **Navigation::Page.metadata(page[:navigation]),
         id: page.fetch(:id).to_s,
         label: translate.call(page[:label_key]) || page.fetch(:label).to_s,
         label_key: page[:label_key].presence&.to_s,
         path: page.fetch(:path).to_s,
-        paths: Array(page[:paths].presence || page[:path]).map(&:to_s),
+        paths:,
         component: page[:component].presence&.to_s,
         order: page[:order].to_i,
         group_id: page[:group_id].presence&.to_s

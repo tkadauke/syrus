@@ -3201,6 +3201,11 @@ Admin-page plugins should declare:
   available controls. Use a stable identifier per repeated row and a safe
   `context_key` or `context` (a declared provider label or opaque record ID).
   Keep saved values, credential names and secrets out of every property.
+  For a nested editor, add a concrete `path` to the entry, such as
+  `/admin/example/42/edit`. It must match a declared page route in `paths`
+  and pass the page’s `authorize_path` check. Only enumerate accessible records.
+  If the plugin already has a primary sidebar entry, `search_only: true`
+  on its admin page keeps the editor searchable without adding another menu link.
   Put the same `data-setting="sync-period"` on the rendered field row.
   For a conditional editor, `useAdminSetting()` from `@app/components/ui`
   returns the authorized destination’s `id` and navigation `key`. Reveal

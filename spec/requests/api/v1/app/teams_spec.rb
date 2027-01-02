@@ -111,7 +111,7 @@ RSpec.describe "API: /api/v1/app/teams", type: :request do
       expect(parse_body.dig("team", "id")).to eq(team.id)
     end
 
-    it "paginates memberships" do
+    it "paginates memberships and resolves the current page of a bookmarked member after removal" do
       team = Team.create!(name: "Platform")
       team.team_memberships.create!(user: owner, role: "member")
       50.times do |index|
@@ -124,6 +124,16 @@ RSpec.describe "API: /api/v1/app/teams", type: :request do
 
       expect(parse_body["memberships"].size).to eq(1)
       expect(parse_body["membership_pagination"]).to include("page" => 2, "per_page" => 50, "total" => 51, "total_pages" => 2)
+
+      last_id = parse_body.fetch("memberships").first.fetch("id")
+      bookmark = { membership_id: last_id }
+      get "/api/v1/app/teams/#{team.id}", params: bookmark
+      expect(parse_body.dig("membership_pagination", "page")).to eq(2)
+
+      team.team_memberships.where.not(user: owner).order(:id).first.destroy!
+      get "/api/v1/app/teams/#{team.id}", params: bookmark
+      expect(parse_body.dig("membership_pagination", "page")).to eq(1)
+      expect(parse_body.fetch("memberships").pluck("id")).to include(last_id)
     end
 
     it "404s for a non-member" do

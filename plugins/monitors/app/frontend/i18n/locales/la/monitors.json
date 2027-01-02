@@ -249,6 +249,7 @@
   "editor_error_loading": "Editor onerari non potuit.",
   "editor_heading_edit": "Monitorem recensere",
   "editor_heading_new": "Monitor novus",
+  "interval_label": "Intervallum minutis",
   "editor_interval": "Intervallum in minutis ({{min}} usque ad {{max}})",
   "editor_modules": "Moduli communes (index JSON)",
   "editor_modules_hint": "Moduli praesto: {{modules}}",

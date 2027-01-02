@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { fireEvent, render, screen } from "@testing-library/react"
 import { MemoryRouter } from "react-router-dom"
 import { afterEach, describe, expect, it, vi } from "vitest"
+import { AdminDestination } from "../components/settingsSearch/useSettingDestination"
 import { jsonResponse } from "../testSupport"
 import { EnvironmentNetworkRules } from "./EnvironmentNetworkRules"
 
@@ -86,6 +87,30 @@ function mockRules(initial = payload) {
 
 describe("EnvironmentNetworkRules", () => {
   afterEach(() => vi.restoreAllMocks())
+
+  it("resets hidden mirror fields when search selects a different destination type", async () => {
+    const requests = mockRules()
+    const client = new QueryClient()
+    const page = (id: string) => (
+      <MemoryRouter>
+        <QueryClientProvider client={client}>
+          <AdminDestination.Provider value={{ id, key: id }}>
+            <EnvironmentNetworkRules />
+          </AdminDestination.Provider>
+        </QueryClientProvider>
+      </MemoryRouter>
+    )
+    const view = render(page("network-new-internal_mirror-required_mirror"))
+    fireEvent.click(await screen.findByLabelText("Required mirror"))
+    fireEvent.change(screen.getByLabelText("Ecosystem"), { target: { value: "npm" } })
+    view.rerender(page("network-new-source_host-host"))
+    expect(screen.queryByLabelText("Required mirror")).not.toBeInTheDocument()
+    fireEvent.change(screen.getByLabelText("Host"), { target: { value: "source.example" } })
+    fireEvent.click(screen.getByRole("button", { name: "Add rule" }))
+    await screen.findByText("source.example:443")
+    const request = requests.mock.calls.find(([url, init]) => url === rulesPath && init?.method === "POST")
+    expect(JSON.parse(String(request?.[1]?.body))).toMatchObject({ source_class: "source_host", required: false, ecosystem: "" })
+  })
 
   it("lists existing rules and creates a destination through the session API", async () => {
     const fetchSpy = mockRules()

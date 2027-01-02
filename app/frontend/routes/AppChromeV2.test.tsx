@@ -33,7 +33,7 @@ const searchMetadata: AdminSearchMetadata = {
     { key: "log", table_name: "job_logs", archivable: true }
   ],
   users: [4],
-  teams: [{ id: 2, per_page: 1, members: [3, 8] }],
+  teams: [{ id: 2, members: [3, 8] }],
   registries: [7],
   features: [{ slug: "sample", name: "Sample flag", experimental: false }],
   plugins: [{ name: "example", label: "Example", toggle: true, experimental: false, fields: [{ key: "limit", label: "Worker limit" }] }],
@@ -3809,10 +3809,10 @@ describe("AdminNav grouped navigation", () => {
       id: "sample.page",
       label: "Samples",
       path: "/admin/sample",
-      paths: ["/admin/sample"],
+      paths: ["/admin/sample", "/admin/sample/:id/edit"],
       group_id: "system",
       order: 1,
-      settings: [{ id: "sample-size", label: "Sample size" }]
+      settings: [{ id: "sample-size", label: "Sample size", path: "/admin/sample/3/edit" }]
     }
     vi.spyOn(window, "fetch").mockImplementation(async () => jsonResponse({ pages: [page] }))
     renderAppChrome(
@@ -3825,7 +3825,9 @@ describe("AdminNav grouped navigation", () => {
     const desktop = await screen.findByRole("navigation", { name: "Admin" })
     const mobile = screen.getAllByRole("combobox", { name: "Search admin pages and settings" }).find((input) => !desktop.contains(input))!
     fireEvent.change(mobile, { target: { value: "sample size" } })
-    fireEvent.click(await screen.findByRole("option", { name: /Sample size.*Samples/ }))
+    const result = await screen.findByRole("option", { name: /Sample size.*Samples/ })
+    expect(result).toHaveAttribute("href", "/admin/sample/3/edit#sample-size")
+    fireEvent.click(result)
     await waitFor(() => expect(screen.getByLabelText("Size").closest("label")).toHaveFocus())
     expect(screen.getByRole("button", { name: "System" })).toHaveAttribute("aria-expanded", "true")
     expect(mobile).toHaveValue("")
@@ -4124,7 +4126,39 @@ describe("adminSearchPages", () => {
     for (const item of CORE_ADMIN_NAV_ITEMS) expect(pages).toContainEqual(expect.objectContaining({ id: item.id, to: item.to }))
     const targets = pages.flatMap((page) => (page.fields ?? []).map((field) => (field.to ?? page.to) + "#" + field.id))
     expect(new Set(targets).size).toBe(targets.length)
-    expect(targets).toContain("/admin/teams/2?membership_page=2#membership-8")
+    const controls: Record<string, string[]> = {
+      "/admin/users/4": ["user-aria_role-4", "user-scheduling-4"],
+      "/admin/teams": ["team-create"],
+      "/admin/teams/2": ["team-name-2", "team-email-2", "team-role-2", "membership-3", "membership-8"],
+      "/admin/console": ["console-polling", "console-runs", "console-permissions"],
+      "/admin/work_units": ["work-unit-debug"],
+      "/invitations": ["invitation-email"],
+      "/admin/plugins": ["registry-name", "registry-url", "registry-7"],
+      "/admin/plugins/example": ["plugin-toggle-example", "plugin-setting-example-limit"],
+      "/admin/features": ["feature-sample"],
+      "/admin/environment_policy": ["policy-cpus", "policy-severity-critical"],
+      "/admin/retention_settings": [
+        "retention-available-space-override",
+        "retention-rollback",
+        "retention-launch-failure",
+        "retention-value-notification",
+        "retention-infinite-notification",
+        "retention-value-log",
+        "retention-infinite-log",
+        "retention-archive-log"
+      ]
+    }
+    const shared = ["source_class", "host", "port", "note", "enabled"]
+    const mirror = [...shared, "ecosystem", "required_mirror"]
+    controls["/admin/environment_policy/network_rules"] = [
+      "network-rules",
+      ...shared.map((key) => "network-new-source_host-" + key),
+      ...mirror.map((key) => "network-new-internal_mirror-" + key),
+      ...mirror.map((key) => "network-42-" + key)
+    ]
+    for (const [path, ids] of Object.entries(controls)) {
+      expect(targets.filter((url) => url.startsWith(path + "#")).sort()).toEqual(ids.map((id) => path + "#" + id).sort())
+    }
     expect(targets).toContain("/admin/retention_settings#retention-archive-log")
     expect(targets).not.toContain("/admin/retention_settings#retention-archive-notification")
     expect(targets).not.toContain("/admin/environment_policy/network_rules#network-new-source_host-required_mirror")
@@ -4138,6 +4172,7 @@ describe("adminSearchPages", () => {
         {
           id: "test.retention_report",
           label: "Retention Report",
+          search_only: true,
           path: "/admin/retention_report",
           paths: ["/admin/retention_report"],
           order: 5,
@@ -4147,6 +4182,8 @@ describe("adminSearchPages", () => {
       translate
     )
 
+    const menu = [...navItems.groups.flatMap((group) => group.items), ...navItems.ungroupedExtensions]
+    expect(menu.some((item) => item.id === "test.retention_report")).toBe(false)
     const pages = adminSearchPages(navItems, translate)
     const labels = searchSettings(pages, "admin", "retention").map((hit) => hit.label)
     expect(labels).toContain("Retention Report")
