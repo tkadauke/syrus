@@ -36,6 +36,7 @@ module TeamSerialization
     {
       id: team.id,
       name: team.name,
+      action_revision: Actions::Providers::Personal.revision(team),
       member_count: team_count_for(@team_member_counts, team, :team_memberships),
       repository_count: team_count_for(@team_repository_counts, team, :team_repositories),
       owned_by_current_user: @current_user_owned_team_ids ? @current_user_owned_team_ids.include?(team.id) : team.owned_by?(Current.user),

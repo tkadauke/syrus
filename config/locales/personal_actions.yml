@@ -1,0 +1,27 @@
+en:
+  personal_actions:
+    owner: Owner
+    member: Member
+    read: All notifications are read.
+    order: Create at least two custom themes to reorder them.
+    no_theme: No theme is available to copy.
+    last_owner: The last owner must stay on the team.
+    stale: This action is out of date. Refresh and try again.
+de:
+  personal_actions:
+    owner: Inhaber
+    member: Mitglied
+    read: Alle Benachrichtigungen sind gelesen.
+    order: Erstelle mindestens zwei eigene Designs, um sie zu sortieren.
+    no_theme: Kein Design zum Kopieren verfügbar.
+    last_owner: Der letzte Inhaber muss im Team bleiben.
+    stale: Diese Aktion ist veraltet. Aktualisiere die Seite und versuche es erneut.
+la:
+  personal_actions:
+    owner: Dominus
+    member: Sodalis
+    read: Omnia nuntia lecta sunt.
+    order: Duo saltem themata propria crea ut ea ordines.
+    no_theme: Nullum thema ad describendum praesto est.
+    last_owner: Ultimus dominus in turma manere debet.
+    stale: Haec actio obsoleta est. Renova et iterum conare.

@@ -17,6 +17,21 @@ record changes while you work, reopen it before trying again.
 - **Review note** lets reviewers acknowledge an open range, start a discussion or reply. A reply is a draft on the original diff. Submit it separately from the Job’s Review tab.
 - **Main branch** lets repository administrators confirm a grader run, check CI or open the Health page to review and request a repair.
 
+## Actions in the inbox and settings
+
+In the notification inbox, refresh the list, choose an unread notification or
+confirm marking all notifications read. In Tags, create a personal tag, rename
+one without changing its color or confirm deleting it.
+
+In Themes, preview light and dark colors before creating a copy. **Duplicate
+theme** copies the saved theme under a new name. **Export theme** downloads its
+name and tokens as JSON. Edit, delete and reorder apply only to your custom
+themes. Review the new order before applying it.
+
+In Teams, creating a team makes you its first owner. Owners and administrators
+can rename or delete teams and manage members. Check the team, email and role
+before confirming a role change or removal. The last owner must remain.
+
 ## Smart folders in Go to…
 
 Search **All** or **Navigation** for a built-in or personal smart folder from

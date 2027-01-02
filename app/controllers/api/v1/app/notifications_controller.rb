@@ -2,6 +2,8 @@ module Api
   module V1
     module App
       class NotificationsController < BaseController
+        include PersonalActionGuard
+
         include Paginatable
 
         PER_PAGE = 20
@@ -62,6 +64,16 @@ module Api
 
         private
 
+        def personal_action_current?
+          return true if action_name == "index"
+
+          unread = Current.user.notifications.unread
+          return unread.exists? if action_name == "mark_all_read"
+
+          item = unread.lock.find_by(id: params[:id])
+          item && Actions::Providers::Personal.notification_revision(item) == params[:action_revision]
+        end
+
         def parsed_notification_ids(value)
           Array(value).filter_map { |item| Integer(item, exception: false) }.uniq
         end
@@ -106,7 +118,7 @@ module Api
         end
 
         def notifications_etag(relation)
-          [ relation.maximum(:updated_at), relation.maximum(:id), unread_count, page_param, include_pagination? ]
+          [ relation.maximum(:read_at), relation.maximum(:id), unread_count, page_param, include_pagination? ]
         end
 
         def filtered_notifications

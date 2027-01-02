@@ -5,6 +5,8 @@ module Api
       # the team or global admin (TeamPolicy#write?) -- mirrors
       # RepositoryMembershipsController's admin-tier gate.
       class TeamMembershipsController < BaseController
+        include PersonalActionGuard
+
         include TeamSerialization
 
         def create
@@ -71,6 +73,14 @@ module Api
         end
 
         private
+
+        def personal_action_current?
+          team = managed_team(params[:team_id])
+          return reviewed?(team) if action_name == "create"
+
+          member = team&.team_memberships&.lock&.find_by(id: params[:id])
+          member && Actions::Providers::Personal.membership_revision(member) == params[:action_revision]
+        end
 
         def find_team
           policy_scope(Team).find(params[:team_id])
