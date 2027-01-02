@@ -37,11 +37,11 @@ export function MarkerEditor({
             </label>
             <label>
               {t("graph.at")}
-              <Input placeholder="2026-01-01T00:00:00Z" value={marker.at} onChange={(e) => update({ at: e.target.value })} />
+              <Input placeholder={t("graph.startExample")} value={marker.at} onChange={(e) => update({ at: e.target.value })} />
             </label>
             <label>
               {t("graph.until")}
-              <Input placeholder="2026-01-01T00:15:00Z" value={marker.end ?? ""} onChange={(e) => update({ end: e.target.value || undefined })} />
+              <Input placeholder={t("graph.endExample")} value={marker.end ?? ""} onChange={(e) => update({ end: e.target.value || undefined })} />
             </label>
             {!validMarker(marker) && <p className="text-danger">{t("graph.invalidMarker")}</p>}
             <button type="button" className="justify-self-end text-brand" onClick={() => change(markers.filter((m) => m !== marker))}>
@@ -76,7 +76,7 @@ export function useMarkers(items: (Marker | Milestone)[], { start, end }: Window
     .flatMap((item) => {
       const stamp = Date.parse(item.at),
         finish = item.end ? Date.parse(item.end) : stamp
-      if (!Number.isFinite(stamp) || !Number.isFinite(finish) || finish < stamp || stamp > end || finish < start) return []
+      if (!Number.isFinite(stamp) || !Number.isFinite(finish) || finish < stamp || finish < start || stamp > end) return []
       const pending = "pending" in item && item.pending
       const label = [pending && t("pending"), names[item.kind], "label" in item && item.label].filter(Boolean).join(" · ")
       const time = new Date(stamp).toISOString()
