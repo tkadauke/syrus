@@ -144,7 +144,7 @@ const copyTheme: Operation = async (request) => {
   const base = themes.find((theme) => String(theme.id) === values?.option)
   if (!values || signal.aborted || !base?.action_revision) return cancelled
   const url = path(request, "themes", { type: "theme", id: values.option, revision: base.action_revision })
-  await postJson(url, { source_id: base.id, theme: { name: values.text } })
+  await postJson(url, { submission_key: crypto.randomUUID(), source_id: base.id, theme: { name: values.text } })
   return updated(request, ["themes"])
 }
 
@@ -212,6 +212,9 @@ function commands(context: Context): Command[] {
       }
     }
   }
+  function chooseTheme(id: number, key: string, run: Operation): Command {
+    return { ...row(id, "theme", key, "theme", "picker", run), key: key + "_from", target: "explicit" }
+  }
   const surfaces: Record<string, () => Command[]> = {
     inbox: () => [
       row(510, "notifications", "mark_all_read", null, "confirmation", markAll),
@@ -224,7 +227,8 @@ function commands(context: Context): Command[] {
       row(515, "theme", "delete_theme", "theme", "confirmation", deleteTheme),
       row(516, "theme", "reorder_themes", null, "form", reorderThemes),
       row(517, "theme", "duplicate_theme", "theme", "form", copyTheme),
-      row(518, "theme", "export_theme", "theme", "direct", exportTheme)
+      row(518, "theme", "export_theme", "theme", "direct", exportTheme),
+      ...(context.current?.type === "theme" ? [chooseTheme(517, "duplicate_theme", copyTheme), chooseTheme(518, "export_theme", exportTheme)] : [])
     ],
     team_manager: () => [
       row(519, "team", "create_team", null, "form", saveTeam),

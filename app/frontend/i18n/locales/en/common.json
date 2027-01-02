@@ -37,6 +37,7 @@
     "email": "Email",
     "color": "Color",
     "role": "Role",
+    "choose_theme": "Choose theme…",
     "source": "Base theme",
     "up": "Move {{name}} up",
     "down": "Move {{name}} down",

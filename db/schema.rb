@@ -14,7 +14,7 @@
 # MySQL schema authority is the migration history; do not load this SQLite
 # snapshot into MySQL.
 
-ActiveRecord::Schema[8.1].define(version: 2027_01_02_011826) do
+ActiveRecord::Schema[8.1].define(version: 2027_01_02_072246) do
 
   create_table "achievements_acknowledgments", force: :cascade do |t|
     t.bigint "unlock_id", null: false
@@ -6136,6 +6136,13 @@ ActiveRecord::Schema[8.1].define(version: 2027_01_02_011826) do
     t.datetime "updated_at", null: false
     t.index ["created_at", "id"], name: "idx_shard_runtime_snapshots_retention"
     t.index ["repository_id", "grader_key", "source_snapshot_id"], name: "idx_test_insight_shard_runtime_snapshot_key", unique: true
+  end
+
+  create_table "theme_action_receipts", force: :cascade do |t|
+    t.string "submission_digest", limit: 64, null: false
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["submission_digest"], name: "index_theme_action_receipts_on_submission_digest", unique: true
   end
 
   create_table "themes", force: :cascade do |t|

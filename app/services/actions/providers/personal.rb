@@ -50,6 +50,7 @@ module Actions
           "mark_read" => method(:notifications),
           "edit_theme" => method(:editable_choices), "delete_theme" => method(:editable_choices),
           "duplicate_theme" => method(:theme_choices), "export_theme" => method(:theme_choices),
+          "duplicate_theme_from" => method(:theme_choices), "export_theme_from" => method(:theme_choices),
           "edit_team" => method(:team_choices), "delete_team" => method(:team_choices), "add_member" => method(:team_choices),
           "change_role" => method(:member_choices), "remove_member" => method(:member_choices),
           "rename_tag" => method(:tag_choices), "delete_tag" => method(:tag_choices)
@@ -65,6 +66,9 @@ module Actions
         rows = { "create_theme" => selectable.exists? || I18n.t("personal_actions.no_theme"),
                  "reorder_themes" => editable.limit(2).count >= 2 || I18n.t("personal_actions.order") }
         rows.merge!("edit_theme" => true, "delete_theme" => true) if available?(editable, "theme")
+        if @current&.dig(:type) == "theme" && selectable.exists?
+          rows.merge!("duplicate_theme_from" => true, "export_theme_from" => true)
+        end
         rows.merge!("duplicate_theme" => true, "export_theme" => true) if available?(selectable, "theme")
         rows
       end

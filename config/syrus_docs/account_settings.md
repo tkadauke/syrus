@@ -34,3 +34,33 @@ reference accounts by ID, so a rename never breaks them. Accounts referenced by
 active workflows or provider sessions cannot be removed. Agent Settings keeps
 agent defaults and links to this list. The guided per-provider cards only appear
 during first-run onboarding.
+
+## Actions in the inbox, Themes, Teams and Tags
+
+Open **Actions** on the page where you want to work. A named shortcut uses
+the displayed record. When a picker opens, search for the intended record
+and check its name before continuing. Use **Back** to leave a preview without
+applying it. If a record or your access changes, reopen Actions to refresh
+your choices.
+
+- **Notifications** in the full inbox lets you **Refresh inbox**, choose
+  one unread item with **Mark notification read**, or confirm **Mark all
+  read** for the signed-in account. The read commands are disabled when
+  there are no unread items.
+- **Themes** lets you **Create theme** from a base and preview its light
+  and dark colors. **Duplicate theme** copies saved colors under a new name.
+  **Export theme** downloads the saved name and tokens as JSON. Save edits
+  first to include them. Use the current shortcut or **Choose theme…** to
+  pick a built-in theme or one of your own. **Edit theme** opens the editor.
+  Only your custom themes can be edited, reordered or deleted. **Reorder
+  themes** needs at least two custom themes. Review the order before applying
+  it and confirm **Delete theme** before permanent removal.
+- **Teams** offers **Create team** when your account has permission. The
+  creator becomes an owner. Team owners and administrators can **Edit team**
+  or **Add member** using an email address and role. Check the team, member
+  and resulting access before confirming **Change role** or **Remove member**.
+  The last owner must remain. Confirming **Delete team** removes the team
+  and its repository grants.
+- **Tags** manages your personal Job labels. Use **New tag** to choose a
+  name and color or **Rename tag** to keep the existing color. Confirming
+  **Delete tag** removes that label from all your Jobs.

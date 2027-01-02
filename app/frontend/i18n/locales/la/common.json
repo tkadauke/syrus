@@ -37,6 +37,7 @@
     "email": "Inscriptio electronica",
     "color": "Color",
     "role": "Munus",
+    "choose_theme": "Thema elige…",
     "source": "Thema primum",
     "up": "{{name}} sursum move",
     "down": "{{name}} deorsum move",

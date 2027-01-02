@@ -147,19 +147,22 @@ module Api
         end
 
         def broadcast_read_update(notification_ids: [], all_read: false, read_at:)
-          AppUserChannel.broadcast_to(
-            Current.user,
-            {
-              v: ApiVersion::CURRENT,
-              type: "notification_read",
-              unread_count: unread_count,
-              payload: {
-                notification_ids: notification_ids,
-                all_read: all_read,
-                read_at: read_at.iso8601
-              }
-            }.as_json
-          )
+          user = Current.user
+          ActiveRecord.after_all_transactions_commit do
+            AppUserChannel.broadcast_to(
+              user,
+              {
+                v: ApiVersion::CURRENT,
+                type: "notification_read",
+                unread_count: user.notifications.unread.count,
+                payload: {
+                  notification_ids: notification_ids,
+                  all_read: all_read,
+                  read_at: read_at.iso8601
+                }
+              }.as_json
+            )
+          end
         end
       end
     end
