@@ -2,6 +2,8 @@ require "rails_helper"
 require Rails.root.join("spec/support/shared_examples/navigation_provider")
 
 RSpec.describe "Agent session navigation", type: :request do
+  include_context "navigation metadata for functional requests"
+
   let!(:admin) { Factories.user(admin: true) }
   let(:user) { Factories.user(admin: false) }
   let(:provider_id) { "agent_activity.sessions" }
@@ -28,7 +30,6 @@ RSpec.describe "Agent session navigation", type: :request do
       # and the dispatch clock starts.
       agent
       stub_const("Navigation::Catalog::METADATA_BUDGET", 30.0)
-      stub_const("Navigation::Catalog::PROVIDER_METADATA_LIMIT", 5.0)
     end
   end
 
