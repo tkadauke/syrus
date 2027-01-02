@@ -8,7 +8,8 @@ import type { ChatPayload } from "../../api/chats"
 import { postJson } from "../../api/client"
 import { chatPayload } from "../../test/app/chatPayloads"
 import { useChatActions } from "../../routes/chat/actionContext"
-import { actionHarness, scope } from "../testing"
+import { registerActions } from "../providers"
+import { actionHarness, fixtureCommand, scope } from "../testing"
 import provider from "./chat"
 
 vi.mock("../../api/client", async (original) => ({ ...(await original<typeof import("../../api/client")>()), postJson: vi.fn() }))
@@ -119,7 +120,7 @@ it("opens the owner find and bookmark controls and copies the private link witho
   expect(writes).toEqual([])
 })
 
-function openSettingsActions() {
+function openSettingsActions(plugins: string[] = []) {
   const payload = chatPayload({ id: 17 }) as unknown as ChatPayload
   payload.action_revision = target.revision
   payload.chat.entity_revision = 3
@@ -136,7 +137,7 @@ function openSettingsActions() {
           { key: "switch_provider", disabled: "Wait for this turn to finish." }
         ]
       }
-    writes.push({ path, data })
+    if (path.startsWith("/api/v1/app/chats")) writes.push({ path, data })
   })
   const close = vi.fn()
   function Workspace() {
@@ -146,7 +147,7 @@ function openSettingsActions() {
   render(
     <MemoryRouter>
       <QueryClientProvider client={new QueryClient()}>
-        <ActionScope bootstrap={{ current_user: { id: 1, admin: false, role: "user", locale: "en" }, app: {} }}>
+        <ActionScope bootstrap={{ current_user: { id: 1, admin: false, role: "user", locale: "en" }, app: { enabled_plugins: plugins } }}>
           <Workspace />
         </ActionScope>
       </QueryClientProvider>
@@ -155,6 +156,33 @@ function openSettingsActions() {
   fireEvent.click(screen.getByRole("button", { name: "Chat actions" }))
   return { writes, close }
 }
+
+it("keeps plugin actions usable when Chat discovery times out and restores core commands on retry", async () => {
+  const remove = registerActions("action_library", "chat", {
+    default: { source: "browser", commands: () => [fixtureCommand({ group: "Chat", label: "Open notebook", flow: "direct" })] }
+  })!
+  onTestFinished(remove)
+  vi.mocked(postJson).mockRejectedValueOnce(new DOMException("Timed out", "TimeoutError"))
+  const { writes } = openSettingsActions(["action_library"])
+  expect(await screen.findByRole("button", { name: /Open notebook/ })).toBeEnabled()
+  expect(screen.getByRole("alert")).toHaveTextContent("Some chat actions could not be loaded.")
+  expect(screen.queryByRole("button", { name: /Rename chat/ })).toBeNull()
+  fireEvent.click(screen.getByRole("button", { name: "Retry" }))
+  expect(await screen.findByRole("button", { name: /Rename chat/ })).toBeEnabled()
+  expect(screen.getByRole("button", { name: /Open notebook/ })).toBeEnabled()
+  expect(screen.queryByRole("alert")).toBeNull()
+  expect(writes).toEqual([])
+})
+
+it("distinguishes unavailable Chat discovery from a successful search with no matches", async () => {
+  vi.mocked(postJson).mockResolvedValueOnce({ failed: true, rows: [] })
+  openSettingsActions()
+  expect(await screen.findByRole("alert")).toBeVisible()
+  expect(screen.queryByText("No eligible choices.")).toBeNull()
+  fireEvent.change(screen.getByRole("textbox", { name: "Chat actions" }), { target: { value: "no such command" } })
+  expect(await screen.findByText("No eligible choices.")).toBeVisible()
+  expect(screen.queryByRole("alert")).toBeNull()
+})
 
 it("consumes Enter in action search before focusing the rename editor", async () => {
   const { writes } = openSettingsActions()

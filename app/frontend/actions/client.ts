@@ -117,7 +117,7 @@ export class ActionClient {
     this.choices.clear()
   }
 
-  async search(query: string, cancel: AbortSignal) {
+  async search(query: string, cancel: AbortSignal, onIncomplete?: (providers: readonly string[]) => void) {
     this.clear()
     const context = this.context.snapshot()
     if (this.closed || !context.account || query.length > 256 || !valid(context.selection)) return []
@@ -149,6 +149,12 @@ export class ActionClient {
     }
     await Promise.all(Array.from({ length: Math.min(4, sources.length) }, worker))
     if (signal.aborted) return []
+    // A completed provider with no eligible commands has an empty batch.
+    // Missing batches failed or never started before the shared deadline.
+    if (onIncomplete) {
+      const missing = sources.filter((_, index) => !batches[index]).map(({ id }) => id)
+      if (missing.length) onIncomplete(missing)
+    }
     for (const entry of batches.flat().slice(0, limit)) this.entries.set(entry.row, entry)
     return [...this.entries.keys()]
   }

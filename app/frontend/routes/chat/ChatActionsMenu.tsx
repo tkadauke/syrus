@@ -25,6 +25,7 @@ export function ChatActionsMenu({ chatId, onClose }: { chatId: number; onClose()
   const [searchFocused, setSearchFocused] = useState(false)
   const [query, setQuery] = useState("")
   const [rows, setRows] = useState<Row[]>()
+  const [incomplete, setIncomplete] = useState(false)
   const [picker, setPicker] = useState<Row>()
   const [filter, setFilter] = useState("")
   const [choices, setChoices] = useState<Choice[]>()
@@ -59,10 +60,15 @@ export function ChatActionsMenu({ chatId, onClose }: { chatId: number; onClose()
     const controller = new AbortController()
     const signal = controller.signal
     setRows(undefined)
+    setIncomplete(false)
     const group = t("title")
-    void client.current?.search(group + " " + query, signal).then((items) => {
-      if (!signal.aborted) setRows(items.filter((item) => item.group === group && item.id.split(".")[1] === "chat"))
-    })
+    void client.current
+      ?.search(group + " " + query, signal, (missing) => {
+        if (missing.some((id) => id.endsWith(".chat"))) setIncomplete(true)
+      })
+      .then((items) => {
+        if (!signal.aborted) setRows(items.filter((item) => item.group === group && item.id.split(".")[1] === "chat"))
+      })
     return () => controller.abort()
   }, [query, refresh, store, t])
 
@@ -191,6 +197,21 @@ export function ChatActionsMenu({ chatId, onClose }: { chatId: number; onClose()
       <div className="truncate px-5 py-2 text-sm text-text-secondary">
         CHAT-{chatId} · {workspace.payload.chat.title}
       </div>
+      {incomplete && !picker && !review && (
+        <div role="alert" className="flex items-center justify-between gap-3 border-b border-border px-5 py-3 text-sm">
+          <span>{t("actions.incomplete")}</span>
+          <Button
+            size="sm"
+            variant="secondary"
+            onClick={() => {
+              inputRef.current?.focus()
+              setRefresh((n) => n + 1)
+            }}
+          >
+            {t("actions.retry")}
+          </Button>
+        </div>
+      )}
       {failure && (
         <p role="alert" className="px-5 py-2 text-danger">
           {failure}
@@ -223,7 +244,7 @@ export function ChatActionsMenu({ chatId, onClose }: { chatId: number; onClose()
         ) : (
           <>
             {!(picker ? choices : rows) && <p role="status">{t("loading_chat")}</p>}
-            {(picker ? choices : rows)?.length === 0 && <p>{t("actions.empty")}</p>}
+            {(picker || !incomplete) && (picker ? choices : rows)?.length === 0 && <p>{t("actions.empty")}</p>}
             {picker
               ? choices?.map((choice, index) => (
                   <button

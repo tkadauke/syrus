@@ -2,6 +2,8 @@
   "actions": {
     "choose_repository": "Repositorium elige…",
     "workspace": "Spatium operis",
+    "incomplete": "Quaedam actiones colloquii onerari non potuerunt.",
+    "retry": "Iterum conare",
     "menu": "Actiones colloquii",
     "stale": "Colloquium mutatum est aut actio iam non praesto est. Iterum quaere.",
     "cancel_checkout": "Mutationes locales delebuntur et opus codicis adiunctum solvetur. Pergere?",
