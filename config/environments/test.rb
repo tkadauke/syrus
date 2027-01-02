@@ -17,6 +17,11 @@ Rails.application.configure do
   # While tests run files are not watched, reloading is not necessary.
   config.enable_reloading = false
 
+  # Keep the executor scoped to requests and jobs. An example-wide executor
+  # caches reads across raw search-index writes and loses its context stack
+  # when concurrency specs switch between thread and fiber isolation.
+  config.active_support.executor_around_test_case = false
+
   # Log at info, as production does. At debug every SQL statement -- hundreds
   # per example -- is formatted, colored and written to log/test.log, which no
   # spec reads. RAILS_LOG_LEVEL=debug brings the statements back for a run.
