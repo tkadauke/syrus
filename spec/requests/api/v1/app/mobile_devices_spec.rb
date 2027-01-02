@@ -98,6 +98,21 @@ RSpec.describe "API: /api/v1/app/mobile_devices", type: :request do
       MobileDevice.register!(user: owner, session: nil, attributes: { token: hex, bundle_id: "dev.syrus.app" })
     end
 
+    it "sends to the selected installation by revision and rejects a stale choice" do
+      device = register(user, token)
+      register(user, "ef" * 32)
+      post "/api/v1/app/actions/lookup", params: { provider: "core.account", command: "sendTest",
+        account: user.id, route: "/profile", selection: [], query: "@#{device.id}" }, as: :json
+      choice = response.parsed_body.fetch("rows").first
+      params = { device_id: choice.fetch("id"), action_account: user.id, action_revision: choice.fetch("revision") }
+      post "/api/v1/app/mobile_devices/test_notification", params:, as: :json
+      expect(response).to have_http_status(:ok)
+      expect(deliveries.map(&:first)).to eq([ token ])
+      device.touch
+      expect { post "/api/v1/app/mobile_devices/test_notification", params:, as: :json }.not_to change(deliveries, :size)
+      expect(response).to have_http_status(:conflict)
+    end
+
     it "pushes a test payload with a deep link to the caller's devices only" do
       mine = register(user, token)
       register(Factories.user, "ef" * 32)

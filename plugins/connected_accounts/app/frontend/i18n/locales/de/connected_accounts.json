@@ -1,4 +1,14 @@
 {
+  "actions": {
+    "group": "Verbindungen",
+    "connect": "Konto verbinden",
+    "memory": "Speicher für Erinnerungen wählen",
+    "edit": "Verbindung bearbeiten",
+    "disconnect": "Konto trennen",
+    "createPersonal": "Persönliches Token erstellen",
+    "rotatePersonal": "Persönliches Token erneuern",
+    "unavailable": "Verbindung nicht verfügbar. Lade die Seite neu und versuche es erneut."
+  },
   "settings": {
     "title": "Verbundene Konten",
     "description": "Konfiguriere instanzweite Anbieter für verbundene Konten. Trenne bearbeitbare Berechtigungen und API-Ursprünge mit Kommas.",

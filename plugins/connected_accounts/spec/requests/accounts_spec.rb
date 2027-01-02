@@ -112,6 +112,10 @@ RSpec.describe "Connected account settings", type: :request do
       }, as: :json
       created = ConnectedAccounts::Account.find(response.parsed_body.dig("account", "id"))
       previous = created.credential_store_credential
+      expect(actions("createPersonal")).to include(include("id" => declaration.key))
+      expect(actions("rotatePersonal")).to include(include("id" => created.id.to_s))
+      expect(response.body).not_to include("first-personal-secret")
+      expect(actions("connect")).to be_empty
 
       patch "/api/v1/app/connected_accounts/accounts/#{created.id}/personal_token", params: {
         account: { token: "rotated-personal-secret" }
@@ -164,5 +168,32 @@ RSpec.describe "Connected account settings", type: :request do
       expect(response.body).not_to include("personal-secret-token")
       expect(ConnectedAccounts::Account.where(provider: "personal_example")).not_to exist
     end
+  end
+
+  def actions(command = nil, **params)
+    body = { provider: "connected_accounts.connections", account: user.id, route: "/settings/connected_accounts",
+      selection: [], command:, query: "" }
+    post "/api/v1/app/actions/#{command ? 'lookup' : 'discover'}", params: body.merge(params), as: :json
+    response.parsed_body.fetch("rows") if response.successful?
+  end
+
+  it "withdraws unavailable providers and rejects a stale disconnect before revocation" do
+    expect(actions.pluck("key")).to include("connect", "edit", "disconnect")
+    target = actions("disconnect").find { |row| row["id"] == account.id.to_s }
+    expect(target).to include("label" => /person@example.com/)
+    expect(response.body).not_to include("secret")
+    account.update!(display_label: "Renamed")
+    expect(actions(current: target).pluck("key")).not_to include("disconnect")
+    path = "/api/v1/app/connected_accounts/accounts/#{account.id}"
+    delete path, params: { action_account: user.id, action_revision: target.fetch("revision") }
+    expect(response).to have_http_status(:conflict)
+    expect(account.reload.status).to eq("connected")
+    delete path, params: { action_account: user.id, action_revision: actions("disconnect").first.fetch("revision") }
+    expect(response).to have_http_status(:no_content)
+    expect(account.reload.status).to eq("revoked")
+    expect(actions("disconnect")).to be_empty
+    PluginRecord.find_by!(name: "connected_accounts").update!(enabled: false)
+    actions
+    expect(response).to have_http_status(:conflict)
   end
 end

@@ -2855,6 +2855,12 @@ a `/skill-name key=value ...` slash command, instead of launching a Job.
 
 ## Account Settings
 
+Account actions open the relevant settings form or ask for confirmation before
+removing a device, platform link, or personal document. In **Credentials**,
+you can test a saved credential, check a pasted GitHub token or Gemini key
+without saving it, and manage API and MCP bridge tokens. Enter secrets only in
+the dedicated settings screen. The desktop app uses the Default API token.
+
 Each user owns their own profile, credentials, defaults, and preferences:
 
 - **Profile** stores display name, role, GitHub handle, avatar, bio, public team profile fields, and personal sign-in security. Users can change their email or password and manage passkeys there. Email, password, and passkey changes require a recent password, passkey, or linked external-provider confirmation; one confirmation opens a ten-minute window for further sensitive changes.

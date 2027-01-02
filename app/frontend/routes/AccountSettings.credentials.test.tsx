@@ -152,12 +152,12 @@ function mockRoutes(
   return fetchSpy
 }
 
-function renderCredentials() {
+function renderCredentials(path = "/credentials") {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   return render(
     <I18nextProvider i18n={i18n}>
       <QueryClientProvider client={client}>
-        <MemoryRouter initialEntries={["/credentials"]}>
+        <MemoryRouter initialEntries={[path]}>
           <Routes>
             <Route path="/credentials" element={<CredentialsRoute />} />
           </Routes>
@@ -202,6 +202,59 @@ describe("CredentialsRoute (provider cards)", () => {
   afterEach(() => {
     vi.useRealTimers()
     vi.restoreAllMocks()
+  })
+
+  it("focuses only the chosen token operation and keeps revocation behind confirmation", async () => {
+    const path = "/credentials?action=revokeToken&target=42"
+    const previous = window.location.href
+    window.history.replaceState(null, "", path)
+    try {
+      const fetch = mockRoutes(
+        makePayload({
+          credential_status: {
+            api_tokens: [
+              { id: null, name: "Default" },
+              { id: 42, name: "Work" }
+            ]
+          }
+        })
+      )
+      renderCredentials(path)
+      const row = (await screen.findByText("Work")).closest("li")!
+      const revoke = within(row).getByRole("button", { name: "Revoke" })
+      expect(revoke).toHaveFocus()
+      fireEvent.click(revoke)
+      fireEvent.click(await screen.findByRole("button", { name: "Cancel" }))
+      expect(fetch.mock.calls.some(([, options]) => options?.method === "DELETE")).toBe(false)
+    } finally {
+      window.history.replaceState(null, "", previous)
+    }
+  })
+
+  it.each(["Claude", "Codex"])("opens the requested %s subscription without starting authorization", async (provider) => {
+    const fetch = mockRoutes(makePayload({ agent_provider_labels: { claude: "Claude", codex: "Codex" } }), { setupComplete: true })
+    renderCredentials("/credentials?action=connect" + provider)
+    const dialog = await screen.findByRole("dialog", { name: "Add subscription" })
+    expect(within(dialog).getByRole("button", { name: "Authorize with " + provider })).toBeVisible()
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }))
+    expect(fetch.mock.calls.some(([url]) => String(url).endsWith("_oauth_start"))).toBe(false)
+  })
+
+  it("keeps pasted tokens in the dedicated test field and clears it after the probe", async () => {
+    const fetch = mockRoutes(makePayload(), { setupComplete: true })
+    const fallback = fetch.getMockImplementation()!
+    fetch.mockImplementation(async (url, init) =>
+      String(url).endsWith("/test_github_token") ? jsonResponse({ credential_test: { ok: true, message: "sensitive diagnostic" } }) : fallback(url, init)
+    )
+    renderCredentials("/credentials?action=testGithub")
+    const input = await screen.findByLabelText("Test GitHub token")
+    expect(input).toHaveAttribute("type", "password")
+    fireEvent.change(input, { target: { value: "private-test-value" } })
+    fireEvent.click(screen.getByRole("button", { name: "Test GitHub token" }))
+    expect(await screen.findByText("Test passed.")).toBeVisible()
+    expect(input).toHaveValue("")
+    expect(screen.queryByText("sensitive diagnostic")).toBeNull()
+    expect(latestJsonRequest(fetch, "POST", "/api/v1/app/credentials/test_github_token").body).toMatchObject({ github_token: "private-test-value" })
   })
 
   it("preserves unsaved agent settings when credentials refetch", async () => {

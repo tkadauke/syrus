@@ -64,6 +64,7 @@ export type RepositoriesPayload = {
 }
 
 export type RepositoryFormRecord = {
+  revision?: string | null
   id: number | null
   owner: string
   name: string

@@ -16,9 +16,35 @@ function renderPage() {
   )
 }
 
-afterEach(() => vi.restoreAllMocks())
+afterEach(() => {
+  vi.restoreAllMocks()
+  window.history.replaceState(null, "", "/")
+})
 
 describe("ConnectedAccountsSettings", () => {
+  it.each(["revoked", "missing", "disabled"])("does not substitute another connection for a %s rotation target", async (state) => {
+    window.history.replaceState(null, "", "/settings/connected_accounts?action=rotatePersonal&target=7")
+    const account = {
+      id: 7,
+      provider: "mail",
+      display_label: "Selected",
+      authorization_kind: "personal_token",
+      status: state === "revoked" ? "revoked" : "connected",
+      granted_scopes: [],
+      revision: "1"
+    }
+    vi.spyOn(window, "fetch").mockResolvedValueOnce(
+      jsonResponse({
+        accounts: [...(state === "missing" ? [] : [account]), { ...account, id: 8, display_label: "Other", status: "connected" }],
+        providers: state === "disabled" ? [] : [{ key: "mail", authorization_kind: "personal_token" }]
+      })
+    )
+    renderPage()
+    expect(await screen.findByText("actions.unavailable")).toBeVisible()
+    expect(screen.queryByText("Other")).toBeNull()
+    expect(screen.queryByRole("button", { name: "accounts.personal_token.rotate" })).toBeNull()
+  })
+
   it("shows account status, scopes, last use, and all management actions", async () => {
     vi.spyOn(window, "fetch").mockResolvedValueOnce(
       jsonResponse({

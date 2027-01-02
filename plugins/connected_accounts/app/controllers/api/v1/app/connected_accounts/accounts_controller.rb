@@ -22,6 +22,8 @@ module Api::V1::App::ConnectedAccounts
     end
 
     def select_memory_store
+      return head :conflict if params.key?(:action_account) && params[:action_account] != Syrus::Host::Current.user.id
+
       provider = params.require(:memory_store).require(:provider).to_s
       available = Syrus::Host::Memory.providers.pluck(:key)
       unless available.include?(provider)
@@ -45,7 +47,20 @@ module Api::V1::App::ConnectedAccounts
       render json: { account: serialized(account, account.last_used_at) }
     end
 
+    rescue_from Syrus::Host::Actions::Stale, with: -> { head :conflict }
+
     def destroy
+      if params.key?(:action_revision)
+        provider = ::ConnectedAccounts::SettingsActions
+        Syrus::Host::Actions.with_targets!(
+          provider:, command: "connected_accounts.connections.disconnect", account: params[:action_account].to_i,
+          targets: [ { type: "connection", id: params[:id], revision: params[:action_revision] } ],
+          type: "connection", scope: ->(user) { provider.new(user).scope("disconnect") },
+          eligible: ->(*) { true }, revision: provider.method(:revision)
+        ) { |user, records| ::ConnectedAccounts::Disconnector.call(account: records.first, user:) }
+        return head :no_content
+      end
+
       account = owned_account
       ::ConnectedAccounts::Disconnector.call(account: account, user: Current.user)
       render json: { account: serialized(account, account.last_used_at) }
@@ -78,7 +93,7 @@ module Api::V1::App::ConnectedAccounts
 
     def serialized(account, last_used_at)
       {
-        id: account.id, provider: account.provider, display_label: account.display_label,
+        id: account.id, revision: ::ConnectedAccounts::SettingsActions.revision(account), provider: account.provider, display_label: account.display_label,
         status: account.status, granted_scopes: account.granted_scopes, read_only: account.read_only,
         acting_modes: account.acting_modes, last_used_at: last_used_at&.iso8601,
         last_success_at: account.last_success_at&.iso8601, last_error_at: account.last_error_at&.iso8601,
