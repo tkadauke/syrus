@@ -5452,6 +5452,16 @@ Supported members:
 
 - `call!`
 
+### `Syrus::Host::VisualActions`
+
+Since: `0.1.16`
+
+Lists eligible Job choices for manual visual workflows.
+
+Supported members:
+
+- `targets`
+
 ### `Syrus::Host::VisualDiffSubmission`
 
 Since: `0.1.16`
