@@ -12,6 +12,7 @@ import {
 } from "react"
 import { useTranslation } from "react-i18next"
 import { Modal } from "../Modal"
+import { currentGoToTrigger } from "./GoToTrigger"
 import { withRoutePrefix } from "../../lib/routing"
 import { keyboardVisualViewport } from "../../lib/visualViewport"
 import { tabs as manifestTabs } from "../../navigation/catalog"
@@ -196,7 +197,7 @@ export function GoToDialog(props: GoToDialogProps) {
   const keyboardHeight = useKeyboardHeight(props.open)
   const maxHeight = keyboardHeight ? `${keyboardHeight - 24}px` : undefined
   return (
-    <Modal open={props.open} backdropClassName={styles.backdrop} className={styles.panel} label={t("nav:go_to.dialog_label")} onClose={close}>
+    <Modal open={props.open} backdropClassName={styles.backdrop} className={styles.panel} label={t("nav:go_to.dialog_label")} onClose={close} returnFocusTo={currentGoToTrigger}>
       <GoToPanel queuedEnter={queuedEnter} {...props} saved={saved} onClose={close} editing={editing} setEditing={setEditing} maxHeight={maxHeight} />
     </Modal>
   )

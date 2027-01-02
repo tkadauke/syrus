@@ -208,4 +208,39 @@ describe("Modal", () => {
     fireEvent.change(textarea, { target: { value: "hel" } })
     expect(textarea).toHaveFocus()
   })
+  it("returns focus to the opener's replacement when the layout re-rendered it while open", () => {
+    function Harness() {
+      const [open, setOpen] = useState(false)
+      const [layout, setLayout] = useState("wide")
+      return (
+        <>
+          <button key={layout} data-opener="" onClick={() => setOpen(true)} type="button">
+            Open {layout}
+          </button>
+          <button onClick={() => setLayout("narrow")} type="button">
+            Resize
+          </button>
+          <Modal
+            label="Example"
+            onClose={() => setOpen(false)}
+            open={open}
+            returnFocusTo={() => document.querySelector<HTMLElement>("[data-opener]")}
+          >
+            <button onClick={() => setLayout("narrow")} type="button">
+              Re-layout
+            </button>
+          </Modal>
+        </>
+      )
+    }
+    render(<Harness />)
+    const opener = screen.getByRole("button", { name: "Open wide" })
+    opener.focus()
+    fireEvent.click(opener)
+    fireEvent.click(screen.getByRole("button", { name: "Re-layout" }))
+    fireEvent.keyDown(document, { key: "Escape" })
+
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Open narrow" })).toHaveFocus()
+  })
 })

@@ -15,6 +15,9 @@ export interface ModalProps {
   closeOnEscape?: boolean
   ignoreForScreenshotCapture?: boolean
   initialFocusRef?: RefObject<HTMLElement | null>
+  // Where focus returns when the element focused at open has left the page,
+  // e.g. a trigger the layout re-rendered while the modal was open.
+  returnFocusTo?: () => HTMLElement | null
 }
 
 const FOCUSABLE_SELECTOR =
@@ -40,7 +43,8 @@ export function Modal({
   closeOnBackdropClick = true,
   closeOnEscape = true,
   ignoreForScreenshotCapture = false,
-  initialFocusRef
+  initialFocusRef,
+  returnFocusTo
 }: ModalProps) {
   const panelRef = useRef<HTMLDivElement>(null)
   const previouslyFocusedRef = useRef<HTMLElement | null>(null)
@@ -57,6 +61,8 @@ export function Modal({
   closeOnEscapeRef.current = closeOnEscape
   const initialFocusRef_ = useRef(initialFocusRef)
   initialFocusRef_.current = initialFocusRef
+  const returnFocusToRef = useRef(returnFocusTo)
+  returnFocusToRef.current = returnFocusTo
 
   useEffect(() => {
     if (!open) return
@@ -100,7 +106,9 @@ export function Modal({
     return () => {
       unregister()
       document.removeEventListener("keydown", onKeyDown)
-      previouslyFocusedRef.current?.focus?.()
+      const previous = previouslyFocusedRef.current
+      const target = previous?.isConnected ? previous : (returnFocusToRef.current?.() ?? previous)
+      target?.focus?.()
     }
   }, [open])
 
