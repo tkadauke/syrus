@@ -404,7 +404,8 @@ describe("App admin pages", () => {
   })
 
   it("renders the spending insights route from the app API", async () => {
-    const script = appendBootstrapScript()
+    const bootstrap = bootstrapPayload()
+    const script = appendBootstrapScript({ ...bootstrap, app: { ...bootstrap.app, enabled_plugins: ["spending_insights"] } })
     const fetchSpy = vi.spyOn(window, "fetch").mockImplementation((input) => {
       if (String(input) === "/api/v1/app/sidebar_pages") {
         return Promise.resolve(new Response(JSON.stringify(sidebarPluginPagesPayload()), { status: 200, headers: { "Content-Type": "application/json" } }))
@@ -528,6 +529,7 @@ describe("App admin pages", () => {
     expect(repositoryLink).toHaveAttribute("href", "/app-shell/repositories/3")
     expect(repositoryLink).toHaveClass("block", "truncate")
     expect(screen.getByRole("img", { name: "Daily spend" })).toBeInTheDocument()
+    expect(within(screen.getByRole("main", { name: "Spending insights" })).getByRole("button", { name: /Actions/ })).toBeVisible()
     expect(screen.getByRole("button", { name: /Datetime between 2026-06-01 - 2026-06-05/ })).toBeInTheDocument()
     expect(screen.getByRole("button", { name: /Add filter/ })).toBeInTheDocument()
     script.remove()
