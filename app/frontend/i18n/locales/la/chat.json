@@ -703,6 +703,8 @@
   "preview_share_link_copy_error": "Nexus exscribi non potuit",
   "preview_share_update_error": "Communicatio mutari non potuit",
   "workspace_actions": {
+    "load_failed": "Actiones aut optiones onerari non potuerunt.",
+    "retry": "Itera",
     "done": "Perfectum · {{action}}",
     "title": "Actiones",
     "search": "Actiones vel optiones quaere…",

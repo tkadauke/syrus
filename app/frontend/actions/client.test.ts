@@ -180,3 +180,14 @@ it("retires a confirmation even when the next lookup returns the same cached cho
   expect(client.prepare(row, null, first)).toBeUndefined()
   expect(await client.prepare(row, null, second)!.execute(true)).toMatchObject({ status: "completed" })
 })
+
+it("scopes workspace reads to an enabled owner and ignores cancelled requests", async () => {
+  const readFailed = vi.fn()
+  const { client, signal } = setup({}, { readFailed })
+  const remove = registerActions("action_library", "other", { default: { source: "server", commands: () => [fixtureCommand()] } })!
+  onTestFinished(remove)
+  expect((await client.search("", signal, "action_library.loans")).map((row) => row.key)).toEqual(["renew"])
+  expect(postJson).not.toHaveBeenCalled()
+  expect(await client.search("", AbortSignal.abort(), "action_library.other")).toEqual([])
+  expect(readFailed).not.toHaveBeenCalled()
+})
