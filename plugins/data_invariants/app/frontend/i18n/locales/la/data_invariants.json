@@ -1,5 +1,6 @@
 {
   "back": "Retro",
+  "escapeKey": "Esc",
   "publishEffect": "Hanc versionem proba et serva. Versio activa non mutabitur.",
   "activateEffect": "Hanc versionem proba et activa. Inspectiones praesentes sistentur.",
   "commands": {
