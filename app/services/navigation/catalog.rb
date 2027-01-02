@@ -26,12 +26,13 @@ module Navigation
     def initialize(user)
       Syrus::PluginRegistry.expire_plugin_records!
       @user = user
-      @repository_ids = (user.admin? ? Repository.all : Repository.accessible_to(user)).order(:id).pluck(:id).freeze
+      access = ProviderAccessScope.new(user)
+      @repository_ids = access.repository_ids
       providers = Syrus::PluginRegistry.providers_for(:navigation_provider)
       registrations = providers.map do |provider|
         [ Syrus::PluginRegistry.plugin_name_for(provider), (provider.is_a?(Module) ? provider : provider.class).name ]
       end
-      @account_scope = account_digest(registrations)
+      @account_scope = access.digest(registrations)
       @versions = Array.new(providers.size)
       deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + METADATA_BUDGET
       @entries = providers.each_with_index.filter_map do |provider, index|
@@ -110,16 +111,6 @@ module Navigation
     end
 
     private
-
-    def account_digest(registrations)
-      Digest::SHA256.hexdigest([
-        user.id, user.global_role, user.locale, repository_ids, Current.delegated_repository_ids,
-        RepositoryMembership.where(user:).order(:repository_id).pluck(:repository_id, :role),
-        TeamMembership.where(user:).order(:team_id).pluck(:team_id, :role),
-        TeamRepository.where(team_id: TeamMembership.where(user:).select(:team_id)).order(:id).pluck(:repository_id, :role),
-        Syrus::PluginRegistry.all_plugins.select(&:enabled?).map(&:name).sort, registrations
-      ].to_json)
-    end
 
     def build(provider, plugin, core:)
       return if provider.respond_to?(:available?) && !provider.available?(user)

@@ -30,7 +30,7 @@ module Actions
         end
         result = yield user, ordered.freeze
         ordered.zip(expected).each do |record, target|
-          raise Stale unless record.destroyed? || revision.call(record.reload) != target[:revision]
+          raise Stale unless record.destroyed? || revision.call(record.reload(lock: true)) != target[:revision]
         end
         result
       end
