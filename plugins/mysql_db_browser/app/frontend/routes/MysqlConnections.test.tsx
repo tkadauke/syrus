@@ -470,6 +470,39 @@ describe("MysqlConnections", () => {
     vi.restoreAllMocks()
   })
 
+  it.each([
+    ["create", "Add connection"],
+    ["edit", "Edit connection"],
+    ["remove", /Delete connection/],
+    ["choose_database", /Choose database/],
+    ["choose_table", /Choose table/],
+    ["build", /Build query/]
+  ] as const)("handles the %s action on the protected screen", async (action, name) => {
+    const { calls } = setupFetchMock()
+    renderConnections(`/db_browser#action=${action}&id=1&engine=mysql&revision=2026-01-01T00:00:00Z`)
+    const dialog = await screen.findByRole("dialog", { name })
+    if (action === "build") {
+      fireEvent.click(await within(dialog).findByText("app_staging"))
+      fireEvent.click(await within(dialog).findByText("accounts"))
+      expect(await screen.findByRole("tab", { name: "Query Builder" })).toHaveAttribute("aria-selected", "true")
+    } else {
+      fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }))
+      expect(screen.queryByRole("dialog")).toBeNull()
+    }
+    expect(calls.some((call) => call.method === "DELETE")).toBe(false)
+  })
+
+  it("opens the SQL editor without executing palette input and rejects stale profiles", async () => {
+    const { calls } = setupFetchMock()
+    const page = renderConnections("/db_browser#action=execute&id=1&engine=mysql&revision=2026-01-01T00:00:00Z&sql=ignored")
+    expect(await screen.findByLabelText("SQL statement")).not.toHaveValue("ignored")
+    expect(calls.some((call) => call.method === "POST")).toBe(false)
+    page.unmount()
+    renderConnections("/db_browser#action=remove&id=1&engine=mysql&revision=old")
+    expect(await screen.findByText(/no longer available/)).toBeInTheDocument()
+    expect(screen.queryByRole("dialog")).toBeNull()
+  })
+
   it("lists connections without ever rendering a password", async () => {
     setupFetchMock()
     renderConnections()

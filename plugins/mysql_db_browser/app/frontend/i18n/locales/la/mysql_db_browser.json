@@ -1,4 +1,16 @@
 {
+  "actions": {
+    "group": "Basis datorum",
+    "create": "Connexionem crea",
+    "edit": "Connexionem muta",
+    "remove": "Connexionem remove",
+    "test": "Connexionem proba",
+    "choose_database": "Basim datorum elige",
+    "choose_table": "Tabulam elige",
+    "build": "Interrogationem compone",
+    "execute": "Interrogationem exsequere",
+    "stale": "Hoc obiectum iam non praesto est. Iterum elige."
+  },
   "nav_db_browser": "Speculator DB",
   "heading": "Speculator DB",
   "description": "Nexus MySQL et PostgreSQL administra, tabulas explora et interrogationes exsequere.",

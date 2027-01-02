@@ -36,6 +36,7 @@ module PluginRuntime
     tick_interval 1.minute
     lifecycle callback_providers: "PluginRuntime::Callbacks"
     data_policy purge_contributors: "PluginRuntime::PurgeContributor"
+    provides action_provider: "PluginRuntime::ActionProvider"
     provides admin_pages: "PluginRuntime::AdminPages"
 
     # Admin -> Plugin Services: every plugin container, with stop, start,

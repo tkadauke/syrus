@@ -4,6 +4,7 @@ module Api
       module Admin
         class MysqlConnectionsController < Syrus::Host::AppAdminController
           before_action :require_mysql_db_browser_enabled
+          around_action :with_reviewed_profile, only: %i[update destroy], if: -> { params.key?(:revision) }
           rescue_from Syrus::Host::DatabaseProfiles::Unavailable do
             head :not_found
           end
@@ -90,6 +91,12 @@ module Api
           end
 
           def test_connection
+            if params.key?(:revision)
+              profile = Syrus::Host::DatabaseProfiles.find(params[:id], context: admin_credential_context)
+              return head :conflict unless profile && profile.engine == params.dig(:mysql_connection, :engine) &&
+                profile.updated_at.iso8601(6) == params[:revision] && params[:account] == Syrus::Host::Current.user.id
+            end
+
             result = if postgresql?
               ::MysqlDbBrowser::PostgresqlProfile.new(admin_credential_context).test(
                 id: params[:id], attributes: postgresql_attributes, password: params.dig(:mysql_connection, :password))
@@ -103,6 +110,20 @@ module Api
           end
 
           private
+
+          def with_reviewed_profile
+            Syrus::Host::MysqlConnection.transaction do
+              # Both engines share the profile table. Lock the selected row
+              # before the engine-specific authorization and mutation.
+              engine = params[:engine] || params.dig(:mysql_connection, :engine) || "mysql"
+              timestamp = Syrus::Host::MysqlConnection.unscoped.where(id: params[:id], engine: engine).lock.pick(:updated_at)
+              if timestamp && timestamp.iso8601(6) == params[:revision]
+                yield
+              else
+                head :conflict
+              end
+            end
+          end
 
           def postgresql?
             engine = params.dig(:mysql_connection, :engine) || "mysql"
@@ -220,7 +241,7 @@ module Api
               credential_scope_id: credential&.scope_id,
               legacy_credentials: connection.credential_store_credential_id.blank? && connection.password.present?,
               created_at: connection.created_at.iso8601,
-              updated_at: connection.updated_at.iso8601
+              updated_at: connection.updated_at.iso8601(6)
             }
           end
 

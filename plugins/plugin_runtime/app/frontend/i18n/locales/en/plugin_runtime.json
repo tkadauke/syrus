@@ -1,4 +1,13 @@
 {
+  "actions": {
+    "group": "Service",
+    "start": "Start service",
+    "stop": "Stop service",
+    "restart": "Restart service",
+    "logs": "Show service logs",
+    "remove": "Remove volume",
+    "stale": "This target is no longer available. Choose again."
+  },
   "nav_plugin_services": "Plugin Services",
   "heading": "Plugin Services",
   "description": "Containers that plugins run through Plugin Runtime. A stopped service stays stopped until you start it again; while it is stopped its plugin carries on without it.",

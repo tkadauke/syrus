@@ -4,6 +4,7 @@ module Api
       module CredentialStore
         class CredentialsController < Syrus::Host::AppController
           before_action :require_credential_store_enabled
+          around_action :with_reviewed_credential, only: %i[update rotate revoke], if: -> { params.key?(:revision) }
 
           def probe_host_key
             return unless authorize_enrollment_scope!("test")
@@ -121,6 +122,17 @@ module Api
           end
 
           private
+
+          def with_reviewed_credential
+            credential = find_visible_credential
+            credential.with_lock do
+              if credential.updated_at.iso8601(6) != params[:revision] || (action_name != "update" && credential.revoked?)
+                head :conflict
+              else
+                yield
+              end
+            end
+          end
 
           def update_credential(credential)
             return unless authorize_credential!(credential)

@@ -1,4 +1,9 @@
 {
+  "actions": {
+    "group": "Basis datorum",
+    "terminate": "Interrogationem termina",
+    "stale": "Hoc obiectum iam non praesto est. Iterum elige."
+  },
   "nav_mysql": "MySQL",
   "page_title": "MySQL — Administratio",
   "heading": "MySQL",

@@ -57,7 +57,10 @@ module PluginRuntime
     def volumes
       return [] unless @configuration.managed?
 
-      client.volumes.map { |volume| volume.symbolize_keys.slice(:name, :service, :plugin, :in_use, :size_bytes) }
+      client.volumes.map do |volume|
+        row = volume.symbolize_keys.slice(:name, :service, :plugin, :in_use, :size_bytes)
+        row.merge(action_revision: Digest::SHA256.hexdigest(row.to_json))
+      end
     rescue Client::Error
       []
     end
@@ -73,7 +76,8 @@ module PluginRuntime
       actions = actions_for(status, desired: desired)
       # Details come from the service itself, so only while it answers.
       actions += [ "details" ] if details && status[:state] == "running"
-      status.except(:container_id).merge(plugin: plugin, desired: desired, held: held, actions: actions)
+      revision = Digest::SHA256.hexdigest([ plugin, status.values_at(:service, :container_id, :state, :image, :privileged), held ].to_json)
+      status.except(:container_id).merge(action_revision: revision, plugin: plugin, desired: desired, held: held, actions: actions)
     end
 
     def actions_for(status, desired:)
