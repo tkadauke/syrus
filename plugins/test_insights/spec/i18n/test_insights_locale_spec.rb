@@ -2,10 +2,12 @@ require "rails_helper"
 require "json"
 
 RSpec.describe "Test Insights frontend locales", type: :unit do
+  include FrontendLocaleHelpers
+
   let(:locale_root) { Rails.root.join("plugins/test_insights/app/frontend/i18n/locales") }
 
   def locale(name)
-    JSON.parse(File.read(locale_root.join(name, "test_insights.json")))
+    locale_leaves(JSON.parse(File.read(locale_root.join(name, "test_insights.json"))))
   end
 
   def interpolation_tokens(value)

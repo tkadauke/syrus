@@ -2,10 +2,12 @@ require "rails_helper"
 require "json"
 
 RSpec.describe "MySQL DB Browser frontend locales", type: :unit do
+  include FrontendLocaleHelpers
+
   let(:locale_root) { Rails.root.join("plugins/mysql_db_browser/app/frontend/i18n/locales") }
 
   def locale(name)
-    JSON.parse(File.read(locale_root.join(name, "mysql_db_browser.json")))
+    locale_leaves(JSON.parse(File.read(locale_root.join(name, "mysql_db_browser.json"))))
   end
 
   def interpolation_tokens(value)

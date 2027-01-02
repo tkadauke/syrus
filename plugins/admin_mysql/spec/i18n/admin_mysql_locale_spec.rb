@@ -2,10 +2,12 @@ require "rails_helper"
 require "json"
 
 RSpec.describe "Admin MySQL frontend locales", type: :unit do
+  include FrontendLocaleHelpers
+
   let(:locale_root) { Rails.root.join("plugins/admin_mysql/app/frontend/i18n/locales") }
 
   def locale(name)
-    JSON.parse(File.read(locale_root.join(name, "admin_mysql.json")))
+    locale_leaves(JSON.parse(File.read(locale_root.join(name, "admin_mysql.json"))))
   end
 
   it "keeps locale keys and interpolation tokens aligned with English" do
