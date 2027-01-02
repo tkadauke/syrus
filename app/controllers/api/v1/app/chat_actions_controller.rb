@@ -71,7 +71,6 @@ module Api
         def pause_loop = transition_loop("pause")
         def resume_loop = transition_loop("resume")
         def stop_loop = transition_loop("stop")
-        def detach_job = cancel_coding_checkout
 
         def create_coding_handoff
           job = attached_coding_job(@action_chat)

@@ -1571,7 +1571,8 @@ zone. Paused, fired, and otherwise unscheduled tasks show **No upcoming run**.
 Open **Chat settings → Chat actions** to search for commands for the open conversation.
 **Copy chat link** copies the private address. Use **Share chat** to grant
 someone read-only access. **Delete chat** archives the conversation and
-removes its active workspace.
+removes its active workspace. **Cancel coding checkout** discards local checkout
+changes, releases the attached Job and cancels its pending handoff.
 
 **Fork with selected context** copies only the text of the messages you
 choose. **Summarize conversation** sends a new request to the agent in the

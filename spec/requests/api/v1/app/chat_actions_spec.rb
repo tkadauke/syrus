@@ -51,6 +51,23 @@ RSpec.describe "Chat actions", type: :request do
     expect(chat.reload.deleted_at).to be_nil
   end
 
+  it "archives the reviewed conversation as its owner" do
+    expect(discover).to include("destroy")
+    run_action("destroy")
+    expect(response).to be_successful
+    expect(chat.reload.deleted_at).to be_present
+    expect(chat.deleted_by_user_id).to eq(user.id)
+  end
+
+  it "omits archived repositories from branch choices while retaining unattached conversations" do
+    chat
+    other = ChatSession.create!(user:, title: "Planning notes")
+    repo.update!(archived_at: Time.current)
+    post "/api/v1/app/actions/lookup", params: { account: user.id, provider: "core.chat", selection: [],
+      route: "/", command: "branch", query: "Planning" }, as: :json
+    expect(response.parsed_body.fetch("rows").pluck("id")).to contain_exactly(other.id.to_s)
+  end
+
   it "creates one human wakeup and cancels only a pending wakeup in this chat" do
     old = revision
     values = { prompt: "Review", fire_at: 1.hour.from_now.iso8601 }
@@ -264,13 +281,43 @@ RSpec.describe "Chat actions", type: :request do
       expect(discover).not_to include("cancel_coding_checkout")
     end
 
-    it "stages the exact coding Job, then releases the checkout on detach" do
+    it "batches branch choices and returns the same revisions as individual chats" do
       job = Factories.job_record(user:, repository: repo, state: "implemented", branch_name: "topic", pr_number: 10)
       job.update_columns(state: "coding", linked_chat_id: chat.id)
-      expect(discover).to include("create_coding_handoff", "detach_job")
+      chat.chat_loops.create!(user:, prompt: "Check", cadence: "immediate", status: "paused", expires_at: 1.day.from_now)
+      chats = [ chat ] + 6.times.map do |i|
+        ChatSession.create!(user:, repository: Factories.repository(user:), title: "Planning #{i}", mode: "coding")
+      end
+      expected = chats.to_h { |item| [ item.id.to_s, Actions::Providers::Chat.revision(item.reload) ] }
+      measure = lambda do |limit|
+        context = Actions::Dispatch::Context.new(user:, route: "/", current: nil, focus: nil, selection: [], limit:, deadline: Float::INFINITY)
+        queries = 0
+        rows = ActiveSupport::Notifications.subscribed(->(*) { queries += 1 }, "sql.active_record") do
+          Actions::Providers::Chat.lookup("branch", "Planning", context)
+        end
+        [ queries, rows.to_h { |row| [ row[:id], row[:revision] ] } ]
+      end
+      single, first = measure.call(1)
+      expect(first.keys).to eq([ chats.last.id.to_s ])
+      batch, choices = measure.call(chats.size)
+      expect(choices).to eq(expected)
+      expect(batch).to be <= single + 1
+    end
+
+    it "keeps a staged handoff and checkout intact when a stack detach is requested" do
+      job = Factories.job_record(user:, repository: repo, state: "implemented", branch_name: "topic", pr_number: 10)
+      job.update_columns(state: "coding", linked_chat_id: chat.id)
+      expect(discover).to include("create_coding_handoff", "cancel_coding_checkout")
       run_action("create_coding_handoff", job_id: job.id)
       expect(chat.pending_actions.sole).to have_attributes(action: "complete_implement_step", state: "pending")
       run_action("detach_job")
+      expect(response).to have_http_status(:not_found)
+      expect(discover).not_to include("detach_job")
+      expect(job.reload.linked_chat_id).to eq(chat.id)
+      expect(chat.reload.coding_checkout_branch).to eq("topic")
+      expect(chat.pending_actions.sole).to be_pending
+
+      run_action("cancel_coding_checkout")
       expect(job.reload.linked_chat_id).to be_nil
       expect(chat.reload.coding_checkout_branch).to be_nil
     end

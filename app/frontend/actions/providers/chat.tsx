@@ -38,7 +38,6 @@ const inventory = [
   [529, "unpin", "direct"],
   [530, "schedule", "form"],
   [531, "cancel_wakeup", "form-confirmation"],
-  [532, "detach_job", "confirmation"],
   [533, "submit", "protected"],
   [534, "start_loop", "form-confirmation"],
   [535, "pause_loop", "confirmation"],

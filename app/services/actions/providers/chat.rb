@@ -19,13 +19,28 @@ module Actions
       end
 
       def self.revision(chat)
-        loop_record = chat.active_loop
-        coding_jobs = Job.where(linked_chat_id: chat.id, state: "coding").order(:id).pluck(:id, :branch_name) if chat.coding?
+        revision_for(chat, chat.active_loop, coding_jobs_by_chat([ chat ]))
+      end
+
+      def self.coding_jobs_by_chat(chats)
+        ids = chats.select(&:coding?).map(&:id)
+        return {} if ids.empty?
+
+        Job.where(linked_chat_id: ids, state: "coding").order(:id).pluck(:linked_chat_id, :id, :branch_name)
+          .each_with_object({}) do |(chat_id, id, branch), jobs|
+            (jobs[chat_id] ||= []) << [ id, branch ]
+          end
+      end
+
+      def self.revision_for(chat, loop_record, jobs)
+        coding_jobs = jobs.fetch(chat.id, []) if chat.coding?
         state = [ chat.id, chat.repository_id, chat.last_message_at&.iso8601(6), chat.current_turn_message_id,
           loop_record&.id, loop_record&.status, loop_record&.updated_at&.iso8601(6),
           chat.active_goal&.id, chat.active_goal&.updated_at&.iso8601(6), coding_jobs, chat.coding_checkout_branch ]
         "#{chat.entity_revision}|#{Digest::SHA256.hexdigest(state.to_json)}"
       end
+
+      private_class_method :revision_for, :coding_jobs_by_chat
 
       # Delivery records for cross-chat messages and scoped events belong to
       # those workflows. Only ordinary one-shot reminders can be cancelled.
@@ -72,12 +87,21 @@ module Actions
         end
         return [] unless EXPLICIT.include?(key) && context.current&.dig(:type) != "chat"
 
-        candidates(context.user, key).where("chat_sessions.title LIKE ? OR chat_sessions.id = ?", pattern, query.to_i)
-          .preload(:active_goal, repository_attachments: :attachable).reorder(id: :desc).limit(context.limit).filter_map do |chat|
-          break [] if context.cancelled?
-          next if key == "branch" && chat.repository && !repositories(context.user).exists?(chat.repository_id)
+        scope = candidates(context.user, key).where("chat_sessions.title LIKE ? OR chat_sessions.id = ?", pattern, query.to_i)
+        scope = scope.preload(coworker_chat: :coworker) if ChatSession.reflect_on_association(:coworker_chat)
+        chats = scope.preload(:active_goal, repository_attachments: :attachable).reorder(id: :desc).limit(context.limit).to_a
+        return [] if chats.empty? || context.cancelled?
 
-          { type: "chat", id: chat.id.to_s, revision: revision(chat), label: "CHAT-#{chat.id} #{chat.title}".truncate(256) }
+        if key == "branch"
+          allowed = repositories(context.user).where(id: chats.filter_map(&:repository_id)).pluck(:id).to_set
+          chats.select! { |chat| !chat.repository_id || allowed.include?(chat.repository_id) }
+        end
+        loops = ChatLoop.non_terminal.where(chat_session_id: chats.map(&:id)).order(:id).index_by(&:chat_session_id)
+        jobs = coding_jobs_by_chat(chats)
+        chats.map do |chat|
+          break [] if context.cancelled?
+
+          { type: "chat", id: chat.id.to_s, revision: revision_for(chat, loops[chat.id], jobs), label: "CHAT-#{chat.id} #{chat.title}".truncate(256) }
         end
       end
 
@@ -156,7 +180,6 @@ module Actions
 
         rows["cancel_coding_checkout"] = idle
         if jobs.exists?
-          rows["detach_job"] = idle
           rows["create_coding_handoff"] = @chat.coding_checkout_uncommitted? ? I18n.t("api.chats.errors.coding_checkout_dirty") : idle
         elsif !repo.jobs.exists?(branch_name: @chat.coding_checkout_branch) && !@chat.coding_checkout_branch.match?(%r{\Asyrus/(direct|job)-\d+\z})
           return if @chat.pending_actions.where(action: "submit_coding_changes", state: %w[queued pending confirming]).exists?

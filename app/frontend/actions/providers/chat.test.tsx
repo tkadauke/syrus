@@ -23,7 +23,10 @@ const context = { ...scope, current: target, selection: [] }
 it("assigns each core Chat inventory row once and keeps coding submission protected", () => {
   const commands = provider.commands(context)
   const ids = [...Array.from({ length: 30 }, (_, i) => 33 + i), ...Array.from({ length: 12 }, (_, i) => 528 + i)]
-  expect(commands.flatMap((command) => command.inventory)).toEqual(ids.filter((id) => ![59, 60].includes(id)))
+  // Plugins own 59 and 60. Stack repair (532) requires a separate admin plan and approval.
+  const inventory = commands.flatMap((command) => command.inventory)
+  expect(inventory).not.toContain(532)
+  expect(inventory).toEqual(ids.filter((id) => ![59, 60, 532].includes(id)))
   expect(commands.find((command) => command.inventory.includes(533))).toMatchObject({ flow: "protected" })
   expect(commands.every((command) => command.label && !command.label.includes("actions."))).toBe(true)
 })

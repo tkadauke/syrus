@@ -35,7 +35,6 @@
     "unpin": "Unpin chat",
     "schedule": "Schedule wakeup",
     "cancel_wakeup": "Cancel wakeup",
-    "detach_job": "Detach job",
     "submit": "Submit coding changes",
     "start_loop": "Start agent loop",
     "pause_loop": "Pause loop",

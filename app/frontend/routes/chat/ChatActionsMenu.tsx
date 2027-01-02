@@ -136,7 +136,7 @@ export function ChatActionsMenu({ chatId, onClose }: { chatId: number; onClose()
       ? t("archive_confirm_body")
       : review?.key === "clear_messages"
         ? t("clear_confirm")
-        : review && ["detach_job", "cancel_coding_checkout"].includes(review.key)
+        : review?.key === "cancel_coding_checkout"
           ? t("actions.cancel_checkout")
           : undefined
   return (

@@ -336,7 +336,7 @@ Rails.application.routes.draw do
         %w[options rename branch fork hide unhide mark_read mark_unread clear_messages destroy pin unpin
            stop retry_turn edit_goal stop_goal switch_provider attach detach proposal summarize schedule
            cancel_wakeup start_loop pause_loop resume_loop stop_loop create_coding_handoff cancel_coding_checkout
-           detach_job submit].each do |operation|
+           submit].each do |operation|
           post "chats/:id/actions/#{operation}", to: "chat_actions##{operation}", constraints: { id: /\d+/ }
         end
         post "chats/:chat_id/actions/share", to: "chat_shares#create", defaults: { chat_action: "share" }

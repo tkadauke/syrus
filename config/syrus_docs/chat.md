@@ -21,8 +21,9 @@ confirm the resulting proposal in Chat to file the Job.
 **Schedule wakeup** starts a one-shot turn at a future local date and time
 within one year. **Start agent loop** repeats after each turn or at an interval
 of at least 60 seconds. Pause, resume and stop apply to the selected chat's
-current loop. **Detach job** releases a Coding Mode checkout and cancels
-its pending handoff. **Submit coding changes** opens a separate review for
+current loop. **Cancel coding checkout** discards local checkout changes,
+releases the attached Job and cancels its pending handoff.
+**Submit coding changes** opens a separate review for
 committed changes and leaves the final confirmation in Chat.
 
 ## Job and Epic tool results
