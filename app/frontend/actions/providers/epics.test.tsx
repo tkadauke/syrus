@@ -117,9 +117,46 @@ it("reviews approval on the dedicated screen, with cancellation and a scoped sav
   }
 })
 
+it.each([
+  { key: "state", details: { states: ["archived", "ready"] }, value: "ready", label: "Ready", action: "Change state" },
+  {
+    key: "remove_dependency",
+    details: {
+      dependencies: [
+        { id: 18, label: "First prerequisite" },
+        { id: 42, label: "Other prerequisite" }
+      ]
+    },
+    value: "42",
+    label: "Other prerequisite",
+    action: "Remove dependency"
+  }
+])("reviews the chosen $key only after input and writes only on confirmation", async ({ key, details, value, label, action }) => {
+  const { client, search, writes } = setup(key, details)
+  for (const cancel of [true, false]) {
+    const prepared = client.prepare((await search())[0])!
+    expect(prepared.confirmation).toBe(false)
+    const pending = prepared.execute()
+    fireEvent.change(await screen.findByRole("combobox"), { target: { value } })
+    fireEvent.click(screen.getByRole("button", { name: "Review" }))
+    expect(screen.queryByRole("combobox")).toBeNull()
+    expect(screen.getByText(label)).toBeVisible()
+    expect(writes).toEqual([])
+    if (cancel) {
+      fireEvent.keyDown(document, { key: "Escape" })
+      expect(await pending).toMatchObject({ status: "cancelled" })
+      expect(writes).toEqual([])
+    } else {
+      fireEvent.click(screen.getByRole("button", { name: action }))
+      expect(await pending).toMatchObject({ status: "completed" })
+      expect(writes).toEqual([expect.objectContaining({ command: key, targets: [target], value })])
+    }
+  }
+})
+
 it("retires open forms on a target change", async () => {
   const { client, search, context, writes } = setup("state", { states: ["ready"] })
-  const pending = client.prepare((await search())[0])!.execute(true)
+  const pending = client.prepare((await search())[0])!.execute()
   await screen.findByRole("dialog")
   act(() => {
     context.publish({ current: { ...target, revision: "v3" } })
