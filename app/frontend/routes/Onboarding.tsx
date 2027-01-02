@@ -1,3 +1,4 @@
+import { useAccessActions, focusControl } from "../actions/accessOwners"
 import { withRoutePrefix } from "../lib/routing"
 import { PageHeading } from "../components/Heading"
 import { useState } from "react"
@@ -92,6 +93,17 @@ export function OnboardingRoute({ bootstrap }: { bootstrap: BootstrapPayload | n
     }
   })
 
+  useAccessActions(
+    user && setup && !setup.first_epic_landed && permissionsQuery.data
+      ? [
+          {
+            key: "startingProfile",
+            run: () => focusControl(document.getElementById("onboarding-permission-profile")),
+            blocked: applyProfile.isPending ? t("settings:access_actions.busy") : undefined
+          }
+        ]
+      : []
+  )
   if (!user || !setup) {
     return (
       <main aria-label={t("onboarding_aria")} className="mx-auto max-w-5xl p-6">
@@ -131,7 +143,7 @@ export function OnboardingRoute({ bootstrap }: { bootstrap: BootstrapPayload | n
       <Surface aria-labelledby="onboarding-permission-profile" padding="md" role="region">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="max-w-3xl">
-            <h2 className="text-base font-semibold text-gray-900 dark:text-gray-100" id="onboarding-permission-profile">
+            <h2 className="text-base font-semibold text-gray-900 dark:text-gray-100" id="onboarding-permission-profile" tabIndex={-1}>
               {t("onboarding.permission_title")}
             </h2>
             <p className="mt-2 text-sm text-gray-600 dark:text-gray-400">{t("onboarding.permission_intro")}</p>

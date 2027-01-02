@@ -2,6 +2,10 @@ module Api
   module V1
     module App
       class PermissionRequestsController < BaseController
+        rescue_from Syrus::Host::Actions::Stale do
+          render_error("stale_permission_decision", I18n.t("api.permission_requests.smart_decision.stale"), status: :conflict)
+        end
+
         PER_PAGE = 50
 
         def index
@@ -46,7 +50,8 @@ module Api
         end
 
         def decide
-          requests = decide_requests!([ params[:id] ])
+          command = params[:decision] == "approved" ? "approveOnce" : "deny"
+          requests = with_action_request(command) { decide_requests!([ params[:id] ]) }
           render json: { request: slim_request(requests.first.reload) }
         rescue Permissions::RequestResource::Changed => error
           render_error("stale_permission_decision", error.message, status: :conflict)
@@ -55,7 +60,15 @@ module Api
         end
 
         def batch_decide
-          requests = decide_requests!(params.require(:request_ids))
+          ids = params.require(:request_ids)
+          requests = if params.key?(:action_targets)
+            targets = params.expect(action_targets: [ [ :type, :id, :revision ] ]).map(&:to_h)
+            raise Syrus::Host::Actions::Stale if current_invocation_context || targets.pluck(:id) != ids.map(&:to_s)
+
+            with_action_targets("review", targets) { decide_requests!(ids) }
+          else
+            decide_requests!(ids)
+          end
           render json: { requests: requests.map { |request| slim_request(request.reload) } }
         rescue Permissions::RequestResource::Changed, Permissions::SmartDecision::AlreadyDecided => error
           render_error("stale_permission_decision", error.message, status: :conflict)
@@ -79,8 +92,11 @@ module Api
         end
 
         def dismiss
-          request = scope.find(params[:id])
-          if request.dismiss!
+          request = with_action_request("dismiss") do
+            record = scope.find(params[:id])
+            record if record.dismiss!
+          end
+          if request
             render json: { request: slim_request(request.reload) }
           else
             render_error("permission_request_not_dismissible", I18n.t("api.permission_requests.not_dismissible"), status: :unprocessable_content)
@@ -88,6 +104,24 @@ module Api
         end
 
         private
+
+        def with_action_request(command, &operation)
+          return yield unless params.key?(:action_revision)
+
+          raise Syrus::Host::Actions::Stale if current_invocation_context || (command == "approveOnce" && params[:duration] != "invocation")
+
+          targets = [ { type: "permission_request", id: params[:id].to_s, revision: params[:action_revision] } ]
+          with_action_targets(command, targets, &operation)
+        end
+
+        def with_action_targets(command, targets, &operation)
+          Syrus::Host::Actions.with_targets!(
+            provider: ::Actions::Providers::Access, command: "core.access.#{command}", account: params[:action_account].to_i, targets:,
+            type: "permission_request", scope: ->(_user) { scope },
+            eligible: ->(_user, row) { row.pending? && row.actionable? },
+            revision: ->(row) { row.updated_at.iso8601(6) }
+          ) { operation.call }
+        end
 
         def scope
           ChatPendingAction.where(user: Current.user, request_kind: "authorization_request")

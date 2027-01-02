@@ -1,3 +1,4 @@
+import { useAccessActions, identity, actionQuery } from "../actions/accessOwners"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { useState } from "react"
 import { Link } from "react-router-dom"
@@ -145,6 +146,42 @@ function IndividualRequest({ request, onResolved }: CardProps) {
   const failure = decide.error || dismiss.error
   const linkedAuthority = displayedRequest.items.find((item) => item.resulting_authority)?.resulting_authority
 
+  const target = identity("permission_request", displayedRequest)
+  const blocked = decide.isPending || smartDecide.isPending || dismiss.isPending ? t("access_actions.busy") : undefined
+  const resolve = async (operation: Promise<unknown>) => {
+    onResolved?.(null)
+    await operation
+  }
+  useAccessActions(
+    pending && target.revision
+      ? [
+          {
+            key: "deny",
+            target,
+            blocked,
+            run: (account) => resolve(decidePermissionRequest(request.id, "denied", undefined, actionQuery(account, target.revision)).finally(refresh))
+          },
+          {
+            key: "dismiss",
+            target,
+            blocked,
+            run: (account) => resolve(dismissPermissionRequest(request.id, actionQuery(account, target.revision)).finally(refresh))
+          },
+          ...(!request.grant_only && durationChoices.includes("invocation")
+            ? [
+                {
+                  key: "approveOnce",
+                  target,
+                  blocked,
+                  run: (account: number) =>
+                    resolve(decidePermissionRequest(request.id, "approved", "invocation", actionQuery(account, target.revision)).finally(refresh))
+                }
+              ]
+            : [])
+        ]
+      : []
+  )
+
   const summary = displayedRequest.presentation ?? {}
   const technical: TechnicalDetail[] = displayedRequest.items.flatMap((item) => [
     [t("approval_inbox.capability"), [item.capability, item.operation].filter(Boolean).join(" · ")],
@@ -181,6 +218,7 @@ function IndividualRequest({ request, onResolved }: CardProps) {
       {smartControls ? (
         <div className="mt-3">
           <SmartPermissionActions
+            actionTarget={pending && displayedRequest.items.length === 1 ? target : undefined}
             grantOnly={request.grant_only}
             onResolved={onResolved}
             busy={decide.isPending || smartDecide.isPending}

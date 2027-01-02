@@ -1,3 +1,4 @@
+import { useAccessActions, identity, actionQuery } from "../actions/accessOwners"
 import { useState, type FormEvent } from "react"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 import {
@@ -108,14 +109,14 @@ export function ProviderAccountsPanel({ payload, onNotice }: { payload: Credenti
     }
   })
   const test = useMutation({
-    mutationFn: testProviderAccount,
+    mutationFn: ({ id, guard }: { id: string; guard?: string }) => testProviderAccount(id, guard),
     onSuccess: ({ provider_account, message }) => {
       replaceAccount(provider_account)
       onNotice(message || null)
     }
   })
   const remove = useMutation({
-    mutationFn: removeProviderAccount,
+    mutationFn: ({ id, guard }: { id: string; guard?: string }) => removeProviderAccount(id, guard),
     onSuccess: ({ id, message }) => {
       queryClient.setQueryData<CredentialsCorePayload>(["credentials"], (current) =>
         current ? { ...current, provider_accounts: (current.provider_accounts || []).filter((account) => account.id !== id) } : current
@@ -123,6 +124,56 @@ export function ProviderAccountsPanel({ payload, onNotice }: { payload: Credenti
       onNotice(message)
     }
   })
+  const replace = (account: ProviderAccount) => {
+    setProvider(account.provider_key)
+    setAuthenticationKind(account.authentication_kind)
+    setEditingAccount(account)
+    setAdding(true)
+    setSecret("")
+    setOauthCode("")
+    setOauthStarted(false)
+  }
+  const [removal, setRemoval] = useState<{ id: string; action_revision: string; guard: string } | null>(null)
+  const selected = payload.provider_accounts?.find((row) => row.id === removal?.id && row.action_revision === removal.action_revision && row.removable)
+  const blocked = test.isPending || remove.isPending || update.isPending ? t("access_actions.busy") : undefined
+  useAccessActions(
+    adding || selected
+      ? []
+      : [
+          {
+            key: "addAccount",
+            blocked,
+            run: () => {
+              setEditingAccount(null)
+              setAdding(true)
+            }
+          },
+          ...(payload.provider_accounts ?? [])
+            .filter((row) => payload.options.agent_providers.includes(row.provider_key))
+            .flatMap((row) => {
+              const target = identity("provider_account", row)
+              return [
+                { key: "editAccount", target, blocked, run: () => replace(row) },
+                {
+                  key: "testAccount",
+                  target,
+                  blocked,
+                  run: (account: number) => test.mutateAsync({ id: row.id, guard: actionQuery(account, target.revision) })
+                },
+                ...(row.removable
+                  ? [
+                      {
+                        key: "removeAccount",
+                        target,
+                        blocked,
+                        run: (account: number) => setRemoval({ id: row.id, action_revision: target.revision, guard: actionQuery(account, target.revision) })
+                      }
+                    ]
+                  : [])
+              ]
+            })
+        ]
+  )
   const failure = create.error || update.error || test.error || remove.error || oauthStart.error || oauthExchange.error
   const submit = (event: FormEvent) => {
     event.preventDefault()
@@ -173,6 +224,34 @@ export function ProviderAccountsPanel({ payload, onNotice }: { payload: Credenti
           {errorMessage(failure, t("provider_accounts.error"))}
         </p>
       ) : null}
+      <Modal
+        open={!!selected}
+        onClose={() => setRemoval(null)}
+        label={t("access_actions.removeAccount")}
+        className="w-full max-w-sm rounded-xl bg-surface p-5 shadow-lg"
+      >
+        {selected ? (
+          <>
+            <h3 className="font-semibold">{t("access_actions.removeAccount")}</h3>
+            <p className="my-4 [overflow-wrap:anywhere]">
+              {selected.provider_key} · {selected.name}
+            </p>
+            <div className="flex justify-end gap-2">
+              <button type="button" onClick={() => setRemoval(null)}>
+                {t("permission_editor.cancel")}
+              </button>
+              <button
+                type="button"
+                className="rounded border border-danger px-3 py-2 text-danger"
+                disabled={remove.isPending}
+                onClick={() => remove.mutate({ id: selected.id, guard: removal!.guard }, { onSettled: () => setRemoval(null) })}
+              >
+                {t("access_actions.removeAccount")}
+              </button>
+            </div>
+          </>
+        ) : null}
+      </Modal>
       <Modal
         className="w-full max-w-2xl rounded-[var(--radius-panel)] bg-surface p-5 shadow-[var(--shadow-panel)]"
         closeOnBackdropClick={false}
@@ -269,16 +348,9 @@ export function ProviderAccountsPanel({ payload, onNotice }: { payload: Credenti
           <ProviderAccountRow
             account={account}
             key={account.id}
-            onRemove={() => remove.mutate(account.id)}
-            onReplace={() => {
-              setProvider(account.provider_key)
-              setAuthenticationKind(account.authentication_kind)
-              setEditingAccount(account)
-              setAdding(true)
-              setSecret("")
-              setOauthStarted(false)
-            }}
-            onTest={() => test.mutate(account.id)}
+            onRemove={() => remove.mutate({ id: account.id })}
+            onReplace={() => replace(account)}
+            onTest={() => test.mutate({ id: account.id })}
             onUpdate={(values) => update.mutate({ id: account.id, values })}
           />
         ))}
@@ -406,9 +478,7 @@ function ProviderAccountRow({
             <Form.Label>{t("provider_accounts.max_concurrent_runs")}</Form.Label>
             <Form.Input
               min="0"
-              onBlur={(event) =>
-                onUpdate({ max_concurrent_runs: event.target.value === "" ? null : Number(event.target.value) })
-              }
+              onBlur={(event) => onUpdate({ max_concurrent_runs: event.target.value === "" ? null : Number(event.target.value) })}
               placeholder={String(account.effective_max_concurrent_runs)}
               step="1"
               type="number"

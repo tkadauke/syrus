@@ -64,6 +64,10 @@ module Api
 
         def set_account
           @account = Current.user.provider_accounts.find_by!(public_id: params[:id])
+          return unless params.key?(:action_revision)
+
+          head :conflict unless !current_invocation_context && params[:action_account].to_i == Current.user.id &&
+            @account.updated_at.iso8601(6) == params[:action_revision] && @account.provider_key.in?(User.agent_providers)
         end
 
         def provider_class(key)
