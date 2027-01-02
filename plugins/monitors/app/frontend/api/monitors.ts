@@ -273,6 +273,7 @@ export type VersionEntry = {
   base_number: number | null
   approval_state: "not_required" | "pending" | "approved" | "rejected"
   pending: boolean
+  approval_blocked?: string | null
   loosening: boolean
   current: boolean
   changes_count: number
@@ -513,6 +514,7 @@ export function updateModule(moduleId: number, body: { monitor_action?: CheckAct
 }
 
 export type MonitorTemplate = {
+  template_revision: string
   id: number
   name: string
   version_number: number | null

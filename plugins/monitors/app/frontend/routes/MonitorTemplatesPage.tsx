@@ -31,7 +31,9 @@ export function MonitorTemplatesPage() {
       <Button onClick={() => setEditing("new")} variant="primary">
         {t("templates_new")}
       </Button>
-      {editing ? <TemplateForm template={editing === "new" ? null : editing} onDone={() => setEditing(null)} /> : null}
+      {editing ? (
+        <TemplateForm key={editing === "new" ? "new" : editing.id} template={editing === "new" ? null : editing} onDone={() => setEditing(null)} />
+      ) : null}
       {query.isPending ? <Notice>{t("loading")}</Notice> : null}
       {query.isError ? <Notice tone="danger">{t("templates_error_loading")}</Notice> : null}
       {query.data ? (
@@ -52,8 +54,11 @@ export function MonitorTemplatesPage() {
   )
 }
 
-export function TemplateForm({ template, onDone }: { template: MonitorTemplate | null; onDone: () => void }) {
-  const monitor_action = useContext(CheckScope)
+export function TemplateForm({ template: initialTemplate, onDone }: { template: MonitorTemplate | null; onDone: () => void }) {
+  const action = useContext(CheckScope)
+  // Keep the revision and member rows paired with the draft across refetches.
+  const [template] = useState(initialTemplate)
+  const monitor_action = action && { ...action, template_revision: template?.template_revision }
   const { t } = useT("monitors")
   const client = useQueryClient()
   const [name, setName] = useState(template?.name ?? "")

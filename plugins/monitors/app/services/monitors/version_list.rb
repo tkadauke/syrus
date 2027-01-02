@@ -52,6 +52,7 @@ module Monitors
         base_number: version.base_version&.number,
         approval_state: version.approval_state,
         pending: version.pending?,
+        approval_blocked: (Refusal.new(:disable_expired).message if version.pending? && version.disable_expired?),
         loosening: version.loosening,
         current: version.current?,
         changes_count: Array(version.changes_summary).size,

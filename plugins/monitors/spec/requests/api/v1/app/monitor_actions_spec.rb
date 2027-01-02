@@ -81,6 +81,68 @@ RSpec.describe "Monitors actions", :monitors, type: :request do
     expect(Monitors::Run.history).to be_empty
   end
 
+  it "retires an expired timed disable from approval but leaves it rejectable" do
+    deadline = 10.minutes.from_now.change(usec: 0)
+    submit("#{monitor.id}/disable", prepare("disable_monitor", current), reason: "maintenance", until: deadline.iso8601)
+    version = monitor.versions.pending.sole
+    action = prepare("approve_version")
+    path = "#{monitor.id}/versions/#{version.number}"
+    travel_to(deadline) do
+      get "#{base}/#{monitor.id}/versions"
+      expect(response.parsed_body.fetch("versions").find { |row| row["number"] == version.number }["approval_blocked"]).to be_present
+      expect(read("approve_version")).to be_empty
+      expect(read.pluck("key")).not_to include("approve_version")
+      post "#{base}/action_preview", params: action, as: :json
+      expect(response.status).to eq(409)
+      submit("#{path}/approve", action)
+      expect(response.parsed_body.dig("error", "code")).to eq("stale_action")
+      post "#{base}/#{path}/approve", as: :json
+      expect(response.parsed_body.dig("error", "code")).to eq("disable_expired")
+      expect(version.reload).to be_pending
+      expect(monitor.reload.current_version_id).to eq(version.base_version_id)
+      expect(monitor).to be_enabled
+      submit("#{path}/reject", prepare("reject_version"))
+      expect(version.reload).to be_rejected
+    end
+  end
+
+  it "keeps older approvals discoverable after a newer step disable expires" do
+    submit("#{monitor.id}/disable", prepare("disable_monitor", current), reason: "maintenance")
+    earlier = prepare("approve_version")
+    deadline = 5.minutes.from_now.change(usec: 0)
+    submit("#{monitor.id}/steps/health/disable", prepare("disable_step"), reason: "maintenance", until: deadline.iso8601)
+    later = monitor.versions.pending.order(:number).last
+    expect("#{monitor.id}:#{later.number}").not_to eq(earlier[:target]["id"])
+    expect(read("approve_version").pluck("id")).to include("#{monitor.id}:#{later.number}")
+    travel_to(deadline) do
+      expect(read.pluck("key")).to include("approve_version")
+      expect(read("approve_version").pluck("id")).to eq([ earlier[:target]["id"] ])
+    end
+  end
+
+  it "refuses template propagation when a sibling joins or changes after review" do
+    submit("templates", prepare("new_template", current), name: "probe", definition:, variable_names: [])
+    template = Monitors::Template.find_by!(name: "probe")
+    monitor.update!(template:, template_variables: {})
+    edit = prepare("edit_template", current)
+    sibling = investigated_monitor
+    changed = definition
+    changed["steps"].first["config"]["path"] = "/health/live"
+    [ { template: template, template_variables: {} }, { interval_minutes: 17 } ].each do |change|
+      post "#{base}/action_preview", params: edit, as: :json
+      expect(response.status).to eq(200)
+      get "#{base}/templates"
+      edit[:template_revision] = response.parsed_body.fetch("templates").sole.fetch("template_revision")
+      sibling.update!(change)
+      expect do
+        patch "#{base}/templates/#{template.id}", params: { definition: changed, variable_names: [], monitor_action: edit }, as: :json
+      end.not_to change { [ template.versions.count, monitor.versions.count, sibling.versions.count ] }
+      expect(response.status).to eq(409)
+      expect(response.parsed_body.dig("error", "code")).to eq("stale_action")
+      edit = prepare("edit_template", current)
+    end
+  end
+
   it "keeps a reasoned disable pending until the selected version is approved" do
     submit("#{monitor.id}/disable", prepare("disable_monitor", current), reason: "maintenance")
     expect(response.parsed_body["held_for_approval"]).to be(true)
@@ -229,6 +291,8 @@ RSpec.describe "Monitors actions", :monitors, type: :request do
     post "#{base}/action_preview", params: edit, as: :json
     expect(response.status).to eq(200), response.body
     expect(response.parsed_body["template_id"]).to eq(template.id)
+    get "#{base}/templates"
+    edit[:template_revision] = response.parsed_body.fetch("templates").sole.fetch("template_revision")
     changed = definition
     changed["steps"].first["config"]["path"] = "/health/live"
     patch "#{base}/templates/#{template.id}", params: { definition: changed, variable_names: [], monitor_action: edit }, as: :json
