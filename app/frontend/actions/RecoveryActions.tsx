@@ -170,7 +170,9 @@ function RecoveryLauncher({ onOpenChange }: Props) {
             </div>
           </form>
         ) : rows?.length === 0 ? (
-          incomplete ? null : <p role="alert">{t("recovery.empty")}</p>
+          incomplete ? null : (
+            <p role="alert">{t("recovery.empty")}</p>
+          )
         ) : rows ? (
           <div className="divide-y divide-border text-sm text-text-primary">
             {rows.map((row) => (
