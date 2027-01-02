@@ -13,7 +13,7 @@ import { hasDismissLayers } from "@app/lib/dismissLayers"
 import { normalizeJobDetailPayload } from "@app/lib/entityStore"
 import { Markdown } from "@app/lib/Markdown"
 import { routePrefix, withRoutePrefix } from "@app/lib/routing"
-import { ReviewWorkspace as CanonicalReviewWorkspace } from "@app/routes/jobDetail/ReviewWorkspace"
+import { ControlledReview, QueueActions } from "./ReviewControls"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { type PointerEvent as ReactPointerEvent, type ReactNode, useCallback, useEffect, useRef, useState } from "react"
 import { Link, Navigate, useLocation, useNavigate, useNavigationType, useParams } from "react-router-dom"
@@ -138,6 +138,7 @@ export default function ReviewWorkspaceRoute() {
 
   return (
     <main aria-label={t("title")} className="fixed inset-0 z-50 flex h-dvh min-h-0 flex-col overflow-hidden bg-page text-text">
+      <QueueActions active={active} jobs={jobs} selectJob={selectJob} enabled={review.isSuccess} />
       <header className="flex h-16 shrink-0 items-center justify-between border-b border-border bg-surface px-4">
         <div className="flex min-w-0 items-center gap-3">
           <strong>{t("title")}</strong>
@@ -532,7 +533,7 @@ function DetailsSheet({
           {t("gesture_help")}
         </button>
         <div className="mt-4 w-full min-w-0 max-w-full" data-testid="mobile-details-content">
-          <CanonicalReviewWorkspace key={job.id} payload={payload} />
+          <ControlledReview key={job.id} payload={payload} />
         </div>
       </section>
     </div>
@@ -661,7 +662,7 @@ function JobReview({
         <h1 className="mt-1 min-w-0 break-words text-2xl font-semibold tracking-tight [overflow-wrap:anywhere]">{job.title}</h1>
       </div>
       {isDesktop ? (
-        <CanonicalReviewWorkspace
+        <ControlledReview
           key={job.id}
           conversationPortalTarget={conversationTarget}
           payload={detail.data}
