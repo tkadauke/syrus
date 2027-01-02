@@ -1,6 +1,9 @@
 ---
 en:
   scheduled_tasks:
+    actions:
+      stale: The target changed or is unavailable. Choose it again.
+      already_run: Already run in this time window.
     navigation:
       tasks:
         parent: Schedules

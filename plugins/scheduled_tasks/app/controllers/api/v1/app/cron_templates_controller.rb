@@ -32,16 +32,22 @@ module Api
 
         def update
           template = find_template
-          template.structured_intent = unsafe_hash(params.dig(:cron_template, :structured_intent))
-          template.skill_args = cron_template_skill_args unless params.dig(:cron_template, :skill_name).nil?
-          assign_skill_validation_context(template)
+          binding = params.dig(:cron_template, :action_source)
+          ScheduledTasks::ScheduleActions.with_draft(binding, "editTemplate", id: params[:id]) do |locked|
+            template = locked if locked
+            template.structured_intent = unsafe_hash(params.dig(:cron_template, :structured_intent))
+            template.skill_args = cron_template_skill_args unless params.dig(:cron_template, :skill_name).nil?
+            assign_skill_validation_context(template)
 
-          if template.update(cron_template_params)
-            render json: template_detail_payload(template).merge(message: "Template updated.")
-          else
-            render_error("validation_failed", template.errors.full_messages.to_sentence,
-                         status: :unprocessable_content)
+            if template.update(cron_template_params)
+              render json: template_detail_payload(template).merge(message: "Template updated.")
+            else
+              render_error("validation_failed", template.errors.full_messages.to_sentence,
+                           status: :unprocessable_content)
+            end
           end
+        rescue Syrus::Host::Actions::Stale
+          render_error("stale_action", I18n.t("scheduled_tasks.actions.stale"), status: :conflict)
         end
 
         def preview_schedule
@@ -94,7 +100,7 @@ module Api
             skill_name: template.skill_name,
             applied_tasks_count: applied_tasks_count || template.scheduled_tasks.alive.count,
             created_at: template.created_at.iso8601,
-            updated_at: template.updated_at.iso8601
+            updated_at: ScheduledTasks::ScheduleActions.revision(template)
           }
         end
 

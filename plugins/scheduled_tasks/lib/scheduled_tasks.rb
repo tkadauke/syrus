@@ -30,6 +30,7 @@ module ScheduledTasks
               domain_subscribers: "ScheduledTasks::Subscribers"
     job_origin key: "scheduled_tasks", provider: "ScheduledTasks::JobOrigin"
     provides sidebar_pages: "ScheduledTasks::SidebarPages",
+             action_provider: "ScheduledTasks::ScheduleActions",
              navigation_provider: %w[ScheduledTasks::NavigationProvider::Tasks ScheduledTasks::NavigationProvider::Templates],
              repo_page_tabs: "ScheduledTasks::RepoPageTabs",
              repository_recommendation: "ScheduledTasks::Recommendations",
@@ -64,6 +65,7 @@ module ScheduledTasks
     route :post,   "/api/v1/app/repositories/:repository_id/scheduled_tasks", to: "api/v1/app/scheduled_tasks#create"
     route :patch,  "/api/v1/app/repositories/:repository_id/scheduled_tasks/:id", to: "api/v1/app/scheduled_tasks#repository_update"
     route :delete, "/api/v1/app/repositories/:repository_id/scheduled_tasks/:id", to: "api/v1/app/scheduled_tasks#repository_destroy"
+    route :post, "/api/v1/app/scheduled_tasks/actions", to: "api/v1/app/schedule_actions#create"
     route :get,    "/api/v1/app/scheduled_tasks/new", to: "api/v1/app/scheduled_tasks#new_repository_options"
     route :get,    "/api/v1/app/scheduled_tasks", to: "api/v1/app/scheduled_tasks#index"
     route :post,   "/api/v1/app/scheduled_tasks/preview_schedule", to: "api/v1/app/scheduled_tasks#preview_schedule"
