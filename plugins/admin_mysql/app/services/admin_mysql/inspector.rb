@@ -51,27 +51,19 @@ module AdminMysql
       end
     end
 
-    # Only thread identities leave diagnostics for the picker. Bind approval
-    # to the full statement, even when its displayed SQL is redacted.
     def active_threads(query:, limit:)
-      require_mysql!
-      Syrus::Host::PerformanceLogging.suppress do
-        select_all("SHOW FULL PROCESSLIST").filter_map do |row|
-          id = row["Id"].to_s
-          next if row["Command"].blank? || row["Command"] == "Sleep" || row["Info"].blank?
-          next if row["Info"] == "SHOW FULL PROCESSLIST" || !id.include?(query.strip)
+      current_executions.filter_map do |row|
+        id = row.fetch("Id").to_s
+        next unless id.include?(query.strip)
 
-          { type: "mysql_thread", id:, revision: action_revision(id, statement_verifier(row["Info"])), label: "##{id}" }
-        end.first(limit)
-      end
+        { type: "mysql_thread", id:, revision: action_revision(row), label: "##{id}" }
+      end.first(limit)
     end
 
     def reviewed_process(thread_id, revision)
-      row = process(thread_id)
-      return unless row && row[:command].present? && row[:command] != "Sleep" && row[:info].present?
-      return unless ActiveSupport::SecurityUtils.secure_compare(action_revision(row[:id], row[:statement_verifier]), revision.to_s)
-
-      row
+      id = normalize_thread_id(thread_id)
+      row = current_executions(id).find { |candidate| candidate["Id"].to_i == id }
+      normalize_process(row) if row && ActiveSupport::SecurityUtils.secure_compare(action_revision(row), revision.to_s)
     end
 
     def process(thread_id)
@@ -84,9 +76,11 @@ module AdminMysql
       normalize_process(row).merge(statement_verifier: statement_verifier(row["Info"])) if row
     end
 
-    def kill_query(thread_id, expected_statement: nil, expected_statement_verifier: nil)
+    def kill_query(thread_id, expected_statement: nil, expected_statement_verifier: nil, expected_revision: nil)
       require_mysql!
       thread_id = normalize_thread_id(thread_id)
+
+      return { killed: false } if !expected_revision.nil? && !reviewed_process(thread_id, expected_revision)
 
       if expected_statement || expected_statement_verifier
         current = process(thread_id)
@@ -370,8 +364,28 @@ module AdminMysql
       end
     end
 
-    def action_revision(id, verifier)
-      Digest::SHA256.hexdigest([ id.to_s, verifier ].to_json)
+    # Read the process and its live event together. A pooled connection can
+    # execute the same SQL many times with a different EVENT_ID each time.
+    def current_executions(id = nil)
+      require_mysql!
+      Syrus::Host::PerformanceLogging.suppress do
+        select_all(<<~SQL.squish).select { |row| row.values_at("THREAD_ID", "EVENT_ID", "Info").all?(&:present?) }
+          SELECT t.PROCESSLIST_ID AS `Id`, t.PROCESSLIST_USER AS `User`, t.PROCESSLIST_HOST AS `Host`,
+                 t.PROCESSLIST_DB AS `db`, t.PROCESSLIST_COMMAND AS `Command`, t.PROCESSLIST_TIME AS `Time`,
+                 t.PROCESSLIST_STATE AS `State`, t.PROCESSLIST_INFO AS `Info`, e.THREAD_ID, e.EVENT_ID
+          FROM performance_schema.threads t
+          JOIN performance_schema.events_statements_current e ON e.THREAD_ID = t.THREAD_ID
+          WHERE e.END_EVENT_ID IS NULL AND t.PROCESSLIST_ID <> CONNECTION_ID()
+            AND t.PROCESSLIST_COMMAND <> 'Sleep' AND t.PROCESSLIST_INFO IS NOT NULL
+            #{"AND t.PROCESSLIST_ID = #{id}" if id}
+        SQL
+      end
+    rescue ActiveRecord::StatementInvalid, Mysql2::Error
+      []
+    end
+
+    def action_revision(row)
+      statement_verifier(row.values_at("Id", "THREAD_ID", "EVENT_ID", "Info").to_json)
     end
 
     def statement_verifier(value)

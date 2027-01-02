@@ -4,3 +4,4 @@ en:
     test_failed: "Check the connection details, access and TLS settings."
     invalid_profile: "Check the profile fields. Enter a new password when changing the server or port."
     no_connections: "Create a connection first."
+    stale_profile: "This connection changed. Choose it again."

@@ -1,3 +1,4 @@
+import { type BrowserTarget } from "../api/browserTarget"
 import { useMutation } from "@tanstack/react-query"
 import { useState, type FormEvent } from "react"
 import { useT } from "@app/hooks/useT"
@@ -14,7 +15,7 @@ export function MysqlQueryTab({
   context,
   writable
 }: {
-  connectionId: number
+  connectionId: BrowserTarget
   postgresql: boolean
   context: string
   writable: boolean
