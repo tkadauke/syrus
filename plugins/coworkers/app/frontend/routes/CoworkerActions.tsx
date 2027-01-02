@@ -89,7 +89,7 @@ function Controls({ handle, close, client }: { handle?: string; close: () => voi
     }
   }
   function select(row: Row, choice?: Choice) {
-    if (row.disabled || busy) return
+    if (row.disabled || choice?.type === "coworkers.busy" || busy) return
     if (row.target === "explicit" && !choice) {
       setPreviousQuery(query)
       input.current?.focus()
@@ -118,8 +118,8 @@ function Controls({ handle, close, client }: { handle?: string; close: () => voi
       open
       label={t("actions.title")}
       onClose={close}
-      backdropClassName="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4 backdrop-blur-sm"
-      className="max-h-[90dvh] w-full max-w-2xl overflow-y-auto rounded-2xl bg-surface text-text-primary shadow-xl"
+      backdropClassName="fixed inset-0 z-50 flex items-center justify-center bg-black/40 px-2 pt-[max(0.5rem,env(safe-area-inset-top))] pb-[max(0.5rem,env(safe-area-inset-bottom))] backdrop-blur-sm sm:p-4"
+      className={`flex max-h-full w-full max-w-2xl flex-col overflow-y-auto rounded-2xl bg-surface text-text-primary shadow-xl sm:max-h-[90dvh] ${review ? "" : "max-sm:h-full"}`}
     >
       {review ? (
         <div className="space-y-3 p-5">
@@ -138,13 +138,13 @@ function Controls({ handle, close, client }: { handle?: string; close: () => voi
         </div>
       ) : (
         <>
-          <div className="flex items-center gap-3 border-b border-border p-4">
+          <div className="flex shrink-0 items-center gap-3 border-b border-border p-3 sm:p-4">
             <span className="text-xl font-bold text-brand">&gt;</span>
             <Input
               ref={input}
               className="min-w-0 border-0! focus:ring-0!"
               aria-label={picker?.label || t("actions.title")}
-              placeholder={picker?.label || t("actions.title")}
+              placeholder={picker?.label || t("actions.search")}
               value={query}
               disabled={busy}
               maxLength={220}
@@ -162,7 +162,7 @@ function Controls({ handle, close, client }: { handle?: string; close: () => voi
               {t("archive.cancel")}
             </button>
           </div>
-          <div className="max-h-[55vh] overflow-y-auto p-2">
+          <div className="min-h-0 flex-1 overflow-y-auto p-2 sm:max-h-[60dvh]">
             {picker && (
               <button
                 className="p-2 text-sm text-brand"
@@ -178,36 +178,43 @@ function Controls({ handle, close, client }: { handle?: string; close: () => voi
             {loading ? (
               <p className="p-3">{t("loading")}</p>
             ) : options.length ? (
-              options.map(({ row, label, choice }, i) => (
-                <button
-                  key={choice?.id || row.id}
-                  ref={(node) => {
-                    if (i === index) node?.scrollIntoView?.({ block: "nearest" })
-                  }}
-                  disabled={busy || !!row.disabled}
-                  className={`flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left text-sm hover:bg-brand/10 disabled:opacity-60 ${i === index ? "bg-brand/10 text-brand" : ""}`}
-                  onClick={() => select(row, choice)}
-                >
-                  <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-brand/10 text-brand">
-                    <row.icon className="size-4" />
-                  </span>
-                  <span className="min-w-0 wrap-anywhere">
-                    {!choice && row.group + " · "}
-                    <strong>{label}</strong>
-                    {row.disabled && <span className="block text-xs">{row.disabled}</span>}
-                  </span>
-                  {i === index && (
-                    <span aria-hidden className="ml-auto text-lg text-brand">
-                      ›
+              options.map(({ row, label, choice }, i) => {
+                const blocked = row.disabled || choice?.type === "coworkers.busy"
+                const picking = !choice && row.target === "explicit"
+                const immediate = !picking && (row.flow === "direct" || row.flow === "picker")
+                const context = picking ? t("actions.choose") : row.target === "current" && handle ? "@" + handle : null
+                return (
+                  <button
+                    key={choice?.id || row.id}
+                    ref={(node) => {
+                      if (i === index) node?.scrollIntoView?.({ block: "nearest" })
+                    }}
+                    disabled={busy || !!blocked}
+                    className={`flex w-full items-center gap-2 rounded-lg px-2 py-2 text-left sm:gap-3 sm:px-3 text-sm hover:bg-brand/10 disabled:opacity-60 ${i === index ? "bg-brand/10 text-brand" : ""}`}
+                    onClick={() => select(row, choice)}
+                  >
+                    <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-brand/10 text-brand">
+                      <row.icon className="size-4" />
                     </span>
-                  )}
-                </button>
-              ))
+                    <span className="min-w-0 wrap-anywhere">
+                      {!choice && row.group + " · "}
+                      <strong>{label}</strong>
+                      {(row.disabled || context) && <span className="block text-xs text-text-secondary">{row.disabled || context}</span>}
+                    </span>
+                    {!blocked && (
+                      <span className="ml-auto shrink-0 text-lg">
+                        <span aria-hidden>{immediate ? "↵" : "›"}</span>
+                        <span className="sr-only">{t(immediate ? "actions.immediate" : "actions.continue")}</span>
+                      </span>
+                    )}
+                  </button>
+                )
+              })
             ) : (
               <p className="p-3">{t("actions.empty")}</p>
             )}
           </div>
-          <div className="flex flex-wrap items-center gap-4 border-t border-border px-5 py-3 text-xs text-text-secondary">
+          <div className="hidden shrink-0 flex-wrap items-center gap-4 border-t sm:flex border-border px-5 py-3 text-xs text-text-secondary">
             <span>↑ ↓ {t("actions.move")}</span>
             <span>↵ {t("actions.select")}</span>
             <span>Esc {t("archive.cancel")}</span>

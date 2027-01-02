@@ -1,5 +1,9 @@
 {
   "actions": {
+    "search": "Actionem scribe…",
+    "choose": "Rem elige…",
+    "immediate": "Statim agitur",
+    "continue": "Perge",
     "move": "Move",
     "select": "Elige",
     "group": "Collega",

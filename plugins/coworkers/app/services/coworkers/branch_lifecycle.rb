@@ -97,23 +97,28 @@ class Coworkers::BranchLifecycle
     end
   end
 
-  def ensure_idle!
-    chats = Syrus::Host::ChatSessions.where(id: Coworkers::Chat.where(coworker_id: @coworker.id).select(:chat_session_id))
-    blockers = chats.where(turn_in_flight: true).map { |chat| blocker("chat_turn", chat.id, "/chats/#{chat.id}") }
-    blockers.concat(running_background_work)
-    raise Coworkers::OperationLock::Busy.new("coworker has active work", blockers:) if blockers.any?
+  def self.blockers_by_id(ids)
+    blockers = Hash.new { |hash, id| hash[id] = [] }
+    turning = Syrus::Host::ChatSessions.where(turn_in_flight: true)
+    Coworkers::Chat.where(coworker_id: ids, chat_session_id: turning.select(:id)).pluck(:coworker_id, :chat_session_id).each do |owner, id|
+      blockers[owner] << { kind: "chat_turn", id:, path: "/chats/#{id}" }
+    end
+    jobs = { origin: "coworkers", origin_id: ids.map(&:to_s) }
+    runs = Syrus::Host::Runs.joins(:job, :step).where(state: "running", jobs:, steps: { kind: "coworker_run" })
+    run_steps = runs.pluck("jobs.origin_id", :id, :step_id).map do |owner, id, step_id|
+      blockers[owner.to_i] << { kind: "background_run", id:, path: "/runs/#{id}" }
+      step_id
+    end
+    Syrus::Host::Steps.joins(workflow: :job).where(state: "running", kind: "coworker_run", jobs:)
+      .where.not(id: run_steps).pluck("jobs.origin_id", :id, :workflow_id).each do |owner, id, workflow_id|
+        blockers[owner.to_i] << { kind: "background_run", id:, path: "/workflows/#{workflow_id}" }
+      end
+    blockers
   end
 
-  def running_background_work
-    active_runs = Syrus::Host::Runs.joins(:job, :step)
-      .where(state: "running", jobs: { origin: "coworkers", origin_id: @coworker.id.to_s }, steps: { kind: "coworker_run" })
-    run_step_ids = active_runs.pluck(:step_id)
-    runs = active_runs.map { |run| blocker("background_run", run.id, "/runs/#{run.id}") }
-    steps = Syrus::Host::Steps.joins(workflow: :job)
-      .where(state: "running", kind: "coworker_run", jobs: { origin: "coworkers", origin_id: @coworker.id.to_s })
-      .where.not(id: run_step_ids)
-      .map { |step| blocker("background_run", step.id, "/workflows/#{step.workflow_id}") }
-    runs + steps
+  def ensure_idle!
+    blockers = self.class.blockers_by_id([ @coworker.id ])[@coworker.id]
+    raise Coworkers::OperationLock::Busy.new("coworker has active work", blockers:) if blockers.any?
   end
 
   def blocker(kind, id, path) = { kind:, id:, path: }

@@ -1,5 +1,9 @@
 {
   "actions": {
+    "search": "Type an action…",
+    "choose": "Choose a target…",
+    "immediate": "Runs immediately",
+    "continue": "Continue",
     "move": "Move",
     "select": "Select",
     "group": "Coworker",
