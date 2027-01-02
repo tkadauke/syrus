@@ -1,4 +1,18 @@
 {
+  "commands": {
+    "copied": "Nomen rei exscriptum est.",
+    "group": "Grex",
+    "add": "Gregem adde",
+    "edit": "Gregem muta",
+    "remove": "Gregem remove",
+    "test": "Conexum proba",
+    "namespace": "Spatium nominum elige",
+    "pods": "Siliquas filtra",
+    "logs": "Acta siliquae ostende",
+    "events": "Eventus filtra",
+    "copy": "Nomen rei exscribe",
+    "stale": "Grex aut res mutata est aut deest."
+  },
   "nav_k8s_clusters": "Acervi K8s",
   "heading": "Acervi Kubernetis",
   "description": "Acervos Kubernetis/k3s ex kubeconfig posita registra, secretis in Credential Store servatis.",

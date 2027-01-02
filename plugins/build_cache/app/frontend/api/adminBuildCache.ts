@@ -56,18 +56,22 @@ export function fetchAdminBuildCacheStats() {
   return getJson<AdminBuildCacheStatsPayload>("/api/v1/app/admin/build_cache/stats")
 }
 
-export function createBuildCacheClearRequest(params: { scope: BuildCacheClearRequestScope; older_than_days?: number | null; reason: string }) {
+export function createBuildCacheClearRequest(
+  params: { scope: BuildCacheClearRequestScope; older_than_days?: number | null; reason: string },
+  account?: number
+) {
   return postJson<AdminBuildCacheMutationPayload>("/api/v1/app/admin/build_cache/clear_requests", {
+    account,
     admin_build_cache_clear_request: params
   })
 }
 
-export function confirmBuildCacheClearRequest(id: number) {
-  return postJson<AdminBuildCacheMutationPayload>(`/api/v1/app/admin/build_cache/clear_requests/${id}/confirm`)
+export function confirmBuildCacheClearRequest(id: number, guard?: { account: number; revision: string }) {
+  return postJson<AdminBuildCacheMutationPayload>(`/api/v1/app/admin/build_cache/clear_requests/${id}/confirm`, guard)
 }
 
-export function cancelBuildCacheClearRequest(id: number) {
-  return postJson<AdminBuildCacheMutationPayload>(`/api/v1/app/admin/build_cache/clear_requests/${id}/cancel`)
+export function cancelBuildCacheClearRequest(id: number, guard?: { account: number; revision: string }) {
+  return postJson<AdminBuildCacheMutationPayload>(`/api/v1/app/admin/build_cache/clear_requests/${id}/cancel`, guard)
 }
 
 export type JobSccacheInfo = {

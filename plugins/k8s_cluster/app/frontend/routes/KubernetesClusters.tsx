@@ -1,3 +1,4 @@
+import { useActionPublisher } from "@app/pluginSdk"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { useState, type FormEvent } from "react"
 import { useLocation, useNavigate } from "react-router-dom"
@@ -57,6 +58,51 @@ export function KubernetesClusters() {
   const pathCluster = clusters.data?.kubernetes_clusters.find((cluster) => cluster.id === pathClusterId)
   const browseTarget = pathCluster ? { clusterId: pathCluster.id, label: pathCluster.label } : null
 
+  const params = new URLSearchParams(location.search)
+  const operation = params.get("operation")
+  const selected = clusters.data?.kubernetes_clusters.find(
+    (cluster) => String(cluster.id) === params.get("target") && cluster.revision === params.get("revision")
+  )
+  const stale =
+    (operation === "add" && params.has("target")) ||
+    ((params.has("target") || operation === "edit" || operation === "remove") && (!selected || (pathClusterId !== null && selected.id !== pathClusterId)))
+  const current = stale ? undefined : (pathCluster ?? selected)
+  useActionPublisher(current?.revision ? { current: { type: "cluster", id: String(current.id), revision: current.revision } } : {})
+  if (clusters.isSuccess && stale) return <PanelMessage tone="error">{t("commands.stale")}</PanelMessage>
+  const closeAction = () => navigate("/k8s_clusters", { replace: true })
+  const guard = new URLSearchParams({ account: params.get("account") ?? "", revision: params.get("revision") ?? "" })
+  if (clusters.isSuccess && (operation === "add" || (operation === "edit" && selected))) {
+    return (
+      <ClusterConnectionModal
+        key={selected?.id ?? "add"}
+        modal={selected ? { mode: "edit", cluster: selected } : { mode: "create" }}
+        guard={guard}
+        scopeOptions={clusters.data.credential_scope_options}
+        onClose={closeAction}
+        onNotice={setNotice}
+      />
+    )
+  }
+  if (operation === "remove" && selected) {
+    return (
+      <Page.Root aria-label={t("aria_page")} gutter="responsive" size="wide">
+        <Page.Title>
+          {t("commands.remove")} · {selected.label} #{selected.id}
+        </Page.Title>
+        <ClusterActions
+          cluster={selected}
+          guard={guard}
+          onBrowse={closeAction}
+          onEdit={closeAction}
+          onNotice={(message) => {
+            setNotice(message)
+            if (message) closeAction()
+          }}
+        />
+      </Page.Root>
+    )
+  }
+
   if (browseTarget) {
     return (
       <Page.Root aria-label={t("aria_page")} className="flex h-full flex-col overflow-hidden" gutter="responsive" size="wide">
@@ -112,11 +158,13 @@ function clusterIdFromPath(pathname: string) {
 }
 
 function ClusterConnectionModal({
+  guard,
   modal,
   onClose,
   onNotice,
   scopeOptions
 }: {
+  guard?: URLSearchParams
   modal: ConnectionModalState
   onClose: () => void
   onNotice: (message: string | null) => void
@@ -140,7 +188,7 @@ function ClusterConnectionModal({
       : EMPTY_FORM
   )
   const create = useMutation({
-    mutationFn: () => createKubernetesCluster(values),
+    mutationFn: () => createKubernetesCluster(values, guard?.get("account")),
     onSuccess: (payload) => {
       void queryClient.invalidateQueries({ queryKey })
       onNotice(t("created_notice", { label: payload.kubernetes_cluster.label }))
@@ -148,7 +196,7 @@ function ClusterConnectionModal({
     }
   })
   const update = useMutation({
-    mutationFn: () => updateKubernetesCluster(cluster?.id ?? 0, values),
+    mutationFn: () => updateKubernetesCluster(cluster?.id ?? 0, values, guard),
     onSuccess: (payload) => {
       void queryClient.invalidateQueries({ queryKey })
       onNotice(t("updated_notice", { label: payload.kubernetes_cluster.label }))
@@ -518,11 +566,13 @@ function credentialHealthTone(health: KubernetesClusterRow["credential_health"])
 }
 
 function ClusterActions({
+  guard,
   cluster,
   onBrowse,
   onEdit,
   onNotice
 }: {
+  guard?: URLSearchParams
   cluster: KubernetesClusterRow
   onBrowse: () => void
   onEdit: () => void
@@ -532,7 +582,7 @@ function ClusterActions({
   const { confirm, dialog } = useConfirm()
   const queryClient = useQueryClient()
   const destroy = useMutation({
-    mutationFn: () => deleteKubernetesCluster(cluster.id),
+    mutationFn: () => deleteKubernetesCluster(cluster.id, guard),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey })
       onNotice(t("deleted_notice", { label: cluster.label }))
@@ -542,13 +592,19 @@ function ClusterActions({
   return (
     <div>
       <div className="flex flex-wrap items-start justify-end gap-2">
-        <Button onClick={onBrowse} type="button" variant="primary">
-          {t("browse_button")}
-        </Button>
-        <TestButton onTest={() => testKubernetesCluster(cluster.id)} />
-        <Button onClick={onEdit} type="button" variant="secondary">
-          {t("edit_button")}
-        </Button>
+        {guard ? (
+          <Button onClick={onBrowse}>{t("back_to_clusters")}</Button>
+        ) : (
+          <>
+            <Button onClick={onBrowse} type="button" variant="primary">
+              {t("browse_button")}
+            </Button>
+            <TestButton onTest={() => testKubernetesCluster(cluster.id)} />
+            <Button onClick={onEdit} type="button" variant="secondary">
+              {t("edit_button")}
+            </Button>
+          </>
+        )}
         <Button
           disabled={destroy.isPending}
           onClick={async () => {

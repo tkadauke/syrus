@@ -2,6 +2,7 @@ import { deleteJson, getJson, patchJson, postJson } from "@app/api/client"
 
 export type KubernetesClusterRow = {
   id: number
+  revision?: string
   label: string
   api_server_url: string
   agentic_access_enabled: boolean
@@ -47,25 +48,24 @@ export function fetchKubernetesClusters() {
   return getJson<{ kubernetes_clusters: KubernetesClusterRow[]; credential_scope_options: CredentialScopeOptions }>("/api/v1/app/admin/kubernetes_clusters")
 }
 
-export function createKubernetesCluster(values: KubernetesClusterInput) {
-  return postJson<{ kubernetes_cluster: KubernetesClusterRow }>("/api/v1/app/admin/kubernetes_clusters", { kubernetes_cluster: values })
+export function createKubernetesCluster(values: KubernetesClusterInput, account?: string | null) {
+  return postJson<{ kubernetes_cluster: KubernetesClusterRow }>("/api/v1/app/admin/kubernetes_clusters", { account, kubernetes_cluster: values })
 }
 
-export function updateKubernetesCluster(id: number, values: Partial<KubernetesClusterInput>) {
-  return patchJson<{ kubernetes_cluster: KubernetesClusterRow }>(`/api/v1/app/admin/kubernetes_clusters/${id}`, { kubernetes_cluster: values })
+export function updateKubernetesCluster(id: number, values: Partial<KubernetesClusterInput>, guard?: URLSearchParams) {
+  return patchJson<{ kubernetes_cluster: KubernetesClusterRow }>(`/api/v1/app/admin/kubernetes_clusters/${id}${guard ? "?" + guard : ""}`, {
+    kubernetes_cluster: values
+  })
 }
 
-export function deleteKubernetesCluster(id: number) {
-  return deleteJson<void>(`/api/v1/app/admin/kubernetes_clusters/${id}`)
+export function deleteKubernetesCluster(id: number, guard?: URLSearchParams) {
+  return deleteJson<void>(`/api/v1/app/admin/kubernetes_clusters/${id}${guard ? "?" + guard : ""}`)
 }
 
 export function testDraftKubernetesCluster(values: Partial<KubernetesClusterInput>) {
   return postJson<KubernetesClusterTestResult>("/api/v1/app/admin/kubernetes_clusters/test", { kubernetes_cluster: values })
 }
 
-export function testKubernetesCluster(id: number, kubeconfig?: string) {
-  return postJson<KubernetesClusterTestResult>(
-    `/api/v1/app/admin/kubernetes_clusters/${id}/test`,
-    kubeconfig ? { kubernetes_cluster: { kubeconfig } } : undefined
-  )
+export function testKubernetesCluster(id: number, kubeconfig?: string, guard?: { account: number; revision: string }) {
+  return postJson<KubernetesClusterTestResult>(`/api/v1/app/admin/kubernetes_clusters/${id}/test`, kubeconfig ? { kubernetes_cluster: { kubeconfig } } : guard)
 }

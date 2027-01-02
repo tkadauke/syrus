@@ -1,4 +1,18 @@
 {
+  "commands": {
+    "copied": "Resource name copied.",
+    "group": "Cluster",
+    "add": "Add cluster",
+    "edit": "Edit cluster",
+    "remove": "Remove cluster",
+    "test": "Test connection",
+    "namespace": "Choose namespace",
+    "pods": "Filter pods",
+    "logs": "Show pod logs",
+    "events": "Filter events",
+    "copy": "Copy resource name",
+    "stale": "This cluster or resource has changed or is unavailable."
+  },
   "nav_k8s_clusters": "K8s Clusters",
   "heading": "Kubernetes Clusters",
   "description": "Register Kubernetes/k3s clusters from a pasted kubeconfig, with Credential Store-backed secrets.",

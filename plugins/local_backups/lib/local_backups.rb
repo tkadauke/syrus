@@ -5,6 +5,7 @@ module LocalBackups
 
   syrus_plugin "local_backups" do
     provides "data_invariants:rule_pack" => "LocalBackups"
+    provides action_provider: "LocalBackups::Actions"
     experimental false
     requires_syrus nil
     display_name "Local Backups"

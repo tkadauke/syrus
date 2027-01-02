@@ -1,11 +1,17 @@
 # Local Backups
 
 Local Backups is a disabled-by-default plugin that creates sealed recovery
-bundles beneath `SYRUS_BACKUP_ROOT` and presents a read-only inventory at
+bundles beneath `SYRUS_BACKUP_ROOT` and presents an inventory at
 **Admin → Local Backups**. Creation supports an authoritative SQLite or MySQL
 database and streams objects through Active Storage, including S3-compatible
 services. Scheduling, retention, download, and restore
 are separate product stages.
+
+The **Backup** commands let administrators queue a backup after confirmation,
+validate a completed bundle, or change its pin. Select a bundle by UUID when
+there are multiple choices. **Delete backup** and **Download backup** open
+that bundle in the inventory. Deletion still requires confirmation and respects
+retention and replication protections. Downloads are audited.
 
 `SYRUS_BACKUP_ROOT` must name an existing absolute directory. The directory
 must not be a symlink, contain symlink path components, or contain (or be

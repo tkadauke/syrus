@@ -3,6 +3,9 @@ module Api
     module App
       module Admin
         class LocalBackupsController < Syrus::Host::AppAdminController
+          before_action :check_action_account
+          rescue_from Syrus::Host::Actions::Stale, with: -> { head :conflict }
+
           def index
             root = LocalBackups::StorageRoot.new
             scan = LocalBackups::InventoryScanner.new(root:).call
@@ -16,8 +19,11 @@ module Api
           end
 
           def create
+            LocalBackups::StorageRoot.new if params[:account]
             LocalBackups::CreateJob.perform_later(reason: "manual")
             render json: { queued: true }, status: :accepted
+          rescue LocalBackups::StorageRoot::Invalid
+            head :conflict
           end
 
           def validate
@@ -31,6 +37,7 @@ module Api
           def pin
             backup = find_backup
             backup.with_lock do
+              check_revision(backup)
               raise ArgumentError, "only a completed backup can be pinned" unless backup.state == "completed"
               backup.update!(pinned: true)
             end
@@ -41,7 +48,10 @@ module Api
 
           def unpin
             backup = find_backup
-            backup.with_lock { backup.update!(pinned: false) }
+            backup.with_lock do
+              check_revision(backup)
+              backup.update!(pinned: false)
+            end
             render json: { backup: backup_payload(backup) }
           end
 
@@ -80,8 +90,22 @@ module Api
 
           private
 
+          def check_action_account
+            return unless params[:account] || params[:revision]
+
+            head :conflict unless LocalBackups.enabled? && current_user.id.to_s == params[:account].to_s &&
+              !Syrus::Host::Current.delegated_repository_ids
+          end
+
+          def check_revision(backup)
+            return unless params[:account]
+            return if backup.state == "completed" && LocalBackups::Actions.revision(backup) == params[:revision]
+
+            raise Syrus::Host::Actions::Stale
+          end
+
           def find_backup
-            LocalBackups::Backup.find_by!(uuid: params[:id])
+            LocalBackups::Backup.find_by!(uuid: params[:id]).tap { |backup| check_revision(backup) }
           end
 
           def download_range(total)
@@ -109,7 +133,7 @@ module Api
           def backup_payload(backup)
             backup.as_json(only: %i[uuid reason database_adapter logical_bytes stored_bytes blob_count completed_at
               validated_at verification_state source_application_version artifact_checksum checksum_algorithm
-              encryption_key_fingerprint pinned state])
+              encryption_key_fingerprint pinned state]).merge(revision: LocalBackups::Actions.revision(backup))
           end
         end
       end

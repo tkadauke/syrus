@@ -18,6 +18,17 @@ RSpec.describe LocalBackups::Retention do
     record
   end
 
+  it "limits deletion choices to unprotected completed backups with the required replication" do
+    backup(at: 1.hour.ago, replicated: true)
+    backup(at: 2.hours.ago, pinned: true, replicated: true)
+    backup(at: 3.hours.ago)
+    uploading = backup(at: 4.hours.ago, replicated: true)
+    uploading.replications.create!(destination_identity: "second", state: "uploading")
+    eligible = backup(at: 5.hours.ago, replicated: true)
+
+    expect(described_class.new(root: @root, require_replication: true).eligible_backups).to contain_exactly(eligible)
+  end
+
   it "deletes oldest excess backups while protecting the newest valid and pins" do
     newest = backup(at: 1.hour.ago)
     pinned = backup(at: 2.hours.ago, pinned: true)
