@@ -301,6 +301,7 @@ admin-only:
   - app/controllers/api/v1/app/admin/plugins_controller.rb
   - app/controllers/api/v1/app/admin/provider_routing_holds_controller.rb
   - app/controllers/api/v1/app/admin/queue_controller.rb
+  - app/controllers/api/v1/app/admin/recovery_controller.rb
   - app/controllers/api/v1/app/admin/restart_controller.rb
   - app/controllers/api/v1/app/admin/runtime_image_build_network_rules_controller.rb
   - app/controllers/api/v1/app/admin/runtime_images_controller.rb

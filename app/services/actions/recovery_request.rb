@@ -39,7 +39,7 @@ module Actions
 
       user.with_lock do
         raise Stale unless Provider.allowed?(user) && Provider.enabled?(key)
-        raise Stale if record && Provider.revision(record.reload) != target[:revision]
+        raise Stale if record && Provider.revision(record.reload(lock: true)) != target[:revision]
         nonce = Digest::SHA256.hexdigest(token)
         existing = ChatPendingAction.find_by(user:, deduplication_key: nonce)
         return existing.chat_session_id if existing
@@ -256,8 +256,9 @@ module Actions
 
     def queue_reset!
       chat = record
-      chat.with_lock do
-        raise Stale unless Provider.allowed?(user.reload) && Provider.enabled?(key) && Provider.revision(chat) == target[:revision]
+      user.with_lock do
+        chat.lock!
+        raise Stale unless Provider.allowed?(user) && Provider.enabled?(key) && Provider.revision(chat) == target[:revision]
 
         chat.save!
         audit = AdminAction.log!(user:, action: "request_workspace_reset", params: review.merge(reason:))

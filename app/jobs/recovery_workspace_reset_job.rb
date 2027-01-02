@@ -10,9 +10,10 @@ class RecoveryWorkspaceResetJob < ApplicationJob
     provider = Actions::Providers::Recovery
     chat = provider.coding_chats(user).find_by(id: chat_id)
     raise Actions::RecoveryRequest::Stale unless chat && audit.performed_at > 5.minutes.ago
-    chat.with_lock do
+    user.with_lock do
+      chat.lock!
       repository = chat.repository
-      raise Actions::RecoveryRequest::Stale unless provider.allowed?(user.reload) && provider.enabled?("reset_workspace") &&
+      raise Actions::RecoveryRequest::Stale unless provider.allowed?(user) && provider.enabled?("reset_workspace") &&
         provider.revision(chat) == revision && request["chat_id"] == chat.id && !chat.turn_in_flight? && !chat.shell_command_in_flight? &&
         repository && !repository.archived_at && repository.id == request["repository_id"] && repository.default_branch == request["default_branch"]
       checkout = ChatWorkspace.coding_checkout_snapshot(chat, repository)
