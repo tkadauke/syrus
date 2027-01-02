@@ -58,9 +58,13 @@ function Controls({ handle, close, client }: { handle?: string; close: () => voi
   const [previousQuery, setPreviousQuery] = useState("")
   const [review, setReview] = useState<Review>()
   const [loading, setLoading] = useState(true)
+  const [attempt, setAttempt] = useState(0)
   const [busy, setBusy] = useState(false)
   const [index, setIndex] = useState(0)
 
+  // Discovery returns the complete coworker command list. Only target
+  // lookups need a new server request when the search text changes.
+  const targetQuery = picker ? query : ""
   useEffect(() => {
     const abort = new AbortController()
     const { signal } = abort
@@ -68,17 +72,17 @@ function Controls({ handle, close, client }: { handle?: string; close: () => voi
     setIndex(0)
     async function load() {
       if (picker) {
-        const results = await client.lookup(picker, query, signal)
+        const results = await client.lookup(picker, targetQuery, signal)
         if (!signal.aborted) setChoices(results)
       } else {
-        const results = await client.search(t("actions.group") + " " + query, signal)
+        const results = await client.search(t("actions.group"), signal)
         if (!signal.aborted) setRows(results.filter((row) => row.id.startsWith("coworkers.controls.")))
       }
       if (!signal.aborted) setLoading(false)
     }
     void load()
     return () => abort.abort()
-  }, [client, picker, query, t])
+  }, [client, picker, targetQuery, attempt, t])
 
   async function execute(item: Review) {
     setBusy(true)
@@ -103,9 +107,17 @@ function Controls({ handle, close, client }: { handle?: string; close: () => voi
     if (prepared.confirmation) setReview(item)
     else void execute(item)
   }
+  const terms = query.trim().toLocaleLowerCase().split(/\s+/)
+  const matches = rows.filter((row) => {
+    const text = [row.group, row.label, ...row.aliases].join(" ").toLocaleLowerCase()
+    return terms.every((term) => text.includes(term))
+  })
+  // ActionClient intentionally isolates failed providers as empty batches.
+  // Only filtering a populated list can establish a genuine no-match result.
+  const noMatch = !picker && rows.length > 0 && !matches.length
   const options = picker
     ? choices.map((choice) => ({ label: choice.label, row: picker, choice }))
-    : rows.map((row) => ({ label: row.label, row, choice: undefined }))
+    : matches.map((row) => ({ label: row.label, row, choice: undefined }))
   const note =
     review &&
     (review.row.key === "destroy"
@@ -119,7 +131,7 @@ function Controls({ handle, close, client }: { handle?: string; close: () => voi
       label={t("actions.title")}
       onClose={close}
       backdropClassName="fixed inset-0 z-50 flex items-center justify-center bg-black/40 px-2 pt-[max(0.5rem,env(safe-area-inset-top))] pb-[max(0.5rem,env(safe-area-inset-bottom))] backdrop-blur-sm sm:p-4"
-      className={`flex max-h-full w-full max-w-2xl flex-col overflow-y-auto rounded-2xl bg-surface text-text-primary shadow-xl sm:max-h-[90dvh] ${review ? "" : "max-sm:h-full"}`}
+      className={`flex w-full max-w-2xl flex-col overflow-y-auto rounded-2xl bg-surface text-text-primary shadow-xl sm:max-h-[90dvh] ${review ? "max-sm:max-h-full" : "max-sm:h-full"}`}
     >
       {review ? (
         <div className="space-y-3 p-5">
@@ -148,7 +160,10 @@ function Controls({ handle, close, client }: { handle?: string; close: () => voi
               value={query}
               disabled={busy}
               maxLength={220}
-              onChange={(e) => setQuery(e.target.value)}
+              onChange={(e) => {
+                setIndex(0)
+                setQuery(e.target.value)
+              }}
               onKeyDown={(e) => {
                 if (loading || !options.length) return
                 if (e.key === "ArrowDown" || e.key === "ArrowUp") {
@@ -190,7 +205,7 @@ function Controls({ handle, close, client }: { handle?: string; close: () => voi
                       if (i === index) node?.scrollIntoView?.({ block: "nearest" })
                     }}
                     disabled={busy || !!blocked}
-                    className={`flex w-full items-center gap-2 rounded-lg px-2 py-2 text-left sm:gap-3 sm:px-3 text-sm hover:bg-brand/10 disabled:opacity-60 ${i === index ? "bg-brand/10 text-brand" : ""}`}
+                    className={`flex w-full items-center gap-2 rounded-lg p-2 text-left sm:gap-3 sm:px-3 text-sm hover:bg-brand/10 disabled:opacity-60 ${i === index ? "bg-brand/10 text-brand" : ""}`}
                     onClick={() => select(row, choice)}
                   >
                     <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-brand/10 text-brand">
@@ -211,7 +226,21 @@ function Controls({ handle, close, client }: { handle?: string; close: () => voi
                 )
               })
             ) : (
-              <p className="p-3">{t("actions.empty")}</p>
+              <div className="space-y-3 px-4 py-12 text-center text-sm">
+                <p role="status" className="font-semibold">
+                  {noMatch ? t("actions.empty") : picker ? t("actions.noTargets") : t("actions.unavailable")}
+                </p>
+                <button
+                  className={buttonClasses("secondary", "sm")}
+                  onClick={() => {
+                    if (noMatch) setQuery("")
+                    else setAttempt((value) => value + 1)
+                    input.current?.focus()
+                  }}
+                >
+                  {noMatch ? t("actions.showAll") : t("actions.retry")}
+                </button>
+              </div>
             )}
           </div>
           <div className="hidden shrink-0 flex-wrap items-center gap-4 border-t sm:flex border-border px-5 py-3 text-xs text-text-secondary">
