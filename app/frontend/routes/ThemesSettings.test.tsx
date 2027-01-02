@@ -59,6 +59,7 @@ describe("ThemesSettingsRoute", () => {
       }
     }
     await waitFor(() => expect(download.mock.instances[0]).toMatchObject({ download: "terracotta.json" }))
+    expect(screen.getByRole("button", { name: "Solar Draft", current: true })).toBeVisible()
   })
 
   it("lists only custom themes in the editable order list", async () => {

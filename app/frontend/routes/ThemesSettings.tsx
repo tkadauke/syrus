@@ -18,6 +18,8 @@ import { errorMessage } from "../lib/errorMessage"
 
 const themesQueryKey = ["themes"] as const
 const modes = ["light", "dark"] as const
+const selectedThemeClass = "border-brand bg-brand/10 text-brand"
+const unselectedThemeClass = "border-border bg-surface text-text-primary hover:bg-surface-raised"
 
 const tokenGroups: Array<{ labelKey: string; keys: string[] }> = [
   { labelKey: "surfaces_text_borders", keys: ["surface", "surface-raised", "border", "text-primary", "text-secondary"] },
@@ -272,7 +274,7 @@ function ThemesSettingsPanel({ onNotice }: { onNotice: (message: string | null) 
               <button
                 aria-current={theme.id === selectedId ? "true" : undefined}
                 className={`group relative flex w-full items-center gap-3 rounded border px-3 py-2 text-left text-sm ${
-                  theme.id === selectedId ? "border-brand bg-brand/10 text-brand" : "border-border bg-surface text-text-primary hover:bg-surface-raised"
+                  theme.id === selectedId ? selectedThemeClass : unselectedThemeClass
                 }`}
                 draggable={!reorderMutation.isPending}
                 key={theme.id}
