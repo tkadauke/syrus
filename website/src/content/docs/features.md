@@ -471,6 +471,12 @@ window is open (or it hasn't granted permission yet) — it stands down
 whenever the app window is already showing notifications itself, so you get
 exactly one native notification per event either way.
 
+## Keyboard shortcut focus
+
+Press **?** to see shortcuts for the current screen. While the guide is
+open, page shortcuts stay inactive. Press **Esc** to return. Select text
+or focus an editor to keep ordinary typing and selection under your control.
+
 ## Go to… dialog
 
 Press **G** or choose **Go to…** above **Search…** in the left sidebar to open

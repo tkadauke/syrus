@@ -1,303 +1,186 @@
-import { createContext, useContext, useEffect, useLayoutEffect, useRef, useSyncExternalStore, type ReactNode } from "react"
+import { ShortcutFocusProvider } from "../shortcuts/focus"
+import { createContext, useContext, useLayoutEffect, useRef, useState, useSyncExternalStore, type ComponentType, type ReactNode } from "react"
+import { useActionContext } from "../actions/ActionScope"
+import { emptyContext, describeShortcut, assertShortcutCatalog, byOrder, ShortcutRegistry, type Entry, type ShortcutOptions } from "../shortcuts/registry"
+import { defaultShortcutPreferences, type ShortcutBinding, type ShortcutPreferences } from "../shortcuts/types"
 
-export interface ShortcutOptions {
-  description: string
-  group: string
-  allowWhileTyping?: boolean
-  // Controls ordering of groups in the help modal; lower sorts first. Groups
-  // sharing an order (the default) fall back to alphabetical.
-  groupOrder?: number
-}
+export type { ShortcutOptions, ShortcutRegistration } from "../shortcuts/registry"
 
-export interface ShortcutRegistration extends ShortcutOptions {
-  id: number
-  keys: string
-}
-
-type ShortcutHandler = (event: KeyboardEvent) => void
-
-interface StackEntry {
-  registration: ShortcutRegistration
-  handler: ShortcutHandler
-  layerId: number
-}
-
-type Registry = Map<string, StackEntry[]>
-
-interface LayerStackEntry {
-  id: number
-  displayLayerId: number
-}
-
-interface ShortcutsContextValue {
-  register: (keys: string, handler: ShortcutHandler, options: ShortcutOptions, layerId?: number) => () => void
-  registerLayer: (id: number, options?: ShortcutLayerOptions) => () => void
-  subscribe: (listener: () => void) => () => void
-  getSnapshot: () => ShortcutRegistration[]
-}
-
-const ShortcutsContext = createContext<ShortcutsContextValue | null>(null)
+const ShortcutsContext = createContext<ShortcutRegistry | null>(null)
 const ShortcutLayerContext = createContext(0)
-
-const inactiveShortcutsContext: ShortcutsContextValue = {
-  register: () => () => {},
-  registerLayer: () => () => {},
-  subscribe: () => () => {},
-  getSnapshot: () => []
-}
-
+const inactive = new ShortcutRegistry()
 let nextRegistrationId = 0
 let nextLayerId = 1
 
-// Same input/textarea/contentEditable guard as AppChromeV2's sidebar search
-// shortcut (SidebarSearchForm) -- shortcuts must never fire while the user is
-// typing. jsdom doesn't implement `isContentEditable` (always undefined), so
-// the raw attribute is checked too rather than relying on that alone.
-function isTypingTarget(target: EventTarget | null): boolean {
-  const element = target instanceof HTMLElement ? target : null
-  if (!element) return false
-  if (element.tagName === "INPUT" || element.tagName === "TEXTAREA") return true
-  if (element.isContentEditable) return true
-  const contentEditableAttr = element.getAttribute("contenteditable")
-  return contentEditableAttr === "" || contentEditableAttr === "true"
+export type ShortcutPreferencesView = ComponentType<{ onBack: () => void }>
+const Preferences = createContext(defaultShortcutPreferences)
+const PreferencesView = createContext<ShortcutPreferencesView | undefined>(undefined)
+export const useShortcutPreferences = () => useContext(Preferences)
+export function ShortcutPreferencesSlot({ onBack }: { onBack: () => void }) {
+  const View = useContext(PreferencesView)
+  return View ? <View onBack={onBack} /> : null
 }
 
-interface ParsedCombo {
-  mod: boolean
-  alt: boolean
-  shift: boolean
-  key: string
+export function ShortcutsProvider({
+  children,
+  preferences,
+  preferencesView
+}: {
+  children: ReactNode
+  preferences?: Partial<ShortcutPreferences>
+  preferencesView?: ShortcutPreferencesView
+}) {
+  const actions = useActionContext()
+  const [registry] = useState(() => new ShortcutRegistry())
+  const settings = { ...defaultShortcutPreferences, ...preferences }
+  const serialized = JSON.stringify(settings)
+  useLayoutEffect(() => {
+    registry.preferences = JSON.parse(serialized)
+    registry.context = actions ? () => actions.snapshot() : () => emptyContext
+    registry.refresh()
+    const unsubscribe = actions?.subscribe(registry.refresh)
+    return () => {
+      unsubscribe?.()
+    }
+  }, [actions, registry, serialized])
+
+  useLayoutEffect(() => {
+    window.addEventListener("keydown", registry.dispatch, true)
+    document.addEventListener("focusin", registry.refresh)
+    document.addEventListener("focusout", registry.refresh)
+    return () => {
+      window.removeEventListener("keydown", registry.dispatch, true)
+      document.removeEventListener("focusin", registry.refresh)
+      document.removeEventListener("focusout", registry.refresh)
+    }
+  }, [registry])
+
+  return (
+    <ShortcutsContext.Provider value={registry}>
+      <Preferences.Provider value={settings}>
+        <PreferencesView.Provider value={preferencesView}>
+          <ShortcutFocusProvider>{children}</ShortcutFocusProvider>
+        </PreferencesView.Provider>
+      </Preferences.Provider>
+    </ShortcutsContext.Provider>
+  )
 }
 
-function parseCombo(combo: string): ParsedCombo {
-  const parts = combo.toLowerCase().split("+").map((part) => part.trim()).filter(Boolean)
-  return {
-    mod: parts.includes("mod"),
-    alt: parts.includes("alt"),
-    shift: parts.includes("shift"),
-    key: parts[parts.length - 1] ?? ""
-  }
-}
-
-// A bare symbol like "?" is only reachable via Shift on most layouts, so the
-// browser-reported event.key already encodes it -- don't also require an
-// explicit "shift+" in the combo for those.
-function isShiftedSymbol(key: string): boolean {
-  return key.length === 1 && !/[a-z0-9]/.test(key)
-}
-
-function eventKeyMatchesCombo(event: KeyboardEvent, combo: ParsedCombo): boolean {
-  if (event.key.toLowerCase() === combo.key) return true
-  if (combo.alt && /^[a-z]$/.test(combo.key)) return event.code.toLowerCase() === `key${combo.key}`
-  return false
-}
-
-function eventMatchesCombo(event: KeyboardEvent, combo: ParsedCombo): boolean {
-  if (!eventKeyMatchesCombo(event, combo)) return false
-  if ((event.metaKey || event.ctrlKey) !== combo.mod) return false
-  if (event.altKey !== combo.alt) return false
-  if (combo.shift) return event.shiftKey
-  return isShiftedSymbol(combo.key) || !event.shiftKey
-}
-
-export function ShortcutsProvider({ children }: { children: ReactNode }) {
-  const registryRef = useRef<Registry>(new Map())
-  const layerStackRef = useRef<LayerStackEntry[]>([])
-  const listenersRef = useRef<Set<() => void>>(new Set())
-  const snapshotRef = useRef<ShortcutRegistration[]>([])
-
-  // Built once and never replaced, so `context` stays referentially stable
-  // across re-renders -- otherwise every registrant's effect (keyed on
-  // `context`) would tear down and re-register on every unrelated re-render
-  // of the tree above it. The closures below read from the refs above at
-  // call time, not at creation time, so a single build-once instance stays
-  // correct for the provider's whole lifetime.
-  const valueRef = useRef<ShortcutsContextValue | null>(null)
-  if (!valueRef.current) {
-    function activeDisplayLayerId() {
-      return layerStackRef.current[layerStackRef.current.length - 1]?.displayLayerId ?? 0
-    }
-
-    function notify() {
-      const layerId = activeDisplayLayerId()
-      snapshotRef.current = Array.from(registryRef.current.values())
-        .map((stack) => {
-          for (let index = stack.length - 1; index >= 0; index -= 1) {
-            if (stack[index].layerId === layerId) return stack[index].registration
-          }
-          return null
-        })
-        .filter((registration): registration is ShortcutRegistration => registration != null)
-      listenersRef.current.forEach((listener) => listener())
-    }
-
-    function register(keys: string, handler: ShortcutHandler, options: ShortcutOptions, layerId = 0) {
-      const normalizedKeys = keys.toLowerCase()
-      const registration: ShortcutRegistration = {
-        id: nextRegistrationId++,
-        keys: normalizedKeys,
-        allowWhileTyping: options.allowWhileTyping ?? false,
-        description: options.description,
-        group: options.group,
-        groupOrder: options.groupOrder ?? 0
-      }
-
-      const stack = registryRef.current.get(normalizedKeys) ?? []
-      stack.push({ registration, handler, layerId })
-      registryRef.current.set(normalizedKeys, stack)
-      notify()
-
-      return () => {
-        const currentStack = registryRef.current.get(normalizedKeys)
-        if (!currentStack) return
-
-        const index = currentStack.findIndex((entry) => entry.registration.id === registration.id)
-        if (index === -1) return
-
-        currentStack.splice(index, 1)
-        if (currentStack.length === 0) registryRef.current.delete(normalizedKeys)
-        notify()
-      }
-    }
-
-    valueRef.current = {
-      register,
-      registerLayer(id, options = {}) {
-        const displayLayerId = options.displayShortcutsFromParent ? activeDisplayLayerId() : id
-        layerStackRef.current.push({ id, displayLayerId })
-        notify()
-
-        return () => {
-          let index = -1
-          for (let candidate = layerStackRef.current.length - 1; candidate >= 0; candidate -= 1) {
-            if (layerStackRef.current[candidate].id === id) {
-              index = candidate
-              break
-            }
-          }
-          if (index !== -1) layerStackRef.current.splice(index, 1)
-          notify()
-        }
-      },
-      subscribe(listener) {
-        listenersRef.current.add(listener)
-        return () => listenersRef.current.delete(listener)
-      },
-      getSnapshot() {
-        return snapshotRef.current
-      }
-    }
-  }
-
-  useEffect(() => {
-    function matchingEntryForLayer(event: globalThis.KeyboardEvent, layerId: number) {
-      for (const stack of registryRef.current.values()) {
-        const active = [...stack].reverse().find((entry) => entry.layerId === layerId)
-        if (active && eventMatchesCombo(event, parseCombo(active.registration.keys))) return active
-      }
-      return null
-    }
-
-    function lowerLayerShortcutMatches(event: globalThis.KeyboardEvent, activeLayerId: number) {
-      for (const stack of registryRef.current.values()) {
-        const matching = stack.some((entry) => entry.layerId !== activeLayerId && eventMatchesCombo(event, parseCombo(entry.registration.keys)))
-        if (matching) return true
-      }
-      return false
-    }
-
-    function onKeyDown(event: globalThis.KeyboardEvent) {
-      const layerId = layerStackRef.current[layerStackRef.current.length - 1]?.id ?? 0
-      const active = matchingEntryForLayer(event, layerId)
-      if (active) {
-        if (!active.registration.allowWhileTyping && isTypingTarget(event.target)) return
-        event.preventDefault()
-        event.stopImmediatePropagation()
-        active.handler(event)
-        return
-      }
-
-      if (isTypingTarget(event.target)) return
-
-      if (layerId !== 0 && lowerLayerShortcutMatches(event, layerId)) {
-        event.preventDefault()
-        event.stopImmediatePropagation()
-      }
-    }
-
-    window.addEventListener("keydown", onKeyDown, { capture: true })
-    return () => window.removeEventListener("keydown", onKeyDown, { capture: true })
-  }, [])
-
-  return <ShortcutsContext.Provider value={valueRef.current}>{children}</ShortcutsContext.Provider>
-}
-
-// Keeps route components that declare local shortcuts composable while the
-// signed-out shell deliberately installs no keyboard listener or registrations.
 export function InactiveShortcutsProvider({ children }: { children: ReactNode }) {
-  return <ShortcutsContext.Provider value={inactiveShortcutsContext}>{children}</ShortcutsContext.Provider>
+  return <ShortcutsContext.Provider value={inactive}>{children}</ShortcutsContext.Provider>
 }
 
-function useShortcutsContext(): ShortcutsContextValue {
+function useShortcutsContext() {
   const context = useContext(ShortcutsContext)
   if (!context) throw new Error("useShortcut must be used within a ShortcutsProvider")
   return context
 }
 
-function useOptionalShortcutsContext(): ShortcutsContextValue | null {
-  return useContext(ShortcutsContext)
+type ShortcutHandler = (event: KeyboardEvent) => void
+
+type Legacy = { keys: string; handler: ShortcutHandler; options: ShortcutOptions }
+
+export function useOptionalShortcut(keys: string, handler: ShortcutHandler, options: ShortcutOptions) {
+  useBindings(useContext(ShortcutsContext) ?? inactive, [], { keys, handler, options })
 }
 
-// Registers a keyboard shortcut for as long as the calling component is
-// mounted. Overlapping registrations for the same combo shadow LIFO by mount
-// order (e.g. a modal opened over a page wins over the page's shortcut);
-// unmounting restores whichever registration was active before it.
-export function useShortcut(keys: string, handler: ShortcutHandler, options: ShortcutOptions): void {
-  const context = useShortcutsContext()
-  const layerId = useContext(ShortcutLayerContext)
-  const handlerRef = useRef(handler)
-  handlerRef.current = handler
-
-  useEffect(() => {
-    return context.register(keys, (event) => handlerRef.current(event), options, layerId)
-  }, [context, keys, layerId, options.allowWhileTyping, options.description, options.group, options.groupOrder])
+export function useShortcut(binding: ShortcutBinding): void
+export function useShortcut(keys: string, handler: ShortcutHandler, options: ShortcutOptions): void
+export function useShortcut(...args: [ShortcutBinding] | [string, ShortcutHandler, ShortcutOptions]) {
+  const legacy = args.length === 3 ? { keys: args[0], handler: args[1], options: args[2] } : undefined
+  useBindings(useShortcutsContext(), args.length === 1 ? args : [], legacy)
 }
 
-export function useOptionalShortcut(keys: string, handler: ShortcutHandler, options: ShortcutOptions): void {
-  const context = useOptionalShortcutsContext()
-  const layerId = useContext(ShortcutLayerContext)
-  const handlerRef = useRef(handler)
-  handlerRef.current = handler
+export function useShortcutBindings(bindings: readonly ShortcutBinding[]) {
+  useBindings(useShortcutsContext(), bindings)
+}
 
-  useEffect(() => {
-    if (!context) return
-    return context.register(keys, (event) => handlerRef.current(event), options, layerId)
-  }, [context, keys, layerId, options.allowWhileTyping, options.description, options.group, options.groupOrder])
+// Publish one atomic set, including when a list of visible tabs changes length.
+function useBindings(registry: ShortcutRegistry, bindings: readonly ShortcutBinding[], legacy?: Legacy) {
+  const layer = useContext(ShortcutLayerContext)
+  const [key] = useState(() => Symbol())
+  const previous = useRef<{ signature: string; entries: Entry[] } | null>(null)
+  useLayoutEffect(
+    () => () => {
+      previous.current = null
+      if (registry !== inactive) registry.remove(key)
+    },
+    [registry, key]
+  )
+  useLayoutEffect(() => {
+    if (registry === inactive) return
+    const signature = JSON.stringify([layer, legacy?.keys, legacy?.options, bindings.map(describeShortcut)])
+    const prior = previous.current
+    if (prior?.signature === signature) {
+      prior.entries.forEach((entry, i) => {
+        entry.binding = bindings[i]
+        entry.run = legacy?.handler ?? bindings[i].run
+        if (entry.binding) {
+          entry.registration.allowWhileTyping = entry.binding.allowWhileTyping
+        }
+      })
+      // Eligibility can close over changing data even if the labels are stable.
+      if (!legacy) registry.refresh()
+      return
+    }
+    assertShortcutCatalog(bindings)
+    const entries: Entry[] = bindings.map((binding) => ({
+      layer,
+      binding,
+      run: binding.run,
+      registration: {
+        id: nextRegistrationId++,
+        keys: binding.defaultCombo.toLowerCase(),
+        description: binding.label,
+        group: binding.group,
+        groupOrder: binding.groupOrder,
+        allowWhileTyping: binding.allowWhileTyping,
+        definition: describeShortcut(binding)
+      }
+    }))
+    if (legacy)
+      entries.push({
+        layer,
+        run: legacy.handler,
+        registration: { ...legacy.options, id: nextRegistrationId++, keys: legacy.keys.toLowerCase() }
+      })
+    previous.current = { signature, entries }
+    registry.set(key, entries)
+  })
+}
+
+export function useShortcutBinding(binding: ShortcutBinding) {
+  useShortcutBindings([binding])
 }
 
 export interface ShortcutLayerOptions {
   displayShortcutsFromParent?: boolean
 }
 
-// Creates a modal/tool-local shortcut layer. While mounted, shortcuts from
-// lower layers are neither dispatched nor listed in the help modal unless
-// this layer declares them again.
 export function ShortcutLayer({ children, displayShortcutsFromParent = false }: { children: ReactNode } & ShortcutLayerOptions) {
-  const context = useOptionalShortcutsContext()
-  const layerIdRef = useRef<number | null>(null)
-  if (layerIdRef.current == null) layerIdRef.current = nextLayerId++
-
+  const context = useContext(ShortcutsContext)
+  const parent = useContext(ShortcutLayerContext)
+  const [id] = useState(() => nextLayerId++)
+  const [invoker] = useState(() => document.activeElement)
   useLayoutEffect(() => {
-    if (!context) return
-    return context.registerLayer(layerIdRef.current!, { displayShortcutsFromParent })
-  }, [context, displayShortcutsFromParent])
-
-  return <ShortcutLayerContext.Provider value={layerIdRef.current}>{children}</ShortcutLayerContext.Provider>
+    if (!context || context === inactive) return
+    return context.push({ id, parent, displayParent: displayShortcutsFromParent, invoker })
+  }, [context, id, parent, displayShortcutsFromParent, invoker])
+  return <ShortcutLayerContext.Provider value={id}>{children}</ShortcutLayerContext.Provider>
 }
 
-// Live snapshot of every currently-active (i.e. not shadowed) shortcut
-// registration, for the help modal to render.
-export function useActiveShortcuts(): ShortcutRegistration[] {
-  const context = useShortcutsContext()
-  return useSyncExternalStore(context.subscribe, context.getSnapshot, context.getSnapshot)
+export function useActiveShortcuts() {
+  const registry = useShortcutsContext()
+  return useSyncExternalStore(registry.subscribe, registry.active, registry.active)
+}
+
+export function useParentShortcuts() {
+  return useActiveShortcuts()
+    .flatMap((item) => (item.definition && item.definition.scope !== "global" ? [item.definition] : []))
+    .sort(byOrder)
+}
+
+export function useGlobalShortcuts() {
+  const registry = useShortcutsContext()
+  return useSyncExternalStore(registry.subscribe, registry.global, registry.global)
 }
