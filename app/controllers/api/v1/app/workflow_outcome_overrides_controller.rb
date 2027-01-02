@@ -2,6 +2,9 @@ module Api
   module V1
     module App
       class WorkflowOutcomeOverridesController < BaseController
+        include ReviewActionGuard
+        around_action :guard_review_action, only: :create
+
         def index
           job = find_job
           resolver = WorkflowOutcomeOverrides::CandidateResolver.new(job)
@@ -39,10 +42,7 @@ module Api
         def find_job = find_job_by_ref(Job.visible_to(Current.user), params[:job_id])
 
         def policy_for(job, candidate)
-          WorkflowOutcomeOverrides::Authority.call(user: Current.user, repository: job.repository, arguments: {
-            job_id: job.id, fingerprint_digest: candidate.fingerprint.digest,
-            gate_kind: candidate.gate_failure[:gate_kind], gate_identity: candidate.gate_failure[:gate_identity]
-          }, role: AgentRole::CHAT_PLANNER, subject_selector_type: "interactive_chat")
+          WorkflowOutcomeOverrides::Authority.for_ui(Current.user, job, candidate)
         end
       end
     end

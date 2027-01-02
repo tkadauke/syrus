@@ -28,6 +28,12 @@
 #       enabled: "ON"
 
 en:
+  review_actions:
+    checks: Only pending or failing checks can be rechecked.
+    approval: The required approvals are missing and cannot be bypassed.
+    unapprove: Withdraw approval before replacing the branch.
+    active: Wait for active work to finish.
+    feedback: Wait for the Job to reach implemented or failed with no active work.
   chat_loops:
     errors:
       owner_mismatch: "must own the chat session"

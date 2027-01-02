@@ -54,6 +54,7 @@ module SyrusBrowser
       ]
     )
     provides artifact_renderers: "SyrusBrowser::ImageDiffRenderer",
+             action_provider: "SyrusBrowser::VisualActions",
              "workflow:judge" => "SyrusBrowser::WorkflowJudge",
              "plugin_runtime:service" => "SyrusBrowser::RuntimeService"
     runtime_session runtime_session_provider: "SyrusBrowser::RuntimeSessionProvider"

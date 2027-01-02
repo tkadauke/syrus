@@ -37,6 +37,22 @@ cancellation handles only cancellable queued/running work, and terminal
 WorkUnit cleanup can retire stale runtime ownership and release its locks
 without changing the Job, pull request, or terminal Workflow.
 
+## Review, Run and Feedback actions
+
+On a Job, select a Run in the Workflows tab to target that attempt. Selecting
+a Step also identifies the Run if it has exactly one attempt. When choosing a
+target explicitly, search by its numeric identifier. If the Job changes while
+you review a decision, reopen Actions to inspect the new revision.
+
+**Retry failed step** identifies the Step and the recovery it will perform.
+**Rerun graders** lists the failed graders eligible to run on the same source
+snapshot. **Override outcome** requires permission and a reason for the
+specific evidence. A missing approval cannot be bypassed.
+
+For a pending PR comment, **Replace feedback** starts work with your edited
+instructions. **Retry feedback** uses the previous instructions. **Ignore
+feedback** removes the comment from the pending list.
+
 ## Built-In Templates
 
 ### Initial

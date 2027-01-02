@@ -2,6 +2,9 @@ module Api
   module V1
     module App
       class JobRunCommandsController < BaseController
+        include ReviewActionGuard
+        around_action :guard_review_action
+
         RESUME_RECOVERY_ACTIONS = %w[resume answer_question].freeze
 
         before_action :load_job

@@ -5,6 +5,9 @@ module Api
   module V1
     module App
       class JobsController < BaseController
+        include ReviewActionGuard
+        around_action :guard_review_action, only: :override_landing_blocker
+
         include AgentProviderCatalogOptions
 
         LEGACY_TRANSCRIPT_MAX_LINES = 200
@@ -663,8 +666,13 @@ module Api
         end
 
         def current_landing_blocker_key(job)
+          evidence = %w[pr_checks_sha pr_checks_state pr_checks_failing_names pr_checks_base_sha landing_queue_blocked_reason]
+          reviewed = job.attributes.slice(*evidence) if params.key?(:review_action)
           LandingQueueProcessor.refresh_snapshot!(Job.visible_to(Current.user, scope: Job.where(id: job.id)))
-          job.reload.landing_queue_blocked_reason.to_h["key"].to_s
+          job.reload
+          return if reviewed && reviewed != job.attributes.slice(*evidence)
+
+          job.landing_queue_blocked_reason.to_h["key"].to_s
         end
 
 
