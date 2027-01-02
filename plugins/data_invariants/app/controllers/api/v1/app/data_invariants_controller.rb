@@ -40,7 +40,7 @@ module Api
         end
 
         def update_target
-          record = access.targets.find(id(:target_id))
+          record = @selected || access.targets.find(id(:target_id))
           access.actions.authorize_target!(record, :connections)
           save_target(record)
         end
@@ -225,9 +225,10 @@ module Api
 
           kind = DI::InvariantActions::COMMANDS[key]&.first
           deny! unless kind
-          preview = { "create_rule" => "preview", "publish" => "test" }
+          preview = { "create_rule" => "preview", "publish" => "test", "activate" => "test" }
           allowed = request.get? ? [ kind.to_s ] : [ key, preview[key] ]
           deny! unless allowed.include?(action_name)
+          deny! if key == "activate" && action_name == "test" && params.key?(:draft)
           selected_id = id(:"#{kind}_id")
           if request.post? && %w[disable run recheck cancel_check schedule disposition job_policy file_job].include?(key)
             DI::Rule.transaction do
@@ -241,7 +242,7 @@ module Api
               yield
             end
           else
-            actions.resolve!(key, selected_id, params[:revision])
+            @selected = actions.resolve!(key, selected_id, params[:revision])
             yield
           end
         end
@@ -327,6 +328,13 @@ module Api
           options
         end
 
+        def verify_target_revision!(record)
+          return unless params[:intent] == "update_target"
+
+          deny! unless actions.identity(:target, record)[:revision] == params[:revision]
+          access.actions.authorize_target!(record, :connections)
+        end
+
         def save_target(record)
           deny! if params.key?(:adapter) && params[:adapter] != record.adapter
           allowed = %w[name adapter connection_id replica_connection_id confirm_reset]
@@ -337,10 +345,17 @@ module Api
           deny! if params.key?(:connection_id) && ![ String, Integer ].any? { |type| type === params[:connection_id] }
           if params[:connection_id].present?
             DI::ConnectionSelection.new(access.context).bind!(record, name: params[:name], connection_id: id(:connection_id),
-              replica_connection_id: id(:replica_connection_id), confirm_reset: params[:confirm_reset])
+              replica_connection_id: id(:replica_connection_id), confirm_reset: params[:confirm_reset]) { verify_target_revision!(record) }
           else
             deny! if params.key?(:replica_connection_id) || (record.new_record? && record.adapter != "syrus")
-            record.update!(name: params[:name])
+            if record.persisted?
+              record.with_lock do
+                verify_target_revision!(record)
+                record.update!(name: params[:name])
+              end
+            else
+              record.update!(name: params[:name])
+            end
           end
           render json: { target: target_payload(record) }
         end

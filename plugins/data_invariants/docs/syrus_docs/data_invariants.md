@@ -8,6 +8,33 @@ In **Go to…**, search **All** by rule name, pack prefix or numeric rule ID.
 Each result opens a rule you can read and shows its database target. Packs
 have no separate detail page.
 
+## Invariant actions
+
+With Data Invariants enabled, search Actions for **Invariant**. A matching
+detail page supplies the current item. Otherwise choose an eligible item by
+ID, or search for a database target or rule by name. A pack or a historical
+version does not select a rule. If the selection changes, reopen the action
+and check the name and ID before continuing.
+
+- **New target** lets an administrator register a database. Use **Edit target**
+  to rename one or change its connection. Review the reset before rebinding
+  a target with rules.
+- On a database target, **Preview rule** tests draft SQL without saving it.
+  **New rule** tests and saves a first version.
+- On a rule, **Test rule** checks a saved version. **Publish rule** tests and
+  saves a new version while the active version stays unchanged. Press Escape
+  in the confirmation to return to your draft. **Activate rule** lets you
+  test a version, choose cursor handling and confirm activation.
+- **Change schedule** sets the interval in seconds. **Disable rule** stops
+  checks and preserves the cursor and open violations. **Run check** queues
+  a manual check. Administrators can use **Cancel check** on a running attempt.
+- On a violation, **Recheck violation** queues a check of the active rule
+  when the identity still matches. **Classify violation** records a decision
+  and reason without verifying a fix.
+- **Edit job policy** opens the rule’s dedicated policy screen. For an eligible
+  violation, **File corrective job** shows the repository, requested outcome
+  and instructions for review before you confirm.
+
 ## Enable and inspect
 
 Turn on instance beta mode, then enable Credential Store and Data Invariants
