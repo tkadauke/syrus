@@ -2,6 +2,9 @@ module Api
   module V1
     module App
       class JobMetadataController < BaseController
+        include JobActionTarget
+        guard_job_actions add_tag: "addTag", remove_tag: "removeTag", remove_dependency: "removeDependency", remove_epic_dependency: "removeEpicDependency", stack_base: "stack", mark_valid: "valid"
+
         def add_tag
           return unless job = find_mutable_job
 

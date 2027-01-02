@@ -9,6 +9,9 @@ module Api
       # `dispatch_ref_movement_action` MCP tool calls) so this is just an
       # authenticated REST entry point, not a second implementation.
       class JobRefMovementActionsController < BaseController
+        include JobActionTarget
+        guard_job_actions create: "move"
+
         ALLOWED_ACTIONS = %w[send_job_upstream].freeze
 
         def create

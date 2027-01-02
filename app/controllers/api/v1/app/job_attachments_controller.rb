@@ -2,6 +2,9 @@ module Api
   module V1
     module App
       class JobAttachmentsController < BaseController
+        include JobActionTarget
+        guard_job_actions create: "attach", destroy: "detach"
+
         def show
           job = find_readable_job
           attachment = job.job_attachments.find(params[:id])

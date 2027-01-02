@@ -2,6 +2,9 @@ module Api
   module V1
     module App
       class JobPinsController < BaseController
+        include JobActionTarget
+        guard_job_actions create: "pin", destroy: "unpin"
+
         def create
           job = find_job
           Current.user.job_pins.find_or_create_by!(job: job)

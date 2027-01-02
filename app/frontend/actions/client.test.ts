@@ -4,6 +4,12 @@ import { registerActions } from "./providers"
 import { actionHarness, book, fixtureCommand, scope } from "./testing"
 import { adapter, type Choice, type Provider } from "./types"
 
+// Exercise the synthetic library in isolation from auto-discovered server owners.
+vi.mock("./providers", async (original) => {
+  const module = await original<typeof import("./providers")>()
+  return { ...module, providers: (plugins: string[]) => module.providers(plugins).filter(({ id }) => !id.startsWith("core.")) }
+})
+
 vi.mock("../api/client", async (original) => ({ ...(await original<typeof import("../api/client")>()), postJson: vi.fn() }))
 
 beforeEach(() => {
