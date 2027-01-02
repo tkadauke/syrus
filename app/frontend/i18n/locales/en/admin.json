@@ -1,5 +1,9 @@
 {
   "recovery": {
+    "back": "Back",
+    "retry": "Retry",
+    "discovery_failed": "Some recovery commands could not be loaded.",
+    "empty": "No recovery commands are available here.",
     "target_id": "Target ID",
     "lookup": "Find target",
     "work_target": "Work to re-enqueue",

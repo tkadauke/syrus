@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react"
+import { useEffect, useLayoutEffect, useRef, useState } from "react"
 import { useQuery } from "@tanstack/react-query"
 import { fetchBootstrap } from "../api/bootstrap"
 import { Modal } from "../components/Modal"
@@ -9,16 +9,21 @@ import { useActionContext } from "./ActionScope"
 import { ActionClient } from "./client"
 import type { Choice, Row } from "./types"
 
-export function RecoveryActions() {
+type Props = { onOpenChange?: (open: boolean) => void }
+
+export function RecoveryActions({ onOpenChange }: Props) {
   const context = useActionContext()
-  return context ? <RecoveryLauncher key={context.snapshot().accessVersion} /> : null
+  return context ? <RecoveryLauncher onOpenChange={onOpenChange} key={context.snapshot().accessVersion} /> : null
 }
 
-function RecoveryLauncher() {
+function RecoveryLauncher({ onOpenChange }: Props) {
   const context = useActionContext()!
   const { data } = useQuery({ queryKey: ["bootstrap"], queryFn: fetchBootstrap, staleTime: Infinity })
   const { t } = useT("admin")
   const title = t("recovery.group")
+  const discovery = useRef<AbortController | null>(null)
+  const [returnTo, setReturnTo] = useState<Row>()
+  const [incomplete, setIncomplete] = useState(false)
   const lookup = useRef<AbortController | null>(null)
   const [open, setOpen] = useState(false)
   const [client, setClient] = useState<ActionClient>()
@@ -33,7 +38,16 @@ function RecoveryLauncher() {
     setChoices(undefined)
   }
 
+  function back() {
+    setReturnTo(picker)
+    resetLookup()
+    setPicker(undefined)
+  }
+
   function close() {
+    discovery.current?.abort()
+    setReturnTo(undefined)
+    setIncomplete(false)
     setOpen(false)
     setRows(undefined)
     setPicker(undefined)
@@ -42,18 +56,36 @@ function RecoveryLauncher() {
     setRunning(false)
   }
 
+  useLayoutEffect(() => {
+    if (!open) return
+    onOpenChange?.(true)
+    return () => onOpenChange?.(false)
+  }, [open, onOpenChange])
+
   useEffect(() => {
     const owner = new ActionClient(context, { stale: close })
     setClient(owner)
     close()
-    return () => owner.dispose()
+    return () => {
+      discovery.current?.abort()
+      lookup.current?.abort()
+      owner.dispose()
+    }
   }, [context])
 
   async function show() {
     if (!client) return
+    discovery.current?.abort()
+    const request = new AbortController()
+    discovery.current = request
+    setIncomplete(false)
     setRows(undefined)
     setOpen(true)
-    const results = await client.search(title, new AbortController().signal)
+    const results = await client.search(title, request.signal, {
+      include: (id) => id.endsWith(".recovery"),
+      onIncomplete: () => setIncomplete(true)
+    })
+    if (request.signal.aborted) return
     setRows(results.filter((row) => row.group === title && row.flow === "protected"))
   }
 
@@ -84,7 +116,7 @@ function RecoveryLauncher() {
       <Modal
         open={open && !running}
         label={title}
-        onClose={() => client.invalidate()}
+        onClose={picker ? back : () => client.invalidate()}
         className="max-h-[85dvh] w-full max-w-xl space-y-3 overflow-y-auto rounded-[var(--radius-panel)] bg-surface p-4 shadow-lg"
       >
         <div className="flex items-center justify-between gap-2">
@@ -93,7 +125,15 @@ function RecoveryLauncher() {
             {t("recovery.cancel")}
           </Button>
         </div>
-        {failed || rows?.length === 0 ? (
+        {incomplete && !picker && (
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p role="alert">{t("recovery.discovery_failed")}</p>
+            <Button type="button" variant="secondary" onClick={show}>
+              {t("recovery.retry")}
+            </Button>
+          </div>
+        )}
+        {failed ? (
           <p role="alert">{t("recovery.unavailable")}</p>
         ) : picker ? (
           <form
@@ -109,10 +149,15 @@ function RecoveryLauncher() {
               if (!request.signal.aborted) setChoices(matches)
             }}
           >
-            <h3 className="font-semibold">{picker.label}</h3>
+            <div className="flex items-center gap-3">
+              <Button type="button" size="sm" variant="secondary" onClick={back}>
+                {t("recovery.back")}
+              </Button>
+              <h3 className="font-semibold">{picker.label}</h3>
+            </div>
             <label className="block">
               {t("recovery.target_id")}
-              <Input required name="target" autoComplete="off" onChange={resetLookup} />
+              <Input autoFocus required name="target" autoComplete="off" onChange={resetLookup} />
             </label>
             <Button type="submit">{t("recovery.lookup")}</Button>
             {choices?.length === 0 && <p role="alert">{t("recovery.unavailable")}</p>}
@@ -124,11 +169,14 @@ function RecoveryLauncher() {
               ))}
             </div>
           </form>
+        ) : rows?.length === 0 ? (
+          incomplete ? null : <p role="alert">{t("recovery.empty")}</p>
         ) : rows ? (
           <div className="divide-y divide-border text-sm text-text-primary">
             {rows.map((row) => (
               <button
                 key={row.id}
+                autoFocus={returnTo === row}
                 type="button"
                 disabled={!!row.disabled}
                 onClick={() => choose(row)}

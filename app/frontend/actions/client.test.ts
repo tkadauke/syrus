@@ -186,3 +186,20 @@ it("retires a confirmation even when the next lookup returns the same cached cho
   expect(client.prepare(row, null, first)).toBeUndefined()
   expect(await client.prepare(row, null, second)!.execute(true)).toMatchObject({ status: "completed" })
 })
+
+it("reports partial discovery while keeping healthy commands usable", async () => {
+  const remove = registerActions("action_library", "offline", async () => {
+    throw new Error("offline")
+  })!
+  onTestFinished(remove)
+  const { client, signal } = setup()
+  const onIncomplete = vi.fn()
+  const [row] = await client.search("renew", signal, { onIncomplete })
+  expect(onIncomplete).toHaveBeenCalled()
+  expect(await client.prepare(row)?.execute(true)).toMatchObject({ status: "completed" })
+
+  const scopedFailure = vi.fn()
+  const [available] = await client.search("renew", signal, { include: (id) => id === "action_library.loans", onIncomplete: scopedFailure })
+  expect(available.label).toBe("Renew loan")
+  expect(scopedFailure).not.toHaveBeenCalled()
+})
