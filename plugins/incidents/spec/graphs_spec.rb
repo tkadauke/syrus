@@ -95,6 +95,7 @@ RSpec.describe "Incident evidence graphs", type: :request do
       expect(invoke("update_incident_graph", **batch.merge(add: [ { name: "Write", points: [ [ 5000, 1 ] ], unit: "ms" } ])).error?).to be(true)
       lines = 4.times.map { |i| { name: "Series #{i}", unit: "ms", points: Array.new(2000) { |t| [ t, 12345 ] } } }
       expect(invoke("update_incident_graph", **write.merge(series: lines)).error?).to be(true)
+      expect(invoke("publish_incident_graph", **payload.merge(write, series: lines)).error?).to be(true)
       expect(call_tool("read_incident_graph", id:)["latest"]).to eq(1)
     end
 
@@ -115,6 +116,24 @@ RSpec.describe "Incident evidence graphs", type: :request do
       expect(response.status).to eq(200)
       expect(invoke("update_incident_graph", **import).error?).to be(true)
       expect(invoke("update_incident_graph", **import.merge(idempotency_key: "new", expected_version: 2)).error?).to be(true)
+    end
+
+    it "links full graph publications, lists and historical reads to their returned versions" do
+      chat = ChatSession.create!(user:, repository: repo)
+      args = { incident: incident.display_id }
+      requests = [
+        [ "publish_incident_graph", payload.merge(write), 2 ],
+        [ "read_incident_graphs", {}, 2 ],
+        [ "read_incident_graphs", { graph: id, version: 1 }, 1 ]
+      ]
+      requests.each do |name, fields, version|
+        result = Incidents::ChatToolSet.new.handle(name, args.merge(fields), { chat_session: chat })
+        expect(result.error?).to be_falsey
+        stored = ToolTranscriptFilter.new.chat_result(result.content, chat.id)
+        expect(stored).not_to eq(ToolPayloadRedactor::REDACTED), "#{name} lost its private graph link"
+        get "/api/v1/app/incident_graph_cards/#{chat.id}", params: { token: JSON.parse(stored).fetch("private_card") }
+        expect(response.parsed_body.fetch("links")).to eq([ [ id, version ] ])
+      end
     end
 
     it "keeps evidence out of transcript results and resolves only accessible snapshot links" do
