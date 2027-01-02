@@ -1201,7 +1201,11 @@ function SidebarHeader({
               ) : null}
             </button>
             {menuOpen ? (
-              <div className="absolute right-0 top-full z-40 mt-2 w-48 rounded border border-border bg-surface py-1 text-sm shadow-lg" ref={menuRef} role="menu">
+              <div
+                className="absolute right-0 top-full z-40 mt-2 w-48 rounded border border-border bg-surface py-1 text-sm shadow-lg"
+                ref={menuRef}
+                role="menu"
+              >
                 {[
                   t("sidebar_actions.report_bug"),
                   t("sidebar_actions.connection"),
