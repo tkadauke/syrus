@@ -61,7 +61,7 @@ function PodsTable({ clusterId, namespace }: { clusterId: ClusterTarget; namespa
   const detail = useResourceDetail()
   const params = new URLSearchParams(useLocation().search)
   const filtering = params.get("operation") === "pods"
-  const { query, setQuery } = useTableSearch(filtering ? params.get("filter") ?? "" : "")
+  const { query, setQuery } = useTableSearch(filtering ? (params.get("filter") ?? "") : "")
   const pods = useQuery({
     queryKey: ["k8s_cluster", "pods", clusterId, namespace],
     queryFn: () => fetchKubernetesPods(clusterId, namespace)
