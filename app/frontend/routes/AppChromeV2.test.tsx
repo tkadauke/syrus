@@ -32,10 +32,13 @@ const searchMetadata: AdminSearchMetadata = {
     { key: "notification", table_name: "notifications", archivable: false },
     { key: "log", table_name: "job_logs", archivable: true }
   ],
-  users: [4], teams: [{ id: 2, per_page: 1, members: [3, 8] }], registries: [7],
+  users: [4],
+  teams: [{ id: 2, per_page: 1, members: [3, 8] }],
+  registries: [7],
   features: [{ slug: "sample", name: "Sample flag", experimental: false }],
   plugins: [{ name: "example", label: "Example", toggle: true, experimental: false, fields: [{ key: "limit", label: "Worker limit" }] }],
-  policy: ["cpus"], severities: ["critical"],
+  policy: ["cpus"],
+  severities: ["critical"],
   sources: [
     { key: "source_host", path_scoped: false, ecosystem_configurable: false, requirable: false },
     { key: "internal_mirror", path_scoped: false, ecosystem_configurable: true, requirable: true }
@@ -3772,10 +3775,11 @@ describe("AdminNav grouped navigation", () => {
   it("opens a nested conditional control from an Admin link after its rule loads", async () => {
     vi.spyOn(window, "fetch").mockImplementation(async (input) => {
       if (String(input).endsWith("/plugin_pages")) return jsonResponse({ pages: [], settings: searchMetadata })
-      if (String(input).endsWith("/runtime_image_build_network_rules")) return jsonResponse({
-        source_classes: searchMetadata.sources,
-        rules: [{ id: 42, source_class: "internal_mirror", enabled: true, host: "example.org", port: 443, required: false, ecosystem: "npm" }]
-      })
+      if (String(input).endsWith("/runtime_image_build_network_rules"))
+        return jsonResponse({
+          source_classes: searchMetadata.sources,
+          rules: [{ id: 42, source_class: "internal_mirror", enabled: true, host: "example.org", port: 443, required: false, ecosystem: "npm" }]
+        })
       return jsonResponse({})
     })
     renderAppChrome(<EnvironmentNetworkRules />, { initialEntries: ["/app-shell/admin/environment_policy/network_rules#network-42-required_mirror"] })
@@ -3786,10 +3790,23 @@ describe("AdminNav grouped navigation", () => {
   })
 
   it("restores the destination accordion and selects a contributed field on mobile", async () => {
-    const page = { id: "sample.page", label: "Samples", path: "/admin/sample", paths: ["/admin/sample"], group_id: "system", order: 1,
-      settings: [{ id: "sample-size", label: "Sample size" }] }
+    const page = {
+      id: "sample.page",
+      label: "Samples",
+      path: "/admin/sample",
+      paths: ["/admin/sample"],
+      group_id: "system",
+      order: 1,
+      settings: [{ id: "sample-size", label: "Sample size" }]
+    }
     vi.spyOn(window, "fetch").mockImplementation(async () => jsonResponse({ pages: [page] }))
-    renderAppChrome(<label data-setting="sample-size">Size<input defaultValue="7" /></label>, { initialEntries: ["/admin"] })
+    renderAppChrome(
+      <label data-setting="sample-size">
+        Size
+        <input defaultValue="7" />
+      </label>,
+      { initialEntries: ["/admin"] }
+    )
     const desktop = await screen.findByRole("navigation", { name: "Admin" })
     const mobile = screen.getAllByRole("combobox", { name: "Search admin pages and settings" }).find((input) => !desktop.contains(input))!
     fireEvent.change(mobile, { target: { value: "sample size" } })
@@ -3810,8 +3827,15 @@ describe("AdminNav grouped navigation", () => {
   })
 
   it("ignores a plugin field link when its frontend contribution is unavailable", async () => {
-    const page = { id: "gone.page", component: "gone/Missing", label: "Missing page", path: "/admin/gone", paths: ["/admin/gone"], order: 1,
-      settings: [{ id: "gone-row", label: "Missing field" }] }
+    const page = {
+      id: "gone.page",
+      component: "gone/Missing",
+      label: "Missing page",
+      path: "/admin/gone",
+      paths: ["/admin/gone"],
+      order: 1,
+      settings: [{ id: "gone-row", label: "Missing field" }]
+    }
     vi.spyOn(window, "fetch").mockImplementation(async () => jsonResponse({ pages: [page] }))
     renderAppChrome(<section data-setting="gone-row">Example panel</section>, { initialEntries: ["/admin/gone#gone-row"] })
     const navigation = await screen.findByRole("navigation", { name: "Admin" })
@@ -3824,7 +3848,8 @@ describe("AdminNav grouped navigation", () => {
   it("ignores direct links for unavailable contributions and hidden feature controls", async () => {
     vi.spyOn(window, "fetch").mockImplementation(async () => jsonResponse({ pages: [], settings: searchMetadata }))
     renderAppChrome(<article data-setting="feature-sample">Hidden</article>, {
-      initialEntries: ["/admin/features#feature-sample"], bootstrap: bootstrapPayload({ feature_flags: {} })
+      initialEntries: ["/admin/features#feature-sample"],
+      bootstrap: bootstrapPayload({ feature_flags: {} })
     })
     const desktop = await screen.findByRole("navigation", { name: "Admin" })
     fireEvent.change(within(desktop).getByRole("combobox"), { target: { value: "Worker limit" } })
@@ -3853,8 +3878,14 @@ describe("AdminNav grouped navigation", () => {
     const page = within(results).getByRole("option", { name: /Retention Settings Page/i })
     expect(page).toHaveAttribute("aria-selected", "true")
     expect(page).toHaveAttribute("href", "/admin/retention_settings")
-    expect(await within(results).findByRole("option", { name: /Retention window for notifications/ })).toHaveAttribute("href", "/admin/retention_settings#retention-value-notification")
-    expect(within(results).getByRole("option", { name: /Infinite retention · job_logs/ })).toHaveAttribute("href", "/admin/retention_settings#retention-infinite-log")
+    expect(await within(results).findByRole("option", { name: /Retention window for notifications/ })).toHaveAttribute(
+      "href",
+      "/admin/retention_settings#retention-value-notification"
+    )
+    expect(within(results).getByRole("option", { name: /Infinite retention · job_logs/ })).toHaveAttribute(
+      "href",
+      "/admin/retention_settings#retention-infinite-log"
+    )
     const input = within(navigation).getByRole("combobox")
     fireEvent.keyDown(input, { key: "ArrowDown" })
     expect(input).toHaveAttribute("aria-activedescendant", within(results).getAllByRole("option")[1].id)

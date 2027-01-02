@@ -56,15 +56,21 @@ afterEach(() => vi.restoreAllMocks())
 
 describe("ConnectedAccountsAdmin", () => {
   it("selects the linked managed provider after loading and hides provider-owned fields", async () => {
-    vi.spyOn(window, "fetch").mockResolvedValue(jsonResponse({ providers: [
-      { provider_key: "first", display_name: "First", managed_settings: false },
-      { provider_key: "second", display_name: "Second", managed_settings: true, client_id: "second-client" }
-    ] }))
-    render(<QueryClientProvider client={new QueryClient()}>
-      <AdminDestination.Provider value={{ id: "account-second-client_id", key: "jump" }}>
-        <ConnectedAccountsAdmin />
-      </AdminDestination.Provider>
-    </QueryClientProvider>)
+    vi.spyOn(window, "fetch").mockResolvedValue(
+      jsonResponse({
+        providers: [
+          { provider_key: "first", display_name: "First", managed_settings: false },
+          { provider_key: "second", display_name: "Second", managed_settings: true, client_id: "second-client" }
+        ]
+      })
+    )
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <AdminDestination.Provider value={{ id: "account-second-client_id", key: "jump" }}>
+          <ConnectedAccountsAdmin />
+        </AdminDestination.Provider>
+      </QueryClientProvider>
+    )
     expect(await screen.findByDisplayValue("second-client")).toHaveAttribute("aria-label", "Client ID")
     expect(screen.getByRole("combobox")).toHaveValue("second")
     expect(screen.queryByLabelText("Scope catalog")).not.toBeInTheDocument()

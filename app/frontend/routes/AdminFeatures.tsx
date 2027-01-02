@@ -4,13 +4,7 @@ import { Toggle } from "../components/Toggle"
 import { Button } from "../components/Button"
 import { PanelMessage } from "../components/PanelMessage"
 import { TonePill } from "../components/StatusPill"
-import {
-  enableBetaModeForInstance,
-  fetchAdminFeatures,
-  updateAdminFeature,
-  type AdminFeature,
-  type AdminFeaturesPayload
-} from "../api/adminFeatures"
+import { enableBetaModeForInstance, fetchAdminFeatures, updateAdminFeature, type AdminFeature, type AdminFeaturesPayload } from "../api/adminFeatures"
 import { useT } from "../hooks/useT"
 import { usePageTitle } from "../hooks/usePageTitle"
 import { errorMessage } from "../lib/errorMessage"
@@ -65,7 +59,9 @@ function FeaturesView({ payload }: { payload: AdminFeaturesPayload }) {
           <section aria-label={categoryLabel} className="space-y-3" key={category.category}>
             <SectionHeading>{categoryLabel}</SectionHeading>
             <div className="grid gap-3 md:grid-cols-2">
-              {category.features.map((feature) => <FeatureCard betaModeEnabled={payload.beta_mode_enabled === true} feature={feature} key={feature.slug} />)}
+              {category.features.map((feature) => (
+                <FeatureCard betaModeEnabled={payload.beta_mode_enabled === true} feature={feature} key={feature.slug} />
+              ))}
             </div>
           </section>
         )
@@ -103,9 +99,7 @@ function FeatureCard({ feature, betaModeEnabled }: { feature: AdminFeature; beta
   })
 
   const featureName = feature.name_i18n_key ? t(feature.name_i18n_key, { defaultValue: feature.name }) : feature.name
-  const featureDescription = feature.description_i18n_key
-    ? t(feature.description_i18n_key, { defaultValue: feature.description ?? "" })
-    : feature.description
+  const featureDescription = feature.description_i18n_key ? t(feature.description_i18n_key, { defaultValue: feature.description ?? "" }) : feature.description
   const betaEnableBlocked = feature.experimental && !feature.enabled && !betaModeEnabled
 
   return (
@@ -119,12 +113,7 @@ function FeatureCard({ feature, betaModeEnabled }: { feature: AdminFeature; beta
           <p className="mt-1 break-all font-mono text-xs text-gray-500 dark:text-gray-400">{feature.slug}</p>
         </div>
         {betaEnableBlocked ? (
-          <Button
-            className="shrink-0"
-            disabled={optIn.isPending}
-            onClick={() => optIn.mutate()}
-            variant="secondary"
-          >
+          <Button className="shrink-0" disabled={optIn.isPending} onClick={() => optIn.mutate()} variant="secondary">
             {optIn.isPending ? t("features.saving") : t("features.enable_beta_mode")}
           </Button>
         ) : (
@@ -139,8 +128,16 @@ function FeatureCard({ feature, betaModeEnabled }: { feature: AdminFeature; beta
       </div>
       {featureDescription ? <p className="mt-3 text-sm leading-6 text-gray-600 dark:text-gray-300">{featureDescription}</p> : null}
       {betaEnableBlocked ? <p className="mt-3 text-sm leading-6 text-gray-600 dark:text-gray-300">{t("features.beta_mode_opt_in_body")}</p> : null}
-      {optIn.isError ? <p className="mt-3 text-sm text-red-700 dark:text-red-300" role="alert">{errorMessage(optIn.error, t("features.error_update"))}</p> : null}
-      {toggleFeature.isError ? <p className="mt-3 text-sm text-red-700 dark:text-red-300" role="alert">{errorMessage(toggleFeature.error, t("features.error_update"))}</p> : null}
+      {optIn.isError ? (
+        <p className="mt-3 text-sm text-red-700 dark:text-red-300" role="alert">
+          {errorMessage(optIn.error, t("features.error_update"))}
+        </p>
+      ) : null}
+      {toggleFeature.isError ? (
+        <p className="mt-3 text-sm text-red-700 dark:text-red-300" role="alert">
+          {errorMessage(toggleFeature.error, t("features.error_update"))}
+        </p>
+      ) : null}
     </article>
   )
 }
@@ -156,7 +153,7 @@ function updateCachedFeature(payload: AdminFeaturesPayload | undefined, slug: st
     ...payload,
     categories: payload.categories.map((category) => ({
       ...category,
-      features: category.features.map((feature) => feature.slug === slug ? { ...feature, enabled } : feature)
+      features: category.features.map((feature) => (feature.slug === slug ? { ...feature, enabled } : feature))
     }))
   }
 }

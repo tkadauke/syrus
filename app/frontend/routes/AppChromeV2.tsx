@@ -1517,11 +1517,15 @@ function AdminNav({
   const adminNavItems = useMemo(() => buildAdminNavItems(featureFlags, metadata?.pages ?? [], t), [featureFlags, metadata, t])
   const { overviewItem, groups, ungroupedExtensions } = adminNavItems
   const pages = useMemo(() => {
-    const unavailable = new Set(metadata?.pages?.filter((page) => {
-      if (!page.component) return false
-      const [plugin, component] = page.component.split("/")
-      return !getPluginContribution("admin_page", plugin, component)
-    }).map((page) => page.path))
+    const unavailable = new Set(
+      metadata?.pages
+        ?.filter((page) => {
+          if (!page.component) return false
+          const [plugin, component] = page.component.split("/")
+          return !getPluginContribution("admin_page", plugin, component)
+        })
+        .map((page) => page.path)
+    )
     return adminSearchPages(adminNavItems, t, metadata?.settings).filter((page) => !unavailable.has(page.to))
   }, [adminNavItems, t, metadata])
   const { content, target } = useAdminDestination(pages, normalizedPath)

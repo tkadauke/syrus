@@ -430,7 +430,11 @@ function PluginRegistriesPanel() {
       {registries.isPending ? <p className="mt-2 text-sm text-text-secondary">{t("plugins.registries.loading")}</p> : null}
       <div className="mt-3 space-y-2">
         {registries.data?.registries?.map((registry) => (
-          <div className="rounded border border-border p-3" data-setting={registry.read_only ? undefined : `registry-${registry.id}`} key={`${registry.id}-${registry.url}`}>
+          <div
+            className="rounded border border-border p-3"
+            data-setting={registry.read_only ? undefined : `registry-${registry.id}`}
+            key={`${registry.id}-${registry.url}`}
+          >
             <div className="flex flex-wrap items-center gap-2">
               <strong>{registry.name}</strong>
               {registry.canonical ? <span className="rounded-full bg-surface-secondary px-2 py-0.5 text-xs">{t("plugins.registries.canonical")}</span> : null}
@@ -474,7 +478,8 @@ function PluginRegistriesPanel() {
         }}
       >
         <Input
-          data-setting="registry-url" aria-label={t("plugins.registries.url")}
+          data-setting="registry-url"
+          aria-label={t("plugins.registries.url")}
           onChange={(event) => {
             setUrl(event.target.value)
             setConfirming(false)
@@ -485,7 +490,8 @@ function PluginRegistriesPanel() {
           value={url}
         />
         <Input
-          data-setting="registry-name" aria-label={t("plugins.registries.name")}
+          data-setting="registry-name"
+          aria-label={t("plugins.registries.name")}
           onChange={(event) => {
             setName(event.target.value)
             setConfirming(false)

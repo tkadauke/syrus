@@ -111,11 +111,25 @@ function CoworkerEnvironmentRecoveryCard({ payload, onNotice }: { payload: Reten
       >
         <label className="text-xs text-text-secondary">
           {t("retention_settings.rollback_count_label")}
-          <Input id="retention-rollback" className="mt-1 w-32" min={0} onChange={(event) => setRollbackCount(event.target.value)} type="number" value={rollbackCount} />
+          <Input
+            id="retention-rollback"
+            className="mt-1 w-32"
+            min={0}
+            onChange={(event) => setRollbackCount(event.target.value)}
+            type="number"
+            value={rollbackCount}
+          />
         </label>
         <label className="text-xs text-text-secondary">
           {t("retention_settings.launch_failure_threshold_label")}
-          <Input id="retention-launch-failure" className="mt-1 w-32" min={1} onChange={(event) => setFailureThreshold(event.target.value)} type="number" value={failureThreshold} />
+          <Input
+            id="retention-launch-failure"
+            className="mt-1 w-32"
+            min={1}
+            onChange={(event) => setFailureThreshold(event.target.value)}
+            type="number"
+            value={failureThreshold}
+          />
         </label>
         <Button disabled={save.isPending} size="sm" type="submit">
           {save.isPending ? t("retention_settings.saving") : t("retention_settings.save")}
