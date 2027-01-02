@@ -8,15 +8,22 @@ RSpec.describe "Whiteboard frontend locales", type: :unit do
     JSON.parse(File.read(locale_root.join(name, "whiteboard.json")))
   end
 
+  def flatten(value, prefix = nil)
+    value.each_with_object({}) do |(key, child), result|
+      path = [prefix, key].compact.join(".")
+      child.is_a?(Hash) ? result.merge!(flatten(child, path)) : result[path] = child
+    end
+  end
+
   def interpolation_tokens(value)
     value.scan(/{{[^}]+}}/).sort
   end
 
   it "keeps locale keys, plural pairs, and interpolation tokens aligned with English" do
-    english = locale("en")
+    english = flatten(locale("en"))
 
     %w[de la].each do |name|
-      translated = locale(name)
+      translated = flatten(locale(name))
       expect(translated.keys).to match_array(english.keys),
         "Align #{name}/whiteboard.json keys with en/whiteboard.json"
 
