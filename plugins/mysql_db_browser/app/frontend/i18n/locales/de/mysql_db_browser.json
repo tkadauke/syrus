@@ -1,4 +1,16 @@
 {
+  "actions": {
+    "group": "Datenbank",
+    "create": "Verbindung erstellen",
+    "edit": "Verbindung bearbeiten",
+    "remove": "Verbindung entfernen",
+    "test": "Verbindung testen",
+    "choose_database": "Datenbank auswählen",
+    "choose_table": "Tabelle auswählen",
+    "build": "Abfrage erstellen",
+    "execute": "Abfrage ausführen",
+    "stale": "Dieses Ziel ist nicht mehr verfügbar. Wähle erneut."
+  },
   "nav_db_browser": "DB-Browser",
   "heading": "DB-Browser",
   "description": "Verwalte MySQL- und PostgreSQL-Verbindungen, durchsuche Tabellen und führe Abfragen aus.",

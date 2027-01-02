@@ -115,6 +115,21 @@ describe("AdminMysql", () => {
     expect(within(processPanel).getByRole("button", { name: "Move Command down" })).toBeInTheDocument()
   })
 
+  it("reviews a selected thread and sends its revision only after confirmation", async () => {
+    const fetchSpy = vi.spyOn(window, "fetch").mockImplementation(async (url, init) => {
+      if (String(url).includes("review_thread=")) return jsonResponse({ process: { id: 12, info: "SELECT ?" } })
+      if (init?.method === "POST") return jsonResponse({ killed: true, thread_id: 12 })
+      return jsonResponse(mysqlPayload())
+    })
+    renderRoute(<AdminMysql />, "/admin/mysql#terminate=12&revision=checked")
+    fireEvent.click(await screen.findByRole("button", { name: "Terminate query" }))
+    const dialog = await screen.findByRole("dialog")
+    expect(fetchSpy.mock.calls.some(([, init]) => init?.method === "POST")).toBe(false)
+    fireEvent.click(within(dialog).getByRole("button", { name: "Confirm" }))
+    expect(await screen.findByText("Killed query for thread 12.")).toBeInTheDocument()
+    expect(JSON.parse(String(fetchSpy.mock.calls.find(([, init]) => init?.method === "POST")?.[1]?.body))).toEqual({ thread_id: 12, revision: "checked" })
+  })
+
   it("opens the shared confirm dialog before killing the current query", async () => {
     const fetchSpy = vi.spyOn(window, "fetch").mockImplementation((input, init) => {
       const path = String(input)
@@ -163,10 +178,10 @@ describe("AdminMysql", () => {
   })
 })
 
-function renderRoute(children: ReactNode) {
+function renderRoute(children: ReactNode, entry = "/app-shell/admin/mysql") {
   render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-      <MemoryRouter initialEntries={["/app-shell/admin/mysql"]}>{children}</MemoryRouter>
+      <MemoryRouter initialEntries={[entry]}>{children}</MemoryRouter>
     </QueryClientProvider>
   )
 }

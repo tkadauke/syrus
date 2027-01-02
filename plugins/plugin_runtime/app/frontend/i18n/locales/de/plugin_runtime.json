@@ -1,4 +1,13 @@
 {
+  "actions": {
+    "group": "Dienst",
+    "start": "Dienst starten",
+    "stop": "Dienst stoppen",
+    "restart": "Dienst neu starten",
+    "logs": "Dienstprotokolle anzeigen",
+    "remove": "Volume entfernen",
+    "stale": "Dieses Ziel ist nicht mehr verfügbar. Wähle erneut."
+  },
   "nav_plugin_services": "Plugin-Dienste",
   "heading": "Plugin-Dienste",
   "description": "Container, die Plugins über Plugin Runtime betreiben. Ein angehaltener Dienst bleibt angehalten, bis du ihn wieder startest; solange arbeitet sein Plugin ohne ihn weiter.",

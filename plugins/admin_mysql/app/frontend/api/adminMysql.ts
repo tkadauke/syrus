@@ -104,6 +104,11 @@ export function fetchAdminMysql(limit = 50, sections = "live", includeIdle = fal
   return getJson<Partial<MysqlSnapshot> & Pick<MysqlSnapshot, "available" | "generated_at">>(`/api/v1/app/admin/mysql?${params.toString()}`)
 }
 
-export function killMysqlQuery(threadId: number) {
-  return postJson<MysqlKillQueryResult>("/api/v1/app/admin/mysql/kill_query", { thread_id: threadId })
+export function reviewMysqlQuery(thread: string, revision: string) {
+  const params = new URLSearchParams({ review_thread: thread, revision })
+  return getJson<{ process: MysqlProcess | null }>(`/api/v1/app/admin/mysql?${params}`)
+}
+
+export function killMysqlQuery(threadId: number, revision?: string) {
+  return postJson<MysqlKillQueryResult>("/api/v1/app/admin/mysql/kill_query", { thread_id: threadId, revision })
 }

@@ -1,4 +1,9 @@
 {
+  "actions": {
+    "group": "Database",
+    "terminate": "Terminate query",
+    "stale": "This target is no longer available. Choose again."
+  },
   "nav_mysql": "MySQL",
   "page_title": "MySQL — Admin",
   "heading": "MySQL",

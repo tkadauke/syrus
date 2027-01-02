@@ -188,4 +188,43 @@ RSpec.describe "API: admin plugin services", type: :request do
     expect(response).to have_http_status(:forbidden)
     expect(json.dig("error", "code")).to eq("forbidden")
   end
+
+  it "only offers applicable service Actions and refuses a changed container after confirmation" do
+    sign_in_as(admin)
+    service = { service: "git-mirror", state: "running", container_id: "original" }
+    live = stub_request(:get, "#{manager}/v1/services")
+    live.to_return(status: 200, body: { services: [ service ] }.to_json)
+    params = { account: admin.id, provider: "plugin_runtime.services", route: "/", selection: [], query: "mirror" }
+    post "/api/v1/app/actions/lookup", params: params.merge(command: "start"), as: :json
+    expect(json).to include("failed" => false, "rows" => [])
+    post "/api/v1/app/actions/lookup", params: params.merge(command: "stop"), as: :json
+    target = json.fetch("rows").sole
+    expect(target).to include("id" => "git-mirror", "type" => "service")
+    post "/api/v1/app/actions/discover", params: params.merge(current: target.except("label")), as: :json
+    expect(json.fetch("rows")).to include(include("key" => "start", "disabled" => be_present), include("key" => "stop", "disabled" => nil))
+    stub_request(:get, "#{manager}/v1/services").to_return(status: 200, body: { services: [ service.merge(container_id: "replacement") ] }.to_json)
+    post "/api/v1/app/admin/plugin_services/git-mirror/stop", params: { account: admin.id, revision: target.fetch("revision") }, as: :json
+    expect(response).to have_http_status(:conflict)
+    expect(PluginRuntime::Holds).not_to be_held("git-mirror")
+    post "/api/v1/app/actions/lookup", params: params.merge(command: "stop"), as: :json
+    fresh = json.fetch("rows").sole
+    stub_request(:post, "#{manager}/v1/services/git-mirror/stop")
+      .to_return(status: 200, body: { service: "git-mirror", state: "stopped" }.to_json)
+    post "/api/v1/app/admin/plugin_services/git-mirror/stop", params: { account: admin.id, revision: fresh.fetch("revision") }, as: :json
+    expect(response).to have_http_status(:ok)
+    expect(PluginRuntime::Holds).to be_held("git-mirror")
+  end
+
+  it "restricts volume Actions to unused rows and checks again before deletion" do
+    sign_in_as(admin)
+    volume = { name: "cache", in_use: false }
+    stub_request(:get, "#{manager}/v1/volumes").to_return(status: 200, body: { volumes: [ volume, { name: "live", in_use: true } ] }.to_json)
+    post "/api/v1/app/actions/lookup", params: { account: admin.id, provider: "plugin_runtime.services", route: "/",
+      selection: [], command: "remove", query: "" }, as: :json
+    target = json.fetch("rows").sole
+    expect(target).to include("type" => "volume", "id" => "cache")
+    stub_request(:get, "#{manager}/v1/volumes").to_return(status: 200, body: { volumes: [ volume.merge(in_use: true) ] }.to_json)
+    delete "/api/v1/app/admin/plugin_services/volumes/cache", params: { account: admin.id, revision: target["revision"] }
+    expect(response).to have_http_status(:conflict)
+  end
 end
