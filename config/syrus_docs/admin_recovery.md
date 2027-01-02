@@ -2,7 +2,10 @@
 
 ## Recovery commands in Actions
 
-Open **Recovery** in the Job toolbar or in Chat settings. Select a command.
+Open **Recovery** in the Job toolbar or in Chat settings. If some commands
+fail to load, choose **Retry** to refresh the list. In the target picker,
+choose **Back** or press Escape to return to the commands.
+
 For a target outside the current page, enter its ID, choose **Find target**
 and select the matching record. For **Re-enqueue work**, choose a queued
 Run or a queued Workflow still waiting for its first Run. If that Workflow

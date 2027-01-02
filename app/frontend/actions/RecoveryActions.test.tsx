@@ -80,3 +80,20 @@ it("hides the recovery launcher from non-admins", () => {
   setup(false)
   expect(screen.queryByRole("button", { name: "Recovery" })).toBeNull()
 })
+
+it("lets the operator retry failed discovery without closing Recovery", async () => {
+  setup()
+  vi.mocked(postJson).mockResolvedValueOnce({ rows: [], failed: true })
+  fireEvent.click(await screen.findByRole("button", { name: "Recovery" }))
+  fireEvent.click(await screen.findByRole("button", { name: "Retry" }))
+  expect(await screen.findByRole("button", { name: "Re-enqueue work" })).toBeEnabled()
+  expect(screen.queryByRole("alert")).toBeNull()
+})
+
+it("keeps successful empty discovery distinct from a failed request", async () => {
+  setup()
+  vi.mocked(postJson).mockResolvedValueOnce({ rows: [] })
+  fireEvent.click(await screen.findByRole("button", { name: "Recovery" }))
+  expect(await screen.findByRole("alert")).toHaveTextContent("No recovery commands")
+  expect(screen.queryByRole("button", { name: "Retry" })).toBeNull()
+})

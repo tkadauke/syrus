@@ -117,13 +117,13 @@ export class ActionClient {
     this.choices.clear()
   }
 
-  async search(query: string, cancel: AbortSignal) {
+  async search(query: string, cancel: AbortSignal, options?: { include?: (provider: string) => boolean; onIncomplete?: () => void }) {
     this.clear()
     const context = this.context.snapshot()
     if (this.closed || !context.account || query.length > 256 || !valid(context.selection)) return []
     const signal = AbortSignal.any([cancel, this.epoch.signal])
     const terms = query.trim().toLocaleLowerCase().split(/\s+/)
-    const sources = providers(context.plugins)
+    const sources = providers(context.plugins).filter(({ id }) => options?.include?.(id) ?? true)
     const batches: Entry[][] = []
     const budget = AbortSignal.any([signal, AbortSignal.timeout(3000)])
     let next = 0
@@ -149,6 +149,8 @@ export class ActionClient {
     }
     await Promise.all(Array.from({ length: Math.min(4, sources.length) }, worker))
     if (signal.aborted) return []
+    // A missing batch failed or ran out of time. An empty batch completed successfully.
+    if (sources.some((_, index) => !batches[index])) options?.onIncomplete?.()
     for (const entry of batches.flat().slice(0, limit)) this.entries.set(entry.row, entry)
     return [...this.entries.keys()]
   }
