@@ -32,7 +32,7 @@ models:
   - path: app/models/runtime_control_lease.rb
     owner: RuntimeControlLease
     method: self.abort_agent_control!
-    sha: 19489019ed834aaf
+    sha: 535547a10d1fa9fe
   - path: app/services/runtime_sessions/operation.rb
     owner: Operation
     method: call_provider_with_control

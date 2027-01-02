@@ -878,7 +878,8 @@ session and globally, and end when the session stops or fails.
 
 With an active session selected in the Runtime panel, Actions can capture a
 frame or download the available logs (up to 100 pages). **Take control**
-asks for confirmation before interrupting agent control. **Release control**
+asks for confirmation before taking over agent input. If the input lease
+changes, select the action again. Builds continue running. **Release control**
 returns your input lease to the pool. Switching sessions cancels pending
 confirmations.
 

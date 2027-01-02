@@ -808,6 +808,23 @@ describe("RuntimePanel control lease heartbeat", () => {
   })
 })
 
+it("rejects Capture frame (440) when the provider reports a failure", async () => {
+  const harness = actionHarness({ source: "browser", commands: () => [] })
+  onTestFinished(harness.dispose)
+  const session = sessionFixture()
+  mockFetch((url) => {
+    if (url.endsWith("/discover")) return jsonResponse({ rows: [{ key: "capture" }] })
+    if (url.endsWith("/capture")) return jsonResponse({ error: { code: "capture_failed" } }, 422)
+    return jsonResponse({ runtime_sessions: [session] })
+  })
+  renderPanel()
+  await screen.findByText("Browser")
+  harness.context.publish({ focus: runtimeTarget(8, session) })
+  const [capture] = await harness.search("Capture frame")
+  await expect(harness.client.prepare(capture)!.execute()).rejects.toMatchObject({ status: 422, code: "capture_failed" })
+  expect(screen.getByText("Browser")).toBeVisible()
+})
+
 it("binds Runtime Actions 438–441 to the selected live session, updates its controls and downloads paged logs", async () => {
   const harness = actionHarness({ source: "browser", commands: () => [] })
   onTestFinished(harness.dispose)
