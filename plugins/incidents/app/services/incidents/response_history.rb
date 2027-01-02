@@ -3,9 +3,26 @@ module Incidents
   # request is never evidence of a human-confirmed end of impact.
   class ResponseHistory
     def self.events(incident)
-      DecisionEvent.where(result_incident_id: incident.id).or(
-        DecisionEvent.where(outcome: "recorded", decision_request_id: DecisionRequest.where(incident: incident).where.not(action: "draft_review").select(:id))
+      events_for([ incident.id ])
+    end
+
+    def self.events_for(ids)
+      DecisionEvent.where(result_incident_id: ids).or(
+        DecisionEvent.where(outcome: "recorded", decision_request_id: DecisionRequest.where(incident_id: ids).where.not(action: "draft_review").select(:id))
       ).where(outcome: %w[accepted recorded attached])
+    end
+
+    def self.peak_levels(records)
+      peaks = records.to_h { |record| [ record.id, record.level ] }
+      # Match the per-event peak calculation without loading proposal bodies
+      # or audience lists for every historical revision in a picker page.
+      owner = Arel.sql("COALESCE(incident_decision_events.result_incident_id, incident_decision_requests.incident_id)")
+      previous = Arel.sql("MIN(incident_decision_requests.audience_preview ->> '$.previous_level')")
+      proposed = Arel.sql("MIN(incident_decision_requests.proposal ->> '$.level')")
+      events_for(peaks.keys).joins(:decision_request).group(owner).pluck(owner, previous, proposed).each do |id, before, after|
+        peaks[id] = [ peaks[id], before, after ].compact.min
+      end
+      peaks
     end
 
     def self.latest_id(incident) = events(incident).maximum(:id)
