@@ -1820,6 +1820,68 @@ RSpec.describe "API: /api/v1/app/chats", :ci_only, type: :request do
     expect(chat.reload.title).to eq("a" * 120)
   end
 
+  describe "PATCH /api/v1/app/chats/:id/unarchive" do
+    it "restores history and worker artifacts without restarting old work or sharing" do
+      prepare_search_tables
+      sign_in_as(user)
+      chat = ChatSession.create!(user:, title: "History", share_token: SecureRandom.uuid)
+      old = chat.messages.create!(role: "user", content: { "text" => "Catapult research" })
+      wakeup = chat.wakeups.create!(user:, prompt: "Follow up", fire_at: 1.hour.from_now)
+      chat.chat_shares.create!(target: Factories.user, shared_by_user: user)
+      ChatMessageSearchIndex.insert(old)
+      original_root = ENV["SYRUS_DATA_ROOT"]
+      Dir.mktmpdir do |root|
+        ENV["SYRUS_DATA_ROOT"] = root
+        path = ChatWorkspace.ensure_root!(chat)
+        delete "/api/v1/app/chats/#{chat.id}"
+        ChatSessionCleanupJob.perform_now(chat.id, path.to_s)
+        expect(path).not_to exist
+        expect(ChatMessageSearchIndex.indexed?(old.id)).to be(false)
+
+        patch "/api/v1/app/chats/#{chat.id}/unarchive"
+        expect(response).to have_http_status(:ok)
+        expect(chat.reload).to have_attributes(deleted_at: nil, deleted_by_user_id: nil, stop_requested_at: nil,
+          current_turn_message_id: nil, turn_in_flight: false, share_token: nil)
+        expect(chat.chat_shares).to be_empty
+        expect(wakeup.reload.state).to eq("cancelled")
+        expect(chat.begin_turn_for!(old)).to be(false)
+        perform_enqueued_jobs(only: ChatSessionRestoreJob)
+        ChatSessionCleanupJob.perform_now(chat.id, path.to_s)
+        expect(path).to exist
+        expect(ChatMessageSearchIndex.indexed?(old.id)).to be(true)
+        get "/api/v1/app/chats/#{chat.id}"
+        expect(response).to have_http_status(:ok)
+        expect(parse_body.fetch("messages").pluck("id")).to include(old.id)
+        fresh = chat.messages.create!(role: "user", content: { "text" => "Continue" })
+        expect(chat.begin_turn_for!(fresh)).to be(true)
+        chat.update!(stop_requested_at: Time.current)
+        patch "/api/v1/app/chats/#{chat.id}/unarchive"
+        expect(response).to have_http_status(:ok)
+        expect(chat.reload.current_turn_message_id).to eq(fresh.id)
+        expect(chat.stop_requested_at).to be_present
+      ensure
+        ENV["SYRUS_DATA_ROOT"] = original_root
+      end
+    end
+
+    it "denies a participant and preserves personal visibility on owner restore" do
+      chat = ChatSession.create!(user:, conversation_kind: "group")
+      member = Factories.user
+      chat.chat_participants.create!(user: member, role: "member")
+      participant = chat.chat_participants.find_by!(user:)
+      participant.update!(hidden_at: Time.current)
+      chat.soft_delete_by!(user)
+      sign_in_as(member)
+      patch "/api/v1/app/chats/#{chat.id}/unarchive"
+      expect(response).to have_http_status(:forbidden)
+      expect(chat.reload).to be_deleted
+      sign_in_as(user)
+      patch "/api/v1/app/chats/#{chat.id}/unarchive"
+      expect(chat.reload).not_to be_deleted
+      expect(participant.reload.hidden_at).to be_present
+    end
+  end
+
   describe "DELETE /api/v1/app/chats/:id" do
     it "forbids a non-owner participant from deleting the shared chat" do
       chat = ChatSession.create!(user: user, conversation_kind: "group")

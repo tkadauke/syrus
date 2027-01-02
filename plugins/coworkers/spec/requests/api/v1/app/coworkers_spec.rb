@@ -882,6 +882,56 @@ RSpec.describe "API: coworkers", type: :request do
     )
   end
 
+  it "protects the main chat before stopping work and gates side chat restore on coworker state" do
+    coworker = Coworkers::Coworker.create!(owner_user: owner, name: "Maya", handle: "maya-archive",
+      workspace_repo: "https://github.com/acme/workspace.git")
+    main = ChatSession.create!(user: owner)
+    side = ChatSession.create!(user: owner)
+    Coworkers::Chat.create!(coworker:, chat_session: main, role: "main")
+    Coworkers::Chat.create!(coworker:, chat_session: side, role: "side")
+    process = SpawnedProcess.create!(kind: "chat_prepare", command: "bundle install", hostname: "worker",
+      started_at: Time.current, pid: 1234, chat_session: main)
+    sign_in_as(owner)
+    delete "/api/v1/app/chats/#{main.id}"
+    expect(response).to have_http_status(:forbidden)
+    expect(main.reload).to have_attributes(deleted_at: nil, stop_requested_at: nil)
+    expect(process.reload.kill_requested_at).to be_nil
+    delete "/api/v1/app/chats/#{side.id}"
+    expect(side.reload).to be_deleted
+    get "/api/v1/app/coworkers/#{coworker.id}/chats"
+    expect(response.parsed_body.fetch("chats").pluck("id")).not_to include(side.id)
+    get "/api/v1/app/chats", params: { include_archived: "1" }
+    rows = response.parsed_body.fetch("groups").flat_map { |group| group.fetch("chats") }
+    expect(rows).to include(hash_including("id" => main.id, "independently_archivable" => false),
+      hash_including("id" => side.id, "independently_archivable" => true, "archived_at" => side.deleted_at.iso8601))
+    main.soft_delete_by!(owner)
+    coworker.update!(state: "archived")
+    [ main, side ].each do |chat|
+      patch "/api/v1/app/chats/#{chat.id}/unarchive"
+      expect(response).to have_http_status(:forbidden)
+      expect(chat.reload).to be_deleted
+    end
+    coworker.update!(state: "paused")
+    patch "/api/v1/app/chats/#{side.id}/unarchive"
+    expect(side.reload).not_to be_deleted
+  end
+
+  it "keeps the owner hidden until coworker restore, independently of chat unarchive" do
+    coworker = Coworkers::Coworker.create!(owner_user: owner, name: "Maya", handle: "maya-hidden",
+      workspace_repo: "https://github.com/acme/workspace.git")
+    main = ChatSession.create!(user: owner)
+    Coworkers::Chat.create!(coworker:, chat_session: main, role: "main")
+    sign_in_as(owner)
+    delete "/api/v1/app/coworkers/#{coworker.id}"
+    expect(response).to have_http_status(:ok)
+    patch "/api/v1/app/chats/#{main.id}/unhide"
+    expect(response).to have_http_status(:forbidden)
+    expect(main.chat_participants.find_by!(user: owner).hidden_at).to be_present
+    post "/api/v1/app/coworkers/#{coworker.id}/restore"
+    expect(response).to have_http_status(:ok)
+    expect(main.chat_participants.find_by!(user: owner).hidden_at).to be_nil
+  end
+
   it "omits hidden mention sessions from the coworker's default chat list" do
     coworker = Coworkers::Coworker.create!(
       owner_user: owner, name: "Maya", handle: "maya-hidden-mention",

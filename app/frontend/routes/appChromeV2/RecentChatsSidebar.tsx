@@ -19,6 +19,7 @@ import {
   markChatRead,
   markChatUnread,
   renameChat,
+  unarchiveChat,
   updateChatPinned,
   type ChatGroupRecord,
   type ChatJobSummary,
@@ -467,6 +468,19 @@ export function RecentChatsSidebar({
       })
   }
 
+  const unarchive = useMutation({
+    mutationFn: unarchiveChat,
+    onSuccess: ({ chat }) => {
+      setLoadedSections({})
+      setLoadedCoworkerSideChats({})
+      refreshRecentChats(queryClient)
+      queryClient.removeQueries({ queryKey: ["chats", String(chat.id)] })
+      navigate(withRoutePrefix(chat.chat_path, prefix))
+      onCloseDrawer()
+    },
+    onError: (error) => onNotice(error instanceof ApiError && error.message ? error.message : t("chat:unable_to_unarchive"))
+  })
+
   function deleteRecentChat(chat: ChatNavRecord) {
     if (deletingChatIds.has(chat.id)) return
 
@@ -606,7 +620,7 @@ export function RecentChatsSidebar({
           const collapsed = collapsedSections.has(section.key)
           const loaded = loadedSections[section.key]
           const loading = loadingSections.has(section.key)
-          const visibleChats = collapsed ? [] : section.chats.filter((chat) => chat.agent_appearance?.coworker_chat_role !== "side")
+          const visibleChats = collapsed ? [] : section.chats.filter((chat) => chat.archived_at || chat.agent_appearance?.coworker_chat_role !== "side")
           const canShowMore = !collapsed && section.has_more
           const canShowLess = !collapsed && Boolean(loaded)
           const quickStartRepositoryId = section.group_by === "repository" ? section.repository_id : undefined
@@ -650,7 +664,10 @@ export function RecentChatsSidebar({
                   const isCoworkerMain = chat.agent_appearance?.coworker_chat_role === "main" && coworkerId != null
                   const payloadSideChats = isCoworkerMain
                     ? section.chats.filter(
-                        (candidate) => candidate.agent_appearance?.coworker_chat_role === "side" && candidate.agent_appearance.coworker_id === coworkerId
+                        (candidate) =>
+                          !candidate.archived_at &&
+                          candidate.agent_appearance?.coworker_chat_role === "side" &&
+                          candidate.agent_appearance.coworker_id === coworkerId
                       )
                     : []
                   const sideChats = isCoworkerMain ? uniqueChats([...payloadSideChats, ...(loadedCoworkerSideChats[coworkerId] || [])]) : []
@@ -665,7 +682,7 @@ export function RecentChatsSidebar({
                         onMouseLeave={() => setHoveredChatId((current) => (current === chat.id ? null : current))}
                         onDragEnter={(e) => {
                           e.preventDefault()
-                          if (draggingOverChatId === chat.id) return
+                          if (chat.archived_at || draggingOverChatId === chat.id) return
                           if (navigateTimerRef.current !== null) clearTimeout(navigateTimerRef.current)
                           setDraggingOverChatId(chat.id)
                           navigateTimerRef.current = setTimeout(() => {
@@ -786,7 +803,18 @@ export function RecentChatsSidebar({
                             <PlusIcon />
                           </button>
                         ) : null}
-                        {chat.archived_at ? null : (
+                        {chat.archived_at ? (
+                          canArchiveChat(chat) ? (
+                            <button
+                              className="shrink-0 rounded px-2 py-1 text-xs font-medium text-brand hover:bg-surface-muted"
+                              disabled={unarchive.isPending}
+                              onClick={() => unarchive.mutate(chat.id)}
+                              type="button"
+                            >
+                              {t("chat:unarchive")}
+                            </button>
+                          ) : null
+                        ) : (
                           <RecentChatActionsMenu
                             chat={chat}
                             coworkerMain={isCoworkerMain}
@@ -1681,6 +1709,10 @@ function ChatModeIcon({ codingModeEnabled, localModeEnabled, mode }: { codingMod
   )
 }
 
+function canArchiveChat(chat: ChatNavRecord) {
+  return chat.user_id === chat.current_user_id && chat.independently_archivable !== false && chat.agent_appearance?.coworker_chat_role !== "main"
+}
+
 function RecentChatActionsMenu({
   chat,
   coworkerMain = false,
@@ -1868,7 +1900,7 @@ function RecentChatActionsMenu({
               <CopyableSlug slug={`CHAT-${chat.id}`} />
             </div>
             <div className={SIDEBAR_DIVIDER_CLASS} />
-            {currentUserIsOwner ? (
+            {canArchiveChat(chat) ? (
               <button
                 className={SIDEBAR_DANGER_BUTTON_CLASS}
                 disabled={deleteDisabled}
