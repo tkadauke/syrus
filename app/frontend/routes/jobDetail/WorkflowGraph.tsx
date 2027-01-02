@@ -1,3 +1,4 @@
+import { useRunFocus } from "../../actions/review/context"
 import { PluginBacklinks } from "../../components/PluginBacklinks"
 import { RelativeTimestamp } from "../../components/RelativeTimestamp"
 import { useMutation, useQuery } from "@tanstack/react-query"
@@ -1653,6 +1654,7 @@ function StepCard({
   const { t } = useT("jobs")
   const [open, setOpen] = useState(false)
   const runs = sortedRunsNewestFirst(step.runs)
+  const stepFocus = useRunFocus(payload.job, step, runs.length === 1 && !step.runs_truncated ? runs[0] : undefined, "step")
   const activeRun = runs.find((run) => isActiveState(run.state))
   const displayStatus = effectiveStepStatus(step)
   const prepareFailure = prepareFailureDetails(step)
@@ -1680,6 +1682,7 @@ function StepCard({
   return (
     <div className="border-b border-border bg-surface last:border-b-0">
       <button
+        {...stepFocus}
         aria-expanded={open}
         className="flex w-full items-center justify-between gap-3 px-3 py-2 text-left hover:bg-surface-subtle focus:outline-none focus-visible:ring-2 focus-visible:ring-brand"
         onClick={() => setOpen((current) => !current)}
@@ -1735,6 +1738,7 @@ function StepCard({
             <div className="mt-3 space-y-2">
               {runs.map((run, idx) => (
                 <RunRow
+                  step={step}
                   active={activeRun?.id === run.id}
                   agentic={agentic}
                   command={command}
@@ -2287,6 +2291,7 @@ function WarningPanel({ warning, jobId, command }: { warning: WorkflowWarning; j
 }
 
 function RunRow({
+  step,
   run,
   payload,
   command,
@@ -2304,6 +2309,7 @@ function RunRow({
   targetLabel = null,
   workflowId
 }: {
+  step: JobStep
   run: JobRun
   payload: JobDetailPayload
   command: ReturnType<typeof useJobCommand>
@@ -2414,9 +2420,10 @@ function RunRow({
     }
   }
 
+  const focus = useRunFocus(payload.job, step, run)
   return (
     <Surface className={`rounded ${active ? "border-brand/30 ring-1 ring-brand/20" : ""}`} padding="sm">
-      <div className="space-y-3">
+      <div {...focus} className="space-y-3">
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
             <span className="font-medium text-text-primary">{t("run_number", { id: run.id })}</span>

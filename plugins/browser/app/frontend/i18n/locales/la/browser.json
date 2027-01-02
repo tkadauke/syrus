@@ -1,4 +1,7 @@
 {
+  "review_group": "Recensio",
+  "run_visual_review": "Recensionem visualem incipe",
+  "run_visual_diff": "Imagines compara",
   "actions": {
     "navigate": "Navigare",
     "snapshot": "Snapshot",

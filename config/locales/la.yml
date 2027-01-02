@@ -1,4 +1,10 @@
 la:
+  review_actions:
+    checks: Solum probationes pendentes aut deficientes iterari possunt.
+    approval: Approbationes necessariae desunt nec praeteriri possunt.
+    unapprove: Approbationem revoca antequam ramum substituas.
+    active: Exspecta dum opus perficiatur.
+    feedback: Exspecta dum opus perfectum aut irritum sit neque iam agatur.
   chat_loops:
     errors:
       owner_mismatch: "sessionem colloquii possidere debet"

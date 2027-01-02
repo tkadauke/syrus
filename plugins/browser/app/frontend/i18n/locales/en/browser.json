@@ -1,4 +1,7 @@
 {
+  "review_group": "Review",
+  "run_visual_review": "Run visual review",
+  "run_visual_diff": "Run visual diff",
   "actions": {
     "navigate": "Navigate",
     "snapshot": "Snapshot",

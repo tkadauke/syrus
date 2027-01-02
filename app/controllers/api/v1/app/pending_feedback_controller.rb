@@ -2,13 +2,17 @@ module Api
   module V1
     module App
       class PendingFeedbackController < BaseController
+        include ReviewActionGuard
+        around_action :guard_review_action
+
         def index
           job = find_readable_job
           comments = pending_comments(job)
+          revision = ::Actions::Review::PullRequest.new(Current.user, job).revision if comments.any?
           render json: {
             job_id: job.id,
             feedback_policy: job.repository.feedback_policy,
-            comments: comments.map { |c| comment_json(c) }
+            comments: comments.map { |c| comment_json(c, revision) }
           }
         end
 
@@ -138,9 +142,10 @@ module Api
           scope.order(:comment_created_at, :id)
         end
 
-        def comment_json(comment)
+        def comment_json(comment, revision)
           {
             id: comment.id,
+            review_action_revision: ::Actions::Review::Feedback.revision(comment, revision),
             github_handle: comment.github_handle,
             attributed_to: comment.attributed_to,
             pr_type: comment.pr_type,

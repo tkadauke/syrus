@@ -5,6 +5,15 @@ below describe behavior that repository agents and operators can configure or
 observe. Internal placement, failure-reporting, recovery, and audit mechanics
 are documented in the [workflow-step architecture reference](../../docs/engineering/architecture/workflow-steps.md).
 
+## Run actions
+
+Select a specific Run in the Job’s Workflows tab to copy its identifier or
+transcript, download available diffs, or inspect recorded failure information.
+Stop and diagnose apply to active work. Resume and retry depend on the
+session, workspace and current failed Step. A retry can consume additional
+compute. Review the named recovery before confirming. If the target changes,
+select it again.
+
 ## Setup steps
 
 ### prepare

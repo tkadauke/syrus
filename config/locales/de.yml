@@ -1,4 +1,10 @@
 de:
+  review_actions:
+    checks: Nur ausstehende oder fehlgeschlagene Checks lassen sich erneut prüfen.
+    approval: Erforderliche Freigaben fehlen und können nicht umgangen werden.
+    unapprove: Zieh die Freigabe zurück, bevor du den Branch ersetzt.
+    active: Warte, bis die laufende Arbeit abgeschlossen ist.
+    feedback: Warte, bis der Job implementiert oder fehlgeschlagen ist und keine Arbeit mehr läuft.
   chat_loops:
     errors:
       owner_mismatch: "muss Eigentum der Chat-Sitzung sein"

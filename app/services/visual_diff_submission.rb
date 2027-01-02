@@ -118,6 +118,13 @@ class VisualDiffSubmission
       end
   end
 
+  def self.comparison_available?(job)
+    new(job:, source: MANUAL_SOURCE, after_workflow: nil, after_iteration: nil,
+      reject_invalid_after_artifacts: true).comparison_available?
+  end
+
+  def comparison_available? = after_artifact_validation.accepted_artifacts.any?
+
   private
 
   def failure(message)
