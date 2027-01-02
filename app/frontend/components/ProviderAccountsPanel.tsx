@@ -1,3 +1,4 @@
+import { useLocation } from "react-router-dom"
 import { useState, type FormEvent } from "react"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 import {
@@ -24,14 +25,19 @@ import { TonePill } from "./StatusPill"
 export function ProviderAccountsPanel({ payload, onNotice }: { payload: CredentialsPayload; onNotice: (message: string | null) => void }) {
   const { t } = useT("settings")
   const queryClient = useQueryClient()
-  const [adding, setAdding] = useState(false)
-  const [provider, setProvider] = useState(payload.user.agent_provider)
+  const action = new URLSearchParams(useLocation().search).get("action")
+  const requested = action === "connectClaude" ? "claude" : action === "connectCodex" ? "codex" : null
+  const initial = requested && payload.options.agent_providers.includes(requested) ? requested : null
+  const [adding, setAdding] = useState(Boolean(initial))
+  const [provider, setProvider] = useState(initial ?? payload.user.agent_provider)
   const [label, setLabel] = useState("")
   const [secret, setSecret] = useState("")
   const [authenticationKind, setAuthenticationKind] = useState(() =>
-    payload.user.agent_provider === "codex"
-      ? "api_key"
-      : payload.options.provider_account_credential_attributes?.[payload.user.agent_provider]?.find((name) => name !== "codex_auth_mode") || "api_key"
+    provider === "codex"
+      ? initial
+        ? "chatgpt_login"
+        : "api_key"
+      : payload.options.provider_account_credential_attributes?.[provider]?.find((name) => name !== "codex_auth_mode") || "api_key"
   )
   const [editingAccount, setEditingAccount] = useState<ProviderAccount | null>(null)
   const [oauthStarted, setOauthStarted] = useState(false)
@@ -406,9 +412,7 @@ function ProviderAccountRow({
             <Form.Label>{t("provider_accounts.max_concurrent_runs")}</Form.Label>
             <Form.Input
               min="0"
-              onBlur={(event) =>
-                onUpdate({ max_concurrent_runs: event.target.value === "" ? null : Number(event.target.value) })
-              }
+              onBlur={(event) => onUpdate({ max_concurrent_runs: event.target.value === "" ? null : Number(event.target.value) })}
               placeholder={String(account.effective_max_concurrent_runs)}
               step="1"
               type="number"

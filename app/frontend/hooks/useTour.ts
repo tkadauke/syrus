@@ -1,3 +1,4 @@
+import { useActionPublisher } from "../actions/ActionScope"
 import type { SeenToursPayload } from "../api/me"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { STATUS } from "react-joyride"
@@ -16,6 +17,7 @@ export function useTour(tourId: string): {
 
   const seenTours = bootstrap?.current_user?.seen_tours
   const run = Array.isArray(seenTours) && !seenTours.includes(tourId)
+  useActionPublisher(run ? { focus: { type: "tour", id: tourId, revision: "1" } } : {})
 
   const dismiss = useMutation({
     mutationFn: (): Promise<SeenToursPayload> => postJson("/api/v1/app/tours/dismiss", { tour_id: tourId }),
