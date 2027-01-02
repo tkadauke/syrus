@@ -11,7 +11,8 @@ export function CacheSettings({ params }: { params: URLSearchParams }) {
   const id = params.get("target") ?? ""
   const guard = new URLSearchParams({ account: params.get("account") ?? "", revision: params.get("revision") ?? "" })
   const path = `/api/v1/app/repositories/${encodeURIComponent(id)}/build_cache_settings?${guard}`
-  const [value, setValue] = useState<boolean>()
+  const normalize = params.get("normalize")
+  const [value, setValue] = useState<boolean | undefined>(normalize === "true" || normalize === "false" ? normalize === "true" : undefined)
   const settings = useQuery({
     queryKey: ["build_cache", "settings", path],
     queryFn: () => getJson<{ basedirs_safe: boolean; repository: string }>(path),

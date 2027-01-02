@@ -7,7 +7,7 @@ import { PanelMessage } from "@app/components/PanelMessage"
 import { Page } from "@app/components/ui"
 import { useT } from "@app/hooks/useT"
 import { errorMessage } from "@app/lib/errorMessage"
-import { fetchKubernetesNamespaces } from "../api/kubernetesResources"
+import { targetId, type ClusterTarget, fetchKubernetesNamespaces } from "../api/kubernetesResources"
 import { Dropdown } from "./Dropdown"
 import { ConfigTab } from "./tabs/ConfigTab"
 import { EventsTab } from "./tabs/EventsTab"
@@ -25,7 +25,7 @@ type ClusterTab = "overview" | "workloads" | "services" | "storage" | "config" |
 
 const NAMESPACE_SCOPED_TABS: ClusterTab[] = ["workloads", "services", "storage", "config", "events", "logs"]
 
-export function ClusterBrowser({ clusterId, label, onBack }: { clusterId: number; label: string; onBack: () => void }) {
+export function ClusterBrowser({ clusterId, label, onBack }: { clusterId: ClusterTarget; label: string; onBack: () => void }) {
   const { t } = useT("k8s_cluster")
   const location = useLocation()
   const initialContext = clusterBrowserContext(location.search)
@@ -69,7 +69,7 @@ export function ClusterBrowser({ clusterId, label, onBack }: { clusterId: number
         </Button>
       </Page.Nav>
 
-      <div key={clusterId} className="min-h-0 flex-1 overflow-y-auto">
+      <div key={JSON.stringify(clusterId)} className="min-h-0 flex-1 overflow-y-auto">
         {tab === "overview" ? <OverviewTab clusterId={clusterId} /> : null}
         {tab === "workloads" ? <WorkloadsTab clusterId={clusterId} namespace={effectiveNamespace} /> : null}
         {tab === "services" ? <ServicesTab clusterId={clusterId} namespace={effectiveNamespace} /> : null}
@@ -102,12 +102,12 @@ function clusterBrowserContext(search: string) {
   }
 }
 
-function NamespaceContext({ clusterId, namespace }: { clusterId: number; namespace: string }) {
-  useActionPublisher(namespace ? { focus: { type: "cluster_namespace", id: namespace, revision: String(clusterId) } } : {})
+function NamespaceContext({ clusterId, namespace }: { clusterId: ClusterTarget; namespace: string }) {
+  useActionPublisher(namespace ? { focus: { type: "cluster_namespace", id: namespace, revision: String(targetId(clusterId)) } } : {})
   return null
 }
 
-function NamespacePicker({ clusterId, namespace, onChange }: { clusterId: number; namespace: string; onChange: (namespace: string) => void }) {
+function NamespacePicker({ clusterId, namespace, onChange }: { clusterId: ClusterTarget; namespace: string; onChange: (namespace: string) => void }) {
   const { t } = useT("k8s_cluster")
   const choose = new URLSearchParams(useLocation().search).get("operation") === "namespace"
   const namespaces = useQuery({

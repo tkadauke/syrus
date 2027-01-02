@@ -3,16 +3,17 @@ import { useQuery } from "@tanstack/react-query"
 import { PanelMessage } from "@app/components/PanelMessage"
 import { useT } from "@app/hooks/useT"
 import { errorMessage } from "@app/lib/errorMessage"
-import { fetchKubernetesEvents, type KubernetesEventRow } from "../../api/kubernetesResources"
+import { type ClusterTarget, fetchKubernetesEvents, type KubernetesEventRow } from "../../api/kubernetesResources"
 import { formatAge } from "../../lib/k8sFormat"
 import { KubernetesResourceTable, type KubernetesResourceTableColumn } from "../KubernetesResourceTable"
 import { StatusBadge } from "../StatusBadge"
 import { SearchNoMatches, TableSearch, TruncatedNotice, matchesSearch, useTableSearch } from "../TableTools"
 
-export function EventsTab({ clusterId, namespace }: { clusterId: number; namespace: string | null }) {
+export function EventsTab({ clusterId, namespace }: { clusterId: ClusterTarget; namespace: string | null }) {
   const { t } = useT("k8s_cluster")
-  const filtering = new URLSearchParams(useLocation().search).get("operation") === "events"
-  const { query, setQuery } = useTableSearch()
+  const params = new URLSearchParams(useLocation().search)
+  const filtering = params.get("operation") === "events"
+  const { query, setQuery } = useTableSearch(filtering ? params.get("filter") ?? "" : "")
   const events = useQuery({
     queryKey: ["k8s_cluster", "events", clusterId, namespace],
     queryFn: () => fetchKubernetesEvents(clusterId, namespace)

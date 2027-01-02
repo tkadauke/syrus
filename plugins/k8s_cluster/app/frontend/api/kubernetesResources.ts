@@ -1,5 +1,19 @@
 import { getJson } from "@app/api/client"
 
+// Use the same immutable identity for the query key and the HTTP request.
+export type ClusterTarget = number | Readonly<{ id: number; account: string; revision: string }>
+
+export function targetId(target: ClusterTarget) {
+  return typeof target === "number" ? target : target.id
+}
+
+function readResource<T>(target: ClusterTarget, resource: string) {
+  const path = `/api/v1/app/admin/kubernetes_clusters/${targetId(target)}/${resource}`
+  if (typeof target === "number") return getJson<T>(path)
+  const guard = new URLSearchParams({ account: target.account, revision: target.revision })
+  return getJson<T>(path + (path.includes("?") ? "&" : "?") + guard)
+}
+
 export type KubernetesNamespaceRow = {
   name: string
   status: string | null
@@ -196,8 +210,8 @@ function withNamespace(path: string, namespace?: string | null) {
   return namespace ? `${path}?namespace=${encodeURIComponent(namespace)}` : path
 }
 
-// Every describe endpoint shares its list route: passing `name` (plus
-// `namespace` for namespace-scoped kinds) switches that same action from
+// Every describe endpoint shares its list route: passing "name" (plus
+// "namespace" for namespace-scoped kinds) switches that same action from
 // list to describe. Each fetcher below normalizes its kind-specific
 // envelope (`{ pod: {...} }`, `{ deployment: {...} }`, …) into one uniform
 // shape so the shared detail drawer treats every kind identically.
@@ -209,8 +223,8 @@ export type KubernetesResourceDetail = {
 
 type DescribePayload = { available: true; generated_at: string } & Record<string, unknown>
 
-async function fetchDescribe(path: string, key: string): Promise<KubernetesResourceDetail> {
-  const data = await getJson<DescribePayload>(path)
+async function fetchDescribe(clusterId: ClusterTarget, path: string, key: string): Promise<KubernetesResourceDetail> {
+  const data = await readResource<DescribePayload>(clusterId, path)
   const object = (data[key] ?? {}) as Record<string, unknown>
   return { available: true, generated_at: data.generated_at, object }
 }
@@ -223,86 +237,86 @@ function describeNamespacedPath(base: string, namespace: string, name: string) {
   return `${base}?${new URLSearchParams({ name, namespace }).toString()}`
 }
 
-export function fetchKubernetesNamespaceDetail(clusterId: number, name: string) {
-  return fetchDescribe(describeClusterPath(`/api/v1/app/admin/kubernetes_clusters/${clusterId}/namespaces`, name), "namespace")
+export function fetchKubernetesNamespaceDetail(clusterId: ClusterTarget, name: string) {
+  return fetchDescribe(clusterId, describeClusterPath("namespaces", name), "namespace")
 }
 
-export function fetchKubernetesNodeDetail(clusterId: number, name: string) {
-  return fetchDescribe(describeClusterPath(`/api/v1/app/admin/kubernetes_clusters/${clusterId}/nodes`, name), "node")
+export function fetchKubernetesNodeDetail(clusterId: ClusterTarget, name: string) {
+  return fetchDescribe(clusterId, describeClusterPath("nodes", name), "node")
 }
 
-export function fetchKubernetesPodDetail(clusterId: number, namespace: string, name: string) {
-  return fetchDescribe(describeNamespacedPath(`/api/v1/app/admin/kubernetes_clusters/${clusterId}/pods`, namespace, name), "pod")
+export function fetchKubernetesPodDetail(clusterId: ClusterTarget, namespace: string, name: string) {
+  return fetchDescribe(clusterId, describeNamespacedPath("pods", namespace, name), "pod")
 }
 
-export function fetchKubernetesDeploymentDetail(clusterId: number, namespace: string, name: string) {
-  return fetchDescribe(describeNamespacedPath(`/api/v1/app/admin/kubernetes_clusters/${clusterId}/deployments`, namespace, name), "deployment")
+export function fetchKubernetesDeploymentDetail(clusterId: ClusterTarget, namespace: string, name: string) {
+  return fetchDescribe(clusterId, describeNamespacedPath("deployments", namespace, name), "deployment")
 }
 
-export function fetchKubernetesStatefulSetDetail(clusterId: number, namespace: string, name: string) {
-  return fetchDescribe(describeNamespacedPath(`/api/v1/app/admin/kubernetes_clusters/${clusterId}/statefulsets`, namespace, name), "stateful_set")
+export function fetchKubernetesStatefulSetDetail(clusterId: ClusterTarget, namespace: string, name: string) {
+  return fetchDescribe(clusterId, describeNamespacedPath("statefulsets", namespace, name), "stateful_set")
 }
 
-export function fetchKubernetesDaemonSetDetail(clusterId: number, namespace: string, name: string) {
-  return fetchDescribe(describeNamespacedPath(`/api/v1/app/admin/kubernetes_clusters/${clusterId}/daemonsets`, namespace, name), "daemon_set")
+export function fetchKubernetesDaemonSetDetail(clusterId: ClusterTarget, namespace: string, name: string) {
+  return fetchDescribe(clusterId, describeNamespacedPath("daemonsets", namespace, name), "daemon_set")
 }
 
-export function fetchKubernetesJobDetail(clusterId: number, namespace: string, name: string) {
-  return fetchDescribe(describeNamespacedPath(`/api/v1/app/admin/kubernetes_clusters/${clusterId}/jobs`, namespace, name), "job")
+export function fetchKubernetesJobDetail(clusterId: ClusterTarget, namespace: string, name: string) {
+  return fetchDescribe(clusterId, describeNamespacedPath("jobs", namespace, name), "job")
 }
 
-export function fetchKubernetesCronJobDetail(clusterId: number, namespace: string, name: string) {
-  return fetchDescribe(describeNamespacedPath(`/api/v1/app/admin/kubernetes_clusters/${clusterId}/cronjobs`, namespace, name), "cron_job")
+export function fetchKubernetesCronJobDetail(clusterId: ClusterTarget, namespace: string, name: string) {
+  return fetchDescribe(clusterId, describeNamespacedPath("cronjobs", namespace, name), "cron_job")
 }
 
-export function fetchKubernetesServiceDetail(clusterId: number, namespace: string, name: string) {
-  return fetchDescribe(describeNamespacedPath(`/api/v1/app/admin/kubernetes_clusters/${clusterId}/services`, namespace, name), "service")
+export function fetchKubernetesServiceDetail(clusterId: ClusterTarget, namespace: string, name: string) {
+  return fetchDescribe(clusterId, describeNamespacedPath("services", namespace, name), "service")
 }
 
-export function fetchKubernetesIngressDetail(clusterId: number, namespace: string, name: string) {
-  return fetchDescribe(describeNamespacedPath(`/api/v1/app/admin/kubernetes_clusters/${clusterId}/ingresses`, namespace, name), "ingress")
+export function fetchKubernetesIngressDetail(clusterId: ClusterTarget, namespace: string, name: string) {
+  return fetchDescribe(clusterId, describeNamespacedPath("ingresses", namespace, name), "ingress")
 }
 
-export function fetchKubernetesConfigMapDetail(clusterId: number, namespace: string, name: string) {
-  return fetchDescribe(describeNamespacedPath(`/api/v1/app/admin/kubernetes_clusters/${clusterId}/configmaps`, namespace, name), "config_map")
+export function fetchKubernetesConfigMapDetail(clusterId: ClusterTarget, namespace: string, name: string) {
+  return fetchDescribe(clusterId, describeNamespacedPath("configmaps", namespace, name), "config_map")
 }
 
 // Secret describe is redacted server-side (metadata summary only, never
 // values), so rendering its detail object is safe by construction.
-export function fetchKubernetesSecretDetail(clusterId: number, namespace: string, name: string) {
-  return fetchDescribe(describeNamespacedPath(`/api/v1/app/admin/kubernetes_clusters/${clusterId}/secrets`, namespace, name), "secret")
+export function fetchKubernetesSecretDetail(clusterId: ClusterTarget, namespace: string, name: string) {
+  return fetchDescribe(clusterId, describeNamespacedPath("secrets", namespace, name), "secret")
 }
 
-export function fetchKubernetesPersistentVolumeClaimDetail(clusterId: number, namespace: string, name: string) {
-  return fetchDescribe(describeNamespacedPath(`/api/v1/app/admin/kubernetes_clusters/${clusterId}/pvcs`, namespace, name), "persistent_volume_claim")
+export function fetchKubernetesPersistentVolumeClaimDetail(clusterId: ClusterTarget, namespace: string, name: string) {
+  return fetchDescribe(clusterId, describeNamespacedPath("pvcs", namespace, name), "persistent_volume_claim")
 }
 
-export function fetchKubernetesNamespaces(clusterId: number) {
-  return getJson<KubernetesNamespacesResponse>(`/api/v1/app/admin/kubernetes_clusters/${clusterId}/namespaces`)
+export function fetchKubernetesNamespaces(clusterId: ClusterTarget) {
+  return readResource<KubernetesNamespacesResponse>(clusterId, "namespaces")
 }
 
-export function fetchKubernetesNodes(clusterId: number) {
-  return getJson<KubernetesNodesResponse>(`/api/v1/app/admin/kubernetes_clusters/${clusterId}/nodes`)
+export function fetchKubernetesNodes(clusterId: ClusterTarget) {
+  return readResource<KubernetesNodesResponse>(clusterId, "nodes")
 }
 
-export function fetchKubernetesOverview(clusterId: number, summary = false, namespace?: string | null) {
+export function fetchKubernetesOverview(clusterId: ClusterTarget, summary = false, namespace?: string | null) {
   const search = new URLSearchParams()
   if (summary) search.set("summary", "1")
   if (namespace) search.set("namespace", namespace)
   const suffix = search.size > 0 ? `?${search.toString()}` : ""
-  return getJson<KubernetesOverviewResponse>(`/api/v1/app/admin/kubernetes_clusters/${clusterId}/overview${suffix}`)
+  return readResource<KubernetesOverviewResponse>(clusterId, `overview${suffix}`)
 }
 
-export function fetchKubernetesPods(clusterId: number, namespace?: string | null, view?: "status") {
+export function fetchKubernetesPods(clusterId: ClusterTarget, namespace?: string | null, view?: "status") {
   const search = new URLSearchParams()
   if (namespace) search.set("namespace", namespace)
   if (view) search.set("view", view)
   const suffix = search.size > 0 ? `?${search.toString()}` : ""
-  return getJson<KubernetesPodsResponse>(`/api/v1/app/admin/kubernetes_clusters/${clusterId}/pods${suffix}`)
+  return readResource<KubernetesPodsResponse>(clusterId, `pods${suffix}`)
 }
 
 export function fetchKubernetesPodLogs(
-  clusterId: number,
+  clusterId: ClusterTarget,
   namespace: string,
   name: string,
   options: { container?: string | null; tail_lines?: number; previous?: boolean; timestamps?: boolean; since?: string | null } = {}
@@ -314,11 +328,11 @@ export function fetchKubernetesPodLogs(
   if (options.timestamps) search.set("timestamps", "true")
   if (options.since) search.set("since", options.since)
 
-  return getJson<KubernetesPodLogsResponse>(`/api/v1/app/admin/kubernetes_clusters/${clusterId}/pods/${encodeURIComponent(name)}/logs?${search.toString()}`)
+  return readResource<KubernetesPodLogsResponse>(clusterId, `pods/${encodeURIComponent(name)}/logs?${search.toString()}`)
 }
 
-export function fetchKubernetesDeployments(clusterId: number, namespace?: string | null) {
-  return getJson<KubernetesDeploymentsResponse>(withNamespace(`/api/v1/app/admin/kubernetes_clusters/${clusterId}/deployments`, namespace))
+export function fetchKubernetesDeployments(clusterId: ClusterTarget, namespace?: string | null) {
+  return readResource<KubernetesDeploymentsResponse>(clusterId, withNamespace("deployments", namespace))
 }
 
 export type KubernetesStatefulSetRow = {
@@ -373,24 +387,24 @@ export type KubernetesJobsResponse = {
   jobs: KubernetesJobRow[]
 }
 
-export function fetchKubernetesStatefulSets(clusterId: number, namespace?: string | null) {
-  return getJson<KubernetesStatefulSetsResponse>(withNamespace(`/api/v1/app/admin/kubernetes_clusters/${clusterId}/statefulsets`, namespace))
+export function fetchKubernetesStatefulSets(clusterId: ClusterTarget, namespace?: string | null) {
+  return readResource<KubernetesStatefulSetsResponse>(clusterId, withNamespace("statefulsets", namespace))
 }
 
-export function fetchKubernetesDaemonSets(clusterId: number, namespace?: string | null) {
-  return getJson<KubernetesDaemonSetsResponse>(withNamespace(`/api/v1/app/admin/kubernetes_clusters/${clusterId}/daemonsets`, namespace))
+export function fetchKubernetesDaemonSets(clusterId: ClusterTarget, namespace?: string | null) {
+  return readResource<KubernetesDaemonSetsResponse>(clusterId, withNamespace("daemonsets", namespace))
 }
 
-export function fetchKubernetesJobs(clusterId: number, namespace?: string | null) {
-  return getJson<KubernetesJobsResponse>(withNamespace(`/api/v1/app/admin/kubernetes_clusters/${clusterId}/jobs`, namespace))
+export function fetchKubernetesJobs(clusterId: ClusterTarget, namespace?: string | null) {
+  return readResource<KubernetesJobsResponse>(clusterId, withNamespace("jobs", namespace))
 }
 
-export function fetchKubernetesCronJobs(clusterId: number, namespace?: string | null) {
-  return getJson<KubernetesCronJobsResponse>(withNamespace(`/api/v1/app/admin/kubernetes_clusters/${clusterId}/cronjobs`, namespace))
+export function fetchKubernetesCronJobs(clusterId: ClusterTarget, namespace?: string | null) {
+  return readResource<KubernetesCronJobsResponse>(clusterId, withNamespace("cronjobs", namespace))
 }
 
-export function fetchKubernetesServices(clusterId: number, namespace?: string | null) {
-  return getJson<KubernetesServicesResponse>(withNamespace(`/api/v1/app/admin/kubernetes_clusters/${clusterId}/services`, namespace))
+export function fetchKubernetesServices(clusterId: ClusterTarget, namespace?: string | null) {
+  return readResource<KubernetesServicesResponse>(clusterId, withNamespace("services", namespace))
 }
 
 export type KubernetesIngressPath = {
@@ -423,16 +437,16 @@ export type KubernetesIngressesResponse = {
   ingresses: KubernetesIngressRow[]
 }
 
-export function fetchKubernetesIngresses(clusterId: number, namespace?: string | null) {
-  return getJson<KubernetesIngressesResponse>(withNamespace(`/api/v1/app/admin/kubernetes_clusters/${clusterId}/ingresses`, namespace))
+export function fetchKubernetesIngresses(clusterId: ClusterTarget, namespace?: string | null) {
+  return readResource<KubernetesIngressesResponse>(clusterId, withNamespace("ingresses", namespace))
 }
 
-export function fetchKubernetesEndpoints(clusterId: number, namespace?: string | null) {
-  return getJson<KubernetesEndpointsResponse>(withNamespace(`/api/v1/app/admin/kubernetes_clusters/${clusterId}/endpoints`, namespace))
+export function fetchKubernetesEndpoints(clusterId: ClusterTarget, namespace?: string | null) {
+  return readResource<KubernetesEndpointsResponse>(clusterId, withNamespace("endpoints", namespace))
 }
 
-export function fetchKubernetesPersistentVolumeClaims(clusterId: number, namespace?: string | null) {
-  return getJson<KubernetesPersistentVolumeClaimsResponse>(withNamespace(`/api/v1/app/admin/kubernetes_clusters/${clusterId}/pvcs`, namespace))
+export function fetchKubernetesPersistentVolumeClaims(clusterId: ClusterTarget, namespace?: string | null) {
+  return readResource<KubernetesPersistentVolumeClaimsResponse>(clusterId, withNamespace("pvcs", namespace))
 }
 
 export type KubernetesConfigMapRow = {
@@ -468,19 +482,19 @@ export type KubernetesSecretsResponse = {
   secrets: KubernetesSecretRow[]
 }
 
-export function fetchKubernetesConfigMaps(clusterId: number, namespace?: string | null) {
-  return getJson<KubernetesConfigMapsResponse>(withNamespace(`/api/v1/app/admin/kubernetes_clusters/${clusterId}/configmaps`, namespace))
+export function fetchKubernetesConfigMaps(clusterId: ClusterTarget, namespace?: string | null) {
+  return readResource<KubernetesConfigMapsResponse>(clusterId, withNamespace("configmaps", namespace))
 }
 
-export function fetchKubernetesSecrets(clusterId: number, namespace?: string | null) {
-  return getJson<KubernetesSecretsResponse>(withNamespace(`/api/v1/app/admin/kubernetes_clusters/${clusterId}/secrets`, namespace))
+export function fetchKubernetesSecrets(clusterId: ClusterTarget, namespace?: string | null) {
+  return readResource<KubernetesSecretsResponse>(clusterId, withNamespace("secrets", namespace))
 }
 
-export function fetchKubernetesEvents(clusterId: number, namespace?: string | null, options: { limit?: number; since?: string | null } = {}) {
+export function fetchKubernetesEvents(clusterId: ClusterTarget, namespace?: string | null, options: { limit?: number; since?: string | null } = {}) {
   const search = new URLSearchParams()
   if (namespace) search.set("namespace", namespace)
   if (options.limit) search.set("limit", String(options.limit))
   if (options.since) search.set("since", options.since)
   const suffix = search.size > 0 ? `?${search.toString()}` : ""
-  return getJson<KubernetesEventsResponse>(`/api/v1/app/admin/kubernetes_clusters/${clusterId}/events${suffix}`)
+  return readResource<KubernetesEventsResponse>(clusterId, `events${suffix}`)
 }

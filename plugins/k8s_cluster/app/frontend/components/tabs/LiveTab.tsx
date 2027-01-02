@@ -3,7 +3,7 @@ import { useRef, useState } from "react"
 import { PanelMessage } from "@app/components/PanelMessage"
 import { useT } from "@app/hooks/useT"
 import { errorMessage } from "@app/lib/errorMessage"
-import { fetchKubernetesEvents, fetchKubernetesPods } from "../../api/kubernetesResources"
+import { type ClusterTarget, fetchKubernetesEvents, fetchKubernetesPods } from "../../api/kubernetesResources"
 import { StatusBadge } from "../StatusBadge"
 import { SearchNoMatches, TableSearch, TruncatedNotice, matchesSearch, useTableSearch } from "../TableTools"
 
@@ -15,7 +15,7 @@ const CANNED_QUERIES = [
   { id: "recent_events", labelKey: "live_recent_events" }
 ] as const
 
-export function LiveTab({ clusterId }: { clusterId: number }) {
+export function LiveTab({ clusterId }: { clusterId: ClusterTarget }) {
   const { t } = useT("k8s_cluster")
   const [selectedId, setSelectedId] = useState<(typeof CANNED_QUERIES)[number]["id"]>(CANNED_QUERIES[0].id)
 
@@ -49,7 +49,7 @@ export function LiveTab({ clusterId }: { clusterId: number }) {
   )
 }
 
-function PodStatusLive({ clusterId }: { clusterId: number }) {
+function PodStatusLive({ clusterId }: { clusterId: ClusterTarget }) {
   const { t } = useT("k8s_cluster")
   const { query, setQuery } = useTableSearch()
   const pods = useQuery({
@@ -87,7 +87,7 @@ function PodStatusLive({ clusterId }: { clusterId: number }) {
   )
 }
 
-function RecentEventsLive({ clusterId }: { clusterId: number }) {
+function RecentEventsLive({ clusterId }: { clusterId: ClusterTarget }) {
   const { t } = useT("k8s_cluster")
   const { query, setQuery } = useTableSearch()
   const cursor = useRef<string | null>(null)

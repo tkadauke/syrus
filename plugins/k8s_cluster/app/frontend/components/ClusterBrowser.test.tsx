@@ -411,7 +411,8 @@ describe("ClusterBrowser", () => {
     ["events", "events"]
   ])("focuses the scoped %s search", async (tab, operation) => {
     setupFetchMock()
-    renderBrowser("/k8s_clusters/1?tab=" + tab + "&namespace=default&operation=" + operation)
+    renderBrowser("/k8s_clusters/1?tab=" + tab + "&namespace=default&filter=web&operation=" + operation)
+    expect(await screen.findByRole("searchbox")).toHaveValue("web")
     expect(await screen.findByRole("searchbox")).toHaveFocus()
   })
   it("opens the namespace picker for a scoped action", async () => {

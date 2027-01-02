@@ -17,8 +17,9 @@ removed or you lose access.
 
 The **Cluster** commands open the connection editor or removal confirmation,
 test a saved connection, choose a namespace, and filter pods or events.
-**Show pod logs** uses the pod and namespace from open pod details, or opens
-the pod picker. **Copy resource name** copies the name from the open details
+**Show pod logs** uses the chosen pod and namespace. When pod details are
+open, the choice must match that pod. If the cluster changes, select it again
+before browsing. **Copy resource name** copies the name from the open details
 or selected log pod without the namespace prefix.
 
 Use a descriptive label such as `East Coast`. Keep credentials out of labels.

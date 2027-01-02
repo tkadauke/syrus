@@ -24,8 +24,8 @@ models:
   - path: app/models/build_cache/clear_request.rb
     owner: ClearRequest
     method: confirm!
-    sha: 3af0434078f4c19c
+    sha: 9db09ccde0198fea
   - path: app/models/build_cache/clear_request.rb
     owner: ClearRequest
     method: cancel!
-    sha: 7bf277296b5a2f4a
+    sha: 3212cc815fd40714
