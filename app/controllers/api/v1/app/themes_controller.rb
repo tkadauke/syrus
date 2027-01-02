@@ -22,6 +22,7 @@ module Api
           return render_contrast_errors(theme, action: "installing") if theme.contrast_issues.any?
 
           if theme.save
+            @action_receipt&.save!
             render json: { theme: editor_payload(theme) }, status: :created
           else
             render_error("validation_failed", theme.errors.full_messages.to_sentence, status: :unprocessable_content)
@@ -120,7 +121,11 @@ module Api
 
           if action_name == "create"
             @action_source = Theme.selectable_by(Current.user).lock.find_by(id: params[:source_id])
-            return reviewed?(@action_source)
+            return false unless reviewed?(@action_source)
+
+            # The guard holds the actor lock through both saves.
+            @action_receipt = ThemeActionReceipt.for_submission(Current.user, params[:submission_key])
+            return @action_receipt && !ThemeActionReceipt.exists?(submission_digest: @action_receipt.submission_digest)
           end
 
           scope = action_name == "show" ? Theme.selectable_by(Current.user) : editable_themes

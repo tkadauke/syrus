@@ -5250,6 +5250,18 @@
         "source_snapshot_id"
       ]
     },
+    "theme_action_receipts": {
+      "models": [
+        "ThemeActionReceipt"
+      ],
+      "plugin_migrations": [],
+      "classification": "structural",
+      "rules": {
+        "theme_action_receipts_required_columns": {"family": "required","key": "columns","sources": ["db/schema.rb"],"adapters": ["mysql","sqlite"]},
+        "theme_action_receipts_unique_index_th_ef331e2c8d13": {"family": "unique","key": "index_theme_action_receipts_on_submission_digest","sources": ["db/schema.rb"],"adapters": ["mysql","sqlite"]}
+      },
+      "unresolved_ids": []
+    },
     "themes": {
       "models": [
         "Theme"

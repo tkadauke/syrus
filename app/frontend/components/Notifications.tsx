@@ -202,7 +202,7 @@ function NotificationsPanel({
         ) : (
           <h1 className="text-sm font-semibold text-gray-900 dark:text-gray-100">{title}</h1>
         )}
-        <PersonalActions surface="inbox" hideTrigger={!!onNavigate} />
+        <PersonalActions surface="inbox" hideTrigger={loading || !!onNavigate} />
         <button
           className="rounded px-2 py-1 text-xs font-medium text-brand-emphasis hover:bg-brand/10 disabled:cursor-not-allowed disabled:text-gray-400 dark:disabled:text-gray-600"
           disabled={markAll.isPending || notifications.length === 0}
