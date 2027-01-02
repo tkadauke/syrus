@@ -113,8 +113,17 @@ export function ResultActions({ data }: { data: JobTestResultsPayload }) {
               )
             )
               return false
-            const title = t("commands.fix", { name: c.name })
-            const prompt = [title, c.suite_name, c.file_path, describe(run), location.pathname + "?" + params].filter(Boolean).join("\n")
+            const title = t("commands.fix", { id: c.id })
+            const evidence = {
+              name: c.name,
+              suite: c.suite_name,
+              file: c.file_path,
+              grader: run.grader_name,
+              run: run.run_id,
+              head: run.head_sha,
+              results: location.pathname + "?" + params
+            }
+            const prompt = [title, t("commands.reportData"), JSON.stringify(evidence)].join("\n\n")
             navigate(routePrefix(location.pathname) + "/jobs/new?repository_id=" + data.repository_id, {
               state: { directJobDraft: { repositoryId: data.repository_id, title, prompt } }
             })

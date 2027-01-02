@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from "react"
+import { useId, type KeyboardEvent, useLayoutEffect, useRef, useState } from "react"
 import { Input } from "../components/Input"
 import { reportHandledError } from "./handledErrorReporting"
 import { Modal } from "../components/Modal"
@@ -127,6 +127,8 @@ function ReportMenu({
   const [query, setQuery] = useState("")
   const [rows, setRows] = useState<Row[]>([])
   const [selected, setSelected] = useState<Row>()
+  const listId = useId()
+  const [cursor, setCursor] = useState(0)
   const [choices, setChoices] = useState<Choice[]>([])
   const [failed, setFailed] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -163,6 +165,7 @@ function ReportMenu({
     })
     client.current = active
     setCompleted("")
+    setCursor(0)
     setQuery("")
     setSelected(undefined)
     setFailed(false)
@@ -176,6 +179,7 @@ function ReportMenu({
   async function lookup(row: Row, query: string) {
     const active = client.current
     if (!active) return
+    setCursor(0)
     setChoices([])
     const found = await active.lookup(row, query, new AbortController().signal)
     if (client.current === active && found.length) {
@@ -215,7 +219,37 @@ function ReportMenu({
       .split(/\s+/)
       .every((term) => (row.group + " " + row.label).toLocaleLowerCase().includes(term))
   )
-  const style = "block w-full break-words rounded px-3 py-2 text-left text-sm text-text-primary hover:bg-surface-muted focus-visible:ring-2 disabled:opacity-60"
+  const commands = matches.filter((row) => !row.disabled)
+  const enabled: (Row | Choice)[] = selected ? choices : commands
+  const activeIndex = cursor < enabled.length ? cursor : 0
+  const current = enabled[activeIndex]
+  const activeId = current ? listId + "-" + activeIndex : undefined
+  useLayoutEffect(() => {
+    if (visible && activeId) document.getElementById(activeId)?.scrollIntoView?.({ block: "nearest" })
+  }, [visible, activeId, selected])
+  function navigateRows(event: KeyboardEvent<HTMLInputElement>) {
+    if (event.nativeEvent.isComposing || !current) return
+    if (event.key === "Enter") {
+      event.preventDefault()
+      if (selected) void choose(selected, choices[activeIndex])
+      else void choose(commands[activeIndex])
+    } else if (event.key === "ArrowUp" || event.key === "ArrowDown") {
+      event.preventDefault()
+      const delta = event.key === "ArrowDown" ? 1 : -1
+      setCursor((activeIndex + delta + enabled.length) % enabled.length)
+    }
+  }
+  const style = "block w-full break-words rounded-lg px-3 py-2 text-left text-sm focus-visible:ring-2 disabled:opacity-60"
+  function rowProps(item: Row | Choice) {
+    const index = enabled.indexOf(item)
+    return {
+      id: index >= 0 ? listId + "-" + index : undefined,
+      className: style + (item === current ? " bg-brand/10 text-brand" : " text-text-primary hover:bg-surface-muted"),
+      onMouseMove: () => {
+        if (index >= 0) setCursor(index)
+      }
+    }
+  }
   return (
     <>
       <button type="button" className="text-sm font-medium text-brand" onClick={open}>
@@ -242,6 +276,7 @@ function ReportMenu({
               type="button"
               className="shrink-0 text-sm text-brand"
               onClick={() => {
+                setCursor(0)
                 setSelected(undefined)
                 setChoices([])
               }}
@@ -273,16 +308,18 @@ function ReportMenu({
               className="w-full rounded border border-border bg-surface p-2"
               aria-label={selected.label}
               onChange={(e) => lookup(selected, e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === "Enter" && choices.length === 1) void choose(selected, choices[0])
-              }}
+              aria-controls={listId}
+              aria-activedescendant={activeId}
+              onKeyDown={navigateRows}
             />
             {!choices.length && <p className="p-3">{t("search.no_results")}</p>}
-            {choices.map((choice) => (
-              <button type="button" className={style} key={choice.id} onClick={() => choose(selected, choice)}>
-                {items.find((item) => item.key === selected.key)?.options?.find((option) => option.id === choice.id)?.label ?? choice.label}
-              </button>
-            ))}
+            <div id={listId}>
+              {choices.map((choice) => (
+                <button type="button" {...rowProps(choice)} key={choice.id} onClick={() => choose(selected, choice)}>
+                  {items.find((item) => item.key === selected.key)?.options?.find((option) => option.id === choice.id)?.label ?? choice.label}
+                </button>
+              ))}
+            </div>
           </>
         ) : (
           <>
@@ -293,19 +330,27 @@ function ReportMenu({
               type="search"
               aria-label={t("search.heading")}
               value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === "Enter" && matches.length === 1 && !matches[0].disabled) void choose(matches[0])
+              onChange={(e) => {
+                setCursor(0)
+                setQuery(e.target.value)
               }}
+              aria-controls={listId}
+              aria-activedescendant={activeId}
+              onKeyDown={navigateRows}
             />
             {!matches.length && <p className="p-3">{t("search.no_results")}</p>}
-            {matches.map((row) => (
-              <button type="button" className={style} key={row.id} disabled={!!row.disabled} onClick={() => choose(row)}>
-                <span className="text-text-muted">{row.group} · </span>
-                {row.label}
-                {row.disabled && <small className="block">{row.disabled}</small>}
-              </button>
-            ))}
+            <div id={listId}>
+              {matches.map((row) => (
+                <button type="button" {...rowProps(row)} key={row.id} disabled={!!row.disabled} onClick={() => choose(row)}>
+                  <span className="float-right ml-2" aria-hidden="true">
+                    {row.target === "explicit" || row.flow === "confirmation" ? "›" : "↵"}
+                  </span>
+                  <span>{row.group} · </span>
+                  <strong className="font-semibold">{row.label}</strong>
+                  {row.disabled && <small className="block">{row.disabled}</small>}
+                </button>
+              ))}
+            </div>
           </>
         )}
       </Modal>
