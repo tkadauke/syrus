@@ -5,6 +5,17 @@ Schedules, Team, plus pages contributed by enabled plugins). Each user can
 customize it; preferences are stored per user and only affect the sidebar, not
 routes.
 
+## Action inventory
+
+Open **Action inventory** in the sidebar or choose **Browse action inventory**
+in Actions. Search by command, ID or alias and narrow the list by group,
+context, interaction or owner. The list reflects your current access, active
+plugins and selection. Expand a command to see how it works and why it might
+be temporarily unavailable. Expanding a row never runs the command.
+
+**Export CSV** downloads the matching rows. **Reset** clears the search and
+filters. Press **Esc** to return to the page you were using.
+
 ## Go to… dialog
 
 Press **G** or click the **Go to…** magnifying glass in the sidebar header

@@ -4,6 +4,7 @@ import { Link, useNavigate } from "react-router-dom"
 import { useListNavigation } from "../hooks/useListNavigation"
 import { useT } from "../hooks/useT"
 import { CloseIcon } from "./CloseIcon"
+import { FixedFilterBar } from "./filterBar/FixedFilterBar"
 import { Input } from "./Input"
 import { Select } from "./Select"
 import { DateTimeRangeFilterValueEditor } from "./filterBar/DateTimeRangeFilterValueEditor"
@@ -60,7 +61,16 @@ function filterMenuItemClass(base: string, highlighted: boolean) {
   return `${base} ${highlighted ? "bg-gray-50 dark:bg-gray-800" : "hover:bg-gray-50 dark:hover:bg-gray-800"}`
 }
 
-export function FilterBar({
+type FixedProps = React.ComponentProps<typeof FixedFilterBar> & { fixed: true }
+type RoutedProps = React.ComponentProps<typeof RoutedFilterBar>
+
+export function FilterBar(props: FixedProps): React.ReactElement
+export function FilterBar(props: RoutedProps): React.ReactElement | null
+export function FilterBar(props: FixedProps | RoutedProps) {
+  return "fixed" in props ? <FixedFilterBar {...props} /> : <RoutedFilterBar {...props} />
+}
+
+function RoutedFilterBar({
   filter,
   filterSchema,
   pathname,

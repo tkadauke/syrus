@@ -1,4 +1,63 @@
 {
+  "inventory": {
+    "title": "Action inventory",
+    "actions": "Actions",
+    "browse": "Browse action inventory",
+    "preferences": "Palette preferences",
+    "available": "Available now",
+    "core": "Core",
+    "export": "Export CSV",
+    "close": "Close inventory",
+    "search": "Search inventory",
+    "placeholder": "Search actions, contexts, owners…",
+    "reset": "Reset",
+    "empty": "No matching actions.",
+    "clear": "Clear filters",
+    "summary": "Commands · {{total}}　 Groups · {{groups}}",
+    "count": "{{shown}} of {{total}} actions",
+    "hint": "Select a row to see how the action works. CSV includes only matching actions.",
+    "rules": "Scope and availability rules",
+    "scope": "This list reflects your access, enabled plugins and current context. Some actions ask you to choose a target. Others require the current item, focus or selection. Expanding a row never runs an action.",
+    "bulk": "Review the entire selection. If eligibility changes, select again.",
+    "fields": {
+      "id": "ID",
+      "group": "Group",
+      "action": "Action",
+      "context": "Context",
+      "availability": "Availability",
+      "interaction": "Interaction",
+      "owner": "Owner",
+      "command": "Command",
+      "when": "Available when"
+    },
+    "all": {
+      "group": "All groups",
+      "context": "All contexts",
+      "interaction": "All interactions",
+      "owner": "All owners"
+    },
+    "targets": {
+      "global": "Global",
+      "current": "Current item",
+      "focus": "Focused item",
+      "selection": "Bulk selection",
+      "explicit": "Choose a target"
+    },
+    "flows": {
+      "direct": "Direct",
+      "picker": "Picker / form",
+      "confirmation": "Confirm",
+      "form-confirmation": "Form + confirm",
+      "protected": "Dedicated screen"
+    },
+    "details": {
+      "direct": "Runs immediately and announces the result.",
+      "picker": "Choose an option or enter the required values before continuing.",
+      "confirmation": "Review the target and consequence before confirming.",
+      "form-confirmation": "Enter the required values, review the targets and confirm before submitting.",
+      "protected": "Complete the protected operation on its dedicated screen. Enter secrets and give approvals there."
+    }
+  },
   "go_to": {
     "all": "All",
     "navigation": "Navigation",

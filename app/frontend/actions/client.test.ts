@@ -6,6 +6,13 @@ import { adapter, type Choice, type Provider } from "./types"
 
 vi.mock("../api/client", async (original) => ({ ...(await original<typeof import("../api/client")>()), postJson: vi.fn() }))
 
+// These contract examples exercise synthetic plugins independently of the
+// installed core command set and its ordering.
+vi.mock("./providers", async (original) => {
+  const registry = await original<typeof import("./providers")>()
+  return { ...registry, providers: (enabled: string[]) => registry.providers(enabled).filter(({ id }) => !id.startsWith("core.")) }
+})
+
 beforeEach(() => {
   vi.mocked(postJson).mockReset()
 })

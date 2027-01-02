@@ -1,3 +1,4 @@
+import { InventoryHost, InventoryTrigger } from "../actions/inventory/entry"
 import { CarouselControls } from "../components/CarouselControls"
 import { PUBLILIUS_SYRUS_QUOTES } from "./appChromeV2/quotes"
 import {
@@ -777,6 +778,7 @@ export function AppChromeV2({ children, initialBootstrap }: { children?: ReactNo
           <ActivityProvider prefix={prefix}>
             <ApiVersionBanner />
             <GlobalShortcutsHelp />
+            {user ? <InventoryHost /> : null}
             {user && !inOnboarding ? (
               <ShortcutPreference.Provider value={shortcutPreference}>
                 <GoToLauncher
@@ -1888,6 +1890,7 @@ function SidebarContent({
       ) : null}
       {collapsed ? goToTrigger : null}
       <SidebarSearchForm collapsed={collapsed} onCloseDrawer={onCloseDrawer} prefix={prefix} searchShortcutsEnabled={searchShortcutsEnabled} />
+      {user ? <InventoryTrigger collapsed={collapsed} onOpen={onCloseDrawer} /> : null}
       {collapsed ? null : <SidebarMaintenanceTasks admin={Boolean(user?.admin)} prefix={prefix} />}
     </>
   )

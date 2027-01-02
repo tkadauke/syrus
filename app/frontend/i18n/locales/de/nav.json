@@ -1,4 +1,63 @@
 {
+  "inventory": {
+    "title": "Aktionsverzeichnis",
+    "actions": "Aktionen",
+    "browse": "Aktionsverzeichnis durchsuchen",
+    "preferences": "Einstellungen der Befehlspalette",
+    "available": "Jetzt verfügbar",
+    "core": "Kern",
+    "export": "CSV exportieren",
+    "close": "Verzeichnis schließen",
+    "search": "Verzeichnis durchsuchen",
+    "placeholder": "Aktionen, Kontexte, Anbieter suchen…",
+    "reset": "Zurücksetzen",
+    "empty": "Keine passenden Aktionen.",
+    "clear": "Filter löschen",
+    "summary": "Befehle in {{groups}} Gruppen · insgesamt {{total}}",
+    "count": "{{shown}} von {{total}} Aktionen",
+    "hint": "Wähle eine Zeile aus, um mehr über die Aktion zu erfahren. Die CSV-Datei enthält nur Treffer.",
+    "rules": "Umfang und Verfügbarkeit",
+    "scope": "Die Liste berücksichtigt deine Zugriffsrechte, aktive Plugins und den aktuellen Kontext. Bei einigen Aktionen wählst du ein Ziel aus. Andere beziehen sich auf das aktuelle Element, den Fokus oder die Auswahl. Beim Aufklappen wird keine Aktion ausgeführt.",
+    "bulk": "Prüfe die gesamte Auswahl. Wenn sich die Verfügbarkeit ändert, wähle erneut aus.",
+    "fields": {
+      "id": "ID",
+      "group": "Gruppe",
+      "action": "Aktion",
+      "context": "Kontext",
+      "availability": "Verfügbarkeit",
+      "interaction": "Interaktion",
+      "owner": "Anbieter",
+      "command": "Befehl",
+      "when": "Verfügbar wenn"
+    },
+    "all": {
+      "group": "Alle Gruppen",
+      "context": "Alle Kontexte",
+      "interaction": "Alle Interaktionen",
+      "owner": "Alle Anbieter"
+    },
+    "targets": {
+      "global": "Global",
+      "current": "Aktuelles Element",
+      "focus": "Fokussiertes Element",
+      "selection": "Mehrfachauswahl",
+      "explicit": "Ziel auswählen"
+    },
+    "flows": {
+      "direct": "Direkt",
+      "picker": "Auswahl / Formular",
+      "confirmation": "Bestätigen",
+      "form-confirmation": "Formular + Bestätigung",
+      "protected": "Eigene Ansicht"
+    },
+    "details": {
+      "direct": "Wird sofort ausgeführt und meldet das Ergebnis.",
+      "picker": "Wähle eine Option oder gib die erforderlichen Werte ein.",
+      "confirmation": "Prüfe Ziel und Folgen, bevor du bestätigst.",
+      "form-confirmation": "Gib die erforderlichen Werte ein, prüfe die Ziele und bestätige vor dem Absenden.",
+      "protected": "Schließe die geschützte Aktion in der eigenen Ansicht ab. Gib dort vertrauliche Daten ein und erteile Freigaben."
+    }
+  },
   "go_to": {
     "all": "Alle",
     "navigation": "Navigation",

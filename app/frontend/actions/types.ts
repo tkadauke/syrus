@@ -13,6 +13,7 @@ export type Presentation = {
   inventory: readonly number[]
   group: string
   label: string
+  availability?: string
   aliases: readonly string[]
   icon: ComponentType<{ className?: string }>
   target: "global" | "current" | "focus" | "selection" | "explicit"

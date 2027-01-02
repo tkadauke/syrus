@@ -62,7 +62,7 @@ async function discover(owner: string, provider: Provider, context: Context, sig
   const visible = provider.source === "server" ? await read<Visibility>("discover", context, owner, signal) : undefined
   const commands = provider.commands(context)
   return commands.slice(0, limit).flatMap((command) => {
-    const { key, inventory, group, label, aliases, icon, target, flow } = command
+    const { key, inventory, group, label, availability, aliases, icon, target, flow } = command
     if (!/^[a-zA-Z][a-zA-Z0-9_-]{0,79}$/.test(key) || commands.filter((item) => item.key === key).length !== 1) return []
     if (!inventory.every((id) => Number.isSafeInteger(id) && id > 0)) return []
     const status = visible?.find((item) => item.key === key)
@@ -72,7 +72,7 @@ async function discover(owner: string, provider: Provider, context: Context, sig
     const eligibility = command.eligible(context)
     if (!eligibility) return []
     const disabled = status?.disabled ?? (eligibility === true ? undefined : eligibility)
-    const row = Object.freeze({ id: owner + "." + key, key, inventory, group, label, aliases, icon, target, flow, disabled })
+    const row = Object.freeze({ id: owner + "." + key, key, inventory, group, label, availability, aliases, icon, target, flow, disabled })
     return [{ row, command, provider, owner }]
   })
 }
@@ -118,6 +118,16 @@ export class ActionClient {
   }
 
   async search(query: string, cancel: AbortSignal) {
+    return this.discover(query, cancel, true)
+  }
+
+  // Keep each provider's budget, but don't truncate the directory to one
+  // palette page or make its rows executable.
+  async inventory(cancel: AbortSignal) {
+    return this.discover("", cancel, false)
+  }
+
+  private async discover(query: string, cancel: AbortSignal, executable: boolean) {
     this.clear()
     const context = this.context.snapshot()
     if (this.closed || !context.account || query.length > 256 || !valid(context.selection)) return []
@@ -149,6 +159,7 @@ export class ActionClient {
     }
     await Promise.all(Array.from({ length: Math.min(4, sources.length) }, worker))
     if (signal.aborted) return []
+    if (!executable) return batches.flat().map(({ row }) => row)
     for (const entry of batches.flat().slice(0, limit)) this.entries.set(entry.row, entry)
     return [...this.entries.keys()]
   }

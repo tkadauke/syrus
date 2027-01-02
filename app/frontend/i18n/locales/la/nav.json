@@ -1,4 +1,63 @@
 {
+  "inventory": {
+    "title": "Index actionum",
+    "actions": "Actiones",
+    "browse": "Indicem actionum perlustra",
+    "preferences": "Optiones indicis mandatorum",
+    "available": "Nunc praesto est",
+    "core": "Nucleus",
+    "export": "CSV exporta",
+    "close": "Indicem claude",
+    "search": "In indice quaere",
+    "placeholder": "Actiones, contextus, auctores quaere…",
+    "reset": "Restitue",
+    "empty": "Nulla actio congruit.",
+    "clear": "Filtra remove",
+    "summary": "Mandata in {{groups}} gregibus · summa {{total}}",
+    "count": "{{shown}} ex {{total}} actionibus",
+    "hint": "Elige ordinem ut de actione discas. CSV solas actiones congruentes continet.",
+    "rules": "Regulae de ambitu et facultate",
+    "scope": "Index ex iure tuo, extensiones activas et contextum respiciens, actiones ostendit. Quaedam actiones scopum eligendum postulant, aliae rem praesentem, focum vel selectionem. Ordo apertus actionem non exsequitur.",
+    "bulk": "Totam selectionem recense. Si condiciones mutantur, iterum elige.",
+    "fields": {
+      "id": "ID",
+      "group": "Grex",
+      "action": "Actio",
+      "context": "Contextus",
+      "availability": "Facultas",
+      "interaction": "Interatio",
+      "owner": "Auctor",
+      "command": "Mandatum",
+      "when": "Quando praesto est"
+    },
+    "all": {
+      "group": "Omnes greges",
+      "context": "Omnes contextus",
+      "interaction": "Omnes interationes",
+      "owner": "Omnes auctores"
+    },
+    "targets": {
+      "global": "Universalis",
+      "current": "Res praesens",
+      "focus": "Res in foco",
+      "selection": "Selectio multiplex",
+      "explicit": "Scopum elige"
+    },
+    "flows": {
+      "direct": "Statim",
+      "picker": "Electio / formula",
+      "confirmation": "Confirma",
+      "form-confirmation": "Formula + confirmatio",
+      "protected": "Pagina propria"
+    },
+    "details": {
+      "direct": "Statim exsequitur et exitum nuntiat.",
+      "picker": "Elige optionem aut valores necessarios inscribe.",
+      "confirmation": "Scopum et effectum recense antequam confirmes.",
+      "form-confirmation": "Valores inscribe, scopos recense et confirma antequam mittas.",
+      "protected": "Actionem tutam in pagina propria perfice. Ibi secreta inscribe et approbationes da."
+    }
+  },
   "go_to": {
     "all": "Omnia",
     "navigation": "Navigatio",

@@ -2,7 +2,12 @@
 
 Actions describe operations. Go to… resolves destinations. Searching, choosing
 a target, cancelling and executing an action never activate a navigation target
-or record a visit. This SDK ships without a command catalog or palette.
+or record a visit. The Action inventory
+reads the same authorized commands as the palette via `client.inventory(signal)`.
+It keeps the per-provider limits and returns read-only rows across all batches.
+Supply an optional localized `availability` label to describe when an action
+applies. A temporary block reason takes precedence. Keep all presentation fields
+safe for display and export.
 
 ## Add an owner
 
@@ -14,7 +19,9 @@ order. Keep the same ID across translations and releases. Map the frozen
 inventory's three-digit IDs to positive integers in `inventory` (001 becomes
 1). List all rows covered by a shared operation. Use separate keys for
 variants with distinct behavior. Use an empty array for new commands outside
-the inventory. Evidence, demo data and preview switches stay out of modules.
+the inventory. The [frozen test manifest](../../../../spec/fixtures/actions/inventory.json)
+maps the original IDs to source leads for aggregate coverage checks. Evidence,
+demo data and preview switches stay out of modules.
 
 In `plugins/action_library/app/frontend/actions/loans.tsx` default-export
 a provider. Core modules live in `app/frontend/actions/providers/*.{ts,tsx}`.
