@@ -317,3 +317,83 @@ it("matches distinguishable line patterns to the legend even when theme colors c
   })
   expect(new Set(patterns).size).toBe(patterns.length)
 })
+
+it("synchronizes absolute windows across different peaks without changing the evidence", async () => {
+  const long = "Measurement".repeat(9)
+  const graphs = ["Latency", "Throughput"].map((title, i) => ({
+    id: i + 1,
+    title,
+    version: 1,
+    unit: "ms",
+    plot: i ? "bar" : "scatter",
+    caption: "Observed",
+    source: "Metrics",
+    author: "Rae",
+    created_at: "2026-01-01T00:00:00Z",
+    series: [
+      {
+        name: long,
+        unit: "ms",
+        points: [
+          [0, 1],
+          [600000, i ? 2 : 9],
+          [1200000, i ? 8 : 2]
+        ]
+      },
+      { name: "Other", unit: "ms", points: [[50000, 3]] }
+    ],
+    milestones: [{ kind: "impact_ended_at", pending: true, at: "1970-01-01T01:10:00+01:00" }]
+  }))
+  const fetch = vi.spyOn(window, "fetch").mockImplementation(async () => jsonResponse({ graphs }))
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <Graphs reference="INC-7" />
+    </QueryClientProvider>
+  )
+  fireEvent.click(await screen.findByLabelText("Sync time ranges"))
+  const first = within(screen.getByRole("group", { name: "Latency" }))
+  const second = within(screen.getByRole("group", { name: "Throughput" }))
+  fireEvent.click(first.getByRole("button", { name: "Other" }))
+  expect(first.getByRole("button", { name: long })).toBeDisabled()
+  fireEvent.change(first.getByLabelText("Time range"), { target: { value: "5" } })
+  const plot = second.getByRole("img")
+  fireEvent.focus(plot)
+  expect(second.getByText(long + " · 2 ms")).toBeVisible()
+  fireEvent.click(second.getByText(/Markers and intervals/))
+  expect(second.getByText(/Awaiting a decision.*1970-01-01T00:10:00.000Z/)).toBeVisible()
+  fireEvent.change(second.getByLabelText("Time range"), { target: { value: "0" } })
+  fireEvent.keyDown(plot, { key: "End" })
+  expect(second.getByText(long + " · 8 ms")).toBeVisible()
+  fireEvent.keyDown(plot, { key: "Home" })
+  expect(second.getByText(long + " · 1 ms")).toBeVisible()
+  fireEvent.click(second.getByRole("button", { name: "Data table" }))
+  expect(second.getByRole("table")).toHaveTextContent("1970-01-01 00:00:50")
+  expect(fetch.mock.calls.some(([, init]) => init?.method === "POST")).toBe(false)
+})
+
+it("publishes a labeled deployment interval and overview preference with the chosen plot", async () => {
+  const fetch = visit()
+  const dialog = await openDialog()
+  const change = (label: string, value: string) => fireEvent.change(dialog.getByLabelText(label), { target: { value } })
+  change("Paste CSV or tab-separated values", "time,Read\n2026-01-01T00:00:00Z,3\n2026-01-01T00:20:00Z,5")
+  change("Title", "Read")
+  change("Caption (Markdown)", "Recovery")
+  change("Plot", "bar")
+  fireEvent.click(dialog.getByLabelText("Pin below Impact on the overview"))
+  fireEvent.click(dialog.getByText("Markers and intervals"))
+  fireEvent.click(dialog.getByText(/Add marker/))
+  change("Marker type", "deployment")
+  change("Label", "Deploy")
+  change("Start (ISO with time zone)", "2026-01-01T01:01:00")
+  expect(dialog.getByRole("button", { name: "Add graph" })).toBeDisabled()
+  change("Start (ISO with time zone)", "2026-01-01T01:01:00+01:00")
+  change("End (optional, ISO with time zone)", "2026-01-01T00:02:00Z")
+  fireEvent.click(dialog.getByRole("button", { name: "Add graph" }))
+  await screen.findByRole("img", { name: "Read" })
+  const post = fetch.mock.calls.find(([, init]) => init?.method === "POST")
+  expect(JSON.parse(String(post?.[1]?.body)).payload).toMatchObject({
+    pinned: true,
+    plot: "bar",
+    markers: [{ kind: "deployment", label: "Deploy", at: "2026-01-01T00:01:00.000Z", end: "2026-01-01T00:02:00.000Z" }]
+  })
+})
