@@ -1028,6 +1028,16 @@ incident and its history before approving. If the audience changes, preview it a
 Removing a repository immediately cuts off readers who relied on that
 link alone. The last repository cannot be removed.
 
+Design Docs contributes Actions for creating private drafts, editing or suggesting
+changes, previewing Markdown, comparing versions, commenting, and choosing list
+columns. Owners can resolve open threads and confirm suggestion decisions.
+**Export Markdown** downloads the saved text without discussion markers.
+
+Select a heading or choose a section to copy a link to that revision.
+**Create jobs from section** opens a chat form with the section for review.
+Sending it asks for Job proposals that you can review before creating work.
+**Discuss in chat** starts a conversation about the document.
+
 The Design Docs plugin gives chat agents a grouped archive tool for
 multi-document cleanup. A single request can preview up to 100 `DOC-N`
 targets, report documents that are already archived, and present one operator

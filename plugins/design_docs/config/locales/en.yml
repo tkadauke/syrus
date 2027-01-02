@@ -3,3 +3,6 @@ en:
     errors:
       pending_suggestion_overlap: "overlaps pending suggestion #%{suggestion_id}; accept or reject it first"
       visible_body_blank: "visible body can't be blank"
+      history: "Save another version to compare changes."
+      heading: "Add a Markdown heading first."
+      stale: "The document or discussion changed. Refresh and try again."
