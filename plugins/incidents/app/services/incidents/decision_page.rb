@@ -3,11 +3,25 @@ module Incidents
     PER_PAGE = 25
     attr_reader :rows, :next_before
 
-    def initialize(user, incident:, before:, history:, pending: false)
+    # Restrict the action picker and its dedicated page before either cursor.
+    def self.reviewable(user, repositories)
+      responding = Responder.where(user_id: user.id).select(:incident_id)
+      writable = Syrus::Host::RepositoryRecord.writable_by(user).select(:id)
+      DecisionRequest.pending.with_readable_target(repositories).where(incident_id: responding)
+        .where("json_extract(proposal, '$.canonical_id') IS NULL OR json_extract(proposal, '$.canonical_id') IN (?)", responding)
+        .where("json_extract(proposal, '$.repository_id') IS NULL OR json_extract(proposal, '$.repository_id') IN (?)", writable)
+    end
+
+    def initialize(user, incident:, before:, history:, pending: false, reviewable: false)
       @user = user
       @incident = incident
-      scope = incident ? incident_requests : filings(history)
-      scope = scope.pending if incident && pending
+      scope = if incident && reviewable
+        self.class.reviewable(user, readable).where(incident: incident)
+      elsif incident
+        pending ? incident_requests.pending : incident_requests
+      else
+        filings(history)
+      end
       scope = scope.where("incident_decision_requests.id < ?", before.to_i) if before.to_s.match?(/\A\d{1,18}\z/)
       @rows = scope.order(id: :desc).limit(PER_PAGE + 1).preload(:requester, :decision).to_a
       if rows.size > PER_PAGE

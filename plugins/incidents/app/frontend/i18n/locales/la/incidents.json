@@ -1,5 +1,8 @@
 {
   "commands": {
+    "chooseGroup": "Colloquium commune aut lectorem elige",
+    "noGroups": "Nulla colloquia communia nec alii lectores casus praesto sunt. Colloquium commune crea aut ingredere, deinde hanc formulam rursus aperi.",
+    "refreshAudience": "Casus aut lectores eius mutati sunt. Actionem rursus aperi ut videas qui nuntium tuum legere possint.",
     "confirmChange": "Hanc mutationem casus {{reference}} confirma",
     "message": "In testimonium casus transfer",
     "file": "Casum refer",

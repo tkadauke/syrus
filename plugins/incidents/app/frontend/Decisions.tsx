@@ -174,7 +174,7 @@ export function Decisions({ reference, pendingOnly }: { reference?: string; pend
   const [history, setHistory] = useState(false)
   const params = new URLSearchParams()
   if (reference) params.set("incident_id", reference)
-  if (pendingOnly) params.set("pending", "1")
+  if (pendingOnly) params.set("reviewable", "1")
   if (history) params.set("history", "1")
   if (before) params.set("before", String(before))
   const url = params.size ? `${path}?${params}` : path

@@ -1,5 +1,8 @@
 {
   "commands": {
+    "chooseGroup": "Choose a group chat or reader",
+    "noGroups": "No group chats or other incident readers are available. Create or join a group chat, then reopen this form.",
+    "refreshAudience": "The incident or its readers changed. Reopen this action to check who can see your update.",
     "confirmChange": "Confirm this change to {{reference}}",
     "message": "Promote to incident evidence",
     "file": "File incident",
