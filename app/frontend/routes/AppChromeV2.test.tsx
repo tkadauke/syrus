@@ -2948,9 +2948,16 @@ describe("AppChromeV2 Go to… dialog", () => {
       expect(screen.getByTestId("location")).toHaveTextContent("/jobs/2")
       fireEvent.keyDown(document.body, { key: "g" })
       expect(screen.queryByRole("dialog", { name: "Go to" })).toBeNull()
+      fireEvent.keyDown(window, { key: "?" })
+      const help = screen.getByRole("dialog", { name: "Keyboard shortcuts" })
+      expect(within(help).queryByText("Go to…")).toBeNull()
+      fireEvent.keyDown(window, { key: "Escape" })
       fireEvent.click(screen.getByTestId("goto-trigger"))
       fireEvent.click(screen.getByRole("button", { name: "Turn on Go to shortcuts" }))
       await waitFor(() => expect(screen.getByTestId("goto-trigger")).toHaveAttribute("aria-keyshortcuts", "g"))
+      fireEvent.keyDown(document, { key: "Escape" })
+      fireEvent.keyDown(window, { key: "?" })
+      expect(within(screen.getByRole("dialog", { name: "Keyboard shortcuts" })).getByText("Go to…")).toBeVisible()
     })
 
     it("shows fast results first, isolates a failing provider, and opens a late result's canonical URL", async () => {
@@ -4032,6 +4039,44 @@ describe("chatSectionsFromPayload", () => {
       expect(within(dialog).getByText("Report a bug")).toBeInTheDocument()
       expect(within(dialog).getByText(/^(⌘|Ctrl) \+ B$/)).toBeInTheDocument()
       expect(within(dialog).getByText("Global")).toBeInTheDocument()
+    })
+
+    it("lists Go to… once under Global and leaves G alone until help closes", () => {
+      renderAppChrome()
+      fireEvent.keyDown(window, { key: "?" })
+      const help = screen.getByRole("dialog", { name: "Keyboard shortcuts" })
+      const group = within(help).getByRole("heading", { name: "Global" }).parentElement!
+      const label = within(help).getByText("Go to…")
+      expect(group).toContainElement(label)
+      expect(within(group).getByText("Show keyboard shortcuts")).toBeVisible()
+      expect(within(group).getByText("Report a bug")).toBeVisible()
+      expect(label.closest("li")).toContainElement(within(help).getByText("G", { selector: "kbd" }))
+
+      expect(fireEvent.keyDown(document.body, { key: "g" })).toBe(true)
+      expect(screen.queryByRole("dialog", { name: "Go to" })).toBeNull()
+      fireEvent.keyDown(window, { key: "Escape" })
+      expect(help).not.toBeInTheDocument()
+      fireEvent.keyDown(document.body, { key: "g" })
+      expect(screen.getByRole("dialog", { name: "Go to" })).toBeVisible()
+    })
+
+    it("leaves protected G events to the focused surface", () => {
+      renderAppChrome(
+        <div>
+          <div className="xterm">Terminal surface</div>
+          <div className="cm-editor">Editor surface</div>
+          <div data-goto-shortcut="off">Opted out</div>
+          <button onKeyDown={(event) => event.preventDefault()}>Handles G</button>
+        </div>
+      )
+      for (const text of ["Terminal surface", "Editor surface", "Opted out"]) {
+        expect(fireEvent.keyDown(screen.getByText(text), { key: "g" })).toBe(true)
+      }
+      for (const flags of [{ repeat: true }, { isComposing: true }, { keyCode: 229 }, { ctrlKey: true }]) {
+        expect(fireEvent.keyDown(document.body, { key: "g", ...flags })).toBe(true)
+      }
+      fireEvent.keyDown(screen.getByText("Handles G"), { key: "g" })
+      expect(screen.queryByRole("dialog", { name: "Go to" })).toBeNull()
     })
 
     it("does not open the shortcuts help modal while typing in an input", () => {
