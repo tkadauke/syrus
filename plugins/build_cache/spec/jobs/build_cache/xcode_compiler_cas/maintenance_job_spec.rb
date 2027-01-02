@@ -9,12 +9,14 @@ RSpec.describe BuildCache::XcodeCompilerCas::MaintenanceJob do
   end
 
   def queue_processes(queues_by_host)
-    # Solid Queue's process table lives outside the single test database.
-    processes = queues_by_host.map do |hostname, queues|
-      Struct.new(:hostname, :last_heartbeat_at, :metadata).new(hostname, Time.current, { "queues" => queues })
+    # Other specs may have removed the queue tables from the test database.
+    ensure_solid_queue_test_tables!
+    queues_by_host.each do |hostname, queues|
+      SolidQueue::Process.create!(
+        kind: "Worker", name: "worker-#{hostname}", hostname:, pid: 1,
+        last_heartbeat_at: Time.current, metadata: { "queues" => queues }
+      )
     end
-    allow(SolidQueue::Process).to receive(:where).and_call_original
-    allow(SolidQueue::Process).to receive(:where).with(no_args).and_return(double(not: processes))
   end
 
   def dispatched_queues
