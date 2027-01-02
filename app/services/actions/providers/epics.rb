@@ -37,16 +37,16 @@ module Actions
 
       def publish_selection(rows, context)
         selection = context.selection
-        if selection.any? && selection.all? { |row| row[:type] == "epic" }
-          records = @visible.where(id: selection.pluck(:id)).includes(:repository).index_by { |e| e.id.to_s }
-          statuses = selection.map do |target|
-            return if context.cancelled?
+        return unless selection.any? && selection.all? { |row| row[:type] == "epic" } && permitted?("start")
 
-            epic = records[target[:id]]
-            status("start", epic) if epic && matches?(epic, target)
-          end
-          rows["bulk_start"] = statuses.find { |s| s != true } || true if statuses.all?
-        end
+        scope = @visible.where(repository_id: @writable.select(:id), id: selection.pluck(:id))
+        records = scope.index_by { |epic| epic.id.to_s }
+        return unless selection.all? { |row| (epic = records[row[:id]]) && matches?(epic, row) }
+        return if context.cancelled?
+
+        eligible = startable(scope).pluck(:id).to_set
+        blocked = selection.map { |row| records.fetch(row[:id]) }.find { |epic| !eligible.include?(epic.id) }
+        rows["bulk_start"] = blocked ? status("start", blocked) : true
       end
       private :publish_selection
 
@@ -56,12 +56,20 @@ module Actions
 
         scope = @visible
         if WRITE.include?(key)
+          return [] unless permitted?(key)
+
           scope = scope.where(repository_id: @writable.select(:id)).where.not(state: "archived")
-          scope = scope.where(state: "ready") if %w[start backlog].include?(key)
-          scope = scope.where(state: "done") if %w[plan unland].include?(key)
-          scope = scope.unclaimed.or(scope.owned_by(@user)) if key == "start"
+          scope = scope.where(state: "ready") if key == "backlog"
+          scope = Unlanding::Create.eligible_epics(scope.where(state: "done")) if %w[plan unland].include?(key)
+          scope = startable(scope) if key == "start"
           scope = scope.unclaimed.where(state: %w[backlog ready]) if key == "claim"
-          scope = @user.admin? ? scope.claimed : scope.where(owner_user_id: @user.id) if key == "unclaim"
+          if key == "unclaim"
+            scope = scope.claimed
+            unless @user.admin?
+              scope = scope.where(owner_user_id: @user.id)
+              scope = scope.where(owner_id: nil).or(scope.where(state: %w[backlog ready]))
+            end
+          end
           scope = scope.where.not(state: "done") if %w[job approval add_dependency reassign restack].include?(key)
           scope = scope.where(id: removable.select(:epic_id)) if key == "remove_dependency"
         end
@@ -71,9 +79,10 @@ module Actions
         else
           scope.search(query)
         end
-        scope.includes(:repository).order(updated_at: :desc, id: :desc).limit(context.limit).filter_map do |epic|
+        # All non-archived states allow at least Archive in the state form.
+        # Resolve eligibility before limiting. Preview and execution recheck the record.
+        scope.includes(:repository).order(updated_at: :desc, id: :desc).limit(context.limit).map do |epic|
           break [] if context.cancelled?
-          next unless status(key, epic) == true
 
           { type: "epic", id: epic.id.to_s, revision: Epics.revision(epic),
             label: "#{epic.slug} · #{epic.repository.slug} · #{epic.title}".truncate(256) }
@@ -126,6 +135,14 @@ module Actions
       end
 
       private
+
+      # Batch equivalent of the ready-only start action. Dependency gates
+      # control release of child work after the operator starts the Epic.
+      def startable(scope)
+        children = Job.where("jobs.epic_id = epics.id")
+        scope.unclaimed.or(scope.owned_by(@user)).where(state: "ready")
+          .where(children.arel.exists).where.not(children.where(state: "triaging").arel.exists)
+      end
 
       def permitted?(key)
         return @user.admin? if %w[reassign restack].include?(key)

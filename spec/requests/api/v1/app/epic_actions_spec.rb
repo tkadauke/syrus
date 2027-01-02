@@ -92,6 +92,72 @@ RSpec.describe "Epic actions", type: :request do
     expect(epic.reload).to be_archived
   end
 
+  def job_reads
+    count = 0
+    counter = lambda do |event|
+      count += 1 if event.payload[:sql].match?(/FROM ["`]?jobs["`]?\b/i)
+    end
+    ActiveSupport::Notifications.subscribed(counter, "sql.active_record") { yield }
+    count
+  end
+
+  def ready_epic(number)
+    item = Factories.epic(repository: repo)
+    Factories.job_record(repository: repo, epic: item, issue_number: number, state: "blocked_by_epic")
+    item.reload.update!(state: "ready")
+    item
+  end
+
+  it "finds an eligible Epic behind a full page of newer empty Epics" do
+    eligible = ready_epic(1)
+    pending = ready_epic(2)
+    Factories.job_record(repository: repo, epic: pending, issue_number: 3, state: "triaging")
+    pending.reload.update!(state: "ready")
+    expect(read(selection: [ target(eligible), target(pending) ])).to include(include("key" => "bulk_start", "disabled" => be_present))
+    Actions::Catalog::MAX.times { Factories.epic(repository: repo, state: "ready") }
+    expect(read("lookup", command: "start", query: "").pluck("id")).to eq([ eligible.id.to_s ])
+  end
+
+  it "keeps child reads bounded as the start picker and selection grow" do
+    selected = [ target(ready_epic(1)) ]
+    measure = lambda do
+      job_reads do
+        expect(read("lookup", command: "start", query: "").pluck("id")).to match_array(selected.pluck("id"))
+        expect(read(selection: selected)).to include(include("key" => "bulk_start", "disabled" => nil))
+      end
+    end
+    baseline = measure.call
+    (2..7).each { |number| selected << target(ready_epic(number)) }
+    expect(measure.call).to be <= baseline
+  end
+
+  it "filters mixed landings and active rollbacks before limiting reversal choices" do
+    enable_unlanding!
+    landed = Factories.epic(repository: repo, state: "in_progress")
+    child = Factories.job_record(repository: repo, epic: landed, state: "closed", closure_reason: "pr_merged", landed_sha: "a" * 40)
+    landed.reload.update!(state: "done")
+    measure = lambda do
+      job_reads do
+        %w[plan unland].each do |command|
+          expect(read("lookup", command:, query: "").pluck("id")).to eq([ landed.id.to_s ])
+        end
+      end
+    end
+    baseline = measure.call
+    Actions::Catalog::MAX.times { Factories.epic(repository: repo, state: "done") }
+    mixed = Factories.epic(repository: repo, state: "in_progress")
+    Factories.job_record(repository: repo, epic: mixed, issue_number: 1, state: "closed", closure_reason: "pr_merged", landed_sha: "b" * 40)
+    Factories.job_record(repository: repo, epic: mixed, issue_number: 2, state: "closed", closure_reason: "pr_merged")
+    mixed.reload.update!(state: "done")
+    expect(measure.call).to be <= baseline
+    rollback = Factories.job_record(repository: repo, issue_number: 3, rollback_of: child, state: "running")
+    expect(read("lookup", command: "plan", query: "")).to be_empty
+    rollback.update!(state: "failed")
+    expect(read("lookup", command: "plan", query: "").pluck("id")).to eq([ landed.id.to_s ])
+    Factories.job_record(repository: repo, issue_number: 4, rollback_epic: landed, state: "running")
+    expect(read("lookup", command: "unland", query: "")).to be_empty
+  end
+
   it "rejects the whole selection after a change and starts a fresh selection" do
     other = Factories.epic(repository: repo)
     [ epic, other ].each_with_index do |item, index|
