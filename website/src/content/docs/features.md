@@ -415,7 +415,9 @@ the read-only `show_pipeline` chat tool. Multi-repository chats ask the operator
 to choose a repository; live tool calls may present the view once, while saved
 tool cards retain explicit open and copy-link actions without reopening on
 transcript replay. The popup is a focused presentation of the editable
-FilterBar, pipeline canvas, and compact right-hand history rail. The normal
+FilterBar, pipeline canvas, and compact right-hand history rail. In the popup,
+Epic, Job, Workflow, deployment, and release links open in a new tab so the
+board keeps its filters, selected time, and scroll position. The normal
 repository page uses that same rail implementation, and its presentation action
 preserves `q`, `at`, `range_start`, and `range_end`. In both views the canvas and
 history rail consume the useful remaining height while stage columns scroll
