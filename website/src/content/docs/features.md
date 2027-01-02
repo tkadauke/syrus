@@ -11,20 +11,11 @@ Available actions depend on the enabled plugins, your permissions and the
 selected record. Choose a target when there is no current one. If the
 record changes while you work, reopen it before trying again.
 
-- **Memory** lets you create and edit global or repository memories, search
-  by content, and confirm deletion or publication changes. Preview a backup
-  before restoring it, or confirm a download to create a backup.
-- **Insight** lets you confirm an analysis, preview a suggestion, open it
-  for review or discuss it in chat. Administrators can open scheduling
-  settings and confirm eligible suggestions for promotion to memory.
-- **Briefing** opens subscription and source preferences. Confirm source
-  suggestions or regeneration, investigate a topic in a live briefing,
-  discuss it in chat or send feedback.
-- **Review note** lets reviewers acknowledge an open range, start a
-  discussion or reply. A reply is a draft on the original diff. Submit
-  it separately from the Job’s Review tab.
-- **Main branch** lets repository administrators confirm a grader run,
-  check CI or open the Health page to review and request a repair.
+- **Memory** lets you create and edit global or repository memories, search by content, and confirm deletion or publication changes. Preview a backup before restoring it, or confirm a download to create a backup.
+- **Insight** lets you confirm an analysis, preview a suggestion, open it for review or discuss it in chat. Administrators can open scheduling settings and confirm eligible suggestions for promotion to memory.
+- **Briefing** opens subscription and source preferences. Confirm source suggestions or regeneration, investigate a topic in a live briefing, discuss it in chat or send feedback.
+- **Review note** lets reviewers acknowledge an open range, start a discussion or reply. A reply is a draft on the original diff. Submit it separately from the Job’s Review tab.
+- **Main branch** lets repository administrators confirm a grader run, check CI or open the Health page to review and request a repair.
 
 ## Smart folders in Go to…
 

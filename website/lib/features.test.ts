@@ -18,3 +18,16 @@ test("the Epic production requirement renders as copyable JSON that fits a phone
   // The 393px layout leaves 311px for code at about 8.3px per character.
   for (const line of json.split("\n")) assert.ok(line.length <= 37, line)
 })
+
+test("Actions descriptions render together as complete list items", () => {
+  const source = readFileSync(new URL("../src/content/docs/features.md", import.meta.url), "utf8")
+  const html = renderMarkdown(source)
+  const list = Array.from(html.matchAll(/<ul>(.*?)<\/ul>/gs))
+    .find(match => match[1].includes("<strong>Briefing</strong>"))
+  assert.ok(list, "Expected a list of Actions")
+  for (const group of ["Memory", "Insight", "Briefing", "Review note", "Main branch"]) {
+    const item = list[1].split("</li>").find(text => text.includes(`<strong>${group}</strong>`))
+    assert.ok(item, `Expected ${group} in the same Actions list`)
+    assert.match(item, /\.$/, `${group} description ends mid-sentence`)
+  }
+})
