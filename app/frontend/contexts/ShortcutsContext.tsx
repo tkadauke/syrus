@@ -70,7 +70,11 @@ interface ParsedCombo {
 }
 
 function parseCombo(combo: string): ParsedCombo {
-  const parts = combo.toLowerCase().split("+").map((part) => part.trim()).filter(Boolean)
+  const parts = combo
+    .toLowerCase()
+    .split("+")
+    .map((part) => part.trim())
+    .filter(Boolean)
   return {
     mod: parts.includes("mod"),
     alt: parts.includes("alt"),
@@ -200,7 +204,9 @@ export function ShortcutsProvider({ children }: { children: ReactNode }) {
 
     function lowerLayerShortcutMatches(event: globalThis.KeyboardEvent, activeLayerId: number) {
       for (const stack of registryRef.current.values()) {
-        const matching = stack.some((entry) => entry.handler && entry.layerId !== activeLayerId && eventMatchesCombo(event, parseCombo(entry.registration.keys)))
+        const matching = stack.some(
+          (entry) => entry.handler && entry.layerId !== activeLayerId && eventMatchesCombo(event, parseCombo(entry.registration.keys))
+        )
         if (matching) return true
       }
       return false
