@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { useActionPublisher } from "@app/pluginSdk"
-import { useEffect, useId, useRef, useMemo, useState, type ComponentType, type FormEvent, type ReactNode } from "react"
+import { useEffect, useId, useRef, useMemo, useState, type ComponentType, type FormEvent, type ReactNode, type RefObject } from "react"
 import { useLocation, useNavigate } from "react-router-dom"
 import {
   Button,
@@ -378,6 +378,9 @@ function CredentialFormModal({
         ? { ...EMPTY_DRAFT, credential_type: "ssh_private_key", scope_id: modal.account ?? "", enrollment: modal.enrollment }
         : EMPTY_DRAFT
   )
+  const hostInput = useRef<HTMLInputElement>(null)
+  const manualInput = useRef<HTMLTextAreaElement>(null)
+  const initialFocusRef = draft.enrollment === "inspect" ? manualInput : draft.enrollment === "probe" ? hostInput : undefined
   const [validationErrors, setValidationErrors] = useState<ValidationErrors>({})
   const title = modal.mode === "edit" ? t("form_edit_title") : t("form_create_title")
 
@@ -390,7 +393,7 @@ function CredentialFormModal({
   }
 
   return (
-    <Modal className={CREDENTIAL_MODAL_CLASS} label={title} onClose={onClose} open>
+    <Modal initialFocusRef={initialFocusRef} className={CREDENTIAL_MODAL_CLASS} label={title} onClose={onClose} open>
       <form className="flex min-h-0 flex-col" onSubmit={submit}>
         <div className="border-b border-border px-5 py-4">
           <h2 className="text-lg font-semibold text-text-primary">{title}</h2>
@@ -400,6 +403,8 @@ function CredentialFormModal({
         </div>
         <div className="min-h-0 overflow-y-auto px-5 py-4">
           <CredentialForm
+            hostInput={hostInput}
+            manualInput={manualInput}
             draft={draft}
             payload={payload}
             validationErrors={validationErrors}
@@ -428,13 +433,13 @@ function CredentialFormModal({
 }
 
 function CredentialForm({
+  hostInput,
+  manualInput,
   draft,
   onChange,
   payload,
   validationErrors
-}: {
-  draft: Draft
-  onChange: (draft: Draft) => void
+}: SpecializedFieldsProps & {
   payload: CredentialStorePayload
   validationErrors: ValidationErrors
 }) {
@@ -510,7 +515,13 @@ function CredentialForm({
         <Textarea value={draft.description} onChange={(event) => onChange({ ...draft, description: event.target.value })} />
       </Field>
       {SpecializedFields ? (
-        <SpecializedFields key={JSON.stringify([draft.scope_type, draft.scope_id])} draft={draft} onChange={onChange} />
+        <SpecializedFields
+          hostInput={hostInput}
+          manualInput={manualInput}
+          key={JSON.stringify([draft.scope_type, draft.scope_id])}
+          draft={draft}
+          onChange={onChange}
+        />
       ) : (
         <div className="grid gap-3 lg:grid-cols-2">
           <Field label={t("safe_metadata")}>
@@ -601,22 +612,21 @@ function CredentialForm({
   )
 }
 
-type SpecializedFieldsProps = { draft: Draft; onChange: (draft: Draft) => void }
+type SpecializedFieldsProps = {
+  draft: Draft
+  onChange: (draft: Draft) => void
+  hostInput: RefObject<HTMLInputElement>
+  manualInput: RefObject<HTMLTextAreaElement>
+}
 const CREDENTIAL_FORM_FIELDS: Record<string, ComponentType<SpecializedFieldsProps>> = { ssh_private_key: SshPrivateKeyFields }
 
-function SshPrivateKeyFields({ draft, onChange }: SpecializedFieldsProps) {
+function SshPrivateKeyFields({ draft, onChange, hostInput, manualInput }: SpecializedFieldsProps) {
   const { t } = useT("credential_store")
   const [candidate, setCandidate] = useState<SshHostKeyEnrollment | null>(null)
   const enrollmentId = useId()
   const [revision, setRevision] = useState("draft")
-  const hostInput = useRef<HTMLInputElement>(null)
-  const manualInput = useRef<HTMLTextAreaElement>(null)
   const confirmButton = useRef<HTMLButtonElement>(null)
   useActionPublisher({ focus: { type: "ssh_enrollment", id: enrollmentId, revision: candidate ? revision : "draft" } })
-  useEffect(() => {
-    if (draft.enrollment === "inspect") manualInput.current?.focus()
-    if (draft.enrollment === "probe") hostInput.current?.focus()
-  }, [draft.enrollment])
   useEffect(() => {
     function reveal(event: Event) {
       const { key, target } = (event as CustomEvent).detail
@@ -628,7 +638,7 @@ function SshPrivateKeyFields({ draft, onChange }: SpecializedFieldsProps) {
     }
     window.addEventListener("credential_store:enrollment", reveal)
     return () => window.removeEventListener("credential_store:enrollment", reveal)
-  }, [candidate, enrollmentId, revision])
+  }, [candidate, enrollmentId, revision, hostInput, manualInput])
   const [manual, setManual] = useState("")
   const [error, setError] = useState<string | null>(null)
   const [pending, setPending] = useState(false)

@@ -140,10 +140,10 @@ module CredentialStore
       end
     end
 
-    def with_postgresql_browser(id)
+    def with_postgresql_browser(id, expected_updated_at: nil)
       raise Unavailable unless [ Postgresql::ADMIN, "postgresql.read" ].include?(consumer)
 
-      with_lease(id) do |profile, engine, password, check|
+      with_lease(id, expected_updated_at:) do |profile, engine, password, check|
         raise Unavailable unless engine == Postgresql
 
         engine.load_driver
@@ -156,20 +156,20 @@ module CredentialStore
 
     # Browser SQL classification and streaming live in its executor. Recheck
     # the current write flag before allowing a non-transactional query.
-    def with_mysql_client(id, &block)
+    def with_mysql_client(id, expected_updated_at: nil, &block)
       raise Unavailable unless [ Mysql::ADMIN, Mysql::QUERY ].include?(consumer)
 
-      browser_session(id, &block)
+      browser_session(id, expected_updated_at:, &block)
     end
 
-    def with_mysql_metadata(id)
+    def with_mysql_metadata(id, expected_updated_at: nil)
       raise Unavailable unless consumer == Mysql::ADMIN || Mysql::MetadataSession::OPERATIONS.key?(consumer)
 
-      browser_session(id) { |session| yield Mysql::MetadataSession.new(session, consumer) }
+      browser_session(id, expected_updated_at:) { |session| yield Mysql::MetadataSession.new(session, consumer) }
     end
 
-    def browser_session(id)
-      open_session(id, mysql_only: true) do |client, _, profile, password, check|
+    def browser_session(id, expected_updated_at:)
+      open_session(id, mysql_only: true, expected_updated_at:) do |client, _, profile, password, check|
         session = Mysql::BrowserSession.new(client, password, check, writable?(profile))
         yield session
       ensure
@@ -317,15 +317,15 @@ module CredentialStore
         purpose: "database session", denial_reason: "database connection unavailable", metadata: { profile_id: id.to_i })
     end
 
-    def open_session(id, mysql_only: false, &block)
-      with_lease(id, mysql_only:) do |profile, engine, password, check|
+    def open_session(id, mysql_only: false, expected_updated_at: nil, &block)
+      with_lease(id, mysql_only:, expected_updated_at:) do |profile, engine, password, check|
         engine.with_client(profile, password) { |client| block.call(client, engine, profile, password, check) }
       end
     end
 
-    def with_lease(id, mysql_only: false)
+    def with_lease(id, mysql_only: false, expected_updated_at: nil)
       profile = resolve(id)
-      unless profile
+      if !profile || (expected_updated_at && profile.updated_at != expected_updated_at)
         record_denial(id)
         raise Unavailable, "Database connection unavailable"
       end

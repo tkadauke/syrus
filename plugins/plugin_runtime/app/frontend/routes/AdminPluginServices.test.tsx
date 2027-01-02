@@ -75,6 +75,13 @@ describe("AdminPluginServices", () => {
     expect(await screen.findByText(/Ready for work/)).toBeVisible()
   })
 
+  it("shows a volume manager failure instead of reporting a stale volume", async () => {
+    mockApi(payload(), (path) => (path.includes("view=volumes") ? jsonResponse({ volumes: [], manager_error: "Manager offline" }) : undefined))
+    renderRoute(<AdminPluginServices />, "/admin/plugin_services#remove=cache&revision=free&account=1")
+    expect(await screen.findByText(/Manager offline/)).toBeVisible()
+    expect(screen.queryByText(/no longer available/)).toBeNull()
+  })
+
   it("does not offer removal of a volume that came back into use", async () => {
     const fetchSpy = mockApi(payload({ volumes: [{ name: "cache", service: null, plugin: null, in_use: true, action_revision: "busy" }] }))
     renderRoute(<AdminPluginServices />, "/admin/plugin_services#remove=cache&revision=free&account=1")

@@ -1,3 +1,4 @@
 de:
   plugin_runtime:
     unavailable: "Dieser Vorgang ist im aktuellen Dienstzustand nicht verfügbar."
+    manager_unavailable: "Die Dienstverwaltung ist nicht erreichbar. Versuche es später erneut."

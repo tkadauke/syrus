@@ -290,6 +290,19 @@ RSpec.describe "API: /api/v1/app/admin/mysql_connections", type: :request do
     end
   end
 
+  it "rejects schema and editor requests after the selected server changes" do
+    enable_plugin!
+    sign_in_as(admin)
+    profile = Factories.mysql_connection
+    review = { engine: profile.engine, revision: profile.updated_at.iso8601(6) }
+    profile.update!(host: "replacement.example", updated_at: 1.minute.from_now)
+    expect(Mysql2::Client).not_to receive(:new)
+    get "/api/v1/app/admin/mysql_connections/#{profile.id}/schema", params: review
+    expect(response).to have_http_status(:conflict)
+    post "/api/v1/app/admin/mysql_connections/#{profile.id}/query", params: review.merge(mysql_query: { sql: "SELECT 1" }), as: :json
+    expect(response).to have_http_status(:conflict)
+  end
+
   it "scopes Actions to admins and returns only connection identities while enabled" do
     enable_plugin!
     connection = Factories.mysql_connection(label: "Warehouse", password: "never-return")

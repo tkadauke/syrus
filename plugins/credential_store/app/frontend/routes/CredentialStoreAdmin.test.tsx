@@ -51,6 +51,7 @@ describe("CredentialStoreAdmin", () => {
     expect(within(dialog).getByLabelText("Credential type")).toHaveValue("ssh_private_key")
     expect(within(dialog).getByLabelText("Scope target")).toHaveValue("1")
     expect(within(dialog).getByLabelText("Manual known-hosts line")).toHaveValue("")
+    expect(within(dialog).getByLabelText(action === "probe" ? "Primary host" : "Manual known-hosts line")).toHaveFocus()
   })
 
   it("frames the normal credential page without an admin eyebrow", async () => {

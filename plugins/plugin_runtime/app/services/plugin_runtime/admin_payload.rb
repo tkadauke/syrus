@@ -13,7 +13,7 @@ module PluginRuntime
     end
 
     def as_json(view: nil, **)
-      return { volumes: volumes } if view == "volumes"
+      return volume_payload if view == "volumes"
 
       desired = DesiredServices.all + DesiredPrivilegedServices.all
       live, manager_error = live_statuses
@@ -54,15 +54,16 @@ module PluginRuntime
     # Stored data (managed installs only). A volume whose service has no
     # container is left over from a disabled or removed plugin and can be
     # deleted from the page.
-    def volumes
-      return [] unless @configuration.managed?
+    def volume_payload
+      return { volumes: [] } unless @configuration.managed?
 
-      client.volumes.map do |volume|
+      volumes = client.volumes.map do |volume|
         row = volume.symbolize_keys.slice(:name, :service, :plugin, :in_use, :size_bytes)
         row.merge(action_revision: Digest::SHA256.hexdigest(row.to_json))
       end
-    rescue Client::Error
-      []
+      { volumes: volumes }
+    rescue Client::Error => e
+      { volumes: [], manager_error: e.message }
     end
 
     def cached(entry)

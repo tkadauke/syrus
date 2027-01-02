@@ -980,6 +980,25 @@ RSpec.describe "API: /api/v1/app/credential_store/credentials", type: :request d
     queries
   end
 
+  it "batches repository and team permissions as Vault picker results grow" do
+    sign_in_as(operator)
+    params = { account: operator.id, provider: "credential_store.vault", route: "/", selection: [], command: "edit", query: "" }
+    ids = []
+    measure = lambda do |additional|
+      additional.times do
+        { "repository" => repository.id, "team" => team.id }.each do |type, id|
+          ids << create_credential(name: "Scoped #{ids.size}", scope_type: type, scope_id: id).id.to_s
+        end
+      end
+      queries = capture_sql { post "/api/v1/app/actions/lookup", params: params, as: :json }
+      expect(parse_body.fetch("rows").pluck("id")).to match_array(ids)
+      queries.count { |sql| sql.match?(/FROM ["`]?((repository|team)_memberships|repositories|teams)\b/i) }
+    end
+
+    baseline = measure.call(1)
+    expect(measure.call(5)).to be <= baseline
+  end
+
   it "limits Vault Actions to manageable credentials and withdraws revoked rotation targets" do
     own = create_credential
     create_credential(scope_id: other_user.id, owner_user: other_user)

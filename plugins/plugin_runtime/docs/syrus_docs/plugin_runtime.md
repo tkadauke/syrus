@@ -4,6 +4,16 @@ Runs the long-lived services that container-backed plugins need, and tells
 those plugins where to reach them. Off by default; a plugin that needs it
 declares it as a dependency, so enabling that plugin enables this one too.
 
+## Service actions
+
+Administrators on managed installations can choose a service or use the
+one shown in a single open logs or details panel. **Start service**,
+**Stop service** and **Restart service** require confirmation.
+**Show service logs** opens Plugin Services. **Remove volume** lists unused
+volumes and opens the deletion review there. Verify the volume name before
+confirming permanent deletion. If the manager is unavailable, retry after
+it recovers. Externally managed services have no control actions.
+
 ## Why it exists
 
 Most plugins are Ruby that runs inside Syrus. Some need more: a git mirror

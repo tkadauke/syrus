@@ -35,7 +35,7 @@ module MysqlDbBrowser
       service = Syrus::Host::DatabaseProfiles.connections(context: credential_context, consumer: tool_name || Dialect::Postgresql.admin)
       raise Unavailable unless service
 
-      service.with_postgresql_browser(connection.id) do |session|
+      service.with_postgresql_browser(connection.id, expected_updated_at: connection.updated_at) do |session|
         sql = yield session
         statement = session.redact(sql)
         audit.update!(statement: statement.safe_byteslice(0, QueryAudit::MAX_STATEMENT_BYTES))

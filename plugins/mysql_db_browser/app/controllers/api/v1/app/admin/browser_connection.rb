@@ -15,6 +15,9 @@ module Api
           def set_connection
             @connection = Syrus::Host::MysqlConnection.find_by(id: params[:id]) ||
               Syrus::Host::DatabaseProfiles.find(params[:id], context: admin_credential_context)
+            if params.key?(:revision) && !(@connection && @connection.engine == params[:engine] && @connection.updated_at.iso8601(6) == params[:revision])
+              return render_error("stale_profile", I18n.t("mysql_db_browser.stale_profile"), status: :conflict)
+            end
             raise ActiveRecord::RecordNotFound unless @connection
 
             @dialect = ::MysqlDbBrowser::Dialect.for(@connection)

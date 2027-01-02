@@ -7,7 +7,9 @@ module MysqlDbBrowser
       def self.query_options(_query, _request) = {}
       def self.quote(name) = SqlIdentifier.quote(name)
       def self.system_schema?(name) = SchemaInspector::SYSTEM_SCHEMAS.include?(name)
-      def self.metadata(service, id, &block) = service.with_mysql_metadata(id, &block)
+      def self.metadata(service, connection, &block)
+        service.with_mysql_metadata(connection.id, expected_updated_at: connection.updated_at, &block)
+      end
       def self.filters(client) = FilterTreeSqlCompiler::CompilationContext.new(client)
     end
 
@@ -29,8 +31,8 @@ module MysqlDbBrowser
       def self.system_schema?(name) = name == "information_schema" || name.start_with?("pg_")
       def self.filters(client) = PostgresqlFilters.new(client)
 
-      def self.metadata(service, id)
-        service.with_postgresql_browser(id) { |session| yield PostgresqlCatalog.new(session) }
+      def self.metadata(service, connection)
+        service.with_postgresql_browser(connection.id, expected_updated_at: connection.updated_at) { |session| yield PostgresqlCatalog.new(session) }
       end
     end
 

@@ -40,7 +40,7 @@ export function fetchPluginServices() {
 }
 
 export function fetchPluginServiceVolumes() {
-  return getJson<{ volumes: PluginServiceVolume[] }>(`${BASE}?view=volumes`)
+  return getJson<{ volumes: PluginServiceVolume[]; manager_error?: string }>(`${BASE}?view=volumes`)
 }
 
 export function runPluginServiceAction(name: string, action: "stop" | "start" | "restart", review?: { account: number; revision: string }) {
