@@ -387,7 +387,7 @@
     "slugs": {
       "grader_fanout_overlay": { "name": "Übersicht paralleler Grader" },
       "distributed_workflow_dag": { "name": "Verteilter Workflow-Graph" },
-      "early_epic_dependency_execution": { "name": "Frühe Ausführung von Epic-Abhängigkeiten" },
+      "early_epic_dependency_execution": { "name": "Früher Start abhängiger Epics" },
       "per_spawn_resource_limits": { "name": "Ressourcenlimits pro Prozessstart" },
       "execution_request_assertions": { "name": "Prüfungen für Ausführungsanfragen" },
       "coworker_connected_accounts": { "name": "Verbundene Konten für Coworker" },

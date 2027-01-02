@@ -15,8 +15,12 @@ RSpec.describe "Connected accounts provider configuration", type: :request do
     get "/api/v1/app/admin/plugin_pages"
     fields = response.parsed_body.fetch("pages").find { |page| page["id"] == "connected_accounts.settings" }.fetch("settings")
     ids = fields.pluck("id")
-    expect(ids).to include("account-generic_oauth2-token_url", "account-managed-client_id")
-    expect(ids).not_to include("account-managed-token_url")
+    shared = %w[client_id client_secret allow_as_owner]
+    custom = %w[authorize_url token_url revoke_url identity_url validate_url scope_catalog read_only_scopes api_origins]
+    expect(ids.grep(/\Aaccount-/)).to match_array(
+      [ "account-provider" ] + shared.map { |key| "account-managed-#{key}" } +
+        (shared + custom).map { |key| "account-generic_oauth2-#{key}" }
+    )
     expect(fields.to_json).not_to include("private.example")
   end
 

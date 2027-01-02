@@ -18,6 +18,10 @@ module TeamSerialization
     membership_page = [ params[:membership_page].to_i, 1 ].max
     membership_per_page = MEMBERSHIPS_PER_PAGE
     memberships = team.team_memberships.includes(:user).order(:id)
+    if /\A[1-9]\d*\z/.match?(params[:membership_id].to_s) && team.team_memberships.exists?(id: params[:membership_id])
+      preceding = team.team_memberships.where(id: ...params[:membership_id].to_i).count
+      membership_page = preceding / membership_per_page + 1
+    end
     membership_total = memberships.count
     {
       team: team_json(team),

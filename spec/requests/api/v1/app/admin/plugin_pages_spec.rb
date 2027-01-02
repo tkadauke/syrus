@@ -50,12 +50,17 @@ RSpec.describe "API: /api/v1/app/admin/plugin_pages", type: :request do
             label: "Performance",
             label_key: "dev:nav_performance",
             path: "/admin/performance",
-            paths: [ "/admin/performance" ],
+            paths: [ "/admin/performance", "/admin/performance/:id/edit" ],
+            authorize_path: ->(path) { path != "/admin/performance/2/edit" },
             component: "dev/AdminPerformance",
             order: 50,
             group_id: "observability",
             settings: [
               { id: "limit", label_key: "admin:settings.max_job_failures_label", value: "sensitive" },
+              { id: "nested", path: "/admin/performance/1/edit", label_key: "admin:settings.max_job_failures_label" },
+              { id: "denied", path: "/admin/performance/2/edit", label_key: "admin:settings.max_job_failures_label" },
+              { id: "other", path: "/admin/users", label_key: "admin:settings.max_job_failures_label" },
+              { id: "unsafe", path: "/admin/performance/../edit", label_key: "admin:settings.max_job_failures_label" },
               { id: "bad#fragment", label_key: "admin:settings.max_job_failures_label" }
             ]
           },
@@ -76,14 +81,17 @@ RSpec.describe "API: /api/v1/app/admin/plugin_pages", type: :request do
     expect(response).to have_http_status(:ok)
     expect(parse_body.dig("settings", "plugins")).to include(include("name" => "page-plugin",
       "fields" => [ { "key" => "limit", "label" => "Worker limit" } ]))
-    expect(parse_body.dig("pages", 0, "settings")).to contain_exactly({ "id" => "limit", "label" => a_kind_of(String) })
+    expect(parse_body.dig("pages", 0, "settings")).to contain_exactly(
+      { "id" => "limit", "label" => a_kind_of(String) },
+      { "id" => "nested", "label" => a_kind_of(String), "path" => "/admin/performance/1/edit" }
+    )
     expect(parse_body.fetch("pages")).to contain_exactly(
       include(
         "id" => "dev.performance",
         "label" => "Performance",
         "label_key" => "dev:nav_performance",
         "path" => "/admin/performance",
-        "paths" => [ "/admin/performance" ],
+        "paths" => [ "/admin/performance", "/admin/performance/:id/edit" ],
         "component" => "dev/AdminPerformance",
         "order" => 50,
         "group_id" => "observability"

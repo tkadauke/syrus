@@ -249,6 +249,7 @@
   "editor_error_loading": "Der Editor konnte nicht geladen werden.",
   "editor_heading_edit": "Monitor bearbeiten",
   "editor_heading_new": "Neuer Monitor",
+  "interval_label": "Intervall in Minuten",
   "editor_interval": "Intervall in Minuten ({{min}} bis {{max}})",
   "editor_modules": "Gemeinsame Module (JSON-Liste)",
   "editor_modules_hint": "Verfügbare Module: {{modules}}",

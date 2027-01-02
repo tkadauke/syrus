@@ -232,6 +232,13 @@ function CreateTeamForm({ onSubmit, pending, error }: { onSubmit: (name: string)
   )
 }
 
+// Keep bookmarks independent of the member's current page, including older
+// bookmarks that still carry a membership_page query parameter.
+function teamSearch(location: ReturnType<typeof useLocation>) {
+  const member = /^#membership-(\d+)$/.exec(location.hash)
+  return member ? `?membership_id=${member[1]}` : location.search
+}
+
 export function AdminTeamDetailRoute() {
   const { t } = useT("admin")
   const location = useLocation()
@@ -239,8 +246,8 @@ export function AdminTeamDetailRoute() {
   const id = params.id || ""
   const prefix = routePrefix(location.pathname)
   const team = useQuery({
-    queryKey: ["admin", "teams", id, location.search],
-    queryFn: () => fetchAdminTeam(id, location.search),
+    queryKey: ["admin", "teams", id, teamSearch(location)],
+    queryFn: () => fetchAdminTeam(id, teamSearch(location)),
     enabled: id.length > 0
   })
 
@@ -372,7 +379,7 @@ function TeamMembers({
   const queryClient = useQueryClient()
   const location = useLocation()
   const navigate = useNavigate()
-  const queryKey = ["admin", "teams", String(teamId), location.search] as const
+  const queryKey = ["admin", "teams", String(teamId), teamSearch(location)] as const
 
   function goToPage(page: number) {
     const params = new URLSearchParams(location.search)

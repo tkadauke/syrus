@@ -138,6 +138,22 @@ describe("AdminTeamsIndex", () => {
 describe("AdminTeamDetailRoute", () => {
   afterEach(() => vi.restoreAllMocks())
 
+  it.each(["", "?membership_page=2"])("loads the bookmarked membership by ID despite a stale page %s", async (search) => {
+    vi.spyOn(window, "fetch").mockImplementation(async (input) =>
+      jsonResponse(String(input).endsWith("/teams/1?membership_id=11") ? teamDetailPayload() : teamDetailPayload({ memberships: [] }))
+    )
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <MemoryRouter initialEntries={[`/admin/teams/1${search}#membership-11`]}>
+          <Routes>
+            <Route element={<AdminTeamDetailRoute />} path="/admin/teams/:id" />
+          </Routes>
+        </MemoryRouter>
+      </QueryClientProvider>
+    )
+    expect(await screen.findByText("Grace Hopper")).toBeVisible()
+  })
+
   it("preserves the app-shell prefix in the teams back link", async () => {
     renderDetail()
 

@@ -10,7 +10,8 @@ export type AdminPluginPage = {
   order: number
   component?: string | null
   group_id?: string | null
-  settings?: { id: string; label: string; context?: string }[]
+  search_only?: boolean
+  settings?: { id: string; label: string; context?: string; path?: string }[]
 }
 
 export type AdminPluginPagesPayload = {
@@ -39,5 +40,5 @@ export type AdminSearchMetadata = {
   }[]
   registries: number[]
   users: number[]
-  teams: { id: number; per_page: number; members: number[] }[]
+  teams: { id: number; members: number[] }[]
 }

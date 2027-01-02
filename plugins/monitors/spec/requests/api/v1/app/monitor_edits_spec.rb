@@ -45,6 +45,28 @@ RSpec.describe "API: editing monitors, targets, modules and approvals", :monitor
     store_staging_credential(admin)
   end
 
+  it "offers editable settings by record ID without exposing monitor names" do
+    sign_in_as(admin)
+    monitors = Array.new(2) { create_monitor_with_version }
+    get "/api/v1/app/admin/plugin_pages"
+    page = parse_body.fetch("pages").find { |candidate| candidate["id"] == "monitors.index" }
+    expect(page).to include("search_only" => true)
+    fields = page.fetch("settings").map(&:symbolize_keys)
+    common = %w[interval_label schedule_after_deploy fact_alert_policy fact_product_regression editor_channels]
+    expect(fields.select { |field| field[:path] == "/admin/monitors/new" }.pluck(:id))
+      .to match_array((common + %w[editor_name fact_target]).map { |key| "monitor-new-#{key}" })
+    monitors.each do |monitor|
+      rows = fields.select { |field| field[:path] == "/admin/monitors/#{monitor.id}/edit" }
+      expect(rows.pluck(:id)).to match_array(common.map { |key| "monitor-#{monitor.id}-#{key}" })
+      expect(rows).to all(include(context: "##{monitor.id}"))
+      expect(fields.to_json).not_to include(monitor.name)
+    end
+
+    PluginRecord.find_by!(name: "monitors").update!(enabled: false)
+    get "/api/v1/app/admin/plugin_pages"
+    expect(parse_body.fetch("pages").pluck("id")).not_to include("monitors.index")
+  end
+
   describe "access" do
     it "lets a signed-in non-admin use the editor, targets and controls, and stays unavailable while the plugin is off" do
       monitor = create_monitor_with_version(name: "guarded")
