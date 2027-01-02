@@ -17,6 +17,20 @@ module Api
           render_error("invalid_request", I18n.t("incidents.invalid"), status: :unprocessable_content)
         end
 
+        def related
+          raise ::Incidents::Decisions::Forbidden unless ::Incidents::ActionProvider.filing?(@user)
+
+          query = params.require(:query)
+          raise ::Incidents::Decisions::Invalid unless query.is_a?(String) && query.length <= 256
+
+          facts = ::Incidents::SearchFacts.new(@user)
+          render json: { incidents: ::Incidents::RelatedIncidents.new(facts, query:).page(facts.policy.scope, limit: 20) }
+        end
+
+        def invitation
+          render json: ::Incidents::Invitations.new(params[:id]).submit(**params.permit(:user_id, :request_id, :accept).to_h.symbolize_keys)
+        end
+
         def preferences
           repositories = ::Incidents::Policy.new(@user).repositories.order(:owner, :name).to_a
           preference = ::Incidents::Preference.for(@user)
@@ -209,7 +223,8 @@ module Api
 
         def participants
           team = ::Incidents::Participation.new(params[:id])
-          render json: team.roster.merge(team.options)
+          extra = Syrus::Host::Current.interactive_user ? ::Incidents::Invitations.new(params[:id]).options : {}
+          render json: team.roster.merge(team.options).merge(extra)
         end
 
         def participate
