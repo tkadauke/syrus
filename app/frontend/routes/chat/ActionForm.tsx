@@ -244,7 +244,21 @@ export function ChatActionForm({ form, finish }: { form: Form; finish(values?: V
           {failed && <p role="alert">{t("actions.failed")}</p>}
           {choices?.length === 0 && <p role="status">{t("actions.empty")}</p>}
         </div>
-        {pending && (
+        {pending && key === "start_loop" && (
+          <dl className="space-y-4">
+            <div>
+              <dt className="text-sm text-text-secondary">{t("actions.prompt")}</dt>
+              <dd className="whitespace-pre-wrap [overflow-wrap:anywhere]">{pending.prompt}</dd>
+            </div>
+            <div>
+              <dt className="text-sm text-text-secondary">{t("actions.repeat")}</dt>
+              <dd className="font-semibold">
+                {pending.interval_seconds ? t("actions.every_seconds", { seconds: pending.interval_seconds }) : t("actions.after_each_turn")}
+              </dd>
+            </div>
+          </dl>
+        )}
+        {pending && key !== "start_loop" && (
           <div className="whitespace-pre-wrap break-words">
             {Object.entries(pending).map(([field, value]) => (
               <p key={field}>{choices?.find(([id]) => field === picker && id === value)?.[1] ?? value}</p>

@@ -54,6 +54,9 @@
     "focus": "Was soll die Zusammenfassung enthalten?",
     "prompt": "Anweisungen für den Agenten",
     "time": "Lokales Datum und Uhrzeit innerhalb eines Jahres",
+    "repeat": "Wiederholung",
+    "every_seconds": "Alle {{seconds}} Sekunden",
+    "after_each_turn": "Nach jeder Antwort",
     "interval": "Intervall in Sekunden (leer für Wiederholung nach jeder Antwort)",
     "proposal_hint": "Prüfe den Text für den Job-Vorschlag. Bestätige den Vorschlag im Chat, um den Job anzulegen.",
     "coding_hint": "Prüfe die Commits. Bestätige die Übergabe anschließend im Chat."

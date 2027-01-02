@@ -195,11 +195,33 @@ it("runs a scoped Chat settings action after review and returns to the previous 
   fireEvent.click(await screen.findByRole("button", { name: /Start agent loop/ }))
   fireEvent.change(await screen.findByRole("textbox", { name: "Instructions for the agent" }), { target: { value: "Read the report" } })
   fireEvent.click(screen.getByRole("button", { name: "Review" }))
-  expect(screen.getByText("Read the report")).toBeTruthy()
+  expect(screen.getByText("Read the report")).toBeVisible()
+  expect(screen.getByText("After each turn")).toBeVisible()
   expect(writes).toEqual([])
   fireEvent.click(screen.getByRole("button", { name: "Confirm" }))
   await vi.waitFor(() => expect(close).toHaveBeenCalled())
   expect(writes).toEqual([
     { path: "/api/v1/app/chats/17/actions/start_loop", data: { account: 1, revision: target.revision, prompt: "Read the report", interval_seconds: "" } }
+  ])
+})
+
+it("reviews the loop interval with units and submits only the revised schedule", async () => {
+  const { writes, close } = openSettingsActions()
+  fireEvent.click(await screen.findByRole("button", { name: /Start agent loop/ }))
+  fireEvent.change(await screen.findByRole("textbox", { name: "Instructions for the agent" }), { target: { value: "Review open tasks" } })
+  const interval = screen.getByRole("spinbutton", { name: /Interval in seconds/ })
+  fireEvent.change(interval, { target: { value: "300" } })
+  fireEvent.click(screen.getByRole("button", { name: "Review" }))
+  expect(screen.getByText("Every 300 seconds")).toBeVisible()
+  fireEvent.click(screen.getByRole("button", { name: "Back" }))
+  expect(interval).toHaveValue(300)
+  fireEvent.change(interval, { target: { value: "600" } })
+  fireEvent.click(screen.getByRole("button", { name: "Review" }))
+  expect(screen.getByText("Every 600 seconds")).toBeVisible()
+  expect(writes).toEqual([])
+  fireEvent.click(screen.getByRole("button", { name: "Confirm" }))
+  await vi.waitFor(() => expect(close).toHaveBeenCalled())
+  expect(writes).toEqual([
+    { path: "/api/v1/app/chats/17/actions/start_loop", data: expect.objectContaining({ prompt: "Review open tasks", interval_seconds: "600" }) }
   ])
 })

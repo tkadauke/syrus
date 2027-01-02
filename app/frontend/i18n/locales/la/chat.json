@@ -54,6 +54,9 @@
     "focus": "Quid in summario tractetur?",
     "prompt": "Praecepta agenti",
     "time": "Dies et hora localis intra annum",
+    "repeat": "Repetitio",
+    "every_seconds": "Singulis {{seconds}} secundis",
+    "after_each_turn": "Post quamque vicem",
     "interval": "Intervallum secundis (vacuum relinque ut post quamque vicem repetatur)",
     "proposal_hint": "Textum operis propositi recense. In colloquio confirma ut opus creetur.",
     "coding_hint": "Mutationes commissas recense. Traditionem in colloquio confirma."

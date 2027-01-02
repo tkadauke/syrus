@@ -54,6 +54,9 @@
     "focus": "What should the summary cover?",
     "prompt": "Instructions for the agent",
     "time": "Local date and time within the next year",
+    "repeat": "Repeat",
+    "every_seconds": "Every {{seconds}} seconds",
+    "after_each_turn": "After each turn",
     "interval": "Interval in seconds (leave blank to repeat after each turn)",
     "proposal_hint": "Review the text to include in the Job proposal. Confirm the proposal in Chat to file it.",
     "coding_hint": "Review the committed changes. The handoff requires confirmation in Chat."
