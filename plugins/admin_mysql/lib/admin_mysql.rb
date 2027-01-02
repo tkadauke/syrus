@@ -22,6 +22,7 @@ module AdminMysql
       signals.database_adapters.grep(/mysql/i).presence
     end
 
+    provides action_provider: "AdminMysql::ActionProvider"
     provides admin_pages: "AdminMysql::AdminPages"
     toolkit workflow_tools: "AdminMysql::WorkflowToolSet", chat_tools: "AdminMysql::ChatToolSet", permissions: "AdminMysql::PermissionProvider"
     route :get, "/api/v1/app/admin/mysql", to: "api/v1/app/admin/mysql#show"

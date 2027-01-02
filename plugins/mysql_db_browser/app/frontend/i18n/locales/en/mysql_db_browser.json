@@ -1,4 +1,16 @@
 {
+  "actions": {
+    "group": "Database",
+    "create": "Create connection",
+    "edit": "Edit connection",
+    "remove": "Remove connection",
+    "test": "Test connection",
+    "choose_database": "Choose database",
+    "choose_table": "Choose table",
+    "build": "Build query",
+    "execute": "Execute query",
+    "stale": "This target is no longer available. Choose again."
+  },
   "nav_db_browser": "DB Browser",
   "heading": "DB Browser",
   "description": "Manage MySQL and PostgreSQL connections, browse tables and run queries.",

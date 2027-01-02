@@ -979,4 +979,25 @@ RSpec.describe "API: /api/v1/app/credential_store/credentials", type: :request d
     ActiveSupport::Notifications.subscribed(callback, "sql.active_record") { yield }
     queries
   end
+
+  it "limits Vault Actions to manageable credentials and withdraws revoked rotation targets" do
+    own = create_credential
+    create_credential(scope_id: other_user.id, owner_user: other_user)
+    sign_in_as(operator)
+    params = { account: operator.id, provider: "credential_store.vault", route: "/", selection: [], command: "rotate", query: "deploy" }
+    post "/api/v1/app/actions/lookup", params: params, as: :json
+    expect(parse_body.fetch("rows").sole).to match("type" => "credential", "id" => own.id.to_s,
+      "revision" => own.updated_at.iso8601(6), "label" => include(own.name))
+    expect(response.body).not_to include("secret-token", "github.com")
+    revision = parse_body.fetch("rows").sole.fetch("revision")
+    own.update!(name: "Changed", updated_at: 1.minute.from_now)
+    post "/api/v1/app/credential_store/credentials/#{own.id}/rotate", params: { revision: revision, credential: { payload: "replacement" } }, as: :json
+    expect(response).to have_http_status(:conflict)
+    expect(own.reload.payload).to eq("secret-token")
+    post "/api/v1/app/credential_store/credentials/#{own.id}/revoke", params: { revision: own.updated_at.iso8601(6) }, as: :json
+    expect(response).to have_http_status(:ok)
+    expect(own.reload).to be_revoked
+    post "/api/v1/app/actions/lookup", params: params, as: :json
+    expect(parse_body).to include("rows" => [], "failed" => false)
+  end
 end

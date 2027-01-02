@@ -289,4 +289,32 @@ RSpec.describe "API: /api/v1/app/admin/mysql_connections", type: :request do
       end
     end
   end
+
+  it "scopes Actions to admins and returns only connection identities while enabled" do
+    enable_plugin!
+    connection = Factories.mysql_connection(label: "Warehouse", password: "never-return")
+    params = { provider: "mysql_db_browser.connections", route: "/", selection: [], command: "test", query: "ware" }
+    sign_in_as(member)
+    post "/api/v1/app/actions/discover", params: params.merge(account: member.id), as: :json
+    expect(parse_body.fetch("rows")).to be_empty
+    sign_in_as(admin)
+    post "/api/v1/app/actions/lookup", params: params.merge(account: admin.id), as: :json
+    expect(parse_body.fetch("rows").sole).to match("type" => "mysql", "id" => connection.id.to_s,
+      "revision" => connection.updated_at.iso8601(6), "label" => include("Warehouse"))
+    expect(response.body).not_to include("never-return")
+    revision = parse_body.fetch("rows").sole.fetch("revision")
+    connection.update!(label: "Replacement", updated_at: 1.minute.from_now)
+    post "/api/v1/app/admin/mysql_connections/#{connection.id}/test", params: {
+      account: admin.id, revision: revision, mysql_connection: { engine: "mysql" }
+    }, as: :json
+    expect(response).to have_http_status(:conflict)
+    delete "/api/v1/app/admin/mysql_connections/#{connection.id}", params: { revision: revision }
+    expect(response).to have_http_status(:conflict)
+    expect(connection.reload.label).to eq("Replacement")
+    delete "/api/v1/app/admin/mysql_connections/#{connection.id}", params: { revision: connection.updated_at.iso8601(6) }
+    expect(response).to have_http_status(:no_content)
+    PluginRecord.find_by!(name: "mysql_db_browser").update!(enabled: false)
+    post "/api/v1/app/actions/lookup", params: params.merge(account: admin.id), as: :json
+    expect(response).to have_http_status(:conflict)
+  end
 end

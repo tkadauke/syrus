@@ -28,6 +28,7 @@ module MysqlDbBrowser
     credential_types [
       { name: "mysql_db_browser.connection", label: "MySQL DB Browser connection", description: "Password or DSN secret material for an external MySQL DB Browser connection." }
     ]
+    provides action_provider: "MysqlDbBrowser::ActionProvider"
     provides sidebar_pages: "MysqlDbBrowser::SidebarPages"
     toolkit workflow_tools: "MysqlDbBrowser::WorkflowToolSet", chat_tools: "MysqlDbBrowser::ChatToolSet", permissions: "MysqlDbBrowser::PermissionProvider"
     route :get, "/api/v1/app/admin/mysql_connections", to: "api/v1/app/admin/mysql_connections#index"

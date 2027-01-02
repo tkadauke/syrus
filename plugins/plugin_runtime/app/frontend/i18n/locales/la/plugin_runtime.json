@@ -1,4 +1,13 @@
 {
+  "actions": {
+    "group": "Ministerium",
+    "start": "Ministerium incipe",
+    "stop": "Ministerium siste",
+    "restart": "Ministerium renova",
+    "logs": "Acta ministerii ostende",
+    "remove": "Volumen remove",
+    "stale": "Hoc obiectum iam non praesto est. Iterum elige."
+  },
   "nav_plugin_services": "Ministeria Additamentorum",
   "heading": "Ministeria Additamentorum",
   "description": "Continentia quae additamenta per Plugin Runtime agunt. Ministerium sistum sistitur donec iterum incipias; interim additamentum sine eo pergit.",

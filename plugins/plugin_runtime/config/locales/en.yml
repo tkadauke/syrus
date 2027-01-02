@@ -1,0 +1,3 @@
+en:
+  plugin_runtime:
+    unavailable: "This operation is unavailable in the current service state."
