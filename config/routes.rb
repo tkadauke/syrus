@@ -203,6 +203,8 @@ Rails.application.routes.draw do
         patch "jobs/:job_id/priority", to: "jobs#update_priority", constraints: { job_id: /[a-zA-Z0-9_-]+/ }
         patch "jobs/:job_id/provider_setting", to: "jobs#update_provider_setting", constraints: { job_id: /[a-zA-Z0-9_-]+/ }
         get "jobs/:id", to: "jobs#show", constraints: { id: /[a-zA-Z0-9_-]+/ }
+        post "jobs/:job_id/collaboration/options", to: "job_collaboration#options", constraints: { job_id: /[0-9]+/ }
+        post "jobs/:job_id/collaboration/planning", to: "job_collaboration#planning", constraints: { job_id: /[0-9]+/ }
         post "jobs/:job_id/pin", to: "job_pins#create", constraints: { job_id: /[a-zA-Z0-9_-]+/ }
         delete "jobs/:job_id/pin", to: "job_pins#destroy", constraints: { job_id: /[a-zA-Z0-9_-]+/ }
         post "jobs/:job_id/attachments", to: "job_attachments#create", constraints: { job_id: /[a-zA-Z0-9_-]+/ }

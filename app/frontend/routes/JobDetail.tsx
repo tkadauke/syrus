@@ -1,3 +1,4 @@
+import { useActionPublisher } from "../actions/ActionScope"
 import { routePrefix } from "../lib/routing"
 import { TrainRepairs } from "../components/TrainRepairs"
 import { usePluginBacklinks } from "../components/PluginBacklinks"
@@ -418,6 +419,9 @@ export function JobDetailView({
   prefix: string
   initialDiff?: { base: string; head: string } | null
 }) {
+  useActionPublisher({
+    current: payload.job.entity_revision == null ? undefined : { type: "job", id: String(payload.job.id), revision: String(payload.job.entity_revision) }
+  })
   const { t } = useT("jobs")
   const { t: commonT } = useT("common")
   const { t: tTours } = useT("tours")

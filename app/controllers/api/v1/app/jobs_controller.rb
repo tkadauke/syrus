@@ -5,6 +5,9 @@ module Api
   module V1
     module App
       class JobsController < BaseController
+        include JobActionTarget
+        guard_job_actions chat_feedback: "feedback", update_priority: "priority", update_provider_setting: "provider", unland_plan: %w[plan unland], unland: "unland"
+
         include AgentProviderCatalogOptions
 
         LEGACY_TRANSCRIPT_MAX_LINES = 200
@@ -127,7 +130,9 @@ module Api
           job = find_job
           return unless authorize_job_mutation!(job)
 
-          render json: Unlanding::Create.plan!(original: job, user: Current.user).to_h
+          plan = Unlanding::Create.plan!(original: job, user: Current.user).to_h
+          plan = plan.merge(review: Digest::SHA256.hexdigest(plan.to_json)) if params[:job_action] == "unland"
+          render json: plan
         rescue Unlanding::Eligibility::Disabled => e
           render_error("unland_disabled", e.message, status: :unprocessable_content)
         rescue Unlanding::Create::Ineligible => e
@@ -138,7 +143,12 @@ module Api
           job = find_job
           return unless authorize_job_mutation!(job)
 
-          rollback = Unlanding::Create.call!(original: job, user: Current.user)
+          rollback = Unlanding::Create.call!(original: job, user: Current.user) do |plan|
+            next unless params[:job_action] == "unland"
+            next if params[:review] == Digest::SHA256.hexdigest(plan.to_h.to_json)
+
+            raise Unlanding::Create::Ineligible, I18n.t("api.base.stale_job")
+          end
           render json: {
             message: I18n.t("api.job_metadata.unland_started", rollback: rollback.slug),
             rollback_job_id: rollback.id,

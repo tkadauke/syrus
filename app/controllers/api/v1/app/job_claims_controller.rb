@@ -2,6 +2,9 @@ module Api
   module V1
     module App
       class JobClaimsController < BaseController
+        include JobActionTarget
+        guard_job_actions create: "claim", destroy: "release", update_owner: "owner"
+
         def create
           job = find_job
           return unless authorize_claim!(job)
