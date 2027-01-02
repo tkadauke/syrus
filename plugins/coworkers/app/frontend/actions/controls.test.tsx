@@ -17,6 +17,7 @@ function setup(choices = [target]) {
   const writes: string[] = []
   const keys = provider.commands({ ...roster, selection: [] }).map((command) => ({ key: command.key, disabled: null }))
   vi.stubGlobal("fetch", async (path: string, init: RequestInit) => {
+    if (path.endsWith("/browser_errors")) return new Response(null, { status: 204 })
     if (path.endsWith("/discover")) return Response.json({ rows: keys, failed: false })
     if (path.endsWith("/lookup")) return Response.json({ rows: choices, failed: false })
     writes.push(init.method + " " + path)
@@ -132,5 +133,62 @@ it("renders the registered plugin picker and cancels without archiving", async (
   expect(await modal.findByRole("heading", { name: /Archive coworker.*@river/ })).toBeVisible()
   fireEvent.click(modal.getByRole("button", { name: "Cancel" }))
   expect(screen.queryByRole("dialog")).toBeNull()
+  expect(writes).toEqual([])
+})
+
+it("keeps discovered commands searchable during a subsequent outage and distinguishes an unmatched query", async () => {
+  setup()
+  const modal = await openPicker(true)
+  await modal.findByRole("button", { name: /Resume schedule/ })
+  vi.stubGlobal("fetch", async () => Response.json({ failed: true, rows: [] }))
+  const search = modal.getByRole("textbox")
+  fireEvent.change(search, { target: { value: "unmatched" } })
+  expect(await modal.findByText("No matching actions.")).toBeVisible()
+  fireEvent.click(modal.getByRole("button", { name: "Show all actions" }))
+  expect(search).toHaveValue("")
+  expect(modal.getByRole("button", { name: /Pause schedule/ })).toBeVisible()
+  fireEvent.change(search, { target: { value: "resume" } })
+  expect(await modal.findByRole("button", { name: /Resume schedule/ })).toBeVisible()
+  expect(modal.queryByRole("button", { name: /Pause schedule/ })).toBeNull()
+})
+
+it("retries timed-out discovery with the same search and never executes a command", async () => {
+  const { writes } = setup()
+  const available = globalThis.fetch
+  vi.stubGlobal("fetch", async (path: string, init: RequestInit) => {
+    if (path.endsWith("/discover")) throw new DOMException("Timed out", "TimeoutError")
+    return available(path, init)
+  })
+  const modal = await openPicker(true)
+  const search = modal.getByRole("textbox")
+  fireEvent.change(search, { target: { value: "resume" } })
+  const retry = await modal.findByRole("button", { name: "Retry" })
+  expect(modal.queryByText(/No matching/)).toBeNull()
+  vi.stubGlobal("fetch", available)
+  fireEvent.click(retry)
+  expect(await modal.findByRole("button", { name: /Resume schedule/ })).toBeVisible()
+  expect(search).toHaveValue("resume")
+  expect(search).toHaveFocus()
+  expect(writes).toEqual([])
+})
+
+it("retries a failed target lookup without losing the selected command or target query", async () => {
+  const { writes } = setup()
+  const modal = await openPicker()
+  fireEvent.click(await modal.findByRole("button", { name: /Archive coworker/ }))
+  await modal.findByRole("button", { name: /@river/ })
+  const available = globalThis.fetch
+  vi.stubGlobal("fetch", async (path: string, init: RequestInit) => {
+    if (path.endsWith("/lookup")) return Response.json({ failed: true, rows: [] })
+    return available(path, init)
+  })
+  const search = modal.getByRole("textbox", { name: "Archive coworker" })
+  fireEvent.change(search, { target: { value: "river" } })
+  const retry = await modal.findByRole("button", { name: "Retry" })
+  expect(modal.queryByRole("button", { name: /@river/ })).toBeNull()
+  vi.stubGlobal("fetch", available)
+  fireEvent.click(retry)
+  expect(await modal.findByRole("button", { name: /@river/ })).toBeVisible()
+  expect(search).toHaveValue("river")
   expect(writes).toEqual([])
 })

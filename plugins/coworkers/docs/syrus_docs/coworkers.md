@@ -9,7 +9,8 @@ Open **Actions** on the Coworkers roster or a coworker’s profile. On the
 roster, choose a coworker by name or handle. On a profile, commands use that
 coworker. For chat membership, schedules, pending requests and failed saves,
 choose the specific item. A **↵** runs the action immediately, while **›**
-opens another step. To narrow chat choices, combine an exact **@handle**
+opens another step. If actions or targets fail to load, **Retry** repeats
+the search without running a command. To narrow chat choices, combine an exact **@handle**
 with words from the chat title or the chat number (for example, `@alex #42`).
 **Change chat agent** switches whether a reply wakes
 the chat. **Edit schedule** lets you change a regular schedule’s instructions
