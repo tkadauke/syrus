@@ -124,5 +124,25 @@
   "tool_load_snapshot": "Load canvas snapshot",
   "tool_load_snapshot_attempt": "Load {{snapshot}} in {{mode}} mode",
   "tool_load_snapshot_recovery": "Check that the snapshot ID belongs to this chat and that the selected mode is valid.",
-  "tool_loaded_canvas_summary": "Loaded {{snapshot}}{{mode}}"
+  "tool_loaded_canvas_summary": "Loaded {{snapshot}}{{mode}}",
+  "actions": {
+    "snapshot": "Save snapshot",
+    "rename": "Rename board",
+    "export": "Export selection",
+    "fit": "Fit canvas",
+    "zoomIn": "Zoom in",
+    "zoomOut": "Zoom out",
+    "undo": "Undo",
+    "redo": "Redo",
+    "duplicate": "Duplicate selection",
+    "delete": "Delete selection",
+    "clear": "Clear canvas",
+    "select": "Select elements first.",
+    "empty": "The canvas is empty.",
+    "noUndo": "Nothing to undo.",
+    "noRedo": "Nothing to redo.",
+    "limit": "Canvas limit reached.",
+    "invalid": "Enter a name of up to 200 characters.",
+    "failed": "Could not complete the whiteboard action. Check the canvas and try again."
+  }
 }

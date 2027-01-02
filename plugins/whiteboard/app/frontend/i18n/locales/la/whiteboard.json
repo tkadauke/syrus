@@ -124,5 +124,25 @@
   "tool_load_snapshot": "Imaginem tabulae onera",
   "tool_load_snapshot_attempt": "{{snapshot}} modo {{mode}} onera",
   "tool_load_snapshot_recovery": "Confirma ID imaginis ad hunc colloquium pertinere et modum electum validum esse.",
-  "tool_loaded_canvas_summary": "{{snapshot}} oneratum{{mode}}"
+  "tool_loaded_canvas_summary": "{{snapshot}} oneratum{{mode}}",
+  "actions": {
+    "snapshot": "Imaginem serva",
+    "rename": "Tabulam renomina",
+    "export": "Selecta exporta",
+    "fit": "Tabulam apta",
+    "zoomIn": "Amplifica",
+    "zoomOut": "Minue",
+    "undo": "Revoca",
+    "redo": "Repete",
+    "duplicate": "Selecta duplica",
+    "delete": "Selecta dele",
+    "clear": "Tabulam purga",
+    "select": "Primum elementa elige.",
+    "empty": "Tabula vacua est.",
+    "noUndo": "Nihil revocandum.",
+    "noRedo": "Nihil repetendum.",
+    "limit": "Finis tabulae attactus est.",
+    "invalid": "Nomen usque ad CC litteras inscribe.",
+    "failed": "Actio non successit. Inspice tabulam et iterum conare."
+  }
 }

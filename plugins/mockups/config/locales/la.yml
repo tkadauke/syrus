@@ -1,4 +1,5 @@
 la:
   mockups:
+    no_proposal: "Nullum propositum operis pendens hanc versionem accipere potest."
     navigation:
       parent: Exemplaria

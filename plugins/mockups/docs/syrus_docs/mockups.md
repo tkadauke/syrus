@@ -6,6 +6,14 @@ planning-mode chat agents a scratch area for building HTML/CSS/JS sketches
 `close_preview`, plus the read-only `inspect_preview_versions`)
 and makes the results first-class objects an operator can find later.
 
+## Actions in a chat preview
+
+Use Actions to switch or compare versions, toggle a phone-width view,
+download a ZIP, or copy a link to the displayed version. The link requires
+chat access and an open panel. Participants can also rename or close the
+panel and attach the displayed version to a pending Job proposal in the
+same chat. Attaching preserves other media and leaves the proposal open.
+
 ## Slugs
 
 A published mockup gets a stable `MOCKUP-<id>` slug, the same shape as

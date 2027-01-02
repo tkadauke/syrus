@@ -61,5 +61,19 @@
   "tool_viewport": "Viewport",
   "tool_capture": "Capture",
   "tool_wait_ms": "Wait (ms)",
-  "tool_unpublished": "Unpublished"
+  "tool_unpublished": "Unpublished",
+  "actions": {
+    "group": "Mockup",
+    "export": "Export preview",
+    "rename": "Rename preview",
+    "close": "Close panel",
+    "copy": "Copy preview link",
+    "switch": "Switch version",
+    "attach": "Attach to proposal",
+    "mobile": "Toggle mobile viewport",
+    "compare": "Compare versions",
+    "one": "No other version is available.",
+    "invalid": "Enter a title of up to 200 characters.",
+    "failed": "Could not complete the preview action. Reload the chat and try again."
+  }
 }
