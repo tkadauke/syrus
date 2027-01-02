@@ -44,6 +44,15 @@ module Coworkers
               inverse_of: :chat_session
           end
 
+          define_method(:parent_archived?) do
+            link = coworker_chat
+            link && (link.coworker.nil? || link.coworker.state == "archived")
+          end
+
+          define_method(:managed_chat_archive?) do
+            coworker_chat&.main? || parent_archived?
+          end
+
           define_method(:coworker) do
             coworker_chat&.coworker || ::Coworker::Syrus.for(user)
           end
@@ -86,7 +95,7 @@ module Coworkers
 
         -> do
           Syrus::Host::ChatMessages.remove_after_commit_on_create(:delegate_coworker_mention)
-          %i[coworker ephemeral_agent_turn? owner_facing_chat_session workspace_file_read_policy coworker_workspace? coworker_workspace_repository coworker_workspace_repository_id].each do |method|
+          %i[parent_archived? managed_chat_archive? coworker ephemeral_agent_turn? owner_facing_chat_session workspace_file_read_policy coworker_workspace? coworker_workspace_repository coworker_workspace_repository_id].each do |method|
             Syrus::Host::ChatSessions.extend_model { remove_method(method) if instance_methods(false).include?(method) }
           end
         end

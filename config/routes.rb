@@ -373,6 +373,7 @@ Rails.application.routes.draw do
         patch "chats/:id/mark_read", to: "chats#mark_read", constraints: { id: /\d+/ }
         patch "chats/:id/mark_unread", to: "chats#mark_unread", constraints: { id: /\d+/ }
         patch "chats/:id/hide", to: "chats#hide", constraints: { id: /\d+/ }
+        patch "chats/:id/unarchive", to: "chats#unarchive", constraints: { id: /\d+/ }
         patch "chats/:id/unhide", to: "chats#unhide", constraints: { id: /\d+/ }
         post "chats/:id/rename", to: "chats#rename", constraints: { id: /\d+/ }
         patch "chats/:id/rename", to: "chats#rename", constraints: { id: /\d+/ }

@@ -5,12 +5,12 @@ Go to… finds your coworkers by display name or handle. Prefix a handle with
 the coworker’s profile without starting a chat or running a task. Saved links
 follow renames and stop resolving if you lose access.
 
-Owners can delete an idle coworker from the coworker's Danger zone. Deletion
-archives every main, side, and mention chat while keeping it readable and
-identified by the former coworker's name and handle. The handle is permanently
-reserved, schedules are removed, and the home workspace branch is retained as
-`coworkers/archived/<handle>-<date>`. Active chat turns, queued messages,
-pending deliveries, and background runs block deletion until they finish.
+Use **Archive coworker** to archive a coworker and hide their chats.
+Restore the coworker from the archived list to bring back the same main
+conversation. The coworker and schedules stay paused. The main chat cannot
+be archived separately. Independently archived side chats stay archived.
+After restoring the coworker, enable **Show archived chats** in the recent
+chats sidebar and select **Unarchive** beside a side chat to reopen it.
 
 ## Mentions in ordinary chats
 
