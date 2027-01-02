@@ -96,6 +96,29 @@ RSpec.describe "plugin-sync" do
     end
   end
 
+  it "activates a packed plugin archive as the plugin tree under plugin/" do
+    require "ed25519"
+    Dir.mktmpdir do |directory|
+      key = Ed25519::SigningKey.generate
+      data = File.join(directory, "data")
+      body = archive(
+        "package.json" => JSON.generate("format_version" => 1, "name" => "weather"),
+        "CHECKSUMS.sha256" => "",
+        "plugin/weather.gemspec" => "Gem::Specification.new",
+        "plugin/lib/weather.rb" => "1.0.0"
+      )
+      plugin = add_plugin(directory, name: "weather", version: "1.0.0", body:)
+      publish(directory, key, revision: 1, plugins: [ plugin ])
+
+      _out, err, status = run_sync(storage: directory, data:, verify_key: key.verify_key, strict: true)
+
+      expect(status).to be_success, err
+      root = File.join(data, "plugin-sync/current/weather")
+      expect(File.read(active(data, "weather"))).to eq("1.0.0")
+      expect(Dir.children(root).sort).to eq(%w[lib weather.gemspec])
+    end
+  end
+
   it "is a no-op when an entrypoint has no desired-state configuration" do
     Dir.mktmpdir do |directory|
       data = File.join(directory, "data")

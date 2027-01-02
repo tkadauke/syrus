@@ -18,6 +18,8 @@ class PluginSync
   SIGNATURE_KEY = "plugins/desired/manifest.json.sig"
   ARTIFACT_PREFIX = "plugins/artifacts/"
   SAFE_NAME = /\A[a-zA-Z0-9][a-zA-Z0-9_.-]*\z/
+  PACKAGE_MANIFEST = "package.json"
+  PACKAGE_PAYLOAD = "plugin"
 
   class Error < StandardError; end
 
@@ -155,11 +157,20 @@ class PluginSync
       File.binwrite(archive, artifact)
       io = File.open(archive, "rb")
       gzip = artifact.getbyte(0) == 0x1f && artifact.getbyte(1) == 0x8b
+      packaged = packaged_layout?(archive, gzip)
       reader_io = gzip ? Zlib::GzipReader.new(io) : io
       Gem::Package::TarReader.new(reader_io) do |tar|
         tar.each do |entry|
           relative = Pathname.new(entry.full_name).cleanpath
           raise Error, "artifact contains an unsafe path" if relative.absolute? || relative.each_filename.include?("..")
+          if packaged
+            parts = relative.each_filename.to_a
+            # Package metadata (package.json, CHECKSUMS.sha256) stays out of
+            # the plugin directory; the plugin itself is the plugin/ tree.
+            next unless parts.first == PACKAGE_PAYLOAD && parts.size > 1
+
+            relative = Pathname.new(File.join(*parts.drop(1)))
+          end
           target = destination.join(relative)
           if entry.directory?
             FileUtils.mkdir_p(target)
@@ -178,6 +189,18 @@ class PluginSync
     end
   rescue Gem::Package::TarInvalidError, Zlib::GzipFile::Error
     raise Error, "plugin artifact is not a valid tar archive"
+  end
+
+  # `syrus plugin pack` archives put the plugin under plugin/ beside a root
+  # package.json manifest (the layout Syrus::PluginPackage::Validator checks
+  # at install). Older artifacts are the plugin tree itself.
+  def packaged_layout?(archive, gzip)
+    File.open(archive, "rb") do |file|
+      reader = gzip ? Zlib::GzipReader.new(file) : file
+      Gem::Package::TarReader.new(reader) do |tar|
+        return tar.any? { |entry| Pathname.new(entry.full_name).cleanpath.to_s == PACKAGE_MANIFEST }
+      end
+    end
   end
 
   def activate(identity)
