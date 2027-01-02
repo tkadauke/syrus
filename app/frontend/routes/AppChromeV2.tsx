@@ -112,7 +112,7 @@ import { useConnectionContext } from "../lib/connectionContext"
 import { ShellNotices } from "../components/ShellNotices"
 import { SyrusBrand } from "../components/SyrusBrand"
 import { ThemeProvider, useTheme, type Theme } from "../contexts/ThemeContext"
-import { InactiveShortcutsProvider, ShortcutsProvider, useShortcut } from "../contexts/ShortcutsContext"
+import { InactiveShortcutsProvider, ShortcutsProvider, usePageShortcutsBlocked, useShortcut } from "../contexts/ShortcutsContext"
 import { ShortcutsHelpModal } from "../components/ShortcutsHelpModal"
 import { TaskActions, TaskDocumentationModal, TaskProgress } from "./AdminMaintenanceTasks"
 import { LinkText, Surface } from "../components/ui"
@@ -2129,6 +2129,7 @@ function SidebarSearchForm({
   const location = useLocation()
   const navigate = useNavigate()
   const { t } = useTranslation("nav")
+  const pageBlocked = usePageShortcutsBlocked()
   const searchId = useId()
   const inputRef = useRef<HTMLInputElement | null>(null)
   const [query, setQuery] = useState(() => searchQueryFromLocation(location.search, location.pathname))
@@ -2168,7 +2169,7 @@ function SidebarSearchForm({
       const targetElement = target instanceof HTMLElement ? target : null
       const typingTarget = targetElement?.tagName === "INPUT" || targetElement?.tagName === "TEXTAREA" || targetElement?.isContentEditable
       const shortcut = event.key === "/" || ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k")
-      if (!shortcut || typingTarget) return
+      if (!shortcut || !inputRef.current || typingTarget || event.defaultPrevented || pageBlocked()) return
 
       event.preventDefault()
       inputRef.current?.focus()
@@ -2177,7 +2178,7 @@ function SidebarSearchForm({
 
     window.addEventListener("keydown", focusSearch)
     return () => window.removeEventListener("keydown", focusSearch)
-  }, [searchShortcutsEnabled])
+  }, [pageBlocked, searchShortcutsEnabled])
 
   if (collapsed) {
     return (
