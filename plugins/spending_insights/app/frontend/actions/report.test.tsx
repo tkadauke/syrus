@@ -1,4 +1,4 @@
-import { act, render, screen } from "@testing-library/react"
+import { act, fireEvent, render, screen } from "@testing-library/react"
 import { MemoryRouter, useLocation } from "react-router-dom"
 import { afterEach, expect, it, vi } from "vitest"
 import { reportFixture } from "@app/test/reportFixture"
@@ -37,14 +37,15 @@ function Report() {
 function setup() {
   const fixture = reportFixture("spending_insights")
   const { Scope } = fixture
-  render(
+  const view = (enabled: boolean) => (
     <MemoryRouter initialEntries={["/insights/spending?zoom=7&ignored=secret"]}>
-      <Scope>
+      <Scope enabled={enabled}>
         <Report />
       </Scope>
     </MemoryRouter>
   )
-  return fixture
+  const { rerender } = render(view(true))
+  return { ...fixture, disable: () => rerender(view(false)) }
 }
 afterEach(() => {
   vi.restoreAllMocks()
@@ -112,4 +113,35 @@ it("exports only the visible dates and amounts, without report metadata", async 
   })
   reader.readAsText(exported!)
   expect(JSON.parse(String(await content))).toEqual(trend.slice(-7))
+})
+
+it.each([554, 555])("closes the custom dates form for %i when spending is disabled", async (id) => {
+  const { prepare, disable } = setup()
+  await act(async () => {
+    await (await prepare(id, "Custom dates"))!.execute()
+  })
+  expect(screen.getByLabelText("From")).toBeVisible()
+  disable()
+  expect(screen.queryByLabelText("From")).toBeNull()
+  expect(screen.queryByRole("button", { name: /Actions/ })).toBeNull()
+})
+
+it("aborts a pending custom comparison on disablement and ignores late data", async () => {
+  const { prepare, disable } = setup()
+  let finish!: (response: Response) => void
+  const response = new Promise<Response>((resolve) => {
+    finish = resolve
+  })
+  const request = vi.spyOn(window, "fetch").mockReturnValue(response)
+  await act(async () => {
+    await (await prepare(555, "Custom dates"))!.execute()
+  })
+  fireEvent.click(screen.getByRole("button", { name: "Compare periods" }))
+  const signal = request.mock.calls[0][1]?.signal
+  disable()
+  expect(signal?.aborted).toBe(true)
+  await act(async () => {
+    finish(jsonResponse(payload))
+  })
+  expect(screen.queryByText(/2026-12-10 – 2026-12-19/)).toBeNull()
 })
