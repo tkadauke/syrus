@@ -16,6 +16,31 @@ module Actions
         "eject_train_member" => :eject_member, "rerun_ci_repair" => :repair_ci, "emergency_land" => :break_glass
       }.freeze
 
+      # These preflights inspect live worker capacity, permissions or
+      # operational locks. Require an exact ID instead of probing every
+      # record on each keystroke.
+      EXACT_LOOKUP = %w[repair_queue_affinity emergency_land hold_job_relaunches
+        retire_terminal_work_unit reset_workspace].freeze
+
+      JOB_LOOKUPS = {
+        "reenqueue_work" => ->(rows, _) { rows.merge(RecoveryWork.jobs) },
+        "rebuild_merge_train" => ->(rows, ctx) { train_choices(rows, ctx, eject: false) },
+        "eject_train_member" => ->(rows, ctx) { train_choices(rows, ctx, eject: true) },
+        "base_refresh_retry_job" => ->(rows, _) { rows.where(id: Workflow.where(state: %w[failed blocked]).select(:job_id)) },
+        "cancel_stale_work" => ->(rows, _) {
+          active = WorkUnit.where(state: WorkUnits::Ownership::ACTIVE_STATES, kind: WorkDefinitions.first_class_work_unit_kinds)
+          rows.where(id: Run.active.select(:job_id)).or(rows.where(id: WorkUnitMember.where(work_unit: active).select(:job_id)))
+        },
+        "force_landing_recheck" => ->(rows, _) { tracked_prs(rows) },
+        "rerun_ci_repair" => ->(rows, _) {
+          locked = WorkUnitLock.active.where("lock_key LIKE ?", "job:%").select("SUBSTR(lock_key, 5)")
+          tracked_prs(rows).where.not(state: "closed").where.not(id: locked)
+        },
+        "adopt_current_pr_head" => ->(rows, _) { diverged(rows) },
+        "retry_from_current_pr_branch" => ->(rows, _) { diverged(rows).where.not(state: "closed") },
+        "replace_pr_branch_with_workflow_output" => ->(rows, _) { diverged(rows).where.not(state: %w[closed approved landing]) }
+      }.freeze
+
       class << self
         def discover(context)
           return {} unless allowed?(context.user)
@@ -67,10 +92,14 @@ module Actions
 
         def availability(key, job)
           return false if %w[force_landing_recheck rerun_ci_repair].include?(key) && !job.has_pull_request?
-          return false if key == "rerun_ci_repair" && !job.open?
+          return false if %w[rerun_ci_repair retry_from_current_pr_branch].include?(key) && !job.open?
           return false if key == "emergency_land" && (job.branch_name.blank? || !EmergencyLand::Lander.eligible_state?(job))
           return false if key == "base_refresh_retry_job" && !job.workflows.where(state: %w[failed blocked]).exists?
-          return false if %w[repair_queue_affinity reenqueue_work].include?(key) && !job.runs.where(state: "queued").exists?
+          if key == "repair_queue_affinity"
+            return false unless RecoveryWork.queued_runs.exists?(job_id: job.id)
+            return RecoveryWork.dead_queues(job).any? || I18n.t("recovery_actions.no_dead_queue")
+          end
+          return RecoveryWork.jobs.exists?(id: job.id) if key == "reenqueue_work"
           return false if key == "cancel_stale_work" && !job.runs.active.exists? && job.active_runtime_workflows.empty?
           if %w[adopt_current_pr_head replace_pr_branch_with_workflow_output retry_from_current_pr_branch].include?(key)
             unresolved = job.workflows.joins(:workflow_artifact_values)
@@ -126,6 +155,39 @@ module Actions
 
         private
 
+        def tracked_prs(rows)
+          rows.where.not(pr_number: nil).or(rows.where.not(external_pr_number: nil))
+        end
+
+        def diverged(rows)
+          sources = Workflow.where(id: WorkflowArtifactValue.where(key: "branch_divergence").select(:workflow_id))
+            .where.not(id: WorkflowArtifactValue.where(key: "branch_divergence_recovery").select(:workflow_id))
+          tracked_prs(rows).where(id: sources.select(:job_id))
+        end
+
+        # A train has one shared preflight, even when it contains many Jobs.
+        def train_choices(records, context, eject:)
+          ids = MergeTrainMember.where(job_id: records.select(:id)).group(:job_id).select("MAX(merge_train_id)")
+          eligible = []
+          trains = MergeTrain.where(id: ids, state: "failed").preload(:repository, :epic, members: { job: [ :repository, :user ] })
+          trains.find_each(order: :desc, batch_size: 8) do |train|
+            break if context.cancelled? || eligible.size >= [ context.limit, 8 ].min
+
+            repair = Repairs::Train.new(train, preloaded: true)
+            next unless repair.authorized?(context.user)
+
+            if eject
+              conflict = repair.conflict_id
+              next unless conflict && Repairs::Train.new(train, eject: conflict, preloaded: true).blocker.nil?
+
+              eligible << conflict
+            elsif repair.blocker.nil?
+              eligible.concat(repair.heads.keys)
+            end
+          end
+          records.where(id: eligible)
+        end
+
         def choices(key, type, query, context)
           return [] if context.cancelled?
 
@@ -133,10 +195,12 @@ module Actions
           return [] unless id.empty? || id.match?(/\A[1-9]\d{0,17}\z/)
 
           records = scope(key, context.user, type)
+          return [] if id.empty? && EXACT_LOOKUP.include?(key)
           records = records.where(id:) if id.present?
+          records = JOB_LOOKUPS.fetch(key).call(records, context) if id.empty? && JOB_LOOKUPS.key?(key)
           records.reorder(id: :desc).limit(id.present? ? 1 : [ context.limit, 8 ].min).filter_map do |record|
             break [] if context.cancelled?
-            next if type == "job" && !(visible?(key, record, context.user) && availability(key, record) == true)
+            next if type == "job" && id.present? && !(visible?(key, record, context.user) && availability(key, record) == true)
             next if type == "evidence" && structured_quota?(record)
             next if type == "work_unit" && !RepairPreflight.terminal_work_unit(work_unit: record).eligible?
             next if type == "chat" && (record.coding_checkout_branch.blank? || record.turn_in_flight? || record.shell_command_in_flight?)

@@ -4,7 +4,7 @@ module ManualAgenticRun
 
     def self.call(user:, job:, base:, instructions:, reason:, push: true, failed_workflow_id: nil, agent_provider: nil,
                   github_access: false, destructive_github_operations: false, expected_outcomes: nil,
-                  state_mutations: false, publication_target: nil)
+                  state_mutations: false, publication_target: nil, reviewed_source: nil)
       new(
         user: user, job: job,
         base: base,
@@ -12,14 +12,14 @@ module ManualAgenticRun
         reason: reason,
         push: push,
         failed_workflow_id: failed_workflow_id,
-        agent_provider: agent_provider, github_access: github_access, state_mutations:, publication_target:,
+        agent_provider: agent_provider, github_access: github_access, state_mutations:, publication_target:, reviewed_source:,
         destructive_github_operations: destructive_github_operations, expected_outcomes: expected_outcomes
       ).call
     end
 
     def initialize(user:, job:, base:, instructions:, reason:, push:, failed_workflow_id:, agent_provider:,
                    github_access: false, destructive_github_operations: false, expected_outcomes: nil,
-                   state_mutations: false, publication_target: nil)
+                   state_mutations: false, publication_target: nil, reviewed_source: nil)
       @user = user
       @job = job
       @base = base.to_s
@@ -31,6 +31,7 @@ module ManualAgenticRun
       @github_access = github_access == true
       @state_mutations = state_mutations == true
       @publication_target = publication_target
+      @reviewed_source = reviewed_source
       @destructive_github_operations = destructive_github_operations == true
       @expected_outcomes = expected_outcomes.to_h.deep_stringify_keys
     end
@@ -81,6 +82,9 @@ module ManualAgenticRun
     end
 
     def validate!
+      if @reviewed_source && (@base != "current_pr_branch" || @job.branch_name != @reviewed_source.fetch("branch"))
+        raise PendingActions::PreconditionMoot.new(I18n.t("repairs.target_changed"), reason_code: "publication_target_changed")
+      end
       raise ArgumentError, "reason is required" if @reason.blank?
       raise ArgumentError, "instructions are required" if @instructions.blank?
       raise ArgumentError, "Job is closed." unless @job.open?
@@ -103,7 +107,7 @@ module ManualAgenticRun
     end
 
     def base_payload
-      { "failed_workflow_id" => @failed_workflow_id, "github_access" => @github_access }.compact
+      { "reviewed_source" => @reviewed_source, "failed_workflow_id" => @failed_workflow_id, "github_access" => @github_access }.compact
     end
 
     def artifacts(base_result)

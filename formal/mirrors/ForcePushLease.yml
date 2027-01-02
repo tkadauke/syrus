@@ -28,7 +28,7 @@ models:
   - path: app/services/branch_divergence_recovery.rb
     owner: BranchDivergenceRecovery
     method: push_from_workspace!
-    sha: 023e0611c7904b06
+    sha: cddc11c3851e2778
   - path: app/services/steps/merge_train_step.rb
     owner: MergeTrainStep
     method: remote_integration_branch_sha

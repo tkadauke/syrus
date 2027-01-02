@@ -1,9 +1,12 @@
 {
   "recovery": {
+    "target_id": "Ziel-ID",
+    "lookup": "Ziel suchen",
+    "work_target": "Erneut einzureihende Arbeit",
+    "waiting_workflow": "ID des Workflows, der auf seinen ersten Run wartet",
     "state": "Status",
     "job_id": "Job",
     "pr_number": "Pull Request",
-    "head_sha": "Commit",
     "branch": "Branch",
     "default_branch": "Standardbranch",
     "heads": "Genehmigte Commits",

@@ -11,6 +11,13 @@ preemption visible without turning every internal state into a Job state.
 
 ## Recovery commands in Actions
 
+Open **Recovery** in the Job toolbar or in Chat settings. Select a command.
+For a target outside the current page, enter its ID, choose **Find target**
+and select the matching record. For **Re-enqueue work**, choose a queued
+Run or a queued Workflow still waiting for its first Run. If that Workflow
+starts before confirmation, the request expires. **Repair queue affinity**
+requires a stalled worker queue and a live replacement.
+
 Administrators can choose **Recovery** commands for a single Job or select a
 target by ID. Open the Job to use its current revision. For a train repair,
 enter the failed train ID and check every member's approved commit. Only the

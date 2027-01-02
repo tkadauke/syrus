@@ -58,7 +58,7 @@ models:
   - path: app/services/manual_agentic_run/enqueuer.rb
     owner: Enqueuer
     method: base_payload
-    sha: b0a321057a809f55
+    sha: 37c2bda5fd2c152f
   - path: app/services/manual_agentic_run/enqueuer.rb
     owner: Enqueuer
     method: reserve!

@@ -8,10 +8,14 @@ module Repairs
       MergeTrain.where(id: MergeTrainMember.where(job_id: job.id).select(:merge_train_id)).order(id: :desc).first
     end
 
-    def initialize(train, eject: nil, lock: false)
+    def initialize(train, eject: nil, lock: false, preloaded: false)
       @train = train
-      rows = train.members.preload(job: [ :repository, :user ])
-      @members = (lock ? rows.lock : rows).to_a
+      @members = if preloaded && !lock
+        train.members.to_a
+      else
+        rows = train.members.preload(job: [ :repository, :user ])
+        (lock ? rows.lock : rows).to_a
+      end
       @ejected = members.find { |member| member.job_id == eject }
       @requested = eject
       @heads = members.to_h { |member| [ member.job_id, member.head_sha ] }

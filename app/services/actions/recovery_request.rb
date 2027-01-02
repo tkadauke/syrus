@@ -138,6 +138,16 @@ module Actions
       { run_id: run.id, workflow_id: run.workflow.id }
     end
 
+    def reenqueue
+      return run if @fields["workflow_id"].blank?
+
+      raise Stale if @fields["run_id"].present?
+      workflow = RecoveryWork.waiting_workflows.where(job_id: record.id).find(number(:workflow_id))
+      raise Stale unless record.active_runtime_workflows.include?(workflow) && workflow.first_step.awaiting_run?
+
+      { workflow_id: workflow.id, first_step_id: workflow.first_step.id }
+    end
+
     def eligible(result)
       raise Stale unless result.eligible?
 
@@ -186,7 +196,7 @@ module Actions
       "clear_provider_circuit" => ->(r) { r.provider.merge(positive_evidence: r.required(:positive_evidence), mode: "clear") },
       "repair_queue_affinity" => ->(r) {
         target = r.run
-        dead = DeadWorkerQueueDetector.call(run_ids: [ target[:run_id] ]).find { |row| row.run_id == target[:run_id] }
+        dead = RecoveryWork.dead_queues(r.record).find { |row| row.run_id == target[:run_id] }
         raise Stale unless dead
 
         target.merge(queue_name: dead.queue_name)
@@ -223,7 +233,7 @@ module Actions
       "retire_terminal_work_unit" => ->(r) {
         { work_unit_id: r.record.id, affected: r.eligible(RepairPreflight.terminal_work_unit(work_unit: r.record)) }
       },
-      "reenqueue_work" => ->(r) { r.run },
+      "reenqueue_work" => ->(r) { r.reenqueue },
       "force_state_transition" => ->(r) {
         event = r.required(:event)
         raise Stale unless JobStateRepair::ForceTransition::ALLOWED_EVENTS.include?(event) && r.record.public_send("may_#{event}?")

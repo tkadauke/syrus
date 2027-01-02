@@ -105,6 +105,34 @@ RSpec.describe "Recovery actions", type: :request do
     expect(train.reload.state).to eq("failed")
   end
 
+  it "loads the train membership once as more approved Jobs join the same repair" do
+    repository = Factories.repository(user:, auto_merge_enabled: true)
+    epic = Factories.epic(user:, repository:, state: "in_progress")
+    train = MergeTrain.create!(epic:, repository:, base_branch: repository.default_branch, state: "failed")
+    allow(RunQueueResolver).to receive(:resolve_candidate).and_return(
+      RunQueueResolver::Decision.new(queue_name: "runs", requirements: {}, sticky_resume: false, blocked_reason: nil, details: {})
+    )
+    add_member = lambda do |number|
+      member = Factories.job_record(user:, repository:, epic:, state: "approved", issue_number: number,
+        pr_number: number, branch_name: "feature-#{number}")
+      train.members.create!(job: member, position: number, head_sha: number.to_s * 40)
+      member
+    end
+    reads = lambda do |expected|
+      count = 0
+      listener = ->(*args) { count += 1 if args.last[:sql].match?(/SELECT .*FROM .?merge_train_members\b/i) }
+      ActiveSupport::Notifications.subscribed(listener, "sql.active_record") do
+        rows = read(:lookup, command: "rebuild_merge_train", query: "")
+        expect(rows.pluck("id")).to include(*expected.map { |member| member.id.to_s })
+      end
+      count
+    end
+    members = [ add_member.call(1) ]
+    baseline = reads.call(members)
+    members.concat((2..5).map { |n| add_member.call(n) })
+    expect(reads.call(members)).to be <= baseline
+  end
+
   it "supports rejecting a pending repair without applying it" do
     token = request_repair("wake_landing_queue").fetch("token")
     result = request_repair("wake_landing_queue", token:)
@@ -217,11 +245,60 @@ RSpec.describe "Recovery actions", type: :request do
       expect(workflow.artifact("branch_divergence_recovery_error")).to include("user_id" => user.id)
     end
 
-    it "pins the source workflow and head for retry, checks and recheck" do
-      retry_action = propose("retry_from_current_pr_branch", target)
-      expect(retry_action.payload).to include("workflow_id" => workflow.id, "evidence" => include("remote_sha" => job.mergeability_head_sha))
-      expect(propose("rerun_ci_repair", target).payload["observed_head_sha"]).to eq(job.mergeability_head_sha)
-      expect(propose("force_landing_recheck", target).payload.dig("observed_state", "mergeability_head_sha")).to eq(job.mergeability_head_sha)
+    it "starts the retry with the reviewed source pin before any checkout" do
+      action = propose("retry_from_current_pr_branch", target)
+      action.confirm!(user:)
+      retry_workflow = job.workflows.find_by!(trigger_kind: "manual_agentic_run")
+      expect(retry_workflow.artifact("pending_source_retry")).to eq("ref" => "refs/heads/topic", "sha" => job.mergeability_head_sha)
+      expect(retry_workflow.runs).to exist
+      expect(workflow.reload.artifact("branch_divergence_recovery")).to include("user_id" => user.id)
+    end
+
+    it "publishes the reviewed object even if HEAD changes after the worker check" do
+      fields[:confirmation] = "REPLACE PR BRANCH"
+      action = propose("replace_pr_branch_with_workflow_output", target)
+      action.confirm!(user:)
+      Dir.mktmpdir do |dir|
+        allow(WorkflowWorkspace).to receive(:path_for).and_call_original
+        allow(WorkflowWorkspace).to receive(:path_for).with(workflow).and_return(Pathname.new(dir))
+        git = GitRunner.new
+        allow(GitRunner).to receive(:new).and_return(git)
+        head = "a" * 40
+        published = nil
+        allow(git).to receive(:run) do |operation, *args, **|
+          if operation == "push"
+            head = "c" * 40
+            published = args.last.split(":").first.sub("HEAD", head)
+          else
+            head
+          end
+        end
+        BranchDivergenceRecoveryJob.perform_now(workflow.id, user.id, action.id)
+        expect(published).to eq("a" * 40)
+        expect(workflow.reload.artifact("branch_divergence_recovery")).to include("action" => "force_pushed")
+      end
+    end
+
+    def failing_checks
+      stub_request(:get, "https://api.github.com/repos/#{job.repository.slug}/commits/#{job.mergeability_head_sha}/check-runs?per_page=100")
+        .to_return_json(body: { check_runs: [ { name: "lint", status: "completed", conclusion: "failure" } ] })
+    end
+
+    it "starts CI repair for the confirmed failing commit" do
+      failing_checks
+      action = propose("rerun_ci_repair", target)
+      action.confirm!(user:)
+      expect(job.workflows.find_by!(trigger_kind: "ci_failure").artifact("head_sha")).to eq(job.mergeability_head_sha)
+      expect(job.reload.last_ci_handled_sha).to eq(job.mergeability_head_sha)
+    end
+
+    it "refreshes landing checks and wakes the processor" do
+      failing_checks
+      stub_request(:get, %r{/compare/}).to_return_json(body: { behind_by: 1 })
+      action = propose("force_landing_recheck", target)
+      expect { action.confirm!(user:) }.to have_enqueued_job(LandingQueueProcessorJob)
+      expect(job.reload.pr_checks_state).to eq("failing")
+      expect(action.reload.payload.dig("refreshed_state", "pr_checks_sha")).to eq(job.mergeability_head_sha)
     end
   end
 
@@ -277,15 +354,80 @@ RSpec.describe "Recovery actions", type: :request do
     attach_work_unit(workflow, state: "running")
     run = Run.create!(job:, user:, step: workflow.first_step, trigger_kind: "initial", state: "queued")
     fields[:run_id] = run.id.to_s
-    expect(propose("reenqueue_work", target).payload).to include("run_id" => run.id, "workflow_id" => workflow.id)
-    # Solid Queue runs in a separate database outside the request suite.
-    allow(DeadWorkerQueueDetector).to receive(:call).and_return([ OpenStruct.new(run_id: run.id, queue_name: "worker-gone") ])
-    expect(propose("repair_queue_affinity", target).payload).to include("queue_name" => "worker-gone", "run_id" => run.id)
+    expect(read(current: target)).to include(include("key" => "repair_queue_affinity", "disabled" => I18n.t!("recovery_actions.no_dead_queue")))
+    action = propose("reenqueue_work", target)
+    expect { action.confirm!(user:) }.to have_enqueued_job(RunJob).with(run.id)
     action = propose("cancel_stale_work", target)
     expect(action.payload).to include("run_ids" => [ run.id ], "workflow_ids" => [ workflow.id ])
     action.confirm!(user:)
     expect(run.reload).to be_cancelled
     expect(workflow.reload).to be_cancelled
+  end
+
+  it "starts an exact waiting Workflow without substituting another queued Run" do
+    job.update!(state: "queued")
+    workflow = Workflows::Initial.instantiate(job:, agent_provider: "claude")
+    attach_work_unit(workflow)
+    other = Workflows::Initial.instantiate(job:, agent_provider: "claude")
+    another_run = Run.create!(job:, user:, step: other.first_step, trigger_kind: "initial", state: "queued")
+    fields[:workflow_id] = workflow.id.to_s
+    expect(read(:lookup, command: "reenqueue_work", query: "")).to include(include("id" => job.id.to_s))
+    action = propose("reenqueue_work", target)
+    expect { action.confirm!(user:) }.not_to have_enqueued_job(RunJob).with(another_run.id)
+    expect(workflow.first_step.runs).to exist
+  end
+
+  it "withdraws a Workflow repair when its first Run appears" do
+    workflow = Workflows::Initial.instantiate(job:, agent_provider: "claude")
+    attach_work_unit(workflow)
+    fields[:workflow_id] = workflow.id.to_s
+    action = propose("reenqueue_work", target)
+    Run.create!(job:, user:, step: workflow.first_step, trigger_kind: "initial", state: "queued")
+    expect { action.confirm!(user:) }.to raise_error(PendingActions::PreconditionMoot)
+  end
+
+  it "filters before the lookup limit and does not query each candidate" do
+    add_waiting = lambda do
+      candidate = Factories.job_record(user:, state: "queued")
+      attach_work_unit(Workflows::Initial.instantiate(job: candidate, agent_provider: "claude"))
+      candidate
+    end
+    oldest = add_waiting.call
+    9.times { Factories.job_record(user:, state: "failed") }
+    lookup = -> { read(:lookup, command: "reenqueue_work", query: "") }
+    expect(lookup.call).to include(include("id" => oldest.id.to_s))
+    queries = lambda do
+      count = 0
+      listener = ->(*args) { count += 1 if args.last[:sql].match?(/SELECT .*FROM .?(runs|workflows|jobs)\b/i) }
+      ActiveSupport::Notifications.subscribed(listener, "sql.active_record") { lookup.call }
+      count
+    end
+    baseline = queries.call
+    5.times { add_waiting.call }
+    expect(queries.call).to be <= baseline
+  end
+
+  it "reroutes a confirmed dead queue and clears the stale worker affinity", :ci_only do
+    ensure_solid_queue_test_tables!
+    clear_solid_queue_test_tables!
+    SolidQueue::Process.create!(hostname: "live", kind: "worker", last_heartbeat_at: Time.current,
+      metadata: { "hostname" => "live", "queues" => [ "runs" ], "capabilities" => { "os" => [ "linux" ] } },
+      name: "live:1", pid: 123, created_at: Time.current)
+    job.update!(state: "running")
+    workflow = Workflow.create!(job:, user:, trigger_kind: "manual", state: "running", agent_provider: "claude",
+      worker_hostname: "gone", worker_storage_key: "gone")
+    step = workflow.steps.create!(kind: "manual", position: 0, iteration: 1)
+    run = Run.create!(job:, user:, step:, trigger_kind: "manual", state: "queued", agent_provider: "claude")
+    queue_job = SolidQueue::Job.create!(class_name: "RunJob", queue_name: "resume-gone", priority: 0,
+      arguments: JSON.generate("arguments" => [ run.id ]), created_at: 10.minutes.ago, updated_at: 10.minutes.ago)
+    SolidQueue::ReadyExecution.create!(job_id: queue_job.id, queue_name: queue_job.queue_name, priority: 0, created_at: 10.minutes.ago)
+    fields[:run_id] = run.id.to_s
+    action = propose("repair_queue_affinity", target)
+    expect { action.confirm!(user:) }.to have_enqueued_job(RunJob).with(run.id).on_queue("runs")
+    expect(workflow.reload.worker_storage_key).to be_nil
+    expect(SolidQueue::Job.exists?(queue_job.id)).to be(false)
+  ensure
+    clear_solid_queue_test_tables!
   end
 
   it "presents a scoped reconciliation plan and records the operator's repair" do
@@ -317,6 +459,7 @@ RSpec.describe "Recovery actions", type: :request do
     allow(RunQueueResolver).to receive(:resolve_candidate).and_return(
       RunQueueResolver::Decision.new(queue_name: "runs", requirements: {}, sticky_resume: false, blocked_reason: nil, details: {})
     )
+    expect(read(:lookup, command: "eject_train_member", query: "").pluck("id")).to contain_exactly(members.last.id.to_s)
     expect(read(:lookup, command: "eject_train_member", query: members.first.slug)).to be_empty
     selected = read(:lookup, command: "eject_train_member", query: members.last.slug).sole
     fields[:train_id] = (train.id + 1).to_s

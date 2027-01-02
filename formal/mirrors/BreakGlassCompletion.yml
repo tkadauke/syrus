@@ -169,7 +169,7 @@ models:
   - path: app/services/steps/push.rb
     owner: Push
     method: publish_branch
-    sha: 6e4cc032453bdf5e
+    sha: 6670176b13aa79b4
   - path: app/services/break_glass/github_write.rb
     owner: GithubWrite
     method: self.fields
