@@ -145,7 +145,7 @@ export function SettingsSearch({ pages, scope, prefix, label, inline, children }
             <kbd className="rounded border border-border px-1">↵</kbd> {t("settings_search_open")}
           </span>
           <span>
-            <kbd className="rounded border border-border px-1">Esc</kbd> {t("settings_search_clear")}
+            <kbd className="rounded border border-border px-1">{t("settings_search_escape_key")}</kbd> {t("settings_search_clear")}
           </span>
         </div>
       )}
