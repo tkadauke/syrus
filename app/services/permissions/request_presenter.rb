@@ -9,7 +9,7 @@ module Permissions
 
     def as_json
       {
-        id: request.id, state: request.state,
+        id: request.id, action_revision: request.updated_at.iso8601(6), state: request.state,
         grant_only: request.action == PermissionRequest::ACTION,
         executable: request.payload["tool_name"].present?,
         actionable: request.user_id == @current_user&.id && request.actionable? && request.pending?,

@@ -7,7 +7,7 @@ module Permissions
 
     def as_json(rule)
       serialized = rule.attributes.slice(*PermissionRule::AUDITED_ATTRIBUTES).merge(
-        "id" => rule.id,
+        "id" => rule.id, "action_revision" => rule.updated_at.iso8601(6),
         "editable" => rule.policy_layer == "agent" && rule.owner_user_id == user.id,
         "owner" => { "kind" => "user", "id" => rule.owner_user_id,
           "name" => rule.owner_user.name.presence || rule.owner_user.email_address }

@@ -39,8 +39,22 @@ module Api
           scope = routing_rule_scope!
           return unless scope
 
-          ProviderRoutingRule.find_by!(scope.merge(id: params[:id])).destroy!
+          if params.key?(:action_revision)
+            return head :forbidden if current_invocation_context
+
+            Syrus::Host::Actions.with_targets!(
+              provider: ::Actions::Providers::Access, command: "core.access.deleteRouting", account: params[:action_account].to_i,
+              targets: [ { type: "routing_rule", id: params[:id].to_s, revision: params[:action_revision] } ],
+              type: "routing_rule", scope: ->(_user) { ProviderRoutingRule.where(scope) },
+              eligible: ->(_user, rule) { routing_rule_scope! == scope && rule.persisted? },
+              revision: ->(rule) { rule.updated_at.iso8601(6) }
+            ) { |_user, rules| rules.first.destroy! }
+          else
+            ProviderRoutingRule.find_by!(scope.merge(id: params[:id])).destroy!
+          end
           head :no_content
+        rescue Syrus::Host::Actions::Stale
+          head :conflict unless performed?
         end
 
         def reorder

@@ -1,3 +1,4 @@
+import { useAccessActions, focusControl, identity } from "../actions/accessOwners"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { useState } from "react"
 import { Link, useLocation } from "react-router-dom"
@@ -40,6 +41,17 @@ export function AiApprovalDelegations({ descriptors }: { descriptors: InheritedP
   })
   const revoke = useMutation({ mutationFn: revokeApprovalDelegation, onSuccess: refresh })
   const data = query.data
+  useAccessActions([
+    ...(data?.enabled ? [{ key: "delegate", run: () => focusControl(document.getElementById("approval-provider-choice")) }] : []),
+    ...(data?.delegations ?? [])
+      .filter((row) => row.status !== "revoked")
+      .map((row) => ({
+        key: "revokeDelegation",
+        target: identity("delegation", row),
+        run: () => focusControl(document.getElementById("revoke-delegation-" + row.id)),
+        blocked: revoke.isPending ? t("access_actions.busy") : undefined
+      }))
+  ])
   const capabilities = [...new Set(descriptors.map((item) => item.capability))]
   const capabilityName = (identifier: string) =>
     descriptors.find((item) => withoutVersion(item.capability) === withoutVersion(identifier))?.presentation.capability_name || t("permissions.unknown")
@@ -125,7 +137,13 @@ export function AiApprovalDelegations({ descriptors }: { descriptors: InheritedP
                 <p className="text-xs text-text-muted">{t("permissions.ai.excluded", { effects: effectNames(delegation.excluded_effects) })}</p>
               </div>
               {delegation.status !== "revoked" ? (
-                <button className="text-sm font-medium text-danger" disabled={revoke.isPending} onClick={() => revoke.mutate(delegation.id)} type="button">
+                <button
+                  id={"revoke-delegation-" + delegation.id}
+                  className="text-sm font-medium text-danger"
+                  disabled={revoke.isPending}
+                  onClick={() => revoke.mutate(delegation.id)}
+                  type="button"
+                >
                   {t("permissions.ai.revoke")}
                 </button>
               ) : null}
@@ -145,7 +163,11 @@ export function AiApprovalDelegations({ descriptors }: { descriptors: InheritedP
         >
           <label className="text-sm">
             {t("permissions.ai.provider")}
-            <Select value={providerKey || data.providers[0].provider_key} onChange={(event) => setProviderKey(event.target.value)}>
+            <Select
+              id="approval-provider-choice"
+              value={providerKey || data.providers[0].provider_key}
+              onChange={(event) => setProviderKey(event.target.value)}
+            >
               {data.providers.map((provider) => (
                 <option key={provider.provider_key} value={provider.provider_key}>
                   {provider.display_name}
