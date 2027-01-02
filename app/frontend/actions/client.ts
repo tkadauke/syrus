@@ -170,7 +170,7 @@ export class ActionClient {
       )
       const choices = rows.slice(0, limit)
       if (signal.aborted || !valid(choices) || choices.some((choice) => !choice.label.trim())) return []
-      for (const choice of choices) this.choices.set(Object.freeze(choice), row)
+      for (const choice of choices) this.choices.set(Object.freeze({ ...choice }), row)
       return [...this.choices.keys()]
     } catch (error) {
       if (!signal.aborted) reportHandledError(error, { surface: "actions", operation: "lookup", stage: "provider", recoverability: "retryable" })

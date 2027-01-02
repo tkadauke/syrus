@@ -104,7 +104,11 @@ Set `KEY = "loans"`. Both POST endpoints under `/api/v1/app/actions/` take
   the database. Return symbol-keyed identities with a plain text `label`.
   Readers must be safe to interrupt and observe `context.cancelled?`.
 - Responses carry `rows` and `failed`. A stale account or unavailable owner
-  returns 409. The client allows four concurrent reads, 1.5 seconds per
+  returns 409. The host compares role, locale, team and repository access
+  and enabled plugins before and after the read. For owner-specific grants,
+  implement `.access_version(user)` with a stable revision that changes when
+  access changes. A changed scope discards the entire result and returns 409.
+  The client allows four concurrent reads, 1.5 seconds per
   provider and three seconds per search. Rails budgets 400 ms per read.
   Queries allow 256 characters, selections and result batches 40 items.
   Split larger provider definitions by responsibility.

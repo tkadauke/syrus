@@ -126,6 +126,7 @@ per-user/private:
   - plugins/monitors/app/controllers/api/v1/app/monitors/monitor_incidents_controller.rb
   - app/controllers/api/v1/app/auth_controller.rb
   - app/controllers/api/v1/app/bootstrap_controller.rb
+  - app/controllers/api/v1/app/actions_controller.rb
   - app/controllers/api/v1/app/navigation_controller.rb
   - app/controllers/api/v1/app/bug_reports_controller.rb
   - app/controllers/api/v1/app/cli_commands_controller.rb
@@ -403,6 +404,7 @@ instead of broader model scopes.
 | `app/views/spa/show.html.erb` | per-user/private | Renders the SPA bootstrap payload for the current browser session. |
 | `app/controllers/api/v1/app/auth_controller.rb` | per-user/private | Reports the current browser session, redirects already signed-in users to their app shell, signs out the current user, resumes the session for public auth status, and serializes public auth state, including invitation-aware account creation affordances and the current user when present. |
 | `app/controllers/api/v1/app/bootstrap_controller.rb` | per-user/private | Serializes the signed-in user, app settings visible to that user, CSRF token, and default chat path. |
+| `app/controllers/api/v1/app/actions_controller.rb` | per-user/private | Rejects delegated requests and rechecks the signed-in user's access and provider ownership after command discovery and target lookup. |
 | `app/controllers/api/v1/app/navigation_controller.rb` | per-user/private | Rejects delegated requests and checks the signed-in user's access scope before and after navigation search and batch resolution. |
 | `app/controllers/api/v1/app/auth_controller.rb` | per-user/private | Returns app-session identity for the current browser user. |
 | `app/controllers/api/v1/app/bug_reports_controller.rb` | per-user/private | Files bug reports with the current user as reporter/context. |
