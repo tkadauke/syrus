@@ -1,3 +1,4 @@
+import { useActionPublisher } from "@app/pluginSdk"
 import { Prevention, type PreventionPage } from "./Prevention"
 import { StatusPill } from "@app/components/StatusPill"
 import { useState } from "react"
@@ -98,7 +99,23 @@ export function LinkSource({ source }: { source: Source }) {
   )
 }
 
-export function Work({ reference, planned, source }: { reference: string; planned: boolean; source?: Source }) {
+export function Work({
+  reference,
+  planned,
+  source,
+  revision,
+  mode,
+  selected,
+  close
+}: {
+  reference: string
+  planned: boolean
+  source?: Source
+  revision?: string
+  mode?: "link" | "unlink" | "followUp"
+  selected?: string
+  close?: () => void
+}) {
   const { t } = useT("incidents")
   const client = useQueryClient()
   const endpoint = "/api/v1/app/incidents/" + reference + "/work"
@@ -109,26 +126,35 @@ export function Work({ reference, planned, source }: { reference: string; planne
     gcTime: 0,
     refetchInterval: 30000
   })
+  const [chosen, setChosen] = useState<number>()
+  const focused = data?.responding && !isError && data.links.find((row) => row.id === chosen)
+  useActionPublisher(revision && focused ? { focus: { type: "incidentLink", id: String(focused.id), revision } } : {})
   const [type, setType] = useState(source?.from ?? "job")
   const [relation, setRelation] = useState(source?.from === "failure" ? "detected" : "evidence")
   const change = useMutation({
     mutationFn: (input: Record<string, unknown>) => postJson(endpoint + ("link_id" in input ? "/unlink" : ""), input),
     onSuccess: async () => {
+      close?.()
       await Promise.all(["incidents", "pluginBacklinks"].map((key) => client.invalidateQueries({ queryKey: [key] })))
     }
   })
   if (isError) return <p role="alert">{t("unavailable")}</p>
   if (!data) return <Skeleton className="h-16" />
   if (!data.relations[type]) return <p role="alert">{t("unavailable")}</p>
+  if (mode === "followUp") return <Prevention page={data} endpoint={endpoint} />
+  if (mode === "unlink" && !data.links.some((row) => String(row.id) === selected)) return <p role="alert">{t("unavailable")}</p>
+  const prefix = mode ? "action-" : ""
   const cause = ["primary", "introduced"].includes(relation)
   const hint = ["url", "log"].includes(type) ? "urlRef" : ["pr", "commit", "component", "path"].includes(type) ? "codeRef" : "numericRef"
   const recurrence = planned ? "occurred_during" : "recurred_from"
   return (
     <div className="space-y-3">
-      <Link className="text-brand hover:underline" to={`/incidents?from=incident&ref=${reference.slice(4)}&relation=${recurrence}`}>
-        {t(planned ? "fileImpact" : "fileRecurrence")}
-      </Link>
-      {data.responding && (
+      {!mode && (
+        <Link className="text-brand hover:underline" to={`/incidents?from=incident&ref=${reference.slice(4)}&relation=${recurrence}`}>
+          {t(planned ? "fileImpact" : "fileRecurrence")}
+        </Link>
+      )}
+      {mode !== "unlink" && data.responding && (
         <Card>
           <form
             className="space-y-3"
@@ -194,42 +220,54 @@ export function Work({ reference, planned, source }: { reference: string; planne
           </form>
         </Card>
       )}
-      {data.follow_ups && <Prevention page={data} endpoint={endpoint} />}
+      {!mode && data.follow_ups && <Prevention page={data} endpoint={endpoint} />}
       {change.isError && <p role="alert">{t("workError")}</p>}
       {!data.links.length && !data.incoming.length && <p>{t("noLinks")}</p>}
-      <ul className="divide-y divide-border">
-        {data.links.map((row) => (
-          <li key={row.id} className="space-y-1 py-3 [overflow-wrap:anywhere]">
-            <AttributionLine row={row} relationId={`work-relation-${row.id}`} />
-            <a id={`work-target-${row.id}`} className="text-brand hover:underline" href={row.target.path} rel="noreferrer">
-              {t("resources." + row.target_type)} · {row.target.title}
-            </a>
-            {row.target.state && <StatusPill state={row.target.state} />}
-            {row.target.closure_reason && <span> · {row.target.closure_reason}</span>}
-            {row.target.recovered_at && (
-              <p>
-                {t("recovered")} · {new Date(row.target.recovered_at).toLocaleString()}
-              </p>
-            )}
-            {row.rationale && <p>{row.rationale}</p>}
-            <OtherIncidents endpoint={endpoint} id={row.id} />
-            {data.responding && (
-              <div>
-                <Button
-                  variant="secondary"
-                  aria-labelledby={`unlink-${row.id} work-target-${row.id} work-relation-${row.id}`}
-                  disabled={change.isPending}
-                  onClick={() => change.mutate({ link_id: row.id })}
-                >
-                  <span id={`unlink-${row.id}`}>{t("unlink")}</span>
-                </Button>
-              </div>
-            )}
-          </li>
-        ))}
-      </ul>
-      {!!data.incoming.length && <h3 className="font-semibold">{t("incoming")}</h3>}
-      <Incoming rows={data.incoming} />
+      {mode !== "link" && (
+        <ul className="divide-y divide-border">
+          {data.links
+            .filter((row) => !mode || String(row.id) === selected)
+            .map((row) => (
+              <li key={row.id} className="space-y-1 py-3 [overflow-wrap:anywhere]">
+                {!mode && revision && data.responding && (
+                  <Checkbox
+                    label={t("commands.selectLink")}
+                    aria-describedby={`work-target-${row.id} work-relation-${row.id}`}
+                    checked={chosen === row.id}
+                    onChange={(event) => setChosen(event.target.checked ? row.id : undefined)}
+                  />
+                )}
+                <AttributionLine row={row} relationId={`${prefix}work-relation-${row.id}`} />
+                <a id={`${prefix}work-target-${row.id}`} className="text-brand hover:underline" href={row.target.path} rel="noreferrer">
+                  {t("resources." + row.target_type)} · {row.target.title}
+                </a>
+                {row.target.state && <StatusPill state={row.target.state} />}
+                {row.target.closure_reason && <span> · {row.target.closure_reason}</span>}
+                {row.target.recovered_at && (
+                  <p>
+                    {t("recovered")} · {new Date(row.target.recovered_at).toLocaleString()}
+                  </p>
+                )}
+                {row.rationale && <p>{row.rationale}</p>}
+                <OtherIncidents endpoint={endpoint} id={row.id} />
+                {data.responding && (
+                  <div>
+                    <Button
+                      variant="secondary"
+                      aria-labelledby={`${prefix}unlink-${row.id} ${prefix}work-target-${row.id} ${prefix}work-relation-${row.id}`}
+                      disabled={change.isPending}
+                      onClick={() => change.mutate({ link_id: row.id })}
+                    >
+                      <span id={`${prefix}unlink-${row.id}`}>{t("unlink")}</span>
+                    </Button>
+                  </div>
+                )}
+              </li>
+            ))}
+        </ul>
+      )}
+      {!mode && !!data.incoming.length && <h3 className="font-semibold">{t("incoming")}</h3>}
+      {!mode && <Incoming rows={data.incoming} />}
     </div>
   )
 }

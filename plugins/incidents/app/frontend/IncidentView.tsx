@@ -35,6 +35,7 @@ type Summary = {
 }
 
 export type Detail = Summary & {
+  action_revision?: string
   merged?: boolean
   canonical?: Summary
   sources?: Summary[]

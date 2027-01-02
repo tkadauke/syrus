@@ -1,6 +1,6 @@
 import { actorLabel } from "./actorLabel"
 import { Evidence } from "./Timeline"
-import { useState } from "react"
+import { useState, useEffect } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { getJson, postJson } from "@app/api/client"
 import { Button } from "@app/components/Button"
@@ -34,7 +34,17 @@ type Page = PreventionPage & {
 
 const prevention = ["components", "paths", "failure_conditions", "warning_signs", "safeguards", "regression_tests"]
 
-export function Review({ reference, reveal }: { reference: string; reveal?: (id: number) => void }) {
+export function Review({
+  reference,
+  reveal,
+  startDraft,
+  close
+}: {
+  startDraft?: boolean
+  close?: () => void
+  reference: string
+  reveal?: (id: number) => void
+}) {
   const { t } = useT("incidents")
   const client = useQueryClient()
   const base = "/api/v1/app/incidents/" + reference
@@ -54,10 +64,15 @@ export function Review({ reference, reveal }: { reference: string; reveal?: (id:
       postJson<{ request_id: number }>(base + "/review" + (request ? "/request" : ""), { payload: { ...body, idempotency_key: crypto.randomUUID() } }),
     onSuccess: async (result, { request }) => {
       setEditing(undefined)
+      close?.()
       await Promise.all(["incidents", "incidentDecisions"].map((key) => client.invalidateQueries({ queryKey: [key] })))
       if (request) reveal?.(result.request_id)
     }
   })
+  useEffect(() => {
+    if (startDraft && data?.editable && !editing)
+      setEditing({ revision: data.revision, version: data.current_draft ?? data.versions.find((v) => v.id === data.current_id) })
+  }, [startDraft, data, editing])
   if (isError) return <p role="alert">{t("unavailable")}</p>
   if (!data) return <Skeleton className="h-16" />
   const current = data.current_draft ?? data.versions.find((v) => v.id === data.current_id)
@@ -94,14 +109,16 @@ export function Review({ reference, reveal }: { reference: string; reveal?: (id:
           <p>{t(data.planned ? "debrief" : "reviewHelp")}</p>
           {!before && data.editable && !editing && (
             <>
-              <Button
-                onClick={() => {
-                  change.reset()
-                  setEditing({ revision: data.revision, version: current })
-                }}
-              >
-                {t(current ? "reviseReview" : "draft_review")}
-              </Button>
+              {!close && (
+                <Button
+                  onClick={() => {
+                    change.reset()
+                    setEditing({ revision: data.revision, version: current })
+                  }}
+                >
+                  {t(current ? "reviseReview" : "draft_review")}
+                </Button>
+              )}
               {current &&
                 (missing.length ? (
                   <p>{t("missingReview", { fields: missing.map((key) => t("fields." + key)).join(", ") })}</p>
@@ -184,6 +201,7 @@ export function Review({ reference, reveal }: { reference: string; reveal?: (id:
                 variant="secondary"
                 onClick={() => {
                   setEditing(undefined)
+                  close?.()
                   change.reset()
                 }}
               >
@@ -235,7 +253,7 @@ export function Review({ reference, reveal }: { reference: string; reveal?: (id:
           ))}
         </div>
       </Card>
-      <Prevention page={data} endpoint={base + "/work"} />
+      {!close && <Prevention page={data} endpoint={base + "/work"} />}
     </>
   )
 }
