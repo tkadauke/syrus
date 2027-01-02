@@ -14,6 +14,9 @@ use, including enabled plugins' pages and, for admins, admin pages. Pages you
 hid from the sidebar stay reachable. The sidebar **Search…** field and its
 `/` and Cmd/Ctrl+K shortcuts are unchanged.
 
+Press **?** to see keyboard shortcuts. When Go to shortcuts are enabled,
+**Global** lists **Go to…** with the **G** key.
+
 - Tabs: **All**, **Navigation**, **Epics**, **Jobs**, **Chats**, plus any tabs
   enabled plugins add. Click a tab or press **Tab** / **Shift+Tab**; your
   query stays.

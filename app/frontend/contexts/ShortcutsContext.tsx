@@ -18,7 +18,7 @@ type ShortcutHandler = (event: KeyboardEvent) => void
 
 interface StackEntry {
   registration: ShortcutRegistration
-  handler: ShortcutHandler
+  handler: ShortcutHandler | null
   layerId: number
 }
 
@@ -30,7 +30,7 @@ interface LayerStackEntry {
 }
 
 interface ShortcutsContextValue {
-  register: (keys: string, handler: ShortcutHandler, options: ShortcutOptions, layerId?: number) => () => void
+  register: (keys: string, handler: ShortcutHandler | null, options: ShortcutOptions, layerId?: number) => () => void
   registerLayer: (id: number, options?: ShortcutLayerOptions) => () => void
   subscribe: (listener: () => void) => () => void
   getSnapshot: () => ShortcutRegistration[]
@@ -131,7 +131,7 @@ export function ShortcutsProvider({ children }: { children: ReactNode }) {
       listenersRef.current.forEach((listener) => listener())
     }
 
-    function register(keys: string, handler: ShortcutHandler, options: ShortcutOptions, layerId = 0) {
+    function register(keys: string, handler: ShortcutHandler | null, options: ShortcutOptions, layerId = 0) {
       const normalizedKeys = keys.toLowerCase()
       const registration: ShortcutRegistration = {
         id: nextRegistrationId++,
@@ -193,14 +193,14 @@ export function ShortcutsProvider({ children }: { children: ReactNode }) {
     function matchingEntryForLayer(event: globalThis.KeyboardEvent, layerId: number) {
       for (const stack of registryRef.current.values()) {
         const active = [...stack].reverse().find((entry) => entry.layerId === layerId)
-        if (active && eventMatchesCombo(event, parseCombo(active.registration.keys))) return active
+        if (active?.handler && eventMatchesCombo(event, parseCombo(active.registration.keys))) return active
       }
       return null
     }
 
     function lowerLayerShortcutMatches(event: globalThis.KeyboardEvent, activeLayerId: number) {
       for (const stack of registryRef.current.values()) {
-        const matching = stack.some((entry) => entry.layerId !== activeLayerId && eventMatchesCombo(event, parseCombo(entry.registration.keys)))
+        const matching = stack.some((entry) => entry.handler && entry.layerId !== activeLayerId && eventMatchesCombo(event, parseCombo(entry.registration.keys)))
         if (matching) return true
       }
       return false
@@ -209,7 +209,7 @@ export function ShortcutsProvider({ children }: { children: ReactNode }) {
     function onKeyDown(event: globalThis.KeyboardEvent) {
       const layerId = layerStackRef.current[layerStackRef.current.length - 1]?.id ?? 0
       const active = matchingEntryForLayer(event, layerId)
-      if (active) {
+      if (active?.handler) {
         if (!active.registration.allowWhileTyping && isTypingTarget(event.target)) return
         event.preventDefault()
         event.stopImmediatePropagation()
@@ -273,6 +273,18 @@ export function useOptionalShortcut(keys: string, handler: ShortcutHandler, opti
     if (!context) return
     return context.register(keys, (event) => handlerRef.current(event), options, layerId)
   }, [context, keys, layerId, options.allowWhileTyping, options.description, options.group, options.groupOrder])
+}
+
+// Advertise a shortcut owned by a separate listener. A null handler keeps
+// capture-phase dispatch and lower-layer suppression from consuming its events.
+export function useShortcutHint(keys: string, enabled: boolean, { description, group, groupOrder }: ShortcutOptions): void {
+  const context = useOptionalShortcutsContext()
+  const layerId = useContext(ShortcutLayerContext)
+
+  useEffect(() => {
+    if (!context || !enabled) return
+    return context.register(keys, null, { description, group, groupOrder }, layerId)
+  }, [context, keys, enabled, layerId, description, group, groupOrder])
 }
 
 export interface ShortcutLayerOptions {
