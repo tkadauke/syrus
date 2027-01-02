@@ -16,9 +16,70 @@ function renderPage() {
   )
 }
 
-afterEach(() => vi.restoreAllMocks())
+afterEach(() => {
+  vi.restoreAllMocks()
+  window.history.replaceState(null, "", "/")
+})
 
 describe("ConnectedAccountsSettings", () => {
+  it.each(["revoked", "missing", "disabled"])("does not substitute another connection for a %s rotation target", async (state) => {
+    window.history.replaceState(null, "", "/settings/connected_accounts?action=rotatePersonal&target=7&action_account=1&action_revision=1")
+    const account = {
+      id: 7,
+      provider: "mail",
+      display_label: "Selected",
+      authorization_kind: "personal_token",
+      status: state === "revoked" ? "revoked" : "connected",
+      granted_scopes: [],
+      revision: "1"
+    }
+    vi.spyOn(window, "fetch").mockResolvedValueOnce(
+      jsonResponse({
+        action_account: 1,
+        accounts: [...(state === "missing" ? [] : [account]), { ...account, id: 8, display_label: "Other", status: "connected" }],
+        providers: state === "disabled" ? [] : [{ key: "mail", authorization_kind: "personal_token" }]
+      })
+    )
+    renderPage()
+    expect(await screen.findByText("actions.unavailable")).toBeVisible()
+    expect(screen.queryByText("Other")).toBeNull()
+    expect(screen.queryByRole("button", { name: "accounts.personal_token.rotate" })).toBeNull()
+  })
+
+  it.each(["edit", "rotatePersonal"])("binds %s to the opened account and revision", async (action) => {
+    window.history.replaceState(null, "", "/settings/connected_accounts?action=" + action + "&target=7&action_account=1&action_revision=original")
+    const account = {
+      id: 7,
+      provider: "mail",
+      display_label: "Selected",
+      authorization_kind: "personal_token",
+      status: "connected",
+      granted_scopes: [],
+      revision: "original",
+      read_only: false
+    }
+    const submissions: unknown[] = []
+    vi.spyOn(window, "fetch").mockImplementation(async (_url, init) => {
+      if (init?.method === "PATCH") {
+        submissions.push(JSON.parse(String(init.body)))
+        return jsonResponse({ account: { ...account, revision: "changed" } })
+      }
+      return jsonResponse({
+        action_account: 1,
+        accounts: [{ ...account, revision: submissions.length ? "changed" : "original" }],
+        providers: [{ key: "mail", authorization_kind: "personal_token", supports_read_only: true }]
+      })
+    })
+    renderPage()
+    if (action === "edit") fireEvent.click(await screen.findByRole("checkbox", { name: "accounts.read_only" }))
+    else {
+      fireEvent.change(await screen.findByLabelText("accounts.personal_token.rotate_label"), { target: { value: "replacement" } })
+      fireEvent.click(screen.getByRole("button", { name: "accounts.personal_token.rotate" }))
+    }
+    await waitFor(() => expect(submissions).toContainEqual(expect.objectContaining({ action_account: "1", action_revision: "original" })))
+    await waitFor(() => expect(window.location.search).toContain("action_revision=changed"))
+  })
+
   it("shows account status, scopes, last use, and all management actions", async () => {
     vi.spyOn(window, "fetch").mockResolvedValueOnce(
       jsonResponse({

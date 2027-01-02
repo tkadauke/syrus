@@ -517,6 +517,7 @@ module Api
 
         def repository_form_json(repository)
           {
+            revision: repository.updated_at&.utc&.iso8601(6),
             id: repository.id,
             owner: repository.owner.to_s,
             name: repository.name.to_s,

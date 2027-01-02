@@ -1,4 +1,14 @@
 {
+  "actions": {
+    "group": "Connections",
+    "connect": "Connect account",
+    "memory": "Choose memory store",
+    "edit": "Edit connection",
+    "disconnect": "Disconnect account",
+    "createPersonal": "Create personal token",
+    "rotatePersonal": "Rotate personal token",
+    "unavailable": "Connection unavailable. Refresh and try again."
+  },
   "settings": {
     "title": "Connected accounts",
     "description": "Configure instance-wide connected-account providers. Comma-separate editable scopes and API origins.",

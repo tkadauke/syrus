@@ -4,6 +4,13 @@ import { registerActions } from "./providers"
 import { actionHarness, book, fixtureCommand, scope } from "./testing"
 import { adapter, type Choice, type Provider } from "./types"
 
+// Exercise the fixture owners independently of the production catalog. A
+// server-backed core provider would otherwise consume the fixture's HTTP replies.
+vi.mock("./providers", async (original) => {
+  const registry = await original<typeof import("./providers")>()
+  return { ...registry, providers: (enabled: readonly string[]) => registry.providers(enabled).filter((entry) => !entry.id.startsWith("core.")) }
+})
+
 vi.mock("../api/client", async (original) => ({ ...(await original<typeof import("../api/client")>()), postJson: vi.fn() }))
 
 beforeEach(() => {

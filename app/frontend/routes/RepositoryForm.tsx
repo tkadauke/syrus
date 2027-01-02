@@ -1,3 +1,5 @@
+import { actionFocus } from "./accountActionFocus"
+import { useActionPublisher } from "../actions/ActionScope"
 import { routePrefix, withRoutePrefix } from "../lib/routing"
 import { PageHeading, SectionHeading } from "../components/Heading"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
@@ -85,6 +87,8 @@ function RepositoryForm({ mode, payload, prefix }: { mode: "new" | "edit"; paylo
   const navigate = useNavigate()
   const queryClient = useQueryClient()
   const location = useLocation()
+  const { id, revision } = payload.repository
+  useActionPublisher(id && revision ? { current: { type: "repository", id: String(id), revision } } : {})
   const [values, setValues] = useState<RepositoryInput>(() => inputFromPayload(payload))
   const [landingDraft, setLandingDraft] = useState<string | null>(null)
   const [repairTouched, setRepairTouched] = useState(mode === "edit")
@@ -665,9 +669,13 @@ function RepositoryForm({ mode, payload, prefix }: { mode: "new" | "edit"; paylo
 
       {mode === "edit" && payload.repository.id && values.review_policy === "final_say" ? <FinalApproversSection repositoryId={payload.repository.id} /> : null}
 
-      {mode === "edit" && payload.repository.id
-        ? (payload.input_source_types || []).map((sourceType) => <InputSourceSection key={sourceType.type} sourceType={sourceType} />)
-        : null}
+      {mode === "edit" && payload.repository.id ? (
+        <div {...actionFocus("inputSources", payload.repository.id)} className="space-y-4">
+          {(payload.input_source_types || []).map((sourceType) => (
+            <InputSourceSection key={sourceType.type} sourceType={sourceType} />
+          ))}
+        </div>
+      ) : null}
 
       {mode === "edit" && payload.agent_insights_enabled && payload.insight_schedule_config && payload.repository.id ? (
         <InsightSchedulingSection repositoryId={payload.repository.id} initialConfig={payload.insight_schedule_config} />

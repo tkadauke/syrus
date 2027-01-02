@@ -6,7 +6,14 @@ module Api
           render json: ::App::PlatformIdentitiesPayload.for(Current.user)
         end
 
+        rescue_from Syrus::Host::Actions::Stale, with: -> { head :conflict }
+
         def destroy
+          if params.key?(:action_revision)
+            ::Actions::Providers::Account.destroy!("disconnectPlatform", params[:action_account], params[:id], params[:action_revision])
+            return head :no_content
+          end
+
           identity = Current.user.platform_identities.find(params[:id])
           identity.destroy!
           render json: ::App::PlatformIdentitiesPayload.for(Current.user).merge(

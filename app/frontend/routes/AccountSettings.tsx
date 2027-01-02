@@ -1,3 +1,5 @@
+import { CredentialActionForm, PreferenceActionForm } from "./accountActionForms"
+import { actionFocus } from "./accountActionFocus"
 import type { SeenToursPayload } from "../api/me"
 import { PageHeading, SectionHeading } from "../components/Heading"
 import { routePrefix, withRoutePrefix } from "../lib/routing"
@@ -106,6 +108,7 @@ function AccountSettingsPage({ description, label, section }: { description: str
       </header>
 
       <NoticeToast message={notice} onDismiss={() => setNotice(null)} />
+      {section === "preferences" && <PreferenceActionForm />}
       <CredentialsAccountPanel onNotice={setNotice} section={section} />
     </main>
   )
@@ -155,7 +158,9 @@ function CredentialsView({
     // The guided per-provider cards belong to first-run setup. Once setup is
     // done (or its state is unknown) the subscription manager is the single
     // place to manage agent-provider accounts.
-    const onboarding = Boolean(setupStatus && !setupStatus.first_successful_job_completed)
+    const action = new URLSearchParams(location.search).get("action")
+    const connecting = action === "connectClaude" || action === "connectCodex"
+    const onboarding = Boolean(!connecting && setupStatus && !setupStatus.first_successful_job_completed)
     return (
       <>
         {onboarding ? (
@@ -166,7 +171,8 @@ function CredentialsView({
             setupStatus={setupStatus}
           />
         ) : null}
-        <GithubCredentialCard onNotice={onNotice} payload={payload} />
+        <CredentialActionForm payload={payload} />
+        <GithubCredentialCard edit={action === "updateCredentials"} onNotice={onNotice} payload={payload} />
         {onboarding ? (
           <>
             {/* Guided first-run cards, unchanged from the setup flow. */}
@@ -656,7 +662,8 @@ function PasskeysPanel({ ensureSudo }: { ensureSudo: (action: () => void | Promi
   const { t } = useT("settings")
   const queryClient = useQueryClient()
   const { confirm, dialog } = useConfirm()
-  const [adding, setAdding] = useState(false)
+  const location = useLocation()
+  const [adding, setAdding] = useState(() => isPasskeySupported() && new URLSearchParams(location.search).get("action") === "registerPasskey")
   const [nickname, setNickname] = useState("")
   const [addError, setAddError] = useState<string | null>(null)
   const [addPending, setAddPending] = useState(false)
@@ -727,6 +734,7 @@ function PasskeysPanel({ ensureSudo }: { ensureSudo: (action: () => void | Promi
               </div>
               <button
                 className="shrink-0 rounded bg-red-50 dark:bg-red-950/40 px-3 py-1.5 text-sm font-medium text-red-700 dark:text-red-300 hover:bg-red-100 dark:hover:bg-red-950/60 disabled:opacity-50"
+                {...actionFocus("removePasskey", passkey.id)}
                 disabled={remove.isPending}
                 onClick={() => handleRemove(passkey)}
                 type="button"
@@ -741,6 +749,7 @@ function PasskeysPanel({ ensureSudo }: { ensureSudo: (action: () => void | Promi
       {adding ? (
         <div className="mt-3 flex items-center gap-2">
           <Input
+            autoFocus
             aria-label={t("account_settings.passkeys_nickname_label")}
             disabled={addPending}
             maxLength={100}
@@ -851,7 +860,9 @@ function AccountSecurityPanel({
   return (
     <div className="space-y-6">
       <Surface>
-        <SectionHeading>{t("account_settings.security_heading")}</SectionHeading>
+        <div {...actionFocus("security")}>
+          <SectionHeading>{t("account_settings.security_heading")}</SectionHeading>
+        </div>
         <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">{t("account_settings.security_desc")}</p>
         {error ? <PanelMessage tone="error">{error}</PanelMessage> : null}
         <div className="mt-4 space-y-4">
@@ -977,6 +988,7 @@ function ApiTokenPanel({ payload, onNotice }: { payload: CredentialsPayload; onN
       <SectionHeading id="api-tokens-heading">{t("account_settings.api_token_heading")}</SectionHeading>
       <p className="mt-1 text-xs text-text-secondary">{t("account_settings.api_token_desc")}</p>
       <form
+        {...actionFocus("createToken")}
         className="mt-3 flex flex-col gap-2 sm:flex-row"
         onSubmit={(event) => {
           event.preventDefault()
@@ -1010,6 +1022,7 @@ function ApiTokenPanel({ payload, onNotice }: { payload: CredentialsPayload; onN
             <li className="flex flex-wrap items-center gap-2 py-2" key={token.id ?? "default"}>
               <span className="min-w-0 flex-auto break-all text-sm font-medium">{token.name}</span>
               <Button
+                {...actionFocus("rotateToken", token.id ?? "default")}
                 disabled={change.isPending}
                 onClick={async () => {
                   if (await confirm({ message: t("account_settings.rotate_confirm", { name: token.name }) })) {
@@ -1022,6 +1035,7 @@ function ApiTokenPanel({ payload, onNotice }: { payload: CredentialsPayload; onN
                 {t("account_settings.rotate_token")}
               </Button>
               <Button
+                {...actionFocus("revokeToken", token.id ?? "default")}
                 disabled={change.isPending}
                 onClick={async () => {
                   if (await confirm({ message: t("account_settings.revoke_confirm", { name: token.name }), destructive: true })) {
@@ -1128,7 +1142,11 @@ function ProviderAvailabilitySettings({
         const usageWindows = providerUsageWindowEntries(availability)
         const usageTextClass = availability?.usage_exhausted ? "text-red-700 dark:text-red-300" : "text-gray-500 dark:text-gray-400"
         return (
-          <div className="grid gap-3 rounded border border-gray-100 p-3 dark:border-gray-800 sm:grid-cols-[1fr_auto] sm:items-center" key={provider}>
+          <div
+            className="grid gap-3 rounded border border-gray-100 p-3 dark:border-gray-800 sm:grid-cols-[1fr_auto] sm:items-center"
+            key={provider}
+            {...actionFocus("override", provider)}
+          >
             <div className="min-w-0">
               <Form.Field>
                 <Form.Label>{t("account_settings.provider_availability_threshold", { provider: providerLabel(payload, provider) })}</Form.Label>
