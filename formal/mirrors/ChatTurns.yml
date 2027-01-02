@@ -17,6 +17,11 @@ models:
       live, so that branch can only prevent failure or replacement. The proof
       covers arbitrary finite schedules of turn starts, identity-conditional
       end_turn_for! calls, job and agent starts/ends, and stale checks.
+      Archive clears ownership. Restore takes the maximum persisted message
+      id under lock, assuming monotonically increasing ids, and repeat restore
+      preserves a live claim. Scheduled begins enforce deletion and this cutoff.
+      The separate execution protocol assumes candidates passed this guard.
+      Loop scheduling, workspace and search effects are outside the claim model.
       Timestamps, queue failure classification, retry budgets, dangling tool
       calls, process cleanup, and database failures are outside the model.
       ChatTurnJob exits before begin_turn_for! cannot invoke an agent and are
@@ -61,12 +66,13 @@ models:
       ownership or running-state recheck. The spec uses
       run_concurrent_writers to release both jobs together. The committed
       fixture remains exercised by spec/formal/chat_turns_conformance_spec.rb
-      for the pure liveness and identity-conditional release decisions.
+      for liveness, conditional release, delayed and fresh claims after restore,
+      and repeated restore with a fresh claim.
   mirrors:
   - path: app/models/chat_session.rb
     owner: ChatSession
     method: restore_from_archive!
-    sha: 7ebf6c42d8001d3a
+    sha: fa11cb2ae39c6ff6
   - path: app/models/chat_session.rb
     owner: ChatSession
     method: archived_turn?

@@ -918,6 +918,9 @@ structure ChatTurnsOutput where
   replacement_accepted : Bool
   other_end_preserves : Bool
   own_end_clears : Bool
+  old_accepted : Bool
+  fresh_accepted : Bool
+  repeat_preserves : Bool
   deriving ToJson, FromJson
 
 def chatTurns : Model :=
@@ -930,8 +933,14 @@ def chatTurns : Model :=
           jobs := if i.own_job then [current.id] else []
           agents := if i.own_agent then [current.id] else []
           failed := [] }
-      ({ dead := ChatTurns.dead state current,
-         replacement_accepted := (ChatTurns.beginTurn state candidate).current == some candidate,
+      let fresh : ChatTurns.Turn := ⟨3, .user⟩
+      let restored := ChatTurns.run state [.archive, .restore (some candidate.id)]
+      let resumed := ChatTurns.step restored (.begin fresh)
+      ({ old_accepted := (ChatTurns.step restored (.begin candidate)).current == some candidate,
+         fresh_accepted := resumed.current == some fresh,
+         repeat_preserves := decide (ChatTurns.step resumed (.restore (some fresh.id)) = resumed),
+         dead := ChatTurns.dead state current,
+         replacement_accepted := (ChatTurns.step state (.begin candidate)).current == some candidate,
          other_end_preserves := (ChatTurns.endTurn state candidate.id).current == some current,
          own_end_clears := (ChatTurns.endTurn state current.id).current == none } : ChatTurnsOutput))
     (chatTriggerTable.flatMap fun (trigger, _) =>
