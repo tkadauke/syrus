@@ -1,6 +1,7 @@
 import { extent, nearest, peakRange, strokePoints, type Marker, type Milestone, type WindowRange } from "./graphData"
-import { useMarkers } from "./GraphMarkers"
-import { useMemo, useState, type PointerEvent } from "react"
+import { BarKey, symbols, usePlotSize } from "./GraphSymbols"
+import { markerLabels, useMarkers } from "./GraphMarkers"
+import { useId, useMemo, useState, type PointerEvent } from "react"
 import { DataTable } from "@app/components/ui"
 import { Select } from "@app/components/Select"
 import { useT } from "@app/hooks/useT"
@@ -41,6 +42,11 @@ export function GraphPlot({ markers = [], series, plot, label, inspection }: Pro
   const [cursor, setCursor] = useState<number>()
   const range = inspection?.range
   const valuesByLine = useMemo(() => series.map((line) => new Map(line.points)), [series])
+  const id = useId()
+  const { ref, width, height } = usePlotSize(plot === "bar" || plot === "scatter")
+  // The widest bar group occupies 4.8% of the plot. Reserve half at each
+  // edge and use this same scale for annotations, inspection and samples.
+  const inset = plot === "bar" ? 0.024 : 0
   const { times, start, end, lo, hi, x, paths } = useMemo(() => {
     const { start, end } = range ?? peakRange(series, hidden, minutes, extent(series))
     const visible = series.filter((_, i) => !hidden.includes(i)).flatMap((line) => line.points)
@@ -50,28 +56,26 @@ export function GraphPlot({ markers = [], series, plot, label, inspection }: Pro
     const values = samples.map(([, v]) => v ?? 0)
     const lo = Math.min(0, ...values),
       hi = Math.max(0, ...values)
-    const x = (t: number) => (end === start ? 500 : ((t - start) / (end - start)) * 1000)
-    const y = (v: number) => 200 - ((v - lo) / (hi - lo || 1)) * 200
+    const x = (t: number) => width * (end === start ? 0.5 : inset + ((t - start) / (end - start)) * (1 - 2 * inset))
+    const y = (v: number) => height - ((v - lo) / (hi - lo || 1)) * height
     const count = series.length - hidden.length
     const barWidths = new Map<number, number>()
     if (plot === "bar")
       times.forEach((time, i) => {
-        const prev = i ? x(time) - x(times[i - 1]) : 60
-        const next = i + 1 < times.length ? x(times[i + 1]) - x(time) : 60
-        barWidths.set(time, (Math.min(60, prev, next) * 0.8) / count)
+        const prev = i ? x(time) - x(times[i - 1]) : Infinity
+        const next = i + 1 < times.length ? x(times[i + 1]) - x(time) : Infinity
+        barWidths.set(time, (Math.min(width * 0.06, prev, next) * 0.8) / count)
       })
     const paths = series.map((line, i) => {
       if (hidden.includes(i)) return { path: "", area: "", dots: "" }
       const points = line.points.filter(inRange)
-      if (plot === "scatter") return { path: "", area: "", dots: points.map(([t, v]) => (v === null ? "" : `M${x(t)},${y(v)}h0.01`)).join("") }
+      if (plot === "scatter") return { path: "", area: "", dots: points.map(([t, v]) => (v === null ? "" : `M${x(t)},${y(v)}${symbols[i]}`)).join("") }
       if (plot === "bar") {
         const offset = i - hidden.filter((n) => n < i).length - count / 2
         const bars = points.map(([t, v]) => {
           if (v === null) return ""
           const width = barWidths.get(t)!
-          const half = (width * count) / 2
-          const center = Math.max(half, Math.min(1000 - half, x(t)))
-          return `M${center + offset * width},${y(0)}V${y(v)}h${width * 0.9}V${y(0)}Z`
+          return `M${x(t) + (offset + 0.05) * width},${y(0)}V${y(v)}h${width * 0.9}V${y(0)}Z`
         })
         return { path: "", area: bars.join(""), dots: "" }
       }
@@ -106,11 +110,13 @@ export function GraphPlot({ markers = [], series, plot, label, inspection }: Pro
       return { path, area, dots: dots.join("") }
     })
     return { times, start, end, lo, hi, x, paths }
-  }, [series, plot, minutes, hidden, range])
+  }, [series, plot, minutes, hidden, range, width, height, inset])
+  const percent = (stamp: number) => (x(stamp) / width) * 100
   const annotations = useMarkers(markers, { start, end })
   function inspect(e: PointerEvent<HTMLDivElement>) {
     const box = e.currentTarget.getBoundingClientRect()
-    setCursor(nearest(times, start + ((end - start) * (e.clientX - box.left)) / box.width))
+    const fraction = ((e.clientX - box.left) / box.width - inset) / (1 - 2 * inset)
+    setCursor(nearest(times, start + (end - start) * fraction))
   }
   const [table, setTable] = useState(false)
   const allTimes = useMemo(
@@ -144,9 +150,17 @@ export function GraphPlot({ markers = [], series, plot, label, inspection }: Pro
             disabled={!inspection || (!hidden.includes(i) && hidden.length === series.length - 1)}
             onClick={() => inspection?.setHidden(hidden.includes(i) ? hidden.filter((n) => n !== i) : [...hidden, i])}
           >
-            <svg aria-hidden width="16" height="4" viewBox="0 0 26 4" className="shrink-0">
-              <path d="M1 2H25" stroke={`var(--color-${colors[i]})`} strokeWidth={2.25} strokeLinecap="round" strokeDasharray={dashes[i]} />
-            </svg>
+            {plot === "bar" ? (
+              <BarKey id={id + i} index={i} color={`var(--color-${colors[i]})`} />
+            ) : plot === "scatter" ? (
+              <svg aria-hidden width="16" height="12" viewBox="-8 -6 16 12" className="shrink-0">
+                <path d={`M0 0${symbols[i]}`} fill={`var(--color-${colors[i]})`} />
+              </svg>
+            ) : (
+              <svg aria-hidden width="16" height="4" viewBox="0 0 26 4" className="shrink-0">
+                <path d="M1 2H25" stroke={`var(--color-${colors[i]})`} strokeWidth={2.25} strokeLinecap="round" strokeDasharray={dashes[i]} />
+              </svg>
+            )}
             <span className="min-w-0">{line.name}</span>
           </button>
         ))}
@@ -204,60 +218,55 @@ export function GraphPlot({ markers = [], series, plot, label, inspection }: Pro
           onPointerMove={inspect}
         >
           {annotations.map(({ stamp, finish, description, pending, color }, i) => {
-            const left = x(Math.max(start, stamp)) / 10
+            const left = percent(Math.max(start, stamp))
             return (
               <div
                 key={i}
                 title={description}
                 className={`absolute inset-y-0 ${color} ${stamp >= start ? (pending ? "border-l-2 border-dotted" : "border-l border-dashed") : ""}`}
-                style={{ left: left + "%", width: x(Math.min(end, finish)) / 10 - left + "%" }}
+                style={{ left: left + "%", width: percent(Math.min(end, finish)) - left + "%" }}
               >
                 <div className="h-full bg-current opacity-10" />
               </div>
             )
           })}
-          {annotations.map(({ stamp, description, label, color, pending }, i) => {
-            const left = x(Math.max(start, stamp)) / 10
-            if (i && left - x(Math.max(start, annotations[i - 1].stamp)) / 10 < 25) return null
-            return (
-              <span
-                key={i}
-                title={description}
-                className={`absolute -top-5 truncate ${color} ${pending ? "italic" : ""}`}
-                style={{
-                  left: left > 75 ? undefined : left + "%",
-                  right: left > 75 ? 100 - left + "%" : undefined,
-                  maxWidth: annotations.length === 1 ? "75%" : "25%"
-                }}
-              >
-                {label} · {tick(stamp)}
-              </span>
-            )
-          })}
+          {markerLabels(annotations, (stamp) => percent(Math.max(start, stamp))).map(({ marker, style }, i) => (
+            <span key={i} title={marker.description} className={`absolute -top-5 truncate ${marker.color} ${marker.pending ? "italic" : ""}`} style={style}>
+              {marker.label} · {tick(marker.stamp)}
+            </span>
+          ))}
           {!times.length && <span className="absolute inset-0 grid place-items-center">{t("graph.noSamples")}</span>}
           {labels.map((_, i) => (
             <div key={i} className="absolute w-full border-t border-border" style={{ top: `${i * 25}%` }} />
           ))}
-          <svg className="absolute inset-0 h-full w-full overflow-visible" viewBox="0 0 1000 200" preserveAspectRatio="none">
+          <svg className="absolute inset-0 h-full w-full overflow-visible" ref={ref} viewBox={`0 0 ${width} ${height}`} preserveAspectRatio="none">
             {series.map((line, i) => {
               if (hidden.includes(i)) return null
               const { path, area, dots } = paths[i]
               const color = `var(--color-${colors[i]})`
               return (
                 <g key={line.name} aria-label={line.name} stroke={color} strokeLinecap="round" strokeLinejoin="round">
-                  {(plot === "bar" || i === 0) && <path d={area} stroke="none" fill={color} opacity={plot === "bar" ? 0.85 : 0.09} />}
-                  <path d={path} strokeDasharray={dashes[i]} fill="none" strokeWidth={2.25} vectorEffect="non-scaling-stroke" />
-                  <path d={dots} strokeWidth={6} vectorEffect="non-scaling-stroke" />
+                  {plot === "bar" ? (
+                    <path d={area} stroke="none" fill={`url(#${id + i})`} />
+                  ) : plot === "scatter" ? (
+                    <path d={dots} stroke="none" fill={color} />
+                  ) : (
+                    <>
+                      {i === 0 && <path d={area} stroke="none" fill={color} opacity={0.09} />}
+                      <path d={path} strokeDasharray={dashes[i]} fill="none" strokeWidth={2.25} vectorEffect="non-scaling-stroke" />
+                      <path d={dots} strokeWidth={6} vectorEffect="non-scaling-stroke" />
+                    </>
+                  )}
                 </g>
               )
             })}
           </svg>
           {focus !== undefined && (
             <div className="pointer-events-none absolute inset-0">
-              <div className="absolute inset-y-0 border-l border-dashed border-text-secondary" style={{ left: x(focus) / 10 + "%" }} />
+              <div className="absolute inset-y-0 border-l border-dashed border-text-secondary" style={{ left: percent(focus) + "%" }} />
               <div
                 className="absolute top-0 z-10 max-w-full rounded border border-border bg-surface p-2 shadow [overflow-wrap:anywhere]"
-                style={tooltipPosition(x(focus) / 10)}
+                style={tooltipPosition(percent(focus))}
               >
                 <strong>{date(focus)} UTC</strong>
                 {series.map((line, i) => {
@@ -280,7 +289,7 @@ export function GraphPlot({ markers = [], series, plot, label, inspection }: Pro
             </div>
           )}
         </div>
-        <div className="col-start-2 flex justify-between text-text-secondary">
+        <div className="col-start-2 flex justify-between text-text-secondary" style={{ paddingInline: inset * 100 + "%" }}>
           {ticks.map((t, i) => (
             <span key={i} className={divisions === 6 && i % 3 ? "hidden lg:inline" : undefined}>
               {tick(t)}
