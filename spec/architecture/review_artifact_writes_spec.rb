@@ -52,6 +52,8 @@ RSpec.describe "review artifact writes" do
   end
 
   def direct_writes(source)
+    return [] unless source.include?("set_artifact!")
+
     finder = DirectReviewArtifactWriteFinder.new(review_artifact_keys)
     Prism.parse(source).value.accept(finder)
     finder.lines
@@ -75,10 +77,9 @@ RSpec.describe "review artifact writes" do
   end
 
   it "keeps every application panel-review artifact write behind the locked helper" do
-    paths = Dir.glob(Rails.root.join("{app,lib,plugins/*/app,plugins/*/lib}/**/*.rb")).sort
-    offenders = paths.reject { |path| Pathname(path).relative_path_from(Rails.root).to_s == HELPER_PATH }.flat_map do |path|
-      relative = Pathname(path).relative_path_from(Rails.root).to_s
-      direct_writes(File.read(path)).map { |line| "#{relative}:#{line}" }
+    paths = Dir.glob("{app,lib,plugins/*/app,plugins/*/lib}/**/*.rb", base: Rails.root).sort
+    offenders = (paths - [ HELPER_PATH ]).flat_map do |path|
+      direct_writes(Rails.root.join(path).read).map { |line| "#{path}:#{line}" }
     end
 
     expect(offenders).to be_empty, <<~MSG
