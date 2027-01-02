@@ -1,3 +1,5 @@
+import { useActionContext } from "../actions/ActionScope"
+import { PersonalActions } from "../actions/PersonalActions"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import type { DragEvent } from "react"
 import { useEffect, useMemo, useRef, useState } from "react"
@@ -27,7 +29,7 @@ const tokenKeys = tokenGroups.flatMap((group) => group.keys)
 const hexPattern = /^#[0-9a-fA-F]{6}$/
 const emptyThemes: ColorTheme[] = []
 
-type ThemeDraft = Pick<ColorTheme, "id" | "slug" | "built_in" | "position"> & {
+type ThemeDraft = Pick<ColorTheme, "action_revision" | "id" | "slug" | "built_in" | "position"> & {
   name: string
   tokens: ColorTheme["tokens"]
 }
@@ -60,6 +62,7 @@ export function ThemesSettingsRoute() {
 function ThemesSettingsPanel({ onNotice }: { onNotice: (message: string | null) => void }) {
   const { t } = useT("settings")
   const queryClient = useQueryClient()
+  const account = useActionContext()?.snapshot().account
   const { colorTheme, previewColorTheme, setColorTheme } = useTheme()
   const { confirm, dialog: confirmDialog } = useConfirm()
   const themesQuery = useQuery({ queryKey: themesQueryKey, queryFn: fetchThemes })
@@ -71,6 +74,7 @@ function ThemesSettingsPanel({ onNotice }: { onNotice: (message: string | null) 
   const [contrastIssues, setContrastIssues] = useState<ContrastIssue[]>([])
   const [orderedThemes, setOrderedThemes] = useState<ColorTheme[]>([])
   const orderedThemesRef = useRef<ColorTheme[]>([])
+  const previousSelection = useRef<ColorTheme | undefined>(undefined)
   const previousDraftThemeIdRef = useRef<number | null>(null)
   const dragIndex = useRef<number | null>(null)
 
@@ -87,9 +91,19 @@ function ThemesSettingsPanel({ onNotice }: { onNotice: (message: string | null) 
     ) ?? customThemes[0]
 
     const selectedDraftId = selected?.id ?? null
+    const previous = previousSelection.current
+    previousSelection.current = selected
     setSelectedId(selectedDraftId)
     setDraft((current) => {
-      if (current?.id === selectedDraftId) return current
+      if (current && selected && current.id === selected.id) {
+        // A reorder may advance every revision. Keep unsaved edits only on
+        // the same saved content, never rebase them over someone else's edit.
+        if (previous?.id === selected.id && previous.action_revision === current.action_revision &&
+            previous.name === selected.name && JSON.stringify(previous.tokens) === JSON.stringify(selected.tokens)) {
+          return { ...current, position: selected.position, action_revision: selected.action_revision }
+        }
+        return current
+      }
       return selected ? draftFromTheme(selected) : null
     })
     if (previousDraftThemeIdRef.current !== selectedDraftId) {
@@ -116,7 +130,8 @@ function ThemesSettingsPanel({ onNotice }: { onNotice: (message: string | null) 
 
   const saveMutation = useMutation({
     mutationFn: (themeDraft: ThemeDraft) => {
-      return updateTheme(themeDraft.id, { name: themeDraft.name, tokens: themeDraft.tokens })
+      const guard = account && themeDraft.action_revision ? { account, revision: themeDraft.action_revision } : undefined
+      return updateTheme(themeDraft.id, { name: themeDraft.name, tokens: themeDraft.tokens }, guard)
     },
     onSuccess: (payload) => {
       setContrastIssues([])
@@ -226,6 +241,17 @@ function ThemesSettingsPanel({ onNotice }: { onNotice: (message: string | null) 
 
   return (
     <div className="space-y-6">
+      <PersonalActions
+        surface="theme_editor"
+        currentName={customThemes.find((theme) => theme.id === draft?.id)?.name}
+        current={draft ? { type: "theme", id: String(draft.id), revision: draft.action_revision ?? "unknown" } : undefined}
+        editTheme={(theme) => {
+          queryClient.setQueryData<ThemesPayload>(themesQueryKey, (current) => mergeCustomTheme(current, theme))
+          setSelectedId(theme.id)
+          if (draft?.id !== theme.id) setDraft(draftFromTheme(theme))
+          document.getElementById("theme-name")?.focus()
+        }}
+      />
       {confirmDialog}
       <section aria-label={t("themes.custom_aria")} className="space-y-3">
         <div className="flex items-center justify-between gap-3">
@@ -392,6 +418,7 @@ function DragHandle() {
 
 function draftFromTheme(theme: ColorTheme): ThemeDraft {
   return {
+    action_revision: theme.action_revision,
     id: theme.id,
     slug: theme.slug,
     name: theme.name,

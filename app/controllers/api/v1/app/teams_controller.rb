@@ -7,6 +7,8 @@ module Api
       # authenticated user may create a team -- they become its first owner,
       # mirroring Repository#seed_owner_membership.
       class TeamsController < BaseController
+        include PersonalActionGuard
+
         include TeamSerialization
 
         def index
@@ -62,6 +64,10 @@ module Api
         end
 
         private
+
+        def personal_action_current?
+          action_name == "create" || reviewed?(managed_team(params[:id]))
+        end
 
         def find_team
           policy_scope(Team).find(params[:id])

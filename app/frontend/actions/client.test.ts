@@ -4,6 +4,12 @@ import { registerActions } from "./providers"
 import { actionHarness, book, fixtureCommand, scope } from "./testing"
 import { adapter, type Choice, type Provider } from "./types"
 
+// Exercise only the registered fixtures, independent of installed core catalogs.
+vi.mock("./providers", async (original) => {
+  const actual = await original<typeof import("./providers")>()
+  return { ...actual, providers: (enabled: readonly string[]) => actual.providers(enabled).filter(({ id }) => !id.startsWith("core.")) }
+})
+
 vi.mock("../api/client", async (original) => ({ ...(await original<typeof import("../api/client")>()), postJson: vi.fn() }))
 
 beforeEach(() => {
