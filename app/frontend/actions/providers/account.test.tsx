@@ -63,7 +63,13 @@ it("reports only the outcome of a Claude CLI probe and discards arbitrary input"
 })
 
 it("saves a manually chosen time zone through the account form", async () => {
-  const fetch = vi.spyOn(window, "fetch").mockResolvedValue(jsonResponse({ mode: "manual", time_zone: "Europe/Berlin" }))
+  const fetch = vi
+    .spyOn(window, "fetch")
+    .mockImplementation(async (url) =>
+      String(url).endsWith("/bootstrap")
+        ? jsonResponse({ time_zones: { user: { mode: "manual", name: "Pacific/Auckland" } } })
+        : jsonResponse({ mode: "manual", time_zone: "Europe/Berlin" })
+    )
   render(
     <QueryClientProvider client={new QueryClient()}>
       <MemoryRouter initialEntries={["/settings/preferences?action=timeZone"]}>
@@ -71,6 +77,7 @@ it("saves a manually chosen time zone through the account form", async () => {
       </MemoryRouter>
     </QueryClientProvider>
   )
+  expect(await screen.findByLabelText("Set time zone")).toHaveValue("Pacific/Auckland")
   fireEvent.change(screen.getByLabelText("Set time zone"), { target: { value: "Europe/Berlin" } })
   fireEvent.click(screen.getByRole("button", { name: "Save" }))
   expect(await screen.findByRole("status")).toHaveTextContent("Saved.")
@@ -78,4 +85,59 @@ it("saves a manually chosen time zone through the account form", async () => {
     "/api/v1/app/user_time_zone",
     expect.objectContaining({ method: "PATCH", body: JSON.stringify({ time_zone: "Europe/Berlin", mode: "manual" }) })
   )
+})
+
+it("saves the visible reordered sidebar through the owner endpoint", async () => {
+  let order: string[] = []
+  vi.spyOn(window, "fetch").mockImplementation(async (url, init) => {
+    if (String(url).endsWith("/sidebar_pages")) return jsonResponse({ pages: [] })
+    if (String(url).endsWith("/sidebar_nav_order")) order = JSON.parse(String(init?.body)).order
+    return jsonResponse({ current_user: { sidebar_nav_order: order }, team_user_count: 1 })
+  })
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <MemoryRouter initialEntries={["/settings/preferences?action=reorderSidebar"]}>
+        <PreferenceActionForm />
+      </MemoryRouter>
+    </QueryClientProvider>
+  )
+  fireEvent.click(await screen.findByRole("button", { name: "Move Dashboard down" }))
+  expect(screen.getByRole("button", { name: "Move Repositories up" })).toBeDisabled()
+  fireEvent.click(screen.getByRole("button", { name: "Save" }))
+  expect(await screen.findByRole("status")).toHaveTextContent("Saved.")
+  expect(order.slice(0, 2)).toEqual(["repositories", "dashboard"])
+})
+
+it("rechecks the selected provider through its availability workflow", async () => {
+  const { client, search, signal, target, fetch } = setup()
+  Object.assign(target, { type: "recheck", id: "codex", label: "Codex" })
+  const [row] = await search("Recheck provider")
+  const [choice] = await client.lookup(row, "", signal)
+  expect(await client.prepare(row, null, choice)!.execute()).toMatchObject({ status: "completed" })
+  expect(fetch).toHaveBeenCalledWith(
+    "/api/v1/app/credentials/recheck_provider_availability",
+    expect.objectContaining({ method: "POST", body: JSON.stringify({ provider: "codex" }) })
+  )
+})
+
+it.each([
+  ["Clear credential", "clearCredential", "github_token", "/credentials"],
+  ["Link platform", "linkPlatform", "slack", "/settings/connected_platforms"],
+  ["Override availability", "override", "codex", "/settings/agent"],
+  ["Revoke MCP bridge token", "bridge", "12", "/credentials"]
+])("opens %s with the selected target", async (label, type, id, path) => {
+  const { client, search, signal, target } = setup()
+  Object.assign(target, { type, id })
+  const [row] = await search(label)
+  const [choice] = await client.lookup(row, "", signal)
+  const assign = vi.fn()
+  vi.stubGlobal("window", Object.create(window, { location: { value: { assign } } }))
+  onTestFinished(() => {
+    vi.unstubAllGlobals()
+  })
+  expect(await client.prepare(row, null, choice)!.execute()).toMatchObject({ status: "handoff" })
+  const url = new URL(assign.mock.calls[0][0], "https://example.org")
+  expect(url.pathname).toBe(path)
+  expect(url.searchParams.get("target")).toBe(id)
+  if (type === "clearCredential") expect(Object.fromEntries(url.searchParams)).toMatchObject({ action_account: "1", action_revision: "old" })
 })

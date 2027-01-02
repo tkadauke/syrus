@@ -240,6 +240,59 @@ describe("CredentialsRoute (provider cards)", () => {
     expect(fetch.mock.calls.some(([url]) => String(url).endsWith("_oauth_start"))).toBe(false)
   })
 
+  it("retries a fine-grained token with repository access and discards diagnostics", async () => {
+    const fetch = mockRoutes(makePayload(), { setupComplete: true })
+    const fallback = fetch.getMockImplementation()!
+    fetch.mockImplementation(async (url, init) => {
+      if (!String(url).endsWith("/test_github_token")) return fallback(url, init)
+      const body = JSON.parse(String(init?.body))
+      const ok = body.github_token === "private-test-value" && body.probe_repository === "owner/project"
+      return jsonResponse({ credential_test: { ok, details: { needs_repository_probe: !ok }, message: "sensitive diagnostic" } })
+    })
+    renderCredentials("/credentials?action=testGithub")
+    const input = await screen.findByLabelText("Test GitHub token")
+    fireEvent.change(input, { target: { value: "private-test-value" } })
+    const submit = screen.getByRole("button", { name: "Test GitHub token" })
+    fireEvent.click(submit)
+    const repository = await screen.findByPlaceholderText("owner/repo")
+    expect(submit).toBeDisabled()
+    fireEvent.change(repository, { target: { value: "owner/project" } })
+    fireEvent.click(submit)
+    expect(await screen.findByText("Test passed.")).toBeVisible()
+    expect(input).toHaveValue("")
+    expect(screen.queryByText("sensitive diagnostic")).toBeNull()
+  })
+
+  it.each(["clearCredential&target=github_token&action_revision=old", "testGemini"])("rejects an unavailable settings handoff %s", async (action) => {
+    const payload = makePayload({ credential_status: { github_token: true } })
+    payload.credential_actions = { revision: "fresh", clearable: ["github_token"], test_gemini: false }
+    mockRoutes(payload, { setupComplete: true })
+    renderCredentials("/credentials?action=" + action + "&action_account=1")
+    expect(await screen.findByText(i18n.t("settings:accountActions.unavailable"))).toBeVisible()
+  })
+
+  it("keeps the clear selection through cancellation and confirmation", async () => {
+    const payload = makePayload({ credential_status: { github_token: true } })
+    payload.credential_actions = { revision: "current", clearable: ["github_token"], test_gemini: false }
+    const fetch = mockRoutes(payload, { setupComplete: true })
+    const fallback = fetch.getMockImplementation()!
+    const writes: unknown[] = []
+    fetch.mockImplementation(async (url, init) => {
+      if (!String(url).endsWith("/clear_credential")) return fallback(url, init)
+      writes.push(JSON.parse(String(init?.body)))
+      return jsonResponse({})
+    })
+    renderCredentials("/credentials?action=clearCredential&target=github_token&action_revision=current&action_account=1")
+    const clear = await screen.findByRole("button", { name: "Clear credential github_token" })
+    fireEvent.click(clear)
+    fireEvent.click(await screen.findByRole("button", { name: "Cancel" }))
+    expect(writes).toEqual([])
+    fireEvent.click(clear)
+    fireEvent.click(await screen.findByRole("button", { name: "Confirm" }))
+    expect(await screen.findByText("Saved.")).toBeVisible()
+    expect(writes).toEqual([{ credential: "github_token", action_account: "1", action_revision: "current" }])
+  })
+
   it("keeps pasted tokens in the dedicated test field and clears it after the probe", async () => {
     const fetch = mockRoutes(makePayload(), { setupComplete: true })
     const fallback = fetch.getMockImplementation()!
