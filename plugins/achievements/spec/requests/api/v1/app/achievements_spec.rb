@@ -37,6 +37,42 @@ RSpec.describe "App API achievements", type: :request do
   describe "as a user" do
     before { sign_in_as(user) }
 
+    it "finds a displayed multiword title among eligible instance awards" do
+      Achievements::Unlock.record!("honor.genesis", subject: own_job)
+      %w[acknowledge replay].each do |command|
+        post "/api/v1/app/actions/lookup", params: {
+          provider: "achievements.report", account: user.id, route: "/instance",
+          focus: { type: "achievements_report", id: "annals", revision: "1" },
+          selection: [], command: command, query: "sine Macula"
+        }, as: :json
+        expect(body.fetch("rows").sole).to include("id" => instance_unlock.id.to_s, "label" => "Sine Macula")
+      end
+    end
+
+    it "scopes the action picker to pending personal awards and respects disablement" do
+      request_body = { provider: "achievements.report", account: user.id, route: "/profiles/#{user.id}",
+        focus: { type: "achievements_report", id: "honors", revision: "1" }, selection: [], command: "acknowledge", query: "" }
+      path = "/api/v1/app/actions/lookup"
+      post path, params: request_body, as: :json
+      expect(body.fetch("rows").pluck("id")).to eq([ own_unlock.id.to_s ])
+      own_unlock.acknowledge!(user.id)
+      post path, params: request_body, as: :json
+      expect(body.fetch("rows")).to be_empty
+      set_enabled(false)
+      post path, params: request_body, as: :json
+      expect(response).to have_http_status(:conflict)
+    end
+
+    it "does not clear acknowledgments added after the confirmation was prepared" do
+      get "/api/v1/app/achievements/annals"
+      revision = body.fetch("action_revision")
+      post "/api/v1/app/achievements/#{own_unlock.id}/acknowledge", params: { action_revision: revision }, as: :json
+      expect(response).to have_http_status(:ok)
+      post "/api/v1/app/achievements/reset_acknowledgments", params: { action_revision: revision }, as: :json
+      expect(response).to have_http_status(:conflict)
+      expect(own_unlock.acknowledgments.where(user_id: user.id)).to exist
+    end
+
     it "lists only visible unlocks without evidence or subject references" do
       get "/api/v1/app/achievements"
 

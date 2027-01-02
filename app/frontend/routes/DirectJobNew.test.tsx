@@ -50,7 +50,7 @@ function formPayload(overrides: Partial<DirectJobFormPayload> = {}): DirectJobFo
   }
 }
 
-function renderRoute(payload = formPayload(), fetchTemplate?: (id: string) => Promise<Response>) {
+function renderRoute(payload = formPayload(), fetchTemplate?: (id: string) => Promise<Response>, directJobDraft?: unknown) {
   vi.spyOn(window, "fetch").mockImplementation((input) => {
     const path = typeof input === "string" ? input : input instanceof URL ? input.href : input.url
     if (path.endsWith(`/prompt_templates/${template1.id}`)) {
@@ -66,7 +66,7 @@ function renderRoute(payload = formPayload(), fetchTemplate?: (id: string) => Pr
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   render(
     <QueryClientProvider client={client}>
-      <MemoryRouter>
+      <MemoryRouter initialEntries={[{ pathname: "/jobs/new", state: { directJobDraft } }]}>
         <DirectJobNewRoute />
       </MemoryRouter>
     </QueryClientProvider>
@@ -326,4 +326,12 @@ describe("DirectJobNew template selection", () => {
     expect(screen.getByRole("textbox", { name: "Title" })).toHaveValue("")
     expect(screen.getByRole("textbox", { name: "Prompt" })).toHaveValue("Keep my in-flight edit")
   })
+})
+
+it.each([1, 2])("only prefills an editable draft for its selected repository (%i)", async (repositoryId) => {
+  renderRoute(formPayload(), undefined, { repositoryId, title: "Repair", prompt: "Inspect this test" })
+  const prompt = await screen.findByRole("textbox", { name: /prompt/i })
+  expect(prompt).toHaveValue(repositoryId === 1 ? "Inspect this test" : "")
+  fireEvent.change(prompt, { target: { value: "Reviewed" } })
+  expect(prompt).toHaveValue("Reviewed")
 })

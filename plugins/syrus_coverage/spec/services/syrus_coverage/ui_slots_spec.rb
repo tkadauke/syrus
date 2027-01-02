@@ -17,6 +17,18 @@ RSpec.describe SyrusCoverage::UiSlots do
     expect(panel.dig(:props, :coverage)).to eq("summary" => { "lines_pct" => 90.0 })
   end
 
+  it "keeps the report but disables line highlighting after the map is purged" do
+    SyrusCoverage::Artifact.write!(workflow, { "hit_map_attached" => true })
+    SyrusCoverage::HitMap.store!(workflow, { "a.rb" => { "1" => 0 } })
+    before = described_class.job_panels(job.reload).sole.fetch(:props)
+    expect(before.dig(:coverage, "hit_map_attached")).to be(true)
+
+    SyrusCoverage::HitMap.purge_for!(workflow)
+    after = described_class.job_panels(job.reload).sole.fetch(:props)
+    expect(after.dig(:coverage, "hit_map_attached")).to be(false)
+    expect(after[:revision]).not_to eq(before[:revision])
+  end
+
   it "contributes the trend sparkline to the repository page" do
     panel = described_class.ui_slots(slot: "repository.detail", context: { repository: job.repository }).sole
 

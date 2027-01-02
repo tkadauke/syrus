@@ -147,3 +147,9 @@ describe("JobTests", () => {
     expect(await screen.findByText("Showing 1–50 of 674 tests")).toBeVisible()
   })
 })
+
+it("requires an explicit choice before switching away from a stale filtered revision", async () => {
+  vi.spyOn(window, "fetch").mockResolvedValue(jsonResponse({}, 409))
+  renderPanel("/jobs/42?tab=tests&status=failed&revision=old")
+  expect(await screen.findByRole("link", { name: "View latest results" })).toHaveAttribute("href", "/jobs/42?tab=tests&status=failed")
+})

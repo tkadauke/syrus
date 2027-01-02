@@ -69,7 +69,20 @@ function DirectJobForm({ payload, prefix }: { payload: DirectJobFormPayload; pre
   const promptEditRef = useRef(0)
   const [notice, setNotice] = useState<string | null>(null)
   const [files, setFiles] = useState<File[]>([])
-  const [values, setValues] = useState<DirectJobFormState>(() => initialValues(payload))
+  const draft = useLocation().state?.directJobDraft
+  const [values, setValues] = useState<DirectJobFormState>(() => {
+    const values = initialValues(payload)
+    if (
+      draft &&
+      typeof draft.prompt === "string" &&
+      typeof draft.title === "string" &&
+      String(draft.repositoryId) === values.repositoryId &&
+      payload.repositories.some((repo) => repo.id === draft.repositoryId)
+    ) {
+      return { ...values, prompt: draft.prompt, title: draft.title }
+    }
+    return values
+  })
   const [appliedTemplate, setAppliedTemplate] = useState<DirectJobPromptTemplate | null>(null)
   const providerRoutingOptions = payload.provider_routing_options || EMPTY_PROVIDER_ROUTING_OPTIONS
   const selectedRepository = useMemo(

@@ -1,3 +1,4 @@
+import { reportFixture } from "@app/test/reportFixture"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { fireEvent, render, screen } from "@testing-library/react"
 import { MemoryRouter } from "react-router-dom"
@@ -33,6 +34,42 @@ function renderSlot(node: ReactNode) {
 afterEach(() => vi.restoreAllMocks())
 
 describe("Achievements detail slots", () => {
+  it.each([
+    ["Acknowledge award", "7/acknowledge"],
+    ["Replay celebration", "7/replay"],
+    ["Reset acknowledgments", "reset_acknowledgments"]
+  ])("executes %s for the owner only", async (label, path) => {
+    const { Scope, inventory } = reportFixture("achievements")
+    const writes: string[] = []
+    vi.spyOn(window, "fetch").mockImplementation(async (input) => {
+      const url = String(input)
+      if (url.endsWith("/discover")) return jsonResponse({ rows: ["acknowledge", "replay", "reset"].map((key) => ({ key })), failed: false })
+      if (url.endsWith("/profiles/7")) return jsonResponse({ owner: true, achievements: [unlock] })
+      writes.push(url)
+      return jsonResponse({ achievement: unlock, reset: 1 })
+    })
+    renderSlot(
+      <Scope>
+        <ProfileHonors owner profile_user_id={7} />
+      </Scope>
+    )
+    const launch = await screen.findByRole("button", { name: /Actions/ })
+    await inventory([562, 563, 564])
+    async function choose() {
+      fireEvent.click(launch)
+      fireEvent.click(await screen.findByRole("button", { name: new RegExp(label) }))
+    }
+    await choose()
+    if (path === "reset_acknowledgments") {
+      fireEvent.click(await screen.findByRole("button", { name: "Cancel" }))
+      expect(writes).toEqual([])
+      await choose()
+      fireEvent.click(await screen.findByRole("button", { name: "Confirm" }))
+    }
+    await vi.waitFor(() => expect(writes).toContain("/api/v1/app/achievements/" + path))
+    if (path === "7/replay") expect(await screen.findByRole("dialog", { name: "Initium" })).toBeVisible()
+  })
+
   it("shows selected-user Honors without another user's controls", async () => {
     vi.spyOn(window, "fetch").mockResolvedValue(jsonResponse({ owner: false, achievements: [unlock] }))
     renderSlot(<ProfileHonors owner={false} profile_user_id={9} />)
@@ -74,4 +111,41 @@ describe("Achievements detail slots", () => {
 
     expect(await screen.findByRole("dialog", { name: "Initium" })).toBeInTheDocument()
   })
+})
+
+it("selects a specific award by keyboard and searches by displayed title", async () => {
+  const { Scope } = reportFixture("achievements")
+  const awards = [unlock, { ...unlock, id: 8, key: "honor.post_fata_resurgo", presentation: { title_key: "achievements:honor.post_fata_resurgo.title" } }]
+  vi.spyOn(window, "fetch").mockImplementation(async (input, init) => {
+    const url = String(input)
+    if (url.endsWith("/discover")) return jsonResponse({ rows: [{ key: "acknowledge" }, { key: "replay" }], failed: false })
+    if (url.endsWith("/profiles/7")) return jsonResponse({ owner: true, achievements: awards })
+    if (url.endsWith("/lookup")) {
+      const { query } = JSON.parse(String(init?.body))
+      const rows = ["Initium", "Post Fata Resurgo"].map((label, i) => ({ type: "achievement", id: String(awards[i].id), revision: "1", label }))
+      return jsonResponse({ rows: rows.filter((row) => row.label.includes(query)), failed: false })
+    }
+    return jsonResponse({ achievement: awards.find((a) => url.endsWith("/" + a.id + "/replay")) })
+  })
+  renderSlot(
+    <Scope>
+      <ProfileHonors owner profile_user_id={7} />
+    </Scope>
+  )
+  fireEvent.click(await screen.findByRole("button", { name: /Actions/ }))
+  const search = await screen.findByRole("searchbox")
+  fireEvent.keyDown(search, { key: "ArrowDown" })
+  expect(search).toHaveAttribute("aria-activedescendant", screen.getByRole("button", { name: /Replay celebration/ }).id)
+  fireEvent.keyDown(search, { key: "Enter" })
+  const picker = await screen.findByRole("searchbox", { name: "Replay celebration" })
+  const second = await screen.findByRole("button", { name: "Post Fata Resurgo" })
+  fireEvent.keyDown(picker, { key: "ArrowDown" })
+  expect(picker).toHaveAttribute("aria-activedescendant", second.id)
+  fireEvent.keyDown(picker, { key: "ArrowUp" })
+  expect(picker).toHaveAttribute("aria-activedescendant", screen.getByRole("button", { name: "Initium" }).id)
+  fireEvent.change(picker, { target: { value: "Post Fata" } })
+  await screen.findByRole("button", { name: "Post Fata Resurgo" })
+  expect(screen.queryByRole("button", { name: "Initium" })).toBeNull()
+  fireEvent.keyDown(picker, { key: "Enter" })
+  expect(await screen.findByRole("dialog", { name: "Post Fata Resurgo" })).toBeVisible()
 })

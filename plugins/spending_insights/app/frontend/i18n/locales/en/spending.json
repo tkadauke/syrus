@@ -1,4 +1,21 @@
 {
+  "commands": {
+    "actions": "Actions",
+    "error": "The action failed. Refresh the report and try again.",
+    "analytics": "Analytics",
+    "range": "Set date range",
+    "compare": "Compare periods",
+    "repository": "Filter by repository",
+    "export": "Export visible data",
+    "copy": "Copy chart link",
+    "reset": "Reset chart zoom",
+    "custom": "Custom dates",
+    "previous": "Previous period",
+    "start": "From",
+    "end": "Through",
+    "noClipboard": "Clipboard unavailable.",
+    "full": "The entire chart is visible."
+  },
   "nav_spending": "Spending",
   "aria_insights": "Spending insights",
   "unable_to_load": "Unable to load spending insights.",

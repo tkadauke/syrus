@@ -1,3 +1,4 @@
+import { Panel } from "../actions/report"
 import { useMutation, useQuery } from "@tanstack/react-query"
 import { useState, type ReactNode } from "react"
 import { useLocation } from "react-router-dom"
@@ -156,8 +157,32 @@ function PerformanceView({ payload, search }: { payload: AdminPerformancePayload
     setExplainSqlText(sql)
   }
 
+  const samples = payload.summaries.sql_fingerprints
+    .slice(0, activeTab === "overview" ? OVERVIEW_ROW_LIMIT : undefined)
+    .flatMap((row, index) =>
+      row.sample_sql ? [{ id: String(index), label: [row.name, row.fingerprint].filter(Boolean).join(" · "), run: () => openExplain(row.sample_sql!) }] : []
+    )
   return (
     <div className="space-y-6">
+      {["overview", "sql"].includes(activeTab) && !requestDetail && !browserDetail && !explainSqlText && (
+        <Panel
+          id={activeTab}
+          revision={JSON.stringify([activeTab, payload.summaries.sql_fingerprints])}
+          title={t("commands.actions")}
+          error={t("commands.error")}
+          items={[
+            {
+              key: "explain",
+              inventory: 561,
+              group: t("commands.analytics"),
+              label: t("commands.explain"),
+              flow: "picker",
+              options: samples,
+              disabled: samples.length ? undefined : t("commands.noSample")
+            }
+          ]}
+        />
+      )}
       <section aria-label={t("performance.aria_summary")} className="grid gap-3 md:grid-cols-2 xl:grid-cols-5">
         <Metric title={t("performance.enabled")} value={payload.enabled ? t("performance.yes") : t("performance.no")} tone={payload.enabled ? "ok" : "warn"} />
         <Metric title={t("performance.events")} value={eventCount} context={t("performance.events_context", { max: payload.storage.max_events })} />
@@ -1626,6 +1651,8 @@ function ConfigurablePerformanceTable<TRow>({
   )
 }
 
+// Keep the generic signatures on separate lines so the JSX copy audit can distinguish them from text.
+// prettier-ignore
 function sortRows<TRow>(
   rows: TRow[],
   columns: PerformanceColumnDef<TRow>[],
@@ -1637,6 +1664,7 @@ function sortRows<TRow>(
   return [...rows].sort((a, b) => compareSortValues(sortValue(column, a), sortValue(column, b)) * direction)
 }
 
+// prettier-ignore
 function sortValue<TRow>(
   column: PerformanceColumnDef<TRow>,
   row: TRow

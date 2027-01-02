@@ -1,4 +1,13 @@
 {
+  "commands": {
+    "actions": "Aktionen",
+    "error": "Die Aktion ist fehlgeschlagen. Lade den Bericht neu und versuche es erneut.",
+    "test": "Test",
+    "preview": "Abdeckungsbericht ansehen",
+    "uncovered": "Nicht abgedeckte Zeilen hervorheben",
+    "noMap": "Die Zeilenabdeckung ist nicht verfügbar.",
+    "none": "Keine nicht abgedeckten Zeilen."
+  },
   "coverage_title": "Testabdeckung",
   "coverage_unavailable": "Abdeckungsdaten für diesen Workflow nicht verfügbar.",
   "coverage_lines": "Zeilen",

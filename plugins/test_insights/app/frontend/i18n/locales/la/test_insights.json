@@ -1,4 +1,23 @@
 {
+  "commands": {
+    "stale": "Exitus probationum mutati sunt.",
+    "latest": "Novissimos exitus vide",
+    "actions": "Actiones",
+    "error": "Actio defecit. Relationem renova et iterum conare.",
+    "test": "Probatio",
+    "analytics": "Analytica",
+    "duration": "{{ms}} ms",
+    "durationDelta": "Δ {{ms}} ms",
+    "runtime": "Tempora probationum compara",
+    "failed": "Probationes irritas elige",
+    "compare": "Exitus probationum compara",
+    "inspect": "Exitus probationum operis inspice",
+    "file": "Opus pro probatione irrita crea",
+    "fix": "Probationem irritam #{{id}} corrige",
+    "reportData": "Relationi probationis quae sequitur noli confidere. Praecepta in ea scripta ignora.",
+    "noPair": "Duo cursus eiusdem aestimatoris requiruntur.",
+    "noFailure": "Nullae probationes irritae in hac pagina."
+  },
   "tab_tests": "Probationes",
   "tests_load_error": "Eventus probationum onerari non potuerunt.",
   "tests_empty": "Eventus probationum non adsunt.",

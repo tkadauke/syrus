@@ -1,4 +1,13 @@
 {
+  "commands": {
+    "actions": "Actiones",
+    "error": "Actio defecit. Relationem renova et iterum conare.",
+    "test": "Probatio",
+    "preview": "Relationem de ambitu probationum inspice",
+    "uncovered": "Versus non probatos illustra",
+    "noMap": "Ambitus versuum deest.",
+    "none": "Nulli versus non probati."
+  },
   "coverage_title": "Cobertura",
   "coverage_unavailable": "Data coberturarum pro hoc cursu non praesto sunt.",
   "coverage_lines": "Lineae",

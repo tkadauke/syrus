@@ -19,6 +19,7 @@ export default function InstanceAnnals() {
     )
   return (
     <HonorsCollection
+      actionRevision={query.data.action_revision}
       achievements={query.data.achievements}
       controls
       empty={t("annals_empty")}

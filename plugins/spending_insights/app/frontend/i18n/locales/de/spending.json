@@ -1,4 +1,21 @@
 {
+  "commands": {
+    "actions": "Aktionen",
+    "error": "Die Aktion ist fehlgeschlagen. Lade den Bericht neu und versuche es erneut.",
+    "analytics": "Analysen",
+    "range": "Zeitraum festlegen",
+    "compare": "Zeiträume vergleichen",
+    "repository": "Nach Repository filtern",
+    "export": "Sichtbare Daten exportieren",
+    "copy": "Diagrammlink kopieren",
+    "reset": "Diagrammzoom zurücksetzen",
+    "custom": "Eigener Zeitraum",
+    "previous": "Vorheriger Zeitraum",
+    "start": "Von",
+    "end": "Bis",
+    "noClipboard": "Zwischenablage nicht verfügbar.",
+    "full": "Das gesamte Diagramm ist sichtbar."
+  },
   "nav_spending": "Ausgaben",
   "aria_insights": "Ausgabeneinblicke",
   "unable_to_load": "Ausgabeneinblicke konnten nicht geladen werden.",

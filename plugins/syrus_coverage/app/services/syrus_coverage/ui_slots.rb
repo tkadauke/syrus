@@ -20,10 +20,13 @@ module SyrusCoverage
     def self.job_panels(job)
       return [] if job.blank?
 
-      coverage = latest_coverage(job)
+      workflow, coverage = latest_coverage(job)
       return [] if coverage.nil?
 
-      [ { id: "syrus_coverage.card", component: "syrus_coverage/CoverageCard", order: 30, cacheable: false, props: { coverage: coverage } } ]
+      map = HitMap.blob_for(workflow)
+      coverage["hit_map_attached"] = map.present? if map || coverage.key?("hit_map_attached")
+      props = { coverage: coverage, workflowId: workflow.id, revision: revision(workflow, map: map) }
+      [ { id: "syrus_coverage.card", component: "syrus_coverage/CoverageCard", order: 30, cacheable: false, props: props } ]
     end
 
     # The newest workflow's coverage artifact, trimmed to what the card renders
@@ -35,7 +38,11 @@ module SyrusCoverage
         coverage = workflow.artifact("coverage")
         [ workflow, coverage ] if coverage.is_a?(Hash)
       end.max_by { |workflow, _| [ workflow.created_at || Time.zone.at(0), workflow.id ] }
-      entry&.last&.slice(*ARTIFACT_KEYS)
+      [ entry.first, entry.last.slice(*ARTIFACT_KEYS) ] if entry
+    end
+
+    def self.revision(workflow, map: HitMap.blob_for(workflow))
+      Digest::SHA256.hexdigest([ workflow.id, workflow.artifact("coverage")&.slice(*ARTIFACT_KEYS), map&.id ].to_json)
     end
   end
 end
