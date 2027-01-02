@@ -566,7 +566,9 @@ type BookmarkTarget = {
 }
 
 function ChatView({ chatId, payload, prefix, queryKey }: { chatId: string; payload: ChatPayload; prefix: string; queryKey: ChatQueryKey }) {
-  useActionPublisher(payload.chat.entity_revision == null ? {} : { current: { type: "chat", id: String(payload.chat.id), revision: String(payload.chat.entity_revision) } })
+  useActionPublisher(
+    payload.chat.entity_revision == null ? {} : { current: { type: "chat", id: String(payload.chat.id), revision: String(payload.chat.entity_revision) } }
+  )
   const [notice, setNotice] = useState<string | null>(payload.message || null)
   const [settingsOpen, setSettingsOpen] = useState(false)
 
