@@ -29,6 +29,21 @@ class JobPolicy < ApplicationPolicy
     Job.visible_to(user).where(id: ids).count == ids.size
   end
 
+  # Relational counterpart of review? for pickers. Apply visibility before
+  # every alternative, including policy approvers with read-only membership.
+  def self.reviewable_by(user)
+    scope = Job.visible_to(user)
+    return scope if user.admin?
+
+    two_person = Repository.where(review_policy: "two_person")
+    final_say = Repository.where(review_policy: "final_say",
+      id: RepositoryFinalApprover.where(user:).select(:repository_id))
+    scope.effectively_owned_by(user)
+      .or(scope.where(repository_id: Repository.writable_by(user).select(:id)))
+      .or(scope.where(repository_id: two_person.select(:id)).where.not(user_id: user.id))
+      .or(scope.where(repository_id: final_say.select(:id)))
+  end
+
   def review?
     admin? || (visible? && (repository_writer? || review_policy.eligible_approver?(user)))
   end

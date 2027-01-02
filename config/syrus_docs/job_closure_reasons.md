@@ -19,6 +19,16 @@ If you can manage execution and the repair is available, choose
 **More actions (⋯)** → **Abandon Job** in the Job header. Confirm to
 cancel active work and close the Job as `cancelled`.
 
+In Actions, **Cancel job** records `cancelled`. Choose **Close job** to
+decline work as obsolete, out of scope, infeasible, or something you
+won’t do. The last two choices require an explanation. Both actions ask
+for confirmation before cancelling active work and closing the Job.
+
+**Move to backlog** keeps unstarted work open. Releasing it may start
+execution immediately. **Restart** creates a replacement Job and redirects
+dependent Jobs to it. Review the Job identifier and consequences before
+confirming.
+
 Closing a Job as cancelled, replaced, declined, or gave up also cleans up
 after it on GitHub, best-effort: Syrus closes the Job's open pull request with
 a short comment and deletes the Job's `syrus/*` branch. It only closes a pull

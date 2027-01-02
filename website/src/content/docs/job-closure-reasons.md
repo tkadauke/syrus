@@ -13,6 +13,16 @@ success metrics meaningful and makes `cancelled` mean only a human close where
 no more specific reason was supplied. Reopening a Job clears its current
 closure reason without deleting its transition history.
 
+In Actions, **Cancel job** records `cancelled`. Choose **Close job** to
+decline work as obsolete, out of scope, infeasible, or something you
+won’t do. The last two choices require an explanation. Both actions ask
+for confirmation before cancelling active work and closing the Job.
+
+**Move to backlog** keeps unstarted work open. Releasing it may start
+execution immediately. **Restart** creates a replacement Job and redirects
+dependent Jobs to it. Review the Job identifier and consequences before
+confirming.
+
 When a Job is closed without delivering its work (cancelled, replaced by
 other work, declined, or given up), Syrus also closes its open pull request
 with a short comment and deletes its Syrus branch, unless other open work

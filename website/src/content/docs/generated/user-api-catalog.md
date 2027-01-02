@@ -241,6 +241,7 @@ Generated catalog of core `/api/v1/app/*` endpoints, excluding the UI-serving `/
 | core | GET | `/api/v1/app/jobs/:id/waterfall` | `api/v1/app/jobs#waterfall` |
 | core | GET | `/api/v1/app/jobs/:id/workflows` | `api/v1/app/jobs#workflows` |
 | core | POST | `/api/v1/app/jobs/:job_id/accept_triage` | `api/v1/app/job_lifecycle#accept_triage` |
+| core | GET | `/api/v1/app/jobs/:job_id/action_review` | `api/v1/app/job_lifecycle#action_review` |
 | core | POST | `/api/v1/app/jobs/:job_id/approve` | `api/v1/app/job_lifecycle#approve` |
 | core | POST | `/api/v1/app/jobs/:job_id/attachments` | `api/v1/app/job_attachments#create` |
 | core | DELETE | `/api/v1/app/jobs/:job_id/attachments/:id` | `api/v1/app/job_attachments#destroy` |
@@ -251,6 +252,7 @@ Generated catalog of core `/api/v1/app/*` endpoints, excluding the UI-serving `/
 | core | POST | `/api/v1/app/jobs/:job_id/check_mergeability` | `api/v1/app/job_run_commands#check_mergeability` |
 | core | DELETE | `/api/v1/app/jobs/:job_id/claim` | `api/v1/app/job_claims#destroy` |
 | core | POST | `/api/v1/app/jobs/:job_id/claim` | `api/v1/app/job_claims#create` |
+| core | POST | `/api/v1/app/jobs/:job_id/close` | `api/v1/app/job_lifecycle#close` |
 | core | POST | `/api/v1/app/jobs/:job_id/close_investigation` | `api/v1/app/job_lifecycle#close_investigation` |
 | core | POST | `/api/v1/app/jobs/:job_id/dependencies` | `api/v1/app/job_metadata#add_dependency` |
 | core | DELETE | `/api/v1/app/jobs/:job_id/dependencies/:dependency_id` | `api/v1/app/job_metadata#remove_dependency` |

@@ -1,15 +1,21 @@
 module AgentQuestions
   class FileFixJob
     class RetryFailed < StandardError; end
+    class StaleQuestions < RetryFailed; end
 
     Result = Data.define(:job)
 
-    def self.call(job:, actor:)
-      expected_question_workflow_id = question_workflow(job)&.id
+    def self.call(job:, actor:, reviewed_workflow_id: nil, reviewed_question_ids: nil)
+      expected_question_workflow_id = reviewed_workflow_id || question_workflow(job)&.id
       fix = Job.transaction do
         Lineage.lock_active_work!(job)
-        lock_active_questions!(job, expected_question_workflow_id) if expected_question_workflow_id
+        locked = lock_active_questions!(job, expected_question_workflow_id) if expected_question_workflow_id
         job.reload(lock: true)
+
+        if reviewed_workflow_id && (job.latest_workflow&.id != reviewed_workflow_id ||
+            locked.empty? || locked.map(&:id).sort != reviewed_question_ids)
+          raise StaleQuestions, I18n.t("agent_questions.errors.inactive")
+        end
 
         retry_mode = question_retry_mode(job)
         if expected_question_workflow_id && !retry_mode

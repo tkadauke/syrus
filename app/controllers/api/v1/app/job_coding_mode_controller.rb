@@ -2,6 +2,8 @@ module Api
   module V1
     module App
       class JobCodingModeController < BaseController
+        include JobActionReview
+
         def open
           unless Feature.coding_mode_enabled?
             render_error("feature_disabled", "Coding Mode is not enabled on this instance.", status: :unprocessable_content)

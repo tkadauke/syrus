@@ -222,6 +222,7 @@ Rails.application.routes.draw do
         delete "jobs/:job_id/epic_dependencies/:depends_on_epic_id", to: "job_metadata#remove_epic_dependency", constraints: { job_id: /[a-zA-Z0-9_-]+/, depends_on_epic_id: /\d+/ }
         patch "jobs/:job_id/stack_base", to: "job_metadata#stack_base", constraints: { job_id: /[a-zA-Z0-9_-]+/ }
         post "jobs/:job_id/mark_valid", to: "job_metadata#mark_valid", constraints: { job_id: /[a-zA-Z0-9_-]+/ }
+        get "jobs/:job_id/action_review", to: "job_lifecycle#action_review", constraints: { job_id: /\d+/ }
         post "jobs/:job_id/start", to: "job_lifecycle#start", constraints: { job_id: /[a-zA-Z0-9_-]+/ }
         get "jobs/:id/unland", to: "jobs#unland_plan", constraints: { id: /[a-zA-Z0-9_-]+/ }
         post "jobs/:id/unland", to: "jobs#unland", constraints: { id: /[a-zA-Z0-9_-]+/ }
@@ -236,6 +237,7 @@ Rails.application.routes.draw do
         post "jobs/:job_id/retry_implementation", to: "job_lifecycle#retry_implementation", constraints: { job_id: /[a-zA-Z0-9_-]+/ }
         post "jobs/:job_id/restart", to: "job_lifecycle#restart", constraints: { job_id: /[a-zA-Z0-9_-]+/ }
         post "jobs/:job_id/reset", to: "job_lifecycle#reset", constraints: { job_id: /[a-zA-Z0-9_-]+/ }
+        post "jobs/:job_id/close", to: "job_lifecycle#close", constraints: { job_id: /\d+/ }
         post "jobs/:job_id/cancel", to: "job_lifecycle#cancel", constraints: { job_id: /[a-zA-Z0-9_-]+/ }
         post "jobs/:job_id/file_question_fix", to: "job_lifecycle#file_question_fix", constraints: { job_id: /[a-zA-Z0-9_-]+/ }
         post "jobs/:job_id/workflows/:workflow_id/dismiss", to: "job_lifecycle#dismiss_workflow", constraints: { job_id: /[a-zA-Z0-9_-]+/, workflow_id: /\d+/ }

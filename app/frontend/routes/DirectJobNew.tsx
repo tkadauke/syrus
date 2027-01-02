@@ -60,6 +60,7 @@ export function DirectJobNewRoute() {
 
 function DirectJobForm({ payload, prefix }: { payload: DirectJobFormPayload; prefix: string }) {
   const navigate = useNavigate()
+  const { hash } = useLocation()
   const { t } = useT("jobs")
   const { confirm, dialog } = useConfirm()
   const setupStatus = useSetupStatus()
@@ -237,13 +238,14 @@ function DirectJobForm({ payload, prefix }: { payload: DirectJobFormPayload; pre
       </section>
 
       {payload.prompt_templates.length > 0 ? (
-        <section className="space-y-3">
+        <section className="space-y-3" id="templates">
           <SectionHeading>{t("form_section_templates")}</SectionHeading>
           <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
             {payload.prompt_templates.map((template) => (
               <button
                 className="rounded border border-gray-200 bg-white px-3 py-2.5 text-left hover:border-brand/30 hover:bg-brand/10 focus:outline-none focus:ring-2 focus:ring-brand dark:border-gray-700 dark:bg-gray-900 dark:hover:border-brand/40 dark:hover:bg-brand/10"
                 key={template.id}
+                autoFocus={hash === "#templates" && template === payload.prompt_templates[0]}
                 onClick={() => applyTemplate(template)}
                 type="button"
               >
