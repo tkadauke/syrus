@@ -891,6 +891,10 @@ en:
     landing_lanes:
       feature_disabled: "Landing lanes are not enabled on this instance."
     chats:
+      actions:
+        busy: "Wait for this turn to finish."
+        summary: "Summarize this conversation. Focus on %{focus}"
+        invalid: "Check the values and try again."
       proposal_batch_summary: "Confirmed standalone Jobs (%{jobs}) and Epics (%{epics}) with %{children} child Jobs."
       groups:
         shared_with_me: "Shared with me"

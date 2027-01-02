@@ -2,6 +2,10 @@ module Api
   module V1
     module App
       class ChatParticipantsController < BaseController
+        include ChatActionGuard
+
+        around_action :guard_chat_member_action, if: -> { request.path_parameters[:chat_action] }
+
         def create
           chat_session = find_chat_session
           unless chat_session.group?

@@ -831,6 +831,10 @@ la:
     landing_lanes:
       feature_disabled: "Viae imponendi in hac instantia non activatae sunt."
     chats:
+      actions:
+        busy: "Exspecta dum responsum perficiatur."
+        summary: "Hoc colloquium breviter expone. Praecipue tracta %{focus}"
+        invalid: "Valores inspice et iterum conare."
       proposal_batch_summary: "Confirmata sunt opera singula (%{jobs}) et epica (%{epics}) cum operibus subiectis (%{children})."
       groups:
         shared_with_me: "Mecum communicata"

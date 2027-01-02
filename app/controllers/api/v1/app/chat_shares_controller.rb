@@ -2,6 +2,10 @@ module Api
   module V1
     module App
       class ChatSharesController < BaseController
+        include ChatActionGuard
+
+        around_action :guard_chat_member_action, if: -> { request.path_parameters[:chat_action] }
+
         def index
           chat = owned_chat
           render json: payload(chat)

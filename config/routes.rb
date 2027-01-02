@@ -332,6 +332,17 @@ Rails.application.routes.draw do
         get "shared_chats/:token/messages/:message_id/attachments/:index", to: "shared_chats#attachment", constraints: { message_id: /\d+/, index: /\d+/ }
         get "settings/hidden_chats", to: "chats#hidden"
         post "chats", to: "chats#create"
+        post "chat_actions/create", to: "chat_actions#create"
+        %w[options rename branch fork hide unhide mark_read mark_unread clear_messages destroy pin unpin
+           stop retry_turn edit_goal stop_goal switch_provider attach detach proposal summarize schedule
+           cancel_wakeup start_loop pause_loop resume_loop stop_loop create_coding_handoff cancel_coding_checkout
+           detach_job submit].each do |operation|
+          post "chats/:id/actions/#{operation}", to: "chat_actions##{operation}", constraints: { id: /\d+/ }
+        end
+        post "chats/:chat_id/actions/share", to: "chat_shares#create", defaults: { chat_action: "share" }
+        post "chats/:chat_id/actions/revoke", to: "chat_shares#destroy", defaults: { chat_action: "revoke" }
+        post "chats/:chat_id/actions/participants", to: "chat_participants#create", defaults: { chat_action: "participants" }
+        post "chats/:chat_id/actions/remove", to: "chat_participants#destroy", defaults: { chat_action: "remove" }
         # Panels outside the chat they were opened in: a plugin listing them on
         # its own page needs the same content and the same access rule.
         get "preview_panels/:id", to: "preview_panels#show", constraints: { id: /\d+/ }

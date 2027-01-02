@@ -1568,6 +1568,16 @@ zone. Paused, fired, and otherwise unscheduled tasks show **No upcoming run**.
 
 ## Chats
 
+Open **Chat settings → Chat actions** to search for commands for the open conversation.
+**Copy chat link** copies the private address. Use **Share chat** to grant
+someone read-only access. **Delete chat** archives the conversation and
+removes its active workspace.
+
+**Fork with selected context** copies only the text of the messages you
+choose. **Summarize conversation** sends a new request to the agent in the
+same chat. **Create job from conversation** lets you edit a proposal before
+confirming it in Chat. These forms leave your composer draft in place.
+
 Chat tool cards show Job and Epic status as recorded in the result. A successful
 action can leave a Job in a failed state. Older results that say only **Closed**
 stay neutral. **Merged** requires a recorded merge outcome. The Epic list

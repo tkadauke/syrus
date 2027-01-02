@@ -178,6 +178,7 @@ import {
 import { PROPOSAL_UPDATED_EVENT, type ProposalUpdatedDetail } from "../lib/appEvents"
 import { collapseDismissedScopedEventTurns, createChatRenderCache, injectTemporalMarkers, renderChatMessages } from "./chat/streamBuilders"
 import { useMarkedRender } from "../lib/performanceMarkers"
+import { useChatActions } from "./chat/actionContext"
 import type { MobileChatTab, WorkspaceTab } from "./chat/workspaceTabs"
 import { hasTabAttention, useWorkspaceTabAttention, workspaceTabBadge, type TabAttentionMap } from "./chat/workspaceTabAttention"
 import {
@@ -1479,6 +1480,8 @@ function ChatWorkspace({
   onSettingsOpenChange: (open: boolean) => void
 }) {
   const location = useLocation()
+  const actionClient = useQueryClient()
+  const navigate = useNavigate()
   const initialLinkedTab = requestedWorkspaceTab(payload, location.search) || linkedWorkspaceTab(payload, location.hash)
   const [activeTab, setActiveTab] = useState<WorkspaceTab | null>(() => initialLinkedTab || storedWorkspaceTab() || defaultWorkspaceTab(payload))
   const [activeMobileTab, setActiveMobileTab] = useState<MobileChatTab>(() => initialLinkedTab || "chat")
@@ -1636,6 +1639,32 @@ function ChatWorkspace({
   }, [activeFindSurface, activeTab, isDesktop, panelCollapsed, showMobileChatColumn])
 
   useContextFindShortcut({ onOpen: openContextFind })
+
+  useChatActions({
+    payload,
+    tabs: availableTabs,
+    open(tab) {
+      setPanelCollapsed(false)
+      selectMobileTab(tab)
+    },
+    bookmarks: () => setBookmarkPickerOpen(true),
+    find() {
+      selectMobileTab("chat")
+      if (!chatFindOpenerRef.current) requestAnimationFrame(() => chatFindOpenerRef.current?.())
+      else chatFindOpenerRef.current()
+    },
+    refresh(key, path) {
+      refreshRecentChats(actionClient)
+      if (path) navigate(withRoutePrefix(path, prefix))
+      else if (["hide", "destroy", "mark_unread"].includes(key)) navigate(withRoutePrefix("/chats/search", prefix))
+      else {
+        if (key === "clear_messages") actionClient.setQueryData(queryKey, { ...payload, messages: [], has_more_older: false })
+        void actionClient.invalidateQueries({ queryKey })
+        void actionClient.invalidateQueries({ queryKey: ["chat-shares", payload.chat.id] })
+        void actionClient.invalidateQueries({ queryKey: ["chat-share-candidates", payload.chat.id] })
+      }
+    }
+  })
 
   const commandHandlers: ChatSystemCommandHandlers = {
     openBookmarks: () => {

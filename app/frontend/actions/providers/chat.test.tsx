@@ -1,0 +1,161 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
+import { MemoryRouter } from "react-router-dom"
+import { ActionScope } from "../ActionScope"
+import { ChatSettingsDialog } from "../../routes/chat/WorkspacePanels"
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
+import { afterEach, expect, it, onTestFinished, vi } from "vitest"
+import type { ChatPayload } from "../../api/chats"
+import { postJson } from "../../api/client"
+import { chatPayload } from "../../test/app/chatPayloads"
+import { useChatActions } from "../../routes/chat/actionContext"
+import { actionHarness, scope } from "../testing"
+import provider from "./chat"
+
+vi.mock("../../api/client", async (original) => ({ ...(await original<typeof import("../../api/client")>()), postJson: vi.fn() }))
+afterEach(() => {
+  cleanup()
+  vi.clearAllMocks()
+})
+
+const target = { type: "chat", id: "17", revision: "3||||" }
+const context = { ...scope, current: target, selection: [] }
+
+it("assigns each core Chat inventory row once and keeps coding submission protected", () => {
+  const commands = provider.commands(context)
+  const ids = [...Array.from({ length: 30 }, (_, i) => 33 + i), ...Array.from({ length: 12 }, (_, i) => 528 + i)]
+  expect(commands.flatMap((command) => command.inventory)).toEqual(ids.filter((id) => ![59, 60].includes(id)))
+  expect(commands.find((command) => command.inventory.includes(533))).toMatchObject({ flow: "protected" })
+  expect(commands.every((command) => command.label && !command.label.includes("actions."))).toBe(true)
+})
+
+function setup() {
+  const harness = actionHarness({ source: "browser", commands: () => [] })
+  onTestFinished(harness.dispose)
+  harness.context.publish({ current: target })
+  const payload = chatPayload({ id: 17 }) as unknown as ChatPayload
+  payload.action_revision = target.revision
+  payload.chat.entity_revision = 3
+  const open = vi.fn()
+  const refresh = vi.fn()
+  const find = vi.fn()
+  const bookmarks = vi.fn()
+  function Workspace() {
+    useChatActions({ payload, tabs: ["pinned"], open, refresh, bookmarks, find })
+    return <textarea aria-label="Draft" defaultValue="Keep this draft" />
+  }
+  render(<Workspace />)
+  const writes: unknown[] = []
+  vi.mocked(postJson).mockImplementation(async (path, data) => {
+    if (path.endsWith("/discover"))
+      return { rows: ["rename", "pins", "clear_messages", "start_loop", "copy_link", "find", "bookmarks"].map((key) => ({ key })) }
+    writes.push({ path, data })
+  })
+  return { ...harness, open, writes, find, bookmarks }
+}
+
+it("opens a real rename form, preserves drafts on Back and submits the reviewed chat identity", async () => {
+  const { client, search, writes } = setup()
+  const rename = async () => client.prepare((await search("Rename chat"))[0])!
+  const first = await rename()
+  const cancelled = first.execute()
+  fireEvent.click(await screen.findByRole("button", { name: "Back" }))
+  expect(await cancelled).toMatchObject({ status: "cancelled" })
+  expect(writes).toEqual([])
+  const next = await rename()
+  const saved = next.execute()
+  fireEvent.change(await screen.findByRole("textbox", { name: "New title" }), { target: { value: "Revised" } })
+  fireEvent.click(screen.getByRole("button", { name: "Save" }))
+  expect(await saved).toMatchObject({ status: "completed" })
+  expect(writes).toEqual([{ path: "/api/v1/app/chats/17/actions/rename", data: { account: 1, revision: target.revision, name: "Revised" } }])
+  expect(screen.getByDisplayValue("Keep this draft")).toBeTruthy()
+})
+
+it("opens the mounted pinned tab and retires a destructive confirmation on chat change", async () => {
+  const { client, search, context, open, writes } = setup()
+  const pins = client.prepare((await search("Show pinned"))[0])!
+  await act(async () => {
+    await pins.execute()
+  })
+  expect(open).toHaveBeenCalledWith("pinned")
+  const clear = client.prepare((await search("Clear messages"))[0])!
+  expect(await clear.execute()).toBeUndefined()
+  context.publish({ current: { ...target, id: "18" } })
+  expect(await clear.execute(true)).toBeUndefined()
+  expect(writes).toEqual([])
+})
+
+it("captures loop values before confirmation and rejects malformed input", async () => {
+  const { client, search, writes } = setup()
+  const [row] = await search("Start agent loop")
+  expect(() => client.prepare(row, { prompt: " " })).toThrow()
+  const values = { prompt: "Review changes", interval_seconds: "120" }
+  const loop = client.prepare(row, values)!
+  values.prompt = "Replacement"
+  await loop.execute()
+  expect(writes).toEqual([])
+  await loop.execute(true)
+  expect(writes).toEqual([expect.objectContaining({ data: expect.objectContaining({ prompt: "Review changes" }) })])
+})
+
+it("opens the owner find and bookmark controls and copies the private link without sharing", async () => {
+  const { client, search, writes, find, bookmarks } = setup()
+  const clipboard = Object.getOwnPropertyDescriptor(navigator, "clipboard")
+  const writeText = vi.fn()
+  Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } })
+  onTestFinished(() => {
+    if (clipboard) Object.defineProperty(navigator, "clipboard", clipboard)
+    else Reflect.deleteProperty(navigator, "clipboard")
+  })
+  for (const label of ["Find in conversation", "Show bookmarks", "Copy chat link"]) {
+    const [row] = await search(label)
+    expect(await client.prepare(row)!.execute()).toMatchObject({ status: "completed" })
+  }
+  expect(find).toHaveBeenCalled()
+  expect(bookmarks).toHaveBeenCalled()
+  expect(writeText).toHaveBeenCalledWith(new URL("/chats/17", window.location.origin).href)
+  expect(writes).toEqual([])
+})
+
+it("runs a scoped Chat settings action after review and returns to the previous search on Back", async () => {
+  const payload = chatPayload({ id: 17 }) as unknown as ChatPayload
+  payload.action_revision = target.revision
+  payload.chat.entity_revision = 3
+  const writes: unknown[] = []
+  vi.mocked(postJson).mockImplementation(async (path, data) => {
+    if (path.endsWith("/discover"))
+      return { rows: [{ key: "start_loop" }, { key: "clear_messages" }, { key: "switch_provider", disabled: "Wait for this turn to finish." }] }
+    writes.push({ path, data })
+  })
+  const close = vi.fn()
+  function Workspace() {
+    useChatActions({ payload, tabs: [], open: vi.fn(), refresh: vi.fn(), bookmarks: vi.fn(), find: vi.fn() })
+    return <ChatSettingsDialog payload={payload} prefix="" queryKey={["chats", "17", ""]} onClose={close} />
+  }
+  render(
+    <MemoryRouter>
+      <QueryClientProvider client={new QueryClient()}>
+        <ActionScope bootstrap={{ current_user: { id: 1, admin: false, role: "user", locale: "en" }, app: {} }}>
+          <Workspace />
+        </ActionScope>
+      </QueryClientProvider>
+    </MemoryRouter>
+  )
+  fireEvent.click(screen.getByRole("button", { name: "Chat actions" }))
+  expect(await screen.findByRole("button", { name: /Change agent/ })).toBeDisabled()
+  fireEvent.change(screen.getByRole("textbox", { name: "Chat actions" }), { target: { value: "Clear messages" } })
+  fireEvent.click(await screen.findByRole("button", { name: /Clear messages/ }))
+  fireEvent.click(await screen.findByRole("button", { name: "Cancel" }))
+  expect(screen.getByDisplayValue("Clear messages")).toBeTruthy()
+  expect(writes).toEqual([])
+  fireEvent.change(screen.getByRole("textbox", { name: "Chat actions" }), { target: { value: "loop" } })
+  fireEvent.click(await screen.findByRole("button", { name: /Start agent loop/ }))
+  fireEvent.change(await screen.findByRole("textbox", { name: "Instructions for the agent" }), { target: { value: "Read the report" } })
+  fireEvent.click(screen.getByRole("button", { name: "Review" }))
+  expect(screen.getByText("Read the report")).toBeTruthy()
+  expect(writes).toEqual([])
+  fireEvent.click(screen.getByRole("button", { name: "Confirm" }))
+  await vi.waitFor(() => expect(close).toHaveBeenCalled())
+  expect(writes).toEqual([
+    { path: "/api/v1/app/chats/17/actions/start_loop", data: { account: 1, revision: target.revision, prompt: "Read the report", interval_seconds: "" } }
+  ])
+})

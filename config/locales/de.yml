@@ -831,6 +831,10 @@ de:
     landing_lanes:
       feature_disabled: "Landing-Lanes sind auf dieser Instanz nicht aktiviert."
     chats:
+      actions:
+        busy: "Warte, bis die aktuelle Antwort fertig ist."
+        summary: "Fasse dieses Gespräch zusammen. Schwerpunkt ist %{focus}"
+        invalid: "Prüfe die Werte und versuche es erneut."
       proposal_batch_summary: "Bestätigt wurden eigenständige Jobs (%{jobs}) und Epics (%{epics}) mit %{children} untergeordneten Jobs."
       groups:
         shared_with_me: "Mit mir geteilt"

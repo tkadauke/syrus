@@ -6,6 +6,13 @@ import { adapter, type Choice, type Provider } from "./types"
 
 vi.mock("../api/client", async (original) => ({ ...(await original<typeof import("../api/client")>()), postJson: vi.fn() }))
 
+// The synthetic library exercises the client independently of installed product
+// owners, whose discovery requests would consume the fixture's HTTP responses.
+vi.mock("./providers", async (original) => {
+  const registry = await original<typeof import("./providers")>()
+  return { ...registry, providers: (enabled: readonly string[]) => registry.providers(enabled).filter((entry) => !entry.id.startsWith("core.")) }
+})
+
 beforeEach(() => {
   vi.mocked(postJson).mockReset()
 })

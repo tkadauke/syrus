@@ -5,6 +5,26 @@ speech-to-text availability and the Coding/Local Mode feature gates. Individual
 chat polling responses contain only session-specific state, so these static
 capabilities are not recomputed and retransmitted on every poll.
 
+## Chat actions
+
+Open **Chat settings → Chat actions** to search the available commands.
+Use **New chat in repository** to choose a specific accessible repository.
+The browser can attach or detach repositories before the first message.
+**Copy chat link** never grants access. **Share chat** gives a selected
+recipient read-only access to the live conversation.
+
+**Branch conversation** copies the conversation. **Fork with selected context**
+copies up to 40 selected messages as text, leaving attachments and approvals
+behind. Review the editable text in **Create job from conversation**, then
+confirm the resulting proposal in Chat to file the Job.
+
+**Schedule wakeup** starts a one-shot turn at a future local date and time
+within one year. **Start agent loop** repeats after each turn or at an interval
+of at least 60 seconds. Pause, resume and stop apply to the selected chat's
+current loop. **Detach job** releases a Coding Mode checkout and cancels
+its pending handoff. **Submit coding changes** opens a separate review for
+committed changes and leaves the final confirmation in Chat.
+
 ## Job and Epic tool results
 
 Chat cards show the status recorded when a tool ran. A successful action can

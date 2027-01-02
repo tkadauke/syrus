@@ -51,6 +51,7 @@ module ChatSerialization
           chat_json(chat_session, counts: counts, turn_in_flight: turn_in_flight, agent_busy: agent_busy, turn_retry_state: turn_retry_state)
             .merge(agent_activity: agent_activity)
         end,
+        action_revision: Actions::Providers::Chat.revision(chat_session),
         chat_available: chat_session.user.chat_provider_configured?(chat_session.effective_chat_provider),
         chat_provider_display_name: chat_provider_label(chat_session.effective_chat_provider),
         # The composer's `!` command mode rehydrates its running/cancellable
@@ -89,6 +90,7 @@ module ChatSerialization
     chat_session.reload
     payload = {
       message: message,
+      action_revision: Actions::Providers::Chat.revision(chat_session),
       chat: {
         id: chat_session.id,
         entity_revision: chat_session.entity_revision,
