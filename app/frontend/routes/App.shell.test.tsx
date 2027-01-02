@@ -875,7 +875,9 @@ describe("App shell and navigation", () => {
       expect(within(settingsNav).getByText("Workspace")).toBeInTheDocument()
       expect(within(settingsNav).getByText("Integrations")).toBeInTheDocument()
       expect(within(settingsNav).getByRole("link", { name: "Connected Platforms" })).toHaveAttribute("href", "/app-shell/settings/connected_platforms")
-      expect(fetchSpy).toHaveBeenCalledWith("/api/v1/app/credentials", expect.objectContaining({ credentials: "same-origin" }))
+      await waitFor(() => {
+        expect(fetchSpy).toHaveBeenCalledWith("/api/v1/app/credentials", expect.objectContaining({ credentials: "same-origin" }))
+      })
       expect(fetchSpy).not.toHaveBeenCalledWith("/api/v1/app/settings/hidden_chats?page=1", expect.anything())
     } finally {
       fetchSpy.mockRestore()
