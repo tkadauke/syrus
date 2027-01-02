@@ -1,4 +1,4 @@
-import { fireEvent, screen, waitFor } from "@testing-library/react"
+import { fireEvent, screen, waitFor, within } from "@testing-library/react"
 import { actionHarness, scope } from "@app/actions/testing"
 import { jsonResponse } from "@app/testSupport"
 import { afterEach, expect, it, onTestFinished, vi } from "vitest"
@@ -193,6 +193,7 @@ it("returns from publish confirmation to the edited SQL on a single Escape", asy
   await waitFor(() => expect(screen.queryByRole("dialog", { name: "Confirm Publish rule" })).toBeNull())
   expect(screen.getByRole("textbox", { name: "Read-only SQL query" })).toHaveValue(sql)
   expect(save).toHaveFocus()
+  expect(within(screen.getByRole("dialog", { name: "Publish rule" })).getByText("Esc")).toBeVisible()
   fireEvent.keyDown(save, { key: "Escape" })
   expect(await result).toEqual({ status: "cancelled" })
   expect(writes).toEqual([])
