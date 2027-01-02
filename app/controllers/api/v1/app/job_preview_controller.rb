@@ -22,7 +22,7 @@ module Api
         def logs
           job = find_readable_job
           env = job.preview_environments.order(created_at: :desc).first
-          unless env
+          unless env && (!params.key?(:preview_id) || env.id.to_s == params[:preview_id])
             render_error("not_found", I18n.t("api.job_preview.not_found"), status: :not_found)
             return
           end
@@ -40,6 +40,7 @@ module Api
 
         def create
           return unless job = find_mutable_job
+          return if reject_stale_job_revision?(job)
 
           unless job.previewable?
             render_error("validation_failed", I18n.t("api.job_preview.not_previewable"), status: :unprocessable_content)
@@ -76,9 +77,10 @@ module Api
 
         def destroy
           return unless job = find_mutable_job
+          return if reject_stale_job_revision?(job)
 
           env = job.preview_environments.active.first
-          unless env
+          unless env && (!params.key?(:preview_id) || env.id.to_s == params[:preview_id])
             render_error("not_found", I18n.t("api.job_preview.active_not_found"), status: :not_found)
             return
           end
@@ -116,7 +118,7 @@ module Api
         end
 
         def selected_preview_project(selection)
-          return selection.choices.first if selection.single?
+          return selection.choices.first if selection.single? && !params.key?(:project_id)
 
           selection.choice(params[:project_id])
         end

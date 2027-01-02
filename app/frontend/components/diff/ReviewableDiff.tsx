@@ -105,6 +105,7 @@ export type ReviewableDiffProps = {
   onCancelEditThread?: () => void
   onChangeComposingBody?: (body: string) => void
   onChangeEditingThreadBody?: (body: string) => void
+  onSelectLines?: (file: HTMLElement) => void
   onCommentLine?: (selection: DiffLineSelection) => void
   onDeleteThread?: (thread: DiffReviewThread) => void
   onDiscussComposing?: () => void
@@ -369,6 +370,7 @@ export function ReviewableDiff({
   onCancelEditThread,
   onChangeComposingBody,
   onChangeEditingThreadBody,
+  onSelectLines,
   onCommentLine,
   onDeleteThread,
   onDiscussComposing,
@@ -669,6 +671,7 @@ export function ReviewableDiff({
       <section
         className={index > 0 ? "border-t border-gray-200 dark:border-gray-800" : ""}
         data-diff-file={file.path}
+        onMouseUp={onSelectLines ? (event) => onSelectLines(event.currentTarget) : undefined}
         key={file.path}
         style={stickyFileHeaderBoundaryStyle(showHeader, effectiveReviewSettings.density, isMobileViewport && headerActions)}
       >
@@ -2250,7 +2253,7 @@ export function UnifiedDiffTable({
                   ) : null}
                   <td className={`${diffMarkerClass(line.kind)} ${diffDensityClasses(reviewSettings).marker}`}>{line.marker}</td>
                   {/* eslint-disable-next-line design-system/no-raw-table-classes */}
-                  <td className={`${codeCellClass} ${diffCoverageBorderClass(annotation)}`}>
+                  <td data-diff-code={commentSide ?? undefined} className={`${codeCellClass} ${diffCoverageBorderClass(annotation)}`}>
                     <DiffCode
                       code={reviewDisplayCode(line.code, reviewSettings)}
                       highlightedToken={activeHighlight}

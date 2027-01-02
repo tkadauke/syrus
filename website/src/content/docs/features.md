@@ -228,6 +228,28 @@ The view stays inert until a provider plugin is installed and you add an
 explicit delegation. Revoking a delegation takes effect immediately, and
 workflow agents cannot create or revoke delegations.
 
+## Actions on a Job
+
+In **Source**, select a file to copy its path, download the file at the
+displayed revision, or compare it with another revision. Select text to copy
+the excerpt as plain text or Markdown, discuss it in the Job chat, or create
+a Job in the same repository. The chat and Job prompts include the path and
+revision.
+
+In a reviewable diff, select a line with the comment control. **Copy permalink**
+preserves the comparison, file, and side. Drag across consecutive lines on
+one side to select a range. **Explain selected lines** starts a
+discussion. **Request revision** saves a draft for the next review submission.
+Choose a comment on that line to act on a particular thread. **Submit review**
+asks for confirmation and submits your pending feedback on that line only.
+
+On the Job summary, choose the preview project before confirming a start.
+You can open logs, copy the running preview URL, or confirm a stop. **Deploy
+job** opens the deployment controls for a separate decision. In **Workflows**,
+select a warning or choose one from the matching warnings. A failed
+post-implementation review has separate retry and skip actions. Skipping
+requires an explicit acknowledgement.
+
 ## Review Workspace
 
 The bundled Review Workspace plugin adds a top-level **Review** destination

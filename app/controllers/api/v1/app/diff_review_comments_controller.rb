@@ -35,7 +35,7 @@ module Api
           job = find_job
           return unless authorize_job_review!(job)
 
-          comment = find_versioned_comment(job)
+          return unless comment = find_versioned_comment(job)
           if comment.update(comment_params.except(:diff_review_version_id))
             render json: { comments: comments_payload(job, [ comment ], version: comment.diff_review_version)[:comments] }
           else
@@ -47,7 +47,7 @@ module Api
           job = find_job
           return unless authorize_job_review!(job)
 
-          comment = find_versioned_comment(job)
+          return unless comment = find_versioned_comment(job)
           unless comment.state == "draft"
             render_error("validation_failed", "Only draft comments can be deleted.", status: :unprocessable_content)
             return
@@ -61,7 +61,7 @@ module Api
           job = find_job
           return unless authorize_job_review!(job)
 
-          comment = find_versioned_comment(job)
+          return unless comment = find_versioned_comment(job)
           comment.resolve!
           render json: { comments: comments_payload(job, [ comment ], version: comment.diff_review_version)[:comments] }
         end
@@ -70,7 +70,7 @@ module Api
           job = find_job
           return unless authorize_job_review!(job)
 
-          parent = find_versioned_comment(job)
+          return unless parent = find_versioned_comment(job)
           reply = parent.build_reply(user: Current.user, body: params[:body])
           if reply.save
             render json: { comments: comments_payload(job, [ reply ], version: parent.diff_review_version)[:comments] }, status: :created
@@ -82,6 +82,8 @@ module Api
         def submit
           job = find_job
           return unless authorize_job_review!(job)
+
+          return if params.key?(:action_revisions) && !current_drafts?(job)
 
           result = DiffReviewCommentFeedbackSubmission.call(
             job: job,
@@ -144,7 +146,38 @@ module Api
           version = selected_version(job)
           raise ActiveRecord::RecordNotFound unless version
 
-          job.diff_review_comments.for_diff_review_version(version.id).find(params[:id])
+          comment = job.diff_review_comments.for_diff_review_version(version.id).find(params[:id])
+          return comment unless params.key?(:action_revision)
+
+          owned_draft = comment.user_id == Current.user.id && comment.state == "draft"
+          editable = !%w[update destroy].include?(action_name) || owned_draft
+          if editable && !%w[resolved superseded].include?(comment.state) && params[:action_revision] == comment.updated_at.iso8601(6)
+            return comment
+          end
+
+          render_error("stale_comment", I18n.t("api.base.stale_job"), status: :conflict)
+          nil
+        end
+
+        # The ordinary feedback service accepts a subset. An action confirms
+        # specific drafts, so a changed member must retire the whole selection.
+        def current_drafts?(job)
+          version = selected_version(job)
+          ids = Array(params[:comment_ids]).map(&:to_s)
+          drafts = job.diff_review_comments.where(diff_review_version: version, user: Current.user, id: ids).includes(:workflow).to_a
+          if version && params[:action_revisions].is_a?(ActionController::Parameters) && !params[:all_versions] && drafts.size == ids.size && drafts.all? { |draft| current_draft?(draft) }
+            return true
+          end
+
+          render_error("stale_comment", I18n.t("api.base.stale_job"), status: :conflict)
+          false
+        end
+
+        def current_draft?(draft)
+          return false unless params[:action_revisions][draft.id.to_s] == draft.updated_at.iso8601(6)
+
+          draft.state == "draft" || (draft.state == "submitted" &&
+            DiffReviewCommentFeedbackSubmission::RETRYABLE_WORKFLOW_STATES.include?(draft.workflow&.state))
         end
 
         def filter_surfaces(scope)

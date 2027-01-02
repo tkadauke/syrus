@@ -1,3 +1,6 @@
+import { selectedDiffLines } from "./diffSelection"
+import { useActionContext } from "../../actions/ActionScope"
+import { useJobActions, downloadFile } from "./jobActions"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { useEffect, useMemo, useState } from "react"
 import type { TFunction } from "i18next"
@@ -7,6 +10,7 @@ import { Markdown } from "../../lib/Markdown"
 import { useConfirm } from "../../hooks/useConfirm"
 import { useT } from "../../hooks/useT"
 import {
+  jobSourceFileDiffDownloadUrl,
   createDiffReviewComment,
   deleteDiffReviewComment,
   fetchDiffReviewComments,
@@ -33,6 +37,9 @@ import { ReviewAnnotationActionButton, ReviewAnnotationCard } from "../../plugin
 import { ChatBubbleIcon } from "./JobHeader"
 
 type DiffReviewFeedbackOptions = {
+  baseSha?: string | null
+  headSha?: string | null
+  selectedPath?: string | null
   baseRef?: string | null
   buildContext?: (selection: DiffLineSelection) => Record<string, unknown>
   chatFeedback?: JobFeedbackHistoryEntry[]
@@ -73,6 +80,9 @@ export function diffReviewFeedbackAllowed(jobState: string) {
 }
 
 export function useDiffReviewFeedback({
+  baseSha,
+  headSha,
+  selectedPath,
   baseRef,
   buildContext,
   chatFeedback = [],
@@ -97,6 +107,9 @@ export function useDiffReviewFeedback({
   const { t } = useT("jobs")
   const queryClient = useQueryClient()
   const { confirm, dialog: confirmDialog } = useConfirm()
+  // A mixed or invalid text selection must not fall back to a previous gutter target.
+  const [range, setRange] = useState<ReturnType<typeof selectedDiffLines> | false>(null)
+  const [chosen, setChosen] = useState<number | null>(null)
   const [selection, setSelection] = useState<DiffLineSelection | null>(null)
   const [body, setBody] = useState("")
   const [editing, setEditing] = useState<DiffReviewComment | null>(null)
@@ -146,7 +159,8 @@ export function useDiffReviewFeedback({
     }
   })
   const updateReviewComment = useMutation({
-    mutationFn: ({ id, input }: { id: number; input: Partial<DiffReviewCommentInput> }) => updateDiffReviewComment(jobId, id, input),
+    mutationFn: ({ id, input, revision }: { id: number; input: Partial<DiffReviewCommentInput>; revision?: string | null }) =>
+      updateDiffReviewComment(jobId, id, input, revision),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: commentQueryKey })
     }
@@ -158,12 +172,13 @@ export function useDiffReviewFeedback({
     }
   })
   const resolveComment = useMutation({
-    mutationFn: ({ id, versionId }: { id: number; versionId?: number | null }) => resolveDiffReviewComment(jobId, id, versionId),
+    mutationFn: ({ id, versionId, revision }: { id: number; versionId?: number | null; revision?: string | null }) =>
+      resolveDiffReviewComment(jobId, id, versionId, revision),
     onSuccess: () => void queryClient.invalidateQueries({ queryKey: commentQueryKey })
   })
   const replyToComment = useMutation({
-    mutationFn: ({ id, body: replyText, versionId }: { id: number; body: string; versionId?: number | null }) =>
-      replyToDiffReviewComment(jobId, id, replyText, versionId),
+    mutationFn: ({ id, body: replyText, versionId, revision }: { id: number; body: string; versionId?: number | null; revision?: string | null }) =>
+      replyToDiffReviewComment(jobId, id, replyText, versionId, revision),
     onSuccess: () => {
       setReplyingId(null)
       setReplyBody("")
@@ -171,7 +186,8 @@ export function useDiffReviewFeedback({
     }
   })
   const deleteComment = useMutation({
-    mutationFn: ({ id, versionId }: { id: number; versionId?: number | null }) => deleteDiffReviewComment(jobId, id, versionId),
+    mutationFn: ({ id, versionId, revision }: { id: number; versionId?: number | null; revision?: string | null }) =>
+      deleteDiffReviewComment(jobId, id, versionId, revision),
     onSuccess: (_, { id }) => {
       if (editing?.id === id) {
         setEditing(null)
@@ -205,10 +221,154 @@ export function useDiffReviewFeedback({
     setBody("")
     setEditingThreadId(null)
     setEditingThreadBody("")
-  }, [diffReviewVersionId])
+    setChosen(null)
+    setRange(null)
+  }, [diffReviewVersionId, baseSha, headSha, jobId])
+  useEffect(() => {
+    if (selection && selectedPath && selectedPath !== selection.file.path) setSelection(null)
+  }, [selectedPath, selection])
+
+  useEffect(() => setChosen(null), [selectedPath])
+  const account = useActionContext()?.snapshot().account
+  const versionId = diffReviewVersionId
+  const focused = selectedVersionComments.find((c) => c.id === chosen && c.path === selectedPath && c.anchor_kind === "line")
+  const line = selection && selection.file.path === selectedPath ? selection : null
+  const anchor = line && [line.side === "old" ? "left" : "right", line.line.oldLine ?? "", line.line.newLine ?? ""].join(":")
+  const matches = selectedVersionComments.filter((c) => c.path === selectedPath && c.anchor_key === anchor)
+  const comment = chosen !== null ? focused : matches.length === 1 ? matches[0] : undefined
+  const lineActive = line && (chosen === null || focused?.anchor_key === anchor) ? line : null
+  const draft = comment?.state === "draft" && comment.user_id === account ? comment : null
+  const unresolved = comment && !["resolved", "superseded"].includes(comment.state) ? comment : null
+  const pending = matches.filter((c) => c.user_id === account && isSubmittableDiffComment(c))
+  const busy =
+    createLineComment.isPending ||
+    updateReviewComment.isPending ||
+    deleteComment.isPending ||
+    submitComments.isPending ||
+    resolveComment.isPending ||
+    replyToComment.isPending ||
+    discussComment.isPending
+  const scope = range === null &&
+    enabled &&
+    versionId &&
+    (lineActive || focused) &&
+    baseSha &&
+    headSha && [
+      baseSha,
+      headSha,
+      selectedPath,
+      anchor,
+      chosen,
+      focused?.updated_at,
+      focused?.state,
+      busy,
+      workflowActive,
+      matches.map((c) => [c.id, c.state, c.updated_at, c.body])
+    ]
+  const disabled = busy ? t("workspaceActions.busy") : undefined
+  const create = (value: string) =>
+    createLineComment.mutateAsync(
+      commentInputForSelection({ baseRef, body: value, buildContext, diffReviewVersionId, headRef, runId, selection: line!, surface, workflowId })
+    )
+  useJobActions(
+    "diff",
+    jobId,
+    scope,
+    {
+      addComment: lineActive && { disabled, run: create },
+      editComment: draft && {
+        disabled,
+        run: (value) => updateReviewComment.mutateAsync({ id: draft.id, revision: draft.updated_at, input: { body: value, diff_review_version_id: versionId } })
+      },
+      deleteComment: draft && { disabled, run: () => deleteComment.mutateAsync({ id: draft.id, revision: draft.updated_at, versionId }) },
+      resolveThread: unresolved && { disabled, run: () => resolveComment.mutateAsync({ id: unresolved.id, revision: unresolved.updated_at, versionId }) },
+      reply: unresolved && {
+        disabled,
+        run: (value) => replyToComment.mutateAsync({ id: unresolved.id, revision: unresolved.updated_at, body: value, versionId })
+      },
+      submitReview: lineActive &&
+        pending.length > 0 && {
+          disabled: disabled || (workflowActive ? t("workspaceActions.busy") : undefined),
+          run: async (value) => {
+            const drafts = [...pending]
+            if (value) drafts.push((await create(value)).comments[0])
+            await submitDiffReviewComments(
+              jobId,
+              drafts.map((c) => c.id),
+              versionId,
+              false,
+              Object.fromEntries(drafts.map((c) => [c.id, c.updated_at]))
+            )
+            await queryClient.invalidateQueries({ queryKey: commentQueryKey })
+          }
+        },
+      downloadDiff: lineActive &&
+        line &&
+        !line.file.is_image &&
+        line.file.patch_status !== "binary" && {
+          run: () => downloadFile(jobSourceFileDiffDownloadUrl(jobId, baseSha!, headSha!, line.file.path, line.file.previous_path))
+        },
+      permalink: lineActive &&
+        line && {
+          run: () => {
+            const url = new URL(window.location.href)
+            url.search = new URLSearchParams({
+              tab: "source",
+              diff_base: baseSha!,
+              diff_head: headSha!,
+              diff_path: line.file.path,
+              diff_anchor: anchor!
+            }).toString()
+            url.hash = ""
+            return navigator.clipboard.writeText(url.href)
+          }
+        },
+      explain: lineActive &&
+        line && {
+          disabled,
+          run: (value) =>
+            discussComment.mutateAsync(
+              discussionMessageForSelection({
+                body: t("workspaceActions.explainPrompt", { value }),
+                headRef: line.side === "old" ? baseSha : headSha,
+                jobId,
+                selection: line
+              })
+            )
+        },
+      requestRevision: lineActive && { disabled, run: (value) => create(t("workspaceActions.revisionPrompt", { value })) }
+    },
+    versionId ?? 0
+  )
+
+  useEffect(() => {
+    if (range && range.path !== selectedPath) setRange(null)
+  }, [range, selectedPath])
+  const selected = range && range.path === selectedPath ? range : null
+  const excerpt =
+    selected && [selected.path, selected.side === "old" ? baseSha : headSha, selected.side, selected.first + "–" + selected.last, selected.text].join("\n")
+  useJobActions(
+    "diff",
+    jobId,
+    enabled && versionId && baseSha && headSha && excerpt && [baseSha, headSha, excerpt],
+    {
+      explain: excerpt
+        ? {
+            disabled: excerpt.length > 4000 ? t("workspaceActions.shorter") : undefined,
+            run: async (value, { signal }) => {
+              const result = await startJobDiscussionChat(jobId, { context: excerpt, draftNote: t("workspaceActions.explainPrompt", { value }) })
+              if (!signal.aborted) window.location.assign(result.redirect_to)
+            }
+          }
+        : false
+    },
+    versionId ?? 0
+  )
 
   function startComment(nextSelection: DiffLineSelection) {
     if (!enabled) return
+    setChosen(null)
+    setRange(null)
     setSelection(nextSelection)
     setEditing(null)
     setBody("")
@@ -334,6 +494,10 @@ export function useDiffReviewFeedback({
   const panel = enabled ? (
     <>
       <DiffReviewFeedbackPanel
+        onChooseComment={(id) => {
+          setRange(null)
+          setChosen(id)
+        }}
         actionableComments={actionableComments}
         body={body}
         chatFeedback={chatFeedback}
@@ -415,6 +579,13 @@ export function useDiffReviewFeedback({
     onCancelEditThread: cancelEditThread,
     onChangeComposingBody: setBody,
     onChangeEditingThreadBody: setEditingThreadBody,
+    onSelectLines: enabled
+      ? (root: HTMLElement) => {
+          const next = selectedDiffLines(root)
+          setRange(next ?? (window.getSelection()?.isCollapsed === false ? false : null))
+          if (next && next.path !== selectedPath) onNavigateToFile?.(next.path)
+        }
+      : undefined,
     onCommentLine: enabled ? startComment : undefined,
     onDiscussComposing: discussComposing,
     onSaveComposing: saveComment,
@@ -428,6 +599,7 @@ export function useDiffReviewFeedback({
 }
 
 function DiffReviewFeedbackPanel({
+  onChooseComment,
   actionableComments,
   body,
   chatFeedback,
@@ -474,6 +646,7 @@ function DiffReviewFeedbackPanel({
   versions,
   workflowActive
 }: {
+  onChooseComment: (id: number) => void
   actionableComments: DiffReviewComment[]
   body: string
   chatFeedback: JobFeedbackHistoryEntry[]
@@ -583,6 +756,7 @@ function DiffReviewFeedbackPanel({
                     ) : (
                       <CommentCard
                         comment={item.comment}
+                        onChooseComment={onChooseComment}
                         deletePending={deletePending}
                         key={item.key}
                         onChangeReplyBody={onChangeReplyBody}
@@ -698,6 +872,7 @@ function VersionSectionHeader({
 }
 
 function CommentCard({
+  onChooseComment,
   comment,
   deletePending,
   onCancelReply,
@@ -717,6 +892,7 @@ function CommentCard({
   supportsGlobalComments,
   t
 }: {
+  onChooseComment: (id: number) => void
   comment: DiffReviewComment
   deletePending: boolean
   onCancelReply: () => void
@@ -739,7 +915,12 @@ function CommentCard({
   const isGlobal = comment.anchor_kind === "review"
 
   return (
-    <div className="min-w-0 rounded border border-gray-200 p-3 text-sm dark:border-gray-800" data-diff-review-comment-id={comment.id}>
+    <div
+      className="min-w-0 rounded border border-gray-200 p-3 text-sm dark:border-gray-800"
+      data-diff-review-comment-id={comment.id}
+      onFocus={() => onChooseComment(comment.id)}
+      onPointerDown={() => onChooseComment(comment.id)}
+    >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <span className="break-words font-mono text-xs text-gray-500 dark:text-gray-400">
           {isGlobal ? t("review_global_comment_label") : `${comment.path}:${comment.side === "left" ? comment.old_line : comment.new_line}`}

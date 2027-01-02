@@ -1,3 +1,4 @@
+import { useJobActions } from "../routes/jobDetail/jobActions"
 import { useEffect, useRef, useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { Link, useLocation, useNavigate } from "react-router-dom"
@@ -93,6 +94,7 @@ export function PreviewPanel({
   previewLogsPath,
   canStart,
   initialPreview,
+  jobRevision,
   initialPreviewProjects = [],
   previewUnavailableReason,
   deployPath,
@@ -107,6 +109,7 @@ export function PreviewPanel({
   previewLogsPath: string
   canStart: boolean
   initialPreview: PreviewEnvironmentRecord | null
+  jobRevision?: number
   initialPreviewProjects?: PreviewProjectRecord[]
   previewUnavailableReason?: string | null
   deployPath?: string
@@ -186,8 +189,13 @@ export function PreviewPanel({
 
   const deployRecord = deploy.data
 
+  function reviewedPath(path: string) {
+    if (jobRevision == null) return path
+    return path + (path.includes("?") ? "&" : "?") + "expected_revision=" + jobRevision
+  }
+
   const start = useMutation({
-    mutationFn: () => startPreview(previewPath, previewProjects.length > 1 ? selectedPreviewProjectId : null),
+    mutationFn: (project: string | null) => startPreview(project ? reviewedPath(previewPath) : previewPath, project),
     onSuccess: (data) => {
       queryClient.setQueryData(previewQueryKey, { preview: data.preview, preview_projects: data.preview_projects ?? previewProjects })
       void queryClient.invalidateQueries({ queryKey })
@@ -201,7 +209,7 @@ export function PreviewPanel({
   })
 
   const stop = useMutation({
-    mutationFn: () => stopPreview(previewPath),
+    mutationFn: (id: number | null) => stopPreview(id ? reviewedPath(`${previewPath}?preview_id=${id}`) : previewPath),
     onSuccess: (data) => {
       queryClient.setQueryData(previewQueryKey, { preview: data.preview, preview_projects: previewProjects })
       void queryClient.invalidateQueries({ queryKey })
@@ -211,7 +219,7 @@ export function PreviewPanel({
   })
 
   const deployMutation = useMutation({
-    mutationFn: () => startDeploy(deployPath as string),
+    mutationFn: (reviewed: boolean) => startDeploy(reviewed ? reviewedPath(deployPath!) : deployPath!),
     onSuccess: (data) => {
       queryClient.setQueryData(deployQueryKey, { deploy: data.deploy })
       void queryClient.invalidateQueries({ queryKey })
@@ -246,12 +254,71 @@ export function PreviewPanel({
 
   const previewUnavailableMessage = previewUnavailableReason === "no_affected_preview_project" ? t("preview_no_affected_project") : null
 
+  const [logsId, setLogsId] = useState<number | null>(null)
+  const [deployReview, setDeployReview] = useState<string | null>(null)
+  const deliveryKey = JSON.stringify([entityId, jobRevision, deployRecord?.id, deployRecord?.state, canDeploy, deployPath])
+  const active = env && isActive(env.state)
+  const running = env?.state === "running" && !expired
+  const busy = start.isPending || stop.isPending
+  const disabled = busy ? t("workspaceActions.busy") : undefined
+  const previewUrl = running && safeHttpUrl(env.url ?? undefined)
+  useJobActions(
+    "delivery",
+    entityId,
+    queryKeyPrefix === "job" && [deliveryKey, env?.id, env?.state, previewUrl, expired, canStart, selectedPreviewProjectId, busy, deployMutation.isPending],
+    {
+      startPreview: canStart &&
+        !active && {
+          disabled: disabled || (!selectedPreviewProjectId ? t("workspaceActions.project") : undefined),
+          run: () => start.mutateAsync(selectedPreviewProjectId)
+        },
+      stopPreview: running && { disabled, run: () => stop.mutateAsync(env.id) },
+      copyPreview: previewUrl ? { run: () => navigator.clipboard.writeText(previewUrl) } : false,
+      previewLogs: active && { run: () => setLogsId(env.id) },
+      deploy: !!canDeploy &&
+        !!deployPath && {
+          disabled: deployMutation.isPending || (deployRecord && isDeployActive(deployRecord.state)) ? t("workspaceActions.busy") : undefined,
+          run: () => setDeployReview(deliveryKey)
+        }
+    },
+    env?.id
+  )
+
   if (!canStart && !env && !showDeploy && !previewUnavailableMessage) return null
 
   const isPending = start.isPending || stop.isPending
 
   return (
     <section className="rounded border border-gray-200 bg-white p-4 text-sm dark:border-gray-700 dark:bg-gray-900" aria-label={t("preview_section")}>
+      {logsId && logsId === env?.id && active ? (
+        <PreviewLogsModal
+          queryKeyPrefix={queryKeyPrefix + "-" + logsId}
+          entityId={entityId}
+          onClose={() => setLogsId(null)}
+          previewLogsPath={previewLogsPath + "?preview_id=" + logsId}
+          running={running}
+        />
+      ) : null}
+      {deployReview === deliveryKey && canDeploy && deployPath ? (
+        <Modal open label={t("workspaceActions.deploy")} onClose={() => setDeployReview(null)}>
+          <h2 className="font-semibold">{t("workspaceActions.deploy")}</h2>
+          <p className="my-3">{t("workspaceActions.deployPrompt", { id: entityId })}</p>
+          <DeployControls
+            deploy={deployRecord ?? null}
+            canDeploy
+            isPending={deployMutation.isPending}
+            onDeploy={() => {
+              setDeployReview(null)
+              deployMutation.mutate(true)
+            }}
+            prefix={routePrefix(location.pathname)}
+            t={t}
+          />
+          <Button variant="secondary" onClick={() => setDeployReview(null)}>
+            {t("workspaceActions.cancel")}
+          </Button>
+        </Modal>
+      ) : null}
       <h2 className="font-semibold text-gray-900 dark:text-gray-100">{t("preview_section")}</h2>
       <div className="mt-3 space-y-2">
         {previewUnavailableMessage ? <p className="text-xs text-gray-500 dark:text-gray-400">{previewUnavailableMessage}</p> : null}
@@ -273,8 +340,8 @@ export function PreviewPanel({
                 setSelectedProjectId(projectId)
                 window.localStorage.setItem(previewProjectStorageKey(queryKeyPrefix, entityId), projectId)
               }}
-              onStart={() => start.mutate()}
-              onStop={() => stop.mutate()}
+              onStart={() => start.mutate(previewProjects.length > 1 ? selectedPreviewProjectId : null)}
+              onStop={() => stop.mutate(null)}
               t={t}
             />
             {env ? (
@@ -307,7 +374,7 @@ export function PreviewPanel({
               deploy={deployRecord ?? null}
               canDeploy={Boolean(canDeploy)}
               isPending={deployMutation.isPending}
-              onDeploy={() => deployMutation.mutate()}
+              onDeploy={() => deployMutation.mutate(false)}
               prefix={routePrefix(location.pathname)}
               t={t}
             />

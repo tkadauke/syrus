@@ -994,6 +994,7 @@ export type JobStepBarrierProgress = {
 // grader command that left uncommitted changes). Rendering is driven
 // entirely by kind/title/evidence — no per-kind branching needed here.
 export type WorkflowWarning = {
+  action_revision?: string
   id: number
   kind: string
   severity: string
@@ -2142,25 +2143,40 @@ export function createDiffReviewComment(jobId: string | number, input: DiffRevie
   return postJson<DiffReviewCommentsPayload>(`/api/v1/app/jobs/${jobId}/diff_review_comments`, { diff_review_comment: input })
 }
 
-export function updateDiffReviewComment(jobId: string | number, commentId: number, input: Partial<DiffReviewCommentInput>) {
-  return patchJson<DiffReviewCommentsPayload>(diffReviewCommentPath(jobId, commentId, input.diff_review_version_id), { diff_review_comment: input })
+export function updateDiffReviewComment(jobId: string | number, commentId: number, input: Partial<DiffReviewCommentInput>, revision?: string | null) {
+  return patchJson<DiffReviewCommentsPayload>(diffReviewCommentPath(jobId, commentId, input.diff_review_version_id, undefined, revision), {
+    diff_review_comment: input
+  })
 }
 
-export function resolveDiffReviewComment(jobId: string | number, commentId: number, diffReviewVersionId?: number | null) {
-  return postJson<DiffReviewCommentsPayload>(diffReviewCommentPath(jobId, commentId, diffReviewVersionId, "resolve"))
+export function resolveDiffReviewComment(jobId: string | number, commentId: number, diffReviewVersionId?: number | null, revision?: string | null) {
+  return postJson<DiffReviewCommentsPayload>(diffReviewCommentPath(jobId, commentId, diffReviewVersionId, "resolve", revision))
 }
 
-export function replyToDiffReviewComment(jobId: string | number, commentId: number, body: string, diffReviewVersionId?: number | null) {
-  return postJson<DiffReviewCommentsPayload>(diffReviewCommentPath(jobId, commentId, diffReviewVersionId, "reply"), { body })
+export function replyToDiffReviewComment(
+  jobId: string | number,
+  commentId: number,
+  body: string,
+  diffReviewVersionId?: number | null,
+  revision?: string | null
+) {
+  return postJson<DiffReviewCommentsPayload>(diffReviewCommentPath(jobId, commentId, diffReviewVersionId, "reply", revision), { body })
 }
 
-export function deleteDiffReviewComment(jobId: string | number, commentId: number, diffReviewVersionId?: number | null) {
-  return deleteJson<DiffReviewCommentDeletePayload>(diffReviewCommentPath(jobId, commentId, diffReviewVersionId))
+export function deleteDiffReviewComment(jobId: string | number, commentId: number, diffReviewVersionId?: number | null, revision?: string | null) {
+  return deleteJson<DiffReviewCommentDeletePayload>(diffReviewCommentPath(jobId, commentId, diffReviewVersionId, undefined, revision))
 }
 
-export function submitDiffReviewComments(jobId: string | number, commentIds: number[], diffReviewVersionId?: number | null, allVersions = false) {
+export function submitDiffReviewComments(
+  jobId: string | number,
+  commentIds: number[],
+  diffReviewVersionId?: number | null,
+  allVersions = false,
+  actionRevisions?: Record<string, string | null>
+) {
   return postJson<DiffReviewCommentsSubmitPayload>(`/api/v1/app/jobs/${jobId}/diff_review_comments/submit`, {
     comment_ids: commentIds,
+    action_revisions: actionRevisions,
     ...(allVersions ? { all_versions: true } : { diff_review_version_id: diffReviewVersionId })
   })
 }
@@ -2172,11 +2188,13 @@ export function startJobDiscussionChat(jobId: string | number, message?: JobDisc
   return postJson<JobDiscussionChatPayload>(`/api/v1/app/jobs/${jobId}/start_chat`, body)
 }
 
-function diffReviewCommentPath(jobId: string | number, commentId: number, diffReviewVersionId?: number | null, action?: string) {
+function diffReviewCommentPath(jobId: string | number, commentId: number, diffReviewVersionId?: number | null, action?: string, revision?: string | null) {
   const path = `/api/v1/app/jobs/${jobId}/diff_review_comments/${commentId}${action ? `/${action}` : ""}`
   if (!diffReviewVersionId) return path
 
-  return `${path}?diff_review_version_id=${encodeURIComponent(String(diffReviewVersionId))}`
+  const params = new URLSearchParams({ diff_review_version_id: String(diffReviewVersionId) })
+  if (revision !== undefined) params.set("action_revision", revision ?? "")
+  return path + "?" + params.toString()
 }
 
 export function fetchJobGradeLog(path: string) {

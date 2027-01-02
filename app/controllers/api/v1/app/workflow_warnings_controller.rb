@@ -76,6 +76,18 @@ module Api
             render_error("not_found", "Warning not found.", status: :not_found)
             return nil
           end
+          if params[:from_actions]
+            stale = params[:action_revision] != warning.updated_at.iso8601(6)
+            recovery = warning.kind == PostImplementationReviewFailure::KIND
+            if %w[retry_review skip_review].include?(action_name) && ::Actions::Providers::JobWorkspace.retry_active?(job)
+              render_error("review_running", I18n.t("api.base.review_running"), status: :conflict)
+              return nil
+            end
+            if stale || !warning.pending? || warning.created_job_id || (recovery && action_name == "dismiss")
+              render_error("conflict", I18n.t("api.base.stale_job"), status: :conflict)
+              return nil
+            end
+          end
           warning
         end
 

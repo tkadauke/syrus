@@ -1,7 +1,8 @@
+import { useSourceActions } from "./sourceActions"
 import { keepPreviousDataWithin } from "../../lib/placeholderData"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import type { Dispatch, ReactNode, SetStateAction } from "react"
-import { useEffect, useMemo, useState } from "react"
+import { useEffect, useMemo, useRef, useState } from "react"
 import { Button } from "../../components/Button"
 import { Select } from "../../components/Select"
 import { useT } from "../../hooks/useT"
@@ -53,7 +54,9 @@ export function SourceTab({
   coverageInfo: { workflowId: number; coverage: CoverageArtifact } | null
   initialDiff?: { base: string; head: string } | null
 }) {
+  const client = useQueryClient()
   const [mode, setMode] = useState<"browse" | "diff">(initialDiff ? "diff" : "browse")
+  const [comparePath, setComparePath] = useState<string | null>(null)
   const [sourceRef, setSourceRef] = useState<string | null>(null)
   const [sourcePath, setSourcePath] = useState<string | null>(null)
   const [diffBaseRef, setDiffBaseRef] = useState<string | null>(initialDiff?.base ?? null)
@@ -86,6 +89,9 @@ export function SourceTab({
 
   const { t } = useT("jobs")
 
+  // Explicit ref reads omit history. Retain this Job’s original comparison
+  // choices when the file browser pins a ref for subsequent tree reads.
+  const history = client.getQueryData<JobSourcePayload>(["jobs", jobId, "source", ""])
   const diffAnnotations = coverageInfo?.coverage.diff_annotations ?? null
   const hitMapAttached = Boolean(coverageInfo?.coverage.hit_map_attached)
   const coverageWorkflowId = coverageInfo?.workflowId ?? null
@@ -96,14 +102,14 @@ export function SourceTab({
   if (mode === "diff") {
     if (sourceDiff.isPending) {
       return (
-        <SourceShell mode={mode} onModeChange={setMode} showDiffToggle={source.data.branch_commits.length > 0}>
+        <SourceShell mode={mode} onModeChange={setMode} showDiffToggle={!!history?.branch_commits.length || source.data.branch_commits.length > 0}>
           <PanelMessage>{t("source_diff_loading")}</PanelMessage>
         </SourceShell>
       )
     }
     if (sourceDiff.isError) {
       return (
-        <SourceShell mode={mode} onModeChange={setMode} showDiffToggle={source.data.branch_commits.length > 0}>
+        <SourceShell mode={mode} onModeChange={setMode} showDiffToggle={!!history?.branch_commits.length || source.data.branch_commits.length > 0}>
           <PanelMessage tone="error">{errorMessage(sourceDiff.error, t("source_diff_error"))}</PanelMessage>
         </SourceShell>
       )
@@ -111,6 +117,7 @@ export function SourceTab({
 
     return (
       <SourceDiffBrowser
+        initialPath={comparePath}
         canReviewDiff={canReviewDiff}
         diffAnnotations={diffAnnotations}
         mode={mode}
@@ -119,13 +126,19 @@ export function SourceTab({
         onSelectHeadRef={setDiffHeadRef}
         payload={sourceDiff.data}
         versions={versionsQuery.data?.versions || []}
-        showDiffToggle={source.data.branch_commits.length > 0}
+        showDiffToggle={!!history?.branch_commits.length || source.data.branch_commits.length > 0}
       />
     )
   }
 
   return (
     <SourceBrowser
+      onCompare={(base, head, path) => {
+        setDiffBaseRef(base)
+        setDiffHeadRef(head)
+        setComparePath(path)
+        setMode("diff")
+      }}
       coverageWorkflowId={coverageWorkflowId}
       expandedPaths={expandedPaths}
       hitMapAttached={hitMapAttached}
@@ -135,6 +148,8 @@ export function SourceTab({
       onModeChange={setMode}
       payload={{
         ...source.data,
+        branch_commits: history?.branch_commits ?? source.data.branch_commits,
+        merge_base_sha: history?.merge_base_sha ?? source.data.merge_base_sha,
         selected_path: sourcePath,
         file: sourceFile.data?.file ?? null,
         file_error: sourceFile.isError ? errorMessage(sourceFile.error, t("source_error")) : (sourceFile.data?.file_error ?? null)
@@ -149,12 +164,13 @@ export function SourceTab({
         setSourcePath(null)
         setExpandedPaths(new Set())
       }}
-      showDiffToggle={source.data.branch_commits.length > 0}
+      showDiffToggle={!!history?.branch_commits.length || source.data.branch_commits.length > 0}
     />
   )
 }
 
 function SourceBrowser({
+  onCompare,
   coverageWorkflowId,
   expandedPaths,
   hitMapAttached,
@@ -167,6 +183,7 @@ function SourceBrowser({
   onSelectRef,
   showDiffToggle
 }: {
+  onCompare: (base: string, head: string, path: string) => void
   coverageWorkflowId: number | null
   expandedPaths: Set<string>
   hitMapAttached: boolean
@@ -197,6 +214,7 @@ function SourceBrowser({
     staleTime: 5 * 60 * 1000
   })
 
+  const sourceActions = useSourceActions(payload, onCompare)
   if (payload.source_error) return <PanelMessage tone="error">{payload.source_error}</PanelMessage>
 
   async function toggleDirectory(path: string) {
@@ -282,22 +300,24 @@ function SourceBrowser({
                 <span>{payload.file.language}</span>
                 <span>{formatBytes(payload.file.size)}</span>
               </div>
-              {hitLines ? (
-                <CoverageAnnotatedSource content={payload.file.content} fileLanguage={fileLanguage} hitLines={hitLines} />
-              ) : (
-                <>
-                  {hitMapAttached && !hitMap.isSuccess ? (
-                    <p className="px-4 pt-2 text-xs text-gray-400 dark:text-gray-500">{t("source_coverage_loading")}</p>
-                  ) : hitMapAttached === false && coverageWorkflowId != null && selectedFilePath != null ? (
-                    <p className="px-4 pt-2 text-xs text-gray-400 dark:text-gray-500">{t("source_coverage_expired")}</p>
-                  ) : null}
-                  <CodeBlock
-                    className="m-0 overflow-x-auto p-4 text-sm leading-relaxed text-gray-900 dark:text-gray-100"
-                    code={payload.file.content}
-                    lang={fileLanguage}
-                  />
-                </>
-              )}
+              <div {...sourceActions}>
+                {hitLines ? (
+                  <CoverageAnnotatedSource content={payload.file.content} fileLanguage={fileLanguage} hitLines={hitLines} />
+                ) : (
+                  <>
+                    {hitMapAttached && !hitMap.isSuccess ? (
+                      <p className="px-4 pt-2 text-xs text-gray-400 dark:text-gray-500">{t("source_coverage_loading")}</p>
+                    ) : hitMapAttached === false && coverageWorkflowId != null && selectedFilePath != null ? (
+                      <p className="px-4 pt-2 text-xs text-gray-400 dark:text-gray-500">{t("source_coverage_expired")}</p>
+                    ) : null}
+                    <CodeBlock
+                      className="m-0 overflow-x-auto p-4 text-sm leading-relaxed text-gray-900 dark:text-gray-100"
+                      code={payload.file.content}
+                      lang={fileLanguage}
+                    />
+                  </>
+                )}
+              </div>
             </>
           ) : (
             <div className="flex h-full min-h-[20rem] items-center justify-center p-4 text-sm text-gray-400 dark:text-gray-500">{t("source_select_file")}</div>
@@ -381,6 +401,7 @@ function SourceShell({
 }
 
 export function SourceDiffBrowser({
+  initialPath,
   canReviewDiff,
   diffAnnotations,
   mode,
@@ -391,6 +412,7 @@ export function SourceDiffBrowser({
   versions,
   showDiffToggle
 }: {
+  initialPath?: string | null
   canReviewDiff: boolean
   diffAnnotations: Record<string, Record<string, LineAnnotation>> | null
   mode: "browse" | "diff"
@@ -404,7 +426,35 @@ export function SourceDiffBrowser({
   const { t } = useT("jobs")
   const { t: commonT } = useT("common")
   const [settingsOpen, setSettingsOpen] = useState(false)
-  const [selectedPath, setSelectedPath] = useState<string | null>(null)
+  const params = new URLSearchParams(window.location.search)
+  const linked = payload.base_sha && payload.head_sha && params.get("diff_base") === payload.base_sha && params.get("diff_head") === payload.head_sha
+  const [selectedPath, setSelectedPath] = useState<string | null>(initialPath ?? (linked ? params.get("diff_path") : null))
+  const anchor = linked && params.get("diff_path") === selectedPath ? params.get("diff_anchor") : null
+  const diffRoot = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const root = diffRoot.current
+    if (!root || !anchor || !selectedPath || !/^(left|right):\d*:\d*$/.test(anchor)) return
+    // The virtualized file section and its patch can arrive after the shell.
+    let active: HTMLElement | undefined
+    function highlight() {
+      const row = Array.from(root!.querySelectorAll<HTMLElement>(`[data-diff-anchor="${anchor}"]`)).find(
+        (node) => node.closest<HTMLElement>("[data-diff-file]")?.dataset.diffFile === selectedPath
+      )
+      if (!row || row === active) return
+      active = row
+      row.setAttribute("aria-current", "location")
+      row.classList.add("ring-2", "ring-current")
+      row.scrollIntoView({ block: "center" })
+    }
+    const observer = new MutationObserver(highlight)
+    observer.observe(root, { childList: true, subtree: true })
+    highlight()
+    return () => {
+      observer.disconnect()
+      active?.removeAttribute("aria-current")
+      active?.classList.remove("ring-2", "ring-current")
+    }
+  }, [anchor, selectedPath])
   const [renderMode, setRenderMode] = useState<"single-file" | "continuous">("single-file")
   const settingsQuery = useQuery({
     queryKey: ["review_diff_settings"],
@@ -421,6 +471,9 @@ export function SourceDiffBrowser({
   const refOptions = refOptionsFor(payload, [payload.base_ref, payload.head_ref])
   const selectedVersionId = payload.version?.id ?? null
   const feedback = useDiffReviewFeedback({
+    selectedPath,
+    baseSha: payload.base_sha,
+    headSha: payload.head_sha,
     baseRef: payload.base_ref,
     buildContext: sourceBrowserCommentContext,
     diffReviewVersionId: payload.version?.id,
@@ -544,7 +597,7 @@ export function SourceDiffBrowser({
             )}
           </div>
         ) : null}
-        <div className="min-w-0 overflow-y-auto">
+        <div ref={diffRoot} className="min-w-0 overflow-y-auto">
           {renderMode === "continuous" || selectedFile ? (
             <ReviewableDiff
               annotations={diffAnnotations}
@@ -569,7 +622,15 @@ export function SourceDiffBrowser({
               onCancelEditThread={feedback.onCancelEditThread}
               onChangeComposingBody={feedback.onChangeComposingBody}
               onChangeEditingThreadBody={feedback.onChangeEditingThreadBody}
-              onCommentLine={feedback.onCommentLine}
+              onSelectLines={feedback.onSelectLines}
+              onCommentLine={
+                feedback.onCommentLine
+                  ? (selection) => {
+                      setSelectedPath(selection.file.path)
+                      feedback.onCommentLine?.(selection)
+                    }
+                  : undefined
+              }
               onDiscussComposing={feedback.onDiscussComposing}
               onLoadFileContext={payload.head_ref ? (file) => fetchJobSourceFileContent(payload.job_id, payload.head_ref!, file.path) : undefined}
               onLoadFileDiff={
