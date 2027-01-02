@@ -212,3 +212,15 @@ accepted-insight safety guard: accepted rows are refused unless
 workflows. They create or revise suggestions on the current anchor insight Job
 and update workflow artifacts, so chat-originated insight creation or revision
 is not a supported product behavior.
+
+## Insight actions
+
+Confirm **Run analysis** for an accessible active repository. An analysis
+already in progress blocks another run. **Edit analysis schedule** opens
+repository settings for administrators.
+
+**Preview suggestion** shows the summary. **Discuss suggestion** opens a
+chat. Writers can use **Review suggestion** to open a pending or dismissed
+suggestion in its repository. **Promote to memory** lets an administrator
+review and confirm the proposed memory when Agent Memory is the selected
+store and the suggestion includes memory text.

@@ -661,14 +661,31 @@ class MainHealthChangedService
       .exists?
   end
 
+  def self.repair_jobs(scope)
+    scope.where(kind: "direct").where(
+      "jobs.system_kind = :system_kind OR (jobs.system_kind IS NULL AND jobs.issue_title = :title)",
+      system_kind: Syrus::Host::JobSystemKindMainBranchRepair, title: FIX_MAIN_TITLE
+    )
+  end
+
+  # Apply the request gates before paginating. Evidence readiness determines
+  # when work can start, not whether an operator may request a repair.
+  def self.requestable_repositories(scope)
+    jobs = repair_jobs(Syrus::Host::Jobs.all)
+    failed = jobs.where(state: "failed")
+    capped = failed.where("COALESCE(jobs.finished_at, jobs.updated_at) >= ?", FAILED_FIX_JOB_CAP_WINDOW.ago)
+      .group(:repository_id).having("COUNT(*) >= ?", MAX_OPEN_FAILED_FIX_JOBS)
+    current = failed.joins(repository: :main_branch_health_state)
+      .where.not(main_branch_health_repository_states: { last_health_checked_sha: [ nil, "", "unknown" ] })
+      .where("jobs.issue_body LIKE CONCAT('%Commit: ', main_branch_health_repository_states.last_health_checked_sha, '%')")
+    scope.with_broken_main_branch_repair
+      .where.not(id: jobs.where(state: BLOCKING_FIX_JOB_STATES).select(:repository_id))
+      .where.not(id: capped.select(:repository_id))
+      .where.not(id: current.select("jobs.repository_id"))
+  end
+
   def repair_jobs
-    @repository.jobs
-               .where(kind: "direct")
-               .where(
-                 "jobs.system_kind = :system_kind OR (jobs.system_kind IS NULL AND jobs.issue_title = :title)",
-                 system_kind: Syrus::Host::JobSystemKindMainBranchRepair,
-                 title: FIX_MAIN_TITLE
-               )
+    self.class.repair_jobs(@repository.jobs)
   end
 
   def open_failed_fix_jobs

@@ -3,7 +3,10 @@ module Api
     module App
       module OperatorBriefing
         class BriefingsController < Syrus::Host::AppController
+          include ReadingGuard
           include Syrus::Host::ChatSessionLifecycle
+
+          around_action :guard_reading, only: %i[dive discuss]
 
           def show
             render json: ::OperatorBriefing::Payload.new(user: Syrus::Host::Current.user).as_json

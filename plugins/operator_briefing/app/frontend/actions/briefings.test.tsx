@@ -67,9 +67,9 @@ it.each([
 })
 
 it.each([
-  [403, "/briefing?reading=8&revision=7&action=dive#dive"],
-  [404, "/briefing?reading=8&revision=7&action=discuss#discuss"],
-  [405, "/briefing?reading=8&revision=7&action=feedback#feedback"],
+  [403, "/briefing?reading=8&revision=7&account=1&action=dive#dive"],
+  [404, "/briefing?reading=8&revision=7&account=1&action=discuss#discuss"],
+  [405, "/briefing?reading=8&revision=7&account=1&action=feedback#feedback"],
   [406, "/briefing#sources"],
   [408, "/briefing?settings=subscription"]
 ] as const)("opens the intended owner workflow for %i", async (id, path) => {

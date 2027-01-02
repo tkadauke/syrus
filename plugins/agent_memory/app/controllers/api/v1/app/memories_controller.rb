@@ -137,7 +137,7 @@ module Api
           {
             provider: Syrus::Host::Memory.provider,
             kinds: ::AgentMemory::Entry::KIND,
-            scopes: ::AgentMemory::Entry::SCOPE,
+            scopes: ::AgentMemory::Entry::TOOL_SCOPES,
             repositories: Syrus::Host::Current.user.repositories.active.order(:owner, :name).map { |repository| repository_json(repository) },
             controls: { filter_schema: Syrus::Host::Filters::Schema.for(subject: :memory, user: Syrus::Host::Current.user) }
           }
@@ -192,7 +192,7 @@ module Api
             kind: memory.kind,
             scope: memory.scope,
             scope_id: memory.scope_id,
-            repository_name: memory.repository&.slug,
+            repository_name: memory.repository? ? memory.repository&.slug : nil,
             content: memory.content,
             published: memory.published?,
             changed: changed,

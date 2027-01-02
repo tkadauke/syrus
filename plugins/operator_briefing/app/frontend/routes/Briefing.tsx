@@ -20,6 +20,7 @@ import {
   startBriefingDive,
   updateBriefingSourcePreference,
   updateBriefingSubscription,
+  type ActionGuard,
   type BriefingBlock,
   type BriefingChartDatum,
   type BriefingDiveCandidate,
@@ -518,18 +519,19 @@ function BriefingCard({
   const revision = briefing.latest_revision
   const params = new URLSearchParams(useLocation().search)
   const action = params.get("reading") === String(briefing.id) ? params.get("action") : null
+  const guard = action ? { action_account: Number(params.get("account")), action_revision: params.get("revision") || "" } : undefined
   const [prompt, setPrompt] = useState("")
   const mainHref = primaryHref || briefing.job.path
   const contentRef = useRef<HTMLDivElement | null>(null)
   const [selection, setSelection] = useState<BriefingSelection | null>(null)
   const dive = useMutation({
-    mutationFn: (input: { selected_text: string; prompt?: string; evidence?: unknown[] }) => startBriefingDive(briefing.id, input),
+    mutationFn: (input: { selected_text: string; prompt?: string; evidence?: unknown[] }) => startBriefingDive(briefing.id, input, guard),
     onSuccess: () => {
       setSelection(null)
     }
   })
   const discuss = useMutation({
-    mutationFn: () => discussBriefing(briefing.id, action === "discuss" ? prompt.trim() : undefined),
+    mutationFn: () => discussBriefing(briefing.id, action === "discuss" ? prompt.trim() : undefined, guard),
     onSuccess: (response) => navigate(withRoutePrefix(response.redirect_to, prefix))
   })
 
@@ -611,7 +613,7 @@ function BriefingCard({
             <SelectionDiveAffordance disabled={dive.isPending} onOpen={() => dive.mutate({ selected_text: selection.text })} selection={selection} />
           ) : null}
           {revision.content_blocks.map((block, index) => (
-            <BriefingBlockView block={block} briefingId={briefing.id} key={`${block.kind}-${index}`} prefix={prefix} />
+            <BriefingBlockView guard={guard} block={block} briefingId={briefing.id} key={`${block.kind}-${index}`} prefix={prefix} />
           ))}
         </div>
       ) : (
@@ -620,6 +622,7 @@ function BriefingCard({
 
       {!compact ? (
         <div className="flex flex-wrap items-center gap-2 border-t border-border pt-3">
+          {discuss.isError ? <Notice tone="danger">{t("commands.stale")}</Notice> : null}
           {action === "discuss" ? (
             <Textarea id="discuss" aria-label={t("commands.discuss")} value={prompt} onChange={(event) => setPrompt(event.target.value)} />
           ) : null}
@@ -647,19 +650,19 @@ function BriefingCard({
       ) : null}
       {!compact ? (
         <div id="feedback">
-          <BriefingFeedbackForm briefingId={briefing.id} />
+          <BriefingFeedbackForm briefingId={briefing.id} guard={guard} />
         </div>
       ) : null}
     </Section.Root>
   )
 }
 
-function BriefingFeedbackForm({ briefingId }: { briefingId: number }) {
+function BriefingFeedbackForm({ briefingId, guard }: { briefingId: number; guard?: ActionGuard }) {
   const { t } = useT("operator_briefing")
   const [sentiment, setSentiment] = useState<"positive" | "negative" | "neutral" | null>(null)
   const [note, setNote] = useState("")
   const feedback = useMutation({
-    mutationFn: () => createBriefingFeedback({ briefing_id: briefingId, sentiment: sentiment || undefined, note: note.trim() || undefined }),
+    mutationFn: () => createBriefingFeedback({ briefing_id: briefingId, sentiment: sentiment || undefined, note: note.trim() || undefined }, guard),
     onSuccess: () => {
       setSentiment(null)
       setNote("")
@@ -704,11 +707,11 @@ function BriefingFeedbackForm({ briefingId }: { briefingId: number }) {
   )
 }
 
-function BriefingBlockView({ block, briefingId, prefix }: { block: BriefingBlock; briefingId: number; prefix: string }) {
+function BriefingBlockView({ block, briefingId, prefix, guard }: { guard?: ActionGuard; block: BriefingBlock; briefingId: number; prefix: string }) {
   const { t } = useT("operator_briefing")
 
   if (block.kind === "narrative") {
-    return <NarrativeBlock briefingId={briefingId} candidates={block.payload.dive_candidates || []} text={block.payload.text || ""} />
+    return <NarrativeBlock guard={guard} briefingId={briefingId} candidates={block.payload.dive_candidates || []} text={block.payload.text || ""} />
   }
 
   if (block.kind === "link_card") {
@@ -752,10 +755,20 @@ function BriefingBlockView({ block, briefingId, prefix }: { block: BriefingBlock
   return null
 }
 
-function NarrativeBlock({ briefingId, candidates, text }: { briefingId: number; candidates: BriefingDiveCandidate[]; text: string }) {
+function NarrativeBlock({
+  briefingId,
+  candidates,
+  text,
+  guard
+}: {
+  guard?: ActionGuard
+  briefingId: number
+  candidates: BriefingDiveCandidate[]
+  text: string
+}) {
   const dive = useMutation({
     mutationFn: (candidate: BriefingDiveCandidate) =>
-      startBriefingDive(briefingId, { selected_text: candidate.text, prompt: candidate.prompt || undefined, evidence: candidate.evidence || undefined }),
+      startBriefingDive(briefingId, { selected_text: candidate.text, prompt: candidate.prompt || undefined, evidence: candidate.evidence || undefined }, guard),
     onSuccess: () => undefined
   })
   const parts = narrativeParts(text, candidates)

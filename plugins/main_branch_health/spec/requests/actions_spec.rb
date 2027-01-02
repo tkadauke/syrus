@@ -1,6 +1,7 @@
 require "rails_helper"
 
 RSpec.describe "main_branch_health actions", type: :request do
+  include ActionLookupQueries
   let!(:admin) { Factories.user(admin: true) }
   let(:user) { Factories.user }
   let(:repository) { Factories.repository(user:) }
@@ -34,5 +35,26 @@ RSpec.describe "main_branch_health actions", type: :request do
     expect(response).to have_http_status(:conflict)
     repository.update!(archived_at: Time.current)
     expect(rows("graders")).to be_empty
+  end
+
+  def broken_repository
+    Factories.repository(user:, main_branch_health_enabled: true, main_branch_repair_enabled: true,
+      ci_health: "broken", last_health_checked_sha: "a" * 40)
+  end
+
+  it "batches repair gates and leaves grading and CI available when a repair is blocked" do
+    first = broken_repository
+    commands = %w[graders ci repair]
+    commands.each { |key| expect(rows(key).pluck("id")).to include(first.id.to_s) }
+    baseline = commands.index_with { |key| lookup_queries(key) }
+    more = Array.new(5) { broken_repository }
+    commands.each { |key| expect(lookup_queries(key)).to be <= baseline.fetch(key) }
+
+    Factories.job_record(user:, repository: first, kind: "direct", issue_number: nil, issue_title: MainHealthChangedService::FIX_MAIN_TITLE)
+    failed = more.pop
+    Factories.job_record(user:, repository: failed, kind: "direct", issue_number: nil, issue_title: MainHealthChangedService::FIX_MAIN_TITLE,
+      state: "failed", issue_body: "Commit: #{failed.last_health_checked_sha}")
+    expect(rows("repair").pluck("id")).to match_array(more.map { |repo| repo.id.to_s })
+    %w[graders ci].each { |key| expect(rows(key).pluck("id")).to include(first.id.to_s, failed.id.to_s) }
   end
 end

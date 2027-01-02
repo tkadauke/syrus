@@ -43,4 +43,11 @@ RSpec.describe "agent_memory actions", type: :request do
     post "/api/v1/app/actions/discover", params: { account: user.id, provider: "agent_memory.memories", route: "/", selection: [] }, as: :json
     expect(response).to have_http_status(:conflict)
   end
+
+  it "only offers edit for scopes the editor can target" do
+    AgentMemory::Entry.create!(user:, kind: "reference", scope: "instance", content: "Shared reference")
+    expect(rows("edit")).to be_empty
+    get "/api/v1/app/memories/metadata"
+    expect(response.parsed_body.fetch("scopes")).to contain_exactly("global", "repository")
+  end
 end
