@@ -1,0 +1,25 @@
+// Static metadata only. The Admin sidebar must not import the form or its payload.
+export const adminSettingsFields = [
+  { id: "admin-settings-signups-open", labelKey: "settings.signups_open_label" },
+  { id: "admin-settings-ui-engagement-telemetry", labelKey: "settings.ui_engagement_telemetry_label" },
+  { id: "admin-settings-report-issue-repo", labelKey: "settings.report_issue_repo_slug_label" },
+  { id: "admin-settings-grade-max-iterations", labelKey: "settings.grade_max_iterations_label" },
+  { id: "admin-settings-adversarial-review-rounds", labelKey: "settings.adversarial_review_rounds_label" },
+  { id: "admin-settings-security-review-rounds", labelKey: "settings.security_review_rounds_label" },
+  { id: "admin-settings-max-job-failures", labelKey: "settings.max_job_failures_label" },
+  { id: "admin-settings-main-concern-report-threshold", labelKey: "settings.main_concern_report_threshold_label" },
+  { id: "admin-settings-merge-train-max-size", labelKey: "settings.merge_train_max_size_label" },
+  { id: "admin-settings-video-retention", labelKey: "settings.video_retention_label" },
+  { id: "admin-settings-video-budget", labelKey: "settings.video_budget_label" },
+  { id: "admin-settings-chat-coding-workspace-budget", labelKey: "settings.chat_coding_workspace_budget_label" },
+  { id: "admin-settings-max-agent-runs", labelKey: "settings.max_concurrent_agent_runs_label" },
+  { id: "admin-settings-prepared-layer-cache", labelKey: "settings.prepared_layer_cache_gb_label" },
+  { id: "admin-settings-max-in-flight-workflows", labelKey: "settings.max_in_flight_workflows_label" },
+  { id: "admin-settings-proactive-rebase-threshold", labelKey: "settings.proactive_rebase_commit_threshold_label" },
+  { id: "admin-settings-repository-full-poll-interval", labelKey: "settings.repository_full_poll_interval_hours_label" },
+  { id: "admin-settings-show-work-unit-debug", labelKey: "settings.show_work_unit_debug_label" },
+  { id: "admin-settings-rebase-failure-cooldown", labelKey: "settings.rebase_failure_cooldown_label" },
+  { id: "admin-settings-wakeup-chain-limit", labelKey: "settings.wakeup_chain_limit_label" },
+  { id: "admin-settings-workflow-admission-control", labelKey: "settings.workflow_admission_control_label" },
+  { id: "admin-settings-workflow-admission-policy", labelKey: "settings.workflow_admission_policy_label" }
+] as const

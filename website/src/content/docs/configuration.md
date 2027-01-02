@@ -17,6 +17,21 @@ For deployment-specific placement, see [Deployment](/docs/deployment). For a
 practical staged path from root-only repositories to project-aware monorepos,
 see [Monorepo Adoption](/docs/monorepo-adoption).
 
+## Find an Admin setting
+
+Use **Search settings** in Admin to find a page you can access, including
+plugin pages, or an individual field on **App settings**. Search runs locally
+on names and aliases. It excludes saved values, secrets and help text.
+
+For example, type `retention` and choose **Walkthrough video retention (days)**
+under **Settings**. Use the arrow keys and Enter, or tap a result. Syrus
+scrolls to the field and briefly highlights it. You can copy the URL to
+share that location with another administrator. Jumping to a field leaves
+its value unchanged. Use **Save** to apply edits.
+
+Press Escape or clear the search to dismiss results. On mobile this brings
+back the navigation groups.
+
 ## Coworker environment policy
 
 Administrators manage runtime-image build quotas, vulnerability and prohibited-package gates, supported ABI windows, automatic rollback and severe-revocation behavior, worker cache limits, and the optional executable `/scratch` profile from **Admin → Environment Policy**. The page shows safe OCI registry status but never returns registry credentials, which remain deployment-managed secrets.

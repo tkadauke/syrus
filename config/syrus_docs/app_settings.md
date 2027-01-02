@@ -9,6 +9,21 @@ Reachability and scope decisions are recorded in
 deciding whether a new setting belongs in `AppSetting`, on `Repository`, or as
 an instance-wide default with a future per-repository override.
 
+## Find an Admin setting
+
+Use **Search settings** in Admin to find a page you can access, including
+plugin pages, or an individual field on **App settings**. Search runs locally
+on names and aliases. It excludes saved values, secrets and help text.
+
+For example, type `retention` and choose **Walkthrough video retention (days)**
+under **Settings**. Use the arrow keys and Enter, or tap a result. Syrus
+scrolls to the field and briefly highlights it. You can copy the URL to
+share that location with another administrator. Jumping to a field leaves
+its value unchanged. Use **Save** to apply edits.
+
+Press Escape or clear the search to dismiss results. On mobile this brings
+back the navigation groups.
+
 ## Workflow behavior
 
 ### grade_max_iterations

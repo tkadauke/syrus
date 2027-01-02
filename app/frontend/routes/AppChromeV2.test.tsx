@@ -1,3 +1,4 @@
+import { searchSettings } from "../components/settingsSearch/search"
 import { latestJsonRequest } from "../../../spec/support/jsonRequest"
 import { jsonResponse } from "../testSupport"
 import { QueryClient, QueryClientProvider, useQuery } from "@tanstack/react-query"
@@ -20,7 +21,7 @@ import {
   recentChatLinkClass,
   sidebarLinkClass
 } from "./appChromeV2/helpers"
-import { buildAdminNavItems, filterAdminNavItems, ADMIN_NAV_GROUPS, CORE_ADMIN_NAV_ITEMS } from "./appChromeV2/adminNav"
+import { buildAdminNavItems, adminSearchPages, ADMIN_NAV_GROUPS, CORE_ADMIN_NAV_ITEMS } from "./appChromeV2/adminNav"
 import { useMobileChatHeaderControls } from "./chat/MobileChatHeaderContext"
 import { useShortcut } from "../contexts/ShortcutsContext"
 
@@ -3765,7 +3766,7 @@ describe("AdminNav grouped navigation", () => {
     expect(screen.queryByRole("link", { name: "Features" })).not.toBeInTheDocument()
   })
 
-  it("filters admin navigation by page name as the user types", async () => {
+  it("floats ranked page and setting results outside the desktop scroll container", async () => {
     vi.spyOn(window, "fetch").mockImplementation((input) => {
       if (String(input) === "/api/v1/app/admin/plugin_pages") {
         return Promise.resolve(jsonResponse({ pages: [] }))
@@ -3776,10 +3777,22 @@ describe("AdminNav grouped navigation", () => {
     renderAppChrome(<div />, { initialEntries: ["/admin"] })
 
     const navigation = await screen.findByRole("navigation", { name: "Admin" })
-    fireEvent.change(within(navigation).getByRole("searchbox", { name: "Search admin pages" }), { target: { value: "retention" } })
+    fireEvent.change(within(navigation).getByRole("combobox", { name: "Search admin pages and settings" }), { target: { value: "retention" } })
 
-    expect(screen.getAllByRole("link", { name: "Retention Settings" })).not.toHaveLength(0)
-    expect(screen.queryByRole("link", { name: "Queue" })).not.toBeInTheDocument()
+    const results = screen.getByRole("listbox")
+    expect(navigation).not.toContainElement(results)
+    expect(within(navigation).getByRole("link", { name: "Queue" })).toBeInTheDocument()
+    const page = within(results).getByRole("option", { name: /Retention Settings Page/i })
+    expect(page).toHaveAttribute("aria-selected", "true")
+    expect(page).toHaveAttribute("href", "/admin/retention_settings")
+    const input = within(navigation).getByRole("combobox")
+    fireEvent.keyDown(input, { key: "ArrowDown" })
+    const setting = within(results).getByRole("option", { name: /Walkthrough video retention/i })
+    expect(setting).toHaveAttribute("href", "/settings/edit#admin-settings-video-retention")
+    expect(input).toHaveAttribute("aria-activedescendant", setting.id)
+    fireEvent.keyDown(input, { key: "Escape" })
+    expect(input).toHaveValue("")
+    expect(screen.queryByRole("listbox")).not.toBeInTheDocument()
   })
 
   it("shows no-results feedback when admin navigation search has no page matches", async () => {
@@ -3793,10 +3806,25 @@ describe("AdminNav grouped navigation", () => {
     renderAppChrome(<div />, { initialEntries: ["/admin"] })
 
     const navigation = await screen.findByRole("navigation", { name: "Admin" })
-    fireEvent.change(within(navigation).getByRole("searchbox", { name: "Search admin pages" }), { target: { value: "definitely absent" } })
+    fireEvent.change(within(navigation).getByRole("combobox", { name: "Search admin pages and settings" }), { target: { value: "definitely absent" } })
 
-    expect(screen.getAllByText("No pages found.")).not.toHaveLength(0)
-    expect(screen.queryByRole("link", { name: "Overview" })).not.toBeInTheDocument()
+    expect(screen.getByRole("status")).toHaveTextContent("No matches. Try a page or setting name.")
+    fireEvent.pointerDown(document.body)
+    expect(screen.queryByRole("listbox")).not.toBeInTheDocument()
+  })
+
+  it("replaces mobile links inline and restores the expanded group on clear", async () => {
+    vi.spyOn(window, "fetch").mockResolvedValue(jsonResponse({ pages: [] }))
+    renderAppChrome(<div />, { initialEntries: ["/admin"] })
+    const desktop = await screen.findByRole("navigation", { name: "Admin" })
+    const mobile = screen.getAllByRole("combobox", { name: "Search admin pages and settings" }).find((input) => !desktop.contains(input))!
+    fireEvent.click(screen.getByRole("button", { name: "System" }))
+    fireEvent.change(mobile, { target: { value: "recording expiry" } })
+    expect(screen.queryByRole("button", { name: "System" })).not.toBeInTheDocument()
+    expect(screen.getByRole("option", { name: /Walkthrough video retention.*recording expiry/ })).toBeVisible()
+    fireEvent.click(screen.getByRole("button", { name: "Clear" }))
+    expect(screen.getByRole("button", { name: "System" })).toHaveAttribute("aria-expanded", "true")
+    expect(mobile).toHaveFocus()
   })
 
   it("uses unique input ids for the desktop and mobile admin navigation searches", async () => {
@@ -3809,9 +3837,9 @@ describe("AdminNav grouped navigation", () => {
 
     renderAppChrome(<div />, { initialEntries: ["/admin"] })
 
-    const searchInputs = await screen.findAllByRole("searchbox", { name: "Search admin pages" })
+    const searchInputs = await screen.findAllByRole("combobox", { name: "Search admin pages and settings" })
     const navigation = screen.getByRole("navigation", { name: "Admin" })
-    expect(within(navigation).getByRole("searchbox", { name: "Search admin pages" })).toBeInTheDocument()
+    expect(within(navigation).getByRole("combobox", { name: "Search admin pages and settings" })).toBeInTheDocument()
     expect(searchInputs.some((input) => !navigation.contains(input))).toBe(true)
     for (const input of searchInputs) expect(input.id).not.toBe("")
     expect(new Set(searchInputs.map((input) => input.id)).size).toBe(searchInputs.length)
@@ -3972,10 +4000,10 @@ describe("buildAdminNavItems", () => {
   })
 })
 
-describe("filterAdminNavItems", () => {
+describe("adminSearchPages", () => {
   const translate = (key: string, options?: { defaultValue?: string }) => options?.defaultValue ?? key
 
-  it("matches page labels while preserving matching groups", () => {
+  it("searches plugin and core labels and excludes hidden pages", () => {
     const navItems = buildAdminNavItems(
       {},
       [
@@ -3991,24 +4019,35 @@ describe("filterAdminNavItems", () => {
       translate
     )
 
-    const { groups } = filterAdminNavItems(navItems, "retention")
-    const labelsIn = (id: string) => groups.find(({ group }) => group.id === id)?.items.map((item) => item.label) ?? []
-    expect(groups.map(({ group }) => group.id).filter((id) => id === "observability" || id === "system")).toEqual(["observability", "system"])
-    expect(labelsIn("observability")).toContain("Retention Report")
-    expect(labelsIn("system")).toContain("nav_retention_settings")
-    for (const { items } of groups) {
-      expect(items).not.toHaveLength(0)
-      for (const item of items) expect(item.label).toMatch(/retention/i)
-    }
+    const pages = adminSearchPages(navItems, translate)
+    const labels = searchSettings(pages, "admin", "retention").map((hit) => hit.label)
+    expect(labels).toContain("Retention Report")
+    expect(labels).toContain("nav_retention_settings")
+    expect(searchSettings(pages, "admin", "nav_features")).toEqual([])
+    expect(searchSettings(pages, "admin", "operations")).toEqual([])
+    expect(searchSettings(pages, "admin", "/admin/")).toEqual([])
+    expect(searchSettings(pages, "user", "retention")).toEqual([])
   })
 
-  it("does not match by path or group name", () => {
-    const navItems = buildAdminNavItems({}, [], translate)
-    const filtered = filterAdminNavItems(navItems, "operations")
-
-    expect(filtered.overviewItem).toBeUndefined()
-    expect(filtered.groups).toEqual([])
-    expect(filtered.ungroupedExtensions).toEqual([])
+  it("orders exact, prefix, substring and alias matches across pages and fields", () => {
+    const results = searchSettings(
+      [
+        {
+          scope: "admin",
+          id: "a",
+          label: "Old video",
+          to: "/a",
+          fields: [
+            { id: "quota", label: "Quota", aliases: ["Video storage"] },
+            { id: "video", label: "Video" }
+          ]
+        },
+        { scope: "admin", id: "b", label: "Video settings", to: "/b" }
+      ],
+      "admin",
+      " VIDEO "
+    )
+    expect(results.map((hit) => hit.id)).toEqual(["video", "b", "a", "quota"])
   })
 })
 
