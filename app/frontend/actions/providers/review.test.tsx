@@ -74,6 +74,7 @@ it.each([
   [171, "pending_feedback/71/replace"],
   [172, "pending_feedback/71/retry"]
 ] as const)("executes %i against the reviewed owner endpoint", async (id, path) => {
+  if (id === 162) Object.assign(details, { guidance: true, consequence: "Restart the preparation step" })
   if (id === 153) Object.assign(details, { graders: ["lint"], batch: "snapshot" })
   const target = id < 160 ? job : id < 169 ? run : comment
   const { client, row } = await setup(id, target === job ? undefined : target)
@@ -88,7 +89,12 @@ it.each([
       fireEvent.click(screen.getByRole("checkbox"))
     }
     if (id === 157 || id === 171) fireEvent.change(screen.getByRole("textbox"), { target: { value: "Reviewed text" } })
-    if (id === 162) expect(screen.getByRole("dialog")).toHaveTextContent("RUN-61 · prepare")
+    if (id === 162) {
+      expect(screen.getByRole("dialog")).toHaveTextContent("RUN-61 · prepare")
+      expect(screen.getByRole("dialog")).toHaveTextContent("Restart the preparation step")
+      expect(button).toBeDisabled()
+      fireEvent.change(screen.getByRole("textbox", { name: "Instructions for this retry" }), { target: { value: "Use the local cache" } })
+    }
     fireEvent.click(button)
   }
   expect(await pending).toMatchObject({ message: "Saved" })
@@ -97,6 +103,7 @@ it.each([
     expect.objectContaining({
       review_action: { ...target, account: 1 },
       ...(id === 153 ? { mode: "rerun_graders", batch: "snapshot" } : {}),
+      ...(id === 162 ? { retry_context: "Use the local cache" } : {}),
       ...(id === 161 ? { source_run_id: 61 } : {}),
       ...(id === 171 ? { body: "Reviewed text" } : {})
     })

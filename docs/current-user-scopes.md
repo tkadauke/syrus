@@ -205,6 +205,8 @@ per-user/private:
   - app/controllers/api/v1/app/admin/plugin_installer_controller.rb
   - app/controllers/api/v1/app/account_security_controller.rb
   - app/controllers/api/v1/app/passkeys_controller.rb
+  - app/controllers/api/v1/app/review_actions_controller.rb
+  - app/controllers/concerns/review_action_guard.rb
   - app/controllers/api/v1/app/pending_feedback_controller.rb
   - app/controllers/api/v1/app/platform_identities_controller.rb
   - app/controllers/api/v1/app/review_diff_settings_controller.rb
@@ -464,6 +466,8 @@ instead of broader model scopes.
 | `app/controllers/api/v1/app/approval_delegations_controller.rb` | per-user/private | Lists, creates, and revokes only `Current.user.approval_provider_delegations`. |
 | `app/controllers/api/v1/app/agent_questions_controller.rb` | per-user/private and repository-write affordance | Lists questions only for Jobs visible to `Current.user`; answers additionally require the Job write policy. |
 | `app/controllers/api/v1/app/notification_preferences_controller.rb` | per-user/private | Reads and updates only `Current.user.notification_preferences`. |
+| `app/controllers/api/v1/app/review_actions_controller.rb` | per-user/private | Resolves visible targets and checks the signed-in operator’s permission for the selected action. |
+| `app/controllers/concerns/review_action_guard.rb` | per-user/private | Rechecks the current actor, scoped Job, revision and action before a write. |
 | `app/controllers/api/v1/app/pending_feedback_controller.rb` | per-user/private | Pending feedback actions (apply/ignore/replace) find the parent job through `Current.user.jobs` and serialize a full `App::JobDetailPayload` for that user. |
 | `app/controllers/api/v1/app/notifications_controller.rb` | per-user/private | Notification listing and mark-read commands operate only on `Current.user.notifications`. |
 | `app/controllers/api/v1/app/live_activities_controller.rb` | per-user/private | Live Activity registration and removal are scoped to the signed-in user's visible Jobs, active mobile devices, and activity rows. |

@@ -8,11 +8,220 @@ RSpec.describe "Job review actions", type: :request do
   before { sign_in_as(actor) }
 
   def read(command = nil, query: "", **options)
-    body = { account: actor.id, provider: "core.review", route: "/jobs", selection: [], current:, command:, query: }
+    body = { account: actor.id, provider: "core.review", route: "/jobs", selection: [], command:, query: }
+    body[:current] = current unless options.key?(:current)
     post "/api/v1/app/actions/#{command ? 'lookup' : 'discover'}", params: body.merge(options), as: :json
     expect(response).to be_successful
     expect(response.parsed_body.fetch("failed")).to be(false)
     response.parsed_body.fetch("rows")
+  end
+
+  it "finds the operator's PR and pending comment behind visible read-only peers" do
+    owner = Factories.user(admin: false)
+    selected = Factories.job_record(user: owner, state: "implemented", pr_number: 8)
+    selected.repository.update!(feedback_policy: "confirm")
+    other = Factories.job_record(state: "implemented", pr_number: 9)
+    other.repository.repository_memberships.create!(user: owner, role: "read")
+    comments = [ selected, other ].map do |parent|
+      parent.pr_review_comments.create!(pr_type: "direct", comment_kind: "issue", github_comment_id: 94,
+        attributed_to: "member", actionable: true, body: "Update the docs", comment_created_at: Time.current)
+    end
+    sign_in_as(owner)
+    expect(read("poll_feedback", account: owner.id, current: nil).pluck("id")).to contain_exactly(selected.id.to_s)
+    expect(read("apply", account: owner.id, current: nil).pluck("id")).to contain_exactly(comments.first.id.to_s)
+    selected.repository.update!(feedback_policy: "auto")
+    expect(read("apply", account: owner.id, current: nil)).to be_empty
+  end
+
+  it "queues fresh mergeability and check polls for the selected PR" do
+    expect {
+      post "/api/v1/app/jobs/#{job.id}/check_mergeability", params: { review_action: current.merge(account: actor.id) }, as: :json
+    }.to have_enqueued_job(PollRebaseJob).with(job.id, bypass_cache: true)
+    expect {
+      post "/api/v1/app/jobs/#{job.id}/recheck_pr_checks", params: { review_action: current.merge(account: actor.id) }, as: :json
+    }.to have_enqueued_job(PollPullRequestJob).with(job.id, manual: true)
+  end
+
+  it "permits a new one-time decision after consumption but rejects a changed head and a duplicate" do
+    repo = Factories.repository(user: actor, auto_merge_enabled: true, main_branch_health_enabled: true)
+    selected = Factories.job_record(repository: repo, state: "approved", pr_number: 7, branch_name: "review",
+      pr_mergeable: true, pr_mergeable_checked_at: Time.current, github_mergeable_state: "clean",
+      mergeability_checked_at: Time.current, mergeability_base_sha: "base", mergeability_head_sha: "head",
+      pr_checks_checked_at: Time.current, pr_checks_state: "failing", pr_checks_sha: "head",
+      pr_checks_base_sha: "base", pr_checks_failing_names: [ "lint" ],
+      landing_blocker_override_key: "pr_checks_failing_inherited", landing_blocker_override_used_at: 1.hour.ago)
+    LandingQueueProcessor.refresh_snapshot!(Job.visible_to(actor).where(id: selected.id))
+    target = -> { Actions::Review::PullRequest.new(actor, selected.reload).identity.merge(account: actor.id) }
+    body = { blocker_key: "pr_checks_failing_base_unknown", reason: "Reviewed missing baseline", review_action: target.call }
+    path = "/api/v1/app/jobs/#{selected.id}/override_landing_blocker"
+    expect(selected.landing_queue_blocked_reason).to include("key" => body[:blocker_key])
+    selected.update!(pr_checks_sha: "other")
+    post path, params: body, as: :json
+    expect(response).to have_http_status(:conflict)
+    selected.update!(pr_checks_sha: "head")
+    expect {
+      post path, params: body.merge(review_action: target.call), as: :json
+    }.to have_enqueued_job(LandingQueueProcessorJob)
+    expect(selected.reload).to have_attributes(landing_blocker_override_used_at: nil, landing_blocker_override_reason: body[:reason])
+    post path, params: body.merge(review_action: target.call), as: :json
+    expect(response).to have_http_status(:conflict)
+  end
+
+  it "starts a rebase on the selected pull request" do
+    selected = Factories.job_record(user: actor, state: "implemented", pr_number: 17, branch_name: "work")
+    guard = Actions::Review::PullRequest.new(actor, selected).identity.merge(account: actor.id)
+    expect {
+      post "/api/v1/app/jobs/#{selected.id}/rebase", params: { review_action: guard }, as: :json
+    }.to change { selected.workflows.where(trigger_kind: "rebase").count }.by(1)
+  end
+
+  it "retries ingestion of a blocked external pull request" do
+    selected = Factories.job(user: actor, repository: Factories.repository(user: actor), state: "implemented", kind: "external_pr", issue_number: nil,
+      external_pr_number: 17, external_pr_fork: false, branch_name: "work")
+    selected.update_columns(state: "failed")
+    selected.workflows.create!(trigger_kind: "external_pr_ingest", state: "failed")
+    guard = Actions::Review::PullRequest.new(actor, selected).identity.merge(account: actor.id)
+    expect {
+      post "/api/v1/app/jobs/#{selected.id}/retry_pr_ingestion", params: { review_action: guard }, as: :json
+    }.to change { selected.workflows.where(trigger_kind: "external_pr_ingest").count }.by(1)
+  end
+
+  %w[apply replace].each do |action|
+    it "starts work with the selected comment's #{action} instructions" do
+      selected = Factories.job_record(user: actor, state: "implemented", pr_number: 15)
+      selected.repository.update!(feedback_policy: "confirm")
+      comment = selected.pr_review_comments.create!(pr_type: "direct", comment_kind: "issue", github_comment_id: 94,
+        attributed_to: "member", actionable: true, body: "Original", comment_created_at: Time.current)
+      guard = Actions::Review::Feedback.new(actor, comment).identity.merge(account: actor.id)
+      post "/api/v1/app/jobs/#{selected.id}/pending_feedback/#{comment.id}/#{action}",
+        params: { review_action: guard, body: "Edited" }, as: :json
+      expect(response).to have_http_status(:created)
+      expect(comment.reload.handling_workflow.artifact("chat_feedback")).to eq(action == "apply" ? "Original" : "Edited")
+    end
+  end
+
+  context "with a failed attempt" do
+    let(:job) do
+      Factories.job_with_run(user: actor, state: "failed",
+        workflow_attrs: { state: "failed", started_at: 2.minutes.ago, finished_at: 1.minute.ago },
+        step_attrs: { position: 1, state: "failed", finished_at: 1.minute.ago },
+        run_attrs: { state: "failed", finished_at: 1.minute.ago })
+    end
+    let(:workflow) { job.latest_workflow }
+    let(:run) { workflow.latest_run }
+    let(:guard) { Actions::Review::Execution.new(actor, run).identity.merge(account: actor.id) }
+    let(:path) { "/api/v1/app/jobs/#{job.id}/workflows/#{workflow.id}/retry_step" }
+
+    it "resumes the exact provider session" do
+      ProviderSession.create!(resumable: run, run:, session_id: "session-1", provider: job.agent_provider)
+      post "/api/v1/app/jobs/#{job.id}/resume", params: { review_action: guard, source_run_id: run.id }, as: :json
+      expect(response).to be_successful
+      expect(workflow.reload.latest_run.parent_session_id).to eq("session-1")
+    end
+
+    it "describes the recovery and carries guidance to the next attempt of that step" do
+      post "/api/v1/app/review_actions/target", params: { account: actor.id, command: "retry_step", target: guard }, as: :json
+      expect(response.parsed_body).to include("step_id" => run.step_id, "consequence" => be_present)
+      expect {
+        post path, params: { review_action: guard, retry_context: "Fix the clock dependency" }, as: :json
+      }.to change { run.step.runs.count }.by(1)
+      expect(workflow.reload.artifact("replay_context")).to include("Fix the clock dependency")
+    end
+
+    it "rejects a stale grader batch and queues only the reviewed snapshot" do
+      allow(Feature).to receive(:distributed_workflow_dag_enabled?).and_return(true)
+      allow(WorkflowSourceSnapshots::RerunPublisher).to receive(:ensure!)
+      allow(RunQueueResolver).to receive(:resolve_candidate).and_return(
+        RunQueueResolver::Decision.new(queue_name: "runs", requirements: {}, sticky_resume: false, blocked_reason: nil, details: {})
+      )
+      snapshot = WorkflowSourceSnapshots.record!(workflow:, creator_step: run.step, source_ref: "refs/syrus/snapshot",
+        source_sha: "a" * 40, tree_sha: "b" * 40)
+      run.step.update!(kind: "grader", placement_policy: Step::PlacementPolicy::IMMUTABLE_SOURCE_CHECKOUT,
+        details: { "name" => "lint", "source_snapshot_id" => snapshot.id, "timed_out" => true })
+      workflow.steps.create!(kind: "grader_collect", position: 2, state: "failed")
+      target = current
+      post "/api/v1/app/review_actions/target", params: { account: actor.id, command: "rerun_graders", target: }, as: :json
+      expect(response.parsed_body).to include("graders" => [ "lint" ], "head" => snapshot.source_sha)
+      body = { review_action: target.merge(account: actor.id), mode: "rerun_graders", batch: response.parsed_body.fetch("batch") }
+      post path, params: body.merge(batch: "stale"), as: :json
+      expect(response).to have_http_status(:conflict)
+      expect { post path, params: body, as: :json }.to change { run.step.runs.count }.by(1)
+      expect(run.step.reload.details["source_snapshot_id"]).to eq(snapshot.id)
+    end
+  end
+
+  it "keeps older eligible transcripts discoverable behind a page of empty runs" do
+    older = Factories.run(job:, state: "succeeded")
+    JobLog.append!(run: older, chunk: "ready")
+    Actions::Catalog::MAX.times { Factories.run(job:, state: "succeeded") }
+    expect(read("copy_transcript", query: older.id.to_s).pluck("id")).to include(older.id.to_s)
+    expect(read("download_artifact").pluck("id")).to include(older.id.to_s)
+  end
+
+  it "batches run identity and artifact reads across picker choices" do
+    first = job.initial_run
+    JobLog.append!(run: first, chunk: "initial")
+    count_reads = lambda do
+      count = 0
+      listener = ->(*args) { count += 1 if args.last[:sql].match?(/\ASELECT/i) }
+      ActiveSupport::Notifications.subscribed(listener, "sql.active_record") do
+        expect(read("copy_run_identifier").pluck("id")).to include(first.id.to_s)
+        expect(read("download_artifact").pluck("id")).to include(first.id.to_s)
+      end
+      count
+    end
+    read
+    small = count_reads.call
+    15.times { JobLog.append!(run: Factories.run(job:, state: "succeeded"), chunk: "done") }
+    # Per picker allow one extra association preload and two framework reads, never one query per run.
+    expect(count_reads.call).to be <= small + 6
+  end
+
+  it "queues a diagnostic only for the selected active run" do
+    run = job.initial_run
+    guard = Actions::Review::Execution.new(actor, run).identity.merge(account: actor.id)
+    expect {
+      post "/api/v1/app/jobs/#{job.id}/runs/#{run.id}/diagnose", params: { review_action: guard }, as: :json
+    }.to have_enqueued_job(DiagnoseRunJob).with(run.id)
+  end
+
+  context "with unfinished branch output" do
+    let(:job) { Factories.job_record(user: actor, state: "failed", branch_name: "work", pr_number: 12) }
+    let!(:workflow) { job.workflows.create!(trigger_kind: "initial", state: "failed") }
+
+    def submit(action)
+      post "/api/v1/app/jobs/#{job.id}/workflows/#{workflow.id}/#{action}",
+        params: { review_action: current.merge(account: actor.id) }, as: :json
+    end
+
+    it "offers the first uncommitted edits and rechecks the workspace before pushing" do
+      Dir.mktmpdir do |dir|
+        allow(WorkflowWorkspace).to receive(:path_for).and_call_original
+        allow(WorkflowWorkspace).to receive(:path_for).with(workflow).and_return(Pathname(dir))
+        GitRunner.new.run("init", chdir: dir)
+        expect(read.pluck("key")).not_to include("push_commits")
+        edit = Pathname(dir).join("unfinished.txt")
+        edit.write("draft")
+        expect(read.pluck("key")).to include("push_commits")
+        expect { submit("push_commits") }.to have_enqueued_job(PushPendingCommitsJob).with(workflow.id)
+        edit.delete
+        submit("push_commits")
+        expect(response).to have_http_status(:conflict)
+      end
+    end
+
+    it "queues replacement of the reviewed remote branch only once" do
+      workflow.set_artifact!("branch_divergence", { "branch" => "work", "remote_sha" => "remote", "local_sha" => "local" })
+      expect { submit("force_push_branch") }.to have_enqueued_job(BranchDivergenceRecoveryJob).with(workflow.id, actor.id)
+      submit("force_push_branch")
+      expect(response).to have_http_status(:conflict)
+    end
+
+    it "records the decision to keep the remote output" do
+      workflow.set_artifact!("branch_divergence", { "branch" => "work", "remote_sha" => "remote", "local_sha" => "local" })
+      submit("discard_branch_output")
+      expect(workflow.reload.artifact("branch_divergence_recovery")).to include("action" => "discarded")
+    end
   end
 
   it "limits checks to pending or failing heads and rejects a confirmation after the head changes" do

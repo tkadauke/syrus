@@ -39,12 +39,7 @@ module Actions
             subject = self.class.resolve(@context.user, owner::KEYS.first, target, jobs: @jobs)
             rows.merge!(subject.commands) if subject
           else
-            # Only advertised when a visible example exists. The picker rechecks
-            # each record, including exact numeric searches outside this window.
-            subjects(owner, "", @context.limit, discovery: true).each do |subject|
-              break if @context.cancelled?
-              subject.commands.each { |key, status| rows[key] = true if status == true }
-            end
+            discover_choices(owner, rows)
           end
         end
         rows
@@ -54,30 +49,41 @@ module Actions
         owner = SUBJECTS.find { |subject| subject::KEYS.include?(key) }
         return [] unless owner
 
-        rows = []
-        subjects(owner, query.strip, @context.limit).each do |subject|
-          break if @context.cancelled?
-          rows << subject.choice if subject.commands[key] == true
+        scope = picker_scope(owner, key)
+        if query.present?
+          match = /\A(?:#{owner::TYPE}[- ]?|#)?(\d+)\z/i.match(query.strip)
+          return [] unless match
+          scope = scope.where(id: match[1])
         end
-        rows
+        choices = []
+        owner.each_choice(scope, @context) do |subject|
+          choices << subject.choice if subject.commands([ key ])[key] == true
+          break if choices.size == @context.limit
+        end
+        choices
       end
 
       private
 
-      def subjects(owner, query, limit, discovery: false)
-        scope = owner.scope(@jobs)
-        if discovery
-          # Keep active and failed attempts discoverable even when many newer
-          # successful Runs would fill the entire first page.
-          samples = scope.except(:includes).reorder(nil).group(*owner::GROUPS).limit(limit).maximum(:id)
-          scope = scope.where(id: samples.values)
+      def picker_scope(owner, key)
+        jobs = @jobs
+        unless @context.user.admin? || owner::READ_ONLY.include?(key)
+          jobs = jobs.effectively_owned_by(@context.user)
         end
-        if query.present?
-          match = /\A(?:#{owner::TYPE}[- ]?|#)?(\d+)\z/i.match(query)
-          return [] unless match
-          scope = scope.where(id: match[1])
+        owner.picker_scope(jobs, key)
+      end
+
+      def discover_choices(owner, rows)
+        owner::KEYS.each do |key|
+          break if @context.cancelled?
+          scope = picker_scope(owner, key)
+          owner.each_choice(scope, @context) do |subject|
+            next unless subject.commands([ key ])[key] == true
+
+            rows[key] = true
+            break
+          end
         end
-        scope.reorder(id: :desc).limit(limit).map { |record| owner.new(@context.user, record) }
       end
     end
   end

@@ -3,11 +3,19 @@ module Actions
     class Feedback < Subject
       TYPE = "feedback"
       MODEL = PrReviewComment
-      GROUPS = %i[handling_state].freeze
+      READ_ONLY = [].freeze
       KEYS = %w[apply ignore replace retry].freeze
+
+      def self.picker_scope(jobs, key)
+        jobs = jobs.where(state: %w[implemented failed]) unless key == "ignore"
+        comments = scope(jobs)
+        key == "retry" ? comments.where(handling_state: "failed").where.not(handling_workflow_id: nil) : comments
+      end
+
       def self.scope(jobs)
-        super.actionable_comments.not_job_owner_comments.where(ignored_at: nil, handled_at: nil,
-          handling_state: [ nil, "pending", "failed" ])
+        confirm = jobs.joins(:repository).where(repositories: { feedback_policy: "confirm" })
+        super.pending_for_operator_review.where(job_id: confirm.select(:id))
+          .or(super.retryable_handling_review).preload(:handling_workflow)
       end
 
       def self.revision(comment, job_revision)
@@ -18,12 +26,11 @@ module Actions
       def lock_for_action! = record.lock!
       def label = "##{record.id} @#{record.github_handle} · #{record.body.to_s.squish}"
 
-      def commands
+      def commands(keys = KEYS)
         return {} unless writable?
-
-        scope = job.repository.feedback_policy_confirm? ? job.pr_review_comments.pending_for_operator_review :
-          job.pr_review_comments.retryable_handling_review
-        return {} unless scope.exists?(id: record.id)
+        pending = job.repository.feedback_policy_confirm? ? record.pending_for_operator? : record.retryable_handling?
+        return {} unless pending
+        return { "ignore" => true } if keys == [ "ignore" ]
 
         available = (job.implemented? || job.failed?) && !active_work? || blocked(:feedback)
         { "apply" => available, "replace" => available, "ignore" => true,
