@@ -1,3 +1,4 @@
+import { useActionPublisher } from "../actions/ActionScope"
 import { routePrefix } from "../lib/routing"
 import { TrainRepairs } from "../components/TrainRepairs"
 import { usePluginBacklinks } from "../components/PluginBacklinks"
@@ -430,6 +431,7 @@ export function JobDetailView({
   const [feedbackPanelOpen, setFeedbackPanelOpen] = useState(false)
   const [previewStopModal, setPreviewStopModal] = useState<{ onProceed: () => void } | null>(null)
   const showNotice = (message: string | null, tone: NoticeToastTone = "notice") => setNotice(message ? { message, tone } : null)
+  useActionPublisher(payload.job.entity_revision == null ? {} : { current: { type: "job", id: String(payload.job.id), revision: String(payload.job.entity_revision) } })
   const command = useJobCommand(payload.job.id, queryKey, workflowsQueryKey, showNotice)
   const { confirm: confirmUnland, dialog: unlandDialog } = useConfirm()
   const bugReportTrigger = useBugReportTrigger()

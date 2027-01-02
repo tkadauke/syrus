@@ -1,4 +1,6 @@
 {
+  "recovery_group": "Restitutio",
+  "reset_permission_factory": "Potestates ad initia restitue",
   "page_title_performance": "Celeritas — Administratio",
   "page_title_tool_cards": "Index Chartarum Instrumentorum — Administratio",
   "page_title_artifact_renderers": "Index Redditorum Reliquiarum — Administratio",
