@@ -31,6 +31,19 @@ export function useAdminDestination(pages: SettingsPage[], path: string) {
 export const UserDestination = createContext<{ id: string; key: string } | null>(null)
 export const useUserSetting = () => useContext(UserDestination)
 
+// Called by the modal owner. Its effect runs after the child Modal has set
+// initial focus, including when a lazy route mounts between animation frames.
+export function useUserSettingPortal<T extends HTMLElement>(open: boolean) {
+  const target = useUserSetting()
+  const portal = useRef<T>(null)
+  useEffect(() => {
+    if (!open || !target || !portal.current) return
+    const row = Array.from(portal.current.querySelectorAll<HTMLElement>("[data-setting]")).find((node) => node.dataset.setting === target.id)
+    if (row) return reveal(row)
+  }, [open, target])
+  return portal
+}
+
 export function useSettingsDestination(pages: SettingsPage[], path: string, scope: SettingsPage["scope"] = "user") {
   const content = useRef<HTMLDivElement>(null)
   const { hash, key, search } = useLocation()
@@ -51,24 +64,17 @@ export function useSettingsDestination(pages: SettingsPage[], path: string, scop
     if (!root || !target) return
     let cleanup: (() => void) | undefined
     const find = () => {
-      const attribute = scope === "admin" ? "data-setting-portal" : "data-user-setting-portal"
-      const portal = Array.from(document.querySelectorAll<HTMLElement>(`[${attribute}]`)).find((node) => node.getAttribute(attribute) === target.id)
+      const portal =
+        scope === "admin"
+          ? Array.from(document.querySelectorAll<HTMLElement>("[data-setting-portal]")).find((node) => node.dataset.settingPortal === target.id)
+          : undefined
       const row = Array.from((portal ?? root).querySelectorAll<HTMLElement>("[data-setting]")).find((node) => node.dataset.setting === target.id)
       if (!row || row.closest("[hidden], [inert]")) return
       observer.disconnect()
-      const destination = row.closest("label") ?? row
-      if (portal && scope === "user") {
-        // Let the modal finish its initial focus before revealing a nested field.
-        const frame = requestAnimationFrame(() => {
-          if (destination.isConnected) cleanup = reveal(destination)
-        })
-        cleanup = () => cancelAnimationFrame(frame)
-      } else {
-        cleanup = reveal(destination)
-      }
+      cleanup = reveal(row.closest("label") ?? row)
     }
     const observer = new MutationObserver(find)
-    observer.observe(document.body, { childList: true })
+    if (scope === "admin") observer.observe(document.body, { childList: true })
     observer.observe(root, { childList: true, subtree: true, attributes: true, attributeFilter: ["hidden", "data-setting"] })
     find()
     return () => {

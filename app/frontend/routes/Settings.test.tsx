@@ -22,6 +22,7 @@ describe("App settings routes", () => {
     const payload = credentialsPayload({ name: "Private display value", newApiToken: "private-token-value" })
     vi.spyOn(window, "fetch").mockImplementation(async (input) => {
       const path = String(input)
+      if (path.endsWith("_oauth_start")) return jsonResponse({ authorize_url: "https://example.test/authorize" })
       if (path.endsWith("/sidebar_pages"))
         return jsonResponse({
           settings_aliases: { "/settings/preferences": ["locale", "options"], "/settings/themes": ["appearance"], "/settings/edit": ["Admin only"] },
@@ -98,6 +99,73 @@ describe("App settings routes", () => {
     const language = await screen.findByLabelText("Language")
     await waitFor(() => expect(document.activeElement).toContainElement(language))
     expect(screen.getByRole("navigation", { name: "Settings navigation" })).toBeVisible()
+  })
+
+  it.each([
+    ["Start time", "Credentials"],
+    ["End time", "Agent Settings"],
+    ["Percent left", "Credentials"],
+    ["Priorities", "Agent Settings"],
+    ["Provider states", "Credentials"],
+    ["Hold reason", "Credentials"]
+  ])("opens the %s control in an unsaved rule under %s", async (label, page) => {
+    renderSearch("/app-shell/settings/preferences", 1280)
+    const input = await screen.findByRole("combobox", { name: "Search my settings" })
+    input.focus()
+    fireEvent.change(input, { target: { value: label } })
+    const option = screen.getByRole("option", { name: new RegExp(label + " Setting " + page) })
+    if (label === "Hold reason") fireEvent.keyDown(input, { key: "Enter" })
+    else fireEvent.click(option)
+    const dialog = await screen.findByRole("dialog")
+    const field = within(dialog).getByLabelText(new RegExp(label))
+    await waitFor(() => {
+      expect(field).toBeVisible()
+      expect(document.activeElement).toContainElement(field)
+    })
+    expect(vi.mocked(window.fetch).mock.calls.some(([url, init]) => String(url).includes("provider_routing_rules") && init?.method === "POST")).toBe(false)
+  })
+
+  it("opens Day and time with both time controls already available", async () => {
+    renderSearch("/app-shell/credentials", 1280)
+    const input = await screen.findByRole("combobox", { name: "Search my settings" })
+    input.focus()
+    fireEvent.change(input, { target: { value: "Day and time" } })
+    fireEvent.click(screen.getByRole("option", { name: /Day and time Setting Credentials/ }))
+    const dialog = await screen.findByRole("dialog")
+    for (const label of ["Start time", "End time"]) {
+      const field = within(dialog).getByLabelText(label)
+      expect(field).toBeVisible()
+      expect(document.activeElement).toContainElement(field)
+    }
+  })
+
+  it("waits for explicit authorization before focusing the subscription code input", async () => {
+    const open = vi.spyOn(window, "open").mockReturnValue(null)
+    renderSearch("/app-shell/settings/preferences", 1280)
+    const input = await screen.findByRole("combobox", { name: "Search my settings" })
+    input.focus()
+    fireEvent.change(input, { target: { value: "Authorization code" } })
+    fireEvent.click(await screen.findByRole("option", { name: /Authorization code Setting Credentials/ }))
+    const authorize = await screen.findByRole("button", { name: /Authorize with/ })
+    await waitFor(() => expect(authorize).toHaveFocus())
+    expect(open).not.toHaveBeenCalled()
+    expect(screen.queryByLabelText("Authorization code")).toBeNull()
+    expect(screen.getByLabelText("Credential")).not.toBeVisible()
+    fireEvent.click(authorize)
+    await waitFor(() => expect(screen.getByLabelText("Authorization code")).toHaveFocus())
+    expect(vi.mocked(window.fetch).mock.calls.some(([url]) => String(url).includes("_oauth_exchange"))).toBe(false)
+  })
+
+  it("opens the manual subscription credential separately from authorization", async () => {
+    renderSearch("/app-shell/credentials", 1280)
+    const input = await screen.findByRole("combobox", { name: "Search my settings" })
+    input.focus()
+    fireEvent.change(input, { target: { value: "API key" } })
+    fireEvent.click(await screen.findByRole("option", { name: /Credential Setting Credentials/ }))
+    const field = await screen.findByLabelText("Credential")
+    await waitFor(() => expect(document.activeElement).toContainElement(field))
+    expect(field).toBeVisible()
+    expect(field).toHaveAttribute("type", "password")
   })
 
   it("reveals a conditional subscription field without submitting credentials", async () => {

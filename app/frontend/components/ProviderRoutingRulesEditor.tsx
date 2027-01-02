@@ -1,4 +1,5 @@
-import { useUserSetting } from "./settingsSearch/useSettingDestination"
+import { routingDestinations } from "./providerRoutingDestinations"
+import { useUserSetting, useUserSettingPortal } from "./settingsSearch/useSettingDestination"
 import { useEffect, useRef, useState } from "react"
 import type { DragEvent, KeyboardEvent, SVGProps } from "react"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
@@ -16,6 +17,7 @@ import {
   activeConditionTypes,
   availableConditionTypes,
   conditionSummaries,
+  conditionType,
   conditionsError,
   pruneEmptyConditions,
   type ConditionScope
@@ -210,6 +212,9 @@ export function RoutingRulesPanel({
     if (!destination?.id.startsWith("routing-")) return
     // Search may reveal a dependent field in a new, unsaved rule.
     const next = emptyDraft(normalizeOptions(options))
+    const condition = routingDestinations.find((field) => field.id === destination.id)?.condition
+    const type = condition && conditionType(condition)
+    if (type) next.conditions[type.key] = type.defaultValue()
     if (destination.id.startsWith("routing-panel_")) {
       next.actionStrategy = "panel"
       if (destination.id === "routing-panel_required_approvals") next.panelConsensus = "at_least"
@@ -623,7 +628,7 @@ function RuleEditorModal({
   scope: ConditionScope
   t: (key: string, options?: Record<string, unknown>) => string
 }) {
-  const destination = useUserSetting()
+  const portal = useUserSettingPortal<HTMLDivElement>(Boolean(draft))
   const titleId = "provider-routing-rule-editor-title"
   if (!draft) return null
   const currentDraft = draft
@@ -655,7 +660,7 @@ function RuleEditorModal({
       onClose={onClose}
       open={Boolean(draft)}
     >
-      <div data-user-setting-portal={destination?.id} className="space-y-5" onKeyDown={submitOnTextInputEnter}>
+      <div ref={portal} className="space-y-5" onKeyDown={submitOnTextInputEnter}>
         <div>
           <h2 className="text-base font-semibold text-text-primary" id={titleId}>
             {currentDraft.id ? t("provider_routing.edit_rule_title") : t("provider_routing.new_rule_title")}
@@ -985,7 +990,11 @@ function ConditionsSection({
       {active.length === 0 ? <p className="text-xs text-text-secondary">{t("provider_routing.conditions.empty")}</p> : null}
       {workflowOrigin ? null : <p className="text-xs text-text-secondary">{t("provider_routing.conditions.workflow_origin_unavailable")}</p>}
       {active.map((type) => (
-        <div className="rounded-[var(--radius-panel)] border border-[length:var(--border-width)] border-border p-3" key={type.key}>
+        <div
+          className="rounded-[var(--radius-panel)] border border-[length:var(--border-width)] border-border p-3"
+          data-setting={`routing-conditions.${type.key}`}
+          key={type.key}
+        >
           <div className="mb-2 flex items-center justify-between gap-2">
             <span className="text-sm font-medium text-text-primary">{t(type.labelKey)}</span>
             <Button

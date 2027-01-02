@@ -1,3 +1,4 @@
+import { routingDestinations } from "../components/providerRoutingDestinations"
 import { useQuery } from "@tanstack/react-query"
 import { fetchCredentialOptions } from "../api/credentials"
 import { fetchPlatformIdentities } from "../api/platformIdentities"
@@ -44,11 +45,8 @@ export function useUserSettingsPages(items: Item[], plugins: SidebarPluginPage[]
       "resume_time",
       ...(panel ? ["panel_consensus", "panel_required_approvals", "panel_unavailable", "panel_min_members"] : [])
     ].map((key) => ({ id: "routing-" + key, label: t(`provider_routing.${key}`) })),
-    {
-      id: "routing-conditions",
-      label: t("provider_routing.conditions.title"),
-      aliases: ["workflow_trigger_kind", "usage", "day_time", "job_metadata", "repository"].map((key) => t(`provider_routing.conditions.${key}`))
-    }
+    { id: "routing-conditions", label: t("provider_routing.conditions.title"), aliases: [t("provider_routing.conditions.add")] },
+    ...routingDestinations.map(({ id, labelKey }) => ({ id, label: t(labelKey) }))
   ]
   const credentialAliases: Record<string, string[]> = {
     github: ["PAT", t("github_token.step_pat_label")],
@@ -110,8 +108,11 @@ export function useUserSettingsPages(items: Item[], plugins: SidebarPluginPage[]
             ...["provider", "name", "credential", ...(options?.agent_providers.includes("codex") ? ["auth_method"] : [])].map((key) => ({
               id: "subscription-" + key,
               label: `${t("provider_accounts.add")} · ${t(`provider_accounts.${key}`)}`,
-              aliases: key === "credential" ? [t("provider_accounts.api_key"), t("provider_accounts.oauth_code")] : []
+              aliases: key === "credential" ? [t("provider_accounts.api_key"), t("provider_accounts.manual_alternative")] : []
             })),
+            ...(options?.agent_providers.some((key) => key === "claude" || key === "codex")
+              ? [{ id: "subscription-oauth", label: t("provider_accounts.oauth_code"), aliases: ["OAuth"] }]
+              : []),
             ...(options?.has_provider_accounts
               ? [
                   {

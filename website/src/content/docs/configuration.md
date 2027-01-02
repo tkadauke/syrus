@@ -24,6 +24,11 @@ For example, type `language` and choose **Language** under **Preferences**.
 Use the arrow keys and Enter, or tap a match. Syrus opens the page, focuses
 the setting and briefly highlights it. Save changes as usual.
 
+Choose **Start time** under **Credentials** or **Agent Settings** to open
+a new routing rule with the **Day and time** condition. The rule stays
+unsaved until you save it. **Authorization code** opens the subscription
+authorization step. Choose **Authorize** to begin and focus the code field.
+
 On desktop, matches appear over the navigation. On mobile they replace the
 horizontal links until you clear the search or press Escape. Search uses
 labels and aliases from your settings and enabled plugins. It excludes

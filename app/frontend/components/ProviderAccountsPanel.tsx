@@ -1,5 +1,5 @@
-import { useUserSetting } from "./settingsSearch/useSettingDestination"
-import { useEffect, useState, type FormEvent } from "react"
+import { useUserSetting, useUserSettingPortal } from "./settingsSearch/useSettingDestination"
+import { useEffect, useRef, useState, type FormEvent } from "react"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 import {
   createProviderAccount,
@@ -27,6 +27,7 @@ export function ProviderAccountsPanel({ payload, onNotice }: { payload: Credenti
   const queryClient = useQueryClient()
   const target = useUserSetting()
   const [adding, setAdding] = useState(false)
+  const portal = useUserSettingPortal<HTMLFormElement>(adding)
   const [provider, setProvider] = useState(payload.user.agent_provider)
   const [label, setLabel] = useState("")
   const [secret, setSecret] = useState("")
@@ -38,14 +39,32 @@ export function ProviderAccountsPanel({ payload, onNotice }: { payload: Credenti
   const [editingAccount, setEditingAccount] = useState<ProviderAccount | null>(null)
   const [oauthStarted, setOauthStarted] = useState(false)
   const [oauthCode, setOauthCode] = useState("")
+  const openedDestination = useRef<typeof target>(null)
+  const oauthProviders = payload.options.agent_providers.filter((key) => key === "claude" || key === "codex")
+  const oauthProvider = oauthProviders.find((key) => key === payload.user.agent_provider) ?? oauthProviders[0]
   useEffect(() => {
-    if (!target || !["subscription-auth_method", "subscription-name", "subscription-credential", "subscription-provider"].includes(target.id)) return
-    if (target.id === "subscription-auth_method") {
+    if (openedDestination.current === target) return
+    openedDestination.current = target
+    if (
+      !target ||
+      !["subscription-oauth", "subscription-auth_method", "subscription-name", "subscription-credential", "subscription-provider"].includes(target.id)
+    )
+      return
+    setEditingAccount(null)
+    setSecret("")
+    setOauthCode("")
+    setOauthStarted(false)
+    if (target.id === "subscription-oauth" && oauthProvider) {
+      setProvider(oauthProvider)
+      setAuthenticationKind(
+        oauthProvider === "codex" ? "chatgpt_login" : payload.options.provider_account_credential_attributes?.[oauthProvider]?.[0] || "api_key"
+      )
+    } else if (target.id === "subscription-auth_method") {
       setProvider("codex")
       setAuthenticationKind("api_key")
     }
     setAdding(true)
-  }, [target])
+  }, [target, oauthProvider, payload.options.provider_account_credential_attributes])
   const credentialName =
     provider === "codex"
       ? authenticationKind === "chatgpt_login"
@@ -194,7 +213,7 @@ export function ProviderAccountsPanel({ payload, onNotice }: { payload: Credenti
         open={adding}
       >
         <h3 className="mb-3 font-semibold">{t(editingAccount ? "provider_accounts.replace_title" : "provider_accounts.add_title")}</h3>
-        <form data-user-setting-portal={target?.id} className="grid gap-3 sm:grid-cols-3" onSubmit={submit}>
+        <form ref={portal} className="grid gap-3 sm:grid-cols-3" onSubmit={submit}>
           <Form.Field data-setting="subscription-provider">
             <Form.Label>{t("provider_accounts.provider")}</Form.Label>
             <Form.Select
@@ -241,6 +260,7 @@ export function ProviderAccountsPanel({ payload, onNotice }: { payload: Credenti
             <div className="space-y-2 sm:col-span-3">
               <button
                 className="rounded bg-brand px-3 py-2 text-sm text-white"
+                data-setting="subscription-oauth"
                 disabled={oauthStart.isPending}
                 onClick={() => oauthStart.mutate()}
                 type="button"
@@ -250,7 +270,7 @@ export function ProviderAccountsPanel({ payload, onNotice }: { payload: Credenti
               {oauthStarted ? (
                 <Form.Field>
                   <Form.Label>{t("provider_accounts.oauth_code")}</Form.Label>
-                  <Form.Input onChange={(event) => setOauthCode(event.target.value)} value={oauthCode} />
+                  <Form.Input autoFocus={target?.id === "subscription-oauth"} onChange={(event) => setOauthCode(event.target.value)} value={oauthCode} />
                   <button
                     className="mt-2 rounded border px-3 py-2 text-sm"
                     disabled={!oauthCode.trim() || oauthExchange.isPending}

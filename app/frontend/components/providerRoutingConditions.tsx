@@ -1,3 +1,4 @@
+import { useUserSetting } from "./settingsSearch/useSettingDestination"
 import { useState } from "react"
 import type { ReactNode } from "react"
 import { Button, Checkbox, Form } from "./ui"
@@ -51,7 +52,7 @@ function WorkflowTriggerCard({ onChange, options, t, value }: ConditionCardProps
 
   return (
     <div className="space-y-2">
-      <Form.Field>
+      <Form.Field data-setting="routing-conditions.search_workflow">
         <Form.Input
           aria-label={t("provider_routing.conditions.search_workflow")}
           onChange={(event) => setQuery(event.target.value)}
@@ -174,7 +175,8 @@ function UsageCard({ onChange, options, t, value }: ConditionCardProps) {
   const hasStoredComparator = USAGE_COMPARATORS.some((entry) => entry.key in stored)
   const comparator = USAGE_COMPARATORS.find((entry) => entry.key === (hasStoredComparator ? storedComparator.key : pendingKey)) ?? USAGE_COMPARATORS[0]
   const states = stringList(stored.states)
-  const [showMore, setShowMore] = useState(states.length > 0)
+  const destination = useUserSetting()
+  const [showMore, setShowMore] = useState(states.length > 0 || destination?.id === "routing-usage.states")
   const error = usageError(value, t)
   const hint = usageHint(value, options, t)
 
@@ -193,7 +195,7 @@ function UsageCard({ onChange, options, t, value }: ConditionCardProps) {
   return (
     <div className="space-y-2">
       <div className="flex flex-wrap gap-2">
-        <Form.Field className="min-w-28 flex-1">
+        <Form.Field data-setting="routing-usage.provider" className="min-w-28 flex-1">
           <Form.Select
             aria-label={t("provider_routing.usage.provider")}
             onChange={(event) => patch({ provider: event.target.value })}
@@ -207,7 +209,7 @@ function UsageCard({ onChange, options, t, value }: ConditionCardProps) {
             ))}
           </Form.Select>
         </Form.Field>
-        <Form.Field className="min-w-28 flex-1">
+        <Form.Field data-setting="routing-usage.comparator" className="min-w-28 flex-1">
           <Form.Select
             aria-label={t("provider_routing.usage.comparator")}
             onChange={(event) => {
@@ -223,7 +225,7 @@ function UsageCard({ onChange, options, t, value }: ConditionCardProps) {
             ))}
           </Form.Select>
         </Form.Field>
-        <Form.Field className="w-24">
+        <Form.Field data-setting="routing-usage.percent" className="w-24">
           <Form.Input
             aria-label={t("provider_routing.usage.percent")}
             inputMode="decimal"
@@ -246,7 +248,7 @@ function UsageCard({ onChange, options, t, value }: ConditionCardProps) {
         {t("provider_routing.usage.more")}
       </Button>
       {showMore ? (
-        <div aria-label={t("provider_routing.usage.states")} className="flex flex-wrap gap-2" role="group">
+        <div data-setting="routing-usage.states" aria-label={t("provider_routing.usage.states")} className="flex flex-wrap gap-2" role="group">
           {USAGE_STATES.map((state) => (
             <button
               aria-pressed={states.includes(state)}
@@ -374,13 +376,13 @@ function DayTimeCard({ onChange, options, t, value }: ConditionCardProps) {
 
   return (
     <div className="space-y-2">
-      <div aria-label={t("provider_routing.day_time.days")} className="flex flex-wrap gap-2" role="group">
+      <div data-setting="routing-day_time.days" aria-label={t("provider_routing.day_time.days")} className="flex flex-wrap gap-2" role="group">
         {DAYS.map((day) => (
           <Chip key={day} label={dayLabel(day, t)} onClick={() => onChange(toggleDay(value, day))} pressed={days.includes(day)} />
         ))}
       </div>
       <div className="flex flex-wrap gap-2">
-        <Form.Field className="min-w-28 flex-1">
+        <Form.Field data-setting="routing-day_time.start" className="min-w-28 flex-1">
           <Form.Input
             aria-label={t("provider_routing.day_time.start")}
             onChange={(event) => onChange(setDayTimeBound(value, "start", event.target.value))}
@@ -388,7 +390,7 @@ function DayTimeCard({ onChange, options, t, value }: ConditionCardProps) {
             value={String(stored.start ?? "")}
           />
         </Form.Field>
-        <Form.Field className="min-w-28 flex-1">
+        <Form.Field data-setting="routing-day_time.end" className="min-w-28 flex-1">
           <Form.Input
             aria-label={t("provider_routing.day_time.end")}
             onChange={(event) => onChange(setDayTimeBound(value, "end", event.target.value))}
@@ -466,7 +468,7 @@ function JobMetadataCard({ onChange, options, t, value }: ConditionCardProps) {
 
   return (
     <div className="space-y-3">
-      <div aria-label={t("provider_routing.job_metadata.kinds")} className="flex flex-wrap gap-2" role="group">
+      <div data-setting="routing-job_metadata.kinds" aria-label={t("provider_routing.job_metadata.kinds")} className="flex flex-wrap gap-2" role="group">
         {(options.conditions?.job_kinds || []).map((kind) => (
           <Chip
             key={kind.value}
@@ -476,7 +478,12 @@ function JobMetadataCard({ onChange, options, t, value }: ConditionCardProps) {
           />
         ))}
       </div>
-      <div aria-label={t("provider_routing.job_metadata.priorities")} className="flex flex-wrap gap-2" role="group">
+      <div
+        data-setting="routing-job_metadata.priorities"
+        aria-label={t("provider_routing.job_metadata.priorities")}
+        className="flex flex-wrap gap-2"
+        role="group"
+      >
         {JOB_PRIORITIES.map((priority) => (
           <Chip
             key={priority}
@@ -486,7 +493,12 @@ function JobMetadataCard({ onChange, options, t, value }: ConditionCardProps) {
           />
         ))}
       </div>
-      <div aria-label={t("provider_routing.job_metadata.investigation")} className="flex flex-wrap gap-2" role="radiogroup">
+      <div
+        data-setting="routing-job_metadata.investigation"
+        aria-label={t("provider_routing.job_metadata.investigation")}
+        className="flex flex-wrap gap-2"
+        role="radiogroup"
+      >
         {modes.map((entry) => (
           <button
             aria-checked={mode === entry.mode}
@@ -556,12 +568,12 @@ function RepositoryCard({ onChange, options, t, value }: ConditionCardProps) {
 
   return (
     <div className="space-y-3">
-      <div aria-label={t("provider_routing.repository.owners")} className="flex flex-wrap gap-2" role="group">
+      <div data-setting="routing-repository.owners" aria-label={t("provider_routing.repository.owners")} className="flex flex-wrap gap-2" role="group">
         {knownOwners.map((owner) => (
           <Chip key={owner} label={owner} onClick={() => onChange(patchObject(value, { owners: toggled(owners, owner) }))} pressed={owners.includes(owner)} />
         ))}
       </div>
-      <Form.Field>
+      <Form.Field data-setting="routing-repository.search">
         <Form.Input
           aria-label={t("provider_routing.repository.search")}
           onChange={(event) => setQuery(event.target.value)}

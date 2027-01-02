@@ -150,7 +150,7 @@ describe("personal setting destinations", () => {
           <Page key={id} />
         </UserDestination.Provider>
       )
-      await waitFor(() => expect(document.querySelector(`[data-user-setting-portal="${id}"] [data-setting="${id}"]`), label).toBeVisible())
+      await waitFor(() => expect(document.querySelector(`[role="dialog"] [data-setting="${id}"]`), label).toBeVisible())
     }
     for (const row of container.querySelectorAll<HTMLElement>("[data-setting]")) {
       expect(
