@@ -106,6 +106,18 @@ it("distinguishes immediate actions from handoffs and target selection before ho
   expect(modal.getByRole("button", { name: /Edit schedule/ })).toHaveTextContent("Choose a target")
 })
 
+it("shows keyboard hints and lets Escape dismiss the picker without executing a command", async () => {
+  const { writes } = setup()
+  const modal = await openPicker()
+  await modal.findByRole("button", { name: /Archive coworker/ })
+  for (const hint of ["↑ ↓ Move", "↵ Select", "Esc Cancel"]) {
+    expect(modal.getByText(hint)).toBeVisible()
+  }
+  fireEvent.keyDown(modal.getByRole("textbox"), { key: "Escape" })
+  expect(screen.queryByRole("dialog")).toBeNull()
+  expect(writes).toEqual([])
+})
+
 it("shows why a roster target is busy and prevents keyboard confirmation", async () => {
   const { writes } = setup([{ ...target, type: "coworkers.busy", label: "@river · Work in progress" }])
   const modal = await openPicker()
