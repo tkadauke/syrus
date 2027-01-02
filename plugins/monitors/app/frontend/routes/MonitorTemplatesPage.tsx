@@ -1,4 +1,5 @@
-import { useState } from "react"
+import { CheckScope } from "../api/checkActions"
+import { useContext, useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { Link, useLocation } from "react-router-dom"
 import { Button } from "@app/components/Button"
@@ -51,7 +52,8 @@ export function MonitorTemplatesPage() {
   )
 }
 
-function TemplateForm({ template, onDone }: { template: MonitorTemplate | null; onDone: () => void }) {
+export function TemplateForm({ template, onDone }: { template: MonitorTemplate | null; onDone: () => void }) {
+  const monitor_action = useContext(CheckScope)
   const { t } = useT("monitors")
   const client = useQueryClient()
   const [name, setName] = useState(template?.name ?? "")
@@ -66,7 +68,7 @@ function TemplateForm({ template, onDone }: { template: MonitorTemplate | null; 
     .filter(Boolean)
   const mutation = useMutation({
     mutationFn: () => {
-      const body = { variable_names: variableNames, definition: JSON.parse(definition) }
+      const body = { monitor_action, variable_names: variableNames, definition: JSON.parse(definition) }
       const rows = Object.fromEntries(
         Object.entries(monitorVariables).map(([id, values]) => [id, Object.fromEntries(variableNames.map((variable) => [variable, values[variable] ?? ""]))])
       )

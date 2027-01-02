@@ -31,6 +31,8 @@ module Monitors
     def header
       {
         id: @run.id,
+        action_target: @run.monitor && ActionProvider.identity(@run.monitor),
+        action_focus: @run.monitor && ActionProvider.run_choice(@run).except(:label),
         state: @run.state,
         trigger: @run.trigger,
         dry_run: @run.dry_run?,

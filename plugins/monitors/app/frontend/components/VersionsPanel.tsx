@@ -98,7 +98,7 @@ export function VersionDiff({ monitorId, from, to }: { monitorId: number; from: 
   )
 }
 
-export function VersionsPanel({ monitorId }: { monitorId: number }) {
+export function VersionsPanel({ monitorId, compareOnly = false }: { monitorId: number; compareOnly?: boolean }) {
   const { t } = useT("monitors")
   const query = useQuery({ queryKey: [...MONITORS_QUERY_KEY, "versions", monitorId], queryFn: () => fetchMonitorVersions(monitorId), staleTime: 30_000 })
   const [from, setFrom] = useState<number | null>(null)
@@ -119,7 +119,7 @@ export function VersionsPanel({ monitorId }: { monitorId: number }) {
 
   return (
     <div className="space-y-4">
-      {pending.length > 0 ? (
+      {!compareOnly && pending.length > 0 ? (
         <section aria-label={t("approvals_aria")} className="space-y-3">
           <h3 className="text-sm font-medium text-text-primary">{t("approvals_heading")}</h3>
           {pending.map((version) => (

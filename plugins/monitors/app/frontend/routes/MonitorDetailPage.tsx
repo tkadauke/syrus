@@ -1,3 +1,4 @@
+import { useActionPublisher } from "@app/pluginSdk"
 import { useEffect, useState } from "react"
 import { useQuery } from "@tanstack/react-query"
 import { Link, useLocation } from "react-router-dom"
@@ -32,6 +33,9 @@ export function MonitorDetailPage({ monitorId }: { monitorId: number }) {
     queryFn: () => fetchMonitor(monitorId, failureId),
     staleTime: 30_000
   })
+  const failures = query.data?.failures
+  const focus = failureId && failures ? [...failures.open, ...failures.past].find((f) => String(f.id) === failureId)?.action_focus : undefined
+  useActionPublisher({ current: query.data?.monitor.action_target, focus })
   useEffect(() => {
     if (failureId && query.isSuccess) document.getElementById("failure-" + failureId)?.scrollIntoView?.({ block: "center" })
   }, [failureId, monitorId, query.isSuccess])

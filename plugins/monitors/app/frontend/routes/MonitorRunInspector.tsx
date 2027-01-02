@@ -1,3 +1,4 @@
+import { useActionPublisher } from "@app/pluginSdk"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { Link, useLocation, useNavigate } from "react-router-dom"
 import { Button } from "@app/components/Button"
@@ -20,6 +21,8 @@ export function MonitorRunInspector({ runId }: { runId: number }) {
   usePageTitle(t("inspector_heading", { id: runId }))
   useMonitorRunEvents()
   const query = useQuery({ queryKey: [...MONITORS_QUERY_KEY, "run", runId], queryFn: () => fetchMonitorRun(runId), staleTime: 30_000 })
+
+  useActionPublisher({ current: query.data?.run.action_target, focus: query.data?.run.action_focus })
 
   return (
     <Page.Root aria-label={t("inspector_aria")} gutter="responsive" size="wide">

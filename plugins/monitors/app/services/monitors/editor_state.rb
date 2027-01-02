@@ -13,6 +13,7 @@ module Monitors
       {
         monitor: {
           id: @monitor.id,
+          action_target: ActionProvider.identity(@monitor),
           name: @monitor.name,
           target_id: @monitor.target_id,
           interval_minutes: @monitor.interval_minutes,

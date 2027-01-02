@@ -5,6 +5,7 @@ module Api
         # run-again action and the artifact download.
         class MonitorRunsController < Syrus::Host::AppController
           before_action :require_monitors_enabled
+          include ::Monitors::ActionGuard
           before_action :find_run
 
           # Content types a browser may show inline. Everything else is sent as

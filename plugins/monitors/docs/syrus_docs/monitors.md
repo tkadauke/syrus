@@ -16,6 +16,24 @@ opens its detail page. A target or module opens its list with the matching row
 selected. Bookmark the URL to return to that entry without opening an editor
 or starting a run.
 
+## Actions
+
+Choose **Monitor** commands for the current monitor or select a monitor by name.
+The monitor page limits step, module, version, run and artifact choices to that
+monitor. A run inspector narrows evidence to the displayed run. **Dry run**
+opens a draft that cannot be saved from that screen. **Run now** and **Repeat
+run** start live checks after confirmation. A repeat uses the saved version
+of the chosen run.
+
+**Alert** commands act on monitor failures. Acknowledgement needs a reason.
+Starting an investigation and accepting or rejecting its proposal require
+write access to the target’s linked repository. If the selection changes,
+open Actions again and review the updated target.
+
+**Deploy monitor target** asks administrators for their API token and a revision
+already deployed. Announcing a changed revision starts all enabled after-deploy
+checks for the target. It does not deploy application code.
+
 ## Settings
 
 Under **Admin → Plugins → Monitors**: `runner_pool_size` (default 2, at most

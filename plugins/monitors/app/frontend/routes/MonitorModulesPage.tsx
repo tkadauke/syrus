@@ -1,4 +1,5 @@
-import { useState } from "react"
+import { CheckScope } from "../api/checkActions"
+import { useContext, useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { Link, useLocation } from "react-router-dom"
 import { Button } from "@app/components/Button"
@@ -75,14 +76,15 @@ export function MonitorModulesPage({ selectedId }: { selectedId?: string }) {
   )
 }
 
-function ModuleForm({ module: shared, onDone }: { module: ModuleRecord | null; onDone: () => void }) {
+export function ModuleForm({ module: shared, onDone }: { module: ModuleRecord | null; onDone: () => void }) {
+  const monitor_action = useContext(CheckScope)
   const { t } = useT("monitors")
   const queryClient = useQueryClient()
   const [name, setName] = useState(shared?.name ?? "")
   const [description, setDescription] = useState(shared?.description ?? "")
   const [source, setSource] = useState(shared?.source ?? "")
   const mutation = useMutation({
-    mutationFn: () => (shared ? updateModule(shared.id, { source }) : createModule({ name, description, source })),
+    mutationFn: () => (shared ? updateModule(shared.id, { monitor_action, source }) : createModule({ monitor_action, name, description, source })),
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: MONITORS_QUERY_KEY })
       onDone()

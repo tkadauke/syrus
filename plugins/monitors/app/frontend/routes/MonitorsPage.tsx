@@ -1,3 +1,4 @@
+import { MonitorActionPage } from "./MonitorActionPage"
 import { useLocation } from "react-router-dom"
 import { MonitorEditorPage } from "./MonitorEditorPage"
 import MonitorFailuresPage from "./MonitorFailuresPage"
@@ -18,6 +19,7 @@ const MONITOR_PATH = /^\/monitors\/(\d+)\/?$/
 export default function MonitorsPage() {
   const location = useLocation()
   const path = location.pathname.replace(/^\/app-shell/, "").replace(/^\/admin(?=\/monitors(?:\/|$))/, "") || "/"
+  if (path === "/monitors" && new URLSearchParams(location.search).has("command")) return <MonitorActionPage key={location.search} />
   const run = RUN_PATH.exec(path)
   if (run) return <MonitorRunInspector runId={Number(run[1])} />
 
