@@ -143,6 +143,7 @@ export function CredentialActionForm({ payload }: { payload: CredentialsPayload 
   const owned = account === String(payload.user.id)
   const test = action === "testGithub" || action === "testGemini"
   const clear = action === "clearCredential"
+  const clearLabel = clear ? payload.options.clearable_credentials.find((option) => option.value === target)?.label : undefined
   const submit = useMutation({
     gcTime: 0,
     mutationFn: async () => {
@@ -168,7 +169,7 @@ export function CredentialActionForm({ payload }: { payload: CredentialsPayload 
   const valid =
     action === "testGithub" ||
     (action === "testGemini" && owned && actions?.test_gemini) ||
-    (clear && owned && target && actions?.revision === revision && actions.clearable.includes(target)) ||
+    (clearLabel && owned && target && actions?.revision === revision && actions.clearable.includes(target)) ||
     (action === "createDesktop" && !payload.credential_status.api_tokens?.some((token) => token.id === null))
   return (
     <Surface className="space-y-3">
@@ -181,7 +182,7 @@ export function CredentialActionForm({ payload }: { payload: CredentialsPayload 
           className="space-y-3"
           onSubmit={async (event) => {
             event.preventDefault()
-            if (clear && !(await confirm({ message: t("accountActions.confirmClear", { name: target }), destructive: true }))) return
+            if (clear && !(await confirm({ message: t("accountActions.confirmClear", { name: clearLabel }), destructive: true }))) return
             submit.mutate()
           }}
         >
@@ -207,7 +208,7 @@ export function CredentialActionForm({ payload }: { payload: CredentialsPayload 
             variant={clear ? "danger" : "primary"}
             disabled={submit.isPending || (test && !value.trim()) || (needsRepository && !repository.trim())}
           >
-            {t("accountActions." + action)} {clear ? target : null}
+            {clear ? t("accountActions.clearNamedCredential", { name: clearLabel }) : t("accountActions." + action)}
           </Button>
         </form>
       ) : (

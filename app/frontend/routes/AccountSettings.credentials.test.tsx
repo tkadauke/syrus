@@ -84,7 +84,10 @@ function makePayload(
       codex_auth_modes: ["api_key", "chatgpt_login"],
       agent_max_turns: { min: 0, max: 1000 },
       recent_chats_group_size: { min: 1, max: 50 },
-      clearable_credentials: [],
+      clearable_credentials: [
+        { value: "github_token", label: "GitHub token" },
+        { value: "codex_api_key", label: "Codex API key" }
+      ],
       auto_approve_modes: [{ value: "never", label: "Never", preview: "No auto-approval." }],
       provider_routing_options: overrides.provider_routing_options ?? { agent_providers: [], effort_levels: [] }
     }
@@ -271,9 +274,19 @@ describe("CredentialsRoute (provider cards)", () => {
     expect(await screen.findByText(i18n.t("settings:accountActions.unavailable"))).toBeVisible()
   })
 
+  it("withholds clearing when the selected credential has no display label", async () => {
+    const payload = makePayload({ credential_status: { codex_api_key: true } })
+    payload.options.clearable_credentials = [{ value: "github_token", label: "GitHub token" }]
+    payload.credential_actions = { revision: "current", clearable: ["codex_api_key"], test_gemini: false }
+    mockRoutes(payload, { setupComplete: true })
+    renderCredentials("/credentials?action=clearCredential&target=codex_api_key&action_revision=current&action_account=1")
+    expect(await screen.findByText(i18n.t("settings:accountActions.unavailable"))).toBeVisible()
+    expect(document.body).not.toHaveTextContent("codex_api_key")
+  })
+
   it("keeps the clear selection through cancellation and confirmation", async () => {
-    const payload = makePayload({ credential_status: { github_token: true } })
-    payload.credential_actions = { revision: "current", clearable: ["github_token"], test_gemini: false }
+    const payload = makePayload({ credential_status: { codex_api_key: true } })
+    payload.credential_actions = { revision: "current", clearable: ["codex_api_key"], test_gemini: false }
     const fetch = mockRoutes(payload, { setupComplete: true })
     const fallback = fetch.getMockImplementation()!
     const writes: unknown[] = []
@@ -282,15 +295,17 @@ describe("CredentialsRoute (provider cards)", () => {
       writes.push(JSON.parse(String(init?.body)))
       return jsonResponse({})
     })
-    renderCredentials("/credentials?action=clearCredential&target=github_token&action_revision=current&action_account=1")
-    const clear = await screen.findByRole("button", { name: "Clear credential github_token" })
+    renderCredentials("/credentials?action=clearCredential&target=codex_api_key&action_revision=current&action_account=1")
+    const clear = await screen.findByRole("button", { name: "Clear Codex API key" })
     fireEvent.click(clear)
-    fireEvent.click(await screen.findByRole("button", { name: "Cancel" }))
+    const dialog = await screen.findByRole("dialog", { name: "Clear Codex API key from your account?" })
+    expect(document.body).not.toHaveTextContent("codex_api_key")
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }))
     expect(writes).toEqual([])
     fireEvent.click(clear)
     fireEvent.click(await screen.findByRole("button", { name: "Confirm" }))
     expect(await screen.findByText("Saved.")).toBeVisible()
-    expect(writes).toEqual([{ credential: "github_token", action_account: "1", action_revision: "current" }])
+    expect(writes).toEqual([{ credential: "codex_api_key", action_account: "1", action_revision: "current" }])
   })
 
   it("keeps pasted tokens in the dedicated test field and clears it after the probe", async () => {
