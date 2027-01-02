@@ -35,7 +35,8 @@ function change(key: "delete" | "publish" | "unpublish"): Run {
   return async ({ context, targets: [record] }) => {
     const query = new URLSearchParams({ action_account: String(context.account), action_revision: record.revision })
     const path = "/api/v1/app/memories/" + record.id + (key === "delete" ? "" : "/publish") + "?" + query
-    const result = key === "publish" ? await postJson<{ message: string }>(path) : await deleteJson<{ message: string }>(path)
+    const send = key === "publish" ? postJson : deleteJson
+    const result = await send<{ message: string }>(path)
     return { status: "completed", message: result.message, invalidate: ["memories"] }
   }
 }
