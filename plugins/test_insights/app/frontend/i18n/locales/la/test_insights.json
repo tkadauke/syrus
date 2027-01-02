@@ -6,6 +6,8 @@
     "error": "Actio defecit. Relationem renova et iterum conare.",
     "test": "Probatio",
     "analytics": "Analytica",
+    "duration": "{{ms}} ms",
+    "durationDelta": "Δ {{ms}} ms",
     "runtime": "Tempora probationum compara",
     "failed": "Probationes irritas elige",
     "compare": "Exitus probationum compara",
