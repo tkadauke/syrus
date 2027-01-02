@@ -158,23 +158,35 @@ RSpec.describe "Incident timeline", type: :request do
     payload = result.content.first.fetch(:text)
     expect(payload).to include("Earlier personal detail", "Current personal detail")
 
-    turn = ChatTurnJob.new
-    turn.instance_variable_set(:@chat, chat)
-    sink = turn.method(:record_agent_event)
-    sink.call("read", kind: "tool_call", tool_name: "mcp__syrus-chat-sidecar__read_incident_timeline", tool_use_id: "read")
-    sink.call("write", kind: "tool_call", tool_name: "syrus-chat-sidecar.write_incident_timeline",
-      tool_use_id: "write", tool_input: { "body" => "Draft personal detail" })
-    # Some providers emit only the correlation ID on results.
-    sink.call("result", kind: "tool_result", tool_use_id: "read", tool_result_content: payload)
-    sink.call("other", kind: "tool_result", tool_name: "other", tool_use_id: "other", tool_result_content: "public")
+    user.update!(claude_oauth_token: "oat-test", github_token: "ghp-test")
+    prompt = chat.messages.create!(role: "user", content: { text: "Review the timeline" })
+    runner = ->(log_sink:, **) {
+      log_sink.call("read", kind: "tool_call", tool_name: "mcp__syrus-chat-sidecar__read_incident_timeline", tool_use_id: "read")
+      log_sink.call("write", kind: "tool_call", tool_name: "syrus-chat-sidecar.write_incident_timeline",
+        tool_use_id: "write", tool_input: { "body" => "Draft personal detail" })
+      # Some providers emit only the correlation ID on results.
+      log_sink.call("result", kind: "tool_result", tool_use_id: "read", tool_result_content: payload)
+      log_sink.call("other", kind: "tool_result", tool_name: "other", tool_use_id: "other", tool_result_content: "public")
+      AgentInvocation::Result.new(turns: 1, exit_status: 0, timed_out: false, is_error: false,
+        outcome: "success", final_text: nil, session_id: nil)
+    }
+    allow(ChatTurnJob).to receive(:agent_runner).and_return(runner)
+    Dir.mktmpdir do |workspace|
+      chat.update!(workspace_path: workspace)
+      ChatTurnJob.perform_now(chat.id, prompt.id)
+    ensure
+      ChatMcpStdioFallback.reset_for_test!
+    end
     publish("redact", **edited, reason: "personal")
 
-    messages = chat.messages.order(:id).to_a
-    expect(messages.size).to eq(4)
-    expect(messages.last.content.fetch("content")).to eq("public")
+    messages = chat.messages.reload.to_a
+    expect(messages.map { |message| [ message.role, message.tool_use_id ] }).to include(
+      %w[tool_use read], %w[tool_use write], %w[tool_result read]
+    )
+    expect(chat.messages.find_by!(role: "tool_result", tool_use_id: "other").content.fetch("content")).to eq("public")
     expect(messages.map(&:content).to_json).not_to include("personal detail")
     expect(App::ChatMessagePayload.messages(messages, repository: repo).to_json).not_to include("personal detail")
-    messages.first(3).each do |message|
+    messages.select { |message| %w[read write].include?(message.tool_use_id) }.each do |message|
       get "/api/v1/app/chats/#{chat.id}/messages/#{message.id}/content"
       expect(response.status).to eq(200)
       expect(response.body).not_to include("personal detail")
