@@ -225,3 +225,35 @@ describe("ConnectedAccountsAdmin", () => {
     })
   })
 })
+
+it("keeps removal scoped to the reviewed instance account and rejects a stale link", async () => {
+  const original = window.location.href
+  const url = "/admin/connected_accounts?operation=remove_account&account=7&revision="
+  const deletes: string[] = []
+  vi.spyOn(window, "fetch").mockImplementation(async (input, init) => {
+    if (init?.method === "DELETE") {
+      deletes.push(String(input))
+      return jsonResponse({})
+    }
+    if (String(input).endsWith("/provider_configs")) return jsonResponse({ providers: [{ provider_key: "delivery", authorization_kind: "token" }] })
+    return jsonResponse({
+      providers: [{ key: "delivery", display_name: "Delivery" }],
+      accounts: [{ id: 7, revision: "2", display_label: "Current account", provider: "delivery", status: "connected" }]
+    })
+  })
+  try {
+    window.history.replaceState(null, "", url + "1")
+    renderPage()
+    await screen.findByText("operations.unavailable")
+    expect(screen.queryByRole("button", { name: "Disconnect" })).toBeNull()
+    window.history.replaceState(null, "", url + "2")
+    renderPage()
+    const button = await screen.findByRole("button", { name: "Disconnect" })
+    expect(deletes).toEqual([])
+    fireEvent.click(button)
+    await screen.findByText("operations.removed")
+    expect(deletes).toEqual(["/api/v1/app/admin/connected_accounts/instance_accounts/7?revision=2"])
+  } finally {
+    window.history.replaceState(null, "", original)
+  }
+})

@@ -581,6 +581,11 @@ Rails.application.routes.draw do
           get "queue/:tab", to: "queue#show", as: :queue, constraints: { tab: /active|pending|failed|recurring|workers/ }
           post "queue/reap_stale_runs", to: "queue#reap_stale_runs"
           get "stuck", to: "stuck#index"
+          %w[force_fail override_dependencies release_hold revoke_invitation pause_user resume_user
+             start_task pause_task resume_task cancel_task dismiss_task cleanup_workspace retry_step
+             probe_provider probe_options].each do |operation|
+            post "operations/#{operation}", to: "operations##{operation}"
+          end
           post "provider_routing_holds/:id/release", to: "provider_routing_holds#release"
           post "jobs/:job_id/dependencies/override", to: "job_metadata#override_dependencies", constraints: { job_id: /[a-zA-Z0-9_-]+/ }
           post "jobs/:job_id/force_fail", to: "job_lifecycle#force_fail", constraints: { job_id: /[a-zA-Z0-9_-]+/ }

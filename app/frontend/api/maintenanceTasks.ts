@@ -3,6 +3,7 @@ import { getJson, postJson } from "./client"
 export type MaintenanceTaskState = "pending" | "running" | "paused" | "succeeded" | "failed" | "cancelled" | "dismissed" | "not_needed"
 
 export type MaintenanceTask = {
+  action_revision?: string
   id: number
   definition_key: string
   task_key: string

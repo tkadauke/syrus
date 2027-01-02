@@ -227,6 +227,7 @@ export type JobRecord = {
     blocked_reason: string | null
   } | null
   created_at: string | null
+  action_revision?: string
   updated_at: string | null
   started_at: string | null
   finished_at: string | null

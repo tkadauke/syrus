@@ -4,6 +4,13 @@ import { registerActions } from "./providers"
 import { actionHarness, book, fixtureCommand, scope } from "./testing"
 import { adapter, type Choice, type Provider } from "./types"
 
+// The fixture exercises registered owners in isolation. Discovered product
+// providers have independent reads and server permissions.
+vi.mock("./providers", async (original) => {
+  const actual = await original<typeof import("./providers")>()
+  return { ...actual, providers: (enabled: string[]) => actual.providers(enabled).filter(({ id }) => !id.startsWith("core.")) }
+})
+
 vi.mock("../api/client", async (original) => ({ ...(await original<typeof import("../api/client")>()), postJson: vi.fn() }))
 
 beforeEach(() => {

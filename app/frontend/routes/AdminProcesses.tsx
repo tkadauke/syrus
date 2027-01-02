@@ -1,3 +1,4 @@
+import { useAdminTarget } from "../actions/useAdminTarget"
 import { RelativeTimestamp } from "../components/RelativeTimestamp"
 import { SectionHeading } from "../components/Heading"
 import { routePrefix, withRoutePrefix } from "../lib/routing"
@@ -123,6 +124,7 @@ export function AdminProcessDetail() {
     staleTime: 0,
     refetchInterval: (query) => (query.state.data && !query.state.data.finished_at ? 5_000 : false)
   })
+  useAdminTarget("process", process.data)
 
   return (
     <Page.Root aria-label={t("processes.aria_detail")} gutter="responsive" size="medium">

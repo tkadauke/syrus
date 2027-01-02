@@ -219,6 +219,7 @@ module Admin
       def serialize(process, include_host_metrics: false)
         payload = {
           id: process.id,
+          action_revision: process.updated_at.iso8601(6),
           kind: process.kind,
           command: process.redacted_command,
           workdir: process.workdir,

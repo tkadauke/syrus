@@ -17,6 +17,7 @@ export type SpawnedProcessUser = {
 }
 
 export type SpawnedProcessPayload = {
+  action_revision?: string
   id: number
   kind: string
   command: string

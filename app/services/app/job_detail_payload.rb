@@ -481,6 +481,7 @@ module App
         active_repair_work: active_repair_work_json(active_repair_work),
         created_at: iso8601(@job.created_at),
         updated_at: iso8601(@job.updated_at),
+        action_revision: @user.admin? ? Actions::AdminTargets.job_revision(@job) : nil,
         started_at: iso8601(@job.started_at),
         finished_at: iso8601(@job.finished_at),
         delivery_status: DeliveryStatus.for(job: @job, policy: delivery_policy),

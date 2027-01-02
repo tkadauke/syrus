@@ -1,3 +1,4 @@
+import { useAdminTarget } from "../actions/useAdminTarget"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { useState } from "react"
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom"
@@ -128,6 +129,7 @@ export function AdminMaintenanceTaskDetail() {
     staleTime: 0,
     refetchInterval: POLL_INTERVAL_MS
   })
+  useAdminTarget("maintenance_task", detail.data)
   const action = useMutation({
     mutationFn: (name: "start" | "pause" | "resume" | "cancel" | "dismiss") => runMaintenanceTaskAction(id || "", name),
     onSettled: () =>

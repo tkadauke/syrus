@@ -1,0 +1,21 @@
+en:
+  admin_operations:
+    no_secret: "No stored secret is available to clear."
+    no_archive: "No retention archive is available to download."
+    unavailable: "This record changed or is no longer eligible. Refresh and try again."
+    token_required: "Connect a GitHub token before reporting an issue."
+    register_first: "Register a GitHub App first."
+de:
+  admin_operations:
+    no_secret: "Es gibt kein gespeichertes Geheimnis zum Löschen."
+    no_archive: "Es gibt kein Aufbewahrungsarchiv zum Herunterladen."
+    unavailable: "Der Eintrag wurde geändert oder ist nicht mehr geeignet. Lade die Seite neu."
+    token_required: "Verbinde zuerst ein GitHub-Token, um ein Problem zu melden."
+    register_first: "Registriere zuerst eine GitHub App."
+la:
+  admin_operations:
+    no_secret: "Nullum secretum servatum deleri potest."
+    no_archive: "Nullum archivum retentionis detrahi potest."
+    unavailable: "Index mutatus est aut iam non aptus est. Renova et iterum tempta."
+    token_required: "Signum GitHub coniunge antequam quaestionem nunties."
+    register_first: "Primum applicationem GitHub inscribe."
