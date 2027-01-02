@@ -88,6 +88,6 @@ export type SpendingPayload = {
   }>
 }
 
-export function fetchSpending(search = "") {
-  return getJson<SpendingPayload>(`/api/v1/app/insights/spending${search}`)
+export function fetchSpending(search = "", signal?: AbortSignal) {
+  return getJson<SpendingPayload>(`/api/v1/app/insights/spending${search}`, { signal })
 }

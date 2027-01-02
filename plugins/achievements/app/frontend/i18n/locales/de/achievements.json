@@ -1,4 +1,14 @@
 {
+  "commands": {
+    "actions": "Aktionen",
+    "error": "Die Aktion ist fehlgeschlagen. Lade den Bericht neu und versuche es erneut.",
+    "award": "Auszeichnung",
+    "acknowledge": "Auszeichnung bestätigen",
+    "replay": "Feier erneut abspielen",
+    "reset": "Bestätigungen zurücksetzen",
+    "confirmReset": "Alle deine Bestätigungen für persönliche und instanzweite Auszeichnungen löschen? Andere Nutzer sind nicht betroffen.",
+    "none": "Hier gibt es keine passenden Auszeichnungen."
+  },
   "nav_achievements": "Erfolge",
   "nav_workbench": "Achievements-Werkbank",
   "title": "Erfolge",

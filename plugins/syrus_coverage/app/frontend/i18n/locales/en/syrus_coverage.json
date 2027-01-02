@@ -1,4 +1,13 @@
 {
+  "commands": {
+    "actions": "Actions",
+    "error": "The action failed. Refresh the report and try again.",
+    "test": "Test",
+    "preview": "Preview coverage report",
+    "uncovered": "Highlight uncovered lines",
+    "noMap": "Line coverage is unavailable.",
+    "none": "No uncovered lines."
+  },
   "coverage_title": "Coverage",
   "coverage_unavailable": "Coverage data not available for this workflow.",
   "coverage_lines": "Lines",

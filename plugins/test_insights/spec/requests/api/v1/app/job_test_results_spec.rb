@@ -38,6 +38,43 @@ RSpec.describe "App API job test results", type: :request do
   end
 
   describe "GET /api/v1/app/jobs/:job_id/test_results" do
+    it "binds a failing case to its grader revision and rejects replaced evidence" do
+      job = Factories.job_with_run(user: user, repository: repo)
+      run = job.initial_run
+      run.update!(head_sha: "a" * 40)
+      result = build_test_run(run: run)
+      failed = build_test_case(test_run: result, status: "failed")
+      path = "/api/v1/app/jobs/#{job.id}/test_results"
+      get path, params: { paginate_cases: true }
+      body = parse_body
+      expect(body["test_runs"].first).to include("head_sha" => run.head_sha, "id" => result.id)
+      expect(body.dig("suites", 0, "test_cases", 0)).to include("id" => failed.id, "test_run_id" => result.id)
+      expect(body["repository_id"]).to eq(repo.id)
+      result.update!(duration_ms: 10)
+      get path, params: { paginate_cases: true, revision: body.fetch("revision") }
+      expect(response).to have_http_status(:conflict)
+    end
+
+    it "pairs cases by identity within the authorized Job and rejects an unrelated baseline" do
+      job = Factories.job_with_run(user: user, repository: repo)
+      base = build_test_run(run: job.initial_run)
+      step = Step.create!(workflow: job.workflows.first, kind: "implement", position: 1, state: "queued")
+      current = build_test_run(run: Factories.run(job: job, step: step, state: "skipped"))
+      identity = TestInsights::TestIdentity.create!(repository: repo, suite_name: "MySpec", name: "same",
+        fingerprint: TestInsights::TestIdentity.fingerprint_for(suite_name: "MySpec", name: "same"))
+      build_test_case(test_run: base, name: "same", duration_ms: 15).update!(test_identity: identity)
+      build_test_case(test_run: current, name: "same", duration_ms: 31, status: "failed").update!(test_identity: identity)
+      path = "/api/v1/app/jobs/#{job.id}/test_results"
+      get path, params: { paginate_cases: true }
+      query = { paginate_cases: true, result: current.id, baseline: base.id, revision: parse_body.fetch("revision") }
+      get path, params: query
+      expect(parse_body.fetch("comparison").sole).to include("previous" => { "duration_ms" => 15, "status" => "passed" },
+        "latest" => { "duration_ms" => 31, "status" => "failed" })
+      unrelated = build_test_run(run: Factories.job_with_run(user: user, repository: repo).initial_run)
+      get path, params: query.merge(baseline: unrelated.id)
+      expect(response).to have_http_status(:conflict)
+    end
+
     it "returns empty test_runs when no test runs exist for the job" do
       job = Factories.job_with_run(user: user, repository: repo)
 

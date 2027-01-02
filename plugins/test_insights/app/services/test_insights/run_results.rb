@@ -119,6 +119,9 @@ module TestInsights
         run_id: run&.id,
         grader_name: @grader_name,
         test_runs: test_runs.map { |test_run| run_aggregate_payload(test_run) },
+        baselines: TestRun.for_job(job).where.not(id: test_runs.map(&:id))
+          .where(grader_name: test_runs.map(&:grader_name)).order(id: :desc).limit(40)
+          .includes(run: { step: :workflow }).map { |test_run| run_aggregate_payload(test_run) },
         suites: paginated_suite_payloads(cases, flakiness_by_pair, suite_counts),
         available_suites: base_scope.distinct.order(:suite_name).pluck(:suite_name),
         pagination: {
@@ -146,6 +149,8 @@ module TestInsights
       {
         id: test_run.id,
         type: "TestRun",
+        head_sha: test_run.run.head_sha,
+        revision: [ test_run.run.entity_revision, test_run.updated_at.iso8601(6) ].join("-"),
         grader_name: test_run.grader_name,
         total_count: test_run.total_count,
         passed_count: test_run.passed_count,
@@ -312,6 +317,7 @@ module TestInsights
       fdata = flakiness_by_pair[[ test_case.suite_name, test_case.name ]]
       payload = {
         id: test_case.id,
+        test_run_id: test_case.test_run_id,
         type: "TestCase",
         name: test_case.name,
         suite_name: test_case.suite_name,

@@ -1,3 +1,4 @@
+import { SpendingTrend } from "../SpendingTrend"
 import { withRoutePrefix } from "@app/lib/routing"
 import { formatCurrency } from "@app/lib/format"
 import { FilterBar } from "@app/components/FilterBar"
@@ -89,15 +90,7 @@ function SpendingInsights({ payload, pathname, search }: { payload: SpendingPayl
         />
       </section>
 
-      <Section.Root aria-label={t("trend_aria")}>
-        <div className="mb-3 flex items-center justify-between gap-3">
-          <SectionHeading>{t("trend")}</SectionHeading>
-          <Text as="span" variant="caption" tone="muted">
-            {t("trend_days", { count: payload.trend.length })}
-          </Text>
-        </div>
-        <TrendChart points={payload.trend} />
-      </Section.Root>
+      <SpendingTrend key={search} payload={payload} pathname={pathname} search={search} Chart={TrendChart} />
 
       <div className="grid gap-5 xl:grid-cols-2">
         <BreakdownTable

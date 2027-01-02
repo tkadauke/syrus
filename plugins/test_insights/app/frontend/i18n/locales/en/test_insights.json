@@ -1,4 +1,20 @@
 {
+  "commands": {
+    "stale": "These test results have changed.",
+    "latest": "View latest results",
+    "actions": "Actions",
+    "error": "The action failed. Refresh the report and try again.",
+    "test": "Test",
+    "analytics": "Analytics",
+    "runtime": "Compare test runtimes",
+    "failed": "Filter failed tests",
+    "compare": "Compare test results",
+    "inspect": "Inspect job test results",
+    "file": "File job for failing test",
+    "fix": "Fix failing test {{name}}",
+    "noPair": "Two runs of the same grader are required.",
+    "noFailure": "No failed tests on this page."
+  },
   "tab_tests": "Tests",
   "tests_load_error": "Unable to load test results.",
   "tests_empty": "No test results available.",

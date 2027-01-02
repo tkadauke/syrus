@@ -1,4 +1,11 @@
 {
+  "commands": {
+    "actions": "Actiones",
+    "error": "Actio defecit. Relationem renova et iterum conare.",
+    "analytics": "Analytica",
+    "explain": "Eventum efficientiae explica",
+    "noSample": "Exemplum SQL deest."
+  },
   "page_title_performance": "Celeritas — Administratio",
   "page_title_tool_cards": "Index Chartarum Instrumentorum — Administratio",
   "page_title_artifact_renderers": "Index Redditorum Reliquiarum — Administratio",

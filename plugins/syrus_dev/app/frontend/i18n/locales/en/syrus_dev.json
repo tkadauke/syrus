@@ -1,4 +1,11 @@
 {
+  "commands": {
+    "actions": "Actions",
+    "error": "The action failed. Refresh the report and try again.",
+    "analytics": "Analytics",
+    "explain": "Explain performance event",
+    "noSample": "No SQL sample is available."
+  },
   "page_title_performance": "Performance — Admin",
   "page_title_tool_cards": "Tool Card Catalog — Admin",
   "page_title_artifact_renderers": "Artifact Renderer Catalog — Admin",

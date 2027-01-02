@@ -12,6 +12,21 @@ RSpec.describe "API: /api/v1/app/workflows/:workflow_id/coverage_hit_map", type:
     job.workflows.first
   end
 
+  it "rejects the card's revision after the hit map is replaced" do
+    sign_in_as(user)
+    workflow = workflow_for(user)
+    SyrusCoverage::Artifact.write!(workflow, { "hit_map_attached" => true })
+    SyrusCoverage::HitMap.store!(workflow, { "a.rb" => { "1" => 0 } })
+    props = SyrusCoverage::UiSlots.job_panels(workflow.job.reload).sole.fetch(:props)
+    expect(props[:workflowId]).to eq(workflow.id)
+    path = "/api/v1/app/workflows/#{workflow.id}/coverage_hit_map"
+    get path, params: { file: "a.rb", revision: props.fetch(:revision) }
+    expect(parse_body["lines"]).to eq("1" => 0)
+    SyrusCoverage::HitMap.store!(workflow, { "a.rb" => { "1" => 1 } })
+    get path, params: { file: "a.rb", revision: props.fetch(:revision) }
+    expect(response).to have_http_status(:conflict)
+  end
+
   it "returns hit_map_attached: false when no blob is attached" do
     sign_in_as(user)
     workflow = workflow_for(user)

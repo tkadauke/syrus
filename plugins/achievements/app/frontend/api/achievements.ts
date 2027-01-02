@@ -43,11 +43,13 @@ export type LockedAchievement =
   | { hidden: false; key: string; scope: AchievementScope; category: string; rarity: string; presentation: AchievementPresentation }
 
 export type AchievementsPayload = {
+  action_revision?: string
   achievements: AchievementUnlock[]
   locked: LockedAchievement[]
 }
 
 export type ProfileAchievementsPayload = {
+  action_revision?: string
   achievements: ProfileAchievementUnlock[]
   owner: boolean
 }
@@ -73,14 +75,14 @@ export function fetchPendingAchievements(subject?: { type: string; id: number })
   return getJson<{ achievements: AchievementUnlock[] }>(`${BASE}/pending${query}`)
 }
 
-export function acknowledgeAchievement(id: number) {
-  return postJson<{ achievement: AchievementUnlock }>(`${BASE}/${id}/acknowledge`)
+export function acknowledgeAchievement(id: number, revision?: string) {
+  return postJson<{ achievement: AchievementUnlock }>(`${BASE}/${id}/acknowledge`, revision ? { action_revision: revision } : undefined)
 }
 
-export function replayAchievement(id: number) {
-  return postJson<{ achievement: AchievementUnlock }>(`${BASE}/${id}/replay`)
+export function replayAchievement(id: number, revision?: string) {
+  return postJson<{ achievement: AchievementUnlock }>(`${BASE}/${id}/replay`, revision ? { action_revision: revision } : undefined)
 }
 
-export function resetAchievementAcknowledgments() {
-  return postJson<{ reset: number }>(`${BASE}/reset_acknowledgments`)
+export function resetAchievementAcknowledgments(revision?: string) {
+  return postJson<{ reset: number }>(`${BASE}/reset_acknowledgments`, revision ? { action_revision: revision } : undefined)
 }
