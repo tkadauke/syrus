@@ -46,3 +46,4 @@ export type {
   Invocation as ActionInvocation,
   Result as ActionResult
 } from "./actions/types"
+export * from "./shortcuts"
