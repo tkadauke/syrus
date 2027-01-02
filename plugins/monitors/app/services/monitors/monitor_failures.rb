@@ -26,6 +26,7 @@ module Monitors
     def self.entry(failure)
       {
         id: failure.id,
+        action_focus: ActionProvider.alert_choice(failure).except(:label),
         failure_id: failure.id,
         incident_id: failure.id,
         state: failure.state,
@@ -58,6 +59,6 @@ module Monitors
       id if id&.positive? && id.to_s == value
     end
 
-    def scope = Failure.where(monitor_id: @monitor.id).includes(:investigation, monitor: :target)
+    def scope = Failure.where(monitor_id: @monitor.id).includes(:investigation, monitor: [ :target, :template ])
   end
 end

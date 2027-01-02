@@ -1,5 +1,8 @@
 de:
   monitors:
+    actions:
+      busy: Ein Durchlauf ist bereits aktiv.
+      stale: Die Auswahl hat sich geändert. Wähle die Aktion erneut.
     navigation:
       root: Monitore
       monitor: Monitor

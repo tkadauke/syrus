@@ -44,6 +44,7 @@ module Monitors
       version = @monitor.current_version
       {
         id: @monitor.id,
+        action_target: ActionProvider.identity(@monitor),
         name: @monitor.name,
         state: summary.state,
         enabled: @monitor.enabled?(@now),

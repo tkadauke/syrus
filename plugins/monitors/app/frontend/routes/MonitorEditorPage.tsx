@@ -1,4 +1,6 @@
-import { useEffect, useMemo, useState } from "react"
+import { useActionPublisher } from "@app/pluginSdk"
+import { CheckScope } from "../api/checkActions"
+import { useContext, useEffect, useMemo, useRef, useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { Link, useLocation, useNavigate } from "react-router-dom"
 import { Button } from "@app/components/Button"
@@ -44,7 +46,9 @@ const NEW_DEFINITION = { steps: [], teardown: [], modules: [], variables: {} }
 // run, and a change that loosens a check is held for an operator's approval.
 export function MonitorEditorPage({ monitorId }: { monitorId?: number }) {
   const { t } = useT("monitors")
-  usePageTitle(monitorId ? t("editor_heading_edit") : t("editor_heading_new"))
+  const action = useContext(CheckScope)
+  const heading = action?.key === "dry_run" ? t("actions.dry_run") : monitorId ? t("editor_heading_edit") : t("editor_heading_new")
+  usePageTitle(heading)
   const options = useQuery({ queryKey: [...MONITORS_QUERY_KEY, "options"], queryFn: fetchEditorOptions, staleTime: 30_000 })
   const state = useQuery({
     queryKey: [...MONITORS_QUERY_KEY, "editor", monitorId],
@@ -53,14 +57,21 @@ export function MonitorEditorPage({ monitorId }: { monitorId?: number }) {
     staleTime: 0,
     gcTime: 0
   })
+  useActionPublisher({ current: state.data?.monitor.action_target })
   const loading = options.isPending || (monitorId !== undefined && state.isPending)
   const failed = options.isError || state.isError
+  if (action && state.isSuccess && state.data.monitor.action_target?.revision !== action.target?.revision)
+    return (
+      <Notice role="alert" tone="danger">
+        {t("actions.stale")}
+      </Notice>
+    )
 
   return (
     <Page.Root aria-label={t("editor_aria")} gutter="responsive" size="wide">
       <Page.Header>
         <BackLink monitorId={monitorId} />
-        <PageHeading>{monitorId ? t("editor_heading_edit") : t("editor_heading_new")}</PageHeading>
+        <PageHeading>{heading}</PageHeading>
       </Page.Header>
       {loading && !failed ? <Notice>{t("loading")}</Notice> : null}
       {failed ? <Notice tone="danger">{t("editor_error_loading")}</Notice> : null}
@@ -87,6 +98,7 @@ function initialDraft(options: EditorOptions, state: EditorState | undefined): D
 function Editor({ monitorId, options, state }: { monitorId?: number; options: EditorOptions; state?: EditorState }) {
   const { t } = useT("monitors")
   const navigate = useNavigate()
+  const monitor_action = useContext(CheckScope)
   const prefix = routePrefix(useLocation().pathname)
   const queryClient = useQueryClient()
   const [draft, setDraft] = useState<Draft>(() => initialDraft(options, state))
@@ -101,7 +113,8 @@ function Editor({ monitorId, options, state }: { monitorId?: number; options: Ed
   const definitionChanged = monitorId === undefined || key !== initial
 
   const dryRunMutation = useMutation({
-    mutationFn: () => startDryRun({ target_id: Number(draft.targetId), definition: built.definition }),
+    mutationFn: () =>
+      startDryRun({ monitor_action: monitor_action && { ...monitor_action, key: "dry_run" }, target_id: Number(draft.targetId), definition: built.definition }),
     onSuccess: ({ run }) => setDryRun({ runId: run.id, key })
   })
   // The dry run counts only for the exact definition and target it ran.
@@ -123,10 +136,10 @@ function Editor({ monitorId, options, state }: { monitorId?: number; options: Ed
       if (monitorId === undefined) {
         return createMonitor({ name: draft.name, target_id: Number(draft.targetId), definition: built.definition, settings: built.settings })
       }
-      return updateMonitor(monitorId, { settings: built.settings, ...(definitionChanged ? { definition: built.definition } : {}) })
+      return updateMonitor(monitorId, { monitor_action, settings: built.settings, ...(definitionChanged ? { definition: built.definition } : {}) })
     },
     onSuccess: async (outcome) => {
-      await queryClient.invalidateQueries({ queryKey: MONITORS_QUERY_KEY })
+      await queryClient.invalidateQueries({ queryKey: MONITORS_QUERY_KEY, refetchType: monitor_action ? "none" : "active" })
       if (outcome.held_for_approval) setSaved(outcome)
       else navigate(withRoutePrefix(`/monitors/${outcome.monitor_id}`, prefix))
     }
@@ -147,9 +160,15 @@ function Editor({ monitorId, options, state }: { monitorId?: number; options: Ed
   const addStep = (phase: "steps" | "teardown") => setDraft((previous) => ({ ...previous, [phase]: [...previous[phase], emptyStep(freshStepId(previous))] }))
   const setSettings = (changes: Partial<Draft["settings"]>) => setDraft((previous) => ({ ...previous, settings: { ...previous.settings, ...changes } }))
 
-  const hasTarget = draft.targetId !== ""
+  const selectedTarget = options.targets.find((target) => String(target.id) === draft.targetId)
+  const hasTarget = !!selectedTarget
+  const dryOnly = monitor_action?.key === "dry_run"
+  const drySection = useRef<HTMLElement>(null)
+  useEffect(() => {
+    if (dryOnly) drySection.current?.scrollIntoView?.({ block: "center" })
+  }, [dryOnly])
   const canDryRun = hasTarget && built.errors.length === 0 && built.definition.steps.length > 0
-  const canSave = built.errors.length === 0 && hasTarget && (monitorId !== undefined || draft.name.trim() !== "") && (!definitionChanged || passed)
+  const canSave = !dryOnly && built.errors.length === 0 && hasTarget && (monitorId !== undefined || draft.name.trim() !== "") && (!definitionChanged || passed)
 
   return (
     <form
@@ -265,9 +284,20 @@ function Editor({ monitorId, options, state }: { monitorId?: number; options: Ed
 
       <LocalErrors errors={built.errors} />
 
-      <section aria-label={t("editor_section_dry_run")} className="space-y-3 rounded-[var(--radius-panel)] border border-border bg-surface p-4">
+      <section
+        ref={drySection}
+        aria-label={t("editor_section_dry_run")}
+        className="space-y-3 rounded-[var(--radius-panel)] border border-border bg-surface p-4"
+      >
         <h2 className="text-base font-medium text-text-primary">{t("editor_section_dry_run")}</h2>
-        <p className="text-sm text-text-muted">{definitionChanged ? t("editor_dry_run_required") : t("editor_dry_run_not_needed")}</p>
+        {dryOnly && selectedTarget && (
+          <p className="break-words text-sm">
+            {draft.name} · {selectedTarget.name} · {selectedTarget.base_url}
+          </p>
+        )}
+        <p className="text-sm text-text-muted">
+          {dryOnly ? t("actions.dry_hint") : definitionChanged ? t("editor_dry_run_required") : t("editor_dry_run_not_needed")}
+        </p>
         <Button disabled={!canDryRun || dryRunMutation.isPending} onClick={() => dryRunMutation.mutate()} type="button" variant="secondary">
           {dryRunMutation.isPending ? t("editor_dry_run_starting") : t("editor_dry_run")}
         </Button>
@@ -278,12 +308,14 @@ function Editor({ monitorId, options, state }: { monitorId?: number; options: Ed
       {saveMutation.isError ? <RefusalList error={saveMutation.error} fallback={t("editor_save_error")} /> : null}
       {saved ? <HeldNotice outcome={saved} /> : null}
 
-      <div className="flex flex-wrap items-center gap-3">
-        <Button disabled={!canSave || saveMutation.isPending} type="submit" variant="primary">
-          {saveMutation.isPending ? t("editor_saving") : monitorId === undefined ? t("editor_create") : t("editor_save")}
-        </Button>
-        {definitionChanged && !passed ? <span className="text-xs text-text-muted">{t("editor_save_needs_dry_run")}</span> : null}
-      </div>
+      {!dryOnly && (
+        <div className="flex flex-wrap items-center gap-3">
+          <Button disabled={!canSave || saveMutation.isPending} type="submit" variant="primary">
+            {saveMutation.isPending ? t("editor_saving") : monitorId === undefined ? t("editor_create") : t("editor_save")}
+          </Button>
+          {definitionChanged && !passed ? <span className="text-xs text-text-muted">{t("editor_save_needs_dry_run")}</span> : null}
+        </div>
+      )}
     </form>
   )
 }

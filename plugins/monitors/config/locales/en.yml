@@ -1,5 +1,8 @@
 en:
   monitors:
+    actions:
+      busy: A run is already in progress.
+      stale: The selection changed. Choose the action again.
     navigation:
       root: Monitors
       monitor: Monitor

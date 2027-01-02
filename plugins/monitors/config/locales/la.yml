@@ -1,5 +1,8 @@
 la:
   monitors:
+    actions:
+      busy: Probatio iam agitur.
+      stale: Selectio mutata est. Actionem iterum elige.
     navigation:
       root: Monitores
       monitor: Monitor
