@@ -58,7 +58,7 @@ const previewCapabilityApi = vi.hoisted(() => ({
   fetchBrokeredRequest: vi.fn()
 }))
 vi.mock("../../api/previewCapabilities", async (importOriginal) => ({
-  ...await importOriginal<typeof import("../../api/previewCapabilities")>(),
+  ...(await importOriginal<typeof import("../../api/previewCapabilities")>()),
   ...previewCapabilityApi
 }))
 
@@ -1584,7 +1584,11 @@ describe("MediaGallery images", () => {
       String(input) === url ? new Response(new Uint8Array([1, 2, 3])) : new Response(null, { status: 404 })
     )
     vi.mocked(uploadChatAttachment).mockImplementation(async (_chatId, file) => ({
-      id: 91, name: file.name, mime_type: file.type, size: file.size, url: "/uploads/91"
+      id: 91,
+      name: file.name,
+      mime_type: file.type,
+      size: file.size,
+      url: "/uploads/91"
     }))
   }
 
