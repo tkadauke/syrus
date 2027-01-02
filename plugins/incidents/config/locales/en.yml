@@ -1,5 +1,6 @@
 en:
   incidents:
+    graph_append: "Appended observations · %{count}"
     graph_edit: "Edited graph"
     graph_archive: "Archived graph"
     graph_restore: "Restored v%{version}"

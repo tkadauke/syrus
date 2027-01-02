@@ -1,3 +1,5 @@
+import { MemoryRouter } from "react-router-dom"
+import { graphCard } from "./graphCard"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import { afterEach, expect, it, vi } from "vitest"
@@ -284,9 +286,12 @@ it.each([false, true])("resets inspection when the latest revision replaces hidd
   )
   fireEvent.click(await screen.findByRole("button", { name: "Read" }))
   fireEvent.change(screen.getByLabelText("Time range"), { target: { value: "5" } })
+  fireEvent.click(screen.getByRole("button", { name: "Expand graph" }))
   version++
   await client.invalidateQueries()
-  await screen.findByRole("button", { name: /v2/ })
+  const expanded = within(screen.getByRole("dialog"))
+  await expanded.findByRole("button", { name: /v2/ })
+  fireEvent.click(expanded.getByRole("button", { name: "Close" }))
   expect(screen.getByRole("button", { name: "Read" })).toHaveAttribute("aria-pressed", "true")
   expect(screen.getByLabelText("Time range")).toHaveValue("0")
   expect(screen.getByText(/Chat agent · User #5/)).toBeVisible()
@@ -458,4 +463,63 @@ it("continues labeling dense milestones after skipping nearby annotations", () =
   const chart = within(screen.getByRole("img", { name: "Latency" }))
   expect(chart.getAllByText(/Awaiting a decision/)[0]).toBeVisible()
   expect(chart.getAllByText(/00:00:[3-5]|00:01:00/).length).toBeGreaterThan(0)
+})
+
+it("keeps an editable request pinned to the inspected version until explicitly sent", async () => {
+  const client = new QueryClient()
+  const sent: unknown[] = []
+  let version = 2
+  vi.spyOn(window, "fetch").mockImplementation(async (url, init) => {
+    if (init?.method === "POST") {
+      sent.push([String(url), JSON.parse(String(init.body))])
+      return jsonResponse({ redirect_to: "/chats/1" })
+    }
+    const graph = {
+      id: 42,
+      version,
+      title: "Latency",
+      caption: "Spike",
+      source: "Metrics",
+      plot: "line",
+      unit: "ms",
+      author: "Rae",
+      created_at: "2026-01-01T00:00:00Z",
+      series: [{ name: "Read", unit: "ms", points: [[1000, 5]] }]
+    }
+    return jsonResponse({ graphs: [graph], graph, latest: version, audience: "current", writable: true })
+  })
+  render(
+    <MemoryRouter>
+      <QueryClientProvider client={client}>
+        <Graphs reference="INC-7" repositories={[{ id: 8, slug: "org/api" }]} />
+      </QueryClientProvider>
+    </MemoryRouter>
+  )
+  fireEvent.click(await screen.findByRole("button", { name: "Ask an agent" }))
+  fireEvent.change(screen.getByLabelText("Request"), { target: { value: "Check recovery once" } })
+  version++
+  await client.invalidateQueries()
+  expect(await screen.findByRole("link", { name: "graph:42:v3" })).toBeVisible()
+  expect(screen.getByLabelText("Request")).toHaveValue("Check recovery once")
+  expect(sent).toEqual([])
+  fireEvent.click(screen.getByRole("button", { name: "Send to new chat" }))
+  await waitFor(() => expect(sent).toEqual([["/api/v1/app/chats", { repository_id: "8", chat_message: { text: "INC-7 · graph:42:v2\nCheck recovery once" } }]]))
+})
+
+it("renders only freshly authorized graph links from a private tool receipt", async () => {
+  vi.spyOn(window, "fetch").mockResolvedValue(jsonResponse({ incident: "INC-7", links: [[42, 3]] }))
+  const card = graphCard("update_incident_graph", false)
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      {card.renderExpanded({
+        toolName: card.toolName,
+        resultBody: "",
+        chatSessionId: 4,
+        parsedResult: { private_card: "opaque", title: "Private title" },
+        resultError: false
+      })}
+    </QueryClientProvider>
+  )
+  expect(await screen.findByRole("link", { name: /graph:42:v3/ })).toHaveAttribute("href", "/incidents/INC-7?work=1&source=1&graph=42&version=3#graph")
+  expect(screen.queryByText("Private title")).toBeNull()
 })

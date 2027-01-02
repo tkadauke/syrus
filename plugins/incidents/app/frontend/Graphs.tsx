@@ -7,6 +7,7 @@ import { Modal } from "@app/components/Modal"
 import { Markdown } from "@app/lib/Markdown"
 import { useT } from "@app/hooks/useT"
 import { GraphPlot, type Plot } from "./GraphPlot"
+import { GraphRequest, type Repository } from "./GraphRequest"
 import { GraphDialog } from "./GraphDialog"
 import { Checkbox } from "@app/components/Checkbox"
 import { extent, peakRange, type Marker, type Milestone, type WindowRange } from "./graphData"
@@ -48,10 +49,19 @@ function download(graph: Graph) {
 type Selection = { id: number; version?: number }
 type Dialog = { action: "edit" | "restore" | "archive"; graph: Graph; latest: number; audience: string }
 type Sync = { range: WindowRange; minutes: number; change: (minutes: number, range: WindowRange) => void; full: WindowRange }
-type Controls = { sync?: Sync; setDialog: (draft: Dialog) => void; endpoint: string; audience: string; writable: boolean; select: (target: Selection) => void }
+type Controls = {
+  ask?: (graph: Graph) => void
+  sync?: Sync
+  setDialog: (draft: Dialog) => void
+  endpoint: string
+  audience: string
+  writable: boolean
+  select: (target: Selection) => void
+}
 function GraphCard({
   graph,
   sync,
+  ask,
   setDialog,
   latest = graph.version,
   archived = graph.archived,
@@ -80,6 +90,13 @@ function GraphCard({
   const [expanded, setExpanded] = useState(false)
   const [localMinutes, setLocalMinutes] = useState(0)
   const [hidden, setHidden] = useState<number[]>([])
+  // Keep open dialogs mounted, but never apply hidden line indexes to different data.
+  const [inspectedVersion, setInspectedVersion] = useState(graph.version)
+  if (inspectedVersion !== graph.version) {
+    setInspectedVersion(graph.version)
+    setHidden([])
+    setLocalMinutes(0)
+  }
   const minutes = sync?.minutes ?? localMinutes
   function setMinutes(value: number) {
     if (sync) sync.change(value, peakRange(graph.series, hidden, value, sync.full))
@@ -159,6 +176,7 @@ function GraphCard({
         </div>
       )}
       <GraphPlot
+        key={graph.version}
         markers={[...(graph.milestones ?? []), ...(graph.markers ?? [])]}
         series={graph.series}
         plot={graph.plot}
@@ -174,7 +192,23 @@ function GraphCard({
         <time dateTime={graph.created_at}>{new Date(graph.created_at).toLocaleString(i18n.language, { dateStyle: "medium", timeStyle: "short" })}</time>
         <a className="ml-auto text-brand hover:underline" href={graphLink(graph.id, graph.version)}>{`graph:${graph.id}:v${graph.version}`}</a>
         {writable && !old && !archived && (
-          <>
+          <div className="flex flex-wrap items-center gap-3">
+            {ask && (
+              <button
+                type="button"
+                className="inline-flex items-center gap-1 font-semibold text-brand hover:underline"
+                onClick={() => {
+                  setExpanded(false)
+                  ask(graph)
+                }}
+              >
+                <svg aria-hidden width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4">
+                  <rect x="2" y="5" width="12" height="9" rx="2" />
+                  <path d="M8 5V2M6 2h4M6 8v3m4-3v3M0 8v3m16-3v3" />
+                </svg>
+                {t("graph.ask")}
+              </button>
+            )}
             <button type="button" className="text-text-secondary hover:underline" onClick={() => open("archive")}>
               {t("graph.archive")}
             </button>
@@ -184,7 +218,7 @@ function GraphCard({
               </svg>
               {t("edit")}
             </button>
-          </>
+          </div>
         )}
       </footer>
     </Card>
@@ -221,12 +255,14 @@ function focusGraph(node: HTMLDivElement | null) {
 
 export function Graphs({
   reference,
+  repositories = [],
   pinned = false,
   merged,
   target,
   navigate
 }: {
   reference: string
+  repositories?: Repository[]
   pinned?: boolean
   merged?: boolean
   target?: Selection
@@ -234,6 +270,8 @@ export function Graphs({
 }) {
   const [linked, setLinked] = useState(false)
   const [zoom, setZoom] = useState<{ minutes: number; range: WindowRange }>()
+  const [request, setRequest] = useState<Graph>()
+  const ask = repositories.length ? setRequest : undefined
   const [dialog, setDialog] = useState<Dialog>()
   const [local, setLocal] = useState<Selection>()
   const selected = target ?? local
@@ -243,10 +281,13 @@ export function Graphs({
   const endpoint = "/api/v1/app/incidents/" + reference + "/graphs"
   const detail = useSnapshot(endpoint, selected?.id, selected?.version)
   // A new publication can push the edited graph off the loaded pages.
-  const draftAccess = useSnapshot(endpoint, dialog?.graph.id)
+  const draftAccess = useSnapshot(endpoint, dialog?.graph.id ?? request?.id)
   const denied = draftAccess.isError || draftAccess.data?.writable === false
   useEffect(() => {
-    if (denied) setDialog(undefined)
+    if (denied) {
+      setDialog(undefined)
+      setRequest(undefined)
+    }
   }, [denied])
   const query = useInfiniteQuery({
     queryKey: ["incidents", "graphs", reference, pinned],
@@ -262,7 +303,7 @@ export function Graphs({
   if (!query.data) return pinned ? null : <Skeleton className="h-20" />
   const first = query.data.pages[0]
   const graphs = query.data.pages.flatMap((page) => page.graphs ?? [])
-  if (pinned && !graphs.length) return null
+  if (pinned && !graphs.length && !dialog && !request) return null
   const writable = first.writable && !merged
   const others = graphs.filter((g) => g.id !== selected?.id)
   const access = {
@@ -317,9 +358,10 @@ export function Graphs({
         (detail.isError || !selected.id ? (
           <p role="alert">{t("graph.unavailable")}</p>
         ) : detail.data ? (
-          <div id="graph" ref={focusGraph} key={selected.id + "-" + detail.data.graph.version} className="scroll-mt-24">
+          <div id="graph" ref={focusGraph} key={selected.id} className="scroll-mt-24">
             <GraphCard
               sync={sync}
+              ask={ask}
               setDialog={setDialog}
               graph={detail.data.graph}
               latest={detail.data.latest}
@@ -351,7 +393,8 @@ export function Graphs({
           <GraphCard
             sync={sync}
             setDialog={setDialog}
-            key={graph.id + "-" + graph.version}
+            ask={ask}
+            key={graph.id}
             graph={graph}
             endpoint={endpoint}
             audience={first.audience}
@@ -372,6 +415,9 @@ export function Graphs({
         ) : (
           <GraphConfirmation {...access} graph={dialog.graph} latest={dialog.latest} archive={dialog.action === "archive"} />
         ))}
+      {request && writable && ask && !denied && (
+        <GraphRequest reference={reference} graph={request} repositories={repositories} close={() => setRequest(undefined)} />
+      )}
       {audience && writable && <GraphDialog endpoint={endpoint} audience={audience} close={() => setAudience(undefined)} />}
     </section>
   )
