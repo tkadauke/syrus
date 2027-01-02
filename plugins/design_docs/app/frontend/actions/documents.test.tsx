@@ -55,7 +55,7 @@ function setup(focus = section, detail = doc) {
     const row = (await h.search()).find((item) => item.inventory.includes(id))!
     return h.client.prepare(row)!
   }
-  return { ...h, writes, prepare }
+  return { ...h, writes, prepare, fetch }
 }
 
 it("covers 277–290 with localized labels, direct commands and confirmation gates", async () => {
@@ -90,6 +90,49 @@ it("277 cancels creation and 279 previews Markdown without saving", async () => 
   expect(screen.getByRole("heading", { name: "Revised" })).toBeTruthy()
   fireEvent.click(screen.getByRole("button", { name: "Close" }))
   await preview
+  expect(writes).toEqual([])
+})
+
+it("281 lets the author correct a rejected comment without changing its target", async () => {
+  const { prepare, fetch, writes } = setup()
+  const result = (await prepare(281)).execute()
+  const input = await screen.findByRole("textbox", { name: "Comment" })
+  const submit = screen.getByRole("button", { name: "Add comment" })
+  fireEvent.change(input, { target: { value: "   " } })
+  fireEvent.click(submit)
+  await screen.findByRole("alert")
+  expect(writes).toEqual([])
+  fireEvent.change(input, { target: { value: "First attempt" } })
+  fetch.mockResolvedValueOnce(jsonResponse({ error: { code: "validation_failed", message: "Please revise" } }, 422))
+  fireEvent.click(submit)
+  expect(await screen.findByRole("alert")).toHaveTextContent("Please revise")
+  fireEvent.change(input, { target: { value: "Can I renew?" } })
+  expect(screen.queryByRole("alert")).toBeNull()
+  expect(submit).toBeEnabled()
+  fireEvent.click(submit)
+  await result
+  expect(writes).toEqual([
+    {
+      path: "/api/v1/app/design_docs/42/comments",
+      body: expect.objectContaining({ action_revision: "2-base", comment: expect.objectContaining({ body: "Can I renew?" }) })
+    }
+  ])
+})
+
+it("281 keeps a stale comment blocked even after the author edits its body", async () => {
+  const { prepare, fetch, writes } = setup()
+  const result = (await prepare(281)).execute()
+  const input = await screen.findByRole("textbox", { name: "Comment" })
+  const submit = screen.getByRole("button", { name: "Add comment" })
+  fireEvent.change(input, { target: { value: "First attempt" } })
+  fetch.mockResolvedValueOnce(jsonResponse({ error: { code: "revision_conflict", message: "Reopen the document" } }, 409))
+  fireEvent.click(submit)
+  await screen.findByRole("alert")
+  fireEvent.change(input, { target: { value: "Different wording" } })
+  expect(screen.getByRole("alert")).toHaveTextContent("Reopen the document")
+  expect(submit).toBeDisabled()
+  fireEvent.click(screen.getByRole("button", { name: "Cancel" }))
+  expect(await result).toMatchObject({ status: "cancelled" })
   expect(writes).toEqual([])
 })
 

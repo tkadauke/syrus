@@ -87,6 +87,32 @@ RSpec.describe "Design document actions", type: :request do
     expect(response).to have_http_status(:not_found)
   end
 
+  it "281 leaves no anchor, thread or version after a rejected comment" do
+    before = doc.attributes.slice("markdown", "current_version_id")
+    versions = doc.versions.ids
+    post "/api/v1/app/design_docs/#{doc.id}/comments", params: guard.merge(comment: { body: "  " }), as: :json
+    expect(response).to have_http_status(:unprocessable_content)
+    expect(response.parsed_body.dig("error", "code")).to eq("validation_failed")
+    expect(doc.reload.attributes).to include(before)
+    expect(doc.versions.ids).to match_array(versions)
+    expect(doc.anchors).to be_empty
+    expect(doc.threads).to be_empty
+  end
+
+  it "282 keeps a thread open when a reply arrives after lookup" do
+    thread = DesignDocs::CreateComment.call(design_doc: doc, user: reader, attributes: { body: "Why?" }).thread
+    choice = actions("resolve").first
+    DesignDocs::CreateComment.call(design_doc: doc, user: reader, attributes: { thread_id: thread.id, body: "One more question" })
+    path = "/api/v1/app/design_docs/#{doc.id}/threads/#{thread.id}/resolve"
+    post path, params: guard.merge(record_revision: choice["revision"].partition(":").last), as: :json
+    expect(response).to have_http_status(:conflict)
+    expect(thread.reload.state).to eq("open")
+    fresh = actions("resolve").first
+    post path, params: guard.merge(record_revision: fresh["revision"].partition(":").last), as: :json
+    expect(response).to have_http_status(:ok)
+    expect(thread.reload.state).to eq("resolved")
+  end
+
   it "only resolves the selected open thread once" do
     thread = DesignDocs::CreateComment.call(design_doc: doc, user: reader, attributes: { body: "Why?" }).thread
     choice = actions("resolve").first

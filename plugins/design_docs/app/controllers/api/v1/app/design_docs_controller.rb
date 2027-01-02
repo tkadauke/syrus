@@ -222,11 +222,11 @@ module Api
             valid &&= doc.id == design_doc_id_param unless action_name == "preferences"
             if params[:thread_id]
               thread = doc.threads.lock.find(params[:thread_id])
-              valid &&= thread.state == "open" && ::DesignDocs::DocumentActions.record_revision(thread) == params[:record_revision]
+              valid &&= thread.state == "open" && thread.action_revision(thread.comments.lock) == params[:record_revision]
             end
             if params[:suggestion_id]
               suggestion = doc.suggestions.lock.find(params[:suggestion_id])
-              valid &&= suggestion.state == "pending" && ::DesignDocs::DocumentActions.record_revision(suggestion) == params[:record_revision]
+              valid &&= suggestion.state == "pending" && suggestion.action_revision == params[:record_revision]
             end
             valid ? yield : stale_action
           end
