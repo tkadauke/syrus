@@ -326,7 +326,7 @@ export function JobActionDialog({ command, options, work, flow, finish }: Props 
             {t("collaboration.navigate")}
             <kbd>↵</kbd>
             {t("collaboration.select")}
-            <kbd>Esc</kbd>
+            <kbd>{"Esc"}</kbd>
             {t("collaboration.back")}
           </div>
         )}

@@ -2,7 +2,6 @@ module Actions
   module Providers
     class JobCollaboration
       KEY = "jobCollaboration"
-      READ = %w[identifier link pin unpin].freeze
       MANAGE = %w[discussion feedback answer failure priority provider addTag removeTag addDependency
                   removeDependency addEpicDependency removeEpicDependency stack valid attach detach plan
                   unland assignEpic removeEpic replace stuck track move].freeze
@@ -16,14 +15,13 @@ module Actions
           return owner.available(job)
         end
 
-        owner.explicit
+        JobCandidates.new(owner, context).discover
       end
 
       def self.lookup(key, query, context)
         owner = new(context.user)
-        owner.candidates(key, query).limit(context.limit).filter_map do |job|
+        JobCandidates.new(owner, context).lookup(key, query).map do |job|
           break [] if context.cancelled?
-          next unless owner.available(job, only: key)[key] == true
 
           owner.target(job).merge(label: "#{job.slug} · #{job.issue_title}".truncate(256))
         end
@@ -45,41 +43,6 @@ module Actions
         return scope if @user.admin?
 
         scope.where("COALESCE(jobs.owner_user_id, jobs.user_id) = ?", @user.id)
-      end
-
-      def explicit
-        return {} unless scope.exists?
-
-        keys = READ.dup
-        keys.concat(MANAGE) if managed.exists?
-        keys << "claim" if scope.where(repository_id: Repository.writable_by(@user).select(:id)).exists?
-        keys << "release" if scope.exists?(claimed_by_user_id: @user.id)
-        keys << "owner" if @user.admin?
-        keys -= %w[plan unland] unless Unlanding::Eligibility.enabled?
-        keys.index_with(true)
-      end
-
-      def candidates(key, query)
-        jobs = MANAGE.include?(key) ? managed : scope
-        jobs = jobs.where(state: %w[implemented failed]) if key == "feedback"
-        jobs = jobs.where(state: "failed") if key == "failure"
-        jobs = jobs.where.not(landed_sha: nil).where(state: "closed") if %w[plan unland].include?(key)
-        jobs = jobs.where.not(epic_id: nil) if key == "removeEpic"
-        jobs = jobs.where(claimed_by_user_id: nil, repository_id: Repository.writable_by(@user).select(:id)) if key == "claim"
-        jobs = jobs.where(epic_id: nil, repository_id: Repository.writable_by(@user).select(:id)) if key == "assignEpic"
-        jobs = jobs.where(validity: %w[duplicate already_implemented]) if key == "valid"
-        jobs = jobs.where.not(state: %w[closed approved landing]) if key == "track"
-        jobs = jobs.where(claimed_by_user_id: @user.id) if key == "release"
-        jobs = jobs.where(id: @user.job_pins.select(:job_id)) if key == "unpin"
-        jobs = jobs.where.not(id: @user.job_pins.select(:job_id)) if key == "pin"
-        jobs = jobs.where(id: AgentQuestion.active.joins(:run).select("runs.job_id")) if key == "answer"
-        jobs = jobs.where(id: JobTag.where(tag_id: @user.tags.select(:id)).select(:job_id)) if key == "removeTag"
-        jobs = jobs.where(id: Document.where(attachable_type: "Job").select(:attachable_id)) if key == "detach"
-        if %w[removeDependency replace removeEpicDependency].include?(key)
-          column = key == "removeEpicDependency" ? :depends_on_epic_id : :depends_on_job_id
-          jobs = jobs.where(id: JobDependency.manual.where.not(column => nil).select(:job_id))
-        end
-        search(jobs, query)
       end
 
       def search(jobs, query)

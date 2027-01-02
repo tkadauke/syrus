@@ -1,7 +1,7 @@
 {
   "collaboration": {
     "options": "Optiones",
-    "navigate": "Move",
+    "navigate": "Naviga",
     "select": "Elige",
     "defaultTrack": "Utere via ordinaria repositorii",
     "auto": "Automatice",
@@ -40,7 +40,6 @@
     "stuck": "Moram explica",
     "track": "Viam traditionis elige",
     "move": "Referentiam move",
-    "group": "Opus",
     "search": "Optionem quaere",
     "empty": "Nullae optiones idoneae",
     "current": "Nunc",

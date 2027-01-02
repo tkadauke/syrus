@@ -10,6 +10,7 @@ RSpec.describe "AppEvents.broadcast recipient contracts" do
     "app/controllers/api/v1/app/dashboard_controller.rb" => %i[requesting_user requesting_user],
     "app/controllers/api/v1/app/job_attachments_controller.rb" => %i[requesting_user],
     "app/controllers/api/v1/app/job_claims_controller.rb" => %i[requesting_user],
+    "app/controllers/api/v1/app/job_collaboration_controller.rb" => %i[requesting_user],
     "app/controllers/api/v1/app/job_lifecycle_controller.rb" => %i[requesting_user],
     "app/controllers/api/v1/app/job_metadata_controller.rb" => %i[requesting_user],
     "app/controllers/api/v1/app/job_pins_controller.rb" => %i[requesting_user],

@@ -12,7 +12,7 @@ module Actions
         "removeEpic" => -> { remove_epic!(value) },
         "track" => -> { track!(value) },
         "addDependency" => -> { add!(depends_on_job: @owner.scope.lock.find(id(value))) },
-        "addEpicDependency" => -> { add!(depends_on_epic: Epic.accessible_to(@user).find(id(value))) },
+        "addEpicDependency" => -> { add!(depends_on_epic: Epic.accessible_to(@user).lock.find(id(value))) },
         "replace" => -> { replace!(value, remove) }
       }
       operations.fetch(key).call
@@ -27,8 +27,9 @@ module Actions
     end
 
     def assign!(value)
-      epic = Epic.accessible_to(@user).where(repository_id: @job.repository_id, user_id: @job.user_id).find(id(value))
+      epic = Epic.accessible_to(@user).where(repository_id: @job.repository_id, user_id: @job.user_id).lock.find(id(value))
       raise Stale unless EpicPolicy.new(@user, epic).write? && !epic.archived? && !epic.done?
+      raise Stale if @job.dependencies.lock.exists?(depends_on_epic_id: epic.id)
 
       @job.update!(epic:)
       raise Stale unless @job.epic_id == epic.id
@@ -58,7 +59,8 @@ module Actions
 
     def add!(**attributes)
       target = attributes.slice(:depends_on_job, :depends_on_epic)
-      raise Stale if @job.dependencies.exists?(target)
+      raise Stale if target[:depends_on_epic] && target[:depends_on_epic].id == @job.epic_id
+      raise Stale if @job.dependencies.lock.exists?(target)
 
       @job.dependencies.create!(**attributes, source: "manual", created_by_user: @user)
       JobDependencyEditGuard.enforce!(@job)
