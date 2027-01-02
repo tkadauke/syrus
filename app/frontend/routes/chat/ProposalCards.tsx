@@ -552,12 +552,14 @@ function confirmedJobCount(proposal: ChatProposal) {
 }
 
 export function ProposalCard({
+  review,
   proposal,
   prefix,
   queryKey,
   onNotice,
   onSelectWorkspaceTab
 }: {
+  review?: { token: string; reject: boolean }
   proposal: ChatProposal
   prefix: string
   queryKey: ChatQueryKey
@@ -567,7 +569,7 @@ export function ProposalCard({
   const { t } = useT("chat")
   const actionableProposal = proposalWithActionPaths(proposal, queryKey[1])
   const queryClient = useQueryClient()
-  const search = queryKey[2]
+  const search = review ? "?action_review=" + encodeURIComponent(review.token) : queryKey[2]
   const [editingProposal, setEditingProposal] = useState<EditableProposal | null>(null)
   const childJobCount = proposal.children?.length || 0
   const bootstrap = useQuery({ queryKey: ["bootstrap"], queryFn: fetchBootstrap })
@@ -631,7 +633,9 @@ export function ProposalCard({
                   </span>
                 ) : null}
               </div>
-              {proposal.proposed ? <ProposalEditButton label={`Edit ${proposal.slug}`} onClick={() => setEditingProposal(actionableProposal)} /> : null}
+              {proposal.proposed && !review ? (
+                <ProposalEditButton label={`Edit ${proposal.slug}`} onClick={() => setEditingProposal(actionableProposal)} />
+              ) : null}
             </div>
             <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1">
               <CopyableSlug className="text-xs text-gray-500 dark:text-gray-400" slug={proposal.slug} />
@@ -655,7 +659,7 @@ export function ProposalCard({
                 children={proposal.children || []}
                 chatId={queryKey[1]}
                 media={media.data}
-                parentProposed={proposal.proposed}
+                parentProposed={proposal.proposed && !review}
                 mutation={proposalAction}
                 prefix={prefix}
                 previewPanels={payload?.preview_panels || []}
@@ -672,7 +676,7 @@ export function ProposalCard({
             <ProposalMediaTiles media={media.data} mediaIds={proposal.media_ids || []} previewPanels={payload?.preview_panels || []} />
             {proposal.proposed ? (
               <div className="mt-4 flex flex-nowrap gap-2 overflow-hidden" data-testid="proposal-action-footer">
-                {showDirectRouteActions ? (
+                {review?.reject ? null : showDirectRouteActions ? (
                   <>
                     <button
                       aria-label={t("aria_confirm_proposal_to_backlog")}
@@ -714,7 +718,7 @@ export function ProposalCard({
                     {proposalConfirmLabel(proposal, childJobCount)}
                   </button>
                 )}
-                {showConfirmAndStart && !showDirectRouteActions ? (
+                {!review?.reject && showConfirmAndStart && !showDirectRouteActions ? (
                   <button
                     aria-label={t("create_epic_and_start")}
                     className={proposalActionButton("primary")}
@@ -726,16 +730,18 @@ export function ProposalCard({
                     {t("proposal_route_implement")}
                   </button>
                 ) : null}
-                <button
-                  aria-label="Reject proposal"
-                  className={proposalActionButton("secondary")}
-                  disabled={proposalAction.isPending}
-                  onClick={() => proposalAction.mutate({ action: "reject", path: actionableProposal.app_reject_path })}
-                  title="Reject proposal"
-                  type="button"
-                >
-                  {t("reject")}
-                </button>
+                {!review || review.reject ? (
+                  <button
+                    aria-label="Reject proposal"
+                    className={proposalActionButton("secondary")}
+                    disabled={proposalAction.isPending}
+                    onClick={() => proposalAction.mutate({ action: "reject", path: actionableProposal.app_reject_path })}
+                    title="Reject proposal"
+                    type="button"
+                  >
+                    {t("reject")}
+                  </button>
+                ) : null}
                 {proposalAction.isError ? (
                   <div className="basis-full text-xs text-red-700 dark:text-red-300">{errorMessage(proposalAction.error, t("proposal_command_failed"))}</div>
                 ) : null}
@@ -1031,11 +1037,13 @@ function mediaKindShortLabel(kind: ProposalMediaKind) {
 }
 
 export function PendingActionCard({
+  preview = false,
   pendingAction,
   queryKey,
   onNotice,
   onSelectMessage
 }: {
+  preview?: boolean
   pendingAction: ChatPendingActionInline | ChatPendingAction
   queryKey: ChatQueryKey
   onNotice: (message: string | null) => void
@@ -1283,7 +1291,7 @@ export function PendingActionCard({
         ) : null
       }
       footer={
-        terminalLabel ? (
+        preview ? null : terminalLabel ? (
           <div className="flex flex-wrap items-center gap-2 border-t border-gray-100 pt-3 text-xs text-gray-600 dark:border-gray-800 dark:text-gray-300">
             <span
               className={`rounded px-2 py-0.5 font-medium ${pendingAction.state === "confirmed" ? "bg-green-50 text-green-700 dark:bg-green-950 dark:text-green-200" : pendingAction.state === "failed" ? "bg-red-50 text-red-700 dark:bg-red-950 dark:text-red-200" : "bg-gray-100 text-gray-700 dark:bg-gray-800 dark:text-gray-200"}`}
@@ -1342,10 +1350,12 @@ export function PendingActionCard({
 }
 
 export function PendingActionGroupCard({
+  preview = false,
   pendingActionGroup,
   queryKey,
   onNotice
 }: {
+  preview?: boolean
   pendingActionGroup: ChatPendingActionGroup
   queryKey: ChatQueryKey
   onNotice: (message: string | null) => void
@@ -1353,7 +1363,7 @@ export function PendingActionGroupCard({
   const { t } = useT("chat")
   const queryClient = useQueryClient()
   const search = queryKey[2]
-  const [expanded, setExpanded] = useState(false)
+  const [expanded, setExpanded] = useState(preview)
   const action = useMutation({
     mutationFn: (input: { action: "confirm" | "reject" | "dismiss"; path: string }) => {
       const path = appendSearch(input.path, search)
@@ -1435,7 +1445,7 @@ export function PendingActionGroupCard({
         </>
       }
       footer={
-        terminalLabel ? (
+        preview ? null : terminalLabel ? (
           <div className="flex flex-wrap items-center justify-between gap-2 border-t border-gray-100 pt-3 text-xs text-gray-600 dark:border-gray-800 dark:text-gray-300">
             <span
               className={`rounded px-2 py-0.5 font-medium ${pendingActionGroup.state === "confirmed" ? (failedMembers.length > 0 ? "bg-red-50 text-red-700 dark:bg-red-950 dark:text-red-200" : "bg-green-50 text-green-700 dark:bg-green-950 dark:text-green-200") : "bg-gray-100 text-gray-700 dark:bg-gray-800 dark:text-gray-200"}`}

@@ -10,12 +10,16 @@ class ChatProposalConfirmation
     @start = start
   end
 
+  def permitted?(proposal)
+    !product_owner_proposal_adds_jobs_to_epics?(proposal)
+  end
+
   def confirm!(proposal)
     ApplicationRecord.transaction do
       proposal.lock!
       raise ArgumentError, I18n.t("api.chats.errors.proposal_already_confirmed") if proposal.confirmed?
       raise ArgumentError, I18n.t("api.chats.errors.proposal_inactive") unless proposal.proposed?
-      raise Forbidden, PRODUCT_OWNER_EPIC_JOB_MESSAGE if product_owner_proposal_adds_jobs_to_epics?(proposal)
+      raise Forbidden, PRODUCT_OWNER_EPIC_JOB_MESSAGE unless permitted?(proposal)
 
       unless @route_to_backlog.nil?
         unless proposal.parent_proposal_id.nil? && (proposal.direct_job_proposal? || proposal.epic_bundle?)

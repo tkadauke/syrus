@@ -310,40 +310,42 @@ module ChatSerialization
   def pending_actions_json(chat_session)
     ChatPendingAction.repair_tool_call_anchors_for!(chat_session)
 
-    pending_actions_for_payload(chat_session).map do |action|
-      if ChatPendingAction::TERMINAL_REQUEST_STATES.include?(action.state)
-        # Slim, but keep the dismiss path: the card's X needs it, and without
-        # it a failed card could never be closed.
-        next {
-          id: action.id,
-          label: pending_action_label(action),
-          state: action.state,
-          app_cancel_path: "/api/v1/app/chats/#{chat_session.id}/pending_actions/#{action.id}"
-        }
-      end
+    pending_actions_for_payload(chat_session).map { |action| pending_action_card_json(action, chat_session) }
+  end
 
-      {
+  def pending_action_card_json(action, chat_session)
+    if ChatPendingAction::TERMINAL_REQUEST_STATES.include?(action.state)
+      # Slim, but keep the dismiss path: the card's X needs it, and without
+      # it a failed card could never be closed.
+      return {
         id: action.id,
         label: pending_action_label(action),
-        detail: pending_action_detail(action),
         state: action.state,
-        action: action.action,
-        action_type: action.action_type,
-        request_kind: action.request_kind,
-        execution_status: action.execution_status,
-        execution_step: action.execution_step,
-        execution_error: action.execution_error,
-        chat_message_id: action.anchor_message&.id,
-        app_confirm_path: "/api/v1/app/chats/#{chat_session.id}/pending_actions/#{action.id}/confirm",
-        app_reject_path: "/api/v1/app/chats/#{chat_session.id}/pending_actions/#{action.id}/reject",
         app_cancel_path: "/api/v1/app/chats/#{chat_session.id}/pending_actions/#{action.id}"
-      }.tap do |payload|
-        payload[:app_update_path] = "/api/v1/app/chats/#{chat_session.id}/pending_actions/#{action.id}" if action.action == "create_coworker" && action.pending?
-        payload[:reason] = action.reason if action.reason.present?
-        payload.merge!(cached_pending_action_presentation(action, chat_session))
-        resource = pending_action_resource(action)
-        payload.merge!(resource) if resource
-      end
+      }
+    end
+
+    {
+      id: action.id,
+      label: pending_action_label(action),
+      detail: pending_action_detail(action),
+      state: action.state,
+      action: action.action,
+      action_type: action.action_type,
+      request_kind: action.request_kind,
+      execution_status: action.execution_status,
+      execution_step: action.execution_step,
+      execution_error: action.execution_error,
+      chat_message_id: action.anchor_message&.id,
+      app_confirm_path: "/api/v1/app/chats/#{chat_session.id}/pending_actions/#{action.id}/confirm",
+      app_reject_path: "/api/v1/app/chats/#{chat_session.id}/pending_actions/#{action.id}/reject",
+      app_cancel_path: "/api/v1/app/chats/#{chat_session.id}/pending_actions/#{action.id}"
+    }.tap do |payload|
+      payload[:app_update_path] = "/api/v1/app/chats/#{chat_session.id}/pending_actions/#{action.id}" if action.action == "create_coworker" && action.pending?
+      payload[:reason] = action.reason if action.reason.present?
+      payload.merge!(cached_pending_action_presentation(action, chat_session))
+      resource = pending_action_resource(action)
+      payload.merge!(resource) if resource
     end
   end
 

@@ -1944,9 +1944,9 @@ type ProposalBatch = {
   results: { proposal_id: number; error?: string }[]
 }
 
-export async function confirmChatProposalBatch(chatId: string | number, proposalIds: number[], backlog: boolean) {
+export async function confirmChatProposalBatch(chatId: string | number, proposalIds: number[], backlog: boolean, review?: string) {
   const path = `/api/v1/app/chats/${encodeURIComponent(String(chatId))}/proposal_batches`
-  const body = { request_key: crypto.randomUUID(), proposal_ids: proposalIds, route_to_backlog: backlog }
+  const body = { action_review: review, request_key: crypto.randomUUID(), proposal_ids: proposalIds, route_to_backlog: backlog }
   let batch: ProposalBatch | undefined
   let failures = 0
   while (!batch?.complete) {

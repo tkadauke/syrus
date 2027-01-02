@@ -1,3 +1,4 @@
+import { ProposalActions } from "./chat/ProposalActions"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { PageHeading, SectionHeading } from "../components/Heading"
 import type { Step } from "react-joyride"
@@ -571,6 +572,9 @@ function ChatView({ chatId, payload, prefix, queryKey }: { chatId: string; paylo
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-2">
       <NoticeToast message={notice} onDismiss={() => setNotice(null)} />
+      {!payload.chat.read_only && String(payload.chat.id) === chatId ? (
+        <ProposalActions chat={payload.chat} queryKey={queryKey} prefix={prefix} onNotice={setNotice} />
+      ) : null}
 
       {!payload.chat_available ? (
         <UnavailableChatNotice prefix={prefix} provider={payload.chat_provider_display_name || "AI provider"} />

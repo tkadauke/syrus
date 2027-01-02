@@ -1,0 +1,21 @@
+en:
+  chat_actions:
+    no_context: No context is pinned in this chat.
+    linked: This chat already has a coding Job.
+    no_repository: No writable repository is available.
+    stale: Reopen the action to review the current state.
+    invalid: Check the required fields and try again.
+de:
+  chat_actions:
+    no_context: In diesem Chat ist kein Kontext angeheftet.
+    linked: Dieser Chat hat bereits einen Coding-Job.
+    no_repository: Kein Repository mit Schreibzugriff verfügbar.
+    stale: Öffne die Aktion erneut, um den aktuellen Stand zu prüfen.
+    invalid: Prüfe die Pflichtfelder und versuche es erneut.
+la:
+  chat_actions:
+    no_context: Nullus contextus huic colloquio affixus est.
+    linked: Hoc colloquium iam Job ad codicem scribendum habet.
+    no_repository: Nullum repositorium ad scribendum praesto est.
+    stale: Actionem iterum aperi ut statum praesentem videas.
+    invalid: Agros necessarios inspice et iterum conare.

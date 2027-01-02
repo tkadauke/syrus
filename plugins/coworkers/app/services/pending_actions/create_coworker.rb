@@ -1,5 +1,7 @@
 module PendingActions
   class CreateCoworker < Syrus::Host::PendingActionBase
+    def self.editable_about? = true
+
     action_key "create_coworker"
     requires_chat_session!
 

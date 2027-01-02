@@ -1568,6 +1568,13 @@ zone. Paused, fired, and otherwise unscheduled tasks show **No upcoming run**.
 
 ## Chats
 
+In your chat, Proposal actions open the selected card for review. Confirm or
+reject a proposal or group there, or select several proposals to confirm as
+a batch. Only resolved groups can be dismissed. Automation actions can draft
+a Job or an Epic with child Jobs, change pinned context for future messages,
+or withdraw an unconfirmed action. Drafts still need confirmation. In Local
+Mode, creating a coding Job links it to the chat without submitting changes.
+
 Chat tool cards show Job and Epic status as recorded in the result. A successful
 action can leave a Job in a failed state. Older results that say only **Closed**
 stay neutral. **Merged** requires a recorded merge outcome. The Epic list

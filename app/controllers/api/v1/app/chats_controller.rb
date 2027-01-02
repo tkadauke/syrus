@@ -10,6 +10,7 @@ module Api
         include ChatMessagePagination
         include ChatPendingActions
         include ChatProposalMutation
+        include ChatProposalActions
         include ChatProposalOutcome
         include ChatProviderOptions
         include ChatSearch
