@@ -4,6 +4,8 @@ The disableable Calendar plugin provides a read-only week and agenda view at `/c
 
 Calendar actions use the browser timezone. Choose date selects a day in its week. Change date range shows the inclusive interval in Agenda. Filter by calendar changes the source filter while keeping category filters. Schedule follow-up opens an editable one-shot task for the focused event’s date or the selected day. It requires Scheduled Tasks and a writable repository.
 
+A range can span up to 42 days of elapsed time. If moving to the next or previous range would exceed that limit when clocks go back, the calendar keeps your selection. Choose a shorter range to continue.
+
 ## Event-source extension
 
 A plugin may optionally depend on `calendar` and contribute a provider under `"calendar:event_source"`. Providers implement `calendar_events(user:, starts_at:, ends_at:)` and **must authorize before querying**; returning global data for Calendar to filter is not supported. Queries always have a bounded range (at most 42 days).

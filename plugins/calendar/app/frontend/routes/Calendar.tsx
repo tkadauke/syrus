@@ -2,7 +2,7 @@ import { useActionPublisher } from "@app/pluginSdk"
 import { CalendarDialog } from "./CalendarDialog"
 import { dayKey, useCalendarActions, type CalendarOperation } from "./calendarActions"
 import { useQuery } from "@tanstack/react-query"
-import { useEffect, useMemo, useState } from "react"
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
 import { Link, useLocation } from "react-router-dom"
 import { FilterBar, topFilterChildren, type FilterChip, type FilterSchemaField, type FilterTree } from "@app/components/FilterBar"
 import { Avatar } from "@app/components/Avatar"
@@ -11,7 +11,16 @@ import { Button, Notice, Page, PageHeading, Section, Text } from "@app/component
 import { usePageTitle } from "@app/hooks/usePageTitle"
 import { useT } from "@app/hooks/useT"
 import { fetchCalendar, type CalendarEvent } from "../api/calendar"
-import { addCalendarDays, DAY_HEIGHT, HOUR_HEIGHT, positionEvents, resolveDuration, zonedParts, type DurationResolution } from "./calendarLayout"
+import {
+  addCalendarDays,
+  DAY_HEIGHT,
+  HOUR_HEIGHT,
+  positionEvents,
+  resolveDuration,
+  validCalendarRange,
+  zonedParts,
+  type DurationResolution
+} from "./calendarLayout"
 
 const EVENT_DETAILS_MODAL_CLASS = [
   "max-h-[calc(100dvh-2rem)] w-full max-w-lg overflow-y-auto",
@@ -26,6 +35,7 @@ export default function CalendarRoute() {
   const [anchor, setAnchor] = useState(() => startOfWeek(new Date()))
   const [selected, setSelected] = useState(() => new Date())
   const [days, setDays] = useState(7)
+  const [blockedRange, setBlockedRange] = useState(false)
   const [dialog, setDialog] = useState<Exclude<CalendarOperation, "today"> | null>(() => {
     const value = new URLSearchParams(location.search).get("action")
     return value === "date" || value === "range" || value === "source" ? value : null
@@ -35,13 +45,20 @@ export default function CalendarRoute() {
   const end = useMemo(() => addCalendarDays(anchor, days), [anchor, days])
   const query = useQuery({ queryKey: ["calendar", anchor.toISOString(), end.toISOString()], queryFn: () => fetchCalendar(anchor, end) })
   function applyDate(date: Date, span?: number) {
+    setBlockedRange(false)
     setSelected(date)
     setDays(span ?? 7)
     setAnchor(span ? date : startOfWeek(date))
     if (span) setView("agenda")
   }
   function shift(direction: number) {
-    setAnchor(addCalendarDays(anchor, direction * days))
+    const next = addCalendarDays(anchor, direction * days)
+    if (!validCalendarRange(next, addCalendarDays(next, days))) {
+      setBlockedRange(true)
+      return
+    }
+    setBlockedRange(false)
+    setAnchor(next)
     setSelected(addCalendarDays(selected, direction * days))
   }
   useCalendarActions(selected, anchor, end, query.dataUpdatedAt, (operation) => {
@@ -98,6 +115,7 @@ export default function CalendarRoute() {
           {dayKey(anchor)} – {dayKey(addCalendarDays(end, -1))} · {t("timezone", { zone: timeZone })}
         </Text>
       </div>
+      {blockedRange ? <Notice tone="warning">{t("actions.shorterRange")}</Notice> : null}
       {dialog ? (
         <CalendarDialog
           operation={dialog}
@@ -140,17 +158,30 @@ function Week({
   const page = useOccurrencePage(events)
   const positioned = positionEvents(page.events, timeZone)
   const selectedKey = dayKey(selected)
+  const grid = useRef<HTMLDivElement>(null)
+  const corner = useRef<HTMLDivElement>(null)
+  const currentDay = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    if (!grid.current || !corner.current || !currentDay.current) return
+    const day = currentDay.current.getBoundingClientRect()
+    const left = corner.current.getBoundingClientRect().right
+    const right = grid.current.getBoundingClientRect().left + grid.current.clientLeft + grid.current.clientWidth
+    if (day.left < left) grid.current.scrollLeft += Math.floor(day.left - left)
+    else if (day.right > right) grid.current.scrollLeft += Math.ceil(day.right - right)
+  }, [selected])
   return (
     <div className="space-y-3">
       <OccurrencePagination {...page} />
-      <div className="max-h-[75vh] overflow-auto rounded border border-border" data-testid="week-time-grid">
+      <div ref={grid} className="max-h-[75vh] overflow-auto rounded border border-border" data-testid="week-time-grid">
         <div className="grid min-w-[76rem] grid-cols-[4rem_repeat(7,minmax(10rem,1fr))]">
-          <div className="sticky left-0 top-0 z-30 border-b border-r border-border bg-surface" />
+          <div ref={corner} className="sticky left-0 top-0 z-30 border-b border-r border-border bg-surface" />
           {Array.from({ length: 7 }, (_, day) => {
             const date = addCalendarDays(anchor, day)
+            const current = dayKey(date) === selectedKey
             return (
               <div
-                aria-current={dayKey(date) === selectedKey ? "date" : undefined}
+                ref={current ? currentDay : undefined}
+                aria-current={current ? "date" : undefined}
                 className="sticky top-0 z-20 border-b border-r border-border bg-surface px-2 py-2 font-semibold aria-[current=date]:text-brand"
                 key={date.toISOString()}
               >

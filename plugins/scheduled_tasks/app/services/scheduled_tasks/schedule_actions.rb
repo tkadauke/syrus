@@ -35,7 +35,20 @@ module ScheduledTasks
       return false unless Syrus::Host::RepositoryPolicy.new(user, record.repository).write?
       return true unless key == "run"
 
-      !record.fired_in_window?(record.fire_window_start(manual: true))
+      runnable?(record)
+    end
+
+    def self.runnable?(record, now: Time.current)
+      !record.fired_in_window?(record.fire_window_start(now:, manual: true))
+    end
+
+    # scope already restricts results to writable repositories. Check manual
+    # windows in bounded batches before counting a task toward the picker limit.
+    def self.runnable_records(records, context)
+      now = Time.current
+      records.select(:id, :name, :repository_id, :updated_at, :kind, :fire_at, :last_fired_at)
+        .find_in_batches(cursor: %i[name id], batch_size: context.limit).lazy
+        .take_while { !context.cancelled? }.flat_map { |batch| batch.select { |task| runnable?(task, now:) } }
     end
 
     def self.calendar_enabled?
@@ -113,7 +126,8 @@ module ScheduledTasks
 
           rows[key] = allowed?(user, key, record) ? true : I18n.t("scheduled_tasks.actions.already_run")
         elsif records.exists?
-          rows[key] = true
+          blocked = key == "run" && !runnable_records(records, context).first
+          rows[key] = blocked ? I18n.t("scheduled_tasks.actions.already_run") : true
         end
       end
       rows
@@ -125,10 +139,15 @@ module ScheduledTasks
 
       pattern = Syrus::Host::Record.sanitize_sql_like(query.strip, "!")
       records = scope(context.user, key, repository_id: repository_id(context))
-        .where("LOWER(name) LIKE LOWER(?) ESCAPE '!'", "%#{pattern}%").order(:name, :id).limit(context.limit)
+        .where("LOWER(name) LIKE LOWER(?) ESCAPE '!'", "%#{pattern}%")
       records = records.preload(:repository) if TASKS.include?(key)
+      records = if key == "run"
+        runnable_records(records, context).first(context.limit)
+      else
+        records.order(:name, :id).limit(context.limit)
+      end
       records.filter_map do |record|
-        next if context.cancelled? || !allowed?(context.user, key, record)
+        next if context.cancelled?
 
         prefix = TASKS.include?(key) ? "#{record.repository.slug} · " : ""
         { type: type(key), id: record.id.to_s, revision: revision(record), label: "##{record.id} · #{prefix}#{record.name}".truncate(256) }

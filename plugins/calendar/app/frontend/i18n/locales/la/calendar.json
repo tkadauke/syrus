@@ -1,5 +1,6 @@
 {
   "actions": {
+    "shorterRange": "Propter mutationem horae hoc intervallum XLII dies excedit. Elige intervallum brevius.",
     "today": "Ad hodiernum diem sali",
     "date": "Diem elige",
     "range": "Intervallum muta",

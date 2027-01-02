@@ -1,5 +1,6 @@
 {
   "actions": {
+    "shorterRange": "Durch die Zeitumstellung überschreitet dieser Zeitraum die Grenze von 42 Tagen. Wähle einen kürzeren Zeitraum.",
     "today": "Zu heute springen",
     "date": "Datum wählen",
     "range": "Zeitraum ändern",

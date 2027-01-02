@@ -1,5 +1,6 @@
 {
   "actions": {
+    "shorterRange": "The clock change puts this range over the 42-day limit. Choose a shorter range.",
     "today": "Jump to today",
     "date": "Choose date",
     "range": "Change date range",
