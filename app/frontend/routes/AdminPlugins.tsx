@@ -14,7 +14,7 @@ import {
   fetchPluginInstaller,
   fetchPluginRegistryCatalog,
   fetchPluginRegistries,
-  registryHandoff,
+  pluginHandoff,
   createPluginRegistry,
   updatePluginRegistry,
   removePluginRegistry,
@@ -104,7 +104,7 @@ export function AdminPlugins() {
       />
 
       <div hidden={activeTab !== "external"}>
-        <PluginInstallerPanel />
+        <PluginInstallerPanel key={location.search} />
       </div>
 
       <div hidden={activeTab !== "convergence"}>
@@ -155,17 +155,25 @@ function PluginInstallerPanel() {
   const [fileInputKey, setFileInputKey] = useState(0)
   const [catalogTerm, setCatalogTerm] = useState("")
   const [catalogRegistry, setCatalogRegistry] = useState("")
-  const installer = useQuery({ queryKey: ["admin", "plugin-installer"], queryFn: fetchPluginInstaller })
+  const locationSearch = useLocation().search
+  const handoff = pluginHandoff(locationSearch, ["confirmChanges", "deleteRelease"])
+  const navigate = useNavigate()
+  const installer = useQuery({
+    queryKey: handoff ? ["admin", "plugin-installer", handoff.query] : ["admin", "plugin-installer"],
+    queryFn: () => fetchPluginInstaller(handoff?.query),
+    ...(handoff && { retry: false, gcTime: 0, refetchOnWindowFocus: false })
+  })
   const catalog = useQuery({
+    enabled: !handoff,
     queryKey: ["admin", "plugin-registry", catalogTerm, catalogRegistry],
     queryFn: () => fetchPluginRegistryCatalog(catalogTerm, catalogRegistry)
   })
-  const catalogOverview = useQuery({ queryKey: ["admin", "plugin-registry-overview"], queryFn: () => fetchPluginRegistryCatalog() })
+  const catalogOverview = useQuery({ enabled: !handoff, queryKey: ["admin", "plugin-registry-overview"], queryFn: () => fetchPluginRegistryCatalog() })
   const [notice, setNotice] = useState("")
   const [deleting, setDeleting] = useState<number | null>(null)
   const mutation = useMutation({
     mutationFn: async (action: { run: () => Promise<unknown>; change?: never } | { change: PluginInstallerChange }) => {
-      if (action.change) return confirmPluginChange(action.change.id)
+      if (action.change) return confirmPluginChange(action.change.id, handoff?.query)
       await action.run()
     },
     onMutate: () => {
@@ -173,6 +181,15 @@ function PluginInstallerPanel() {
       setDeleting(null)
     },
     onSettled: async (confirmation, error, { change }) => {
+      if (handoff) {
+        void queryClient.invalidateQueries({ queryKey: ["admin", "plugin-installer"], exact: true })
+        void queryClient.invalidateQueries({ queryKey: ["admin", "plugins"] })
+        if (change && (confirmation?.error || (error instanceof ApiError && error.code === "plugin_change_saved"))) {
+          const outcome = t(`plugins.installer.saved.${change.action}`, { name: change.name, version: change.version })
+          setNotice(t("plugins.installer.saved_error", { outcome, message: confirmation?.error?.message ?? errorMessage(error, t("plugins.installer.error")) }))
+        }
+        return
+      }
       const result = await installer.refetch()
       void queryClient.invalidateQueries({ queryKey: ["admin", "plugins"] })
       if (!error && !confirmation?.error) return
@@ -199,9 +216,99 @@ function PluginInstallerPanel() {
   const run = (action: () => Promise<unknown>) => mutation.mutate({ run: action })
   const pending = installer.data?.pending_changes ?? []
   const releases = installer.data?.available_releases?.filter((release) => !pending.some((change) => change.release_id === release.id)) ?? []
-  const locationSearch = useLocation().search
   const applying = new URLSearchParams(locationSearch).get("releaseAction") === "applyState"
   const unpublished = installer.data?.publication === "unpublished"
+  const selectedChanges = handoff ? pending.filter((row) => handoff.command === "confirmChanges" && String(row.id) === handoff.id) : pending
+  const selectedReleases = handoff ? releases.filter((row) => handoff.command === "deleteRelease" && String(row.id) === handoff.id) : releases
+  const changeCards = selectedChanges.map((change) => (
+    <div
+      ref={actionFocus("confirmChanges", change.id)}
+      tabIndex={-1}
+      className="mt-4 rounded border border-border p-3 focus:ring-2 focus:ring-brand"
+      key={change.id}
+    >
+      <div className="flex flex-wrap items-center gap-2">
+        <strong>
+          {change.name} {change.version}
+        </strong>
+        {change.trust_label && <span className="text-sm">{t(`plugins.trust_labels.${change.trust_label}`)}</span>}
+      </div>
+      <CapabilityChanges change={change} />
+      <p className="mt-2 text-sm text-warning">{t("plugins.installer.disclosure")}</p>
+      <div className="mt-3 flex flex-wrap gap-2">
+        <Button disabled={busy} variant={change.action === "remove" ? "danger" : "primary"} onClick={() => mutation.mutate({ change })}>
+          {t(`plugins.installer.actions.${change.action}`, { name: change.name, version: change.version })}
+        </Button>
+        {!handoff && (
+          <Button disabled={busy} variant="secondary" onClick={() => run(() => discardPluginChange(change.id))}>
+            {t("plugins.installer.discard", { name: change.name })}
+          </Button>
+        )}
+      </div>
+    </div>
+  ))
+  const releaseCards = selectedReleases.length ? (
+    <div className="mt-4 space-y-2">
+      <SectionHeading>{t("plugins.installer.stored_releases")}</SectionHeading>
+      {selectedReleases.map((release) => (
+        <div className="flex flex-wrap items-center gap-2 text-sm" key={release.id}>
+          <span className="mr-auto">
+            {release.name} {release.version} · {t(`plugins.installer.sources.${release.source}`)} · {t(`plugins.trust_labels.${release.trust_label}`)} ·{" "}
+            {release.digest?.slice(0, 12)}
+          </span>
+          {!handoff && (
+            <Button
+              variant="secondary"
+              disabled={busy || pending.some((change) => change.name === release.name)}
+              onClick={() => run(() => stageUploadedPluginRelease(release.id))}
+            >
+              {t("plugins.installer.restore", release)}
+            </Button>
+          )}
+          <Button
+            variant="danger"
+            ref={actionFocus("deleteRelease", release.id)}
+            disabled={busy || installer.data?.publication !== "published"}
+            onClick={() => (deleting === release.id ? run(() => deletePluginRelease(release.id, handoff?.query)) : setDeleting(release.id))}
+          >
+            {t(deleting === release.id ? "plugins.installer.confirm_delete" : "plugins.installer.delete", release)}
+          </Button>
+          {deleting === release.id && (
+            <Button variant="secondary" onClick={() => setDeleting(null)}>
+              {t("plugins.installer.cancel")}
+            </Button>
+          )}
+        </div>
+      ))}
+    </div>
+  ) : null
+  if (handoff) {
+    const error = installer.error ?? mutation.error
+    const missing = !selectedChanges.length && !selectedReleases.length
+    const expired = missing || (handoff.command === "deleteRelease" && installer.data?.publication !== "published")
+    return (
+      <Surface aria-label={t("plugins.installer.aria")} role="region">
+        <SectionHeading>{t("releaseActions." + handoff.command)}</SectionHeading>
+        {notice ? (
+          <p role="alert">{notice}</p>
+        ) : mutation.isSuccess ? (
+          <p role="status">{t("releaseActions.completed")}</p>
+        ) : installer.isFetching ? (
+          <p>{t("loading")}</p>
+        ) : error || expired ? (
+          <p role="alert">{errorMessage(error, t("releaseActions.staleSelection"))}</p>
+        ) : (
+          <>
+            {changeCards}
+            {releaseCards}
+          </>
+        )}
+        <Button className="mt-3" variant="secondary" disabled={busy} onClick={() => navigate({ search: "" }, { replace: true })}>
+          {t("releaseActions.close")}
+        </Button>
+      </Surface>
+    )
+  }
 
   return (
     <Surface aria-label={t("plugins.installer.aria")} role="region">
@@ -316,31 +423,7 @@ function PluginInstallerPanel() {
           </Button>
         </div>
       ) : null}
-      {pending.map((change) => (
-        <div
-          ref={actionFocus("confirmChanges", change.id)}
-          tabIndex={-1}
-          className="mt-4 rounded border border-border p-3 focus:ring-2 focus:ring-brand"
-          key={change.id}
-        >
-          <div className="flex flex-wrap items-center gap-2">
-            <strong>
-              {change.name} {change.version}
-            </strong>
-            {change.trust_label && <span className="text-sm">{t(`plugins.trust_labels.${change.trust_label}`)}</span>}
-          </div>
-          <CapabilityChanges change={change} />
-          <p className="mt-2 text-sm text-warning">{t("plugins.installer.disclosure")}</p>
-          <div className="mt-3 flex flex-wrap gap-2">
-            <Button disabled={busy} variant={change.action === "remove" ? "danger" : "primary"} onClick={() => mutation.mutate({ change })}>
-              {t(`plugins.installer.actions.${change.action}`, { name: change.name, version: change.version })}
-            </Button>
-            <Button disabled={busy} variant="secondary" onClick={() => run(() => discardPluginChange(change.id))}>
-              {t("plugins.installer.discard", { name: change.name })}
-            </Button>
-          </div>
-        </div>
-      ))}
+      {changeCards}
       {installer.data?.installations?.length ? (
         <div className="mt-4 space-y-2">
           <SectionHeading>{t("plugins.installer.installed")}</SectionHeading>
@@ -364,39 +447,7 @@ function PluginInstallerPanel() {
           ))}
         </div>
       ) : null}
-      {releases.length ? (
-        <div className="mt-4 space-y-2">
-          <SectionHeading>{t("plugins.installer.stored_releases")}</SectionHeading>
-          {releases.map((release) => (
-            <div className="flex flex-wrap items-center gap-2 text-sm" key={release.id}>
-              <span className="mr-auto">
-                {release.name} {release.version} · {t(`plugins.installer.sources.${release.source}`)} · {t(`plugins.trust_labels.${release.trust_label}`)} ·{" "}
-                {release.digest?.slice(0, 12)}
-              </span>
-              <Button
-                variant="secondary"
-                disabled={busy || pending.some((change) => change.name === release.name)}
-                onClick={() => run(() => stageUploadedPluginRelease(release.id))}
-              >
-                {t("plugins.installer.restore", release)}
-              </Button>
-              <Button
-                variant="danger"
-                ref={actionFocus("deleteRelease", release.id)}
-                disabled={busy || installer.data?.publication !== "published"}
-                onClick={() => (deleting === release.id ? run(() => deletePluginRelease(release.id)) : setDeleting(release.id))}
-              >
-                {t(deleting === release.id ? "plugins.installer.confirm_delete" : "plugins.installer.delete", release)}
-              </Button>
-              {deleting === release.id && (
-                <Button variant="secondary" onClick={() => setDeleting(null)}>
-                  {t("plugins.installer.cancel")}
-                </Button>
-              )}
-            </div>
-          ))}
-        </div>
-      ) : null}
+      {releaseCards}
     </Surface>
   )
 }
@@ -432,7 +483,7 @@ function PluginRegistriesPanel() {
   const [url, setUrl] = useState("")
   const [name, setName] = useState("")
   const [confirming, setConfirming] = useState(false)
-  const handoff = registryHandoff(useLocation().search)
+  const handoff = pluginHandoff(useLocation().search, ["editRegistry", "removeRegistry"])
   const navigate = useNavigate()
   const close = () => navigate({ search: "" }, { replace: true })
   const registries = useQuery({
