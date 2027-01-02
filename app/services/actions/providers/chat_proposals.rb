@@ -114,6 +114,20 @@ module Actions
         confirmation.permitted?(proposal)
       end
 
+      def batch_review(lock: false)
+        cards = proposals.order(:id).limit(500).lock(lock).to_a
+        ChatProposalBatchReview.new(cards, lock:) do |roots, children|
+          blocked = ChatProposalConfirmation.blocked_job_ids(roots, chat)
+          roots.select do |card|
+            if card.epic_bundle?
+              children.fetch(card.id, []).any?(&:proposed?) && !(chat.user.product_owner? && card.target_epic_id)
+            else
+              !blocked.include?(card.id)
+            end
+          end
+        end
+      end
+
       def repositories(key)
         key == "coding_job" ? writable.where(id: chat.user.repositories.select(:id)) : writable
       end

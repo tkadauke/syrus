@@ -1570,7 +1570,9 @@ zone. Paused, fired, and otherwise unscheduled tasks show **No upcoming run**.
 
 In your chat, Proposal actions open the selected card for review. Confirm or
 reject a proposal or group there, or select several proposals to confirm as
-a batch. Only resolved groups can be dismissed. Automation actions can draft
+a batch. Syrus checks for edits again before filing each reviewed selection,
+including its prerequisites and child Jobs. Only resolved groups can be
+dismissed. Automation actions can draft
 a Job or an Epic with child Jobs, change pinned context for future messages,
 or withdraw an unconfirmed action. Drafts still need confirmation. In Local
 Mode, creating a coding Job links it to the chat without submitting changes.

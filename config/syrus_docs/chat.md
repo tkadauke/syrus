@@ -933,6 +933,31 @@ repository preparation. Missing or
 empty capabilities are rejected instead of being inferred from proposal
 title/body text.
 
+## Proposal and Automation actions
+
+In an active chat you own, available actions depend on your repository access,
+chat mode, enabled plugins and permissions. Pick the exact proposal, group or
+pending action to review. If it changes, reopen the review before continuing.
+
+- **Propose job** and **Propose epic with jobs** create editable drafts.
+  Choose a writable repository and a platform for each Job. **Propose epic**
+  (727) is retired because a new Epic needs at least one child Job.
+- **Edit proposal** saves changes without confirming. **Confirm proposal**
+  lets you choose Backlog or Implement where supported. **Reject proposal**
+  discards the draft. **Create batch** lets you review and select up to 500
+  proposals. Prerequisites can be included automatically. If a draft, its
+  children or a required draft changes before filing, review the failure
+  before retrying. Other successful filings remain in place.
+- **Confirm group** and **Reject group** apply to the listed actions together.
+  **Delete group** (91) only hides a resolved group and leaves its results intact.
+  For standalone pending actions, confirm, edit supported fields or cancel
+  where available. **Withdraw pending action** rejects a pending request or
+  cancels a queued one.
+- **Update pinned context** and **Remove pinned context** affect future messages.
+  **Create coding job** requires Local Mode, an eligible repository you own and
+  no active coding Job linked to the chat. It links the Job without submitting
+  changes. If Syrus requests permission, review the request in chat first.
+
 ## Proposal dependencies
 
 Chat proposal cards can declare dependency edges to existing Jobs/Epics or to

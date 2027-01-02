@@ -88,6 +88,7 @@ class ChatProposalBatch < ApplicationRecord
       return if recorded?(proposal_id)
 
       proposal = chat.proposals.find(proposal_id)
+      ChatProposalBatchReview.verify!(proposal, reviewed_versions, results) if reviewed_versions
       confirmation.confirm!(proposal) do |card, result, started|
         filings = confirmations(card, result, started)
         update!(results: results + filings.values)

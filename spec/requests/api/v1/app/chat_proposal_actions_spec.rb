@@ -102,6 +102,110 @@ RSpec.describe "Chat proposal Actions", type: :request do
     expect(group.reload).to be_rejected
   end
 
+  let(:bundle) { chat.proposals.create!(slug: "release", title: "Release", body: "Prepare release", kind: "epic", repository:) }
+  let(:child) { bundle.child_proposals.create!(chat_session: chat, slug: "notes", title: "Notes", body: "Publish notes", repository:) }
+
+  def enqueue_reviewed(cards)
+    token = review("create_batch")
+    post "#{path}/proposal_batches", params: {
+      action_review: token, proposal_ids: cards.map(&:id), request_key: SecureRandom.uuid, route_to_backlog: true
+    }, as: :json
+    expect(response).to have_http_status(:accepted)
+    chat.proposal_batches.find(response.parsed_body.fetch("id"))
+  end
+
+  it "rolls back the edited title when rebuilding dependencies would introduce a cycle" do
+    downstream = chat.proposals.create!(slug: "later", title: "Later", body: "Next", repository:)
+    downstream.dependencies << proposal
+    target = read("edit_proposal", query: proposal.slug).sole
+    patch "#{path}/proposals/#{proposal.id}", params: {
+      action_review: review("edit_proposal", target), proposal: { title: "Changed", dependency_slugs: [ downstream.slug ] }
+    }, as: :json
+    expect(response).to have_http_status(:unprocessable_content)
+    expect(proposal.reload.title).to eq("Test plan")
+    expect(proposal.dependencies).to be_empty
+  end
+
+  it "keeps restricted prerequisites and their dependents out of product owner reviews" do
+    user.update!(role: "product_owner")
+    epic = Factories.epic(user:, repository:, state: "backlog")
+    restricted = chat.proposals.create!(slug: "inside", title: "Inside", body: "Existing Epic", target_epic: epic, repository:)
+    proposal.dependencies << restricted
+    eligible = chat.proposals.create!(slug: "other", title: "Other", body: "Independent", repository:)
+    review("create_batch")
+    expect(response.parsed_body.fetch("proposals").pluck("id")).to contain_exactly(eligible.id)
+  end
+
+  it "fails only the edited selection when processing a reviewed batch" do
+    other = chat.proposals.create!(slug: "other", title: "Other", body: "Independent", repository:)
+    batch = enqueue_reviewed([ proposal, other ])
+    proposal.update!(title: "Changed after review")
+    ChatProposalBatchJob.perform_now(batch.id, locale: "en")
+    expect(proposal.reload).to have_attributes(state: "proposed", job_id: nil)
+    expect(other.reload.job).to be_backlog
+    expect(batch.reload.results).to include(a_hash_including("proposal_id" => proposal.id, "error" => be_present))
+  end
+
+  it "rolls back a reviewed filing and routing change when the Epic fails to start" do
+    child
+    bundle.update!(route_to_backlog: true)
+    token = review("confirm_proposal", read("confirm_proposal").sole)
+    allow_any_instance_of(Epic).to receive(:start_implementing!).and_raise(Epic::NotStartable, "Cannot start")
+
+    expect {
+      post "#{path}/proposals/#{bundle.id}/confirm", params: { action_review: token, start: true, route_to_backlog: false }, as: :json
+    }.not_to change(Epic, :count)
+    expect(response).to have_http_status(:unprocessable_content)
+    expect(response.parsed_body.dig("error", "code")).to eq("epic_not_startable")
+    expect(bundle.reload).to have_attributes(state: "proposed", epic_id: nil, route_to_backlog: true)
+    expect(child.reload.job_id).to be_nil
+  end
+
+  it "refuses a queued bundle whose child changed after review" do
+    child
+    batch = enqueue_reviewed([ bundle ])
+    child.update_columns(body: "Changed after review") # Bulk edits can preserve the original timestamp.
+    expect { batch.process! }.not_to change(Epic, :count)
+    expect(batch.reload.results.sole).to include("proposal_id" => bundle.id, "error" => be_present)
+    expect(child.reload.job_id).to be_nil
+  end
+
+  it "refuses a changed implicit prerequisite without filing the selected Job" do
+    upstream = chat.proposals.create!(slug: "base", title: "Base", body: "First", repository:)
+    proposal.dependencies << upstream
+    batch = enqueue_reviewed([ proposal ])
+    upstream.update!(body: "Different work")
+    expect { batch.process! }.not_to change(Job, :count)
+    expect(batch.reload.results.sole).to include("proposal_id" => proposal.id, "error" => be_present)
+    expect([ upstream.reload, proposal.reload ]).to all(be_proposed)
+  end
+
+  it "files unchanged reviewed dependencies once when both cards are selected" do
+    upstream = chat.proposals.create!(slug: "base", title: "Base", body: "First", repository:)
+    proposal.dependencies << upstream
+    batch = enqueue_reviewed([ proposal, upstream ])
+    batch.process!
+    expect([ upstream.reload, proposal.reload ]).to all(be_confirmed)
+    expect(batch.reload.results.pluck("job_id")).to match_array([ upstream.job_id, proposal.job_id ])
+  end
+
+  it "bounds product owner batch review and enqueue reads as the selection grows" do
+    user.update!(role: "product_owner")
+    measure = lambda do |cards|
+      reads = []
+      capture = lambda do |*, payload|
+        sql = payload[:sql]
+        reads << sql if sql.match?(/SELECT .*chat_proposal/i)
+      end
+      ActiveSupport::Notifications.subscribed(capture, "sql.active_record") { enqueue_reviewed(cards) }
+      reads.size
+    end
+    baseline = measure.call([ proposal ])
+    extra = 12.times.map { |i| chat.proposals.create!(slug: "more-#{i}", title: "More", body: "Write tests", repository:) }
+    # Allow fixed preload variation, but no per-card reads.
+    expect(measure.call([ proposal, *extra ])).to be <= baseline + 3
+  end
+
   it "queues only the reviewed selection and rejects substituted cards" do
     proposal
     token = review("create_batch")

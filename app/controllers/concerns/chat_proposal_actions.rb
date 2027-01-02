@@ -70,11 +70,12 @@ module ChatProposalActions
       action = pending_action_card_json(item, chat)
       { pending: action, about: (item.payload["about"] if key == "edit_pending") }
     when "create_batch"
-      cards = owner.proposals.includes(:child_proposals).order(:id).limit(500).select { |card| owner.confirmable?(card) }
-      raise Provider::Stale if cards.empty?
-      payload[:versions] = cards.to_h { |card| [ card.id.to_s, owner.identity(card)[:revision] ] }
-      { proposals: cards.map { |card|
-        card.slice(:id, :title, :body, :slug).merge(children: card.child_proposals.select(&:proposed?).map { |child| child.slice(:title, :body) })
+      batch = owner.batch_review
+      raise Provider::Stale if batch.cards.empty?
+      payload[:batch_digest] = batch.digest
+      { proposals: batch.cards.map { |card|
+        children = batch.children.fetch(card.id, []).select(&:proposed?)
+        card.slice(:id, :title, :body, :slug).merge(children: children.map { |child| child.slice(:title, :body) })
       } }
     when "update_context", "remove_context"
       { content: chat.pinned_context }
@@ -88,11 +89,14 @@ module ChatProposalActions
     raise Provider::Stale unless review[:account] == Current.user.id && review[:chat].to_s == params[:id]
     params[:account] = review[:account]
     owner = chat_action_owner!
-    owner.chat.with_lock do
+    owner.chat.with_lock(requires_new: true) do
       raise Provider::Stale if owner.chat.deleted? || owner.chat.user != Current.user || owner.snapshot(review[:command]) != review[:snapshot]
 
       item = owner.resolve!(review[:command], review[:target], lock: true)
       yield owner, review, item
+      # Card endpoints can rescue a late filing failure and render an error
+      # while their writes are still inside this transaction.
+      raise ActiveRecord::Rollback unless response.successful?
     end
   end
 
@@ -105,10 +109,11 @@ module ChatProposalActions
         ids = params[:proposal_ids]
         raise Provider::Stale unless ids.is_a?(Array) && ids.size.between?(1, 500) && ids.all?(Integer)
 
-        cards = owner.proposals.where(id: ids).order(:id).lock.to_a
-        raise Provider::Stale unless cards.size == ids.size && cards.all? { |card|
-          owner.confirmable?(card) && review[:versions][card.id.to_s.to_sym] == owner.identity(card, lock: true)[:revision]
-        }
+        batch = owner.batch_review(lock: true)
+        raise Provider::Stale unless batch.digest == review[:batch_digest] && ids.uniq.size == ids.size
+        raise Provider::Stale unless ids.all? { |id| batch.versions.key?(id.to_s) }
+
+        @reviewed_versions = batch.versions
       else
         id = request.path_parameters.slice(:proposal_id, :pending_action_group_id, :pending_action_id).values.sole
         raise Provider::Stale unless item.id.to_s == id

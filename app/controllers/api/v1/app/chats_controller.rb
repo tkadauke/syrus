@@ -1151,9 +1151,9 @@ module Api
           end
 
           batch = chat.proposal_batches.find_or_create_by!(user: Current.user, request_key: key) do |record|
-            record.assign_attributes(proposal_ids: ids.uniq, route_to_backlog: backlog, results: [])
+            record.assign_attributes(proposal_ids: ids.uniq, route_to_backlog: backlog, results: [], reviewed_versions: @reviewed_versions)
           end
-          unless batch.proposal_ids == ids.uniq && batch.route_to_backlog == backlog
+          unless batch.proposal_ids == ids.uniq && batch.route_to_backlog == backlog && batch.reviewed_versions == @reviewed_versions
             return render_error("conflict", t("api.chats.errors.invalid_batch"), status: :conflict)
           end
 

@@ -14,6 +14,27 @@ class ChatProposalConfirmation
     !product_owner_proposal_adds_jobs_to_epics?(proposal)
   end
 
+  # Propagate the product-owner restriction to dependent Jobs in one pass.
+  # As in the filer, a different repository or a child is a scope boundary.
+  def self.blocked_job_ids(cards, chat)
+    blocked = Set.new
+    return blocked unless chat.user.product_owner?
+
+    jobs = cards.reject(&:epic_bundle?)
+    ordered = ChatProposalFiler.ordered_closure(jobs)
+    repos = ordered.to_h { |card| [ card.id, card.repository_id || chat.repository_id ] }
+    edges = ChatProposalDependency.where(proposal_id: repos.keys).pluck(:proposal_id, :depends_on_id).group_by(&:first)
+    ordered.each do |card|
+      inherited = edges.fetch(card.id, []).any? { |_, id| repos[id] == repos[card.id] && blocked.include?(id) }
+      blocked << card.id if inherited || adds_job_to_epic?(card)
+    end
+    blocked
+  end
+
+  def self.adds_job_to_epic?(card)
+    card.proposed? && card.target_epic_id.present? && (card.syrus_issue? || card.job?)
+  end
+
   def confirm!(proposal)
     ApplicationRecord.transaction do
       proposal.lock!
@@ -133,10 +154,6 @@ class ChatProposalConfirmation
       return proposal.child_proposals.where(state: "proposed").exists?
     end
 
-    ChatProposalFiler.ordered_closure([ proposal ]).any? do |candidate|
-      candidate.proposed? &&
-        candidate.target_epic_id.present? &&
-        (candidate.syrus_issue? || candidate.job?)
-    end
+    ChatProposalFiler.ordered_closure([ proposal ]).any? { |candidate| self.class.adds_job_to_epic?(candidate) }
   end
 end

@@ -965,13 +965,17 @@ export function AppChromeV2({ children, initialBootstrap }: { children?: ReactNo
                       {user ? <NotificationsBell initialUnreadCount={data?.unread_notifications_count ?? 0} prefix={prefix} /> : null}
                     </div>
                   </div>
-                  {isMobileChatPage ? (
-                    <div className="flex min-h-0 flex-1 flex-col" data-testid="mobile-chat-content-shell">
+                  {/* Keep the chat subtree mounted when the sidebar breakpoint changes so open reviews retain their inputs. */}
+                  {activeChatId != null ? (
+                    <div
+                      className={isMobileChatPage ? "flex min-h-0 flex-1 flex-col" : "contents"}
+                      data-testid={isMobileChatPage ? "mobile-chat-content-shell" : undefined}
+                    >
                       <SystemAlertsBanner alerts={data?.system_alerts} prefix={prefix} />
                       <FlashBanner flash={data?.flash} />
                       <NoticeToast message={notice} onDismiss={() => setNotice(null)} />
                       <MobileChromeContext.Provider value={mobileChatHeaderContext}>
-                        <div className="flex min-h-0 flex-1 flex-col">{pageContent}</div>
+                        <div className={isMobileChatPage ? "flex min-h-0 flex-1 flex-col" : "contents"}>{pageContent}</div>
                       </MobileChromeContext.Provider>
                     </div>
                   ) : showAdminSubnav ? (

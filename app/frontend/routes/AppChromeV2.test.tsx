@@ -1,3 +1,7 @@
+import { ActionScope } from "../actions/ActionScope"
+import { scope } from "../actions/testing"
+import { ProposalActions } from "./chat/ProposalActions"
+import { reviewHost } from "./chat/proposalActionHost"
 import { latestJsonRequest } from "../../../spec/support/jsonRequest"
 import { jsonResponse } from "../testSupport"
 import { QueryClient, QueryClientProvider, useQuery } from "@tanstack/react-query"
@@ -1613,6 +1617,37 @@ describe("AppChromeV2 mobile chat scroll containment", () => {
     const main = screen.getByTestId("app-scroll-pane")
     expect(main).toHaveClass("overflow-auto")
     expect(main).not.toHaveClass("overflow-hidden")
+  })
+
+  it("keeps an unsaved chat proposal draft across both desktop breakpoint transitions", async () => {
+    const viewport = mockResponsiveViewport(true)
+    const fetch = window.fetch
+    const request = vi.spyOn(window, "fetch").mockImplementation(async (input, init) => {
+      if (String(input).endsWith("/action_review")) return jsonResponse({ review: "draft", repositories: [{ id: 3, slug: "team/web" }] })
+      return fetch(input, init)
+    })
+    try {
+      const chat = { id: 5, entity_revision: 4, title: "Planning" } as chatsApi.ChatRecord
+      renderAppChrome(
+        <ActionScope>
+          <ProposalActions chat={chat} prefix="" queryKey={["chats", "5", ""]} onNotice={() => {}} />
+        </ActionScope>,
+        { initialEntries: ["/chats/5"] }
+      )
+      const current = { type: "chat", id: "5", revision: "4" }
+      const open = reviewHost({ ...scope, route: "/chats/5", current, selection: [] })
+      act(() => open!({ account: scope.account, command: "propose_job", target: current }))
+      fireEvent.change(await screen.findByLabelText("Title"), { target: { value: "Draft release notes" } })
+      for (const desktop of [false, true]) {
+        act(() => viewport.setDesktop(desktop))
+        expect(screen.getByTestId("app-scroll-pane").classList.contains("overflow-auto")).toBe(desktop)
+        expect(screen.getByRole("dialog", { name: "Propose job" })).toBeVisible()
+        expect(screen.getByLabelText("Title")).toHaveValue("Draft release notes")
+      }
+    } finally {
+      request.mockRestore()
+      viewport.restore()
+    }
   })
 
   it("keeps an open tool presentation mounted across the desktop breakpoint", () => {
