@@ -153,11 +153,13 @@ module DesignDocs
     end
 
     def sections(query)
+      needle = query.downcase
       self.class.sections(doc).filter_map do |section|
-        next unless section.text.downcase.include?(query.downcase)
+        heading = section.text
+        next unless heading.downcase.include?(needle)
 
         { type: "design_doc_section", id: "#{doc.id}:#{section.start_offset}", revision: current[:revision],
-          label: "#{doc.display_id} · #{section.start_offset} · #{section.text}".truncate(256) }
+          label: "#{doc.display_id} · #{section.start_offset} · #{heading}".truncate(256) }
       end.first(context.limit)
     end
   end
