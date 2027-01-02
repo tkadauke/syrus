@@ -36,7 +36,7 @@ module MysqlDbBrowser
     end
 
     def self.json(profile, credential)
-      profile.to_h.except(:credential_store_credential_id).merge(allow_writes: false, has_password: true,
+      profile.to_h.except(:credential_store_credential_id).merge(updated_at: profile.updated_at.iso8601(6), allow_writes: false, has_password: true,
         credential_scope_type: credential&.scope_type, credential_scope_id: credential&.scope_id, legacy_credentials: false)
     end
 

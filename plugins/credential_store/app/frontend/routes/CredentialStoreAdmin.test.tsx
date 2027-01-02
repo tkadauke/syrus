@@ -1,3 +1,6 @@
+import { ActionScope, useActionContext } from "@app/actions/ActionScope"
+import { actionHarness } from "@app/actions/testing"
+import vault from "../actions/vault"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import type { ReactNode } from "react"
@@ -23,6 +26,31 @@ describe("CredentialStoreAdmin", () => {
       private_key: `${key}\n`,
       passphrase: "json passphrase\n"
     })
+  })
+
+  it.each([
+    ["create", "New credential"],
+    ["edit", "Edit credential"],
+    ["rotate", "Rotate Deploy token"],
+    ["revoke", /Revoke .*Deploy token/]
+  ] as const)("hands %s to a cancellable credential screen", async (action, name) => {
+    const fetchSpy = vi.spyOn(window, "fetch").mockImplementation(async () => jsonResponse(payload({ credentials: [credential()] })))
+    renderRoute(<CredentialStoreAdmin />, `/credential_store#action=${action}&id=1&revision=2026-10-02T12:00:00Z`)
+    const dialog = await screen.findByRole("dialog", { name })
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }))
+    expect(screen.queryByRole("dialog")).toBeNull()
+    expect(fetchSpy.mock.calls.every(([, init]) => !init?.method || init.method === "GET")).toBe(true)
+  })
+
+  it.each(["probe", "inspect"])("opens SSH enrollment for %s without submitting a key", async (action) => {
+    vi.spyOn(window, "fetch").mockImplementation(async () =>
+      jsonResponse(payload({ options: { credential_types: [{ name: "ssh_private_key", label: "SSH private key" }] } }))
+    )
+    renderRoute(<CredentialStoreAdmin />, `/credential_store#action=${action}&account=1`)
+    const dialog = await screen.findByRole("dialog")
+    expect(within(dialog).getByLabelText("Credential type")).toHaveValue("ssh_private_key")
+    expect(within(dialog).getByLabelText("Scope target")).toHaveValue("1")
+    expect(within(dialog).getByLabelText("Manual known-hosts line")).toHaveValue("")
   })
 
   it("frames the normal credential page without an admin eyebrow", async () => {
@@ -258,6 +286,48 @@ describe("CredentialStoreAdmin", () => {
     expect(fetchSpy.mock.calls.some(([input]) => String(input).endsWith("/confirm"))).toBe(false)
     fireEvent.click(screen.getByRole("button", { name: "Confirm host-key replacement" }))
     await waitFor(() => expect(fetchSpy.mock.calls.some(([input]) => String(input).endsWith("/confirm"))).toBe(true))
+  })
+
+  it("hands the exact candidate to the confirmation control without sending host data to Actions", async () => {
+    const harness = actionHarness(vault)
+    const requests: string[] = []
+    vi.spyOn(window, "fetch").mockImplementation(async (input, init) => {
+      const url = String(input)
+      if (url.endsWith("/actions/discover")) {
+        requests.push(String(init?.body))
+        return jsonResponse({ rows: [{ key: "confirm" }], failed: false })
+      }
+      if (url.endsWith("/inspect"))
+        return jsonResponse({
+          enrollment: { host: "host.example", port: 22, key_type: "ssh-ed25519", fingerprint: "SHA256:new", known_host: "host.example ssh-ed25519 TEST" }
+        })
+      return jsonResponse(payload({ options: { credential_types: [{ name: "ssh_private_key", label: "SSH private key" }] } }))
+    })
+    let store: ReturnType<typeof useActionContext> = null
+    function Capture() {
+      store = useActionContext()
+      return <CredentialStoreAdmin />
+    }
+    try {
+      renderRoute(
+        <ActionScope bootstrap={{ current_user: { id: 1, role: "user", admin: false, locale: "en" }, app: {} }}>
+          <Capture />
+        </ActionScope>,
+        "/credential_store#action=inspect&account=1"
+      )
+      const dialog = await screen.findByRole("dialog")
+      fireEvent.change(within(dialog).getByLabelText("Primary host"), { target: { value: "host.example" } })
+      fireEvent.change(within(dialog).getByLabelText("Manual known-hosts line"), { target: { value: "host.example ssh-ed25519 TEST" } })
+      fireEvent.click(within(dialog).getByRole("button", { name: /Validate pasted key/ }))
+      const confirm = await within(dialog).findByRole("button", { name: /Confirm and enroll this key/ })
+      harness.context.publish({ focus: store!.snapshot().focus })
+      const row = (await harness.search("Confirm host key"))[0]
+      expect(await harness.client.prepare(row)!.execute()).toMatchObject({ status: "handoff" })
+      await waitFor(() => expect(confirm).toHaveFocus())
+      expect(requests.join("")).not.toMatch(/host.example|SHA256:new|ssh-ed25519/)
+    } finally {
+      harness.dispose()
+    }
   })
 
   it("invalidates an enrolled host key when the host or port changes", async () => {

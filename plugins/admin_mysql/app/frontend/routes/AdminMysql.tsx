@@ -1,4 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import { useActionPublisher } from "@app/pluginSdk"
+import { useLocation, useNavigate } from "react-router-dom"
 import { useState, type ReactNode } from "react"
 import { AdminEventLogTable, AdminEventPanelMessage, type AdminEventLogTableColumn } from "@app/components/AdminEventLogPanel"
 import { Checkbox } from "@app/components/Checkbox"
@@ -6,11 +8,23 @@ import { Button, Notice, Page, PageHeading, Section, SectionHeading, Text, Toolb
 import { useConfirm } from "@app/hooks/useConfirm"
 import { usePageTitle } from "@app/hooks/usePageTitle"
 import { useT } from "@app/hooks/useT"
-import { killMysqlQuery, fetchAdminMysql, type MysqlProcess, type MysqlSlowSqlEvent, type MysqlSnapshot, type MysqlStatementDigest } from "../api/adminMysql"
+import {
+  reviewMysqlQuery,
+  killMysqlQuery,
+  fetchAdminMysql,
+  type MysqlProcess,
+  type MysqlSlowSqlEvent,
+  type MysqlSnapshot,
+  type MysqlStatementDigest
+} from "../api/adminMysql"
 
 export function AdminMysql() {
   const { t } = useT("admin_mysql")
   usePageTitle(t("page_title"))
+  const location = useLocation()
+  const navigate = useNavigate()
+  const target = new URLSearchParams(location.hash.slice(1))
+  const thread = target.get("terminate")
   const [limit, setLimit] = useState(50)
   const [hideIdle, setHideIdle] = useState(true)
   const { confirm, dialog } = useConfirm()
@@ -34,20 +48,30 @@ export function AdminMysql() {
     isError: liveMysql.isError || staticMysql.isError,
     refetch: () => Promise.all([liveMysql.refetch(), staticMysql.refetch()])
   }
+  const revision = target.get("revision") ?? ""
+  const review = useQuery({
+    queryKey: ["admin", "mysql", "review", thread, revision],
+    queryFn: () => reviewMysqlQuery(thread!, revision),
+    enabled: Boolean(thread && revision),
+    retry: false
+  })
+  const selected = review.data?.process
+  useActionPublisher({ current: selected && revision ? { type: "mysql_thread", id: String(selected.id), revision } : undefined })
   const killQuery = useMutation({
-    mutationFn: killMysqlQuery,
-    onSuccess: () => {
+    mutationFn: ({ id, revision }: { id: number; revision?: string }) => killMysqlQuery(id, revision),
+    onSuccess: (result, request) => {
+      if (request.revision && result.killed) navigate(location.pathname, { replace: true })
       void queryClient.invalidateQueries({ queryKey: ["admin", "mysql"] })
     }
   })
 
-  async function onKill(process: MysqlProcess) {
+  async function onKill(process: MysqlProcess, reviewedRevision?: string) {
     const confirmed = await confirm({
       message: t("confirm_kill_query", { id: process.id }),
       destructive: true
     })
     if (!confirmed) return
-    killQuery.mutate(process.id)
+    killQuery.mutate({ id: process.id, revision: reviewedRevision })
   }
 
   return (
@@ -89,10 +113,29 @@ export function AdminMysql() {
       {killQuery.data && !killQuery.data.killed ? <Notice tone="danger">{killQuery.data.error?.message || t("kill_refused")}</Notice> : null}
       {killQuery.data?.killed ? <Notice tone="success">{t("killed_query", { id: killQuery.data.thread_id })}</Notice> : null}
 
+      {thread && !review.isFetching ? (
+        <Notice tone={selected ? "warning" : "danger"}>
+          {selected ? (
+            <Toolbar>
+              <Text>
+                #{selected.id} · {selected.info}
+              </Text>
+              <Button variant="danger" disabled={killQuery.isPending} onClick={() => void onKill(selected, revision)}>
+                {t("actions.terminate")}
+              </Button>
+            </Toolbar>
+          ) : (
+            t("actions.stale")
+          )}
+          <Button variant="secondary" onClick={() => navigate(location.pathname, { replace: true })}>
+            {t("common:cancel")}
+          </Button>
+        </Notice>
+      ) : null}
       {mysql.data ? (
         <MysqlDashboard
           hideIdle={hideIdle}
-          killingThreadId={killQuery.isPending ? killQuery.variables : null}
+          killingThreadId={killQuery.isPending ? killQuery.variables.id : null}
           payload={mysql.data}
           onKill={onKill}
           onToggleHideIdle={() => setHideIdle((value) => !value)}

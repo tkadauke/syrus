@@ -51,6 +51,29 @@ module AdminMysql
       end
     end
 
+    # Only thread identities leave diagnostics for the picker. Bind approval
+    # to the full statement, even when its displayed SQL is redacted.
+    def active_threads(query:, limit:)
+      require_mysql!
+      Syrus::Host::PerformanceLogging.suppress do
+        select_all("SHOW FULL PROCESSLIST").filter_map do |row|
+          id = row["Id"].to_s
+          next if row["Command"].blank? || row["Command"] == "Sleep" || row["Info"].blank?
+          next if row["Info"] == "SHOW FULL PROCESSLIST" || !id.include?(query.strip)
+
+          { type: "mysql_thread", id:, revision: action_revision(id, statement_verifier(row["Info"])), label: "##{id}" }
+        end.first(limit)
+      end
+    end
+
+    def reviewed_process(thread_id, revision)
+      row = process(thread_id)
+      return unless row && row[:command].present? && row[:command] != "Sleep" && row[:info].present?
+      return unless ActiveSupport::SecurityUtils.secure_compare(action_revision(row[:id], row[:statement_verifier]), revision.to_s)
+
+      row
+    end
+
     def process(thread_id)
       require_mysql!
       thread_id = normalize_thread_id(thread_id)
@@ -345,6 +368,10 @@ module AdminMysql
           end
         }
       end
+    end
+
+    def action_revision(id, verifier)
+      Digest::SHA256.hexdigest([ id.to_s, verifier ].to_json)
     end
 
     def statement_verifier(value)

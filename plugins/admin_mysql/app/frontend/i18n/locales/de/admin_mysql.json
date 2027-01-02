@@ -1,4 +1,9 @@
 {
+  "actions": {
+    "group": "Datenbank",
+    "terminate": "Abfrage beenden",
+    "stale": "Dieses Ziel ist nicht mehr verfügbar. Wähle erneut."
+  },
   "nav_mysql": "MySQL",
   "page_title": "MySQL — Administration",
   "heading": "MySQL",
