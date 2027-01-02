@@ -1,3 +1,5 @@
+import { ResultActions } from "../ResultActions"
+import { ApiError } from "@app/api/client"
 import { useQuery } from "@tanstack/react-query"
 import { useMemo, useState } from "react"
 import { Link, useLocation } from "react-router-dom"
@@ -121,16 +123,28 @@ function TestsPanel({ jobId }: { jobId: number }) {
   const params = new URLSearchParams(location.search)
   const page = Math.max(Number(params.get("page")) || 1, 1)
   const requestParams = new URLSearchParams({ paginate_cases: "true", per_page: "50", page: String(page) })
-  for (const key of ["search", "status", "suite"]) {
+  for (const key of ["search", "status", "suite", "revision"]) {
     const value = params.get(key)
     if (value) requestParams.set(key, value)
   }
   const query = useQuery({
     queryKey: ["jobs", String(jobId), "test_results", requestParams.toString()],
     queryFn: () => fetchJobTestResults(`/api/v1/app/jobs/${jobId}/test_results?${requestParams}`),
-    placeholderData: (previous) => previous
+    ...(params.has("revision") ? { retry: false } : {}),
+    placeholderData: (previous) => (previous?.job_id === jobId ? previous : undefined)
   })
   if (query.isPending) return <Notice>{t("common:loading")}</Notice>
+  if (query.error instanceof ApiError && query.error.status === 409) {
+    params.delete("revision")
+    return (
+      <Notice tone="danger">
+        {t("commands.stale")}{" "}
+        <Link className="underline" to={{ search: params.toString() }}>
+          {t("commands.latest")}
+        </Link>
+      </Notice>
+    )
+  }
   if (query.isError || !query.data) return <Notice tone="danger">{t("tests_load_error")}</Notice>
   if (query.data.test_runs.length === 0) return <Notice>{t("tests_empty")}</Notice>
   return <TestBrowser data={query.data} isFetching={query.isFetching} location={location} />
@@ -171,6 +185,7 @@ function TestBrowser({ data, isFetching, location }: { data: JobTestResultsPaylo
   const buildLink = useMemo(() => buildFlatFilterLink(["search", "status", "suite"], (next) => next.delete("page")), [])
   return (
     <div className="space-y-4">
+      {!isFetching && data.revision && <ResultActions key={data.revision + location.search} data={data} />}
       <AggregateHeader payload={data} />
       <Section.Root className="p-0">
         <div className="space-y-3 p-4">

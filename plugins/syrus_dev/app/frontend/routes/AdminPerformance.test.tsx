@@ -1,3 +1,4 @@
+import { reportFixture } from "@app/test/reportFixture"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import type { ReactNode } from "react"
@@ -7,6 +8,23 @@ import { jsonResponse } from "@app/testSupport"
 import { AdminPerformance } from "./AdminPerformance"
 
 describe("AdminPerformance", () => {
+  it("opens the dedicated plan inspector for a visible SQL sample without running it", async () => {
+    const { Scope, inventory } = reportFixture("syrus_dev")
+    const requests = mockPerformanceApi()
+    renderRoute(
+      <Scope>
+        <AdminPerformance />
+      </Scope>
+    )
+    const launch = await screen.findByRole("button", { name: /Actions/ })
+    await inventory([561])
+    fireEvent.click(launch)
+    fireEvent.click(await screen.findByRole("button", { name: /Explain performance event/ }))
+    fireEvent.click(await screen.findByRole("button", { name: /select_jobs_by_state/ }))
+    expect(await screen.findByRole("dialog", { name: "SQL explain result" })).toBeVisible()
+    expect(requests.mock.calls.some(([url]) => String(url).endsWith("/explain"))).toBe(false)
+  })
+
   it("exposes full slow phase metadata via title", async () => {
     const longMetadata = { extension_point: "agent_provider", provider: "AgentProviders::Claude", op: "invoke_one_shot", extra: "x".repeat(80) }
     vi.spyOn(window, "fetch").mockResolvedValue(

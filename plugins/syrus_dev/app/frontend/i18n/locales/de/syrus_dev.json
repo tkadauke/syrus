@@ -1,6 +1,13 @@
 {
   "recovery_group": "Wiederherstellung",
   "reset_permission_factory": "Berechtigungen auf Werkseinstellungen zurücksetzen",
+  "commands": {
+    "actions": "Aktionen",
+    "error": "Die Aktion ist fehlgeschlagen. Lade den Bericht neu und versuche es erneut.",
+    "analytics": "Analysen",
+    "explain": "Performance-Ereignis erklären",
+    "noSample": "Keine SQL-Probe verfügbar."
+  },
   "page_title_performance": "Performance — Administration",
   "page_title_tool_cards": "Tool-Karten-Katalog — Administration",
   "page_title_artifact_renderers": "Artefakt-Renderer-Katalog — Administration",

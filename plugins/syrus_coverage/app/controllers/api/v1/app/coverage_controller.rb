@@ -41,7 +41,10 @@ module Api
           file = params[:file].to_s.strip
 
           begin
-            full_map = SyrusCoverage::HitMap.data_for(workflow)
+            map = SyrusCoverage::HitMap.blob_for(workflow)
+            return head :conflict if params[:revision].present? && params[:revision] != SyrusCoverage::UiSlots.revision(workflow, map: map)
+
+            full_map = SyrusCoverage::HitMap.data_for(workflow, attachment: map)
           rescue => e
             Rails.logger.warn("[SyrusCoverage] Failed to decompress hit map for Workflow ##{workflow.id}: #{e.class}: #{e.message}")
             render json: { hit_map_attached: false, file: file, lines: {} }

@@ -20,6 +20,7 @@ module Achievements
     disableable true
     lifecycle callback_providers: "Achievements::Callbacks", domain_subscribers: "Achievements::Subscribers"
     optionally_depends_on [ "syrus_dev" ]
+    provides action_provider: "Achievements::ReportActions"
     provides ui_slots: "Achievements::UiSlots", admin_pages: "Achievements::AdminPages"
     frontend routes: { "achievements/AchievementsWorkbench" => "app/frontend/routes/AchievementsWorkbench.tsx" },
              ui_slots: { "achievements/JobReveal" => "app/frontend/ui_slots/JobReveal.tsx",
