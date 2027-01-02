@@ -1633,6 +1633,48 @@ describe("AdminPlugins", () => {
     expect(screen.getByText(/Degraded. Check plugin errors/)).toBeVisible()
   })
 
+  it.each(["id=2&revision=expired", "revision=missing"])("withholds registry controls on a stale handoff (%s)", async (selection) => {
+    vi.spyOn(window, "fetch").mockImplementation(async (input) => {
+      if (String(input).includes("/registries?")) return jsonResponse({ error: { code: "stale_target", message: "Choose the action again." } }, 409)
+      return jsonResponse({ plugins: [], registries: [{ id: 2, enabled: true, name: "replacement" }], entries: [] })
+    })
+    renderRoute(<AdminPlugins />, "/admin/plugins?releaseAction=editRegistry&account=1&type=registry&" + selection)
+    expect(await screen.findByRole("alert")).toHaveTextContent("Choose the action again.")
+    expect(screen.queryByRole("button", { name: "Disable" })).not.toBeInTheDocument()
+    expect(screen.queryByLabelText("Registry URL")).not.toBeInTheDocument()
+  })
+
+  it.each([
+    ["editRegistry", "Disable", "PATCH"],
+    ["removeRegistry", "Remove", "DELETE"]
+  ])("binds %s to the reviewed registry through submission", async (command, label, method) => {
+    const requests: URL[] = []
+    vi.spyOn(window, "fetch").mockImplementation(async (input, init) => {
+      const url = new URL(String(input), "https://example.test")
+      if (url.pathname.includes("/registries")) {
+        requests.push(url)
+        if (init?.method === method) return jsonResponse({ error: { code: "stale_target", message: "Selection expired." } }, 409)
+        return jsonResponse({ registries: [{ id: 2, enabled: true, name: "partners", url: "https://partners.example" }] })
+      }
+      return jsonResponse({ plugins: [], entries: [] })
+    })
+    renderRoute(<AdminPlugins />, "/admin/plugins?releaseAction=" + command + "&account=1&type=registry&id=2&revision=v1")
+    const button = await screen.findByRole("button", { name: label })
+    expect(button).toHaveFocus()
+    fireEvent.click(button)
+    expect(await screen.findByRole("alert")).toHaveTextContent("Selection expired.")
+    expect(button).not.toBeInTheDocument()
+    for (const url of requests) {
+      expect(Object.fromEntries(url.searchParams)).toMatchObject({
+        command,
+        account: "1",
+        "target[id]": "2",
+        "target[type]": "registry",
+        "target[revision]": "v1"
+      })
+    }
+  })
+
   it("manages registry states and confirms additions with inline API errors", async () => {
     const fetchMock = vi.spyOn(window, "fetch").mockImplementation((input, init) => {
       const url = String(input)

@@ -133,6 +133,7 @@
     "rollback": "Roll back base",
     "revoke": "Revoke base release",
     "support": "Change support status",
+    "staleRegistry": "This registry selection has expired. Choose the action again.",
     "archive": "Choose a plugin archive.",
     "failed": "The operation failed.",
     "completed": "Operation completed.",

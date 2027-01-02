@@ -7,7 +7,7 @@ module Api
           before_action :verify_operator
           around_action :with_target, except: %i[review publish_worker]
 
-          rescue_from Provider::Stale do
+          rescue_from Provider::Stale, MacosWorkerRelease::AlreadyPublished do
             render_error("stale_target", I18n.t("api.release_actions.stale"), status: :conflict)
           end
           rescue_from ArgumentError, PluginInstaller::Error, RuntimeImages::Error, RuntimeImages::BaseReleases::Refused,
@@ -44,10 +44,8 @@ module Api
             artifact = params.require(:artifact)
             raise Provider::Stale unless artifact.is_a?(ActionDispatch::Http::UploadedFile)
 
-            sha = params.require(:git_sha)
-            raise Provider::Stale if MacosWorkerRelease.blob_for(sha)
-
-            MacosWorkerRelease.store!(io: artifact, git_sha: sha, sha256: params.require(:artifact_sha256),
+            MacosWorkerRelease.store!(io: artifact, git_sha: params.require(:git_sha), create_only: true,
+              sha256: params.require(:artifact_sha256),
               signature: params.require(:artifact_signature), artifact_name: artifact.original_filename, version: params[:version])
             render json: { ok: true }, status: :created
           end
@@ -114,6 +112,10 @@ module Api
 
           def with_target
             ApplicationRecord.transaction do
+              if %w[force_terminate advance drain].include?(action_name)
+                release = AppSetting.current.lock!.macos_worker_desired_release.to_h
+                raise Provider::Stale unless release["git_sha"].present? && release["git_sha"] == @provider.desired
+              end
               @target, = @provider.resolve!(action_name.camelize(:lower), identity, lock: true)
               yield
             end

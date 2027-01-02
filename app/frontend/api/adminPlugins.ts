@@ -209,20 +209,29 @@ export function fetchPluginRegistryCatalog(term = "", registry = "") {
   return getJson<PluginRegistryCatalog>("/api/v1/app/admin/plugin_installer/catalog" + query)
 }
 
-export function fetchPluginRegistries() {
-  return getJson<{ registries: AdminPluginRegistry[] }>("/api/v1/app/admin/plugin_installer/registries")
+export function registryHandoff(search: string) {
+  const params = new URLSearchParams(search)
+  const command = params.get("releaseAction")
+  if (command !== "editRegistry" && command !== "removeRegistry") return
+  const query = new URLSearchParams({ command, account: params.get("account") ?? "" })
+  for (const field of ["type", "id", "revision"]) query.set(`target[${field}]`, params.get(field) ?? "")
+  return { command, query: "?" + query.toString() }
+}
+
+export function fetchPluginRegistries(query = "") {
+  return getJson<{ registries: AdminPluginRegistry[] }>("/api/v1/app/admin/plugin_installer/registries" + query)
 }
 
 export function createPluginRegistry(input: { name: string; url: string }) {
   return postJson<AdminPluginRegistry>("/api/v1/app/admin/plugin_installer/registries", input)
 }
 
-export function updatePluginRegistry(id: number, enabled: boolean) {
-  return patchJson<AdminPluginRegistry>(`/api/v1/app/admin/plugin_installer/registries/${id}`, { enabled })
+export function updatePluginRegistry(id: number, enabled: boolean, query = "") {
+  return patchJson<AdminPluginRegistry>(`/api/v1/app/admin/plugin_installer/registries/${id}${query}`, { enabled })
 }
 
-export function removePluginRegistry(id: number) {
-  return deleteJson<void>(`/api/v1/app/admin/plugin_installer/registries/${id}`)
+export function removePluginRegistry(id: number, query = "") {
+  return deleteJson<void>(`/api/v1/app/admin/plugin_installer/registries/${id}${query}`)
 }
 
 export async function stagePluginArchive(file: File) {
