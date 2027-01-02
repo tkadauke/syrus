@@ -78,7 +78,12 @@ export function ClusterBrowser({ clusterId, label, onBack }: { clusterId: number
         {tab === "nodes" ? <NodesTab clusterId={clusterId} /> : null}
         {tab === "events" ? <EventsTab clusterId={clusterId} namespace={effectiveNamespace} /> : null}
         {tab === "logs" ? (
-          <LogsTab key={namespace} clusterId={clusterId} initialPod={namespace === initialContext.namespace ? initialContext.pod : null} namespace={effectiveNamespace} />
+          <LogsTab
+            key={namespace}
+            clusterId={clusterId}
+            initialPod={namespace === initialContext.namespace ? initialContext.pod : null}
+            namespace={effectiveNamespace}
+          />
         ) : null}
         {tab === "live" ? <LiveTab clusterId={clusterId} /> : null}
       </div>
