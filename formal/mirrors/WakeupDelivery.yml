@@ -27,7 +27,7 @@ models:
   - path: app/models/chat_session.rb
     owner: ChatSession
     method: restore_from_archive!
-    sha: 7ebf6c42d8001d3a
+    sha: fa11cb2ae39c6ff6
   - path: app/models/chat_wakeup.rb
     owner: ChatWakeup
     method: enqueue_fire_job

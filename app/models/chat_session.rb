@@ -274,6 +274,13 @@ class ChatSession < ApplicationRecord
     with_lock do
       next false unless deleted?
 
+      # An interrupted loop never reaches normal turn finalization. Leave
+      # the next iteration to an explicit resume, including for legacy archives.
+      chat_loops.where(turn_in_flight: true).lock.each do |loop_record|
+        loop_record.turn_in_flight = false
+        loop_record.active? ? loop_record.pause! : loop_record.save!
+      end
+
       # A delayed job for an old message must stay cancelled even after the
       # transient stop request is cleared and new turns can run again.
       update!(deleted_at: nil, deleted_by_user: nil, stop_requested_at: nil, share_token: nil,
