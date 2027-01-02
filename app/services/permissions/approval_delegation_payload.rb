@@ -30,6 +30,7 @@ module Permissions
       provider = providers.find { |candidate| candidate.provider_key.to_s == delegation.provider_key }
       delegation.attributes.slice("id", "provider_key", "capability", "resource_type", "resource_scope",
         "excluded_effects", "revoked_at", "created_at").merge(
+        "action_revision" => delegation.updated_at.iso8601(6),
         "status" => delegation.active? ? (provider ? "active" : "provider_unavailable") : "revoked",
         "provider_name" => provider&.display_name || delegation.provider_key
       )

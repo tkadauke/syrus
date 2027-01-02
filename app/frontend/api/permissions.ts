@@ -2,6 +2,7 @@ import { getJson, patchJson, postJson } from "./client"
 import type { FilterSchemaField } from "../components/FilterBar"
 
 export type PermissionRule = {
+  action_revision?: string
   id: number
   policy: "allow" | "deny" | "ask"
   capability: string
@@ -143,6 +144,7 @@ export const applyPermissionBulk = (operations: PermissionBulkOperation[], confi
 
 export type ApprovalProvider = { provider_key: string; display_name: string; data_sharing: string; default_guidance: string }
 export type ApprovalDelegation = {
+  action_revision?: string
   id: number
   provider_key: string
   provider_name: string

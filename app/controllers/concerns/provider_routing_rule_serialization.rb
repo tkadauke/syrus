@@ -42,7 +42,7 @@ module ProviderRoutingRuleSerialization
 
   def provider_routing_rule_json(rule)
     {
-      id: rule.id,
+      id: rule.id, action_revision: rule.updated_at.iso8601(6),
       scope_type: rule.scope_type,
       scope_id: rule.scope_id,
       user_id: rule.user_id,

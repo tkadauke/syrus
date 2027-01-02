@@ -1,3 +1,5 @@
+import { useActionPublisher } from "../actions/ActionScope"
+import { useAccessActions, focusControl, identity } from "../actions/accessOwners"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { useEffect, useId, useRef, useState, type FormEvent } from "react"
 import { Link } from "react-router-dom"
@@ -24,7 +26,7 @@ import { PermissionRulePreview } from "./PermissionRulePreview"
 import { Select } from "./Select"
 
 export type RuleEditorSeed =
-  | { kind: "request"; requestId: number; itemId: number; duration?: DraftDuration }
+  | { kind: "request"; requestId: number; itemId: number; duration?: DraftDuration; breadth?: string; prefix?: string }
   | { kind: "fields"; fields: Partial<RuleDraftFields>; replaceRuleId?: number | null }
   | { kind: "blank"; capabilities: Array<{ capability: string; operation: string }> }
 
@@ -66,7 +68,10 @@ export function PermissionRuleEditor({
       previewRuleDraftFromRequest(
         seed.kind === "request" ? seed.requestId : 0,
         seed.kind === "request" ? seed.itemId : 0,
-        seed.kind === "request" ? (seed.duration ?? "permanent") : "permanent"
+        seed.kind === "request" ? (seed.duration ?? "permanent") : "permanent",
+        "allow",
+        seed.kind === "request" ? seed.prefix : undefined,
+        seed.kind === "request" ? seed.breadth : undefined
       ),
     onSuccess: ({ preview: next }) => {
       setFields(fieldsFromPreview(next))
@@ -150,6 +155,31 @@ export function PermissionRuleEditor({
   }
   const blankSeed = seed.kind === "blank" ? seed : null
   const loading = hydrate.isPending || (seed.kind === "request" && !preview && !hydrate.isError)
+  const actionTarget =
+    requestRef && hydrate.data?.preview.request_revision
+      ? identity("permission_request", { id: requestRef.requestId, action_revision: hydrate.data.preview.request_revision })
+      : undefined
+  useActionPublisher(actionTarget?.revision ? { current: actionTarget } : {})
+  const submitControl = useRef<HTMLButtonElement>(null)
+  useAccessActions(
+    actionTarget?.revision && !loading && fields.capability
+      ? [
+          {
+            key: "previewRule",
+            target: actionTarget,
+            run: () => review.mutateAsync(),
+            blocked: review.isPending || apply.isPending ? t("access_actions.busy") : undefined
+          },
+          {
+            key: "applyRule",
+            target: actionTarget,
+            run: () => focusControl(submitControl.current),
+            blocked: !savable ? t("access_actions.preview") : apply.isPending ? t("access_actions.busy") : undefined
+          }
+        ]
+      : [],
+    [savable, preview?.digest, fields]
+  )
   const failure = hydrate.error ?? apply.error ?? (review.error instanceof ApiError && review.error.status === 422 ? null : review.error)
 
   return (
@@ -248,6 +278,7 @@ export function PermissionRuleEditor({
       <div className="flex flex-wrap items-center gap-2">
         <button
           className="min-h-9 rounded-md bg-brand px-4 py-2 text-sm font-semibold text-on-brand disabled:opacity-50"
+          ref={submitControl}
           disabled={loading || review.isPending || apply.isPending || !fields.capability}
           type="submit"
         >
