@@ -255,8 +255,13 @@ function CommandList({ view, hidden, onClose, notify }: { view: DashboardBinding
                   setActive(0)
                 }}
                 onKeyDown={(event) => {
-                  if (!matches.length) return
-                  if (event.key === "Enter") void choose(matches[active])
+                  if (!matches.length || event.nativeEvent.isComposing) return
+                  if (event.key === "Enter") {
+                    // Opening a picker moves focus to Back before the browser activates Enter.
+                    event.preventDefault()
+                    if (!event.repeat) void choose(matches[active])
+                    return
+                  }
                   if (event.key === "ArrowDown" || event.key === "ArrowUp") {
                     event.preventDefault()
                     const next = (active + (event.key === "ArrowDown" ? 1 : -1) + matches.length) % matches.length

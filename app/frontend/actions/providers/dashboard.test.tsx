@@ -78,7 +78,12 @@ it("puts eligible selection actions first and shows the shared priority before c
   expect(menu.getAllByRole("button")[0]).toBe(priority)
   expect(priority).toHaveTextContent("Currently High")
   expect(menu.getByRole("button", { name: /Retry selected/ })).toBeDisabled()
-  fireEvent.keyDown(menu.getByRole("textbox"), { key: "Enter" })
+  const search = menu.getByRole("textbox")
+  fireEvent.keyDown(search, { key: "Enter", isComposing: true })
+  expect(priority).toBeVisible()
+  fireEvent.keyDown(search, { key: "Enter", repeat: true })
+  expect(priority).toBeVisible()
+  fireEvent.keyDown(search, { key: "Enter" })
   expect(screen.getByRole("dialog", { name: "Change priority" })).toHaveTextContent("Currently High")
 })
 

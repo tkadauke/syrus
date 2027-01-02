@@ -42,3 +42,37 @@ test("active dashboard commands remain visible when moving up through a long sel
     await expect(menu).toBeHidden()
   }
 })
+
+test("Enter opens dashboard and selection pickers without activating Back", async ({ page }) => {
+  test.slow()
+  await signInAsDemo(page)
+  await openJobsListFilteredByTitle(page, "preview")
+  const actions = page.getByRole("button", { name: "Actions", exact: true })
+  const menu = page.getByRole("dialog", { name: "Actions" })
+  await actions.click()
+  await menu.getByRole("button", { name: /Select all visible rows/ }).click()
+  await expect(menu).toBeHidden()
+
+  for (const viewport of [
+    { width: 1280, height: 800 },
+    { width: 390, height: 844 }
+  ]) {
+    await page.setViewportSize(viewport)
+    await actions.click()
+    const search = menu.getByRole("textbox")
+    for (const [command, option] of [
+      ["Group by", "No grouping"],
+      ["Change priority", "High"]
+    ]) {
+      await search.fill(command)
+      await expect(menu.getByRole("button", { name: new RegExp(command) })).toBeEnabled()
+      await search.press("Enter")
+      const picker = page.getByRole("dialog", { name: command })
+      await expect(picker.getByRole("button", { name: option, exact: true })).toBeVisible()
+      await page.keyboard.press("Escape")
+      await expect(search).toBeFocused()
+    }
+    await search.press("Escape")
+    await expect(menu).toBeHidden()
+  }
+})
