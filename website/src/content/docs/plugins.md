@@ -743,7 +743,8 @@ Under **Markers and intervals**, enter an event or deployment label and an
 ISO timestamp with a time zone. Add a later end time to shade an interval.
 You can include impact milestones as they stand when you save. A dotted
 marker labeled **Awaiting a decision** shows a proposed time. Only a confirmed
-end closes the shaded impact interval. Expand the marker list for exact times
+end closes the shaded impact interval. When markers are close together, the chart
+shows only the labels that fit. Expand the marker list for all timestamps
 and labels. Each version retains its markers when viewed or restored.
 
 Choose **Pin below Impact on the overview** to show the graph on Response.
@@ -753,8 +754,8 @@ the impact details, and **Decisions** opens the requests.
 
 Use **Edit** to change the title, caption, source, series names, unit or plot.
 Changing the unit relabels values without converting them. **Add series from CSV**
-previews the combined graph. Match each line to its legend by color and
-stroke pattern. Each series keeps its own timestamps. Use matching
+previews the combined graph. Match each series to its legend by color and
+line style, bar pattern or scatter symbol. Each series keeps its own timestamps. Use matching
 units and up to six series with 2,000 distinct timestamps across the graph.
 Deselect a series to remove it or replace it with another import. Describe
 the change and save. If another responder publishes first, your draft stays
