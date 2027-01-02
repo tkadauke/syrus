@@ -396,6 +396,7 @@
   "settings_search_field": "Setting",
   "settings_search_navigate": "Navigate",
   "settings_search_open": "Open",
+  "settings_search_escape_key": "Esc",
   "settings_search_clear": "Clear",
   "settings_search_no_results": "No matches. Try a page or setting name.",
   "primary_nav_aria": "Primary",
