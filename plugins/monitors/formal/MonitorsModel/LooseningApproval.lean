@@ -78,12 +78,21 @@ def usableAsCurrent : Approval → Bool
   | .pending => false
   | .rejected => false
 
-/-- `RuleService#decide`: `true` approves, `false` rejects. Only a pending
-version moves; any other is refused, which leaves it as it was. -/
-def decide (s : Approval) (approve : Bool) : Approval :=
+/-- `RuleService#decide` for an otherwise valid proposal. The expiry flag is
+`MonitorVersion#disable_expired?` at decision time, including equality with
+the deadline. An expired step or monitor disable can still be rejected. -/
+def decideAtExpiry (s : Approval) (approve expired : Bool) : Approval :=
   match s with
-  | .pending => if approve then .approved else .rejected
+  | .pending => if approve then (if expired then .pending else .approved) else .rejected
   | other => other
+
+theorem expired_disable_remains_rejectable :
+    decideAtExpiry .pending true true = .pending ∧
+    decideAtExpiry .pending false true = .rejected := by decide
+
+/-- The decision sequences below assume no disable deadline has elapsed. -/
+def decide (s : Approval) (approve : Bool) : Approval :=
+  decideAtExpiry s approve false
 
 /-- The version's approval state after a sequence of decisions. -/
 def finalState (c : Change) (decisions : List Bool) : Approval :=
@@ -115,7 +124,7 @@ theorem rejected_stays_rejected (ds : List Bool) :
     ds.foldl decide .rejected = .rejected := by
   induction ds with
   | nil => rfl
-  | cons d rest ih => simpa [List.foldl, decide] using ih
+  | cons d rest ih => simpa [List.foldl, decide, decideAtExpiry] using ih
 
 /-- Starting pending, the version is usable only if some decision approved. -/
 theorem pending_usable_needs_approval (ds : List Bool)
@@ -127,7 +136,7 @@ theorem pending_usable_needs_approval (ds : List Bool)
     | true => simp
     | false =>
       have : (false :: rest).foldl decide .pending = .rejected := by
-        simpa [List.foldl, decide] using rejected_stays_rejected rest
+        simpa [List.foldl, decide, decideAtExpiry] using rejected_stays_rejected rest
       simp [this, usableAsCurrent] at h
 
 /-- No current version is ever produced from a loosening change without an
@@ -152,13 +161,13 @@ theorem loosening_not_current_without_decision (c : Change) (hl : loosening c = 
 /-- A rejection ahead of any approval is final. -/
 theorem rejection_is_final (c : Change) (ds : List Bool) (hl : loosening c = true) :
     isCurrent c (false :: ds) = false := by
-  simp [isCurrent, finalState, initialState, hl, List.foldl, decide]
+  simp [isCurrent, finalState, initialState, hl, List.foldl, decide, decideAtExpiry]
   simp [rejected_stays_rejected, usableAsCurrent]
 
 /-- Approving a loosening change makes it current. -/
 theorem approval_makes_current (c : Change) (hl : loosening c = true) :
     isCurrent c [true] = true := by
-  simp [isCurrent, finalState, initialState, hl, List.foldl, decide, usableAsCurrent]
+  simp [isCurrent, finalState, initialState, hl, List.foldl, decide, decideAtExpiry, usableAsCurrent]
 
 /-- A change that loosens nothing is current as soon as it is saved. -/
 theorem plain_change_is_current (c : Change) (hn : loosening c = false) :
@@ -172,7 +181,7 @@ theorem plain_change_stays_current (c : Change) (ds : List Bool) (hn : loosening
     intro l
     induction l with
     | nil => rfl
-    | cons d rest ih => simpa [List.foldl, decide] using ih
+    | cons d rest ih => simpa [List.foldl, decide, decideAtExpiry] using ih
   simp [isCurrent, finalState, initialState, hn, key, usableAsCurrent]
 
 /-- Each of the seven classes alone makes a change loosening. -/

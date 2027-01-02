@@ -82,6 +82,20 @@ RSpec.describe "LooseningApproval model conformance", :monitors do
     expect(changes.product(decisions) - inputs).to be_empty
   end
 
+  it "keeps an expired disable pending on approval and still allows rejection" do
+    monitor = rules.create_monitor(name: "expiry", target: target, definition: base_definition).value.monitor
+    deadline = 10.minutes.from_now.change(usec: 0)
+    version = rules.set_monitor_enabled(monitor, enabled: false, reason: "maintenance", until_time: deadline).value.version
+
+    travel_to(deadline) do
+      expect(rules.approve(version, actor: nil).codes).to eq([ :disable_expired ])
+      expect(version.reload).to be_pending
+      expect(rules.reject(version, actor: nil)).to be_ok
+      expect(version.reload).to be_rejected
+      expect(monitor.reload.current_version_id).to eq(version.base_version_id)
+    end
+  end
+
   it "matches every effective enabled-state branch in Ruby" do
     example = cases.first
     now = Time.iso8601("2030-01-01T00:00:00Z")
